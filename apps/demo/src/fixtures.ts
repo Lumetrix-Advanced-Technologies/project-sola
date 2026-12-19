@@ -153,7 +153,8 @@ export type Match =
  * The recorded answer for a request. A write with its body (`bodyText`) recorded under writeKey wins; then the exact
  * key; otherwise the recording of the same method and path whose query shares the most parameters (then the most
  * parameter names; ties go to the first recorded). A request for a further page (cursor) that was never recorded gets
- * an empty last page, so "load all pages" loops end.
+ * an empty last page, so "load all pages" loops end; a recorded further page asked for under another query (ops'
+ * access reason typed differently from the recording's) is that page, not the end.
  */
 export function lookup(responses: Record<string, RecordedResponse>, method: string, pathname: string, search = '', bodyText?: string): Match | null {
   if (bodyText !== undefined && WRITE_METHODS.has(method.toUpperCase())) {
@@ -186,8 +187,11 @@ export function lookup(responses: Record<string, RecordedResponse>, method: stri
   }
   const pagingAsked = [...want.keys()].some((n) => PAGING_PARAMS.has(n) && want.get(n))
   if (pagingAsked && m === 'GET') {
+    // the very page was recorded, under a query that differs elsewhere (the access reason an operator types): that page
+    const bestQuery = best ? splitKey(best.key).query : null
+    const recordedPage = bestQuery !== null && [...want.keys()].every((n) => !PAGING_PARAMS.has(n) || bestQuery.get(n) === want.get(n))
     // a further page nobody recorded: never answer page one again (an infinite "next page" loop)
-    return { kind: 'last-page', response: { status: 200, type: 'application/json', body: { data: [], next_cursor: null } } }
+    if (!recordedPage) return { kind: 'last-page', response: { status: 200, type: 'application/json', body: { data: [], next_cursor: null } } }
   }
   if (best) {
     const response = responses[best.key]

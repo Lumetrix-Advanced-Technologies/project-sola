@@ -10,6 +10,7 @@ import {
   localDelivery,
   localItems,
   normalizeBdMobile,
+  preQuoteTotal,
   quoteRequest,
   requestLines,
   shopperOptions,
@@ -269,5 +270,22 @@ describe('the tax line', () => {
     const unnamed = taxShown({ tax_minor: 1500, tax_included: false, tax_label: '' })!
     expect(copyEn.taxLine(unnamed.label)).toBe('Tax')
     expect(copyBn.taxLine(unnamed.label)).toBe('কর')
+  })
+})
+
+// BUG-1054: before the first quote (or with quoting off) the summary called the page's own items − discount + delivery
+// the "Total", leaving out a tax added on top of the prices; only the server's quote knows the tax
+describe('the total before a server quote', () => {
+  it('shows the server total once quoted, a dash while the first quote loads, and a labelled subtotal without one', () => {
+    expect(preQuoteTotal(true, false)).toBe('quoted')
+    expect(preQuoteTotal(true, true)).toBe('quoted') // a later failure keeps the last quote on screen
+    expect(preQuoteTotal(false, false)).toBe('pending')
+    expect(preQuoteTotal(false, true)).toBe('partial') // link.quote_error, or the quote failed
+  })
+  it('never calls the page’s own sum the total, in English or Bengali', () => {
+    expect(copyEn.totalBeforeTax).toBe('Subtotal, before any added tax')
+    expect(copyEn.totalBeforeTax).not.toBe(copyEn.total)
+    expect(copyBn.totalBeforeTax).toMatch(/কর/)
+    expect(copyBn.totalBeforeTax).not.toBe(copyBn.total)
   })
 })

@@ -24,8 +24,10 @@
  * postMessage itself needs no CSP.
  * img-src adds Meta's media CDN (*.fbcdn.net, *.fbsbx.com, *.cdninstagram.com), for images only: Messenger and
  * Instagram attachments carry a URL on it (core integrations/channel/meta.go) and the inbox shows them as the
- * customer's photo (closer/inbox/MessageBubble.tsx, BUG-0269). A WhatsApp attachment carries a media id only, so it
- * stays a labelled chip. No other image host is allowed: a blocked SDK log pixel does not break the login.
+ * customer's photo (closer/inbox/MessageBubble.tsx, BUG-0269). A WhatsApp attachment carries a media id only: core
+ * fetches it (GET /v1/closer/messages/{id}/attachments/{n}, BUG-1044) and the inbox shows it from a blob: URL, which
+ * img-src already allows. No other image host is allowed (a photo on one degrades to a link chip; core's proxy fetches
+ * only Meta's media, never such a host): a blocked SDK log pixel does not break the login.
  *
  * src/csp.test.ts pins the policy; deploy/web/headers.test.ts checks the console sends exactly it, as meta tag and
  * header. `npm run build -w @owletly/console` then `npm run preview -w @owletly/console` serves it for a browser check.

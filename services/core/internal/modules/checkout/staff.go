@@ -61,8 +61,8 @@ func (s *service) checkReferences(ctx context.Context, tenantID uuid.UUID, purpo
 		if purpose == PurposeCheckout && o.Status != contracts.StatusDraft {
 			return apperr.Unprocessable("order_not_draft", "only a draft order can be sent for confirmation")
 		}
-		if purpose == PurposeCheckout && o.Customer.Phone == "" {
-			return errOrderPhoneMissing // the link cannot add one (see baseLines)
+		if purpose == PurposeCheckout && o.Customer.Phone == "" && s.pack(ctx, tenantID).UsesDistricts() {
+			return errOrderPhoneMissing // the link cannot add one (see baseLines); optional outside Bangladesh (BUG-0490)
 		}
 	}
 	return nil

@@ -283,7 +283,8 @@ func (s *service) WorkspaceTax(ctx context.Context, tid uuid.UUID) (contracts.Wo
 type TaxRegimeView struct {
 	contracts.WorkspaceTax
 	// Codes are the company's tax codes with their lock state; Drift lists codes whose stored rate differs from the
-	// regime's rate in force (an operator override changed it; a rate migration is pending).
+	// regime's rate in force today (an operator override changed it and books.tax_rate_switch has not moved the code
+	// yet). A change dated later is not drift: the code shows it as scheduled_rate_bps / scheduled_from (BUG-1023).
 	Codes []TaxCodeState `json:"codes"`
 	Drift []TaxCodeState `json:"drift"`
 }
@@ -293,8 +294,12 @@ type TaxCodeState struct {
 	Tax
 	InRegime      bool   `json:"in_regime"`
 	Locked        bool   `json:"locked"`          // another country's code: can never be used
-	RegimeRateBps *int   `json:"regime_rate_bps"` // the regime's rate in force (nil when not a regime code)
+	RegimeRateBps *int   `json:"regime_rate_bps"` // the regime's rate in force today (nil when not a regime code)
 	Confidence    string `json:"confidence,omitempty"`
+	// ScheduledRateBps / ScheduledFrom: an operator's rate change dated after today (tax_rate_overrides with
+	// effective_from); books.tax_rate_switch moves the stored code on that date (BUG-1023).
+	ScheduledRateBps *int  `json:"scheduled_rate_bps,omitempty"`
+	ScheduledFrom    *Date `json:"scheduled_from,omitempty"`
 }
 
 // TaxRegime returns the tax regime view.
@@ -305,6 +310,12 @@ func (s *service) TaxRegime(ctx context.Context, tid uuid.UUID) (TaxRegimeView, 
 		return out, err
 	}
 	out.WorkspaceTax = ws
+	// ws.Regime has today's rates (regimeOf materialises Regime.At(today), the day books.tax_rate_switch moves codes
+	// by), so drift is against the rate in force; a change an operator dated later is read from the registry and
+	// shown as scheduled, never as drift (BUG-1023)
+	today := s.today()
+	raw := s.taxRegistry(ctx).For(ws.Country)
+	var scheduled []string
 	err = s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
 		c, err := s.company(ctx, tx, tid, uuid.Nil)
 		if err != nil {
@@ -320,8 +331,16 @@ func (s *service) TaxRegime(ctx context.Context, tid uuid.UUID) (TaxRegimeView, 
 		for _, t := range list {
 			st := TaxCodeState{Tax: t, Locked: taxUsable(Company{Country: ws.Country}, t) != nil}
 			if r, ok := ws.Regime.Rate(t.Code); ok && !st.Locked {
-				bps := r.RateBps
+				bps := r.BpsOn(today.String())
 				st.InRegime, st.RegimeRateBps, st.Confidence = true, &bps, r.Confidence
+				if next, ok := raw.Rate(t.Code); ok && next.RateBps != bps {
+					if from, err := ParseDate(next.EffectiveFrom); err == nil && today.Before(from) {
+						st.ScheduledRateBps, st.ScheduledFrom = &next.RateBps, &from
+						if t.ArchivedAt == nil {
+							scheduled = append(scheduled, fmt.Sprintf("%s from %s to %s on %s", t.Code, pct(bps), pct(next.RateBps), from.Time().Format("2 January 2006")))
+						}
+					}
+				}
 				if bps != t.RateBps && t.ArchivedAt == nil {
 					out.Drift = append(out.Drift, st)
 				}
@@ -330,6 +349,10 @@ func (s *service) TaxRegime(ctx context.Context, tid uuid.UUID) (TaxRegimeView, 
 		}
 		return nil
 	})
+	if len(scheduled) > 0 {
+		out.Warnings = append(out.Warnings, "A statutory rate change is scheduled: "+strings.Join(scheduled, "; ")+
+			". Owletly moves these tax codes in your books to the new rate automatically on that date; you do not need to edit them.")
+	}
 	if len(out.Drift) > 0 {
 		// no manual migration is promised any more (BUG-0555): every rate change is dated and books.tax_rate_switch
 		// moves the stored codes within the hour of its date; a drift that stays is an operator's undated override

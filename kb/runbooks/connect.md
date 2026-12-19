@@ -1,8 +1,8 @@
-# Runbook — owletly connect (Apps & channels: stores, marketplaces, catalogs, sourcing)
+# Runbook — Owletly connect (Apps & channels: stores, marketplaces, catalogs, sourcing)
 
 > Status: **Living** · Owner: Ops with the platform team (`connect`) · Created 2026-12-04 · Design:
 > [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md), [ADR-0012](../adr/0012-integration-ports-and-simulators.md),
-> [ADR-0014](../adr/0014-manifest-driven-ops-control-plane.md), D-587 (owletly never holds buyer money) · Module:
+> [ADR-0014](../adr/0014-manifest-driven-ops-control-plane.md), D-587 (Owletly never holds buyer money) · Module:
 > [`connect`](../architecture/modules/connect.md) · Adapters: [`integrations/README.md`](../architecture/integrations/README.md) §1.1 ·
 > Simulator: [`integrations-simulator.md`](integrations-simulator.md) · Jobs: [`jobs.md`](jobs.md) · Kill switches: [`kill-switch.md`](kill-switch.md)
 >
@@ -24,10 +24,10 @@ disconnect, redact, data requests · 10 Going live per platform · 11 Secrets: a
 
 ## 1. The model in one page
 
-| Data | Leader | What owletly does |
+| Data | Leader | What Owletly does |
 |---|---|---|
-| Stock | **owletly, always** | pushes `available − buffer` (capped, 0 while paused) to every linked listing — never to **channel-held** ones (Amazon FBA, Daraz FBD) |
-| Catalog | owletly (default) or the channel | publish with per-channel listing data and, for Meta / Google, the product's owletly checkout link; catalog pull links by SKU, barcode, then a proposed title |
+| Stock | **Owletly, always** | pushes `available − buffer` (capped, 0 while paused) to every linked listing — never to **channel-held** ones (Amazon FBA, Daraz FBD) |
+| Catalog | Owletly (default) or the channel | publish with per-channel listing data and, for Meta / Google, the product's Owletly checkout link; catalog pull links by SKU, barcode, then a proposed title |
 | Orders | the channel | imported idempotently into sales (channel `marketplace`); channel tax kept; merchant-shipped COD orders go through shield's COD checks |
 | Money | the channel | recorded on the connection's clearing account `1158.<id>`, **never held** (D-587); payouts booked when paid; fees booked per order where the channel keeps them at payment |
 
@@ -114,7 +114,7 @@ reconnect it (§19). One that appeared before that fix on a Whop or Shopify conn
   `GET /ops/v1/tenants/{tid}/connect/connections/{cid}/order-links` (failed by default; audited) and dismisses one on the
   owner's request with `connect.dismiss_import`.
 - **A failed import that will never import** (a test order, an order the simulator forgot after a restart, one handled
-  outside owletly): the owner dismisses it (`POST /v1/connect/order-links/{id}/dismiss {reason}`) or ops runs
+  outside Owletly): the owner dismisses it (`POST /v1/connect/order-links/{id}/dismiss {reason}`) or ops runs
   `connect.dismiss_import {order_link_id, reason}` — state skipped, `skip_reason dismissed`, who / why / when, audited;
   it is never imported later. Nothing is booked or reversed: money a payout already paid out for it stays unexplained in
   the clearing view (reconcile in books).
@@ -200,8 +200,8 @@ tracking (check old Daraz orders for auto-cancellation).
 1. Products imported from offers carry `supplier_offer` (`POST /v1/connect/sourcing/import`).
 2. `POST /v1/connect/sourcing/orders {connection_id, order_id}` drafts one supplier order per offer (or pass `lines`).
 3. The owner reviews and **confirms** (`POST /sourcing/orders/{id}/confirm`); a job places it with the buyer's address.
-   **owletly never pays the supplier**: the order waits for payment in the owner's own AliExpress account (D-587).
-4. A job polls every 2 hours and attaches carrier + tracking to the owletly order when the supplier ships.
+   **Owletly never pays the supplier**: the order waits for payment in the owner's own AliExpress account (D-587).
+4. A job polls every 2 hours and attaches carrier + tracking to the Owletly order when the supplier ships.
 `failed` = the supplier refused (see `error`; draft again after fixing). Cancel is possible only before placing.
 A **confirmed** order that is not placed (2026-12-05) shows why in `error` ("waiting: the connection is paused", the
 supplier's temporary error): the tick places it again by itself (5 minutes while the connection does not sync, 10
@@ -227,12 +227,12 @@ channel-only buyers erased after all, disconnect again (a new erasure is queued)
 Deadline: 30 days (`due_at`). A request stuck with `error` is retried by its job; `privacy_body_gone` means the webhook
 body was pruned before processing (ask the platform to resend; shop redact does not need a body).
 
-**Compliance webhooks after a disconnect** (2026-12-05). owletly's disconnect uninstalls the Shopify app, so Shopify's
+**Compliance webhooks after a disconnect** (2026-12-05). Owletly's disconnect uninstalls the Shopify app, so Shopify's
 `shop/redact` always arrives (48 h later) when the connection is already disconnected, and `customers/redact` can come
 months later. They now reach every connection of that shop, in every workspace, disconnected ones included, and are
 recorded and acted on like any other (before, they were answered 200 "ignored" and nothing was redacted: if a shop was
 disconnected before 2026-12-05, ask Shopify support to resend its shop/redact, or erase it by hand through sales'
-redaction with the order ids of that connection). A compliance webhook for a shop owletly never connected is logged
+redaction with the order ids of that connection). A compliance webhook for a shop Owletly never connected is logged
 (`connect: compliance webhook for an unknown account`).
 
 **Marketplace retention (Amazon, 2026-12-05).** Amazon buyer data (name, e-mail, phone, address on the order snapshot
@@ -245,7 +245,7 @@ amounts and books stay. The Amazon PII role (`pii_role`) is never used without t
 
 For each platform, after its gate (F-1 Shopify, F-3 Amazon, F-4 Daraz, F-5 Google, F-6 Whop; AliExpress app approval):
 
-1. Register owletly's app with the platform; set `callback_base_url` (global connect setting) to the public origin.
+1. Register Owletly's app with the platform; set `callback_base_url` (global connect setting) to the public origin.
 2. Put the secrets in `OWLETLY_CONNECT_*` environment variables on owletly-core and run `connect.set_app_credentials
    {platform, client_id, client_secret_env, webhook_secret_env?, extra?, extra_secret_env?}` (Amazon: `extra`
    `application_id`, `version` beta|"", `pii_role` true only with the granted role; Daraz: client_id = the App Key —
@@ -272,7 +272,7 @@ For each platform, after its gate (F-1 Shopify, F-3 Amazon, F-4 Daraz, F-5 Googl
 - Payments provider credentials are stored sealed too (`payments.seal_credentials`, run at worker start and every 10
   minutes for values written through the ops settings editor).
 - Pasted API keys (Whop): sealed like tokens; disconnecting deletes them; the owner revokes the key in Whop.
-- owletly API keys and webhook signing secrets are shown once and never kept anywhere else — not even by the
+- Owletly API keys and webhook signing secrets are shown once and never kept anywhere else — not even by the
   idempotency layer (a repeated create with the same `Idempotency-Key` answers 409 `idempotent_secret_not_replayable`;
   the key / endpoint exists, revoke or rotate it). A key can create keys only within its own scopes and roles (403
   `scope_exceeds_key` / `role_exceeds_key` otherwise), and revoking a key revokes every key it created, transitively
@@ -294,7 +294,7 @@ For each platform, after its gate (F-1 Shopify, F-3 Amazon, F-4 Daraz, F-5 Googl
 ## 12. Webhooks: registration, origin change, dead letters
 
 - Changing `callback_base_url` re-registers WooCommerce and Shopify webhooks automatically (tick, within ~10 minutes;
-  owletly's subscriptions on the old origin are removed, other apps' are left alone). Force it per connection:
+  Owletly's subscriptions on the old origin are removed, other apps' are left alone). Force it per connection:
   `connect.ensure_webhooks {connection_id}`. `webhooks_url` on the connection shows the current target.
 - Dead webhooks (`dead_webhooks` in health): `connect.replay_webhook`. The orders poll catches up anyway.
 
@@ -306,7 +306,7 @@ Module kill switch (all of connect; hooks answer 503 so platforms retry), platfo
 ## 14. Limitations
 
 See [module doc §13](../architecture/modules/connect.md): no live run yet; Shopify App Store install / token exchange
-(F-1); Amazon SQS notifications; FBA stock reserved in owletly on import; the Daraz create payload to confirm in the
+(F-1); Amazon SQS notifications; FBA stock reserved in Owletly on import; the Daraz create payload to confirm in the
 console at F-4; Google wants landing pages on the merchant's verified domain (F-5). ~~Nothing warns before the Meta
 Marketing API version expires~~ — since 2026-12-05 the daily check and closer's health warn at 90 / 30 / 7 days (§17).
 A console on another *site* than the API binds consent only in browsers that accept third-party cookies (§11).
@@ -362,10 +362,10 @@ A console on another *site* than the API binds consent only in browsers that acc
   connected since; catalogs connected before keep an app-secret hash, matched while that secret is configured
   (`legacy_user_hash`). Before rotating the Meta app secret, have those shops reconnect their catalog (or note their
   connections for a manual match).
-- 400 `invalid_signed_request` in the logs: a request not signed with owletly's app secret (or the secret changed).
+- 400 `invalid_signed_request` in the logs: a request not signed with Owletly's app secret (or the secret changed).
 - **Version pin, once a year.** The pinned Meta version (v26.0) serves the Graph API (messaging, about two years) and
   the **Marketing API** (Conversions API, catalog `items_batch`, pulse insights: about 12-13 months; v24.0 expired
-  2026-11-10, v25.0 expires 2027-02-23, v26.0 not announced — estimated 2027-07-29). Since 2026-12-05 owletly warns:
+  2026-11-10, v25.0 expires 2027-02-23, v26.0 not announced — estimated 2027-07-29). Since 2026-12-05 Owletly warns:
   the daily job `closer.meta_api_versions` emits **`closer.meta_api_version.expiry_warned`** (and a `warn` log line)
   once per version, family and threshold — **90, 30 and 7 days** before the expiry and at it — and closer's health
   (`details.meta_api_versions`, ops → Modules → closer) lists every version in use with its expiry, days left and where
@@ -404,12 +404,15 @@ Agents' test runs leave data in the **dev** database; the demo tenant (`dhaka-th
   `services/core`, git-ignored; `""` = memory only; ignored in live mode and prod) plus the cursor epoch, written when an
   operation changes an account and on exit. Ready-to-ship, refunds and status changes find orders imported before a
   restart; published variants keep their prices. To reset the simulated channels: stop owletly-core, delete the
-  directory (connections made before then rehydrate from their tokens with the seeded catalog, and the listings owletly
-  published come back from connect's links). The files hold simulated data only, never tokens.
+  directory (connections made before then rehydrate from their tokens with the seeded catalog, and the listings Owletly
+  published come back from connect's links). The files hold simulated data only, never tokens. A core left running
+  through the deletion (or alpha graduation) takes it as a purge since 2026-12-18 (BUG-0997): it locks the new
+  `<dir>/.lock`, follows or starts the epoch, so connect's cursors restart from the beginning, and an account whose file
+  is gone starts again from its seeded catalog instead of being written back.
   **Demo orders at ৳0 per line ("Rehydrated listing", BUG-0802, fixed 2026-12-05):** variants the simulator no longer
   knew had become price-0 stubs; files written before the `rehydrated` flag kept them unflagged, and a catalog pull had
   copied the stubs' title and price 0 into connect's links. Now a price-0 variant on a `…-L-r…` stub listing is a stub
-  whatever its flag, a restored listing is named after its linked owletly product (template name, variant labels), and
+  whatever its flag, a restored listing is named after its linked Owletly product (template name, variant labels), and
   a link re-read from a stub also takes the product's price (the link is repaired too). Nothing to do by hand: restart owletly-core; the first provider of each simulated connection
   restores it (core.log `connect: simulator listings restored from links`), and the next simulated order carries the
   real amounts. A listing restored by an earlier build may still be titled after one of its variants ("… (L)"):

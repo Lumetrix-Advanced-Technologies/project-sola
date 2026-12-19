@@ -469,7 +469,7 @@ class Builder:
         fp.paragraph_format.tab_stops.add_tab_stop(Inches(TEXT_W), WD_TAB_ALIGNMENT.RIGHT)
         _run(
             fp,
-            f"owletly · Product Requirements Document v2 · Word edition {self.date}\tPage ",
+            f"Owletly · Product Requirements Document v2 · Word edition {self.date}\tPage ",
             color=MUTED,
             size=8,
         )
@@ -767,7 +767,7 @@ class Builder:
         self.table(rows, header=False, font=9.5, widths=[1.45, TEXT_W - 1.45])
         cap = d.add_paragraph(style="Caption")
         cap.paragraph_format.space_before = Pt(18)
-        add_inline(cap, "The owl family: the owletly parent and its five products")
+        add_inline(cap, "The owl family: the Owletly parent and its five products")
         grid = d.add_table(rows=2, cols=3)
         grid.autofit = False
         for i, (_label, png) in enumerate(FAMILY):
@@ -782,7 +782,7 @@ class Builder:
         note.paragraph_format.space_before = Pt(30)
         _run(
             note,
-            "Internal planning document. Sample data and development credentials in the owletly repository are fake.",
+            "Internal planning document. Sample data and development credentials in the Owletly repository are fake.",
             color=MUTED,
             size=8,
         )
@@ -980,9 +980,9 @@ def build(src: Path, out: Path, date: str) -> dict:
     cp = b.doc.core_properties
     cp.title = f"{plain(title)}. {plain(subtitle)}"
     cp.subject = "PRD v2, Word edition generated from kb/product/prd-v2.md"
-    cp.author = "owletly product strategy"
+    cp.author = "Owletly product strategy"
     cp.last_modified_by = "kb/product/tools/prd_docx.py"
-    cp.keywords = "owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR, PRD"
+    cp.keywords = "Owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR, PRD"
     cp.comments = "Generated file: edit kb/product/prd-v2.md and run kb/product/tools/prd_docx.py again."
     stamp = dt.datetime.fromisoformat(date + "T00:00:00")
     cp.created = cp.modified = stamp

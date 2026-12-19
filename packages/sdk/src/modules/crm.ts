@@ -22,7 +22,7 @@ export type ContactLocale = 'bn' | 'en' | 'banglish'
 export type Channel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
 export type DealStatus = 'open' | 'won' | 'lost'
 export type ActivityType = 'call' | 'note' | 'task' | 'meeting' | 'message'
-/** `open` (default) · `overdue` · `today` (due by end of today, Asia/Dhaka, incl. overdue) · `upcoming` · `done` · `all`. */
+/** `open` (default) · `overdue` · `today` (due by end of today in the workspace's zone, incl. overdue) · `upcoming` · `done` · `all`. */
 export type TaskScope = 'open' | 'overdue' | 'today' | 'upcoming' | 'done' | 'all'
 
 // ── contacts ─────────────────────────────────────────────────────────────────────────────────
@@ -319,7 +319,7 @@ export interface Deal {
   title: string
   value_minor: number
   currency: Currency
-  /** YYYY-MM-DD (Asia/Dhaka business date). */
+  /** YYYY-MM-DD (a business date in the workspace's zone; BUG-1043). */
   expected_close: string | null
   owner_user_id: ID | null
   source: DealSource
@@ -472,7 +472,7 @@ export type MyTasksParams = {
 /**
  * Every present rule must match (AND); list rules match any element except `tags_all`. Merged, archived
  * and erased contacts never match; blocked contacts only when `lifecycle` lists `blocked`. Dates are
- * Asia/Dhaka calendar days; the `*_days` variants are relative to now.
+ * calendar days of the workspace's zone (BUG-1043); the `*_days` variants are relative to now.
  */
 export interface SegmentRules {
   tags_any?: string[]

@@ -14,7 +14,6 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
@@ -59,7 +58,8 @@ func (s *service) loadLink(ctx context.Context, tx pgx.Tx, tp parsedToken, token
 	if err != nil {
 		return Link{}, err
 	}
-	if !tokenMatches(token, l.TokenHash) {
+	// the token issued, or the same link re-derived under a listed secret (shown again after a rotation, BUG-1001)
+	if !tokenMatches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt) {
 		return Link{}, errLinkNotFound
 	}
 	if l.RevokedAt != nil {
@@ -91,7 +91,7 @@ func (s *service) hit(ctx context.Context, tenantID, linkID uuid.UUID, limit int
 func (s *service) limitsFor(ctx context.Context, tx pgx.Tx, c Campaign, cfg Settings, now time.Time) (Limits, error) {
 	lim := Limits{Budget: c.BudgetRemaining()}
 	if cfg.MaxDailyBudgetMinor > 0 {
-		spent, err := s.st.spentSince(ctx, tx, clock.StartOfDayDhaka(now))
+		spent, err := s.st.spentSince(ctx, tx, cfg.dayStart(now))
 		if err != nil {
 			return lim, err
 		}

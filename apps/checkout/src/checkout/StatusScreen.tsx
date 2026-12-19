@@ -14,6 +14,7 @@ import { AdvancePay } from './AdvancePay'
 import { OnlinePay } from './OnlinePay'
 import { failureKeyOf, methodOfProvider, onlineViewOf, paymentReturnOf, withoutPaymentReturn, type PaymentReturn } from './online'
 import { useStatusCopy, type FullCopy } from './statusCopy'
+import { statusDeliveryLabel } from './intl'
 import { taxShown } from './form'
 import { advanceNotice, paymentReturn, pollDelay, progressOf } from './status'
 
@@ -197,7 +198,14 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
                 <Amount minor={action.amount_minor ?? 0} currency={action.currency ?? totals?.currency} lang={lang} />
               </span>
             </div>
-            <AdvancePay token={tokenFromUrl(action.payment_url)} amountMinor={action.amount_minor ?? 0} currency={action.currency ?? totals?.currency} lang={lang} paymentUrl={action.payment_url} />
+            <AdvancePay
+              token={tokenFromUrl(action.payment_url)}
+              amountMinor={action.amount_minor ?? 0}
+              currency={action.currency ?? totals?.currency}
+              lang={lang}
+              paymentUrl={action.payment_url}
+              site={merchant?.site /* the shop's policies (one per workspace): the consent box before paying, BUG-0600 */}
+            />
           </section>
         ) : null}
 
@@ -248,7 +256,7 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
             <dl className="mt-3 flex flex-col gap-2 border-t border-line pt-3.5 text-sm">
               <Row label={t.itemsLine(f.num(totals.item_count))} value={<Amount minor={totals.items_minor} currency={totals.currency} lang={lang} />} />
               <Row
-                label={s?.delivery_district && lang === 'en' ? t.deliveryTo(s.delivery_district) : t.deliveryLine}
+                label={statusDeliveryLabel(s, t, lang)}
                 value={totals.delivery_minor === 0 ? <span className="text-ok">{t.free}</span> : <Amount minor={totals.delivery_minor} currency={totals.currency} lang={lang} />}
               />
               {totals.discount_minor > 0 ? (

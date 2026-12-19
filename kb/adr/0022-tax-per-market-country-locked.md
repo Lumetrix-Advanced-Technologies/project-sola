@@ -2,7 +2,7 @@
 status: "accepted"
 date: 2026-12-02
 accepted: 2026-12-02
-decision-makers: ["Founders (the OWLETLY team)", "Platform architect"]
+decision-makers: ["Founders (the Owletly team)", "Platform architect"]
 consulted: ["Books lead", "Billing lead", "Sales lead", "Checkout lead", "Ops lead", "Legal and tax research (kb/legal)", "Counsel (gating items in More Information)"]
 informed: ["All engineers", "Product", "Finance"]
 supersedes: []
@@ -12,7 +12,7 @@ tags: [tax, vat, gst, country-packs, books, sales, billing, ops, revenue, compli
 
 # ADR-0022: Tax per market, country-locked — Bangladesh VAT, Australian GST and an explicit "unconfigured" regime, with rates as sourced, operator-editable configuration
 
-> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
+> **Naming note (2026-12-04).** Written before the product was named Owletly ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "Owletly books" or "Owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
 > **Not tax or legal advice.** This ADR records an engineering design. Every rate, rule and classification it mentions comes from
 > [`kb/legal/`](../legal/README.md), which was researched by engineers and an AI assistant, not by a tax adviser, and has **not been reviewed by one**.
@@ -386,7 +386,7 @@ and [`bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.
 | G1 | The service code and rate for Owletly's subscription supplied by patiHash to Bangladeshi businesses (standard 15 %, ITES 5 %, or exempt as a registered startup) and whether the customer must withhold at source | `VAT15`, which cannot under-collect; `VAT5` and `VATEX` selectable by operators only | billing `tax.rules.BD.domestic_code` | tax-per-market U1, U2, U3; BD Q9, Q11 |
 | G2 | Whether patiHash is VAT-registered (BIN) and may issue Mushak-6.3 electronically from billing; what happens to limited-company customers while it is not | issuer warns until `registration_id` is set; `tax_registered = false` gives a plain "Invoice" | billing `issuer_bd.*` | BD Q10; tax-per-market §9.2 |
 | G3 | Lumetrix's GST registration, the export treatment for businesses abroad and the evidence to keep; obligations toward overseas consumers | `GST_EXPORT` only with a declared business, a tax ID and no Australian establishment; consumers abroad held for review | billing `tax.rules.AU.*`, `tax_profiles` | tax-per-market U7–U9, §9.12–§9.14 |
-| G4 | How revenue is attributed, shared and reported between patiHash (Bangladesh) and Lumetrix (Australia), and what a combined "OWLETLY total" may be called | per-holder, per-account, never netted; the converted total is a management view | billing revenue report | BD Q13; ADR-0021 counsel items 1–2 |
+| G4 | How revenue is attributed, shared and reported between patiHash (Bangladesh) and Lumetrix (Australia), and what a combined "Owletly total" may be called | per-holder, per-account, never netted; the converted total is a management view | billing revenue report | BD Q13; ADR-0021 counsel items 1–2 |
 | G5 | Merchant-side defaults: 7.5 % trading stage versus 15 %, delivery-charge treatment, buyer credit on truncated rates, return periodicity | merchants choose their code; delivery untaxed unless a regime sales rate and a charging status; `VAT7_5P` / `VAT5P` low confidence | books and sales defaults | tax-per-market U4–U6, U10 |
 | G6 | Every rate and rule still has `verified_by_adviser = false` | visible on invoice snapshots, ops Tax page and billing health (`tax_setup_warnings`) | taxpack `Provenance` | both documents' *Counsel status* tables (empty) |
 | G7 | bKash and Nagad merchant terms for subscription collection and for platforms; **Nagad's terms were not researched** | pay link per cycle; Nagad limits, refund window and fees are unset configuration with `verified_by_adviser: false` | billing settings `bkash`, `nagad` | BD §3, Q4, Q6; founders' question |

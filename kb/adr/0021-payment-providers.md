@@ -2,7 +2,7 @@
 status: "accepted"
 date: 2026-12-01
 accepted: 2026-12-01
-decision-makers: ["Founders (the OWLETLY team)", "Platform architect"]
+decision-makers: ["Founders (the Owletly team)", "Platform architect"]
 consulted: ["Shield lead (wallet adapters)", "Books lead", "Checkout lead", "Ops lead", "Counsel (open items in section More Information)"]
 informed: ["All engineers", "Product", "Finance"]
 supersedes: []
@@ -12,7 +12,7 @@ tags: [payments, billing, integrations, stripe, bkash, nagad, sslcommerz, cards,
 
 # ADR-0021: Market-based payment rails — bKash in Bangladesh, international processors elsewhere — behind one payment-provider port, with a `billing` module for platform subscriptions
 
-> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
+> **Naming note (2026-12-04).** Written before the product was named Owletly ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "Owletly books" or "Owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
 ## Context and Problem Statement
 
@@ -25,7 +25,7 @@ then settled the shape of it:
     (shopper → merchant). The merchant is the merchant of record; Owletly never holds the money.
 * **Payment rails follow the market:** **Owletly is local in Bangladesh via bKash**, and **international for the rest of the world via
   other payment gateways / processors** — Stripe first, more processors as country packs (ADR-0019) open new markets.
-* **One team, two settlement accounts.** Owletly is built and run by one OWLETLY team. For legal and settlement purposes the team's
+* **One team, two settlement accounts.** Owletly is built and run by one Owletly team. For legal and settlement purposes the team's
   **bKash merchant account is held by patiHash** (Bangladesh) and the team's **Stripe account is held by Lumetrix** (Australia).
   Entity names matter only for which account settles which money, who issues the tax invoice, and tax — nowhere else.
 
@@ -95,7 +95,7 @@ facilitator or a single-provider product?
   *International:* Flow A through Stripe Billing on the team's Stripe account (Lumetrix); Flow B through Stripe Connect accounts
   of merchants incorporated in Stripe-supported countries, with further processors added per country pack.
 * **T2.** One Stripe account collects for everyone, Stripe Connect for all merchants, Owletly pays merchants out.
-* **T3.** Owletly (or a Owletly subsidiary) collects shopper payments for all merchants and settles to them (payment aggregator).
+* **T3.** Owletly (or an Owletly subsidiary) collects shopper payments for all merchants and settles to them (payment aggregator).
 * **T4.** T1 plus a Bangladesh card gateway (SSLCommerz, ShurjoPay, aamarPay or a bank acquirer) at launch for BDT Visa /
   Mastercard.
 
@@ -119,6 +119,9 @@ Chosen: **S2 + C1 + T1**. *Accepted 2026-12-01 by the founders for implementatio
    (`BD`: `bkash` + cash on delivery; international packs: `stripe` first, others as they are added). A tenant can only enable
    providers its country pack offers; ops can override per tenant. Business modules ask the port for "a provider for this tenant
    and purpose", never for a provider by name.
+   *(Note 2026-12-18, BUG-0481: "ops can override per tenant" is built as the founders' default — an override only narrows what the
+   tenant's pack offers, with a required reason, audited, shown to ops and the merchant, cleared back to the pack; it never adds a
+   provider the pack does not offer. Implementation status below.)*
 4. **bKash is re-homed, not rewritten:** a `payment` adapter `bkash` wraps the existing tokenized-checkout client (token grant,
    create, execute, query, refund) and advertises `auth_capture = false`; the unsigned callback keeps pull-to-verify. The
    `wallet` kind and shield's advance-fee flow keep working unchanged until shield migrates (a later change, own PR).
@@ -294,7 +297,7 @@ below means "runs in `make test`".
 |---|---|---|
 | Simulator contract tests per adapter; a hub test that simulator mode never constructs a live Stripe or bKash client | **Proven** | `integrations/payment/simulator_test.go`, `bkash_test.go`, `stripe_test.go`, `provider_test.go`, `signature_test.go` (33 tests); `integrations/payment_hub_test.go` `TestHubPaymentSimulatorModeNeverBuildsLiveClients` (a spy "live" adapter is never built in simulator mode) |
 | Rail selection: a BD tenant enables only pack-BD providers; an international tenant cannot enable bKash | **Proven** | `modules/payments/flow_test.go` `TestRailsFollowTheCountryPack` (422 `provider_unavailable`, `not_in_country_pack`); `platform/countrypack/countrypack_test.go`; `modules/checkout/online_test.go` `TestPaymentChoicesFollowTheCountryPack` (no card choice in Bangladesh); `modules/identity/me_pack_test.go` |
-| "Ops overrides are audited" | **Partly; differs from the text** | Merchant settings writes and enable / disable are audited (`payments.settings.updated`, `payments.provider.enabled` / `.disabled`); operator writes through `/ops/v1` are audited by the ops settings audit. The pack is data, not a setting: an operator cannot make a provider usable that the pack does not offer (it is never `available`), and nothing like a per-tenant pack override exists. Changing a tenant's rail means changing its country (set at sign-up or by ops at tenant creation). §3's "ops can override per tenant" is therefore not built; per-tenant enablement and the kill flags are |
+| "Ops overrides are audited" | **Partly; differs from the text** | Merchant settings writes and enable / disable are audited (`payments.settings.updated`, `payments.provider.enabled` / `.disabled`); operator writes through `/ops/v1` are audited by the ops settings audit. The pack is data, not a setting: an operator cannot make a provider usable that the pack does not offer (it is never `available`), and nothing like a per-tenant pack override exists. Changing a tenant's rail means changing its country (set at sign-up or by ops at tenant creation). §3's "ops can override per tenant" is therefore not built; per-tenant enablement and the kill flags are *(2026-12-18, BUG-0481: **built** as the founders' default, for their review: an operator may change one workspace's providers only within what its pack offers now — the per-workspace override `payments.provider_overrides`, set and cleared by the ops actions `payments.set_provider_override` / `payments.clear_provider_override` with a required reason, audited as `payments.provider_override.set` / `.cleared`, withheld providers unavailable with reason `operator_override`, shown on the ops tenant page and the console's Payments → Providers; it never makes a provider usable that the pack does not offer, so the rails policy (§7, D-585 / D-586, D-587) is unchanged. `modules/payments/override_test.go` `TestOperatorProviderOverrideBangladesh`, `TestOperatorProviderOverrideInternational`, `TestClearingAnOverrideRestoresTheMerchantsDefaultEnablement`, `TestStripeOnboardingFollowsTheOverride` (Stripe connect and link are refused too), `TestProviderOverrideWritesAreOptimisticallyLocked`; `platform/countrypack` `TestProviderOverrideOnlyNarrowsThePack`; `modules/ops` `TestOpsIntegrationsShowThePaymentProviderOverride`. Module doc [payments.md §15](../architecture/modules/payments.md), runbook [payments.md §3.4](../runbooks/payments.md))* |
 | Webhook verification: Stripe `Stripe-Signature` (HMAC-SHA256 over timestamp and body, tolerance, replay rejection); bKash pull-to-verify on a forged callback; a forged or replayed webhook changes no state | **Proven** against fixtures built from the published algorithm | `integrations/payment/stripe_test.go` `TestStripeWebhookSignature` (forged body, forged signature, unsigned, garbage-forged, expired, future, replay late, secret rotation, no secret), `bkash_test.go` `TestBkashForgedCallbackIsPulledNotTrusted`, `modules/payments/stripe_test.go` `TestStripeConnectCheckoutAndWebhooks` (end to end through the router, direct charges, refunds, disputes), `security_test.go` `TestSimulatorWebhookSecurity`, `modules/billing/stripe_integration_test.go`. **Caveat:** the fixtures are hand-built from Stripe's documented payload shapes, not recorded from a real account, so the "recorded, scrubbed fixtures" wording is not yet true |
 | No card data: a test scans `apps/*/src` for card inputs; request and response logging drops Luhn-valid values; settings reject card-like values | **Proven for what Owletly owns** | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app's sources for `autocomplete="cc-*"`, `name="card*"`, CVC / PAN names); `modules/payments/unit_test.go` `TestCardDetection`, `TestRedactingLogger` and `security_test.go` `TestCardNumbersAreNeverLogged` (the payments module logger redacts every record); card-like numbers in a path or query are refused with 400 `card_data_rejected` before the access log sees them; card-like text is rejected in payments settings and redacted from refund reasons and descriptions. **Caveat:** redaction is the payments module's, not a platform-wide request / response logging filter. *(2026-12-13, BUG-0443: for paths it now is platform-wide: `httpx.RedactPath` masks card-like numbers in every module's path as `{card}` before the access log, problem+json `instance` / route errors and `platform.idempotency_keys.path` see them, `httpx_unit_test.go` `TestRedactPath`, `TestAccessLogNeverRecordsCardNumbers`; the scan is linear in the path because it runs on every request, unauthenticated and unrouted ones too, `cardsafe_test.go` `TestRedactPathIsLinear`, `TestCardSpansMatchesTheExhaustiveSearch`; the platform logs no query strings or bodies; free text and module logs outside payments stay each module's responsibility)* |
 | Ledger property test: clearing nets to zero after payout, every entry balances, duplicates post once | **Proven (property test + scenarios)** | `modules/books/payments_property_integration_test.go` `TestPaymentsLedgerPropertyRandomSequences` (2026-12-12, BUG-0480: random sequences of captures with SSLCommerz capture fees, partial refunds, chargebacks won and lost, partial and final payouts over Stripe, SSLCommerz and bKash, with duplicate, late-duplicate and out-of-order deliveries; after every delivery each clearing account, the hold `1157`, customer advances `2310`, bank and fees match a model and the books are sound; at the end clearing and the hold are zero. 12 fixed seeds in CI, `OWLETLY_PROP_SEED=<n>` replays one, `<from>-<to>` explores; seeds 1-400 pass). It found a won chargeback delivered before its opening leaving the money held for good, fixed in `disputeChanged` (`TestDisputeWonDeliveredBeforeItsOpening`). Scenarios: `modules/books/payments_integration_test.go` `TestOnlinePrepaymentCaptureAndRefund`, `TestCardClearingSettlementAndDisputes` (captures, refund paying a credit note, lost and won chargebacks, payout with fees, every event delivered twice, clearing `1156` and hold `1157` back to zero, `assertBooksSound`), `TestOnlinePrepaymentIsNotForfeited`, `review_payments_test.go` |
@@ -346,7 +349,7 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
   | Nagad merchant account | patiHash | Bangladesh |
   | Stripe account | Lumetrix (Australia) | international |
 
-  Owletly still presents as **one OWLETLY team**; the holder names appear to operators, on the legal issuer line of invoices and in the revenue and tax reports only. Counsel item 2 (attribution and sharing between the two entities) stays open; the report never nets the holders and labels its converted total a management view.
+  Owletly still presents as **one Owletly team**; the holder names appear to operators, on the legal issuer line of invoices and in the revenue and tax reports only. Counsel item 2 (attribution and sharing between the two entities) stays open; the report never nets the holders and labels its converted total a management view.
 * **Counsel items 1 and 3 have research, not answers.** Indirect tax per rail and the issuer of each tax invoice are designed in ADR-0022 (patiHash issues the Bangladeshi VAT invoice, Lumetrix the Australian GST one; every value `verified_by_adviser: false`); bKash's subscription terms are in
   [`kb/legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §3 (collection stays a pay link per cycle). Both items remain **open** for counsel; ADR-0022 lists the gates. The Nagad terms are a new, unresearched counsel and provider question.
 * **Not changed:** the four live switches, the sandbox-run gate, the SAQ A rule, no card payments for Bangladeshi shoppers. Nothing in v0.3 moves real money.
@@ -423,7 +426,7 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
 | Bangladesh (core market) | bKash for subscriptions and checkout, cash on delivery stays the default; no Stripe needed; no cross-border card payment by BD merchants. |
 | International | Stripe Billing for subscriptions on the team's Stripe account; Stripe Connect for merchants in supported countries; more processors per country pack. |
 | Money custody | None for Flow B (each merchant's own account). Flow A settles into the team's two accounts by rail. |
-| Merchant of record | Flow A: the OWLETLY team via the account of the rail (bKash → patiHash, Stripe → Lumetrix); Flow B: the merchant. |
+| Merchant of record | Flow A: the Owletly team via the account of the rail (bKash → patiHash, Stripe → Lumetrix); Flow B: the merchant. |
 | Cost of change | Adding a market or processor is one adapter plus a country-pack entry. |
 
 ### T2. One Stripe account with Connect for all merchants
@@ -449,7 +452,7 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
 
 **Settled by the founders (2026-12-01):** both flows are required; Bangladesh is served via bKash and the rest of the world via
 international gateways / processors; the team's bKash merchant account is held by patiHash and the team's Stripe account by
-Lumetrix; patiHash and Lumetrix together are the OWLETLY team.
+Lumetrix; patiHash and Lumetrix together are the Owletly team.
 
 **Open items for counsel** (this ADR asserts no legal conclusion on any of them; each blocks acceptance of the part it names):
 
@@ -486,7 +489,20 @@ adapters); [roadmap](../product/roadmap.md) Payments item.
 
 **References (re-verify at acceptance):** Stripe's supported-countries list
 ([stripe.com/global](https://stripe.com/global), [feature availability by country](https://support.stripe.com/questions/stripe-feature-availability-by-country));
-bKash tokenized checkout (already implemented in `internal/integrations/wallet/bkash.go`).
+bKash tokenized checkout (already implemented in `internal/integrations/wallet/bkash.go`; API v2 since 2026-12-18 in
+`wallet/bkash_v2.go`, see the note below).
+
+**Note (2026-12-18, BUG-0501, built as the founders' backlog default for their review):** the bKash adapter also speaks
+tokenized checkout **v2** (Auth & Capture with partial capture once, Void of a hold, Refund Status, the AWS SNS-signed IPN),
+selected by the operator-only platform setting `credentials.bkash.api_version` (v1.2.0-beta stays the default) and written
+from bKash's public documentation without a sandbox run; the run's checklist is
+[accounts-and-secrets](../runbooks/accounts-and-secrets.md) §4.9.1. D-057 is unchanged: the redirect callback is unsigned
+and even a verified IPN is pulled (it names no paymentID). Owners send `CaptureRequest.ConfirmOnly` on every approval path,
+so an approval never takes a hold; no owner creates manual-capture bKash payments yet (shield's hold-until-dispatch advance
+waits for the founders' P3-12 answer and counsel item 3). Review of 2026-12-19: the setting applies to new payments only
+(each payments attempt records its API and is always operated through it); billing has no such setting and stays on
+v1.2.0-beta; an IPN subscription confirmation that comes before the merchant saved the topic is held and confirmed when
+the topic is saved ([payments.md](../architecture/modules/payments.md) §16).
 
 **Revisit when:** Stripe adds Bangladesh as a business country, the founders decide to offer card payments to Bangladeshi
 shoppers (T4: **fired 2026-12-03, built dormant**; revisit when a switch is turned on, or if SSLCommerz or a counsel answer rules the contingency out), a licensed aggregator partner appears (T3), or a new market needs a processor Stripe does not cover.

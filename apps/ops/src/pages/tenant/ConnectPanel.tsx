@@ -9,8 +9,8 @@ import {
   STATUS_LABEL,
   channelSummary,
   connectionVerdict,
-  healthRead,
-  healthUnreadReason,
+  healthReadFor,
+  healthUnreadReasonFor,
   lagLimitSeconds,
   metaWorkspaceProblems,
   parseChannelHealth,
@@ -47,9 +47,12 @@ export function ConnectPanel({ t }: { t: TenantDetail }) {
   const metaHealth = parseMetaHealth(closer.data?.health)
   const meta = metaHealth.workspaces.find((w) => w.tenant_id === t.id) ?? null
   // every inbox channel the workspace connected (one-click or not); meta counts the one-click assets only (N-08). A list
-  // closer could not read (its query failed, the health check timed out, an older core) is never "none connected".
+  // closer could not read (its query failed, the health check timed out, an older core), or one capped before this
+  // workspace (BUG-1028), is never "none connected".
   const channelHealth = parseChannelHealth(closer.data?.health)
   const channels = channelHealth.workspaces.find((w) => w.tenant_id === t.id) ?? null
+  const channelsRead = healthReadFor(channelHealth, t.id)
+  const metaRead = healthReadFor(metaHealth, t.id)
   const channelText = channels ? channelSummary(channels) : ''
   const op = health.openPlatform?.tenants.find((x) => x.tenant_id === t.id) ?? null
   const alerts = rows.reduce((n, r) => n + r.row.open_alerts, 0)
@@ -228,8 +231,8 @@ export function ConnectPanel({ t }: { t: TenantDetail }) {
                 <div className="flex flex-col gap-1 text-sm">
                   {channelText ? (
                     <span className="text-fg">{channelText} connected</span>
-                  ) : !healthRead(channelHealth) ? (
-                    <span className="text-xs text-degraded">The inbox channels could not be read: {healthUnreadReason(channelHealth)}.</span>
+                  ) : !channelsRead ? (
+                    <span className="text-xs text-degraded">The inbox channels could not be read: {healthUnreadReasonFor(channelHealth, t.id)}.</span>
                   ) : null}
                   {meta && meta.assets ? (
                     <>
@@ -248,8 +251,8 @@ export function ConnectPanel({ t }: { t: TenantDetail }) {
                         </span>
                       )}
                     </>
-                  ) : !healthRead(metaHealth) ? (
-                    <span className="text-xs text-degraded">The one-click token and webhook health could not be read: {healthUnreadReason(metaHealth)}.</span>
+                  ) : !metaRead ? (
+                    <span className="text-xs text-degraded">The one-click token and webhook health could not be read: {healthUnreadReasonFor(metaHealth, t.id)}.</span>
                   ) : (
                     <span className="text-xs text-fg-subtle">
                       {metaHealth.mode === 'simulator' ? 'Simulator channels (seeded or test IDs), not one-click' : 'Connected with a pasted token, not one-click'}: no token or
@@ -261,10 +264,17 @@ export function ConnectPanel({ t }: { t: TenantDetail }) {
                   ) : null}
                   {meta ? <span className="text-xs text-fg-subtle">Conversions API, 24 h: {count(meta.capi_sent_24h)} sent, {count(meta.capi_failed_24h)} failed</span> : null}
                 </div>
-              ) : !healthRead(channelHealth) ? (
-                <p className="text-sm text-degraded">The connected channels could not be read: {healthUnreadReason(channelHealth)}.</p>
+              ) : !channelsRead ? (
+                <p className="text-sm text-degraded">The connected channels could not be read: {healthUnreadReasonFor(channelHealth, t.id)}.</p>
               ) : (
-                <p className="text-sm text-fg-subtle">No Facebook, Instagram or WhatsApp connected.</p>
+                // "none" rests on the inbox-channel list, which every one-click asset is in too (closer attachChannel); an
+                // unread one-click list is still noted under it (BUG-1029)
+                <div className="flex flex-col gap-1">
+                  <p className="text-sm text-fg-subtle">No Facebook, Instagram or WhatsApp connected.</p>
+                  {!metaRead ? (
+                    <p className="text-xs text-degraded">The one-click token and webhook health could not be read: {healthUnreadReasonFor(metaHealth, t.id)}.</p>
+                  ) : null}
+                </div>
               )}
             </div>
             <div className="rounded-md border border-line p-3">

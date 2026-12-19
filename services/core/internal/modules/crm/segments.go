@@ -12,8 +12,9 @@ import (
 )
 
 // SegmentRules is a segment definition. Every present rule must match (AND);
-// list rules match any element (OR) except tags_all. Dates are Asia/Dhaka
-// calendar days (D-023): last_order_before = strictly before that day,
+// list rules match any element (OR) except tags_all. Dates are calendar days of
+// the workspace's zone (D-023, D-024; Asia/Dhaka in Bangladesh, BUG-1043):
+// last_order_before = strictly before that day,
 // last_order_after = on or after that day. The *_days variants are relative
 // to "now" so a segment such as "Lapsed 90d" never goes stale.
 //
@@ -187,9 +188,10 @@ func (a *sqlArgs) add(v any) string {
 
 // compileRules turns normalised rules into a parameterised WHERE fragment over
 // crm.contacts aliased "c". Placeholders continue after the args already in
-// a (so callers can prepend their own parameters). now anchors *_days rules.
+// a (so callers can prepend their own parameters). now anchors *_days rules;
+// dates are midnights of loc, the workspace's zone.
 // The result never contains user input: only constant SQL and $N references.
-func compileRules(r SegmentRules, now time.Time, a *sqlArgs) string {
+func compileRules(r SegmentRules, now time.Time, loc *time.Location, a *sqlArgs) string {
 	conds := []string{"c.merged_into_id IS NULL", "c.archived_at IS NULL", "c.anonymized_at IS NULL"}
 	if len(r.Lifecycle) > 0 {
 		ls := make([]string, len(r.Lifecycle))
@@ -223,12 +225,12 @@ func compileRules(r SegmentRules, now time.Time, a *sqlArgs) string {
 		conds = append(conds, "c.source_channel = ANY("+a.add(r.SourceChannels)+"::text[])")
 	}
 	if r.LastOrderBefore != "" {
-		if t, err := clock.ParseDhakaDate(r.LastOrderBefore); err == nil {
+		if t, err := clock.ParseDateIn(r.LastOrderBefore, loc); err == nil {
 			conds = append(conds, "c.last_order_at < "+a.add(t.UTC())+"::timestamptz")
 		}
 	}
 	if r.LastOrderAfter != "" {
-		if t, err := clock.ParseDhakaDate(r.LastOrderAfter); err == nil {
+		if t, err := clock.ParseDateIn(r.LastOrderAfter, loc); err == nil {
 			conds = append(conds, "c.last_order_at >= "+a.add(t.UTC())+"::timestamptz")
 		}
 	}
@@ -252,7 +254,7 @@ func compileRules(r SegmentRules, now time.Time, a *sqlArgs) string {
 
 // matchRules evaluates normalised rules against one contact in Go (same
 // semantics as compileRules; used by tests to cross-check the SQL compiler).
-func matchRules(r SegmentRules, c Contact, now time.Time) bool {
+func matchRules(r SegmentRules, c Contact, now time.Time, loc *time.Location) bool {
 	if !c.Active() {
 		return false
 	}
@@ -294,13 +296,13 @@ func matchRules(r SegmentRules, c Contact, now time.Time) bool {
 	}
 	lo := c.Stats.LastOrderAt
 	if r.LastOrderBefore != "" {
-		t, _ := clock.ParseDhakaDate(r.LastOrderBefore)
+		t, _ := clock.ParseDateIn(r.LastOrderBefore, loc)
 		if lo == nil || !lo.Before(t) {
 			return false
 		}
 	}
 	if r.LastOrderAfter != "" {
-		t, _ := clock.ParseDhakaDate(r.LastOrderAfter)
+		t, _ := clock.ParseDateIn(r.LastOrderAfter, loc)
 		if lo == nil || lo.Before(t) {
 			return false
 		}

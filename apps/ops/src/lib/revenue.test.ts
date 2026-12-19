@@ -155,6 +155,23 @@ describe('holders and settlement accounts', () => {
     expect(months).toEqual(['2026-09', '2026-10', '2026-11', '2026-12'])
   })
 
+  it('keeps an outstanding balance under its earlier month of issue in a date period (BUG-0992)', () => {
+    const r = report({
+      from: '2026-12-01T00:00:00Z',
+      to: '2027-01-01T00:00:00Z',
+      from_date: '2026-12-01',
+      to_date: '2027-01-01',
+      by_holder: [row({ outstanding_minor: 149_000, invoiced_minor: 99_000 })],
+      rows: [
+        row({ account: 'bkash', plan: 'growth', month: '2026-10', outstanding_minor: 50_000 }),
+        row({ account: 'bkash', plan: 'growth', month: '2026-12', invoiced_minor: 99_000, outstanding_minor: 99_000 }),
+      ],
+    })
+    const months = holderCards(r)[0]!.groups[0]!.months
+    expect(months.map((m) => m.month)).toEqual(['2026-10', '2026-12'])
+    expect(months[0]!.figures).toMatchObject({ outstanding_minor: 50_000, invoiced_minor: 0 })
+  })
+
   it('adds figures key by key and computes safe shares', () => {
     const a = { ...zeroFigures(), collected_minor: 5, invoices: 1 }
     expect(addFigures(a, a)).toMatchObject({ collected_minor: 10, invoices: 2, refunded_minor: 0 })

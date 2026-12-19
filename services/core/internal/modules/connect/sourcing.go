@@ -299,8 +299,9 @@ func (s *service) mutateSourcing(ctx context.Context, tid, id uuid.UUID, fn func
 
 func toCommerceAddress(o contracts.OrderSnapshot) commerce.Address {
 	a := o.ShippingAddress
-	return commerce.Address{Name: o.Customer.Name, Line1: a.Line1, Area: a.Area, City: orDefault(a.Upazila, a.District), District: a.District,
-		Region: a.Division, PostCode: a.PostCode, Country: orDefault(a.Country, "BD"), Phone: o.Customer.Phone}
+	// an international address (outside Bangladesh, BUG-0490) carries its own second line, city and region
+	return commerce.Address{Name: o.Customer.Name, Line1: a.Line1, Line2: a.Line2, Area: a.Area, City: orDefault(a.City, orDefault(a.Upazila, a.District)),
+		District: a.District, Region: orDefault(a.Region, a.Division), PostCode: a.PostCode, Country: orDefault(a.Country, "BD"), Phone: o.Customer.Phone}
 }
 
 // placeSourcing places a confirmed order with the supplier (job; idempotent by ref). A confirmed order that cannot be

@@ -425,6 +425,11 @@ func TestStripeRetrieve(t *testing.T) {
 		if name == "open" && got.NextAction.URL != checkoutPayURL {
 			t.Errorf("open session keeps its URL: %+v", got.NextAction)
 		}
+		// BUG-1006: only a session with nothing to pay says nothing was charged (payments closes over it; never over a
+		// paid record that merely lacks its amount)
+		if got.NothingCharged != (name == "no_pay") {
+			t.Errorf("%s: nothing_charged %v", name, got.NothingCharged)
+		}
 	}
 
 	// subscription-mode session: no PaymentIntent, a subscription
@@ -591,6 +596,13 @@ func TestStripeErrorMapping(t *testing.T) {
 		{401, `{"error":{"type":"invalid_request_error","message":"Invalid API Key provided"}}`,
 			func(err error) bool {
 				return apperr.From(err).Code == "integration_not_configured" && !strings.Contains(err.Error(), testStripeKey)
+			}},
+		// a key without access to one connected account (e.g. one created in Stripe's other mode): still not_configured,
+		// but its status and Stripe's code tell it from a rejected key (BUG-1005)
+		{403, `{"error":{"type":"invalid_request_error","code":"account_invalid","message":"The provided key does not have access to account 'acct_T'"}}`,
+			func(err error) bool {
+				e := apperr.From(err)
+				return e.Code == "integration_not_configured" && e.Meta["http_status"] == http.StatusForbidden && e.Meta["provider_code"] == "account_invalid"
 			}},
 		{429, `{"error":{"type":"rate_limit_error"}}`, IsRetryable},
 		{500, `{"error":{"type":"api_error"}}`, IsRetryable},

@@ -144,9 +144,12 @@ func (store) refund(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, lock
 	return scanRefund(tx.QueryRow(ctx, q, tenantID, id))
 }
 
+// updateRefund writes a refund; an outcome (any status but pending) ends the claim of its provider call (sending_since,
+// BUG-1002), while a write that keeps it pending (a placeholder completed, an operator's retry) leaves the claim as it is.
 func (store) updateRefund(ctx context.Context, tx pgx.Tx, r PaymentRefund, now time.Time) error {
 	_, err := tx.Exec(ctx, `UPDATE billing.payment_refunds SET status=$3, provider_refund_id=$4, written_request_ref=$5, failure=$6,
-		attempts=$7, resolved_at=$8, resolved_by=$9, invoice_id=$10, payment_ref=$11, amount_minor=$12, updated_at=$13
+		attempts=$7, resolved_at=$8, resolved_by=$9, invoice_id=$10, payment_ref=$11, amount_minor=$12, updated_at=$13,
+		sending_since = CASE WHEN $3 = 'pending' THEN sending_since END
 		WHERE tenant_id=$1 AND id=$2`,
 		r.TenantID, r.ID, r.Status, nullStr(r.ProviderRefundID), nullStr(r.WrittenRequestRef), nullStr(truncate(r.Failure, 300)), r.Attempts,
 		r.ResolvedAt, nullStr(r.ResolvedBy), r.InvoiceID, r.PaymentRef, r.AmountMinor, now)
@@ -276,10 +279,89 @@ func (s *service) runRefundJob(ctx context.Context, j jobs.Job) error {
 		return jobs.Permanent(err)
 	}
 	_, err := s.executeRefund(ctx, in.TenantID, in.RefundID)
+	if apperr.HasCode(err, codeRefundInFlight) {
+		return jobs.RetryAfter(err, refundInFlight) // by then that call is recorded, or it ended unrecorded
+	}
 	return err
 }
 
+// refundInFlight is how long a refund's provider call may take, outcome recorded, before its claim (sending_since) is
+// taken for a call that ended without its outcome recorded (a crash, a failed write). The job's timeout is 1 minute;
+// bKash's refund is three calls of at most 10 s each. BUG-1002.
+const refundInFlight = 5 * time.Minute
+
+// codeRefundInFlight: another provider call for this refund is under way (409; the job tries again later).
+const codeRefundInFlight = "refund_in_flight"
+
+// refundClaim is what claimRefund found.
+type refundClaim int
+
+const (
+	claimSend    refundClaim = iota // claimed by this caller: call the provider
+	claimBusy                       // another caller's provider call is under way
+	claimSettled                    // settled meanwhile: nothing to send
+	claimLost                       // a call ended without its outcome recorded, on a provider without refund idempotency
+)
+
+// claimRefund claims a refund for one provider call (sending_since, under the row's lock): the job, its retry after a
+// crash and an operator's retry never call the provider for one refund at once. A claim older than refundInFlight
+// belongs to a call that ended without its outcome recorded: a provider that honours the idempotency key gets the
+// refund again (claimSend), any other may have made it (claimLost). BUG-1002.
+func (s *service) claimRefund(ctx context.Context, tenantID, id uuid.UUID, idempotent bool) (refundClaim, PaymentRefund, time.Time, error) {
+	how, now := claimSend, s.now().Truncate(time.Microsecond) // as stored, so releaseRefund matches it
+	var cur PaymentRefund
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		if cur, err = s.st.refund(ctx, tx, tenantID, id, true); err != nil {
+			return err
+		}
+		var since *time.Time
+		if err := tx.QueryRow(ctx, `SELECT sending_since FROM billing.payment_refunds WHERE tenant_id=$1 AND id=$2`, tenantID, id).
+			Scan(&since); err != nil {
+			return err
+		}
+		switch {
+		case cur.Status != RefundPending && cur.Status != RefundFailed:
+			how = claimSettled
+		case since != nil && since.After(now.Add(-refundInFlight)):
+			how = claimBusy
+		case since != nil && !idempotent:
+			how = claimLost
+		default:
+			_, err = tx.Exec(ctx, `UPDATE billing.payment_refunds SET sending_since=$3 WHERE tenant_id=$1 AND id=$2`, tenantID, id, now)
+		}
+		return err
+	})
+	return how, cur, now, err
+}
+
+// releaseRefund ends this caller's claim (taken at since) of a refund whose provider call did not reach the provider (or
+// reached one that honours the idempotency key): it may be sent again. A claim taken since by another caller stays.
+func (s *service) releaseRefund(ctx context.Context, tenantID, id uuid.UUID, since time.Time) {
+	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE billing.payment_refunds SET sending_since=NULL WHERE tenant_id=$1 AND id=$2 AND sending_since=$3`,
+			tenantID, id, since)
+		return err
+	}); err != nil { // the claim then expires by itself (refundInFlight)
+		s.d.Log.Error("billing: releasing a refund's claim", "tenant_id", tenantID, "refund", id, "err", err)
+	}
+}
+
+// answerLost is the operator's instruction for a refund a provider without refund idempotency (bKash) may have made
+// without Owletly knowing it (BUG-1002).
+func answerLost(provider string) string {
+	return provider + " may have made this refund, but its answer was lost: look for it in the " + provider +
+		" merchant panel; if it is there, record it with its reference (billing.resolve_refund refunded), else retry it"
+}
+
 // executeRefund refunds on the provider that took the money (outside any transaction), then records the outcome.
+//
+// It never refunds twice (BUG-1002): the refund is claimed for one provider call (claimRefund), so a second caller gets
+// 409 refund_in_flight while a call is under way. A retryable error releases the claim (the job retries): an adapter
+// answers one only when the call did not reach the provider, or reached one that honours the idempotency key (Stripe).
+// bKash takes no key: a call that may have reached it comes back as payment.RefundOutcomeUnknown, and a call that ended
+// without its outcome recorded (a crash, a failed write) leaves its claim, which the next run finds stale; both wait
+// for an operator (manual_required) instead of being sent again.
 func (s *service) executeRefund(ctx context.Context, tenantID, id uuid.UUID) (PaymentRefund, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
@@ -296,10 +378,25 @@ func (s *service) executeRefund(ctx context.Context, tenantID, id uuid.UUID) (Pa
 	if (r.Status != RefundPending && r.Status != RefundFailed) || strings.HasPrefix(r.PaymentRef, "subscription:") {
 		return r, nil
 	}
+	// claimed before anything else, so no path (a policy below sending it to an operator) hides that an earlier call may
+	// have made it; the provider's static capabilities (an unknown name counts as not idempotent)
+	caps, known := payment.CapabilitiesOf(r.Provider)
+	how, cur, since, err := s.claimRefund(ctx, tenantID, r.ID, known && caps.RefundIdempotent)
+	switch {
+	case err != nil:
+		return PaymentRefund{}, err
+	case how == claimSettled:
+		return cur, nil
+	case how == claimBusy:
+		return PaymentRefund{}, apperr.Conflict(codeRefundInFlight, "this refund is being sent to "+r.Provider+"; try again in a few minutes")
+	}
 	manual := func(why string) (PaymentRefund, error) {
 		return s.settleRefund(ctx, cfg, r, RefundManualRequired, "", why, "")
 	}
 	switch {
+	case how == claimLost:
+		// an earlier call may have made it: it ended without its outcome recorded, and the provider takes no key
+		return manual(answerLost(r.Provider))
 	case !s.d.Flags.Enabled(ctx, tenantID, FlagAutoRefund):
 		return manual("automatic refunds are switched off (flag billing.auto_refund)")
 	case cfg.Refunds.MaxAutoMinor[r.Currency] > 0 && r.AmountMinor > cfg.Refunds.MaxAutoMinor[r.Currency]:
@@ -311,6 +408,7 @@ func (s *service) executeRefund(ctx context.Context, tenantID, id uuid.UUID) (Pa
 	}
 	key, err := payment.IdempotencyKey(tenantID, payment.PurposeInvoice, r.ID.String(), 1, "refund")
 	if err != nil {
+		s.releaseRefund(ctx, tenantID, r.ID, since)
 		return PaymentRefund{}, err
 	}
 	// the provider's payment id (bKash refunds by paymentID; payment_ref is its trxID)
@@ -320,18 +418,33 @@ func (s *service) executeRefund(ctx context.Context, tenantID, id uuid.UUID) (Pa
 	}
 	out, err := p.Refund(ctx, payment.RefundRequest{PaymentID: orStr(r.ProviderPaymentID, r.PaymentRef), Amount: r.Amount(), Reason: why,
 		IdempotencyKey: key, Metadata: map[string]string{"owletly_refund": r.ID.String(), "owletly_reason": r.Reason}})
+	// the provider may have acted on it: its answer is recorded even when the caller (the job's deadline, an operator's
+	// request) has given up meanwhile, or a bKash refund whose answer was lost would wait for its claim to expire (BUG-1002)
+	ctx = context.WithoutCancel(ctx)
 	switch {
 	case errors.Is(err, payment.ErrNotSupported):
 		return manual(r.Provider + " has no refund API: refund it in the merchant panel and record it (billing.resolve_refund)")
 	case err != nil:
 		if payment.IsRetryable(err) {
+			s.releaseRefund(ctx, tenantID, r.ID, since)
 			return PaymentRefund{}, err // the job retries
 		}
 		return s.settleRefund(ctx, cfg, r, RefundFailed, "", apperr.From(err).Message, "")
 	case out.Status == payment.RefundFailed:
 		return s.settleRefund(ctx, cfg, r, RefundFailed, out.ID, orStr(out.FailureCode, "refund failed at the provider"), "")
+	case out.Status == payment.RefundPending && out.FailureCode == payment.RefundOutcomeUnknown:
+		// the refund call failed after it may have reached the provider, which takes no idempotency key (bKash): neither
+		// done nor safe to send again, or the payer could be refunded twice (BUG-1002); an operator looks in the panel
+		return manual(answerLost(r.Provider))
 	}
-	return s.settleRefund(ctx, cfg, r, RefundDone, out.ID, "", "system")
+	done, err := s.settleRefund(ctx, cfg, r, RefundDone, out.ID, "", "system")
+	if err != nil {
+		// the claim stays: the next run sends it again to an idempotent provider, or hands it to an operator once
+		// refundInFlight has passed; the provider's reference is logged for the operator who looks for it in the panel
+		s.d.Log.Error("billing: the provider made a refund but it could not be recorded", "tenant_id", tenantID, "refund", r.ID,
+			"provider", r.Provider, "provider_refund_id", out.ID, "err", err)
+	}
+	return done, err
 }
 
 // settleRefund records a refund's outcome (and, for a refunded duplicate card payment, its credit note).
@@ -420,9 +533,17 @@ func (s *service) resolveRefund(ctx context.Context, tenantID uuid.UUID, in Refu
 	}
 	switch in.Resolution {
 	case "retry":
+		// under the row's lock: a refund the job settled since it was read is never set pending to be sent again (BUG-1002)
 		if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-			r.Status = RefundPending
-			return s.st.updateRefund(ctx, tx, r, s.now())
+			cur, err := s.st.refund(ctx, tx, tenantID, r.ID, true)
+			if err != nil {
+				return err
+			}
+			if cur.Status == RefundDone || cur.Status == RefundCreditRequested {
+				return apperr.Conflict("refund_settled", "this refund is already "+cur.Status)
+			}
+			cur.Status = RefundPending
+			return s.st.updateRefund(ctx, tx, cur, s.now())
 		}); err != nil {
 			return PaymentRefund{}, err
 		}

@@ -105,7 +105,8 @@ func (m *Module) Manifest() module.Manifest {
 		Publishes: []string{EventInvoiceIssued, EventInvoicePaid, EventCreditNoteIssued, EventPaymentRecorded, EventEntryPosted,
 			EventEntryReversed, EventPostingRejected, EventPeriodClosed, EventPeriodReopened, EventFXRateUpdated},
 		Consumes: append([]string{EvOrderDispatched, EvOrderDelivered, EvOrderRefused, EvOrderReturned, EvOrderCancelled, EvReturnRefunded, EvStockMoveDone,
-			EvPurchaseReceived, EvAdvancePaid, EvAdvanceRefunded, EvParcelReturned, EvParcelSettled, EvCompanyCreated}, paymentsEvents...),
+			EvPurchaseReceived, EvAdvancePaid, EvAdvanceRefunded, EvAdvanceAllocated, EvParcelReturned, EvParcelSettled, EvCompanyCreated},
+			paymentsEvents...),
 		Metrics: []string{"books_entries_posted_total", "books_postings_rejected_total", "books_invoices_issued_total", "books_ledger_anomalies"},
 	}
 }

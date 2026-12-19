@@ -33,7 +33,7 @@ type service struct {
 
 func newService(d *module.Deps) *service {
 	return &service{
-		d: d, sign: newSigner(d.Config.LinkSecret),
+		d: d, sign: newSigner(d.Config.LinkSecret, d.Config.LinkSecretPrevious...),
 		played:   d.Metrics.Counter(ModuleID, "games_played_total", "Games played by kind and outcome", "kind", "outcome"),
 		issued:   d.Metrics.Counter(ModuleID, "vouchers_issued_total", "Vouchers issued by type", "type"),
 		redeemed: d.Metrics.Counter(ModuleID, "vouchers_redeemed_total", "Voucher redemptions by result", "result"),
@@ -758,7 +758,8 @@ func (s *service) IssueLink(ctx context.Context, tenantID, campaignID uuid.UUID,
 				return err
 			} else if ok {
 				tok := s.sign.Token(l.ID, tenantID, l.ExpiresAt)
-				if tokenMatches(tok, l.TokenHash) {
+				// the token issued, or the same link re-derived after an OWLETLY_LINK_SECRET rotation (BUG-1001)
+				if tokenMatches(tok, l.TokenHash) || s.sign.Derives(tok, l.ID, tenantID, l.ExpiresAt) {
 					out = IssuedLink{ID: l.ID, CampaignID: campaignID, ContactID: l.ContactID, URL: s.linkURL(cfg, tok), Token: tok,
 						ExpiresAt: l.ExpiresAt, Reused: true}
 					return nil

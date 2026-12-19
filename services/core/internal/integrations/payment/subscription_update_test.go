@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -61,6 +62,70 @@ func TestStripeUpdateSubscriptionRequestShape(t *testing.T) {
 	if _, err := p.UpdateSubscription(context.Background(), SubscriptionUpdateRequest{ID: "sub_1", IdempotencyKey: key(5),
 		Price: Price{Name: "x", Amount: money.New(1, "AUD"), Interval: "month"}, Proration: "sometimes"}); apperr.From(err).Kind != apperr.KindInvalid {
 		t.Fatalf("bad proration: %v", err)
+	}
+}
+
+// BUG-0994: the simulator's proration invoice for an upgrade in place is an invoice of the NEW price, like Stripe's
+// (whose update sets the price and owletly_plan in the same call, so the invoice's subscription and its
+// subscription_details.metadata name the new plan): it was built from the subscription before the change, so billing
+// mirrored a move from growth to modules as a growth invoice. It still comes before subscription.updated.
+func TestSimulatorProrationInvoiceNamesTheNewPrice(t *testing.T) {
+	ctx := context.Background()
+	s, h, clk := newSim(t, NameStripe)
+	cust, err := s.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: key(t, PurposeCustomer, "tenant-a", 1, ""), TenantID: tenantA,
+		Reference: "tenant-a", Name: "Dhaka Threads", Email: "owner@shop.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gst, err := s.EnsureTaxRate(ctx, TaxRateRequest{IdempotencyKey: key(t, PurposeTaxRate, "gst", 1, ""), TenantID: tenantA,
+		Key: "AU_GST:GST10:1000:exclusive", DisplayName: "GST", RateBps: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 1, ""),
+		TenantID: tenantA, Owner: OwnerBilling, Reference: "sub-1", CustomerID: cust.ID, TaxRateIDs: []string{gst.ID},
+		Metadata:   map[string]string{"owletly_plan": "growth"}, // as billing's checkout sets it
+		Price:      Price{Code: "growth", Name: "Owletly suite: Growth", Amount: money.New(5900, "AUD"), Interval: IntervalMonth},
+		SuccessURL: "https://console.test/billing?ok=1", CancelURL: "https://console.test/billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Complete(ctx, tokenOf(t, a), OutcomeApprove); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Retrieve(ctx, a.ID)
+	sub, err := s.RetrieveSubscription(ctx, got.SubscriptionID)
+	if err != nil || sub.Price == nil || sub.Price.Code != "growth" || sub.Metadata["owletly_plan"] != "growth" {
+		t.Fatalf("subscription %+v %v", sub, err)
+	}
+	// halfway through the period, the ladder plan moves to dearer modules at once
+	clk.Advance(sub.CurrentPeriodEnd.Sub(*sub.CurrentPeriodStart) / 2)
+	events := len(h.got)
+	up, err := s.UpdateSubscription(ctx, SubscriptionUpdateRequest{ID: sub.ID, Proration: ProrationAlwaysInvoice, TaxRateIDs: []string{gst.ID},
+		IdempotencyKey: key(t, PurposeSubscription, sub.ID, 1, "modules"), Metadata: map[string]string{"owletly_modules": "base,shield,connect"},
+		Price: Price{Code: "modules", Name: "Owletly modules: base, shield, connect", Amount: money.New(11300, "AUD"), Interval: IntervalMonth}})
+	if err != nil || up.Price == nil || up.Price.Code != "modules" {
+		t.Fatalf("update %+v %v", up, err)
+	}
+	if ts := strings.Join(h.types()[events:], ","); ts != EventInvoicePaid+","+EventSubscriptionUpdated {
+		t.Fatalf("events %s", ts)
+	}
+	inv, upd := h.got[events], h.got[events+1]
+	total, rem := sub.CurrentPeriodEnd.Sub(*sub.CurrentPeriodStart), sub.CurrentPeriodEnd.Sub(clk.Now())
+	charge := ((11300-5900)*int64(rem/time.Second) + int64(total/time.Second)/2) / int64(total/time.Second)
+	gross, tax := simInvoiceTax(money.New(charge, "AUD"), []TaxRate{{ID: gst.ID, RateBps: 1000}})
+	if inv.Subscription == nil || inv.Subscription.Price == nil || inv.Subscription.Price.Code != "modules" ||
+		inv.Subscription.Price.Amount.Minor != 11300 || inv.Metadata["owletly_plan"] != "modules" ||
+		inv.Metadata["owletly_modules"] != "base,shield,connect" || inv.Subscription.Metadata["owletly_plan"] != "modules" {
+		t.Fatalf("the proration invoice names the old plan: subscription %+v metadata %v", inv.Subscription, inv.Metadata)
+	}
+	if inv.InvoiceID == "" || inv.Status != "paid" || inv.Amount == nil || inv.Amount.Minor != gross.Minor || charge <= 0 ||
+		inv.InvoiceTax == nil || inv.InvoiceTax.TaxMinor != tax.TaxMinor || inv.PeriodEnd == nil || !inv.PeriodEnd.Equal(*sub.CurrentPeriodEnd) ||
+		inv.Reference != "sub-1" || inv.SubscriptionID != sub.ID {
+		t.Fatalf("proration invoice %+v (charge %d, gross %d)", inv, charge, gross.Minor)
+	}
+	if upd.Subscription == nil || upd.Subscription.Price == nil || upd.Subscription.Price.Code != "modules" || upd.Amount.Minor != 11300 {
+		t.Fatalf("subscription.updated %+v", upd)
 	}
 }
 

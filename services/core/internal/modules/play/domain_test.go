@@ -525,6 +525,30 @@ func TestOptDistinguishesAbsentNullAndValue(t *testing.T) {
 
 // ---- tokens ----------------------------------------------------------------------------------------
 
+// BUG-1001: a game link issued before OWLETLY_LINK_SECRET was rotated verifies while the old secret is listed in
+// OWLETLY_LINK_SECRET_PREVIOUS (and only then); new links are signed with the new secret; Derives recognises the
+// link re-derived under any listed secret for the same id, tenant and expiry.
+func TestLinkTokensVerifyWithPreviousSecret(t *testing.T) {
+	const oldSecret, newSecret = "a-secret-of-sufficient-length-0000000", "a-new-secret-after-the-rotation-00000"
+	link, tenant := ids.New(), ids.New()
+	exp := t0.Add(72 * time.Hour).Truncate(time.Second)
+	old := newSigner(oldSecret).Token(link, tenant, exp)
+	rotated := newSigner(newSecret, oldSecret)
+	if p, err := rotated.Verify(old, t0); err != nil || p.LinkID != link || p.TenantID != tenant {
+		t.Fatalf("an old link after the rotation: %+v %v", p, err)
+	}
+	cur := rotated.Token(link, tenant, exp)
+	if cur != newSigner(newSecret).Token(link, tenant, exp) {
+		t.Fatal("new links must be signed with the current secret")
+	}
+	if _, err := newSigner(newSecret).Verify(old, t0); !errors.Is(err, errBadToken) {
+		t.Fatalf("the old secret dropped: %v", err)
+	}
+	if !rotated.Derives(old, link, tenant, exp) || !rotated.Derives(cur, link, tenant, exp) || rotated.Derives(cur, link, ids.New(), exp) {
+		t.Fatal("Derives must accept the link under each listed secret, for its own tenant only")
+	}
+}
+
 func TestLinkTokens(t *testing.T) {
 	s := newSigner("a-secret-of-sufficient-length-0000000")
 	link, tenant := ids.New(), ids.New()

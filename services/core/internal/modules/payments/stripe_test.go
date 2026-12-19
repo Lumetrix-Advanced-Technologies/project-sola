@@ -43,10 +43,43 @@ type fakeStripe struct {
 	charges  map[string]map[string]any // by PaymentIntent id
 	seq      int
 	now      func() time.Time
+
+	// modes: the key mode (test | live) of each account created through POST /v1/accounts, which exists only there;
+	// an account without one (OAuth-linked) exists in both. A request with the other mode's key gets otherMode:
+	// 404 resource_missing (0), or 403 account_invalid (BUG-1005).
+	modes     map[string]string
+	otherMode int
 }
 
 func newFakeStripe(now func() time.Time) *fakeStripe {
-	return &fakeStripe{accounts: map[string]map[string]any{}, sessions: map[string]map[string]any{}, charges: map[string]map[string]any{}, now: now}
+	return &fakeStripe{accounts: map[string]map[string]any{}, sessions: map[string]map[string]any{}, charges: map[string]map[string]any{}, now: now,
+		modes: map[string]string{}}
+}
+
+// keyMode is the Stripe mode of a request's secret key.
+func keyMode(r *http.Request) string {
+	if strings.HasPrefix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "sk_live_") {
+		return "live"
+	}
+	return "test"
+}
+
+// unknownInMode answers a request for an account the key's mode does not know (true when it answered).
+func (f *fakeStripe) unknownInMode(w http.ResponseWriter, r *http.Request, id string) bool {
+	if m, ok := f.modes[id]; !ok || m == keyMode(r) {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if f.otherMode == http.StatusForbidden {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "account_invalid",
+			"message": "The provided key does not have access to account '" + id + "' (or that account does not exist)."}})
+		return true
+	}
+	w.WriteHeader(http.StatusNotFound)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "resource_missing",
+		"message": "No such account: '" + id + "'"}})
+	return true
 }
 
 func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -85,6 +118,7 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.accounts[id] = map[string]any{"id": id, "object": "account", "type": typ, "controller": ctl, "country": form.Get("country"), "email": form.Get("email"),
 			"default_currency": "aud", "charges_enabled": false, "payouts_enabled": false, "details_submitted": false,
 			"requirements": map[string]any{"currently_due": []string{"external_account"}}}
+		f.modes[id] = keyMode(r)
 		reply(200, f.accounts[id])
 	case r.Method == http.MethodPost && p == "/oauth/token": // Connect OAuth: link an existing account (C-15)
 		user, _, _ := r.BasicAuth()
@@ -106,8 +140,14 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(400, map[string]any{"error": "invalid_grant", "error_description": "this authorization code has already been used"})
 		}
 	case r.Method == http.MethodPost && p == "/v1/account_links":
+		if f.unknownInMode(w, r, form.Get("account")) {
+			return
+		}
 		reply(200, map[string]any{"object": "account_link", "url": "https://connect.stripe.test/setup/" + form.Get("account"), "expires_at": now + 300})
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/v1/accounts/"):
+		if f.unknownInMode(w, r, strings.TrimPrefix(p, "/v1/accounts/")) {
+			return
+		}
 		a, ok := f.accounts[strings.TrimPrefix(p, "/v1/accounts/")]
 		if !ok {
 			reply(404, map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "resource_missing", "message": "no such account"}})

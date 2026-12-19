@@ -360,7 +360,8 @@ func (s *service) verifyInvoicePayment(ctx context.Context, tenantID, invoiceID 
 		if err != nil {
 			return "", err
 		}
-		captured, cerr := p.Capture(ctx, payment.CaptureRequest{ID: a.ID, IdempotencyKey: key})
+		// ConfirmOnly: the payer's approval executes the payment and never takes a hold (billing only sells; BUG-0501)
+		captured, cerr := p.Capture(ctx, payment.CaptureRequest{ID: a.ID, IdempotencyKey: key, ConfirmOnly: true})
 		switch {
 		case cerr == nil:
 			a = captured

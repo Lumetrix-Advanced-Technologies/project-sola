@@ -312,11 +312,11 @@ describe('owletly.com/pricing (v2: products, tiers, Pay as you go, token packs)'
     const cardsOf = (name: string) => blocks.find((b) => b.rules.some((r) => r.selectors.includes(`.table-wrap .${name}`)))!
     // N-01 (repair): each table turns into cards below the width where it fits beside the page's gutters (.wrap: 16 px a
     // side, 32 px from 40rem). Least widths laid out as a table, measured in Chromium (BDT, USD, AUD): the actions table
-    // is wider than its 40rem because its names do not wrap: 664 px in Noto Sans, 703 px in DejaVu Sans, the widest
-    // system font measured, for "Confirmation call" with its badge. The 44rem first chosen left 705-729 px scrolling.
-    // The packs table is its 28rem (its cells need under 400 px). A longer name, or a wider min-width, means measuring
-    // again (demo:smoke checks the widths either side of each switch in a browser).
-    const least = { actions: 703, packs: 448 }
+    // is its 40rem, 642 px in Noto Sans and in DejaVu Sans, the widest system font measured, since the "Coming soon"
+    // badge sits under the name (BUG-0984; beside it, "Confirmation call Coming soon" held it at 664 px and 703 px; the
+    // 44rem first chosen left 705-729 px scrolling). The packs table is its 28rem (its cells need under 400 px). A longer
+    // name, or a wider min-width, means measuring again (demo:smoke checks the widths either side of each switch).
+    const least = { actions: 642, packs: 448 }
     const measuredName = 'Confirmation call Coming soon'
     const gutters = (px: number) => (px >= 40 * 16 ? 64 : 32)
     for (const name of ['actions', 'packs'] as const) {
@@ -344,6 +344,26 @@ describe('owletly.com/pricing (v2: products, tiers, Pay as you go, token packs)'
     const names = [...actionsTable.matchAll(/<th scope="row">([\s\S]*?)<\/th>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, '').trim())
     expect(names).toContain(measuredName)
     for (const n of names) expect(n.length, `${n}: longer than the name the table was measured with`).toBeLessThanOrEqual(measuredName.length)
+  })
+
+  // BUG-0984: from 801 px up the badge beside "Confirmation call" held a 262 px nowrap name column and squeezed "What
+  // counts" into rows up to 365 px tall (437 px in DejaVu Sans); under the name, the column is the longest name's width
+  it('the Coming soon badge sits under the action name in the table, beside it on a card', () => {
+    const siteCss = readFileSync(new URL('../site.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const media = [...siteCss.matchAll(/@media[^{]*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)]
+    const outside = media.reduce((css, m) => css.replace(m[0], ''), siteCss)
+    const ruleIn = (css: string, selector: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((r) => r[1]!.split(',').map((x) => x.trim()).includes(selector))?.[2] ?? ''
+    const desktop = ruleIn(outside, '.actions tbody th .soon')
+    expect(desktop).toMatch(/display:\s*block/)
+    expect(desktop).toMatch(/width:\s*max-content/)
+    // the name itself still does not wrap, so the column is as wide as the longest name, never name + badge
+    expect(ruleIn(outside, '.actions tbody th')).toMatch(/white-space:\s*nowrap/)
+    // the badge is not made a block anywhere else (.soon-list keeps it inline)
+    expect(ruleIn(outside, '.soon')).toMatch(/display:\s*inline-flex/)
+    const cards = media.find((m) => m[0].startsWith('@media (max-width: 50rem)'))!
+    expect(ruleIn(cards[1]!, '.actions tbody th .soon')).toMatch(/display:\s*inline-flex/)
+    const actionsTable = /<table class="actions">[\s\S]*?<\/table>/.exec(doc)![0]
+    expect(actionsTable).toMatch(/<th scope="row">Confirmation call <span class="soon">Coming soon<\/span><\/th>/)
   })
 
   it('equivalents are the founder’s words in taka and a plain AI-chat count elsewhere', () => {

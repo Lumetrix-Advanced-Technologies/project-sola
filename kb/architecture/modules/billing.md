@@ -133,6 +133,14 @@ and degrades health instead of charging a wrong price.
   way keeps status `trialing` but its banner is `cancel_scheduled` ("Your <plan> trial ends on <date> and will not
   continue; the workspace then moves to the free plan"), never `trial` / `trial_ending` / "Choose a plan", and the
   `trial_ending` reminder says the same (BUG-0495, 2026-12-13).
+* The `trial_ending` reminder notice ("Your trial ends soon … Choose a plan") is **dismissed by billing** in the
+  transition that makes it outdated (`txn.save` → `trialNoticeOutdated`): the trial is bought (a paid plan on a wallet,
+  or a card subscription adopted, which keeps the rest of the trial), it ends, an operator moves its end date
+  (`billing.extend_trial`; the sweep then sends the reminder of the new date), or the owner withdraws the cancellation
+  the reminder confirmed ("will not continue"; the billing page's banner still shows the trial's end; scheduling a
+  cancellation keeps the reminder). Before, only the owner could dismiss it,
+  so it still asked them to choose the plan they had bought (BUG-0989, 2026-12-19). `?all=true` still lists it, with
+  `dismissed_at`.
 * A late sweep takes every overdue step at once; every step is idempotent (state checks under `FOR UPDATE`,
   dunning records unique per `(tenant, dedupe_key)`).
 
@@ -203,6 +211,9 @@ platform-tier modules (identity, ops, billing) are never touched.
   refused (422 `tax_profile_required` with `missing`) when the regime requires buyer details on that invoice (BD above Tk 25,000;
   AU at A$1,000 or more; a business export needs its tax id); a consumer abroad is refused (422 `tax_review_required`) until ops
   runs `billing.review_tax_profile`. Renewals are always issued; a missing detail becomes a warning on the invoice.
+  In Bangladesh the view's withholding note ("… you pay invoices net of VAT by bKash or Nagad …") names only the wallets
+  that can take a payment now, the same list as the subscription view's `collection_notice` (an ops kill flag
+  `billing.provider.bkash` / `.nagad` removes one; BUG-0993, 2026-12-19).
 * **VAT withheld at source** (BD VDS, C-BD-3): a declared withholding entity's invoice is issued in full with
   `vds_withheld_minor` = its VAT and `vds_status pending`; the pay link charges `amount_due_minor` (= total − withheld) and the
   payment check compares the captured amount with it. The invoice is **paid** when the net arrives — no dunning on the VAT part —
@@ -239,7 +250,9 @@ CSV with `?format=csv`) reads every tenant's invoices and credit notes in one pl
 * **Period** (BUG-0548, 2026-12-12): months are counted in each holder's time zone (patiHash: Asia/Dhaka; Lumetrix:
   Australia/Sydney), so a period given as **calendar dates** (`FromDate` / `ToDate`, `to` exclusive; ops: `from` / `to` as
   `YYYY-MM-DD`, and the default current month) is those days **in each holder's zone** too: each holder's figures start and
-  end at its own midnight, every month row falls inside the period, and `billing.close_month` freezes each holder's own month
+  end at its own midnight, every invoiced, collected, refunded or voided figure falls in a month inside the period (an
+  outstanding balance stays under its invoice's month of issue, which can be earlier: an October invoice still unpaid at the
+  end of December is a `2026-10` row of a December report, BUG-0992), and `billing.close_month` freezes each holder's own month
   (it used to bound both holders by Lumetrix's Australian month while the rows were labelled in Dhaka time). The report echoes
   `from_date` / `to_date`; `from` / `to` then carry the dates at 00:00 UTC. A period given as **instants** (RFC 3339 on either
   side) is the same for every holder, so a row near its edges can name a neighbouring month (the report's notes say so). A single
@@ -283,8 +296,13 @@ CSV with `?format=csv`) reads every tenant's invoices and credit notes in one pl
 * **Reconciliation** (`reconciliation {balanced, checked, mismatches}`) re-checks every level figure by figure: detail rows → account,
   accounts → holder, holders → currency, converted accounts → holders → total (MRR too). `balanced: false` is a defect to report.
 * `TaxSummary` (ops: `/tax-summary`) is the filing-support view: holder entity × regime country × regime × code × rate × currency × month —
-  taxable value and output tax of invoices issued, tax on invoices paid, VAT withheld, certificates pending, credit notes, net tax,
-  `verified_by_adviser`; legacy invoices are counted apart.
+  taxable value and output tax of invoices issued, tax on invoices paid, VAT withheld, certificates pending, credit notes, voids, net tax
+  (output tax − credit-note tax − voided tax), `verified_by_adviser`; legacy invoices are counted apart. Voids follow the revenue
+  report's rule (P2-08, D-1442; BUG-0990, 2026-12-18): an invoice voided in a later month, or after the period ends, stays in its
+  issue period's invoice basis and is reversed where the void falls (`voids`, `voided_taxable_minor`, `voided_tax_minor`: a decreasing
+  adjustment), so a filed Mushak-9.1 / BAS support sheet never changes after filing and both reports agree month by month; one voided
+  in its own month (inside the period) counts in neither. Before, a later void took the invoice out of its issue month and no month
+  showed the reversal.
 
 ### 3.8 bKash collection rules (research)
 
@@ -346,8 +364,8 @@ B keeps tax, issuer and revenue-holder attribution correct by construction and i
 another entity's invoice. Its open questions are counsel's (Lumetrix's Bangladeshi exposure, legal Q14 and decision report P1-16; the
 Bangladesh Bank card limits for a business paying a foreign SaaS), which is why live use is gated (below).
 
-**What the merchant sees** (API; in the console: Plan & billing → "Pay by card", `CardPaySection` in
-`apps/console/src/modules/billing/components/CardContingency.tsx`, card prices on Choose a plan, `pages/Plans.tsx`): `GET /v1/billing/subscription` → `card_contingency` (present
+**What the merchant sees** (API; in the console: Plan & billing → "Pay by card", "Paid by card" once the subscription is on the card rail; `CardPaySection` in
+`apps/console/src/modules/billing/components/CardContingency.tsx`, whose doc comments quote that rendered label, checked by `components/screenLabels.scan.test.ts` (BUG-1056); card prices on Choose a plan, `pages/Plans.tsx`): `GET /v1/billing/subscription` → `card_contingency` (present
 only while the card is offered to this Bangladeshi workspace, or while it is on the card rail): `offered`, `active`, `provider: stripe`,
 `currency`, `issuer`, `holder`, `ready`, `mode`, `reason` (`credentials_missing` | `contingency_off` | `counsel_not_cleared`) and a
 `notice` (English and Bangla: renews automatically on the card in USD, invoices issued by the card rail's public issuer, Lumetrix · Owletly
@@ -368,7 +386,7 @@ pilot before charging) takes the workspace's own rail.
    contingency is for: merchants who cannot pay by wallet). The tax decision must pass first (below). A Stripe customer on the **team's**
    account (no `Stripe-Account` header: Owletly sells its own subscription; customer metadata `owletly_contingency=bd_card`, `owletly_country=BD`),
    then a Checkout Session in subscription mode with `billing_address_collection=required` (country evidence), the export tax rate, and
-   subscription metadata `owletly_plan`, `owletly_ref`, `owletly_contingency`, `owletly_country`. Trial: a Owletly trial keeps its remaining days; a
+   subscription metadata `owletly_plan`, `owletly_ref`, `owletly_contingency`, `owletly_country`. Trial: an Owletly trial keeps its remaining days; a
    paid-up bKash / Nagad period runs out first (the card starts billing at its end); otherwise (free plan, cancelled, an open or overdue
    BDT renewal invoice) the card is charged at once. Audited (`billing.card_contingency.checkout`, with the counsel state). The
    workspace stays on its own rail until Stripe confirms.
@@ -597,7 +615,16 @@ once, a failing counter), `modules/all/usage_integration_test.go` (the real coun
   own payment id (`provider_payment_id`, migration `0032_refund_payment_id.sql`: bKash refunds by its paymentID, while
   `payment_ref` — the deduplication key — is its trxID; refunding by the trxID always failed); **Nagad has no
   refund API** → `manual_required`; above `refunds.max_auto_minor` per currency (Tk 50,000, US$500, A$750) or with flag
-  `billing.auto_refund` off → `manual_required`. A refunded duplicate card payment also gets a credit note on its mirrored
+  `billing.auto_refund` off → `manual_required`; a bKash refund whose answer was lost after it reached bKash (a timeout,
+  a dropped connection or a 5xx; bKash takes no idempotency key, so it is never sent again) → `manual_required`, whose
+  failure says to look in the bKash panel first (BUG-1002). A refund is claimed before its provider call
+  (`payment_refunds.sending_since`, migration `0075_refund_sending.sql`): while a call is under way (5 minutes) a second
+  caller — the job's retry, an operator's `retry` — gets 409 `refund_in_flight` (the job tries again after 5 minutes);
+  a claim left by a call that ended without its outcome recorded (the process killed, a failed write) sends the refund
+  again to Stripe or the simulator, which honour the idempotency key, and turns a bKash refund `manual_required` with
+  the same "look in the bKash panel" failure. An operator's `retry` sets the refund pending under its lock, so a refund
+  the job settled meanwhile is refused (409 `refund_settled`) instead of being sent again
+  [`TestRefundJobNeverSendsOneRefundTwice`]. A refunded duplicate card payment also gets a credit note on its mirrored
   invoice (it was revenue); a capture on a closed invoice never was.
 * Operators: `billing.list_refunds {status?}` and `billing.resolve_refund {refund_id, resolution: retry | refunded
   (reference) | credit (written_request_ref)}` — **a credit instead of a refund needs the merchant's written request**
@@ -836,8 +863,12 @@ share; the bucket closes (`refunded`) when no token is left.
   Friday and Saturday, so **Sunday to Thursday**; every other country Saturday and Sunday, **Monday to Friday**) and not one of
   its public holidays (`refunds.public_holidays`, an operator-kept calendar per country, `YYYY-MM-DD`; empty by default, so only
   weekends are skipped until an operator fills it). The request is in time until the **end of the third business day** (local
-  midnight after it, exclusive); else 422 `refund_window_passed` (meta `deadline`). Example: paid Thursday in Dhaka → Sunday,
-  Monday, Tuesday → in time until Tuesday 23:59:59 Dhaka; paid Friday → the same.
+  midnight after it, exclusive); else 422 `refund_window_passed` (meta `deadline` and, since 2026-12-19, `business_days`;
+  its message and the `GET /v1/billing/tokens` note say "1 business day" for a one-day window, `businessDaysText`,
+  BUG-0983). Example: paid Thursday in Dhaka → Sunday,
+  Monday, Tuesday → in time until Tuesday 23:59:59 Dhaka; paid Friday → the same. The console's refusal names the
+  catalogue's window from the refusal's `business_days`, else the view's `pack_refund_business_days` ("The 5 business
+  days to ask …"), never a number written into the code (BUG-1055, 2026-12-18; `packRefundWindowPassedText`).
 * *Effect*, in one transaction: the pack's tokens leave the balance at once (a `refund` row reversing all its deferred revenue;
   the bucket closes `refunded`), and Owletly records the refund it owes (`billing.payment_refunds`, reason **`pack_unused`**,
   the invoice's full amount, the paying provider and payment). Job `billing.refund` executes it on the provider: bKash and
@@ -967,7 +998,7 @@ not both (422 `tiers_and_modules`).
 | `subscription_items` (0006, 2026-12-07) | the modules of a modular subscription: code, status (`active`, `removing` + `remove_at`, `scheduled`), list price per interval when added, currency, source (checkout, upgrade, migration, operator, provider); `UNIQUE (tenant_id, code)`; tenant table, forced RLS. **0073 (2026-12-11):** `quantity` (1..1000, default 1) of an add-on bought in a number; items also carry bought product tiers (code `tier_<tier>`, §3.14.11) |
 | `subscriptions` (0006) | `opted_out text[]` (free modules switched off), `pilot_until`, `checkout_session_id`, `checkout_url`, `checkout_expires_at`, `checkout_amount_minor` (the open checkout reused, BUG-0571) |
 | `invoices.kind` (0006) | + `upgrade` (prorated charge of added modules) |
-| `payment_refunds` (0006) | money owed back (§3.12): reason, provider, payment reference (unique per tenant and provider), amount, status (pending, refunded, manual_required, credit_requested, failed), provider refund id, written request reference; tenant table, forced RLS. **0032 (2026-12-08):** `provider_payment_id` — the provider's id of the payment to refund when it differs from the reference (bKash paymentID vs trxID); NULL = refund by `payment_ref`. **0073 (2026-12-11):** reason `pack_unused` (an untouched token pack refunded on request, §3.14.5) |
+| `payment_refunds` (0006) | money owed back (§3.12): reason, provider, payment reference (unique per tenant and provider), amount, status (pending, refunded, manual_required, credit_requested, failed), provider refund id, written request reference; tenant table, forced RLS. **0032 (2026-12-08):** `provider_payment_id` — the provider's id of the payment to refund when it differs from the reference (bKash paymentID vs trxID); NULL = refund by `payment_ref`. **0073 (2026-12-11):** reason `pack_unused` (an untouched token pack refunded on request, §3.14.5). **0075 (2026-12-18, BUG-1002):** `sending_since` — the claim of a provider call under way or ended without its outcome recorded (§3.12) |
 | `fx_proposals` (0006) | month-end rates proposed for review (§3.13): month, pair, rate, as_of, source and source detail, status, reviewer; platform-level, no tenant data, no RLS |
 | `revenue_months` (0006) | closed months: reporting currency, totals per holder and account, rates used, who closed it; platform aggregates, no RLS |
 | `workspace_tiers` (0072, 2026-12-11) | the v2 tier a workspace holds of each product (one per product): tier, kind, quantity, source (default, migration, operator, purchase, pilot, alpha), the plan's token period; tenant table, forced RLS (§3.14.2) |
@@ -1070,15 +1101,22 @@ server).
   names nothing), then the `subscription_details.metadata` it carries, then the workspace's plan. The metadata an
   invoice carries is as stale as the subscription's after a portal switch, and the switch's proration invoice can
   arrive before `customer.subscription.updated`, so neither the metadata nor the workspace's plan alone would do
-  (BUG-0474 review, 2026-12-13).
+  (BUG-0474 review, 2026-12-13). The simulator's proration invoice for an in-place upgrade (a ladder plan moving to
+  modules, an added module) carries the subscription as updated, like Stripe's, so it is mirrored under the new plan
+  (BUG-0994: it carried the subscription from before the change, and a move from Growth to modules became a Growth
+  invoice) [`TestLadderPlanToModulesProrationInvoiceIsModules`].
 * **Renewals waiting for 3-D Secure (§6.2.1)**: `invoice.payment_action_required` is handled since 2026-12-03.
 * **Modules** (0.3): bought by checkout and changed **in place** with `payment.SubscriptionUpdater` (§3.11.3); a second
   checkout of the same selection reuses the open session and a duplicate subscription is cancelled and refunded (§3.12).
 * **Change plan** (ladder plans): a workspace with a Stripe subscription gets a
   new checkout for the new plan whose trial runs to the end of the paid period; when the new subscription is
   verified it becomes current and the old one is cancelled (immediately, no refund — the old period was paid in
-  full). Requested from the payments owner: `UpdateSubscription` (price change with `proration_behavior`), after
-  which Stripe prorates as ADR-0021 intends. **Resume** clears `cancel_at_period_end` at Stripe in place since 2026-12-12
+  full). This is deliberate, like the bKash rail's next-cycle policy (§3.2 "Plan changes"): the payment port does update
+  a subscription in place (`payment.SubscriptionUpdater.UpdateSubscription` with `proration_behavior`, since 0.3), but
+  billing uses it only for modules and product tiers (§3.11.3, §3.14.11) and for a ladder plan's move to modules, which
+  Stripe prorates at once. The ladder is legacy (§3.11.5); a prorated in-place change from one ladder plan to another
+  would be a new product choice for the founders (D-1060's "upgrades like Claude's" is built for modules and tiers),
+  not a gap in the port (BUG-1000). **Resume** clears `cancel_at_period_end` at Stripe in place since 2026-12-12
   (`payment.SubscriptionResumer`, BUG-0440) and mirrors the answer at once. Cancel and resume keys carry the subscription
   row's version (`…:<sub_id>:<version>:cancel|resume`), so a cancellation after a resume is a new request: Stripe replays a
   reused key's stored response for 24 h without applying it, so with the old fixed key such a cancellation never took
@@ -1170,11 +1208,11 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
 | Action | Notes |
 |---|---|
 | `billing.set_plan {plan_code, reason?}` | comp / migration: the plan starts now without payment. 409 while unpaid or for a Stripe-managed subscription (change it in Stripe, then sync). |
-| `billing.extend_trial {days}` | only a Owletly trial (not a Stripe one) |
+| `billing.extend_trial {days}` | only an Owletly trial (not a Stripe one) |
 | `billing.mark_invoice_paid {invoice_id, reference, account?}` | **dangerous**; manual reconciliation (`payment_ref = manual:<reference>`), applied like a payment; `account` = the settlement account the money was checked in (Bangladesh: bkash or nagad; default the invoice's) |
 | `billing.void_invoice {invoice_id, reason}` | **dangerous**; voiding the unpaid renewal forgives it: dunning ends, a billing suspension is lifted |
 | `billing.run_dunning {as_of?, tenant_id?}` | global; runs the sweep now and returns a report; `tenant_id` restricts it to one workspace (always pass it with a dev `as_of` on a shared stack: without it every workspace is renewed, dunned and suspended as of that time); `as_of` refused in production |
-| `billing.sync_from_stripe` | pull + mirror the Stripe subscription. The latest checkout's remembered session is pulled first (BUG-0572: every webhook lost, return link never opened): a subscription it created that is not the stored one goes through the same adoption rules as its webhook — a first card checkout, a Bangladesh card contingency checkout, a new card plan after a cancelled one, a plan change through a new checkout (the replaced subscription is cancelled) — outcome `active` (or `duplicate`); an unpaid, expired or no-longer-adoptable checkout, or one whose subscription is already the stored one, leaves the stored subscription mirrored (`mirrored`, `unchanged`); with nothing stored: `pending` (not paid yet), `failed`, `ignored`, else `nothing_to_sync` |
+| `billing.sync_from_stripe` | pull + mirror the Stripe subscription. The latest checkout's remembered session is pulled first (BUG-0572: every webhook lost, return link never opened): a subscription it created that is not the stored one goes through the same adoption rules as its webhook — a first card checkout, a Bangladesh card contingency checkout, a new card plan after a cancelled one, a plan change through a new checkout (the replaced subscription is cancelled) — outcome `active` (or `duplicate`); an unpaid, expired or no-longer-adoptable checkout, or one whose subscription is already the stored one, leaves the stored subscription mirrored (`mirrored`, `unchanged`); with nothing stored: `pending` (not paid yet), `failed`, `ignored`, else `nothing_to_sync`. The subscription summary (`contracts.SubscriptionSummary`, `GET /ops/v1/tenants/{tid}/billing`) carries `checkout_pending` while such a checkout is remembered and no card subscription was adopted from it, so the ops tenant panel offers **Sync from Stripe** for a Bangladeshi workspace still on its wallet rail, not only on the card rail (BUG-0991, 2026-12-19) |
 | `billing.reactivate_tenant {days?, reason?}` | lifts a billing suspension without payment: status `grace` with `grace_until = now + days` (default grace_days) |
 | `billing.set_fx_rate {from_currency, to_currency, rate, as_of, source, note?}` | global; records / corrects a dated FX rate (audited with before / after) |
 | `billing.list_fx_rates {currency?, limit?}` | global; the FX table, newest first |

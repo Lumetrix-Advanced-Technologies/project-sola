@@ -111,6 +111,52 @@ describe('ops → Pricing, module prices (v1)', () => {
     expect(sent.modules.find((m) => m.code === 'shield')?.prices?.AUD).toBe(4_500)
   })
 
+  // BUG-0985: the approved branch still said owletly.com/pricing shows the v1 prices as final, and the page header that
+  // every catalogue is engineering's proposal, although the site has shown plans and tokens (v2.2, approved) since N-06
+  it('an approved v1 catalogue says the console quotes it and the public page shows plans and tokens, not these', async () => {
+    const approved = { ...CATALOG, status: 'approved', approved_by: 'Founders (A, B)', approved_on: '2026-12-07' }
+    const core = fakeCore([opsMe(ALL), billingSettings(approved), noAudit])
+    renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
+    expect(await screen.findByText('Approved by the founders')).toBeInTheDocument()
+    expect(screen.getByText(/The founders approved these v1 prices: the console quotes them without the “proposed” mark\. owletly\.com\/pricing shows plans and tokens, not these\./)).toBeInTheDocument()
+    expect(screen.queryByText(/shows them as final/)).toBeNull()
+    expect(screen.queryByText(/Engineering’s prices stay a proposal/)).toBeNull()
+    expect(screen.getByText(/each catalogue says whether it is approved/)).toBeInTheDocument()
+  })
+
+  // BUG-0985 (review): the v1 save dialog, opened by the status card, still said the public page shows the saved prices at
+  // its next build, and that marking them a proposal makes it show them as proposed and stop being indexed
+  it('the v1 save, approval and proposal dialogs never say the public page shows, marks or indexes these prices', async () => {
+    const user = userEvent.setup()
+    const stale = /next build|indexed|public pricing page/
+    const expectNoPublicClaim = (dlg: HTMLElement) => {
+      expect(within(dlg).getByText(/owletly\.com\/pricing shows plans and tokens, not these/)).toBeInTheDocument()
+      expect(dlg.textContent).not.toMatch(stale)
+    }
+    const approved = { ...CATALOG, status: 'approved', approved_by: 'Founders (A, B)', approved_on: '2026-12-07' }
+    renderOps(<PricingPage />, { core: fakeCore([opsMe(ALL), billingSettings(approved), noAudit]), path: '/pricing?tab=modules' })
+    await user.click(await screen.findByRole('button', { name: 'Mark as a proposal…' }))
+    const proposal = await screen.findByRole('dialog', { name: 'Mark the catalogue as a proposal again?' })
+    expectNoPublicClaim(proposal)
+    expect(within(proposal).getByText(/The console marks these v1 prices as subject to change again/)).toBeInTheDocument()
+    cleanup()
+
+    renderOps(<PricingPage />, { core: fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit]), path: '/pricing?tab=modules' })
+    await user.click(await screen.findByRole('button', { name: 'Record the founders’ approval…' }))
+    const approval = await screen.findByRole('dialog', { name: 'Record the founders’ approval' })
+    expectNoPublicClaim(approval)
+    expect(within(approval).getByText(/apply to new module selections and to renewals of workspaces that pay per module/)).toBeInTheDocument()
+    cleanup()
+
+    renderOps(<PricingPage />, { core: fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit]), path: '/pricing?tab=modules' })
+    const input = await screen.findByLabelText('owlKEEPER Checkout in BDT a month')
+    await waitFor(() => expect(input).toBeEnabled())
+    await user.clear(input)
+    await user.type(input, '1190')
+    await user.click(screen.getByRole('button', { name: 'Save prices…' }))
+    expectNoPublicClaim(await screen.findByRole('dialog', { name: 'Save the new prices?' }))
+  })
+
   it('records the founders’ approval: who and when are required', async () => {
     const user = userEvent.setup()
     const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])

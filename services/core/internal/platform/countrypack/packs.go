@@ -7,7 +7,7 @@ import (
 )
 
 // version is bumped whenever pack data changes (ops shows it next to each pack).
-const version = "2026.12.7.1"
+const version = "2026.12.18.1"
 
 // packs holds the dedicated country packs, keyed by ISO 3166-1 alpha-2 code.
 var packs = map[string]Pack{
@@ -45,6 +45,10 @@ var packs = map[string]Pack{
 		// the Bangladesh rail: the subscription MOVES to the card rail (issuer and holder Lumetrix, USD) — see billing's
 		// contingency.go.
 		BillingProvidersGated: []string{ProviderStripe},
+		// Checkout asks for one of the 64 districts and a Bangladeshi mobile; delivery is priced by the inside / outside
+		// Dhaka courier zones (unchanged by BUG-0490).
+		AddressModel:  AddressBDDistrict,
+		DeliveryModel: DeliveryBDZones,
 	},
 }
 
@@ -67,6 +71,10 @@ var intl = Pack{
 	BillingCurrency:       "USD",
 	BillingProviders:      []string{ProviderStripe},
 	BillingProvidersGated: []string{},
+	// International checkout (founders' default of 2026-12-18, BUG-0490): an international address validated per
+	// country where the platform knows the rules, and the merchant's own shipping instead of Bangladesh's courier zones.
+	AddressModel:  AddressInternational,
+	DeliveryModel: DeliveryMerchantShipping,
 }
 
 // countryDefaults are a country's usual currency, time zone and locale under INTL. Countries not listed get the

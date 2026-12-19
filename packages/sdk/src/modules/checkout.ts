@@ -86,7 +86,8 @@ export type CustomerStage =
  * (`price_changed` carries `unit_price_minor` and `product_id`; `insufficient_stock`, `product_unavailable`,
  * `variant_required`, `qty_edit_disabled`, `vouchers_disabled`, the voucher codes below, `order_phone_missing` …). 400 `validation_failed`
  * carries per-field `errors[]` (name, phone, address.line1, address.district, address.area, payment_method,
- * lines[i].qty …). 429 `rate_limited`: too many attempts on this link.
+ * lines[i].qty …; outside Bangladesh also address.country `not_shipped`, address.city, address.region `unknown_region`,
+ * address.post_code `invalid_postcode`, delivery_method `not_available`). 429 `rate_limited`: too many attempts on this link.
  */
 export type CheckoutProblemCode =
   | 'link_not_found'
@@ -109,6 +110,12 @@ export type CheckoutProblemCode =
   | 'order_not_draft'
   | 'order_phone_missing'
   | 'rate_limited'
+  // the shop's details and policies (BUG-0600): a policy not published, a template with blanks left, a text not reviewed,
+  // and a consent to policy versions the shop no longer publishes (409; `policies` = the versions published now)
+  | 'policy_not_found'
+  | 'template_blanks_left'
+  | 'review_required'
+  | 'policies_changed'
   | (string & {})
 
 // ── shared bits ──────────────────────────────────────────────────────────────────────────────
@@ -163,12 +170,61 @@ export interface PublicMerchant {
   show_powered_by?: boolean
 }
 
+/** A policy a shop publishes on its pages (BUG-0600), in footer order. */
+export type PolicyKind = 'terms' | 'refund' | 'privacy' | 'delivery'
+export const POLICY_KINDS: readonly PolicyKind[] = ['terms', 'refund', 'privacy', 'delivery']
+
+/** The business identity number the shop shows (shield's `merchant_identity_type` / `_number`, DCOG ৩.১.১২). */
+export interface PublicIdentity {
+  type: string
+  label: string
+  label_bn: string
+  number: string
+}
+
+export interface PublicPolicyRef {
+  kind: PolicyKind
+  version: number
+  published_at: Timestamp
+}
+
+/** A policy as the shopper agreed to it (a consent names the versions the page showed). */
+export interface PolicyVersion {
+  kind: PolicyKind
+  version: number
+}
+
+/**
+ * The shop's own content for a shopper page's footer (BUG-0600; SSLCommerz's website review): who the seller is and
+ * the policies it published. `consent_policies` are the published policies the shopper agrees to before paying online
+ * (the unchecked box; send `accept_terms: true`); empty = no box.
+ */
+export interface PublicSite {
+  legal_name?: string
+  address?: string
+  phone?: string
+  email?: string
+  identity?: PublicIdentity
+  policies: PublicPolicyRef[]
+  consent_policies: PolicyKind[]
+}
+
+/** A policy's text as the shopper reads it (`GET …/links/{token}/policies/{kind}`). Plain text with blank-line paragraphs. */
+export interface PublicPolicy {
+  kind: PolicyKind
+  version: number
+  body: string
+  published_at: Timestamp
+}
+
 export interface PublicVariant {
   product_id: ID
   sku: string
   name: string
   attributes?: Record<string, string>
   available: boolean
+  /** Sold ahead of stock (see `PublicPayment.online_blocked_for_pre_order`). From 2026-12-18 (BUG-1012). */
+  pre_order?: boolean
 }
 
 /** One cart line with its live quote (seasonal, event and off-season pricing already applied). */
@@ -220,12 +276,70 @@ export interface PublicTotals {
   discount_minor: number
 }
 
-/** Delivery charge per zone for this cart (the page re-quotes with `quote` once a district is picked). */
+/** Delivery charge per zone for this cart (the page re-quotes with `quote` once a district is picked). Bangladesh only. */
 export interface PublicDelivery {
   currency: string
   inside_dhaka_minor: number
   outside_dhaka_minor: number
 }
+
+/** A state / region of a country with a closed list (Australia: `NSW` "New South Wales"). */
+export interface AddressRegion {
+  code: string
+  name: string
+}
+
+/** The address rules of one country the shop ships to (international address; BUG-0490). */
+export interface CountryRules {
+  /** ISO 3166-1 alpha-2. The page names it with `Intl.DisplayNames`. */
+  country: string
+  /** The platform knows this country's rules (Australia); otherwise free-text region and an optional postcode. */
+  known: boolean
+  city_label: string
+  region_label: string
+  /** A closed list: the region field is a picker sending the `code`. */
+  regions?: AddressRegion[]
+  region_required: boolean
+  postcode_label: string
+  /** An anchored regular expression the page may apply ("^[0-9]{4}$"); the server checks it again. */
+  postcode_pattern?: string
+  postcode_required: boolean
+  postcode_example?: string
+  calling_code?: string
+  phone_example?: string
+}
+
+/**
+ * How the page asks for the address (added 2026-12-18, BUG-0490). `bd_district`: Bangladesh — `districts` /
+ * `divisions`, a Bangladeshi mobile required. `international` (every other country): country, line1, line2, city,
+ * region, post_code, validated per `countries` (the workspace's country first); the phone is optional. Older servers
+ * omit it (= `bd_district`).
+ */
+export interface PublicAddressForm {
+  model: 'bd_district' | 'international'
+  /** The default country of the address. */
+  country: string
+  phone_required: boolean
+  countries?: CountryRules[]
+}
+
+/**
+ * The merchant's own shipping on an international page (BUG-0490), instead of `delivery`'s Dhaka zones: what this cart
+ * costs to ship (a flat rate per order, 0 once `free_over_minor` is reached), and pickup (free) when offered.
+ */
+export interface PublicShipping {
+  currency: string
+  ship_minor: number
+  /** 0 = no free-shipping threshold. */
+  free_over_minor: number
+  pickup: boolean
+  pickup_instructions?: string
+  /** A draft-order link keeps the method staff chose; absent = the customer chooses. */
+  method?: DeliveryMethod
+}
+
+/** How the order reaches the customer: shipped, or collected (`pickup`, outside Bangladesh when the shop offers it). */
+export type DeliveryMethod = 'ship' | 'pickup'
 
 /**
  * A non-fatal problem while pricing the page (`quote_error`): the page renders but cannot be submitted as is.
@@ -262,6 +376,13 @@ export interface PaymentOption {
 export interface PublicPayment {
   default: PaymentChoice
   options: PaymentOption[]
+  /**
+   * The `online` options are not for a cart with a pre-order line (a line's or the chosen variant's `pre_order`): the
+   * country allows only a small advance for goods not ready to ship (Bangladesh, DCOG 2021 ৩.২.১০), so such a cart is
+   * paid on delivery and a submit with an online choice answers 422 `prepayment_not_for_pre_order`. From 2026-12-18
+   * (BUG-1012).
+   */
+  online_blocked_for_pre_order?: boolean
 }
 
 /** The online prepayment of a pay-first order (no card data, no PII). */
@@ -286,7 +407,8 @@ export interface PublicPrefill {
   phone_masked?: string
   /** true: a phone is on file and the customer may leave the field blank to keep it. */
   has_phone: boolean
-  address?: { line1_hint?: string; area?: string; district?: string; division?: string }
+  /** Masked: never the street. An international address gives its city, region and country instead of a district. */
+  address?: { line1_hint?: string; area?: string; district?: string; division?: string; city?: string; region?: string; country?: string }
   /** true: an address is on file and the customer may leave the address blank to keep it. */
   has_address: boolean
 }
@@ -383,6 +505,11 @@ export interface PublicStatus {
   totals: PublicOrderTotals
   lines: PublicOrderLine[]
   delivery_district?: string
+  /** Outside Bangladesh (or a pickup order): how the order reaches the customer and where it ships (no street). */
+  delivery_method?: DeliveryMethod
+  delivery_city?: string
+  delivery_region?: string
+  delivery_country?: string
   tracking?: Tracking
   /** Pay-first orders: the online payment. */
   payment?: PublicOnlinePayment
@@ -392,8 +519,9 @@ export interface PublicStatus {
 
 /**
  * GET /public/v1/checkout/links/{token}. Which blocks are present depends on the link:
- *  - an orderable link (`checkout`, `live_checkout`): merchant, lines, totals, delivery, districts, divisions,
- *    payment, prefill, rules (and `quote_error` when sales could not price it). A draft-order link (`kind:
+ *  - an orderable link (`checkout`, `live_checkout`): merchant, lines, totals, address_form, then delivery,
+ *    districts and divisions (Bangladesh) or shipping (elsewhere), payment, prefill, rules (and `quote_error` when
+ *    sales could not price it). A draft-order link (`kind:
  *    'order'`) has no `payment`: the order keeps the payment method staff agreed, and a `payment_method` sent
  *    on quote or submit is ignored;
  *  - a used link: `submitted` (+ `status`);
@@ -403,12 +531,16 @@ export interface PublicStatus {
 export interface PublicLink {
   link: PublicLinkMeta
   merchant: PublicMerchant
+  /** The shop's details and published policies (every link purpose); absent when the shop gave none (BUG-0600). */
+  site?: PublicSite
   lines?: PublicLine[]
   totals?: PublicTotals
   delivery?: PublicDelivery
   quote_error?: PublicProblem
   districts?: District[]
   divisions?: Division[]
+  address_form?: PublicAddressForm
+  shipping?: PublicShipping
   payment?: PublicPayment
   prefill?: PublicPrefill
   rules?: PublicRules
@@ -418,14 +550,21 @@ export interface PublicLink {
 }
 
 export interface SubmitAddress {
-  /** House, road, village / locality (at least 5 characters). */
+  /** House, road, village / locality (at least 5 characters); outside Bangladesh the street address (at least 3). */
   line1: string
-  /** Area / thana: mandatory when `rules.require_address_area`. */
+  /** Area / thana: mandatory when `rules.require_address_area` (Bangladesh). */
   area?: string
   upazila?: string
-  /** A District `name` (English) or `id`; anything else is a field error. */
+  /** Bangladesh: a District `name` (English) or `id`; anything else is a field error. Not used elsewhere. */
   district: string
   post_code?: string
+  /** International address (`address_form.model: 'international'`): apartment / unit, city, state / region, country. */
+  line2?: string
+  city?: string
+  /** A region `code` (or name) when the country has a list (Australia: `NSW`); free text otherwise. */
+  region?: string
+  /** ISO 3166-1 alpha-2; default `address_form.country`. Must be one of `address_form.countries`. */
+  country?: string
 }
 
 export interface RequestLine {
@@ -451,6 +590,18 @@ export interface SubmitRequest {
   /** Only when `rules.vouchers_enabled`. */
   voucher_code?: string
   note?: string
+  /** Outside Bangladesh: `pickup` when `shipping.pickup` (no address needed); default `ship`. */
+  delivery_method?: DeliveryMethod
+  /**
+   * The shopper ticked the (unchecked) box agreeing to `site.consent_policies`. Required to pay online while the shop
+   * publishes any of them (400 `validation_failed`, field `accept_terms`); recorded with the order (BUG-0600).
+   */
+  accept_terms?: boolean
+  /**
+   * With `accept_terms`: the versions of those policies the page showed (`site.policies`). Paying online they must be
+   * the ones published now, else 409 `policies_changed` (show the page's policies again and ask again).
+   */
+  accepted_policies?: PolicyVersion[]
 }
 
 export interface SubmitResult {
@@ -469,7 +620,10 @@ export interface SubmitResult {
   payment?: PublicOnlinePayment
 }
 
-/** POST …/quote takes the submit-shaped body; only lines, address.district, payment_method and voucher_code are read. */
+/**
+ * POST …/quote takes the submit-shaped body; only lines, address.district (Bangladesh), delivery_method (elsewhere),
+ * payment_method and voucher_code are read.
+ */
 export type QuoteRequest = SubmitRequest
 
 export interface PublicQuote {
@@ -483,6 +637,8 @@ export interface PublicQuote {
   district?: string
   voucher_applied: boolean
   payment_method: PaymentChoice
+  /** Outside Bangladesh: what the quote priced (delivery is then known without an address). */
+  delivery_method?: DeliveryMethod
 }
 
 // ── tenant: the merchant console ─────────────────────────────────────────────────────────────
@@ -552,8 +708,25 @@ export interface CheckoutSubmission {
   submitted_at: Timestamp
 }
 
+/** A shopper's consent to the shop's policies before paying online: the versions agreed to (BUG-0600). */
+export interface CheckoutConsent {
+  id: ID
+  link_id: ID
+  submission_id?: ID
+  order_id?: ID
+  /** `checkout_submit` (with the order) or `advance_pay` (the advance-fee page, before shield's pay). */
+  context: 'checkout_submit' | 'advance_pay'
+  payment_method?: string
+  policies: PolicyVersion[]
+  ip?: string
+  user_agent?: string
+  created_at: Timestamp
+}
+
 export interface CheckoutLinkDetail extends CheckoutLink {
   submissions: CheckoutSubmission[]
+  /** Newest first. Absent from servers before 2026-12-19. */
+  consents?: CheckoutConsent[]
 }
 
 export interface CreateLinkInput {
@@ -603,7 +776,7 @@ export interface Funnel {
 }
 
 export interface FunnelRow extends Funnel {
-  /** A purpose, a channel, or a Dhaka date (YYYY-MM-DD) depending on the breakdown. */
+  /** A purpose, a channel, or a day of `timezone` (YYYY-MM-DD) depending on the breakdown. */
   key: string
 }
 
@@ -618,15 +791,17 @@ export interface FunnelRates {
 }
 
 export interface CheckoutStats {
-  /** Dhaka dates, inclusive. */
+  /** Dates of `timezone`, inclusive. */
   from: string
   to: string
+  /** IANA zone the days are counted in: the workspace's (Asia/Dhaka in Bangladesh; BUG-1043). */
+  timezone?: string
   days: number
   funnel: Funnel
   rates: FunnelRates
   by_purpose: FunnelRow[]
   by_channel: FunnelRow[]
-  /** One row per Dhaka day of the window, zero rows included. */
+  /** One row per day of the window (`timezone`), zero rows included. */
   daily: FunnelRow[]
   submissions: { accepted: number; rejected: number; reject_codes: Record<string, number> }
   /** Median minutes from link creation to submission (null when none). */
@@ -673,6 +848,74 @@ export interface CheckoutSettings {
   legacy_wallet_methods: boolean
   /** Minutes added to the payment attempt's lifetime for the pay-first stock hold. */
   online_hold_grace_minutes: number
+}
+
+// ── the shop's details and policies on its pages (BUG-0600) ──
+
+/** The seller as the shop's pages present it ('' = not given). */
+export interface ShopDetails {
+  legal_name: string
+  address: string
+  phone: string
+  email: string
+  updated_by?: string
+  updated_at?: Timestamp
+}
+
+export type ShopDetailsInput = Pick<ShopDetails, 'legal_name' | 'address' | 'phone' | 'email'>
+
+/** One published version of a policy. */
+export interface ShopPolicy {
+  kind: PolicyKind
+  version: number
+  body: string
+  source: 'own' | 'template'
+  published_by?: string
+  published_at: Timestamp
+}
+
+export type ShopChecklistKey = 'legal_name' | 'address' | 'phone' | 'email' | 'identity_number' | `policy.${PolicyKind}`
+
+export interface ShopChecklistItem {
+  key: ShopChecklistKey
+  done: boolean
+  /** Where it is set: checkout (these endpoints) or shield (`merchant_identity_type` / `_number`, PUT /v1/shield/settings). */
+  module: 'checkout' | 'shield'
+}
+
+/** GET /v1/checkout/shop (and the answer of every change to it). */
+export interface ShopView {
+  /** The trading name the pages show (`merchant_name`, else the workspace's name). */
+  seller_name: string
+  details: ShopDetails
+  identity: { type: string; number: string }
+  /** The published one of each kind. */
+  policies: ShopPolicy[]
+  checklist: ShopChecklistItem[]
+  complete: boolean
+  /** Bangladesh: the card contingency's SSLCommerz card is offered at checkout only while `complete`. */
+  card_needs_complete: boolean
+  /** The workspace's country pack (absent from servers before 2026-12-19). */
+  country?: string
+  /**
+   * Its sellers must show a business registration number (Bangladesh), so the checklist has `identity_number`.
+   * Elsewhere the number is not asked for. Absent from servers before 2026-12-19 (then treat it as true).
+   */
+  identity_required?: boolean
+}
+
+export interface PublishPolicyInput {
+  body: string
+  /** `template` when it started from GET …/shop/templates. Default `own`. */
+  source?: 'own' | 'template'
+  /** The merchant confirms it read the text and that it is the shop's policy (required: 422 `review_required`). */
+  reviewed: boolean
+}
+
+/** Plain starting texts filled with the shop's details; every `[[blank]]` must be filled before publishing (422 `template_blanks_left`). */
+export interface PolicyTemplates {
+  lang: 'en' | 'bn'
+  templates: Array<{ kind: PolicyKind; body: string; blanks: number }>
 }
 
 /** What the console needs to build its "new link" form. */
@@ -732,6 +975,23 @@ export const checkout = {
   chooseCOD: (c: OwletlyClient, token: string, opts?: PublicOpts) =>
     c.post<PublicStatus>(`${PUB}/orders/${enc(token)}/cod`, undefined, { ...opts, auth: false }),
 
+  /** One of the shop's published policies (`site.policies`) for whoever holds the link. 404 `policy_not_found`. */
+  policy: (c: OwletlyClient, token: string, kind: PolicyKind, opts?: PublicOpts) =>
+    c.get<PublicPolicy>(`${PUB}/links/${enc(token)}/policies/${enc(kind)}`, { ...opts, auth: false }),
+
+  /**
+   * The advance-fee page: record the shopper's consent to `site.consent_policies` (the versions the page shows,
+   * `accepted`) before calling shield's pay, which refuses without it (422 `consent_required`). A checkout records it
+   * with the order instead (`accept_terms` on submit). 409 `policies_changed` when the shop published other versions
+   * since; 422 `link_purpose_mismatch` on another link.
+   */
+  consent: (c: OwletlyClient, token: string, accepted: PolicyVersion[], opts?: PublicOpts) =>
+    c.post<{ recorded: boolean; policies: PolicyVersion[]; consented_at?: Timestamp }>(
+      `${PUB}/links/${enc(token)}/consent`,
+      { accept_terms: true, accepted_policies: accepted },
+      { ...opts, auth: false },
+    ),
+
   // ── tenant (the merchant console) ──
 
   /** Newest first. Needs `checkout.read`. */
@@ -745,7 +1005,7 @@ export const checkout = {
   revokeLink: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<CheckoutLink>(`${API}/links/${enc(id)}/revoke`, reason ? { reason } : undefined, opts),
   /**
-   * The conversion funnel over the last `days` Dhaka days (default 30, max 366). Sandbox (test) links from
+   * The conversion funnel over the last `days` days of the workspace's zone (`timezone`) (default 30, max 366). Sandbox (test) links from
    * closer's "Try the agent" are excluded unless `includeSandbox`.
    */
   stats: (c: OwletlyClient, days?: number, opts?: Opts & { includeSandbox?: boolean }) => {
@@ -763,6 +1023,18 @@ export const checkout = {
    */
   updateSettings: (c: OwletlyClient, input: MerchantCheckoutSettings, opts?: Opts) =>
     c.put<{ settings: CheckoutSettings }>(`${API}/settings`, input, opts),
+
+  /** The shop's details, published policies and setup checklist (`checkout.read`). */
+  shop: (c: OwletlyClient, opts?: Opts) => c.get<ShopView>(`${API}/shop`, opts),
+  /** Plain policy templates filled with the shop's details (`checkout.read`). */
+  shopTemplates: (c: OwletlyClient, lang: 'en' | 'bn', opts?: Opts) => c.get<PolicyTemplates>(`${API}/shop/templates`, { ...opts, query: { lang } }),
+  /** Replace the shop's legal name, address, phone and e-mail (`checkout.settings.manage`; '' clears a field). */
+  updateShopDetails: (c: OwletlyClient, input: ShopDetailsInput, opts?: Opts) => c.put<ShopView>(`${API}/shop/details`, input, opts),
+  /** Publish a new version of a policy (`checkout.settings.manage`). The same text again publishes nothing new. */
+  publishPolicy: (c: OwletlyClient, kind: PolicyKind, input: PublishPolicyInput, opts?: Opts) =>
+    c.put<ShopView>(`${API}/shop/policies/${enc(kind)}`, input, opts),
+  /** Take a policy off the shop's pages (earlier versions stay as the record of what shoppers agreed to). */
+  withdrawPolicy: (c: OwletlyClient, kind: PolicyKind, opts?: Opts) => c.delete<ShopView>(`${API}/shop/policies/${enc(kind)}`, opts),
 }
 
 export type CheckoutApi = typeof checkout
@@ -789,6 +1061,10 @@ export const checkoutKeys = {
   link: (id: ID) => ['checkout', 'link', id] as const,
   stats: (days?: number) => ['checkout', 'stats', days ?? 30] as const,
   meta: () => ['checkout', 'meta'] as const,
+  shop: () => ['checkout', 'shop'] as const,
+  shopTemplates: (lang: 'en' | 'bn') => ['checkout', 'shop', 'templates', lang] as const,
+  /** A published policy's text on a shopper page. */
+  policy: (token: string, kind: PolicyKind) => ['checkout', 'public', 'policy', token, kind] as const,
   /** Public page state is per token and never shared across customers. */
   page: (token: string) => ['checkout', 'public', 'link', token] as const,
   status: (token: string) => ['checkout', 'public', 'status', token] as const,

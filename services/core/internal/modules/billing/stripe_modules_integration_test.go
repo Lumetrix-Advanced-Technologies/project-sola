@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -181,6 +182,67 @@ func TestModulesOnTheCardRail(t *testing.T) {
 	stripe.FailWith("subscription_update", nil)
 	if _, ok := h.items(au)["pulse"]; ok {
 		t.Fatal("a declined upgrade added the module")
+	}
+}
+
+// BUG-0994: a card workspace on a ladder plan (growth) moving to dearer modules is changed in place and charged the
+// difference at once; that proration invoice charges the modules, so it is mirrored as a modules invoice and its
+// billing.invoice.issued and .paid name plan modules (like Stripe's, whose update sets the price and owletly_plan in
+// the same call). The simulator built it from the subscription before the change, so it was mirrored as Growth.
+func TestLadderPlanToModulesProrationInvoiceIsModules(t *testing.T) {
+	h := newHarness(t)
+	au := h.tenant("AU", "AUD")
+	// a cancelled workspace (no trial left) pays at once
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
+		t.Fatal(err)
+	}
+	co := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"}))
+	h.complete(payment.NameStripe, co.NextAction.URL, payment.OutcomeApprove)
+	sub := h.sub(au)
+	if sub.PlanCode != "growth" || sub.ProviderSubscriptionID == "" || sub.Status != StatusActive {
+		t.Fatalf("growth on the card rail %+v", sub)
+	}
+	growth, _ := h.cfg().plan("growth")
+	seen := map[uuid.UUID]bool{}
+	for _, inv := range h.invoices(au) {
+		seen[inv.ID] = true
+	}
+	h.env.Clock.Advance(10 * 24 * time.Hour) // part of the period is left to prorate
+	res := testkit.JSON[ModulesResult](t, h.do("POST", "/v1/billing/subscription/modules", h.token(au), map[string]any{"modules": []string{"shield", "connect"}}))
+	if res.Change.Kind != ChangeUpgrade || res.Quote.PriceMinor <= sub.AmountMinor || res.Change.ProratedMinor <= 0 {
+		t.Fatalf("growth to modules %+v (growth %d)", res.Change, sub.AmountMinor)
+	}
+	if n := len(h.sim(payment.NameStripe).Subscriptions()); n != 1 {
+		t.Fatalf("the move created a second subscription (%d)", n)
+	}
+	if s := h.sub(au); s.PlanCode != PlanModules || s.ProviderSubscriptionID != sub.ProviderSubscriptionID {
+		t.Fatalf("after the move %+v", s)
+	}
+	var prorated []Invoice
+	for _, inv := range h.invoices(au) {
+		if !seen[inv.ID] {
+			prorated = append(prorated, inv)
+		}
+	}
+	if len(prorated) != 1 {
+		t.Fatalf("%d new invoices: %+v", len(prorated), prorated)
+	}
+	inv := prorated[0]
+	if inv.PlanCode != PlanModules || inv.Kind != KindProvider || inv.Status != InvoicePaid || len(inv.Lines) != 1 ||
+		strings.HasPrefix(inv.Lines[0].Description, growth.Name) {
+		t.Fatalf("the proration invoice is not a modules invoice: plan %q, lines %+v", inv.PlanCode, inv.Lines)
+	}
+	for _, typ := range []string{EventInvoiceIssued, EventInvoicePaid} {
+		var got []map[string]any
+		for _, p := range h.eventPayloads(au, typ) {
+			if p["invoice_id"] == inv.ID.String() {
+				got = append(got, p)
+			}
+		}
+		if len(got) != 1 || got[0]["plan"] != PlanModules || got[0]["kind"] != KindProvider {
+			t.Fatalf("%s of the proration invoice: %v", typ, got)
+		}
+		noPII(t, typ, got[0])
 	}
 }
 

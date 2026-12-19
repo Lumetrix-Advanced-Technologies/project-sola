@@ -32,7 +32,10 @@ import { LearningCard } from '../modules/edu/components/LearningCard'
 import { hasPermission } from '../modules/pulse/lib/permissions'
 import { InlineBar } from '../modules/pulse/components/charts'
 import { ALERT_KIND, bpPct, change, channelLabel, count, ratio } from '../modules/pulse/lib/labels'
-import { addDays, dhakaToday, shortDay } from '../modules/pulse/lib/range'
+import { addDays, shortDay } from '../modules/pulse/lib/range'
+import { validZone, zonePlace, zoneToday } from '../lib/zone'
+import { OtherCurrencies } from '../modules/sales/components/OtherCurrencies'
+import { channelsInAnyCurrency, ordersInAnyCurrency, valueByCurrency, type CurrencyAmount } from '../modules/sales/lib/stats'
 
 /**
  * The merchant's morning briefing: what needs a person today (ranked, each with a deep link), how the week went in
@@ -61,23 +64,13 @@ interface WorkspaceClock {
   bnDate?: string
 }
 
-function validZone(tz: string | undefined): string {
-  if (!tz) return DHAKA_TZ
-  try {
-    new Intl.DateTimeFormat('en-GB', { timeZone: tz })
-    return tz
-  } catch {
-    return DHAKA_TZ
-  }
-}
-
 function workspaceClock(tenant: Pick<Tenant, 'timezone' | 'locale' | 'pack'> | null | undefined, now: Date): WorkspaceClock {
   const timeZone = validZone(tenant?.timezone)
   const bengali = Boolean(tenant) && (tenant?.pack?.code === 'BD' || /^bn\b/i.test(tenant?.locale ?? ''))
   return {
     known: Boolean(tenant),
     timeZone,
-    place: (timeZone.split('/').pop() ?? timeZone).replace(/_/g, ' '),
+    place: zonePlace(timeZone),
     hour: Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(now)),
     longDate: new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(now),
     bnDate: bengali ? new Intl.DateTimeFormat('bn-BD', { day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(now) : undefined,
@@ -85,13 +78,34 @@ function workspaceClock(tenant: Pick<Tenant, 'timezone' | 'locale' | 'pack'> | n
 }
 
 /**
- * The footer's account of the figures, which must stay true (BUG-0465). Pulse and sales count days by Asia/Dhaka on the
- * server whatever the workspace's zone, so a workspace elsewhere is told that rather than shown its own zone: between
- * 00:00 and 05:00 in Sydney, "today" is still the Dhaka day before. Money is named in the currencies the figures came
- * in (each API says which), the workspace's until they load.
+ * The footer's account of the figures, which must stay true (BUG-0465). Sales and pulse count days in the zone their
+ * answers name (the workspace's: BUG-1025 for sales, BUG-1043 for pulse); a server from before names none and counts
+ * Dhaka days, and a workspace elsewhere is then told which figures follow Dhaka days rather than shown its own zone
+ * for all (between 00:00 and 05:00 in Sydney, such a "today" is still the Dhaka day before). A zone not known yet
+ * (the figures have not loaded) is taken to be the workspace's. `profit` says whether pulse's figures are on the
+ * page. Money is named in the currencies the figures came in (each API says which), the workspace's until they load.
  */
-function figuresNote(timeZone: string, figureCurrencies: readonly (string | undefined)[], workspaceCurrency: string): string {
-  const days = timeZone === DHAKA_TZ ? 'Figures in Dhaka time' : 'Figures count days in Dhaka time (UTC+6)'
+function figuresNote(
+  clock: Pick<WorkspaceClock, 'timeZone' | 'place'>,
+  salesZone: string | undefined,
+  pulseZone: string | undefined,
+  profit: boolean,
+  figureCurrencies: readonly (string | undefined)[],
+  workspaceCurrency: string,
+): string {
+  const own = (z: string | undefined) => !z || z === clock.timeZone
+  const salesOwn = own(salesZone)
+  const profitOwn = !profit || own(pulseZone)
+  const days =
+    clock.timeZone === DHAKA_TZ
+      ? 'Figures in Dhaka time'
+      : salesOwn && profitOwn
+        ? `Figures in ${clock.place} time`
+        : salesOwn
+          ? `Sales figures in ${clock.place} time, profit figures count days in Dhaka time (UTC+6)`
+          : profitOwn && profit
+            ? `Profit figures in ${clock.place} time, sales figures count days in Dhaka time (UTC+6)`
+            : 'Figures count days in Dhaka time (UTC+6)'
   const shown = [...new Set(figureCurrencies.filter((c): c is string => Boolean(c)))]
   return `${days}; money in ${(shown.length ? shown : [workspaceCurrency]).join(' and ')}.`
 }
@@ -294,9 +308,9 @@ export function HomePage() {
   const tenant = me.data?.tenant
   const clock = workspaceClock(tenant, now)
   const hour = clock.hour
-  // the day the week's range ends on, as the server counts days: pulse and sales still bucket by Asia/Dhaka days (the
-  // footer says so to a workspace in another zone)
-  const today = dhakaToday(now)
+  // the workspace's today, the day pulse's week ends on: pulse counts the workspace's days (BUG-1043), as sales does
+  // (BUG-1025); each names its zone and the footer says so when one does not
+  const today = zoneToday(clock.timeZone, now)
   const week = { from: addDays(today, -6), to: today }
   const first = (me.data?.user.name ?? session?.claims.name ?? '').split(' ')[0]
 
@@ -378,7 +392,22 @@ export function HomePage() {
         <span>
           {tenant?.name ?? 'Your workspace'}
           {me.data?.roles.length ? `, signed in as ${me.data.roles.join(', ')}` : ''}.
-          {tenant ? ` ${figuresNote(clock.timeZone, [salesQ.data?.currency, pulseQ.data?.currency], tenant.currency)}` : ''}
+          {tenant
+            ? ` ${figuresNote(
+                clock,
+                salesQ.data ? salesQ.data.timezone || DHAKA_TZ : undefined,
+                pulseQ.data ? pulseQ.data.range.timezone || DHAKA_TZ : undefined,
+                can('pulse'),
+                // the Order risk card's savings are money too (BUG-1048): named when the card shows them; so are the
+                // sales orders in other currencies the cards show (BUG-1025)
+                [
+                  ...salesCurrenciesShown(salesQ.data, weekView(pulseQ, can('pulse'), can('sales'))),
+                  pulseQ.data?.currency,
+                  can('shield') && shieldQ.data && shieldShowsSavings(shieldQ.data) ? shieldQ.data.currency : undefined,
+                ],
+                tenant.currency,
+              )}`
+            : ''}
         </span>
         <button
           type="button"
@@ -529,11 +558,40 @@ function AttentionList({
 
 type Q<T> = { data?: T; isPending: boolean; isError: boolean; error: ProblemError | null; refetch: () => unknown }
 
+/** What the week card shows: nothing, a skeleton, pulse's profit (with sales' channel mix) or the sales view. */
+type WeekView = 'none' | 'loading' | 'profit' | 'sales'
+
+function weekView(pulseQ: Q<PulseOverview>, canPulse: boolean, canSales: boolean): WeekView {
+  if (!canPulse && !canSales) return 'none'
+  if (canPulse && pulseQ.isPending) return 'loading'
+  if (canPulse && pulseQ.data?.totals.profit) return 'profit'
+  return 'sales'
+}
+
+/** The rows of the week's channel mix (sales, last 7 days, every currency). */
+function channelMixRows(s: SalesStats) {
+  return channelsInAnyCurrency(s.last_7_days, s.currency).slice(0, 5)
+}
+
+/**
+ * The currencies of the sales money on the page, for the footer: the workspace's, and each other currency an order
+ * the cards show was placed in (Orders today, the channel mix or the sales view of the week; BUG-1025).
+ */
+function salesCurrenciesShown(s: SalesStats | undefined, week: WeekView): string[] {
+  if (!s) return []
+  const shown = [s.currency]
+  if (ordersInAnyCurrency(s.today) > 0) shown.push(...valueByCurrency(s.today, s.currency).map((a) => a.currency))
+  if (week === 'profit') shown.push(...channelMixRows(s).flatMap((r) => r.value.map((a) => a.currency)))
+  if (week === 'sales') shown.push(...(s.last_7_days.other_currencies ?? []).map((o) => o.currency))
+  return shown
+}
+
 function WeekInMoney({ pulseQ, salesQ, canPulse, canSales }: { pulseQ: Q<PulseOverview>; salesQ: Q<SalesStats>; canPulse: boolean; canSales: boolean }) {
   const d = pulseQ.data
   const p = d?.totals.profit
-  if (!canPulse && !canSales) return null
-  if (canPulse && pulseQ.isPending) {
+  const view = weekView(pulseQ, canPulse, canSales)
+  if (view === 'none') return null
+  if (view === 'loading') {
     return (
       <section className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-5" aria-busy="true" aria-label="Loading the week's money">
         <Skeleton className="h-4 w-40" />
@@ -542,7 +600,7 @@ function WeekInMoney({ pulseQ, salesQ, canPulse, canSales }: { pulseQ: Q<PulseOv
       </section>
     )
   }
-  if (canPulse && d && p) {
+  if (view === 'profit' && d && p) {
     const pp = d.previous_totals.profit
     const delta = pp ? change(p.net_profit_minor, pp.net_profit_minor) : undefined
     const series = d.series.map((x) => x.profit?.net_profit_minor ?? 0)
@@ -602,12 +660,20 @@ function WeekInMoney({ pulseQ, salesQ, canPulse, canSales }: { pulseQ: Q<PulseOv
       {salesQ.isPending ? (
         <Skeleton className="h-24" />
       ) : w ? (
-        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line">
-          <MoneyFact label="Placed value" value={money(w.gmv_minor, salesQ.data!.currency)} note={`${count(w.orders)} orders`} />
-          <MoneyFact label="Delivered value" value={money(w.delivered_gmv_minor, salesQ.data!.currency)} note={`${count(w.delivered)} parcels`} />
-          <MoneyFact label="Average order" value={money(w.aov_minor, salesQ.data!.currency)} />
-          <MoneyFact label="Delivery rate" value={w.delivery_rate === null ? '—' : formatPercent(w.delivery_rate, 0)} note="of finished parcels" />
-        </dl>
+        <>
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line">
+            <MoneyFact label="Placed value" value={money(w.gmv_minor, salesQ.data!.currency)} note={`${count(w.orders)} orders`} />
+            <MoneyFact label="Delivered value" value={money(w.delivered_gmv_minor, salesQ.data!.currency)} note={`${count(w.delivered)} parcels`} />
+            <MoneyFact label="Average order" value={money(w.aov_minor, salesQ.data!.currency)} />
+            <MoneyFact label="Delivery rate" value={w.delivery_rate === null ? '—' : formatPercent(w.delivery_rate, 0)} note="of finished parcels" />
+          </dl>
+          {/* the figures above are the workspace currency's; orders in another are named, never added in (BUG-1025) */}
+          {w.other_currencies?.length ? (
+            <p className="text-xs text-fg-subtle">
+              <OtherCurrencies rows={w.other_currencies} currency={salesQ.data!.currency} />
+            </p>
+          ) : null}
+        </>
       ) : (
         <p className="text-sm text-fg-muted">Sales figures did not load.</p>
       )}
@@ -615,9 +681,17 @@ function WeekInMoney({ pulseQ, salesQ, canPulse, canSales }: { pulseQ: Q<PulseOv
   )
 }
 
-/** Where the week's orders were placed (sales, last 7 days). */
+/** Amounts in different currencies, side by side and never added: "A$120 and US$35". */
+function amounts(value: readonly CurrencyAmount[]): string {
+  return value.map((a) => money(a.minor, a.currency)).join(' and ')
+}
+
+/**
+ * Where the week's orders were placed (sales, last 7 days): every currency's orders, counted together per channel,
+ * their value per currency (BUG-1025: a USD marketplace channel in an AUD shop vanished from the mix).
+ */
 function ChannelMix({ stats }: { stats: SalesStats | undefined }) {
-  const rows = [...(stats?.last_7_days.by_channel ?? [])].sort((a, b) => b.orders - a.orders).slice(0, 5)
+  const rows = stats ? channelMixRows(stats) : []
   if (!stats || rows.length === 0) return null
   const max = Math.max(1, ...rows.map((r) => r.orders))
   return (
@@ -629,7 +703,7 @@ function ChannelMix({ stats }: { stats: SalesStats | undefined }) {
             <span className="truncate text-fg-muted">{channelLabel(r.channel)}</span>
             <InlineBar value={r.orders} max={max} color={mark('pulse')} label={`${r.orders} orders`} />
             <span className="text-right tabular-nums text-fg-muted">
-              <span className="font-medium text-fg">{r.orders}</span> orders, {money(r.gmv_minor, stats.currency)}
+              <span className="font-medium text-fg">{r.orders}</span> orders, {amounts(r.value)}
             </span>
           </li>
         ))}
@@ -694,9 +768,16 @@ function BigNumber({ value, label }: { value: ReactNode; label: string }) {
   )
 }
 
+/**
+ * Today's orders in every currency (BUG-1025: the stats count each window in the workspace's currency, so an AUD shop
+ * whose only orders were USD marketplace ones read "0 orders so far"): the count adds them up, the value is named per
+ * currency, and "most on" is the channel with the most orders of any currency.
+ */
 function TodayCard({ q }: { q: Q<SalesStats> }) {
   const s = q.data
   const t = s?.today
+  const orders = t ? ordersInAnyCurrency(t) : 0
+  const top = s && t ? channelsInAnyCurrency(t, s.currency)[0] : undefined
   const inProgress: OrderStatus[] = ['pending_verification', 'voice_confirming', 'advance_required', 'ready_for_dispatch', 'dispatched']
   const rows = inProgress.map((st) => ({ st, n: openCount(s, st) })).filter((r) => r.n > 0)
   const max = Math.max(1, ...rows.map((r) => r.n))
@@ -705,15 +786,21 @@ function TodayCard({ q }: { q: Q<SalesStats> }) {
       {s && t ? (
         <div className="flex flex-col gap-3">
           <div>
-            <BigNumber value={count(t.orders)} label={t.orders === 1 ? 'order so far' : 'orders so far'} />
+            <BigNumber value={count(orders)} label={orders === 1 ? 'order so far' : 'orders so far'} />
             <p className="text-xs text-fg-muted">
-              {t.orders ? (
+              {orders ? (
                 <>
-                  <Money minor={t.gmv_minor} currency={s.currency} fraction="auto" /> placed
-                  {t.by_channel[0] ? `, most on ${channelLabel(t.by_channel[0].channel)}` : ''}.
+                  {valueByCurrency(t, s.currency).map((a, i) => (
+                    <span key={a.currency}>
+                      {i ? ' and ' : ''}
+                      <Money minor={a.minor} currency={a.currency} fraction="auto" />
+                    </span>
+                  ))}{' '}
+                  placed
+                  {top ? `, most on ${channelLabel(top.channel)}` : ''}.
                 </>
               ) : (
-                `${count(s.last_7_days.orders)} in the last 7 days.`
+                `${count(ordersInAnyCurrency(s.last_7_days))} in the last 7 days.`
               )}
             </p>
           </div>
@@ -771,6 +858,11 @@ function CountLink({ to, label, value, warn }: { to: string; label: string; valu
   )
 }
 
+/** Whether the Order risk card shows a money amount: the savings estimate, under the call counts. */
+function shieldShowsSavings(s: ShieldStats): boolean {
+  return (s.voice_calls.confirmed ?? 0) + (s.voice_calls.no_answer ?? 0) > 0 && s.savings_estimate_minor > 0
+}
+
 function ShieldCard({ q }: { q: Q<ShieldStats> }) {
   const s = q.data
   const finished = s ? s.delivered + s.refused + s.returned : 0
@@ -789,7 +881,7 @@ function ShieldCard({ q }: { q: Q<ShieldStats> }) {
           {confirmed + noAnswer > 0 ? (
             <p className="text-xs text-fg-subtle">
               Calls: {confirmed} confirmed, {noAnswer} not answered.
-              {s.savings_estimate_minor > 0 ? (
+              {shieldShowsSavings(s) ? (
                 <>
                   {' '}
                   About <Money minor={s.savings_estimate_minor} currency={s.currency} fraction="auto" /> of return fees avoided.

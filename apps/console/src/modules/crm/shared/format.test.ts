@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, bpPercent, dhakaLocalToIso, dhakaToday, formatPhone, isInsideDhaka, isoToDhakaLocal, minorToTaka, normTag, takaToMinor } from './format'
+import { addDays, bpPercent, formatPhone, isInsideDhaka, minorToTaka, normTag, takaToMinor } from './format'
+import { isoToZonedLocal, zoneToday, zonedLocalToIso } from '../../../lib/zone'
 import { hasPermission } from './permissions'
 import { cleanRules, describeRules } from '../components/RuleBuilder'
 import { trackStops } from '../../sales/components/Lifecycle'
@@ -38,11 +39,14 @@ describe('format helpers', () => {
     expect(bpPercent(null)).toBe('—')
   })
 
-  it('does Dhaka calendar and datetime-local conversions without drift', () => {
-    expect(dhakaToday(new Date('2026-11-27T19:30:00Z'))).toBe('2026-11-28')
+  // BUG-1043: the calendar and the datetime-local wall clock are the workspace's (Dhaka unchanged for a Bangladeshi one)
+  it('does workspace calendar and datetime-local conversions without drift', () => {
+    expect(zoneToday('Asia/Dhaka', new Date('2026-11-27T19:30:00Z'))).toBe('2026-11-28')
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01')
-    expect(dhakaLocalToIso('2026-11-28T17:00')).toBe('2026-11-28T11:00:00.000Z')
-    expect(isoToDhakaLocal('2026-11-28T11:00:00Z')).toBe('2026-11-28T17:00')
+    expect(zonedLocalToIso('2026-11-28T17:00', 'Asia/Dhaka')).toBe('2026-11-28T11:00:00.000Z')
+    expect(isoToZonedLocal('2026-11-28T11:00:00Z', 'Asia/Dhaka')).toBe('2026-11-28T17:00')
+    expect(zonedLocalToIso('2026-11-28T17:00', 'Australia/Sydney')).toBe('2026-11-28T06:00:00.000Z')
+    expect(isoToZonedLocal('2026-11-28T06:00:00Z', 'Australia/Sydney')).toBe('2026-11-28T17:00')
   })
 })
 

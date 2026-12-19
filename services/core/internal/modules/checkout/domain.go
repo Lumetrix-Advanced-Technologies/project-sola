@@ -2,6 +2,7 @@ package checkout
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/addressform"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -499,13 +501,45 @@ func mergeCart(lines []contracts.CartLine, maxLines int) ([]contracts.CartLine, 
 // Customer details
 // ---------------------------------------------------------------------------------------------------
 
-// submitAddress is the address block of a submit request.
+// submitAddress is the address block of a submit request: Bangladesh's (line1, area, upazila, district) or, for a
+// workspace outside Bangladesh, the international address (country, line1, line2, city, region, post_code; BUG-0490).
 type submitAddress struct {
 	Line1    string `json:"line1"`
+	Line2    string `json:"line2"`
 	Area     string `json:"area"`
 	Upazila  string `json:"upazila"`
 	District string `json:"district"`
+	City     string `json:"city"`
+	Region   string `json:"region"`
 	PostCode string `json:"post_code"`
+	Country  string `json:"country"`
+}
+
+// blank reports a block without any address field (the customer keeps the saved address).
+func (a submitAddress) blank() bool {
+	return strings.TrimSpace(a.Line1+a.Line2+a.City+a.Region+a.PostCode+a.Country+a.District) == ""
+}
+
+// addressForm is how a link's page asks for the address: the workspace's country pack (Bangladesh's districts, or
+// the international address) and, outside Bangladesh, the merchant's shipping policy (sales' contracts.Shipping).
+type addressForm struct {
+	International bool
+	Country       string   // the workspace's country: the default of the address's country
+	ShipTo        []string // international: the countries the merchant ships to (own first)
+	Pickup        bool     // international: the customer may collect the order instead
+}
+
+// keeps reports whether a saved address (the draft's, or the contact's default) can be kept on this page: in
+// Bangladesh any saved address (as before); outside Bangladesh only an international address in a country the merchant
+// ships to (a Bangladeshi address on file cannot be shipped under an Australian form, BUG-0490).
+func (f addressForm) keeps(a *contracts.Address) bool {
+	switch {
+	case a == nil || a.IsZero():
+		return false
+	case !f.International:
+		return true
+	}
+	return !a.IsBangladeshi() && (len(f.ShipTo) == 0 || slices.Contains(f.ShipTo, strings.ToUpper(strings.TrimSpace(a.Country))))
 }
 
 // customerInput is the customer block of a submit request (before validation).
@@ -519,16 +553,30 @@ type customerInput struct {
 	// Offered are the payment choices the page offers for this link (country pack, payment_methods, online
 	// providers); nil = the payment_methods setting alone (pure validation in unit tests, draft-order links).
 	Offered *PublicPayment
+	// Form is the page's address model (zero = Bangladesh's districts); DeliveryMethod is ship ("") or pickup.
+	Form           addressForm
+	DeliveryMethod string
 }
 
 // customerDetails is the validated, normalised result.
 type customerDetails struct {
 	Name          string
-	Phone         string // E.164
+	Phone         string // E.164; "" outside Bangladesh when the customer gave none (optional there)
 	Address       contracts.Address
 	Note          string
 	PaymentMethod string
 	VoucherCode   string
+	Pickup        bool // the customer collects the order (no address)
+	// International: the page asked for the international address (Form.International): the phone is optional.
+	International bool
+}
+
+// deliveryMethod is the contract's delivery method of the details.
+func (c customerDetails) deliveryMethod() string {
+	if c.Pickup {
+		return contracts.DeliveryPickup
+	}
+	return contracts.DeliveryShip
 }
 
 // saved is what the link's contact already has on file; blank request fields fall back to it so a
@@ -537,6 +585,8 @@ type saved struct {
 	Name    string
 	Phone   string // E.164
 	Address *contracts.Address
+	// DeliveryMethod is a draft order's own (staff chose it; confirming keeps it): "" for a cart link.
+	DeliveryMethod string
 }
 
 // normalizeCustomer validates the customer block. Field errors are collected so the page can mark every
@@ -553,6 +603,54 @@ func normalizeCustomer(in customerInput, cfg Settings, vouchersOn bool, fb saved
 		fes = append(fes, apperr.Field("name", "required", "enter your name"))
 	}
 
+	if in.Form.International {
+		var afes []apperr.FieldError
+		out.International = true
+		out.Phone, out.Address, out.Pickup, afes = normalizeInternational(in, fb)
+		fes = append(fes, afes...)
+	} else {
+		fes = append(fes, normalizeBangladeshi(in, cfg, fb, &out)...)
+	}
+
+	out.Note = cleanText(in.Note, maxNoteLen)
+
+	pm := strings.ToLower(strings.TrimSpace(in.PaymentMethod))
+	switch {
+	case in.Offered != nil:
+		if pm == "" {
+			pm = in.Offered.Default
+		}
+		if _, ok := in.Offered.option(pm); !ok {
+			fes = append(fes, apperr.Field("payment_method", "not_available", "this payment method is not available"))
+		}
+	default:
+		if pm == "" {
+			pm = cfg.defaultMethod()
+		}
+		if !cfg.allows(pm) {
+			fes = append(fes, apperr.Field("payment_method", "not_available", "this payment method is not available"))
+		}
+	}
+	out.PaymentMethod = pm
+
+	if v := cleanText(in.VoucherCode, maxVoucherLen); v != "" {
+		if !vouchersOn {
+			return customerDetails{}, apperr.Unprocessable("vouchers_disabled", "voucher codes are not accepted on this store")
+		}
+		out.VoucherCode = strings.ReplaceAll(v, " ", "")
+	}
+
+	if len(fes) > 0 {
+		return customerDetails{}, apperr.Invalid("please check the highlighted fields", fes...)
+	}
+	return out, nil
+}
+
+// normalizeBangladeshi validates the phone and address of a Bangladeshi workspace (unchanged by BUG-0490): a
+// Bangladeshi mobile (required unless one is on file) and one of the 64 districts; blank address fields keep the
+// saved address.
+func normalizeBangladeshi(in customerInput, cfg Settings, fb saved, out *customerDetails) []apperr.FieldError {
+	var fes []apperr.FieldError
 	switch raw := strings.TrimSpace(in.Phone); {
 	case raw != "":
 		p, err := contracts.NormalizePhone(raw)
@@ -564,6 +662,9 @@ func normalizeCustomer(in customerInput, cfg Settings, vouchersOn bool, fb saved
 		out.Phone = fb.Phone
 	default:
 		fes = append(fes, apperr.Field("phone", "required", "enter your mobile number"))
+	}
+	if strings.TrimSpace(in.DeliveryMethod) != "" && !strings.EqualFold(strings.TrimSpace(in.DeliveryMethod), contracts.DeliveryShip) {
+		fes = append(fes, apperr.Field("delivery_method", "not_available", "orders are delivered by courier"))
 	}
 
 	a := in.Address
@@ -602,37 +703,50 @@ func normalizeCustomer(in customerInput, cfg Settings, vouchersOn bool, fb saved
 	if cfg.RequireAddressArea && out.Address.Area == "" {
 		fes = append(fes, apperr.Field("address.area", "required", "enter your area / thana"))
 	}
+	return fes
+}
 
-	out.Note = cleanText(in.Note, maxNoteLen)
-
-	pm := strings.ToLower(strings.TrimSpace(in.PaymentMethod))
-	switch {
-	case in.Offered != nil:
-		if pm == "" {
-			pm = in.Offered.Default
-		}
-		if _, ok := in.Offered.option(pm); !ok {
-			fes = append(fes, apperr.Field("payment_method", "not_available", "this payment method is not available"))
+// normalizeInternational validates the phone, delivery method and address of a workspace outside Bangladesh
+// (countrypack.AddressInternational, founders' default of 2026-12-18, BUG-0490): the phone is optional and read in
+// E.164 (the address's country, else the workspace's); a pickup order needs no address; otherwise the international
+// address, validated per country where the platform knows the rules (Australia: state list, 4-digit postcode), in a
+// country the merchant ships to. Blank address fields keep the saved address (as in Bangladesh).
+func normalizeInternational(in customerInput, fb saved) (phone string, addr contracts.Address, pickup bool, fes []apperr.FieldError) {
+	switch strings.ToLower(strings.TrimSpace(in.DeliveryMethod)) {
+	case "", contracts.DeliveryShip:
+	case contracts.DeliveryPickup:
+		if in.Form.Pickup {
+			pickup = true
+		} else {
+			fes = append(fes, apperr.Field("delivery_method", "not_available", "this shop does not offer pickup"))
 		}
 	default:
-		if pm == "" {
-			pm = cfg.defaultMethod()
-		}
-		if !cfg.allows(pm) {
-			fes = append(fes, apperr.Field("payment_method", "not_available", "this payment method is not available"))
-		}
+		fes = append(fes, apperr.Field("delivery_method", "invalid", "choose shipping or pickup"))
 	}
-	out.PaymentMethod = pm
-
-	if v := cleanText(in.VoucherCode, maxVoucherLen); v != "" {
-		if !vouchersOn {
-			return customerDetails{}, apperr.Unprocessable("vouchers_disabled", "voucher codes are not accepted on this store")
+	a := in.Address
+	switch {
+	case pickup: // collected: no address is asked for or kept
+	case a.blank() && in.Form.keeps(fb.Address):
+		addr = *fb.Address
+	default:
+		var afes []apperr.FieldError
+		addr, afes = addressform.Normalize(addressform.Input{Country: a.Country, Line1: a.Line1, Line2: a.Line2, City: a.City,
+			Region: a.Region, PostCode: a.PostCode}, in.Form.Country, in.Form.ShipTo, "address")
+		fes = append(fes, afes...)
+	}
+	switch raw := strings.TrimSpace(in.Phone); {
+	case raw != "":
+		cc := addr.Country
+		if cc == "" {
+			cc = in.Form.Country
 		}
-		out.VoucherCode = strings.ReplaceAll(v, " ", "")
+		p, err := addressform.NormalizePhone(cc, raw)
+		if err != nil {
+			fes = append(fes, apperr.Field("phone", "invalid_phone", "enter your phone number with its country code, like +61 412 345 678"))
+		}
+		phone = p
+	default:
+		phone = fb.Phone // optional outside Bangladesh
 	}
-
-	if len(fes) > 0 {
-		return customerDetails{}, apperr.Invalid("please check the highlighted fields", fes...)
-	}
-	return out, nil
+	return phone, addr, pickup, fes
 }

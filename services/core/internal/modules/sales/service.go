@@ -115,6 +115,7 @@ type priceRequest struct {
 	ManualDiscount   int64
 	DeliveryOverride *int64
 	District         string
+	Pickup           bool // merchant shipping: the customer collects the order (Order.pickup, createInput.pickup)
 	VoucherCode      string
 	ContactID        *uuid.UUID
 	Paid             int64
@@ -312,8 +313,11 @@ type storedVoucher struct {
 
 func (s *service) priceResolved(ctx context.Context, tenantID uuid.UUID, cfg Settings, lines []priceLineInput, cur string,
 	req priceRequest, stored *storedVoucher) (priced, error) {
+	if err := cfg.delivery.unread; err != nil { // never the Dhaka zones on a workspace whose model is unknown (BUG-0490)
+		return priced{}, err
+	}
 	in := pricingInput{Currency: cur, Lines: lines, ManualDiscount: req.ManualDiscount, DeliveryOverride: req.DeliveryOverride,
-		District: req.District, Paid: req.Paid, Settings: cfg.pricing()}
+		District: req.District, Pickup: req.Pickup, Paid: req.Paid, Settings: cfg.pricing()}
 	out := priced{}
 	code := strings.TrimSpace(req.VoucherCode)
 	switch {
@@ -429,7 +433,6 @@ func applyPricing(o *Order, p priced) {
 	o.TaxMinor = p.Tax
 	o.TotalMinor = p.Total
 	o.DeliveryZone = p.Zone
-	o.HasPreOrder = p.HasPreOrder
 	o.VoucherCode = p.VoucherCode
 	o.voucherFreeDelivery = p.FreeDelivery
 	o.GiftProductID = p.GiftProductID
@@ -446,6 +449,7 @@ func applyPricing(o *Order, p priced) {
 			Tracked: l.Tracked, WarehouseID: l.WarehouseID, Note: l.Note}
 	}
 	o.Lines = lines
+	o.syncPreOrder() // the pre-order lines, and an oversold import still awaiting its stock (BUG-1014)
 	o.finalize()
 }
 
@@ -469,11 +473,20 @@ type createInput struct {
 	VoucherCode      string
 	ReservationRef   string
 	Submit           bool
+	// DeliveryMethod is "" / ship or pickup (merchant shipping with pickup on, BUG-0490); normalize resolves it into
+	// pickup.
+	DeliveryMethod string
+	pickup         bool
 
 	seed *seedMeta // demo data only
 }
 
-func (in *createInput) normalize() error {
+// normalize cleans and validates the input for the workspace (cfg: its delivery model decides how a phone is read, the
+// country of an address that names none, and whether pickup exists).
+func (in *createInput) normalize(cfg Settings) error {
+	if err := cfg.delivery.unread; err != nil { // how to read the phone and the address is not known (BUG-0490)
+		return err
+	}
 	if in.Channel == "" {
 		in.Channel = contracts.ChannelManual
 	}
@@ -486,15 +499,19 @@ func (in *createInput) normalize() error {
 	in.Source.Marketplace = nil
 	in.Customer.Name = cleanText(in.Customer.Name, 200)
 	in.Customer.Email = cleanText(in.Customer.Email, 200)
+	in.ShippingAddress = normAddressFor(cfg, in.ShippingAddress)
 	if p := strings.TrimSpace(in.Customer.Phone); p != "" {
-		e164, err := contracts.NormalizePhone(p)
+		e164, err := normPhoneFor(cfg, in.ShippingAddress.Country, p, "customer.phone")
 		if err != nil {
-			return apperr.Invalid("invalid phone number", apperr.Field("customer.phone", "invalid_phone",
-				"enter a Bangladesh mobile number like 01712345678"))
+			return err
 		}
 		in.Customer.Phone = e164
 	}
-	in.ShippingAddress = normAddress(in.ShippingAddress)
+	pickup, err := pickupRequested(cfg, in.DeliveryMethod, "delivery_method")
+	if err != nil {
+		return err
+	}
+	in.pickup = pickup
 	in.Notes = cleanText(in.Notes, 2000)
 	in.IdempotencyKey = cleanText(in.IdempotencyKey, 200)
 	in.ReservationRef = cleanText(in.ReservationRef, 200)
@@ -511,8 +528,9 @@ func (in *createInput) normalize() error {
 	return nil
 }
 
-// resolveCustomer links/creates the crm contact and fills missing snapshot fields.
-func (s *service) resolveCustomer(ctx context.Context, tenantID uuid.UUID, in *createInput) error {
+// resolveCustomer links/creates the crm contact and fills missing snapshot fields (a contact's default address naming no
+// country is in the workspace's own, cfg; BUG-0490).
+func (s *service) resolveCustomer(ctx context.Context, tenantID uuid.UUID, cfg Settings, in *createInput) error {
 	crm, ok := s.contacts()
 	if !ok {
 		return nil
@@ -535,11 +553,13 @@ func (s *service) resolveCustomer(ctx context.Context, tenantID uuid.UUID, in *c
 			in.Customer.Email = c.Email
 		}
 		if in.ShippingAddress.IsZero() && c.DefaultAddress != nil {
-			in.ShippingAddress = normAddress(*c.DefaultAddress)
+			in.ShippingAddress = normAddressFor(cfg, *c.DefaultAddress)
 		}
 		return nil
 	}
-	if in.Customer.Phone == "" {
+	if !strings.HasPrefix(in.Customer.Phone, "+880") {
+		// no phone, or an international one (outside Bangladesh, BUG-0490): crm keys contacts by a Bangladeshi mobile
+		// (contracts.NormalizePhone), so the order keeps the customer snapshot only
 		return nil
 	}
 	var addr *contracts.Address
@@ -561,7 +581,11 @@ func (s *service) resolveCustomer(ctx context.Context, tenantID uuid.UUID, in *c
 }
 
 func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput) (Order, error) {
-	if err := in.normalize(); err != nil {
+	cfg, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return Order{}, err
+	}
+	if err := in.normalize(cfg); err != nil {
 		return Order{}, err
 	}
 	if in.IdempotencyKey != "" {
@@ -569,11 +593,7 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 			return o, err
 		}
 	}
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return Order{}, err
-	}
-	if err := s.resolveCustomer(ctx, tenantID, &in); err != nil {
+	if err := s.resolveCustomer(ctx, tenantID, cfg, &in); err != nil {
 		return Order{}, err
 	}
 	now := s.now()
@@ -581,7 +601,7 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 		now = in.seed.CreatedAt
 	}
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
-		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, VoucherCode: in.VoucherCode,
+		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
 		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: now})
 	if err != nil {
 		return Order{}, err
@@ -686,16 +706,16 @@ func (s *service) byIdempotencyKey(ctx context.Context, tenantID uuid.UUID, key 
 
 // quote prices an order without saving anything.
 func (s *service) quote(ctx context.Context, tenantID uuid.UUID, in createInput) (Order, error) {
-	if err := in.normalize(); err != nil {
-		return Order{}, err
-	}
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return Order{}, err
 	}
+	if err := in.normalize(cfg); err != nil {
+		return Order{}, err
+	}
 	now := s.now()
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
-		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, VoucherCode: in.VoucherCode,
+		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
 		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: now})
 	if err != nil {
 		return Order{}, err
@@ -752,6 +772,15 @@ func (s *service) getByNumber(ctx context.Context, tenantID uuid.UUID, number st
 }
 
 func (s *service) list(ctx context.Context, tenantID uuid.UUID, f orderFilter) ([]Order, error) {
+	if q := strings.TrimSpace(f.Q); q != "" && f.QPhone == "" && strings.ContainsAny(q, "0123456789") {
+		// a phone typed as the workspace reads it (outside Bangladesh: E.164 in its own country, BUG-0490); Bangladesh, and
+		// a workspace whose model cannot be read, search as before (the store reads q as a Bangladeshi mobile)
+		if cfg, err := s.settings(ctx, tenantID); err == nil && cfg.delivery.unread == nil && cfg.delivery.international() {
+			if p, err := normPhoneFor(cfg, "", q, "q"); err == nil {
+				f.QPhone = p
+			}
+		}
+	}
 	var out []Order
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
@@ -788,6 +817,7 @@ type orderPatch struct {
 	VoucherCode        *string // draft only; "" removes
 	PaymentMethod      *string // draft only
 	Channel            *contracts.Channel
+	DeliveryMethod     *string // ship | pickup (merchant shipping with pickup on; pre-dispatch)
 	ExpectedVersion    *int
 	Reason             string // why (amended event reason / audit), e.g. "address corrected on the voice call"
 	reprice            bool   // recalculate action: re-quote catalog prices (drafts), re-apply settings (all)
@@ -824,6 +854,8 @@ func (s *service) mutate(ctx context.Context, tenantID, id uuid.UUID, expected *
 		}
 		now := s.now()
 		o.UpdatedAt = now
+		// after fn: a re-reservation it made (or failed to make) counts, not only the re-price (BUG-1014)
+		o.syncPreOrder()
 		o.finalize()
 		if err := s.st.updateOrder(tctx, tx, &o); err != nil {
 			return err
@@ -857,7 +889,7 @@ func (s *service) repriceStored(ctx context.Context, tenantID uuid.UUID, cfg Set
 		sv = nil // a new code is validated afresh
 	}
 	p, err := s.priceResolved(ctx, tenantID, cfg, lines, o.Currency, priceRequest{ManualDiscount: o.ManualDiscountMinor,
-		DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, VoucherCode: voucherCode,
+		DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: voucherCode,
 		ContactID: o.ContactID, Paid: o.PaidMinor}, sv)
 	if err != nil {
 		return err
@@ -874,18 +906,24 @@ func (s *service) update(ctx context.Context, tenantID, id uuid.UUID, p orderPat
 		draft := o.Status == contracts.StatusDraft
 		var changed []string
 		reprice := p.reprice
+		if err := cfg.delivery.unread; err != nil && (p.Customer != nil || p.ShippingAddress != nil || p.DeliveryMethod != nil) {
+			return nil, err // the phone, the address and the delivery are read by the workspace's model (BUG-0490)
+		}
 		if p.Customer != nil {
 			c := *p.Customer
 			c.Name, c.Email = cleanText(c.Name, 200), cleanText(c.Email, 200)
 			if ph := strings.TrimSpace(c.Phone); ph != "" {
-				e164, err := contracts.NormalizePhone(ph)
+				addrCountry := o.ShippingAddress.Country
+				if p.ShippingAddress != nil && strings.TrimSpace(p.ShippingAddress.Country) != "" {
+					addrCountry = p.ShippingAddress.Country
+				}
+				e164, err := normPhoneFor(cfg, addrCountry, ph, "customer.phone")
 				if err != nil {
-					return nil, apperr.Invalid("invalid phone number", apperr.Field("customer.phone", "invalid_phone",
-						"enter a Bangladesh mobile number like 01712345678"))
+					return nil, err
 				}
 				c.Phone = e164
 			}
-			if !draft && c.Phone == "" {
+			if !draft && c.Phone == "" && cfg.delivery.phoneRequired() {
 				return nil, fieldErr("customer.phone", "required", "a confirmed order needs a phone number")
 			}
 			if c != o.Customer {
@@ -893,9 +931,23 @@ func (s *service) update(ctx context.Context, tenantID, id uuid.UUID, p orderPat
 				changed = append(changed, "customer")
 			}
 		}
+		if p.DeliveryMethod != nil {
+			pickup, err := pickupRequested(cfg, *p.DeliveryMethod, "delivery_method")
+			if err != nil {
+				return nil, err
+			}
+			if pickup != o.pickup() {
+				o.DeliveryZone = ZoneShipping // re-priced below: the zone follows the method
+				if pickup {
+					o.DeliveryZone = ZonePickup
+				}
+				changed = append(changed, "delivery_method")
+				reprice = true
+			}
+		}
 		if p.ShippingAddress != nil {
-			a := normAddress(*p.ShippingAddress)
-			if !draft {
+			a := normAddressFor(cfg, *p.ShippingAddress)
+			if !draft && !o.pickup() {
 				if err := a.Validate("shipping_address"); err != nil {
 					return nil, err
 				}
@@ -904,6 +956,12 @@ func (s *service) update(ctx context.Context, tenantID, id uuid.UUID, p orderPat
 				o.ShippingAddress = a
 				changed = append(changed, "address")
 				reprice = true
+			}
+		}
+		if p.DeliveryMethod != nil && p.ShippingAddress == nil && !draft && !o.pickup() {
+			// a confirmed order that is shipped again needs where to
+			if err := o.ShippingAddress.Validate("shipping_address"); err != nil {
+				return nil, err
 			}
 		}
 		if p.Notes != nil && cleanText(*p.Notes, 2000) != o.Notes {
@@ -975,7 +1033,7 @@ func (s *service) update(ctx context.Context, tenantID, id uuid.UUID, p orderPat
 				}
 				pr, err := s.price(tctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: reqs,
 					ManualDiscount: o.ManualDiscountMinor, DeliveryOverride: o.DeliveryChargeOverrideMinor,
-					District: o.ShippingAddress.District, VoucherCode: voucher, ContactID: o.ContactID, Paid: o.PaidMinor})
+					District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: voucher, ContactID: o.ContactID, Paid: o.PaidMinor})
 				if err != nil {
 					return nil, err
 				}
@@ -1009,7 +1067,7 @@ func (s *service) updateLines(ctx context.Context, tenantID, id uuid.UUID, lines
 			sv = &storedVoucher{Code: o.VoucherCode, Discount: o.VoucherDiscountMinor, FreeDelivery: o.voucherFreeDelivery, Gift: o.GiftProductID}
 		}
 		pr, err := s.priceWith(tctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: lines, ManualDiscount: o.ManualDiscountMinor,
-			DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, VoucherCode: o.VoucherCode,
+			DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: o.VoucherCode,
 			ContactID: o.ContactID, Paid: o.PaidMinor}, sv)
 		if err != nil {
 			return nil, err
@@ -1048,11 +1106,13 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if len(o.Lines) == 0 {
 		return apperr.Unprocessable("order_empty", "add at least one line before confirming")
 	}
-	if o.Customer.Phone == "" {
+	if o.Customer.Phone == "" && cfg.delivery.phoneRequired() { // outside Bangladesh the phone is optional (BUG-0490)
 		return apperr.Invalid("phone required", apperr.Field("customer.phone", "required", "a phone number is required to confirm a COD order"))
 	}
-	if err := o.ShippingAddress.Validate("shipping_address"); err != nil {
-		return err
+	if !o.pickup() { // a pickup order is collected: it needs no shipping address
+		if err := o.ShippingAddress.Validate("shipping_address"); err != nil {
+			return err
+		}
 	}
 	if reprice && !o.seeding {
 		reqs := make([]lineRequest, 0, len(o.Lines))
@@ -1068,7 +1128,7 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 			sv = nil // a percent voucher's discount depends on the prices: validate it afresh
 		}
 		pr, err := s.priceResolved(ctx, tenantID, cfg, lines, cur, priceRequest{ManualDiscount: o.ManualDiscountMinor,
-			DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, VoucherCode: o.VoucherCode,
+			DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: o.VoucherCode,
 			ContactID: o.ContactID, Paid: o.PaidMinor}, sv)
 		if err != nil {
 			return err

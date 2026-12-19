@@ -186,7 +186,7 @@ export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: Proced
               checked={shopperCard}
               onChange={(e) => setShopperCard(e.target.checked)}
               label="Shoppers pay business owners by card, through SSLCommerz"
-              description="Each business owner connects their own SSLCommerz store; the money goes straight to them. Owletly only runs the pages and the records."
+              description="Each business owner connects their own SSLCommerz store; the money goes straight to them. Owletly only runs the pages and the records. The card appears on a shop’s pages once its owner has completed Checkout → Shop details and policies (SSLCommerz’s website review)."
             />
             <Checkbox
               checked={subscriptionCard}

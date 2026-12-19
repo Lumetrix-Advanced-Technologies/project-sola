@@ -62,6 +62,18 @@ func (s *service) countryOf(ctx context.Context, tenantID uuid.UUID) string {
 	return countrypack.DefaultCountry
 }
 
+// currencyOf is the workspace's operating currency (contracts.Workspace), upper-cased; the Taka when identity is not
+// reachable or names none. Shield's money figures (savings_return_cost_minor and the savings estimate) are in it
+// (BUG-1048).
+func (s *service) currencyOf(ctx context.Context, tenantID uuid.UUID) string {
+	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
+		if p, err := ws.Profile(ctx, tenantID); err == nil && strings.TrimSpace(p.Currency) != "" {
+			return strings.ToUpper(strings.TrimSpace(p.Currency))
+		}
+	}
+	return money.DefaultCurrency
+}
+
 // workspaceName is the business owner's workspace name (contracts.Workspace): the seller on the advance page when the
 // shop set no merchant_name; "" when identity is not reachable.
 func (s *service) workspaceName(ctx context.Context, tenantID uuid.UUID) string {
@@ -127,8 +139,9 @@ func (r advanceRules) refundWindowOpen(adv AdvancePayment, now time.Time) error 
 		return nil
 	}
 	return apperr.Unprocessable("refund_window_closed", fmt.Sprintf("bKash refunds a payment only within %d days; this advance was paid on %s. "+
-		"Refund the shopper outside Owletly and record it (kb/runbooks/payments.md, advance fee refunds)", r.RefundWindowDays,
-		adv.PaidAt.Format("2 Jan 2006")))
+		"Refund the shopper outside Owletly, then record that refund here (Record a refund made outside Owletly: POST "+
+		"/v1/shield/advance-payments/%s/record-refund) and in Books (kb/runbooks/payments.md, advance fee refunds)", r.RefundWindowDays,
+		adv.PaidAt.Format("2 Jan 2006"), adv.ID))
 }
 
 // ValidateForCountry checks the bounds a primary source states for the workspace's country (write time; run time

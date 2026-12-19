@@ -138,12 +138,17 @@ func TestPendingAdvanceRefundIsFollowed(t *testing.T) {
 	ports.Replace[contracts.Payments](h.env.Deps.Ports, real)
 	sim.FailWith("refund", nil)
 	manual := h.refusedDue(t, o3.ID)
-	if len(manual) != 1 || manual[0]["failure_code"] != "refund_manual_required" || manual[0]["automatic"] != false || manual[0]["payment_refund_id"] == nil {
+	// BUG-1002: bKash has a refund API, so a refund handed to the merchant is one whose answer was lost: refund_due says
+	// so (refund_mode api) and the owners are told to look in the bKash panel before refunding, never to refund outright
+	if len(manual) != 1 || manual[0]["failure_code"] != "refund_manual_required" || manual[0]["automatic"] != false || manual[0]["payment_refund_id"] == nil ||
+		manual[0]["refund_mode"] != contracts.PaymentRefundModeAPI {
 		t.Fatalf("refund_due of a refund handed to the merchant %+v", manual)
 	}
 	due = h.notices(t, notify.TplAdvanceRefundDue) // Bangla: a BD workspace
 	if len(due) != 2 || !strings.Contains(due[1].BodyText, o3.Number) || !strings.Contains(due[1].BodyText, "bKash মার্চেন্ট প্যানেল") ||
-		!strings.Contains(due[1].BodyText, "Payments") || strings.Contains(due[1].BodyText, "Refund to the customer") {
+		!strings.Contains(due[1].BodyText, "Payments") || strings.Contains(due[1].BodyText, "Refund to the customer") ||
+		!strings.Contains(due[1].BodyText, "হয়তো গ্রাহককে টাকা ফেরত দিয়ে ফেলেছে") || !strings.Contains(due[1].BodyText, "ফেরতটি খুঁজে দেখুন") ||
+		strings.Contains(due[1].BodyText, "মার্চেন্ট প্যানেল থেকে পুরো টাকা ফেরত দিন") {
 		t.Fatalf("manual refund notice %+v", due)
 	}
 	// later checks add nothing; the merchant confirms the refund made in the panel and the clock stops
@@ -193,7 +198,7 @@ func (p lostReference) Refund(ctx context.Context, tenantID, attemptID uuid.UUID
 func TestLegacyWalletRefundStopsTheRefundClock(t *testing.T) {
 	h := newHarness(t)
 	o, token := h.advanceOrder(t, "+8801711000923", 250000, 12500)
-	h.payWithNagad(t, token)
+	h.payWithBkash(t, token) // Nagad's wallet connection has no refund call (BUG-1021)
 	h.orders.setStatus(o.ID, contracts.StatusCancelled)
 	h.orderEvent(t, o, contracts.StatusCancelled, map[string]any{"cancel_reason": "customer changed their mind"})
 	h.settle(t)
@@ -211,7 +216,7 @@ func TestLegacyWalletRefundStopsTheRefundClock(t *testing.T) {
 
 	h.setSettings(t, h.env.Tenant, map[string]any{"advance_refund_on_cancel": false})
 	o2, tok2 := h.advanceOrder(t, "+8801711000933", 250000, 12500)
-	h.payWithNagad(t, tok2)
+	h.payWithBkash(t, tok2)
 	h.orders.setStatus(o2.ID, contracts.StatusCancelled)
 	h.orderEvent(t, o2, contracts.StatusCancelled, map[string]any{"cancel_reason": "customer changed their mind"})
 	h.settle(t)
@@ -220,5 +225,55 @@ func TestLegacyWalletRefundStopsTheRefundClock(t *testing.T) {
 	testkit.Status(t, rec, 200)
 	if p := testkit.JSON[shield.AdvancePayment](t, rec); p.Status != shield.PayRefunded || p.NetPaid() != a2.NetPaid()-1000 || p.RefundDueAt == nil {
 		t.Fatalf("partial wallet refund %+v", p)
+	}
+}
+
+// TestFailedPendingRefundIsAnnouncedWithoutAClock (BUG-1016): outside Bangladesh there is no refund clock
+// (refund_due_at stays null), yet a cancelled order's advance is owed back all the same. An automatic refund refused
+// at once was announced to the owners, but one payments first answered as pending and that then failed was only
+// logged, because the refund check announced only money owed back by a deadline. Both now tell the owners.
+func TestFailedPendingRefundIsAnnouncedWithoutAClock(t *testing.T) {
+	h := newPayHarness(t, notify.NewWithConfig(messaging.Config{}))
+	sim := h.paySim(t, "bkash")
+	defer sim.FailWith("refund", nil)
+	o, tok := h.advanceOrder(t, "+8801711000943", 150000, 12000)
+	h.complete(t, h.payWith(t, tok, ""), payment.OutcomeApprove)
+
+	// the workspace's country has no refund rule (an Australian one): the cancellation starts no clock, but the
+	// automatic refund (advance_refund_on_cancel, on by default) is made; bKash does not answer it, payments keeps it
+	// pending
+	h.ws.set(h.env.Tenant, "AU")
+	sim.FailWith("refund", ikit.Unavailable("bkash", errors.New("timeout")))
+	h.orders.setStatus(o.ID, contracts.StatusCancelled)
+	h.orderEvent(t, o, contracts.StatusCancelled, map[string]any{"cancel_reason": "customer changed their mind"})
+	h.settle(t)
+	adv := h.view(t, o.ID).Advances[0]
+	if adv.Status != shield.PayPaid || adv.NetPaid() != 12000 || adv.RefundDueAt != nil || adv.RefundDueReason == nil ||
+		h.refundsOf(t, *adv.PaymentAttemptID, "pending") != 1 {
+		t.Fatalf("unclocked refund in flight %+v", adv)
+	}
+	if due := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefundDue); len(due) != 1 || due[0]["automatic"] != true || due[0]["due_at"] != nil {
+		t.Fatalf("refund_due of the cancellation %+v", due)
+	}
+
+	// the retry is refused for good: shield's check announces it, without a deadline
+	sim.FailWith("refund", apperr.Unprocessable("insufficient_provider_balance", "bkash (simulated): collection balance too low"))
+	h.advance(t, 10*time.Minute) // payments' reconcile job sends it again
+	if h.refundsOf(t, *adv.PaymentAttemptID, "failed") != 1 {
+		t.Fatal("the retried refund did not fail")
+	}
+	h.advance(t, 10*time.Minute) // shield's check, 15 minutes after the refund
+	refused := h.refusedDue(t, o.ID)
+	if len(refused) != 1 || refused[0]["automatic"] != false || refused[0]["failure_code"] != "insufficient_provider_balance" ||
+		refused[0]["payment_refund_id"] == nil || refused[0]["due_at"] != nil || refused[0]["amount_minor"].(float64) != 12000 {
+		t.Fatalf("refund_due after the failed retry without a clock %+v", refused)
+	}
+	due := h.notices(t, notify.TplAdvanceRefundDue)
+	if len(due) != 1 || !strings.Contains(due[0].BodyText, o.Number) || !strings.Contains(due[0].BodyText, "insufficient provider balance") {
+		t.Fatalf("owner notice %+v", due)
+	}
+	h.advance(t, 24*time.Hour) // nothing follows a settled refund
+	if n := len(h.notices(t, notify.TplAdvanceRefundDue)); n != 1 || len(h.refusedDue(t, o.ID)) != 1 {
+		t.Fatalf("notices after the refund settled: %d", n)
 	}
 }

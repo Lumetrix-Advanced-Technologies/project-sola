@@ -20,6 +20,7 @@ import {
   lastDays,
   ledgerText,
   packRefundText,
+  packRefundWindowPassedText,
   localEquivalent,
   lowerFirst,
   pickableProducts,
@@ -425,6 +426,15 @@ describe('how long tokens last', () => {
     expect(tokenRefundRule(1)).toBe('Apart from an untouched pack in its first 1 business day, unused tokens are not refunded except where the law requires.')
     expect(tokenRefundRule(0)).toBe('Unused tokens are not refunded except where the law requires.')
     expect(tokenRefundRule(undefined)).toBe('Unused tokens are not refunded except where the law requires.')
+  })
+
+  // BUG-1055: the refusal after the window said "The 3 business days" whatever the catalogue set
+  it('says the catalogue’s window when a pack refund comes too late', () => {
+    expect(packRefundWindowPassedText(5)).toBe('The 5 business days to ask for a refund of this pack have passed.')
+    expect(packRefundWindowPassedText(3)).toBe('The 3 business days to ask for a refund of this pack have passed.')
+    expect(packRefundWindowPassedText(1)).toBe('The 1 business day to ask for a refund of this pack has passed.')
+    expect(packRefundWindowPassedText(0)).toBe('The time to ask for a refund of this pack has passed.')
+    expect(packRefundWindowPassedText(undefined)).toBe('The time to ask for a refund of this pack has passed.')
   })
 
   it('shows the last day of a window that ends at local midnight', () => {

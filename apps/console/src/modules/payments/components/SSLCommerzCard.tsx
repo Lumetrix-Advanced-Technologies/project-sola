@@ -6,6 +6,7 @@ import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, typ
 import { Badge, Button, Dialog, Field, Input, Select, Skeleton, Tooltip, useToast } from '@owletly/ui'
 import { Mono } from './bits'
 import { Capabilities, EnableRow, ProviderShell, credentialSummary } from './ProviderCards'
+import { ShopSetupNotice } from '../../checkout/components/ShopSetupNotice'
 import { NO_PERMISSION } from '../lib/access'
 import { CHANNEL_TEXT, SSLCOMMERZ_FIELDS, sslcommerzPatch, sslcommerzRows, storedSSLCommerz, type SSLCommerzChannels } from '../lib/credentials'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -87,6 +88,9 @@ export function SSLCommerzCard({ p, settings, canManage, showDefault }: { p: Pay
             Payments run on the Owletly simulator right now, so SSLCommerz works without a store and no money moves. Connect your store before going live.
           </p>
         ) : null}
+        {/* SSLCommerz's website review: the card is offered on the checkout pages only once they carry the shop's details
+            and policies (BUG-0600) */}
+        <ShopSetupNotice className="mt-3" />
         <details className="mt-3 text-sm text-fg-muted">
           <summary className="cursor-pointer rounded-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus">Getting your own SSLCommerz store</summary>
           <ul className="mt-2 flex list-disc flex-col gap-1 pl-5">

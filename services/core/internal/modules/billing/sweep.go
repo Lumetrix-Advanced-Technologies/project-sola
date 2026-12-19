@@ -205,6 +205,10 @@ func (s *service) processTenant(ctx context.Context, tenantID uuid.UUID) ([]stri
 
 // --- 1. trial ----------------------------------------------------------------------------------------------------------
 
+// noticeTrialEnding is the kind of the trial reminder notice ("your trial ends soon, choose a plan"); txn.save
+// dismisses it once the trial ends, is bought or moves its end date (trialNoticeOutdated, BUG-0989).
+const noticeTrialEnding = "trial_ending"
+
 func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
 	sub, err := s.read(ctx, tenantID)
 	if err != nil {
@@ -243,7 +247,7 @@ func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UU
 				sev, body = SeverityInfo, fmt.Sprintf("Your %s trial ends on %s and, as you asked, will not continue: the workspace then moves to the free plan.",
 					prev.PlanCode, end.Format("2 Jan 2006"))
 			}
-			return t.notify("trial_ending", sev, "Your trial ends soon", body, nil, "trial_ending:"+key)
+			return t.notify(noticeTrialEnding, sev, "Your trial ends soon", body, nil, "trial_ending:"+key)
 		}
 		did = true
 		if _, err := t.dunning(prev, nil, DunTrialEnded, 0, nil, "trial_ended:"+key); err != nil {

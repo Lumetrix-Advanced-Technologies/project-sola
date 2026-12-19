@@ -133,7 +133,7 @@ staging, so production app secrets never leave the production server. "Lab" in t
 | A15 | Shopify **Partner** account + **development store** (F-1) | account | Lab | Lumetrix | [shopify.com/partners](https://www.shopify.com/partners) | §4.2 | C1 + C2 | — | free | minutes | to open |
 | A16 | WooCommerce **test shop** (WordPress + WooCommerce over https on the lab) | account | Lab | Lumetrix | [woocommerce.com](https://woocommerce.com) (free plugin) | §4.3 | C1 + C2 | — | free (lab hosting only) | hours | to set up |
 | A17 | Stripe account (Lumetrix): **test mode** keys, Connect platform profile "SaaS, Stripe handles pricing" (payments.md §4) | account | Lab | Lumetrix | [dashboard.stripe.com](https://dashboard.stripe.com) | §4.9 | C1 + C2 | — | free; fees per transaction | minutes | have (account) — confirm test keys |
-| A18 | bKash **sandbox** credentials for tokenized checkout | API key + secret | Lab | issued by bKash (sandbox) | bKash developer support (bKash has replied, Q-2) | lab only: payments tenant settings / billing global settings | C1 + C2 | — | free | 1-3 weeks | to request (P1-14 letter) |
+| A18 | bKash **sandbox** credentials for tokenized checkout — v1.2.0-beta **and v2** (v2 also with IPN provisioning and its SNS topic ARN; §4.9.1) | API key + secret | Lab | issued by bKash (sandbox) | bKash developer support (bKash has replied, Q-2) | lab only: payments tenant settings / billing global settings | C1 + C2 | — | free | 1-3 weeks | to request (P1-14 letter); v2 run: §4.9.1 |
 | A19 | Nagad **sandbox** credentials | merchant id + key pair | Lab | issued by Nagad | Nagad account manager (sandbox number registration) | lab only | C1 + C2 | — | free | weeks | to request |
 | A20 | Courier **sandboxes** for testing merchants' own couriers (Q-1: Owletly needs no courier account of its own) | API key | Lab | test accounts | [Pathao sandbox](https://courier-api-sandbox.pathao.com) (in code), RedX sandbox, Steadfast (no public sandbox known — ask) | lab: shield tenant settings `couriers.*` | C1 + C2 | — | free | days | to request |
 | A21 | AI: **none required** for the alpha (owletly-brain runs offline: rules, templates, hash embeddings) | — | Yes (nothing to open) | — | — | — | — | — | free | — | done |
@@ -170,7 +170,7 @@ value, a value shorter than 32 characters or a missing / dev vault key is set (`
 |---|---|---|---|---|---|---|---|
 | S1 | `OWLETLY_JWT_SECRET` | internal secret (HS256 key, ≥ 32 chars) | Yes | core.env | C1 + C2 | new at graduation, then 90 days | no key id yet (`platform/auth` signs with one key): rotating signs **everyone** out. To generate |
 | S2 | `OWLETLY_PII_PEPPER` | internal secret, **root key** (HMAC of phones and Meta user ids) | Yes | core.env + offline escrow | C1 + C2 | new at graduation (the fresh data plane holds no hashes to re-derive); **within an epoch do not rotate** until versioning exists | `pepper_version` is a constant 1 in shield, sales and crm (no second pepper can be configured yet): treat the live pepper as permanent; a leak is a SEV2 incident (security.md §5) |
-| S3 | `OWLETLY_LINK_SECRET` | internal secret (signs public checkout, pay and return links) | Yes | core.env | C1 + C2 | new at graduation; then as a planned change, the old one in `OWLETLY_LINK_SECRET_PREVIOUS` for the overlap | changing it invalidates outstanding links except payments' and billing's, which keep working while the old secret is listed in `OWLETLY_LINK_SECRET_PREVIOUS` (payments.md §6, BUG-0479). It also derives the **simulator webhook key** and the staging Meta simulator secret (D-954) — nothing separate to generate |
+| S3 | `OWLETLY_LINK_SECRET` | internal secret (signs public checkout, pay and return links) | Yes | core.env | C1 + C2 | new at graduation; then as a planned change, the old one in `OWLETLY_LINK_SECRET_PREVIOUS` for the overlap | outstanding links keep working while the old secret is listed in `OWLETLY_LINK_SECRET_PREVIOUS`: payments' and billing's (BUG-0479), checkout, shield advance, notify unsubscribe and play / try links (BUG-1001, payments.md §6); only the simulators' session tokens die at a change. It also derives the **simulator webhook key** and the staging Meta simulator secret (D-954) — nothing separate to generate |
 | S4 | `OWLETLY_VAULT_KEY` | internal secret, **root key** (AES-256-GCM, `v1:<base64 32 bytes>`) | Yes | core.env + offline escrow | C1 + C2 | new at graduation (no `OWLETLY_VAULT_OLD_KEYS`); then yearly or on exposure: old key → `OWLETLY_VAULT_OLD_KEYS`, new key, restart, ops `connect.rewrap_secrets`, drop the old key after a clean run | seals every platform token, app secret and payment credential |
 | S5 | `OWLETLY_VAULT_OLD_KEYS` | internal secret | Yes (empty) | core.env | C1 + C2 | only during a rotation | — |
 | S6 | Postgres superuser password (`POSTGRES_PASSWORD` of the container) | internal secret | Yes | compose env on the server | C1 + C2 | 90 days | used only for break-glass; never by the app |
@@ -320,6 +320,70 @@ Owletly holds (payments.md §1, §4, §10):
 Live payments open only after: the counsel items of ADR-0021, the recorded sandbox run (payments.md §9, in the lab), the team accounts
 with settlement bank accounts, and live webhook secrets (payments.md §5). P1-12: Bangladesh Bank licensing is still the highest legal
 risk; bKash is in talks.
+
+### 4.9.1 bKash API v2: what the sandbox run must confirm (BUG-0501)
+
+Owletly speaks bKash tokenized checkout **v1.2.0-beta** (the default, run against bKash's sandbox) and, since 2026-12-18,
+**v2** (Auth & Capture, Void, Refund Status, the signed IPN), written from bKash's **public** documentation only
+(developer.bka.sh, pages of 2026-09-29 and the IPN page of 2026-10-06; the capture and void reference pages were not
+reachable). v2 is selected by the operator-only payments setting `credentials.bkash.api_version` (global layer or one
+workspace; it applies to new payments, each payment keeps the API it was made on) and is a preview until this run has
+passed (`payment.BkashV2Validated` in `services/core/internal/integrations/payment/bkash.go`; the console and the settings
+view say "not yet validated"). Billing's own bKash account stays on v1.2.0-beta (no setting since 2026-12-19: it does not
+record each payment's API).
+
+**Needed from bKash** (via the founders, P1-14 letter and outreach Q6 / Q8; Owletly signs up for nothing itself): v2
+sandbox credentials for tokenized checkout (app key, app secret, username, password: secrets, custodians C1 + C2, into
+one lab workspace's `credentials.bkash`, never into the repository); IPN provisioning for the sandbox wallet (bKash's
+support sets the listener URL `…/hooks/payments/bkash/ipn/<workspace id>`, shown in the settings view as `ipn_url`, and
+gives the SNS topic ARN for `ipn_topic_arn`; a subscription confirmation that comes before the topic is saved is held and
+confirmed when it is, within two days); the **v1.2.0-beta deprecation date**.
+
+**What the run must confirm** (each is marked UNCONFIRMED in `wallet/bkash_v2.go` or `payment/sns.go`):
+
+1. Endpoints: the sandbox base `https://tokenized.sandbox.bka.sh/v2/tokenized-checkout` (documented) and the production
+   base, assumed `https://tokenized.pay.bka.sh/v2/tokenized-checkout` (not on the public pages).
+2. Tokens: `Authorization` carries the bare `id_token` (bKash's samples; the field table says "Bearer token"), `expires_in`
+   as a number or a string, refresh with the refresh token, and that two grant / refresh calls an hour per app are the limit.
+3. Create: the intent value of an authorisation (`authorization` assumed; the guide's prose says "authorize"), the
+   answer's `paymentId` / `bkashURL` spellings, the callback's `?paymentID=` (documented; the payer's return and the
+   callback hook also read `?paymentId=`), and what the callback's `signature` parameter is for.
+4. Execute: a sale answers `Completed` with `trxId`; an authorisation answers `Authorized` (a hold); the codes for an
+   execute already done (2062 / 2068 / 2117) and for an unapproved payment (2056).
+5. Capture and void (**not on the public pages**): paths `/payment/capture` and `/payment/void`, bodies `{paymentId}`
+   plus `amount` for a partial capture, the answer's fields (`capturedAmount` assumed), the code for a hold already
+   processed (2119), the statuses of a voided and of a lapsed hold (`Voided` / `Expired` assumed), and how long a hold
+   lives before bKash releases it (the simulator uses 7 days). Re-checked 2026-12-19: developer.bka.sh's index
+   (`llms.txt`) still lists no capture or void reference page; its Auth & Capture guides only say to retry an unanswered
+   capture or void until it answers. An unofficial client (the `bkash-rs` crate) calls `…/payment/confirm/capture` and
+   `…/payment/confirm/capture/void` instead: try those if the assumed paths answer 404.
+6. Query: `verificationStatus` `Incomplete` until the payer finishes, `Complete` after; `merchantInvoice` (not
+   `merchantInvoiceNumber`); what it says after a partial capture (until known, a captured authorisation whose query
+   names no `capturedAmount` reports nothing captured, and a partial capture whose own answer was lost is recorded as the
+   full hold).
+7. Refunds: `refundAmount`, `sku`, `reason`, `trxId`; up to 10 partial refunds within 60 days; the 10-minute refusal of
+   a duplicate refund; Refund Status's list and its `completedTime` without a zone (read as Bangladesh time); what Refund
+   Status answers for a payment with no refund yet (an empty list is assumed: an error there sends every lost answer of a
+   payment's first refund to the merchant); `maxRefundableAmount` as the cap of all refunds together (a coupon payment).
+8. Switching an existing workspace: whether v1.2.0-beta paymentIDs can be queried, executed and refunded through v2. Not
+   needed for a safe switch any more (each attempt keeps its API, `attempts.provider_api`, since 2026-12-19), but worth
+   knowing for the v1.2.0-beta end date: payments still open or refundable on v1 then need v1 to answer, or v2 to know them.
+9. IPN: SNS sends `Message` as a **string** (only a string can be verified; bKash's sample shows an object, which is
+   refused), `SignatureVersion` 1 or 2, one topic per merchant wallet, the subscription confirmation (held when it comes
+   before the topic is saved, confirmed when it is; whether bKash's support can send it again on request), and that a
+   tokenized checkout payment's notification carries `merchantInvoiceNumber` (Owletly's attempt id).
+
+**How to run it**: in the lab, a BD workspace with the v2 sandbox credentials and an operator override of
+`credentials.bkash.api_version = v2` for that workspace only; a sale end to end (pay, the callback executes it, the
+attempt is captured), two partial refunds, a refund whose answer is lost (cut the network after sending; the adapter must
+find it in Refund Status), a switch of that workspace back to v1.2.0-beta with a v2 payment still to refund (it is
+refunded through v2), an IPN subscription provisioned before the topic is saved (held, then confirmed on save) and a
+notification. Auth & Capture has no caller in the product yet (no
+owner creates manual-capture payments): exercise authorise → capture in part → capture again (refused, settled by the
+query) and authorise → void with the wallet client directly against the sandbox (a short Go program on the lab machine,
+not committed with the credentials). Record the answers in the bKash outreach notes, correct the UNCONFIRMED parts and
+the contract tests (`wallet/bkash_v2_test.go` pins today's assumptions), set `BkashV2Validated = true`, then decide with
+the founders whether v2 becomes the global default.
 
 ### 4.10 Couriers (Q-1: merchants keep their own)
 

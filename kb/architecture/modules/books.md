@@ -29,7 +29,7 @@ manual or seeded entry), e-filing of Mushak returns, and consolidation across co
 | Flags | `books.multi_currency` (default off): documents and entries in foreign currencies. `books.bank_reconciliation` (default on): statement import and reconciliation. |
 | Actions | `books.lock_period` (dangerous) · `books.reopen_period` (dangerous) · `books.verify_ledger_integrity` · `books.rebuild_report_cache` · `books.provision_chart_of_accounts`. All are tenant-scoped (§8). |
 | Publishes | `books.invoice.issued`, `books.invoice.paid`, `books.credit_note.issued`, `books.payment.recorded`, `books.journal_entry.posted`, `books.journal_entry.reversed`, `books.posting.rejected`, `books.period.closed`, `books.period.reopened`, `books.fx_rate.updated` (→ [event catalog](../event-catalog.md) §3.6) |
-| Consumes | See §7. Consumers are `books__invoice_on_dispatch`, `books__cod_collected`, `books__credit_on_refusal`, `books__advance_on_cancel`, `books__credit_on_return`, `books__cogs_on_stock_move`, `books__goods_received`, `books__advance_received`, `books__advance_refunded`, `books__return_fee`, `books__settle_parcel`, `books__seed_chart_of_accounts` and `books__online_payments` (`payments.payment.captured` / `.refunded`, `payments.dispute.opened` / `.closed`, `payments.settlement.recorded`; ADR-0021 §9, see §7). |
+| Consumes | See §7. Consumers are `books__invoice_on_dispatch`, `books__cod_collected`, `books__credit_on_refusal`, `books__advance_on_cancel`, `books__credit_on_return`, `books__cogs_on_stock_move`, `books__goods_received`, `books__advance_received`, `books__advance_refunded`, `books__advance_allocated` (`shield.advance_fee.allocated`, BUG-1009), `books__return_fee`, `books__settle_parcel`, `books__seed_chart_of_accounts` and `books__online_payments` (`payments.payment.captured` / `.refunded`, `payments.dispute.opened` / `.closed`, `payments.settlement.recorded`; ADR-0021 §9, see §7). |
 | Integrations | None. Courier and wallet money arrives through shield and sales events. |
 | Metrics | `books_entries_posted_total{source}`, `books_postings_rejected_total{reason}`, `books_invoices_issued_total{kind}`, `books_ledger_anomalies{tenant}` |
 
@@ -105,6 +105,14 @@ including order prepayments, advance fees, on-account receipts and money for an 
 (Dr 2310 / Cr 1120) when it is allocated; the transfer is dated on the later of the payment, the invoice and the
 payment's last un-apply (the date its reversal entries were posted: money un-applied on a day is free from that day
 only, so no day's books show a payment applied twice).
+**Held advances (2026-12-18, BUG-1009).** A late, duplicate or mismatching advance shield holds to refund
+(`shield.advance_fee.paid` with `unallocated: true`, either rail) is the shopper's money: its payment is flagged
+`held_for_refund` and stays a customer advance (2310) — never applied to the order's invoice (at capture, at
+invoicing, by the re-application after a refund), un-applied if a capture had settled the open invoice before the hold
+arrived, never forfeited by the advance policy, and its refund pays no credit note. The hold may arrive before the
+money is booked: `books.payment_holds` remembers it (`attempt:<id>` or `advance:<id>`), and both sides run under the
+order's lock. `shield.advance_fee.allocated` (the merchant reinstated the order) releases it for good and the payment
+settles the open invoice (`holds.go`, migration 0043, `holds_integration_test.go`).
 Inbound wallet and bank payments are unique on `(method, ref)` (for example the bKash trx id): the same reference
 with the same amount replays the first payment, another amount is `409 duplicate_reference`. COD collections use
 the reference `<courier>:<tracking_id>` (tracking ids are unique per courier only).
@@ -118,6 +126,12 @@ partly refunded payment used to sit in 2310 while the invoice showed its whole t
 dated its re-application before that reversal, the books of the days between showing the payment applied twice).
 Historical aged receivables / payables never count a payment's allocation before the end of one the payment had
 un-applied before it was made (a payment on the invoice's own receivable has no transfer entry to date it by).
+An allocation ends on the business date of its un-apply, `payment_allocations.reversed_on` (migration 0044): its
+reversal entry's date when it had a transfer entry, else the date of the entry that opened the document again in
+the ledger (the refund's, today for a refund without a date; the cancelled payment's reversal) or of the order
+outcome that un-applied it, or the payment's / credit note's own date for an undated one (it never settled anything);
+`reversed_at` stays the wall clock and dates only allocations un-applied before 2026-12-18 without a reversal entry
+(BUG-1017: a payment on the invoice partly refunded on 11-18 with the date 11-10 showed the invoice settled until 11-18).
 
 **Foreign currency.** A document keeps the rate it was posted at; a payment the rate of its own date. Allocating
 them books the **realised exchange difference** (Dr/Cr the document's AR/AP line against `accounts.fx_gain` 4930 or
@@ -135,7 +149,7 @@ transaction-currency amounts.
 | `sales.order.refused` / `.returned` | COD collection cancelled, then the credit note (`books.credit_note.issued`) reverses revenue, VAT and AR. COGS is reversed (goods come back). Return fee: Dr RTO losses 6120 / Cr courier receivable (netted from the next payout) or courier payable 2130 (`return_fee_credit`). The advance policy (`advance_on_refusal`) then keeps the advance as a liability until it is refunded, or forfeits it to 4900. |
 | `sales.order.cancelled` | Same unwind; advance policy `advance_on_cancel`. A cancelled, refused or returned order is never invoiced later, because `order_marks` makes the handling commutative. Every unwind (credit note, COGS reversal, COD cancellation, un-applied advances, forfeits) is dated on the refusal/return/cancel day, never on the dispatch day or the processing day. |
 | `sales.return.refunded` (customer RMA of a delivered order) | Credit note for `refund_minor` against the order invoice (`books.credit_note.issued`): onto the returned lines (by product, else SKU) in proportion to their refunds, any rest over what is left on the other lines; each part keeps its line's VAT ratio and a fully credited line takes exactly its remaining VAT. The invoice is usually paid (COD), so the credit note stays due as a customer credit until the refund payment is registered against it. The returned goods are valued by stock (`stock.move.completed` kind `return`, ref `order:<id>:rma:<return>`). |
-| `shield.advance_fee.paid` / `.refunded` | Dr bKash 1150 / Nagad 1151 / Cr Customer advances 2310; the refund mirrors it. **Only for the deprecated wallet-kind advances** (`rail` `wallet`, or no `rail`: events before 2026-12-02). An advance fee shield collects through payments (`rail: "payments"`, with `payment_attempt_id`) is ignored here: it is posted once from `payments.payment.captured` / `.refunded` (see "Advance fees: exactly once" below). |
+| `shield.advance_fee.paid` / `.refunded` | Dr bKash 1150 / Nagad 1151 / Cr Customer advances 2310; the refund mirrors it. **Only for the deprecated wallet-kind advances** (`rail` `wallet`, or no `rail`: events before 2026-12-02). An advance fee shield collects through payments (`rail: "payments"`, with `payment_attempt_id`) is ignored here: it is posted once from `payments.payment.captured` / `.refunded` (see "Advance fees: exactly once" below). A `.refunded` with `recorded_outside: true` (a refund the merchant made from its own wallet account and recorded in shield, BUG-1021) is ignored on either rail: no money moved through Owletly and the merchant records the refund in Books (`TestAdvanceRefundRecordedOutsideIsNotBooked`). |
 | `shield.parcel.returned` | Return fee, sharing its idempotency key with the refusal payload. |
 | `shield.parcel.settled` | Dr Payouts in transit 1135 (net) + Dr Delivery expense 6110 + Dr COD charge 6115 / Cr courier receivable (COD collected). A return fee that was already expensed only clears the netted amount. |
 | `stock.purchase_order.received` | Default `grni_draft_bill`: Dr Inventory / Cr GRNI 2120 plus a **draft** vendor bill for the accountant. `post_bill`: posted bill, Dr Inventory / Cr AP 2110. |
@@ -196,13 +210,19 @@ Founders' request of 2026-12-02: *tax per market, country-locked*. Research inpu
   (`{"BD": {"VAT15": {"rate_bps": 1600, "effective_from": "2027-07-01", "source_url": "…", "verified_at": "…",
   "confidence": "high", "verified_by_adviser": false}}}`). Its JSON Schema is generated from the registry, so a code
   can only be edited under its own country, 0 % codes stay 0, taxable codes stay above 0 and a changed rate must
-  cite `source_url` or `source_ref` and, for a taxable code, carry its `effective_from` (today for an immediate
-  correction; since 2026-12-13, BUG-0555) (ops write → 400). Tenant-layer values are ignored. Before `effective_from`
-  the built-in rate applies. Existing company codes keep their stored rate until `books.tax_rate_switch` moves them on
-  the date (hourly; `books.tax_rate_changes {"run": true}` at once): meanwhile `GET /tax-regime` lists them under
-  `drift`, with a warning that they move automatically. An undated change stored before 2026-12-13 still reads (it
-  is not validated away) but is never switched: the run logs it and the action lists it under `undated` for an
-  operator to date (`TestRateChangeWithoutADateIsRefused`).
+  cite `source_url` or `source_ref` (ops write → 400). A taxable code's rate change must also carry its
+  `effective_from` (today for an immediate correction; since 2026-12-13, BUG-0555): that rule is the settings check
+  `taxpack.rate_dated` (`"x-check"` on each taxable code, registered by books), which runs only on a code the write
+  sets or changes, so an undated override stored before the rule blocks no other books settings write, global or per
+  workspace; writing that code again needs the date (BUG-1022, 2026-12-19, `TestLegacyUndatedOverrideDoesNotBlockOtherBooksSettings`).
+  Tenant-layer values are ignored. Before `effective_from` the built-in rate applies. Existing company codes keep
+  their stored rate until `books.tax_rate_switch` moves them on the date (hourly; `books.tax_rate_changes
+  {"run": true}` at once). `GET /tax-regime` compares them with the rate in force **today** (the regime is
+  materialised with `Regime.At(today)`): before the date a code is not drift but carries `scheduled_rate_bps` /
+  `scheduled_from`, with a warning that it moves automatically on that date; from the date until the switch runs it
+  is `drift`, with a warning that it moves automatically (BUG-1023, `TestNoDriftBeforeAScheduledRateChange`). An
+  undated change stored before 2026-12-13 still reads (it is not validated away) but is never switched: the run logs
+  it and the action lists it under `undated` for an operator to date (`TestRateChangeWithoutADateIsRefused`).
 - **Port.** `contracts.TaxRegimes` (`internal/contracts/tax.go`): `Workspace(ctx, tenant)` → `WorkspaceTax`
   (regime with overrides, status, BIN/ABN, default codes and rates, inclusive default, document title, warnings);
   `Registry(ctx, tenant|uuid.Nil)` → the effective `*taxpack.Registry` (billing). Callers without the port use
@@ -530,7 +550,9 @@ provider whose payouts carry their fees (`stripe`) is refused by the setting's s
 | 2026-12-01 | Online payments (ADR-0021 §9): `payments.*` postings (clearing per provider, refunds against credit notes, chargeback hold, payouts with gateway fees), accounts 1156 / 1157, settings `payment_provider_accounts`, `accounts.gateway_fees` / `disputes_held`, `source_module` in `books.payment.recorded`, online prepayments exempt from the advance-retain policy | §7 |
 | 2026-12-02 | Advance fees exactly once: an advance fee collected through payments is posted from `payments.payment.captured` / `.refunded` only; `shield.advance_fee.paid` / `.refunded` with `rail: "payments"` are skipped (the shield path remains for deprecated wallet-kind advances) | ADR-0021 step 4, §7 |
 | 2026-12-03 | Card contingency (dormant): `payment_provider_accounts.sslcommerz = 1155`, setting `capture_fee_providers` (default sslcommerz) posts the gateway's own fee at capture (Dr 6310 / Cr 1155), 1155 ensured, label "Card (SSLCommerz)" | §12.x, D-585 / D-586 |
-| 2026-12-05 | owletly connect money review: port `contracts.OrderCredits` (`CreditOrder`); `RefundRecordedPayment` re-applies the rest of a partly refunded payment to the order's invoice | [connect.md](connect.md) |
+| 2026-12-05 | Owletly connect money review: port `contracts.OrderCredits` (`CreditOrder`); `RefundRecordedPayment` re-applies the rest of a partly refunded payment to the order's invoice | [connect.md](connect.md) |
 | 2026-12-07 | Automatic tax-rate updates with advance notice (founders' P2-11, D-1096, alpha-plan P2t): job `books.tax_rate_switch` (hourly) turns each dated override of `tax_rate_overrides` (rate_bps + effective_from) into a row of `books.tax_rate_changes` (migration 0041; platform rows, forced RLS with a platform-only policy), tells the owners of every workspace of the country `tax_rate_change_notice_days` (30) ahead, and on the date moves the books tax code and (stock's new port `contracts.ProductTaxRates`) the products at the old rate, unless the old rate is shared by another sales code; action `books.tax_rate_changes {run?}`; a withdrawn override cancels the change. `TestScheduledTaxRateChange`; tax runbook §4 | P2-11, D-1096 |
 | 2026-12-12 | BUG-0449: every refund of an inbound payment re-applies what it un-applied beyond the refund to the same invoices (oldest first, dated on the refund), not only the payments and connect paths. `TestPartialManualRefundKeepsTheRestApplied` | §3 Payments |
 | 2026-12-13 | BUG-0449 review: every allocation of a payment (refund re-applications, the payments / connect safety nets, by hand) is dated no earlier than the payment's last un-apply as posted (`paymentFreedOn`); historical ageing starts a payment's allocation no earlier than the end of one it un-applied before. `TestRefundsNeverApplyAPaymentTwiceInHistory` | §3 Payments |
+| 2026-12-18 | BUG-1017: `payment_allocations.reversed_on` (migration 0044) stores the business date of an un-apply; the historical aged report ends an allocation on it (a back-dated refund of a payment on the invoice's own receivable; an allocation without entries takes the date of the refund's or the cancellation's own entry, today for an undated refund). BUG-1021: `shield.advance_fee.refunded` with `recorded_outside` is not booked. `TestAgedUsesTheRefundBusinessDate`, `TestAdvanceRefundRecordedOutsideIsNotBooked` | §3 Payments |
+| 2026-12-18 | BUG-1009: held advances — an `unallocated` `shield.advance_fee.paid` (either rail) keeps the payment a customer advance (`held_for_refund`, `books.payment_holds`, migration 0043): never applied to the order's invoice nor forfeited, un-applied if it was; `shield.advance_fee.allocated` releases it; `books.payment.recorded` carries `source_ref` | §7 |

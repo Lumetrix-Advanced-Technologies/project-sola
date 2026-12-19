@@ -7,7 +7,8 @@ import { Avatar, Badge, Button, EmptyState, Menu, Money, PageContainer, PageHead
 import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { DealDialog, DealDrawer, useMoveDeal, usePipelines } from '../components/DealParts'
-import { dhakaToday, shortDay } from '../shared/format'
+import { shortDay } from '../shared/format'
+import { useWorkspaceToday } from '../../pulse/lib/range'
 import { useParamState } from '../shared/hooks'
 import { NO_PERMISSION, PERM, usePermissions, useUserName } from '../shared/permissions'
 import { ProblemNotice } from '../shared/problem'
@@ -258,7 +259,8 @@ function DealCard({
 }) {
   const userName = useUserName()
   const owner = d.owner_user_id ? userName(d.owner_user_id) : null
-  const overdueClose = d.status === 'open' && d.expected_close && d.expected_close < dhakaToday()
+  const today = useWorkspaceToday() // the workspace's day (BUG-1043)
+  const overdueClose = d.status === 'open' && d.expected_close && d.expected_close < today
   return (
     <li
       draggable={canDeal}

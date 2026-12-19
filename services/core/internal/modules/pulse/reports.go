@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // Report conventions
@@ -20,15 +21,17 @@ import (
 //     so spend, orders and the eventual outcome of those orders line up; delivered / refused figures mature as
 //     parcels arrive. `in_flight` tells how many orders have no outcome yet.
 
-// RangeView is the echo of the requested range.
+// RangeView is the echo of the requested range. Timezone is the IANA zone its days are counted in: the workspace's
+// own (BUG-1043; Asia/Dhaka for a Bangladeshi workspace).
 type RangeView struct {
-	From string `json:"from"`
-	To   string `json:"to"`
-	Days int    `json:"days"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Days     int    `json:"days"`
+	Timezone string `json:"timezone"`
 }
 
 func rangeView(r DateRange) RangeView {
-	return RangeView{From: r.FromDate(), To: r.ToDate(), Days: r.Days()}
+	return RangeView{From: r.FromDate(), To: r.ToDate(), Days: r.Days(), Timezone: clock.ZoneName(r.From.Location())}
 }
 
 // ProfitTiles are the profit figures of a period (hidden when the pulse.profit_dashboard flag is off).
@@ -299,7 +302,8 @@ type CampaignsView struct {
 	Unmatched     int           `json:"unmatched_orders"` // attributed to an ad pulse has not synced yet
 }
 
-const touchDay = `(t.touched_at AT TIME ZONE 'Asia/Dhaka')::date`
+// touchDay is a touch's day in the workspace's zone ($3, BUG-1043).
+const touchDay = `(t.touched_at AT TIME ZONE $3::text)::date`
 
 const campaignsSQL = `
 WITH sp AS (
@@ -363,7 +367,7 @@ func (s *service) Campaigns(ctx context.Context, tenantID uuid.UUID, r DateRange
 	profit := s.profitEnabled(ctx, tenantID)
 	v := CampaignsView{Range: rangeView(r), Currency: cfg.ReportingCurrency, ProfitEnabled: profit, Data: []CampaignRow{}}
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, campaignsSQL, r.FromDate(), r.ToDate())
+		rows, err := tx.Query(ctx, campaignsSQL, r.FromDate(), r.ToDate(), clock.ZoneName(r.From.Location()))
 		if err != nil {
 			return err
 		}

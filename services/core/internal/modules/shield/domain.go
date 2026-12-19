@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,6 +70,9 @@ const (
 	EvAdvancePaid           = "shield.advance_fee.paid"
 	EvAdvanceExpired        = "shield.advance_fee.expired"
 	EvAdvanceRefunded       = "shield.advance_fee.refunded"
+	// EvAdvanceAllocated: a late, duplicate or mismatching advance shield held to refund was reinstated (override):
+	// the money now pays the order. Additive, 2026-12-18 (BUG-1009).
+	EvAdvanceAllocated = "shield.advance_fee.allocated"
 	// EvAdvanceRefundDue: an advance must go back to the shopper by due_at (order cancelled after paying, a late or
 	// duplicate payment; DCOG 2021 ৩.৫.১). Additive, 2026-12-02.
 	EvAdvanceRefundDue = "shield.advance_fee.refund_due"
@@ -97,6 +101,9 @@ const (
 	EvOrderCancelled           = "sales.order.cancelled"
 	EvContactMerged            = "crm.contact.merged"
 	EvContactArchived          = "crm.contact.archived"
+	// EvOpsSettingUpdated: the operator changed a settings layer in the ops console (key names, never values): a
+	// tighter not-ready cap re-checks the open advances (BUG-1014). Consumed since 2026-12-19.
+	EvOpsSettingUpdated = "ops.setting.updated"
 )
 
 // payments.* events shield consumes for the advance fees it collects through contracts.Payments (ADR-0021 step 4).
@@ -121,6 +128,9 @@ const (
 	// JobAdvanceRefundCheck follows a refund payments answered as pending until it settles: a failure, or a refund
 	// handed to the merchant (manual), is told to the owners through refund_due. Added 2026-12-12 (BUG-0503).
 	JobAdvanceRefundCheck = "shield.advance_refund_check"
+	// JobAdvanceRecheck re-checks the tenant's open advances after the merchant tightened the not-ready cap
+	// (advance_fee_goods_ready_to_ship off, a lower advance_fee_cap_percent_not_ready). Added 2026-12-18 (BUG-1014).
+	JobAdvanceRecheck = "shield.advance_recheck"
 )
 
 // Verification states (fraud-scoring §10).
@@ -224,13 +234,50 @@ type Assessment struct {
 
 // MarshalJSON adds "summary": one merchant-facing sentence explaining the decision. The reasons list only the
 // SRS-2 adjustments (fraud-scoring §5), so a decision driven by delivery history alone has no reasons; the
-// summary always says what drove it.
+// summary always says what drove it. Reason details stored before 2026-12-19 as engineering notes are reworded the
+// way Score words them now (plainReasons, BUG-1020).
 func (a Assessment) MarshalJSON() ([]byte, error) {
 	type plain Assessment
+	p := plain(a)
+	p.Reasons = a.plainReasons()
 	return json.Marshal(struct {
 		plain
 		Summary string `json:"summary"`
-	}{plain(a), a.Summary()})
+	}{p, a.Summary()})
+}
+
+// plainReasons is the assessment's reasons with the details older assessments stored as scoring formulas ("D+R =
+// 0.7929 < 2", "address quality 0.43 < 0.50") in Score's plain words, the new customer's evidence taken from the
+// stored inputs (derived.D, derived.R). Codes and points are never changed (details are not binding, fraud-scoring
+// §5); the stored row keeps what it recorded.
+func (a Assessment) plainReasons() []contracts.Reason {
+	var out []contracts.Reason
+	for i, r := range a.Reasons {
+		detail := r.Detail
+		switch {
+		case r.Code == contracts.ReasonNewCustomer && strings.HasPrefix(detail, "D+R = "):
+			var in struct {
+				Derived struct {
+					D float64 `json:"D"`
+					R float64 `json:"R"`
+				} `json:"derived"`
+			}
+			_ = json.Unmarshal(a.Inputs, &in)
+			detail = newCustomerDetail(in.Derived.D + in.Derived.R)
+		case r.Code == contracts.ReasonPoorAddress && strings.HasPrefix(detail, "address quality "):
+			detail = poorAddressDetail
+		default:
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(a.Reasons)
+		}
+		out[i].Detail = detail
+	}
+	if out == nil {
+		return a.Reasons
+	}
+	return out
 }
 
 // Summary explains the assessment in one or two sentences (merchant wording, English).
@@ -288,11 +335,11 @@ func wholeParcels(x float64) (string, int) {
 	return fmt.Sprintf("about %.0f", n), int(n)
 }
 
-// Contract converts to the port DTO.
+// Contract converts to the port DTO, its reason details worded as the API words them (plainReasons, BUG-1020).
 func (a Assessment) Contract() contracts.Assessment {
 	out := contracts.Assessment{AssessmentID: a.ID, OrderID: a.OrderID, ModelVersion: a.ModelVersion, Score: a.Score,
 		Decision: a.Decision, DecisionBasis: a.DecisionBasis, Probability: a.Probability, Confidence: a.Confidence,
-		Reasons: a.Reasons, Inputs: a.Inputs}
+		Reasons: a.plainReasons(), Inputs: a.Inputs}
 	if a.Decision == contracts.DecisionAdvanceFee && a.AdvanceFeeMinor != nil {
 		out.AdvanceFee = &contracts.AdvanceFee{AmountMinor: *a.AdvanceFeeMinor, Currency: a.Currency, Mode: a.feeMode()}
 	}
@@ -403,6 +450,11 @@ type AdvancePayment struct {
 	// ManualRefundID is the payments refund waiting for the merchant, on the answer of a refund request in manual
 	// mode (POST /v1/payments/refunds/{id}/confirm settles it). Response-only. Added 2026-12-02.
 	ManualRefundID *uuid.UUID `json:"manual_refund_id,omitempty"`
+	// RefundOutside says why the money still held can only go back to the shopper outside Owletly (RefundOutside*:
+	// no_online_payment, refund_window_closed, wallet_rest, no_refund_api): refund it from the provider's merchant panel,
+	// then record it (POST …/record-refund). Empty when Owletly refunds it or nothing is held. Response-only. Added
+	// 2026-12-18 (BUG-1021); on the wallet rail also Nagad and bKash past its window since 2026-12-19.
+	RefundOutside string `json:"refund_outside,omitempty"`
 }
 
 // ShipmentEvent is one status step of a shipment.

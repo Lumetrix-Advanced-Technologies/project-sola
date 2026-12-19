@@ -1,4 +1,4 @@
-import type { PublicMerchant } from '@owletly/sdk/modules/checkout'
+import type { PublicLink, PublicMerchant } from '@owletly/sdk/modules/checkout'
 import type { Merchant } from '../components/Shell'
 import { accessibleFill } from '../lib/contrast'
 
@@ -8,6 +8,15 @@ import { accessibleFill } from '../lib/contrast'
  */
 export function merchantOf(m: PublicMerchant): Merchant {
   return { name: m.name || '', initials: m.initials, color: m.logo_color, poweredBy: m.show_powered_by !== false }
+}
+
+/**
+ * The seller of a checkout link's page with the shop's own content for its footer (BUG-0600): its details and
+ * published policies, read with this link's token (a used link still reads them).
+ */
+export function merchantOfLink(link: Pick<PublicLink, 'merchant' | 'site'>, token: string): Merchant {
+  const m = merchantOf(link.merchant)
+  return link.site ? { ...m, site: { ...link.site, token } } : m
 }
 
 /** The seller fields a try-on viewer's or a game's own theme may set for its page. */

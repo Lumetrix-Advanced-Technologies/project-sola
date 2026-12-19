@@ -23,19 +23,22 @@ import (
 
 // salesOrderEvent is the part of sales' order event payload shield reads.
 type salesOrderEvent struct {
-	OrderID       uuid.UUID               `json:"order_id"`
-	ContactID     *uuid.UUID              `json:"contact_id"`
-	Status        contracts.OrderStatus   `json:"status"`
-	PhoneHMAC     *string                 `json:"phone_hmac"`
-	PepperVersion *int                    `json:"pepper_version"`
-	Seeded        bool                    `json:"seeded"`
-	Changed       []string                `json:"changed"`
-	DeliveredAt   *time.Time              `json:"delivered_at"`
-	RefusedAt     *time.Time              `json:"refused_at"`
-	ReturnedAt    *time.Time              `json:"returned_at"`
-	CancelReason  *string                 `json:"cancel_reason"`
-	Reason        *string                 `json:"reason"`
-	Snapshot      contracts.OrderSnapshot `json:"snapshot"`
+	OrderID       uuid.UUID             `json:"order_id"`
+	ContactID     *uuid.UUID            `json:"contact_id"`
+	Status        contracts.OrderStatus `json:"status"`
+	PhoneHMAC     *string               `json:"phone_hmac"`
+	PepperVersion *int                  `json:"pepper_version"`
+	Seeded        bool                  `json:"seeded"`
+	Changed       []string              `json:"changed"`
+	DeliveredAt   *time.Time            `json:"delivered_at"`
+	RefusedAt     *time.Time            `json:"refused_at"`
+	ReturnedAt    *time.Time            `json:"returned_at"`
+	CancelReason  *string               `json:"cancel_reason"`
+	Reason        *string               `json:"reason"`
+	// TotalBeforeMinor / TotalAfterMinor: the order total before and after a sales.order.amended (BUG-1014).
+	TotalBeforeMinor *int64                  `json:"total_before_minor"`
+	TotalAfterMinor  *int64                  `json:"total_after_minor"`
+	Snapshot         contracts.OrderSnapshot `json:"snapshot"`
 }
 
 func decodeOrder(e events.Event) (salesOrderEvent, error) {
@@ -82,19 +85,38 @@ func (s *service) onPendingVerification(ctx context.Context, e events.Event) err
 	return err
 }
 
-// onAmended re-assesses an order still being verified when its amount or address changed.
+// amendedKeys are the sales.order.amended changes that re-assess an open verification: the address, the delivery
+// method (ship or pickup) and anything that re-prices the order. "total" is a channel's total-only reduction of an
+// import (connect) and "recalculated" a re-price under the current settings; neither was read before BUG-1014, so the
+// open advance kept asking more than the lower total allowed.
+var amendedKeys = map[string]bool{"address": true, "lines": true, "discount": true, "delivery": true,
+	"delivery_method": true, "total": true, "recalculated": true}
+
+// amendedRelevant reports whether an amendment re-assesses the order: a relevant change, a total that changed, or no
+// change list at all (an older publisher).
+func amendedRelevant(p salesOrderEvent) bool {
+	if len(p.Changed) == 0 {
+		return true
+	}
+	if p.TotalBeforeMinor != nil && p.TotalAfterMinor != nil && *p.TotalBeforeMinor != *p.TotalAfterMinor {
+		return true
+	}
+	for _, c := range p.Changed {
+		if amendedKeys[c] {
+			return true
+		}
+	}
+	return false
+}
+
+// onAmended re-assesses an order still being verified when its amount, address or delivery method changed; the
+// re-assessment re-checks its open advance (BUG-1014).
 func (s *service) onAmended(ctx context.Context, e events.Event) error {
 	p, err := decodeOrder(e)
 	if err != nil {
 		return err
 	}
-	relevant := len(p.Changed) == 0
-	for _, c := range p.Changed {
-		if c == "address" || c == "lines" || c == "discount" || c == "delivery" {
-			relevant = true
-		}
-	}
-	if !relevant {
+	if !amendedRelevant(p) {
 		return nil
 	}
 	open := false

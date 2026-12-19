@@ -1,10 +1,12 @@
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
+import { useWorkspaceZone, zoneToday } from '../../../lib/zone'
 
 /**
- * Inclusive Asia/Dhaka calendar-day ranges, kept in the URL (`?from=YYYY-MM-DD&to=YYYY-MM-DD`) so every tab of an
- * area reads the same slice and a link reproduces the view. Dhaka is UTC+6 with no DST, so day maths in UTC on
- * shifted instants is exact.
+ * Inclusive ranges of the workspace's calendar days (its own zone, as the servers count them: BUG-1043; Asia/Dhaka for
+ * a Bangladeshi workspace), kept in the URL (`?from=YYYY-MM-DD&to=YYYY-MM-DD`) so every tab of an area reads the same
+ * slice and a link reproduces the view. "Today" comes from the zone (lib/zone, DST-aware); the day arithmetic below
+ * is on the YYYY-MM-DD strings (UTC midnights), which no offset can shift.
  */
 export interface DayRange {
   from: string
@@ -19,14 +21,8 @@ export const PRESETS: { id: PresetId; days: number; label: string }[] = [
 ]
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
-const DHAKA_OFFSET_MS = 6 * 3_600_000
 /** The servers refuse longer ranges (pulse: 366 days, try: 366 days). */
 export const MAX_RANGE_DAYS = 366
-
-/** Today's Dhaka calendar day. */
-export function dhakaToday(now: Date = new Date()): string {
-  return new Date(now.getTime() + DHAKA_OFFSET_MS).toISOString().slice(0, 10)
-}
 
 export function isDay(s: string | null | undefined): s is string {
   if (!s || !DAY_RE.test(s)) return false
@@ -45,7 +41,8 @@ export function rangeDays(r: DayRange): number {
   return Math.round((Date.parse(`${r.to}T00:00:00Z`) - Date.parse(`${r.from}T00:00:00Z`)) / 86_400_000) + 1
 }
 
-export function presetRange(days: number, today: string = dhakaToday()): DayRange {
+/** The last `days` days ending `today` (the workspace's today: zoneToday / useWorkspaceToday). */
+export function presetRange(days: number, today: string): DayRange {
   return { from: addDays(today, -(days - 1)), to: today }
 }
 
@@ -56,7 +53,7 @@ export interface ParsedRange {
 }
 
 /** Read `from` / `to` from the URL; anything invalid falls back to the default preset (30 days). */
-export function parseRange(params: URLSearchParams, today: string = dhakaToday(), fallback: PresetId = '30d'): ParsedRange {
+export function parseRange(params: URLSearchParams, today: string, fallback: PresetId = '30d'): ParsedRange {
   const from = params.get('from')
   const to = params.get('to')
   if (isDay(from) && isDay(to) && from <= to && to <= today) {
@@ -72,15 +69,24 @@ export function parseRange(params: URLSearchParams, today: string = dhakaToday()
 }
 
 export interface RangeState extends ParsedRange {
+  /** Today in the workspace's zone. */
   today: string
+  /** The workspace's IANA zone the days are counted in. */
+  timeZone: string
   setPreset: (id: PresetId) => void
   setCustom: (r: DayRange) => void
+}
+
+/** Today in the workspace's zone (Asia/Dhaka until /me answers). */
+export function useWorkspaceToday(): string {
+  return zoneToday(useWorkspaceZone())
 }
 
 /** The page's range, bound to the URL. Other search params (filters) are kept. */
 export function useRange(fallback: PresetId = '30d'): RangeState {
   const [params, setParams] = useSearchParams()
-  const today = dhakaToday()
+  const timeZone = useWorkspaceZone()
+  const today = zoneToday(timeZone)
   const parsed = useMemo(() => parseRange(params, today, fallback), [params, today, fallback])
   const write = useCallback(
     (r: DayRange | null) =>
@@ -103,6 +109,7 @@ export function useRange(fallback: PresetId = '30d'): RangeState {
   return {
     ...parsed,
     today,
+    timeZone,
     setPreset: (id) => {
       const p = PRESETS.find((x) => x.id === id)
       if (!p) return

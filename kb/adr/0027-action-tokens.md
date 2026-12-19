@@ -20,7 +20,7 @@ tags: [billing, pricing, tokens, metering, usage, entitlements, tax, revenue, le
 > still charge nothing. The sections below are updated to the answers; the text they replace is in git history.
 >
 > **Fixed by the founders on 2026-12-12** (catalogue v2.2, [pricing.md §8.1](../product/pricing.md)): (1) Zatiq is not the
-> anchor: owlKEEPER (৳1,290) is about 2.5x Zatiq's store builder; owletly sells an AI sales agent + COD fraud protection, and
+> anchor: owlKEEPER (৳1,290) is about 2.5x Zatiq's store builder; Owletly sells an AI sales agent + COD fraud protection, and
 > the nearest like-for-like is AiPraktor (pay as you go, about ৳1–2 per customer); (2) an SMS costs **8 tokens** (৳0.80) in
 > Bangladesh, since Owletly pays ৳0.31–0.64 an SMS and 5 tokens (৳0.50) could lose money; (3) the AI chat is quoted as
 > ৳1.5 per customer conversation (one customer, up to 24 hours or 20 replies), never per reply; (4) a new action
@@ -45,7 +45,7 @@ The prices themselves are in [pricing.md](../product/pricing.md) (v2.1) and the 
 ## Decision Drivers
 
 * D-1124: prepaid tokens, every metered action tracked; Free start, Pay as you go and plans for every product.
-* D-1121 / P2-14: premium but market-competitive (not far above comparable apps; owletly sells an AI sales agent + COD fraud
+* D-1121 / P2-14: premium but market-competitive (not far above comparable apps; Owletly sells an AI sales agent + COD fraud
   protection, not a store builder, so Zatiq's store builder is no comparable: founders, 2026-12-12); simple to explain.
 * D-587: Owletly never holds buyer money; tokens must not be money, stored value or a means of paying anyone else.
 * D-746: no platform data for AI training or a shared network; metering must not store message content.

@@ -27,7 +27,7 @@ import (
 //	                                                                   for BD and AU; banker's when the regime is unknown)
 //	line_total_i = inclusive ? amount_i − tax_i : amount_i              (contract OrderLine.LineTotal, excl. VAT)
 //	subtotal  = Σ line_total_i ; tax = Σ tax_i
-//	delivery  = override ?? (free? 0 : zone charge)
+//	delivery  = override ?? (free? 0 : zone charge)        (merchant shipping, BUG-0490: pickup 0, else the flat rate)
 //	total     = subtotal − D + tax + delivery   (= Σ amount_i − D + delivery when VAT-inclusive)
 
 // pricingSettings is the subset of Settings pricing needs.
@@ -41,6 +41,11 @@ type pricingSettings struct {
 	RoundingMode string
 	// RateCode labels a line's rate with the regime's code; nil = taxCode.
 	RateCode func(bp int64) string
+	// MerchantShipping: the workspace charges its own shipping (countrypack.DeliveryMerchantShipping, outside
+	// Bangladesh): FlatRateMinor per order (zone ZoneShipping) or nothing for pickup (zone ZonePickup), free over
+	// FreeDeliveryOverMinor; the Dhaka zones above are not used. Added 2026-12-18 (BUG-0490).
+	MerchantShipping bool
+	FlatRateMinor    int64
 }
 
 // priceLineInput is one resolved line (catalog price already applied).
@@ -74,6 +79,7 @@ type pricingInput struct {
 	FreeDelivery     bool   // voucher free_delivery
 	DeliveryOverride *int64 // staff override
 	District         string
+	Pickup           bool // the customer collects the order (merchant shipping only; ignored under the Dhaka zones)
 	Paid             int64
 	Settings         pricingSettings
 }
@@ -175,6 +181,12 @@ func computePricing(in pricingInput) (pricing, error) {
 		cur = money.DefaultCurrency
 	}
 	p := pricing{Currency: cur, VATInclusive: in.Settings.VATInclusive, Zone: deliveryZone(in.District, in.Settings.InsideDhakaDistricts)}
+	if in.Settings.MerchantShipping {
+		p.Zone = ZoneShipping
+		if in.Pickup {
+			p.Zone = ZonePickup
+		}
+	}
 	var fes []apperr.FieldError
 	for i, l := range in.Lines {
 		f := fmt.Sprintf("lines[%d]", i)
@@ -279,8 +291,12 @@ func computePricing(in pricingInput) (pricing, error) {
 		p.Delivery = *in.DeliveryOverride
 	case len(p.Lines) == 0, in.FreeDelivery:
 		p.Delivery = 0
+	case p.Zone == ZonePickup:
+		p.Delivery = 0
 	case in.Settings.FreeDeliveryOverMinor > 0 && p.ItemsTotal-p.Discount >= in.Settings.FreeDeliveryOverMinor:
 		p.Delivery = 0
+	case p.Zone == ZoneShipping:
+		p.Delivery = in.Settings.FlatRateMinor
 	case p.Zone == ZoneInsideDhaka:
 		p.Delivery = in.Settings.InsideDhakaMinor
 	default:

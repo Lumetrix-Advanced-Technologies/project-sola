@@ -14,6 +14,7 @@ import {
   channelSummary,
   dataDeletionStatusPath,
   healthRead,
+  healthReadFor,
   healthUnreadReason,
   metaRowProblems,
   metaWorkspaceProblems,
@@ -217,6 +218,13 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
               <p className="text-xs text-degraded">The inbox channels could not be read: {healthUnreadReason(channels)}. Only workspaces with one-click assets are listed.</p>
             ) : null}
             {!healthRead(meta) ? <p className="text-xs text-degraded">The one-click token and webhook counters could not be read: {healthUnreadReason(meta)}.</p> : null}
+            {/* BUG-1028: closer caps both lists; the counts cover the workspaces listed, and one past the cap is not "none" */}
+            {(healthRead(channels) && channels.truncated) || (healthRead(meta) && meta.truncated) ? (
+              <p className="text-xs text-degraded">
+                closer’s {channels.truncated && meta.truncated ? 'lists are' : channels.truncated ? 'inbox channel list is' : 'one-click list is'} capped: workspaces past the cap are not listed and not counted
+                here. Open a workspace from its tenant page to read its Meta assets.
+              </p>
+            ) : null}
             <DataTable
               columns={columns}
               rows={rows}
@@ -231,7 +239,15 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
         )}
       </section>
 
-      {tenantId ? <WorkspaceMeta ctx={ctx} tenantId={tenantId} health={rows.find((w) => w.tenant_id === tenantId) ?? null} channelsRead={healthRead(channels)} /> : null}
+      {tenantId ? (
+        <WorkspaceMeta
+          ctx={ctx}
+          tenantId={tenantId}
+          health={rows.find((w) => w.tenant_id === tenantId) ?? null}
+          channelsRead={healthReadFor(channels, tenantId)}
+          metaRead={healthReadFor(meta, tenantId)}
+        />
+      ) : null}
 
       <PrivacyReviews />
 
@@ -244,7 +260,7 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
 
 const LOGIN_KIND: Record<string, string> = { whatsapp: 'WhatsApp business', facebook: 'Facebook Login for Business' }
 
-function WorkspaceMeta({ ctx, tenantId, health, channelsRead }: { ctx: ConnectCtx; tenantId: string; health: MetaWorkspaceRow | null; channelsRead: boolean }) {
+function WorkspaceMeta({ ctx, tenantId, health, channelsRead, metaRead }: { ctx: ConnectCtx; tenantId: string; health: MetaWorkspaceRow | null; channelsRead: boolean; metaRead: boolean }) {
   const { byId } = useTenantLookup()
   const t = byId.get(tenantId)
   const q = useTenantMeta(tenantId)
@@ -430,11 +446,13 @@ function WorkspaceMeta({ ctx, tenantId, health, channelsRead }: { ctx: ConnectCt
             {inbox ? `Inbox: ${inbox} connected. ` : ''}
             {health && health.assets
               ? `${plural(health.assets, 'asset')} connected with one click. ${metaWorkspaceProblems(health).join('. ') || 'Tokens and webhooks are fine.'}`
-              : inbox
-                ? 'None with one click: no Meta login, token or webhook subscription to check.'
-                : channelsRead
-                  ? 'closer reports no Meta channel for this workspace.'
-                  : 'closer reports no one-click Meta asset for this workspace; its inbox channels could not be read.'}
+              : !metaRead
+                ? 'closer’s one-click health does not cover this workspace (its list is capped or could not be read): its one-click assets are listed below.'
+                : inbox
+                  ? 'None with one click: no Meta login, token or webhook subscription to check.'
+                  : channelsRead
+                    ? 'closer reports no Meta channel for this workspace.'
+                    : 'closer reports no one-click Meta asset for this workspace; its inbox channels could not be read.'}
           </p>
         </div>
         <Link to={`/tenants/${tenantId}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>

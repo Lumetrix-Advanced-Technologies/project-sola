@@ -12,6 +12,10 @@ export interface AddressValue {
   post_code?: string
   country?: string
   label?: string
+  /** International address (a workspace outside Bangladesh, BUG-0490): second line, city, state / region. */
+  line2?: string
+  city?: string
+  region?: string
 }
 
 export const EMPTY_ADDRESS: AddressValue = { line1: '', area: '', district: '', post_code: '' }
@@ -122,9 +126,26 @@ export function AddressFields({
   )
 }
 
-/** One-line address for cards and tables ("House 12, Road 5, Mirpur 10, Dhaka 1216"). */
+/** An address outside Bangladesh (the international address: a city, not a district). */
+export function isInternationalAddress(a: AddressValue | null | undefined): boolean {
+  const c = a?.country?.trim().toUpperCase()
+  return Boolean(a && ((c && c !== 'BD') || a.city?.trim()))
+}
+
+/**
+ * One-line address for cards and tables ("House 12, Road 5, Mirpur 10, Dhaka 1216"); an international one reads
+ * "1 George Street, Level 3, Sydney NSW 2000, AU".
+ */
 export function addressLine(a: AddressValue | null | undefined): string {
   if (!a) return ''
+  if (isInternationalAddress(a)) {
+    const place = [a.city, a.region, a.post_code].map((p) => p?.trim()).filter(Boolean).join(' ')
+    const country = a.country?.trim().toUpperCase()
+    return [a.line1, a.line2, a.area, place || a.district, country && country !== 'BD' ? country : '']
+      .map((p) => p?.trim())
+      .filter(Boolean)
+      .join(', ')
+  }
   const tail = [a.district, a.post_code].filter(Boolean).join(' ')
   // Chat-captured addresses often repeat the area inside line 1 ("Sadar Road, Holding 77" + area "Sadar Road").
   const parts: string[] = []
@@ -141,7 +162,7 @@ export function addressLine(a: AddressValue | null | undefined): string {
 /** Trim empty optional parts so PATCH/POST bodies stay clean. */
 export function cleanAddress(a: AddressValue): AddressValue {
   const out: AddressValue = { line1: a.line1.trim() }
-  for (const k of ['area', 'upazila', 'district', 'division', 'post_code', 'country', 'label'] as const) {
+  for (const k of ['line2', 'area', 'upazila', 'district', 'division', 'city', 'region', 'post_code', 'country', 'label'] as const) {
     const v = a[k]?.trim()
     if (v) out[k] = v
   }

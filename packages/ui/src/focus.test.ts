@@ -53,6 +53,29 @@ describe('focus indicators', () => {
     expect(tags).toMatch(/'border-down focus-within:ring-2 focus-within:ring-down'/)
   })
 
+  // BUG-1051: aria-invalid:border-down sorts after focus-visible:border-*, so an invalid field loses its focus-colour
+  // border; the stock pickers were left with a faint arbitrary-value ring and the line-discount input with nothing.
+  // Every class string that paints the red border must also draw the solid red focus ring, here and in every app.
+  it('every red invalid border carries a solid red focus ring, in the design system and the apps', () => {
+    const apps = new URL('../../../apps/', import.meta.url)
+    const all = [
+      ...sources(new URL('./', import.meta.url), 'packages/ui/src/'),
+      ...readdirSync(apps, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .flatMap((e) => {
+          try {
+            return sources(new URL(`${e.name}/src/`, apps), `apps/${e.name}/src/`)
+          } catch {
+            return []
+          }
+        }),
+    ]
+    const red = all.flatMap(([f, src]) => (src.match(/'[^'\n]*'|"[^"\n]*"|`[^`]*`/g) ?? []).filter((s) => s.includes('aria-invalid:border-down')).map((s) => [f, s] as const))
+    expect(red.length).toBeGreaterThan(0) // the scan still sees form.tsx's CONTROL
+    const bare = red.filter(([, s]) => !/aria-invalid:focus-visible:ring-down|focus-within:ring-down/.test(s)).map(([f]) => f)
+    expect(bare).toEqual([])
+  })
+
   it('switches, checkboxes, tabs and menu items draw a ring in the focus colour', () => {
     const form = readFileSync(new URL('./components/form.tsx', import.meta.url), 'utf8')
     const tabs = readFileSync(new URL('./components/Tabs.tsx', import.meta.url), 'utf8')

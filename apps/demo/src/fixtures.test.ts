@@ -70,6 +70,18 @@ describe('lookup', () => {
     expect(m?.response.body).toEqual({ data: [], next_cursor: null })
   })
 
+  it('serves a recorded further page asked for under another access reason, and ends at the page after it', () => {
+    const paged: Record<string, RecordedResponse> = {
+      'GET /ops/v1/audit?limit=50&reason=Demo+walk-through': ok({ data: ['a1'], next_cursor: 'c1' }),
+      'GET /ops/v1/audit?cursor=c1&limit=50&reason=Demo+walk-through': ok({ data: ['a2'], next_cursor: null }),
+    }
+    const page2 = lookup(paged, 'GET', '/ops/v1/audit', '?cursor=c1&limit=50&reason=Checking+a+support+ticket')
+    expect(page2?.kind).toBe('similar')
+    expect(page2?.response.body).toEqual({ data: ['a2'], next_cursor: null })
+    const page3 = lookup(paged, 'GET', '/ops/v1/audit', '?cursor=c2&limit=50&reason=Checking+a+support+ticket')
+    expect(page3?.kind).toBe('last-page')
+  })
+
   it('matches writes by method and path', () => {
     expect(lookup(responses, 'POST', '/public/v1/identity/auth/login')?.kind).toBe('exact')
     expect(lookup(responses, 'POST', '/v1/sales/orders')).toBeNull()

@@ -1,4 +1,4 @@
-# owletly as a platform — API-key scopes, outbound webhooks, the MCP server and the AI listing writer
+# Owletly as a platform — API-key scopes, outbound webhooks, the MCP server and the AI listing writer
 
 > Status: Living · Owner: platform team (open-platform engineer) · Created 2026-12-04 · Updated 2026-12-07 (alpha-plan P2p
 > NEW-18 key policy and console confirmation above an amount, §2.1 and §4.5; P2q AI-assistant sign-in, Owletly as an
@@ -12,10 +12,10 @@
 
 ## 1. Purpose
 
-The "one-man army" layer: the owner's own tools and AI assistants work on owletly's data with keys the owner controls.
+The "one-man army" layer: the owner's own tools and AI assistants work on Owletly's data with keys the owner controls.
 
 * **Scoped API keys** — a key says *what* (roles) and *where* (scopes: REST read / write, webhooks, MCP).
-* **Outbound webhooks** — owletly pushes signed events (orders, stock, payments, channels, inbox) to the owner's
+* **Outbound webhooks** — Owletly pushes signed events (orders, stock, payments, channels, inbox) to the owner's
   HTTPS endpoints: Zapier, Make, n8n or their own code.
 * **MCP server** at `/mcp` — Claude, ChatGPT or any MCP client reads and runs the shop through 14 curated tools.
 * **AI listing writer** — one product becomes channel-ready copy for every connected channel, in English and Bangla,
@@ -177,7 +177,7 @@ it is added to the allowlist. Events of the "Try the agent" sandbox (`sandbox: t
 
 ### 4.1 Protocol
 
-Specification: <https://modelcontextprotocol.io/specification/2026-07-28> (fetched 2026-12-04). owletly is a
+Specification: <https://modelcontextprotocol.io/specification/2026-07-28> (fetched 2026-12-04). Owletly is a
 **dual-era** server (versioning §"Backward Compatibility"):
 
 | Era | Versions | What the server does |
@@ -197,7 +197,7 @@ Auth: `Authorization: Bearer owletly_sk_…` (an API key) **or `Bearer owletly_a
 AI-assistant sign-in, §4.4). Every 401 carries the RFC 9728 challenge `WWW-Authenticate: Bearer realm="owletly",
 [error="invalid_token",] resource_metadata="<api>/.well-known/oauth-protected-resource/mcp", scope="mcp:read
 mcp:write"` and every 403 `insufficient_scope` the same `resource_metadata` with the scope the call needs (step-up).
-Errors use owletly codes outside the JSON-RPC reserved range: `-31001` 401 (`WWW-Authenticate: Bearer`),
+Errors use Owletly codes outside the JSON-RPC reserved range: `-31001` 401 (`WWW-Authenticate: Bearer`),
 `-31003` 403 (no MCP scope, `insufficient_scope` for a write tool with `WWW-Authenticate: Bearer error="insufficient_scope",
 scope="mcp:write"`, `mcp_disabled`), `-31029` 429 (`Retry-After`), `-31503` 503 (connect killed).
 
@@ -211,7 +211,7 @@ Write tools (`mcp:write`): `adjust_stock` (reason required), `create_manual_orde
 
 * `tools/list` shows only the tools the key's scopes allow (deterministic order); a write tool called with an
   `mcp:read` key is refused 403 before anything runs (and audited).
-* Each tool is a curated call into owletly's **own REST API in process** (`mcp.go` `rest`): the full router with the
+* Each tool is a curated call into Owletly's **own REST API in process** (`mcp.go` `rest`): the full router with the
   module guard (enablement, kill switches, ops maintenance), `httpx.Require` RBAC with the key's role permissions ∩ its
   creator's, validation, `Idempotency-Key` (`mcp:<tool>:<key>`, scoped to the key) and the module's own audit, with
   the API key as the actor. Business refusals come back as tool results with `isError: true` and the module's code
@@ -390,12 +390,12 @@ Flag `connect.listing_ai` off: no drafts are generated and publishing ignores dr
 | Channel | Title | Bullets × chars | Description | Source |
 |---|---|---|---|---|
 | Shopify | 255 | 5 × 200 (in `descriptionHtml`) | 5000 (HTML) | Shopify product title limit (255 characters) |
-| WooCommerce | 200 | 6 × 200 | 5000 (HTML) | WooCommerce REST has no hard limit: owletly default |
+| WooCommerce | 200 | 6 × 200 | 5000 (HTML) | WooCommerce REST has no hard limit: Owletly default |
 | Daraz | 150 | 6 × 150 (`short_description`) | 3000 (HTML) | Daraz seller guidance (name ≤ 150); confirm in the console during gate F-4 |
 | Amazon | 200 | 5 × 200 | 2000 | [Product title requirements](https://sellercentral.amazon.com/gp/help/external/GYTR6SYGFA5E3EQC) (≤ 200, no `! $ ? _ { } ^ ¬ ¦`, effective 2025-01-21); [detail page rules](https://sellercentral.amazon.com/help/hub/reference/external/G202024200) |
 | Meta catalog | 200 | 5 × 150 | 5000 (Meta allows 9999, plain text) | [Catalog fields](https://developers.facebook.com/docs/commerce-platform/catalog/fields/) |
 | Google Merchant | 150 | 6 × 150 | 5000 | [Product data specification](https://support.google.com/merchants/answer/7052112) (title 150, description 5000, highlight 150; no promotional text, no all caps, no prices) |
-| Whop | 100 | 5 × 150 | 3000 | no documented limit: owletly default |
+| Whop | 100 | 5 × 150 | 3000 | no documented limit: Owletly default |
 
 ### 5.3 Facts-only guardrail
 
@@ -418,7 +418,7 @@ triggers that check `X-Owletly-Signature`, idempotent create actions and `node -
 the README lists each vendor's review requirements and what Lumetrix must provide first.
 
 **Zapier** (REST hooks: [hook trigger](https://docs.zapier.com/platform/build/hook-trigger),
-[CLI hook trigger](https://docs.zapier.com/platform/build/cli-hook-trigger)) — an owletly Zapier app (planned) or a
+[CLI hook trigger](https://docs.zapier.com/platform/build/cli-hook-trigger)) — an Owletly Zapier app (planned) or a
 private one:
 
 ```js
@@ -442,7 +442,7 @@ Actions: the *HTTP → Make a request* module with header `Authorization: Bearer
 **n8n** ([Webhook node](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/),
 [HTTP Request credentials](https://docs.n8n.io/integrations/builtin/credentials/httprequest/)): a *Webhook* node (POST,
 production URL) registered as above; verify the signature in a *Code* node with the Node snippet of §3.2 on the raw
-body; call owletly with an *HTTP Request* node using a *Header Auth* credential (`Authorization` = `Bearer owletly_sk_…`).
+body; call Owletly with an *HTTP Request* node using a *Header Auth* credential (`Authorization` = `Bearer owletly_sk_…`).
 
 Copy-paste (any tool):
 
@@ -533,5 +533,5 @@ outside 24 h is refused); the e2e `TestOpenPlatform` accepts a job when the brai
 * The console's Developer area (`/developer`: keys, `/developer/webhooks` endpoints and their delivery log,
   `/developer/mcp`) is built on the SDK module (D-880). Listing drafts have no list of their own there: they are
   generated, reviewed and published from the product editor's Channels tab and the Publish dialog of a connection.
-* The Daraz limits are from seller guidance, not an API document; the Whop and WooCommerce limits are owletly defaults.
+* The Daraz limits are from seller guidance, not an API document; the Whop and WooCommerce limits are Owletly defaults.
 * Without an LLM, Bangla drafts keep the facts in their original language.

@@ -244,7 +244,14 @@ const codeTenantSuspended = "tenant_" + tenancy.StatusSuspended
 // keep no_workspace / not_a_member. nil when the person owns no suspended workspace matching wantID / wantSlug (none
 // given: any). An owner who also has an active workspace signs in to that one; the session and GET /me list the
 // suspended ones (suspended_workspaces), and the console's switch to one of them lands here.
+//
+// With none given (a sign-in without tenant_slug, by an owner whose workspaces are all suspended) it names the oldest
+// one billing can link a payment for, else the oldest (BUG-0987: an operator's suspension of the oldest hid a newer
+// one's pay link). Every refusal also lists all the owner's suspended workspaces (suspended_workspaces, as the session
+// and GET /me list them), so a sign-in by tenant_slug can reach each of them.
 func (s *service) suspendedOwner(ctx context.Context, mems []tenantMembership, wantID uuid.UUID, wantSlug string) error {
+	var owned []tenantMembership
+	_, all := workspacesOf(mems)
 	for _, m := range mems {
 		if !m.ownedSuspended() {
 			continue
@@ -252,23 +259,39 @@ func (s *service) suspendedOwner(ctx context.Context, mems []tenantMembership, w
 		if (wantID != uuid.Nil || wantSlug != "") && m.TenantID != wantID && (wantSlug == "" || m.Slug != wantSlug) {
 			continue
 		}
-		e := apperr.Forbidden(codeTenantSuspended, fmt.Sprintf("workspace %s is suspended; contact Owletly support", m.Name)).
-			WithMeta("workspace", m.Slug)
-		pay, ok := s.suspendedPayment(ctx, m.TenantID)
-		if !ok {
-			return e
+		owned = append(owned, m)
+	}
+	if len(owned) == 0 {
+		return nil
+	}
+	if wantID != uuid.Nil || wantSlug != "" {
+		owned = owned[:1]
+	}
+	for _, m := range owned {
+		if pay, ok := s.suspendedPayment(ctx, m.TenantID); ok {
+			return suspendedErr(m, &pay, all)
 		}
-		e = e.WithMessage("workspace %s is suspended for an unpaid Owletly invoice; paying it reactivates the workspace", m.Name).
-			WithMeta("pay_url", pay.URL).WithMeta("pay_via", pay.Via)
-		if pay.InvoiceNumber != "" {
-			e = e.WithMeta("invoice_number", pay.InvoiceNumber)
-		}
-		if pay.Amount != nil {
-			e = e.WithMeta("amount", *pay.Amount)
-		}
+	}
+	return suspendedErr(owned[0], nil, all)
+}
+
+// suspendedErr is the 403 tenant_suspended for the owner of m: where to pay when billing linked a payment (pay), else
+// "contact Owletly support"; all are the owner's suspended workspaces.
+func suspendedErr(m tenantMembership, pay *contracts.SuspendedPayment, all []TenantView) error {
+	e := apperr.Forbidden(codeTenantSuspended, fmt.Sprintf("workspace %s is suspended; contact Owletly support", m.Name)).
+		WithMeta("workspace", m.Slug).WithMeta("suspended_workspaces", all)
+	if pay == nil {
 		return e
 	}
-	return nil
+	e = e.WithMessage("workspace %s is suspended for an unpaid Owletly invoice; paying it reactivates the workspace", m.Name).
+		WithMeta("pay_url", pay.URL).WithMeta("pay_via", pay.Via)
+	if pay.InvoiceNumber != "" {
+		e = e.WithMeta("invoice_number", pay.InvoiceNumber)
+	}
+	if pay.Amount != nil {
+		e = e.WithMeta("amount", *pay.Amount)
+	}
+	return e
 }
 
 // suspendedPayment asks billing (optional, resolved lazily) how the owner pays what a billing suspension is for.
@@ -301,7 +324,9 @@ func (s *service) findTenant(ctx context.Context, id uuid.UUID, slug string) (te
 		return t, err
 	}
 	if t.Status != tenancy.StatusActive {
-		return t, apperr.Forbidden("tenant_"+t.Status, "workspace is "+t.Status)
+		// named, as suspendedOwner's refusals are: only the platform guard (tenancy.Check) refuses without a workspace,
+		// which the console reads as "this session's own workspace was suspended" (BUG-0988)
+		return t, apperr.Forbidden("tenant_"+t.Status, "workspace is "+t.Status).WithMeta("workspace", t.Slug)
 	}
 	return t, nil
 }
@@ -505,13 +530,19 @@ type PackSummary struct {
 	CardsAtCheckout          bool     `json:"cards_at_checkout"` // shoppers can pay by card (never in Bangladesh at launch)
 	BillingRail              string   `json:"billing_rail"`      // bkash | stripe: how the workspace pays Owletly (Flow A)
 	BillingCurrency          string   `json:"billing_currency"`
+	// AddressModel / DeliveryModel: Bangladesh's district address and courier zones (bd_district, bd_zones) or the
+	// international address and the merchant's own shipping (international, merchant_shipping). Added 2026-12-18
+	// (BUG-0490).
+	AddressModel  string `json:"address_model"`
+	DeliveryModel string `json:"delivery_model"`
 }
 
 func packSummary(p countrypack.Pack) PackSummary {
 	return PackSummary{Code: p.Code, Name: p.Name, Version: p.Version, CheckoutMethods: p.CheckoutMethods,
 		DefaultCheckoutMethod: p.DefaultCheckoutMethod(), CheckoutPaymentProviders: p.CheckoutPaymentProviders,
 		DefaultCheckoutProvider: p.DefaultCheckoutProvider(), CashOnDelivery: p.OffersMethod(countrypack.MethodCOD),
-		CardsAtCheckout: p.OffersMethod(countrypack.MethodCard), BillingRail: p.BillingRail, BillingCurrency: p.BillingCurrency}
+		CardsAtCheckout: p.OffersMethod(countrypack.MethodCard), BillingRail: p.BillingRail, BillingCurrency: p.BillingCurrency,
+		AddressModel: p.AddressModel, DeliveryModel: p.DeliveryModel}
 }
 
 // Me is GET /v1/identity/me.

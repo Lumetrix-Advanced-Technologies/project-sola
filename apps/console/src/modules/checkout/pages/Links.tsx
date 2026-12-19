@@ -25,6 +25,7 @@ import {
   type Column,
 } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
+import { validZone, zonePlace } from '../../../lib/zone'
 import { ContactName } from '../../closer/components/ContactName'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 import { useMedia } from '../../closer/lib/media'
@@ -33,6 +34,8 @@ import { ChannelTable, DailyChart, FunnelBars, shortDay } from '../components/Ch
 import { CreateLinkDialog } from '../components/CreateLinkDialog'
 import { LinkDrawer } from '../components/LinkDrawer'
 import { PoweredBySetting } from '../components/PoweredBySetting'
+import { ShippingSetting } from '../components/ShippingSetting'
+import { ShopSetupNotice } from '../components/ShopSetupNotice'
 import { LINK_CHANNEL_LABEL, PURPOSE_LABEL, STATE, channelLabel, creatorLabel, pct, purposeLabel, rejectLabel } from '../lib/labels'
 
 const PERIODS = [
@@ -128,7 +131,7 @@ function Overview({ days }: { days: number }) {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Day by day" description="Dhaka days. Hover or focus a day for its numbers." />
+          <CardHeader title="Day by day" description={`${s ? `${zonePlace(validZone(s.timezone))} days. ` : ''}Hover or focus a day for its numbers.`} />
           <CardBody>{loading || !s ? <Skeleton className="h-48" /> : <DailyChart rows={daily} />}</CardBody>
         </Card>
       </div>
@@ -356,7 +359,11 @@ export function Component() {
               {meta.data.settings.show_powered_by === false ? '; Owletly is not shown to customers.' : '.'}
             </p>
           ) : null}
+          {/* the shop's details and policies on its pages (BUG-0600) */}
+          <ShopSetupNotice />
           {meta.data ? <PoweredBySetting on={meta.data.settings.show_powered_by !== false} canChange={perms.can(PERM.checkoutSettings)} /> : null}
+          {/* outside Bangladesh: the shop's own shipping (renders nothing for a Bangladeshi workspace; BUG-0490) */}
+          <ShippingSetting canChange={perms.can(PERM.salesSettings)} />
         </section>
       </PageContainer>
 

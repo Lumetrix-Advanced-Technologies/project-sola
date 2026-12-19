@@ -576,7 +576,8 @@ func TestMCPServer(t *testing.T) {
 	if len(prods) == 0 || prods[0].(map[string]any)["available"] != "10" || prods[0].(map[string]any)["price_minor"].(float64) != 120000 {
 		t.Fatalf("search products %v", prods)
 	}
-	if out, isErr, _ = rc.tool("sales_summary", map[string]any{"period": "last_7_days"}); isErr || out["orders"] == nil {
+	// the workspace's business days, named (BUG-1025: the description said Asia/Dhaka days whatever the workspace)
+	if out, isErr, _ = rc.tool("sales_summary", map[string]any{"period": "last_7_days"}); isErr || out["orders"] == nil || out["timezone"] == nil || out["timezone"] == "" {
 		t.Fatalf("summary %v", out)
 	}
 	if out, isErr, _ = rc.tool("sales_summary", map[string]any{"period": "custom", "from": "2026-01-01", "to": "2026-12-31"}); isErr || out["truncated"] != false {

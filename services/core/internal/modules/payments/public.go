@@ -66,10 +66,13 @@ func (s *service) onReturn(ctx context.Context, tenantID uuid.UUID, a Attempt, q
 	}
 	var out Attempt
 	var err error
+	// bKash documents ?paymentID= for v1.2.0-beta and v2 alike, while v2's answers spell it paymentId: both are read,
+	// like the callback hook does (bkashRefs), or a v2 approval would never be executed here and lapse (BUG-0501)
+	pid := orDefault(q.Get("paymentID"), q.Get("paymentId"))
 	switch {
 	case q.Get("cancelled") == "1":
 		out, err = s.closeOpen(ctx, tenantID, a, stCancelled, "the payer cancelled on the provider page")
-	case q.Get("paymentID") != "" && q.Get("paymentID") == a.ProviderRef && strings.EqualFold(q.Get("status"), "success"):
+	case pid != "" && pid == a.ProviderRef && strings.EqualFold(q.Get("status"), "success"):
 		out, err = s.captureApproved(ctx, tenantID, a) // bKash: execute promptly after approval (pulled result)
 	default:
 		out, err = s.syncAttempt(ctx, tenantID, a)
@@ -198,6 +201,9 @@ func (m *Module) simView(ctx context.Context, sim *payment.Simulator, info payme
 	case payment.SimKindOnboarding:
 		page.Outcomes = []string{payment.OutcomeApprove, payment.OutcomeCancel}
 		page.Finished = v.Status == "enabled"
+		if v.Status == payment.StatusExpired { // an expired link: nothing to choose, only the way to a new one (BUG-0999)
+			page.Outcomes = []string{}
+		}
 	case payment.SimKindInvoice: // a renewal waiting for the customer's 3-D Secure confirmation (billing, 2026-12-03)
 		page.Outcomes = []string{payment.OutcomeApprove, payment.OutcomeCancel}
 		page.Finished = v.Status == "paid"

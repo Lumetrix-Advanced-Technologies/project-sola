@@ -42,6 +42,12 @@ func TestPayFirstByCardContingency(t *testing.T) {
 	}
 
 	h.pay.setProviders(bkashReady(), nagadReady(), sslcommerzStatus(true))
+	// SSLCommerz's website review: the card only once the shop's pages carry its details and policies (BUG-0600,
+	// TestSSLCommerzCardNeedsTheShopsSite)
+	if got := strings.Join(methods(h.page(t)), ","); got != "cod,online:bkash" {
+		t.Fatalf("contingency on, shop's site incomplete = %s", got)
+	}
+	h.completeShopSite(t)
 	p := h.page(t)
 	if got := strings.Join(methods(p), ","); got != "cod,online:bkash,online:sslcommerz" || p.Default != "cod" {
 		t.Fatalf("contingency on = %s (default %s)", got, p.Default)
@@ -70,7 +76,7 @@ func TestPayFirstByCardContingency(t *testing.T) {
 
 	// pay-first by card: the attempt is opened with sslcommerz, the order records it; decline → retry → captured
 	_, tok = h.issue(t, h.cart(cl(h.hoodie, 1)))
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("sslcommerz")), 201)
+	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("sslcommerz"), h.agreeing(t, tok))), 201)
 	if res.NextAction.Type != checkout.NextPayOnline || res.NextAction.Provider != "sslcommerz" || res.Payment == nil ||
 		res.Payment.Provider != "sslcommerz" || res.Payment.Method != "card" {
 		t.Fatalf("submit = %+v (payment %+v)", res.NextAction, res.Payment)

@@ -1,10 +1,13 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -17,13 +20,17 @@ import (
 
 // fakeQueue serves GET /ops/v1/jobs/stats; lag gives oldest_due_seconds for the n-th poll (from 1) at the fake time.
 type fakeQueue struct {
-	mu      sync.Mutex
-	start   time.Time
-	clock   time.Time
-	polls   int
-	status  int
-	orphan  bool // a pending row of a kind no worker runs
-	lag     func(poll int, elapsed time.Duration) float64
+	mu     sync.Mutex
+	start  time.Time
+	clock  time.Time
+	polls  int
+	status int
+	orphan bool // a pending row of a kind no worker runs
+	lag    func(poll int, elapsed time.Duration) float64
+	// regLag gives oldest_due_registered_seconds (BUG-1041); nil: a binary from before 2026-12-18 that has no such field
+	regLag func(poll int, elapsed time.Duration) float64
+	// pending gives the pending rows of the registered kind (nil: 3)
+	pending func(poll int) int
 	badAuth int // requests without the operator's bearer token, or not to the stats route
 }
 
@@ -41,15 +48,23 @@ func (q *fakeQueue) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lag := q.lag(q.polls, q.clock.Sub(q.start))
-	kinds := `{"kind":"connect.pull_catalog","pending":3,"running":0,"failed":0,"dead":0,"done":10}`
-	pending := 3
+	reg := 3
+	if q.pending != nil {
+		reg = q.pending(q.polls)
+	}
+	kinds := fmt.Sprintf(`{"kind":"connect.pull_catalog","pending":%d,"running":0,"failed":0,"dead":0,"done":10}`, reg)
+	pending := reg
 	if q.orphan {
 		kinds += `,{"kind":"connect.pull_catalog_v0","pending":1,"running":0,"failed":0,"dead":0,"done":0}`
 		pending++
 	}
+	regField := ""
+	if q.regLag != nil {
+		regField = fmt.Sprintf(`"oldest_due_registered_seconds":%g,`, q.regLag(q.polls, q.clock.Sub(q.start)))
+	}
 	w.Header().Set("Content-Type", "application/json")
-	fmt.Fprintf(w, `{"by_status":{"pending":%d,"done":10},"by_kind":[%s],"oldest_due_seconds":%g,`+
-		`"registered_kinds":[{"kind":"connect.pull_catalog","timeout":60000000000,"max_attempts":5}]}`, pending, kinds, lag)
+	fmt.Fprintf(w, `{"by_status":{"pending":%d,"done":10},"by_kind":[%s],"oldest_due_seconds":%g,%s`+
+		`"registered_kinds":[{"kind":"connect.pull_catalog","timeout":60000000000,"max_attempts":5}]}`, pending, kinds, lag, regField)
 }
 
 func (q *fakeQueue) now() time.Time {
@@ -70,17 +85,20 @@ func TestSettleJobsWaitsForTheBacklog(t *testing.T) {
 	}
 	// the oldest due job is never claimed: its lag grows with the clock
 	stuck := func(_ int, elapsed time.Duration) float64 { return 300 + elapsed.Seconds() }
+	draining := func(p int, _ time.Duration) float64 { return []float64{300, 40, 0}[min(p, 3)-1] }
 	cases := []struct {
 		name      string
 		status    int
 		orphan    bool
 		lag       func(int, time.Duration) float64
+		regLag    func(int, time.Duration) float64
+		pending   func(int) int
 		bound     time.Duration
 		wantOK    bool
 		wantPolls int
 		wantNote  string // "" = no line at all
 	}{
-		{name: "drains", status: 200, lag: func(p int, _ time.Duration) float64 { return []float64{300, 40, 0}[min(p, 3)-1] },
+		{name: "drains", status: 200, lag: draining,
 			bound: 120 * time.Second, wantOK: true, wantPolls: 3, wantNote: "waited 2s for owletly-core's job backlog to drain"},
 		{name: "caught_up_at_once", status: 200, lag: constant(settleLag), bound: 120 * time.Second, wantOK: true, wantPolls: 1},
 		{name: "gives_up_at_the_bound", status: 200, lag: constant(300), bound: 10 * time.Second, wantPolls: 11,
@@ -92,13 +110,31 @@ func TestSettleJobsWaitsForTheBacklog(t *testing.T) {
 		{name: "a_moving_queue_with_orphans_is_waited_for", status: 200, orphan: true, lag: constant(300), bound: 30 * time.Second,
 			wantPolls: 31, wantNote: "did not drain within 30s"},
 		{name: "look_once_with_a_zero_bound", status: 200, lag: constant(300), bound: 0, wantPolls: 1, wantNote: "did not drain within 0s"},
+		// BUG-1041: the stats' lag of the registered kinds leaves the orphan out. An orphan older than the backlog pins
+		// oldest_due_seconds, and the registered backlog is still waited for while it drains
+		{name: "an_orphan_older_than_a_draining_backlog_is_waited_for", status: 200, orphan: true, lag: stuck, regLag: draining,
+			bound: 120 * time.Second, wantOK: true, wantPolls: 3, wantNote: "waited 2s for owletly-core's job backlog to drain"},
+		{name: "an_orphan_older_than_a_slow_backlog_is_waited_for_to_the_bound", status: 200, orphan: true, lag: stuck,
+			regLag: constant(300), bound: 30 * time.Second, wantPolls: 31,
+			wantNote: "did not drain within 30s (the oldest due job waiting 300 s, 4 jobs pending in all): asynchronous waits may time " +
+				"out (OWLETLY_E2E_SETTLE_SECONDS); no worker runs connect.pull_catalog_v0 (1)"},
+		{name: "only_an_orphan_due_is_caught_up", status: 200, orphan: true, lag: stuck, regLag: constant(0),
+			bound: 120 * time.Second, wantOK: true, wantPolls: 1},
+		{name: "a_stuck_registered_job_is_waited_for_without_orphans", status: 200, lag: stuck, regLag: stuck,
+			bound: 20 * time.Second, wantPolls: 21, wantNote: "did not drain within 20s (the oldest due job waiting 320 s"},
+		// a binary without the field: a batch sharing one run_at drains with oldest_due_seconds pinned by the orphan, and
+		// the falling pending count keeps the wait going; once it stops falling the wait gives up after 15 s
+		{name: "an_old_binary_waits_while_the_pending_count_falls", status: 200, orphan: true, lag: stuck,
+			pending: func(p int) int { return max(20-p, 0) }, bound: 120 * time.Second, wantPolls: 35,
+			wantNote: "the queue has not moved for 15s and no worker runs connect.pull_catalog_v0 (1)"},
 		{name: "forbidden", status: 403, lag: constant(0), bound: 120 * time.Second, wantPolls: 1, wantNote: "answered 403"},
 		{name: "no_such_route", status: 404, lag: constant(0), bound: 120 * time.Second, wantPolls: 1, wantNote: "answered 404"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			start := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
-			q := &fakeQueue{start: start, clock: start, status: tc.status, orphan: tc.orphan, lag: tc.lag}
+			q := &fakeQueue{start: start, clock: start, status: tc.status, orphan: tc.orphan, lag: tc.lag, regLag: tc.regLag,
+				pending: tc.pending}
 			srv := httptest.NewServer(q)
 			defer srv.Close()
 			e := &Env{Cfg: Config{BaseURL: srv.URL}, RunID: "unit"}
@@ -170,8 +206,11 @@ func TestNewEnvWaitsForTheJobBacklog(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	// BUG-1042: the stub's wait is this test's, not the stack's: its "e2e: …" line goes to the test, never to stderr,
+	// where make e2e (-run '.') printed it into every live run as if the real backlog had been waited for
+	var notes bytes.Buffer
 	e, err := newEnv(Config{BaseURL: srv.URL, OpsEmail: "ops@e2e.test", OwnerEmail: "owner@e2e.test",
-		AccountantEmail: "accounts@e2e.test", Timeout: time.Second, Settle: time.Minute})
+		AccountantEmail: "accounts@e2e.test", Timeout: time.Second, Settle: time.Minute, Notes: &notes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,6 +222,20 @@ func TestNewEnvWaitsForTheJobBacklog(t *testing.T) {
 	}
 	if e.Warehouse != "wh-1" || e.TenantID != "tenant-1" {
 		t.Fatalf("newEnv: warehouse %q, tenant %q", e.Warehouse, e.TenantID)
+	}
+	if !regexp.MustCompile(`^e2e: waited \d+s for owletly-core's job backlog to drain\n$`).Match(notes.Bytes()) {
+		t.Fatalf("newEnv wrote %q, want the one line saying how long it waited for the backlog", notes.String())
+	}
+}
+
+// BUG-1042: a live run (loadConfig sets no Notes) prints the harness's lines to stderr.
+func TestNotesGoToStderrByDefault(t *testing.T) {
+	var buf bytes.Buffer
+	if c, _ := loadConfig(); c.Notes != nil || c.notes() != os.Stderr {
+		t.Fatalf("a live run's notes go to %v, want os.Stderr", c.notes())
+	}
+	if (Config{Notes: &buf}).notes() != &buf {
+		t.Fatal("Config.Notes is not used")
 	}
 }
 
@@ -196,6 +249,12 @@ func TestSettledAndOrphanKinds(t *testing.T) {
 		{`{"oldest_due_seconds":5.01}`, false},
 		{`{"oldest_due_seconds":467}`, false},
 		{`{}`, true}, // an empty queue has no oldest due job
+		// BUG-1041: the lag of the kinds the workers run, when the stats carry it with those kinds
+		{`{"oldest_due_seconds":3600,"oldest_due_registered_seconds":2,"registered_kinds":[{"kind":"a"}]}`, true},
+		{`{"oldest_due_seconds":3600,"oldest_due_registered_seconds":0,"registered_kinds":[{"kind":"a"}]}`, true},
+		{`{"oldest_due_seconds":0,"oldest_due_registered_seconds":467,"registered_kinds":[{"kind":"a"}]}`, false},
+		// no registered kinds to go by (0 says nothing): every kind
+		{`{"oldest_due_seconds":3600,"oldest_due_registered_seconds":0,"registered_kinds":[]}`, false},
 	} {
 		if got := settled(parseJ([]byte(tc.body)), settleLag); got != tc.want {
 			t.Errorf("settled(%s) = %v, want %v", tc.body, got, tc.want)

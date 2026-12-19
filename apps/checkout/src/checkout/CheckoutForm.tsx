@@ -7,7 +7,8 @@ import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { checkout, checkoutKeys, type PaymentOption, type PublicLine, type PublicLink, type PublicOrderTotals, type SubmitRequest, type SubmitResult } from '@owletly/sdk/modules/checkout'
 import { Amount } from '../components/Amount'
 import { Shell } from '../components/Shell'
-import { merchantOf } from './merchantOf'
+import { merchantOfLink } from './merchantOf'
+import { ConsentBox } from './ConsentBox'
 import { isDeadLink } from '../components/States'
 import { Thumb } from '../components/Thumb'
 import { useDebounced, useWide } from '../lib/hooks'
@@ -15,16 +16,21 @@ import { fmtFor, type Lang } from '../lib/lang'
 import { useCheckoutCopy, type CheckoutCopy } from './copy'
 import { preloadStatus } from './lazy'
 import { LinkExpiry, Notice } from './bits'
+import { choiceAfterBlock, payFirstBlocked, payOptionsFor } from './preOrder'
 
 const loadVoucherField = () => import('./VoucherField')
 const VoucherField = lazy(loadVoucherField)
 const DesktopSummary = lazy(() => import('./DesktopSummary'))
+// outside Bangladesh only: the international address and the shop's own shipping (BUG-0490)
+const DeliveryChoice = lazy(() => import('./IntlAddress').then((m) => ({ default: m.DeliveryChoice })))
+const IntlAddressFields = lazy(() => import('./IntlAddress').then((m) => ({ default: m.IntlAddressFields })))
 const RemovedLine = lazy(() => import('./LineExtras').then((m) => ({ default: m.RemovedLine })))
 const VariantPick = lazy(() => import('./LineExtras').then((m) => ({ default: m.VariantPick })))
 import {
   FIELD_ORDER,
   canEditLines,
   choiceLine,
+  consentAsked,
   shopperOptions,
   clampQty,
   effectiveDistrict,
@@ -34,6 +40,7 @@ import {
   isVoucherProblem,
   localDelivery,
   localItems,
+  preQuoteTotal,
   quoteRequest,
   submitRequest,
   taxShown,
@@ -43,7 +50,9 @@ import {
   type FormErrors,
   type FormState,
   type TaxShown,
+  type TotalShown,
 } from './form'
+import { intlIssueText, isInternational } from './intl'
 
 interface Props {
   token: string
@@ -68,8 +77,10 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
   const [voucherErr, setVoucherErr] = useState<string | null>(null)
   const [voucherOpen, setVoucherOpen] = useState(false)
   const idem = useRef<{ sig: string; key: string } | null>(null)
-  const currency = link.totals?.currency ?? link.delivery?.currency ?? 'BDT'
+  const currency = link.totals?.currency ?? link.delivery?.currency ?? link.shipping?.currency ?? 'BDT'
   const editable = canEditLines(link)
+  // outside Bangladesh: the international address and the shop's own shipping, no districts (BUG-0490)
+  const intl = isInternational(link)
   const wide = useWide()
 
   // ── live quote: debounced, keeps the previous answer on screen while the next one loads ──
@@ -104,7 +115,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
         // the shopper has not seen yet.
         { ...qd.totals, delivery_minor: 0, total_minor: qd.totals.total_minor - qd.totals.delivery_minor, deliveryKnown: false }
     : (() => {
-        const del = localDelivery(link, district)
+        const del = localDelivery(link, district, state.delivery)
         const disc = link.totals?.discount_minor ?? 0
         return {
           items_minor: local.itemsMinor,
@@ -117,9 +128,19 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
       })()
   // The tax as the server names it (VAT, GST, none): only a server quote knows it (BUG-0549).
   const tax = taxShown(qd?.totals)
+  // Without a quote the page's own sum leaves out a tax added on top, so it is never called the total (BUG-1054).
+  const shown = preQuoteTotal(Boolean(qd), Boolean(link.quote_error) || quote.isError)
   const voucherApplied = Boolean(state.voucher && qd?.voucher_applied && !quoteSettling)
+  // A cart with a pre-order item is never paid in full online where the country caps the advance for goods not ready
+  // to ship (BUG-1012): the pay-now choices go, and a pay-now choice becomes cash on delivery.
+  const noPayFirst = payFirstBlocked(state, link)
+  const payOptions = payOptionsFor(shopperOptions(link.payment?.options), noPayFirst)
+  const allowedPayment = noPayFirst ? choiceAfterBlock(state.payment, payOptions) : state.payment
+  if (allowedPayment && allowedPayment !== state.payment) setState((s) => ({ ...s, payment: allowedPayment }))
+  // A shop without cash on delivery has no way left to take such a cart: the page says so and places nothing.
+  const noWayToPay = noPayFirst && !payOptions.length
   // Pay-first: the order is saved unpaid and the shopper goes straight to the provider's page.
-  const online = isOnlineChoice(state.payment)
+  const online = !noPayFirst && isOnlineChoice(state.payment)
 
   // ── submit ──
   const submit = useOwletlyMutation((c, v: { req: SubmitRequest; key: string }) => checkout.submit(c, token, v.req, { idempotencyKey: v.key }), {
@@ -134,6 +155,15 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
       if (why.kind === 'fields') {
         setErrors(why.errors)
         setBanner(null)
+        focusFirst(why.errors)
+        return
+      }
+      if (why.kind === 'consent') {
+        // the shop changed a policy since this page loaded: the box asks again, for the versions the page now shows
+        setState((s) => ({ ...s, consent: false }))
+        setErrors(why.errors)
+        setBanner(null)
+        void qc.invalidateQueries({ queryKey: checkoutKeys.page(token) })
         focusFirst(why.errors)
         return
       }
@@ -170,7 +200,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (submit.isPending) return
+    if (submit.isPending || noWayToPay) return
     setAttempted(true)
     const errs = validate(state, link)
     setErrors(errs)
@@ -196,7 +226,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
   }
 
   const errorCount = Object.keys(errors).length
-  const fieldError = (key: FieldKey) => issueText(t, key, errors[key])
+  const fieldError = (key: FieldKey) => (intl ? intlIssueText(t, key, errors[key]) : undefined) ?? issueText(t, key, errors[key])
   const lines = link.lines ?? []
   // The option picker on the line already asks for a variant; other quote problems get a notice.
   const quoteProblem = link.quote_error ?? (qErr && !isVoucherProblem(qErr.code) && qErr.code !== 'variant_required' ? { code: qErr.code, message: qErr.detail ?? '' } : null)
@@ -207,17 +237,19 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
       lang={lang}
       currency={currency}
       totals={totals}
+      shown={shown}
       tax={tax}
       settling={quoteSettling && !quote.isError}
       districtName={districtLabel(qd?.district, link, f)}
       voucher={voucherApplied ? state.voucher : ''}
       payment={state.payment}
+      deliveryLabel={intl ? (state.delivery === 'pickup' ? t.intl.pickupLine : t.intl.shippingLine) : undefined}
     />
   )
 
   return (
     <Shell
-      merchant={merchantOf(link.merchant)}
+      merchant={merchantOfLink(link, token)}
       lang={lang}
       onLang={onLang}
       wide
@@ -268,15 +300,20 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
             ) : null}
           </Section>
 
-          <Section title={t.delivery}>
+          <Section title={intl ? t.intl.title : t.delivery}>
             <div className="flex flex-col gap-4">
+              {intl ? (
+                <Suspense fallback={null}>
+                  <DeliveryChoice t={t} lang={lang} link={link} value={state.delivery} set={set} errors={errors} />
+                </Suspense>
+              ) : null}
               <Field label={t.name} required error={fieldError('name')}>
                 <Input size="lg" name="name" autoComplete="name" value={state.name} onChange={(e) => set('name', e.target.value)} />
               </Field>
               <Field
-                label={t.phone}
-                required={!link.prefill?.has_phone}
-                help={link.prefill?.has_phone && link.prefill.phone_masked ? t.phoneKeep(link.prefill.phone_masked) : t.phoneHelp}
+                label={intl ? t.intl.phone : t.phone}
+                required={!intl && !link.prefill?.has_phone}
+                help={link.prefill?.has_phone && link.prefill.phone_masked ? t.phoneKeep(link.prefill.phone_masked) : intl ? t.intl.phoneHelp : t.phoneHelp}
                 error={fieldError('phone')}
               >
                 <Input
@@ -284,29 +321,35 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
                   name="phone"
                   type="tel"
                   inputMode="tel"
-                  autoComplete="tel-national"
-                  placeholder={link.prefill?.has_phone && link.prefill.phone_masked ? link.prefill.phone_masked : '01XXXXXXXXX'}
+                  autoComplete={intl ? 'tel' : 'tel-national'}
+                  placeholder={link.prefill?.has_phone && link.prefill.phone_masked ? link.prefill.phone_masked : intl ? t.intl.phonePlaceholder : '01XXXXXXXXX'}
                   value={state.phone}
                   onChange={(e) => set('phone', e.target.value)}
                   lang="en"
                 />
               </Field>
 
-              {link.prefill?.has_address ? (
+              {link.prefill?.has_address && !(intl && state.delivery === 'pickup') ? (
                 <fieldset className="flex flex-col gap-2">
                   <legend className="sr-only">{t.delivery}</legend>
                   <ChoiceCard
                     name="addressMode"
                     checked={state.addressMode === 'saved'}
                     onChange={() => set('addressMode', 'saved')}
-                    title={t.savedAddress}
-                    text={[link.prefill.address?.line1_hint, link.prefill.address?.area, link.prefill.address?.district].filter(Boolean).join(', ')}
+                    title={intl ? t.intl.savedAddress : t.savedAddress}
+                    text={[link.prefill.address?.line1_hint, link.prefill.address?.area, link.prefill.address?.district, link.prefill.address?.city, link.prefill.address?.region]
+                      .filter(Boolean)
+                      .join(', ')}
                   />
                   <ChoiceCard name="addressMode" checked={state.addressMode === 'new'} onChange={() => set('addressMode', 'new')} title={t.newAddress} />
                 </fieldset>
               ) : null}
 
-              {state.addressMode === 'new' ? (
+              {intl ? (
+                <Suspense fallback={null}>
+                  <IntlAddressFields t={t} lang={lang} link={link} state={state} set={set} errors={errors} />
+                </Suspense>
+              ) : state.addressMode === 'new' ? (
                 <>
                   <div className="grid gap-4 min-[440px]:grid-cols-2">
                     <Field label={t.district} required error={fieldError('district')}>
@@ -346,16 +389,35 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
 
           {shopperOptions(link.payment?.options).length ? (
             <Section title={t.payment}>
-              <fieldset className="flex flex-col gap-2" aria-describedby={errors.payment ? 'payment-error' : undefined}>
-                <legend className="sr-only">{t.payment}</legend>
-                {shopperOptions(link.payment?.options).map((o) => (
-                  <PayChoice key={o.method} option={o} lang={lang} t={t} checked={state.payment === o.method} onChange={() => set('payment', o.method)} />
-                ))}
-              </fieldset>
+              {payOptions.length ? (
+                <fieldset className="flex flex-col gap-2" aria-describedby={errors.payment ? 'payment-error' : undefined}>
+                  <legend className="sr-only">{t.payment}</legend>
+                  {payOptions.map((o) => (
+                    <PayChoice key={o.method} option={o} lang={lang} t={t} checked={state.payment === o.method} onChange={() => set('payment', o.method)} />
+                  ))}
+                </fieldset>
+              ) : null}
+              {noPayFirst ? (
+                <p role="status" className={cn('text-sm', payOptions.length ? 'mt-2.5 text-fg-muted' : 'font-medium text-fg')}>
+                  {payOptions.length ? t.preOrderPayOnDelivery : t.preOrderNoWayToPay}
+                </p>
+              ) : null}
               {errors.payment ? (
                 <p id="payment-error" role="alert" className="mt-2 text-sm font-medium text-down">
                   {fieldError('payment')}
                 </p>
+              ) : null}
+              {/* paying online: the unchecked box agreeing to the shop's published policies (BUG-0600) */}
+              {consentAsked(state, link) ? (
+                <ConsentBox
+                  site={link.site}
+                  token={token}
+                  lang={lang}
+                  checked={state.consent}
+                  onChange={(v) => set('consent', v)}
+                  error={errors.accept_terms?.kind === 'changed' ? 'changed' : errors.accept_terms ? 'required' : null}
+                  className="mt-4"
+                />
               ) : null}
             </Section>
           ) : null}
@@ -422,7 +484,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
               banner={banner}
               errorText={attempted && errorCount ? t.fixErrors(f.num(errorCount)) : null}
               pending={submit.isPending}
-              disabled={Boolean(link.quote_error)}
+              disabled={Boolean(link.quote_error) || noWayToPay}
               online={online}
               expires={<LinkExpiry t={t} f={f} expiresAt={link.link.expires_at} />}
             />
@@ -440,14 +502,14 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
                 </p>
               ) : (
                 <>
-                  <p className="text-xs text-fg-subtle">{t.total}</p>
+                  <p className="text-xs text-fg-subtle">{shown === 'partial' ? t.totalBeforeTax : t.total}</p>
                   <p className={cn('font-display text-xl font-semibold tabular-nums text-fg transition-opacity', quoteSettling && 'opacity-60')}>
-                    <Amount minor={totals.total_minor} currency={currency} lang={lang} />
+                    <TotalAmount shown={shown} minor={totals.total_minor} currency={currency} lang={lang} pendingLabel={t.updating} />
                   </p>
                 </>
               )}
             </div>
-            <Button type="submit" variant="accent" size="xl" className="shrink-0" loading={submit.isPending} disabled={Boolean(link.quote_error)}>
+            <Button type="submit" variant="accent" size="xl" className="shrink-0" loading={submit.isPending} disabled={Boolean(link.quote_error) || noWayToPay}>
               {submit.isPending ? (online ? t.placingPay : t.placing) : online ? t.ctaPay : t.ctaPlace}
             </Button>
           </div>
@@ -616,7 +678,8 @@ function StepButton({ label, disabled, onClick, children }: { label: string; dis
   )
 }
 
-function ChoiceCard({ name, checked, onChange, title, text }: { name: string; checked: boolean; onChange: () => void; title: ReactNode; text?: ReactNode }) {
+/** A radio card (exported for the international delivery choice, IntlAddress.tsx). */
+export function ChoiceCard({ name, checked, onChange, title, text }: { name: string; checked: boolean; onChange: () => void; title: ReactNode; text?: ReactNode }) {
   return (
     <label
       className={cn(
@@ -667,28 +730,33 @@ function Summary({
   lang,
   currency,
   totals,
+  shown,
   tax,
   settling,
   districtName,
   voucher,
   payment,
+  deliveryLabel,
 }: {
   t: CheckoutCopy
   lang: Lang
   currency: string
   totals: { items_minor: number; item_count: number; discount_minor: number; delivery_minor: number; total_minor: number; deliveryKnown: boolean }
+  shown: TotalShown
   tax: TaxShown | null
   settling: boolean
   districtName: string
   voucher: string
   payment: string
+  /** Outside Bangladesh: "Shipping" or "Pickup" instead of "Delivery to <district>" (BUG-0490). */
+  deliveryLabel?: string
 }) {
   const f = fmtFor(lang)
   return (
     <dl className="flex flex-col gap-2.5 text-sm" aria-busy={settling || undefined}>
       <Row label={t.itemsLine(f.num(totals.item_count))} value={<Amount minor={totals.items_minor} currency={currency} lang={lang} />} />
       <Row
-        label={districtName && totals.deliveryKnown ? t.deliveryTo(districtName) : t.deliveryLine}
+        label={deliveryLabel ?? (districtName && totals.deliveryKnown ? t.deliveryTo(districtName) : t.deliveryLine)}
         value={
           !totals.deliveryKnown ? (
             <span className="text-fg-subtle">{t.deliveryPending}</span>
@@ -712,11 +780,11 @@ function Summary({
       {tax && !tax.included ? <Row label={t.taxLine(tax.label)} value={<Amount minor={tax.minor} currency={currency} lang={lang} />} /> : null}
       <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-line pt-3.5">
         <dt className="flex items-center gap-2 font-medium text-fg">
-          {t.total}
+          {shown === 'partial' ? t.totalBeforeTax : t.total}
           {settling ? <Spinner className="size-3.5 text-fg-subtle" label={t.updating} /> : null}
         </dt>
         <dd className={cn('font-display text-xl font-semibold tabular-nums text-fg transition-opacity', settling && 'opacity-60')}>
-          <Amount minor={totals.total_minor} currency={currency} lang={lang} />
+          <TotalAmount shown={shown} minor={totals.total_minor} currency={currency} lang={lang} />
         </dd>
       </div>
       {payment === 'cod' ? (
@@ -727,6 +795,18 @@ function Summary({
       {tax?.included ? <p className="text-right text-xs text-fg-subtle">{t.taxIncluded(tax.label)}</p> : null}
     </dl>
   )
+}
+
+/** The total, or a dash while the first quote is on its way (said as `pendingLabel` where no spinner says it). */
+function TotalAmount({ shown, minor, currency, lang, pendingLabel }: { shown: TotalShown; minor: number; currency: string; lang: Lang; pendingLabel?: string }) {
+  if (shown === 'pending')
+    return (
+      <>
+        <span aria-hidden="true">—</span>
+        {pendingLabel ? <span className="sr-only">{pendingLabel}</span> : null}
+      </>
+    )
+  return <Amount minor={minor} currency={currency} lang={lang} />
 }
 
 function Row({ label, value }: { label: ReactNode; value: ReactNode }) {

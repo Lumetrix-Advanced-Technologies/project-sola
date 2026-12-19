@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowLeft, ArrowRight, Bot, CircleCheck, Coins, Download, Hourglass, Lock, MessageSquareReply, PauseCircle, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
+import { ProblemError } from '@owletly/sdk'
 import { packRefundable, type BillingProvider, type Catalog, type Subscription, type TokenBucket, type TokenLedgerRow, type TokenPack, type TokensView } from '@owletly/sdk/modules/billing'
 import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, Field, Money, Select, Skeleton, TabList, TabPanel, Tabs, Textarea, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
 import { BillingPage } from '../components/bits'
@@ -34,6 +35,7 @@ import {
   ledgerText,
   perConversationText,
   packRefundText,
+  packRefundWindowPassedText,
   planTokensText,
   publicText,
   rolloverText,
@@ -560,7 +562,16 @@ function BucketsSection({ view, catalog, owner }: { view: TokensView; catalog?: 
           </dl>
         </div>
       </CardBody>
-      {refunding ? <RefundPackDialog bucket={refunding} price={pack(refunding)} currency={view.currency} timeZone={ws.timeZone} onClose={() => setRefunding(null)} /> : null}
+      {refunding ? (
+        <RefundPackDialog
+          bucket={refunding}
+          price={pack(refunding)}
+          currency={view.currency}
+          timeZone={ws.timeZone}
+          refundDays={view.pack_refund_business_days}
+          onClose={() => setRefunding(null)}
+        />
+      ) : null}
     </Card>
   )
 }
@@ -604,7 +615,22 @@ function BucketRow({ b, title, timeZone, owner, onRefund }: { b: TokenBucket; ti
 }
 
 /** The owner asks for the refund of an untouched pack (D-1133): its tokens leave the balance now, the money goes back. */
-function RefundPackDialog({ bucket, price, currency, timeZone, onClose }: { bucket: TokenBucket; price?: TokenPack; currency: string; timeZone: string; onClose: () => void }) {
+function RefundPackDialog({
+  bucket,
+  price,
+  currency,
+  timeZone,
+  refundDays,
+  onClose,
+}: {
+  bucket: TokenBucket
+  price?: TokenPack
+  currency: string
+  timeZone: string
+  /** The catalogue's refund window, for the refusal after it (BUG-1055). */
+  refundDays: number | undefined
+  onClose: () => void
+}) {
   const { toast } = useToast()
   const refund = useRequestPackRefund()
   const [reason, setReason] = useState('')
@@ -625,7 +651,12 @@ function RefundPackDialog({ bucket, price, currency, timeZone, onClose }: { buck
             description: `${formatMoney(r.refund.amount_minor, { currency: r.refund.currency, fraction: 'auto' })} goes back to the account that paid. You see it under Refunds on Plan & billing.`,
           })
         } catch (e) {
-          throw new Error(problemMessage(e), { cause: e })
+          // the window is the catalogue's, never a number written into the code (BUG-1055): the refusal's own
+          // business_days (since 2026-12-19), else the view's
+          const late = e instanceof ProblemError && e.code === 'refund_window_passed'
+          const days = late && typeof e.problem.business_days === 'number' ? e.problem.business_days : refundDays
+          const why = late ? packRefundWindowPassedText(days) : problemMessage(e)
+          throw new Error(why, { cause: e })
         }
       }}
     >

@@ -8,10 +8,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 func importInput(conn uuid.UUID, ext string, lines ...contracts.ImportLine) contracts.ImportOrderInput {
@@ -115,6 +117,108 @@ func TestImportOrderOversoldIsRecorded(t *testing.T) {
 	}
 	if res.Order.Status != contracts.StatusReadyForDispatch {
 		t.Fatalf("status %s", res.Order.Status)
+	}
+	// BUG-1014: no stock is held to ship it, so shield's ready-to-ship check must see it as not ready (a merchant-shipped
+	// COD import is verified by shield: in Bangladesh at most 10 % of the goods may be asked in advance)
+	if got, err := orders.GetOrder(ctx, h.env.Tenant, res.Order.ID); err != nil || !res.Order.HasPreOrder || !got.HasPreOrder {
+		t.Fatalf("an oversold import is not marked pre-order: result %v, stored %v %v", res.Order.HasPreOrder, got.HasPreOrder, err)
+	}
+	// it wins the restocked units: ready to ship again
+	h.inv.stock(h.saree.ID, 8)
+	reserver, _ := ports.Get[contracts.MarketplaceReservations](h.env.Deps.Ports)
+	won, err := reserver.ReserveImportedOrder(ctx, h.env.Tenant, res.Order.ID)
+	if err != nil || won.ReservationRef == "" || won.HasPreOrder {
+		t.Fatalf("reserved oversold import: ref %q, pre-order %v, %v", won.ReservationRef, won.HasPreOrder, err)
+	}
+	// an import with its stock held is not a pre-order
+	held, err := orders.ImportOrder(ctx, h.env.Tenant, importInput(uuid.New(), "DZ-HELD",
+		contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(1), UnitPrice: money.BDT(250000)}))
+	if err != nil || held.Order.ReservationRef == "" || held.Order.HasPreOrder {
+		t.Fatalf("import with stock: ref %q, pre-order %v, %v", held.Order.ReservationRef, held.Order.HasPreOrder, err)
+	}
+}
+
+// BUG-1014 (review): an import holding no stock stays not ready to ship through every re-price. HasPreOrder was set
+// again from the pre-order lines only, so an address edit, a delivery change or a channel reduction of an oversold
+// import cleared it, and shield's re-assessment of the amendment took the order as ready to ship again (a later advance
+// above the 10 % not-ready cap, DCOG ৩.২.১০). A reduction whose stock is not won again leaves the import awaiting it.
+func TestOversoldImportStaysNotReadyWhenAmended(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	orders, _ := ports.Get[contracts.Orders](h.env.Deps.Ports)
+	red, _ := ports.Get[contracts.MarketplaceOrderReducer](h.env.Deps.Ports)
+	ports.Replace[contracts.Risk](h.env.Deps.Ports, fakeRisk{}) // shield verifies a merchant-shipped COD import
+	cod := func(ext string, l contracts.ImportLine) contracts.ImportOrderInput {
+		in := importInput(uuid.New(), ext, l)
+		in.Source.Platform, in.Source.PlatformCollected, in.Source.FulfilledByChannel = "woocommerce", false, false
+		return in
+	}
+	stored := func(id uuid.UUID) contracts.OrderSnapshot {
+		t.Helper()
+		o, err := orders.GetOrder(ctx, h.env.Tenant, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o
+	}
+	amendedPreOrder := func(id uuid.UUID) any {
+		t.Helper()
+		evs := h.events(t, id.String())
+		last := evs[len(evs)-1]
+		snap, _ := last.Data["snapshot"].(map[string]any)
+		if last.Type != "sales.order.amended" || snap == nil {
+			t.Fatalf("last event %s", last.Type)
+		}
+		return snap["has_pre_order"]
+	}
+
+	// 5 sarees sold, 3 in stock: recorded oversold, awaiting its stock
+	res, err := orders.ImportOrder(ctx, h.env.Tenant, cod("WC-OVER", contracts.ImportLine{ProductID: h.saree.ID, Qty: qty.Int(5), UnitPrice: money.BDT(400000)}))
+	if err != nil || res.Order.Status != contracts.StatusPendingVerification || res.Order.ReservationRef != "" || !res.Order.HasPreOrder {
+		t.Fatalf("oversold COD import: %s ref %q pre-order %v %v", res.Order.Status, res.Order.ReservationRef, res.Order.HasPreOrder, err)
+	}
+	id := res.Order.ID
+	// the merchant corrects the address (an amendment shield re-assesses): still no stock held
+	rec := h.do(t, "PATCH", "/orders/"+id.String(), "sales", map[string]any{
+		"shipping_address": map[string]any{"line1": "Zindabazar 4", "district": "Sylhet"}})
+	testkit.Status(t, rec, 200)
+	if o := testkit.JSON[sales.Order](t, rec); !o.HasPreOrder || !stored(id).HasPreOrder || amendedPreOrder(id) != true {
+		t.Fatalf("address edit cleared the oversold marking: %v %v %v", o.HasPreOrder, stored(id).HasPreOrder, amendedPreOrder(id))
+	}
+	// and the delivery charge
+	testkit.Status(t, h.do(t, "PATCH", "/orders/"+id.String(), "sales", map[string]any{"delivery_charge_override_minor": 8000}), 200)
+	if o := stored(id); !o.HasPreOrder || o.Totals.Delivery.Minor != 8000 {
+		t.Fatalf("delivery edit: pre-order %v, delivery %d", o.HasPreOrder, o.Totals.Delivery.Minor)
+	}
+	// the channel lowers it: by its total only, then by one saree (4 are still more than the 3 in stock)
+	got, err := red.ReduceImportedOrder(ctx, h.env.Tenant, id, contracts.ReduceImportInput{Total: money.BDT(1900000)})
+	if err != nil || got.Totals.Total.Minor != 1900000 || !got.HasPreOrder || !stored(id).HasPreOrder {
+		t.Fatalf("total-only reduction: total %d pre-order %v %v", got.Totals.Total.Minor, got.HasPreOrder, err)
+	}
+	got, err = red.ReduceImportedOrder(ctx, h.env.Tenant, id, contracts.ReduceImportInput{
+		Lines: []contracts.ReduceLine{{ProductID: h.saree.ID, Qty: qty.Int(4)}}})
+	if err != nil || got.Lines[0].Qty != qty.Int(4) || got.ReservationRef != "" || !got.HasPreOrder || amendedPreOrder(id) != true {
+		t.Fatalf("line reduction: %+v ref %q pre-order %v %v", got.Lines, got.ReservationRef, got.HasPreOrder, err)
+	}
+
+	// an import holding its stock is ready to ship; lowered by the channel after its units went (a stock count), its
+	// reservation is not won again: it awaits its stock now
+	h.inv.stock(h.panjabi.ID, 2)
+	held, err := orders.ImportOrder(ctx, h.env.Tenant, cod("WC-HELD", contracts.ImportLine{ProductID: h.panjabi.ID, Qty: qty.Int(2), UnitPrice: money.BDT(250000)}))
+	if err != nil || held.Order.ReservationRef == "" || held.Order.HasPreOrder {
+		t.Fatalf("import with stock: ref %q pre-order %v %v", held.Order.ReservationRef, held.Order.HasPreOrder, err)
+	}
+	h.inv.stock(h.panjabi.ID, 0)
+	got, err = red.ReduceImportedOrder(ctx, h.env.Tenant, held.Order.ID, contracts.ReduceImportInput{
+		Lines: []contracts.ReduceLine{{ProductID: h.panjabi.ID, Qty: qty.Int(1)}}})
+	if err != nil || got.ReservationRef != "" || !got.HasPreOrder || !stored(held.Order.ID).HasPreOrder {
+		t.Fatalf("reduced without its stock: ref %q pre-order %v %v", got.ReservationRef, got.HasPreOrder, err)
+	}
+	// restocked and won: ready to ship again
+	h.inv.stock(h.panjabi.ID, 5)
+	reserver, _ := ports.Get[contracts.MarketplaceReservations](h.env.Deps.Ports)
+	if won, err := reserver.ReserveImportedOrder(ctx, h.env.Tenant, held.Order.ID); err != nil || won.ReservationRef == "" || won.HasPreOrder {
+		t.Fatalf("reserved again: ref %q pre-order %v %v", won.ReservationRef, won.HasPreOrder, err)
 	}
 }
 

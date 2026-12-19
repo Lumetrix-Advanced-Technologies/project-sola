@@ -3,7 +3,19 @@ import type { AttemptDetail, PaymentSettings, ProviderStats } from '@owletly/sdk
 import { canManageBilling, canReadBilling, hasPermission } from './access'
 import { bkashPatch, credentialRows } from './credentials'
 import { activeFilterCount, rangeError, readFilters, toAttemptFilter, writeFilters } from './filters'
-import { modeLook, paymentMethodText, paymentStatusLook, providerLabel, reasonText, statusesForGroup } from './labels'
+import {
+  ACCOUNT_ERROR_FALLBACK,
+  ACCOUNT_ERROR_TEXT,
+  accountErrorText,
+  modeLook,
+  paymentMethodText,
+  paymentStatusLook,
+  providerLabel,
+  reasonText,
+  statusesForGroup,
+  stripeAccountGone,
+  stripeNeedsReconnect,
+} from './labels'
 import { checkRefund, moneySplit, orderCurrencies, pctText, totalsByCurrency } from './money'
 import { problemMessage } from './problem'
 import { buildTimeline, createdByText } from './timeline'
@@ -40,6 +52,49 @@ describe('labels', () => {
     expect(providerLabel('stripe')).toBe('Stripe')
     expect(reasonText('credentials_missing')).toMatch(/bKash merchant credentials/)
     expect(reasonText(undefined)).toBeUndefined()
+  })
+  // BUG-0481: a provider an operator override withholds reads as paused by Owletly, never as a code
+  it('says a provider withheld by an operator override is paused by Owletly', () => {
+    expect(reasonText('operator_override')).toMatch(/^Paused for your shop by the Owletly operations team\./)
+    expect(reasonText('operator_override')).not.toMatch(/_/)
+  })
+  // BUG-1003: the Stripe card showed the connected account's last_error code as it is (account_other_environment)
+  it('turns the Stripe account’s last_error into a sentence with the next step, never the code', () => {
+    expect(accountErrorText('account_other_environment')).toMatch(/another Owletly environment.*Connect Stripe again/)
+    expect(accountErrorText('account_not_merchant_owned')).toMatch(/not your own full Stripe account.*Connect Stripe again/)
+    expect(accountErrorText('provider_unavailable')).toBe(ACCOUNT_ERROR_FALLBACK)
+    expect(ACCOUNT_ERROR_FALLBACK).not.toMatch(/_/)
+    expect(accountErrorText('')).toBeUndefined()
+    expect(accountErrorText(undefined)).toBeUndefined()
+  })
+  // BUG-1003 (review): not_found said "Connect Stripe again", but the card has no such button for it, and Connect Stripe
+  // reuses a same-mode account Stripe no longer finds, so its onboarding link fails with not_found again
+  it('sends an account Stripe no longer finds to support, and never promises a button the card does not offer', () => {
+    expect(accountErrorText('not_found')).toBe(
+      'Stripe no longer finds this account, so Owletly cannot take card payments on it. Contact Owletly support to set up a new one.',
+    )
+    expect(accountErrorText('not_found')).not.toMatch(/Connect Stripe/)
+    expect(stripeAccountGone({ last_error: 'not_found' })).toBe(true)
+    for (const code of ['account_other_environment', 'account_not_merchant_owned', 'integration_not_configured', '']) {
+      expect(stripeAccountGone({ last_error: code })).toBe(false)
+    }
+    expect(stripeAccountGone({ last_error: null })).toBe(false)
+    expect(stripeAccountGone(undefined)).toBe(false)
+    // the text names "Connect Stripe again" exactly when the card offers that button
+    for (const [code, text] of Object.entries(ACCOUNT_ERROR_TEXT)) {
+      expect([code, /Connect Stripe again/.test(text)]).toEqual([code, stripeNeedsReconnect({ account: { last_error: code } })])
+    }
+  })
+  // BUG-1004: reconnect_required read "Reconnect required", and an active account with it had no connect button
+  it('says what to do about an account Owletly does not charge on, and when the card must offer Connect Stripe again', () => {
+    expect(reasonText('reconnect_required')).toBe('This Stripe account cannot be used for card payments here. Connect Stripe again to replace it.')
+    expect(stripeNeedsReconnect({ reason: 'reconnect_required', account: { last_error: undefined } })).toBe(true)
+    // the account's own last_error decides too: a switched-off provider reports disabled_for_tenant first
+    expect(stripeNeedsReconnect({ reason: 'disabled_for_tenant', account: { last_error: 'account_other_environment' } })).toBe(true)
+    expect(stripeNeedsReconnect({ reason: undefined, account: { last_error: 'account_not_merchant_owned' } })).toBe(true)
+    // Connect Stripe reuses an account that only failed a status pull: no "again"
+    expect(stripeNeedsReconnect({ reason: 'onboarding_incomplete', account: { last_error: 'not_found' } })).toBe(false)
+    expect(stripeNeedsReconnect({ reason: undefined, account: undefined })).toBe(false)
   })
 })
 

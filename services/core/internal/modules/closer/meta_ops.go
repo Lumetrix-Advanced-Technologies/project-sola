@@ -739,7 +739,8 @@ func (s *service) runMetaAction(ctx context.Context, tid uuid.UUID, call module.
 	return out, true, err
 }
 
-// metaHealth adds Meta connect and CAPI health across workspaces (ids and counters only).
+// metaHealth adds Meta connect and CAPI health across workspaces (ids and counters only). The list stops at
+// metaHealthCap workspaces (ordered by id) and then says "truncated": true; the counts cover the listed ones (BUG-1028).
 func (s *service) metaHealth(ctx context.Context, details map[string]any) (degraded bool) {
 	type row struct {
 		TenantID             uuid.UUID `json:"tenant_id"`
@@ -759,7 +760,7 @@ func (s *service) metaHealth(ctx context.Context, details map[string]any) (degra
 			return err
 		}
 		defer rs.Close()
-		for rs.Next() {
+		for len(rows) < metaHealthCap && rs.Next() {
 			var r row
 			if err := rs.Scan(&r.TenantID, &r.Assets, &r.InvalidTokens, &r.Expiring7d, &r.SubscriptionProblems, &r.RegistrationPending,
 				&r.RegistrationOverdue, &r.CAPIFailed24h, &r.CAPISent24h); err != nil {
@@ -784,6 +785,7 @@ func (s *service) metaHealth(ctx context.Context, details map[string]any) (degra
 		rows = []row{}
 	}
 	details["meta_connect"] = map[string]any{"graph_version": channel.MetaGraphVersion, "marketing_version": metaapi.MarketingPin, "mode": s.metaMode(), "workspaces": rows,
+		"truncated": len(rows) >= metaHealthCap,
 		"counts": map[string]any{"invalid_tokens": invalid, "subscription_problems": problems, "registration_overdue": overdue,
 			"capi_failed_24h": capiFailed}}
 	return invalid > 0 || problems > 0 || overdue > 0

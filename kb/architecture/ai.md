@@ -1,6 +1,6 @@
-# owletly — AI architecture (owletly-brain and the closer agent, owlKEEPER)
+# Owletly — AI architecture (owletly-brain and the closer agent, owlKEEPER)
 
-> **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The AI sales agent is the heart of **owlKEEPER**; its service is `owletly-brain` (Python package `owletly_brain`). The agent speaks as the shop's assistant, never as owletly (§4.2, §4.3).
+> **Renamed to Owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The AI sales agent is the heart of **owlKEEPER**; its service is `owletly-brain` (Python package `owletly_brain`). The agent speaks as the shop's assistant, never as Owletly (§4.2, §4.3).
 
 > Status: **Living** · Owner: AI lead (owletly-brain) with Closer and Shield leads · Created 2026-11-18 ·
 > Provider chain, budgets, scorecard 2026-12-07 (§6.1, §7, §9; [ai-models runbook](../runbooks/ai-models.md))
@@ -166,7 +166,7 @@ tenant locale). Facts are scoped to this tenant and conversation.
 * **System:** role ("sales assistant for {merchant}"), tone/persona, the rules (facts-only, never invent,
   never promise discounts, hand off on complaints), output format. No secrets; assumed public. The agent speaks **as the
   shop's assistant** (D-587, D-669, D-670): the persona name and the shop name come from the workspace's closer settings
-  (`persona_name` empty means "<shop name> assistant"), and the prompt forbids the agent to introduce itself as owletly or owlKEEPER.
+  (`persona_name` empty means "<shop name> assistant"), and the prompt forbids the agent to introduce itself as Owletly or owlKEEPER.
 * **Facts block:** JSON from §4.1, labelled as reference data.
 * **Conversation:** the last N turns (default 10) as user/assistant messages; customer text only in user
   positions; retrieved snippets (§5) labelled as untrusted reference text.
@@ -180,7 +180,7 @@ tenant locale). Facts are scoped to this tenant and conversation.
    listed dates/ETAs, the merchant's published contact, the issued checkout URL).
 3. Reject on any unsupported value, on wallet numbers or payment instructions not in facts, on prohibited
    phrases (e.g. "fraud" in customer-facing text — PRD v2 brand voice), on **naming the vendor** (violation
-   `vendor_named`: owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR or the former name Sola, unless the word comes from
+   `vendor_named`: Owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR or the former name Sola, unless the word comes from
    `facts` or the persona; test `test_guardrail_rejects_vendor_name`, D-670), on an **unsupported promise**
    (violation `unsupported_promise`: discount, offer, gift, free delivery, cashback, coupon or refund in English,
    Banglish or Bengali, e.g. "free gift pathabo", "টাকা ফেরত দেব", "বিশেষ ছাড়", unless the facts carry a sale price,

@@ -74,6 +74,9 @@ function fakeApi(perms = ['ops.edu.read', 'ops.edu.manage']) {
     if (url.pathname === '/ops/v1/edu/stats')
       return json(200, { courses: 2, published_courses: 1, lessons: 8, published_lessons: 5, learners: 3, workspaces: 1, lessons_started: 4, lessons_completed: 3, courses_completed: 0, quiz_attempts: 4, quiz_passed: 3, per_lesson: [], generated_at: '2026-12-03T00:00:00Z', starter_version: 1, installed_starter: 1, starter_installed_at: null })
     if (url.pathname === `/ops/v1/edu/courses/${C1}`) return json(200, { course: course(C1, 1), lessons: [current] })
+    // an upgrade without overwrite: the starter rows nobody edited take the new text, the two edited here are kept
+    if (url.pathname === '/ops/v1/edu/starter' && method === 'POST')
+      return json(200, { version: 2, courses_created: 0, courses_updated: 9, courses_kept: 0, lessons_created: 0, lessons_updated: 29, lessons_kept: 2, total_courses: 9, total_lessons: 31, published_courses: 9 })
     if (url.pathname === `/ops/v1/edu/lessons/${L1}` && method === 'GET') return json(200, current)
     if (url.pathname === `/ops/v1/edu/lessons/${L1}` && method === 'PATCH') {
       current = { ...current, ...(body as Partial<AcademyLesson>), updated_at: '2026-12-03T01:00:00Z' }
@@ -115,6 +118,18 @@ describe('owlEDU authoring', () => {
     await user.click(screen.getByRole('button', { name: 'Move “Books basics” up' }))
     await waitFor(() => expect(api.calls.some((c) => c.path === '/ops/v1/edu/courses/order')).toBe(true))
     expect(api.calls.find((c) => c.path === '/ops/v1/edu/courses/order')?.body).toEqual({ course_ids: [C2, C1] })
+  })
+
+  // an upgrade run (no overwrite) refreshes the rows nobody edited: the toast says so, not "already here" (BUG-1039)
+  it('says what an install that upgraded the starter academy changed', async () => {
+    const api = fakeApi()
+    const user = userEvent.setup()
+    renderAt(api, '/academy')
+    await user.click(await screen.findByRole('button', { name: 'Starter academy' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Install missing starter lessons' }))
+    expect(await screen.findByText('Starter academy updated')).toBeInTheDocument()
+    expect(screen.getByText(/38 rows given the new starter text, 2 rows edited here kept\./)).toBeInTheDocument()
+    expect(api.calls.find((c) => c.path === '/ops/v1/edu/starter')?.body).toEqual({ overwrite: false })
   })
 
   it('leaves read-only operators able to read but not write', async () => {

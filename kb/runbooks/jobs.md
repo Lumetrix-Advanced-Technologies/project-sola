@@ -84,6 +84,7 @@ Always note retries and cancellations on the incident; ops actions are audited (
 | Thundering herd after provider recovery | thousands of retries due at once | backoff jitter is not guaranteed; throttle in the handler or temporarily lower concurrency |
 | Duplicate periodic occurrences | should not happen (one active per kind) | report as a bug with the rows |
 | `live.lock_expiry` late | worker down at the expiry time; stock stays reserved | restart workers; the job fires when due and releases the reservation; check checkout link `expires_at` (links expire independently) |
+| `pulse.rezone` pending or failed for a workspace | the workspace's zone differs from the one its stored pulse days are counted in (migration 0005 queued it for every workspace outside Asia/Dhaka; ops corrected a zone); a failure is a DB problem or a deadlock with a concurrent order event (retried) | let it retry; it is idempotent (every day is recomputed from the stored timestamps) and runs once more 11 min later as `pulse.rezone:<tenant>:sweep`. Until it finishes that workspace's profit figures mix the old and the new days ([pulse.md](../architecture/modules/pulse.md) §9, BUG-1043) |
 
 ## 5. Scaling
 

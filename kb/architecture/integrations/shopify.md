@@ -1,7 +1,7 @@
-# Shopify — live adapter for owletly connect (integration research and adapter notes)
+# Shopify — live adapter for Owletly connect (integration research and adapter notes)
 
 > Status: **Living** · Owner: `connect` module team · Written 2026-12-04 with the adapter · **Research, not legal advice**
-> Decisions: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) (D-739..D-746), D-587 (owletly never holds buyer money), D-743 (official APIs only)
+> Decisions: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) (D-739..D-746), D-587 (Owletly never holds buyer money), D-743 (official APIs only)
 > Code: `services/core/internal/integrations/commerce/shopify.go` (+ shared helpers in `shopify_common.go`) · Contract tests: `shopify_test.go`, fixtures `testdata/shopify/`
 > Module: [`modules/connect.md`](../modules/connect.md) · Founders' gate: **F-1** (App Store billing model)
 >
@@ -17,21 +17,21 @@ Contents: 1 Summary · 2 What is synced · 3 API version · 4 Connect flow and s
 
 1. **Auth.** OAuth authorization code grant for an **expiring offline token** (`expiring=1`): 1 hour access token, 90-day refresh token, both rotated on every refresh.
    Apps created on or after 2026-12-01 must use expiring offline tokens; public apps since 2026-04-01; public apps still on non-expiring tokens are delisted
-   2027-01-01 and rejected from 2027-04-01 [P: S2]. owletly's app is new, so it is built expiring from day one; connect refreshes 10 minutes before expiry.
+   2027-01-01 and rejected from 2027-04-01 [P: S2]. Owletly's app is new, so it is built expiring from day one; connect refreshes 10 minutes before expiry.
 2. **API.** GraphQL Admin API only (no REST), pinned to **2026-10**, the latest stable version on 2026-12-04, supported until 2027-10-16 [P: S3]. Operators can pin
    another version per platform (`AppCredentials.APIVersion`, set with `connect.set_app_credentials`).
-3. **Leaders (ADR-0025 §2).** owletly leads stock (absolute `available` sets) and, by default, the catalog; Shopify leads orders and Shopify Payments payouts.
-4. **Money.** owletly never collects. A Shopify order paid online is `platform_collected` (recorded, never held); a cash-on-delivery order is collected by the
-   merchant's courier through owletly's courier booking.
+3. **Leaders (ADR-0025 §2).** Owletly leads stock (absolute `available` sets) and, by default, the catalog; Shopify leads orders and Shopify Payments payouts.
+4. **Money.** Owletly never collects. A Shopify order paid online is `platform_collected` (recorded, never held); a cash-on-delivery order is collected by the
+   merchant's courier through Owletly's courier booking.
 
 ## 2. What is synced, and in which direction
 
 | Data | Direction | Calls | Notes |
 |---|---|---|---|
 | Shop | ← | `shop { name myshopifyDomain currencyCode ianaTimezone billingAddress }` | account id = the `*.myshopify.com` domain (webhooks route on `X-Shopify-Shop-Domain`) |
-| Catalog | ⇄ | `products(sortKey: ID, query: "updated_at:>=…")` with variants and media; create `productSet(synchronous: true)`; update `productUpdate` + `productVariantsBulkUpdate` / `productVariantsBulkCreate` | a retried create finds the product by SKU (`productVariants(query: "sku:…")`); an update never deletes a variant added on Shopify; owletly's ids are stored in the `owletly.ref` metafield |
+| Catalog | ⇄ | `products(sortKey: ID, query: "updated_at:>=…")` with variants and media; create `productSet(synchronous: true)`; update `productUpdate` + `productVariantsBulkUpdate` / `productVariantsBulkCreate` | a retried create finds the product by SKU (`productVariants(query: "sku:…")`); an update never deletes a variant added on Shopify; Owletly's ids are stored in the `owletly.ref` metafield |
 | Listing status | → | `productUpdate(product: {id, status})` | paused = `DRAFT`, active = `ACTIVE` |
-| Stock | → | `inventorySetQuantities` with `@idempotent(key:)`, `name: "available"`, `reason: "correction"`, `changeFromQuantity: null` | absolute set (owletly leads); the primary location (`location { id }`) unless connect maps channel locations; ≤ 100 per call; a refused item is reported per variant and the rest of the (atomic) batch is sent again once |
+| Stock | → | `inventorySetQuantities` with `@idempotent(key:)`, `name: "available"`, `reason: "correction"`, `changeFromQuantity: null` | absolute set (Owletly leads); the primary location (`location { id }`) unless connect maps channel locations; ≤ 100 per call; a refused item is reported per variant and the rest of the (atomic) batch is sent again once |
 | Orders | ← | `orders(sortKey: ID, query: "updated_at:>='…'")`, `order(id:)` | see §6; line discounts include Shopify's order-level allocations |
 | Fulfillment | → | `order.fulfillmentOrders` then `fulfillmentCreate` with `trackingInfo {company, number, url}` | idempotent: a retry with the same tracking number returns the existing fulfillment; a subset of lines is fulfilled through `fulfillmentOrderLineItems` |
 | Payouts | ← | `shopifyPaymentsAccount.payouts(query: "issued_at:>='…'")` | **PAID** payouts only (§7); `null` account (no Shopify Payments, every Bangladeshi shop) = empty |
@@ -60,7 +60,7 @@ then change the constant (or pin with `connect.set_app_credentials`). Version-se
 Scopes requested (profile + adapter): `read_products`, `write_products`, `read_inventory`, `write_inventory`, `read_orders`, `write_fulfillments`,
 `read_merchant_managed_fulfillment_orders`, `write_merchant_managed_fulfillment_orders`, `read_shopify_payments_payouts`, `read_customers`, plus **`read_locations`**
 (added by the adapter: setting stock needs a location id; the profile in `provider.go` lacks it — reported). Orders older than 60 days need `read_all_orders`, which
-owletly does not request (the first backfill is 30 days).
+Owletly does not request (the first backfill is 30 days).
 
 ## 5. Webhooks
 
@@ -72,7 +72,7 @@ Declared in the app configuration (`shopify.app.toml`, `[webhooks] api_version =
 | `orders/updated`, `orders/paid`, `orders/fulfilled`, `orders/edited` | `order.updated` | order GID |
 | `orders/cancelled` | `order.cancelled` | order GID |
 | `products/create`, `products/update` / `products/delete` | `listing.updated` / `listing.deleted` | product GID |
-| `inventory_levels/update` | `inventory.updated` | inventory item GID (connect re-pulls the catalog; owletly stays the stock leader) |
+| `inventory_levels/update` | `inventory.updated` | inventory item GID (connect re-pulls the catalog; Owletly stays the stock leader) |
 | `app/uninstalled` | `app.uninstalled` | — (connect deletes the credentials and marks the connection `error`) |
 | `customers/data_request`, `customers/redact`, `shop/redact` (**mandatory compliance topics**, `compliance_topics` in the toml) | `customer.data_request`, `customer.redact`, `shop.redact` | customer GID / — |
 
@@ -87,16 +87,16 @@ Compliance obligations: answer 200 and act within **30 days**. `shop/redact` arr
 records a **privacy request** (run 2) from the payload, ids only (`DecodePrivacy`: orders as GIDs, the customer GID; email and phone never leave the adapter), and acts
 on it: customers/redact and shop/redact erase the orders' customer data in sales (`OrderRedaction`) and the contacts that came only from Shopify in crm
 (`ChannelContactErasure`); customers/data_request is exported for the owner (`GET /v1/connect/privacy/{id}/export`). Runbook: [`runbooks/connect.md`](../../runbooks/connect.md) §9.
-The three compliance topics reach **every** owletly connection of the shop, in every workspace and **disconnected ones included** (2026-12-05 review:
-owletly's own disconnect uninstalls the app, so shop/redact always arrives after the connection is disconnected, and was answered 200 "ignored"); a shop/redact
-redacts every order of the shop. `app/uninstalled` is recorded on the shop's most recent connection. A compliance webhook for a shop owletly never connected is
+The three compliance topics reach **every** Owletly connection of the shop, in every workspace and **disconnected ones included** (2026-12-05 review:
+Owletly's own disconnect uninstalls the app, so shop/redact always arrives after the connection is disconnected, and was answered 200 "ignored"); a shop/redact
+redacts every order of the shop. `app/uninstalled` is recorded on the shop's most recent connection. A compliance webhook for a shop Owletly never connected is
 acknowledged and logged.
 
-## 6. Status mapping (Shopify → owletly)
+## 6. Status mapping (Shopify → Owletly)
 
 Order status, first match wins:
 
-| Shopify | owletly `status` |
+| Shopify | Owletly `status` |
 |---|---|
 | `cancelledAt` set and `displayFinancialStatus = REFUNDED` | `refunded` |
 | `cancelledAt` set | `cancelled` (`cancel_reason` lower-cased) |
@@ -110,14 +110,14 @@ Order status, first match wins:
 
 Payment status: `PAID` → `paid`; `PARTIALLY_REFUNDED` → `partially_refunded`; `REFUNDED` → `refunded`; otherwise `cod` for a cash-on-delivery gateway, else `pending`. `totalRefundedSet` → `ExternalOrder.Refunded` (2026-12-05): connect books each partial refund per order (the payment refunded out of clearing, the order lowered before dispatch or its invoice credited after; connect module doc §2 Money). A partially refunded order is still a paid order (its money is recorded).
 **Platform collected** = the gateway is not cash on delivery ("Cash on Delivery (COD)", `cod`, `cash_on_delivery`). Bangladeshi Shopify shops cannot use Shopify Payments
-[U]; prepaid orders there go through gateway apps (bKash, SSLCOMMERZ) or manual methods, and are still `platform_collected` because owletly's courier must not collect
+[U]; prepaid orders there go through gateway apps (bKash, SSLCOMMERZ) or manual methods, and are still `platform_collected` because Owletly's courier must not collect
 them again. That money sits in the connection's clearing account until the gateway pays the merchant: the clearing view (`GET /v1/connect/clearing`) shows it aged and by
 gateway, and the owner books the gateway's settlement with `POST /v1/connect/connections/{id}/clearing/settle` (run 2). Shopify's transaction fee for third-party
 gateways is billed on the Shopify invoice, not deducted from the order money, so `ExternalOrder.ChannelFee` stays 0 (Shopify Payments fees arrive in the payout).
 
 **Webhook subscriptions (run 2).** Besides the compliance topics (app configuration only), connect registers shop-level subscriptions through
 `webhookSubscriptionCreate` (`WebhookSubscriptionInput.uri`, GraphQL Admin API 2026-10) for ORDERS_CREATE, ORDERS_UPDATED, ORDERS_CANCELLED, PRODUCTS_UPDATE,
-PRODUCTS_DELETE, INVENTORY_LEVELS_UPDATE and APP_UNINSTALLED on `<callback_base_url>/hooks/connect/shopify`; owletly's subscriptions on another origin are deleted
+PRODUCTS_DELETE, INVENTORY_LEVELS_UPDATE and APP_UNINSTALLED on `<callback_base_url>/hooks/connect/shopify`; Owletly's subscriptions on another origin are deleted
 (`webhookSubscriptionDelete`). Declare only the compliance topics in `shopify.app.toml` to avoid duplicate deliveries (the inbox dedupes per webhook id; processing is
 idempotent anyway). `read_locations` is part of the profile's scopes (run 2).
 
@@ -125,7 +125,7 @@ Fulfillment `displayStatus`: `DELIVERED` → delivered; `CANCELED` / `FAILURE` /
 pending; otherwise shipped. Listing status: `ACTIVE` → active, `DRAFT` → draft, `ARCHIVED` → archived, anything else (`UNLISTED`) → paused.
 
 **First backfill and history.** The first orders scan reads 30 days. Orders already **closed** (shipped, delivered, cancelled, returned or refunded) before the
-connection's first scan began are history: they already moved stock and money outside owletly and are never imported, even when a later scan re-reads them at a
+connection's first scan began are history: they already moved stock and money outside Owletly and are never imported, even when a later scan re-reads them at a
 boundary (the cursor keeps that instant). Open orders import, and an order that closes after the connection started flows normally. Payouts issued before the
 connection are skipped too.
 
@@ -164,10 +164,10 @@ compared with `hmac.Equal`. The shop domain is validated at every entry (consent
 1. **Partner account** and an app in the Shopify Dev Dashboard; app URLs: redirect `<callback_base_url>/public/v1/connect/oauth/callback`, webhooks
    `https://<public origin>/hooks/connect/shopify` (topics of §5 and the three `compliance_topics` in `shopify.app.toml`, `api_version = "2026-10"`).
 2. **Founders' question F-1:** App Store apps must charge through a Shopify-provided billing solution (Shopify App Pricing or the Billing API) [P: S11]; off-platform
-   billing is not allowed in the App Store (ADR-0025). Decide: list owletly in the App Store and bill Shopify merchants through Shopify, or distribute unlisted
-   (custom / direct install) and keep owletly's own billing.
+   billing is not allowed in the App Store (ADR-0025). Decide: list Owletly in the App Store and bill Shopify merchants through Shopify, or distribute unlisted
+   (custom / direct install) and keep Owletly's own billing.
 3. **Protected customer data** request in the Dev Dashboard (Level 2 for name, phone, address; data-protection review) [P: S9]. Until it is granted, buyers are masked
-   (orders still import; owletly's courier booking then lacks the phone).
+   (orders still import; Owletly's courier booking then lacks the phone).
 4. **App review** for a public listing (mandatory compliance webhooks verified, uninstall clean-up, no AI training on merchant data per the 2026-02-27 API terms).
 5. Operators: `connect.set_app_credentials` (platform `shopify`, client id, `client_secret_env`, optional `webhook_secret_env`; secrets read from `OWLETLY_CONNECT_*`),
    set `callback_base_url` to the public https origin, then switch `connect.shopify.enabled` on (live mode).
@@ -177,7 +177,7 @@ compared with `hmac.Equal`. The shop domain is validated at every entry (consent
 ## 11. Known limits
 
 - App Store-initiated installs (the merchant starts from the Shopify App Store / admin, Shopify calls the app URL first) and embedded-app token exchange are not
-  supported: connect only knows owner-initiated connects from the owletly console. Needed before an App Store listing (reported gap).
+  supported: connect only knows owner-initiated connects from the Owletly console. Needed before an App Store listing (reported gap).
 - More than 100 variants per product are truncated (`first: 100`). Orders with more than 100 line items are read completely (follow-up pages of 250 through
   `order.lineItems(after:)`, 2026-12-05); an order whose lines still cannot all be read is refused with an item error (`LinesIncomplete`) and retried, never
   imported with the gap booked as shipping.

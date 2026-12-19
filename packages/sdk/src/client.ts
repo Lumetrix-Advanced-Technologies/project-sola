@@ -26,6 +26,11 @@ export interface RequestOptions {
    * console's origins only (OWLETLY_CORS_CREDENTIAL_ORIGINS). Added 2026-12-05.
    */
   credentials?: RequestCredentials
+  /**
+   * 'blob': a successful response is returned as a Blob (a photo) instead of being read as JSON or text; an error is
+   * still read as problem+json. Default 'json'. Added 2026-12-19 for the inbox photo proxy (BUG-1044).
+   */
+  responseType?: 'json' | 'blob'
 }
 
 export interface ClientOptions {
@@ -108,8 +113,9 @@ function isRawBody(b: unknown): b is BodyInit {
 
 const jsonReplacer = (_k: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v)
 
-async function readBody(res: Response): Promise<unknown> {
+async function readBody(res: Response, responseType: RequestOptions['responseType']): Promise<unknown> {
   if (res.status === 204 || res.status === 205 || res.status === 304) return undefined
+  if (responseType === 'blob' && res.ok) return res.blob()
   const text = await res.text()
   if (!text) return undefined
   const ct = res.headers.get('content-type') ?? ''
@@ -227,7 +233,7 @@ export function createClient(options: ClientOptions = {}): OwletlyClient {
       }
       let data: unknown
       try {
-        data = await readBody(res)
+        data = await readBody(res, opts.responseType)
       } finally {
         timer.dispose()
       }

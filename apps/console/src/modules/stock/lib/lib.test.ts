@@ -152,18 +152,36 @@ describe('product draft', () => {
   })
   it('builds a create input with a size × colour matrix', () => {
     const d = { ...emptyDraft(), sku: 'X-1', name: 'Tee', list_price: '450', sizes: ['M', 'L'], colours: ['Black'] }
-    const input = draftToInput(d)
+    const input = draftToInput(d, 'BDT')
     expect(input.list_price_minor).toBe(45000)
     expect(input.variants).toEqual([{ attributes: { size: 'M', color: 'Black' } }, { attributes: { size: 'L', color: 'Black' } }])
     expect(variantMatrix([], [])).toEqual([])
   })
   it('leaves the currency to the server (BUG-0490: an AU workspace got BDT products)', () => {
-    const input = draftToInput({ ...emptyDraft(), sku: 'AU-1', name: 'Tee', list_price: '45' })
+    const input = draftToInput({ ...emptyDraft(), sku: 'AU-1', name: 'Tee', list_price: '45' }, 'AUD')
     expect('currency' in input).toBe(false)
   })
   it('validates before the server does', () => {
-    const e = validateDraft({ ...emptyDraft(), list_price: 'abc', is_seasonal: true, active_months: [] })
+    const e = validateDraft({ ...emptyDraft(), list_price: 'abc', is_seasonal: true, active_months: [] }, 'BDT')
     expect(Object.keys(e).sort()).toEqual(['active_months', 'list_price_minor', 'name', 'sku'])
+  })
+  // BUG-1024: product money was always parsed as taka (two decimals) and the messages said "in taka"
+  it('reads and writes money in the product’s currency, the workspace’s for a new product', () => {
+    const base = { ...emptyDraft(), sku: 'X-1', name: 'Tee' }
+    expect(draftToInput({ ...base, list_price: '1450' }, 'JPY').list_price_minor).toBe(1450)
+    expect(draftToInput({ ...base, list_price: '12.50', cost: 'A$7.25' }, 'AUD')).toMatchObject({ list_price_minor: 1250, cost_minor: 725 })
+    // yen has no decimals: 12.50 is not an amount there
+    expect(validateDraft({ ...base, list_price: '12.50' }, 'JPY').list_price_minor).toBe('Enter an amount, like 1450 or 1,450.')
+    const aud = validateDraft({ ...base, list_price: 'abc', cost: '-3' }, 'AUD')
+    expect(aud).toMatchObject({ list_price_minor: 'Enter an amount, like 1450 or 1,450.50.', cost_minor: 'Enter an amount, like 900 or 900.50.' })
+    expect(JSON.stringify(aud)).not.toMatch(/taka/)
+    // an existing product round-trips in its own currency
+    const yen = { ...hoodie, currency: 'JPY', list_price_minor: 4500, cost_minor: 2000, off_season_price_minor: 3900 }
+    expect(draftFromProduct(yen)).toMatchObject({ list_price: '4500', cost: '2000', off_season_price: '3900' })
+    expect(patchHasChanges(draftToPatch(draftFromProduct(yen), yen))).toBe(false)
+    expect(draftToPatch({ ...draftFromProduct(yen), list_price: '4,800' }, yen, false)).toEqual({ version: 3, list_price_minor: 4800, apply_to_variants: false })
+    const au = { ...hoodie, currency: 'AUD', list_price_minor: 4550, cost_minor: 2000, off_season_price_minor: null }
+    expect(draftFromProduct(au)).toMatchObject({ list_price: '45.50', cost: '20', off_season_price: '' })
   })
 })
 

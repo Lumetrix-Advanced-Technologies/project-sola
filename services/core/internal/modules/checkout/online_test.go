@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/checkout"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -456,6 +457,80 @@ func TestPayFirstEdgeCases(t *testing.T) {
 			t.Fatalf("live: reserves %d, ref %q", len(h.inv.reserves), h.ord.created[0].Opts.ReservationRef)
 		}
 	})
+}
+
+// TestPayFirstRefusedForPreOrderInBangladesh (BUG-1012): Bangladesh allows at most 10 % of the goods value in advance
+// for goods not ready to ship (DCOG 2021 ৩.২.১০), and a cart with a pre-order line is never ready to ship. Pay-first
+// took the whole price online for such a cart. The page now says online pay-first is not for pre-order carts (the
+// flag, the line's and the variant's pre_order), and the submit refuses it before anything is held, created or
+// charged, recording the rejection; cash on delivery still places the order (shield may ask its capped advance). A
+// workspace in another country is unaffected.
+func TestPayFirstRefusedForPreOrderInBangladesh(t *testing.T) {
+	h := setupOnline(t)
+	pre := h.cat.add("DT-EID-027", "Eid Lehenga (pre-order)", 800000)
+	h.cat.setQuote(pre.ID, contracts.Quote{Price: money.BDT(800000), Rule: contracts.RulePreOrder, PreOrder: true})
+	tpl, vs := h.cat.addTemplate("DT-KURTI-030", "Cotton Kurti", 95000, "S", "M")
+	h.cat.setQuote(vs[1].ID, contracts.Quote{Price: money.BDT(95000), Rule: contracts.RulePreOrder, PreOrder: true})
+	line := func(p contracts.Product) map[string]any { return map[string]any{"product_id": p.ID, "qty": "1"} }
+
+	_, tok := h.issue(t, h.cart(cl(pre, 1), cl(h.hoodie, 1)))
+	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	if page.Payment == nil || !page.Payment.OnlineBlockedForPreOrder || strings.Join(methods(page.Payment), ",") != "cod,online:bkash" ||
+		!page.Lines[0].PreOrder || page.Lines[1].PreOrder {
+		t.Fatalf("page: payment %+v, lines %+v", page.Payment, page.Lines)
+	}
+	rec := h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash"))
+	if rec.Code != 422 || testkit.ProblemCode(rec) != "prepayment_not_for_pre_order" || !strings.Contains(rec.Body.String(), "cash on delivery") {
+		t.Fatalf("pay first with a pre-order line = %d %s", rec.Code, rec.Body)
+	}
+	if h.ord.createCount() != 0 || len(h.inv.reserves) != 0 || h.pay.requestCount() != 0 {
+		t.Fatalf("refused, yet orders %d, holds %d, payments %d", h.ord.createCount(), len(h.inv.reserves), h.pay.requestCount())
+	}
+	if ev := h.events(t, "checkout.submission"); len(ev) != 1 || ev[0].Data["outcome"] != "rejected" || ev[0].Data["reject_code"] != "prepayment_not_for_pre_order" {
+		t.Fatalf("rejection not recorded: %+v", ev)
+	}
+	// the shopper removes the pre-order line: pay-first is open again
+	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("bkash"),
+		map[string]any{"lines": []any{line(h.hoodie)}})), 201)
+	if res.Status != contracts.StatusDraft || res.NextAction.Type != checkout.NextPayOnline {
+		t.Fatalf("without the pre-order line = %+v", res)
+	}
+
+	// a pre-order variant picked on the page counts too; cash on delivery places the order
+	_, tok = h.issue(t, h.cart(cl(tpl, 1)))
+	page = mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	vv := page.Lines[0].Variants // in the catalog's order (the fake's is random)
+	if len(vv) != 2 {
+		t.Fatalf("variants %+v", vv)
+	}
+	for _, v := range vv {
+		if v.PreOrder != (v.ProductID == vs[1].ID) || !v.Available {
+			t.Fatalf("variants %+v", vv)
+		}
+	}
+	rec = h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("bkash"), map[string]any{"lines": []any{line(vs[1])}}))
+	if rec.Code != 422 || testkit.ProblemCode(rec) != "prepayment_not_for_pre_order" {
+		t.Fatalf("pre-order variant, pay first = %d %s", rec.Code, rec.Body)
+	}
+	cod := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(goodSubmit(), map[string]any{"lines": []any{line(vs[1])}})), 201)
+	if cod.Outcome != checkout.OutcomeCreated || h.ord.created[len(h.ord.created)-1].In.PaymentMethod != "cod" {
+		t.Fatalf("cash on delivery for a pre-order = %+v", cod)
+	}
+
+	// another country: no such rule, the card is paid first
+	h.inCountry("AU")
+	h.pay.setProviders(stripeStatus(true, true))
+	_, tok = h.issue(t, h.cart(cl(pre, 1)))
+	page = mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	if page.Payment == nil || page.Payment.OnlineBlockedForPreOrder {
+		t.Fatalf("AU page payment %+v", page.Payment)
+	}
+	// an Australian shopper's details: the international address (BUG-0490), no phone
+	au := map[string]any{"name": "Olivia Brown", "payment_method": "online:stripe",
+		"address": map[string]any{"line1": "1 George Street", "city": "Sydney", "region": "nsw", "post_code": "2000"}}
+	if res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", au), 201); res.NextAction.Type != checkout.NextPayOnline {
+		t.Fatalf("AU pay first with a pre-order = %+v", res.NextAction)
+	}
 }
 
 var _ = httptest.NewRecorder

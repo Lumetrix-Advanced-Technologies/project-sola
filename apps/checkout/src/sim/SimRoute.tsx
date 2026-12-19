@@ -118,7 +118,9 @@ function Session({
   const noAmount = onboarding || portal
   const billing = page.owner === 'billing'
   const [openedAt] = useState(() => Date.now())
-  const expired = !page.finished && new Date(page.expires_at).getTime() < openedAt
+  // the server's answer (a portal or onboarding link past its expiry, or a session that expired before the click:
+  // BUG-0999, where the portal page stayed open forever), or a page left open past its expiry
+  const expired = page.status === 'expired' || (!page.finished && new Date(page.expires_at).getTime() < openedAt)
   const returnUrl = safeReturnUrl(page.redirect_url)
   const outcome = chosen ?? outcomeOfStatus(page.status)
   const hints = onboarding ? t.onboardingHint : t.outcomeHint
@@ -156,11 +158,13 @@ function Session({
           {page.description && !portal ? <Row label={t.forWhat} value={page.description} /> : null}
           <Row label={t.standsIn} value={t.simulated(providerName(page.provider))} />
           {page.methods.length && !portal ? <Row label={t.methods} value={page.methods.map((m) => t.method[m] ?? m).join(', ')} /> : null}
-          {!page.finished ? <Row label={t.openUntil} value={f.date(page.expires_at)} /> : null}
+          {!page.finished && !expired ? <Row label={t.openUntil} value={f.date(page.expires_at)} /> : null}
         </dl>
       </section>
 
-      {page.finished || chosen ? (
+      {expired ? (
+        <Expired t={t} kind={page.kind} returnUrl={returnUrl} />
+      ) : page.finished || chosen ? (
         <Outcome t={t} outcome={working ? null : outcome} returnUrl={working ? null : returnUrl} finishedBefore={!chosen} />
       ) : portal ? (
         <section className="mt-8" aria-labelledby="sim-q">
@@ -177,10 +181,6 @@ function Session({
             <p className="mt-4 text-sm text-fg-subtle">{t.closeHint}</p>
           )}
         </section>
-      ) : expired ? (
-        <p role="status" className="mt-6 rounded-lg border border-line bg-surface-2 px-4 py-3 text-sm text-fg">
-          {t.expired}
-        </p>
       ) : (
         <section className="mt-8" aria-labelledby="sim-q">
           <h2 id="sim-q" className="mb-3 font-display text-md font-medium text-fg">
@@ -265,6 +265,29 @@ function Outcome({ t, outcome, returnUrl, finishedBefore }: { t: SimCopy; outcom
             {t.returnNow}
           </a>
         </div>
+      ) : (
+        <p className="mt-4 text-sm text-fg-subtle">{t.closeHint}</p>
+      )}
+    </section>
+  )
+}
+
+/**
+ * A session past its expiry (BUG-0999): nothing to choose any more, only the way back the server gave. The billing
+ * portal leads back to the console; an onboarding link to its refresh URL, where the console offers a new link; a
+ * payment to the shop's return URL. Never sent there automatically: the tester reads why first.
+ */
+function Expired({ t, kind, returnUrl }: { t: SimCopy; kind: SimPage['kind']; returnUrl: string | null }) {
+  const text = kind === 'portal' ? t.expiredPortal : kind === 'onboarding' ? t.expiredOnboarding : t.expired
+  const back = kind === 'portal' ? t.portalBack : kind === 'onboarding' ? t.newLink : t.returnNow
+  return (
+    <section role="status" className="mt-6">
+      <p className="rounded-lg border border-line bg-surface-2 px-4 py-3 text-sm text-fg">{text}</p>
+      {returnUrl ? (
+        <a href={returnUrl} className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-surface-2">
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          {back}
+        </a>
       ) : (
         <p className="mt-4 text-sm text-fg-subtle">{t.closeHint}</p>
       )}

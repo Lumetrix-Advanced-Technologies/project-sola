@@ -228,12 +228,19 @@ func TestAdvanceFeeFlow(t *testing.T) {
 	if rec := h.do(t, "POST", "/v1/shield/advance-payments/"+pid.String()+"/refund", map[string]any{"reason": "x"}, "viewer"); rec.Code != 403 {
 		t.Fatalf("viewer refunded: %d", rec.Code)
 	}
+	// Nagad's wallet connection has no refund call: the merchant refunds from the Nagad merchant panel and records it
+	// (BUG-1021; the wallet simulator used to refund it, the live adapter answers refund_unsupported)
 	rec = h.do(t, "POST", "/v1/shield/advance-payments/"+pid.String()+"/refund", map[string]any{"reason": "customer cancelled after paying"})
+	if rec.Code != 422 || testkit.ProblemCode(rec) != "refund_outside_owletly" {
+		t.Fatalf("Nagad wallet refund: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = h.do(t, "POST", "/v1/shield/advance-payments/"+pid.String()+"/record-refund",
+		map[string]any{"reason": "customer cancelled after paying", "reference": "NGRF0003"})
 	testkit.Status(t, rec, 200)
-	if p := testkit.JSON[shield.AdvancePayment](t, rec); p.Status != shield.PayRefunded || p.RefundRef == nil {
+	if p := testkit.JSON[shield.AdvancePayment](t, rec); p.Status != shield.PayRefunded || p.RefundRef == nil || *p.RefundRef != "NGRF0003" {
 		t.Fatalf("refund %+v", p)
 	}
-	if rf := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefunded); len(rf) != 1 || rf[0]["amount_minor"].(float64) != 13000 {
+	if rf := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefunded); len(rf) != 1 || rf[0]["amount_minor"].(float64) != 13000 || rf[0]["recorded_outside"] != true {
 		t.Fatalf("refunded event %+v", rf)
 	}
 

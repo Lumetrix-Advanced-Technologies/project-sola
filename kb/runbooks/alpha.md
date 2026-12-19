@@ -126,9 +126,9 @@ From then on `POST /public/v1/identity/auth/login` answers `{"mfa_required": tru
 challenge lives 5 minutes and takes 5 codes; a TOTP step is accepted once; a recovery code once.
 
 **Lost phone:** another operator runs `owletly admin reset-two-step --email …` (or the ops action
-`identity.reset_two_step`); the person signs in with their password and sets it up again. They are emailed a security
-notice (notify `two_step_reset`, with where to report it if they did not ask for it); when the command says no notice
-was emailed (`notice_sent: false`: no mail server yet), tell them yourself through a channel you know is theirs.
+`identity.reset_two_step`, button **Reset two-step** on the ops Alpha page); the person signs in with their password and sets it up again. They are emailed a security
+notice (notify `two_step_reset`, with where to report it if they did not ask for it); when the command or the ops page says no notice
+was emailed (`notice_sent: false`: no mail server yet; ops keeps that message up until dismissed, BUG-1036), tell them yourself through a channel you know is theirs.
 Operators cannot switch two-step login off themselves. Owners and staff may set it up too (optional for them).
 
 ## 5. The console access list (A-14)
@@ -246,8 +246,17 @@ incidents. It is **not** the live procedure (ADR-0026 wants a fresh data plane a
 copy — a rehearsal of the gates, a staging stack reset.
 
 ```bash
+deploy/prod/compose.sh stop core-api core-worker   # nothing may use the simulators while their state is emptied
 deploy/prod/compose.sh run --rm cli-owner alpha graduate --confirm --sim-state-dir /var/lib/owletly/sim
+deploy/prod/compose.sh up -d core-api core-worker
 ```
+
+* **Stop owletly-core first and start it after** (BUG-0997, 2026-12-18). A core left running keeps the alpha's
+  simulator state in memory. Since 2026-12-18 it treats the emptied directory as a purge: it locks the lock files the
+  next process makes, drops what it held and writes nothing of it back. Before, it kept locking the deleted lock files
+  and wrote its whole copy back on its next request. Stopping it is still the procedure, because it is the only way the
+  purge cannot race a request in flight. A core that runs on after the purge makes the lock files and the commerce
+  epoch file again, which hold no alpha data.
 
 * It refuses (nothing is deleted) unless every blocking gate passes and every workspace is an alpha one (flag the rest
   with `owletly alpha flag <slug>`, or pass `--include-unflagged`).

@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -144,4 +145,39 @@ func TestWithholdingNeedsBINReviewAndCertificates(t *testing.T) {
 func mustJSON(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// BUG-0993: the tax details' withholding note names only the wallets a payment can use now, like the collection
+// notice of the subscription view: an ops kill flag (billing.provider.nagad or .bkash) removes one from both.
+func TestTaxProfileNoteNamesOnlyUsableWallets(t *testing.T) {
+	h := newHarness(t)
+	tid := h.tenant("BD", "BDT")
+	owner := h.token(tid)
+	note := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		testkit.Status(t, rec, 200)
+		return strings.Join(testkit.JSON[TaxProfileView](t, rec).Notes, " ")
+	}
+	if n := note(h.do("GET", "/v1/billing/tax-profile", owner, nil)); !strings.Contains(n, "net of VAT by bKash or Nagad and record") {
+		t.Fatalf("both wallets: %s", n)
+	}
+	h.setFlag(nil, FlagProviderNagad, false)
+	if n := note(h.do("GET", "/v1/billing/tax-profile", owner, nil)); !strings.Contains(n, "net of VAT by bKash and record") || strings.Contains(n, "Nagad") {
+		t.Fatalf("Nagad off (GET): %s", n)
+	}
+	if n := note(h.do("PUT", "/v1/billing/tax-profile", owner, map[string]any{"legal_name": "Dhaka Threads Ltd"})); !strings.Contains(n, "net of VAT by bKash and record") || strings.Contains(n, "Nagad") {
+		t.Fatalf("Nagad off (PUT): %s", n)
+	}
+	if cn := h.view(tid).CollectionNotice; cn == nil || strings.Contains(cn.Text, "Nagad") || len(cn.Providers) != 1 {
+		t.Fatalf("the collection notice disagrees: %+v", cn)
+	}
+	h.setFlag(nil, FlagProviderNagad, true)
+	h.setFlag(&tid, FlagProviderBkash, false)
+	if n := note(h.do("GET", "/v1/billing/tax-profile", owner, nil)); !strings.Contains(n, "net of VAT by Nagad and record") || strings.Contains(n, "bKash") {
+		t.Fatalf("bKash off for the workspace: %s", n)
+	}
+	// a workspace outside Bangladesh has no wallet note at all
+	if n := note(h.do("GET", "/v1/billing/tax-profile", h.token(h.tenant("GB", "GBP")), nil)); strings.Contains(n, "net of VAT") {
+		t.Fatalf("international: %s", n)
+	}
 }

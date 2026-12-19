@@ -298,3 +298,35 @@ func TestSeedPlan(t *testing.T) {
 		t.Errorf("risky customers = %d, want 4", risky)
 	}
 }
+
+// BUG-0490: outside Bangladesh the merchant's own shipping prices delivery — a flat rate per order whatever the
+// district says, free over the threshold, nothing for pickup — and never the Dhaka zones. Under the Dhaka zones a
+// pickup request changes nothing (the service refuses it before pricing).
+func TestMerchantShippingPricing(t *testing.T) {
+	ms := pricingSettings{VATInclusive: true, InsideDhakaMinor: 7000, OutsideDhakaMinor: 13000, InsideDhakaDistricts: []string{"Dhaka"},
+		MerchantShipping: true, FlatRateMinor: 995, FreeDeliveryOverMinor: 10000}
+	cases := []struct {
+		name            string
+		in              pricingInput
+		delivery, total int64
+		zone            string
+	}{
+		{"flat rate", pricingInput{Lines: []priceLineInput{line(4500, 1, 0, 0)}, Settings: ms}, 995, 5495, ZoneShipping},
+		{"a district changes nothing", pricingInput{Lines: []priceLineInput{line(4500, 1, 0, 0)}, District: "Dhaka", Settings: ms}, 995, 5495, ZoneShipping},
+		{"free over the threshold", pricingInput{Lines: []priceLineInput{line(4500, 3, 0, 0)}, Settings: ms}, 0, 13500, ZoneShipping},
+		{"pickup is free", pricingInput{Lines: []priceLineInput{line(4500, 1, 0, 0)}, Pickup: true, Settings: ms}, 0, 4500, ZonePickup},
+		{"staff override wins", pricingInput{Lines: []priceLineInput{line(4500, 1, 0, 0)}, Pickup: true, DeliveryOverride: i64(300), Settings: ms}, 300, 4800, ZonePickup},
+		{"free-delivery voucher", pricingInput{Lines: []priceLineInput{line(4500, 1, 0, 0)}, FreeDelivery: true, Settings: ms}, 0, 4500, ZoneShipping},
+		{"no threshold", pricingInput{Lines: []priceLineInput{line(4500, 3, 0, 0)}, Settings: func() pricingSettings { s := ms; s.FreeDeliveryOverMinor = 0; return s }()}, 995, 14495, ZoneShipping},
+		{"Dhaka zones ignore pickup", pricingInput{Lines: []priceLineInput{line(4500, 1, 0, 0)}, Pickup: true, District: "Dhaka", Settings: ps(true)}, 7000, 11500, ZoneInsideDhaka},
+	}
+	for _, c := range cases {
+		p, err := computePricing(c.in)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if p.Delivery != c.delivery || p.Total != c.total || p.Zone != c.zone {
+			t.Errorf("%s: delivery %d total %d zone %s, want %d %d %s", c.name, p.Delivery, p.Total, p.Zone, c.delivery, c.total, c.zone)
+		}
+	}
+}

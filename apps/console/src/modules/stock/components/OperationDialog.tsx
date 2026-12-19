@@ -7,8 +7,11 @@ import { Button, Dialog, Field, IconButton, Input, Select, Textarea, cn, useToas
 import { ProductPicker } from './ProductPicker'
 import { Segmented } from './bits'
 import { ProblemNotice, fieldError } from '../lib/problem'
-import { useLocations, useWarehouses } from '../lib/queries'
+import { useCatalogIndex, useLocations, useWarehouses } from '../lib/queries'
 import { formatQty, parseQtyInput, qtyNumber, sumQty } from '../lib/qty'
+import { MoneyInput } from '../../../lib/MoneyInput'
+import { amountExample, parseAmount } from '../../../lib/money'
+import { useMoneyCurrency } from '../../../lib/useCurrency'
 
 export type OpKind = OperationInput['kind']
 
@@ -126,6 +129,10 @@ export function OperationDialog({ kind: initialKind = 'adjustment', productId = 
   const qc = useQueryClient()
   const locations = useLocations()
   const warehouses = useWarehouses()
+  const { index } = useCatalogIndex()
+  // a receipt's unit cost is in its product's currency (the workspace's until a product is picked), never a fixed taka (BUG-1024)
+  const workspaceCurrency = useMoneyCurrency()
+  const currencyOf = (productId: string | null) => (productId ? index.byId.get(productId)?.currency?.toUpperCase() : undefined) ?? workspaceCurrency
   const whMap = useMemo(() => new Map(warehouses.list.map((w) => [w.id, { name: w.name, code: w.code }])), [warehouses.list])
   const primaryOf = (wid: string | null | undefined) => locations.list.find((l) => l.warehouse_id === wid && l.is_primary)?.id ?? ''
   const defaultLoc = primaryOf(warehouseId ?? warehouses.defaultWarehouse?.id)
@@ -156,9 +163,9 @@ export function OperationDialog({ kind: initialKind = 'adjustment', productId = 
       if (kind === 'transfer' && l.to_location_id && l.to_location_id === l.location_id) errs[`lines.${i}.to_location_id`] = 'Pick a different location.'
       let cost: number | undefined
       if (kind === 'receipt' && l.unit_cost.trim()) {
-        const n = Number(l.unit_cost.replace(/[,৳\s]/g, ''))
-        if (!Number.isFinite(n) || n < 0) errs[`lines.${i}.unit_cost_minor`] = 'Enter the unit cost in taka.'
-        else cost = Math.round(n * 100)
+        const v = parseAmount(l.unit_cost, currencyOf(l.product_id))
+        if (v === null) errs[`lines.${i}.unit_cost_minor`] = `Enter the unit cost, ${amountExample(currencyOf(l.product_id), 450)}.`
+        else cost = v
       }
       if (!l.product_id || q === null) return
       const line: OperationLineInput = { product_id: l.product_id }
@@ -264,7 +271,7 @@ export function OperationDialog({ kind: initialKind = 'adjustment', productId = 
                 </Field>
                 {kind === 'receipt' ? (
                   <Field label="Unit cost" error={err(`lines.${i}.unit_cost_minor`)} help="Optional.">
-                    <Input inputMode="decimal" leading={<span className="font-medium">৳</span>} value={l.unit_cost} onChange={(e) => update(l.key, { unit_cost: e.target.value })} />
+                    <MoneyInput currency={currencyOf(l.product_id)} value={l.unit_cost} onChange={(e) => update(l.key, { unit_cost: e.target.value })} />
                   </Field>
                 ) : null}
               </div>

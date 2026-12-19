@@ -36,6 +36,12 @@ type fakeBkash struct {
 	refused map[string]any // the refund's answer instead (bKash's error codes, BUG-0505)
 	create  func(body map[string]string) (int, any)
 	grantSC int
+
+	// refundLost: the refund call's answer is lost (BUG-1002): "drop" executes it, then closes the connection unanswered;
+	// "502" executes it, then answers a gateway error; "garbled" executes it and answers what cannot be read; "hang"
+	// executes it and never answers (the caller times out); "429" throttles it without executing it
+	refundLost string
+	executed   int // refunds bKash executed
 }
 
 func (f *fakeBkash) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -77,6 +83,33 @@ func (f *fakeBkash) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/tokenized/checkout/payment/status":
 		reply(200, payment(body["paymentID"]))
 	case "/tokenized/checkout/payment/refund":
+		if f.refundLost == "429" {
+			reply(http.StatusTooManyRequests, map[string]any{"message": "Too Many Requests"})
+			return
+		}
+		if f.refused == nil {
+			f.mu.Lock()
+			f.executed++
+			f.mu.Unlock()
+		}
+		switch f.refundLost {
+		case "drop":
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = conn.Close()
+			}
+			return
+		case "502":
+			reply(http.StatusBadGateway, map[string]any{"message": "Bad Gateway"})
+			return
+		case "garbled":
+			w.WriteHeader(200)
+			_, _ = w.Write([]byte("<html>upstream</html>"))
+			return
+		case "hang":
+			<-r.Context().Done()
+			return
+		}
 		if f.refused != nil {
 			reply(200, f.refused)
 			return
@@ -86,6 +119,12 @@ func (f *fakeBkash) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(404, map[string]any{})
 	}
+}
+
+func (f *fakeBkash) refundsExecuted() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.executed
 }
 
 func (f *fakeBkash) paths() []string {
@@ -401,3 +440,73 @@ func TestBkashCredentialsRejected(t *testing.T) {
 		t.Fatalf("rejected credentials: %v", err)
 	}
 }
+
+// BUG-1002: bKash's refund call takes no idempotency key and allows up to 10 partial refunds per payment. A refund call
+// whose answer was lost after it reached bKash (a dropped connection, a gateway error, an unreadable answer, a timeout)
+// used to come back as a retryable outage, so payments left it pending and its reconcile job sent it again: a second
+// refund. Now it is a pending refund with FailureCode RefundOutcomeUnknown and no error, which payments hands to the
+// merchant instead of re-sending it. A call that never reached bKash (the connection refused, a throttle) stays
+// retryable: nothing was executed.
+func TestBkashRefundAnswerLostIsHandedOver(t *testing.T) {
+	rk := key(t, PurposeOrderPrepayment, "order-1", 1, "refund-1")
+	req := RefundRequest{PaymentID: "TR0011abc", Amount: money.New(10000, "BDT"), Reason: "size exchange", IdempotencyKey: rk}
+	for _, lost := range []string{"drop", "502", "garbled", "hang"} {
+		t.Run(lost, func(t *testing.T) {
+			f, p := newBkashEnv(t)
+			f.status, f.refundLost = "Completed", lost
+			ctx := context.Background()
+			if lost == "hang" {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+				defer cancel()
+			}
+			r, err := p.Refund(ctx, req)
+			if err != nil || r.Status != RefundPending || r.FailureCode != RefundOutcomeUnknown || r.ID != "" || r.PaymentID != "TR0011abc" ||
+				r.Amount != money.New(10000, "BDT") {
+				t.Fatalf("a refund whose answer was lost: %+v %v", r, err)
+			}
+			if n := f.refundsExecuted(); n != 1 {
+				t.Fatalf("bKash executed %d refunds", n)
+			}
+		})
+	}
+	// not sent, or refused before it was processed: a plain outage, safe to send again
+	t.Run("throttled", func(t *testing.T) {
+		f, p := newBkashEnv(t)
+		f.status, f.refundLost = "Completed", "429"
+		if _, err := p.Refund(context.Background(), req); !IsRetryable(err) || f.refundsExecuted() != 0 {
+			t.Fatalf("a throttled refund: %v (executed %d)", err, f.refundsExecuted())
+		}
+	})
+	t.Run("connection refused", func(t *testing.T) {
+		f, _ := newBkashEnv(t)
+		f.status = "Completed"
+		srv := httptest.NewServer(f)
+		t.Cleanup(srv.Close)
+		closed := httptest.NewServer(http.NotFoundHandler())
+		gone := closed.Listener.Addr().String()
+		closed.Close() // nothing listens there any more: the refund call is refused before anything is sent
+		// the payment query and the token grant reach the fake; the refund call goes to the closed address
+		rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/tokenized/checkout/payment/refund" {
+				r = r.Clone(r.Context())
+				r.URL.Host = gone
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		})
+		factory, _ := Lookup(NameBkash)
+		p, err := factory(ikit.Config{Name: NameBkash, HTTP: &http.Client{Transport: rt}, Clock: clock.NewFixed(time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)),
+			Credentials: map[string]string{CredAppKey: "app-key-refused", CredAppSecret: "app-secret-1", CredUsername: "sandboxTokenizedUser02",
+				CredPassword: "pw-1", CredBaseURL: srv.URL}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.Refund(context.Background(), req); !IsRetryable(err) || f.refundsExecuted() != 0 {
+			t.Fatalf("a refund call that was refused: %v (executed %d)", err, f.refundsExecuted())
+		}
+	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

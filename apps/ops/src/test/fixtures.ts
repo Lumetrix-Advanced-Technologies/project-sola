@@ -64,7 +64,8 @@ export const PRICING = {
     { code: 'pack_10k', tokens: 10_000, prices: m3(90_000, 2_700, 4_000) },
     { code: 'pack_100k', tokens: 100_000, prices: m3(800_000, 24_000, 35_500) },
   ],
-  buckets: { consumption_order: ['free_start', 'grant', 'plan', 'pack'], pack_expiry_days: 365 },
+  buckets: { consumption_order: ['free_start', 'grant', 'plan', 'pack'], pack_expiry_days: 365, plan_rollover: { enabled: true, cap_months: 1, rule: 'D-1131' } },
+  refunds: { unused_pack_refund_business_days: 3 },
   ops: { grant: { second_approver_above_tokens: 50_000 } },
 }
 
@@ -80,6 +81,7 @@ export function publishedOf(p: PricingV2, status = p.status, fetched_at = '2026-
       country: COUNTRY[cur],
       pricing_status: status,
       annual_months: p.annual_months,
+      token: { plan_rollover: p.buckets?.plan_rollover, pack_refund_business_days: p.refunds?.unused_pack_refund_business_days },
       products: p.products.map((pr) => ({ code: pr.code, name: pr.name, tiers: pr.tiers.map((t) => ({ code: t.code, name: t.name, monthly_minor: t.prices[cur] ?? 0 })) })),
       packs: p.packs.map((k) => ({ code: k.code, tokens: k.tokens, price_minor: k.prices[cur] ?? 0 })),
       actions: p.actions.map((a) => ({ code: a.code, name: a.name, tokens: a.country_tokens?.[COUNTRY[cur]!] ?? a.country_tokens?.default ?? a.tokens })),

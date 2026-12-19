@@ -24,6 +24,7 @@ import {
   Textarea,
   isTotpCode,
   normalizeTotp,
+  useToast,
 } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan, useOpsMe } from '../../lib/access'
@@ -35,12 +36,14 @@ import {
   parseEmails,
   runAlpha,
   slugFromName,
+  twoStepResetNotice,
   type AllowlistView,
   type MemberResult,
   type OperatorsView,
   type TesterProfile,
   type TesterWorkspace,
   type TesterWorkspaceInput,
+  type TwoStepReset,
 } from '../../lib/alpha'
 import { useTenantLookup } from '../../lib/tenants'
 
@@ -345,6 +348,7 @@ function AccessList({ canRun }: { canRun: boolean }) {
 function Operators({ canRun }: { canRun: boolean }) {
   const qc = useQueryClient()
   const c = useOwletlyClient()
+  const { toast } = useToast()
   const me = useOpsMe()
   const list = useOwletlyQuery(alphaKeys.operators(), (cl) => runAlpha<OperatorsView>(cl, 'listOperators', {}), { enabled: canRun, staleTime: 30_000 })
   const [resetting, setResetting] = useState<string | null>(null)
@@ -394,12 +398,15 @@ function Operators({ canRun }: { canRun: boolean }) {
         onClose={() => setResetting(null)}
         tone="danger"
         title={`Reset two-step login for ${resetting ?? ''}?`}
-        description="For a lost phone: their authenticator and recovery codes stop working. They sign in with their password and set two-step login up again before ops opens."
+        description="For a lost phone: their authenticator and recovery codes stop working. They sign in with their password and set two-step login up again before ops opens. They are emailed a security notice when mail is set up."
         confirmLabel="Reset two-step login"
         requireText={resetting ?? undefined}
         onConfirm={async () => {
           if (!resetting) return
-          await runAlpha(c, 'resetTwoStep', { email: resetting }, { reason: 'operator lost their two-step device' })
+          const r = await runAlpha<TwoStepReset>(c, 'resetTwoStep', { email: resetting }, { reason: 'operator lost their two-step device' })
+          // whether the security notice left: when it did not, the operator tells the person (BUG-1036)
+          const n = twoStepResetNotice(resetting, r)
+          toast({ tone: n.tone, title: n.title, description: n.description, duration: n.keep ? 0 : undefined })
           setResetting(null)
           await qc.invalidateQueries({ queryKey: alphaKeys.operators() })
         }}

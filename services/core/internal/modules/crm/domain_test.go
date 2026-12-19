@@ -14,6 +14,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
@@ -105,8 +106,8 @@ func TestNormalizeTags(t *testing.T) {
 }
 
 func TestNormalizeEmailAndLocale(t *testing.T) {
-	for in, ok := range map[string]bool{"a@b.co": true, " rahim@example.com ": true, "nope": false, "a@b": false, "a b@c.d": false,
-		"@x.com": false, "x@": false, "a@@b.com": false} {
+	for in, ok := range map[string]bool{"a@b.example": true, " rahim@example.com ": true, "nope": false, "a@b": false, "a b@c.d": false,
+		"@x.example": false, "x@": false, "a@@b.example": false} {
 		if _, got := normalizeEmail(in); got != ok {
 			t.Errorf("email %q ok=%v", in, got)
 		}
@@ -360,7 +361,7 @@ func TestCompileRulesIsParameterisedAndMatchesGoSemantics(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &sqlArgs{args: []any{"prefix"}}
-	sql := compileRules(r, ts(0), a)
+	sql := compileRules(r, ts(0), clock.Dhaka, a)
 	if strings.Contains(sql, "DROP") || strings.Contains(sql, "winter") || strings.Contains(sql, "vip") || strings.Contains(sql, "messenger") {
 		t.Fatalf("user input leaked into SQL: %s", sql)
 	}
@@ -376,25 +377,49 @@ func TestCompileRulesIsParameterisedAndMatchesGoSemantics(t *testing.T) {
 	c := Contact{Kind: KindPerson, Lifecycle: LifecycleCustomer, Tags: []string{"vip", "winter"}, District: "Dhaka", SourceChannel: "messenger",
 		MarketingOptIn: true, Stats: Stats{LastOrderAt: &lo, LTVMinor: 2500000, OrdersCount: 3}}
 	rules, _ := SegmentRules{TagsAny: []string{"winter"}, Districts: []string{"DHAKA"}, LastOrderBeforeDays: &ninety, MinLTVMinor: &ltv, OptInOnly: true}.Normalize()
-	if !matchRules(rules, c, now) {
+	if !matchRules(rules, c, now, clock.Dhaka) {
 		t.Fatal("contact should match")
 	}
 	blocked := c
 	blocked.Lifecycle = LifecycleBlocked
-	if matchRules(rules, blocked, now) {
+	if matchRules(rules, blocked, now, clock.Dhaka) {
 		t.Fatal("blocked contacts match only when lifecycle lists blocked")
 	}
 	merged := c
 	id := uuid.New()
 	merged.MergedIntoID = &id
-	if matchRules(rules, merged, now) {
+	if matchRules(rules, merged, now, clock.Dhaka) {
 		t.Fatal("tombstones never match")
 	}
 	recent := c
 	rl := now.Add(-10 * 24 * time.Hour)
 	recent.Stats.LastOrderAt = &rl
-	if matchRules(rules, recent, now) {
+	if matchRules(rules, recent, now, clock.Dhaka) {
 		t.Fatal("last order within 90 days must not match before_days=90")
+	}
+}
+
+// BUG-1043: segment dates are the workspace's days. An order at 00:30 on 1 Nov in Sydney (13:30 UTC on 31 Oct,
+// still 31 Oct in Dhaka) is "on or after 1 Nov" for an Australian workspace and not for a Bangladeshi one.
+func TestSegmentDatesAreWorkspaceDays(t *testing.T) {
+	syd, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Skip("no tz database:", err)
+	}
+	lo := time.Date(2026, 10, 31, 13, 30, 0, 0, time.UTC)
+	c := Contact{Kind: KindPerson, Lifecycle: LifecycleCustomer, Stats: Stats{LastOrderAt: &lo}}
+	after, _ := SegmentRules{LastOrderAfter: "2026-11-01"}.Normalize()
+	before, _ := SegmentRules{LastOrderBefore: "2026-11-01"}.Normalize()
+	if !matchRules(after, c, lo, syd) || matchRules(before, c, lo, syd) {
+		t.Fatal("Sydney: the order is on 1 Nov")
+	}
+	if matchRules(after, c, lo, clock.Dhaka) || !matchRules(before, c, lo, clock.Dhaka) {
+		t.Fatal("Dhaka: the order is on 31 Oct")
+	}
+	a := &sqlArgs{}
+	compileRules(after, lo, syd, a)
+	if got := a.args[len(a.args)-1]; got != time.Date(2026, 10, 31, 13, 0, 0, 0, time.UTC) { // Sydney midnight (AEDT)
+		t.Fatalf("compiled bound %v", got)
 	}
 }
 
@@ -468,20 +493,31 @@ func TestDealStatusAndStaleness(t *testing.T) {
 func TestTaskFilterScopes(t *testing.T) {
 	uid := uuid.New()
 	now := time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC) // 10:00 Dhaka
-	f, _ := taskFilter(TasksOverdue, uid, false, now)
+	f, _ := taskFilter(TasksOverdue, uid, false, now, clock.Dhaka)
 	if f.Open == nil || !*f.Open || f.DueBefore == nil || !f.DueBefore.Equal(now) || f.Type != ActivityTask {
 		t.Fatalf("overdue %+v", f)
 	}
-	f, _ = taskFilter(TasksToday, uid, true, now)
+	f, _ = taskFilter(TasksToday, uid, true, now, clock.Dhaka)
 	if !f.OrUnassigned || !f.DueBefore.Equal(time.Date(2026, 11, 18, 18, 0, 0, 0, time.UTC)) {
 		t.Fatalf("today ends at Dhaka midnight: %v", f.DueBefore)
 	}
-	_, keep := taskFilter(TasksUpcoming, uid, false, now)
+	// BUG-1043: an Australian workspace's "today" ends at Sydney midnight (13:00 UTC in AEDT); at 00:30 on 19 Nov there
+	// (13:30 UTC on the 18th) today is the 19th, not Dhaka's 18th
+	if syd, err := time.LoadLocation("Australia/Sydney"); err == nil {
+		late := time.Date(2026, 11, 18, 13, 30, 0, 0, time.UTC)
+		if f, _ := taskFilter(TasksToday, uid, false, late, syd); !f.DueBefore.Equal(time.Date(2026, 11, 19, 13, 0, 0, 0, time.UTC)) {
+			t.Fatalf("Sydney today ends %v", f.DueBefore)
+		}
+		if _, keep := taskFilter(TasksUpcoming, uid, false, late, syd); keep(Activity{DueAt: &late}) {
+			t.Fatal("a task due at 00:30 today in Sydney is not upcoming")
+		}
+	}
+	_, keep := taskFilter(TasksUpcoming, uid, false, now, clock.Dhaka)
 	tomorrow := now.Add(24 * time.Hour)
 	if !keep(Activity{DueAt: &tomorrow}) || keep(Activity{DueAt: &now}) || !keep(Activity{}) {
 		t.Fatal("upcoming keeps future and undated tasks only")
 	}
-	f, _ = taskFilter(TasksDone, uid, false, now)
+	f, _ = taskFilter(TasksDone, uid, false, now, clock.Dhaka)
 	if f.Open == nil || *f.Open {
 		t.Fatal("done")
 	}

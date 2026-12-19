@@ -166,18 +166,31 @@ func (e *Env) NewPriceEvent(t *testing.T, productID string, percentOffBPS int) *
 // Checkout (customer side)
 // ---------------------------------------------------------------------------------------------------------
 
-// Customer is who fills in the public checkout page.
+// Customer is who fills in the public checkout page. A Bangladeshi page asks for Line1, Area and District and a
+// mobile; a page outside Bangladesh (BUG-0490) for the international address (Country, Line1, Line2, City, Region,
+// PostCode) and an optional phone in any form.
 type Customer struct {
 	Name     string
-	Phone    string // local 01XXXXXXXXX
+	Phone    string // local 01XXXXXXXXX in Bangladesh; "" = none (optional outside Bangladesh)
 	Line1    string
 	Area     string
 	District string
+	// international address (outside Bangladesh)
+	Country  string
+	Line2    string
+	City     string
+	Region   string
+	PostCode string
 }
 
 // NewCustomer returns a Dhaka customer with a fresh phone ending in lastDigit.
 func NewCustomer(name string, lastDigit int) Customer {
 	return Customer{Name: name, Phone: Phone(lastDigit), Line1: "House 12, Road 5", Area: "Dhanmondi", District: "Dhaka"}
+}
+
+// SydneyCustomer returns an Australian shopper (an international address in New South Wales) without a phone.
+func SydneyCustomer(name string) Customer {
+	return Customer{Name: name, Line1: "1 George Street", Line2: "Level 3", City: "Sydney", Region: "NSW", PostCode: "2000"}
 }
 
 // Line is a cart line.
@@ -192,8 +205,14 @@ func SubmitBody(c Customer, lines []Line, payment, voucher string) map[string]an
 	for i, l := range lines {
 		ls[i] = map[string]any{"product_id": l.ProductID, "qty": fmt.Sprint(l.Qty)}
 	}
-	b := map[string]any{"name": c.Name, "phone": c.Phone, "address": map[string]any{"line1": c.Line1, "area": c.Area, "district": c.District},
-		"lines": ls, "payment_method": payment, "note": "e2e"}
+	addr := map[string]any{"line1": c.Line1, "area": c.Area, "district": c.District}
+	if c.City != "" { // the international address
+		addr = map[string]any{"country": c.Country, "line1": c.Line1, "line2": c.Line2, "city": c.City, "region": c.Region, "post_code": c.PostCode}
+	}
+	b := map[string]any{"name": c.Name, "address": addr, "lines": ls, "payment_method": payment, "note": "e2e"}
+	if c.Phone != "" {
+		b["phone"] = c.Phone
+	}
 	if voucher != "" {
 		b["voucher_code"] = voucher
 	}

@@ -95,7 +95,8 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.rebuildEconomics(ctx, tenantID, DateRange{From: clock.StartOfDayDhaka(s.now()).AddDate(0, 0, -89), To: clock.StartOfDayDhaka(s.now())}); err != nil {
+	today := clock.StartOfDayIn(s.now(), cfg.Zone())
+	if _, err := s.rebuildEconomics(ctx, tenantID, DateRange{From: today.AddDate(0, 0, -89), To: today}); err != nil {
 		return fmt.Errorf("pulse seed: rebuild: %w", err)
 	}
 	if _, err := s.evaluateAlerts(ctx, tenantID, cfg); err != nil {
@@ -146,7 +147,7 @@ func (s *service) seedAds(ctx context.Context, tenantID uuid.UUID) error {
 				return err
 			}
 		}
-		today := clock.StartOfDayDhaka(s.now()).Format("2006-01-02")
+		today := clock.DateIn(s.now(), cfg.Zone())
 		if a.SyncedThrough != nil && a.SyncedThrough.Format("2006-01-02") >= today {
 			continue // already up to date: seeding twice must not write another sync run
 		}
@@ -208,7 +209,11 @@ func (s *service) seedFindOrders(ctx context.Context, tenantID uuid.UUID) []cont
 // seedFunnel writes the marketing side: touches / conversations / carts of the seeded orders and the
 // conversations that never ordered.
 func (s *service) seedFunnel(ctx context.Context, tenantID uuid.UUID, orders []contracts.OrderSnapshot) error {
-	today := clock.StartOfDayDhaka(s.now())
+	loc, err := s.dayZone(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	today := clock.StartOfDayIn(s.now(), loc)
 	spendFrom := today.AddDate(0, 0, -59)
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		simulated := s.d.Integr.Simulated()
@@ -226,7 +231,7 @@ func (s *service) seedFunnel(ctx context.Context, tenantID uuid.UUID, orders []c
 			if adOrder {
 				ad, camp := demoAdFor(key)
 				if err := s.st.upsertConversation(ctx, tx, tenantID, conversation{ConversationID: conv, ContactID: o.ContactID, Channel: string(o.Channel),
-					Source: "ad", AdRef: ad, CampaignRef: camp, StartedAt: startedAt, Seeded: true}); err != nil {
+					Source: "ad", AdRef: ad, CampaignRef: camp, StartedAt: startedAt, Seeded: true}, loc); err != nil {
 					return err
 				}
 				if err := s.st.insertTouch(ctx, tx, tenantID, touchRow{ConversationID: conv, ContactID: o.ContactID, Channel: string(o.Channel), AdRef: ad,
@@ -245,7 +250,7 @@ func (s *service) seedFunnel(ctx context.Context, tenantID uuid.UUID, orders []c
 				}
 			} else if o.Source.ConversationID == "" && hashOf("organic", key)%100 < 80 {
 				if err := s.st.upsertConversation(ctx, tx, tenantID, conversation{ConversationID: conv, ContactID: o.ContactID, Channel: string(o.Channel),
-					Source: "organic", StartedAt: startedAt, Seeded: true}); err != nil {
+					Source: "organic", StartedAt: startedAt, Seeded: true}, loc); err != nil {
 					return err
 				}
 			}
@@ -259,7 +264,7 @@ func (s *service) seedFunnel(ctx context.Context, tenantID uuid.UUID, orders []c
 					t := issued.Add(time.Duration(1+hashOf("openlag", key)%9) * time.Minute)
 					c.OpenedAt, c.CompletedAt = &t, &created
 				}
-				if err := s.st.upsertCart(ctx, tx, tenantID, c); err != nil {
+				if err := s.st.upsertCart(ctx, tx, tenantID, c, loc); err != nil {
 					return err
 				}
 			}
@@ -283,7 +288,7 @@ func (s *service) seedFunnel(ctx context.Context, tenantID uuid.UUID, orders []c
 				}
 				channel := []string{"messenger", "messenger", "messenger", "instagram", "whatsapp"}[hashOf("ch", key)%5]
 				if err := s.st.upsertConversation(ctx, tx, tenantID, conversation{ConversationID: conv, Channel: channel, Source: source, AdRef: ad,
-					CampaignRef: camp, StartedAt: at, Seeded: true}); err != nil {
+					CampaignRef: camp, StartedAt: at, Seeded: true}, loc); err != nil {
 					return err
 				}
 				if ad != "" {
@@ -298,7 +303,7 @@ func (s *service) seedFunnel(ctx context.Context, tenantID uuid.UUID, orders []c
 						t := issued.Add(5 * time.Minute)
 						c.OpenedAt = &t
 					}
-					if err := s.st.upsertCart(ctx, tx, tenantID, c); err != nil {
+					if err := s.st.upsertCart(ctx, tx, tenantID, c, loc); err != nil {
 						return err
 					}
 				}

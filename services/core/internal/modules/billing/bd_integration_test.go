@@ -802,3 +802,95 @@ func TestEntitlementsEnforcementNeverDisablesPlatformModules(t *testing.T) {
 		t.Fatal("identity and ops are protected")
 	}
 }
+
+// BUG-0989: the "your trial ends soon, choose a plan" notice leaves the billing notices once it is outdated: a plan
+// bought in the reminder window by bKash (the trial becomes the paid plan) or by card (the provider subscription keeps
+// the rest of the trial), an operator's extension (a reminder of the new date follows), or the owner withdrawing the
+// cancellation the reminder confirmed ("will not continue"). Before, only the owner could dismiss it, so it still asked
+// them to choose a plan they had bought.
+func TestTrialEndingNoticeClearsWhenAPlanIsBought(t *testing.T) {
+	h := newHarness(t)
+	bkash, card, extended, untouched := h.tenant("BD", "BDT"), h.tenant("AU", "AUD"), h.tenant("BD", "BDT"), h.tenant("BD", "BDT")
+	resumed := h.tenant("BD", "BDT")
+	tenants := []uuid.UUID{bkash, card, extended, untouched, resumed}
+	for _, tid := range tenants {
+		h.view(tid) // starts the trial
+	}
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", h.token(resumed), nil), 200)
+	open := func(tid uuid.UUID) (n int) {
+		t.Helper()
+		for _, x := range h.view(tid).Notifications {
+			if x.Kind == noticeTrialEnding {
+				n++
+			}
+		}
+		rec := h.do("GET", "/v1/billing/notifications", h.token(tid), nil)
+		testkit.Status(t, rec, 200)
+		listed := 0
+		for _, x := range testkit.JSON[struct {
+			Data []Notification `json:"data"`
+		}](t, rec).Data {
+			if x.Kind == noticeTrialEnding {
+				listed++
+			}
+		}
+		if listed != n {
+			t.Fatalf("view %d, GET /notifications %d trial_ending notices", n, listed)
+		}
+		return n
+	}
+	end := *h.sub(bkash).TrialEnd
+	h.env.Clock.Set(end.Add(-3 * 24 * time.Hour)) // the reminder window of every trial
+	h.runDunning()
+	for _, tid := range tenants {
+		if n := open(tid); n != 1 {
+			t.Fatalf("%s: %d reminders", tid, n)
+		}
+	}
+
+	h.activate(bkash, "growth")
+	if n := open(bkash); n != 0 {
+		t.Fatalf("bought by bKash, the reminder stayed (%d)", n)
+	}
+	if all := h.notices(bkash, noticeTrialEnding); len(all) != 1 || all[0].DismissedAt == nil || !all[0].DismissedAt.Equal(h.env.Clock.Now()) {
+		t.Fatalf("the reminder is kept, dismissed: %+v", all)
+	}
+
+	// the cancelled trial's reminder confirmed it "will not continue"; the owner withdraws the cancellation, so it goes
+	if ns := h.notices(resumed, noticeTrialEnding); len(ns) != 1 || !strings.Contains(ns[0].Body, "will not continue") {
+		t.Fatalf("reminder of the cancelled trial %+v", ns)
+	}
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/resume", h.token(resumed), nil), 200)
+	if n := open(resumed); n != 0 || h.sub(resumed).CancelAtPeriodEnd {
+		t.Fatalf("resumed trial: %d reminders", n)
+	}
+
+	res := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(card), map[string]any{"plan_code": "growth"}))
+	h.complete(payment.NameStripe, res.NextAction.URL, payment.OutcomeApprove)
+	if s := h.sub(card); s.Status != StatusTrialing || s.ProviderSubscriptionID == "" {
+		t.Fatalf("card plan during the trial %+v", s)
+	}
+	if n := open(card); n != 0 {
+		t.Fatalf("bought by card, the reminder stayed (%d)", n)
+	}
+
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionExtendTrial, &extended, `{"days":10}`)); err != nil {
+		t.Fatal(err)
+	}
+	if n := open(extended); n != 0 {
+		t.Fatalf("extended trial, the old date's reminder stayed (%d)", n)
+	}
+	h.env.Clock.Set(end.Add(7 * 24 * time.Hour)) // the new date's reminder window; the other trials ended
+	h.runDunning()
+	if n := open(extended); n != 1 {
+		t.Fatalf("the new date's reminder: %d", n)
+	}
+	if ns := h.notices(extended, noticeTrialEnding); len(ns) != 2 || !strings.Contains(ns[0].Body, end.AddDate(0, 0, 10).Format("2 Jan 2006")) {
+		t.Fatalf("reminders of the extended trial %+v", ns)
+	}
+
+	// the trial that simply ended: its reminder gave way to the trial_ended notice
+	if n := open(untouched); n != 0 || len(h.notices(untouched, "trial_ended")) != 1 {
+		t.Fatalf("ended trial: %d reminders, %+v", n, h.notices(untouched, ""))
+	}
+}

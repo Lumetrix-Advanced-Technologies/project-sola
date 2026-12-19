@@ -45,6 +45,18 @@ describe('the merchant is the brand (D-587)', () => {
     expect(initialsOf('রিনা ক্লোজেট')).toBe('রক')
   })
 
+  // BUG-1050: a private copy split on spaces only and kept punctuation, so the header showed '"T' or '(C'
+  it('takes the shop initials from letters only, as the design system does', () => {
+    expect(initialsOf('"Dhaka" Threads')).toBe('DT')
+    expect(initialsOf('(Rina) Closet')).toBe('C') // a note in parentheses is not part of the name
+    expect(initialsOf("O'Brien Goods")).toBe('OG')
+    expect(initialsOf('dhaka-threads.shop')).toBe('DT')
+    expect(initialsOf('রিনা ক্লোজেট')).toBe('রক')
+    expect(initialsOf('  ')).toBe('•')
+    expect(initialsOf('!!')).toBe('•')
+    expect(decodeURIComponent(merchantFavicon('"Dhaka" Threads', undefined, null))).toContain('>DT</text>')
+  })
+
   it('shows "Powered by Owletly" unless the shop turned it off', () => {
     const base = { name: 'Dhaka Threads', initials: 'DT', logo_color: '#239588' }
     expect(merchantOf({ ...base, show_powered_by: true }).poweredBy).toBe(true)

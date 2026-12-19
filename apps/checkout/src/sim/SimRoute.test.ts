@@ -62,3 +62,42 @@ describe('the billing portal TEST page', () => {
     expect(html).not.toContain(t.portalBack)
   })
 })
+
+// BUG-0999: a portal or onboarding link past its expiry stayed usable, and the portal branch was checked before the
+// expired one, so the page showed the portal with an "Open until" date in the past. Expired now comes first, keeps the
+// way back the server signed, and offers nothing to choose.
+describe('an expired TEST page', () => {
+  const past = new Date(Date.now() - 60_000).toISOString()
+  it('says a portal link expired and still leads back to the console', () => {
+    for (const status of ['expired', 'open']) {
+      // the server's answer, or a page left open past its expiry
+      const html = render(page({ status, expires_at: past }))
+      expect(html).toContain(t.expiredPortal)
+      expect(html).toContain('href="https://console.test/billing?tab=plan"')
+      expect(html).toContain(t.portalBack)
+      expect(html).not.toContain(t.question.portal)
+      expect(html).not.toContain(t.openUntil)
+    }
+  })
+  it('sends an expired onboarding link to its refresh URL for a new one, with nothing to choose', () => {
+    const html = render(page({ kind: 'onboarding', owner: 'payments', status: 'expired', expires_at: past, outcomes: [], redirect_url: 'https://console.test/payments/providers?stripe=refresh' }))
+    expect(html).toContain(t.expiredOnboarding)
+    expect(html).toContain('href="https://console.test/payments/providers?stripe=refresh"')
+    expect(html).toContain(t.newLink)
+    for (const o of ['approve', 'cancel']) expect(html).not.toContain(`>${t.outcome[o]}<`)
+    expect(html).not.toContain(t.openUntil)
+  })
+  it('says a payment expired instead of calling it finished', () => {
+    const html = render(page({ kind: 'payment', owner: 'payments', status: 'expired', finished: true, expires_at: past, amount: { minor: 4900, currency: 'AUD' }, outcomes: ['approve', 'decline', 'cancel'], redirect_url: 'https://shop.test/cart' }))
+    expect(html).toContain(t.expired)
+    expect(html).toContain('href="https://shop.test/cart"')
+    expect(html).toContain(t.returnNow)
+    expect(html).not.toContain(t.finishedTitle)
+    expect(html).not.toContain(`>${t.outcome.approve}<`)
+  })
+  it('says how to leave when an expired link has no way back', () => {
+    const html = render(page({ status: 'expired', expires_at: past, redirect_url: '' }))
+    expect(html).toContain(t.expiredPortal)
+    expect(html).toContain(t.closeHint)
+  })
+})

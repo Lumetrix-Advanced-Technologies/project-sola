@@ -930,6 +930,22 @@ describe('ops → Connect: Meta', () => {
     expect(screen.queryByText('No workspace has connected Facebook, Instagram or WhatsApp.')).toBeNull()
   })
 
+  // BUG-1028: a capped list says so, and a workspace past the cap is not "no Meta channel"
+  it('says when closer’s lists are capped and reads a workspace past the cap from its own audited read', async () => {
+    const other = { tenant_id: T2, messenger: 1, instagram: 0, whatsapp: 0, needs_attention: 0 }
+    const health = {
+      status: 'ok',
+      details: {
+        meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [{ tenant_id: T2, assets: 1 }], truncated: true },
+        channels: { workspaces: [other], truncated: true },
+      },
+    }
+    renderAt(`/connect?tab=meta&tenant=${T1}`, <ConnectPage />, { closerHealth: health })
+    expect(await screen.findByText(/closer’s lists are capped: workspaces past the cap are not listed and not counted/)).toBeInTheDocument()
+    expect(await screen.findByText(/closer’s one-click health does not cover this workspace/)).toBeInTheDocument()
+    expect(screen.queryByText('closer reports no Meta channel for this workspace.')).toBeNull()
+  })
+
   it('says why when closer’s whole health check could not be read', async () => {
     renderAt('/connect?tab=meta', <ConnectPage />, { closerHealth: { status: 'degraded', details: { error: 'health check timed out' } } })
     expect(await screen.findByText('Its health check could not be read: health check timed out.')).toBeInTheDocument()
@@ -1131,6 +1147,57 @@ describe('<ConnectPanel> on the tenant page', () => {
     renderAt('/tenants/x', <ConnectPanel t={shop} />, { closerHealth: { status: 'ok', details: { ...meta, ...details } } })
     expect(await screen.findByText(text)).toBeInTheDocument()
     expect(screen.queryByText('No Facebook, Instagram or WhatsApp connected.')).not.toBeInTheDocument()
+  })
+
+  // BUG-1029: "none" rests on the inbox-channel list (every one-click asset attaches an inbox channel), but an unread
+  // one-click list was not mentioned under it
+  it('says "none connected" from the channel list and notes that the one-click health could not be read', async () => {
+    const shop = { id: T2, slug: 'chittagong-crafts', name: 'Chittagong Crafts', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, { closerHealth: { status: 'degraded', details: { meta_connect: { error: 'query_failed' }, channels: { workspaces: [] } } } })
+    expect(await screen.findByText('No Facebook, Instagram or WhatsApp connected.')).toBeInTheDocument()
+    expect(screen.getByText('The one-click token and webhook health could not be read: query_failed.')).toBeInTheDocument()
+    cleanup()
+    // both lists read and empty: "none" alone
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, {
+      closerHealth: { status: 'ok', details: { meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [] }, channels: { workspaces: [] } } },
+    })
+    expect(await screen.findByText('No Facebook, Instagram or WhatsApp connected.')).toBeInTheDocument()
+    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument()
+  })
+
+  // BUG-1028: closer caps both health lists (1,500 channel rows, 500 workspaces) and says truncated; a workspace past the
+  // cap is missing from a fully read list, which read as "none connected"
+  it('never says "none connected" for a workspace past the cap of a truncated list', async () => {
+    const shop = { id: T2, slug: 'chittagong-crafts', name: 'Chittagong Crafts', modules: { connect: true } } as unknown as TenantDetail
+    const listed = { tenant_id: T1, messenger: 1, instagram: 0, whatsapp: 0, needs_attention: 0 }
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, {
+      closerHealth: {
+        status: 'ok',
+        details: { meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [], truncated: false }, channels: { workspaces: [listed], truncated: true } },
+      },
+    })
+    expect(await screen.findByText('The connected channels could not be read: closer’s list is capped and stops before this workspace.')).toBeInTheDocument()
+    expect(screen.queryByText('No Facebook, Instagram or WhatsApp connected.')).not.toBeInTheDocument()
+    cleanup()
+    // channels listed, the one-click list capped before it: not "pasted token, no token or webhook health"
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, {
+      closerHealth: {
+        status: 'ok',
+        details: {
+          meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [{ tenant_id: T1, assets: 1 }], truncated: true },
+          channels: { workspaces: [{ ...listed, tenant_id: T2 }], truncated: false },
+        },
+      },
+    })
+    expect(await screen.findByText('Facebook Page connected')).toBeInTheDocument()
+    expect(screen.getByText('The one-click token and webhook health could not be read: closer’s list is capped and stops before this workspace.')).toBeInTheDocument()
+    expect(screen.queryByText(/not one-click/)).not.toBeInTheDocument()
+    cleanup()
+    // a complete list without this workspace still says "none"
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, {
+      closerHealth: { status: 'ok', details: { meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [] }, channels: { workspaces: [listed], truncated: false } } },
+    })
+    expect(await screen.findByText('No Facebook, Instagram or WhatsApp connected.')).toBeInTheDocument()
   })
 
   it('shows one-click assets when the channel list is unread, and channels when the one-click health is', async () => {

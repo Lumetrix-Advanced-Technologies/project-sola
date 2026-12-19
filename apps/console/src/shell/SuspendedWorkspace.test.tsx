@@ -167,6 +167,26 @@ describe('<TenantSwitcher> when this session’s own workspace was suspended (BU
     expect(takeSignOutReason()).toBe('tenant_suspended')
   })
 
+  // BUG-0988: a platform admin who is a member (not the owner) of a workspace suspended since the list was cached is
+  // refused by identity, which names the chosen workspace: that one is suspended, this session's is fine
+  it('a switch refused by identity naming the chosen workspace says that one is suspended, not this session’s', async () => {
+    const user = userEvent.setup()
+    const other = { id: 't2', slug: 'harbour', name: 'Harbour Goods', roles: ['sales'] }
+    const { auth } = setup([
+      ({ path }) => (path === '/v1/identity/me' ? { body: { ...me({ roles: ['admin'], permissions: ['*'], pack: 'BD' }), tenants: [current, other] } } : undefined),
+      ({ path }) =>
+        path === '/v1/identity/auth/switch-tenant'
+          ? { status: 403, body: { type: 'urn:owletly:problem:tenant_suspended', title: 'Forbidden', status: 403, code: 'tenant_suspended', detail: 'workspace is suspended', workspace: 'harbour' } }
+          : undefined,
+    ])
+    await user.click(await screen.findByRole('button', { name: /Switch workspace/ }))
+    await user.click(within(screen.getByRole('menu')).getByRole('menuitemradio', { name: /Harbour Goods/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Harbour Goods is suspended' })
+    expect(within(dialog).getByRole('link', { name: 'support@owletly.com' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'This workspace is suspended' })).toBeNull()
+    expect(auth.getToken()).toBeTruthy()
+  })
+
   it('any other failure of /me stays “Workspaces unavailable right now”', async () => {
     const user = userEvent.setup()
     setup([]) // /me answers 404

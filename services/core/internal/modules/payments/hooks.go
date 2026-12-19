@@ -25,6 +25,11 @@ import (
 //                mode: real Stripe never reaches a simulated deployment).
 //   - bkash      unsigned callbacks / notifications: nothing in them is trusted; the paymentID routes the hint
 //                to the tenant (payments.route_attempt) and the attempt is pulled (execute or query), D-057.
+//   - bkash/ipn/{workspace}  bKash's Instant Payment Notification (AWS SNS) for one workspace (BUG-0501): the path
+//                only routes; the SNS signature and the workspace's credentials.bkash.ipn_topic_arn are verified BEFORE
+//                anything is read (401 otherwise), the subscription is confirmed (or, when it comes before the topic is
+//                saved, held until it is: ipn.go), and a completed payment is pulled like every bKash hint (D-057). 404
+//                in simulator mode (real bKash never reaches a simulated deployment).
 //   - nagad      unsigned callbacks (?payment_ref_id=&status=) / notifications, like bKash: the payment_ref_id routes
 //                the hint and the attempt is pulled (Nagad verify), D-057. Added 2026-12-02.
 //   - sslcommerz the IPN of a merchant's SSLCommerz store (Bangladesh card contingency, D-585 / D-586): a form POST
@@ -50,6 +55,7 @@ func (m *Module) Hooks(r chi.Router) {
 	r.Post("/stripe", httpx.H(m.stripeHook))
 	r.Post("/bkash", httpx.H(m.bkashHook))
 	r.Get("/bkash", httpx.H(m.bkashHook))
+	r.Post("/bkash/ipn/{workspace}", httpx.H(m.bkashIPNHook))
 	r.Post("/nagad", httpx.H(m.nagadHook))
 	r.Get("/nagad", httpx.H(m.nagadHook))
 	r.Post("/sslcommerz", httpx.H(m.sslcommerzHook))
@@ -183,6 +189,104 @@ func (m *Module) bkashHook(w http.ResponseWriter, r *http.Request) error {
 		src = []byte(r.URL.RawQuery)
 	}
 	res, err := s.ingest(ctx, tid, countrypack.ProviderBkash, client, ev, src)
+	if err != nil {
+		return err
+	}
+	return ack(w, res)
+}
+
+// bkashIPNPath is the workspace's IPN listener under /hooks/payments (BUG-0501).
+const bkashIPNPath = "/bkash/ipn/"
+
+// bkashIPNURL is the IPN listener URL the merchant gives bKash for its wallet ("" without a public base URL).
+func bkashIPNURL(returnBase string, tenantID uuid.UUID) string {
+	if returnBase = strings.TrimRight(strings.TrimSpace(returnBase), "/"); returnBase == "" {
+		return ""
+	}
+	return returnBase + "/hooks/" + ModuleID + bkashIPNPath + tenantID.String()
+}
+
+// bkashIPNHook takes bKash's Instant Payment Notification for one workspace (BUG-0501): AWS SNS deliveries to the
+// listener URL the merchant registered with bKash (bkashIPNURL). The workspace in the path only picks whose topic the
+// message must come from: the adapter verifies the SNS signature and the topic (credentials.bkash.ipn_topic_arn)
+// BEFORE reading anything, so a forged, foreign or unconfigured message is a 401 and changes nothing. A subscription
+// confirmation is confirmed (a GET of its SNS URL) and recorded; a completed payment names Owletly's attempt in its
+// merchantInvoiceNumber and is then pulled like every bKash hint (the IPN carries no paymentID, D-057); a notification
+// about anything else (QR, USSD and app payments to the same wallet) is recorded and ignored.
+//
+// A subscription confirmation for a topic the workspace has not saved (none yet: bKash's provisioning often comes first;
+// or another one) is held (ipn.go holdIPN: its SNS signature verified, nothing confirmed) and confirmed once the merchant
+// saves that topic (review of BUG-0501). Any other message without a saved topic finds no listener (404).
+func (m *Module) bkashIPNHook(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	s := m.svc
+	if s.d.Integr.Simulated() {
+		return apperr.NotFound("webhook endpoint", nil)
+	}
+	tid, err := uuid.Parse(chi.URLParam(r, "workspace"))
+	if err != nil || tid == uuid.Nil {
+		return apperr.NotFound("webhook endpoint", nil)
+	}
+	body, err := readBody(r)
+	if err != nil {
+		return err
+	}
+	cfg, err := s.settings(ctx, tid)
+	if err != nil {
+		return err
+	}
+	topic := strings.TrimSpace(cfg.Credentials.Bkash.IPNTopicARN)
+	subTopic, isSub := isSNSSubscription(r.Header, body)
+	// a subscription confirmation the saved topic does not cover (yet) is held; without a topic nothing else has a listener
+	hold := isSub && subTopic != topic
+	if topic == "" && !hold {
+		inc(s.met.webhooks, countrypack.ProviderBkash, "unknown")
+		return apperr.NotFound("webhook endpoint", nil)
+	}
+	if err := s.d.RefuseIfKilled(ctx, tid); err != nil { // only the kill switch (BUG-0472)
+		return err
+	}
+	client, err := s.clientFor(ctx, tid, countrypack.ProviderBkash)
+	if err != nil {
+		return err
+	}
+	if hold {
+		res, err := s.holdIPN(ctx, tid, client, payment.WebhookInput{Body: body, Header: r.Header.Clone()})
+		if err != nil {
+			return err
+		}
+		return ack(w, res)
+	}
+	ev, err := client.ParseWebhook(payment.WebhookInput{Body: body, Header: r.Header.Clone()})
+	if err == nil && !ev.Verified { // a callback posted here, not an SNS message: never trusted on this path
+		err = payment.ErrInvalidSignature.WithMessage("not a bKash IPN (AWS SNS) message")
+	}
+	if err != nil {
+		inc(s.met.webhooks, countrypack.ProviderBkash, "rejected")
+		return err
+	}
+	switch ev.Type {
+	case payment.EventWebhookSubscription:
+		sub, ok := client.(payment.WebhookSubscriber)
+		if !ok {
+			return apperr.NotFound("webhook endpoint", nil)
+		}
+		// confirmed BEFORE it is recorded: a confirmation that failed is sent again by SNS and must not be a duplicate
+		if err := sub.ConfirmWebhookSubscription(ctx, ev); err != nil {
+			s.d.Log.Warn("payments: bKash IPN subscription not confirmed", "tenant_id", tid, "code", apperr.From(err).Code)
+			return err
+		}
+		s.d.Log.Info("payments: bKash IPN subscription confirmed", "tenant_id", tid)
+		s.recordIPNConfirmed(ctx, tid, topic, ev)
+	case payment.EventPaymentSucceeded:
+		// merchantInvoiceNumber is the attempt's id (CreatePayment's reference): the attempt's bKash refs route it
+		if id, perr := uuid.Parse(ev.Reference); perr == nil {
+			if a, gerr := s.GetAttempt(ctx, tid, id); gerr == nil && a.Provider == countrypack.ProviderBkash {
+				ev.AttemptID, ev.PaymentID = a.ProviderRef, a.ProviderPaymentID
+			}
+		}
+	}
+	res, err := s.ingest(ctx, tid, countrypack.ProviderBkash, client, ev, body)
 	if err != nil {
 		return err
 	}

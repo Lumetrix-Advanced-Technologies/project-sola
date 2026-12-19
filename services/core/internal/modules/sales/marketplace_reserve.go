@@ -63,6 +63,8 @@ func (p marketplaceReservePort) ReserveImportedOrder(ctx context.Context, tenant
 			return err
 		}
 		o.ReservationRef, o.ReservationStatus, o.UpdatedAt = ref, ResActive, s.now()
+		// stock is held now: only a line of its own makes it a pre-order (an oversold import was marked one; BUG-1014)
+		o.syncPreOrder()
 		if err := s.st.updateOrder(tctx, tx, &o); err != nil {
 			return err
 		}

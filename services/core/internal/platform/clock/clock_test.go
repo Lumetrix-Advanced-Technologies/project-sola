@@ -32,3 +32,41 @@ func TestFixed(t *testing.T) {
 	}
 	var _ Clock = Real{}
 }
+
+// BUG-1043: business days in the workspace's zone (Sydney keeps daylight saving), Dhaka unchanged.
+func TestZoneHelpers(t *testing.T) {
+	syd, err := LoadZone("Australia/Sydney")
+	if err != nil {
+		t.Skip("no tz database:", err)
+	}
+	// 2026-12-12 13:30 UTC is Sunday 2026-12-13 00:30 in Sydney (AEDT, UTC+11) and Saturday 19:30 in Dhaka.
+	at := time.Date(2026, 12, 12, 13, 30, 0, 0, time.UTC)
+	if got := DateIn(at, syd); got != "2026-12-13" {
+		t.Fatalf("Sydney date = %s", got)
+	}
+	if got := DateIn(at, Dhaka); got != "2026-12-12" {
+		t.Fatalf("Dhaka date = %s", got)
+	}
+	if sod := StartOfDayIn(at, syd); !sod.Equal(time.Date(2026, 12, 12, 13, 0, 0, 0, time.UTC)) {
+		t.Fatalf("start of Sydney day = %v", sod.UTC())
+	}
+	// the first Sunday of April 2026 is 25 hours long in Sydney (AEDT → AEST): AddDate keeps local midnight
+	d, err := ParseDateIn("2026-04-05", syd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next := d.AddDate(0, 0, 1); next.Sub(d) != 25*time.Hour || DateIn(next, syd) != "2026-04-06" {
+		t.Fatalf("DST day: %v → %v", d, next)
+	}
+	for _, name := range []string{"", DhakaZone} {
+		if loc, err := LoadZone(name); err != nil || loc != Dhaka || ZoneName(loc) != DhakaZone {
+			t.Fatalf("LoadZone(%q) = %v %v", name, loc, err)
+		}
+	}
+	if ZoneName(syd) != "Australia/Sydney" {
+		t.Fatal(ZoneName(syd))
+	}
+	if _, err := LoadZone("Mars/Olympus"); err == nil {
+		t.Fatal("unknown zone accepted")
+	}
+}

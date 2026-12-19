@@ -1,7 +1,7 @@
 # Runbook — Local development
 
 > Status: **Living** · Owner: Platform · Created 2026-11-18 · Contract: §2 (layout), §3 (stack and ports)
-> Goal: from a fresh checkout to a running owletly stack with the demo tenant in about 15 minutes, on a laptop with
+> Goal: from a fresh checkout to a running Owletly stack with the demo tenant in about 15 minutes, on a laptop with
 > 8 GB of RAM or less.
 
 Contents: 1 Prerequisites · 2 Ports · 3 Environment · 4 Start the infrastructure · 5 Migrate and seed ·

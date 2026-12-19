@@ -29,8 +29,9 @@ what they *mean*, how the module works and how to operate it.
 | `edu` | `edu.md` | owlEDU (`edu`) | suite | identity |
 | `connect` | `connect.md` | Owletly, the parent (`owletly`): Owletly connect, *Apps & channels* | suite | identity, stock, sales, books (seed order; ports resolved lazily; also crm and checkout through contracts) |
 
-*(Module docs appear in this directory as teams create them; a missing file means "not yet written", and the
-module's row in [`../../README.md`](../../README.md) §2 stays "being written". Dependencies are the contract stub `DependsOn`
+*(Every registered module has its document in this directory ([contract](../00-architecture-contract.md) §12): a module
+without one fails `services/core/internal/modules/all/kb_docs_test.go`, so a new module brings its `<id>.md` in the
+same change. Dependencies are the contract stub `DependsOn`
 lists — [overview.md §4](../overview.md). Brand products follow the [contract](../00-architecture-contract.md) §1 map. The table, each
 document's title and its "ID / Product / Name" row are checked against the manifests by
 `services/core/internal/modules/all/kb_docs_test.go`.)*

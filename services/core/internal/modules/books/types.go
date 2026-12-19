@@ -240,6 +240,7 @@ type Payment struct {
 	SourceModule         string       `json:"source_module"`
 	SourceRef            *string      `json:"source_ref"`
 	RefundOf             *uuid.UUID   `json:"refund_of"`
+	HeldForRefund        bool         `json:"held_for_refund"` // an advance shield holds to refund: never applied nor forfeited (BUG-1009)
 	CreatedAt            time.Time    `json:"created_at"`
 	Allocations          []Allocation `json:"allocations,omitempty"`
 }

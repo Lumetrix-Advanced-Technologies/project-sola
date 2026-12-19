@@ -153,4 +153,21 @@ describe('identity suspended-workspace sign-in', () => {
     expect(body(m.calls[1]!)).toEqual({ tenant_id: 't-shop' })
     expect(suspendedSignIn(err)).toMatchObject({ workspace: 'shop', pay_url: 'https://api.owletly.test/public/v1/billing/pay/t', pay_via: 'pay_link' })
   })
+
+  // BUG-0987: the refusal lists every suspended workspace of the owner, so a sign-in by slug can reach each one
+  it('reads the owner\'s suspended workspaces and drops what is not one', async () => {
+    const old = { id: 't-old', slug: 'old', name: 'Old', roles: ['owner'] }
+    const shop = { id: 't-shop', slug: 'shop', name: 'Shop', roles: ['owner'] }
+    const c = createClient({
+      fetch: mockFetch(
+        json({ type: 'about:blank', title: 'Forbidden', status: 403, code: 'tenant_suspended', workspace: 'shop', pay_url: 'https://api.owletly.test/public/v1/billing/pay/t', suspended_workspaces: [old, shop, 'x', null, { slug: '' }] }, 403),
+      ).fetch,
+      retries: 0,
+    })
+    const err = await identity.login(c, { email: 'owner@shop.test', password: 'pw' }).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(suspendedSignIn(err)?.suspended_workspaces).toEqual([old, shop])
+  })
 })

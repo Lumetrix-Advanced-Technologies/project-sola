@@ -100,7 +100,7 @@ func (st *sweepState) health() (map[string]any, bool) {
 
 func newService(d *module.Deps) *service {
 	return &service{
-		d: d, sign: newSigner(d.Config.LinkSecret),
+		d: d, sign: newSigner(d.Config.LinkSecret, d.Config.LinkSecretPrevious...),
 		issued:  d.Metrics.Counter(ModuleID, "links_issued_total", "Checkout links issued", "purpose"),
 		opens:   d.Metrics.Counter(ModuleID, "link_opens_total", "First opens of checkout links", "purpose"),
 		submits: d.Metrics.Counter(ModuleID, "submissions_total", "Checkout submissions by outcome", "outcome"),
@@ -679,6 +679,8 @@ func (s *service) List(ctx context.Context, tenantID uuid.UUID, f linkFilter, af
 type LinkDetail struct {
 	LinkView
 	Submissions []Submission `json:"submissions"`
+	// Consents are the shoppers' agreements to the shop's policies before paying online (BUG-0600), newest first.
+	Consents []Consent `json:"consents"`
 }
 
 // Get returns one link and its submissions.
@@ -697,7 +699,10 @@ func (s *service) Get(ctx context.Context, tenantID, linkID uuid.UUID, withURL b
 			return err
 		}
 		d.LinkView = s.view(l, cfg, withURL)
-		d.Submissions, err = s.st.submissionsOfLink(ctx, tx, linkID, maxSubmissions)
+		if d.Submissions, err = s.st.submissionsOfLink(ctx, tx, linkID, maxSubmissions); err != nil {
+			return err
+		}
+		d.Consents, err = s.st.consentsOfLink(ctx, tx, linkID, maxSubmissions)
 		return err
 	})
 	return d, err
@@ -735,10 +740,11 @@ func (s *service) Purge(ctx context.Context, tenantID uuid.UUID, olderThanDays i
 // Stats
 // ---------------------------------------------------------------------------------------------------
 
-// Stats is the checkout funnel for a window of Dhaka days.
+// Stats is the checkout funnel for a window of the workspace's days (its own zone, BUG-1043).
 type Stats struct {
-	From        string          `json:"from"` // Dhaka date, inclusive
-	To          string          `json:"to"`   // Dhaka date, inclusive
+	From        string          `json:"from"`     // date in Timezone, inclusive
+	To          string          `json:"to"`       // date in Timezone, inclusive
+	Timezone    string          `json:"timezone"` // IANA zone the days are counted in: the workspace's (Asia/Dhaka in Bangladesh)
 	Days        int             `json:"days"`
 	Funnel      Funnel          `json:"funnel"`
 	Rates       Rates           `json:"rates"`
@@ -778,8 +784,8 @@ func ratio(n, d int64) *float64 {
 	return &v
 }
 
-// Stats computes the funnel over the last `days` Dhaka days (today included).
-// Stats is the link funnel of the last days. Sandbox (test) links count only with includeSandbox.
+// Stats is the link funnel of the last `days` days of the workspace's zone (today included; D-024, BUG-1043).
+// Sandbox (test) links count only with includeSandbox.
 func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int, includeSandbox bool) (Stats, error) {
 	if days <= 0 {
 		days = 30
@@ -787,12 +793,16 @@ func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int, inclu
 	if days > 366 {
 		days = 366
 	}
+	zone, loc, zerr := contracts.WorkspaceZone(ctx, s.d.Ports, tenantID)
+	if zerr != nil && ports.Has[contracts.Workspace](s.d.Ports) { // still answered, in Dhaka days, and Timezone says so
+		s.d.Log.Warn("checkout: workspace time zone unavailable; stats in Dhaka days", "tenant_id", tenantID, "err", zerr)
+	}
 	now := s.now()
-	today := clock.StartOfDayDhaka(now)
+	today := clock.StartOfDayIn(now, loc)
 	from := today.AddDate(0, 0, -(days - 1))
 	to := today.AddDate(0, 0, 1)
 	funnelPurposes := []string{PurposeCheckout, PurposeLiveCheckout}
-	out := Stats{From: clock.DhakaDate(from), To: clock.DhakaDate(today), Days: days}
+	out := Stats{From: clock.DateIn(from, loc), To: clock.DateIn(today, loc), Timezone: zone, Days: days}
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		if out.ByPurpose, err = s.st.funnelBy(ctx, tx, "purpose", from, to, now, nil, includeSandbox); err != nil {
@@ -801,7 +811,7 @@ func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int, inclu
 		if out.ByChannel, err = s.st.funnelBy(ctx, tx, "channel", from, to, now, funnelPurposes, includeSandbox); err != nil {
 			return err
 		}
-		daily, err := s.st.funnelBy(ctx, tx, "(created_at AT TIME ZONE 'Asia/Dhaka')::date::text", from, to, now, funnelPurposes, includeSandbox)
+		daily, err := s.st.funnelBy(ctx, tx, "(created_at AT TIME ZONE $6::text)::date::text", from, to, now, funnelPurposes, includeSandbox, zone)
 		if err != nil {
 			return err
 		}
@@ -833,7 +843,8 @@ func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int, inclu
 	return out, nil
 }
 
-// fillDays returns one row per Dhaka day of the window, zero rows included, so charts need no gap logic.
+// fillDays returns one row per day of the window (from is a midnight of the workspace's zone), zero rows included, so
+// charts need no gap logic.
 func fillDays(rows []funnelRow, from time.Time, days int) []funnelRow {
 	by := make(map[string]funnelRow, len(rows))
 	for _, r := range rows {
@@ -841,7 +852,7 @@ func fillDays(rows []funnelRow, from time.Time, days int) []funnelRow {
 	}
 	out := make([]funnelRow, 0, days)
 	for i := 0; i < days; i++ {
-		k := clock.DhakaDate(from.AddDate(0, 0, i))
+		k := from.AddDate(0, 0, i).Format("2006-01-02") // AddDate keeps local midnight across daylight saving
 		r, ok := by[k]
 		if !ok {
 			r = funnelRow{Key: k}

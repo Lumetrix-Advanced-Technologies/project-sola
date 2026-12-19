@@ -158,7 +158,9 @@ export function ProductPicker({ value, onChange, filter, placeholder = 'Search n
         onKeyDown={onKeyDown}
         className={cn(
           'h-8.5 w-full min-w-0 rounded-md border border-line-strong bg-surface pl-8.5 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-faint',
-          'focus-visible:border-[var(--stock-ink)] focus-visible:ring-3 focus-visible:ring-[var(--stock-season)]/20 aria-invalid:border-down',
+          'focus-visible:border-[var(--stock-ink)] focus-visible:ring-3 focus-visible:ring-[var(--stock-season)]/20',
+          // an invalid field keeps its red border, so its focus cue is a solid red ring (BUG-1051, as BUG-0271)
+          'aria-invalid:border-down aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down',
         )}
       />
       {open ? (

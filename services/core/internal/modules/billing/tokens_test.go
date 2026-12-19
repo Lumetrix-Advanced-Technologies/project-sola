@@ -546,3 +546,13 @@ func TestTokenInputIsOpaque(t *testing.T) {
 		t.Fatal("an action code is a code")
 	}
 }
+
+// BUG-0983: a one-day pack refund window reads "1 business day", not "1 business days" (the note of GET
+// /v1/billing/tokens and the refund_window_passed refusal both word the window with businessDaysText).
+func TestBusinessDaysText(t *testing.T) {
+	for n, want := range map[int]string{1: "1 business day", 3: "3 business days", 10: "10 business days"} {
+		if got := businessDaysText(n); got != want {
+			t.Errorf("businessDaysText(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

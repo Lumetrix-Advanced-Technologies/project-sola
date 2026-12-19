@@ -330,3 +330,54 @@ func TestLinkTokensSurviveRotation(t *testing.T) {
 		t.Fatalf("a new link: %v", err)
 	}
 }
+
+// BUG-0989: which transitions make the trial's "choose a plan" reminder outdated (txn.save dismisses it).
+func TestTrialNoticeOutdated(t *testing.T) {
+	end := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	later := end.AddDate(0, 0, 10)
+	trial := Subscription{Status: StatusTrialing, TrialEnd: &end, PlanCode: "growth"}
+	with := func(f func(*Subscription)) Subscription { s := trial; f(&s); return s }
+	for name, c := range map[string]struct {
+		prev, next Subscription
+		want       bool
+	}{
+		"bought (paid plan)":           {trial, with(func(s *Subscription) { s.Status, s.TrialEnd = StatusActive, nil }), true},
+		"card plan keeps the trial":    {trial, with(func(s *Subscription) { s.ProviderSubscriptionID = "sub_1" }), true},
+		"trial extended":               {trial, with(func(s *Subscription) { s.TrialEnd = &later }), true},
+		"trial ended on the free plan": {trial, with(func(s *Subscription) { s.Status, s.PlanCode = StatusActive, "free" }), true},
+		"plan code changed only":       {trial, with(func(s *Subscription) { s.PlanCode = "closer" }), false},
+		"cancel scheduled":             {trial, with(func(s *Subscription) { s.CancelAtPeriodEnd = true }), false},
+		"cancel withdrawn":             {with(func(s *Subscription) { s.CancelAtPeriodEnd = true }), trial, true},
+		"provider trial unchanged": {with(func(s *Subscription) { s.ProviderSubscriptionID = "sub_1" }),
+			with(func(s *Subscription) { s.ProviderSubscriptionID = "sub_1" }), false},
+		"not a trial": {Subscription{Status: StatusActive}, Subscription{Status: StatusPastDue}, false},
+	} {
+		if got := trialNoticeOutdated(c.prev, c.next); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// BUG-0991: a remembered card checkout counts as pending until a card subscription is adopted from it.
+func TestCheckoutPending(t *testing.T) {
+	wallet := Subscription{Rail: countrypack.RailBkash, Collection: contracts.CollectionOwletlyManaged, CheckoutRef: "chk_1", CheckoutSessionID: "cs_1"}
+	card := Subscription{Rail: countrypack.RailStripe, Collection: contracts.CollectionProviderManaged, CheckoutRef: "chk_1", CheckoutSessionID: "cs_1"}
+	adopted := card
+	adopted.ProviderSubscriptionID = "sub_1"
+	noSession := wallet
+	noSession.CheckoutSessionID = ""
+	for name, c := range map[string]struct {
+		sub  Subscription
+		want bool
+	}{
+		"contingency checkout on the wallet rail": {wallet, true},
+		"first card checkout":                     {card, true},
+		"adopted":                                 {adopted, false},
+		"session not remembered":                  {noSession, false},
+		"no checkout":                             {Subscription{Rail: countrypack.RailBkash}, false},
+	} {
+		if got := c.sub.checkoutPending(); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}

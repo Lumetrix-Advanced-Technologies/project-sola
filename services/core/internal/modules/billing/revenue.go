@@ -106,8 +106,9 @@ func (h holderMap) get(rail string) holderInfo {
 
 // Report periods (BUG-0548). Month rows are counted in each holder's time zone, so a period given as calendar dates
 // (RevenueQuery.FromDate / ToDate, normalised to those dates at 00:00 UTC in From / To) is those days in each holder's
-// zone too: every row's month then falls inside the period, and a month report (and a closed month) covers each
-// holder's own month. A period given as instants is the same for every holder.
+// zone too: every invoiced, collected, refunded or voided figure then falls in a month inside the period, and a month
+// report (and a closed month) covers each holder's own month. An outstanding balance stays under its invoice's month of
+// issue, which can be earlier than the period (BUG-0992). A period given as instants is the same for every holder.
 
 // reportSpan is a report period's bounds for one holder, [from, to).
 type reportSpan struct{ from, to time.Time }

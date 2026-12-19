@@ -188,6 +188,57 @@ func TestOpsIntegrationsShowPaymentProviders(t *testing.T) {
 	}
 }
 
+// fakeOverrides adds the optional contracts.PaymentProviderOverrides extension: bKash withheld by an operator.
+type fakeOverrides struct{ fakeProviders }
+
+func (fakeOverrides) ListProviders(context.Context, uuid.UUID) ([]contracts.PaymentProviderStatus, error) {
+	return []contracts.PaymentProviderStatus{{Name: "bkash", Mode: contracts.PaymentModeSimulator, Methods: []string{"bkash"},
+		Reason: contracts.PaymentReasonOperatorOverride}}, nil
+}
+
+func (fakeOverrides) ProviderOverride(context.Context, uuid.UUID) (contracts.PaymentProviderOverride, error) {
+	at := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	return contracts.PaymentProviderOverride{Allowed: []string{"bkash"}, Active: true, Providers: []string{}, Withheld: []string{"bkash"},
+		Reason: "bKash account under review", SetBy: "user:op (Ops)", SetAt: &at}, nil
+}
+
+// BUG-0481: the ops tenant page shows the operator's override of the tenant's payment providers (with its reason, who
+// and when, and what an override may keep), when payments offers the extension; never without it.
+func TestOpsIntegrationsShowThePaymentProviderOverride(t *testing.T) {
+	env := testkit.New(t, &fakeIdentity{}, ops.New(), payModule{})
+	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@owletly.local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tid := env.Tenant
+	ports.Replace[contracts.Payments](env.Deps.Ports, fakeProviders{})
+	if v := testkit.JSON[ops.IntegrationsView](t, env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil)); v.PaymentProviderOverride != nil {
+		t.Fatalf("an override without the extension: %+v", v.PaymentProviderOverride)
+	}
+	ports.Replace[contracts.Payments](env.Deps.Ports, fakeOverrides{})
+	rec := env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil)
+	testkit.Status(t, rec, 200)
+	v := testkit.JSON[ops.IntegrationsView](t, rec)
+	ov := v.PaymentProviderOverride
+	if ov == nil || !ov.Active || ov.Reason != "bKash account under review" || len(ov.Withheld) != 1 || ov.Withheld[0] != "bkash" ||
+		len(ov.Allowed) != 1 || ov.SetAt == nil || ov.SetBy == "" {
+		t.Fatalf("override = %+v", ov)
+	}
+	if len(v.PaymentProviders) != 1 || v.PaymentProviders[0].Reason != contracts.PaymentReasonOperatorOverride {
+		t.Fatalf("providers = %+v", v.PaymentProviders)
+	}
+	// the global matrix names the reason per tenant
+	g := testkit.JSON[ops.IntegrationsView](t, env.Do(t, "GET", "/ops/v1/integrations", tok, nil))
+	for _, row := range g.Tenants {
+		if row.TenantID == tid && row.Payments["bkash"] != contracts.PaymentReasonOperatorOverride {
+			t.Fatalf("tenant payments = %v", row.Payments)
+		}
+	}
+	if g.PaymentProviderOverride != nil {
+		t.Fatal("the global view carries no tenant's override")
+	}
+}
+
 // billingPayModule declares the payment integrations with the Owletly team's platform credentials (like billing).
 type billingPayModule struct{}
 

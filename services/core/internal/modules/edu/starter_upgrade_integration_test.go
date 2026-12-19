@@ -3,10 +3,12 @@ package edu_test
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
@@ -120,6 +122,93 @@ func TestStarterUpgradeRefreshesUntouchedLessons(t *testing.T) {
 			AND actor_type = 'platform_admin'`).Scan(&byOperator)
 	}); err != nil || byOperator != 1 {
 		t.Fatalf("audit entries naming the operator: %d (%v), want the reseed's 1", byOperator, err)
+	}
+}
+
+// courseOrder checks that the courses are listed in the order want.
+func (h *harness) courseOrder(t *testing.T, want []uuid.UUID) {
+	t.Helper()
+	cs, err := h.academy.ListCourses(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]uuid.UUID, len(cs))
+	for i, c := range cs {
+		got[i] = c.ID
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("course order %v, want %v", got, want)
+	}
+}
+
+// BUG-1038: a reorder changes only the order. It used to stamp updated_by with the operator on every repositioned
+// row, so the next upgrade took reordered starter courses and lessons for operator edits and never refreshed their text.
+func TestStarterUpgradeRefreshesReorderedStarterRows(t *testing.T) {
+	h := newHarness(t)
+	first := h.install(t)
+	tour := h.lessonBySlug(t, "owletly-tour")
+	h.asVersion1(t, tour)
+
+	// an operator reverses every course and the lessons of the tour's course
+	op := audit.WithActor(h.ctx, audit.Actor{Type: audit.ActorPlatformAdmin, ID: ids.New().String(), Name: "Ops"})
+	cs, err := h.academy.ListCourses(h.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	courseIDs := make([]uuid.UUID, len(cs))
+	for i, c := range cs {
+		courseIDs[len(cs)-1-i] = c.ID
+	}
+	if err := h.academy.ReorderCourses(op, courseIDs); err != nil {
+		t.Fatal(err)
+	}
+	_, ls, err := h.academy.GetCourse(h.ctx, tour.CourseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ls) < 2 {
+		t.Fatalf("the tour's course has %d lessons, want several to reorder", len(ls))
+	}
+	lessonIDs := make([]uuid.UUID, len(ls))
+	for i, l := range ls {
+		lessonIDs[len(ls)-1-i] = l.ID
+	}
+	if err := h.academy.ReorderLessons(op, tour.CourseID, lessonIDs); err != nil {
+		t.Fatal(err)
+	}
+	reordered := h.lessonBySlug(t, "owletly-tour")
+	course, _, err := h.academy.GetCourse(h.ctx, tour.CourseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reordered.UpdatedBy != "system:edu" || course.UpdatedBy != "system:edu" {
+		t.Fatalf("a reorder stamped updated_by: lesson %q, course %q", reordered.UpdatedBy, course.UpdatedBy)
+	}
+	if want := (slices.Index(lessonIDs, tour.ID) + 1) * 10; reordered.Position != want || want == tour.Position {
+		t.Fatalf("lesson not reordered: position %d (was %d), want %d", reordered.Position, tour.Position, want)
+	}
+	h.courseOrder(t, courseIDs)
+
+	// the upgrade refreshes every starter row (nobody edited any text) and keeps the operator's order
+	up := h.install(t)
+	if up.LessonsKept != 0 || up.CoursesKept != 0 || up.LessonsUpdated != first.LessonsCreated || up.CoursesUpdated != first.CoursesCreated {
+		t.Fatalf("upgrade after a reorder %+v (first install %+v)", up, first)
+	}
+	got := h.lessonBySlug(t, "owletly-tour")
+	if got.BodyBN != tour.BodyBN {
+		t.Fatalf("reordered lesson not refreshed: %q", got.BodyBN)
+	}
+	if got.Position != reordered.Position {
+		t.Fatalf("the refresh moved the lesson: position %d, want the operator's %d", got.Position, reordered.Position)
+	}
+	h.courseOrder(t, courseIDs)
+	// who reordered is in the audit log
+	var entries int
+	if err := h.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(h.ctx, `SELECT count(*) FROM platform.audit_log WHERE action IN ('edu.course.reordered', 'edu.lesson.reordered')
+			AND actor_type = 'platform_admin'`).Scan(&entries)
+	}); err != nil || entries != 2 {
+		t.Fatalf("reorder audit entries naming the operator: %d (%v), want 2", entries, err)
 	}
 }
 

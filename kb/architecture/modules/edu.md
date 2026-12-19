@@ -21,7 +21,7 @@ workspace (any role, viewers included) can learn; each person's progress is thei
 | Permissions | `edu.read`: open the academy, take lessons and quizzes, keep your own progress (ends in `.read`, so **every role** holds it). `edu.manage`: authoring by the Owletly team; it is checked nowhere inside a workspace (owners and admins who hold it by role grants gain nothing); authoring needs a platform administrator with the ops permission `ops.edu.manage` on `/ops/v1/edu` |
 | Settings | `default_language` (`bn` \| `en`, default `bn`), `show_tips` (default true), `quiz_pass_percent` (50-100, default 60), `require_quiz_pass` (default true: a quiz must be passed to complete its lesson, B-10), `auto_install_starter` (global, default true) |
 | Flags | `edu.tips` (contextual tips, default on), `edu.quizzes` (quizzes shown and graded, default on) |
-| Actions | `edu.reseed_starter_content` {overwrite?} (global): install / refresh the built-in starter academy · `edu.reset_user_progress` {user_id} (tenant, **dangerous**): delete one member's learning history in the workspace |
+| Actions | `edu.reseed_starter_content` {overwrite?} (global): install the missing starter rows, on an upgrade refresh the ones nobody edited, with overwrite restore edited ones too (§8) · `edu.reset_user_progress` {user_id} (tenant, **dangerous**): delete one member's learning history in the workspace |
 | Publishes | `edu.lesson.completed`, `edu.course.completed` |
 | Consumes | none |
 | Metrics | `edu_lessons_completed_total`, `edu_courses_completed_total`, `edu_quiz_attempts_total{result}`, `edu_tips_served_total` |
@@ -160,8 +160,8 @@ Demo progress written by `owletly seed` publishes no events.
 
 `starter_content.go` (`StarterVersion` 2; 2 = Bangla numbered lists written with `1.` markers, BUG-0626): 9 courses, 31 lessons, every one in English and Bangla, 13 with a quiz:
 
-1. Getting started with Owletly (owletly): dashboard tour, shop profile (the shop is the seller; the "Powered by
-   owletly" footer can be turned off), team roles, first product and order.
+1. Getting started with Owletly (Owletly): dashboard tour, shop profile (the shop is the seller; the "Powered by
+   Owletly" footer can be turned off), team roles, first product and order.
 2. owlERP Books: VAT and Mushak basics (erp): how a sale is recorded (COD as a courier receivable), VAT status,
    Mushak-6.3 contents and Mushak-6.7 credit notes, month-end checklist.
 3. owlERP Stock (erp): products, variants and chat codes; reservations; seasonal and event pricing (Eid, Puja,
@@ -182,7 +182,8 @@ when `auto_install_starter` is on and the installed version is older than `Start
 installed version is older (an upgrade, by any of the three paths), where nobody edited them since the starter wrote
 them: `updated_by` is still `system:edu`, which the installer writes on every row it writes, whoever ran it (the audit
 entry names them). Rows an operator edited (or unpublished) keep the operator's version until a reseed with `overwrite`
-(BUG-0626); rows created in ops (`source = authored`) are never touched. Bump `StarterVersion` whenever lesson text
+(BUG-0626); a reorder is not an edit: it changes `position` only, and its audit entry names who reordered (BUG-1038).
+Rows created in ops (`source = authored`) are never touched. Bump `StarterVersion` whenever lesson text
 changes, or installed academies never see the change. Markdown lists use ASCII markers (`1.`, `-`) in both languages:
 `১.` is not a list marker and renders as one run-on paragraph. Tax and legal lessons describe what the product does
 and point to an adviser; thresholds that change with the budget are deliberately not quoted.
@@ -207,7 +208,8 @@ and point to an adviser; thresholds that change with the budget are deliberately
   name, no Bengali-digit list markers), quiz grading and validation, answer stripping, streaks, tip ranking, `user_required`.
 - Starter upgrades (`starter_upgrade_integration_test.go`, BUG-0626): an academy at version 1 gets the new text on its
   untouched lessons through the installer and at worker start, operator edits and unpublishes are kept, a reseed with
-  `overwrite` hands the rows back to the starter.
+  `overwrite` hands the rows back to the starter; reordered starter courses and lessons are still refreshed and keep
+  the operator's order (BUG-1038).
 - DB integration (`edu_integration_test.go`): idempotent starter install and overwrite, the learner flow (lesson,
   wrong and right quiz, completion events once, course completion, summary, streak across days), tips with start /
   dismiss and both flags and the setting, per-user and per-tenant progress RLS and the reset action, global-content
@@ -233,3 +235,6 @@ and point to an adviser; thresholds that change with the budget are deliberately
 - 2026-12-03 v0.1.0: module created with the Owletly rebrand (D-661..D-664).
 - 2026-12-07: founders' B-10 rules — quizzes required to complete (setting `require_quiz_pass`, problem `quiz_required`,
   learner setting `quiz_required`), owners' team view `GET /v1/edu/team`, owlEDU free and optional in per-module billing.
+- 2026-12-19: a reorder of courses or lessons changes their position only (no `updated_at` / `updated_by`), so an
+  upgrade still refreshes reordered starter rows (BUG-1038); the `edu.reseed_starter_content` description says what an
+  upgrade refreshes and what `overwrite` adds (BUG-1039).

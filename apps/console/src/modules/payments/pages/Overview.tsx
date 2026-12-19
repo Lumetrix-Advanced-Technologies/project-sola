@@ -11,7 +11,7 @@ import { useWorkspace } from '../lib/access'
 import { providerLabel, purposeLabel, reasonText } from '../lib/labels'
 import { orderCurrencies, pctText, totalsByCurrency } from '../lib/money'
 import { ProblemNotice } from '../lib/problem'
-import { availableProviders, useProviders } from '../lib/queries'
+import { availableProviders, useProviders, withheldProviders } from '../lib/queries'
 import { When } from '../lib/time'
 
 const RANGES = [
@@ -39,7 +39,8 @@ export function Component() {
   const totals = useMemo(() => orderCurrencies(totalsByCurrency(stats.data?.by_provider ?? []), ws.currency), [stats.data, ws.currency])
   const [pickedCurrency, setPickedCurrency] = useState<string | null>(null)
   const current = totals.find((t) => t.currency === pickedCurrency) ?? totals[0]
-  const notReady = offered.filter((p) => !p.ready || !p.enabled)
+  // a provider an operator override withholds is not offered, but the shop must still be told it is paused (BUG-0481)
+  const notReady = [...offered.filter((p) => !p.ready || !p.enabled), ...withheldProviders(providers.data?.data)]
 
   const byStatus = stats.data?.by_status ?? {}
   const waiting = (byStatus.created ?? 0) + (byStatus.requires_action ?? 0) + (byStatus.authorised ?? 0)
@@ -73,7 +74,9 @@ export function Component() {
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-degraded/30 bg-degraded/6 px-4 py-3 text-sm">
           <PlugZap className="size-4 shrink-0 text-degraded" aria-hidden="true" />
           <p className="min-w-0 flex-1 text-fg">
-            {notReady.map((p) => `${providerLabel(p.name)}: ${(!p.enabled ? 'switched off.' : reasonText(p.reason)) ?? 'not ready.'}`).join(' ')}
+            {notReady
+              .map((p) => `${providerLabel(p.name)}: ${(!p.available ? reasonText(p.reason) : !p.enabled ? 'switched off.' : reasonText(p.reason)) ?? 'not ready.'}`)
+              .join(' ')}
           </p>
           <Link to="/payments/providers" className={buttonClass({ size: 'sm', variant: 'secondary' })}>
             Set up providers

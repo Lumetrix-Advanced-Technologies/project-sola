@@ -214,6 +214,14 @@ func (s Subscription) hasProviderSubscription() bool {
 	return s.providerManaged() && s.ProviderSubscriptionID != "" && s.Status != StatusCancelled
 }
 
+// checkoutPending reports whether a card subscription checkout is remembered (its session id, so sync can pull it) and
+// no card subscription was adopted from it yet: adoption moves a Bangladeshi workspace to the card rail and stores the
+// provider subscription (BUG-0991). With a card subscription stored, a remembered checkout may be the adopted one, so
+// it does not count (that workspace is on the card rail, where the sync is offered anyway).
+func (s Subscription) checkoutPending() bool {
+	return s.CheckoutRef != "" && s.CheckoutSessionID != "" && (!s.providerManaged() || s.ProviderSubscriptionID == "")
+}
+
 // modular reports whether the subscription is on the per-module plan.
 func (s Subscription) modular() bool { return s.PlanCode == PlanModules }
 

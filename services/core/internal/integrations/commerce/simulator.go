@@ -313,6 +313,13 @@ func (s *Simulator) account(platform, id, name, shop string) *simAccount {
 		s.accounts[k] = a
 		return a
 	}
+	a := s.newAccount(platform, id, name, shop)
+	s.accounts[k] = a
+	return a
+}
+
+// newAccount is a fresh account with its seeded catalog (caller holds s.mu).
+func (s *Simulator) newAccount(platform, id, name, shop string) *simAccount {
 	cur := currencyOfAccount(id)
 	if name == "" {
 		name = "Demo " + profiles[platform].Name + " shop"
@@ -328,7 +335,6 @@ func (s *Simulator) account(platform, id, name, shop string) *simAccount {
 	if p := profiles[platform]; p.Has(CapCatalogRead) {
 		s.seedCatalog(a)
 	}
-	s.accounts[k] = a
 	return a
 }
 

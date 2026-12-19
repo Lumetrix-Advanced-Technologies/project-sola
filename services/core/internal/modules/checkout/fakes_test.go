@@ -167,6 +167,9 @@ type fakeOrders struct {
 	// payments recorded through RecordPayment (dedupe keys and calls)
 	payKeys  map[string]bool
 	recorded []recordCall
+	// flatRate, when set, prices delivery like sales' merchant shipping (outside Bangladesh, BUG-0490): this flat rate
+	// per order whatever the district, nothing for pickup.
+	flatRate *int64
 }
 
 func newFakeOrders(cat *fakeCatalog) *fakeOrders {
@@ -207,6 +210,13 @@ func (o *fakeOrders) price(in contracts.CreateOrderInput, opts contracts.CreateO
 	delivery := int64(13000)
 	if isDhaka(in.ShippingAddress.District) {
 		delivery = 7000
+	}
+	snap.DeliveryMethod = contracts.DeliveryShip
+	if o.flatRate != nil {
+		delivery = *o.flatRate
+		if in.DeliveryMethod == contracts.DeliveryPickup {
+			delivery, snap.DeliveryMethod = 0, contracts.DeliveryPickup
+		}
 	}
 	var discount int64
 	if code := strings.TrimSpace(opts.VoucherCode); code != "" {

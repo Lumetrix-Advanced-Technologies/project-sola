@@ -103,7 +103,38 @@ const (
 	// card contingency of D-585 / D-586) while the operator switch payments.bd_card_contingency is off. Added by
 	// payments 2026-12-03 (additive).
 	PaymentReasonContingencyOff = "contingency_off"
+	// PaymentReasonOperatorOverride: the country pack offers the provider, but an operator's per-workspace override
+	// withholds it (ADR-0021 §3, PaymentProviderOverride). Added by payments 2026-12-18 (additive, BUG-0481).
+	PaymentReasonOperatorOverride = "operator_override"
 )
+
+// PaymentProviderOverride is an operator's per-workspace override of the country pack's checkout payment providers
+// (ADR-0021 §3 "ops can override per tenant"; founders' default of 2026-12-18, BUG-0481). An override only ever
+// narrows the pack: the workspace keeps the providers listed in Providers that its pack offers now (a dormant
+// contingency provider only while its switch is on) and the pack's other providers are Withheld (reason
+// PaymentReasonOperatorOverride). It never makes a provider usable that the country does not offer. Every override
+// carries a reason, is audited and is cleared back to the pack's own choice. Added by payments 2026-12-18 (additive).
+type PaymentProviderOverride struct {
+	// Allowed are the providers an operator may choose from now: the ones the workspace's country pack offers (its
+	// contingency providers only while the contingency switch is on). Never anything else.
+	Allowed []string `json:"allowed"`
+	// Active reports that an override is in force; without one the pack decides and the fields below are empty.
+	Active bool `json:"active"`
+	// Providers are the providers the override keeps, as stored (a stored contingency provider is not offered while
+	// the contingency is off). Withheld are the providers of Allowed it takes away now.
+	Providers []string   `json:"providers"`
+	Withheld  []string   `json:"withheld"`
+	Reason    string     `json:"reason,omitempty"`
+	SetBy     string     `json:"set_by,omitempty"`
+	SetAt     *time.Time `json:"set_at,omitempty"`
+}
+
+// PaymentProviderOverrides is an optional extension of Payments (type-assert it): the workspace's provider override
+// for the ops tenant page. Writes go through payments' ops actions (payments.set_provider_override,
+// payments.clear_provider_override), which need a reason. Added by payments 2026-12-18 (additive, BUG-0481).
+type PaymentProviderOverrides interface {
+	ProviderOverride(ctx context.Context, tenantID uuid.UUID) (PaymentProviderOverride, error)
+}
 
 // Payment refund statuses.
 const (
@@ -221,7 +252,7 @@ type ProviderEvent struct {
 // Available && Enabled && Ready.
 type PaymentProviderStatus struct {
 	Name      string   `json:"name"`      // payment-kind adapter: "bkash", "nagad", "stripe", "sslcommerz"
-	Available bool     `json:"available"` // offered by the tenant's country pack
+	Available bool     `json:"available"` // offered by the tenant's country pack (and not withheld by an operator override)
 	Enabled   bool     `json:"enabled"`   // enabled for the tenant and not killed
 	Ready     bool     `json:"ready"`     // credentials present / connected account can take charges
 	Default   bool     `json:"default"`   // the pack's default provider (used when PaymentRequest.Provider is "")

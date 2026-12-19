@@ -55,4 +55,28 @@ describe('owletly.com/pricing next to the v2 prices (review 2, S3)', () => {
     expect(lines.find((l) => l.kind === 'annual')!.text).toBe('A year costs 10 months on the page, 11 here.')
     expect(lines.filter((l) => l.kind === 'removed').map((l) => l.text)).toEqual(['Owletly Business (BDT) is still on the page.', 'Owletly Business (USD) is still on the page.', 'Owletly Business (AUD) is still on the page.'])
   })
+
+  // BUG-0982: the page states the plan-token rollover and the untouched-pack refund (N-11), but the card compared neither
+  it('lists the token rules the page states differently: plan rollover and the untouched-pack refund', () => {
+    const page = publishedOf(prices)
+    expect(page.views[0]).toMatchObject({ plan_rollover: { enabled: true, cap_months: 1 }, pack_refund_business_days: 3 })
+    const now = { ...prices, buckets: { ...prices.buckets, plan_rollover: { enabled: false, cap_months: 1 } }, refunds: { unused_pack_refund_business_days: 5 } }
+    expect(pricingDrift(now, page)).toEqual([
+      { kind: 'rules', text: 'Unused plan tokens: carried over once (up to 1 month’s allowance) on the page, not carried over here.' },
+      { kind: 'rules', text: 'Untouched pack refund: within 3 business days on the page, within 5 business days here.' },
+    ])
+    const capped = { ...prices, buckets: { ...prices.buckets, plan_rollover: { enabled: true, cap_months: 2 } }, refunds: { unused_pack_refund_business_days: 0 } }
+    expect(pricingDrift(capped, page).map((l) => l.text)).toEqual([
+      'Unused plan tokens: carried over once (up to 1 month’s allowance) on the page, carried over once (up to 2 months’ allowance) here.',
+      'Untouched pack refund: within 3 business days on the page, none here.',
+    ])
+    // the cap means nothing while carrying over is off
+    const off = (cap: number) => ({ ...prices, buckets: { ...prices.buckets, plan_rollover: { enabled: false, cap_months: cap } } })
+    expect(pricingDrift(off(1), publishedOf(off(3)))).toEqual([])
+    // a snapshot from before the endpoint carried the rules reads as the site reads it: D-1131 and D-1133
+    const old = parsePublished({ catalogs: [{ currency: 'BDT', country: 'BD', products: [{ code: 'keeper', name: 'owlKEEPER', tiers: [{ code: 'keeper', name: 'Keeper' }] }] }] })!
+    expect(old.views[0]).toMatchObject({ plan_rollover: { enabled: true, cap_months: 1 }, pack_refund_business_days: 3 })
+    // the committed snapshot carries them (N-11)
+    expect(PUBLISHED_PRICING!.views[0]).toMatchObject({ plan_rollover: { enabled: true, cap_months: 1 }, pack_refund_business_days: 3 })
+  })
 })

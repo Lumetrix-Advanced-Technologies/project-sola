@@ -237,7 +237,8 @@ func (s *Simulator) UpdateSubscription(ctx context.Context, req SubscriptionUpda
 	if price.IntervalCount == 0 {
 		price.IntervalCount = 1
 	}
-	var evs []Event
+	var prorated *money.Amount // the upgrade's charge for the rest of the period, tax included
+	var proratedTax *InvoiceTax
 	if req.Proration == ProrationAlwaysInvoice && price.Amount.Minor > old && rec.sub.CurrentPeriodStart != nil &&
 		rec.sub.CurrentPeriodEnd != nil && rec.sub.Status != SubscriptionTrialing {
 		total := rec.sub.CurrentPeriodEnd.Sub(*rec.sub.CurrentPeriodStart)
@@ -248,10 +249,7 @@ func (s *Simulator) UpdateSubscription(ctx context.Context, req SubscriptionUpda
 			charge := (delta*secs + tot/2) / tot
 			if charge > 0 {
 				gross, tax := simInvoiceTax(money.New(charge, price.Amount.Currency), rec.taxRates)
-				inv := s.subEvent(EventInvoicePaid, rec)
-				inv.InvoiceID, inv.Status, inv.PeriodEnd = s.nextID("simin"), "paid", rec.sub.CurrentPeriodEnd
-				inv.Amount, inv.InvoiceTax = &gross, tax
-				evs = append(evs, inv)
+				prorated, proratedTax = &gross, tax
 			}
 		}
 	}
@@ -272,6 +270,16 @@ func (s *Simulator) UpdateSubscription(ctx context.Context, req SubscriptionUpda
 		if rates, err := s.simTaxRates(req.TaxRateIDs); err == nil {
 			rec.taxRates = rates
 		}
+	}
+	var evs []Event
+	if prorated != nil {
+		// built from the subscription as updated, like Stripe's proration invoice (the update sets the price and
+		// owletly_plan in the same call, so its subscription_details.metadata names the new plan): built before the
+		// change, a move from growth to modules was mirrored as a growth invoice (BUG-0994)
+		inv := s.subEvent(EventInvoicePaid, rec)
+		inv.InvoiceID, inv.Status, inv.PeriodEnd = s.nextID("simin"), "paid", rec.sub.CurrentPeriodEnd
+		inv.Amount, inv.InvoiceTax = prorated, proratedTax
+		evs = append(evs, inv)
 	}
 	evs = append(evs, s.subEvent(EventSubscriptionUpdated, rec))
 	pending := s.queue(rec.owner, evs...)

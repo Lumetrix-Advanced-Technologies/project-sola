@@ -188,7 +188,7 @@ describe('initials', () => {
     expect(initials('Shuvo (prank')).toBe('S')
     expect(initials('Rahim Uddin')).toBe('RU')
     expect(initials('  rahim   uddin  ')).toBe('RU')
-    expect(initials('a.b@x.com')).toBe('AB')
+    expect(initials('a.b@x.example')).toBe('AB')
     expect(initials('"Karim" & Sons')).toBe('KS')
     expect(initials("O'Brien Pat")).toBe('OP')
     expect(initials('Mary-Jane Watson')).toBe('MJ')

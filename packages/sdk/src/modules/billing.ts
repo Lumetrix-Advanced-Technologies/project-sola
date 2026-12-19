@@ -1268,7 +1268,9 @@ export const billing = {
    * Refund an untouched token pack (owner; D-1133, from 2026-12-11): within 3 business days of its purchase (the
    * workspace's country and time zone; Bangladesh Sunday to Thursday) and only while none of its tokens was used. Its
    * tokens leave the balance at once; the money goes back to the wallet or card that paid. Offer it on buckets with
-   * `refundable_until`. 422 `pack_used`, `refund_window_passed`; 409 `pack_refund_requested`.
+   * `refundable_until`. 422 `pack_used`, `refund_window_passed` {deadline, business_days (the catalogue's window it
+   * applied, since 2026-12-19)}: word the window from it or `TokensView.pack_refund_business_days`, never a fixed
+   * number (BUG-1055); 409 `pack_refund_requested`.
    */
   requestPackRefund: (c: OwletlyClient, bucketId: ID, reason?: string, opts?: Opts) =>
     c.post<PackRefundResult>(`${API}/tokens/buckets/${enc(bucketId)}/refund`, reason ? { reason } : undefined, { idempotencyKey: true, ...opts }),

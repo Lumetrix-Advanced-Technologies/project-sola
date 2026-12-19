@@ -53,7 +53,7 @@ func TestKinds(t *testing.T) {
 }
 
 func TestValidateAssetURL(t *testing.T) {
-	long := "https://cdn.shop.com/" + strings.Repeat("a", 2100) + ".glb"
+	long := "https://cdn.shop.example/" + strings.Repeat("a", 2100) + ".glb"
 	tests := []struct {
 		name  string
 		raw   string
@@ -63,29 +63,29 @@ func TestValidateAssetURL(t *testing.T) {
 		want  string // normalised URL when ok
 		code  string // error code when rejected
 	}{
-		{name: "plain glb", raw: "https://cdn.shop.com/models/hoodie.glb", kind: KindGLB, want: "https://cdn.shop.com/models/hoodie.glb"},
-		{name: "host lower-cased, fragment dropped, query kept", raw: "HTTPS://CDN.Shop.COM/m/a.glb?sig=abc#top", kind: KindGLB, want: "https://cdn.shop.com/m/a.glb?sig=abc"},
-		{name: "surrounding space trimmed", raw: "  https://cdn.shop.com/a.usdz ", kind: KindUSDZ, want: "https://cdn.shop.com/a.usdz"},
-		{name: "trailing dot host", raw: "https://cdn.shop.com./a.glb", kind: KindGLB, want: "https://cdn.shop.com/a.glb"},
-		{name: "explicit 443 is normalised away", raw: "https://cdn.shop.com:443/a.glb", kind: KindGLB, want: "https://cdn.shop.com/a.glb"},
-		{name: "no extension (signed url) ok", raw: "https://cdn.shop.com/download/8f3a", kind: KindGLB, want: "https://cdn.shop.com/download/8f3a"},
-		{name: "image360 jpg", raw: "https://cdn.shop.com/spin.JPG", kind: KindImage360, want: "https://cdn.shop.com/spin.JPG"},
-		{name: "overlay png", raw: "https://cdn.shop.com/glasses.png", kind: KindFaceOverlay, want: "https://cdn.shop.com/glasses.png"},
-		{name: "overlay glb", raw: "https://cdn.shop.com/glasses.glb", kind: KindEarOverlay, want: "https://cdn.shop.com/glasses.glb"},
-		{name: "poster jpg", raw: "https://cdn.shop.com/p.jpg", kind: KindGLB, role: rolePoster, want: "https://cdn.shop.com/p.jpg"},
-		{name: "allowlist exact", raw: "https://cdn.shop.com/a.glb", kind: KindGLB, allow: []string{"cdn.shop.com"}, want: "https://cdn.shop.com/a.glb"},
-		{name: "allowlist wildcard", raw: "https://eu.cdn.shop.com/a.glb", kind: KindGLB, allow: []string{"*.shop.com"}, want: "https://eu.cdn.shop.com/a.glb"},
+		{name: "plain glb", raw: "https://cdn.shop.example/models/hoodie.glb", kind: KindGLB, want: "https://cdn.shop.example/models/hoodie.glb"},
+		{name: "host lower-cased, fragment dropped, query kept", raw: "HTTPS://CDN.Shop.EXAMPLE/m/a.glb?sig=abc#top", kind: KindGLB, want: "https://cdn.shop.example/m/a.glb?sig=abc"},
+		{name: "surrounding space trimmed", raw: "  https://cdn.shop.example/a.usdz ", kind: KindUSDZ, want: "https://cdn.shop.example/a.usdz"},
+		{name: "trailing dot host", raw: "https://cdn.shop.example./a.glb", kind: KindGLB, want: "https://cdn.shop.example/a.glb"},
+		{name: "explicit 443 is normalised away", raw: "https://cdn.shop.example:443/a.glb", kind: KindGLB, want: "https://cdn.shop.example/a.glb"},
+		{name: "no extension (signed url) ok", raw: "https://cdn.shop.example/download/8f3a", kind: KindGLB, want: "https://cdn.shop.example/download/8f3a"},
+		{name: "image360 jpg", raw: "https://cdn.shop.example/spin.JPG", kind: KindImage360, want: "https://cdn.shop.example/spin.JPG"},
+		{name: "overlay png", raw: "https://cdn.shop.example/glasses.png", kind: KindFaceOverlay, want: "https://cdn.shop.example/glasses.png"},
+		{name: "overlay glb", raw: "https://cdn.shop.example/glasses.glb", kind: KindEarOverlay, want: "https://cdn.shop.example/glasses.glb"},
+		{name: "poster jpg", raw: "https://cdn.shop.example/p.jpg", kind: KindGLB, role: rolePoster, want: "https://cdn.shop.example/p.jpg"},
+		{name: "allowlist exact", raw: "https://cdn.shop.example/a.glb", kind: KindGLB, allow: []string{"cdn.shop.example"}, want: "https://cdn.shop.example/a.glb"},
+		{name: "allowlist wildcard", raw: "https://eu.cdn.shop.example/a.glb", kind: KindGLB, allow: []string{"*.shop.example"}, want: "https://eu.cdn.shop.example/a.glb"},
 
 		{name: "empty", raw: "", kind: KindGLB, code: "required"},
 		{name: "blank", raw: "   ", kind: KindGLB, code: "required"},
-		{name: "http", raw: "http://cdn.shop.com/a.glb", kind: KindGLB, code: "url_scheme"},
-		{name: "ftp", raw: "ftp://cdn.shop.com/a.glb", kind: KindGLB, code: "url_scheme"},
+		{name: "http", raw: "http://cdn.shop.example/a.glb", kind: KindGLB, code: "url_scheme"},
+		{name: "ftp", raw: "ftp://cdn.shop.example/a.glb", kind: KindGLB, code: "url_scheme"},
 		{name: "javascript", raw: "javascript:alert(1)", kind: KindGLB, code: "invalid"},
 		{name: "data uri", raw: "data:model/gltf-binary;base64,AAAA", kind: KindGLB, code: "invalid"},
-		{name: "scheme-less", raw: "cdn.shop.com/a.glb", kind: KindGLB, code: "url_scheme"},
-		{name: "credentials", raw: "https://user:pw@cdn.shop.com/a.glb", kind: KindGLB, code: "url_credentials"},
-		{name: "user only", raw: "https://user@cdn.shop.com/a.glb", kind: KindGLB, code: "url_credentials"},
-		{name: "odd port", raw: "https://cdn.shop.com:8443/a.glb", kind: KindGLB, code: "url_port"},
+		{name: "scheme-less", raw: "cdn.shop.example/a.glb", kind: KindGLB, code: "url_scheme"},
+		{name: "credentials", raw: "https://user:pw@cdn.shop.example/a.glb", kind: KindGLB, code: "url_credentials"},
+		{name: "user only", raw: "https://user@cdn.shop.example/a.glb", kind: KindGLB, code: "url_credentials"},
+		{name: "odd port", raw: "https://cdn.shop.example:8443/a.glb", kind: KindGLB, code: "url_port"},
 		{name: "ipv4 literal", raw: "https://203.0.113.9/a.glb", kind: KindGLB, code: "url_host"},
 		{name: "loopback ip", raw: "https://127.0.0.1/a.glb", kind: KindGLB, code: "url_host"},
 		{name: "metadata ip", raw: "https://169.254.169.254/latest/meta-data", kind: KindGLB, code: "url_host"},
@@ -95,21 +95,21 @@ func TestValidateAssetURL(t *testing.T) {
 		{name: ".local", raw: "https://printer.local/a.glb", kind: KindGLB, code: "url_host"},
 		{name: ".internal", raw: "https://models.internal/a.glb", kind: KindGLB, code: "url_host"},
 		{name: ".localhost", raw: "https://a.localhost/a.glb", kind: KindGLB, code: "url_host"},
-		{name: "underscore host", raw: "https://my_cdn.shop.com/a.glb", kind: KindGLB, code: "url_host"},
+		{name: "underscore host", raw: "https://my_cdn.shop.example/a.glb", kind: KindGLB, code: "url_host"},
 		{name: "unicode host", raw: "https://বাজার.com/a.glb", kind: KindGLB, code: "url_host"},
-		{name: "hyphen edge label", raw: "https://-cdn.shop.com/a.glb", kind: KindGLB, code: "url_host"},
-		{name: "empty label", raw: "https://cdn..shop.com/a.glb", kind: KindGLB, code: "url_host"},
-		{name: "not in allowlist", raw: "https://evil.com/a.glb", kind: KindGLB, allow: []string{"cdn.shop.com"}, code: "url_host_not_allowed"},
-		{name: "wildcard needs a subdomain", raw: "https://shop.com/a.glb", kind: KindGLB, allow: []string{"*.shop.com"}, code: "url_host_not_allowed"},
-		{name: "suffix lookalike", raw: "https://evilshop.com/a.glb", kind: KindGLB, allow: []string{"*.shop.com"}, code: "url_host_not_allowed"},
-		{name: "wrong extension glb", raw: "https://cdn.shop.com/a.usdz", kind: KindGLB, code: "url_extension"},
-		{name: "html as model", raw: "https://cdn.shop.com/a.html", kind: KindGLB, code: "url_extension"},
-		{name: "model as 360", raw: "https://cdn.shop.com/a.glb", kind: KindImage360, code: "url_extension"},
-		{name: "poster must be image", raw: "https://cdn.shop.com/a.glb", kind: KindGLB, role: rolePoster, code: "url_extension"},
-		{name: "space inside", raw: "https://cdn.shop.com/my model.glb", kind: KindGLB, code: "invalid"},
-		{name: "newline inside", raw: "https://cdn.shop.com/a.glb\nHost: x", kind: KindGLB, code: "invalid"},
+		{name: "hyphen edge label", raw: "https://-cdn.shop.example/a.glb", kind: KindGLB, code: "url_host"},
+		{name: "empty label", raw: "https://cdn..shop.example/a.glb", kind: KindGLB, code: "url_host"},
+		{name: "not in allowlist", raw: "https://evil.example/a.glb", kind: KindGLB, allow: []string{"cdn.shop.example"}, code: "url_host_not_allowed"},
+		{name: "wildcard needs a subdomain", raw: "https://shop.example/a.glb", kind: KindGLB, allow: []string{"*.shop.example"}, code: "url_host_not_allowed"},
+		{name: "suffix lookalike", raw: "https://evilshop.example/a.glb", kind: KindGLB, allow: []string{"*.shop.example"}, code: "url_host_not_allowed"},
+		{name: "wrong extension glb", raw: "https://cdn.shop.example/a.usdz", kind: KindGLB, code: "url_extension"},
+		{name: "html as model", raw: "https://cdn.shop.example/a.html", kind: KindGLB, code: "url_extension"},
+		{name: "model as 360", raw: "https://cdn.shop.example/a.glb", kind: KindImage360, code: "url_extension"},
+		{name: "poster must be image", raw: "https://cdn.shop.example/a.glb", kind: KindGLB, role: rolePoster, code: "url_extension"},
+		{name: "space inside", raw: "https://cdn.shop.example/my model.glb", kind: KindGLB, code: "invalid"},
+		{name: "newline inside", raw: "https://cdn.shop.example/a.glb\nHost: x", kind: KindGLB, code: "invalid"},
 		{name: "too long", raw: long, kind: KindGLB, code: "too_long"},
-		{name: "opaque", raw: "https:cdn.shop.com/a.glb", kind: KindGLB, code: "invalid"},
+		{name: "opaque", raw: "https:cdn.shop.example/a.glb", kind: KindGLB, code: "invalid"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,14 +142,14 @@ func TestHostAllowed(t *testing.T) {
 		allow []string
 		want  bool
 	}{
-		{"cdn.shop.com", []string{"cdn.shop.com"}, true},
-		{"CDN.shop.com", []string{"cdn.SHOP.com"}, true},
-		{"a.b.shop.com", []string{"*.shop.com"}, true},
-		{"shop.com", []string{"*.shop.com"}, false},
-		{"xshop.com", []string{"*.shop.com"}, false},
-		{"cdn.shop.com", []string{" ", ""}, false},
-		{"cdn.shop.com", nil, false},
-		{"cdn.shop.com", []string{"other.com", "*.shop.com"}, true},
+		{"cdn.shop.example", []string{"cdn.shop.example"}, true},
+		{"CDN.shop.example", []string{"cdn.SHOP.example"}, true},
+		{"a.b.shop.example", []string{"*.shop.example"}, true},
+		{"shop.example", []string{"*.shop.example"}, false},
+		{"xshop.example", []string{"*.shop.example"}, false},
+		{"cdn.shop.example", []string{" ", ""}, false},
+		{"cdn.shop.example", nil, false},
+		{"cdn.shop.example", []string{"other.example", "*.shop.example"}, true},
 	}
 	for _, tc := range tests {
 		if got := hostAllowed(tc.host, tc.allow); got != tc.want {
@@ -525,7 +525,7 @@ func TestOptPatchField(t *testing.T) {
 		t.Fatalf("null poster_url: %+v err=%v", p.PosterURL, err)
 	}
 	p = AssetPatch{}
-	if err := json.Unmarshal([]byte(`{"poster_url":"https://cdn.shop.com/p.jpg"}`), &p); err != nil || !p.PosterURL.Set || p.PosterURL.Val == nil || *p.PosterURL.Val != "https://cdn.shop.com/p.jpg" {
+	if err := json.Unmarshal([]byte(`{"poster_url":"https://cdn.shop.example/p.jpg"}`), &p); err != nil || !p.PosterURL.Set || p.PosterURL.Val == nil || *p.PosterURL.Val != "https://cdn.shop.example/p.jpg" {
 		t.Fatalf("value poster_url: %+v err=%v", p.PosterURL, err)
 	}
 	p = AssetPatch{}
@@ -589,17 +589,17 @@ func TestResolveRange(t *testing.T) {
 	now := time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC) // 10:00 Dhaka, 18 Nov
 	dhaka := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, clock.Dhaka).UTC() }
 
-	from, to, err := ResolveRange("", "", now)
+	from, to, err := ResolveRange("", "", now, clock.Dhaka)
 	if err != nil || !from.Equal(dhaka(2026, 10, 20)) || !to.Equal(dhaka(2026, 11, 19)) {
 		t.Fatalf("default range = %v..%v err=%v (want the last 30 Dhaka days including today)", from, to, err)
 	}
 	// a date-only `to` is inclusive
-	from, to, err = ResolveRange("2026-11-01", "2026-11-03", now)
+	from, to, err = ResolveRange("2026-11-01", "2026-11-03", now, clock.Dhaka)
 	if err != nil || !from.Equal(dhaka(2026, 11, 1)) || !to.Equal(dhaka(2026, 11, 4)) {
 		t.Fatalf("date range = %v..%v err=%v", from, to, err)
 	}
 	// RFC 3339 bounds are taken as given (exclusive end)
-	from, to, err = ResolveRange("2026-11-01T00:00:00Z", "2026-11-02T12:00:00Z", now)
+	from, to, err = ResolveRange("2026-11-01T00:00:00Z", "2026-11-02T12:00:00Z", now, clock.Dhaka)
 	if err != nil || !from.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) || !to.Equal(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)) {
 		t.Fatalf("rfc3339 range = %v..%v err=%v", from, to, err)
 	}
@@ -610,22 +610,44 @@ func TestResolveRange(t *testing.T) {
 		"zero length":    {"2026-11-01T00:00:00Z", "2026-11-01T00:00:00Z"},
 		"too long":       {"2025-01-01", "2026-11-01"},
 	} {
-		if _, _, err := ResolveRange(c[0], c[1], now); err == nil {
+		if _, _, err := ResolveRange(c[0], c[1], now, clock.Dhaka); err == nil {
 			t.Errorf("%s: want an error", name)
 		} else if apperr.From(err).Kind != apperr.KindInvalid {
 			t.Errorf("%s: kind = %v", name, apperr.From(err).Kind)
 		}
 	}
 	// exactly 366 days is allowed
-	if _, _, err := ResolveRange("2026-01-01", "2026-12-31", now); err != nil {
+	if _, _, err := ResolveRange("2026-01-01", "2026-12-31", now, clock.Dhaka); err != nil {
 		t.Errorf("365 days rejected: %v", err)
+	}
+}
+
+// BUG-1043: an Australian workspace's days are Sydney days. At 00:30 on Sunday 13 Dec in Sydney (13:30 UTC on the
+// 12th, still Saturday in Dhaka) "today" is the 13th; a date range is Sydney midnights, a 25-hour day included.
+func TestResolveRangeWorkspaceZone(t *testing.T) {
+	syd, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Skip("no tz database:", err)
+	}
+	now := time.Date(2026, 12, 12, 13, 30, 0, 0, time.UTC)
+	_, to, err := ResolveRange("", "", now, syd)
+	if err != nil || !to.Equal(time.Date(2026, 12, 13, 13, 0, 0, 0, time.UTC)) { // midnight starting Monday 14 Dec, AEDT
+		t.Fatalf("Sydney default end %v %v", to, err)
+	}
+	from, to, err := ResolveRange("2026-04-05", "2026-04-05", now, syd) // AEDT → AEST: 25 hours
+	if err != nil || to.Sub(from) != 25*time.Hour || !from.Equal(time.Date(2026, 4, 4, 13, 0, 0, 0, time.UTC)) {
+		t.Fatalf("Sydney DST day %v..%v %v", from, to, err)
+	}
+	days := fillDays([]dayCounts{{Day: "2026-04-05", Counts: Counts{Views: 3}}}, from, to.AddDate(0, 0, 1), syd)
+	if len(days) != 2 || days[0].Day != "2026-04-05" || days[0].Views != 3 || days[1].Day != "2026-04-06" {
+		t.Fatalf("Sydney days %+v", days)
 	}
 }
 
 func TestFillDays(t *testing.T) {
 	from := time.Date(2026, 11, 14, 18, 0, 0, 0, time.UTC) // 00:00 on 15 Nov in Dhaka
 	to := from.AddDate(0, 0, 4)
-	got := fillDays([]dayCounts{{Day: "2026-11-16", Counts: Counts{Views: 7, ARSessions: 2}}}, from, to)
+	got := fillDays([]dayCounts{{Day: "2026-11-16", Counts: Counts{Views: 7, ARSessions: 2}}}, from, to, clock.Dhaka)
 	if len(got) != 4 {
 		t.Fatalf("days = %d, want 4: %+v", len(got), got)
 	}

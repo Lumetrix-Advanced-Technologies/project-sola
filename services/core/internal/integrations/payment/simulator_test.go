@@ -521,6 +521,26 @@ func TestSimulatorSubscriptions(t *testing.T) {
 	if _, err := s.Session(string(forged)); !apperr.IsNotFound(err) {
 		t.Fatalf("forged portal token: %v", err)
 	}
+	// BUG-0999: the link expires after simPortalTTL (it answered open forever): the page says expired and still leads
+	// back, before and after a click, and delivers nothing
+	clk.Advance(simPortalTTL - time.Second)
+	if v, err := s.Session(ptok); err != nil || v.Status != "open" {
+		t.Fatalf("portal page a second before its expiry %+v %v", v, err)
+	}
+	clk.Advance(time.Second)
+	for _, view := range []func() (SimSession, error){
+		func() (SimSession, error) { return s.Session(ptok) },
+		func() (SimSession, error) { return s.Complete(ctx, ptok, OutcomeApprove) },
+	} {
+		v, err := view()
+		if err != nil || v.Kind != SimKindPortal || v.Status != StatusExpired || v.ReturnURL != "https://console.test/billing?tab=plan" ||
+			v.RedirectURL != v.ReturnURL || !v.ExpiresAt.Equal(clk.Now()) {
+			t.Fatalf("expired portal page %+v %v", v, err)
+		}
+	}
+	if len(s.Deliveries()) != before {
+		t.Fatal("the expired portal page delivered webhooks")
+	}
 	if _, err := s.CustomerPortal(ctx, PortalRequest{CustomerID: cust.ID, ReturnURL: "https://console.test/" + strings.Repeat("a", 2000)}); apperr.From(err).Kind != apperr.KindInvalid {
 		t.Fatalf("a return URL too long for the TEST page route: %v", err)
 	}
@@ -643,7 +663,7 @@ func TestSimulatorResumeSubscription(t *testing.T) {
 
 func TestSimulatorConnectedAccounts(t *testing.T) {
 	ctx := context.Background()
-	s, h, _ := newSim(t, NameStripe)
+	s, h, clk := newSim(t, NameStripe)
 	acc, ok := AsAccounts(s)
 	if !ok {
 		t.Fatal("stripe sim offers connected accounts")
@@ -651,6 +671,30 @@ func TestSimulatorConnectedAccounts(t *testing.T) {
 	a, err := acc.CreateAccount(ctx, AccountRequest{IdempotencyKey: key(t, PurposeAccount, "tenant-a", 1, ""), TenantID: tenantA, Country: "au", Email: "m@shop.test"})
 	if err != nil || a.ChargesEnabled || a.Country != "AU" || len(a.CurrentlyDue) == 0 {
 		t.Fatalf("account %+v %v", a, err)
+	}
+	// BUG-0999: a link past its expiry (it worked forever) finishes nothing: its page says expired and leads to the
+	// refresh URL for a new link, like Stripe's
+	old, err := acc.AccountLink(ctx, AccountLinkRequest{AccountID: a.ID, RefreshURL: "https://console.test/refresh", ReturnURL: "https://console.test/done"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTok := old.URL[strings.Index(old.URL, SimPagePath)+len(SimPagePath):]
+	clk.Advance(old.ExpiresAt.Sub(clk.Now()))
+	for _, view := range []func() (SimSession, error){
+		func() (SimSession, error) { return s.Session(oldTok) },
+		func() (SimSession, error) { return s.Complete(ctx, oldTok, OutcomeApprove) },
+	} {
+		if v, err := view(); err != nil || v.Kind != SimKindOnboarding || v.Status != StatusExpired || v.RedirectURL != "https://console.test/refresh" ||
+			v.ReturnURL != v.RedirectURL {
+			t.Fatalf("expired onboarding link %+v %v", v, err)
+		}
+	}
+	if got, _ := acc.RetrieveAccount(ctx, a.ID); got.ChargesEnabled || len(h.types()) != 0 {
+		t.Fatalf("an expired link onboarded the account %+v (events %v)", got, h.types())
+	}
+	if _, err := acc.AccountLink(ctx, AccountLinkRequest{AccountID: a.ID, RefreshURL: "https://console.test/" + strings.Repeat("r", 2000),
+		ReturnURL: "https://console.test/done"}); apperr.From(err).Kind != apperr.KindInvalid {
+		t.Fatalf("a refresh URL too long for the TEST page route: %v", err)
 	}
 	link, err := acc.AccountLink(ctx, AccountLinkRequest{AccountID: a.ID, RefreshURL: "https://console.test/refresh", ReturnURL: "https://console.test/done"})
 	if err != nil || !strings.Contains(link.URL, SimPagePath) {
@@ -665,6 +709,9 @@ func TestSimulatorConnectedAccounts(t *testing.T) {
 	}
 	if got, _ := acc.RetrieveAccount(ctx, a.ID); !got.Ready() || !got.DetailsSubmitted {
 		t.Fatalf("after onboarding %+v", got)
+	}
+	if v, err := s.Session(oldTok); err != nil || v.Status != "enabled" || v.RedirectURL != "" { // finished is finished, whichever link
+		t.Fatalf("the expired link of an onboarded account %+v %v", v, err)
 	}
 	ev := h.last()
 	if ev.Type != EventAccountUpdated || ev.Account != a.ID || ev.AccountState == nil || !ev.AccountState.ChargesEnabled || ev.TenantID != tenantA {

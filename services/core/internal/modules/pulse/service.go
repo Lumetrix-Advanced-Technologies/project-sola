@@ -62,8 +62,15 @@ func newService(d *module.Deps) *service {
 
 func (s *service) now() time.Time { return s.d.Clock.Now() }
 
+// settings are the tenant's effective settings with the zone its days are counted in (and the day-zone check:
+// zone.go). Call it outside a transaction.
 func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, error) {
-	return loadSettings(ctx, s.d, tenantID)
+	cfg, err := loadSettings(ctx, s.d, tenantID)
+	if err != nil {
+		return Settings{}, err
+	}
+	s.watchDayZone(ctx, tenantID, cfg.Zone())
+	return cfg, nil
 }
 
 // --- facts → economics --------------------------------------------------------------------------
@@ -164,11 +171,11 @@ func mergeFacts(r *econRow, f orderFacts) {
 	}
 }
 
-// deriveTimeline fills the *_on (Dhaka day) columns. A milestone the events never reported is estimated from the
-// next known one so the order still lands on a sensible day (placed → created day; dispatched → delivered /
-// returned day); the *_at columns keep only what was reported.
-func deriveTimeline(r *econRow) {
-	r.CreatedOn = clock.StartOfDayDhaka(r.CreatedAt)
+// deriveTimeline fills the *_on columns: calendar days in loc, the workspace's zone (BUG-1043). A milestone the
+// events never reported is estimated from the next known one so the order still lands on a sensible day (placed →
+// created day; dispatched → delivered / returned day); the *_at columns keep only what was reported.
+func deriveTimeline(r *econRow, loc *time.Location) {
+	r.CreatedOn = clock.StartOfDayIn(r.CreatedAt, loc)
 	first := func(ts ...*time.Time) *time.Time {
 		for _, t := range ts {
 			if t != nil && !t.IsZero() {
@@ -180,22 +187,22 @@ func deriveTimeline(r *econRow) {
 	created := r.CreatedAt
 	r.PlacedOn, r.VerifiedOn, r.DispatchedOn, r.DeliveredOn, r.FailedOn, r.CancelledOn = nil, nil, nil, nil, nil, nil
 	if r.Stage >= StagePlaced {
-		r.PlacedOn = dhakaDay(first(r.PlacedAt, &created))
+		r.PlacedOn = dayIn(loc, first(r.PlacedAt, &created))
 	}
 	if r.Stage >= StageVerified {
-		r.VerifiedOn = dhakaDay(first(r.VerifiedAt, r.DispatchedAt, r.DeliveredAt, r.FailedAt, r.PlacedAt, &created))
+		r.VerifiedOn = dayIn(loc, first(r.VerifiedAt, r.DispatchedAt, r.DeliveredAt, r.FailedAt, r.PlacedAt, &created))
 	}
 	if r.Stage >= StageDispatched {
-		r.DispatchedOn = dhakaDay(first(r.DispatchedAt, r.DeliveredAt, r.FailedAt, &created))
+		r.DispatchedOn = dayIn(loc, first(r.DispatchedAt, r.DeliveredAt, r.FailedAt, &created))
 	}
 	if r.Status == "delivered" {
-		r.DeliveredOn = dhakaDay(first(r.DeliveredAt, &created))
+		r.DeliveredOn = dayIn(loc, first(r.DeliveredAt, &created))
 	}
 	if r.Status == "refused" || r.Status == "returned" {
-		r.FailedOn = dhakaDay(first(r.FailedAt, &created))
+		r.FailedOn = dayIn(loc, first(r.FailedAt, &created))
 	}
 	if r.Status == "cancelled" {
-		r.CancelledOn = dhakaDay(first(r.CancelledAt, &created))
+		r.CancelledOn = dayIn(loc, first(r.CancelledAt, &created))
 	}
 }
 
@@ -282,7 +289,7 @@ func (s *service) mutateOrder(ctx context.Context, tx pgx.Tx, tenantID, orderID 
 			return err
 		}
 	}
-	deriveTimeline(&r)
+	deriveTimeline(&r, cfg.Zone())
 
 	// attribution decision (read-only) so the groups can be locked before any row is written
 	after, changed, err := s.decideAttribution(ctx, tx, tenantID, &r, before, hadAttr, cfg)
@@ -648,7 +655,8 @@ func mergeCosts(c *costRow, u costUpdate) {
 		c.Advances[k] = v
 	}
 	for k, v := range u.AdvanceRefunded {
-		c.AdvanceRefunds[k] = v
+		// refunded so far: it only grows, so a redelivered or late earlier refund never lowers it
+		c.AdvanceRefunds[k] = max(c.AdvanceRefunds[k], v)
 	}
 	if c.Online == nil {
 		c.Online = map[string]onlineFact{}
@@ -724,10 +732,10 @@ func (s *service) recordConversation(ctx context.Context, tenantID uuid.UUID, c 
 	}
 	var orders []uuid.UUID
 	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.upsertConversation(ctx, tx, tenantID, c); err != nil {
+		if err := s.st.upsertConversation(ctx, tx, tenantID, c, cfg.Zone()); err != nil {
 			return err
 		}
-		if err := s.markDirty(ctx, tx, tenantID, []string{dayOf(c.StartedAt)}); err != nil {
+		if err := s.markDirty(ctx, tx, tenantID, []string{dayOf(c.StartedAt, cfg.Zone())}); err != nil {
 			return err
 		}
 		if !touch {
@@ -780,10 +788,14 @@ func (s *service) linkOrderConversation(ctx context.Context, tenantID, orderID, 
 
 // recordCart stores a checkout link (funnel step between conversation and order).
 func (s *service) recordCart(ctx context.Context, tenantID uuid.UUID, c cart) error {
+	loc, err := s.dayZone(ctx, tenantID)
+	if err != nil {
+		return err
+	}
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.upsertCart(ctx, tx, tenantID, c); err != nil {
+		if err := s.st.upsertCart(ctx, tx, tenantID, c, loc); err != nil {
 			return err
 		}
-		return s.markDirty(ctx, tx, tenantID, []string{dayOf(c.IssuedAt)})
+		return s.markDirty(ctx, tx, tenantID, []string{dayOf(c.IssuedAt, loc)})
 	})
 }

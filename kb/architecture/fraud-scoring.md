@@ -131,7 +131,7 @@ never reads the `sales` schema (contract §4 rule 2).
 
 * A report is `verified` when it cites an order of the reporting merchant to this `phone_hmac` whose
   outcome `refused`/`returned` exists in the network ledger and occurred within
-  `blacklist_evidence_window_days` (default 90) of the report — or when owletly trust & safety verifies it
+  `blacklist_evidence_window_days` (default 90) of the report — or when Owletly trust & safety verifies it
   manually (ops action). Unverified reports never count.
 * Reports expire after `blacklist_report_ttl_days` (default 365) and can be withdrawn by the reporter.
 * Blacklisting is an explicit, consented sharing act, so `b` is **not** subject to the min-merchants
@@ -311,8 +311,14 @@ Reason codes (binding): `BLACKLISTED`, `VELOCITY`, `HIGH_VALUE_NEW`, `POOR_ADDRE
 `LOYAL_CUSTOMER`, `NEW_CUSTOMER`, `TELEMETRY_DEGRADED`, `PREPAID`. Points are integers; detail strings are
 English templates (not binding), localised by the UI by `code`. Example details:
 `"verified reports from 1 merchant"`, `"5 orders across the network in 24 h (2 free)"`,
-`"new customer; ৳6,000.00 due > ৳5,000.00"`, `"address quality 0.40 < 0.50"`,
-`"3 delivered, 0 refused with you"`, `"D+R = 0.50 < 1"`, `"pathao: timeout"`, `"fully prepaid"`.
+`"new customer; ৳6,000.00 due > ৳5,000.00"`, `"address looks incomplete (district, area or road missing)"`,
+`"3 delivered, 0 refused with you"`, `"no delivery history yet"`,
+`"little delivery history (about 1 parcel delivered or refused)"`, `"pathao: timeout"`, `"fully prepaid"`.
+Details are shown to merchants (the order's risk card, the assessments list), so they are plain words, never the
+scoring's internals: `D`, `R` and `q` stay in the assessment's `inputs` for ops. `NEW_CUSTOMER` counts `D + R` in whole
+parcels as the summary does ("no delivery history yet" under half a weighted parcel, "about N" where rounded). An
+assessment stored before 2026-12-19 keeps its row (`"D+R = 0.50 < 1"`, `"address quality 0.40 < 0.50"`), and the API
+words those two details the same way when it answers (BUG-1020).
 
 ---
 
@@ -637,7 +643,9 @@ The amount-due cap (added 2026-12-12, BUG-0198) keeps a partially prepaid order 
 owes; the base (percent of the total, or the delivery charge) is unchanged, so a delivery charge paid upfront is still
 asked again in `delivery_charge` mode when more than that is due (reducing the base by earlier payments is a product
 policy, not decided). The cap is applied again when an attempt is requested (the assessment's fee may predate a
-payment, and sales does not tell shield about payments). An order's amount due is always known, so `0` means paid in
+payment, and sales does not tell shield about payments), and an open attempt is re-checked when the shopper pays, when
+its link is sent and before its reminder: one asking more than is still due is replaced by one for the amount due
+(BUG-1011, 2026-12-18). An order's amount due is always known, so `0` means paid in
 full: no advance is asked and the verification goes to manual review ("nothing is left to collect"), and a merchant
 override amount above the amount due, ৳0 included, is refused (`exceeds_due`). The amount due is unknown only for
 inputs that do not carry one (a what-if simulation or an assess call with `amount_minor` 0, the seed's rebuilt
@@ -671,7 +679,7 @@ is retained (other income offsetting the return fee) or refunded (books, overvie
   quarterly; a material disparity triggers review of the adjustment causing it.
 * **Recourse.** The advance fee is part payment applied to the order, not a penalty; customers can reach
   the merchant from the checkout page. Blacklist reports require evidence, expire, can be withdrawn and
-  can be disputed via owletly support (ops action to reject a report).
+  can be disputed via Owletly support (ops action to reject a report).
 * **Transparency.** Merchants see the score, decision and reason codes; customers see only a neutral
   message ("a small advance is needed to confirm this cash-on-delivery order"), never network details.
 * **Data minimisation.** Network tables hold `phone_hmac`, outcome, timestamps and contributor id only;

@@ -125,11 +125,11 @@ func (m *Module) Manifest() module.Manifest {
 					"as_of": map[string]any{"type": "string", "format": "date-time", "description": "Dev/test only."}})},
 		},
 		Publishes: []string{EvAssessmentCompleted, EvVoiceCallScheduled, EvVoiceCallCompleted, EvReviewRequested, EvVerificationOverriden,
-			EvAdvanceRequested, EvAdvancePaid, EvAdvanceExpired, EvAdvanceRefunded, EvAdvanceRefundDue, EvAdvanceRefundOverdue, EvDispatchSLABreached, EvParcelBooked,
+			EvAdvanceRequested, EvAdvancePaid, EvAdvanceExpired, EvAdvanceRefunded, EvAdvanceAllocated, EvAdvanceRefundDue, EvAdvanceRefundOverdue, EvDispatchSLABreached, EvParcelBooked,
 			EvParcelStatusChanged, EvParcelDelivered, EvParcelReturned, EvParcelSettled, EvBlacklistReported, EvBlacklistVerified,
 			EvBlacklistRejected, EvBlacklistWithdrawn},
 		Consumes: append([]string{EvOrderPendingVerification, EvOrderAmended, EvOrderReadyForDispatch, EvOrderDelivered, EvOrderRefused,
-			EvOrderReturned, EvOrderCancelled, EvContactMerged, EvContactArchived}, paymentEvents...),
+			EvOrderReturned, EvOrderCancelled, EvContactMerged, EvContactArchived, EvOpsSettingUpdated}, paymentEvents...),
 		Integrations: []string{"courier.steadfast", "courier.pathao", "courier.redx", "wallet.bkash", "wallet.nagad", "telephony.gateway"},
 		Metrics: []string{"shield_assessments_total", "shield_score", "shield_assess_duration_seconds", "shield_courier_history_errors_total",
 			"shield_voice_calls_total", "shield_advance_fee_total", "shield_parcels_total", "shield_webhooks_total"},
@@ -157,6 +157,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobAdvanceRefundOverdue, m.svc.runRefundOverdue, jobs.WithMaxAttempts(3), jobs.WithTimeout(30*time.Second))
 	d.Jobs.Register(JobAdvanceCloseAttempts, m.svc.runCloseAttempts, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	d.Jobs.Register(JobAdvanceRefundCheck, m.svc.runRefundCheck, jobs.WithMaxAttempts(6), jobs.WithTimeout(30*time.Second))
+	d.Jobs.Register(JobAdvanceRecheck, m.svc.runAdvanceRecheck, jobs.WithMaxAttempts(6), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Every(JobPurgeNetwork, 24*time.Hour)
 	d.Jobs.Register(JobNetworkProvenance, m.svc.runNetworkProvenance, jobs.WithMaxAttempts(5), jobs.WithTimeout(10*time.Minute))
 	d.Jobs.Every(JobNetworkProvenance, time.Hour) // also once at start-up: withdraws platform orders contributed before P2v
@@ -177,6 +178,7 @@ func (m *Module) Subscriptions() []events.Subscription {
 		{Name: "repoint_contact", Types: []string{EvContactMerged}, Handler: m.svc.onContactMerged},
 		{Name: "erase_contact", Types: []string{EvContactArchived}, Handler: m.svc.onContactArchived},
 		{Name: "advance_payment_result", Types: paymentEvents, Handler: m.svc.onPaymentEvent},
+		{Name: "advance_recheck_settings", Types: []string{EvOpsSettingUpdated}, Handler: m.svc.onSettingUpdated},
 	}
 }
 

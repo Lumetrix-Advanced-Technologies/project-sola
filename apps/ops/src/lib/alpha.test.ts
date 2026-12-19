@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { OwletlyClient } from '@owletly/sdk'
-import { ALPHA_ACTIONS, emailedInvitationOf, oneTimePasswordOf, parseEmails, runAlpha, slugFromName } from './alpha'
+import { ALPHA_ACTIONS, emailedInvitationOf, oneTimePasswordOf, parseEmails, runAlpha, slugFromName, twoStepResetNotice } from './alpha'
 
 describe('the alpha actions in ops', () => {
   it('name the manifest actions of owletly-core (ops and identity) and which are dangerous', () => {
@@ -44,5 +44,25 @@ describe('the alpha actions in ops', () => {
     expect(emailedInvitationOf({ email: 'mina@shop.test', temporary_password: 'pw' })).toBeNull()
     expect(emailedInvitationOf({ email: 'mina@shop.test' })).toBeNull()
     expect(emailedInvitationOf(null)).toBeNull()
+  })
+})
+
+// BUG-1036: after a two-step reset the operator learns whether the security notice left, and must act when it did not
+describe('twoStepResetNotice', () => {
+  it('says the notice was emailed, or that the operator must tell the person themselves', () => {
+    expect(twoStepResetNotice('a@b.example', { was_enabled: true, notice_sent: true })).toEqual({
+      tone: 'ok',
+      title: 'Two-step login reset for a@b.example',
+      description: 'A security notice was emailed to them.',
+      keep: false,
+    })
+    const none = twoStepResetNotice('a@b.example', { was_enabled: true, notice_sent: false })
+    expect(none).toMatchObject({ tone: 'degraded', keep: true })
+    expect(none.description).toMatch(/^No notice was emailed: tell them yourself/)
+    // an older core that does not say: never claim a notice left
+    expect(twoStepResetNotice('a@b.example', { two_step_enabled: false })).toMatchObject({ tone: 'degraded', keep: true })
+    expect(twoStepResetNotice('a@b.example', undefined)).toMatchObject({ tone: 'degraded', keep: true })
+    // nothing was on: nothing to warn about
+    expect(twoStepResetNotice('a@b.example', { was_enabled: false, notice_sent: false })).toMatchObject({ tone: 'info', title: 'Two-step login was already off for a@b.example' })
   })
 })

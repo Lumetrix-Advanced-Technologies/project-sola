@@ -1,7 +1,9 @@
 package shield_test
 
 import (
+	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -218,6 +221,57 @@ func TestCODAfterReinstatingALateAdvanceSalesCounted(t *testing.T) {
 	testkit.Status(t, rec, 201)
 	if sh := testkit.JSON[shield.Shipment](t, rec); sh.CODAmountMinor != 250000-13000 {
 		t.Fatalf("COD after a reinstated advance: %d, want %d", sh.CODAmountMinor, 250000-13000)
+	}
+}
+
+// deliveryOrders is the fake sales with contracts.OrderDelivery: what shield reports the courier collected.
+type deliveryOrders struct {
+	*fakeOrders
+	mu        sync.Mutex
+	collected map[uuid.UUID]*int64
+}
+
+func (d *deliveryOrders) MarkDelivered(ctx context.Context, tenantID, id uuid.UUID, cod *int64, reason string) (contracts.OrderSnapshot, error) {
+	d.mu.Lock()
+	d.collected[id] = cod
+	d.mu.Unlock()
+	return d.Transition(ctx, tenantID, id, contracts.StatusDelivered, reason)
+}
+
+// TestDeliveredCODComesFromTheParcel (BUG-1010): at delivery shield moves the order through contracts.OrderDelivery
+// with what the courier collected (the parcel's cod_collected_minor), so sales records — and books posts as the COD
+// collection — the amount shield.parcel.settled later credits to the courier receivable. Before, the plain transition
+// let sales record its own due (total − paid): with a held duplicate advance sales still counted, that was lower than
+// the parcel's COD, and the courier receivable kept a credit balance of the duplicate.
+func TestDeliveredCODComesFromTheParcel(t *testing.T) {
+	h := newPayHarness(t)
+	od := &deliveryOrders{fakeOrders: h.orders, collected: map[uuid.UUID]*int64{}}
+	ports.Replace[contracts.OrderDelivery](h.env.Deps.Ports, contracts.OrderDelivery(od))
+	h.setFlag(t, h.env.Tenant, "payments.bd_card_contingency", true)
+	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.env.Token(t), nil), 200)
+	o, token := h.advanceOrder(t, "+8801711000933", 150000, 12000) // advance 12000
+	sC := h.payWith(t, token, "sslcommerz")
+	sB := h.payWith(t, token, "bkash")
+	h.complete(t, sB, payment.OutcomeApprove)
+	h.complete(t, sC, payment.OutcomeApprove) // late capture of the switched-away attempt: held, owed back
+	h.orders.setPaid(o.ID, 24000)             // sales still counts the duplicate: its own due is 126000
+	rec := h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": o.ID})
+	testkit.Status(t, rec, 201)
+	if sh := testkit.JSON[shield.Shipment](t, rec); sh.CODAmountMinor != 138000 {
+		t.Fatalf("COD %d, want 138000", sh.CODAmountMinor)
+	}
+	for i := 0; i < 40; i++ { // hourly polls: picked up, in transit, delivered
+		h.advance(t, time.Hour)
+	}
+	sh := h.view(t, o.ID).Shipments[0]
+	if st := h.orders.status(o.ID); st != contracts.StatusDelivered || sh.Status != shield.ShipDelivered || sh.CODCollectedMinor == nil {
+		t.Fatalf("not delivered: order %s, parcel %+v", st, sh)
+	}
+	od.mu.Lock()
+	got := od.collected[o.ID]
+	od.mu.Unlock()
+	if got == nil || *got != *sh.CODCollectedMinor || *got != 138000 {
+		t.Fatalf("sales was told the courier collected %v, the parcel says %d", got, *sh.CODCollectedMinor)
 	}
 }
 

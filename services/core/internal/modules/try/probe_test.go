@@ -305,15 +305,15 @@ func TestProbeRefusesPrivateAddresses(t *testing.T) {
 
 func TestProbeRejectsBadURLsWithoutNetwork(t *testing.T) {
 	p := newHTTPProber()
-	for _, u := range []string{"http://cdn.shop.com/a.glb", "https://127.0.0.1/a.glb", "https://169.254.169.254/x", "https://localhost/a.glb",
-		"https://user:pw@cdn.shop.com/a.glb", "https://cdn.shop.com:8443/a.glb", "not a url", ""} {
+	for _, u := range []string{"http://cdn.shop.example/a.glb", "https://127.0.0.1/a.glb", "https://169.254.169.254/x", "https://localhost/a.glb",
+		"https://user:pw@cdn.shop.example/a.glb", "https://cdn.shop.example:8443/a.glb", "not a url", ""} {
 		res := p.Probe(context.Background(), ProbeRequest{URL: u, Kind: KindGLB, Timeout: time.Second})
 		if res.OK || res.Reason != ReasonInvalidURL || res.Transient || res.Status != 0 {
 			t.Errorf("%q: %+v, want invalid_url", u, res)
 		}
 	}
 	// the allowlist applies to the probe too
-	res := p.Probe(context.Background(), ProbeRequest{URL: "https://evil.com/a.glb", Kind: KindGLB, Allow: []string{"cdn.shop.com"}})
+	res := p.Probe(context.Background(), ProbeRequest{URL: "https://evil.example/a.glb", Kind: KindGLB, Allow: []string{"cdn.shop.example"}})
 	if res.OK || res.Reason != ReasonInvalidURL {
 		t.Errorf("allowlist: %+v", res)
 	}

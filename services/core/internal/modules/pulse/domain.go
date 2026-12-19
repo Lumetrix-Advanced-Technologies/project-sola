@@ -200,10 +200,15 @@ func ComputeEconomics(in EconInput, cfg Settings) Econ {
 	return e
 }
 
-// ShippingEstimate is the forward courier fee assumed when the courier reported none.
+// ShippingEstimate is the forward courier fee assumed when the courier reported none. The estimates are Bangladesh's
+// courier zones: a pickup order (collected, no courier) and an order of the merchant's own shipping outside Bangladesh
+// (sales zone "shipping", BUG-0490: its cost is not known to the platform, and never a taka figure) assume none.
 func ShippingEstimate(zone string, cfg Settings) int64 {
-	if zone == "inside_dhaka" {
+	switch zone {
+	case "inside_dhaka":
 		return cfg.ShippingCostInsideDhakaMinor
+	case "pickup", "shipping":
+		return 0
 	}
 	return cfg.ShippingCostOutsideDhakaMinor
 }
@@ -403,20 +408,21 @@ func BP(num, den int64) int64 {
 	return int64(math.Round(float64(num) / float64(den) * 10000))
 }
 
-// DateRange is an inclusive range of Asia/Dhaka calendar days.
-type DateRange struct{ From, To time.Time } // both Dhaka midnights
+// DateRange is an inclusive range of the workspace's calendar days (its own zone, BUG-1043; Asia/Dhaka for a
+// Bangladeshi workspace).
+type DateRange struct{ From, To time.Time } // both midnights in the workspace's zone
 
 // MaxRangeDays bounds report ranges.
 const MaxRangeDays = 366
 
-// ParseRange parses ?from=YYYY-MM-DD&to=YYYY-MM-DD (both inclusive, Dhaka days). Defaults: the last 30 days
-// ending today. Invalid or reversed ranges and ranges over MaxRangeDays are validation errors.
-func ParseRange(from, to string, now time.Time) (DateRange, error) {
-	today := clock.StartOfDayDhaka(now)
+// ParseRange parses ?from=YYYY-MM-DD&to=YYYY-MM-DD (both inclusive, days in loc: the workspace's zone). Defaults: the
+// last 30 days ending today. Invalid or reversed ranges and ranges over MaxRangeDays are validation errors.
+func ParseRange(from, to string, now time.Time, loc *time.Location) (DateRange, error) {
+	today := clock.StartOfDayIn(now, loc)
 	r := DateRange{From: today.AddDate(0, 0, -29), To: today}
 	var fes []apperr.FieldError
 	if strings.TrimSpace(to) != "" {
-		t, err := clock.ParseDhakaDate(strings.TrimSpace(to))
+		t, err := clock.ParseDateIn(strings.TrimSpace(to), loc)
 		if err != nil {
 			fes = append(fes, apperr.Field("to", "invalid", "use YYYY-MM-DD"))
 		} else {
@@ -427,7 +433,7 @@ func ParseRange(from, to string, now time.Time) (DateRange, error) {
 		}
 	}
 	if strings.TrimSpace(from) != "" {
-		f, err := clock.ParseDhakaDate(strings.TrimSpace(from))
+		f, err := clock.ParseDateIn(strings.TrimSpace(from), loc)
 		if err != nil {
 			fes = append(fes, apperr.Field("from", "invalid", "use YYYY-MM-DD"))
 		} else {
@@ -472,7 +478,7 @@ func (r DateRange) Dates() []string {
 	return out
 }
 
-// chunkDays splits [from, to] (inclusive Dhaka days) into ranges of at most n days.
+// chunkDays splits [from, to] (inclusive days) into ranges of at most n days.
 func chunkDays(from, to time.Time, n int) []DateRange {
 	var out []DateRange
 	for s := from; !s.After(to); {
@@ -486,11 +492,11 @@ func chunkDays(from, to time.Time, n int) []DateRange {
 	return out
 }
 
-// dhakaDay converts an instant to its Dhaka day (midnight); nil stays nil.
-func dhakaDay(t *time.Time) *time.Time {
+// dayIn converts an instant to its calendar day in loc (midnight); nil stays nil.
+func dayIn(loc *time.Location, t *time.Time) *time.Time {
 	if t == nil {
 		return nil
 	}
-	d := clock.StartOfDayDhaka(*t)
+	d := clock.StartOfDayIn(*t, loc)
 	return &d
 }

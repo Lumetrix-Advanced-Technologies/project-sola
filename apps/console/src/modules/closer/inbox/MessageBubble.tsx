@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, CheckCheck, Clock, FileText, Image as ImageIcon, Link2, Mic, MousePointerClick, Video } from 'lucide-react'
-import type { Message, QuickReplyButton } from '@owletly/sdk/modules/closer'
+import { closer, closerKeys, type Attachment, type Message, type QuickReplyButton } from '@owletly/sdk/modules/closer'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, OwlDot, Tooltip, cn, formatDateTime } from '@owletly/ui'
 import { billingFlagHint, billingFlags, flagLabel, intentLabel, languageLabel } from '../lib/labels'
 import { langOf, shortUrl, splitLinks } from '../lib/text'
@@ -29,23 +30,61 @@ function Body({ text }: { text: string }) {
   )
 }
 
+function AttachmentChip({ a }: { a: Attachment }) {
+  const Icon = a.type === 'image' ? ImageIcon : a.type === 'audio' ? Mic : a.type === 'video' ? Video : FileText
+  const label = a.type === 'audio' ? 'Voice note' : a.type === 'image' ? 'Photo' : a.type === 'video' ? 'Video' : 'File'
+  return (
+    <span className="inline-flex items-center gap-1 rounded-sm bg-fg/6 px-1.5 py-0.5 text-xs text-fg-muted">
+      <Icon className="size-3.5" aria-hidden="true" />
+      {a.caption || label}
+    </span>
+  )
+}
+
 function Attachments({ m }: { m: Message }) {
   if (!m.attachments?.length) return null
   return (
     <div className="mt-1.5 flex flex-wrap gap-1.5">
-      {m.attachments.map((a, i) => {
-        const Icon = a.type === 'image' ? ImageIcon : a.type === 'audio' ? Mic : a.type === 'video' ? Video : FileText
-        const label = a.type === 'audio' ? 'Voice note' : a.type === 'image' ? 'Photo' : a.type === 'video' ? 'Video' : 'File'
-        return a.type === 'image' && a.url?.startsWith('https://') ? (
+      {m.attachments.map((a, i) =>
+        a.type === 'image' && a.url?.startsWith('https://') ? (
           <ImageAttachment key={i} url={a.url} caption={a.caption} />
+        ) : a.type === 'image' && a.id && !a.url && m.channel === 'whatsapp' ? (
+          <ProxiedImage key={i} messageId={m.id} n={i} a={a} />
         ) : (
-          <span key={i} className="inline-flex items-center gap-1 rounded-sm bg-fg/6 px-1.5 py-0.5 text-xs text-fg-muted">
-            <Icon className="size-3.5" aria-hidden="true" />
-            {a.caption || label}
-          </span>
-        )
-      })}
+          <AttachmentChip key={i} a={a} />
+        ),
+      )}
     </div>
+  )
+}
+
+/**
+ * A WhatsApp photo: it carries a media id only, whose bytes need the account's token, so Owletly fetches it from
+ * WhatsApp (closer.attachmentImage, BUG-1044) and it is shown from a blob: URL (the console's img-src allows blob:). The
+ * chip while it loads, and for good when Owletly cannot get it (expired at WhatsApp, not a photo). The URL is made and
+ * revoked in an effect and set on the elements directly, so each mount owns exactly one URL.
+ */
+function ProxiedImage({ messageId, n, a }: { messageId: string; n: number; a: Attachment }) {
+  const photo = useOwletlyQuery(closerKeys.attachmentImage(messageId, n), (c, { signal }) => closer.attachmentImage(c, messageId, n, { signal }), {
+    retry: false,
+    staleTime: 5 * 60_000,
+  })
+  const [broken, setBroken] = useState(false)
+  const img = useRef<HTMLImageElement>(null)
+  const link = useRef<HTMLAnchorElement>(null)
+  const blob = photo.data
+  useEffect(() => {
+    if (!blob || !img.current) return
+    const src = URL.createObjectURL(blob)
+    img.current.src = src
+    if (link.current) link.current.href = src
+    return () => URL.revokeObjectURL(src)
+  }, [blob, broken])
+  if (!blob || broken) return <AttachmentChip a={a} />
+  return (
+    <a ref={link} target="_blank" rel="noreferrer noopener" className="block overflow-hidden rounded-md border border-line">
+      <img ref={img} alt={a.caption || 'Photo from the customer'} className="max-h-40 max-w-56 object-cover" onError={() => setBroken(true)} />
+    </a>
   )
 }
 

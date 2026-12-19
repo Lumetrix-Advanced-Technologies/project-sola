@@ -46,7 +46,7 @@ type SyncResult struct {
 	Error          string    `json:"error,omitempty"`
 }
 
-// syncWindow chooses the Dhaka days a sync reads: from the day after the last fully synced day, but never later
+// syncWindow chooses the days a sync reads (today's zone: the workspace's, BUG-1043): from the day after the last fully synced day, but never later
 // than `lookback` days back (Meta restates recent spend) and never earlier than `backfill` days back; to is today.
 // forceDays > 0 overrides the start (an operator asked for the last N days).
 func syncWindow(syncedThrough *time.Time, today time.Time, cfg Settings, forceDays int) (from, to time.Time) {
@@ -59,7 +59,9 @@ func syncWindow(syncedThrough *time.Time, today time.Time, cfg Settings, forceDa
 	case syncedThrough == nil:
 		from = earliest
 	default:
-		from = syncedThrough.AddDate(0, 0, 1)
+		// synced_through reads back from a date column (UTC midnight): the same calendar day at midnight of today's zone
+		st := time.Date(syncedThrough.Year(), syncedThrough.Month(), syncedThrough.Day(), 0, 0, 0, 0, today.Location())
+		from = st.AddDate(0, 0, 1)
 		if from.After(latest) {
 			from = latest
 		}
@@ -70,7 +72,7 @@ func syncWindow(syncedThrough *time.Time, today time.Time, cfg Settings, forceDa
 	if from.After(to) {
 		from = to
 	}
-	return clock.StartOfDayDhaka(from), to
+	return from, to
 }
 
 // adsEnabled reports whether the ads sync flag is on for the tenant.
@@ -166,7 +168,7 @@ func (s *service) syncAll(ctx context.Context, tenantID uuid.UUID, trigger strin
 // syncAccount pulls campaigns and per-ad daily spend for one ad account and stores them in one transaction.
 func (s *service) syncAccount(ctx context.Context, tenantID uuid.UUID, cfg Settings, a AdAccount, trigger string, forceDays int) SyncResult {
 	started := s.now()
-	today := clock.StartOfDayDhaka(started)
+	today := clock.StartOfDayIn(started, cfg.Zone())
 	from, to := syncWindow(a.SyncedThrough, today, cfg, forceDays)
 	res := SyncResult{AdAccountID: a.ID, ExternalID: a.ExternalID, From: from.Format("2006-01-02"), To: to.Format("2006-01-02"), Status: "ok", Currency: a.Currency}
 	fail := func(err error) SyncResult {
@@ -339,8 +341,8 @@ func (s *service) afterSpendChange(ctx context.Context, tx pgx.Tx, tenantID uuid
 			return err
 		}
 	}
-	a, _ := clock.ParseDhakaDate(from)
-	b, _ := clock.ParseDhakaDate(to)
+	a, _ := clock.ParseDateIn(from, time.UTC) // only the YYYY-MM-DD days between them: any zone lists the same
+	b, _ := clock.ParseDateIn(to, time.UTC)
 	return s.markDirty(ctx, tx, tenantID, DateRange{From: a, To: b}.Dates())
 }
 

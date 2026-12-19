@@ -745,7 +745,9 @@ func (s *service) orderOf(ctx context.Context, tenantID, orderID uuid.UUID) (con
 }
 
 // reassess re-scores an order and records the result (trigger reassess/amended).
-// While a voice confirmation is still pending, an escalation to advance_fee is applied.
+// While a voice confirmation is still pending, an escalation to advance_fee is applied. An open advance is re-checked
+// against the order as it is now (BUG-1014): an amendment that adds a pre-order line or lowers the total must not
+// leave the shopper paying more than the not-ready cap or the amount due.
 func (s *service) reassess(ctx context.Context, tenantID, orderID uuid.UUID, trigger string) (Assessment, error) {
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
@@ -768,7 +770,10 @@ func (s *service) reassess(ctx context.Context, tenantID, orderID uuid.UUID, tri
 		}
 		return s.escalateOnReassess(ctx, tx, tenantID, cfg, o, ev.Assessment)
 	})
-	return ev.Assessment, err
+	if err != nil {
+		return ev.Assessment, err
+	}
+	return ev.Assessment, s.recheckOpenAdvance(ctx, tenantID, cfg, orderID)
 }
 
 // CustomerRisk implements contracts.Risk: the SRS-2 view of a phone for a typical COD order

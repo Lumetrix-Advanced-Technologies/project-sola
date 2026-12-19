@@ -9,7 +9,7 @@ export const PROBLEM_TEXT: Record<string, string> = {
   platform_disabled: 'This platform is switched off by the Owletly team for now. Try again later.',
   live_gate_pending: 'This platform is not available yet: Owletly is still waiting for the platform’s approval.',
   access_denied: 'You chose not to allow access, so nothing was connected.',
-  account_already_connected: 'That account is already connected to an owletly workspace. Disconnect it there first.',
+  account_already_connected: 'That account is already connected to an Owletly workspace. Disconnect it there first.',
   state_expired: 'The connect request expired (they last 15 minutes). Start again.',
   state_used: 'This connect request was already used. Start again if the channel is not in your list.',
   state_invalid: 'The connect request could not be checked. Start again.',

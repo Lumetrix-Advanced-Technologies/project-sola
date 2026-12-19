@@ -5,7 +5,7 @@
 > `apps/demo/`, `netlify.toml` · Related: [`web-hosting.md`](web-hosting.md) (the apps' security headers),
 > [`local-dev.md`](local-dev.md) (the dev seed the demo is recorded from)
 
-The demo is **one static site** with the four web parts of owletly on it, each on its own path. There is no server
+The demo is **one static site** with the four web parts of Owletly on it, each on its own path. There is no server
 behind it: every app answers its own API from a **recording** made on a scratch stack, inside the page (a Mock Service
 Worker). It shows the "Dhaka Threads" sample shop and nothing else, nobody signs in with a password, and nothing anyone
 does on it leaves their browser tab: what they create, edit, archive or delete stays in that tab until they reset it

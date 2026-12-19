@@ -28,9 +28,10 @@ export function CardNotice({ c, className }: { c: Pick<CardContingency, 'notice'
 }
 
 /**
- * Plan & billing → "Pay owletly by card" (Bangladesh card contingency). Shown only when billing sends `card_contingency`:
- * while owletly's operators offer the card, or while the subscription is already on the card rail. It says who bills
- * (the card rail's issuer) and in which currency BEFORE the owner leaves for Stripe.
+ * Plan & billing → "Pay by card" ("Paid by card" once the subscription is on the card rail; Bangladesh card contingency).
+ * Shown only when billing sends `card_contingency`: while Owletly's operators offer the card, or while the subscription is
+ * already on the card rail. It says who bills (the card rail's issuer) and in which currency BEFORE the owner leaves for
+ * Stripe.
  */
 export function CardPaySection({ sub, plans, owner, walletIssuer }: { sub: Subscription; plans: Plan[] | undefined; owner: boolean; walletIssuer?: string }) {
   const c = sub.card_contingency

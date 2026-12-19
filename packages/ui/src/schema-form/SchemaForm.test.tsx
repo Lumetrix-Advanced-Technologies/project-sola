@@ -145,7 +145,7 @@ describe('<SchemaForm>', () => {
   })
 
   it('masks secrets in the diff', async () => {
-    const { user } = setup({ initialValue: { support_email: 'a@b.co' } })
+    const { user } = setup({ initialValue: { support_email: 'a@b.example' } })
     await user.type(screen.getByLabelText('API key'), 'sk_test_fake')
     const diff = screen.getByRole('region', { name: 'Unsaved changes' })
     expect(within(diff).queryByText('sk_test_fake')).not.toBeInTheDocument()
@@ -193,7 +193,7 @@ describe('<SchemaForm>', () => {
   })
 
   it('read-only renders disabled controls and no footer', () => {
-    setup({ readOnly: true, initialValue: { support_email: 'a@b.co' } })
+    setup({ readOnly: true, initialValue: { support_email: 'a@b.example' } })
     expect(screen.getByLabelText(/Support email/)).toBeDisabled()
     expect(screen.getByRole('switch', { name: 'Confirm by voice call' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()

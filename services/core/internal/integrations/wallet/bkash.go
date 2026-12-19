@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -39,6 +40,14 @@ type bkashToken struct {
 
 func init() {
 	Register("bkash", func(cfg ikit.Config) (Provider, error) {
+		// the credential api_version picks the API: v1.2.0-beta (this file, the default) or v2 (bkash_v2.go, BUG-0501)
+		switch v := strings.TrimSpace(cfg.Credentials["api_version"]); v {
+		case "", BkashAPIV1:
+		case BkashAPIV2:
+			return newBkashV2(cfg)
+		default:
+			return nil, ikit.NotConfigured("bkash", "api_version must be "+BkashAPIV1+" or "+BkashAPIV2+", not "+v)
+		}
 		for _, k := range []string{"app_key", "app_secret", "username", "password"} {
 			if _, err := cfg.Cred(k); err != nil {
 				return nil, err
@@ -214,6 +223,12 @@ func (b *bkash) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
 	}
 	in := map[string]string{"paymentID": req.PaymentID, "trxID": p.TrxID, "amount": amountString(req.AmountMinor), "sku": orDefault(req.SKU, "advance"), "reason": req.Reason}
 	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/payment/refund", hdr, in, &out); err != nil {
+		if maybeSent(err) {
+			// bKash may have executed it, and its refund call takes no idempotency key (it allows up to 10 partial
+			// refunds per payment): never retryable, or a retry could refund twice (BUG-1002). The cause is kept as text
+			// only, so the chain no longer says ikit.ErrUnavailable.
+			return Refund{}, ErrRefundOutcomeUnknown.Wrap(errors.New(err.Error()))
+		}
 		return Refund{}, err
 	}
 	st := StatusFailed

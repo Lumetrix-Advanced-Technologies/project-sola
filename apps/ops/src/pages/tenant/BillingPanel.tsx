@@ -166,6 +166,7 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
     ...(s.trial_end ? [{ label: 'Trial ends', value: <DateTime value={s.trial_end} format="datetime" /> }] : []),
     ...(s.current_period_end ? [{ label: 'Period ends', value: <DateTime value={s.current_period_end} format="datetime" /> }] : []),
     { label: 'In good standing', value: b.in_good_standing ? 'Yes' : 'No' },
+    ...(s.checkout_pending ? [{ label: 'Card checkout', value: 'Opened, not adopted yet' }] : []),
   ]
 
   const invoiceColumns: Column<InvoiceRow>[] = [
@@ -255,7 +256,9 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
             {s.status === 'trialing' ? button(BILLING_ACTION.extendTrial, 'Extend trial', <CalendarPlus />, () => setPending({ kind: 'extend_trial' })) : null}
             {open.length || isUnpaid(s.status) ? button(BILLING_ACTION.markPaid, 'Mark invoice paid', <BadgeCheck />, () => setPending({ kind: 'mark_paid', invoice: open[0] }), 'danger') : null}
             {s.status === 'suspended' || s.status === 'grace' ? button(BILLING_ACTION.reactivate, 'Lift billing suspension', <LifeBuoy />, () => setPending({ kind: 'reactivate' }), 'primary') : null}
-            {s.rail === 'stripe' ? button(BILLING_ACTION.sync, 'Sync from Stripe', <RefreshCw />, () => setPending({ kind: 'sync' })) : null}
+            {/* BUG-0991: a Bangladeshi workspace stays on its wallet rail until its card contingency checkout is adopted, so
+                billing's checkout_pending also offers the sync that adopts one whose webhooks were lost (BUG-0572) */}
+            {s.rail === 'stripe' || s.checkout_pending ? button(BILLING_ACTION.sync, 'Sync from Stripe', <RefreshCw />, () => setPending({ kind: 'sync' })) : null}
           </div>
 
           <KeyValue items={facts} />
@@ -529,7 +532,15 @@ function BillingActionDialogs({
           await run(BILLING_ACTION.sync, {}, `${tenant.name} synced from Stripe`)
         }}
       >
-        {reasonField(false)}
+        <div className="flex flex-col gap-4">
+          {s.checkout_pending && s.rail !== 'stripe' ? (
+            <p className="text-sm text-fg-muted">
+              This workspace still pays on its own rail, but a card checkout it opened has not been adopted. If the merchant paid it and Stripe’s
+              webhooks were lost, the sync adopts it and moves the workspace to the card; an unpaid checkout changes nothing.
+            </p>
+          ) : null}
+          {reasonField(false)}
+        </div>
       </ConfirmDialog>
     </>
   )

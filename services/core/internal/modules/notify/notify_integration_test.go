@@ -355,18 +355,39 @@ func TestShieldRefundAlertsOncePerDeadline(t *testing.T) {
 	if ms = of(TplAdvanceRefundDue); len(ms) != 3 || !strings.Contains(ms[2].BodyText, "could not refund") || !strings.Contains(ms[2].BodyText, "(refund failed)") {
 		t.Fatalf("refund failed after pending %+v", ms)
 	}
-	// a refund handed to the merchant (no refund API, or the provider lost its reference): refunded in the provider's
-	// merchant panel, then confirmed under Payments — not "Owletly could not refund … choose Refund to the customer"
-	ev["failure_code"], ev["payment_refund_id"], ev["provider"] = "refund_manual_required", uuid.NewString(), "sslcommerz"
+	// a refund handed to the merchant by a provider without a refund API (Nagad): refunded in the provider's merchant
+	// panel, then confirmed under Payments — not "Owletly could not refund … choose Refund to the customer"
+	ev["failure_code"], ev["payment_refund_id"], ev["provider"], ev["refund_mode"] = "refund_manual_required", uuid.NewString(), "nagad", "manual"
 	h.publish(tid, evAdvanceRefundDue, ev)
 	h.publish(tid, evAdvanceRefundDue, ev)
-	if ms = of(TplAdvanceRefundDue); len(ms) != 4 || !strings.Contains(ms[3].BodyText, "SSLCommerz merchant panel by 5 Dec 2026, 16:00") ||
+	if ms = of(TplAdvanceRefundDue); len(ms) != 4 || !strings.Contains(ms[3].BodyText, "Refund the full amount in your Nagad merchant panel by 5 Dec 2026, 16:00") ||
 		!strings.Contains(ms[3].BodyText, "confirm it under Payments") || strings.Contains(ms[3].BodyText, "could not refund") ||
 		strings.Contains(ms[3].BodyText, "Refund to the customer") || !strings.Contains(ms[3].BodyText, "DT-000042") {
 		t.Fatalf("manual refund %+v", ms)
 	}
+	// BUG-1002: one handed over by a provider WITH a refund API, whose answer (bKash) or reference (SSLCommerz) was
+	// lost: the provider may have made it, so the owners look in the panel first and are never told to refund outright
+	// (a second refund). An event without refund_mode (before 2026-12-19) reads the same unless its provider is Nagad
+	for i, c := range []struct{ provider, mode, label string }{{"bkash", "api", "bKash"}, {"sslcommerz", "", "SSLCommerz"}} {
+		ev["payment_refund_id"], ev["provider"], ev["refund_mode"] = uuid.NewString(), c.provider, c.mode
+		h.publish(tid, evAdvanceRefundDue, ev)
+		h.publish(tid, evAdvanceRefundDue, ev)
+		ms = of(TplAdvanceRefundDue)
+		if len(ms) != 5+i {
+			t.Fatalf("%s: answer-lost refunds told %d times", c.provider, len(ms))
+		}
+		m := ms[4+i]
+		if !strings.HasPrefix(m.Subject, "Check a refund of BDT 120.00") || !strings.Contains(m.BodyText, c.label+" may already have refunded the customer") ||
+			!strings.Contains(m.BodyText, "Look for the refund in your "+c.label+" merchant panel before you refund anything") ||
+			!strings.Contains(m.BodyText, "If it is not, refund the full amount there by 5 Dec 2026, 16:00") ||
+			strings.Contains(m.BodyText, "Refund the full amount in your") || strings.Contains(m.BodyText, "Refund to the customer") ||
+			!strings.Contains(m.BodyText, "DT-000042") {
+			t.Fatalf("%s: answer-lost refund %q / %q", c.provider, m.Subject, m.BodyText)
+		}
+	}
 	delete(ev, "payment_refund_id")
 	delete(ev, "provider")
+	delete(ev, "refund_mode")
 	delete(ev, "automatic")
 	delete(ev, "failure_code")
 	h.publish(tid, evAdvanceRefundOverdue, ev)

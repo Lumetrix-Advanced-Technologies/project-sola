@@ -10,6 +10,7 @@ import { formatPhone, minorToTaka, shortDay, takaToMinor } from '../shared/forma
 import { NO_PERMISSION, PERM, usePermissions, useTeam, useUserName } from '../shared/permissions'
 import { ProblemNotice, fieldError, problemMessage } from '../shared/problem'
 import { Bn } from '../shared/ui'
+import { useWorkspaceZone, zonePlace } from '../../../lib/zone'
 import { ACTIVITY_TYPE, ActivityDialog } from './ActivityDialog'
 
 export const LOST_REASONS = ['Price too high', 'Went with another supplier', 'No reply', 'Timeline did not work', 'Out of stock']
@@ -46,6 +47,8 @@ export function DealDialog({ open, onClose, deal, contact, pipelineId, stageId, 
 
 function DealBody({ onClose, deal, contact, pipelineId, stageId, onSaved }: { onClose: () => void; deal?: Deal; contact?: Contact | null; pipelineId?: string; stageId?: string; onSaved?: (d: Deal) => void }) {
   const { toast } = useToast()
+  // a close date is a day of the workspace's zone, the one the pipeline's overdue check uses (BUG-1043)
+  const place = zonePlace(useWorkspaceZone())
   const written = useDealWritten()
   const pipelines = usePipelines()
   const team = useTeam()
@@ -140,7 +143,7 @@ function DealBody({ onClose, deal, contact, pipelineId, stageId, onSaved }: { on
           <Field label="Value (৳)" error={fieldError(save.error, 'value_minor') ?? (valueMinor === null ? 'Enter an amount in taka' : undefined)}>
             <Input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="1,80,000" />
           </Field>
-          <Field label="Expected close" help="Dhaka date" error={fieldError(save.error, 'expected_close')}>
+          <Field label="Expected close" help={`${place} date`} error={fieldError(save.error, 'expected_close')}>
             <Input type="date" value={close} onChange={(e) => setClose(e.target.value)} />
           </Field>
           {!deal ? (

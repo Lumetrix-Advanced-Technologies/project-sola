@@ -7,7 +7,8 @@ import { connect, connectKeys } from '@owletly/sdk/modules/connect'
 import { sales, salesKeys, type OrderListParams } from '@owletly/sdk/modules/sales'
 import { Button, DataTable, EmptyState, Input, PageContainer, PageHeader, Select, buttonClass } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
-import { addDays, dhakaToday } from '../../crm/shared/format'
+import { addDays } from '../../crm/shared/format'
+import { useWorkspaceToday } from '../../pulse/lib/range'
 import { useDebounced, useParamState } from '../../crm/shared/hooks'
 import { CHANNELS, channelLabel } from '../../crm/shared/labels'
 import { useCursorList } from '../../crm/shared/paging'
@@ -29,8 +30,8 @@ const PERIODS = [
   { value: '90d', label: 'Last 90 days' },
 ]
 
-function periodFrom(period: string): string | undefined {
-  const today = dhakaToday()
+/** The first day of a period ending `today`: the workspace's today, the day the server reads `from` in (BUG-1043). */
+function periodFrom(period: string, today: string): string | undefined {
   if (period === 'today') return today
   if (period === '7d') return addDays(today, -6)
   if (period === '30d') return addDays(today, -29)
@@ -44,6 +45,7 @@ export function Component() {
   const navigate = useNavigate()
   const perms = usePermissions()
   const stats = useSalesStats()
+  const today = useWorkspaceToday()
   const [status, setStatus] = useParamState('status')
   const [channel, setChannel] = useParamState('channel')
   const [period, setPeriod] = useParamState('period')
@@ -71,7 +73,7 @@ export function Component() {
     limit: 50,
     ...(validStatus ? { status: validStatus === NEEDS_ACTION_KEY ? NEEDS_ACTION.join(',') : validStatus } : {}),
     ...chan,
-    ...(periodFrom(period) ? { from: periodFrom(period) } : {}),
+    ...(periodFrom(period, today) ? { from: periodFrom(period, today) } : {}),
     ...(qParam ? { q: qParam } : {}),
   }
   const list = useCursorList(salesKeys.orders(params), (c, cursor, signal) => sales.listOrders(c, { ...params, cursor }, { signal }), { staleTime: 15_000 })

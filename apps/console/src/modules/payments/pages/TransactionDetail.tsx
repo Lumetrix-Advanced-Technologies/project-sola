@@ -285,7 +285,7 @@ function Detail({ a, crumbs, timeZone }: { a: AttemptDetail; crumbs: ReactNode; 
                           </p>
                         ) : null}
                         {r.origin === 'manual' && r.status === 'pending' ? (
-                          <ManualRefundActions refund={r} provider={providerLabel(a.provider)} attemptId={a.id} canManage={canRefund} />
+                          <ManualRefundActions refund={r} provider={providerLabel(a.provider)} attemptId={a.id} canManage={canRefund} answerLost={a.refund_mode === 'api'} />
                         ) : null}
                       </div>
                       <Money minor={r.amount.minor} currency={r.amount.currency} fraction="auto" className="font-medium" />
@@ -374,11 +374,25 @@ function Timeline({ entries, timeZone }: { entries: TimelineEntry[]; timeZone: s
 }
 
 /**
- * A refund the provider cannot make through an API (Nagad): the merchant refunds in the provider's merchant panel,
- * then confirms it here with the provider's transaction reference — or says it will not be made (the payment stays
- * refundable). Books, the order and shield follow the confirmation.
+ * A pending manual refund. On a provider that cannot refund through an API (Nagad) the merchant refunds in the
+ * provider's merchant panel, then confirms it here with the provider's transaction reference — or says it will not be
+ * made (the payment stays refundable). On a provider with a refund API, Owletly asked for it and lost the answer
+ * (SSLCommerz kept no reference; bKash may have made it, BUG-1002): the merchant must look before refunding, or the
+ * shopper is refunded twice. Books, the order and shield follow the confirmation.
  */
-function ManualRefundActions({ refund, provider, attemptId, canManage }: { refund: PaymentRefund; provider: string; attemptId: string; canManage: boolean }) {
+function ManualRefundActions({
+  refund,
+  provider,
+  attemptId,
+  canManage,
+  answerLost,
+}: {
+  refund: PaymentRefund
+  provider: string
+  attemptId: string
+  canManage: boolean
+  answerLost: boolean
+}) {
   const qc = useQueryClient()
   const { toast } = useToast()
   const [mode, setMode] = useState<'confirm' | 'cancel' | null>(null)
@@ -397,10 +411,18 @@ function ManualRefundActions({ refund, provider, attemptId, canManage }: { refun
   const m = mode === 'confirm' ? confirm : cancel
   return (
     <div className="mt-2 flex flex-col gap-2 rounded-md bg-sunken px-3 py-2">
-      <p className="text-sm text-fg">
-        Waiting for you: refund <Money minor={refund.amount.minor} currency={refund.amount.currency} fraction="auto" /> in your {provider} merchant panel, then
-        confirm it here.
-      </p>
+      {answerLost ? (
+        <p className="text-sm text-fg">
+          Waiting for you: Owletly asked {provider} for this refund of <Money minor={refund.amount.minor} currency={refund.amount.currency} fraction="auto" /> but
+          lost its answer, so it may already be made. Look for it in your {provider} merchant panel before refunding: if it is there, confirm it here; if
+          not, withdraw it and refund again.
+        </p>
+      ) : (
+        <p className="text-sm text-fg">
+          Waiting for you: refund <Money minor={refund.amount.minor} currency={refund.amount.currency} fraction="auto" /> in your {provider} merchant panel, then
+          confirm it here.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Tooltip content={canManage ? undefined : NO_PERMISSION}>
           <span tabIndex={canManage ? undefined : 0} className="inline-flex">

@@ -103,10 +103,22 @@ func (s *service) refundModes(ctx context.Context, tenantID uuid.UUID) map[strin
 	return out
 }
 
-// decorateAdvances fills the response-only RefundMode of rail-payments advances whose provider is known.
+// decorateAdvances fills the response-only RefundMode of rail-payments advances whose provider is known, and the
+// RefundOutside of advances only the merchant can refund (BUG-1021).
 func (s *service) decorateAdvances(ctx context.Context, tenantID uuid.UUID, advs []AdvancePayment) {
 	var modes map[string]string
+	var rules *advanceRules
 	for i := range advs {
+		if (advs[i].Status == PayPaid || advs[i].Status == PayRefunded) && advs[i].NetPaid() > 0 {
+			if rules == nil {
+				r := advanceRules{}
+				if cfg, err := s.settings(ctx, tenantID); err == nil {
+					r = s.rulesFor(ctx, tenantID, cfg)
+				}
+				rules = &r
+			}
+			advs[i].RefundOutside = refundOutsideReason(advs[i], *rules, s.now())
+		}
 		if advs[i].Rail != RailPayments || advs[i].Provider == "" {
 			continue
 		}
@@ -137,12 +149,17 @@ func (s *service) advanceProviders(ctx context.Context, tenantID uuid.UUID) (usa
 			}
 		}
 	}
+	// SSLCommerz's card only while the shop's pages carry what its website review lists (BUG-0600, advance_shop_site.go)
+	usable, cardBlocked := s.withoutUnreadyCard(ctx, tenantID, usable)
 	if len(usable) == 0 {
 		why = "no provider is set up"
 		for _, p := range ps {
 			if p.Default {
 				why = p.Name + ": " + orDefault(p.Reason, "not ready")
 			}
+		}
+		if cardBlocked {
+			why = "sslcommerz: the shop's details and policies are not complete (Checkout → Shop details and policies)"
 		}
 	}
 	return usable, why, nil
@@ -823,7 +840,8 @@ func (s *service) refundViaPayments(ctx context.Context, tenantID uuid.UUID, cfg
 				where = "your " + label + " merchant panel"
 			}
 			return apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("this advance was not collected through Owletly's online "+
-				"payments, so Owletly cannot refund it: refund the customer from %s, then record the refund in Books", where))
+				"payments, so Owletly cannot refund it: refund the customer from %s, then record that refund here (Record a refund made "+
+				"outside Owletly: POST /v1/shield/advance-payments/%s/record-refund) and in Books", where, cur.ID))
 		}
 		if !ok {
 			return apperr.Unavailable("payments_unavailable", "online payments are not available to refund the advance")
@@ -887,6 +905,8 @@ func (s *service) refundViaPayments(ctx context.Context, tenantID uuid.UUID, cfg
 	// pending: the claim stays until payments.payment.refunded settles it (or the claim TTL lets an operator retry).
 	// A provider without a refund API (Nagad) answers a PENDING manual refund: the merchant refunds in the provider's
 	// merchant panel and confirms it under Payments; the refund deadline and its overdue alert keep running meanwhile.
+	// So does a refund whose answer payments lost (bKash, BUG-1002): the provider may have made it, and the merchant
+	// looks in the panel before refunding (the answer's manual_refund_id tells the console).
 	manual := rf.Origin == contracts.PaymentRefundOriginManual && rf.Status == contracts.PaymentRefundPending
 	if manual {
 		inc(s.met.advance, "refund_manual_required")
@@ -944,6 +964,11 @@ type refundDueEvent struct {
 	FailureCode string `json:"failure_code,omitempty"`
 	// PaymentRefundID: the payments refund FailureCode is about, when payments made one. Added 2026-12-12 (BUG-0503).
 	PaymentRefundID *uuid.UUID `json:"payment_refund_id,omitempty"`
+	// RefundMode: with refund_manual_required, the provider's refund mode (contracts.PaymentRefundMode*). manual: it
+	// has no refund API (Nagad), the merchant makes the refund in its panel. api: payments asked the provider and lost
+	// the answer (bKash) or the refund's reference (SSLCommerz), so the provider may have made it already and the
+	// merchant looks in the panel before refunding (BUG-1002). "" when payments could not say. Added 2026-12-19.
+	RefundMode string `json:"refund_mode,omitempty"`
 }
 
 // failureManualRefund is refund_due's failure_code for a refund payments handed to the merchant (a pending manual
@@ -958,10 +983,14 @@ func (s *service) publishRefundDue(ctx context.Context, tx pgx.Tx, tenantID uuid
 // merchant ("" when none), refundID the payments refund it is about (nil when none).
 func (s *service) publishRefundDueAfter(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, adv AdvancePayment, automatic bool, failure string,
 	refundID *uuid.UUID) error {
-	return s.publish(ctx, tx, tenantID, EvAdvanceRefundDue, adv.OrderID.String(), refundDueEvent{AdvanceFeeID: adv.ID, OrderID: adv.OrderID,
+	ev := refundDueEvent{AdvanceFeeID: adv.ID, OrderID: adv.OrderID,
 		OrderNumber: s.orderNumber(ctx, tx, tenantID, adv.OrderID), AmountMinor: adv.NetPaid(), Currency: adv.Currency, DueAt: adv.RefundDueAt,
 		Reason: deref(adv.RefundDueReason), Automatic: automatic, FailureCode: failure, PaymentRefundID: refundID, Rail: adv.Rail,
-		Provider: adv.Provider, PaymentAttemptID: adv.PaymentAttemptID})
+		Provider: adv.Provider, PaymentAttemptID: adv.PaymentAttemptID}
+	if failure == failureManualRefund {
+		ev.RefundMode = adv.RefundMode // the provider's, filled by the refund check (BUG-1002)
+	}
+	return s.publish(ctx, tx, tenantID, EvAdvanceRefundDue, adv.OrderID.String(), ev)
 }
 
 // orderNumber is the order's human number for the owners' alerts ("" when sales cannot say), read through the
@@ -1147,10 +1176,14 @@ func (s *service) enqueueRefundCheck(ctx context.Context, tenantID uuid.UUID, p 
 
 // runRefundCheck reads a refund payments answered as pending (job shield.advance_refund_check). Settled: a success
 // reaches shield as payments.payment.refunded, nothing to do; a failure, or a refund handed to the merchant (a pending
-// manual refund), publishes refund_due again with automatic false, the failure code and the payments refund, so
+// manual refund), publishes refund_due again with automatic false, the failure code and the payments refund (and for
+// a manual refund the provider's refund mode: api means the provider may have made it already, BUG-1002), so
 // notify tells the owners to refund by hand before the deadline (BUG-0503). Still being sent or polled by payments:
-// checked again later. Only money owed back by a deadline (refund_due_at) is announced; a merchant who withdrew a
-// manual refund did so knowingly (the overdue alert still follows at the deadline).
+// checked again later. Only money owed back to the shopper is announced (owedBack: a cancelled order's advance, a late,
+// duplicate or mismatching one, or one under a refund clock), with or without a deadline: outside Bangladesh there is
+// no refund clock, and a failed refund of such money was only logged while a refusal at once was announced (BUG-1016).
+// A refund the merchant chose to make of an advance applied to its order, and a manual refund the merchant withdrew,
+// were made knowingly and stay silent (the overdue alert still follows at a deadline).
 func (s *service) runRefundCheck(ctx context.Context, j jobs.Job) error {
 	var p refundCheckJob
 	if err := j.Decode(&p); err != nil || j.TenantID == nil || p.AdvanceID == uuid.Nil || p.RefundID == uuid.Nil {
@@ -1189,6 +1222,13 @@ func (s *service) runRefundCheck(ctx context.Context, j jobs.Job) error {
 		next.Check++
 		return s.enqueueRefundCheck(ctx, tenantID, next, s.now().Add(refundCheckDelay(next.Check)))
 	}
+	var modes map[string]string
+	if failure == failureManualRefund {
+		// why it waits for the merchant: a provider without a refund API, or one payments asked and lost the answer of
+		// (it may have refunded already: the owners must look before refunding, BUG-1002). Read before the
+		// transaction: payments' own read must not wait for a second connection while this one is held
+		modes = s.refundModes(ctx, tenantID)
+	}
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		adv, err := s.st.advance(ctx, tx, p.AdvanceID, false)
 		if err != nil {
@@ -1197,11 +1237,12 @@ func (s *service) runRefundCheck(ctx context.Context, j jobs.Job) error {
 			}
 			return err
 		}
-		if adv.NetPaid() <= 0 || adv.RefundDueAt == nil { // refunded meanwhile, or not owed back by a deadline
+		if !owedBack(adv) { // refunded meanwhile, or a refund the merchant chose to make
 			return nil
 		}
 		if failure == failureManualRefund {
 			inc(s.met.advance, "refund_manual_notice")
+			adv.RefundMode = modes[adv.Provider]
 		} else {
 			inc(s.met.advance, "refund_failed")
 			s.d.Log.Warn("shield: advance refund failed at payments; refund it by hand", "advance", adv.ID, "order", adv.OrderID, "code", failure)
@@ -1209,6 +1250,14 @@ func (s *service) runRefundCheck(ctx context.Context, j jobs.Job) error {
 		id := rf.ID
 		return s.publishRefundDueAfter(ctx, tx, tenantID, adv, false, failure, &id)
 	})
+}
+
+// owedBack reports an advance still holding money that must go back to the shopper: its order was cancelled
+// (RefundDueReason, set with or without a refund clock), it was paid late, twice or for the wrong amount (Unallocated),
+// or a refund clock runs (refund_due_at, Bangladesh). Such money is owed back in every country; only the deadline is
+// Bangladesh's (BUG-1016). Reinstating a late payment clears all three (applied to its order: no longer owed back).
+func owedBack(adv AdvancePayment) bool {
+	return adv.NetPaid() > 0 && (adv.RefundDueAt != nil || adv.RefundDueReason != nil || adv.Unallocated)
 }
 
 type refundOverdueEvent struct {

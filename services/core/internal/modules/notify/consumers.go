@@ -182,11 +182,28 @@ type advanceRefundPayload struct {
 	Provider     string     `json:"provider"`
 	// PaymentRefundID: the payments refund that failed or waits for the merchant (shield's refund check).
 	PaymentRefundID string `json:"payment_refund_id"`
+	// RefundMode: with refund_manual_required, the provider's refund mode (api | manual; since 2026-12-19, BUG-1002).
+	RefundMode string `json:"refund_mode"`
 }
 
 // refundManualRequired is shield's failure_code for a refund payments handed to the merchant (no refund API, or the
 // provider lost the refund's reference): made in the provider's merchant panel, then confirmed under Payments.
 const refundManualRequired = "refund_manual_required"
+
+// answerLost tells a refund handed to the merchant by a provider WITH a refund API (refund_mode api): payments asked
+// the provider and lost its answer (bKash) or the refund's reference (SSLCommerz), so the provider may have refunded
+// the shopper already, and an owner told to "refund it in the panel" could refund twice (BUG-1002). Only a provider
+// without a refund API (manual: Nagad) means the refund is still to make; an event without the mode (published before
+// 2026-12-19, or payments could not say) counts as lost unless its provider is Nagad, as the console reads it.
+func (p advanceRefundPayload) answerLost() bool {
+	switch p.RefundMode {
+	case "api":
+		return true
+	case "manual":
+		return false
+	}
+	return !strings.EqualFold(p.Provider, "nagad")
+}
 
 // providerLabel is how a payment provider is named to the merchant.
 func providerLabel(p string) string {
@@ -207,7 +224,8 @@ func providerLabel(p string) string {
 
 // onAdvanceRefund tells the owners when an advance must go back to a shopper by hand (refund_due without an automatic
 // refund: a late or duplicate payment, automatic refunds turned off, a refund refused for good — at once or after
-// payments retried it — or a refund to make in the provider's merchant panel) and, urgently, when its deadline passed
+// payments retried it — or a refund to make in the provider's merchant panel, or to look for there first when the
+// provider may have made it, BUG-1002) and, urgently, when its deadline passed
 // with the money still held (refund_overdue). One message per advance, deadline and outcome (per payments refund when
 // there is one), however often the event is delivered (BUG-0503; also absorbs BUG-0546's repeated refund_due).
 func (s *service) onAdvanceRefund(ctx context.Context, e events.Event) error {
@@ -239,6 +257,9 @@ func (s *service) onAdvanceRefund(ctx context.Context, e events.Event) error {
 		tpl, key = TplAdvanceRefundOverdue, "advance_refund_overdue:"+p.AdvanceFeeID+":"+deadline
 	case p.FailureCode == refundManualRequired:
 		data["manual"], data["failure"] = providerLabel(p.Provider), ""
+		if p.answerLost() {
+			data["lost"] = "1" // look in the panel before refunding (BUG-1002)
+		}
 		key += ":manual"
 	case p.FailureCode != "":
 		key += ":refused" // the owners may have heard of this refund before, not that Owletly could not make it

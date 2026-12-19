@@ -9,7 +9,8 @@ import { Button, Card, Checkbox, DateTime, EmptyState, IconButton, PageContainer
 import { productStyle } from '../../../shell/productStyle'
 import { ACTIVITY_TYPE, ActivityDialog } from '../components/ActivityDialog'
 import { CrmNav } from '../components/CrmNav'
-import { addDays, dhakaToday, formatPhone } from '../shared/format'
+import { addDays, formatPhone } from '../shared/format'
+import { useWorkspaceZone, zoneDay, zonePlace, zoneToday } from '../../../lib/zone'
 import { useParamState } from '../shared/hooks'
 import { useCursorList } from '../shared/paging'
 import { NO_PERMISSION, PERM, usePermissions, useUserName } from '../shared/permissions'
@@ -25,15 +26,13 @@ const SCOPES: { value: TaskScope | 'team'; label: string }[] = [
   { value: 'team', label: 'Team activity' },
 ]
 
-const DHAKA_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' })
-
-/** Overdue / Today / Tomorrow / This week / Later / No due date, by Asia/Dhaka calendar day. */
-function bucket(a: Activity): string {
+/** Overdue / Today / Tomorrow / This week / Later / No due date, by calendar day of tz, the workspace's zone (BUG-1043). */
+function bucket(a: Activity, tz: string): string {
   if (a.done) return 'Done'
   if (!a.due_at) return 'No due date'
   if (a.overdue) return 'Overdue'
-  const day = DHAKA_DAY.format(new Date(a.due_at))
-  const today = dhakaToday()
+  const day = zoneDay(a.due_at, tz)
+  const today = zoneToday(tz)
   if (day <= today) return 'Today'
   if (day === addDays(today, 1)) return 'Tomorrow'
   if (day <= addDays(today, 7)) return 'This week'
@@ -53,6 +52,7 @@ function ContactRef({ id }: { id: string }) {
 
 export function Component() {
   const perms = usePermissions()
+  const tz = useWorkspaceZone()
   const [scope, setScope] = useParamState('scope', 'today')
   const [team, setTeam] = useParamState('team', '1')
   const [type, setType] = useParamState('type')
@@ -69,14 +69,14 @@ export function Component() {
   const list = sc === 'team' ? acts : tasks
 
   const rows = list.rows ?? []
-  const groups = sc === 'team' ? [{ name: '', items: rows }] : BUCKET_ORDER.map((name) => ({ name, items: rows.filter((a) => bucket(a) === name) })).filter((g) => g.items.length)
+  const groups = sc === 'team' ? [{ name: '', items: rows }] : BUCKET_ORDER.map((name) => ({ name, items: rows.filter((a) => bucket(a, tz) === name) })).filter((g) => g.items.length)
 
   return (
     <div style={productStyle('keeper')}>
       <PageContainer>
         <PageHeader
           title="My tasks"
-          description="Follow-ups assigned to you, by due date in Dhaka time. Tick a task when it is done."
+          description={`Follow-ups assigned to you, by due date in ${zonePlace(tz)} time. Tick a task when it is done.`}
           actions={
             <Button variant="primary" icon={<Plus />} onClick={() => setCreating(true)} disabled={!canAct} title={canAct ? undefined : NO_PERMISSION}>
               New task

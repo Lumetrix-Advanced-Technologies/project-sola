@@ -65,7 +65,8 @@ var mcpTools = []*mcpTool{
 	{Name: "sales_summary", Title: "Sales summary",
 		Description: "Sales totals for a period: number of orders, GMV (gross merchandise value of confirmed, not cancelled orders), " +
 			"average order value, delivered / refused / returned / cancelled counts, delivery rate and a split by sales channel. " +
-			"period: today | last_7_days | last_30_days (Asia/Dhaka business days) or custom with from and to (YYYY-MM-DD, inclusive; " +
+			"period: today | last_7_days | last_30_days (the workspace's business days, in its timezone; figures in its currency, orders in " +
+			"other currencies listed apart in other_currencies) or custom with from and to (YYYY-MM-DD, inclusive; " +
 			"custom ranges add up at most 1000 orders and say so with truncated=true). Money in minor units (100 = 1.00).",
 		Idempotent: true, run: toolSalesSummary,
 		Input: obj([]any{"period"}, map[string]any{"period": map[string]any{"type": "string", "enum": []any{"today", "last_7_days", "last_30_days", "custom"}},
@@ -319,7 +320,8 @@ func toolSalesSummary(c *mcpCall, args map[string]any) (any, string, error) {
 			return nil, "", err
 		}
 		w, _ := st[a.Period].(map[string]any)
-		out := map[string]any{"period": a.Period, "currency": st["currency"], "business_date": st["business_date"], "open_by_status": st["open_by_status"]}
+		out := map[string]any{"period": a.Period, "currency": st["currency"], "timezone": st["timezone"], "business_date": st["business_date"],
+			"open_by_status": st["open_by_status"]}
 		for k, v := range w {
 			out[k] = v
 		}

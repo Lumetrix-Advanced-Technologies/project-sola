@@ -3,11 +3,14 @@ package closer_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
@@ -465,5 +468,112 @@ func TestKilledModuleStillPersistsWebhooks(t *testing.T) {
 	h.env.RunJobs(t)
 	if sent := h.hubSim(t, "messenger").Sent(); len(sent) != 1 || !strings.Contains(sent[0].Text, "৳1,850") {
 		t.Fatalf("after release: %+v", sent)
+	}
+}
+
+// TestInboxPhotoProxy (BUG-1044): a WhatsApp photo carries a media id and no URL, so the inbox showed only a "Photo"
+// chip. GET /v1/closer/messages/{id}/attachments/{n} serves it from the conversation's channel provider, in the
+// workspace only, as a sniffed raster image; it fetches a WhatsApp media id or a URL on Meta's media CDN and nothing
+// else, so a photo on any other host (a merchant's own) is never fetched by the server.
+func TestInboxPhotoProxy(t *testing.T) {
+	h := newHarness(t)
+	h.connect(t, "whatsapp", "WA-PNID-7")
+	h.connect(t, "messenger", "PAGE-7")
+	png := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), bytes.Repeat([]byte{7}, 64)...)
+	wa, fb := h.hubSim(t, channel.WhatsApp), h.hubSim(t, channel.Messenger)
+	wa.SetMedia("wa-media-1", channel.Media{Data: png, ContentType: "image/jpeg"}) // the provider's word is not trusted
+	wa.SetMedia("wa-voice-1", channel.Media{Data: png, ContentType: "audio/ogg"})
+	const cdn, own = "https://scontent.xx.fbcdn.net/v/t1.15752-9/photo.jpg", "https://shop.example/photos/hoodie.jpg"
+	fb.SetMedia(cdn, channel.Media{Data: png, ContentType: "image/png"})
+	fb.SetMedia(own, channel.Media{Data: png, ContentType: "image/png"}) // served by the simulator only if asked: it must not be
+
+	h.inbound(t, channel.Inbound{Channel: "whatsapp", AccountID: "WA-PNID-7", SenderID: "8801711500071", SenderName: "Rina",
+		Attachments: []channel.Attachment{{Type: "image", ID: "wa-media-1", MimeType: "image/jpeg"}}})
+	h.inbound(t, channel.Inbound{Channel: "whatsapp", AccountID: "WA-PNID-7", SenderID: "8801711500071", SenderName: "Rina",
+		Attachments: []channel.Attachment{{Type: "audio", ID: "wa-voice-1", MimeType: "audio/ogg", Voice: true}}})
+	h.inbound(t, channel.Inbound{Channel: "messenger", AccountID: "PAGE-7", SenderID: "PSID-71", SenderName: "Tania",
+		Attachments: []channel.Attachment{{Type: "image", URL: cdn}, {Type: "image", URL: own}, {Type: "image", URL: "https://scontent.xx.fbcdn.net/v/expired.jpg"}}})
+
+	viewer := h.env.Token(t, "viewer")
+	inbound := func(ch string) []closer.Message {
+		convs, _ := h.list(t, "?channel="+ch, viewer)
+		if len(convs) != 1 {
+			t.Fatalf("%s conversations: %+v", ch, convs)
+		}
+		var out []closer.Message
+		for _, m := range h.messages(t, convs[0].ID) {
+			if m.Direction == closer.DirIn && len(m.Attachments) > 0 {
+				out = append([]closer.Message{m}, out...) // oldest first
+			}
+		}
+		return out
+	}
+	waMsgs, fbMsgs := inbound("whatsapp"), inbound("messenger")
+	if len(waMsgs) != 2 || waMsgs[0].Attachments[0].ID != "wa-media-1" || waMsgs[0].Attachments[0].URL != "" || len(fbMsgs) != 1 || len(fbMsgs[0].Attachments) != 3 {
+		t.Fatalf("stored attachments: %+v %+v", waMsgs, fbMsgs)
+	}
+	get := func(id uuid.UUID, n, token string) *httptest.ResponseRecorder {
+		return h.env.Do(t, "GET", "/v1/closer/messages/"+id.String()+"/attachments/"+n, token, nil)
+	}
+
+	// the WhatsApp photo, by its media id: the bytes, typed from the bytes, private and never sniffed
+	rec := get(waMsgs[0].ID, "0", viewer)
+	if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), png) || rec.Header().Get("Content-Type") != "image/png" ||
+		rec.Header().Get("Cache-Control") != "private, max-age=300" || rec.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(rec.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("whatsapp photo: %d %v %q", rec.Code, rec.Header(), rec.Body.Bytes())
+	}
+	// a Messenger photo on Meta's CDN goes through as well
+	if rec := get(fbMsgs[0].ID, "0", viewer); rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), png) {
+		t.Fatalf("messenger cdn photo: %d %s", rec.Code, rec.Body)
+	}
+	// another host is never fetched (no SSRF): the inbox keeps its link
+	if rec := get(fbMsgs[0].ID, "1", viewer); rec.Code != 404 || testkit.ProblemCode(rec) != "media_unavailable" {
+		t.Fatalf("photo on another host: %d %s", rec.Code, rec.Body)
+	}
+	// bytes that are not a photo (the simulator's stand-in audio) are not served as one
+	if rec := get(fbMsgs[0].ID, "2", viewer); rec.Code != 404 || testkit.ProblemCode(rec) != "media_unavailable" {
+		t.Fatalf("not an image: %d %s", rec.Code, rec.Body)
+	}
+	// only photos: a voice note is not served
+	if rec := get(waMsgs[1].ID, "0", viewer); rec.Code != 404 || testkit.ProblemCode(rec) != "media_unavailable" {
+		t.Fatalf("voice note: %d %s", rec.Code, rec.Body)
+	}
+	// no such attachment, a bad index, no such message
+	for _, c := range []struct {
+		id uuid.UUID
+		n  string
+	}{{waMsgs[0].ID, "1"}, {waMsgs[0].ID, "-1"}, {waMsgs[0].ID, "x"}, {ids.New(), "0"}} {
+		if rec := get(c.id, c.n, viewer); rec.Code != 404 || testkit.ProblemCode(rec) != "not_found" {
+			t.Fatalf("attachment %s/%s: %d %s", c.id, c.n, rec.Code, rec.Body)
+		}
+	}
+	// another workspace sees nothing; no token, no photo
+	other := testkit.NewTenant(t, h.env.DB)
+	if rec := get(waMsgs[0].ID, "0", h.env.TokenFor(t, other, ids.New(), "owner")); rec.Code != 404 {
+		t.Fatalf("another workspace's photo: %d %s", rec.Code, rec.Body)
+	}
+	if rec := get(waMsgs[0].ID, "0", ""); rec.Code != 401 {
+		t.Fatalf("anonymous: %d", rec.Code)
+	}
+
+	// the provider: unreachable is 503 (try again), gone (an expired media id) is media_unavailable
+	wa.FailWith("fetch_media", ikit.Unavailable("whatsapp", errors.New("timeout")))
+	if rec := get(waMsgs[0].ID, "0", viewer); rec.Code != 503 || testkit.ProblemCode(rec) != "channel_unavailable" {
+		t.Fatalf("provider down: %d %s", rec.Code, rec.Body)
+	}
+	wa.FailWith("fetch_media", apperr.Unprocessable(channel.CodeRejected, "whatsapp: media not found"))
+	if rec := get(waMsgs[0].ID, "0", viewer); rec.Code != 404 || testkit.ProblemCode(rec) != "media_unavailable" {
+		t.Fatalf("expired media: %d %s", rec.Code, rec.Body)
+	}
+	wa.FailWith("fetch_media", nil)
+
+	// a photo the merchant sent from the shop's own host is not fetched either
+	conv, _ := h.list(t, "?channel=messenger", viewer)
+	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+conv[0].ID.String()+"/messages", h.env.Token(t, "sales"),
+		map[string]any{"text": "This one?", "attachments": []map[string]any{{"type": "image", "url": own}}})
+	testkit.Status(t, rec, 201)
+	if rec := get(testkit.JSON[closer.Message](t, rec).ID, "0", viewer); rec.Code != 404 || testkit.ProblemCode(rec) != "media_unavailable" {
+		t.Fatalf("merchant's own photo: %d %s", rec.Code, rec.Body)
 	}
 }

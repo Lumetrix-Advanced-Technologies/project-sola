@@ -148,6 +148,15 @@ func rolloverAllowance(capMonths int) string {
 	return fmt.Sprintf("%d months' allowance", capMonths)
 }
 
+// businessDaysText writes a refund window: "1 business day", "3 business days" (BUG-0983: the plural was fixed, so a
+// one-day window read "1 business days").
+func businessDaysText(n int) string {
+	if n == 1 {
+		return "1 business day"
+	}
+	return fmt.Sprintf("%d business days", n)
+}
+
 // tokensView builds GET /v1/billing/tokens.
 func (s *service) tokensView(ctx context.Context, tenantID uuid.UUID) (TokensView, error) {
 	op, err := s.tokenOpFor(ctx, tenantID)
@@ -182,7 +191,7 @@ func (s *service) tokensView(ctx context.Context, tenantID uuid.UUID) (TokensVie
 			rolloverAllowance(r.CapMonths)))
 	}
 	if n := pr.Refunds.UnusedPackRefundBusinessDays; n > 0 {
-		v.Notes = append(v.Notes, fmt.Sprintf("A token pack you have not used is refundable on request within %d business days of buying it.", n))
+		v.Notes = append(v.Notes, fmt.Sprintf("A token pack you have not used is refundable on request within %s of buying it.", businessDaysText(n)))
 	}
 	if tc := pr.tokenCatalog(sub.Currency, "", nil); tc != nil {
 		v.Packs = tc.Packs

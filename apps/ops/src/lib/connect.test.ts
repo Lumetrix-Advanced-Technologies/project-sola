@@ -7,7 +7,9 @@ import {
   filterConnections,
   gateCodes,
   healthRead,
+  healthReadFor,
   healthUnreadReason,
+  healthUnreadReasonFor,
   jobLabel,
   jobTrigger,
   lagLimitSeconds,
@@ -257,7 +259,7 @@ describe('Meta health', () => {
     expect(channelSummary(h.workspaces[1]!)).toBe('3 WhatsApp numbers')
     expect(channelSummary({ tenant_id: T1, messenger: 2, instagram: 0, whatsapp: 1, needs_attention: 0 })).toBe('2 Facebook Pages and WhatsApp number')
     expect(channelSummary({ tenant_id: T1, messenger: 0, instagram: 0, whatsapp: 0, needs_attention: 0 })).toBe('')
-    expect(parseChannelHealth({ details: { channels: { error: 'internal' } } })).toEqual({ workspaces: [], present: true, error: 'internal' })
+    expect(parseChannelHealth({ details: { channels: { error: 'internal' } } })).toEqual({ workspaces: [], truncated: false, present: true, error: 'internal' })
     expect(parseChannelHealth(null).present).toBe(false)
   })
 
@@ -271,7 +273,7 @@ describe('Meta health', () => {
     expect(healthUnreadReason(failed)).toBe('internal')
     // ops' health check timed out: every detail replaced by {error}
     const timedOut = { status: 'degraded', details: { error: 'health check timed out' } }
-    expect(parseChannelHealth(timedOut)).toEqual({ workspaces: [], present: false, error: 'health check timed out' })
+    expect(parseChannelHealth(timedOut)).toEqual({ workspaces: [], truncated: false, present: false, error: 'health check timed out' })
     expect(parseMetaHealth(timedOut)).toMatchObject({ present: false, error: 'health check timed out' })
     // an owletly-core older than closer migration 0011: meta_connect without channels
     const older = parseChannelHealth({ details: { meta_connect: { workspaces: [] } } })
@@ -282,6 +284,29 @@ describe('Meta health', () => {
     expect(meta).toMatchObject({ present: true, error: 'internal', workspaces: [] })
     expect(healthRead(meta)).toBe(false)
     expect(parseMetaHealth({ status: 'ok', details: { meta_connect: { workspaces: [] } } }).error).toBeNull()
+  })
+
+  // BUG-1028: closer caps both lists (meta_health 500 workspaces, channel_health 1,500 rows) and now says so; a workspace
+  // missing from a capped list is unread there, never "none connected"
+  it('reads a capped list as unread for a workspace it does not list', () => {
+    const capped = parseChannelHealth({ details: { channels: { workspaces: [{ tenant_id: T1, messenger: 1 }], truncated: true } } })
+    expect(capped.truncated).toBe(true)
+    expect(healthRead(capped)).toBe(true)
+    expect(healthReadFor(capped, T1)).toBe(true)
+    expect(healthReadFor(capped, T2)).toBe(false)
+    expect(healthUnreadReasonFor(capped, T2)).toBe('closer’s list is capped and stops before this workspace')
+    expect(healthUnreadReasonFor(capped, T1)).toBe('')
+    // a complete list speaks for every workspace, listed or not
+    const complete = parseChannelHealth({ details: { channels: { workspaces: [{ tenant_id: T1, messenger: 1 }], truncated: false } } })
+    expect(healthReadFor(complete, T2)).toBe(true)
+    // an unread list keeps its own reason
+    const failed = parseChannelHealth({ details: { channels: { error: 'internal' } } })
+    expect(healthReadFor(failed, T1)).toBe(false)
+    expect(healthUnreadReasonFor(failed, T1)).toBe('internal')
+    const meta = parseMetaHealth({ details: { meta_connect: { workspaces: [{ tenant_id: T1, assets: 1 }], truncated: true } } })
+    expect(meta.truncated).toBe(true)
+    expect(healthReadFor(meta, T2)).toBe(false)
+    expect(parseMetaHealth({ details: { meta_connect: { workspaces: [] } } }).truncated).toBe(false)
   })
 
   it('joins the one-click assets and the inbox channels per workspace', () => {

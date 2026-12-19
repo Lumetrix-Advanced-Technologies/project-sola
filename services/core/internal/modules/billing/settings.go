@@ -229,6 +229,10 @@ type BkashCredentials struct {
 	Username  string `json:"username"`
 	Password  string `json:"password"`
 	BaseURL   string `json:"base_url"`
+	// No api_version (BUG-0501 review): billing speaks bKash v1.2.0-beta only. Billing does not record which API each of
+	// its bKash payments was made on, so a switch would query, execute and refund earlier payments through the other
+	// API; and billing only sells, so v2's holds and void are of no use to it. Moving billing to v2 needs that record
+	// first (payments records it per attempt: provider_api).
 }
 
 // StripeSettings is the team's Stripe account (Flow A).

@@ -14,8 +14,8 @@ tags: [deployment, alpha, production, simulator, hosting, sovereignty, email, sm
 
 ## Context and Problem Statement
 
-On 2026-12-07 the founders answered the 101 questions in "owletly — decisions before the alpha" (decision log
-D-1019 to D-1119). Several answers change how owletly is deployed and operated, and they reach beyond the alpha:
+On 2026-12-07 the founders answered the 101 questions in "Owletly — decisions before the alpha" (decision log
+D-1019 to D-1119). Several answers change how Owletly is deployed and operated, and they reach beyond the alpha:
 
 * **A-01 option 2** (D-1019): the alpha runs on the *future production system* and switches to live later, instead of the
   recommended separate, simulator-only alpha deployment. D-026 still says live mode exists only in production; D-851
@@ -24,14 +24,14 @@ D-1019 to D-1119). Several answers change how owletly is deployed and operated, 
 * **NEW-14 / Q-3** (D-1022, D-1087): one rented VPS in Singapore runs everything behind Caddy; production stays
   self-managed ("self managed cloud and VPS later in Singapore"). **NEW-2** (D-1024): everything under owletly.com.
 * **Sovereignty**: **P2-12** (D-1088) self-managed email and SMS; **A-11** (D-1030) the offline version or the cheapest
-  API, and owletly's own self-served conversational model; **Q-8** (D-1042) sovereign AI voice calls; **NEW-19**
+  API, and Owletly's own self-served conversational model; **Q-8** (D-1042) sovereign AI voice calls; **NEW-19**
   (D-1105) platform data to train an in-house model; **A-22** (D-1025) a very lean budget.
 * **Entity**: **P1-16** (D-1035) Lumetrix owns the software and licenses it to patiHash; **NEW-1** (D-1036) Lumetrix
   holds every developer account; **B-01 / NEW-4** (D-1081, D-1038) the public name is "Owletly", a registered business
   name of Lumetrix, the issuer "Lumetrix · Owletly team", and patiHash is never public although it runs the Bangladesh
   operations.
 * **Product shape**: **B-10 / NEW-7 / P2-05 / P2-14** (D-1084, D-1104, D-1058, D-1059) every module is billed
-  separately through an Odoo-like configurator, tax-inclusive and premium, owlEDU optional; owletly must serve online
+  separately through an Odoo-like configurator, tax-inclusive and premium, owlEDU optional; Owletly must serve online
   businesses *and* physical stores with several branches and locations; **NEW-27** (D-1109) the full suite should run
   an entire business with the owner as the approving proxy.
 
@@ -40,7 +40,7 @@ runtime database role) is open and D-066 blocks any production-mode deploy while
 `OWLETLY_INTEGRATIONS_MODE=simulator` is already a supported combination (D-954; security.md §3 tests
 `TestDevExceptionsNeedDevOrTest`, `TestStagingRefusesTheSimulatorMetaSecret`); the integration mode is **one switch
 per server**, not per workspace (ADR-0012); the TEST tools answer 404 in live mode (D-851); the brain speaks only to
-Anthropic or to nothing (ai.md §7.1); owletly cannot send email or SMS.
+Anthropic or to nothing (ai.md §7.1); Owletly cannot send email or SMS.
 
 The question: **how do we run the alpha on the production system without letting simulator data, TEST tools or alpha
 secrets leak into the live system, and what does a self-managed, Lumetrix-owned stack look like for the alpha and for
@@ -50,7 +50,7 @@ launch?**
 
 * Respect the founders' answers (A-01, NEW-14, Q-3, P2-12, A-11, Q-8, B-01, NEW-4, P1-16, NEW-1, B-10, NEW-27).
 * Never mix simulated and real money, orders, ledger lines or network-ledger (shield) phone hashes in one database.
-* Keep D-587 (owletly never takes, holds or routes buyers' money), D-746 / D-058 (data rules for AI), ADR-0011 rule 4
+* Keep D-587 (Owletly never takes, holds or routes buyers' money), D-746 / D-058 (data rules for AI), ADR-0011 rule 4
   (the AI proposes, core disposes) and the integration-port design (ADR-0012).
 * A very lean budget (A-22: about US$50-150 a month for the alpha, estimate) and two key holders (A-16).
 * Platform terms and the law win over preference: platform API terms, Bangladesh's telecom licensing, Australian and
@@ -132,10 +132,10 @@ never on the production database host.
 
 ### 3. Sovereign stack: self-hosted first, a lawful route where self-hosting alone is not allowed or not deliverable
 
-| Capability | Self-hosted part (owletly runs it) | What must still come from outside, and why | Fallback |
+| Capability | Self-hosted part (Owletly runs it) | What must still come from outside, and why | Fallback |
 |---|---|---|---|
-| Email (P2-12, A-27) | Mail server on the VPS (for example Postfix with OpenDKIM, or an all-in-one server such as Stalwart), owletly's own DKIM keys, SPF, DMARC with reports to our own mailbox, reverse DNS; a `notify` port in core with an SMTP adapter and a simulator | Most VPS providers block outbound port 25 by default and unblock it only on request, and a new IP has no sending reputation (CF-09) | the same SMTP adapter pointed at a paid relay, switched by configuration only |
-| SMS (P2-12, A-27) | owletly's SMS service: templates, queue, rate limits, delivery receipts, opt-out, audit | Application-to-person SMS to Bangladeshi numbers must go through the mobile operators or a BTRC-licensed aggregator with a registered sender ID; SIM boxes or phone gateways are not an option (CF-10) | a second licensed aggregator behind the same port |
+| Email (P2-12, A-27) | Mail server on the VPS (for example Postfix with OpenDKIM, or an all-in-one server such as Stalwart), Owletly's own DKIM keys, SPF, DMARC with reports to our own mailbox, reverse DNS; a `notify` port in core with an SMTP adapter and a simulator | Most VPS providers block outbound port 25 by default and unblock it only on request, and a new IP has no sending reputation (CF-09) | the same SMTP adapter pointed at a paid relay, switched by configuration only |
+| SMS (P2-12, A-27) | Owletly's SMS service: templates, queue, rate limits, delivery receipts, opt-out, audit | Application-to-person SMS to Bangladeshi numbers must go through the mobile operators or a BTRC-licensed aggregator with a registered sender ID; SIM boxes or phone gateways are not an option (CF-10) | a second licensed aggregator behind the same port |
 | LLM (A-11, A-22) | A small open-weight model (quantized) served on the VPS by an OpenAI-compatible server (for example llama.cpp's server or vLLM), reached by a new brain provider | Quality and speed of a CPU-served small model are limited; a cheap API covers what it cannot | the cheapest API whose terms exclude training on our data, with a spend cap; then templates (as today) |
 | Own model (A-11, NEW-19) | Fine-tuning pipeline, evaluation, serving ([alpha-plan §8](../product/alpha-plan.md)) | Rented GPU hours for training; base weights under a licence that allows it; **training data only from synthetic and consented first-party sources** (CF-05, CF-06) | the API fallback |
 | Voice calls (Q-8) | Telephony switch (for example FreeSWITCH or Asterisk), self-hosted Bangla speech-to-text and text-to-speech, the existing disclosed scripts and quiet hours (shield) | A licensed telephony trunk (IPTSP) to reach Bangladeshi phones (CF-11) | the manual call queue in the console (as built) |
@@ -180,7 +180,7 @@ The suite may run the business for the owner (NEW-27), within these rules:
   commands the console and the API use (ADR-0011 rule 4 stays; security.md §8.1 L2).
 * Every action type has an owner policy: off, suggest, act after approval, or act and report, with limits (amounts,
   quantities, counts per day) and quiet hours. Approvals reach the owner in the console and on the owner's own phone.
-* Money never moves to or through owletly (D-587); owletly never pays suppliers (NEW-32); refunds and supplier orders
+* Money never moves to or through Owletly (D-587); Owletly never pays suppliers (NEW-32); refunds and supplier orders
   run on the merchant's own accounts and inside the owner's limits.
 * A per-workspace and global kill switch, a dry-run mode ("what I would have done") before any policy is switched on,
   and a full audit trail.
@@ -190,7 +190,7 @@ The suite may run the business for the owner (NEW-27), within these rules:
 * Good, because the alpha proves the real hosts, certificates, headers, backups, monitoring and deploy pipeline, so
   launch is a rehearsed procedure.
 * Good, because simulator data can never reach the live epoch (epoch marker, fresh data plane, new secrets).
-* Good, because self-hosting keeps the code, keys, templates and data paths owletly's own, and every outside piece sits
+* Good, because self-hosting keeps the code, keys, templates and data paths Owletly's own, and every outside piece sits
   behind a port with a fallback, so the founders can move providers without code changes.
 * Bad, because the alpha's workspaces and data do not carry into production; testers re-onboard after graduation.
 * Bad, because one VPS is a single point of failure, and self-hosted email, monitoring and models add operating work
@@ -245,3 +245,8 @@ The suite may run the business for the owner (NEW-27), within these rules:
   D-851, D-954; BUG-0015, BUG-0526, BUG-0571.
 * Revisit when: the founders answer CF-01 (the Bangladeshi entity), CF-05 (training data) or CF-13 (data protection
   and hosting); before the first live payment; or if a second region or a managed cloud is chosen.
+* Contract amendment (2026-12-19, BUG-1057 / BUG-1060): the email and SMS port of the table above was built as the
+  `notify` module (Owletly · Notifications, platform tier, registered 2026-12-07); the architecture contract now lists
+  it in the §1 product map, the §4 tier table ("18 since ADR-0026") and its three ports in §7 (`Notifier`,
+  `Invitations`, `FeedbackDesk`). `services/core/internal/modules/all/kb_contract_test.go` keeps both tables equal to
+  the manifests.

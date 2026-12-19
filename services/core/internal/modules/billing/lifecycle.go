@@ -104,7 +104,8 @@ type CheckoutResult struct {
 func (s *service) summary(cfg Settings, sub Subscription) contracts.SubscriptionSummary {
 	sum := contracts.SubscriptionSummary{Plan: sub.PlanCode, Status: sub.Status, Rail: sub.Rail, Collection: sub.Collection,
 		Currency: sub.Currency, Amount: sub.Amount(), Interval: sub.Interval, TrialEnd: sub.TrialEnd,
-		CancelAtPeriodEnd: sub.CancelAtPeriodEnd, PastDueSince: sub.PastDueSince, LegalIssuer: cfg.issuer(sub.Rail).Name}
+		CancelAtPeriodEnd: sub.CancelAtPeriodEnd, PastDueSince: sub.PastDueSince, LegalIssuer: cfg.issuer(sub.Rail).Name,
+		CheckoutPending: sub.checkoutPending()}
 	end := sub.CurrentPeriodEnd
 	sum.CurrentPeriodEnd = &end
 	return sum
@@ -179,7 +180,11 @@ func (s *service) viewOf(ctx context.Context, sub Subscription) (SubscriptionVie
 			usable = append(usable, p.Name)
 		}
 	}
-	if tp, err := s.getTaxProfile(ctx, sub.TenantID); err == nil {
+	var wallets []string // BUG-0993: the tax profile's withholding note names the same wallets as the collection notice
+	if isWalletRail(sub.Rail) {
+		wallets = usable
+	}
+	if tp, err := s.taxProfileView(ctx, sub.TenantID, wallets); err == nil {
 		v.TaxProfileMissing = tp.Missing
 		v.CollectionNotice = collectionNotice(cfg, sub, tp.WithholdingEntity && cfg.Tax.Rules[cfg.issuer(sub.Rail).Country].WithholdingAtSource, usable)
 	}

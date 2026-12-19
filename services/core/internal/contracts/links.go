@@ -112,6 +112,20 @@ type MerchantBrand interface {
 	PublicMerchant(ctx context.Context, tenantID uuid.UUID) (PublicMerchant, error)
 }
 
+// ShopSite is an optional extension of the Links port (checkout, BUG-0600), asserted at call time like MerchantBrand:
+// the shop's own content on its shopper pages, for the advance-fee page shield serves on checkout's links. A consumer
+// without it applies neither rule (fakes of Links need not implement it).
+type ShopSite interface {
+	// CardSiteReady reports whether the shop's pages carry everything SSLCommerz's website review lists (its details,
+	// registration number and published terms, refund, privacy and delivery policies): the Bangladesh card
+	// contingency's SSLCommerz card is offered only then. False when it cannot be read.
+	CardSiteReady(ctx context.Context, tenantID uuid.UUID) bool
+	// AdvanceConsent reports whether the payer of an order's advance fee must first agree to the shop's published
+	// terms, refund and privacy policies (required: the shop published any of them), and whether it did, to the
+	// versions published now (given: recorded through POST /public/v1/checkout/links/{token}/consent).
+	AdvanceConsent(ctx context.Context, tenantID, orderID uuid.UUID) (required, given bool, err error)
+}
+
 // FallbackMerchant is the seller header when checkout cannot say: the workspace's name and the "Powered by owletly"
 // footer shown, because only a paid plan's explicit choice may hide it (B-08), never a missing answer.
 func FallbackMerchant(name string) PublicMerchant {

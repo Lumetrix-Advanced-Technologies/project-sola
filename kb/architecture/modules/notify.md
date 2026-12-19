@@ -182,7 +182,8 @@ the data-loss rule; `TestBanglaTermsMatchInEitherUnicodeForm`).
 
 * `GET /public/v1/notify/unsubscribe?t=` — a confirmation page (link scanners follow GETs, so nothing changes);
   `POST` (the page's button or a mail client's one-click) turns that category off for that member. Tokens: HMAC of
-  (workspace, member, category, channel, expiry 180 days) with a key derived from `OWLETLY_LINK_SECRET`.
+  (workspace, member, category, channel, expiry 180 days) with a key derived from `OWLETLY_LINK_SECRET`; verified with
+  it, then each `OWLETLY_LINK_SECRET_PREVIOUS`, so a link mailed before a rotation keeps working (BUG-1001).
 * `POST /hooks/notify/sms/{twilio|android|simulator}` — delivery receipts and replies, signature verified first
   (Twilio `X-Twilio-Signature`; the Android gateway `X-Signature` = HMAC-SHA256(key, body + `X-Timestamp`), ±5 min;
   the simulator `X-Owletly-Signature`). 401 on a bad signature, 404 for an unconfigured route.
@@ -263,7 +264,7 @@ are the full reports (2026-12-11).
 | `billing.subscription.past_due` | `billing_past_due` | billing | email, SMS | subscription and day |
 | `billing.subscription.suspended` | `billing_suspended` | billing | email, SMS | event |
 | `billing.payment.failed` | `billing_payment_failed` | billing | email | event |
-| `shield.advance_fee.refund_due` not `automatic` (a late or duplicate payment, automatic refunds off) or with a `failure_code` (a refund refused for good: at once, or after payments retried it; `refund_manual_required`: to be made in the provider's merchant panel and confirmed under Payments) — BUG-0503 | `shield_advance_refund_due` (amount, order number, deadline in the workspace's time, reason, refusal — or, for a manual refund, the provider's panel; button to `/shield/orders/<id>`) | alerts | email, SMS | advance and deadline (a refusal, or a manual refund, is a new message — one per `payment_refund_id` when the event names one) |
+| `shield.advance_fee.refund_due` not `automatic` (a late or duplicate payment, automatic refunds off) or with a `failure_code` (a refund refused for good: at once, or after payments retried it; `refund_manual_required`: to be made in the provider's merchant panel and confirmed under Payments; with `refund_mode: api`, or no `refund_mode` and a provider other than Nagad, Owletly lost the provider's answer and the provider may have made it, so the copy says to look in the panel before refunding, BUG-1002) — BUG-0503 | `shield_advance_refund_due` (amount, order number, deadline in the workspace's time, reason, refusal — or, for a manual refund, the provider's panel, and for one whose answer was lost "check a refund", look first; button to `/shield/orders/<id>`) | alerts | email, SMS | advance and deadline (a refusal, or a manual refund, is a new message — one per `payment_refund_id` when the event names one) |
 | `shield.advance_fee.refund_overdue` | `shield_advance_refund_overdue` (urgent) | alerts | email, SMS | advance and deadline |
 | feedback triaged (sent since automatic triage) | `feedback_received` → the tester (acknowledgement) | feedback | email | report |
 | feedback triaged | `feedback_forward` → `feedback.forward_to` (+ chat), with how it was sorted | team | email | report |
@@ -335,16 +336,17 @@ mail server and a licensed SMS route are reported.
 * **console**: the "Send feedback" button, the notification settings page and the phone verification form are the
   frontend's (SDK ready); the unsubscribe page's "done" text points to them.
 * Only workspace **owners** receive alerts (no port for members by id or role).
-* Event catalog (`kb/architecture/event-catalog.md`) and the contract's module table need the notify rows (owners of
-  those files).
+* ~~Event catalog (`kb/architecture/event-catalog.md`) and the contract's module table need the notify rows~~ Done
+  2026-12-19: the catalog's §3.18 and its consumers (BUG-1061), the contract's §1 map, tier table and §7 ports
+  (BUG-1057, BUG-1060), both checked against the manifests by `services/core/internal/modules/all`.
 * MTA-STS needs `mta-sts.<domain>` served by Caddy (`deploy/mail/mta-sts.caddy`, infra's Caddyfile).
 * **Automatic triage follow-ups** (2026-12-11): core needs `OWLETLY_ALERT_TELEGRAM_BOT_TOKEN` and `_CHAT_ID` in its
   environment (deploy/prod/compose.yml, the core block) for escalations to reach the on-call Telegram group; until then
   they go by email and the feedback chat. The teams set `feedback.teams.<team>.{queue_to, oncall_to}` and
   `feedback.oncall_phones` in ops → Settings → notify once they name them (D-1127). The feedback dialog in `packages/ui`
   still says "someone reads every report each day"; it should say Owletly sorts it at once (the console shows the
-  acknowledgement as a notice and in "Your reports"). The event catalog needs `notify.feedback.triaged` and
-  `notify.feedback.escalated`. Rules are keyword lists: tune them (and the similarity thresholds, settings) on the
+  acknowledgement as a notice and in "Your reports"). The event catalog lists `notify.feedback.triaged` and
+  `notify.feedback.escalated` since 2026-12-19 (`implemented†`: no test asserts the feedback events yet). Rules are keyword lists: tune them (and the similarity thresholds, settings) on the
   alpha's real reports; a local model can replace the kind and area guess later behind the same `classify` without
   changing the job.
 * Stalwart may replace docker-mailserver for production (JMAP, lower ops) once its scripted set-up is verified.

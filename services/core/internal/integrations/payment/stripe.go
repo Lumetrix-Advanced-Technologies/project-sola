@@ -53,7 +53,7 @@ const (
 )
 
 func stripeCapabilities() Capabilities {
-	return Capabilities{AuthCapture: true, Void: true, Recurring: true, ThreeDS: true, RefundPartial: true,
+	return Capabilities{AuthCapture: true, Void: true, Recurring: true, ThreeDS: true, RefundPartial: true, RefundIdempotent: true,
 		Settlements: true, SignedWebhooks: true, Connect: true, HostedCheckout: true, Methods: []string{"card"}}
 }
 
@@ -177,7 +177,10 @@ func (s *stripeProvider) mapError(status int, raw []byte) error {
 	case status == http.StatusTooManyRequests || status >= 500 || status == http.StatusConflict:
 		return ikit.Unavailable("stripe", fmt.Errorf("HTTP %d %s", status, e.Code))
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
-		return ikit.NotConfigured("payment.stripe", fmt.Sprintf("credentials rejected (HTTP %d)", status))
+		// the status and Stripe's code (meta) tell a rejected key (401) from a key without access to one object (403,
+		// account_invalid: a connected account it cannot see, e.g. one created in Stripe's other mode; BUG-1005)
+		nc, _ := apperr.As(ikit.NotConfigured("payment.stripe", fmt.Sprintf("credentials rejected (HTTP %d)", status)))
+		return withMeta(nc.WithMeta("http_status", status))
 	case e.Type == "idempotency_error":
 		return withMeta(ErrIdempotencyConflict.WithMessage("%s", msg))
 	case status == http.StatusNotFound || e.Code == "resource_missing":
@@ -439,6 +442,7 @@ func (s *stripeProvider) fromSession(cs *stSession) Attempt {
 				a.Status = StatusCaptured
 				a.AmountCaptured = a.Amount
 			}
+			a.NothingCharged = cs.PaymentStatus == "no_payment_required" // nothing was taken (BUG-1006)
 		default:
 			a.Status = StatusRequiresAction
 		}
@@ -573,6 +577,9 @@ func (s *stripeProvider) Capture(ctx context.Context, req CaptureRequest) (Attem
 	case StatusCaptured, StatusPartiallyRefunded, StatusRefunded, StatusDisputed:
 		return a, nil
 	case StatusAuthorised:
+		if req.ConfirmOnly { // Stripe has no confirm step: a hold is only ever captured on purpose (BUG-0501)
+			return a, nil
+		}
 	default:
 		return Attempt{}, ErrInvalidState.WithMessage("payment %s is %s; only authorised payments can be captured", req.ID, a.Status)
 	}

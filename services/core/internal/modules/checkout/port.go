@@ -17,6 +17,7 @@ type linksPort struct{ s *service }
 var (
 	_ contracts.Links         = linksPort{}
 	_ contracts.MerchantBrand = linksPort{}
+	_ contracts.ShopSite      = linksPort{}
 )
 
 // IssueOrderLink creates (or, for one-link-per-subject purposes, re-uses) a link and returns its public
@@ -50,6 +51,18 @@ func (p linksPort) PublicMerchant(ctx context.Context, tenantID uuid.UUID) (cont
 		return contracts.PublicMerchant{}, err
 	}
 	return p.s.merchant(ctx, tenantID, cfg), nil
+}
+
+// CardSiteReady (contracts.ShopSite, BUG-0600): the shop's pages carry everything SSLCommerz's website review lists,
+// the rule checkout's own pay-first applies to its card; shield's advance-fee page applies it too. Read-only.
+func (p linksPort) CardSiteReady(ctx context.Context, tenantID uuid.UUID) bool {
+	return p.s.cardSiteReady(ctx, tenantID)
+}
+
+// AdvanceConsent (contracts.ShopSite, BUG-0600): shield's pay refuses an advance whose payer has not agreed to the
+// policies the shop publishes now. Read-only, so it answers while checkout is killed.
+func (p linksPort) AdvanceConsent(ctx context.Context, tenantID, orderID uuid.UUID) (bool, bool, error) {
+	return p.s.advanceConsent(ctx, tenantID, orderID)
 }
 
 // RevokeLink invalidates one link (idempotent: unknown or already revoked links are a no-op).

@@ -341,7 +341,7 @@ var settingsSchema = map[string]any{
 		"advance_refund_force_majeure_hours": intP(1, 240, "Hours within which the advance is refunded when the order is cancelled for force majeure or out of stock. Bangladesh: at most 72 (DCOG ৩.৪.৪)."),
 		"advance_refund_window_days":         intP(1, 365, "bKash refunds a payment only within this many days of it (bKash refund documentation: 60). Older advances are refunded outside Owletly (runbook)."),
 		"advance_fee_goods_ready_to_ship": map[string]any{"type": "boolean",
-			"description": "The goods you sell are in Bangladesh and ready to hand to a courier within 48 hours. Off: advances are capped at advance_fee_cap_percent_not_ready % of the goods value (DCOG ৩.২.১০). An order with a pre-order line is always capped."},
+			"description": "The goods you sell are in Bangladesh and ready to hand to a courier within 48 hours. Off: advances are capped at advance_fee_cap_percent_not_ready % of the goods value (DCOG ৩.২.১০) and checkout no longer offers paying in full online first. An order with a pre-order line is always capped and never paid first."},
 		"advance_fee_cap_percent_not_ready": intP(0, 100, "Maximum advance, in % of the goods value, for goods not ready to ship (advance_fee_goods_ready_to_ship off, or a pre-order line). Bangladesh: at most 10 (DCOG ৩.২.১০)."),
 		"merchant_identity_type": map[string]any{"type": "string", "enum": []any{"", "trade_licence", "tin", "bin", "vat_enlistment", "ubid", "dbid", "pra"},
 			"description": "Kind of the business identity number shown to shoppers on the advance-fee page (Bangladesh: DCOG ৩.১.১২ requires one)."},
@@ -385,7 +385,7 @@ var settingsSchema = map[string]any{
 		"courier_return_status": map[string]any{"type": "string", "enum": []any{"refused", "returned"},
 			"description": "Order status for a courier return without a reason (refused at the door is the usual COD case)."},
 
-		"savings_return_cost_minor": intP(0, 10_000_000, "Average cost of one refused parcel (two-way delivery + handling) for the savings estimate (paisa)."),
+		"savings_return_cost_minor": intP(0, 10_000_000, "Average cost of one refused parcel (two-way delivery + handling) for the savings estimate, in minor units of the workspace currency (paisa for BDT, cents for AUD)."),
 
 		"webhook_base_url": map[string]any{"type": "string", "pattern": "^https?://", "maxLength": 300,
 			"description": "Public base URL of owletly-core for provider callbacks (/hooks/shield/...)."},

@@ -16,6 +16,7 @@ import {
 } from '@owletly/sdk/modules/billing'
 import { currencySymbol, formatMoney, type Tone } from '@owletly/ui'
 import type { CsvRow } from '../../books/lib/csv'
+import { PROBLEM_TEXT } from '../../payments/lib/problem'
 import { humanize } from './labels'
 
 /**
@@ -295,6 +296,15 @@ export function businessDaysText(pack: string | undefined): string {
 export function packRefundText(days: number | undefined, pack: string | undefined): string {
   if (!days || days <= 0) return 'Unused tokens are not refunded except where the law requires.'
   return `A pack you have not used at all is refunded in full if you ask within ${days} business ${days === 1 ? 'day' : 'days'} of buying it (${businessDaysText(pack)}, not counting public holidays; the day you buy it does not count).`
+}
+
+/**
+ * Why a pack refund was refused after its window (`refund_window_passed`), with the catalogue's window like the rule
+ * above (BUG-1055: the refusal said "The 3 business days" whatever the catalogue set); without a window, no number.
+ */
+export function packRefundWindowPassedText(days: number | undefined): string {
+  if (!days || days <= 0) return PROBLEM_TEXT.refund_window_passed!
+  return days === 1 ? 'The 1 business day to ask for a refund of this pack has passed.' : `The ${days} business days to ask for a refund of this pack have passed.`
 }
 
 /**

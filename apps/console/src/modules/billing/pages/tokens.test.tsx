@@ -324,6 +324,47 @@ describe('Action tokens page', () => {
     expect(await within(dialog).findByText('The 3 business days to ask for a refund of this pack have passed.')).toBeInTheDocument()
   })
 
+  // BUG-1055: the refusal said "The 3 business days" whatever the catalogue's window; the page says the catalogue's
+  it.each([
+    [5, 'The 5 business days to ask for a refund of this pack have passed.'],
+    [1, 'The 1 business day to ask for a refund of this pack has passed.'],
+  ])('a refusal after a %i-business-day window names that window', async (days, text) => {
+    const user = userEvent.setup()
+    const pack = { id: 'p9', source: 'pack', pack: 'pack_1k', tokens_granted: 1000, tokens_left: 1000, value_minor: 9524, value_left_minor: 9524, expires_at: '2027-12-10T04:00:00Z', refundable_until: new Date(Date.now() + 86400_000).toISOString(), state: 'open', created_at: '' } as const
+    const a = api(OWNER, view({ buckets: [pack], pack_refund_business_days: days }), [
+      ({ method, path }) =>
+        method === 'POST' && path === '/v1/billing/tokens/buckets/p9/refund'
+          ? { status: 422, body: { type: 'about:blank', title: 'Unprocessable', status: 422, code: 'refund_window_passed', deadline: '2026-12-15T18:00:00Z' } }
+          : undefined,
+    ])
+    renderAt(<Tokens />, { path: '/billing/tokens', client: a.client, roles: OWNER.roles })
+    const sources = await screen.findByRole('list', { name: 'Token sources' })
+    await user.click(within(sources).getByRole('button', { name: /Ask for a refund/ }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Refund the pack' }))
+    expect(await within(dialog).findByText(text)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/The 3 business days/)).toBeNull()
+  })
+
+  // BUG-1055: the refusal carries the window it applied (business_days, since 2026-12-19): it wins over a view loaded
+  // before the catalogue changed
+  it('a refusal names the window the server applied, over the view’s', async () => {
+    const user = userEvent.setup()
+    const pack = { id: 'p9', source: 'pack', pack: 'pack_1k', tokens_granted: 1000, tokens_left: 1000, value_minor: 9524, value_left_minor: 9524, expires_at: '2027-12-10T04:00:00Z', refundable_until: new Date(Date.now() + 86400_000).toISOString(), state: 'open', created_at: '' } as const
+    const a = api(OWNER, view({ buckets: [pack], pack_refund_business_days: 3 }), [
+      ({ method, path }) =>
+        method === 'POST' && path === '/v1/billing/tokens/buckets/p9/refund'
+          ? { status: 422, body: { type: 'about:blank', title: 'Unprocessable', status: 422, code: 'refund_window_passed', deadline: '2026-12-15T18:00:00Z', business_days: 5 } }
+          : undefined,
+    ])
+    renderAt(<Tokens />, { path: '/billing/tokens', client: a.client, roles: OWNER.roles })
+    const sources = await screen.findByRole('list', { name: 'Token sources' })
+    await user.click(within(sources).getByRole('button', { name: /Ask for a refund/ }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Refund the pack' }))
+    expect(await within(dialog).findByText('The 5 business days to ask for a refund of this pack have passed.')).toBeInTheDocument()
+  })
+
   it('an accountant sees the refund window but cannot ask', async () => {
     const pack = { id: 'p9', source: 'pack', pack: 'pack_1k', tokens_granted: 1000, tokens_left: 1000, value_minor: 9524, value_left_minor: 9524, expires_at: '2027-12-10T04:00:00Z', refundable_until: new Date(Date.now() + 86400_000).toISOString(), state: 'open', created_at: '' } as const
     const a = api(ACCOUNTANT, view({ buckets: [pack] }))

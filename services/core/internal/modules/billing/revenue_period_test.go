@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -189,4 +190,102 @@ func mustTaxQuery(t *testing.T, q contracts.TaxSummaryQuery) contracts.TaxSummar
 		t.Fatal(err)
 	}
 	return q
+}
+
+// BUG-0990: the tax summary follows the revenue report's void rule (P2-08, D-1442). A BD invoice issued in November and
+// voided in December stays in November's invoice basis (a filed Mushak-9.1 support sheet never changes after filing) and
+// is reversed in December as a decreasing adjustment. Voided in its own month it counts nowhere; a sub-month period that
+// ends before the void counts it. Before, a later void took it out of November and December showed nothing.
+func TestTaxSummaryVoidsReverseInTheMonthVoided(t *testing.T) {
+	cfg := revCfg(t)
+	dhaka := mustLoc(t, "Asia/Dhaka")
+	at := func(mo time.Month, d int) time.Time { return time.Date(2026, mo, d, 12, 0, 0, 0, dhaka) }
+	inv := func(plan string, issued time.Time, voided *time.Time) revInvoice {
+		i := revInvoice{Rail: "bkash", Account: "bkash", Currency: "BDT", Plan: plan, Status: InvoiceOpen, Issued: issued,
+			Amount: 149_000, Net: 129_565, Tax: 19_435, TaxStatus: TaxComputed, Regime: "BD_VAT", Country: "BD", Code: "VAT15", RateBps: 1500}
+		if voided != nil {
+			i.Status, i.Voided = InvoiceVoid, voided
+		}
+		return i
+	}
+	decVoid, novVoid := at(12, 3), at(11, 28)
+	f := revFacts{Invoices: []revInvoice{
+		inv("voided-later", at(11, 20), &decVoid), // issued in November, voided in December
+		inv("voided-same", at(11, 21), &novVoid),  // voided in its own month
+		inv("kept", at(11, 22), nil),
+	}}
+	summary := func(from, to string) contracts.TaxSummary {
+		t.Helper()
+		return buildTaxSummary(mustTaxQuery(t, contracts.TaxSummaryQuery{FromDate: from, ToDate: to}), cfg, f, at(12, 31))
+	}
+	one := func(sum contracts.TaxSummary, period string) contracts.TaxSummaryRow {
+		t.Helper()
+		var got []contracts.TaxSummaryRow
+		for _, r := range sum.Rows {
+			if r.Period == period {
+				got = append(got, r)
+			}
+		}
+		if len(got) != 1 || len(sum.Rows) != 1 {
+			t.Fatalf("want one %s row: %+v", period, sum.Rows)
+		}
+		return got[0]
+	}
+	hasVoidNote := func(sum contracts.TaxSummary) bool {
+		for _, n := range sum.Notes {
+			if strings.Contains(n, "reversed in the month of the void") {
+				return true
+			}
+		}
+		return false
+	}
+
+	// November, run after the December void: the invoice voided later still counts; the one voided in November does not
+	nov := one(summary("2026-11-01", "2026-12-01"), "2026-11")
+	if nov.Invoices != 2 || nov.TaxableMinor != 2*129_565 || nov.TaxMinor != 2*19_435 || nov.Voids != 0 || nov.VoidedTaxMinor != 0 ||
+		nov.NetTaxMinor != 2*19_435 {
+		t.Fatalf("November after the December void: %+v", nov)
+	}
+	if !hasVoidNote(summary("2026-11-01", "2026-12-01")) {
+		t.Fatal("November counts a voided invoice without saying why")
+	}
+	// December: the void is a decreasing adjustment, nothing issued
+	sumDec := summary("2026-12-01", "2027-01-01")
+	dec := one(sumDec, "2026-12")
+	if dec.Invoices != 0 || dec.TaxMinor != 0 || dec.Voids != 1 || dec.VoidedTaxableMinor != 129_565 || dec.VoidedTaxMinor != 19_435 ||
+		dec.NetTaxMinor != -19_435 || !hasVoidNote(sumDec) {
+		t.Fatalf("December does not reverse the void: %+v %v", dec, sumDec.Notes)
+	}
+	// November + December net to what was never voided (the kept invoice)
+	if nov.NetTaxMinor+dec.NetTaxMinor != 19_435 {
+		t.Fatalf("the two months net %d", nov.NetTaxMinor+dec.NetTaxMinor)
+	}
+	// a sub-month period that ends before the in-month void counts it (reported as at its own end, D-1442) …
+	early := one(summary("2026-11-01", "2026-11-25"), "2026-11")
+	if early.Invoices != 3 || early.TaxMinor != 3*19_435 || early.Voids != 0 {
+		t.Fatalf("1-25 November: %+v", early)
+	}
+	// … and the rest of the month reverses it
+	rest := one(summary("2026-11-25", "2026-12-01"), "2026-11")
+	if rest.Invoices != 0 || rest.Voids != 1 || rest.VoidedTaxMinor != 19_435 || rest.NetTaxMinor != -19_435 {
+		t.Fatalf("25 November - 1 December: %+v", rest)
+	}
+	// the revenue report agrees month by month
+	for _, m := range [][2]string{{"2026-11-01", "2026-12-01"}, {"2026-12-01", "2027-01-01"}} {
+		q, err := normaliseRevenueQuery(contracts.RevenueQuery{FromDate: m[0], ToDate: m[1]}, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fig := holderRow(buildRevenue(q, cfg, f, q.To), contracts.HolderPatiHash, "BDT").RevenueFigures
+		sum := summary(m[0], m[1]).Rows[0]
+		if fig.InvoicedTaxMinor != sum.TaxMinor || fig.VoidedTaxMinor != sum.VoidedTaxMinor || fig.Voids != sum.Voids {
+			t.Fatalf("%s: revenue %+v, tax summary %+v", m[0], fig, sum)
+		}
+	}
+	// none of it is a void without a date (legacy rows): such an invoice counts nowhere, as before
+	f.Invoices = []revInvoice{{Rail: "bkash", Account: "bkash", Currency: "BDT", Status: InvoiceVoid, Issued: at(11, 20), Net: 1, Tax: 1,
+		TaxStatus: TaxComputed, Regime: "BD_VAT", Country: "BD", Code: "VAT15", RateBps: 1500}}
+	if sum := summary("2026-11-01", "2026-12-01"); len(sum.Rows) != 0 {
+		t.Fatalf("an undated void counted: %+v", sum.Rows)
+	}
 }

@@ -196,6 +196,68 @@ func TestAdvanceRefundDueManualCopy(t *testing.T) {
 	}
 }
 
+// BUG-1002: a refund handed to the merchant after Owletly asked a provider with a refund API (bKash) and lost the
+// answer may already be made. Its copy says so and to look in the panel before refunding, in every language, on the
+// subject and on SMS — never "Refund the full amount in your bKash merchant panel" outright, which refunds twice.
+func TestAdvanceRefundDueAnswerLostCopy(t *testing.T) {
+	tp := templates[TplAdvanceRefundDue]
+	want := map[string][]string{
+		"en": {"may already have refunded the customer", "Look for the refund in your bKash merchant panel before you refund anything",
+			"If it is there, confirm it under Payments", "If it is not, refund the full amount there by 5 Dec 2026, 16:00"},
+		"bn": {"হয়তো গ্রাহককে টাকা ফেরত দিয়ে ফেলেছে", "কিছু ফেরত দেওয়ার আগে আপনার bKash মার্চেন্ট প্যানেলে ফেরতটি খুঁজে দেখুন",
+			"সেখানে থাকলে Payments-এর Refunds-এ", "না থাকলে সেখান থেকে পুরো টাকা ফেরত দিন, 5 Dec 2026, 16:00-এর মধ্যে"},
+	}
+	sms := map[string]string{"en": "Check your bKash panel before refunding", "bn": "ফেরত দেওয়ার আগে আপনার bKash প্যানেল দেখুন"}
+	subject := map[string]string{"en": "Check a refund of BDT 1,500.00", "bn": "ফেরত হয়েছে কি না দেখুন"}
+	for _, loc := range []string{"en", "bn"} {
+		in := renderInput{Locale: loc, Workspace: "Dhaka Threads", UnsubscribeURL: "https://api.owletly.com/public/v1/notify/unsubscribe?t=x"}
+		d := sampleData()
+		d["manual"], d["lost"] = "bKash", "1"
+		lost, err := tp.render(d, in, false)
+		if err != nil {
+			t.Fatalf("%s: %v", loc, err)
+		}
+		for _, w := range want[loc] {
+			if !strings.Contains(lost.Text, w) {
+				t.Errorf("%s: body lacks %q: %q", loc, w, lost.Text)
+			}
+		}
+		if !strings.Contains(lost.SMS, sms[loc]) || !strings.Contains(lost.Subject, subject[loc]) {
+			t.Errorf("%s: SMS %q / subject %q", loc, lost.SMS, lost.Subject)
+		}
+		nagad := map[string]string{"en": "Refund the full amount in your bKash merchant panel", "bn": "আপনার bKash মার্চেন্ট প্যানেল থেকে পুরো টাকা ফেরত দিন"}
+		if strings.Contains(lost.Text, nagad[loc]) || strings.Contains(lost.Text, "Refund to the customer") || strings.Contains(lost.Text+lost.SMS, "<no value>") {
+			t.Errorf("%s: an answer-lost refund told to refund outright: %q", loc, lost.Text)
+		}
+		// a provider without a refund API (Nagad) keeps "refund it in the panel"
+		delete(d, "lost")
+		d["manual"] = "Nagad"
+		manual, err := tp.render(d, in, false)
+		if err != nil {
+			t.Fatalf("%s: %v", loc, err)
+		}
+		if strings.Contains(manual.Text, want[loc][0]) || strings.Contains(manual.Subject, subject[loc]) || strings.Contains(manual.SMS, sms[loc]) {
+			t.Errorf("%s: a Nagad refund read as answer-lost: %q", loc, manual.Text)
+		}
+	}
+}
+
+// BUG-1002: shield's refund_due names the provider's refund mode; an event without it (before 2026-12-19) is read as
+// answer-lost unless its provider has no refund API (Nagad).
+func TestAdvanceRefundAnswerLost(t *testing.T) {
+	for _, c := range []struct {
+		mode, provider string
+		want           bool
+	}{
+		{"api", "bkash", true}, {"api", "sslcommerz", true}, {"manual", "nagad", false}, {"manual", "bkash", false},
+		{"", "bkash", true}, {"", "sslcommerz", true}, {"", "Nagad", false}, {"", "", true},
+	} {
+		if got := (advanceRefundPayload{RefundMode: c.mode, Provider: c.provider}).answerLost(); got != c.want {
+			t.Errorf("mode %q provider %q: lost %v, want %v", c.mode, c.provider, got, c.want)
+		}
+	}
+}
+
 func contains(xs []string, v string) bool {
 	for _, x := range xs {
 		if x == v {
@@ -275,7 +337,7 @@ func TestUnsubscribeTokens(t *testing.T) {
 	}
 	// another server's secret
 	c2 := testService(t, clk)
-	c2.linkKey = []byte("other")
+	c2.linkKeys = [][]byte{[]byte("other")}
 	if _, err := c2.parseUnsubscribe(tok); err == nil {
 		t.Fatal("token of another key accepted")
 	}
@@ -288,6 +350,42 @@ func TestUnsubscribeTokens(t *testing.T) {
 	clk.Set(time.Date(2026, 12, 7, 4, 0, 0, 0, time.UTC))
 	if _, err := s.parseUnsubscribe(strings.SplitN(l2, "?t=", 2)[1]); err == nil {
 		t.Fatal("account category accepted")
+	}
+}
+
+// BUG-1001: an unsubscribe link mailed before OWLETLY_LINK_SECRET was rotated keeps working while the old secret is
+// listed in OWLETLY_LINK_SECRET_PREVIOUS; new links are signed with the new secret, and a link of a secret that is
+// no longer listed is refused like a forged one.
+func TestUnsubscribeLinkSurvivesRotation(t *testing.T) {
+	clk := clock.NewFixed(time.Date(2026, 12, 7, 4, 0, 0, 0, time.UTC))
+	withSecrets := func(current string, previous ...string) *service {
+		c := config.Default()
+		c.Env, c.PublicAPIURL = config.EnvTest, "https://api.owletly.test"
+		c.LinkSecret, c.LinkSecretPrevious = current, previous
+		return newService(&module.Deps{Config: c, Clock: clk, Metrics: telemetry.New()}, &transports{})
+	}
+	const a, b = "old-link-secret-before-the-rotation-0000", "new-link-secret-after-the-rotation-00000"
+	tid, uid := uuid.New(), uuid.New()
+	tokenOf := func(s *service) string {
+		return strings.SplitN(s.unsubscribeURL(tid, uid, CatAlerts, ChannelEmail), "?t=", 2)[1]
+	}
+	old := tokenOf(withSecrets(a))
+	rotated := withSecrets(b, a, b, "") // the current secret and empty entries are not keys twice
+	if len(rotated.linkKeys) != 2 {
+		t.Fatalf("keys = %d, want 2", len(rotated.linkKeys))
+	}
+	if u, err := rotated.parseUnsubscribe(old); err != nil || u.TenantID != tid || u.UserID != uid {
+		t.Fatalf("an old link after the rotation: %+v %v", u, err)
+	}
+	cur := tokenOf(rotated)
+	if _, err := withSecrets(b).parseUnsubscribe(cur); err != nil {
+		t.Fatalf("new links must be signed with the new secret: %v", err)
+	}
+	if _, err := withSecrets(a).parseUnsubscribe(cur); err == nil {
+		t.Fatal("a new link verified with the old secret alone")
+	}
+	if _, err := withSecrets(b).parseUnsubscribe(old); err == nil {
+		t.Fatal("the old secret dropped: its link must be refused")
 	}
 }
 

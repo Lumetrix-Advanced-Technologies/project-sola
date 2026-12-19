@@ -50,7 +50,11 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		if err := call.DecodeInput(&in); err != nil {
 			return nil, apperr.Invalid("invalid input: " + err.Error())
 		}
-		r, err := ParseRange(in.From, in.To, m.d.Clock.Now())
+		loc, err := m.svc.dayZone(ctx, tid)
+		if err != nil {
+			return nil, err
+		}
+		r, err := ParseRange(in.From, in.To, m.d.Clock.Now(), loc)
 		if err != nil {
 			return nil, err
 		}
@@ -63,7 +67,11 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		if err := call.DecodeInput(&in); err != nil {
 			return nil, apperr.Invalid("invalid input: " + err.Error())
 		}
-		r, err := ParseRange(in.From, in.To, m.d.Clock.Now())
+		loc, err := m.svc.dayZone(ctx, tid)
+		if err != nil {
+			return nil, err
+		}
+		r, err := ParseRange(in.From, in.To, m.d.Clock.Now(), loc)
 		if err != nil {
 			return nil, err
 		}
@@ -102,6 +110,30 @@ func (s *service) rebuildEconomics(ctx context.Context, tenantID uuid.UUID, r Da
 		return RebuildResult{}, err
 	}
 	res := RebuildResult{From: r.FromDate(), To: r.ToDate()}
+	if res.Orders, err = s.rebuildOrders(ctx, tenantID, cfg, r.FromDate(), r.ToDate()); err != nil {
+		return res, err
+	}
+	// ad spend may have changed since the allocations were made: re-split every group of the range too
+	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if err := s.resplitGroups(ctx, tx, tenantID, r.FromDate(), r.ToDate()); err != nil {
+			return err
+		}
+		return s.markDirty(ctx, tx, tenantID, r.Dates())
+	}); err != nil {
+		return res, err
+	}
+	if _, err := s.flushKPIs(ctx, tenantID); err != nil {
+		return res, err
+	}
+	res.KPIDays = r.Days()
+	res.DurationMS = time.Since(start).Milliseconds()
+	return res, nil
+}
+
+// rebuildOrders re-derives every order created on a day in [from, to] (YYYY-MM-DD) through mutateOrder, one order
+// per transaction, and returns how many it re-derived.
+func (s *service) rebuildOrders(ctx context.Context, tenantID uuid.UUID, cfg Settings, from, to string) (int, error) {
+	n := 0
 	var afterAt *time.Time
 	var afterID *uuid.UUID
 	for {
@@ -110,7 +142,7 @@ func (s *service) rebuildEconomics(ctx context.Context, tenantID uuid.UUID, r Da
 		if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 			rows, err := tx.Query(ctx, `SELECT order_id, created_at FROM pulse.order_economics
 				WHERE created_on BETWEEN $1::date AND $2::date AND ($3::timestamptz IS NULL OR (created_at, order_id) > ($3, $4::uuid))
-				ORDER BY created_at, order_id LIMIT $5`, r.FromDate(), r.ToDate(), afterAt, afterID, rebuildBatch)
+				ORDER BY created_at, order_id LIMIT $5`, from, to, afterAt, afterID, rebuildBatch)
 			if err != nil {
 				return err
 			}
@@ -124,45 +156,39 @@ func (s *service) rebuildEconomics(ctx context.Context, tenantID uuid.UUID, r Da
 			}
 			return rows.Err()
 		}); err != nil {
-			return res, err
+			return n, err
 		}
 		if len(batch) == 0 {
-			break
+			return n, nil
 		}
 		if err := s.mutateEach(ctx, tenantID, cfg, batch); err != nil {
-			return res, err
+			return n, err
 		}
-		res.Orders += len(batch)
+		n += len(batch)
 		last := batch[len(batch)-1]
 		afterAt, afterID = &lastAt, &last
 		if len(batch) < rebuildBatch {
-			break
+			return n, nil
 		}
 	}
-	// ad spend may have changed since the allocations were made: re-split every group of the range too
-	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		groups, err := s.st.attributedGroups(ctx, tx, r.FromDate(), r.ToDate())
-		if err != nil {
+}
+
+// resplitGroups re-splits the ad cost of every (campaign, day) group with attributed orders in [from, to], taking
+// the group locks in the global order (store.go).
+func (s *service) resplitGroups(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, to string) error {
+	groups, err := s.st.attributedGroups(ctx, tx, from, to)
+	if err != nil {
+		return err
+	}
+	for _, g := range groups {
+		if err := s.st.lockGroup(ctx, tx, tenantID, g.CampaignID, g.Day); err != nil {
 			return err
 		}
-		for _, g := range groups {
-			if err := s.st.lockGroup(ctx, tx, tenantID, g.CampaignID, g.Day); err != nil {
-				return err
-			}
-			if err := s.reallocate(ctx, tx, tenantID, g); err != nil {
-				return err
-			}
+		if err := s.reallocate(ctx, tx, tenantID, g); err != nil {
+			return err
 		}
-		return s.markDirty(ctx, tx, tenantID, r.Dates())
-	}); err != nil {
-		return res, err
 	}
-	if _, err := s.flushKPIs(ctx, tenantID); err != nil {
-		return res, err
-	}
-	res.KPIDays = r.Days()
-	res.DurationMS = time.Since(start).Milliseconds()
-	return res, nil
+	return nil
 }
 
 // RecomputeResult reports pulse.recompute_kpis.

@@ -803,10 +803,16 @@ type KindStats struct {
 
 // Stats is a queue overview.
 type Stats struct {
-	ByStatus         map[string]int `json:"by_status"`
-	ByKind           []KindStats    `json:"by_kind"`
-	OldestDueSeconds float64        `json:"oldest_due_seconds"`
-	RegisteredKinds  []KindInfo     `json:"registered_kinds"`
+	ByStatus map[string]int `json:"by_status"`
+	ByKind   []KindStats    `json:"by_kind"`
+	// OldestDueSeconds is how long the oldest due row (pending or failed, run_at passed) of any kind has waited: rows
+	// of a kind no worker runs count too (the ops Jobs page and the vmalert rule should see them).
+	OldestDueSeconds float64 `json:"oldest_due_seconds"`
+	// OldestDueRegisteredSeconds is the same for the kinds this process's workers run (RegisteredKinds), the rows a
+	// worker will claim: how far behind the queue is. 0 when none is due or none is registered. Added 2026-12-18
+	// (BUG-1041) for the e2e harness's wait for the backlog, which an older row of an unregistered kind would pin.
+	OldestDueRegisteredSeconds float64    `json:"oldest_due_registered_seconds"`
+	RegisteredKinds            []KindInfo `json:"registered_kinds"`
 }
 
 // Stats summarises the queue for ops.
@@ -860,6 +866,17 @@ func (q *Queue) Stats(ctx context.Context) (Stats, error) {
 		}
 		if oldest != nil {
 			st.OldestDueSeconds = now.Sub(*oldest).Seconds()
+		}
+		// the rows claim would pick (its predicate), so an unclaimable older row does not hide how far behind it is
+		if kinds := q.kindNames(); len(kinds) > 0 {
+			var oldestReg *time.Time
+			if err := tx.QueryRow(ctx, `SELECT min(run_at) FROM platform.jobs WHERE status IN ('pending','failed') AND run_at <= $1
+				AND kind = ANY($2)`, now, kinds).Scan(&oldestReg); err != nil {
+				return err
+			}
+			if oldestReg != nil {
+				st.OldestDueRegisteredSeconds = now.Sub(*oldestReg).Seconds()
+			}
 		}
 		return nil
 	})

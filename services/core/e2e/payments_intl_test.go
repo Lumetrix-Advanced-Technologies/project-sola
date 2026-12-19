@@ -69,7 +69,11 @@ func TestPaymentsInternational(t *testing.T) {
 	Eq(t, page, "default payment", page.J.Get("payment.default").Str(), "online:stripe")
 	Eq(t, page, "checkout currency follows the workspace", page.J.Get("totals.currency").Str(), "AUD")
 
-	cust := Customer{Name: "Olivia " + e.RunID, Phone: Phone(2), Line1: "1 George Street", Area: "Sydney", District: "Dhaka"}
+	// international checkout (BUG-0490): no Bangladeshi districts or Dhaka zones; an Australian address, no phone
+	Check(t, page, page.J.Get("address_form.model").Str() == "international" && !page.J.Get("districts").Exists() && !page.J.Get("delivery").Exists(),
+		"an AU page asks for an international address: %s / %s", page.J.Get("address_form"), page.J.Get("delivery"))
+	Eq(t, page, "shipping (free until the merchant sets a rate)", page.J.Get("shipping.ship_minor").Int(), int64(0))
+	cust := SydneyCustomer("Olivia " + e.RunID)
 	sub := e.OnlineSubmit(t, token, SubmitBody(cust, []Line{{pid, 2}}, "online:stripe", ""))
 	total := sub.J.Get("totals.total_minor").Int()
 	Eq(t, sub, "order currency", sub.J.Get("totals.currency").Str(), "AUD")

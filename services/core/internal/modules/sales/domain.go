@@ -67,6 +67,7 @@ const (
 	EvBooksInvoiceIssued    = "books.invoice.issued"
 	EvBooksPaymentRecorded  = "books.payment.recorded"
 	EvShieldAdvancePaid     = "shield.advance_fee.paid"
+	EvShieldAdvanceAllocate = "shield.advance_fee.allocated" // a held advance reinstated: it counts as paid (BUG-1009)
 	EvShieldAdvanceExpired  = "shield.advance_fee.expired"
 	EvShieldParcelStatus    = "shield.parcel.status_changed"
 	EvShieldAssessment      = "shield.assessment.completed"
@@ -84,10 +85,14 @@ const (
 	PayPartial = "partial"
 )
 
-// Delivery zones.
+// Delivery zones (orders.delivery_zone). The Dhaka zones price a Bangladeshi workspace's orders; shipping and pickup
+// those of a workspace under merchant shipping (outside Bangladesh, BUG-0490): pickup is the customer's choice, kept
+// on every re-price, and is what OrderSnapshot.DeliveryMethod reports.
 const (
 	ZoneInsideDhaka  = "inside_dhaka"
 	ZoneOutsideDhaka = "outside_dhaka"
+	ZoneShipping     = "shipping" // the merchant's flat rate (or free over its threshold)
+	ZonePickup       = "pickup"   // collected by the customer: no delivery charge, no shipping address needed
 )
 
 // Reservation states mirrored on the order.
@@ -230,6 +235,7 @@ type Order struct {
 	TotalMinor                  int64                   `json:"total_minor"`
 	AdvancePaidMinor            int64                   `json:"advance_paid_minor"`
 	PaidMinor                   int64                   `json:"paid_minor"`
+	HeldMinor                   int64                   `json:"held_minor"`        // advance shield holds to refund, left out of paid (BUG-1009)
 	DueMinor                    int64                   `json:"due_minor"`         // still to collect from the customer (amountDue)
 	RefundDueMinor              int64                   `json:"refund_due_minor"`  // money held that the outcome does not justify (refundDue)
 	ChannelDueMinor             int64                   `json:"channel_due_minor"` // owed by the channel for a platform-collected marketplace order (channelDue)
@@ -272,9 +278,10 @@ type Order struct {
 	riskAssessedAt      *time.Time
 	erasureRequestedAt  *time.Time // crm erasure arrived while in flight: erase on the terminal transition
 	voucherFreeDelivery bool
-	seeding             bool // the demo seed is walking this order (transitionOpts.Seeding)
-	seedLive            bool // demo seed: this step publishes its event (transitionOpts.SeedLive)
-	seedHold            bool // demo seed: open order, reserve stock on confirm (transitionOpts.SeedHold)
+	seeding             bool   // the demo seed is walking this order (transitionOpts.Seeding)
+	seedLive            bool   // demo seed: this step publishes its event (transitionOpts.SeedLive)
+	seedHold            bool   // demo seed: open order, reserve stock on confirm (transitionOpts.SeedHold)
+	courierCOD          *int64 // → delivered: what the courier collected (transitionOpts.CODCollected, BUG-1010)
 }
 
 // amountDue is what is still to be collected from the customer (the COD amount while the order is open):
@@ -329,6 +336,25 @@ func (o *Order) channelDue() int64 {
 		return 0
 	}
 	return amountDue(o.Status, o.TotalMinor, 0, 0)
+}
+
+// awaitingStock reports a confirmed marketplace import that holds no reservation for its stock-tracked lines: recorded
+// oversold, or its stock not won again when the channel lowered it. Nothing is held to ship it, so, like a pre-order,
+// it is not ready to ship (shield's not-ready cap; Bangladesh: DCOG ৩.২.১০) until ReserveImportedOrder holds the stock.
+func (o *Order) awaitingStock() bool {
+	return o.Source.Marketplace != nil && o.ConfirmedAt != nil && o.Status.PreDispatch() &&
+		o.ReservationStatus == ResNone && len(reserveLines(o)) > 0
+}
+
+// syncPreOrder sets HasPreOrder from the loaded lines and the reservation: a pre-order line, or a marketplace import
+// awaiting its stock (BUG-1014: a re-price set it from the lines only, so an oversold import read as ready to ship
+// again after an address edit or a channel reduction). HasPreOrder is stored because it is read without the lines:
+// every change of the lines or of the reservation calls this with the lines loaded.
+func (o *Order) syncPreOrder() {
+	o.HasPreOrder = o.awaitingStock()
+	for _, l := range o.Lines {
+		o.HasPreOrder = o.HasPreOrder || l.PreOrder
+	}
 }
 
 // finalize computes derived fields after loading.
@@ -503,10 +529,13 @@ func cleanText(s string, max int) string {
 
 func normAddress(a contracts.Address) contracts.Address {
 	a.Line1 = cleanText(a.Line1, 300)
+	a.Line2 = cleanText(a.Line2, 300)
 	a.Area = cleanText(a.Area, 120)
 	a.Upazila = cleanText(a.Upazila, 120)
 	a.District = cleanText(a.District, 80)
 	a.Division = cleanText(a.Division, 80)
+	a.City = cleanText(a.City, 120)
+	a.Region = cleanText(a.Region, 80)
 	a.PostCode = cleanText(a.PostCode, 20)
 	a.Country = strings.ToUpper(cleanText(a.Country, 2))
 	if a.Country == "" && !a.IsZero() {
@@ -515,7 +544,8 @@ func normAddress(a contracts.Address) contracts.Address {
 	return a
 }
 
-// redactedAddress keeps only coarse geography (no street/area) for events.
+// redactedAddress keeps only coarse geography (no street/area) for events: the district and division in Bangladesh,
+// the city and region elsewhere.
 func redactedAddress(a contracts.Address) contracts.Address {
-	return contracts.Address{District: a.District, Division: a.Division, Country: a.Country}
+	return contracts.Address{District: a.District, Division: a.Division, City: a.City, Region: a.Region, Country: a.Country}
 }

@@ -166,7 +166,7 @@ func TestChangedKeys(t *testing.T) {
 }
 
 func TestRedactSensitive(t *testing.T) {
-	in := json.RawMessage(`{"email":"a@b.co","password":"Sup3rSecret!","nested":{"api_key":"k-123"},"list":[{"token":"t"}],"empty_secret":""}`)
+	in := json.RawMessage(`{"email":"a@b.example","password":"Sup3rSecret!","nested":{"api_key":"k-123"},"list":[{"token":"t"}],"empty_secret":""}`)
 	out, _ := json.Marshal(redactSensitive(in, nil))
 	s := string(out)
 	for _, leak := range []string{"Sup3rSecret", "k-123", `"t"`} {
@@ -174,7 +174,7 @@ func TestRedactSensitive(t *testing.T) {
 			t.Fatalf("redaction leaked %s: %s", leak, s)
 		}
 	}
-	if !strings.Contains(s, "a@b.co") {
+	if !strings.Contains(s, "a@b.example") {
 		t.Fatalf("non-secret dropped: %s", s)
 	}
 	res := map[string]any{"user_id": "u1", "temporary_password": "Tmp-Pass-123"}

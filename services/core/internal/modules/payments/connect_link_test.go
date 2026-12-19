@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/payments"
@@ -107,24 +108,47 @@ func TestLinkExistingStripeAccount(t *testing.T) {
 func TestLinkExistingStripeAccountInSimulatorMode(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
 	h.enable(t, au, "stripe")
-	res := testkit.JSON[payments.LinkResult](t, h.do(t, "POST", "/v1/payments/providers/stripe/link", tok, nil))
-	u, _ := url.Parse(res.AuthorizeURL)
-	code := u.Query().Get("code")
-	if code == "" || !strings.HasSuffix(u.Path, "/public/v1/payments/stripe/oauth") {
-		t.Fatalf("simulator authorize %s", res.AuthorizeURL)
+	stripeAccount := func() *payments.ProviderAccount {
+		t.Helper()
+		return providerOf(t, testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", h.owner(t, au), nil)).Data, "stripe").Account
 	}
-	rec := h.do(t, "GET", "/public/v1/payments/stripe/oauth?"+u.RawQuery, "", nil)
-	if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "result=linked") {
-		t.Fatalf("simulator link %d %s", rec.Code, rec.Header().Get("Location"))
+	// the simulated rail's placeholder row is connected from when Stripe was enabled
+	enabledAt := h.env.Clock.Now()
+	if pl := stripeAccount(); pl == nil || pl.ExternalAccountID != "" || pl.ConnectedAt == nil || !pl.ConnectedAt.Equal(enabledAt) {
+		t.Fatalf("placeholder %+v", pl)
 	}
-	st := providerOf(t, testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", tok, nil)).Data, "stripe")
-	if st.Account == nil || st.Account.Status != "active" {
-		t.Fatalf("simulator account %+v", st.Account)
+	h.env.Clock.Advance(72 * time.Hour)
+	link := func() (*url.URL, *payments.ProviderAccount) {
+		t.Helper()
+		rec := h.do(t, "POST", "/v1/payments/providers/stripe/link", h.owner(t, au), nil) // (a token of now: the clock moves)
+		testkit.Status(t, rec, 200)
+		res := testkit.JSON[payments.LinkResult](t, rec)
+		u, _ := url.Parse(res.AuthorizeURL)
+		if u.Query().Get("code") == "" || !strings.HasSuffix(u.Path, "/public/v1/payments/stripe/oauth") {
+			t.Fatalf("simulator authorize %s", res.AuthorizeURL)
+		}
+		rec = h.do(t, "GET", "/public/v1/payments/stripe/oauth?"+u.RawQuery, "", nil)
+		if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "result=linked") {
+			t.Fatalf("simulator link %d %s", rec.Code, rec.Header().Get("Location"))
+		}
+		a := stripeAccount()
+		if a == nil || a.Status != "active" || a.ExternalAccountID == "" {
+			t.Fatalf("simulator account %+v", a)
+		}
+		return u, a
+	}
+	u, acct := link()
+	// BUG-1007: the linked account is connected from when it was linked, not from when the placeholder was made
+	if linkedAt := h.env.Clock.Now(); acct.ConnectedAt == nil || !acct.ConnectedAt.Equal(linkedAt) {
+		t.Fatalf("linked account connected_at %v, want the link time %v (Stripe enabled %v)", acct.ConnectedAt, linkedAt, enabledAt)
+	}
+	if got := testkit.JSON[payments.ProviderAccount](t, h.do(t, "GET", "/v1/payments/providers/stripe/status", h.owner(t, au), nil)); got.ConnectedAt == nil ||
+		!got.ConnectedAt.Equal(*acct.ConnectedAt) {
+		t.Fatalf("status connected_at %v, want %v", got.ConnectedAt, acct.ConnectedAt)
 	}
 	// BUG-0491: the linked account replaces the simulator-mode placeholder row: connected with its id, never a disconnect
-	if evs := h.events(t, au, contracts.EventProviderConnected); len(evs) == 0 || evs[len(evs)-1]["external_account_id"] != st.Account.ExternalAccountID {
+	if evs := h.events(t, au, contracts.EventProviderConnected); len(evs) == 0 || evs[len(evs)-1]["external_account_id"] != acct.ExternalAccountID {
 		t.Fatalf("connected events %+v", evs)
 	}
 	if evs := h.events(t, au, contracts.EventProviderDisconnect); len(evs) != 0 {
@@ -133,6 +157,12 @@ func TestLinkExistingStripeAccountInSimulatorMode(t *testing.T) {
 	// the code is single use
 	if rec := h.do(t, "GET", "/public/v1/payments/stripe/oauth?"+u.RawQuery, "", nil); !strings.Contains(rec.Header().Get("Location"), "result=failed") {
 		t.Fatalf("reused code %s", rec.Header().Get("Location"))
+	}
+	// BUG-1007: another account linked later replaces this one, and is connected from its own link
+	h.env.Clock.Advance(24 * time.Hour)
+	_, other := link()
+	if other.ExternalAccountID == acct.ExternalAccountID || other.ConnectedAt == nil || !other.ConnectedAt.Equal(h.env.Clock.Now()) {
+		t.Fatalf("replacing account %+v, want a new account connected at %v (first linked %v)", other, h.env.Clock.Now(), acct.ConnectedAt)
 	}
 	bd := h.tenant(t, "BD")
 	if rec := h.do(t, "POST", "/v1/payments/providers/stripe/link", h.owner(t, bd), nil); rec.Code < 400 {

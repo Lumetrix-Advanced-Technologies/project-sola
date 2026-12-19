@@ -22,6 +22,9 @@ func (m *Module) PublicRoutes(r chi.Router) {
 	r.Get("/orders/{token}/status", httpx.H(m.publicStatus))
 	r.Post("/orders/{token}/pay", httpx.H(m.publicRetryPayment))
 	r.Post("/orders/{token}/cod", httpx.H(m.publicChooseCOD))
+	// the shop's own content (BUG-0600): a policy's text, and the advance-fee page's consent before pay
+	r.Get("/links/{token}/policies/{kind}", httpx.H(m.publicPolicy))
+	r.Post("/links/{token}/consent", httpx.H(m.publicConsent))
 }
 
 // Routes is mounted at /v1/checkout (authenticated, tenant from the credential, module guard).
@@ -33,6 +36,85 @@ func (m *Module) Routes(r chi.Router) {
 	r.With(httpx.Require(PermRead)).Get("/stats", httpx.H(m.stats))
 	r.With(httpx.Require(PermRead)).Get("/meta", httpx.H(m.meta))
 	r.With(httpx.Require(PermSettings)).Put("/settings", httpx.H(m.putSettings))
+	// the shop's details and policies on its pages (BUG-0600)
+	r.With(httpx.Require(PermRead)).Get("/shop", httpx.H(m.getShop))
+	r.With(httpx.Require(PermRead)).Get("/shop/templates", httpx.H(m.shopTemplates))
+	r.With(httpx.Require(PermSettings)).Put("/shop/details", httpx.H(m.putShopDetails))
+	r.With(httpx.Require(PermSettings)).Put("/shop/policies/{kind}", httpx.H(m.putShopPolicy))
+	r.With(httpx.Require(PermSettings)).Delete("/shop/policies/{kind}", httpx.H(m.deleteShopPolicy))
+}
+
+// getShop answers the shop's details, published policies and setup checklist (BUG-0600).
+func (m *Module) getShop(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.Shop(r.Context(), tid)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+// shopTemplates answers the plain policy templates, filled with the shop's details (?lang=en|bn).
+func (m *Module) shopTemplates(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.Templates(r.Context(), tid, r.URL.Query().Get("lang"))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+// putShopDetails replaces the shop's legal name, address, phone and e-mail.
+func (m *Module) putShopDetails(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in ShopDetailsInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	v, err := m.svc.UpdateShopDetails(r.Context(), tid, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+// putShopPolicy publishes a new version of one policy.
+func (m *Module) putShopPolicy(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in PublishPolicyInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	v, err := m.svc.PublishPolicy(r.Context(), tid, chi.URLParam(r, "kind"), in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+// deleteShopPolicy takes a policy off the shop's pages.
+func (m *Module) deleteShopPolicy(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.WithdrawPolicy(r.Context(), tid, chi.URLParam(r, "kind"))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
 }
 
 // putSettings changes the checkout settings a workspace owns (merchantSettingKeys); every other key stays with
@@ -121,6 +203,26 @@ func (m *Module) publicRetryPayment(w http.ResponseWriter, r *http.Request) erro
 // publicChooseCOD switches a pay-first order that was not paid to cash on delivery.
 func (m *Module) publicChooseCOD(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.ChooseCOD(r.Context(), chi.URLParam(r, "token"), metaOf(r))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
+}
+
+func (m *Module) publicPolicy(w http.ResponseWriter, r *http.Request) error {
+	out, err := m.svc.PublicPolicy(r.Context(), chi.URLParam(r, "token"), chi.URLParam(r, "kind"))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
+}
+
+func (m *Module) publicConsent(w http.ResponseWriter, r *http.Request) error {
+	var in ConsentRequest
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	out, err := m.svc.RecordAdvanceConsent(r.Context(), chi.URLParam(r, "token"), in, metaOf(r))
 	if err != nil {
 		return err
 	}

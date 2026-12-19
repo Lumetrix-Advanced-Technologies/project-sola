@@ -88,7 +88,18 @@ type CreateOrderInput struct {
 	Notes           string           `json:"notes,omitempty"`
 	Source          OrderSource      `json:"source"`
 	Submit          bool             `json:"submit"`
+	// DeliveryMethod is how the order reaches the customer: DeliveryShip ("" = ship) or DeliveryPickup (the customer
+	// collects it; no delivery charge, no shipping address needed). Pickup exists only under the merchant shipping
+	// model of a non-Bangladeshi workspace whose shipping settings offer it (422 pickup_unavailable otherwise).
+	// Additive 2026-12-18 (BUG-0490).
+	DeliveryMethod string `json:"delivery_method,omitempty"`
 }
+
+// Delivery methods (CreateOrderInput.DeliveryMethod, OrderSnapshot.DeliveryMethod). Added 2026-12-18 (BUG-0490).
+const (
+	DeliveryShip   = "ship"   // shipped to the shipping address (every Bangladeshi order)
+	DeliveryPickup = "pickup" // collected by the customer (merchant shipping with pickup on)
+)
 
 // OrderLine is a priced line on a snapshot.
 type OrderLine struct {
@@ -114,6 +125,10 @@ type OrderTotals struct {
 	Total    money.Amount `json:"total"` // subtotal − discount + tax + delivery
 	Paid     money.Amount `json:"paid"`
 	Due      money.Amount `json:"due"` // COD amount to collect
+	// Held is advance money shield holds to refund (a late, duplicate or mismatching payment, net of its refunds):
+	// received, but owed back to the shopper, so Paid and Due leave it out until shield reinstates it. Additive
+	// 2026-12-18 (BUG-1009); zero for every order without such a payment.
+	Held money.Amount `json:"held"`
 }
 
 // OrderSnapshot is the full read model of an order, as other modules see it
@@ -142,7 +157,10 @@ type OrderSnapshot struct {
 	Version         int         `json:"version"` // optimistic locking
 	// HasPreOrder: a line is a pre-order (no stock to ship yet; never reserved). Added 2026-12-12 by sales for
 	// shield's ready-to-ship check (Bangladesh: DCOG 2021 ৩.২.১০, at most 10 % of the price in advance; BUG-0502).
+	// Also set on a marketplace import recorded oversold, until its stock is reserved (2026-12-18, BUG-1014).
 	HasPreOrder bool `json:"has_pre_order,omitempty"`
+	// DeliveryMethod: DeliveryShip or DeliveryPickup. Added 2026-12-18 by sales (BUG-0490).
+	DeliveryMethod string `json:"delivery_method,omitempty"`
 }
 
 // IsPrepaid reports whether the customer paid the whole order before delivery (money held covers the total).
@@ -256,6 +274,41 @@ type Orders interface {
 // 409 when the stock is still not there; 409 order_not_open after dispatch or cancellation.
 type MarketplaceReservations interface {
 	ReserveImportedOrder(ctx context.Context, tenantID, orderID uuid.UUID) (OrderSnapshot, error)
+}
+
+// OrderDelivery is provided by sales for shield (added 2026-12-18, BUG-1010; a separate port so existing Orders fakes
+// are unaffected). MarkDelivered is Transition(→ delivered) recording what the courier actually collected
+// (codCollectedMinor, the parcel's cod_collected_minor) as the order's cod_collected_minor, which books posts as the
+// COD collection and shield.parcel.settled later credits to the courier receivable; capped at the order total, and
+// ignored for a platform-collected marketplace order (the channel collects). nil = sales' own due (total − paid), as
+// Transition does. Moving a delivered order again is a no-op: the amount recorded first stays.
+type OrderDelivery interface {
+	MarkDelivered(ctx context.Context, tenantID, orderID uuid.UUID, codCollectedMinor *int64, reason string) (OrderSnapshot, error)
+}
+
+// ShippingPolicy is how a workspace charges delivery, as sales prices it (Shipping port).
+type ShippingPolicy struct {
+	// Model is the workspace's country-pack delivery model: countrypack.DeliveryBDZones (inside / outside Dhaka,
+	// operator-set) or countrypack.DeliveryMerchantShipping (the fields below, set by the merchant).
+	Model    string `json:"model"`
+	Country  string `json:"country"`  // the workspace's country (ISO 3166-1 alpha-2)
+	Currency string `json:"currency"` // the workspace's operating currency: the amounts below are in it
+	// FlatRate is the shipping charge per order (merchant shipping); zero = free shipping.
+	FlatRate money.Amount `json:"flat_rate"`
+	// FreeOver: shipping is free once the items total after discounts reaches it; zero = no threshold.
+	FreeOver money.Amount `json:"free_over"`
+	// Pickup: the customer may collect the order instead (no charge); PickupInstructions say where and when.
+	Pickup             bool   `json:"pickup"`
+	PickupInstructions string `json:"pickup_instructions,omitempty"`
+	// ShipTo are the countries the merchant ships to (its own country by default), sorted, own country first.
+	ShipTo []string `json:"ship_to"`
+}
+
+// Shipping is provided by sales for checkout (added 2026-12-18, BUG-0490; a separate port so existing Orders fakes
+// are unaffected): the delivery policy the checkout page offers and validates against (countries shipped to, pickup).
+// The charge itself always comes from QuoteOrder.
+type Shipping interface {
+	ShippingPolicy(ctx context.Context, tenantID uuid.UUID) (ShippingPolicy, error)
 }
 
 // ImportLine is one line of a marketplace order, as sold on the channel.

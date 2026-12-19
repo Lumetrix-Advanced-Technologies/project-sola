@@ -5,7 +5,8 @@ import { crm, crmKeys, type Activity, type ActivityType, type Contact } from '@o
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, cn, useToast } from '@owletly/ui'
 import { ContactPicker } from '../shared/ContactPicker'
-import { addDays, dhakaLocalToIso, dhakaToday, isoToDhakaLocal } from '../shared/format'
+import { addDays } from '../shared/format'
+import { isoToZonedLocal, useWorkspaceZone, zonePlace, zoneToday, zonedLocalToIso } from '../../../lib/zone'
 import { useTeam, usePermissions } from '../shared/permissions'
 import { ProblemNotice, fieldError } from '../shared/problem'
 
@@ -19,9 +20,10 @@ export const ACTIVITY_TYPE: Record<ActivityType, { label: string; icon: LucideIc
 
 const TYPES: ActivityType[] = ['task', 'call', 'note', 'meeting', 'message']
 
-/** Quick due-date presets in Dhaka time (tasks). */
-function preset(kind: 'today' | 'tomorrow' | 'week'): string {
-  const d = kind === 'today' ? dhakaToday() : addDays(dhakaToday(), kind === 'tomorrow' ? 1 : 7)
+/** Quick due-date presets (tasks), wall-clock times of tz: the workspace's zone (BUG-1043). */
+function preset(kind: 'today' | 'tomorrow' | 'week', tz: string): string {
+  const today = zoneToday(tz)
+  const d = kind === 'today' ? today : addDays(today, kind === 'tomorrow' ? 1 : 7)
   return `${d}T${kind === 'today' ? '17' : '11'}:00`
 }
 
@@ -37,7 +39,7 @@ export interface ActivityDialogProps {
 }
 
 /**
- * Log a call, note, meeting or message, or schedule a task with a due time (Asia/Dhaka) and an assignee.
+ * Log a call, note, meeting or message, or schedule a task with a due time (the workspace's time zone) and an assignee.
  * Calls, notes and messages are logged as done; tasks stay open until ticked.
  */
 export function ActivityDialog(props: ActivityDialogProps) {
@@ -51,10 +53,11 @@ function ActivityBody({ onClose, contact, dealId, activity, defaultType = 'task'
   const team = useTeam()
   const me = usePermissions().userId
   const editing = Boolean(activity)
+  const tz = useWorkspaceZone()
   const [type, setType] = useState<ActivityType>(activity?.type ?? defaultType)
   const [subject, setSubject] = useState(activity?.subject ?? '')
   const [body, setBody] = useState(activity?.body ?? '')
-  const [due, setDue] = useState(activity?.due_at ? isoToDhakaLocal(activity.due_at) : defaultType === 'task' ? preset('tomorrow') : '')
+  const [due, setDue] = useState(activity?.due_at ? isoToZonedLocal(activity.due_at, tz) : defaultType === 'task' ? preset('tomorrow', tz) : '')
   const [assignee, setAssignee] = useState<string>(activity ? (activity.user_id ?? '') : (me ?? ''))
   const [done, setDone] = useState(activity?.done ?? false)
   const [picked, setPicked] = useState<Contact | null>(null)
@@ -65,7 +68,7 @@ function ActivityBody({ onClose, contact, dealId, activity, defaultType = 'task'
   })
 
   const isTask = type === 'task' || type === 'meeting'
-  const dueIso = due ? dhakaLocalToIso(due) : null
+  const dueIso = due ? zonedLocalToIso(due, tz) : null
 
   const save = useOwletlyMutation(
     (c) => {
@@ -140,7 +143,7 @@ function ActivityBody({ onClose, contact, dealId, activity, defaultType = 'task'
                 aria-checked={on}
                 onClick={() => {
                   setType(t)
-                  if ((t === 'task' || t === 'meeting') && !due) setDue(preset('tomorrow'))
+                  if ((t === 'task' || t === 'meeting') && !due) setDue(preset('tomorrow', tz))
                 }}
                 className={cn(
                   'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus',
@@ -177,7 +180,7 @@ function ActivityBody({ onClose, contact, dealId, activity, defaultType = 'task'
         </Field>
         {isTask ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Due" help="Dhaka time" error={fieldError(save.error, 'due_at') ?? (due && !dueIso ? 'Pick a date and time' : undefined)}>
+            <Field label="Due" help={`${zonePlace(tz)} time`} error={fieldError(save.error, 'due_at') ?? (due && !dueIso ? 'Pick a date and time' : undefined)}>
               <Input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} />
             </Field>
             <Field label="Assigned to">
@@ -189,7 +192,7 @@ function ActivityBody({ onClose, contact, dealId, activity, defaultType = 'task'
             </Field>
             <div className="flex flex-wrap gap-1.5 sm:col-span-2">
               {(['today', 'tomorrow', 'week'] as const).map((k) => (
-                <Button key={k} size="sm" variant="ghost" onClick={() => setDue(preset(k))}>
+                <Button key={k} size="sm" variant="ghost" onClick={() => setDue(preset(k, tz))}>
                   {k === 'today' ? 'Today 5 pm' : k === 'tomorrow' ? 'Tomorrow 11 am' : 'In a week'}
                 </Button>
               ))}

@@ -82,6 +82,10 @@ export interface PricingV2 {
   products: V2Product[]
   packs: V2Pack[]
   bundles: V2Bundle[]
+  /** The token buckets' rules, kept as read; plan_rollover is stated on the public page (D-1131). */
+  buckets?: { plan_rollover?: { enabled?: boolean; cap_months?: number; [k: string]: unknown }; [k: string]: unknown }
+  /** The refund rules, kept as read; unused_pack_refund_business_days is stated on the public page (D-1133). */
+  refunds?: { unused_pack_refund_business_days?: number; [k: string]: unknown }
   [k: string]: unknown
 }
 

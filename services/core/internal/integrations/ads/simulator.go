@@ -121,19 +121,21 @@ func (s *Simulator) Spend(ctx context.Context, adAccountID string, from, to time
 	if !to.After(from) {
 		return nil, apperr.Invalid("invalid range", apperr.Field("to", "invalid", "to must be after from"))
 	}
-	s.queries = append(s.queries, fmt.Sprintf("%s:%s:%s", adAccountID, clock.DhakaDate(from), clock.DhakaDate(to)))
+	// days of the location from and to carry: the workspace's zone (BUG-1043)
+	fromDay, toDay := clock.DateIn(from, from.Location()), clock.DateIn(to, to.Location())
+	s.queries = append(s.queries, fmt.Sprintf("%s:%s:%s", adAccountID, fromDay, toDay))
 	if rows, ok := s.overrides[adAccountID]; ok {
 		var out []SpendRow
 		for _, r := range rows {
-			if r.Date >= clock.DhakaDate(from) && r.Date < clock.DhakaDate(to) {
+			if r.Date >= fromDay && r.Date < toDay {
 				out = append(out, r)
 			}
 		}
 		return out, nil
 	}
 	var out []SpendRow
-	day := clock.StartOfDayDhaka(from)
-	end := clock.StartOfDayDhaka(to)
+	day := clock.StartOfDayIn(from, from.Location())
+	end := clock.StartOfDayIn(to, to.Location())
 	if end.Before(to) {
 		end = end.AddDate(0, 0, 1)
 	}

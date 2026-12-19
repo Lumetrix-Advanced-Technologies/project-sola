@@ -164,8 +164,8 @@ func TestSMTPMailerRefusesServerWithoutStartTLSAndUntrustedCert(t *testing.T) {
 }
 
 func TestParseServerURLAndValidate(t *testing.T) {
-	s, err := ParseServerURL("smtps://u%40x.com:pw@mail.owletly.com", "smtp")
-	if err != nil || s.Port != 465 || s.TLS != TLSImplicit || s.Username != "u@x.com" || s.Password != "pw" || s.ServerName != "mail.owletly.com" {
+	s, err := ParseServerURL("smtps://u%40mail.example:pw@mail.owletly.com", "smtp")
+	if err != nil || s.Port != 465 || s.TLS != TLSImplicit || s.Username != "u@mail.example" || s.Password != "pw" || s.ServerName != "mail.owletly.com" {
 		t.Fatalf("%+v %v", s, err)
 	}
 	if strings.Contains(s.Redacted(), "pw") {

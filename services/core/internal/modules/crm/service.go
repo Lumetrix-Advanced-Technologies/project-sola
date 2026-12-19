@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Settings are crm's runtime-tunable settings (manifest schema in module.go).
@@ -59,6 +60,17 @@ func newService(d *module.Deps) *service {
 }
 
 func (s *service) now() time.Time { return s.d.Clock.Now().UTC() }
+
+// dayZone is the workspace's zone (tenant.timezone, D-024; BUG-1043): the day "due today" ends and segment dates are
+// counted in. Asia/Dhaka while the profile cannot be read (logged). Inside a transaction pass db.WithTx(ctx, tx): the
+// profile is then read through it.
+func (s *service) dayZone(ctx context.Context, tenantID uuid.UUID) *time.Location {
+	_, loc, err := contracts.WorkspaceZone(ctx, s.d.Ports, tenantID)
+	if err != nil && ports.Has[contracts.Workspace](s.d.Ports) {
+		s.d.Log.Warn("crm: workspace time zone unavailable; Dhaka days", "tenant_id", tenantID, "err", err)
+	}
+	return loc
+}
 
 // settings returns the effective settings (defaults on a read failure, so a
 // settings outage never blocks contact capture).

@@ -60,7 +60,7 @@ export function PricingPage({ published = PUBLISHED_PRICING }: { published?: Pub
     <PageContainer width="wide">
       <PageHeader
         title="Pricing"
-        description="What Owletly sells: each product’s Free start, Pay as you go and plans, the token packs and what each metered action costs, per currency with tax included. Engineering’s prices stay a proposal until you record the founders’ approval."
+        description="What Owletly sells: each product’s Free start, Pay as you go and plans, the token packs and what each metered action costs, per currency with tax included. Prices stay a proposal until you record the founders’ approval; each catalogue says whether it is approved."
         actions={
           <div className="flex flex-wrap gap-2">
             <Link to={PRICING_DOC} className={buttonClass({ variant: 'secondary', size: 'sm' })}>
@@ -287,7 +287,7 @@ function StatusCard({ catalog, canWrite, onApprove, onProposal }: { catalog: Cat
           </div>
           <p className="max-w-3xl text-sm text-fg-muted">
             {approved
-              ? 'These are the founders’ prices: the console quotes them without the “proposed” mark. owletly.com/pricing shows them as final, and is indexed, only from the site release whose snapshot carries the approval (below).'
+              ? 'The founders approved these v1 prices: the console quotes them without the “proposed” mark. owletly.com/pricing shows plans and tokens, not these.'
               : 'Engineering’s v1 prices (P2-14), never approved: the founders approved plans and tokens (v2.2) instead. The console marks them as subject to change (Owletly’s prices are the plans per product); owletly.com/pricing no longer shows them.'}
           </p>
           {catalog.note ? <p className="max-w-3xl text-xs text-fg-subtle">{catalog.note}</p> : null}
@@ -441,10 +441,12 @@ function SaveDialog({
       }}
       size="lg"
       title={title}
+      // BUG-0985: since N-06 owletly.com/pricing shows plans and tokens (v2.2), never these v1 prices, so neither text may say
+      // the public page shows them, marks them as proposed or stops being indexed; the v1 status only moves the console's mark
       description={
         mode === 'proposal'
-          ? 'The public pricing page will mark the prices as proposed again and stop being indexed. Nothing a workspace already pays changes.'
-          : 'Saved prices apply to new selections and to renewals; the public pricing page shows them at its next build. Audited with your reason.'
+          ? 'The console marks these v1 prices as subject to change again. owletly.com/pricing shows plans and tokens, not these, so it does not change. Nothing a workspace already pays changes.'
+          : 'Saved v1 prices apply to new module selections and to renewals of workspaces that pay per module. owletly.com/pricing shows plans and tokens, not these. Audited with your reason.'
       }
       confirmLabel={mode === 'approve' ? 'Record approval' : mode === 'proposal' ? 'Mark as proposal' : 'Save prices'}
       onConfirm={async () => {

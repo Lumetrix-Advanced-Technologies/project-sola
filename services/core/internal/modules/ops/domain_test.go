@@ -359,11 +359,11 @@ func TestReadOnlyOperator(t *testing.T) {
 
 func TestCreateTenantInputValidate(t *testing.T) {
 	in := CreateTenantInput{Slug: " Rupkotha-BD ", Name: " Rupkotha ", Country: "bd", Currency: "bdt", Plan: "Growth",
-		Owner: &OwnerInput{Email: " Owner@Rupkotha.COM "}}
+		Owner: &OwnerInput{Email: " Owner@Rupkotha.EXAMPLE "}}
 	if err := in.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if in.Slug != "rupkotha-bd" || in.Country != "BD" || in.Currency != "BDT" || in.Plan != "growth" || in.Owner.Email != "owner@rupkotha.com" {
+	if in.Slug != "rupkotha-bd" || in.Country != "BD" || in.Currency != "BDT" || in.Plan != "growth" || in.Owner.Email != "owner@rupkotha.example" {
 		t.Fatalf("normalisation: %+v", in)
 	}
 	bad := CreateTenantInput{Slug: "-", Name: "", Country: "BGD", Currency: "TK", Timezone: "Mars/Olympus", Plan: "gold",

@@ -23,6 +23,15 @@
 //     currency, else USD), checkout by card through Stripe-hosted Checkout, billing through Stripe in USD
 //     (AUD for Australian tenants). No provider is enabled by default (Stripe is enabled on Connect onboarding).
 //
+// An operator can narrow one workspace's checkout providers within its pack, never widen them (ADR-0021 §3 "ops can
+// override per tenant", founders' default of 2026-12-18, BUG-0481): payments stores the override with its reason and
+// applies WithProviderOverride after the contingency; the withheld providers are reported by WithholdsProvider.
+//
+// The address and delivery model follow the pack (BUG-0490, founders' default of 2026-12-18): BD asks for one of the
+// 64 districts and prices the inside / outside Dhaka courier zones; INTL asks for an international address (country,
+// two lines, city, state / region, postcode, optional phone; internal/platform/addressform) and prices the merchant's
+// own shipping (flat rate per order, free-over threshold, pickup).
+//
 // Tax follows the country, not the pack: Pack.TaxRegime names the country's regime in internal/platform/taxpack
 // (BD_VAT, AU_GST, or UNCONFIGURED: no tax computed, never another country's regime).
 //
@@ -93,6 +102,27 @@ const (
 	RailStripe = "stripe" // Stripe Billing on the team's Stripe account (provider_managed)
 )
 
+// Address models: the address a shopper gives at checkout (and sales validates on an order). Added 2026-12-18
+// (BUG-0490, founders' default for international checkout).
+const (
+	// AddressBDDistrict: Bangladesh — street / area / thana, one of the 64 districts (required), a Bangladeshi
+	// mobile number (required: couriers call before delivery).
+	AddressBDDistrict = "bd_district"
+	// AddressInternational: every other country — country, two address lines, city, state / region, postcode, and an
+	// optional phone; validated per country where the platform knows the rules (internal/platform/addressform).
+	AddressInternational = "international"
+)
+
+// Delivery models: how an order's delivery charge is priced (sales). Added 2026-12-18 (BUG-0490).
+const (
+	// DeliveryBDZones: the inside / outside Dhaka courier zones (sales' delivery_charge_*_dhaka_minor settings,
+	// operator-set).
+	DeliveryBDZones = "bd_zones"
+	// DeliveryMerchantShipping: shipping the merchant defines (sales' shipping settings, merchant-set): a flat rate per
+	// order, an optional free-over threshold (free_delivery_over_minor), optional pickup, to the countries it ships to.
+	DeliveryMerchantShipping = "merchant_shipping"
+)
+
 // Pack is one market's defaults. JSON is snake_case for ops display and API payloads.
 type Pack struct {
 	// Code is the pack code: an ISO country code for a dedicated pack ("BD") or "INTL".
@@ -124,6 +154,14 @@ type Pack struct {
 	// CheckoutContingency reports that WithCheckoutContingency was applied: the gated providers and methods are
 	// offered (appended after the regular ones). Added 2026-12-03.
 	CheckoutContingency bool `json:"checkout_contingency"`
+	// CheckoutPaymentProvidersWithheld are providers this pack offers that an operator's per-workspace override takes
+	// away (WithProviderOverride; payments applies the override after the contingency, ADR-0021 §3, BUG-0481): they are
+	// no longer offered (OffersProvider false) and WithholdsProvider reports them. Empty without an override. Added
+	// 2026-12-18.
+	CheckoutPaymentProvidersWithheld []string `json:"checkout_payment_providers_withheld,omitempty"`
+	// ProviderOverride reports that WithProviderOverride was applied (an operator override is in force, even one that
+	// withholds nothing). Added 2026-12-18.
+	ProviderOverride bool `json:"provider_override,omitempty"`
 	// ProvidersEnabledByDefault are the CheckoutPaymentProviders a workspace of this pack has enabled until its
 	// merchant chooses otherwise (payments' providers_enabled setting left unset): BD = bKash (Nagad was one from
 	// 2026-12-02 until founders made it subscriptions-only on 2026-12-07). Enabled is not ready: a provider still needs the merchant's credentials (or simulator
@@ -151,7 +189,23 @@ type Pack struct {
 	// other country. It follows the country only, never the currency or the billing rail. Empty on the INTL
 	// definition listed by All (it varies by country). Added 2026-12-02 (tax per market).
 	TaxRegime string `json:"tax_regime"`
+
+	// AddressModel is the checkout address of this market (AddressBDDistrict, AddressInternational) and
+	// DeliveryModel how its orders are charged for delivery (DeliveryBDZones, DeliveryMerchantShipping). Bangladesh
+	// keeps its district list and courier zones; every INTL country gets the international address and merchant-defined
+	// shipping (founders' default of 2026-12-18 for BUG-0490 under D-1097: built, on for every non-BD pack). Added
+	// 2026-12-18.
+	AddressModel  string `json:"address_model"`
+	DeliveryModel string `json:"delivery_model"`
 }
+
+// UsesDistricts reports whether checkout asks for one of Bangladesh's districts (AddressBDDistrict) and requires a
+// Bangladeshi mobile number; false for the international address (country, city, region, postcode, optional phone).
+func (p Pack) UsesDistricts() bool { return p.AddressModel != AddressInternational }
+
+// MerchantShipping reports whether delivery is the merchant's own shipping (flat rate, free-over threshold, pickup)
+// instead of Bangladesh's courier zones.
+func (p Pack) MerchantShipping() bool { return p.DeliveryModel == DeliveryMerchantShipping }
 
 // DefaultCheckoutProvider is the payment provider used when a caller does not name one ("" if none).
 func (p Pack) DefaultCheckoutProvider() string {
@@ -233,6 +287,45 @@ func (p Pack) WithCheckoutContingency() Pack {
 	return p
 }
 
+// WithProviderOverride returns the pack narrowed to an operator's per-workspace override of its checkout payment
+// providers (ADR-0021 §3 "ops can override per tenant", founders' default of 2026-12-18, BUG-0481): keep names the
+// providers the workspace may use. Only providers this pack offers can stay, in the pack's order (so the default is
+// the pack's first one kept); the pack's other offered providers are withheld (CheckoutPaymentProvidersWithheld). A
+// name the pack does not offer is ignored: an override can never add a provider the country's pack does not offer
+// (Stripe or cards for a Bangladeshi workspace outside the contingency, bKash elsewhere). Checkout methods served only
+// by withheld providers go too (cash on delivery always stays), and so do withheld providers enabled by default.
+// Callers apply it after WithCheckoutContingency (payments: while an override is stored for the workspace).
+func (p Pack) WithProviderOverride(keep []string) Pack {
+	p = p.clone()
+	kept := make([]string, 0, len(p.CheckoutPaymentProviders))
+	for _, n := range p.CheckoutPaymentProviders {
+		if slices.ContainsFunc(keep, func(k string) bool { return strings.EqualFold(strings.TrimSpace(k), n) }) {
+			kept = append(kept, n)
+		} else if !slices.Contains(p.CheckoutPaymentProvidersWithheld, n) {
+			p.CheckoutPaymentProvidersWithheld = append(p.CheckoutPaymentProvidersWithheld, n)
+		}
+	}
+	serves := func(list []string, m string) bool {
+		return slices.ContainsFunc(list, func(n string) bool { return providerMethods[n] == m })
+	}
+	methods := make([]string, 0, len(p.CheckoutMethods))
+	for _, m := range p.CheckoutMethods {
+		if serves(kept, m) || !serves(p.CheckoutPaymentProvidersWithheld, m) {
+			methods = append(methods, m)
+		}
+	}
+	p.CheckoutPaymentProviders, p.CheckoutMethods = kept, methods
+	p.ProvidersEnabledByDefault = slices.DeleteFunc(p.ProvidersEnabledByDefault, func(n string) bool { return !slices.Contains(kept, n) })
+	p.ProviderOverride = true
+	return p
+}
+
+// WithholdsProvider reports whether an operator override (WithProviderOverride) takes provider name away from this
+// workspace although its pack offers it (case-insensitive).
+func (p Pack) WithholdsProvider(name string) bool {
+	return slices.Contains(p.CheckoutPaymentProvidersWithheld, strings.ToLower(strings.TrimSpace(name)))
+}
+
 // ContingencyProviders are the providers that some pack offers only under a contingency and no pack offers
 // regularly (sslcommerz): a workspace whose pack does not gate them never sees them at all.
 func ContingencyProviders() []string {
@@ -286,6 +379,7 @@ func (p Pack) clone() Pack {
 	p.CheckoutMethods = slices.Clone(p.CheckoutMethods)
 	p.CheckoutPaymentProvidersGated = slices.Clone(p.CheckoutPaymentProvidersGated)
 	p.CheckoutMethodsGated = slices.Clone(p.CheckoutMethodsGated)
+	p.CheckoutPaymentProvidersWithheld = slices.Clone(p.CheckoutPaymentProvidersWithheld)
 	p.ProvidersEnabledByDefault = slices.Clone(p.ProvidersEnabledByDefault)
 	p.BillingProviders = slices.Clone(p.BillingProviders)
 	p.BillingProvidersGated = slices.Clone(p.BillingProvidersGated)

@@ -61,6 +61,7 @@ const (
 	EvPurchaseReceived  = "stock.purchase_order.received"
 	EvAdvancePaid       = "shield.advance_fee.paid"
 	EvAdvanceRefunded   = "shield.advance_fee.refunded"
+	EvAdvanceAllocated  = "shield.advance_fee.allocated" // a held advance reinstated (BUG-1009)
 	EvParcelReturned    = "shield.parcel.returned"
 	EvParcelSettled     = "shield.parcel.settled"
 	EvCompanyCreated    = "identity.company.created"

@@ -27,7 +27,7 @@ invoices and credit notes (books), courier booking (shield), stock valuation (st
 | Flags | `sales.returns` (default on), `sales.vouchers` (default on; also needs the play module, owlKEEPER vouchers) |
 | Actions | `sales.cancel_stale_orders` (tenant), `sales.recalculate_order` (tenant), `sales.force_transition` (tenant, **dangerous**) |
 | Publishes | `sales.order.created`, `sales.order.<status>` for the 9 non-draft statuses, `sales.order.amended`, `sales.order.tracking_attached`, `sales.return.requested/received/refunded/rejected` |
-| Consumes | `payments.payment.captured` / `.refunded` + `payments.dispute.closed` (`sales__apply_online_payment`, ADR-0021, §3.4), `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` (except books' echo of online payments, `source_module: "payments"`) + `shield.advance_fee.paid` (`sales__apply_payment`; deprecated wallet-kind advances only — rail `payments` is recorded from `payments.payment.captured`, §3.4), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
+| Consumes | `payments.payment.captured` / `.refunded` + `payments.dispute.closed` (`sales__apply_online_payment`, ADR-0021, §3.4), `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` (except books' echo of online payments, `source_module: "payments"`) + `shield.advance_fee.paid` (`sales__apply_payment`; deprecated wallet-kind advances only — rail `payments` is recorded from `payments.payment.captured`, §3.4; an `unallocated` one is held on either rail), `shield.advance_fee.allocated` (`sales__release_advance_hold`, BUG-1009), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
 | Integrations | none (couriers are shield's) |
 | Metrics | `sales_orders_created_total{channel}`, `sales_order_transitions_total{to,forced}`, `sales_stale_orders_cancelled_total{kind}` |
 
@@ -66,7 +66,7 @@ Side effects of entering a status (all in the same transaction as the status cha
 |---|---|
 | `pending_verification` (confirm) | validate phone + address (Line1, District); re-quote prices (`reprice_on_confirm`); snapshot unit cost when the catalog exposes it; redeem voucher; `Inventory.Reserve(ref "order:<id>", tracked non-pre-order lines, TTL order_reservation_ttl_minutes)` (skipped when the order adopted a reservation, e.g. a live lock); set `confirmed_at`; then auto-approve to `ready_for_dispatch` when `verification_mode = auto_approve`, or `shield` mode while no module provides `contracts.Risk` or shield is disabled for the tenant (mirrored from `ops.module.enabled/disabled` into `sales.peer_modules` — business modules may not read platform enablement; no record = enabled) |
 | `dispatched` | `Inventory.Commit(ref)`; if the hold expired or vanished, re-reserve (no TTL) and commit under `order:<id>:d<version>`; optional `courier`/`tracking_id` in the same call |
-| `delivered` | `cod_collected_minor = total − paid` |
+| `delivered` | `cod_collected_minor = total − paid`; through `contracts.OrderDelivery.MarkDelivered` (shield, at the parcel's delivery) what the courier actually collected instead (the parcel's `cod_collected_minor`, capped at the total), so books' COD collection equals what `shield.parcel.settled` later credits (BUG-1010). Nothing for a platform-collected marketplace order |
 | `delivered` / `refused` / `returned` **forced** without a dispatch | the reservation is settled as dispatch would (`Inventory.Commit`, re-reserve + commit if the hold expired; best effort), so forced repairs never leave stock held; stock's `return_on_refusal` books refused/returned goods back |
 | `returned` | courier return record (`origin = courier`, state `received`, `restock = restock_courier_returns`) |
 | `cancelled` | `Inventory.Release(ref)` unless committed; `Vouchers.Release` if redeemed; `cancel_reason`, `cancelled_at` |
@@ -88,7 +88,9 @@ total        = subtotal − D + tax + delivery             (DB CHECK constraint)
 ```
 
 Zone: the shipping district (case-insensitive, " district"/" city"/" zila"… suffixes ignored) in
-`inside_dhaka_districts` → `delivery_charge_inside_dhaka_minor`, else outside. VAT rate per line = product
+`inside_dhaka_districts` → `delivery_charge_inside_dhaka_minor`, else outside. Outside Bangladesh the merchant's own
+shipping replaces the zones (§3.2.2): zone `shipping` = `shipping_flat_rate_minor` per order (free over
+`free_delivery_over_minor`, or with a free-delivery voucher), zone `pickup` = 0. VAT rate per line = product
 `tax_rate_bp`, or `default_tax_bps` when the product has none. With inclusive VAT the customer pays
 `Σ amount − D + delivery` whatever the rate. Invariants checked in `pricing_test.go`: total identity, Σ alloc = D,
 inclusive VAT never changes the customer total, half-even rounding per line (legacy path).
@@ -127,7 +129,12 @@ loads the workspace's position from books' `contracts.TaxRegimes` (fallback: the
 Catalog rules: `QuotePrice` decides the unit price and rule (`base`, `season`, `off_season`, `pre_order`,
 `event:<code>`). `Available = false` and `PreOrder = false` (off-season hide) → 422 `product_unavailable`.
 `PreOrder` lines are flagged (`pre_order`, `has_pre_order`; `contracts.OrderSnapshot.HasPreOrder` since 2026-12-12, which
-shield reads to cap the advance of goods not ready to ship, BUG-0502) and never reserved. Variants are catalog products with
+shield reads to cap the advance of goods not ready to ship, BUG-0502) and never reserved. A marketplace import recorded
+oversold (no stock reserved) is marked `has_pre_order` too, until `ReserveImportedOrder` holds its stock (BUG-1014,
+2026-12-18: a merchant-shipped COD import shield verifies counted as ready to ship). The flag is derived, not set once:
+every re-price and every other edit (`syncPreOrder`) sets it from the pre-order lines and from whether a confirmed
+import still holds no reservation for its stock-tracked lines, so an address, discount or delivery edit, a channel's
+reduction (`ReduceImportedOrder`) or a re-reservation that fails for want of stock keeps it (2026-12-19 review). Variants are catalog products with
 `ParentID`: a template with `VariantCount > 0` is 422 `variant_required`; a variant line keeps `parent_product_id`. Products with `unit = pcs` reject
 fractional quantities. An `expected_unit_price_minor` (HTTP) / `OrderLineInput.UnitPrice` (port) that differs from the
 quote is 422 `price_changed`. It is in the order's `currency`, or, when the request names none (the console never
@@ -140,7 +147,47 @@ channel sent without a currency and whose lines name none — is in the **worksp
 (`contracts.Workspace` → `Profile.Currency`), so an Australian draft accepts its AUD products later (BUG-0490: it was
 stored in BDT and then refused them as `currency_mismatch`). A marketplace order without a currency takes its lines'
 currency first. BDT only when no module provides `contracts.Workspace`; an unreadable profile is 503
-`workspace_unavailable` rather than an order in a guessed currency.
+`workspace_unavailable` rather than an order in a guessed currency. The console's new-order form, delivery-charge
+dialog and returns type their amounts (discounts, advance, delivery charge, refund) in the same currency, the order's or
+its lines' (the workspace's before a line is added), labelled with its sign and parsed with its decimals, never as taka
+(BUG-1024).
+
+#### 3.2.2 Address and delivery outside Bangladesh (2026-12-18, BUG-0490)
+
+Founders' default of 2026-12-18 under D-1097, built complete **behind the country pack** (on for every non-Bangladeshi
+pack, `countrypack.Pack.AddressModel` / `DeliveryModel`, ADR-0019; read through `contracts.Workspace` in
+`applyDelivery`; Bangladesh's model where no module provides the port). When identity is there but the profile cannot
+be read, nothing about delivery is guessed: create, quote, edits of the customer / address / delivery, every re-price,
+`GET` / `PUT /settings/shipping` and the port `contracts.Shipping` answer 503 `workspace_unavailable` (checkout then
+ships to the workspace's own country without pickup, never Bangladesh only); `GET /meta` and `GET /stats` still answer
+but name no model (`address_model` / `delivery_model` / `delivery_charge.model` ""). Bangladesh is exactly as before.
+
+| | Bangladesh (`bd_district` / `bd_zones`) | Every other country (`international` / `merchant_shipping`) |
+|---|---|---|
+| Address | Line1 + one of the 64 districts to confirm | Line1 + a **city** to confirm (`contracts.Address.Validate`: `line2`, `city`, `region` are additive fields; an address naming no country is the workspace's own) |
+| Phone | a Bangladeshi mobile, required to confirm | optional; any number in E.164 (`addressform.NormalizePhone`: international form, or the national form of a country whose calling code the platform knows, read in the address's country) |
+| Delivery charge | inside / outside Dhaka (operator-set settings) | the merchant's own shipping: `shipping_flat_rate_minor` per order, free once `free_delivery_over_minor` is reached; `delivery_method: pickup` (when `pickup_enabled`) is free and needs no address; zones `shipping` / `pickup` (migration `0008_merchant_shipping.sql` widens `orders.delivery_zone`) |
+| Who sets it | the Owletly team (operator settings) | the merchant: `GET` / `PUT /v1/sales/settings/shipping` (permission `sales.settings.manage`; keys `shipping_flat_rate_minor`, `free_delivery_over_minor`, `pickup_enabled`, `pickup_instructions` ≤ 300 characters, `ship_to_countries`; any other key 403 `setting_operator_only`; a Bangladeshi workspace 422 `shipping_operator_set`); audited `sales.shipping_settings.updated` |
+
+`delivery_method` (`ship` default, `pickup`) is accepted on create, quote, `PATCH` (before dispatch; a confirmed order
+switched back to shipping needs its address) and `contracts.CreateOrderInput`; anywhere pickup is not offered it is 422
+`pickup_unavailable`. Every re-price keeps the method (the zone is stored), and `OrderSnapshot.DeliveryMethod` reports
+it. A customer phone that is not Bangladeshi is not linked to a crm contact (crm keys contacts by a Bangladeshi mobile):
+the order keeps the customer snapshot. Phones elsewhere are read the same way as on the order: `GET /orders?q=` finds
+an order by its number as staff type it (`0412 345 678` → `+61412345678`, `orderFilter.QPhone`), and a marketplace
+import keeps the buyer's phone in E.164 (Bangladesh keeps dropping a phone that is not a Bangladeshi mobile) and files
+an address naming no country, like a contact's default address, in the workspace's own country. `GET /meta` adds `address_model`, `delivery_model`, `shipping_flat_rate_minor`,
+`pickup_enabled`, `ship_to_countries` and, for the international model, `address_countries` (each country's address
+rules, for the console's address form). The port `contracts.Shipping.ShippingPolicy` gives checkout the policy (model,
+currency, flat rate, threshold, pickup and its instructions, countries shipped to, own country first); the charge itself
+always comes from `QuoteOrder`. Shipping amounts are in the workspace currency; an order in another currency is charged
+the same minor amounts (as the Dhaka zones were). `GET /stats` `delivery_charge` follows the model too: `model`,
+`currency` and only that model's amounts (`inside_dhaka_minor` / `outside_dhaka_minor` in Bangladesh;
+`shipping_flat_rate_minor`, `free_delivery_over_minor`, `pickup_enabled` elsewhere), so the console's sales dashboard
+names the shop's shipping and sends the merchant to the Checkout links page (where `ShippingSetting` edits it) instead
+of quoting the Dhaka charges. Tests: `TestMerchantShippingOutsideBangladesh`, `TestMerchantShippingPricing`,
+`TestShippingIsNotGuessedWithoutTheWorkspace`, `TestInternationalPhonesAreSearchedAndImported`; through the real modules (identity, stock, sales, checkout)
+checkout's `TestInternationalCheckoutThroughTheRealModules`; console `intlOrder.test.tsx`.
 
 ### 3.3 Other invariants
 
@@ -176,6 +223,18 @@ currency first. BDT only when no module provides `contracts.Workspace`; an unrea
   therefore **ignored** (it announces the same money); only deprecated wallet-kind advances (`rail` `wallet` or no
   rail) are still recorded from it (`advance:<id>` / `<wallet>:<trx>`). One row per advance however often either event
   is redelivered (`shield/advance_books_integration_test.go`).
+* **Held advances (2026-12-18, BUG-1009).** A late, duplicate or mismatching advance (`shield.advance_fee.paid` with
+  `unallocated: true`, either rail) is money shield holds to refund to the shopper, not a payment of the order.
+  `sales.payment_holds` records the hold under what links it to the money's rows (`order_payments.hold_ref`):
+  `attempt:<id>` for an advance collected through payments (its capture, refunds and lost chargebacks carry the
+  attempt), `advance:<id>` on the wallet rail (shield's row and books' echoes of it and of its refunds,
+  `books.payment.recorded` `source_ref`). While held, those rows count in neither `paid_minor`, `advance_paid_minor`
+  nor `due_minor`; `held_minor` (API) and `Totals.Held` (snapshot) show the held money net of its refunds.
+  `shield.advance_fee.allocated` (the merchant reinstated the order) releases the hold for good: the money then
+  counts as paid. The hold and the money arrive in any order (a release seen first wins). A return refunded through
+  payments never refunds from a held attempt (shield refunds it itself) and `onlineHeld` leaves it out
+  (`payment_holds_integration_test.go`). books' echo of a wallet advance without a trx id now shares shield's
+  `advance:<id>` row instead of adding a second one (`books:<payment id>`; it was counted twice).
 * **`Orders.RecordPayment`** (additive) records a payment row with the caller's dedupe key inside the caller's
   transaction; checkout records a capture with the same `payments:<attempt>` key before confirming a pay-first order,
   so the money is on the order before shield assesses it, and sales' consumer later counts it once.
@@ -189,7 +248,7 @@ currency first. BDT only when no module provides `contracts.Workspace`; an unrea
   chargebacks) reduce `paid_minor`, so `refund_due_minor` reaches 0 once the money went back. (books' advance policy
   may *retain* an advance fee as income — an accounting choice; the customer-facing figure stays here.)
   `OrderSnapshot.IsPrepaid()` now reads `paid ≥ total` (it read `due = 0`, which is also true for those closed orders).
-* **Marketplace orders whose money the channel collects** (2026-12-05, owletly connect run 4; BUG-0704):
+* **Marketplace orders whose money the channel collects** (2026-12-05, Owletly connect run 4; BUG-0704):
   `source.marketplace.platform_collected` (Shopify Payments, every Daraz order — cash on delivery included — Amazon,
   Whop) means the buyer pays the channel, not the merchant: **`due_minor` is 0** (snapshot `Totals.Due` and events'
   `due_minor` too: never courier COD, never "to collect") and **`channel_due_minor`** (API) is what the channel owes: the
@@ -216,7 +275,8 @@ currency first. BDT only when no module provides `contracts.Workspace`; an unrea
 | `sales.orders` | the order (status, customer snapshot incl. raw phone, address jsonb, money, risk, courier, reservation, source jsonb, voucher, invoice link, lifecycle timestamps, `version`) | RLS; `UNIQUE (tenant_id, number)`, partial unique `(tenant_id, idempotency_key)`; total CHECK |
 | `sales.order_lines` | priced lines with snapshots (sku, name, attributes, variant template `parent_product_id`, unit price/cost, discounts, VAT, price rule, pre-order) | RLS; FK to orders |
 | `sales.order_status_history` | every transition (from, to, reason, actor, forced, at) | RLS |
-| `sales.order_payments` | money applied to an order: `prepaid` at creation, `advance` fees, books `payment`s, and books `refund`s (outbound payments, subtracted) | RLS; `UNIQUE (tenant_id, dedupe_key)` — consumer idempotency; `paid_minor = Σ received − Σ refunded` (≥ 0), `advance_paid_minor ≤ paid_minor` |
+| `sales.order_payments` | money applied to an order: `prepaid` at creation, `advance` fees, books `payment`s, and books `refund`s (outbound payments, subtracted); `hold_ref` links the rows of an advance shield may hold (BUG-1009) | RLS; `UNIQUE (tenant_id, dedupe_key)` — consumer idempotency; `paid_minor = Σ received − Σ refunded` over rows not held (≥ 0), `advance_paid_minor ≤ paid_minor`, `held_minor` = the held rows' net |
+| `sales.payment_holds` | advances shield holds to refund (`held`) or reinstated (released, final), keyed `attempt:<id>` / `advance:<id>` (migration 0007, BUG-1009) | RLS; PK `(tenant_id, ref)` |
 | `sales.returns`, `sales.return_lines` | customer RMAs and courier returns | RLS; one courier return per order |
 | `sales.peer_modules` | other modules' per-tenant enablement mirrored from `ops.module.enabled/disabled` (only `shield` is read today) | RLS; `UNIQUE (tenant_id, module_id)`; older events ignored (`changed_at`) |
 | `sales.online_refunds` | refunds sales asked payments for when a return of an order paid online was refunded (return, attempt, amount, refunded-before, payments refund id, status requested / pending / succeeded / failed) | RLS; `UNIQUE (tenant_id, return_id, attempt_id)` |
@@ -225,7 +285,8 @@ Online payments use `sales.order_payments` with `payments:*` dedupe keys (§3.4)
 
 Migrations: `0001_schema.sql` (schema, platform stub) · `0002_orders.sql` (everything above) · `0003_refunds_erasure.sql`
 (payment kind `refund`; `orders.pii_erasure_requested_at`, `orders.pii_erased_at`) · `0004_online_payments.sql`
-(`sales.online_refunds`). Applied migrations are never edited: add `0005_*`. No FKs to other schemas (D-048). Volume: one row per order + ~1.5 lines + ~5 history rows; indexes lead with `tenant_id`.
+(`sales.online_refunds`) · `0008_merchant_shipping.sql` (`orders.delivery_zone` also `shipping` / `pickup`, §3.2.2).
+Applied migrations are never edited: add a new one. No FKs to other schemas (D-048). Volume: one row per order + ~1.5 lines + ~5 history rows; indexes lead with `tenant_id`.
 
 ## 5. API
 
@@ -233,7 +294,7 @@ All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on
 
 | Method and path | Permission | Purpose |
 |---|---|---|
-| `GET /orders?status=a,b&channel=&contact_id=&platform=&connection_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `from`/`to` are Dhaka dates or RFC 3339; `q` = number/name/phone; 2026-12-05: `platform` = marketplace orders of one channel platform (`source.marketplace.platform`, e.g. `daraz`), `connection_id` = of one connect connection) |
+| `GET /orders?status=a,b&channel=&contact_id=&platform=&connection_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `from`/`to` are dates of the workspace's zone, the dashboard's business days (BUG-1043), or RFC 3339; `q` = number/name/phone; 2026-12-05: `platform` = marketplace orders of one channel platform (`source.marketplace.platform`, e.g. `daraz`), `connection_id` = of one connect connection) |
 | `GET /orders/{id}` · `GET /orders/by-number/{number}` | `sales.read` | order with lines, taxes, history, `allowed_transitions` |
 | `POST /quote` | `sales.order.manage` | price without saving (same body as create) |
 | `POST /orders` | `sales.order.manage` | create a draft (`submit: true` confirms at once) |
@@ -246,14 +307,16 @@ All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on
 | `GET /returns?state=&order_id=` · `GET /returns/{id}` | `sales.read` | returns |
 | `POST /returns` · `PATCH /returns/{id}` | `sales.return.manage` | create / edit a requested return |
 | `POST /returns/{id}/receive` · `/refund` · `/reject` | `sales.return.manage` | return state machine (no hard delete: reject keeps the audit trail) |
-| `GET /stats` | `sales.read` | dashboard: today / 7 d / 30 d windows (Dhaka days), counts by status, GMV, AOV, delivery rate, by channel |
-| `GET /meta` | `sales.read` | statuses, transitions, channels, pricing settings, feature switches for the console |
+| `GET /stats` | `sales.read` | dashboard: today / 7 d / 30 d windows of the workspace's business days (`timezone`, `business_date`), counts by status, GMV, AOV, delivery rate, by channel, all in the workspace's operating currency (`currency`); orders in other currencies counted and summed apart per window (`other_currencies`: `orders`, `gmv_minor` and `by_channel` per currency, never added in; BUG-1025). Pages that count every order (the console home page's Orders today and channel mix) add the counts and keep each currency's value apart. BDT and Asia/Dhaka where the workspace profile names none or cannot be read (the answer says so); `delivery_charge` by the workspace's delivery model (§3.2.2) |
+| `GET /meta` | `sales.read` | statuses, transitions, channels, pricing settings (and the address / delivery model, §3.2.2), feature switches for the console |
+| `GET /settings/shipping` · `PUT /settings/shipping` | `sales.read` · `sales.settings.manage` | the workspace's delivery model and, outside Bangladesh, the merchant's own shipping (§3.2.2); `editable` false in Bangladesh, where `PUT` is 422 `shipping_operator_set`; both 503 `workspace_unavailable` while the workspace's model cannot be read |
 
 Error codes: `invalid_transition` (409), `version_conflict` (409), `idempotency_conflict` (409), `product_unavailable`,
 `price_changed`, `insufficient_stock` (from stock), `currency_mismatch`, `order_empty`, `order_not_draft`,
 `order_not_editable`, `manual_discounts_disabled`, `vouchers_unavailable`, `voucher_*` (play's typed errors),
 `tracking_not_allowed`, `returns_disabled`, `order_not_delivered`, `nothing_to_return`, `invalid_return_transition`,
-`return_not_editable` (422 unless noted), `catalog_unavailable` / `inventory_unavailable` (503).
+`return_not_editable`, `pickup_unavailable`, `shipping_operator_set` (422 unless noted), `setting_operator_only` (403),
+`catalog_unavailable` / `inventory_unavailable` (503).
 No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@owletly/sdk/modules/sales`).
 
 ## 6. Ports and integrations
@@ -261,6 +324,8 @@ No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@ow
 | Port | Direction | Notes |
 |---|---|---|
 | `contracts.Orders` | provides | `CreateOrder`, `CreateOrderWith` (voucher, adopted reservation ref, campaign), `QuoteOrder`, `GetOrder`, `GetOrderByNumber`, `ListOrdersByContact`, `Transition`, `AttachTracking`, `UpdateShippingAddress`, `RecordPayment` and `SetPaymentMethod` (additive 2026-12-01, §3.4). Joins the caller's tenant transaction when ctx carries one (`db.WithTx`). |
+| `contracts.OrderDelivery` | provides (2026-12-18, for shield; `port.go`) | `MarkDelivered(order, cod_collected_minor?, reason)`: → delivered recording what the courier collected (shield's parcel) as `cod_collected_minor` and in `sales.order.delivered`, instead of the order's own due (a held advance sales had not left out yet, a partial collection). Capped at the total; nil = own due; a delivered order stays as first recorded. Test: `TestMarkDeliveredRecordsTheCourierCollection` (BUG-1010) |
+| `contracts.Shipping` | provides (2026-12-18, for checkout; `shipping.go`) | `ShippingPolicy(tenant)`: the delivery model and, outside Bangladesh, the merchant's shipping (flat rate, free-over threshold, pickup + instructions, countries shipped to) that checkout's page offers and validates against (§3.2.2; BUG-0490). Read-only |
 | `contracts.UsageCounter` | provides (extension of `Orders`, 2026-12-11) | `CountUsage(orders_per_month)`: orders that left draft (`confirmed_at`) in the month, imported channel orders included — billing's warn-first limit ([billing.md](billing.md) §3.11.8; `usage.go`) |
 | `contracts.MarketplaceOrderReducer` | provides | `ReduceImportedOrder` (2026-12-05, for connect; `marketplace_reduce.go`): a channel lowered an imported order that is not dispatched yet — each line drops to the channel's live quantity of its product (cancelled lines leave; never up; line discount and the channel's own tax `CHANNEL` / `CHANNEL_REMITTED` shrink in proportion, other lines are priced again at their rate), the total to the channel's (the rest becomes order discount), the reservation is made again without expiry (the removed quantities are released). Emits `sales.order.amended`; idempotent; 422 `order_not_editable` once dispatched (books credits it then). Test: `TestReduceImportedOrder`. |
 | `contracts.Payments` | consumes (payments, lazy) | `AttemptsFor`, `GetAttempt`, `Refund` — the online refund of returns (job `sales.refund_online_payment`) |
@@ -274,7 +339,7 @@ No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@ow
 
 Payloads are in the [event catalog](../event-catalog.md) §3.5. Every `sales.order.*` event carries the catalog's common
 fields **plus `snapshot`** (a `contracts.OrderSnapshot` with PII removed: no name/phone/email/notes, address reduced to
-district/division/country) so consumers never need to call back for amounts or lines; `phone_hmac` + `pepper_version`
+district/division/country, and city/region for an international address) so consumers never need to call back for amounts or lines; `phone_hmac` + `pepper_version`
 are included when `OWLETLY_PII_PEPPER` is set. Extra fields: `status`, `items_total_minor`, `voucher_discount_minor`,
 `advance_paid_minor`, `due_minor`, `vat_inclusive`, `payment_method`, `delivery_zone`, `shipping_district`,
 `has_pre_order`, `order_version` (= `version`), `seeded`, `forced`, per-line `name`, `unit_cost_minor`,
@@ -305,7 +370,8 @@ orders already erased or already scheduled).
 | `order_prefix` / `return_prefix` / `number_digits` | setting | `SO` / `RET` / 6 | `SO-2026-000123` |
 | `delivery_charge_inside_dhaka_minor` / `_outside_dhaka_minor` | setting | 7000 / 13000 | zone charges (paisa) |
 | `inside_dhaka_districts` | setting | `["Dhaka","ঢাকা"]` | districts charged the inside rate |
-| `free_delivery_over_minor` | setting | 0 (off) | free delivery when items − discounts ≥ value |
+| `free_delivery_over_minor` | setting | 0 (off) | free delivery when items − discounts ≥ value; outside Bangladesh the merchant's free-shipping threshold (set through `PUT /settings/shipping`) |
+| `shipping_flat_rate_minor` / `pickup_enabled` / `pickup_instructions` / `ship_to_countries` | setting (the merchant's, outside Bangladesh) | 0 / false / "" / [] | the merchant's own shipping (§3.2.2): flat rate per order (0 = free), pickup and where / when, the countries shipped to besides the workspace's own; ignored in Bangladesh |
 | `vat_inclusive` / `default_tax_bps` | setting | true / 0 | catalog prices include VAT; rate for products without one (0 = VAT-exempt SME). Both follow the country's regime and the declared registration status unless an operator sets them; no tax is computed in UNCONFIGURED countries or for non-charging statuses (§3.2.1) |
 | `order_reservation_ttl_minutes` | setting | 2880 | stock hold lifetime from confirm (0 = until dispatch/cancel) |
 | `auto_cancel_unverified_hours` / `auto_cancel_statuses` | setting | 72 / `pending_verification`, `voice_confirming` | stale sweep for unverified orders (0 = off); **orders with money paid are never auto-cancelled**; `advance_required` is opt-in (unpaid advance fees go to merchant review, D-046) |
@@ -413,6 +479,7 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | Tax: product rates are not validated against the regime (stock owns `tax_rate_bp`); an off-regime rate prices under a `<TAX><rate>` label | A BD product at 10 % stays 10 % | stock / sales | 2026-12-02 |
 | Tax: `settings()` asks books for the tax position on every call (two indexed reads) | Small per-request cost | sales | 2026-12-02 |
 | Tax: delivery charges are never taxed by sales (books' `delivery_tax_bps`); the treatment of a separately charged delivery fee is not researched | tax-per-market §3.6 | books / advisers | 2026-12-02 |
+| International orders (§3.2.2): one flat rate per order (no per-country, weight or carrier rates); amounts in the workspace currency; customers with a non-Bangladeshi phone are not linked to crm contacts; per-country address rules are known for Australia only (checkout), staff orders are checked for a city only | Founders' default to review (BUG-0490) | sales / crm | BUG-0490 |
 
 ### 12.1 Changes from the UI review (2026-12-01)
 
@@ -440,8 +507,12 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-12-02 | Country-locked tax: regime defaults for `vat_inclusive` / `default_tax_bps`, no tax for unconfigured countries or non-charging statuses, regime rounding (half up), `order_lines.tax_code` (migration 0005), `GET /meta` tax fields | §3.2.1 |
 | 2026-12-01 | Online payments (ADR-0021): `payments.*` consumers, `Orders.RecordPayment` / `SetPaymentMethod`, books echo skipped, return refunds through payments (job + `sales.online_refunds`, migration 0004), `due_minor` 0 for refused / returned / cancelled orders + `refund_due_minor`, `IsPrepaid` reads paid | §3.4 |
 | 2026-12-02 | shield's advance fee on payments: `shield.advance_fee.paid` with `rail: "payments"` ignored (recorded once from `payments.payment.captured`) | §3.4, ADR-0021 step 4 |
-| 2026-12-05 | owletly connect run 4: merchant dispatch of channel-fulfilled orders refused (409 `channel_fulfilled`); platform-collected orders owe nothing from the buyer (`due_minor` 0) and show `channel_due_minor`; `source.marketplace.payment_method` and `shipping_tax_minor`; an inclusive channel tax larger than the items (partly in the shipping, small lines) imports tax-exclusive with the shipping net of the tax (the total and the tax are the channel's; the items' share of the tax shows in the items — the documented channel-tax adjustment) instead of failing `invalid_tax`, which now means only a tax larger than the items and the shipping together; `GET /orders?platform=&connection_id=` | [connect.md](connect.md) |
-| 2026-12-04 | owletly connect run 2: `ImportOrderInput.Tax` / `TaxInclusive` (the channel's tax kept as charged, tax lines code `CHANNEL`, the total equals the channel's; when no line has an amount — free or fully discounted items, the channel taxed only the shipping — an exclusive tax sits on the first line at 0 bp and an inclusive one is taken out of the shipping price, so such orders no longer fail with `invalid_tax`); setting `marketplace_cod_verification` (merchant-shipped COD marketplace orders wait for shield; channel-prepaid / channel-fulfilled skip); `source` keeps unknown keys on re-save (rolling deploys, `source_json.go`); port `contracts.OrderRedaction` (`RedactOrders`) for connect's privacy requests | [connect.md](connect.md), ADR-0025 |
-| 2026-12-05 | owletly connect reliability review: on a channel-fulfilled marketplace order the merchant's "Add tracking" (`POST /orders/{id}/tracking`) and "Mark delivered" (`→ delivered`) are refused with 409 `channel_fulfilled` like "Hand to courier": the channel reports its tracking and the delivery through the Orders port (decision: refuse rather than accept as informational — a hand-entered value would contradict what the channel later reports) | [connect.md](connect.md) |
-| 2026-12-05 | owletly connect money review: `ImportOrderInput.TaxRemittedByChannel` (tax the channel collects and remits itself — Amazon marketplace facilitator: every line untaxed, code `CHANNEL_REMITTED`, never the workspace's own rate either; `source.marketplace.channel_remitted_tax_minor` records it); port `contracts.MarketplaceOrderReducer` (channel-cancelled items and partial refunds before dispatch) | [connect.md](connect.md) |
+| 2026-12-05 | Owletly connect run 4: merchant dispatch of channel-fulfilled orders refused (409 `channel_fulfilled`); platform-collected orders owe nothing from the buyer (`due_minor` 0) and show `channel_due_minor`; `source.marketplace.payment_method` and `shipping_tax_minor`; an inclusive channel tax larger than the items (partly in the shipping, small lines) imports tax-exclusive with the shipping net of the tax (the total and the tax are the channel's; the items' share of the tax shows in the items — the documented channel-tax adjustment) instead of failing `invalid_tax`, which now means only a tax larger than the items and the shipping together; `GET /orders?platform=&connection_id=` | [connect.md](connect.md) |
+| 2026-12-04 | Owletly connect run 2: `ImportOrderInput.Tax` / `TaxInclusive` (the channel's tax kept as charged, tax lines code `CHANNEL`, the total equals the channel's; when no line has an amount — free or fully discounted items, the channel taxed only the shipping — an exclusive tax sits on the first line at 0 bp and an inclusive one is taken out of the shipping price, so such orders no longer fail with `invalid_tax`); setting `marketplace_cod_verification` (merchant-shipped COD marketplace orders wait for shield; channel-prepaid / channel-fulfilled skip); `source` keeps unknown keys on re-save (rolling deploys, `source_json.go`); port `contracts.OrderRedaction` (`RedactOrders`) for connect's privacy requests | [connect.md](connect.md), ADR-0025 |
+| 2026-12-05 | Owletly connect reliability review: on a channel-fulfilled marketplace order the merchant's "Add tracking" (`POST /orders/{id}/tracking`) and "Mark delivered" (`→ delivered`) are refused with 409 `channel_fulfilled` like "Hand to courier": the channel reports its tracking and the delivery through the Orders port (decision: refuse rather than accept as informational — a hand-entered value would contradict what the channel later reports) | [connect.md](connect.md) |
+| 2026-12-05 | Owletly connect money review: `ImportOrderInput.TaxRemittedByChannel` (tax the channel collects and remits itself — Amazon marketplace facilitator: every line untaxed, code `CHANNEL_REMITTED`, never the workspace's own rate either; `source.marketplace.channel_remitted_tax_minor` records it); port `contracts.MarketplaceOrderReducer` (channel-cancelled items and partial refunds before dispatch) | [connect.md](connect.md) |
 | 2026-12-12 | BUG-0490: a shown price (`expected_unit_price_minor`) without an order currency is in the line's price currency instead of BDT, so AUD products can be ordered from the console (`TestShownPriceIsInTheLineCurrency`); an order without a currency or lines (draft, marketplace import) takes its lines' currency, else the workspace's, instead of BDT (`TestOrdersWithoutACurrencyTakeTheWorkspaceCurrency`) | §3.2 |
+| 2026-12-18 | BUG-0490 (founders' default, under D-1097, behind the country pack): outside Bangladesh orders take the international address (a city, not a district; `line2`, `city`, `region`), an optional phone in E.164, and the merchant's own shipping — flat rate per order, free-over threshold, pickup (`delivery_method`, zones `shipping` / `pickup`, migration 0008) — set by the merchant (`GET`/`PUT /settings/shipping`, `sales.settings.manage`); port `contracts.Shipping` for checkout; `GET /meta` model fields. Bangladesh unchanged | §3.2.2 |
+| 2026-12-18 | BUG-1009: held advances — `shield.advance_fee.paid` with `unallocated` holds the advance's money (`sales.payment_holds`, `order_payments.hold_ref`, migration 0007) out of `paid_minor` / `due_minor`, shown as `held_minor` / `Totals.Held`; `shield.advance_fee.allocated` releases it; return refunds skip held attempts | §3.4 |
+| 2026-12-19 | BUG-1014 (review): `has_pre_order` of an import awaiting its stock survives every edit (`syncPreOrder` after a re-price and in each edit): an address, discount or delivery edit and a channel's reduction of an oversold import cleared it, and a reduction whose re-reservation fails for want of stock now sets it. Test `TestOversoldImportStaysNotReadyWhenAmended` | §3.2 |
+| 2026-12-19 | BUG-1025: `GET /stats` takes the workspace's currency and business day (`contracts.Workspace` profile) instead of BDT on Dhaka days; window figures count only orders in that currency, others are listed per currency in `other_currencies` (with their channels, `by_channel`, after review: the console home page lost the other currencies' orders from Orders today and the channel mix); new `timezone` field. Test `TestStatsUseTheWorkspaceCurrencyAndDay` | §5 |

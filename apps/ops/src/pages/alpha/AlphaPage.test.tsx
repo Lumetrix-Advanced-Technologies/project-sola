@@ -143,7 +143,13 @@ describe('the Alpha page (A-27, A-14, A-13)', () => {
   })
 
   it('lists the operators with their two-step login, and resets another operator’s', async () => {
-    const core = fakeCore([me(['ops.action.run']), allowlist([]), operators, tenants, action('identity.reset_two_step', { email: 'second@owletly.com', two_step_enabled: false })])
+    const core = fakeCore([
+      me(['ops.action.run']),
+      allowlist([]),
+      operators,
+      tenants,
+      action('identity.reset_two_step', { email: 'second@owletly.com', two_step_enabled: false, was_enabled: true, notice_sent: true }),
+    ])
     renderOps(<AlphaPage />, { core, path: '/alpha' })
     expect(await screen.findByText(/At most 3 named operators/)).toBeInTheDocument()
     expect(screen.getAllByText('Two-step on')).toHaveLength(2)
@@ -151,9 +157,34 @@ describe('the Alpha page (A-27, A-14, A-13)', () => {
     expect(screen.getAllByRole('button', { name: 'Reset two-step' })).toHaveLength(1)
     await userEvent.click(screen.getByRole('button', { name: 'Reset two-step' }))
     const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/They are emailed a security notice when mail is set up\./)).toBeInTheDocument()
     await userEvent.type(within(dialog).getByRole('textbox'), 'second@owletly.com')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reset two-step login' }))
     await waitFor(() => expect(core.calls.find((c) => c.path.endsWith('identity.reset_two_step'))?.body).toMatchObject({ input: { email: 'second@owletly.com' }, confirm: true }))
+    // BUG-1036: the outcome is shown, here that the security notice left
+    expect(await screen.findByText('Two-step login reset for second@owletly.com')).toBeInTheDocument()
+    expect(screen.getByText('A security notice was emailed to them.')).toBeInTheDocument()
+    expect(screen.queryByText(/tell them yourself/)).toBeNull()
+  })
+
+  // BUG-1036: no notice left (no notifications module, or the mail server answered Sent=false): the operator is told to
+  // inform the person through another channel, and the toast stays until dismissed
+  it('tells the operator to inform the person when no security notice was emailed', async () => {
+    const core = fakeCore([
+      me(['ops.action.run']),
+      allowlist([]),
+      operators,
+      tenants,
+      action('identity.reset_two_step', { email: 'second@owletly.com', two_step_enabled: false, was_enabled: true, notice_sent: false }),
+    ])
+    renderOps(<AlphaPage />, { core, path: '/alpha' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Reset two-step' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByRole('textbox'), 'second@owletly.com')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reset two-step login' }))
+    expect(await screen.findByText('No notice was emailed: tell them yourself, through a channel you know is theirs.')).toBeInTheDocument()
+    expect(screen.getByText('Two-step login reset for second@owletly.com')).toBeInTheDocument()
+    expect(screen.queryByText('A security notice was emailed to them.')).toBeNull()
   })
 
   it('a read-only operator sees the page but cannot run its actions', async () => {

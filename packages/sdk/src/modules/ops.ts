@@ -591,7 +591,13 @@ export interface JobKindStats {
 export interface JobStats {
   by_status: Record<string, number>
   by_kind: JobKindStats[]
+  /** How long the oldest due job (pending or failed, its time passed) of any kind has waited, in seconds. */
   oldest_due_seconds: number
+  /**
+   * The same for the kinds this owletly-core's workers run (`registered_kinds`): a row of a kind no worker runs is never
+   * claimed and does not count. 0 when none is due. Added 2026-12-18 (BUG-1041); older servers omit it.
+   */
+  oldest_due_registered_seconds?: number
   registered_kinds: JobKind[]
 }
 
@@ -922,6 +928,13 @@ export interface TenantBilling {
     cancel_at_period_end: boolean
     past_due_since?: Timestamp
     legal_issuer: string
+    /**
+     * A card subscription checkout billing opened is remembered and no card subscription was adopted from it yet (a
+     * Bangladeshi workspace still on its wallet rail with a card contingency checkout, or a card-rail workspace without
+     * a card subscription): `billing.sync_from_stripe` adopts it if it was paid and every webhook was lost (BUG-0572).
+     * Added 2026-12-19 (BUG-0991); older servers omit it.
+     */
+    checkout_pending?: boolean
   }
   entitlements: { plan: string; status: string; modules: string[]; limits: Record<string, number> }
   in_good_standing: boolean
@@ -1189,6 +1202,14 @@ export interface TaxSummaryRow {
   certificates_pending: number
   credit_notes: number
   credit_note_tax_minor: number
+  /**
+   * Voids in the period of invoices counted in an earlier one: a decreasing adjustment, like the revenue report's
+   * voided figures (an invoice voided after its month stays in that month; BUG-0990, 2026-12-18). Older servers omit them.
+   */
+  voids?: number
+  voided_taxable_minor?: number
+  voided_tax_minor?: number
+  /** tax_minor − credit_note_tax_minor − voided_tax_minor. */
   net_tax_minor: number
   verified_by_adviser: boolean
 }
@@ -1324,7 +1345,31 @@ export interface IntegrationsView extends IntegrationModes {
   next_cursor?: string | null
   /** With tenant_id: the tenant's payment providers. */
   payment_providers?: OpsPaymentProvider[]
+  /** With tenant_id: the operator's override of those providers (absent without the payments module). From 2026-12-18. */
+  payment_provider_override?: OpsPaymentProviderOverride
 }
+
+/**
+ * An operator's override of a tenant's payment providers (ADR-0021 §3; founders' default of 2026-12-18, BUG-0481). It
+ * only ever narrows the country pack: `allowed` are the providers an override may keep now (the pack's own, a dormant
+ * contingency's only while its switch is on); `providers` are the ones it keeps, `withheld` the pack's providers it
+ * takes away now (reason `operator_override`). Set it with `PAYMENT_OVERRIDE_ACTIONS.set` (input `{ providers, reason }`)
+ * and clear it with `PAYMENT_OVERRIDE_ACTIONS.clear` (input `{ reason }`); both are audited and the reason is shown to
+ * the workspace's owners.
+ */
+export interface OpsPaymentProviderOverride {
+  allowed: string[]
+  active: boolean
+  providers: string[]
+  withheld: string[]
+  reason?: string
+  /** The operator (audit actor) who set it; never shown to the merchant. */
+  set_by?: string
+  set_at?: Timestamp
+}
+
+/** payments' ops actions for the provider override (tenant-scoped; a reason of 3 to 500 characters each). */
+export const PAYMENT_OVERRIDE_ACTIONS = { set: 'payments.set_provider_override', clear: 'payments.clear_provider_override' } as const
 
 export interface OpsMe {
   user_id: ID

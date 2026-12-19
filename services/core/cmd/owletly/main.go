@@ -32,6 +32,9 @@ import (
 	"syscall"
 	"text/tabwriter"
 
+	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/all"
 	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/config"
@@ -426,8 +429,25 @@ func cmdDev(ctx context.Context, cfg config.Config, log *slog.Logger, args []str
 	if err != nil {
 		return err
 	}
+	// the payment simulators drop the deleted workspaces' sessions, subscriptions and connected accounts too: nothing
+	// asks about them again, and on a dev stack they are most of <OWLETLY_SIM_STATE_DIR>/payment (BUG-0995)
+	simSessions := 0
+	if !res.DryRun && cfg.SimStateDir != "" {
+		var gone []uuid.UUID
+		for _, w := range res.Workspaces {
+			if w.Error == "" {
+				gone = append(gone, w.ID)
+			}
+		}
+		if simSessions, err = payment.ForgetSimulatorTenants(cfg.SimStateDir, gone, log); err != nil {
+			log.Warn("dev prune-e2e: the payment simulators kept the deleted workspaces' sessions (the retention drops them later)", "err", err)
+		}
+	}
 	if *asJSON {
-		return printJSON(out, res)
+		return printJSON(out, struct {
+			devprune.Result
+			SimulatorSessions int `json:"simulator_sessions_dropped"`
+		}{res, simSessions})
 	}
 	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
 	fmt.Fprintln(tw, "ID\tSLUG\tNAME\tCREATED\tROWS\tERROR")
@@ -447,6 +467,9 @@ func cmdDev(ctx context.Context, cfg config.Config, log *slog.Logger, args []str
 	}
 	fmt.Fprintf(out, "dev prune-e2e: %s %d E2E workspace(s) created before %s; %d failed; %d orphan E2E user(s) deleted\n",
 		verb, n, res.Cutoff.Format("2006-01-02 15:04"), res.Failed, res.UsersDeleted)
+	if simSessions > 0 {
+		fmt.Fprintf(out, "dev prune-e2e: dropped their %d payment simulator session(s) from %s\n", simSessions, cfg.SimStateDir)
+	}
 	if res.Failed > 0 {
 		return fmt.Errorf("dev prune-e2e: %d workspace(s) could not be deleted", res.Failed)
 	}

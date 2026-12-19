@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/integrations/metaapi"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -47,6 +48,18 @@ type Settings struct {
 	AlertSpendSpikeRatio float64 `json:"alert_spend_spike_ratio"` // 0 disables
 	AlertNegativeProfit  bool    `json:"alert_negative_profit"`
 	AlertMinSpendMinor   int64   `json:"alert_min_spend_minor"`
+
+	// loc is the zone the workspace's days are counted in (its own, BUG-1043); not a setting: loadSettings reads it
+	// from the workspace profile.
+	loc *time.Location
+}
+
+// Zone is the zone the workspace's business days are counted in (Asia/Dhaka when unknown).
+func (c Settings) Zone() *time.Location {
+	if c.loc == nil {
+		return clock.Dhaka
+	}
+	return c.loc
 }
 
 // Setting keys that hold secrets: write-only in the API, masked in every response.
@@ -175,6 +188,11 @@ func loadSettings(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (Sett
 	if cur := workspaceReportingCurrency(ctx, d, tenantID); cur != "" {
 		cfg.ReportingCurrency = cur
 	}
+	loc, err := workspaceDayZone(ctx, d, tenantID)
+	if err != nil {
+		return Settings{}, err
+	}
+	cfg.loc = loc
 	for i, id := range cfg.AdAccountIDs {
 		cfg.AdAccountIDs[i] = strings.TrimSpace(id)
 	}
@@ -192,16 +210,43 @@ func loadSettings(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (Sett
 
 // The reporting currency follows the workspace (its country pack, through contracts.Workspace) unless an operator
 // set reporting_currency for the workspace or platform-wide: an Australian workspace's AUD orders are reported in
-// AUD instead of failing every order projection with fx_rate_missing (no AUD→BDT rate). The workspace currency is
-// cached per process for workspaceCurrencyTTL (a workspace's currency changes only through ops, rarely).
+// AUD instead of failing every order projection with fx_rate_missing (no AUD→BDT rate). The workspace profile
+// (currency and time zone) is cached per process for workspaceCurrencyTTL (both change only through ops, rarely).
 const workspaceCurrencyTTL = 10 * time.Minute
 
-type cachedCurrency struct {
+type cachedWorkspace struct {
 	cur string
+	tz  string // the profile's IANA zone ("" = none named)
 	at  time.Time
 }
 
-var workspaceCurrencies sync.Map // tenant id → cachedCurrency
+var workspaceProfiles sync.Map // tenant id → cachedWorkspace
+
+// workspaceFacts reads the workspace's currency and zone through contracts.Workspace (cached). ok is false when no
+// module provides the port; err when the profile cannot be read (never cached).
+func workspaceFacts(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (w cachedWorkspace, ok bool, err error) {
+	if tenantID == uuid.Nil || d.Ports == nil {
+		return cachedWorkspace{}, false, nil
+	}
+	now := d.Clock.Now()
+	if c, hit := workspaceProfiles.Load(tenantID); hit && now.Sub(c.(cachedWorkspace).at) < workspaceCurrencyTTL {
+		return c.(cachedWorkspace), true, nil
+	}
+	ws, err := ports.Get[contracts.Workspace](d.Ports)
+	if err != nil {
+		return cachedWorkspace{}, false, nil
+	}
+	p, err := ws.Profile(ctx, tenantID)
+	if err != nil {
+		return cachedWorkspace{}, true, err
+	}
+	w = cachedWorkspace{cur: strings.ToUpper(strings.TrimSpace(p.Currency)), tz: strings.TrimSpace(p.Timezone), at: now}
+	if !currencyCodeRe.MatchString(w.cur) {
+		w.cur = ""
+	}
+	workspaceProfiles.Store(tenantID, w)
+	return w, true, nil
+}
 
 func workspaceReportingCurrency(ctx context.Context, d *module.Deps, tenantID uuid.UUID) string {
 	if tenantID == uuid.Nil || d.Ports == nil {
@@ -216,25 +261,37 @@ func workspaceReportingCurrency(ctx context.Context, d *module.Deps, tenantID uu
 			return "" // the operator's choice
 		}
 	}
-	now := d.Clock.Now()
-	if c, ok := workspaceCurrencies.Load(tenantID); ok && now.Sub(c.(cachedCurrency).at) < workspaceCurrencyTTL {
-		return c.(cachedCurrency).cur
-	}
-	ws, err := ports.Get[contracts.Workspace](d.Ports)
-	if err != nil {
-		return ""
-	}
-	p, err := ws.Profile(ctx, tenantID)
+	w, _, err := workspaceFacts(ctx, d, tenantID)
 	if err != nil {
 		return "" // identity unreachable: the configured default
 	}
-	cur := strings.ToUpper(strings.TrimSpace(p.Currency))
-	if !currencyCodeRe.MatchString(cur) {
-		cur = ""
-	}
-	workspaceCurrencies.Store(tenantID, cachedCurrency{cur: cur, at: now})
-	return cur
+	return w.cur
 }
+
+// workspaceDayZone is the zone pulse counts the workspace's days in (D-024, BUG-1043): tenant.timezone, Asia/Dhaka
+// when no module provides the workspace port or the profile names none. A profile that cannot be read is an error
+// (the event is retried): guessing Dhaka would file a Sydney order under the wrong day. A zone the tz database does
+// not know counts Dhaka days (ops validates the zone when it is set; logged).
+func workspaceDayZone(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (*time.Location, error) {
+	w, ok, err := workspaceFacts(ctx, d, tenantID)
+	if err != nil {
+		return nil, apperr.Unavailable("workspace_unavailable", "the workspace's time zone cannot be read; try again shortly")
+	}
+	if !ok {
+		return clock.Dhaka, nil
+	}
+	loc, err := clock.LoadZone(w.tz)
+	if err != nil {
+		if d.Log != nil {
+			d.Log.Warn("pulse: workspace time zone unknown; counting Dhaka days", "tenant_id", tenantID, "timezone", w.tz, "err", err)
+		}
+		return clock.Dhaka, nil
+	}
+	return loc, nil
+}
+
+// forgetWorkspace drops the cached profile of a tenant (the rezone job reads the zone fresh).
+func forgetWorkspace(tenantID uuid.UUID) { workspaceProfiles.Delete(tenantID) }
 
 var currencyCodeRe = regexp.MustCompile(`^[A-Z]{3}$`)
 

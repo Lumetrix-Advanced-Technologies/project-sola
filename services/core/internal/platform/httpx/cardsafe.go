@@ -51,7 +51,12 @@ func countDigits(s string) int {
 // It runs in time linear in len(s): RedactPath calls it on every request, unauthenticated and unrouted ones too, so a
 // URL of thousands of "1 1 1 …" groups must not cost more than reading it (BUG-0443 review: the first port tried every
 // span from each group to the end of the run, cubic in the number of groups).
-func cardSpans(s string) [][2]int {
+func cardSpans(s string) [][2]int { return CardSpans(s) }
+
+// CardSpans is the card finder (cardSpans) for the payments module's card hygiene, which refuses card-like paths and
+// queries before authentication and redacts its logs with it: one linear implementation for both (BUG-1035: payments
+// kept its own cubic copy after this one was made linear).
+func CardSpans(s string) [][2]int {
 	type group struct{ from, to int }
 	var out [][2]int
 	var groups []group

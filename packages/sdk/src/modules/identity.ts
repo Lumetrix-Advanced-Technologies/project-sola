@@ -81,6 +81,16 @@ export interface CountryPackSummary {
   /** How the workspace pays Owletly (Flow A): `bkash` (invoice + pay link) | `stripe` (Stripe Billing). */
   billing_rail: string
   billing_currency: string
+  /**
+   * The checkout address: `bd_district` (Bangladesh: one of the 64 districts, a Bangladeshi mobile) or `international`
+   * (country, two lines, city, state / region, postcode, optional phone). Added 2026-12-18 (BUG-0490); older servers omit it.
+   */
+  address_model?: 'bd_district' | 'international'
+  /**
+   * How delivery is charged: `bd_zones` (inside / outside Dhaka, set by the Owletly team) or `merchant_shipping` (the
+   * merchant's flat rate, free-over threshold and pickup: `GET/PUT /v1/sales/settings/shipping`). Added 2026-12-18.
+   */
+  delivery_model?: 'bd_zones' | 'merchant_shipping'
 }
 
 /** A module as the console sees it: enabled for this workspace (and not killed). */
@@ -149,6 +159,12 @@ export interface SuspendedSignIn {
   invoice_number?: string
   /** What the payer pays, in minor units. */
   amount?: { minor: number; currency: string }
+  /**
+   * Every workspace the owner has that is suspended, oldest first (as the session's `suspended_workspaces`): a sign-in
+   * with `tenant_slug` reaches each one's refusal. A sign-in without one names the oldest that billing can link a payment
+   * for, else the oldest (BUG-0987, 2026-12-18). Absent from a platform admin's refusal and from older servers.
+   */
+  suspended_workspaces?: TenantMembership[]
 }
 
 /** The suspended workspace behind a refused sign-in (403 `tenant_suspended`), else null. */
@@ -165,7 +181,14 @@ export function suspendedSignIn(err: unknown): SuspendedSignIn | null {
     pay_via: str(p.pay_via),
     invoice_number: str(p.invoice_number),
     amount: a && typeof a.minor === 'number' && typeof a.currency === 'string' ? { minor: a.minor, currency: a.currency } : undefined,
+    suspended_workspaces: Array.isArray(p.suspended_workspaces) ? (p.suspended_workspaces as unknown[]).filter(isWorkspace) : undefined,
   }
+}
+
+/** A workspace in a refusal's `suspended_workspaces`; anything without a slug is dropped. */
+function isWorkspace(w: unknown): w is TenantMembership {
+  const slug = typeof w === 'object' && w !== null ? (w as { slug?: unknown }).slug : undefined
+  return typeof slug === 'string' && slug !== ''
 }
 
 /**

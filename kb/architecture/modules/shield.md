@@ -30,7 +30,7 @@ it; shield serves the payment step), accounting (books consumes shield's money e
 | Flags | `shield.voice_enabled` (on), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads) |
 | Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous), `shield.migrate_advance_payments` (dangerous; `dry_run` default true; one-off, §3.1), `shield.withdraw_platform_contributions` (dangerous; P2v, §10.1) (global); `shield.expire_advances {order_id?, as_of?}` (tenant; applies `advance_fee_expired_action` now to unpaid advances past their deadline — what the job `shield.advance_expire` does; `as_of` is a dev/test time lever refused in production, used by the E2E suite; 2026-12-02) |
 | Publishes | `shield.assessment.completed`, `shield.voice_call.scheduled`, `shield.voice_call.completed`, `shield.verification.review_requested`, `shield.verification.overridden`, `shield.advance_fee.requested`, `shield.advance_fee.paid`, `shield.advance_fee.expired`, `shield.advance_fee.refunded`, `shield.advance_fee.refund_due` (additive 2026-12-02), `shield.advance_fee.refund_overdue` (additive 2026-12-02), `shield.dispatch_sla.breached`, `shield.parcel.booked`, `shield.parcel.status_changed`, `shield.parcel.delivered` (additive), `shield.parcel.returned`, `shield.parcel.settled`, `shield.blacklist.reported`, `shield.blacklist.verified`, `shield.blacklist.rejected`, `shield.blacklist.withdrawn` (→ [event catalog](../event-catalog.md) §3.8) |
-| Consumes | `sales.order.pending_verification` → `shield__assess_order`; `sales.order.amended` → `shield__reassess_amended`; `sales.order.ready_for_dispatch` → `shield__book_parcel`; `sales.order.delivered\|refused\|returned` → `shield__record_outcome`; `sales.order.cancelled` → `shield__close_verification` (and the advance refund, §3.1); `crm.contact.merged` → `shield__repoint_contact`; `crm.contact.archived` → `shield__erase_contact`; `payments.payment.{captured,failed,expired,cancelled,refunded}` → `shield__advance_payment_result` (attempts shield created only) |
+| Consumes | `sales.order.pending_verification` → `shield__assess_order`; `sales.order.amended` → `shield__reassess_amended`; `sales.order.ready_for_dispatch` → `shield__book_parcel`; `sales.order.delivered\|refused\|returned` → `shield__record_outcome`; `sales.order.cancelled` → `shield__close_verification` (and the advance refund, §3.1); `crm.contact.merged` → `shield__repoint_contact`; `crm.contact.archived` → `shield__erase_contact`; `payments.payment.{captured,failed,expired,cancelled,refunded}` → `shield__advance_payment_result` (attempts shield created only); `ops.setting.updated` (shield's settings, a not-ready cap key changed) → `shield__advance_recheck_settings` (BUG-1014) |
 | Integrations | `courier.steadfast`, `courier.pathao`, `courier.redx`, `wallet.bkash`, `wallet.nagad` (**deprecated**, in-flight advances only), `telephony.gateway` (simulators in dev/test); advance fees go through `contracts.Payments` (payments module: `payment.bkash`, `payment.nagad` off by default) |
 | Metrics | `shield_assessments_total{decision,basis}`, `shield_score`, `shield_assess_duration_seconds`, `shield_courier_history_errors_total{provider}`, `shield_voice_calls_total{outcome}`, `shield_advance_fee_total{state}`, `shield_parcels_total{status}`, `shield_webhooks_total{kind,result}` |
 
@@ -78,28 +78,25 @@ follows: `dispatched` at booking (`dispatch_on = booking`) or at pickup; `delive
 refused, default) or `returned` (undeliverable).
 
 **COD amount** (`codDue`, at booking): total − the allocated advance (net of refunds) − the order's other payments.
-It starts from sales' `due` (total − paid) and corrects what sales does not know: its `paid` may lag behind the
-advance (never more than total − allocated advance), and it counts unallocated (late / duplicate / mismatching)
-advances that shield holds to refund or to apply on reinstatement. Their net amount is taken back out of `paid`, at
-most what `paid` holds beyond the allocated advance (sales may not have counted it yet), so in the steady state the
-courier does not collect less for money owed back to the shopper (BUG-0199, mitigated at the courier only).
+It starts from sales' `due` (total − paid) and corrects what sales may not know yet: its `paid` may lag behind the
+advance (never more than total − allocated advance), and an unallocated (late / duplicate / mismatching) advance that
+shield holds to refund is money owed back to the shopper. Since BUG-1009 (2026-12-18) sales leaves such money out of
+`paid` / `due` once it has seen the hold (`shield.advance_fee.paid` with `unallocated`) and reports it in the snapshot
+as `Totals.Held`; only the part sales has not left out yet (shield's held − `Totals.Held`) is taken back out of `paid`,
+at most what `paid` holds beyond the allocated advance (BUG-0199's mitigation, for the seconds before sales sees the
+hold). Once sales has seen the hold the amount is exact, also with other payments and when shield refunds the held
+money before sales records the refund.
 
-Known limits of that mitigation (the order snapshot carries totals, not payment rows; exact only with the go-commerce
-design of §11.1):
+One seconds-long window remains: while sales has seen the hold but not yet the capture (or neither), COD can be too
+*high* by at most the order's other payments.
 
-* **Seconds-long windows.** While sales has not yet counted a capture, COD can be too *high* by at most the order's
-  other payments. While shield has recorded the refund of a held advance and sales has not — payments rail: both
-  consume `payments.payment.refunded` independently; wallet rail: shield marks it refunded at once, sales learns it
-  two hops later (`shield.advance_fee.refunded` → books → `books.payment.recorded`) — or when the refund lands
-  between `bookParcel`'s read of the order and its read of the held amount, COD is still too *low* by that advance,
-  as before the fix. A merchant who refunds a duplicate and re-books at once can hit it: check the COD amount.
-* **Ledger at delivery.** Sales sets `cod_collected_minor` to its own due (total − `paid_minor`), which still counts
-  held money, and books records that as the COD collection (Dr courier receivable / Cr AR, against an invoice that
-  also has the held advance applied). `shield.parcel.settled` then credits the courier receivable with the parcel's
-  real COD amount. While a duplicate or late advance is held at delivery (likely: the refund deadline is up to 10
-  days in Bangladesh), the courier receivable keeps a credit balance of the held amount and, after the refund, the
-  order's invoice stays open by the same amount. The cash is right; the two balances need a manual journal (Dr
-  courier receivable / Cr AR) until sales' `cod_collected_minor` follows the parcel's COD (§11.1).
+* **Ledger at delivery.** At the parcel's delivery shield moves the order through `contracts.OrderDelivery.MarkDelivered`
+  with what the courier collected (the parcel's `cod_collected_minor`; the booked COD when the courier reports none),
+  so sales' `cod_collected_minor` and books' COD collection (Dr courier receivable / Cr AR, at most the invoice's due)
+  are the amount `shield.parcel.settled` later credits: the courier receivable nets to zero, also in the window above
+  and for a partial collection, whose rest stays on the invoice (BUG-1010, 2026-12-18; before, sales recorded its own
+  due, total − `paid_minor`). Without the port (sales absent) the plain transition is used. A courier collecting more
+  than the invoice's due (a payment recorded after the parcel was booked) still leaves the excess on the receivable.
 
 Invariants and their tests:
 
@@ -119,10 +116,16 @@ Invariants and their tests:
 | A refund payments answered as pending is followed: a later failure, or a refund handed to the merchant, reaches the owners at once; a success says nothing (BUG-0503 review) | `TestPendingAdvanceRefundIsFollowed` (real payments + notify) |
 | A full refund stops the refund clock on the legacy wallet kind too (no false "Refund overdue" in the console) | `TestLegacyWalletRefundStopsTheRefundClock`; console `advance.test.tsx` |
 | A second (late / duplicate) payment is kept and owed back, never dropped | `TestAdvanceSecondPaymentIsKeptAndOwedBack` |
-| COD = total − allocated advance − other payments; a held (unallocated) advance does not lower it once sales and shield agree (BUG-0199; windows in §3 "COD amount") | `TestCODDue`, `TestCODIgnoresAHeldDuplicateAdvance`, `TestCODAfterReinstatingALateAdvanceSalesCounted` |
+| COD = total − allocated advance − other payments; a held (unallocated) advance does not lower it (BUG-0199; exact once sales has seen the hold and reports it as `Totals.Held`, BUG-1009; the window in §3 "COD amount") | `TestCODDue`, `TestCODIgnoresAHeldDuplicateAdvance`, `TestCODAfterReinstatingALateAdvanceSalesCounted` |
+| Reinstating a late advance announces it (`shield.advance_fee.allocated`), so sales and books stop holding it (BUG-1009) | `TestAdvanceAllocatedIsPublished` |
 | In-flight wallet advances finish on the legacy path; the one-off action moves stragglers | `TestAdvanceFeeThroughPaymentsIsolationAndMigration` |
 | Bangladesh's advance-fee rules apply only to BD workspaces (country-locked) | `TestAdvanceFeeRulesAreCountryLocked`, `TestAdvanceRulesAreCountryLocked` |
 | An order with a pre-order line is not ready to ship: its advance is at most 10 % of the goods value, a prepayment of it goes to review (BUG-0502) | `TestAdvanceIsCappedForPreOrders`, `TestAdvanceRulesAreCountryLocked` |
+| The order records what the courier collected at delivery (the parcel's COD), so the courier receivable nets to zero at settlement (BUG-1010) | `TestDeliveredCODComesFromTheParcel`; sales `TestMarkDeliveredRecordsTheCourierCollection`; books `TestCODCollectedByTheCourierNetsTheReceivable` |
+| An open advance never asks more than the order still owes (nor the not-ready cap): the pay page, the request and the reminder re-check it and replace it, or send the order to review when nothing is left; the shopper's own capture (on the current attempt or one they switched away from) is never taken for a payment made meanwhile (BUG-1011) | `TestOpenAdvanceIsRecappedWhenTheOrderIsPaidMeanwhile`, `TestCaptureOnASwitchedAwayAttemptIsNotPaidMeanwhile` |
+| With checkout, the replacement's link (issued with the recap) supersedes the link the shopper holds: the pay call's 409 names it (`payment_url`) and the page goes there; the request job messages that same link; a pay click holding the advance as read before a concurrent recap gets the same answer and never resumes the replaced advance's attempt (BUG-1011) | `TestRecappedAdvanceSendsThePayerToItsNewLink` |
+| An amendment (`sales.order.amended`: a pre-order line swapped in, a lower total) re-checks the open advance against the amended order (re-assessment, also `POST …/reassess`): one asking more than the not-ready cap or the due is replaced, a prepayment above the cap goes to review. An amendment is re-assessed when its `changed` names the address, the lines, the discount, the delivery charge, the delivery method (ship / pickup), the total (a channel's total-only reduction of an import) or a recalculation, when `total_before_minor` ≠ `total_after_minor`, or when it has no `changed` list. Tightening the cap in the settings (`advance_fee_goods_ready_to_ship` off, a lower `advance_fee_cap_percent_not_ready`) re-checks every open advance (job `shield.advance_recheck`): from `PUT /settings`, and from the ops console (`ops.setting.updated` naming a cap key: the workspace's layer re-checks its advances, the global layer those of every workspace holding one, `open_advance_tenants()`). An advance past its expiry is left to the expiry (BUG-1014) | `TestAmendingAnOpenAdvanceOrderRecapsIt`, `TestTighterNotReadyCapRecapsOpenAdvances`, `TestAmendmentsLoweringTheTotalRecapTheAdvance`, `TestOperatorCapChangeRecapsOpenAdvances`, `TestAmendedRelevant` |
+| A refund made outside Owletly of an advance Owletly cannot refund (no payments attempt, past bKash's refund window on either rail, Nagad on the deprecated wallet rail, the rest after a partial wallet-rail refund) is recorded (`POST …/record-refund`): its refunded amount grows and, once nothing is held, the refund clock and its overdue alert stop; any other advance answers 409 `refund_through_owletly`, and the wallet rail's refund refuses the same advances before asking the wallet (BUG-1021) | `TestRefundOutsideReason`, `TestRecordOutsideRefundClearsTheClock`, `TestRecordOutsideRefundOnlyWhenOwletlyCannotRefund`, `TestRecordOutsideRefundOfAWalletRest`, `TestRecordOutsideRefundOnTheWalletRail`; console `advanceOutside.test.tsx` |
 
 ### 3.1 Advance fee on the payments integration (ADR-0021 step 4, 2026-12-02)
 
@@ -181,12 +184,39 @@ payments, `wallet_rejected` when shield calls the wallet itself). An automatic r
 the job `shield.advance_refund_check` (`contracts.Payments.GetRefund`; at once for a manual refund, else 15 min after,
 then at doubling intervals up to 6 h, for 7 days): a failure publishes `refund_due` again with `automatic: false`, its
 `failure_code` and `payment_refund_id`; a refund handed to the merchant (Nagad, or SSLCommerz's lost refund reference)
-does so with `failure_code: refund_manual_required`; a success or a manual refund the merchant withdrew says nothing,
-and only money still owed by a deadline is announced. notify tells the owners (email, SMS where opted in) of every
+does so with `failure_code: refund_manual_required` and the provider's `refund_mode` (since 2026-12-19, BUG-1002: `api`
+means payments asked the provider and lost its answer — a bKash refund whose call may have reached bKash, or
+SSLCommerz's lost reference — so it may be made already and the owners are told to look in the provider's panel before
+refunding, never to refund outright; `manual`, Nagad: to make in its panel); a success or a manual refund the merchant withdrew says nothing,
+and only money still owed back to the shopper is announced: a cancelled order's advance, a late, duplicate or
+mismatching one, or one under a refund clock, with or without a deadline (`due_at` null outside Bangladesh, which has
+no refund clock; until 2026-12-19 only clocked money was announced, so there a pending refund that later failed was
+only logged while a refusal at once was announced — BUG-1016, `TestFailedPendingRefundIsAnnouncedWithoutAClock`). A
+refund the merchant chose to make of an advance applied to its order stays silent. notify tells the owners (email, SMS where opted in) of every
 refund to make by hand, at once and again, urgently, when it is overdue — once per advance and deadline, and once per
 payments refund that failed or waits for them (`notify__shield_refunds`, BUG-0503; `TestAdvanceRefundAlertsReachTheOwners`,
 `TestPendingAdvanceRefundIsFollowed`). A refund that leaves nothing held clears `refund_due_at` on both rails (the
-deprecated wallet kind too since 2026-12-12; `TestLegacyWalletRefundStopsTheRefundClock`). A refused delivery's advance is never refunded automatically: whether
+deprecated wallet kind too since 2026-12-12; `TestLegacyWalletRefundStopsTheRefundClock`). A partial refund leaves the
+advance `refunded` with money still held and the clock running: on the payments rail the console's advance card still
+offers "Refund to the customer" for the rest (`refundViaPayments` takes a refunded advance while `NetPaid` > 0); the
+deprecated wallet kind refunds a `paid` advance only, so the card says to refund the rest from the wallet's merchant
+panel (BUG-1015; console `advance.test.tsx`). The refund's answer is the advance re-read, whose `refunded_amount_minor`
+is the running total (earlier refunds included), so the console's toast names this refund from what it took off the
+money held (`refundedNow`), or, while the provider has not settled it, the amount asked ("on its way back"). **Refunds made outside Owletly** (BUG-1021, 2026-12-18): money Owletly
+cannot send back — an advance paid without a payments attempt (the demo seed's history), a bKash payment past its
+60-day refund window (on either rail), a Nagad advance on the deprecated wallet rail (its wallet connection has no
+refund call: the live adapter answers `refund_unsupported`), the rest of a partly refunded wallet-rail advance — is
+refunded from the provider's merchant panel and then recorded with `POST /advance-payments/{id}/record-refund` `{amount_minor?, reference, reason}` (console: "Record
+refund made outside Owletly" on the advance card, offered while the response-only `refund_outside` names why). It raises
+`refunded_amount_minor` (status `refunded`), clears the refund clock once nothing is held (the overdue job then does
+nothing), is audited (`shield.advance_fee.refund_recorded`) and publishes `shield.advance_fee.refunded` with
+`recorded_outside: true`, which books does not book (rail `payments`; on the wallet rail books books one refund per
+advance, the first): the merchant records the refund in Books as well. An advance Owletly refunds itself answers 409
+`refund_through_owletly`. Since 2026-12-19 (BUG-1021 review) the wallet rail's refund refuses the same advances before
+it claims the refund or asks the wallet: 422 `refund_window_closed` past bKash's window (bKash itself answered 2071,
+and the card offered only "Refund to the customer"), 422 `refund_outside_owletly` for Nagad and for the rest after a
+partial refund (this was 409 `not_refundable`); an automatic refund so refused publishes `refund_due` with that
+`failure_code`. A refused delivery's advance is never refunded automatically: whether
 the merchant may keep it is counsel question Q8d.
 
 **Country-locked rules (compliance.go, `GET /v1/shield/compliance`).** Only a BD workspace gets the Bangladeshi rules;
@@ -195,8 +225,8 @@ every value is operator-editable with its source, access date and `verified_by_a
 | Rule (KB §5) | How it is encoded | Certainty |
 |---|---|---|
 | A1 Owletly never holds the money | invariant: `contracts.Payments` with the merchant's own credentials | by design |
-| A3 not ready to ship → ≤ 10 % of the goods value in advance (৩.২.১০) | `advance_fee_goods_ready_to_ship` (default true) + `advance_fee_cap_percent_not_ready` (10; write-validated ≤ 10 in BD, clamped at run time); an order with a pre-order line (`OrderSnapshot.has_pre_order`) is never ready to ship, whatever the setting (BUG-0502); a prepayment above the cap → manual review | P; 48 vs 72 h and delivery-charge applicability: **needs counsel** (Q8a/b) |
-| A4 never more than the order total (৩.১.১৯) | the fee is capped at the amount still due (≤ total; BUG-0198; an order paid in full is asked nothing and goes to manual review); override `amount_minor` ≤ total (400 `exceeds_total`) and ≤ the amount due, ৳0 included (400 `exceeds_due`) | P |
+| A3 not ready to ship → ≤ 10 % of the goods value in advance (৩.২.১০) | `advance_fee_goods_ready_to_ship` (default true) + `advance_fee_cap_percent_not_ready` (10; write-validated ≤ 10 in BD, clamped at run time); an order with a pre-order line (`OrderSnapshot.has_pre_order`) is never ready to ship, whatever the setting (BUG-0502); a prepayment above the cap → manual review; checkout reads the same two counts and never offers pay-first (the whole price online) for goods not ready to ship: no online choice with the setting off, none for a cart with a pre-order line (BUG-1012, checkout.md §3.5) | P; 48 vs 72 h and delivery-charge applicability: **needs counsel** (Q8a/b) |
+| A4 never more than the order total (৩.১.১৯) | the fee is capped at the amount still due (≤ total; BUG-0198; an order paid in full is asked nothing and goes to manual review); override `amount_minor` ≤ total (400 `exceeds_total`) and ≤ the amount due, ৳0 included (400 `exceeds_due`). The assessment keeps the policy's uncapped `advance_fee_minor`: the console's assessment page shows the advance payment's own amount as "Advance asked" (with the policy's fee when capped or set by a teammate) and "Advance by policy" when nothing is asked (BUG-1013). The advance belongs to the assessment it was asked from: the verification's `assessment_id`, or a later assessment overridden to an advance (the override takes its fee but leaves `assessment_id`), whichever is newer. A re-score while the advance is open keeps it (shield only lowers it, to what is due or the not-ready cap), so that page and the current one say what is asked; a later re-score says it was "set under an earlier assessment" beside its own fee, never "capped". Only an advance waiting, or paid to the order, is "deducted from what the customer pays at the door"; one paid late, twice, short or for a cancelled order (unallocated, or a refund reason or clock, with money held: shield's `owedBack`) is "owed back to the customer" (BUG-1013 review) | P |
 | A5 hand-over within 48 h (৩.৩.১) | compliance warning when `dispatch_sla_hours` > 48 (not a rule) | partial advances: **needs counsel** (Q8c) |
 | A7 / A9 refund within 3 (≤ 10) days, full, same channel (৩.৫.১) | `advance_refund_due_days` (BD 1–10), `advance_refund_on_cancel` | P (10 days) / S (3 days) |
 | A8 force majeure: 72 h (৩.৪.৪) | `advance_refund_force_majeure_hours` (BD ≤ 72) | P |
@@ -261,7 +291,8 @@ refund claim columns, `net_signals` enforces `min_merchants ≥ 2` itself), `000
 `0006_payments_rail.sql` (`rail`, `payment_attempt_id`, refund clock, `advance_payment_attempts`,
 `legacy_wallet_advances()`), `0007_nagad_subscriptions_only.sql`, `0008_network_provenance.sql` (P2v: `order_origins`,
 `net_withdraw_orders`, `provenance_due`), `0041_legacy_wallet_removal.sql`, `0042_seeded_advances_off_wallet_rail.sql`
-(BUG-0523: seeded paid advances off the wallet rail). Retention: network rows older than
+(BUG-0523: seeded paid advances off the wallet rail), `0043_open_advance_tenants.sql` (BUG-1014: `open_advance_tenants()`,
+the workspaces holding an open advance, ids only, for a cap tightened on the global settings layer). Retention: network rows older than
 `network_max_age_days` (730) and expired reports are deleted daily (`shield.purge_network`).
 
 Demo seed (`seed.go`, idempotent, deterministic UUIDv5 ids): anonymous network history for crm's demo contacts
@@ -274,7 +305,8 @@ a `voice_confirm` order left in `advance_required` gets `voice_max_attempts` una
 `pending_verification` orders are left to the live consumer; in-transit parcels are polled by the worker.
 A past order whose advance was paid gets a paid advance on the **payments rail with no payments attempt and no
 provider payment id** (the demo reference stays in `trx_id`): no wallet or payments simulator knows a demo payment,
-so its refund answers 422 `refund_outside_owletly` (refund from the wallet's merchant panel, record it in Books), and
+so its refund answers 422 `refund_outside_owletly` (refund from the wallet's merchant panel, then record it with
+`POST …/record-refund` and in Books, BUG-1021), and
 it never counts as a legacy wallet advance. The console's advance card says so and offers no refund button for a paid
 payments-rail advance without `payment_attempt_id` (only such rows lack one). Until 2026-12-12 these rows were on the deprecated wallet rail with fake
 ids (`SEEDPAY-<order>`), which sent refunds to a wallet that never saw them and kept `legacy_wallet_removal` from
@@ -296,14 +328,15 @@ All `/v1/shield` routes are tenant-scoped (credential) and behind the listed per
 | `GET /voice-calls`, `GET /voice-calls/{id}` | `shield.read` | calls |
 | `POST /voice-calls/{id}/retry`, `POST /orders/{order_id}/retry-call` | `shield.verification.manage` | place another call now |
 | `GET /advance-payments`, `GET /advance-payments/{id}` | `shield.read` | advance fees |
-| `POST /advance-payments/{id}/refund` `{reason, amount_minor?}` | `shield.override` | refund to the original payment (payments rail: `contracts.Payments.Refund`; legacy: the wallet); automatic only for a cancelled order with `advance_refund_on_cancel` |
+| `POST /advance-payments/{id}/refund` `{reason, amount_minor?}` | `shield.override` | refund to the original payment (payments rail: `contracts.Payments.Refund`; legacy: the wallet); automatic only for a cancelled order with `advance_refund_on_cancel`. The answer carries `refund_mode` and `refund_outside` like every read of the advance (since 2026-12-19: what a partial refund left on the legacy wallet rail answers `wallet_rest` at once) |
+| `POST /advance-payments/{id}/record-refund` `{amount_minor?, reference, reason}` | `shield.override` | records a refund the merchant made outside Owletly of an advance Owletly cannot refund (`refund_outside`: `no_online_payment`, `refund_window_closed`, `wallet_rest`, `no_refund_api` (Nagad on the deprecated wallet rail, since 2026-12-19)); no money moves; 409 `refund_through_owletly` otherwise (BUG-1021, 2026-12-18) |
 | `GET /compliance` | `shield.read` | the advance-fee rules of the workspace's country (§3.1) with sources, counsel status and warnings (never legal advice) |
 | `GET /shipments` (`order_id, status, courier, needs_attention`), `GET /shipments/{id}` | `shield.read` | parcels |
 | `POST /shipments` `{order_id, courier?, weight_grams?, note?}` | `shield.dispatch.manage` | book manually (idempotent per order) |
 | `POST /shipments/{id}/cancel`, `POST /shipments/{id}/refresh` | `shield.dispatch.manage` | cancel before pickup / poll now |
 | `POST /settlements` `{courier, settlement_id, settled_at?, bank_ref?, parcels[{tracking_code, cod_fee_minor, delivery_fee_minor?}]}` | `shield.dispatch.manage` | courier payout → one `shield.parcel.settled` per delivered parcel |
 | `GET /blacklist`, `POST /blacklist` `{order_id\|contact_id\|phone, reason_code, note?}`, `POST /blacklist/{id}/withdraw` | read / `shield.blacklist.manage` | reports |
-| `GET /stats?from&to` | `shield.read` | decisions, outcomes, refusal rate per decision, funnel, savings estimate (default: last 30 days) |
+| `GET /stats?from&to` | `shield.read` | decisions, outcomes, refusal rate per decision, funnel, savings estimate (default: last 30 days); `currency` is the workspace's (`contracts.Workspace`, BDT when identity is unreachable), which the money figures are in (BUG-1048) |
 | `GET /settings`, `PUT /settings` (partial) | read / `shield.settings.manage` | tenant settings; credentials write-only (masked — secrets under 16 characters fully, longer ones keep their last 4; a masked value sent back keeps the stored secret). `webhook_base_url` and every `credentials.*.base_url` are **operator-only**: a merchant PUT that changes them answers 403 `setting_operator_only` (SSRF guard; the ops console sets them) |
 
 Window filters (`from`, `to` on `/assessments` and `/stats`): an RFC 3339 instant is used as given (half-open
@@ -316,10 +349,25 @@ provider the advance goes back to — once paid the one used, before that only w
 "the same account you paid from", and `provider` / `next_action` only ever point at a provider the page offers: since
 2026-12-13, BUG-0589, `TestRefundStatementNamesOnlyUsableProviders`),
 `POST /advance/{token}/pay {provider?, return_url?}` → `{redirect_url, next_action, attempt_id, rail}` (payments rail;
+422 `consent_required` {payment_url} while the shop publishes policies its payer has not agreed to, §12.x, BUG-0600;
 `provider` defaults to the pack default; `return_url` must be on Owletly's public origin or the payment link's origin —
-never an open redirect) and `GET /advance/{token}/return?payment_attempt=` (where payments' return page sends the
+never an open redirect; an advance asking more than the order still owes — the merchant recorded a payment since the
+link was sent — is first replaced by one for the amount due, whose link is issued with the replacement and messaged by
+its request job, and the call answers 409 `advance_amount_changed` {amount_minor, currency, payment_url}: with checkout
+that new `advance_fee` link supersedes, so revokes, the one paid on (which then answers 404 `link_revoked`), and the
+page goes to `payment_url`; 409 `payment_closed` when nothing is left to pay and the order went to manual review, or
+the advance was found paid or closed under its lock (a concurrent recap by the request or reminder job: the stale copy
+never resumes its still-open attempt); the view then offers no resume of an advance asking too much, BUG-1011) and `GET /advance/{token}/return?payment_attempt=` (where payments' return page sends the
 payer: the verified attempt is applied, then a redirect with `?payment=paid|unallocated|failed|pending`). The token is a checkout `advance_fee` link
-(`Links.ResolveLink`) or shield's own `sa1.` token (HMAC with `OWLETLY_LINK_SECRET`) when checkout is absent.
+(`Links.ResolveLink`) or shield's own `sa1.` token (HMAC with `OWLETLY_LINK_SECRET`, verified with it, then each
+`OWLETLY_LINK_SECRET_PREVIOUS`, so pay and return links survive a rotation, BUG-1001) when checkout is absent.
+
+Provider names: on the payments rail the advance's `provider` (public view, `PayStart`, the tenant's
+`AdvancePayment`) is any usable payments provider of the workspace — shield applies no country filter: `bkash`,
+`sslcommerz` (the card contingency), elsewhere e.g. `stripe` — and `''` on `AdvancePayment` until the shopper chooses.
+The SDK types it so (`AdvanceProvider` open-ended, `AdvancePayment.provider: AdvanceProvider | ''`; BUG-1052 / BUG-1053,
+2026-12-18, `packages/sdk shield.test.ts`); the advance page names a provider it has no words for by its
+`provider_options[].label`, and the console labels `sslcommerz` / `stripe` as cards (`ADVANCE_PROVIDER`).
 
 Hooks (`/hooks/shield`, tenant resolved by `route_get`, then verified with that tenant's credentials):
 `POST /courier/{steadfast|pathao|redx}` (Steadfast Bearer token, Pathao `X-PATHAO-Signature`, RedX `?token=`;
@@ -331,7 +379,7 @@ Error codes: `phone_required`, `order_not_assessable`, `not_in_verification`, `n
 `not_retryable`, `call_already_scheduled`, `voice_disabled`, `payment_closed`, `wallet_unavailable`,
 `not_refundable`, `refund_failed`, `not_ready_for_dispatch`, `parcel_not_cancellable`, `report_closed`,
 `network_participation_off`, `invalid_settings`, `link_expired`, `refund_in_progress`, `setting_operator_only`,
-`advance_provider_not_ready`, `payments_unavailable`, `refund_window_closed`, `refund_outside_owletly`,
+`advance_provider_not_ready`, `payments_unavailable`, `refund_window_closed`, `refund_outside_owletly`, `refund_through_owletly`,
 `insufficient_provider_balance`, `out_of_legal_range` (field code), `exceeds_due` (field code), `exceeds_total` (field code); payments' own codes
 pass through.
 
@@ -350,7 +398,7 @@ pass through.
 | `courier.steadfast` | owns | API key + secret; create / status by tracking code / fraud-check history; no cancel API |
 | `courier.pathao` | owns | OAuth password grant (token cached); create / info / customer success rate; no cancel API |
 | `courier.redx` | owns | access token; area lookup by district, create, info, cancel; no history (`ErrUnsupported`) |
-| `wallet.bkash` | owns (**deprecated** for advance fees: in-flight wallet attempts only; still wrapped by `payment.bkash`) | tokenized checkout v1.2.0-beta: grant (cached), create, execute, status, refund |
+| `wallet.bkash` | owns (**deprecated** for advance fees: in-flight wallet attempts only; still wrapped by `payment.bkash`) | tokenized checkout v1.2.0-beta: grant (cached), create, execute, status, refund; since 2026-12-18 also v2 (`bkash_v2.go`, credential `api_version`, used only through `payment.bkash`: Auth & Capture, Void, Refund Status; a preview until its sandbox run, BUG-0501, payments.md §16). Shield's hold-until-dispatch advance (legal research A16) is not built |
 | `wallet.nagad` | owns (**deprecated** for advance fees; wrapped by `payment.nagad`) | check-out v-0.2.0: RSA-encrypted initialize + complete, verify; refunds in the Nagad panel |
 | `telephony.gateway` | owns | generic HTTP gateway contract (see `integrations/telephony/gateway.go`) |
 | simulators | dev/test | deterministic by the phone's last digit: courier history 0-1 none · 2-6 good · 7 6/4 · 8 3/7 · 9 2/8, parcels delivered 36 h after booking (9 → refused); calls 0-4 confirm · 5 decline · 6 new address · 7 no answer · 8 busy · 9 failed; wallet 0-6 paid · 7 failed · 8 cancelled · 9 expired. Ids are self-describing so any process can track them. |
@@ -360,12 +408,15 @@ pass through.
 Payloads are documented in the [event catalog](../event-catalog.md) §3.8; differences to report there:
 `assessment.completed` adds `contact_id, settings_hash, trigger, advance_fee_minor, currency` (`settings_version` is
 `null` until the platform exposes it); `advance_fee.requested` adds `attempt, wallet_provider`;
-`advance_fee.paid` adds `unallocated`; `advance_fee.refunded` adds `wallet_provider, trx_id`; since 2026-12-02
+`advance_fee.paid` adds `unallocated`; `advance_fee.refunded` adds `wallet_provider, trx_id`; since 2026-12-18 a
+reinstated late advance publishes `shield.advance_fee.allocated {advance_fee_id, order_id, amount_minor, currency,
+wallet_provider, trx_id, rail, provider, payment_attempt_id?, allocated_at, reason}` (BUG-1009); since 2026-12-02
 `advance_fee.requested|paid|refunded` add `rail` (`payments` | `wallet`), `provider` and `payment_attempt_id`
 (payments rail; books and sales ignore the money of rail-`payments` events, §3.1), `refunded` adds
 `refunded_total_minor`; new `shield.advance_fee.refund_due {advance_fee_id, order_id, amount_minor, currency, due_at,
 reason, automatic, rail, provider, payment_attempt_id}` and `shield.advance_fee.refund_overdue` (same, `due_at`
 required); since 2026-12-12 both add `order_number` and `refund_due` adds `failure_code` and `payment_refund_id` (BUG-0503);
+since 2026-12-19 `refund_due` with `failure_code: refund_manual_required` adds `refund_mode` (`api` | `manual`, BUG-1002);
 `parcel.booked` adds `consignment_id, delivery_fee_minor, source`; `parcel.status_changed` adds `at`;
 `parcel.returned` adds `tracking_id, delivery_fee_minor, reason`; new `shield.parcel.delivered`
 `{parcel_id, order_id, courier, tracking_id, cod_amount_minor, cod_collected_minor, delivery_fee_minor, currency, delivered_at}`;
@@ -387,8 +438,8 @@ SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter
 | `wallet_provider` / `wallet_providers_offered` | `bkash` / `[bkash, nagad]` | **deprecated**: wallet-kind advances requested before 2026-12-02 only; new ones offer the payments providers |
 | `advance_refund_on_cancel` | `true` | refund a cancelled order's advance automatically, in full, to the original payment |
 | `advance_refund_due_days`, `advance_refund_force_majeure_hours`, `advance_refund_window_days` | 3, 72, 60 | refund clock (BD: 1–10 days, ≤ 72 h, validated on write and clamped at run time) and bKash's refund window |
-| `advance_fee_goods_ready_to_ship`, `advance_fee_cap_percent_not_ready` | `true`, 10 | DCOG ৩.২.১০ cap when goods are not ready to ship (BD ≤ 10); always applied to an order with a pre-order line |
-| `merchant_identity_type`, `merchant_identity_number`, `complaint_contact` | `""` | shown in the advance page's Bangla disclosures (BD; warnings when empty) |
+| `advance_fee_goods_ready_to_ship`, `advance_fee_cap_percent_not_ready` | `true`, 10 | DCOG ৩.২.১০ cap when goods are not ready to ship (BD ≤ 10); always applied to an order with a pre-order line. Off in BD also removes checkout's pay-first choices (read-only by checkout, BUG-1012) |
+| `merchant_identity_type`, `merchant_identity_number`, `complaint_contact` | `""` | shown in the advance page's Bangla disclosures (BD; warnings when empty). Since 2026-12-19 checkout reads the identity number (read-only) for the footer of every checkout page and its setup checklist, and the console's Checkout → Shop details and policies page edits it here (BUG-0600, checkout.md §3.7) |
 | `send_advance_link`, `advance_message` | `true`, `""` | message the link through closer; custom text (`{amount} {order} {link}`) |
 | `voice_result_poll_seconds`, `voice_result_max_polls`, `voice_max_duration_seconds` | 90, 5, 120 | polling fallback when no result webhook arrives |
 | `telephony_provider`, `merchant_name`, `timezone` | `gateway`, `""`, `Asia/Dhaka` | call disclosure name, quiet-hours zone; the public advance page and its seller disclosure show the workspace's name when `merchant_name` is empty (the business owner is the seller, D-587; since 2026-12-03) — the call script still says "your shop" |
@@ -396,7 +447,7 @@ SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter
 | `default_courier`, `enabled_couriers`, `dispatch_on` | `steadfast`, all three, `booking` | auto-dispatch courier; `pickup` keeps parcels cancellable until collected |
 | `default_parcel_weight_grams`, `tracking_poll_minutes`, `tracking_max_days`, `tracking_max_failures` | 500, 60, 14, 6 | parcel tracking |
 | `courier_return_status` | `refused` | order status for a courier return without a reason |
-| `savings_return_cost_minor` | 15000 | average cost of one refused parcel for the savings estimate |
+| `savings_return_cost_minor` | 15000 | average cost of one refused parcel for the savings estimate, in minor units of the workspace currency |
 | `webhook_base_url` | `http://localhost:8080` | public base URL for provider callbacks — **operator-only** (ops console) |
 | `credentials.{steadfast,pathao,redx,bkash,nagad,gateway}` | — | write-only provider secrets (masked); `base_url` of each is **operator-only** |
 
@@ -416,7 +467,7 @@ manual review; `network_sharing` off → `network_participation = false` (neithe
 | Legacy wallet advances | `Health().legacy_wallet_advances` (open / paid_refundable); run `shield.migrate_advance_payments` with `dry_run` first. |
 | Kill switch | API 503, consumers and jobs pause; orders wait in `pending_verification` and are processed on release. Hooks answer 503 so providers retry (they are not persisted while killed — platform request). |
 | Replay / repair | Dead letters replay safely (idempotent). `shield.reassess_order`, override, `POST /shipments/{id}/refresh`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (after enabling sharing). |
-| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.advance_close_attempts`, `shield.advance_refund` (8 attempts), `shield.advance_refund_overdue`, `shield.advance_refund_check` (self-rescheduling while payments holds the refund pending; unique per refund and check), `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily), `shield.network_provenance` (hourly and at start-up; P2v §10.1). |
+| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.advance_close_attempts`, `shield.advance_refund` (8 attempts), `shield.advance_refund_overdue`, `shield.advance_refund_check` (self-rescheduling while payments holds the refund pending; unique per refund and check), `shield.advance_recheck` (re-checks a workspace's open advances after its not-ready cap was tightened; one per workspace, coalesced; BUG-1014), `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily), `shield.network_provenance` (hourly and at start-up; P2v §10.1). |
 | What can wake someone up? | Mass advance-fee / review decisions (SEV2, fraud-scoring §13): raise `high_threshold`, set `voice_exhausted_action = manual_review` or engage the kill switch. |
 
 ## 10. Security and privacy
@@ -429,7 +480,7 @@ catalog or Whop reached other merchants' scores — against D-746 and the platfo
 2026-02-27, Amazon's data-protection policy, Meta's platform terms), which let their data serve that merchant only.
 Now (`provenance.go`):
 
-- **What reaches the network.** An order's provenance is `owletly` when it was taken on owletly's own surfaces
+- **What reaches the network.** An order's provenance is `owletly` when it was taken on Owletly's own surfaces
   (closer conversations, checkout links, live sessions, POS, manual and web orders) — shared; the merchant's own
   **WooCommerce** shop only with shield setting `network_share_woocommerce` (the merchant shows the network notice on
   the shop; default off); every other platform (`source.marketplace.platform`: shopify, daraz, amazon, meta_catalog,
@@ -454,7 +505,7 @@ Now (`provenance.go`):
   merchant only. Reports filed before the fix exist only in the alpha's made-up network, which graduation purges.
 - **Not covered** (founders' question, alpha-plan §11): a report filed by contact or by phone (no order cited) is
   shared like any report, whatever channel the merchant first met the buyer on; closer conversations on
-  Messenger / Instagram / WhatsApp count as owletly's own surface.
+  Messenger / Instagram / WhatsApp count as Owletly's own surface.
 
 Tests: `TestNetworkProvenance` (a Shopify-imported order never writes `network_outcomes` or `network_orders`; Daraz,
 Amazon, the Meta catalog, Whop and Google likewise; WooCommerce only with the notice; backfill; the withdrawal of
@@ -464,7 +515,7 @@ verified but unshared; one citing a native order is shared).
 
 **Courier switch (P2j, NEW-20, D-1077):** auto-dispatch books a courier for an order imported from a channel only
 when the merchant switched automatic courier booking on for that connection (`contracts.ConnectPolicies`; off by
-default; without connect, never); orders taken on owletly are booked as before
+default; without connect, never); orders taken on Owletly are booked as before
 (`TestChannelFulfilledOrdersAreNeverBooked`).
 
 Raw phones exist only in sales/crm; shield stores `phone_hmac` (ADR-0010) in tenant tables and the network.
@@ -472,7 +523,7 @@ Network tables are reachable only through `SECURITY DEFINER` functions returning
 rows excluded and the k-threshold applied (T22 privacy guard tested against SQL); contributor and order keys are
 HMACs, so reporters and merchants stay anonymous; events carry no phone and no hmac for blacklist reports.
 Give-to-get: non-participating tenants neither contribute nor receive (their reports count only for themselves).
-**Provenance (P2v, §10.1):** only orders taken on owletly's own surfaces reach the network; platform channels' orders
+**Provenance (P2v, §10.1):** only orders taken on Owletly's own surfaces reach the network; platform channels' orders
 stay merchant-local.
 Erasure: `crm.contact.archived` (erasure) deletes the merchant's local traces and its own network contributions;
 `shield.erase_network_phone` (ops) deletes a phone across the network. Webhooks: HMAC (simulators, telephony) or
@@ -538,14 +589,13 @@ Reported, not changed (spec or other owners): `net_blacklist_add` still trusts t
 is checked in Go against `local_outcomes`; moving the check into SQL needs a design for non-participating reporters
 whose evidence is not in the network ledger). In `delivery_charge` mode a delivery charge paid upfront is still asked
 again as the advance (the base is not reduced by earlier payments: a product policy, BUG-0198 only caps the fee at
-the amount due). Sales counts unallocated (duplicate/late) advances in `paid_minor`, so until a duplicate is refunded
-the order's `due` shown by sales is lowered by it; the courier's COD amount no longer is in the steady state (BUG-0199,
-mitigated: §3 "COD amount" lists the seconds-long windows and the ledger effect at delivery). The rest needs a
-cross-module design (go-commerce: sales, books, shield): a held state per `sales.order_payments` row (or shield no
-longer publishing unallocated payments as paid), an event when `allocateLateAdvance` applies a late advance, matching
-refunds of held advances, and sales' `cod_collected_minor` following the parcel's COD amount — today it is sales' own
-due, so books leaves a held advance's amount on the courier receivable and on the invoice. An exact COD amount also
-needs the order's payment rows in the `Orders` contract.
+the amount due). Held advances across modules (BUG-1009, 2026-12-18; BUG-0199 was the courier-only mitigation):
+shield announces a held payment with `shield.advance_fee.paid` (`unallocated: true`) and its reinstatement with
+`shield.advance_fee.allocated` (`allocateLateAdvance`); sales keeps the money's rows (capture, refunds, lost
+chargebacks, keyed by the payments attempt or, on the wallet rail, the advance) out of `paid_minor` / `due_minor` and
+shows `held_minor` (`Totals.Held`); books keeps it a customer advance that never settles the invoice nor is forfeited.
+Since BUG-1010 (2026-12-18) sales' `cod_collected_minor` follows the parcel's COD (`contracts.OrderDelivery`, §3
+"Ledger at delivery").
 
 ## 12. Known limitations and open questions
 
@@ -613,6 +663,22 @@ collected, verified and accounted exactly like a wallet advance (purpose `advanc
 `payments.payment.refunded` arrives; the Bangladeshi refund clock keeps running meanwhile. Tests:
 `advance_card_contingency_integration_test.go`.
 
+**The shop's pages (2026-12-19, BUG-0600; checkout.md §3.7).** The advance page shield serves on checkout's link follows
+checkout's two rules for the shop's pages, asked through the Links port's optional extension `contracts.ShopSite`
+(`advance_shop_site.go`; a Links port without it, such as a test fake or no checkout at all, applies neither):
+SSLCommerz's website review binds the page its card is offered on, so `sslcommerz` is left out of the usable advance
+providers (`providers`, `provider_options`, the default pick and `…/pay`, 400 `provider` `invalid`) until checkout's
+setup checklist is complete (`CardSiteReady`; with no other provider the advance goes to manual review, reason
+"sslcommerz: the shop's details and policies are not complete"); and while the shop publishes terms, refund or privacy
+policies, `…/pay` refuses with 422 `consent_required` until the order's payer has agreed to the versions published now
+(`AdvanceConsent`, recorded by the page through checkout's `POST /public/v1/checkout/links/{token}/consent` before it
+calls pay). An advance that can no longer be paid (paid, closed, expired, or its order no longer needs it) answers 409
+`payment_closed` first, never a consent it could not use. The consent is recorded only through checkout's link, so the
+refusal names that page (`payment_url`); an advance sent on shield's own `sa1.` link (checkout could not issue one at
+the request) gets its checkout page then, kept on the advance (`link_url`, `link_jti`) like one issued with the
+request, and `payment_url` is absent only while checkout still cannot issue it (review of 2026-12-19). Tests:
+`advance_shop_site_integration_test.go` (`TestAdvancePageFollowsTheShopsSite`, `TestAdvanceConsentIsAskedWhereItCanBeGiven`).
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -626,8 +692,17 @@ collected, verified and accounted exactly like a wallet advance (purpose `advanc
 | 2026-12-02 | Advance fee on the payments integration (rail payments; wallet kind deprecated for in-flight attempts), exactly-once accounting via payments events, refunds on cancellation with the Bangladeshi refund clock, country-locked advance-fee rules + Bangla disclosures + `GET /compliance`, `shield.migrate_advance_payments`, Nagad as a disabled-by-default payments adapter; migration 0006; version 0.3.0 | ADR-0021 step 4, §3.1 |
 | 2026-12-02 | Nagad first-class next to bKash (founders): enabled by default, the shopper chooses on the advance page, the attempt records the provider, Nagad refunds become pending manual refunds confirmed at payments | §3 (Nagad), founders 2026-12-02 |
 | 2026-12-03 | Bangladesh card contingency (dormant): `sslcommerz` on the advance page as "Card (Visa / Mastercard)" with a who-is-paid note (`AdvanceProviderOption.note`); card advances and their (pending, then confirmed) refunds through payments | §12.x, D-585 / D-586 |
-| 2026-12-04 | owletly connect run 2: never books a courier for a marketplace order the channel ships itself (`source.marketplace.fulfilled_by_channel`): auto-dispatch skips it and a manual booking answers `409 channel_fulfilled` (the owner marks it ready to ship in connect); merchant-shipped COD marketplace orders reach shield's COD checks (sales `marketplace_cod_verification`) | [connect.md](connect.md), ADR-0025 |
+| 2026-12-04 | Owletly connect run 2: never books a courier for a marketplace order the channel ships itself (`source.marketplace.fulfilled_by_channel`): auto-dispatch skips it and a manual booking answers `409 channel_fulfilled` (the owner marks it ready to ship in connect); merchant-shipped COD marketplace orders reach shield's COD checks (sales `marketplace_cod_verification`) | [connect.md](connect.md), ADR-0025 |
 | 2026-12-07 | Advance fees never offer Nagad (founders: Owletly's subscriptions only): the payments rail follows the pack (bKash); the deprecated wallet kind defaults to bKash and keeps "nagad" only to let an advance started before 2026-12-02 finish; migration `0007_nagad_subscriptions_only.sql` (`shield.remove_nagad_from_advances()`). The late-capture and second-payment review tests run on the SSLCommerz contingency instead of Nagad. `PurgeAlpha` (module.AlphaPurger) empties the network ledger through `net_stats` / `net_purge` for `owletly alpha graduate`. Tests: `TestAdvanceFeeNeverOffersNagad`, `TestAlphaPurgeEmptiesTheNetwork` | founders 2026-12-07, [alpha runbook](../../runbooks/alpha.md) |
-| 2026-12-07 | P2v network provenance: only orders taken on owletly's own surfaces (and, with the notice, the merchant's WooCommerce shop) reach the network; platform orders stay merchant-local; earlier contributions withdrawn by `shield.network_provenance` / `shield.withdraw_platform_contributions` (migration `0008_network_provenance.sql`, `order_origins`); setting `network_share_woocommerce`. P2j: auto-dispatch honours connect's per-connection courier switch. Version 0.4.0. Tests: `TestNetworkProvenance`, `TestChannelFulfilledOrdersAreNeverBooked` | D-746, NEW-13, NEW-20, alpha-plan §5 P2v, P2j |
+| 2026-12-07 | P2v network provenance: only orders taken on Owletly's own surfaces (and, with the notice, the merchant's WooCommerce shop) reach the network; platform orders stay merchant-local; earlier contributions withdrawn by `shield.network_provenance` / `shield.withdraw_platform_contributions` (migration `0008_network_provenance.sql`, `order_origins`); setting `network_share_woocommerce`. P2j: auto-dispatch honours connect's per-connection courier switch. Version 0.4.0. Tests: `TestNetworkProvenance`, `TestChannelFulfilledOrdersAreNeverBooked` | D-746, NEW-13, NEW-20, alpha-plan §5 P2v, P2j |
 | 2026-12-07 | P3-13 (D-1098): health `legacy_wallet_removal` {removable, last_paid_at, removable_after, open, paid} says when the deprecated wallet path may be deleted (nothing open, the newest paid wallet advance past bKash's 60-day refund window); migration 0041 `shield.legacy_wallet_last_paid()` (SECURITY DEFINER, dates only); `TestLegacyWalletRemovalWindow`, `TestLegacyWalletRemovalInHealth` | P3-13, D-1098 |
 | 2026-12-12 | BUG-0198: the advance fee never exceeds the amount still due (`AdvanceFeeMinor(cfg, delivery, total, due)`, `DueUnknown` only for what-ifs, assess calls without an amount and the seed; capped again when an attempt is requested, since an assessment's fee may predate a payment). A live order's due of 0 is known: an order paid in full meanwhile (sales does not tell shield) is asked nothing and goes to manual review ("nothing is left to collect"); override `amount_minor` above the due, ৳0 included, answers 400 `exceeds_due`. Spec amendment recorded in fraud-scoring's header and ADR-0009 (`srs-2` kept: scoring unchanged). BUG-0199 (mitigated): the COD amount ignores held (unallocated) advances that sales counts in `paid_minor` (`codDue`, `heldAdvances`); windows and the delivery ledger effect in §3. Tests: `TestAdvanceFeeTable`, `TestAdvanceFeeNeverExceedsAmountDue`, `TestCODDue`, `TestCODIgnoresAHeldDuplicateAdvance`, `TestCODAfterReinstatingALateAdvanceSalesCounted` | [fraud-scoring](../fraud-scoring.md) §11, ADR-0009 |
+| 2026-12-18 | BUG-1009: `allocateLateAdvance` publishes `shield.advance_fee.allocated`; sales holds unallocated advances out of `paid_minor` / `due_minor` (`held_minor`, `Totals.Held`) and books keeps them customer advances; `codDue` subtracts only the held money sales has not left out yet (`held − Totals.Held`). BUG-1001: `sa1.` advance tokens verify with `OWLETLY_LINK_SECRET_PREVIOUS` too. Tests: `TestCODDue`, `TestAdvanceAllocatedIsPublished`, `TestAdvanceLinkSurvivesRotation` | [event catalog](../event-catalog.md) §3.8 |
+| 2026-12-18 | BUG-1010: at delivery the order is moved through `contracts.OrderDelivery.MarkDelivered` with the parcel's `cod_collected_minor`, so sales and books record what the courier collected and the courier receivable nets to zero at settlement. BUG-1011: an open advance is re-checked against the order's current due (and the not-ready cap) when the shopper pays, when the request is sent and before the reminder (`recapOpenAdvance` / `recapAdvance`): one asking too much is replaced through `startAdvance` (old payments attempts closed, new link and message, audit `shield.advance_fee.recapped`, metric `shield_advance_fee_total{state="recapped"}`), the pay call answers 409 `advance_amount_changed` (or `payment_closed` when nothing is due: manual review), the page does not resume the old attempt; an advance with any payments attempt already captured at payments (current or switched away from) is never recapped (sales may count it first). Review repair: the replacement's link is issued with the recap and named in the 409 (`payment_url`), because with checkout it revokes the shopper's link (`link_revoked` on reload), and apps/checkout goes to it (`?payment=changed`) and treats a dead view as closed; an advance found closed under its lock answers the stale pay click instead of resuming its attempt. Tests: `TestDeliveredCODComesFromTheParcel`, `TestOpenAdvanceIsRecappedWhenTheOrderIsPaidMeanwhile`, `TestRecappedAdvanceSendsThePayerToItsNewLink`, `TestCaptureOnASwitchedAwayAttemptIsNotPaidMeanwhile` | BUG-1010, BUG-1011 |
+| 2026-12-18 | BUG-1014: re-assessing an order (`sales.order.amended`, `POST …/reassess`) re-checks its open advance against the amended order (`recheckOpenAdvance` → `recapAdvance`): a pre-order line swapped in caps it at the not-ready share, a lower total at the due, a prepayment above the cap goes to manual review; tightening the not-ready cap in `PUT /settings` enqueues `shield.advance_recheck`, which re-checks every open advance of the workspace. Sales marks an oversold marketplace import `HasPreOrder` until it wins its stock (`ReserveImportedOrder`). BUG-1021: `POST /advance-payments/{id}/record-refund` records a refund made outside Owletly of an advance Owletly cannot refund (response-only `refund_outside`; event `shield.advance_fee.refunded` with `recorded_outside`; audit `shield.advance_fee.refund_recorded`; metric `shield_advance_fee_total{state="refund_recorded"}`), clearing the refund clock once nothing is held; the 422 `refund_outside_owletly` / `refund_window_closed` messages and the console card point at it. Tests: `TestAmendingAnOpenAdvanceOrderRecapsIt`, `TestTighterNotReadyCapRecapsOpenAdvances`, `TestRecordOutsideRefundClearsTheClock`, `TestRecordOutsideRefundOnlyWhenOwletlyCannotRefund`, `TestRecordOutsideRefundOfAWalletRest`; sales `TestImportOrderOversoldIsRecorded` | BUG-1014, BUG-1021 |
+| 2026-12-18 | BUG-0490: an international address (a workspace outside Bangladesh: city, region, postcode, no district) is never sent to owletly-brain to guess a Bangladeshi district (`needsBrain`); the address-quality score q is still bd-v1, so such an address scores low on the district and thana terms (open: an international address-quality model, founders) | fraud-scoring §3.6 |
+| 2026-12-19 | BUG-1014 (review): `sales.order.amended` is re-assessed (and its open advance re-checked) also for `delivery_method` (a switch to pickup), `total` (a channel's total-only reduction of an import), `recalculated`, and whenever `total_before_minor` ≠ `total_after_minor` (`amendedRelevant`); an operator's change of a not-ready cap key in the ops console (`ops.setting.updated`, subscription `advance_recheck_settings`) enqueues `shield.advance_recheck` for the workspace, or, on the global layer, for every workspace holding an open advance (migration `0043_open_advance_tenants.sql`). Sales keeps `has_pre_order` on an import awaiting its stock through every edit. Tests: `TestAmendmentsLoweringTheTotalRecapTheAdvance`, `TestOperatorCapChangeRecapsOpenAdvances`, `TestAmendedRelevant`; sales `TestOversoldImportStaysNotReadyWhenAmended` | BUG-1014 |
+| 2026-12-19 | BUG-1016: `shield.advance_refund_check` announces a failed or merchant-pending refund of any advance still owed back (`owedBack`: cancelled order, late / duplicate / mismatching payment, or a refund clock), not only clocked ones, so outside Bangladesh a pending refund that later fails reaches the owners like one refused at once (`refund_due` with `automatic: false`, `due_at` null). Tests: `TestFailedPendingRefundIsAnnouncedWithoutAClock`, `TestOwedBackDoesNotNeedARefundClock` | BUG-1016 |
+| 2026-12-19 | BUG-1020: the merchant-facing reason details are plain words: `POOR_ADDRESS` "address looks incomplete (district, area or road missing)", `NEW_CUSTOMER` "no delivery history yet" or "little delivery history (about N parcels delivered or refused)" in whole parcels as the summary counts them, instead of "address quality 0.43 < 0.50" and "D+R = 0.7929 < 2"; D, R and q stay in `inputs`. Assessments stored earlier keep their rows and are worded the same way in API answers (`Assessment.plainReasons`). Tests: `TestReasonDetailsArePlainWords`, `TestStoredFormulaDetailsAreShownInPlainWords` | [fraud-scoring](../fraud-scoring.md) §5 |
+| 2026-12-19 | BUG-1021 (review): on the deprecated wallet rail a paid bKash advance past its 60-day refund window and a paid Nagad advance (the Nagad wallet connection has no refund call) are refunded outside Owletly and recorded: `refund_outside` is `refund_window_closed` / the new `no_refund_api`, `POST …/record-refund` accepts them, and `POST …/refund` refuses them (and the rest after a partial wallet refund, `refund_outside_owletly` instead of `not_refundable`) before claiming the refund or calling the wallet, so the automatic refund announces the refusal. The wallet simulator still refunds Nagad; shield no longer asks it. Tests: `TestRefundOutsideReason`, `TestRecordOutsideRefundOnTheWalletRail`; the wallet-refund tests pay with bKash | BUG-1021 |
+| 2026-12-19 | BUG-0600 (review): the advance page follows checkout's rules for the shop's pages through `contracts.ShopSite`: the SSLCommerz card is offered and paid only while the shop's setup checklist is complete, and `…/pay` refuses with 422 `consent_required` until the order's payer agreed to the shop's published terms, refund and privacy policies (the versions published now). Second review: a closed advance answers 409 `payment_closed` before `consent_required`, and the refusal names the checkout page to agree on (`payment_url`), issued then for an advance sent on shield's own `sa1.` link. Tests: `TestAdvancePageFollowsTheShopsSite`, `TestAdvanceConsentIsAskedWhereItCanBeGiven` | BUG-0600 |

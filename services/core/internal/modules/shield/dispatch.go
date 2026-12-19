@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Courier dispatch: booking (auto on sales.order.ready_for_dispatch when shield.auto_dispatch is on,
@@ -102,25 +103,24 @@ type BookInput struct {
 }
 
 // codDue is what the courier collects: total − the allocated advance (net of refunds) − the order's other
-// payments. It starts from sales' due (total − paid) and corrects two things sales does not know:
+// payments. It starts from sales' due (total − paid) and corrects two things sales may not know yet:
 //
 //   - sales applies the advance asynchronously, so its paid_minor may lag behind it: never more than
 //     total − allocated;
-//   - sales counts every advance payment in paid_minor, also an unallocated one (late, duplicate, mismatching)
-//     that shield holds to refund (BUG-0199). That money is owed back to the shopper, so the courier must not
-//     collect less for it: held is taken back out of paid, at most what paid holds beyond the allocated advance
-//     (sales may not have counted it yet). due is re-derived from paid, as sales' due stops at 0 when the held
-//     money pushes paid above the total.
+//   - an unallocated advance (late, duplicate, mismatching) that shield holds to refund is owed back to the shopper, so
+//     the courier must not collect less for it. Sales leaves the held money it knows of out of paid_minor and reports
+//     it as held (BUG-1009); until it has seen the hold (shield.advance_fee.paid), it still counts the capture in paid
+//     (BUG-0199). The part sales has not left out yet (held − Totals.Held) is taken back out of paid, at most what paid
+//     holds beyond the allocated advance (sales may not have counted the capture either). due is re-derived from paid,
+//     as sales' due stops at 0 when the held money pushes paid above the total.
 //
-// The snapshot carries totals, not payments, so two seconds-long windows remain (shield.md §3 "COD amount"):
-// while sales has not yet counted a capture, COD can be too high by at most the other payments; while shield has
-// recorded a held advance's refund and sales has not (or the refund lands between the two reads of bookParcel), it
-// is still too low by that advance. Sales' cod_collected_minor at delivery is its own due, which still counts held
-// money (books then leaves the held amount on the courier receivable): the go-commerce design item of BUG-0199.
+// Once sales has seen the hold the amount is exact, also with other payments and after shield refunded the held
+// money first. One seconds-long window remains (shield.md §3 "COD amount"): while sales has seen the hold but not yet
+// the capture (or neither), COD can be too high by at most the other payments.
 func codDue(o contracts.OrderSnapshot, allocated, held int64) int64 {
 	due := o.Totals.Due.Minor
-	if held > 0 {
-		paid := o.Totals.Paid.Minor - min(held, max(o.Totals.Paid.Minor-allocated, 0))
+	if pending := held - o.Totals.Held.Minor; pending > 0 {
+		paid := o.Totals.Paid.Minor - min(pending, max(o.Totals.Paid.Minor-allocated, 0))
 		due = max(due, o.Totals.Total.Minor-paid)
 	}
 	return max(min(due, o.Totals.Total.Minor-allocated), 0)
@@ -529,6 +529,15 @@ func (s *service) orderFollowsParcel(ctx context.Context, tx pgx.Tx, tenantID uu
 		}
 		if o.Status == to || !contracts.CanTransition(o.Status, to) {
 			return nil // moved elsewhere (manual) — the parcel record still tells the truth
+		}
+		if to == contracts.StatusDelivered {
+			// the order records what the courier collected (BUG-1010): books posts it as the COD collection and
+			// shield.parcel.settled credits the same amount, so the courier receivable nets to zero. Sales' own due could
+			// differ: a held advance it had not left out yet, a partial collection.
+			if od, perr := ports.Get[contracts.OrderDelivery](s.d.Ports); perr == nil {
+				_, err := od.MarkDelivered(tctx, tenantID, sh.OrderID, sh.CODCollectedMinor, reason)
+				return err
+			}
 		}
 		_, err := op.Transition(tctx, tenantID, sh.OrderID, to, reason)
 		return err

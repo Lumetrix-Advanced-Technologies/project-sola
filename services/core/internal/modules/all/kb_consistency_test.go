@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,9 +145,16 @@ func gfmTableDefects(doc string) []string {
 // and nothing is glued under a table. BUG-0601: checkout.md's change history ran on under a five-column review-log
 // table, ops.md had two-cell rows in a three-column table, and unescaped pipes inside code spans split cells
 // (`payment | dispatch` in the legal research, `GET|PATCH|DELETE` in closer.md, identity.md's MFA routes).
-// kb/logbook/bugs.md is skipped: the orchestrator writes it from the agents' reports.
+// BUG-1059: kb/logbook/bugs.md is checked too. It was skipped as the orchestrator's, and its index row of BUG-0900
+// carried a module cell with bare pipes (identity|sales|shield|closer): nine cells in a six-column table.
 func TestKBTablesRenderAsWritten(t *testing.T) {
-	for _, rel := range repoMarkdown(t, func(rel string) bool { return rel == "kb/logbook/bugs.md" }) {
+	files := repoMarkdown(t, func(string) bool { return false })
+	for _, rel := range []string{"kb/logbook/bugs.md", "kb/decisions/decision-log.md", "kb/changelog.md"} {
+		if !slices.Contains(files, rel) {
+			t.Errorf("%s is not checked: the orchestrator's generated rows need the check most", rel)
+		}
+	}
+	for _, rel := range files {
 		for _, d := range gfmTableDefects(readRepoFile(t, rel)) {
 			t.Errorf("%s:%s", rel, d)
 		}
@@ -178,9 +186,15 @@ func TestGFMTableDefects(t *testing.T) {
 		"",
 		"| h | i |", // 22; 23: the delimiter row does not match the header
 		"|---|---|---|",
+		"",
+		"| id | module | sev |", // 25
+		"|---|---|---|",
+		// 27, BUG-1059: bare pipes in a generated module cell (bugs.md's index row of BUG-0900) split it: six cells
+		"| BUG-0900 | billing/usage.go, identity|sales|shield|closer usage.go | S3 |",
+		"| BUG-0900 | billing/usage.go, identity\\|sales\\|shield\\|closer usage.go | S3 |", // escaped: three cells
 	}, "\n")
 	got := gfmTableDefects(doc)
-	want := []string{"5:", "6:", "15:", "23:"}
+	want := []string{"5:", "6:", "15:", "23:", "27:"}
 	if len(got) != len(want) {
 		t.Fatalf("defects = %q, want lines %v", got, want)
 	}

@@ -8,13 +8,13 @@ informed: ["All engineers", "Product", "Support"]
 tags: [integrations, connectors, marketplaces, meta, shopify, amazon, daraz, whop, mcp, one-person-business]
 ---
 
-# ADR-0025: owletly connect — one cockpit over every platform a small business sells on
+# ADR-0025: Owletly connect — one cockpit over every platform a small business sells on
 
 ## Context and Problem Statement
 
-The founders want owletly to integrate with "any business platform — Shopify, Amazon, Whop, Alibaba, the Meta ecosystem
+The founders want Owletly to integrate with "any business platform — Shopify, Amazon, Whop, Alibaba, the Meta ecosystem
 and anything else" so that a small business owner works as a "supercharged one-person army" (2026-12-04, D-739). They
-also asked whether a seller can connect their Facebook Page and run Meta chats from owletly.
+also asked whether a seller can connect their Facebook Page and run Meta chats from Owletly.
 
 What exists today: owlKEEPER's inbox (`closer`) already runs Messenger, Instagram Direct and the WhatsApp Cloud API: one
 inbox, the AI agent with human takeover, comment → private reply, and broadcasts inside Meta's rules (ADR-0013). But a
@@ -46,15 +46,15 @@ Facts that shape the design (checked 2026-12-04):
 
 * One cockpit: catalog, stock, orders, messages, money and ads from every channel in one place, with AI doing the
   repetitive work.
-* owletly is the owner's manager layer and never takes buyer money (D-587). Platform-collected money is recorded, not held.
+* Owletly is the owner's manager layer and never takes buyer money (D-587). Platform-collected money is recorded, not held.
 * Official APIs only (extends ADR-0013 to every platform). No scraping and no automated seller-centre sessions.
 * Simulator first (ADR-0012): every connector runs end to end offline. Live mode is gated per platform.
-* Operable (ADR-0014): every connector, connection and sync is visible and switchable from owletly ops.
+* Operable (ADR-0014): every connector, connection and sync is visible and switchable from Owletly ops.
 * Adding a platform must be cheap: an adapter file, a simulator profile and contract tests.
 
 ## Considered Options
 
-1. **A connector platform in core** (`connect` module + `commerce` integration kind), with owletly as system of record
+1. **A connector platform in core** (`connect` module + `commerce` integration kind), with Owletly as system of record
    for catalog and stock (chosen).
 2. Embed an iPaaS (Zapier, Make, n8n) and build no connectors.
 3. Point-to-point integrations inside each module (stock talks to Shopify, sales talks to Daraz, …).
@@ -75,8 +75,8 @@ Chosen option: **1**.
   (Listing, Variant, InventoryLevel, ExternalOrder, Fulfillment, PayoutLine, SourcingOffer), an OAuth 2.0 / 2.1 (PKCE)
   helper, per-platform webhook verification, cursors and rate-limit hints. A **simulator** plays any platform profile with
   deterministic data and signed webhooks. Live adapters are added as files that call `commerce.Register` (ADR-0012).
-* **Module `connect`** (owletly parent family; shown as "owletly connect" → *Apps & channels*). It owns connections
-  (tenant ↔ platform account), sealed credentials, listing links (owletly product/variant ↔ external ids), sync cursors,
+* **Module `connect`** (Owletly parent family; shown as "Owletly connect" → *Apps & channels*). It owns connections
+  (tenant ↔ platform account), sealed credentials, listing links (Owletly product/variant ↔ external ids), sync cursors,
   a webhook inbox, sync runs and the outbound open platform (§6). It talks to `stock`, `sales`, `crm`, `books` and `closer`
   only through `contracts` (contract §2).
 * **Vault** (`internal/platform/vault`): AES-256-GCM envelope encryption for every third-party token and secret
@@ -86,11 +86,11 @@ Chosen option: **1**.
 
 | Data | Leader | Rule |
 |---|---|---|
-| Catalog (title, description, images, price) | owletly by default; per connection `catalog_source: owletly \| channel` | Push on change; a pull imports and links (match by SKU, then barcode, then a proposed match the owner confirms) |
-| Stock | **always owletly** (`stock` is the single pool) | Push `available − buffer` (capped by `max_qty`) to every linked listing, debounced. A channel order reserves stock on import |
+| Catalog (title, description, images, price) | Owletly by default; per connection `catalog_source: owletly \| channel` | Push on change; a pull imports and links (match by SKU, then barcode, then a proposed match the owner confirms) |
+| Stock | **always Owletly** (`stock` is the single pool) | Push `available − buffer` (capped by `max_qty`) to every linked listing, debounced. A channel order reserves stock on import |
 | Orders | the channel | Imported idempotently into `sales` (channel `marketplace`, `source = {connection_id, platform, external_order_id}`). Status changes flow in. Cancellations release stock |
-| Fulfillment | owletly | Courier booking (Pathao, Steadfast, RedX) or the channel's own logistics; tracking is pushed back |
-| Money | the channel | Payouts and settlement lines go into `books` (gross, platform fees, shipping, refunds, net payout) through a clearing account per connection. Payment marked `platform_collected`; owletly never holds it (D-587) |
+| Fulfillment | Owletly | Courier booking (Pathao, Steadfast, RedX) or the channel's own logistics; tracking is pushed back |
+| Money | the channel | Payouts and settlement lines go into `books` (gross, platform fees, shipping, refunds, net payout) through a clearing account per connection. Payment marked `platform_collected`; Owletly never holds it (D-587) |
 | Customers | the channel | Into `crm` with source and consent flags; PII minimised. Amazon buyer PII only with a granted restricted role |
 | Messages | the channel | Meta channels in `closer` today; marketplace buyer messaging only where an official API exists |
 
@@ -106,20 +106,20 @@ Oversell guard: if a push fails or an import finds negative availability, the li
 | Daraz (BD, PK, LK, NP) | catalog ⇄, inventory →, orders ←, fulfillment → (ready-to-ship), payouts ← | Open Platform seller OAuth, HMAC-SHA256 signing | Open Platform ISV app approval (F-4) |
 | Amazon | listings ⇄, inventory → (merchant-fulfilled), orders ←, fulfillment → (confirm shipment), settlements ←, FBA stock ← | Login with Amazon website authorization, SP-API | Solution Provider Portal registration; PII roles optional (F-3) |
 | Whop | products/plans ⇄, payments + memberships ← (digital orders), payouts ← | OAuth 2.1 + PKCE, webhooks | Whop app approval if listed (F-6) |
-| Meta | Page, Instagram and WhatsApp **connect flows** for `closer` (Facebook Login for Business; WhatsApp Embedded Signup v4); catalog → (offsite checkout to the shop's owletly checkout link); Conversions API events → | Facebook Login for Business config, Embedded Signup | App Review (Advanced Access), Business Verification, Tech Provider (F-2) |
+| Meta | Page, Instagram and WhatsApp **connect flows** for `closer` (Facebook Login for Business; WhatsApp Embedded Signup v4); catalog → (offsite checkout to the shop's Owletly checkout link); Conversions API events → | Facebook Login for Business config, Embedded Signup | App Review (Advanced Access), Business Verification, Tech Provider (F-2) |
 | Google | Merchant Center products → and local inventory → | Google OAuth, Merchant API | OAuth app verification (F-5) |
 | AliExpress | sourcing: import a supplier product as a draft, place the dropship order →, tracking ← | Open Platform app + seller authorization | Open Platform app approval |
-| Anything else | CSV / Google-Sheets import-export, inbound webhook with field mapping, outbound webhooks, REST API, MCP | owletly API keys with scopes | — |
+| Anything else | CSV / Google-Sheets import-export, inbound webhook with field mapping, outbound webhooks, REST API, MCP | Owletly API keys with scopes | — |
 
 Alibaba.com B2B sourcing and TikTok Shop are recorded as **later**: no suitable API for the first, and the market is
 unavailable for the second.
 
-### 4. Meta: connect your Page and run every chat from owletly
+### 4. Meta: connect your Page and run every chat from Owletly
 
 The seller clicks **Connect Facebook & Instagram** and signs in with Facebook Login for Business (configuration with
 `pages_show_list`, `pages_manage_metadata`, `pages_messaging`, `pages_read_engagement`, `instagram_basic`,
 `instagram_manage_messages`, `instagram_manage_comments`, `business_management`, `catalog_management`; exact set per App
-Review). They pick Pages and Instagram accounts. owletly stores the page tokens sealed, subscribes the webhooks
+Review). They pick Pages and Instagram accounts. Owletly stores the page tokens sealed, subscribes the webhooks
 (`/{page-id}/subscribed_apps`) and fills `closer`'s channel accounts. WhatsApp uses Embedded Signup v4: the shop's own
 WABA and number, registered within 14 days, with billing on the shop's WhatsApp account. Meta's rules stay enforced in
 code: the 24-hour window, the HUMAN_AGENT tag (7 days), one private reply per comment within 7 days, and templates
@@ -129,21 +129,21 @@ outside the window (closer settings). Pasting tokens remains as a developer fall
 
 * **Listing writer** (brain): one product → channel-specific title, bullets and description within each channel's
   limits, in English and Bangla, reviewed by the owner before publishing.
-* **Cross-channel answers**: owlKEEPER's agent quotes live stock and price from owletly whatever channel the buyer used.
+* **Cross-channel answers**: owlKEEPER's agent quotes live stock and price from Owletly whatever channel the buyer used.
 * **Autopilot rules**: owner-set triggers and actions (e.g. "when stock < 5, raise the Daraz buffer", "when a Shopify
   order is paid, book Pathao"). These are planned on top of connect events; not in this build.
 * Platform data is used only to serve that merchant at inference time and **never to train models** (Shopify API terms
   2026-02-27, Amazon data-protection policy).
 
-### 6. owletly as a platform: the open side
+### 6. Owletly as a platform: the open side
 
 * **Outbound webhooks**: the owner subscribes an HTTPS endpoint to event types. Deliveries are signed
   (`X-Owletly-Signature`, timestamped HMAC-SHA256), retried with backoff, replayable from the console, and auto-disabled
   after sustained failure.
-* **MCP server** at `/mcp` (Streamable HTTP), authenticated with an owletly API key. Read tools (orders, stock, contacts,
+* **MCP server** at `/mcp` (Streamable HTTP), authenticated with an Owletly API key. Read tools (orders, stock, contacts,
   sales summary, listings) need scope `mcp:read`. Write tools (create order, adjust stock, reply in inbox, publish a
   listing) need `mcp:write`, are audited, and respect every module's rules and kill switches. The owner's own AI
-  assistant (Claude, ChatGPT and others) can then run the shop through owletly. Zapier, Make and n8n use the REST API with
+  assistant (Claude, ChatGPT and others) can then run the shop through Owletly. Zapier, Make and n8n use the REST API with
   the same keys and webhooks.
 
 ### 7. Control plane (manifest)
@@ -201,7 +201,7 @@ As built: [`overview.md` §10.11](../architecture/overview.md), [`modules/connec
   notifications are not built (polling only). Reconnecting **in place** keeps a connection's id, links and history,
   and signing in to the same account after a disconnect **revives** the old connection (no second import).
 * **§4 Meta.** Built in **closer** (the owner of Meta messaging), not in `connect/meta.go` + a connect migration:
-  `connect` mounts the owner API `/v1/connect/meta/*` on `contracts.MetaChannels`, and owletly's one Meta app comes
+  `connect` mounts the owner API `/v1/connect/meta/*` on `contracts.MetaChannels`, and Owletly's one Meta app comes
   from connect's app credentials (`contracts.MetaApp`). Added: the data deletion callback (with a privacy review of
   the person's Meta catalog connections) and the Conversions API. The messaging window is capped at Meta's 24 hours.
   **Caveat found 2026-12-05:** the one pinned version (v26.0) serves the Graph API (about two-year lifetime) and the
@@ -209,9 +209,9 @@ As built: [`overview.md` §10.11](../architecture/overview.md), [`modules/connec
   retired versions in the settings and a daily check warns ops 90 / 30 / 7 days before either family's expiry
   ([meta.md §2](../architecture/integrations/meta.md)).
 * **§5 AI.** The listing writer is built (owletly-brain `POST /v1/listing/write`, facts-only, English and Bangla,
-  synchronous or as a job). Cross-channel answers come from the one stock pool (the agent quotes owletly's own stock
+  synchronous or as a job). Cross-channel answers come from the one stock pool (the agent quotes Owletly's own stock
   and price whatever channel the buyer used); `contracts.Connect` (where a product is listed) had no cross-module
-  caller and was **removed on 2026-12-05**: the agent's facts-only guardrail sends buyers to owletly's own checkout,
+  caller and was **removed on 2026-12-05**: the agent's facts-only guardrail sends buyers to Owletly's own checkout,
   never to another channel (connect.md §5 Ports). **Autopilot rules are not built** (as planned).
 * **§6 Open platform.** Built: API-key scopes `read`, `write`, `webhooks:manage`, `mcp:read`, `mcp:write`; signed, retried, auto-disabled
   outbound webhooks; the MCP server at `/mcp` (Streamable HTTP, per-address limit before authentication). Not built:

@@ -11,10 +11,13 @@
  * voucher_already_redeemed, voucher_min_order_not_met, voucher_not_for_this_customer, order_not_editable,
  * order_not_draft, order_empty, manual_discounts_disabled, catalog_unavailable, inventory_unavailable,
  * returns_disabled, order_not_delivered, nothing_to_return, invalid_return_transition, return_not_editable,
- * tracking_not_allowed, variant_required (a template product was ordered: pick one of its variants).
+ * tracking_not_allowed, variant_required (a template product was ordered: pick one of its variants),
+ * pickup_unavailable (delivery_method pickup where the shop offers none), shipping_operator_set (PUT
+ * settings/shipping in Bangladesh), setting_operator_only.
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, OrderStatus, Page, Timestamp } from '../types'
+import type { CountryRules } from './checkout'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 type PostOpts = Omit<RequestOptions, 'body'>
@@ -24,7 +27,13 @@ export type SalesChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream
 export type CreatableSalesChannel = Exclude<SalesChannel, 'marketplace'>
 /** Stored payment method; inputs also accept a provider (bkash, nagad, card, bank, cash) → prepaid. */
 export type PaymentMethod = 'cod' | 'prepaid' | 'partial'
-export type DeliveryZone = 'inside_dhaka' | 'outside_dhaka'
+/**
+ * How delivery was priced: Bangladesh's courier zones (`inside_dhaka`, `outside_dhaka`), or outside Bangladesh the
+ * merchant's own shipping (`shipping`: the flat rate, free over the threshold) or `pickup` (collected; BUG-0490).
+ */
+export type DeliveryZone = 'inside_dhaka' | 'outside_dhaka' | 'shipping' | 'pickup'
+/** ship (default) | pickup — pickup exists only outside Bangladesh when the shop offers it. */
+export type OrderDeliveryMethod = 'ship' | 'pickup'
 export type ReservationStatus = 'none' | 'active' | 'committed' | 'released' | 'expired' | 'adopted'
 export type ReturnState = 'requested' | 'received' | 'refunded' | 'rejected'
 export type ReturnOrigin = 'customer' | 'courier'
@@ -43,8 +52,12 @@ export interface Address {
   district?: string
   division?: string
   post_code?: string
-  /** ISO 3166-1 alpha-2; BD by default. */
+  /** ISO 3166-1 alpha-2; the workspace's own country by default (BD in Bangladesh). */
   country?: string
+  /** International address (outside Bangladesh; added 2026-12-18): second line, city (required instead of a district), state / region. */
+  line2?: string
+  city?: string
+  region?: string
 }
 
 export interface OrderSource {
@@ -168,6 +181,11 @@ export interface Order {
   /** Money received minus money refunded (books outbound payments, online refunds, lost chargebacks); never negative. */
   paid_minor: number
   /**
+   * A late, duplicate or mismatching advance shield holds to refund to the shopper (net of its refunds): left out of
+   * paid_minor and due_minor until the order is reinstated (2026-12-18, BUG-1009). Optional for older servers.
+   */
+  held_minor?: number
+  /**
    * What is still to be collected from the customer (cash on delivery while the order is open). 0 for refused,
    * returned and cancelled orders (nothing will be collected) and, normally, for delivered ones (2026-12-01).
    */
@@ -253,6 +271,8 @@ export interface CreateOrderInput {
   idempotency_key?: string
   /** Confirm immediately (→ pending_verification; stock reserved). */
   submit?: boolean
+  /** `pickup`: collected by the customer (outside Bangladesh, when the shop offers it): no delivery charge, no address. */
+  delivery_method?: OrderDeliveryMethod
 }
 
 export interface UpdateOrderInput {
@@ -268,6 +288,8 @@ export interface UpdateOrderInput {
   payment_method?: string
   /** Drafts only. */
   channel?: SalesChannel
+  /** Before dispatch; outside Bangladesh only (a confirmed order shipped again needs its address). */
+  delivery_method?: OrderDeliveryMethod
   reason?: string
   version?: number
 }
@@ -297,7 +319,7 @@ export type OrderListParams = {
   platform?: string
   /** Marketplace orders from one connect connection. */
   connection_id?: ID
-  /** YYYY-MM-DD (Asia/Dhaka business date, inclusive) or RFC 3339. */
+  /** YYYY-MM-DD (a business date of the workspace's zone, inclusive; BUG-1043) or RFC 3339. */
   from?: string
   to?: string
   /** Order number, customer name or phone. */
@@ -397,6 +419,23 @@ export interface StatsWindow {
   delivered_gmv_minor: number
   /** pending_verification + voice_confirming + advance_required + ready_for_dispatch. */
   pending_action: number
+  /**
+   * The window's orders in currencies other than `SalesStats.currency`, counted and summed per currency (most orders
+   * first) and left out of every figure above (BUG-1025). Empty in a single-currency shop; absent from older servers.
+   */
+  other_currencies?: CurrencyGMV[]
+}
+
+/**
+ * A window's volume in one other currency: `orders` counted like `StatsWindow.orders`, `gmv_minor` like its GMV and
+ * `by_channel` like its `by_channel`, in that currency (so a page can count every order's channel without adding
+ * currencies together). `by_channel` is absent from servers before the BUG-1025 review.
+ */
+export interface CurrencyGMV {
+  currency: Currency
+  orders: number
+  gmv_minor: number
+  by_channel?: ChannelGMV[]
 }
 
 export interface SalesStats {
@@ -405,11 +444,33 @@ export interface SalesStats {
   last_30_days: StatsWindow
   /** All orders currently in each status. */
   open_by_status: StatusCount[]
+  /** The workspace's operating currency: every window figure is in it (other currencies: `other_currencies`). */
   currency: Currency
   generated_at: Timestamp
-  /** YYYY-MM-DD in Asia/Dhaka. */
+  /** IANA zone the business days are counted in: the workspace's (BUG-1025). Absent from older servers (Asia/Dhaka). */
+  timezone?: string
+  /** Today in `timezone`, YYYY-MM-DD. */
   business_date: string
-  delivery_charge: { inside_dhaka_minor: number; outside_dhaka_minor: number }
+  delivery_charge: SalesDeliveryCharge
+}
+
+/**
+ * What the workspace charges for delivery, by its model (BUG-0490): `bd_zones` in Bangladesh (the inside / outside
+ * Dhaka charges, set by the Owletly team) or `merchant_shipping` elsewhere (the shop's own flat rate per order,
+ * free-over threshold and pickup, set on the Checkout links page). Only the model's own amounts are sent; `model` is
+ * "" (and nothing else is stated) while the workspace's model cannot be read. Servers before 2026-12-18 send only the
+ * two Dhaka charges.
+ */
+export interface SalesDeliveryCharge {
+  model?: 'bd_zones' | 'merchant_shipping' | ''
+  /** The amounts' currency (the workspace's; "" when the model is unknown). */
+  currency?: Currency
+  inside_dhaka_minor?: number
+  outside_dhaka_minor?: number
+  shipping_flat_rate_minor?: number
+  /** 0 = no free-shipping threshold. */
+  free_delivery_over_minor?: number
+  pickup_enabled?: boolean
 }
 
 export interface SalesMeta {
@@ -436,9 +497,50 @@ export interface SalesMeta {
     /** false: no tax is computed (no regime for the country, or a declared status that charges none). */
     tax_computed: boolean
     tax_warnings: string[]
+    /**
+     * The workspace's model (added 2026-12-18, BUG-0490): `bd_district` + `bd_zones` in Bangladesh (the Dhaka charges
+     * above); `international` + `merchant_shipping` elsewhere (a city, not a district; an optional phone; the shipping below);
+     * "" while the workspace's model cannot be read (creating an order then answers 503 workspace_unavailable).
+     */
+    address_model?: 'bd_district' | 'international' | ''
+    delivery_model?: 'bd_zones' | 'merchant_shipping' | ''
+    shipping_flat_rate_minor?: number
+    pickup_enabled?: boolean
+    ship_to_countries?: string[]
+    /** International model only: the address rules of each country shipped to (labels, Australia's states, postcode format). */
+    address_countries?: CountryRules[]
   }
   features: { returns: boolean; vouchers: boolean }
 }
+
+/**
+ * GET / PUT /v1/sales/settings/shipping (added 2026-12-18, BUG-0490). Outside Bangladesh (`model:
+ * 'merchant_shipping'`, `editable`) the merchant sets its own shipping: a flat rate per order, free over a threshold,
+ * pickup, the countries it ships to. In Bangladesh (`bd_zones`) the inside / outside Dhaka charges are the Owletly
+ * team's: read-only here. Both answer 503 `workspace_unavailable` while the workspace's model cannot be read.
+ */
+export interface ShippingSettings {
+  model: 'bd_zones' | 'merchant_shipping'
+  country: string
+  /** The amounts' currency (the workspace's). */
+  currency: string
+  editable: boolean
+  /** Per order, in minor units; 0 = free shipping. */
+  shipping_flat_rate_minor: number
+  /** Free once the items total after discounts reaches it; 0 = no threshold. */
+  free_delivery_over_minor: number
+  pickup_enabled: boolean
+  pickup_instructions: string
+  /** Own country first (always shipped to), then the others. */
+  ship_to_countries: string[]
+  delivery_charge_inside_dhaka_minor: number
+  delivery_charge_outside_dhaka_minor: number
+}
+
+/** PUT /v1/sales/settings/shipping (permission `sales.settings.manage`): any subset; other keys are 403. */
+export type ShippingSettingsUpdate = Partial<
+  Pick<ShippingSettings, 'shipping_flat_rate_minor' | 'free_delivery_over_minor' | 'pickup_enabled' | 'pickup_instructions' | 'ship_to_countries'>
+>
 
 const order = (id: ID) => `/v1/sales/orders/${encodeURIComponent(id)}`
 const ret = (id: ID) => `/v1/sales/returns/${encodeURIComponent(id)}`
@@ -485,6 +587,12 @@ export const sales = {
   // ── dashboard ──
   stats: (c: OwletlyClient, opts?: Opts) => c.get<SalesStats>('/v1/sales/stats', opts),
   meta: (c: OwletlyClient, opts?: Opts) => c.get<SalesMeta>('/v1/sales/meta', opts),
+
+  // ── shipping (outside Bangladesh: the merchant's own; BUG-0490) ──
+  getShipping: (c: OwletlyClient, opts?: Opts) => c.get<ShippingSettings>('/v1/sales/settings/shipping', opts),
+  /** 422 `shipping_operator_set` in Bangladesh; needs `sales.settings.manage`. */
+  updateShipping: (c: OwletlyClient, input: ShippingSettingsUpdate, opts?: PostOpts) =>
+    c.put<ShippingSettings>('/v1/sales/settings/shipping', input, opts),
 }
 
 export type SalesApi = typeof sales
@@ -499,4 +607,5 @@ export const salesKeys = {
   return: (id: ID) => ['sales', 'return', id] as const,
   stats: () => ['sales', 'stats'] as const,
   meta: () => ['sales', 'meta'] as const,
+  shipping: () => ['sales', 'shipping'] as const,
 }

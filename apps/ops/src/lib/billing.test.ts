@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { EventRecord, IntegrationsView } from '@owletly/sdk/modules/ops'
-import { billingTiles, catalogPlans, foldInvoiceEvents, merchantCredentials, monthlyRevenueMinor, paymentCell, providerState, railLabel, subscriptionStatus } from './billing'
+import {
+  billingTiles,
+  catalogPlans,
+  foldInvoiceEvents,
+  merchantCredentials,
+  monthlyRevenueMinor,
+  overrideProviders,
+  overrideWithheld,
+  paymentCell,
+  providerList,
+  providerState,
+  railLabel,
+  subscriptionStatus,
+} from './billing'
 
 const ev = (type: string, at: string, data: Record<string, unknown>): EventRecord => ({
   id: `${type}-${at}`,
@@ -93,6 +106,22 @@ describe('plans catalog', () => {
 })
 
 describe('payment providers', () => {
+  // BUG-0481: an operator override withholds a provider the pack offers; it keeps only what the pack allows
+  it('names a provider withheld by an operator override and builds the override from the pack’s providers only', () => {
+    expect(providerState({ available: false, enabled: true, ready: true, mode: 'simulator', reason: 'operator_override' })).toEqual({
+      label: 'Withheld by an operator override',
+      tone: 'neutral',
+    })
+    expect(paymentCell('operator_override')?.label).toBe('Withheld by an operator override')
+    expect(providerList([], 'no online provider')).toBe('no online provider')
+    expect(providerList(['bkash'], '')).toBe('bKash')
+    expect(providerList(['bkash', 'sslcommerz'], '')).toBe('bKash and SSLCommerz')
+    const chosen = new Set(['sslcommerz', 'stripe'])
+    expect(overrideProviders(['bkash', 'sslcommerz'], chosen)).toEqual(['sslcommerz']) // never Stripe for a BD pack
+    expect(overrideWithheld(['bkash', 'sslcommerz'], chosen)).toEqual(['bkash'])
+    expect(overrideProviders(['bkash'], new Set())).toEqual([])
+  })
+
   it('says ready with the mode, or why not', () => {
     expect(providerState({ available: true, enabled: true, ready: true, mode: 'simulator' })).toEqual({ label: 'Ready, simulator', tone: 'info' })
     expect(providerState({ available: true, enabled: true, ready: true, mode: 'live' }).tone).toBe('ok')

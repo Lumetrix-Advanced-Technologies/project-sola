@@ -393,3 +393,50 @@ func TestCoalescedRerun(t *testing.T) {
 		t.Fatalf("after reap: %d %v", n, seen)
 	}
 }
+
+// BUG-1041: oldest_due_seconds counts every kind, so a row of a kind no worker runs (never claimed) pins it;
+// oldest_due_registered_seconds counts only the kinds this queue's workers run, the rows claim would pick. Rows not yet
+// due, running or finished count for neither.
+func TestStatsOldestDueOfRegisteredKinds(t *testing.T) {
+	ctx := context.Background()
+	q, env := setup(t)
+	base, err := q.Stats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if base.OldestDueSeconds != 0 || base.OldestDueRegisteredSeconds != 0 {
+		t.Fatalf("an empty queue has no due job: %+v", base)
+	}
+	q.Register("test.registered", func(context.Context, jobs.Job) error { return nil })
+	now := env.Clock.Now()
+	for _, j := range []jobs.Job{
+		{Kind: "test.orphan", RunAt: now.Add(-time.Hour)},                        // a kind renamed or removed since it was queued
+		{Kind: "test.registered", RunAt: now.Add(-10 * time.Second)},             // a backlog row a worker will claim
+		{Kind: "test.registered", RunAt: now.Add(time.Minute)},                   // not due yet
+		{Kind: "test.registered", RunAt: now.Add(-time.Hour), UniqueKey: "done"}, // finished below
+	} {
+		id, err := q.Enqueue(ctx, j)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if j.UniqueKey == "done" {
+			if _, err := env.DB.Pool().Exec(ctx, `UPDATE platform.jobs SET status='done', finished_at=$2 WHERE id=$1`, id, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	st, err := q.Stats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.OldestDueSeconds != 3600 || st.OldestDueRegisteredSeconds != 10 {
+		t.Fatalf("oldest due %v s (want 3600, the orphan), of registered kinds %v s (want 10)", st.OldestDueSeconds, st.OldestDueRegisteredSeconds)
+	}
+	// the backlog drained: only the orphan is due, and the registered lag says so
+	if n := env.RunJobs(t); n != 1 {
+		t.Fatalf("ran %d jobs, want the due registered one", n)
+	}
+	if st, err = q.Stats(ctx); err != nil || st.OldestDueSeconds != 3600 || st.OldestDueRegisteredSeconds != 0 {
+		t.Fatalf("after the backlog: %+v %v", st, err)
+	}
+}

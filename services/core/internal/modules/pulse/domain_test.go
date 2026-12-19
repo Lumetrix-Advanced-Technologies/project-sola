@@ -262,7 +262,7 @@ func TestParseRange(t *testing.T) {
 		{"2025-01-01", "2026-11-18", "", "", 0, "from"}, // over 366 days
 	}
 	for _, c := range cases {
-		r, err := ParseRange(c.from, c.to, now)
+		r, err := ParseRange(c.from, c.to, now, clock.Dhaka)
 		if c.bad != "" {
 			e, ok := apperr.As(err)
 			if !ok || len(e.Fields) == 0 || e.Fields[0].Field != c.bad {
@@ -274,12 +274,39 @@ func TestParseRange(t *testing.T) {
 			t.Errorf("ParseRange(%q, %q) = %s..%s (%d days), %v; want %s..%s (%d)", c.from, c.to, r.FromDate(), r.ToDate(), r.Days(), err, c.wantFrom, c.wantTo, c.days)
 		}
 	}
-	r, _ := ParseRange("2026-11-01", "2026-11-10", now)
+	r, _ := ParseRange("2026-11-01", "2026-11-10", now, clock.Dhaka)
 	if p := r.Previous(); p.FromDate() != "2026-10-22" || p.ToDate() != "2026-10-31" || p.Days() != 10 {
 		t.Errorf("Previous: %s..%s", p.FromDate(), p.ToDate())
 	}
 	if d := r.Dates(); len(d) != 10 || d[0] != "2026-11-01" || d[9] != "2026-11-10" {
 		t.Errorf("Dates: %v", d)
+	}
+}
+
+// BUG-1043: "today" and the default range are the workspace's days. At 00:30 on Sunday 13 Dec in Sydney it is still
+// Saturday in Dhaka; a range across the end of daylight saving (5 Apr 2026, a 25-hour day) still counts days.
+func TestParseRangeWorkspaceZone(t *testing.T) {
+	syd, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Skip("no tz database:", err)
+	}
+	now := time.Date(2026, 12, 12, 13, 30, 0, 0, time.UTC)
+	r, err := ParseRange("", "", now, syd)
+	if err != nil || r.ToDate() != "2026-12-13" || r.FromDate() != "2026-11-14" || r.Days() != 30 {
+		t.Fatalf("Sydney default range %s..%s (%d) %v", r.FromDate(), r.ToDate(), r.Days(), err)
+	}
+	if d, _ := ParseRange("", "", now, clock.Dhaka); d.ToDate() != "2026-12-12" {
+		t.Fatalf("Dhaka today %s", d.ToDate())
+	}
+	r, err = ParseRange("2026-04-01", "2026-04-10", now, syd)
+	if err != nil || r.Days() != 10 || len(r.Dates()) != 10 || r.Dates()[4] != "2026-04-05" || r.Previous().ToDate() != "2026-03-31" {
+		t.Fatalf("DST range %v %v", r.Dates(), err)
+	}
+	if v := rangeView(r); v.Timezone != "Australia/Sydney" || v.Days != 10 {
+		t.Fatalf("range view %+v", v)
+	}
+	if d, _ := ParseRange("", "", now, clock.Dhaka); rangeView(d).Timezone != clock.DhakaZone {
+		t.Fatalf("Dhaka range view %+v", rangeView(d))
 	}
 }
 
@@ -317,6 +344,18 @@ func TestSyncWindow(t *testing.T) {
 		if from.Format("2006-01-02") != c.wantFrom || to.Format("2006-01-02") != "2026-11-18" {
 			t.Errorf("%s: window %s..%s, want from %s", c.name, from.Format("2006-01-02"), to.Format("2006-01-02"), c.wantFrom)
 		}
+	}
+	// BUG-1043: synced_through reads back at UTC midnight; west of UTC that instant is the evening before, and the
+	// window must still resume the day after it (a midnight of the workspace's zone, which the adapter reads days in)
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip("no tz database:", err)
+	}
+	nyToday := time.Date(2026, 11, 18, 0, 0, 0, 0, ny)
+	through := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	from, _ := syncWindow(&through, nyToday, cfg, 0)
+	if from.Format("2006-01-02") != "2026-11-11" || from.Location() != ny || from.Hour() != 0 {
+		t.Fatalf("New York window from %v", from)
 	}
 }
 
@@ -387,22 +426,33 @@ func TestDeriveTimelineFallbacks(t *testing.T) {
 	}
 	// delivered order whose earlier events never arrived: placed → created day, dispatched → delivered day
 	r := econRow{CreatedAt: d("2026-11-01"), Stage: StageDelivered, Status: "delivered", DeliveredAt: ptr(d("2026-11-03"))}
-	deriveTimeline(&r)
+	deriveTimeline(&r, clock.Dhaka)
 	if dayStr(r.PlacedOn) != "2026-11-01" || dayStr(r.DispatchedOn) != "2026-11-03" || dayStr(r.DeliveredOn) != "2026-11-03" || r.FailedOn != nil || r.CancelledOn != nil {
 		t.Fatalf("delivered: placed %s dispatched %s delivered %s", dayStr(r.PlacedOn), dayStr(r.DispatchedOn), dayStr(r.DeliveredOn))
 	}
 	// a draft contributes to no KPI day
 	draft := econRow{CreatedAt: d("2026-11-01"), Status: "draft"}
-	deriveTimeline(&draft)
+	deriveTimeline(&draft, clock.Dhaka)
 	if len(timelineDays(draft)) != 0 || dayStr(&draft.CreatedOn) != "2026-11-01" {
 		t.Fatalf("draft: %v", timelineDays(draft))
 	}
 	// the Dhaka day, not the UTC day: 20:00 UTC on 10 Nov is 02:00 on 11 Nov in Dhaka
 	late := econRow{CreatedAt: time.Date(2026, 11, 10, 20, 0, 0, 0, time.UTC), Stage: StagePlaced, Status: "pending_verification",
 		PlacedAt: ptr(time.Date(2026, 11, 10, 20, 0, 0, 0, time.UTC))}
-	deriveTimeline(&late)
+	deriveTimeline(&late, clock.Dhaka)
 	if dayStr(late.PlacedOn) != "2026-11-11" || late.CreatedOn.Format("2006-01-02") != "2026-11-11" {
 		t.Fatalf("Dhaka day: placed %s created %s", dayStr(late.PlacedOn), late.CreatedOn.Format("2006-01-02"))
+	}
+	// BUG-1043: the workspace's day. 13:30 UTC on 12 Dec is 00:30 on Sunday 13 Dec in Sydney (19:30 Saturday in Dhaka)
+	syd, err := time.LoadLocation("Australia/Sydney")
+	if err != nil {
+		t.Skip("no tz database:", err)
+	}
+	at := time.Date(2026, 12, 12, 13, 30, 0, 0, time.UTC)
+	au := econRow{CreatedAt: at, Stage: StageDelivered, Status: "delivered", PlacedAt: &at, DeliveredAt: ptr(at.Add(30 * time.Hour))}
+	deriveTimeline(&au, syd)
+	if au.CreatedOn.Format("2006-01-02") != "2026-12-13" || dayStr(au.PlacedOn) != "2026-12-13" || dayStr(au.DeliveredOn) != "2026-12-14" {
+		t.Fatalf("Sydney days: created %s placed %s delivered %s", au.CreatedOn.Format("2006-01-02"), dayStr(au.PlacedOn), dayStr(au.DeliveredOn))
 	}
 }
 

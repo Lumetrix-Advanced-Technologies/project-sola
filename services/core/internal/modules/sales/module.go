@@ -86,6 +86,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermOrderManage, Description: "Create, price, edit, confirm and cancel orders"},
 			{Key: PermOrderTransition, Description: "Move orders through the lifecycle (verify, dispatch, deliver, refuse) and attach tracking"},
 			{Key: PermReturnManage, Description: "Create and process returns (receive, refund, reject)"},
+			{Key: PermSettings, Description: "Set how your shop charges shipping outside Bangladesh (flat rate, free-shipping threshold, pickup, countries)"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{
@@ -116,7 +117,7 @@ func (m *Module) Manifest() module.Manifest {
 				})},
 		},
 		Publishes: publishedEvents(),
-		Consumes: append([]string{EvBooksInvoiceIssued, EvBooksPaymentRecorded, EvShieldAdvancePaid, EvShieldAdvanceExpired, EvShieldParcelStatus,
+		Consumes: append([]string{EvBooksInvoiceIssued, EvBooksPaymentRecorded, EvShieldAdvancePaid, EvShieldAdvanceAllocate, EvShieldAdvanceExpired, EvShieldParcelStatus,
 			EvShieldAssessment, EvStockReservationExpir, EvCRMContactMerged, EvCRMContactArchived, EvOpsModuleEnabled, EvOpsModuleDisabled},
 			paymentEvents...),
 		Metrics: []string{"sales_orders_created_total", "sales_order_transitions_total", "sales_stale_orders_cancelled_total"},
@@ -135,6 +136,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.OrderRedaction](d.Ports, ModuleID, redactionPort{s: m.svc})
 	ports.ProvideAs[contracts.MarketplaceOrderReducer](d.Ports, ModuleID, reducerPort{s: m.svc})            // connect: a channel lowered an order (2026-12-05)
 	ports.ProvideAs[contracts.MarketplaceReservations](d.Ports, ModuleID, marketplaceReservePort{s: m.svc}) // connect: the last unit's tie-break winner (P2g)
+	ports.ProvideAs[contracts.OrderDelivery](d.Ports, ModuleID, ordersPort{s: m.svc})                       // shield: the parcel's COD at delivery (BUG-1010)
+	ports.ProvideAs[contracts.Shipping](d.Ports, ModuleID, shippingPort{s: m.svc})                          // checkout: the delivery policy (BUG-0490)
 	d.Jobs.Register(JobStaleSweep, m.svc.runSweepJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobRefundOnline, m.svc.runRefundOnlineJob, jobs.WithMaxAttempts(refundOnlineAttempts), jobs.WithTimeout(2*time.Minute))
 	return nil

@@ -189,7 +189,8 @@ func (s *service) loadActiveLink(ctx context.Context, tx pgx.Tx, tp parsedToken,
 		}
 		return ShareLink{}, err
 	}
-	if !tokenMatches(token, l.TokenHash) {
+	// the token issued, or the same link re-derived under a listed secret (shown again after a rotation, BUG-1001)
+	if !tokenMatches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt.Truncate(time.Second)) {
 		return ShareLink{}, errLinkNotFound
 	}
 	switch {

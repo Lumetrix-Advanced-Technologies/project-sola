@@ -137,8 +137,9 @@ func (s *service) requestPackRefund(ctx context.Context, tenantID, bucketID uuid
 		}
 		if !t.now.Before(deadline) {
 			return apperr.Unprocessable("refund_window_passed",
-				fmt.Sprintf("an untouched pack is refundable within %d business days of its purchase (until %s)",
-					cfg.Pricing.Refunds.UnusedPackRefundBusinessDays, deadline.Format(time.RFC3339))).WithMeta("deadline", deadline)
+				fmt.Sprintf("an untouched pack is refundable within %s of its purchase (until %s)",
+					businessDaysText(cfg.Pricing.Refunds.UnusedPackRefundBusinessDays), deadline.Format(time.RFC3339))).
+				WithMeta("deadline", deadline).WithMeta("business_days", cfg.Pricing.Refunds.UnusedPackRefundBusinessDays)
 		}
 		pinv, err := s.st.invoice(t.ctx, t.tx, tenantID, inv.ID, true)
 		if err != nil {

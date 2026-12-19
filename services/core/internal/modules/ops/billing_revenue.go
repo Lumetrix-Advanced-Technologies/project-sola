@@ -37,8 +37,10 @@ type period struct {
 }
 
 // reportPeriod parses from / to (to is exclusive): YYYY-MM-DD dates are calendar days in each holder entity's time zone
-// (Asia/Dhaka for patiHash, Australia for Lumetrix: the zone its months are counted in, so every month row falls inside
-// the period; BUG-0548); an RFC 3339 instant on either side makes the period those instants for every holder. Default:
+// (Asia/Dhaka for patiHash, Australia for Lumetrix: the zone its months are counted in, so every invoiced, collected,
+// refunded or voided figure falls in a month inside the period; BUG-0548; an outstanding balance stays under its
+// invoice's month of issue, which can be earlier, BUG-0992); an RFC 3339 instant on either side makes the period those
+// instants for every holder. Default:
 // the current calendar month (the month of now in UTC) as dates; a lone from runs one month.
 func reportPeriod(r *http.Request, now time.Time) (period, error) {
 	parse := func(field, v string) (time.Time, bool, error) {
@@ -286,8 +288,8 @@ func revenueCSV(rep contracts.RevenueReport) ([]byte, error) {
 }
 
 var taxSummaryHeader = []string{"holder", "holder_entity", "country", "regime", "tax_name", "code", "rate_bps", "currency", "period",
-	"invoices", "taxable", "tax", "tax_paid", "vat_withheld", "certificates_pending", "credit_notes", "credit_note_tax", "net_tax",
-	"verified_by_adviser"}
+	"invoices", "taxable", "tax", "tax_paid", "vat_withheld", "certificates_pending", "credit_notes", "credit_note_tax", "voids",
+	"voided_taxable", "voided_tax", "net_tax", "verified_by_adviser"}
 
 func taxSummaryCSV(sum contracts.TaxSummary) ([]byte, error) {
 	var buf bytes.Buffer
@@ -299,8 +301,8 @@ func taxSummaryCSV(sum contracts.TaxSummary) ([]byte, error) {
 		d := func(v int64) string { return decimal(v, x.Currency) }
 		if err := cw.Write([]string{x.Holder, cell(x.HolderEntity), x.Country, x.Regime, x.TaxName, x.Code, strconv.Itoa(x.RateBps), x.Currency,
 			x.Period, strconv.Itoa(x.Invoices), d(x.TaxableMinor), d(x.TaxMinor), d(x.TaxPaidMinor), d(x.VATWithheldMinor),
-			strconv.Itoa(x.CertificatesPending), strconv.Itoa(x.CreditNotes), d(x.CreditNoteTaxMinor), d(x.NetTaxMinor),
-			strconv.FormatBool(x.VerifiedByAdviser)}); err != nil {
+			strconv.Itoa(x.CertificatesPending), strconv.Itoa(x.CreditNotes), d(x.CreditNoteTaxMinor), strconv.Itoa(x.Voids),
+			d(x.VoidedTaxableMinor), d(x.VoidedTaxMinor), d(x.NetTaxMinor), strconv.FormatBool(x.VerifiedByAdviser)}); err != nil {
 			return nil, err
 		}
 	}

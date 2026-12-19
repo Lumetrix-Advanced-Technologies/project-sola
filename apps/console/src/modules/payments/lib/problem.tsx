@@ -62,7 +62,8 @@ export const PROBLEM_TEXT: Record<string, string> = {
   tokens_not_metered: 'Action tokens are not in use for your workspace yet, so packs are not on sale. Nothing was charged.',
   pricing_not_approved: 'Owletly is revising its prices, so token packs cannot be bought right now. Nothing was charged.',
   pack_used: 'Some of this pack’s tokens were already used, so it can no longer be refunded on request.',
-  refund_window_passed: 'The 3 business days to ask for a refund of this pack have passed.',
+  // no number here: the window is the catalogue's, and the Tokens page says it (packRefundWindowPassedText, BUG-1055)
+  refund_window_passed: 'The time to ask for a refund of this pack has passed.',
   pack_refund_not_offered: 'Refunds of unused packs on request are not offered right now. Contact Owletly support.',
   not_a_pack: 'Only a token pack you bought can be refunded this way.',
   vds_refund_manual: 'This pack was paid with VAT deducted at source, so Owletly support refunds it by hand. Contact them.',

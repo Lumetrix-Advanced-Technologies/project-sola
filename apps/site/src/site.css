@@ -1334,6 +1334,16 @@ mark.todo {
   white-space: nowrap;
 }
 
+/* The "Coming soon" badge sits under the action's name (BUG-0984): beside it, "Confirmation call Coming soon" held a
+   262px name column on one line (282px in DejaVu Sans) and squeezed "What counts" into rows up to 365px tall just above
+   the card switch (437px in DejaVu Sans); under it, the name column is the longest name (196px) and rows are at most
+   293px (341px). The cards keep it beside the name (below). */
+.actions tbody th .soon {
+  display: block;
+  width: max-content;
+  margin-top: 4px;
+}
+
 .actions td:last-child {
   color: var(--fg-subtle);
 }
@@ -1361,10 +1371,11 @@ mark.todo {
    counts; a pack: its tokens, price, price per 1,000 and what it buys, two by two. The header row is hidden, so each cell
    names its column (data-label). Only rows and cells change display: the tables stay tables (page.test.ts).
    Each table becomes cards below the width where it fits beside the gutters (.wrap: 16px a side, 32px from 40rem), as
-   measured in a browser. The actions table needs more than its 40rem, since its names do not wrap ("Confirmation call"
-   and its badge): 664px in Noto Sans, 703px in DejaVu Sans, the widest system font measured; + 64px is 767px. Up to 50rem
-   leaves room for a longer name or price, and below it the cards are no taller than the table. The packs table needs
-   its 28rem (its cells under 400px): + 32px is 30rem; up to 34rem, where the site's phone layout starts. */
+   measured in a browser. The actions table needs its 40rem (642px measured, in Noto Sans and in DejaVu Sans, the widest
+   system font measured) since the "Coming soon" badge sits under the name (BUG-0984; beside it the names held it at
+   664px and 703px); + 64px is 706px. Up to 50rem leaves room for a longer name or price, and below it the cards are no
+   taller than the table. The packs table needs its 28rem (its cells under 400px): + 32px is 30rem; up to 34rem, where
+   the site's phone layout starts. */
 @media (max-width: 50rem) {
   .table-wrap .actions {
     min-width: 0;
@@ -1393,6 +1404,12 @@ mark.todo {
   .actions tbody th {
     grid-column: 1 / -1;
     white-space: normal;
+  }
+  /* a card's name has the row to itself: the badge stays beside it (26px less per card than under it) */
+  .actions tbody th .soon {
+    display: inline-flex;
+    width: auto;
+    margin-top: 0;
   }
   .actions td:last-child {
     grid-column: 1 / -1;

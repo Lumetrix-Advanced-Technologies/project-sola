@@ -49,4 +49,8 @@ func TestParseAddressText(t *testing.T) {
 	if !needsBrain(contracts.Address{Line1: "somewhere"}) || needsBrain(contracts.Address{District: "Feni"}) || needsBrain(contracts.Address{}) {
 		t.Fatal("needsBrain")
 	}
+	// BUG-0490: an international address has no district to guess; it never goes to the brain
+	if needsBrain(contracts.Address{Line1: "1 George Street", City: "Sydney", Region: "NSW", PostCode: "2000", Country: "AU"}) {
+		t.Fatal("needsBrain for an Australian address")
+	}
 }

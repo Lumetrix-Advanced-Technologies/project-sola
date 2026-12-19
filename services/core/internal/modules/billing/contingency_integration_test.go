@@ -649,11 +649,19 @@ func TestSyncFromStripeAdoptsAnUnadoptedContingencyCheckout(t *testing.T) {
 	h.bdBusiness(bd)
 	h.setFlag(&bd, FlagBDCardContingency, true)
 	trialEnd := *h.view(bd).TrialEnd
+	if h.summary(bd).CheckoutPending {
+		t.Fatal("checkout pending before any checkout")
+	}
 	rec := h.cardCheckout(bd, "growth")
 	testkit.Status(t, rec, 200)
 	// the session is remembered for the sync, never as a reusable plan checkout (no URL, no amount)
 	if s := h.sub(bd); s.CheckoutSessionID == "" || s.CheckoutURL != "" || s.CheckoutAmountMinor != 0 || s.Rail != countrypack.RailBkash {
 		t.Fatalf("contingency checkout %+v", s)
+	}
+	// BUG-0991: the summary ops reads (GET /ops/v1/tenants/{id}/billing) says a card checkout waits to be adopted, so the
+	// tenant panel offers "Sync from Stripe" although the workspace is still on its wallet rail
+	if sum := h.summary(bd); !sum.CheckoutPending || sum.Rail != countrypack.RailBkash {
+		t.Fatalf("summary of the open contingency checkout %+v", sum)
 	}
 	// not paid yet: pending, nothing adopted
 	if out, s := syncNow(bd); out != resultPending || s.Rail != countrypack.RailBkash || s.ProviderSubscriptionID != "" {
@@ -673,6 +681,9 @@ func TestSyncFromStripeAdoptsAnUnadoptedContingencyCheckout(t *testing.T) {
 	}
 	if h.auditCount("billing.card_contingency.adopted") != 1 {
 		t.Fatal("adoption not audited")
+	}
+	if sum := h.summary(bd); sum.CheckoutPending || sum.Rail != countrypack.RailStripe { // BUG-0991: adopted, nothing pending
+		t.Fatalf("summary after adoption %+v", sum)
 	}
 	// adopted: the sync now mirrors the subscription itself
 	if out, again := syncNow(bd); (out != "unchanged" && out != "mirrored") || again.ProviderSubscriptionID != s.ProviderSubscriptionID ||
@@ -716,9 +727,29 @@ func TestSyncFromStripeAdoptsAnUnadoptedContingencyCheckout(t *testing.T) {
 	if h.sub(au).ProviderSubscriptionID != "" {
 		t.Fatal("adopted without a webhook")
 	}
+	if !h.summary(au).CheckoutPending {
+		t.Fatal("BUG-0991: the unadopted first card checkout is not pending")
+	}
 	if out, s := syncNow(au); out != "active" || s.ProviderSubscriptionID == "" || s.PlanCode != "growth" || s.Rail != countrypack.RailStripe {
 		t.Fatalf("Stripe-rail sync after the lost webhooks: %s %+v", out, s)
 	}
+	if h.summary(au).CheckoutPending {
+		t.Fatal("BUG-0991: still pending after adoption")
+	}
+}
+
+// summary is the subscription summary other modules and ops read (contracts.Billing).
+func (h *harness) summary(tid uuid.UUID) contracts.SubscriptionSummary {
+	h.t.Helper()
+	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	sum, err := b.Subscription(h.ctx, tid)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return sum
 }
 
 // BUG-0572 (review): the sync pulled the latest checkout only while no provider subscription was stored, so a workspace

@@ -163,6 +163,23 @@ func (w *fakeWorkspace) Profile(_ context.Context, tenantID uuid.UUID) (contract
 		Status: contracts.WorkspaceActive}, nil
 }
 
+// --- shipping (sales' contracts.Shipping) -----------------------------------------------------------------------
+
+type fakeShipping struct {
+	mu  sync.Mutex
+	pol contracts.ShippingPolicy
+	err error // sales cannot say (e.g. 503 workspace_unavailable)
+}
+
+func (f *fakeShipping) ShippingPolicy(_ context.Context, _ uuid.UUID) (contracts.ShippingPolicy, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return contracts.ShippingPolicy{}, f.err
+	}
+	return f.pol, nil
+}
+
 // --- payments ----------------------------------------------------------------------------------------------------
 
 type fakePayments struct {

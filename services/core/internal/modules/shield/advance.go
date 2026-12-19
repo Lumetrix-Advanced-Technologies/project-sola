@@ -69,6 +69,22 @@ type advancePaidEvent struct {
 	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id,omitempty"`
 }
 
+// advanceAllocatedEvent is shield.advance_fee.allocated: a held advance reinstated, now applied to the order. The
+// money was announced by shield.advance_fee.paid (unallocated) and, on rail payments, payments.payment.captured.
+type advanceAllocatedEvent struct {
+	AdvanceFeeID     uuid.UUID  `json:"advance_fee_id"`
+	OrderID          uuid.UUID  `json:"order_id"`
+	AmountMinor      int64      `json:"amount_minor"` // what the advance still holds (net of refunds), now the order's
+	Currency         string     `json:"currency"`
+	WalletProvider   string     `json:"wallet_provider"`
+	TrxID            string     `json:"trx_id"`
+	Rail             string     `json:"rail"`
+	Provider         string     `json:"provider"`
+	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id,omitempty"` // rail payments only
+	AllocatedAt      time.Time  `json:"allocated_at"`
+	Reason           string     `json:"reason"`
+}
+
 type advanceExpiredEvent struct {
 	AdvanceFeeID uuid.UUID `json:"advance_fee_id"`
 	OrderID      uuid.UUID `json:"order_id"`
@@ -87,6 +103,9 @@ type advanceRefundedEvent struct {
 	Provider           string     `json:"provider"`
 	PaymentAttemptID   *uuid.UUID `json:"payment_attempt_id,omitempty"`
 	RefundedTotalMinor int64      `json:"refunded_total_minor,omitempty"` // everything refunded of the advance so far
+	// RecordedOutside: the merchant refunded it outside Owletly and recorded it (record-refund): no payments or wallet
+	// refund exists, so books does not book it (the merchant records it in Books). Additive 2026-12-18 (BUG-1021).
+	RecordedOutside bool `json:"recorded_outside,omitempty"`
 }
 
 type slaBreachedEvent struct {
@@ -111,6 +130,18 @@ func (s *service) signAdvanceToken(tok advanceToken) string {
 	return advanceTokenPrefix + payload + "." + ikit.SignHex(s.d.Config.LinkSecret, []byte("shield-advance:"+payload))
 }
 
+// verifyAdvanceSig checks an advance token's signature with the current OWLETLY_LINK_SECRET, then each
+// OWLETLY_LINK_SECRET_PREVIOUS: the pay and return links of an advance outlive a rotation while the old secret is
+// listed (BUG-1001). Tokens are always signed with the current secret.
+func verifyAdvanceSig(secrets []string, payload, sig string) bool {
+	for _, secret := range secrets {
+		if secret != "" && ikit.VerifyHex(secret, []byte("shield-advance:"+payload), sig) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *service) parseAdvanceToken(raw string) (advanceToken, error) {
 	var tok advanceToken
 	rest, ok := strings.CutPrefix(raw, advanceTokenPrefix)
@@ -118,7 +149,7 @@ func (s *service) parseAdvanceToken(raw string) (advanceToken, error) {
 		return tok, apperr.NotFound("payment link", nil)
 	}
 	payload, sig, ok := strings.Cut(rest, ".")
-	if !ok || !ikit.VerifyHex(s.d.Config.LinkSecret, []byte("shield-advance:"+payload), sig) {
+	if !ok || !verifyAdvanceSig(s.d.Config.LinkSecrets(), payload, sig) {
 		return tok, apperr.NotFound("payment link", nil)
 	}
 	b, err := base64.RawURLEncoding.DecodeString(payload)
@@ -202,6 +233,11 @@ func (s *service) runAdvanceRequest(ctx context.Context, j jobs.Job) error {
 			}
 			return s.settleMoved(ctx, tx, tenantID, &lv)
 		})
+	}
+	// a payment recorded since the advance was created (sales does not tell shield): never send a link for more than
+	// is still due; the attempt that replaces it sends its own (BUG-1011)
+	if _, changed, err := s.recapAdvance(ctx, tenantID, cfg, adv); err != nil || changed {
+		return err
 	}
 	if adv.Rail != RailWallet {
 		return s.requestViaPayments(ctx, tenantID, cfg, adv, o, j.IsLastAttempt())
@@ -388,6 +424,11 @@ func (s *service) runAdvanceRemind(ctx context.Context, j jobs.Job) error {
 	if err != nil || o.Status != contracts.StatusAdvanceRequired {
 		return err
 	}
+	// never remind the customer of an amount the order no longer owes: the attempt that replaces it sends its own link
+	// (BUG-1011)
+	if _, changed, err := s.recapAdvance(ctx, tenantID, cfg, adv); err != nil || changed {
+		return err
+	}
 	if s.sendAdvanceMessage(ctx, tenantID, cfg, o, adv, true) {
 		inc(s.met.advance, "reminded")
 		return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -513,7 +554,8 @@ func (s *service) advanceView(ctx context.Context, tenantID uuid.UUID, adv Advan
 		return AdvanceView{}, err
 	}
 	number := ""
-	if o, err := s.orderOf(ctx, tenantID, adv.OrderID); err == nil {
+	o, oerr := s.orderOf(ctx, tenantID, adv.OrderID)
+	if oerr == nil {
 		number = o.Number
 	}
 	st := "awaiting_payment"
@@ -573,7 +615,10 @@ func (s *service) advanceView(ctx context.Context, tenantID uuid.UUID, adv Advan
 	if d := disclosuresFor(rules, cfg, money.New(adv.AmountMinor, adv.Currency), refundVia); d != nil {
 		v.Disclosures = d
 	}
-	if adv.PaymentAttemptID != nil && st == "awaiting_payment" {
+	// an advance asking more than the order still owes (paid since the link was sent) is never resumed: paying goes
+	// through …/pay, which replaces it and tells the payer the new amount (BUG-1011)
+	stale := oerr == nil && o.Status == contracts.StatusAdvanceRequired && advanceWant(rules, o, adv.AmountMinor) < adv.AmountMinor
+	if adv.PaymentAttemptID != nil && st == "awaiting_payment" && !stale {
 		if pay, ok := s.payments(); ok {
 			if a, err := pay.GetAttempt(ctx, tenantID, *adv.PaymentAttemptID); err == nil {
 				v.AttemptStatus = a.Status
@@ -600,6 +645,22 @@ func (s *service) startPayment(ctx context.Context, tenantID uuid.UUID, adv Adva
 	if returnURL != "" && !allowedReturnURL(returnURL, cfg, adv) {
 		return PayStart{}, apperr.Invalid("invalid return_url", apperr.Field("return_url", "invalid",
 			"return_url must be a page of this shop's payment link or of Owletly"))
+	}
+	// the payer agreed to the shop's published terms, refund and privacy policies on the page first (BUG-0600)
+	if err := s.requireAdvanceConsent(ctx, tenantID, cfg, adv); err != nil {
+		return PayStart{}, err
+	}
+	// the order may have been paid since the link was sent (sales does not tell shield): an advance asking more than
+	// is still due is replaced first, and the payer is sent to the new advance's link before paying; adv found closed
+	// under its lock (a concurrent recap) is answered the same way, never resumed from this stale copy (BUG-1011)
+	if adv.Status == PayInitiated && s.now().Before(adv.ExpiresAt) {
+		next, changed, err := s.recapAdvance(ctx, tenantID, cfg, adv)
+		if err != nil {
+			return PayStart{}, err
+		}
+		if changed {
+			return PayStart{}, errAdvanceRecapped(next)
+		}
 	}
 	if adv.Rail != RailWallet {
 		return s.startViaPayments(ctx, tenantID, cfg, adv, provider, returnURL)
@@ -1098,6 +1159,7 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 	// DEPRECATED wallet kind (advances paid before 2026-12-02): refunded through the wallet.
 	// 1. claim the refund in a locked transaction: one refund in flight per advance, so a double
 	//    click (or two operators) never reaches the wallet twice.
+	rules := s.rulesFor(ctx, tenantID, cfg)
 	var adv AdvancePayment
 	var amount int64
 	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -1105,10 +1167,15 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 		if err != nil {
 			return err
 		}
-		if cur.Status != PayPaid || cur.ProviderPaymentID == nil || cur.PaidAmountMinor == nil {
+		if (cur.Status != PayPaid && cur.Status != PayRefunded) || cur.PaidAmountMinor == nil || cur.NetPaid() <= 0 {
 			return apperr.Conflict("not_refundable", "only paid advances can be refunded")
 		}
 		now := s.now()
+		// money the wallet cannot send back (the rest after a partial refund, Nagad, bKash past its 60-day window) is
+		// refunded outside Owletly and recorded, never sent to a wallet that refuses it (BUG-1021)
+		if why := refundOutsideReason(cur, rules, now); why != "" {
+			return refundOutsideErr(cur, why, rules, now)
+		}
 		if cur.RefundStartedAt != nil && now.Sub(*cur.RefundStartedAt) < refundClaimTTL {
 			return apperr.Conflict("refund_in_progress", "a refund of this advance is already being processed")
 		}

@@ -67,6 +67,7 @@ stateDiagram-v2
 | A probe verdict about an old URL never marks the new URL ready; an asset edited during a probe is re-checked at once | version guard + re-probe in `validateAsset` | `TestAssetEditedWhileProbing` |
 | One product has at most one asset per (kind, URL) | unique index `assets_url_uq` (409 `asset_exists`) | `TestAssetUniquenessLimitsAndKinds` |
 | A link token is a pure function of (link id, tenant, expiry) and `OWLETLY_LINK_SECRET`; any single flipped bit invalidates it; a token of another module's key domain is rejected | `signer` | `TestTokenRejectsTampering`, `TestTokenWrongSecretAndDomain` |
+| A link signed before an `OWLETLY_LINK_SECRET` rotation verifies while the old secret is in `OWLETLY_LINK_SECRET_PREVIOUS`; a link re-derived with the new secret is accepted for the row's own id, tenant and expiry only (BUG-1001) | `signer.Verify`, `signer.Derives`, `loadActiveLink` | `TestTokenVerifiesWithPreviousSecret`, `TestExperienceTheRowWinsOverTheToken` |
 | The row decides: a revoked, shortened or deleted link stops working even though its token still verifies | `loadActiveLink` | `TestExperienceTheRowWinsOverTheToken`, `TestExperienceBadTokens` |
 | A visit's duration never shrinks and never exceeds wall-clock time since the visit started (+5 s slack) nor `max_session_minutes`; counters only grow; a repeated `view` changes nothing | `applyEvent`, `clampDuration` | `TestApplyEvent`, `TestClampDuration`, `TestVisitLifecycle` |
 | A visit converts at most once; only a cart link issued from a try page can convert one; advance-fee payments never convert | `onLinkCompleted`, `conversionCandidate` | `TestConversionAttributionRules` |
@@ -84,7 +85,9 @@ stateDiagram-v2
 
 Migrations: `0001_schema.sql` creates the schema; `0002_core.sql` the three tables, their indexes and RLS enrolment.
 Conventions followed: [data-model §3](../data-model.md): UUIDv7 keys from Go, `tenant_id` after `id`, timestamps written
-from `Deps.Clock` (no DB defaults). Dates are grouped by the Asia/Dhaka calendar day (D-024).
+from `Deps.Clock` (no DB defaults). Dates are grouped by the calendar day of the workspace's zone (D-024; `tenant.timezone` through
+`contracts.Workspace`, Asia/Dhaka in Bangladesh and while the profile cannot be read; BUG-1043), and `GET /analytics`
+names it in `timezone`.
 
 ## 5. API
 
@@ -102,14 +105,14 @@ Tenant API, `/v1/try` (JSON, cursor pagination `?limit=&cursor=`, `Idempotency-K
 | `POST /share-links` | `try.link.manage` | `{product_id, contact_id?, ttl_hours?, label?, channel?}`; 201 new, **200 when that contact already has a live link for the product with at least half its life left** |
 | `POST /share-links/{id}/revoke` | `try.link.manage` | `{reason?}`, idempotent |
 | `GET /sessions` | `try.read` | visits, filters `product_id`, `link_id`, `device`, `converted` |
-| `GET /analytics` | `try.read` | `from`, `to` (Dhaka date or RFC 3339, default last 30 days, max 366), `product_id`, `limit`: totals, per product, per day (zero-filled), per device, per OS; rates in basis points |
+| `GET /analytics` | `try.read` | `from`, `to` (a date of the workspace's zone or RFC 3339, default last 30 days, max 366), `product_id`, `limit`: totals, per product, per day (zero-filled), per device, per OS; rates in basis points |
 
 Public API, `/public/v1/try` (no credentials, per-IP rate limit by the platform; responses are `no-store`, `noindex`,
 `no-referrer`). The token is the only credential and carries the tenant:
 
 | Method and path | Purpose |
 |---|---|
-| `GET /experiences/{token}` | `{state, link, merchant {name, initials, logo_color, show_powered_by}, product (name, SKU, live price quote), assets, viewer {theme, modes, default_mode, ar}, checkout {available, label, url, reason}}`; records nothing. `merchant` is the seller header the shop's checkout pages show (`contracts.MerchantBrand` on the Links port; without checkout: the workspace's name, `show_powered_by` true), so "Powered by owletly" follows checkout's `show_powered_by` (B-08); the theme's `brand_name`, `logo_url` and `primary` override it on this page (BUG-0625) |
+| `GET /experiences/{token}` | `{state, link, merchant {name, initials, logo_color, show_powered_by}, product (name, SKU, live price quote), assets, viewer {theme, modes, default_mode, ar}, checkout {available, label, url, reason}}`; records nothing. `merchant` is the seller header the shop's checkout pages show (`contracts.MerchantBrand` on the Links port; without checkout: the workspace's name, `show_powered_by` true), so "Powered by Owletly" follows checkout's `show_powered_by` (B-08); the theme's `brand_name`, `logo_url` and `primary` override it on this page (BUG-0625) |
 | `POST /experiences/{token}/events` | `{type: view\|ar_launch\|rotate\|cta_click\|heartbeat, duration_ms?, session_id?}` → `{session_id, recorded, started}`; a `view` without `session_id` starts a visit, other events join the latest visit fresher than `session_window_minutes` |
 | `POST /experiences/{token}/checkout` | the order button when `checkout.url` is null: records the tap, issues the single-use cart link |
 
@@ -156,7 +159,7 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 | `max_asset_mb` | setting | 20 | the check refuses larger files (`too_large`); phones struggle above ~20 MiB | 1–200 |
 | `enabled_kinds` | setting | all | kinds that may be created and are served; turning one off hides existing assets | |
 | `share_link_ttl_hours` / `max_share_link_ttl_hours` | setting | 168 / 720 | default and cap of a link's life | up to 8760 |
-| `viewer_theme` | setting | `primary` "" (no accent: neutral ink on mist, never an owletly colour, BUG-0624), "Order now" / "অর্ডার করুন" | how the customer page looks and behaves; merged key by key into the defaults | colours are `#RRGGBB`; `primary` may also be empty |
+| `viewer_theme` | setting | `primary` "" (no accent: neutral ink on mist, never an Owletly colour, BUG-0624), "Order now" / "অর্ডার করুন" | how the customer page looks and behaves; merged key by key into the defaults | colours are `#RRGGBB`; `primary` may also be empty |
 | `max_assets_per_product` | setting | 12 | 422 `asset_limit` beyond | |
 | `probe_assets` | setting | true | check URLs in the background before they go live; off = assets are ready at once and never re-checked | off removes the only guard against dead links |
 | `probe_timeout_seconds` | setting | 8 | one check's budget | 1–30 |

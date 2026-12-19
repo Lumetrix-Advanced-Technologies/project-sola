@@ -1,6 +1,6 @@
 # SSLCommerz — Bangladesh card gateway on the merchant's own account (integration research)
 
-> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
+> **Naming note (2026-12-04).** Written before the product was named Owletly ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "Owletly books" or "Owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
 > Status: **Living** · Owner: `payments` module team · Drafted by engineering (integration research) 2026-12-03 · **Research, not legal advice**
 > Decisions: [D-585, D-586](../../decisions/decision-log.md) (Bangladesh card contingency, built **dormant**), [ADR-0021](../../adr/0021-payment-providers.md) (option T4 "Bangladesh card gateway", now the
@@ -31,7 +31,7 @@ Contents: 1 Summary · 2 Owletly's role and the money flow · 3 Merchant onboard
 5. **Hosts:** sandbox `https://sandbox.sslcommerz.com`, live `https://securepay.sslcommerz.com`; TLS 1.2 or higher only [P: SC1].
 6. **Amounts:** `total_amount` is a decimal string with two places, **10.00 to 500,000.00 BDT**; other currencies are converted to BDT by SSLCommerz [P: SC1]. Owletly sends **BDT only**.
 7. **`tran_id` is at most 30 characters** and SSLCommerz does **not** appear to reject a repeated `tran_id`: its own example of a query by `tran_id` returns five transactions
-   under one `tran_id` [P: SC1, inference U]. A Owletly attempt UUID (36 characters) does not fit; see section 13.
+   under one `tran_id` [P: SC1, inference U]. An Owletly attempt UUID (36 characters) does not fit; see section 13.
 8. **Refunds** go through an API (partial allowed), need a unique `refund_trans_id` (mandatory since 24/02/2025) and, in live, **Owletly's public IP registered with SSLCommerz** for
    the merchant's store [P: SC1, SC4]. Customers receive refunds in 5 to 7 working days [P: SC4].
 9. **No dispute, settlement or void API** is documented. Chargebacks are handled with SSLCommerz in the merchant panel, the merchant bears them without delivery proof, and
@@ -65,7 +65,7 @@ flowchart LR
 ```
 
 Contract notes that bear on this role (for counsel, no conclusion drawn): MEF 1.4 says the merchant "is not authorized to resell or sub-contract this service to any third
-parties" [P: SC8]. Owletly must therefore never let one merchant's store serve another merchant's orders (already a Owletly rule for bKash, legal §3.8), and whether a merchant
+parties" [P: SC8]. Owletly must therefore never let one merchant's store serve another merchant's orders (already an Owletly rule for bKash, legal §3.8), and whether a merchant
 letting a software provider operate its integration with its credentials is acceptable to SSLCommerz is an open question (section 15, Q-S1).
 
 ## 3. Merchant onboarding
@@ -105,6 +105,15 @@ Dhaka – 10 days"); the trade licence or TIN number; SSLCommerz's payment banne
 the T&C, privacy and refund policies; and "No demo version or maintenance site will be acceptable". Whether a **Owletly-hosted** checkout or storefront page counts as the
 merchant's website for SSLCommerz's review is not stated [U] (Q-S2). Design consequence for checkout when the contingency is on: the shopper page names the merchant as the
 seller and shows the items above from the merchant's settings, with the consent checkbox.
+
+**Built 2026-12-19 (BUG-0600, founders' default for Q73; [checkout.md §3.7](../modules/checkout.md)).** Every Owletly-hosted checkout page shows, from the merchant's own
+settings: its legal name, business address, phone, e-mail and trade licence (or TIN, BIN, UBID, DBID, PRA) number, and links to the terms and conditions, refund and return
+policy, privacy policy and delivery times it published (its own text, or a plain template whose blanks it must fill and whose review it confirms); a shopper paying online
+first ticks an **unchecked** box agreeing to the terms, refund and privacy policies, recorded with the order (the versions the page showed; a page opened before the
+merchant changed one asks again). The console's setup checklist lists what is missing, and the SSLCommerz card is offered, at checkout and on shield's advance-fee page alike,
+only once every item is there; the advance page's pay also waits for the payer's consent. Not covered: SSLCommerz's own payment banner (their image asset; the card choice names the brands and
+SSLCommerz in text), stock quantity on product pages (Owletly has no storefront page yet), "About Us" management details beyond the legal name and address, and whether
+SSLCommerz accepts an Owletly-hosted page as the merchant's site at all (Q-S2, still open).
 
 ## 4. Environments, hosts and network
 
@@ -566,7 +575,7 @@ stateDiagram-v2
 | Aspect | Proposal |
 |---|---|
 | Provider name | `sslcommerz` (payment kind, ADR-0012: simulator by default, live client registered in `init()`, never constructed in simulator mode) |
-| Capabilities (`payment.Capabilities`) | `AuthCapture=false`, `ConfirmRequired=false`, `Void=false`, `Recurring=false` (Flow B only), `ThreeDS=true`, `RefundPartial=true`, `ManualRefunds=false`, `Settlements=false`, `SignedWebhooks=false` (MD5 hint, always pull), `Connect=false`, `HostedCheckout=true`, `Methods=[card]` (+ wallets when `multi_card_name` allows them), `Currencies=[BDT]` |
+| Capabilities (`payment.Capabilities`) | `AuthCapture=false`, `ConfirmRequired=false`, `Void=false`, `Recurring=false` (Flow B only), `ThreeDS=true`, `RefundPartial=true`, `ManualRefunds=false`, `RefundIdempotent=true` (2026-12-18, BUG-1002: a refund sent again carries the same `refund_trans_id`), `Settlements=false`, `SignedWebhooks=false` (MD5 hint, always pull), `Connect=false`, `HostedCheckout=true`, `Methods=[card]` (+ wallets when `multi_card_name` allows them), `Currencies=[BDT]` |
 | Credentials (tenant settings, merchant-owned) | `credentials.sslcommerz.store_id`, `credentials.sslcommerz.store_passwd` (secret, masked `••••1234`, write-only), `credentials.sslcommerz.mode` (`test` → sandbox host, `live` → securepay host); `credentials.sslcommerz.base_url` **operator-only** |
 | `tran_id` | `S` + 26-character Crockford base32 of the attempt UUID (27 characters ≤ 30, reversible); `refund_trans_id` = `R` + base32 of the refund UUID |
 | Routing | `ipn_url` = `<public core>/hooks/payments/sslcommerz?t=<signed token>` (≤ 255 characters); return URLs = the existing public return link, accepting POST |
@@ -585,7 +594,7 @@ stateDiagram-v2
 ## 14. What we could not confirm
 
 * Bangladesh Bank's own register of SSLCommerz's PSO licence, and any re-licensing under the PSS Act 2024 (bot challenge on bb.org.bd; legal research §4.1).
-* Settlement timing (T+n) and how "released on proof of delivery" works operationally for a Owletly merchant (what proof, submitted where, by whom).
+* Settlement timing (T+n) and how "released on proof of delivery" works operationally for an Owletly merchant (what proof, submitted where, by whom).
 * Whether a repeated `tran_id` is accepted or rejected at session creation (inferred accepted).
 * IPN retry schedule, expected acknowledgement, and whether a per-session `ipn_url` overrides the store's panel IPN URL.
 * Session lifetime before `EXPIRED`.
@@ -603,7 +612,7 @@ For **SSLCommerz** (through the founders):
 
 * **Q-S1.** May a merchant authorise a software provider (Owletly) to create sessions, validate, query and refund on the merchant's own store with the merchant's credentials,
   without Owletly ever receiving funds? Is a written consent or a partner / technology-provider agreement required, and does MEF 1.4 apply?
-* **Q-S2.** Does a Owletly-hosted checkout and storefront page satisfy the website requirements for a merchant with no website of its own (Facebook merchants), and does a
+* **Q-S2.** Does an Owletly-hosted checkout and storefront page satisfy the website requirements for a merchant with no website of its own (Facebook merchants), and does a
   merchant already using SSLCommerz on its own website need a second store (MID) for Owletly (FAQ "another website")?
 * **Q-S3.** Settlement timing and the proof-of-delivery process (MEF 2.5): what the merchant submits, where, and whether an API exists for it or for settlement reports.
 * **Q-S4.** What should be sent as `cus_email` when the shopper has no email (common in social commerce)? Is it truly mandatory?

@@ -218,8 +218,46 @@ func TestSimPortalPage(t *testing.T) {
 	if done := h.complete(t, tok, payment.OutcomeApprove); done.Kind != payment.SimKindPortal || done.Finished || done.RedirectURL != page.RedirectURL {
 		t.Fatalf("portal page after a click %+v", done)
 	}
+	// BUG-0999: an hour later the link has expired (it answered open forever): the page says so, keeps the way back and
+	// offers nothing to choose
+	h.env.Clock.Advance(time.Hour)
+	for _, late := range []payments.SimPage{testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+tok, "", nil)),
+		h.complete(t, tok, payment.OutcomeApprove)} {
+		if late.Kind != payment.SimKindPortal || late.Status != payment.StatusExpired || late.Finished || len(late.Outcomes) != 0 ||
+			late.RedirectURL != page.RedirectURL {
+			t.Fatalf("expired portal page %+v", late)
+		}
+	}
 	if n := len(sim.Deliveries()); n != 0 {
 		t.Fatalf("the portal page delivered %d webhooks", n)
+	}
+}
+
+// BUG-0999: a TEST onboarding link past its expiry (5 minutes, like Stripe's account links) worked forever. Now its
+// page says expired, offers nothing to choose and leads to the refresh URL (the console's "link expired, connect
+// again"); approving it finishes nothing.
+func TestSimOnboardingLinkExpires(t *testing.T) {
+	h := newHarness(t)
+	au := h.tenant(t, "AU")
+	tok := h.owner(t, au)
+	h.enable(t, au, "stripe")
+	res := testkit.JSON[payments.ConnectResult](t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil))
+	link := res.OnboardingURL[strings.Index(res.OnboardingURL, payment.SimPagePath)+len(payment.SimPagePath):]
+	if page := testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+link, "", nil)); page.Status != "pending" || len(page.Outcomes) != 2 {
+		t.Fatalf("open onboarding page %+v", page)
+	}
+	h.env.Clock.Advance(res.ExpiresAt.Sub(h.env.Clock.Now()))
+	for _, page := range []payments.SimPage{testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+link, "", nil)),
+		h.complete(t, link, payment.OutcomeApprove)} {
+		if page.Kind != payment.SimKindOnboarding || page.Status != payment.StatusExpired || page.Finished || len(page.Outcomes) != 0 ||
+			!strings.Contains(page.RedirectURL, "stripe=refresh") {
+			t.Fatalf("expired onboarding page %+v", page)
+		}
+	}
+	rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
+	testkit.Status(t, rec, 200)
+	if acct := testkit.JSON[payments.ProviderAccount](t, rec); acct.Status != "pending" || acct.ChargesEnabled {
+		t.Fatalf("an expired link onboarded the account %+v", acct)
 	}
 }
 

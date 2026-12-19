@@ -113,6 +113,35 @@ export interface OperatorsView {
   two_step_required: boolean
 }
 
+/**
+ * identity.reset_two_step's answer (BUG-0852): whether two-step login was on, and whether the security notice was
+ * emailed (false: no notifications module, no mail server, or nothing was on to reset).
+ */
+export interface TwoStepReset {
+  email?: string
+  two_step_enabled?: boolean
+  was_enabled?: boolean
+  notice_sent?: boolean
+}
+
+/**
+ * What the operator is told after resetting someone's two-step login (BUG-1036: the result was thrown away). Unless the
+ * notice was emailed, they must tell the person themselves; a core that does not say (no notice_sent) counts as not
+ * emailed. `keep`: the toast stays until dismissed, since it asks the operator to act.
+ */
+export function twoStepResetNotice(email: string, r: TwoStepReset | undefined): { tone: 'ok' | 'degraded' | 'info'; title: string; description: string; keep: boolean } {
+  if (r?.notice_sent) return { tone: 'ok', title: `Two-step login reset for ${email}`, description: 'A security notice was emailed to them.', keep: false }
+  if (r?.was_enabled === false) {
+    return { tone: 'info', title: `Two-step login was already off for ${email}`, description: 'Nothing was turned off, so no notice was emailed.', keep: false }
+  }
+  return {
+    tone: 'degraded',
+    title: `Two-step login reset for ${email}`,
+    description: 'No notice was emailed: tell them yourself, through a channel you know is theirs.',
+    keep: true,
+  }
+}
+
 /** A workspace slug from its name: lower-case letters, digits and dashes (2-63, as owletly-core requires). */
 export function slugFromName(name: string): string {
   return name

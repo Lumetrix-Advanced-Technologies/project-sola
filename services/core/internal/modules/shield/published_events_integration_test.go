@@ -6,6 +6,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -106,4 +107,51 @@ func TestBlacklistModerationEventsArePublished(t *testing.T) {
 		t.Fatalf("withdrawing a rejected report: %d", rec.Code)
 	}
 	one(shield.EvBlacklistWithdrawn)
+}
+
+// TestAdvanceAllocatedIsPublished (BUG-1009): reinstating an order whose advance arrived late (override auto_approve)
+// applies the held payment and publishes shield.advance_fee.allocated, so sales and books stop holding it as owed back
+// to the shopper (paid and due count it again; books applies it to the invoice). The late payment itself was
+// announced with unallocated = true. On rail payments the event names the attempt (the key of the money's rows).
+func TestAdvanceAllocatedIsPublished(t *testing.T) {
+	h := newPayHarness(t)
+	h.setFlag(t, h.env.Tenant, "payments.bd_card_contingency", true)
+	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.env.Token(t), nil), 200)
+	o, token := h.advanceOrder(t, "+8801711000963", 250000, 12500) // advance 13000
+	start := h.payWith(t, token, "sslcommerz")
+	// the merchant asks a new advance while the shopper is still on the card page of the first one
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/override",
+		map[string]any{"decision": "advance_fee", "reason": "ask the full delivery charge", "amount_minor": 12500}), 200)
+	h.complete(t, start, payment.OutcomeApprove) // the old page completed anyway: a late payment, held to refund
+	h.settle(t)
+	paid := h.outbox(t, h.env.Tenant, shield.EvAdvancePaid)
+	if len(paid) != 1 || paid[0]["unallocated"] != true || paid[0]["payment_attempt_id"] != start.AttemptID.String() {
+		t.Fatalf("advance_fee.paid of the late payment: %+v", paid)
+	}
+	if n := len(h.outbox(t, h.env.Tenant, shield.EvAdvanceAllocated)); n != 0 {
+		t.Fatalf("allocated before the reinstatement: %d", n)
+	}
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/override",
+		map[string]any{"decision": "auto_approve", "reason": "paid late, reinstated"}), 200)
+	var adv shield.AdvancePayment
+	for _, a := range h.view(t, o.ID).Advances {
+		if a.PaymentAttemptID != nil && *a.PaymentAttemptID == *start.AttemptID {
+			adv = a
+		}
+	}
+	if adv.Unallocated || adv.Status != shield.PayPaid {
+		t.Fatalf("not reinstated: %+v", adv)
+	}
+	got := h.outbox(t, h.env.Tenant, shield.EvAdvanceAllocated)
+	if len(got) != 1 {
+		t.Fatalf("advance_fee.allocated: %+v", got)
+	}
+	if ev := got[0]; ev["advance_fee_id"] != adv.ID.String() || ev["order_id"] != o.ID.String() || ev["amount_minor"] != float64(13000) ||
+		ev["currency"] != "BDT" || ev["rail"] != shield.RailPayments || ev["provider"] != "sslcommerz" ||
+		ev["payment_attempt_id"] != start.AttemptID.String() || ev["reason"] != "order reinstated" || ev["allocated_at"] == nil {
+		t.Fatalf("advance_fee.allocated payload %+v", ev)
+	}
+	if st := h.orders.status(o.ID); st != contracts.StatusReadyForDispatch {
+		t.Fatalf("reinstated order: %s", st)
+	}
 }

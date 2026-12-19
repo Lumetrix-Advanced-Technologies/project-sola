@@ -256,10 +256,22 @@ func TestBuyerDetailsThresholds(t *testing.T) {
 
 // BUG-0538: a Bangladeshi withholding entity pays Owletly's invoices net of VAT by either wallet (Nagad is a
 // subscription rail since D-1120 and nets the withheld VAT like bKash), so the tax-details note names both.
+// BUG-0993: it names only the wallets that are usable, like the collection notice (an ops kill flag removes one).
 func TestBDTaxProfileNoteNamesBothWallets(t *testing.T) {
-	notes := strings.Join(profileView(TaxProfile{}, countrypack.CodeBD).Notes, " ")
+	notes := strings.Join(profileView(TaxProfile{}, countrypack.CodeBD, []string{"bkash", "nagad"}).Notes, " ")
 	if !strings.Contains(notes, "net of VAT by bKash or Nagad") || strings.Contains(notes, "by bKash and") {
 		t.Fatalf("withholding note: %s", notes)
+	}
+	notes = strings.Join(profileView(TaxProfile{}, countrypack.CodeBD, []string{"nagad"}).Notes, " ")
+	if !strings.Contains(notes, "net of VAT by Nagad and record") || strings.Contains(notes, "bKash") {
+		t.Fatalf("Nagad only: %s", notes)
+	}
+	notes = strings.Join(profileView(TaxProfile{}, countrypack.CodeBD, []string{"bkash"}).Notes, " ")
+	if !strings.Contains(notes, "net of VAT by bKash and record") || strings.Contains(notes, "Nagad") {
+		t.Fatalf("bKash only: %s", notes)
+	}
+	if notes = strings.Join(profileView(TaxProfile{}, countrypack.CodeBD, nil).Notes, " "); !strings.Contains(notes, "net of VAT by bKash and record") {
+		t.Fatalf("no list: %s", notes)
 	}
 }
 

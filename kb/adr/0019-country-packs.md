@@ -140,7 +140,7 @@ consumers, so a first slice of this ADR is built:
   Rates change by an operator override (books global setting `tax_rate_overrides`), regime structure by release. **How to add a country's regime:** [`runbooks/tax.md`](../runbooks/tax.md) §7 (in addition to the pack checklist in the `countrypack` package comment).
 * **What else the Bangladesh pack gained** (pack version `2026.12.3`, founders' decision of 2026-12-02): **Nagad is a first-class wallet next to bKash** (checkout providers `[bkash, nagad]`, methods `cod, bkash, nagad`, billing providers `[bkash, nagad]`, both enabled by default), new fields
   `ProvidersEnabledByDefault`, `BillingProviders`, `BillingProvidersGated` and `TaxRegime`. This widens the **Wallets** row, which already named bKash and Nagad. See the ADR-0021 note of the same date.
-* **Still not pack data:** the event calendar, phone and address models, couriers, the Bangladeshi chart-of-accounts template (its tax account *names* are now regime data: `TaxAccountNames`, so an Australian chart says "GST collected" and a chart of a country without a regime says "Tax collected (output)", BUG-0498), shield priors and the voice locale. The Bangladeshi
+* **Still not pack data:** the event calendar, phone and address models (since 2026-12-18 checkout's and sales' address and delivery model are, see the note of that date), couriers, the Bangladeshi chart-of-accounts template (its tax account *names* are now regime data: `TaxAccountNames`, so an Australian chart says "GST collected" and a chart of a country without a regime says "Tax collected (output)", BUG-0498), shield priors and the voice locale. The Bangladeshi
   advance-fee rules of the Digital Commerce Operation Guidelines are country-locked **shield settings** (`GET /v1/shield/compliance`), not pack data. The grep lint of the Confirmation section still does not exist: tax literals (`VAT15`, `GST10`, "Mushak") outside `taxpack`, migrations, seeds and tests are
   caught by review, while the tax-code lock itself is enforced by tests and database constraints.
 
@@ -153,6 +153,28 @@ consumers, so a first slice of this ADR is built:
   `CheckoutContingency` reports that it was applied. `countrypack.ContingencyProviders()` names providers that some pack gates and none offers regularly, so a workspace of another pack never sees them (`INTL` gates nothing).
 * **`BillingProvidersGated` was repurposed.** On 2026-12-02 it listed adapters awaiting a merchant account (empty after the Nagad decision). It now lists Flow A adapters of a dormant contingency: **never** one of `BillingRail`'s providers (`BillingProvidersOf` ignores them), offered only while billing's flag `billing.bd_card_contingency` is on. For `BD` the Stripe entry does not make Stripe a provider of the Bangladesh rail: the subscription **moves** to the card rail.
 * **The pack is still data, and the gate is still one place per side.** Tests: `TestBangladeshCardContingencyIsGated`, `TestBangladeshSubscriptionCardContingencyIsGated`. Adding a second Bangladesh card gateway would be one adapter and one more gated pack entry.
+
+## Implementation note (2026-12-18): an operator may narrow one workspace's pack, never widen it
+
+*A fourth dated note (BUG-0481); it changes no decision of this ADR.* ADR-0021 §3's "ops can override per tenant" is built as the founders' default of
+2026-12-18: `Pack.WithProviderOverride(keep)` keeps only the checkout providers the pack offers (contingency applied first) that the operator listed, in
+the pack's order, and records the others in `CheckoutPaymentProvidersWithheld` (`WithholdsProvider`, `ProviderOverride`); methods served only by withheld
+providers go too (cash on delivery stays). A name the pack does not offer is ignored, so an override can never give a workspace another country's rails:
+changing the country is still the only way. Only `payments` applies it, from its per-workspace table `payments.provider_overrides`
+([payments.md §15](../architecture/modules/payments.md)). Test: `TestProviderOverrideOnlyNarrowsThePack`.
+
+## Implementation note (2026-12-18): the address and delivery model are pack data
+
+*A fifth dated note (BUG-0490); it builds the "address model" of this ADR's title for checkout and sales, as the founders' default of 2026-12-18
+under D-1097 (international checkout: built, behind the country pack).* Pack version `2026.12.18.1` adds `AddressModel` and `DeliveryModel`:
+`BD` = `bd_district` + `bd_zones` (one of the 64 districts, a Bangladeshi mobile, the inside / outside Dhaka courier charges; unchanged), `INTL` (every
+other country) = `international` + `merchant_shipping`: an international address (country, two lines, city, state / region, postcode, optional phone)
+validated per country where the platform knows the rules (`internal/platform/addressform`; Australia: its 8 states and territories, a 4-digit postcode,
+national phone numbers), and the merchant's own shipping (flat rate per order, free-over threshold, pickup), set by the merchant in sales. The contingency
+and an operator's provider override never change the model. Consumers: checkout (the page, [checkout.md §3.6](../architecture/modules/checkout.md)) and
+sales (pricing and validation, [sales.md §3.2.2](../architecture/modules/sales.md)). Adding a country's address rules is one `Rules` entry in
+`addressform` (package comment); a country-specific delivery model would be a new `DeliveryModel` value. Test: `TestAddressAndDeliveryModelFollowThePack`.
+Still not pack data: couriers, the phone model of crm contacts (a Bangladeshi mobile), shield's address-quality model (Bangladesh's gazetteer).
 
 ## More Information
 

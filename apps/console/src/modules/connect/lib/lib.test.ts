@@ -5,7 +5,7 @@ import type { MetaAsset } from '@owletly/sdk/modules/connectMeta'
 import { hasPermission } from './access'
 import { canReplay, channelHealth, formatDuration, reconnectWhy, replayStream } from './health'
 import { capabilityWords, gateLine, gateText, infoOf, metaGateLine, moneyLine, remittedTaxNote, shopifyShop, validateShop } from './platforms'
-import { problemMessage } from './problem'
+import { PROBLEM_TEXT, problemMessage } from './problem'
 import { reconnectReturnPath, safeConsentUrl, stripReturn } from './returns'
 import { QUEUE_TTL_MS, clearRtsQueued, markRtsQueued, resetRtsQueueForTests, rtsDone, rtsQueuedAt, rtsState } from './rtsQueue'
 import { parseSignupMessage } from './metaSdk'
@@ -203,6 +203,12 @@ describe('access and problems', () => {
     expect(problemMessage('access_denied')).toBe('You chose not to allow access, so nothing was connected.')
     expect(problemMessage('weird_code')).toBe('The connection did not complete (weird_code). Start again.')
     expect(problemMessage(new ProblemError({ status: 403, title: 'Forbidden', type: 'x', code: 'forbidden' }))).toMatch(/Your role cannot do this/)
+  })
+
+  // BUG-0651: the name is "Owletly" in running text (D-1081); account_already_connected still said "an owletly workspace".
+  it('writes the name as the founders decided in every problem sentence', () => {
+    expect(problemMessage('account_already_connected')).toBe('That account is already connected to an Owletly workspace. Disconnect it there first.')
+    for (const [code, text] of Object.entries(PROBLEM_TEXT)) expect(text, code).not.toMatch(/(^|[^@.\w/-])owletly(?![.\w@-])/)
   })
 
   it('puts the API’s shop answer under the field', () => {

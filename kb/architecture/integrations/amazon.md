@@ -1,4 +1,4 @@
-# Amazon (Selling Partner API) — live connector for owletly connect
+# Amazon (Selling Partner API) — live connector for Owletly connect
 
 > Status: **Built, dormant** (live gate F-3) · Owner: `connect` module team · Written 2026-12-04 by engineering (integration research + adapter)
 > Decisions: [D-739 to D-746](../../decisions/decision-log.md) · Design: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) §3 · Module: [`modules/connect.md`](../modules/connect.md)
@@ -10,17 +10,17 @@
 
 | Capability (profile) | SP-API operation | Direction |
 |---|---|---|
-| connect | Login with Amazon **website authorization workflow** → LWA token exchange; Sellers `getMarketplaceParticipations` | owner → Amazon consent → owletly |
-| `orders.read` | Orders API **v2026-01-01** `searchOrders` (`lastUpdatedAfter` + `paginationToken`), `getOrder` | Amazon → owletly (poll) |
-| `customers.read` | the same, `includedData=BUYER,RECIPIENT` (PII only with a PII role) | Amazon → owletly |
-| `fulfillment.write` | Orders API v0 `confirmShipment` (merchant-fulfilled orders) | owletly → Amazon |
-| `catalog.read` | Listings Items **2021-08-01** `searchListingsItems` | Amazon → owletly |
-| `catalog.write` | Listings Items `putListingsItem` (offer-only on an existing ASIN), `patchListingsItem` (price) | owletly → Amazon |
-| `inventory.write` | Listings Items `patchListingsItem` `fulfillment_availability` (merchant-fulfilled quantity) | owletly → Amazon |
-| `inventory.read` | FBA Inventory **v1** `getInventorySummaries` (fulfillable units) | Amazon → owletly |
-| `payouts.read` | Finances **v0** `listFinancialEventGroups` + `listFinancialEventsByGroupId` | Amazon → owletly → books |
+| connect | Login with Amazon **website authorization workflow** → LWA token exchange; Sellers `getMarketplaceParticipations` | owner → Amazon consent → Owletly |
+| `orders.read` | Orders API **v2026-01-01** `searchOrders` (`lastUpdatedAfter` + `paginationToken`), `getOrder` | Amazon → Owletly (poll) |
+| `customers.read` | the same, `includedData=BUYER,RECIPIENT` (PII only with a PII role) | Amazon → Owletly |
+| `fulfillment.write` | Orders API v0 `confirmShipment` (merchant-fulfilled orders) | Owletly → Amazon |
+| `catalog.read` | Listings Items **2021-08-01** `searchListingsItems` | Amazon → Owletly |
+| `catalog.write` | Listings Items `putListingsItem` (offer-only on an existing ASIN), `patchListingsItem` (price) | Owletly → Amazon |
+| `inventory.write` | Listings Items `patchListingsItem` `fulfillment_availability` (merchant-fulfilled quantity) | Owletly → Amazon |
+| `inventory.read` | FBA Inventory **v1** `getInventorySummaries` (fulfillable units) | Amazon → Owletly |
+| `payouts.read` | Finances **v0** `listFinancialEventGroups` + `listFinancialEventsByGroupId` | Amazon → Owletly → books |
 
-Amazon collects the buyer's money; owletly records it as `platform_collected` and reconciles the settlement in books (D-587, D-742). Orders that Amazon ships (FBA) are marked `fulfilled_by_channel`, so no courier is booked.
+Amazon collects the buyer's money; Owletly records it as `platform_collected` and reconciles the settlement in books (D-587, D-742). Orders that Amazon ships (FBA) are marked `fulfilled_by_channel`, so no courier is booked.
 
 ## 2. Versions and endpoints (pinned 2026-12-04)
 
@@ -63,7 +63,7 @@ sequenceDiagram
 - **PII.** v2026-01-01 needs **no Restricted Data Token**: buyer name, email and the full address come back only when the app holds a PII role [P: A3, A9]. Without one, `city`, `districtOrCounty`, `postalCode` and `countryCode` are always returned [P: A9], the customer is `masked`, and connect keeps no buyer PII. The adapter asks for `BUYER` only when the operator says the role is granted (`pii_role=true` in the app or connection extras; see §9) **and** the buyer-data retention below is in force. This replaces the RDT path the task described (decision proposed, §10).
 - **Retention (binding, 2026-12-05 review).** Amazon's Data Protection Policy allows buyer PII only until about 30 days after the order is delivered (or cancelled). connect enforces it for **every** Amazon order, with or without the PII role (`RECIPIENT` addresses too): `commerce.Profile.PIIRetentionDays = 30`; the retention sweep ([connect.md](../modules/connect.md) §8, `retention.go`) erases the order snapshot's buyer data in sales and the crm contacts that came only from those orders 30 days after `order_links.closed_at` (the channel reported delivered / cancelled / returned / refunded), or 90 days after the order was placed when no final status came, on disconnected connections too, and records `pii_redacted_at` (audit `connect.privacy.retention`). The adapter refuses to use the PII role unless `Config.PIIRetentionDays` is set within 1..30 (`amzPIIAllowed`): `pii_role=true` without the retention asks for no `BUYER`. Orders, amounts and books entries stay.
 - Amounts: `proceeds.breakdowns` (`ITEM`, `SHIPPING`, `GIFT_WRAP`, `COD_FEE`, `TAX`, `DISCOUNT`, `DELIVERY_TIP`, `OTHER`) as exact decimal strings, converted to minor units (half-even). Line unit price = ITEM subtotal ÷ quantity (a remainder becomes line discount), item `DISCOUNT` → line discount, `SHIPPING + GIFT_WRAP + COD_FEE + OTHER + DELIVERY_TIP` → shipping, `TAX` → tax, `grandTotal` → total.
-- **Marketplace-facilitator tax** (2026-12-05 review). The TAX dataset's `tax.taxCollections[].model` (order or item level; schema `orders_2026-01-01.json`) is `MARKETPLACE_FACILITATOR` when Amazon collects and remits the tax itself (every US state with a sales tax; UK / EU deemed supplier for sellers established elsewhere — owletly's Bangladeshi merchants). Such an order is **not taxed for the merchant**: `ExternalOrder.RemitTax` takes the tax out of the amounts (exclusive breakdowns: out of the total; an inclusive one: out of the lines and shipping in proportion), `TaxRemittedByChannel` + `ChannelRemittedTax` record it, and connect imports the order untaxed (sales lines `CHANNEL_REMITTED`, 0 bp — never the workspace's own VAT either). Without the dataset, Amazon.com orders (`ATVPDKIKX0DER`) are treated the same; other marketplaces keep the tax as the seller's. Before, the tax was booked as the workspace's VAT output and the settlement's withheld amount was expensed again (misc).
+- **Marketplace-facilitator tax** (2026-12-05 review). The TAX dataset's `tax.taxCollections[].model` (order or item level; schema `orders_2026-01-01.json`) is `MARKETPLACE_FACILITATOR` when Amazon collects and remits the tax itself (every US state with a sales tax; UK / EU deemed supplier for sellers established elsewhere — Owletly's Bangladeshi merchants). Such an order is **not taxed for the merchant**: `ExternalOrder.RemitTax` takes the tax out of the amounts (exclusive breakdowns: out of the total; an inclusive one: out of the lines and shipping in proportion), `TaxRemittedByChannel` + `ChannelRemittedTax` record it, and connect imports the order untaxed (sales lines `CHANNEL_REMITTED`, 0 bp — never the workspace's own VAT either). Without the dataset, Amazon.com orders (`ATVPDKIKX0DER`) are treated the same; other marketplaces keep the tax as the seller's. Before, the tax was booked as the workspace's VAT output and the settlement's withheld amount was expensed again (misc).
 
 ### Status mapping
 
@@ -73,15 +73,15 @@ sequenceDiagram
 | `UNSHIPPED` | `paid` | `paid` | ready to ship (Amazon charges at shipment; recorded as channel-collected) |
 | `PARTIALLY_SHIPPED` | `processing` | `paid` | |
 | `SHIPPED` | `shipped` (`delivered` when every package is `DELIVERED`) | `paid` | |
-| `CANCELLED` | `cancelled` | `pending` | connect skips it or cancels the owletly order |
+| `CANCELLED` | `cancelled` | `pending` | connect skips it or cancels the Owletly order |
 | `UNFULFILLABLE` | `pending` | `pending` | multi-channel FBA edge case; no action |
 | `fulfilledBy = AMAZON` | — | — | `fulfilled_by_channel = true` (FBA) |
 
 ## 5. Shipments, listings and stock
 
 - **confirmShipment** (`POST /orders/v0/orders/{id}/shipmentConfirmation`, 204): `marketplaceId`, `packageDetail{packageReferenceId (positive number), carrierCode, carrierName when Other, trackingNumber, shipDate, orderItems[{orderItemId, quantity}]}` [P: A4]. Known carriers map to Amazon's carrier codes; Bangladeshi couriers (Pathao, Steadfast, RedX) go as `Other` with the name. A retry with a tracking number already on the order returns that package (idempotent). FBA orders are refused (`channel_fulfils`).
-- **Listings.** owletly never creates a new Amazon catalog item (that needs the full product-type schema and often brand approval). It puts an **offer** on an existing ASIN: `PUT /listings/2021-08-01/items/{sellerId}/{sku}` with `productType: PRODUCT`, `requirements: LISTING_OFFER_ONLY` and attributes `condition_type`, `externally_assigned_product_identifier` (the variant's GTIN/EAN/UPC) or `merchant_suggested_asin` (an `asin` product attribute), `purchasable_offer` (price as an exact decimal) and `fulfillment_availability` (`DEFAULT` = merchant-fulfilled quantity) [P: A4; U: confirm the generic PRODUCT type in the sandbox]. An `INVALID` submission returns Amazon's first ERROR issue to the owner (`listing_invalid`). A variant without GTIN or ASIN is refused (`amazon_needs_asin`).
-- One variant = one seller SKU. A multi-variant owletly listing's external id is its SKUs joined by commas (SKUs with commas are refused).
+- **Listings.** Owletly never creates a new Amazon catalog item (that needs the full product-type schema and often brand approval). It puts an **offer** on an existing ASIN: `PUT /listings/2021-08-01/items/{sellerId}/{sku}` with `productType: PRODUCT`, `requirements: LISTING_OFFER_ONLY` and attributes `condition_type`, `externally_assigned_product_identifier` (the variant's GTIN/EAN/UPC) or `merchant_suggested_asin` (an `asin` product attribute), `purchasable_offer` (price as an exact decimal) and `fulfillment_availability` (`DEFAULT` = merchant-fulfilled quantity) [P: A4; U: confirm the generic PRODUCT type in the sandbox]. An `INVALID` submission returns Amazon's first ERROR issue to the owner (`listing_invalid`). A variant without GTIN or ASIN is refused (`amazon_needs_asin`).
+- One variant = one seller SKU. A multi-variant Owletly listing's external id is its SKUs joined by commas (SKUs with commas are refused).
 - **Stock.** `patchListingsItem` replaces `/attributes/fulfillment_availability` with `{fulfillment_channel_code: DEFAULT, quantity}`. **FBA guard:** writing a DEFAULT quantity to an FBA SKU would convert the offer to merchant-fulfilled, so every quantity write first reads the SKU's fulfillment availability and leaves FBA SKUs alone (the push is reported applied: a failure would make connect pause the product on every channel). Price updates on FBA SKUs omit the quantity. Pausing sets the merchant quantity to 0 (Amazon has no pause switch for an offer); resuming is the next inventory push.
 - **FBA stock read** (`inventory.read`): `GET /fba/inventory/v1/summaries?details=true&granularityType=Marketplace&granularityId=…&marketplaceIds=…&sellerSkus=…` in batches of 50 SKUs; `fulfillableQuantity` is returned as the level at location `FBA:<marketplace id>` [P: A4].
 
@@ -102,7 +102,7 @@ Payout lines are per Amazon order (sale, fee, shipping, refund) plus one adjustm
 
 ## 7. Notifications and polling
 
-Amazon delivers notifications (`ORDER_CHANGE`, `LISTINGS_ITEM_STATUS_CHANGE`, `FBA_INVENTORY_AVAILABILITY_CHANGES`, …) to an **Amazon SQS queue or Amazon EventBridge**, not to an HTTPS webhook [P: A10]. owletly has no AWS account in this build, so the adapter registers **no webhook verifier** and connect polls (`orders_poll_interval_seconds`, default 300 s). Later option: an SQS consumer (needs an AWS account and the queue policy that lets SP-API publish).
+Amazon delivers notifications (`ORDER_CHANGE`, `LISTINGS_ITEM_STATUS_CHANGE`, `FBA_INVENTORY_AVAILABILITY_CHANGES`, …) to an **Amazon SQS queue or Amazon EventBridge**, not to an HTTPS webhook [P: A10]. Owletly has no AWS account in this build, so the adapter registers **no webhook verifier** and connect polls (`orders_poll_interval_seconds`, default 300 s). Later option: an SQS consumer (needs an AWS account and the queue policy that lets SP-API publish).
 
 ## 8. Limits and throttling
 
@@ -112,9 +112,9 @@ Amazon delivers notifications (`ORDER_CHANGE`, `LISTINGS_ITEM_STATUS_CHANGE`, `F
 
 ## 9. Go-live steps (team)
 
-1. **Solution Provider Portal** registration as a public developer (owletly as a solution provider), developer profile and the **data-protection questionnaire**; request the roles of §3. A PII role (*Direct-to-Consumer Shipping*) triggers Amazon's **Data Protection Policy** review (encryption at rest and in transit, access control, incident response within 24 h, retention limits — owletly's 30-day retention is built in (§4), annual assessment) — **founders' question F-3**: do we want buyer PII at all, or ship with masked buyers?
+1. **Solution Provider Portal** registration as a public developer (Owletly as a solution provider), developer profile and the **data-protection questionnaire**; request the roles of §3. A PII role (*Direct-to-Consumer Shipping*) triggers Amazon's **Data Protection Policy** review (encryption at rest and in transit, access control, incident response within 24 h, retention limits — Owletly's 30-day retention is built in (§4), annual assessment) — **founders' question F-3**: do we want buyer PII at all, or ship with masked buyers?
 2. Create the app (draft), set the **OAuth redirect URI** `<callback_base_url>/public/v1/connect/oauth/callback` and the log-in URI (the console).
-3. Store owletly's app credentials with `connect.set_app_credentials` (platform `amazon`): `client_id` = `"<SP-API application id>|<LWA client id>"` (the adapter splits on `|` because connect does not pass `AppCredentials.Extra` yet), `client_secret` = the LWA client secret. While the app is a draft, `version=beta` must be added to the consent URL — that needs `Extra["version"]="beta"`, also not wired by connect (gap).
+3. Store Owletly's app credentials with `connect.set_app_credentials` (platform `amazon`): `client_id` = `"<SP-API application id>|<LWA client id>"` (the adapter splits on `|` because connect does not pass `AppCredentials.Extra` yet), `client_secret` = the LWA client secret. While the app is a draft, `version=beta` must be added to the consent URL — that needs `Extra["version"]="beta"`, also not wired by connect (gap).
 4. Test with a seller in the SP-API **sandbox** (`https://sandbox.sellingpartnerapi-{region}.amazon.com`: set the adapter's base URL override with `{region}`) and with a real test seller using the draft app.
 5. Publish the app (Selling Partner Appstore listing optional), switch `connect.amazon.enabled` on.
 

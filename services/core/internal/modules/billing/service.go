@@ -219,7 +219,36 @@ func (t *txn) save(prev, next Subscription) (Subscription, error) {
 	if prev.Status != out.Status {
 		inc(t.s.met.transitions, out.Status)
 	}
+	if trialNoticeOutdated(prev, out) {
+		if err := t.s.st.dismissKind(t.ctx, t.tx, t.tid, noticeTrialEnding, t.now); err != nil {
+			return Subscription{}, err
+		}
+	}
 	return out, nil
+}
+
+// trialNoticeOutdated reports whether a transition from prev to next makes the trial's "your trial ends soon, choose a
+// plan" notice wrong (BUG-0989: notices were dismissed only by the owner, so it stayed after the plan was bought): the
+// trial ended or was bought (a paid plan on a wallet, or a provider subscription adopted from a card checkout), its
+// end date moved (an operator's extension; the reminder of the new date follows from the sweep), or the owner withdrew
+// the cancellation the reminder may have confirmed ("as you asked, will not continue", BUG-0495; the billing page's
+// banner keeps showing the trial's end). Scheduling the cancellation keeps it: choosing a plan still keeps every
+// feature. save dismisses it in the same transaction.
+func trialNoticeOutdated(prev, next Subscription) bool {
+	if prev.Status != StatusTrialing {
+		return false
+	}
+	switch {
+	case next.Status != StatusTrialing:
+		return true
+	case prev.ProviderSubscriptionID == "" && next.ProviderSubscriptionID != "":
+		return true
+	case prev.CancelAtPeriodEnd && !next.CancelAtPeriodEnd:
+		return true
+	case (prev.TrialEnd == nil) != (next.TrialEnd == nil):
+		return true
+	}
+	return prev.TrialEnd != nil && !prev.TrialEnd.Equal(*next.TrialEnd)
 }
 
 // syncTenant maps the subscription onto platform.tenants: the plan label always follows the plan; a billing

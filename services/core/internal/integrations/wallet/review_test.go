@@ -2,9 +2,13 @@ package wallet
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // R17 (shield review 2026-11-27): the bKash id_token cache was keyed by base URL + app_key only, so
@@ -46,5 +50,48 @@ func TestBkashTokenCacheRequiresTheFullCredentials(t *testing.T) {
 	}
 	if _, err := owner.CreatePayment(ctx, req); err != nil || grants != 2 {
 		t.Fatalf("owner's cached token: %v (grants %d)", err, grants)
+	}
+}
+
+// BUG-1002: a refund call is not idempotent at bKash (no idempotency key, up to 10 partial refunds per payment), so call
+// must tell an outage that came before the request reached the provider (safe to send again) from one that came after
+// it may have (maybeSent: a dropped connection, a timeout waiting for the answer, a 5xx, an answer that cannot be read).
+func TestCallTellsWhetherTheRequestMayHaveBeenSent(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		switch r.URL.Path {
+		case "/drop":
+			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+		case "/502":
+			w.WriteHeader(http.StatusBadGateway)
+		case "/429":
+			w.WriteHeader(http.StatusTooManyRequests)
+		case "/garbled":
+			_, _ = w.Write([]byte("<html>upstream</html>"))
+		}
+	}))
+	defer srv.Close()
+	var out map[string]any
+	for path, sent := range map[string]bool{"/drop": true, "/502": true, "/garbled": true, "/429": false} {
+		err := call(context.Background(), srv.Client(), "bkash", http.MethodPost, srv.URL+path, nil, map[string]string{"a": "b"}, &out)
+		if !errors.Is(err, ikit.ErrUnavailable) || maybeSent(err) != sent {
+			t.Fatalf("%s: %v (maybe sent %v, want %v)", path, err, maybeSent(err), sent)
+		}
+	}
+	// refused before anything was sent: a closed port, and a context given up before the call
+	closed := httptest.NewServer(http.NotFoundHandler())
+	gone := closed.URL
+	closed.Close()
+	if err := call(context.Background(), nil, "bkash", http.MethodPost, gone+"/refund", nil, nil, nil); !errors.Is(err, ikit.ErrUnavailable) || maybeSent(err) {
+		t.Fatalf("connection refused: %v (maybe sent %v)", err, maybeSent(err))
+	}
+	before := hits.Load()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := call(ctx, srv.Client(), "bkash", http.MethodPost, srv.URL+"/drop", nil, nil, nil); !errors.Is(err, ikit.ErrUnavailable) || maybeSent(err) || hits.Load() != before {
+		t.Fatalf("a cancelled call: %v (maybe sent %v, requests %d)", err, maybeSent(err), hits.Load()-before)
 	}
 }

@@ -1,7 +1,7 @@
-# owletly alpha and launch plan (from the founders' answers of 2026-12-07)
+# Owletly alpha and launch plan (from the founders' answers of 2026-12-07)
 
 > **Status:** Living · **Owner:** Platform architect (engineering plan), Founders (decisions) · **Created:** 2026-12-07
-> **Sources:** the questionnaire "owletly — decisions before the alpha" (5 Dec 2026, 101 questions), the founders' answers
+> **Sources:** the questionnaire "Owletly — decisions before the alpha" (5 Dec 2026, 101 questions), the founders' answers
 > (7 Dec 2026), recorded as **D-1019 to D-1119** in the [decision log](../decisions/decision-log.md) ·
 > **Design:** [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md) (alpha on production, graduation,
 > sovereign stack, Lumetrix as the public entity, per-module billing, branches, owner-as-proxy autopilot)
@@ -43,7 +43,7 @@ What the answers mean for engineering:
 | CF-01 ★ | Which company sells to Bangladeshi merchants, holds the bKash and Nagad merchant accounts and issues Bangladeshi VAT invoices? Is patiHash registered (trade licence, BIN, VAT)? | the Bangladeshi billing rail, the paid pilot (Q-7), P1-03, P1-04, P1-17, P2-01 |
 | CF-04 ★ | With no advisers until revenue (P1-05), which adviser-dependent items do the founders accept at their own recorded risk, and which wait? | real tax invoices, live shopper payments in Bangladesh (P1-12) |
 | CF-05 ★ | Training the in-house model on platform data (NEW-19) conflicts with D-746 and platform terms. Accept "consented first-party and synthetic data only"? | Phase 5, the privacy policy text (P1-19), platform reviews (F-1 to F-5) |
-| CF-12 ★ | P1-15: may merchants keep entering their own bKash and Nagad credentials in owletly so their shoppers pay them (as built), or must shopper payments work without owletly holding them? | shopper payments in Bangladesh |
+| CF-12 ★ | P1-15: may merchants keep entering their own bKash and Nagad credentials in Owletly so their shoppers pay them (as built), or must shopper payments work without Owletly holding them? | shopper payments in Bangladesh |
 | CF-13 ★ | Real Bangladeshi shopper data on a Singapore server under an Australian-law privacy policy, with no Bangladeshi review: accept the risk, or keep phone and wallet numbers in Bangladesh? | the live epoch's hosting |
 | CF-03 | Confirm that alpha workspaces are wiped at graduation (testers re-onboard). | graduation |
 | CF-14 ◆ | NEW-17 "Option 1 and 2" contradict: must operators give a reason before opening connect, Meta and API-key views? | ops screens |
@@ -85,7 +85,7 @@ S1 or S2 bug is open, a backup restore works, accessibility and page speed are m
 * **Workspaces** (A-27, D-1031): the shared "Dhaka Threads" demo shop (loaded by a simulator-only demo loader), plus one
   empty workspace per tester or shop; every module for the team; the main flow, connect and owlEDU for the shops; the free
   admin-managed `alpha` plan (no suspension for non-payment). An admin creates each login; the one-time password goes out
-  **by owletly's own email** once §4.9 is live, otherwise privately by hand.
+  **by Owletly's own email** once §4.9 is live, otherwise privately by hand.
 * **Data** (A-09, D-1029): made-up data plus the shops' own products and prices; no real customer names, phones or
   addresses; made-up Bangladeshi phone numbers only (the shared fraud list has no consent wording yet).
 * **Access** (A-14, D-1028): only allow-listed tester emails reach the console; shopper pages and the API are public.
@@ -175,10 +175,11 @@ engineering; drafting is the founders')*
 
 ### 4.12 Branding (B-01, B-06, B-07, B-08)
 
-* B-01: run the casing pass with a new answer "Owletly everywhere" (the tool in
-  [name-casing-inventory](name-casing-inventory.md) supports A, B and R today; add plan "C"), fix the 77 "OWLETLY team"
-  spellings, and change the issuer lines to "Lumetrix · Owletly team" for the international rail. The logo waits for
+* B-01: run the casing pass with a new answer "Owletly everywhere", fix the 77 "Owletly team" lines the rename had put in
+  capitals, and change the issuer lines to "Lumetrix · Owletly team" for the international rail. The logo waits for
   CF-16. *(est. 2)*
+  **Done:** the issuers and product strings on 2026-12-07 (D-1218); the tool's plan C and the pass over the KB and the
+  READMEs on 2026-12-19 (BUG-0651, [name-casing-inventory](name-casing-inventory.md) §5).
 * B-06: shift owlXR's colour toward violet in `brand/` and the UI tokens. *(est. 0.5)*
 * B-07: the founders approve the Bangla name, slogan and owlEDU lessons directly; record each approval. *(0)*
 * B-08: "Powered by Owletly" as a plan-gated setting (interim per CF-15). *(est. 1)*
@@ -213,23 +214,23 @@ the alpha, and record each run as evidence for §9.
 | P2d | **AUD revenue report**: month-end rates fetched automatically from the Reserve Bank of Australia and Bangladesh Bank published rates, a person approves them, voids reverse in the month voided | P2-08 | — | 4 |
 | P2e | **BUG-0571** (a second subscription checkout cancels the first without a refund) before any Stripe subscription; the C-06 card-fallback rules | C-06 | — | 2 |
 | P2f | **Stripe Connect**: full accounts per international merchant, plus linking an existing Stripe account at launch | C-15 | Stripe test account (§10.4) | 4 |
-| P2g | **NEW-10 last unit**: an atomic conditional reservation (row lock or conditional decrement) in the order the orders reach owletly; ties broken by the channel's own order time, then by a fixed channel order; the product goes to 0 on every channel in the same transaction's outbox; a per-product **safety buffer** so the last units are withheld from slower channels; the losing order is cancelled automatically on channels where a seller cancellation carries no penalty and goes to the owner's approval queue on Daraz and Amazon (CF-18) | NEW-10 | — | 6 |
+| P2g | **NEW-10 last unit**: an atomic conditional reservation (row lock or conditional decrement) in the order the orders reach Owletly; ties broken by the channel's own order time, then by a fixed channel order; the product goes to 0 on every channel in the same transaction's outbox; a per-product **safety buffer** so the last units are withheld from slower channels; the losing order is cancelled automatically on channels where a seller cancellation carries no penalty and goes to the owner's approval queue on Daraz and Amazon (CF-18) | NEW-10 | — | 6 |
 | P2h | **NEW-12**: import gateways' settlement reports and book fees kept on refunds as an expense automatically, with a reconciliation queue for mismatches (human in the loop) and re-run recovery | NEW-12 | — | 6 |
 | P2i | **NEW-16**: on a Meta data-deletion request, erase the requester's data at once; disconnect the catalog automatically, notify the owner with a one-click reconnect, and put it in an ops review queue with a deadline | NEW-16 | — | 3 |
 | P2j | **NEW-20**: the per-connection switch for automatic courier booking, off by default, controlled by the merchant | NEW-20 | — | 1 |
 | P2k | **NEW-22**: WooCommerce one-time code (or an equivalent binding) so self-serve connection is safe | NEW-22 | — | 2 |
 | P2l | **NEW-23**: separate stock tracking for FBA and FBD (channel-held locations) and owner corrections by hand (audited) | NEW-23 | — | 6 |
-| P2m | **NEW-32**: optional automatic AliExpress ordering per trusted supplier; the order is placed on the merchant's own AliExpress account and paid there; owletly never pays a supplier | NEW-32 | AliExpress approval | 3 |
+| P2m | **NEW-32**: optional automatic AliExpress ordering per trusted supplier; the order is placed on the merchant's own AliExpress account and paid there; Owletly never pays a supplier | NEW-32 | AliExpress approval | 3 |
 | P2n | **NEW-33, NEW-35, NEW-37, NEW-38**: ops decides dismissals when a payout may exist; account moves with ops help; unmapped Shopify locations get stock through one explicit default mapping (never the same quantity duplicated, CF-19); the four small defaults | as named | — | 5 |
 | P2o | **NEW-17**: a reason required before connect, Meta and API-key views (interim, CF-14) | NEW-17 | — | 1 |
 | P2p | **NEW-18**: re-issue development keys, Sales role by default for "look and act" keys, console confirmation above an amount; "no full-access development keys" on the production checklist | NEW-18 | — | 3 |
-| P2q | **NEW-27 AI-assistant login**: owletly as an OAuth 2.1 authorization server for `/mcp` (PKCE, dynamic client registration, scoped consent screen, refresh rotation, revocation in the console) | NEW-27 | — | 10 |
+| P2q | **NEW-27 AI-assistant login**: Owletly as an OAuth 2.1 authorization server for `/mcp` (PKCE, dynamic client registration, scoped consent screen, refresh rotation, revocation in the console) | NEW-27 | — | 10 |
 | P2r | **NEW-27 official apps**: Zapier, Make and an n8n community node built on the public API and webhooks; each needs the vendor's review (lead time weeks) | NEW-27 | P2q helpful | 10 |
 | P2s | **B-10 owlEDU rules**: free on every plan, owners see staff progress, quizzes required; optional module | B-10 | P2a | 2 |
 | P2t | **P2-11** automatic tax-rate updates with advance notice, before the June 2027 Finance Act; **P3-13** clean-ups; **P1-09** the two open advance-fee bugs (10 % cap with ready-to-ship check, refund-deadline clock) | as named | — | 8 |
 | P2u | **P2-07** withholding: BIN plus operator review, 30-day certificate deadline alerts, named chaser | P2-07 | — | 3 |
-| P2v | **Network contributions from platform orders** (found in review 2026-12-07): shield's `onOutcome` and `backfillNetwork` contribute every participating tenant's cash-on-delivery outcomes to the shared network with no channel filter, so outcomes of orders imported from Shopify, Daraz, Amazon, Meta or Whop reach other merchants' scores, against D-746 and Shopify's API terms; contribute only orders taken on owletly's own surfaces and, with notice on the shop, the merchant's own WooCommerce shop; local (same-merchant) outcomes stay; test that a Shopify-imported order never writes `network_outcomes` | NEW-13, D-746 | — | 2 |
-| P2w | **Nagad on the shopper side, interim per P1-15** (until CF-12 is answered): in the live epoch `payments.provider.nagad.enabled` starts **off** and Nagad is left out of checkout methods and advance-fee providers (overriding P2-10's "Nagad second" for now); `billing.provider.nagad.enabled` (owletly's own billing) is unchanged | P1-15, P2-10 | — | 1 |
+| P2v | **Network contributions from platform orders** (found in review 2026-12-07): shield's `onOutcome` and `backfillNetwork` contribute every participating tenant's cash-on-delivery outcomes to the shared network with no channel filter, so outcomes of orders imported from Shopify, Daraz, Amazon, Meta or Whop reach other merchants' scores, against D-746 and Shopify's API terms; contribute only orders taken on Owletly's own surfaces and, with notice on the shop, the merchant's own WooCommerce shop; local (same-merchant) outcomes stay; test that a Shopify-imported order never writes `network_outcomes` | NEW-13, D-746 | — | 2 |
+| P2w | **Nagad on the shopper side, interim per P1-15** (until CF-12 is answered): in the live epoch `payments.provider.nagad.enabled` starts **off** and Nagad is left out of checkout methods and advance-fee providers (overriding P2-10's "Nagad second" for now); `billing.provider.nagad.enabled` (Owletly's own billing) is unchanged | P1-15, P2-10 | — | 1 |
 
 ### 5.1 Answers that need no new engineering work
 
@@ -256,8 +257,8 @@ checked again when the feature it belongs to goes live.
 
 ## 6. Phase 3: physical stores, branches and vertical integration
 
-The founders want owletly to run online businesses and physical stores with several branches (B-10, D-1084), while each
-merchant keeps its own couriers and payment accounts and owletly integrates with them (Q-1, D-1040). Roadmap Horizon 2's
+The founders want Owletly to run online businesses and physical stores with several branches (B-10, D-1084), while each
+merchant keeps its own couriers and payment accounts and Owletly integrates with them (Q-1, D-1040). Roadmap Horizon 2's
 POS moves forward.
 
 | ID | Task | Depends on | Est. (days) |
@@ -294,7 +295,7 @@ NEW-27 (D-1109): the full suite runs the business for the owner, who approves. R
 
 | ID | Task | Est. (days) |
 |---|---|---|
-| D1 | **Provenance on every record**: `source` (owletly first-party, platform name, synthetic) and `training_consent` (workspace opt-in under the merchant terms; shopper notice where the data is theirs) on conversations, orders and listings | 6 |
+| D1 | **Provenance on every record**: `source` (Owletly first-party, platform name, synthetic) and `training_consent` (workspace opt-in under the merchant terms; shopper notice where the data is theirs) on conversations, orders and listings | 6 |
 | D2 | **Training export** that includes only synthetic data and first-party records whose workspace opted in, de-identified (phone HMAC, names and addresses removed), and **excludes every platform-sourced record** (Shopify, Amazon, Daraz, Meta, Google, Whop, AliExpress) unless that platform's terms are later confirmed to allow it | 6 |
 | D3 | **Synthetic Banglish corpus**: generated from templates, the gazetteer and product catalogs, plus team-written dialogues; no outputs of other vendors' models where their terms forbid training competing models | 8 |
 
@@ -319,10 +320,10 @@ NEW-27 (D-1109): the full suite runs the business for the owner, who approves. R
 
 * Courier history only through written agreements with each courier, offered as a data partnership (Q-9); meanwhile a
   merchant's **own** delivery outcomes from its own courier account feed only that merchant's score, as the courier's
-  terms allow; owletly's network list grows from outcomes recorded in owletly with consent wording, and never from orders imported
+  terms allow; Owletly's network list grows from outcomes recorded in Owletly with consent wording, and never from orders imported
   from a third-party platform (P2v fixes the build, which today contributes them).
 * Threat profiles (F-3) from first-party signals: refusal and return outcomes, order velocity, device and address
-  patterns on owletly's own checkout, merchant-reported fraud; Amazon buyer data stays hidden and erased (F-3) and never
+  patterns on Owletly's own checkout, merchant-reported fraud; Amazon buyer data stays hidden and erased (F-3) and never
   feeds a profile; aggregate, non-personal channel statistics only where a platform's terms allow.
 
 ---
@@ -416,7 +417,7 @@ new set at graduation with `--rotate` (ADR-0026 §1).
 | # | Account | Test credentials | Where they go | Notes |
 |---|---|---|---|---|
 | 13 | **Stripe** (Lumetrix, Australia), test mode | `sk_test_…` (or a restricted `rk_test_…`), `pk_test_…`; webhook secrets `whsec_…` for the Connect endpoint and the Billing endpoint; Connect settings for full accounts and linking (C-15) | ops global settings: payments `stripe.secret_key`, `publishable_key`, `connect_webhook_secret`, `mode=test`; billing `stripe.secret_key`, `webhook_secret` (payments runbook §4) | Stripe is for Lumetrix and international merchants only; it is not available to Bangladeshi companies |
-| 14 | **bKash sandbox** | `app_key`, `app_secret`, `username`, `password`, sandbox base URL | billing global settings (owletly's own collection) and a test tenant's payments settings | who holds the merchant relationship is CF-01 |
+| 14 | **bKash sandbox** | `app_key`, `app_secret`, `username`, `password`, sandbox base URL | billing global settings (Owletly's own collection) and a test tenant's payments settings | who holds the merchant relationship is CF-01 |
 | 15 | **Nagad sandbox** | `merchant_id`, `merchant_number`, merchant private key, Nagad's PG public key | as above | CF-01, CF-12 |
 | 16 | **Meta developer app** in development mode, under Lumetrix's Business portfolio | App ID (client id), **App Secret**, webhook **verify token** (we choose it), Facebook Login for Business `config_id`, WhatsApp Embedded Signup `whatsapp_config_id`, a WhatsApp test number, Graph API version | `OWLETLY_CONNECT_META_APP_SECRET`, `OWLETLY_CONNECT_META_VERIFY_TOKEN`, then `connect.set_app_credentials` for `meta_catalog` (connect runbook §10, §14); until runbook §7 G2 is fixed the same secret and verify token also go into live's and pulse's global settings (closer's own fallback settings stay empty) | the privacy policy URL and data-deletion URL must exist first (F-2) |
 | 17 | **Shopify Partner account** (Lumetrix) and a development store | the app's Client ID and **Client secret** (also signs Shopify webhooks) | `OWLETLY_CONNECT_SHOPIFY_CLIENT_SECRET`, `connect.set_app_credentials` for `shopify` | unlisted app (F-1) |
@@ -437,7 +438,7 @@ new set at graduation with `--rotate` (ADR-0026 §1).
 | 27 | **Whop** developer account (private app) | none at team level (owners paste their own keys); a webhook secret if Whop webhooks are configured | `OWLETLY_CONNECT_WHOP_CLIENT_SECRET`, `OWLETLY_CONNECT_WHOP_WEBHOOK_SECRET` (`ws_…`, shown once) | F-6 |
 | 28 | **AliExpress Open Platform** as a commercial vendor | App Key and **App Secret** | `OWLETLY_CONNECT_ALIEXPRESS_APP_SECRET` | NEW-5, NEW-32 |
 | 29 | **Stripe live** (Lumetrix) | `sk_live_…` (restricted key preferred), `pk_live_…`, live `whsec_…` for both endpoints | ops global settings, `mode=live`, then the live flags one tenant at a time | P1-20, C-15, C-06 |
-| 30 | **bKash and Nagad live merchant accounts** for owletly's own subscription billing | live credentials as rows 14-15 | billing global settings | CF-01, P1-14, P1-15 |
+| 30 | **bKash and Nagad live merchant accounts** for Owletly's own subscription billing | live credentials as rows 14-15 | billing global settings | CF-01, P1-14, P1-15 |
 | 31 | **Licensed telephony trunk** (IPTSP) for AI voice calls | SIP host, username, password, caller numbers | the telephony switch (Phase 5) | Q-8 |
 | 32 | **SMS sender ID** approved for production volumes | as row 9 | as row 9 | P2-12 |
 | 33 | **Zapier, Make, n8n**: Zapier developer platform app, a Make custom app, an npm organisation for the n8n community node | Zapier and Make app ids; an npm publish token | CI secret `NPM_TOKEN` (proposed) | NEW-27 |
@@ -451,7 +452,7 @@ new set at graduation with `--rotate` (ADR-0026 §1).
 * No third-party email or SMS platform account while self-hosting works (P2-12); a relay only as a fallback (CF-09).
 * No managed cloud account (Q-3), no managed database.
 * No Stripe account for patiHash or any Bangladeshi company (Stripe does not serve Bangladeshi entities).
-* No courier production accounts held by owletly (Q-1); no merchant's payment credentials held for owletly's own use
+* No courier production accounts held by Owletly (Q-1); no merchant's payment credentials held for Owletly's own use
   (P1-15).
 * No mobile app-store developer accounts (the apps are web apps).
 * No outside error-tracking or analytics service (self-hosted, sovereign).
@@ -474,11 +475,11 @@ P1-01 says patiHash is "still under the radar". **Proposal:** register patiHash 
 the Bangladeshi seller and merchant-account holder under the Lumetrix licence (P1-16), with "Owletly" registered as its
 trading name too (NEW-4 option 1); patiHash appears only where the law requires (the legal-name line of a Mushak-6.3,
 the bKash merchant name if bKash shows it) and nowhere else. The alternative, Lumetrix selling to Bangladeshi merchants
-from Australia, means card or Stripe-style collection only (no bKash or Nagad for owletly's own billing), Bangladeshi
+from Australia, means card or Stripe-style collection only (no bKash or Nagad for Owletly's own billing), Bangladeshi
 VAT on imported services handled by the buyer or through a local registration, and Bangladeshi card limits for
 merchants; it fits the market badly. Until decided, the Bangladeshi billing rail stays in simulator mode.
 
-**CF-02 Australian invoices must identify the seller** (NEW-4 "invoice prints just owletly team"). An Australian tax
+**CF-02 Australian invoices must identify the seller** (NEW-4 "invoice prints just Owletly team"). An Australian tax
 invoice must show the seller's identity and ABN, and if Lumetrix is a company the Corporations Act requires its name
 and ABN or ACN on public documents such as invoices. **Proposal:** "Owletly team" as the header; a footer line
 "Owletly is a business name of {Lumetrix's legal name}, ABN …". No founders' answer needed beyond the legal name.
@@ -493,7 +494,7 @@ graduation starts the live epoch empty with new secrets. Founders confirm the al
 P1-03 5 % without confirmation, P1-17, NEW-24, NEW-31, P1-07, P2-11, P1-12's legal opinion, P1-18, C-06's question
 whether Bangladeshi card payments create obligations for Lumetrix). **Proposal:** for each item, the founders either
 accept a recorded risk (P1-06 option 2: name and date in the decision log) or wait; engineering keeps the safe defaults
-where they cost nothing (owletly never holds buyer money; no pooled collection; no payouts); use free official channels
+where they cost nothing (Owletly never holds buyer money; no pooled collection; no payouts); use free official channels
 meanwhile (the NBR's VAT helpdesk and published guidance, the ATO's guidance and private rulings); set a revenue
 trigger at which the advisers are engaged. P1-04 cannot be met as written: either the first real Bangladeshi invoice is
 issued at the founders' risk, or invoices stay on paper until an adviser checks one. P1-03's 5 % is only lawful if the
@@ -504,7 +505,7 @@ is never used to train models, because Shopify's API terms (2026-02-27) and Amaz
 Meta's platform terms also limit how platform data may be used; the questionnaire's recommended privacy text says
 platform data never trains AI, and Australian Privacy Principle 6 limits using personal data for a secondary purpose
 without consent. Training on it would risk app rejection or revocation on every platform. **Proposal:** train only on
-synthetic data and owletly's first-party data from workspaces that opt in under owletly's own terms, de-identified,
+synthetic data and Owletly's first-party data from workspaces that opt in under Owletly's own terms, de-identified,
 with every platform-sourced record excluded by provenance (§8.1); D-746 stays until the founders decide otherwise.
 
 **CF-06 "Any method" to build our own model** (A-11). Training on outputs of Claude, GPT or similar to build a competing
@@ -514,12 +515,12 @@ tiers reserve the right to use inputs for training, which security.md §8.3 and 
 
 **CF-07 Harvesting courier history "any other way"** (Q-9). Unofficial APIs, scraping or reusing merchants' courier
 logins for a shared database would breach the couriers' terms and Bangladesh's data-protection law, and could expose
-owletly to the courier companies. **Proposal:** a written data-partnership offer to each courier (fraud outcomes in
+Owletly to the courier companies. **Proposal:** a written data-partnership offer to each courier (fraud outcomes in
 exchange for aggregated delivery-success signals), each merchant's own history used only for that merchant, and
-owletly's own consented outcome network (§8.4).
+Owletly's own consented outcome network (§8.4).
 
 **CF-08 Amazon data for threat profiles** (F-3). Amazon's data-protection policy allows buyer data only for fulfilment
-and tax, and F-3 keeps buyers hidden anyway. **Proposal:** threat profiles from owletly's first-party and consented
+and tax, and F-3 keeps buyers hidden anyway. **Proposal:** threat profiles from Owletly's first-party and consented
 signals; Amazon contributes nothing personal (§8.4).
 
 **CF-09 Self-hosted email deliverability** (P2-12). Outbound port 25 is blocked by default at most VPS providers and some
@@ -530,7 +531,7 @@ placement fails.
 
 **CF-10 Self-hosted SMS in Bangladesh** (P2-12). Application-to-person SMS to Bangladeshi numbers must go through the
 operators or a BTRC-licensed aggregator with a registered sender ID; sending from SIM cards or phone gateways breaches
-operator terms and telecom rules. **Proposal:** owletly's own SMS service (templates, queue, receipts, opt-out) over a
+operator terms and telecom rules. **Proposal:** Owletly's own SMS service (templates, queue, receipts, opt-out) over a
 licensed aggregator, two aggregators behind one port. The aggregator contract likely needs a Bangladeshi business
 (CF-01).
 
@@ -539,15 +540,15 @@ calls through unlicensed VoIP termination is illegal in Bangladesh; automated ca
 opt-out. **Proposal:** self-hosted switch and Bangla speech models over a licensed SIP trunk; the manual call queue until
 then (§8.3).
 
-**CF-12 ★ P1-15 versus the built shopper-payment design** (P1-15, Q-1). The question asked whether owletly may use
+**CF-12 ★ P1-15 versus the built shopper-payment design** (P1-15, Q-1). The question asked whether Owletly may use
 merchants' Nagad credentials as a technology partner; the founders answered no. But today a merchant enters its own
-bKash and Nagad credentials in owletly so its shoppers pay the merchant directly (payments runbook §3), which is exactly
-the technology-partner use the letters ask bKash and Nagad to permit; and Q-1 asks owletly to integrate with merchants'
+bKash and Nagad credentials in Owletly so its shoppers pay the merchant directly (payments runbook §3), which is exactly
+the technology-partner use the letters ask bKash and Nagad to permit; and Q-1 asks Owletly to integrate with merchants'
 own payment accounts. **Proposal (founders choose):** (a) keep the built design and ask bKash and Nagad for
-technology-partner permission (recommended; money still never touches owletly, D-587); or (b) shopper payments by the
+technology-partner permission (recommended; money still never touches Owletly, D-587); or (b) shopper payments by the
 merchant's own static QR or payment link without any API, confirmed by hand. "We charge our users through our own
-merchant account" is already how owletly's own billing works and stays. **Interim until the founders answer** (the
-legal drafts and the Nagad note already read P1-15 this way): Nagad is used only for owletly's own billing, and the
+merchant account" is already how Owletly's own billing works and stays. **Interim until the founders answer** (the
+legal drafts and the Nagad note already read P1-15 this way): Nagad is used only for Owletly's own billing, and the
 shopper-side Nagad provider starts off in the live epoch (P2w); bKash Flow B continues, and the bKash letter asks
 bKash's permission (Appendix A, question 1). The founders also say whether P1-15 covers bKash and couriers too
 (Q-1 says merchants keep their own couriers, so courier credentials stay as built).
@@ -566,16 +567,17 @@ required (the stricter option); business numbers and Page names are shown (both 
 **CF-15 ★ B-08 options contradict.** "Only paid plans can turn it off" and "always shown". **Interim:** shown on free and
 alpha plans; paid plans may turn it off.
 
-**CF-16 ★ "Owletly everywhere" and the logo** (B-01 versus brand guidelines §3.2, ADR-0023, D-727). The brand rules say
-lower-case "owletly" always; the answer says "Owletly" everywhere. Text, invoices and documents change in one pass;
-**the founders say whether the wordmark changes** (NEW-7 commissions a custom wordmark anyway). Product names (owlERP,
+**CF-16 ★ "Owletly everywhere" and the logo** (B-01 versus brand guidelines §3.2, ADR-0023, D-727). The brand rules said
+lower-case "owletly" always; the answer (D-1081) says "Owletly" everywhere, and brand guidelines §3.2 now say so. Text, invoices
+and documents changed in one pass (the issuers on 2026-12-07, D-1218; the KB and READMEs on 2026-12-19, BUG-0651);
+**the founders still say whether the wordmark changes** (NEW-7 commissions a custom wordmark anyway). Product names (owlERP,
 owlKEEPER, owlLIVE, owlEDU, owlXR) and identifiers do not change.
 
 **CF-17 WooCommerce self-serve** (NEW-22). The recommendation accepted the documented gap only while the team helps
 every shop connect and named self-serve as the trigger for the one-time code. **Proposal:** build the code before the
 pilot (P2k). No founders' answer needed.
 
-**CF-18 ★ Declining the second order on marketplaces** (NEW-10). owletly learns about an order after the channel has
+**CF-18 ★ Declining the second order on marketplaces** (NEW-10). Owletly learns about an order after the channel has
 accepted it, so "declining" means cancelling it on that channel; seller cancellations count against Daraz and Amazon
 seller metrics. **Proposal:** P2g (atomic reservation, deterministic tie-break, safety buffer, instant zero on every
 channel); auto-cancel on the merchant's own stores, owner approval on Daraz and Amazon unless the founders accept the
@@ -625,7 +627,7 @@ every consolidated row from D-1000 up was renumbered D-1138 to D-1420; the found
 person (for example a former employee who connected it) could cut a working shop. **Proposal:** P2i (erase the person's
 data at once, disconnect with a one-click owner restore, ops review).
 
-**CF-30 AliExpress "discreet"** (NEW-5). owletly serves many unrelated merchants, so commercial-vendor status is required,
+**CF-30 AliExpress "discreet"** (NEW-5). Owletly serves many unrelated merchants, so commercial-vendor status is required,
 and registration names the company (Lumetrix). **Proposal:** register as a commercial vendor under Lumetrix.
 
 **CF-31 owlEDU free and optional** (B-10). "Free on every plan" and "every module billed separately, small businesses do

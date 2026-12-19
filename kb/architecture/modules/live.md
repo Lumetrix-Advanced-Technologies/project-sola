@@ -159,7 +159,7 @@ All under `/v1/live`, tenant from the credential; POSTs honour `Idempotency-Key`
 | `GET /sessions/{id}/claims` · `GET /claims` `?session_id&status&contact_id&product_id` · `GET /claims/{id}` | read | claims (`checkout_url` only for manage) |
 | `POST /claims/{id}/release` {reason?} | manage | release a locked claim (revokes the link) |
 | `GET /comments/{id}` · `POST /comments/{id}/claim` {product_id?, code?, qty?, size?, color?} | read · manage | comment + claim · manual claim (works with auto-claim off) |
-| `GET /sessions/{id}/stats` · `GET /stats?from&to` | read | session numbers (claims, conversion_bp, revenue_minor, top products, …) · tenant overview |
+| `GET /sessions/{id}/stats` · `GET /stats?from&to` | read | session numbers (claims, conversion_bp, revenue_minor, top products, …) · tenant overview (`from`/`to`: RFC 3339 or dates of the workspace's zone, BUG-1043; the answer's `timezone` names the zone used, Asia/Dhaka with a warning logged while the profile cannot be read) |
 | `GET /sessions/{id}/stream` `?snapshot_only` (+ `Last-Event-ID`) | read | **SSE**: `snapshot`, `session`, `comment`, `claim`, `stats`, `end` |
 | `GET /sessions/{id}/feed?cursor=` | read | JSON polling alternative (same payloads) |
 | `POST /parse` {text, code_pattern?, session_id?} | read | parser preview ("test your code pattern") |

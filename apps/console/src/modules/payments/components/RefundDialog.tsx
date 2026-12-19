@@ -46,10 +46,23 @@ function RefundForm({ attempt, onClose, partialAllowed }: { attempt: AttemptDeta
       onSuccess: (r: PaymentRefund) => {
         void qc.invalidateQueries({ queryKey: paymentsKeys.all })
         const amount = formatMoney(r.amount.minor, { currency: r.amount.currency, fraction: 'auto' })
+        const provider = providerLabel(attempt.provider)
+        // a pending MANUAL refund is not being processed by the provider: on one without a refund API (Nagad) the
+        // merchant makes it in the panel; on one with an API, Owletly asked and lost the answer, so it may be made
+        // already and the merchant looks before refunding — "refund it there" could refund the shopper twice (BUG-1002)
+        const manual = r.status === 'pending' && r.origin === 'manual'
         toast(
           r.status === 'succeeded'
-            ? { tone: 'ok', title: `Refunded ${amount}`, description: `${providerLabel(attempt.provider)} sends it back to the shopper.` }
-            : { tone: 'info', title: `Refund of ${amount} requested`, description: `${providerLabel(attempt.provider)} is processing it. This page updates when it is done.` },
+            ? { tone: 'ok', title: `Refunded ${amount}`, description: `${provider} sends it back to the shopper.` }
+            : manual && attempt.refund_mode === 'api'
+              ? {
+                  tone: 'degraded',
+                  title: `Refund of ${amount} waiting for you`,
+                  description: `Owletly asked ${provider} for it but lost its answer, so it may already be made. Look for it in your ${provider} merchant panel before refunding, then confirm or withdraw it below.`,
+                }
+              : manual
+                ? { tone: 'info', title: `Refund of ${amount} recorded`, description: `Refund it in your ${provider} merchant panel, then confirm it below.` }
+                : { tone: 'info', title: `Refund of ${amount} requested`, description: `${provider} is processing it. This page updates when it is done.` },
         )
         onClose()
       },

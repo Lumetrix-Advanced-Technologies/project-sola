@@ -210,6 +210,26 @@ func (s *service) paymentProviders(ctx context.Context, tenantID uuid.UUID, mods
 	return out
 }
 
+// paymentProviderOverride is the operator's override of a tenant's payment providers for the integrations view (nil
+// without payments or its optional contracts.PaymentProviderOverrides extension, or when it cannot be read: the
+// providers above still show reason operator_override). BUG-0481.
+func (s *service) paymentProviderOverride(ctx context.Context, tenantID uuid.UUID) *contracts.PaymentProviderOverride {
+	pay, err := ports.Get[contracts.Payments](s.d.Ports)
+	if err != nil {
+		return nil
+	}
+	ext, ok := pay.(contracts.PaymentProviderOverrides)
+	if !ok {
+		return nil
+	}
+	ov, err := ext.ProviderOverride(ctx, tenantID)
+	if err != nil {
+		s.d.Log.Warn("ops: payment provider override unavailable", "tenant", tenantID, "err", err)
+		return nil
+	}
+	return &ov
+}
+
 // paymentStates is the per-tenant matrix cell of the global integrations view: provider → "ready" or the reason it
 // cannot take a payment (not_in_country_pack, disabled_for_tenant, credentials_missing, …).
 func (s *service) paymentStates(ctx context.Context, tenantID uuid.UUID) map[string]string {

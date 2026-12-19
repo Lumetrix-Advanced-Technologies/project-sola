@@ -35,6 +35,41 @@ const en = {
   note: 'Note for the shop (optional)',
   noteHint: 'Gift wrap, best time to call…',
 
+  /**
+   * The international address and the shop's own shipping (outside Bangladesh, `address_form.model: 'international'`;
+   * BUG-0490). Field labels for a country whose rules the server knows come from the server (`city_label`…).
+   */
+  intl: {
+    title: 'Your details',
+    method: 'How would you like to get it?',
+    ship: 'Ship it to me',
+    shipText: 'Shipped to the address below.',
+    freeOver: (amount: string) => `Free shipping on orders of ${amount} or more.`,
+    pickup: 'Pick it up from the shop',
+    pickupText: 'Free. The shop lets you know when it is ready.',
+    country: 'Country',
+    line1: 'Street address',
+    line1Hint: '1 George Street',
+    line2: 'Apartment, suite or unit (optional)',
+    regionPick: 'Choose',
+    optional: '(optional)',
+    phone: 'Phone (optional)',
+    phoneHelp: 'Only if the shop or courier needs to reach you.',
+    phonePlaceholder: '+61 412 345 678',
+    shippingLine: 'Shipping',
+    pickupLine: 'Pickup',
+    savedAddress: 'Ship to my saved address',
+    err: {
+      phone: { invalid_intl: 'Enter a phone number with its country code, like +61 412 345 678.', invalid: 'Enter a phone number with its country code, like +61 412 345 678.' },
+      line1: { required_intl: 'Enter your street address.', required: 'Enter your street address.' },
+      country: { required: 'Choose your country.', not_shipped: 'The shop does not ship to this country.', invalid: 'Choose your country.' },
+      city: { required: 'Enter your city or suburb.' },
+      region: { required: 'Choose your state or region.', unknown_region: 'Choose your state or region from the list.' },
+      post_code: { required: 'Enter your postcode.', invalid_postcode: 'Check your postcode.', invalid: 'Check your postcode.' },
+      delivery: { required: 'The shop does not offer pickup. Choose shipping.', invalid: 'Choose shipping or pickup.' },
+    } as Record<string, Record<string, string>>,
+  },
+
   payment: 'How would you like to pay?',
   codText: 'Pay the rider in cash when your parcel arrives.',
   advanceText: 'After you place the order, this page shows how to pay.',
@@ -46,6 +81,12 @@ const en = {
   } as Record<string, string>,
   testMode: 'Test',
   testModeHint: 'Test payment: no real money moves.',
+  /**
+   * A cart with a pre-order item where only a small advance may be taken for goods not ready to ship (Bangladesh;
+   * `payment.online_blocked_for_pre_order`, BUG-1012): the pay-now choices are hidden.
+   */
+  preOrderPayOnDelivery: 'Your order has a pre-order item, so the full price cannot be paid in advance: you pay on delivery. The shop may ask a small advance first.',
+  preOrderNoWayToPay: 'Pre-order items cannot be paid in full in advance, and this shop takes no cash on delivery. Message the shop to order them.',
 
   voucher: 'Voucher code',
   haveVoucher: 'Have a voucher code?',
@@ -63,6 +104,8 @@ const en = {
   free: 'Free',
   discount: 'Discount',
   total: 'Total',
+  /** The page's own sum while no server quote is available (BUG-1054): it cannot include a tax added on top. */
+  totalBeforeTax: 'Subtotal, before any added tax',
   payOnDelivery: 'You pay on delivery',
   payNowNote: 'You pay this now, on the next page',
   updating: 'Updating the total',
@@ -104,6 +147,7 @@ const en = {
     orders_unavailable: 'The shop cannot take orders right now. Try again in a few minutes.',
     payments_unavailable: 'Paying online is not possible right now. Choose cash on delivery, or try again in a few minutes.',
     provider_disabled: 'Paying online is not possible right now. Choose cash on delivery, or try again in a few minutes.',
+    prepayment_not_for_pre_order: 'Pre-order items cannot be paid in full in advance. Choose cash on delivery; the shop may ask a small advance.',
   } as Record<string, string>,
   voucherErr: {
     voucher_not_for_this_customer: 'That code belongs to another customer.',

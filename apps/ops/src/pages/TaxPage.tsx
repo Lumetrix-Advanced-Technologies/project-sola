@@ -791,7 +791,7 @@ function TaxCollected() {
                     />
                   </p>
                   <p className="mt-1 text-xs text-fg-subtle">
-                    net of credit notes; output tax{" "}
+                    net of credit notes and voids; output tax{" "}
                     <Money minor={t.tax_minor} currency={t.currency} />
                     {t.vat_withheld_minor ? (
                       <>
@@ -851,7 +851,7 @@ function TaxRowsTable({
 }) {
   return (
     <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-      <table className="w-full min-w-[920px] text-sm">
+      <table className="w-full min-w-[1020px] text-sm">
         <caption className="sr-only">Tax per country and month</caption>
         <thead className="bg-surface-2 text-xs text-fg-subtle">
           <tr>
@@ -878,6 +878,9 @@ function TaxRowsTable({
             </th>
             <th scope="col" className="px-4 py-2 text-right font-medium">
               Credit notes
+            </th>
+            <th scope="col" className="px-4 py-2 text-right font-medium">
+              Voids
             </th>
             <th scope="col" className="px-4 py-2 text-right font-medium">
               Net tax
@@ -939,6 +942,19 @@ function TaxRowsTable({
                     />
                     <span className="block text-xs text-fg-subtle">
                       {plural(r.credit_notes, "note")}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-fg-faint">—</span>
+                )}
+              </td>
+              <td className="px-4 py-2 text-right">
+                {r.voids ? (
+                  <>
+                    {/* an invoice counted in an earlier month and voided in this one (BUG-0990) */}
+                    <Money minor={-r.voided_tax_minor} currency={r.currency} />
+                    <span className="block text-xs text-fg-subtle">
+                      {plural(r.voids, "void")} of earlier invoices
                     </span>
                   </>
                 ) : (

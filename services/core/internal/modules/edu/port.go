@@ -251,10 +251,10 @@ func (p academyPort) ReorderCourses(ctx context.Context, courseIDs []uuid.UUID) 
 		if !sameSet(courseIDs, have) {
 			return apperr.Invalid("invalid order", apperr.Field("course_ids", "mismatch", "list every course exactly once"))
 		}
-		now := p.s.now()
+		// BUG-1038: an order change is not a text edit. updated_by is the starter's "nobody edited this" marker
+		// (BUG-0626), and the starter refresh keeps the position anyway; the audit entry names who reordered.
 		for i, id := range courseIDs {
-			if _, err := tx.Exec(ctx, `UPDATE edu.courses SET position = $2, updated_at = $3, updated_by = $4 WHERE id = $1`,
-				id, (i+1)*10, now, actor(ctx)); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE edu.courses SET position = $2 WHERE id = $1`, id, (i+1)*10); err != nil {
 				return err
 			}
 		}
@@ -278,10 +278,9 @@ func (p academyPort) ReorderLessons(ctx context.Context, courseID uuid.UUID, les
 		if !sameSet(lessonIDs, have) {
 			return apperr.Invalid("invalid order", apperr.Field("lesson_ids", "mismatch", "list every lesson of the course exactly once"))
 		}
-		now := p.s.now()
+		// position only, as for courses (BUG-1038)
 		for i, id := range lessonIDs {
-			if _, err := tx.Exec(ctx, `UPDATE edu.lessons SET position = $2, updated_at = $3, updated_by = $4 WHERE id = $1`,
-				id, (i+1)*10, now, actor(ctx)); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE edu.lessons SET position = $2 WHERE id = $1`, id, (i+1)*10); err != nil {
 				return err
 			}
 		}

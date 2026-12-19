@@ -1,22 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Banknote, Info } from 'lucide-react'
+import { Banknote, CirclePause, Info } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch, type StripeLinkResult } from '@owletly/sdk/modules/payments'
+import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch, type ProviderOverride, type StripeLinkResult } from '@owletly/sdk/modules/payments'
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, cn, useToast } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { BkashCard, NagadCard, StripeCard, stripeStatusLine } from '../components/ProviderCards'
 import { SSLCommerzCard } from '../components/SSLCommerzCard'
 import { PAYMENTS_PERM, useWorkspace } from '../lib/access'
+import { providerLabel } from '../lib/labels'
 import { ProblemNotice, fieldError, problemMessage } from '../lib/problem'
 import { availableProviders, usePaymentSettings, useProviders } from '../lib/queries'
+import { When } from '../lib/time'
 
 /**
  * The payment providers the workspace's COUNTRY PACK offers, and nothing else: Bangladesh sees bKash and Nagad (both
  * first-class and on by default, with cash on delivery as the default method) — plus SSLCommerz for cards while owletly's
  * operators have the Bangladesh card contingency on (D-585 / D-586) — every other country sees Stripe. Every provider
- * pays into the shop's own account. Handles the return from Stripe onboarding
+ * pays into the shop's own account. Owletly's operations team may narrow that choice for one shop (an operator override,
+ * BUG-0481): the page then says which providers are paused, why and since when. Handles the return from Stripe onboarding
  * (`?stripe=return` / `?stripe=refresh`, set by the server's connect_return_url).
  */
 export function Component() {
@@ -26,11 +29,13 @@ export function Component() {
   const offered = availableProviders(providers.data?.data)
   const canManage = ws.can(PAYMENTS_PERM.manage)
   const returnNotice = useStripeReturn()
+  const override = settings.data?.override?.active ? settings.data.override : undefined
 
   return (
     <PaymentsPage title="Providers" description="Where shoppers' online payments go. Each provider pays into your own account.">
       {returnNotice}
       {providers.error ? <ProblemNotice error={providers.error} onRetry={() => void providers.refetch()} /> : null}
+      {override ? <OverrideNotice override={override} timeZone={ws.timeZone} /> : null}
 
       {ws.pack?.cash_on_delivery ? (
         <div className="flex items-start gap-3 rounded-lg border border-line bg-surface px-5 py-4">
@@ -64,7 +69,9 @@ export function Component() {
       )}
 
       {!providers.isPending && offered.length === 0 && !providers.error ? (
-        <p className="rounded-lg border border-line bg-surface px-5 py-4 text-sm text-fg-muted">No online payment provider is offered in your country yet.</p>
+        <p className="rounded-lg border border-line bg-surface px-5 py-4 text-sm text-fg-muted">
+          {override ? 'No online payment provider is open to your shop right now. Shoppers can still pay cash on delivery.' : 'No online payment provider is offered in your country yet.'}
+        </p>
       ) : null}
 
       {ws.pack ? (
@@ -77,6 +84,42 @@ export function Component() {
 
       {settings.data ? <CheckoutSettings settings={settings.data} canManage={canManage} businessName={ws.me?.tenant?.name} /> : null}
     </PaymentsPage>
+  )
+}
+
+/** Provider names in words ("bKash and SSLCommerz"). */
+function namesOf(list: readonly string[]): string {
+  const labels = list.map(providerLabel)
+  return labels.length < 2 ? (labels[0] ?? '') : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+}
+
+/**
+ * Owletly's operations team has narrowed the providers this shop may use (an operator override of its country pack,
+ * BUG-0481): which are paused, the reason the operator wrote for the shop, and since when. The merchant cannot change it
+ * here; payments already started still finish. The operator is never named.
+ */
+export function OverrideNotice({ override, timeZone }: { override: ProviderOverride; timeZone: string }) {
+  const paused = override.withheld
+  return (
+    <div role="status" className="flex items-start gap-3 rounded-lg border border-line bg-degraded/8 px-5 py-4 text-sm">
+      <CirclePause className="mt-0.5 size-5 shrink-0 text-fg-subtle" aria-hidden="true" strokeWidth={1.75} />
+      <div className="min-w-0 flex-1">
+        <h2 className="font-medium text-fg">
+          {paused.length ? `${namesOf(paused)} ${paused.length === 1 ? 'is' : 'are'} paused for your shop` : 'Owletly has set which providers your shop uses'}
+        </h2>
+        <p className="text-fg-muted">
+          Owletly’s operations team limited the online payment providers of this shop
+          {override.set_at ? (
+            <>
+              {' on '}
+              <When value={override.set_at} format="date" timeZone={timeZone} />
+            </>
+          ) : null}
+          . Payments already started still finish, and cash on delivery works as usual. Contact Owletly support to change it.
+        </p>
+        {override.reason ? <p className="mt-1 break-words text-fg">Reason: {override.reason}</p> : null}
+      </div>
+    </div>
   )
 }
 
@@ -103,6 +146,12 @@ export const STRIPE_LINK_TEXT: Record<StripeLinkResult, { tone: 'ok' | 'down' | 
   declined: { tone: 'info', title: 'Nothing was linked', body: 'You chose not to allow Owletly on the Stripe page. You can link it, or connect a new account, any time.' },
   failed: { tone: 'down', title: 'Linking did not finish', body: 'Stripe did not confirm the link, so nothing changed. Try again in a minute.' },
   disabled: { tone: 'info', title: 'Linking is switched off for now', body: 'Owletly’s team has paused linking existing Stripe accounts. Connect a new Stripe account instead, or try again later.' },
+  // Stripe was withheld from the shop while the merchant was on Stripe (an operator override, BUG-0481)
+  unavailable: {
+    tone: 'info',
+    title: 'Stripe is not open to your shop right now',
+    body: 'Owletly’s operations team has paused Stripe for this shop, so nothing was linked. Contact Owletly support to change it.',
+  },
 }
 
 /** After Stripe onboarding: refresh the account once and say where it stands; offer a new link when it expired. */

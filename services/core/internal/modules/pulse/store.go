@@ -11,11 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // store holds every SQL statement of pulse. All methods run inside a tenant transaction (RLS scopes the rows);
-// parameters are always bound, never concatenated. Dates are Asia/Dhaka calendar days.
+// parameters are always bound, never concatenated. Dates are calendar days in the workspace's zone (BUG-1043; Asia/Dhaka
+// for a Bangladeshi workspace, pulse.day_zones says which).
 type store struct{}
 
 // --- locks --------------------------------------------------------------------------------------
@@ -311,7 +313,8 @@ type conversation struct {
 }
 
 // upsertConversation merges a conversation: the earliest start wins; a known ad reference is never erased.
-func (store) upsertConversation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c conversation) error {
+// started_on is the start's day in loc, the workspace's zone.
+func (store) upsertConversation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c conversation, loc *time.Location) error {
 	_, err := tx.Exec(ctx, `INSERT INTO pulse.conversations
 		(id, tenant_id, conversation_id, contact_id, channel, source, ad_ref, campaign_ref, started_at, started_on, seeded)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11)
@@ -322,8 +325,9 @@ func (store) upsertConversation(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 		  ad_ref = CASE WHEN EXCLUDED.ad_ref <> '' THEN EXCLUDED.ad_ref ELSE pulse.conversations.ad_ref END,
 		  campaign_ref = CASE WHEN EXCLUDED.campaign_ref <> '' THEN EXCLUDED.campaign_ref ELSE pulse.conversations.campaign_ref END,
 		  started_at = least(pulse.conversations.started_at, EXCLUDED.started_at),
-		  started_on = (least(pulse.conversations.started_at, EXCLUDED.started_at) AT TIME ZONE 'Asia/Dhaka')::date`,
-		ids.New(), tenantID, c.ConversationID, c.ContactID, c.Channel, c.Source, c.AdRef, c.CampaignRef, c.StartedAt, dayOf(c.StartedAt), c.Seeded)
+		  started_on = (least(pulse.conversations.started_at, EXCLUDED.started_at) AT TIME ZONE $12::text)::date`,
+		ids.New(), tenantID, c.ConversationID, c.ContactID, c.Channel, c.Source, c.AdRef, c.CampaignRef, c.StartedAt, dayOf(c.StartedAt, loc), c.Seeded,
+		clock.ZoneName(loc))
 	return err
 }
 
@@ -397,8 +401,9 @@ type cart struct {
 	Seeded         bool
 }
 
-// upsertCart merges link facts: issued / opened / completed events may arrive in any order.
-func (store) upsertCart(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c cart) error {
+// upsertCart merges link facts: issued / opened / completed events may arrive in any order. issued_on is the day in
+// loc, the workspace's zone.
+func (store) upsertCart(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c cart, loc *time.Location) error {
 	cur := c.Currency
 	if cur == "" {
 		cur = "BDT"
@@ -413,11 +418,11 @@ func (store) upsertCart(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c ca
 		  order_id = coalesce(EXCLUDED.order_id, pulse.carts.order_id),
 		  amount_minor = coalesce(EXCLUDED.amount_minor, pulse.carts.amount_minor),
 		  issued_at = least(pulse.carts.issued_at, EXCLUDED.issued_at),
-		  issued_on = (least(pulse.carts.issued_at, EXCLUDED.issued_at) AT TIME ZONE 'Asia/Dhaka')::date,
+		  issued_on = (least(pulse.carts.issued_at, EXCLUDED.issued_at) AT TIME ZONE $15::text)::date,
 		  opened_at = coalesce(pulse.carts.opened_at, EXCLUDED.opened_at),
 		  completed_at = coalesce(EXCLUDED.completed_at, pulse.carts.completed_at)`,
 		ids.New(), tenantID, c.JTI, c.Channel, c.ConversationID, c.ContactID, c.OrderID, c.AmountMinor, cur, c.IssuedAt,
-		dayOf(c.IssuedAt), c.OpenedAt, c.CompletedAt, c.Seeded)
+		dayOf(c.IssuedAt, loc), c.OpenedAt, c.CompletedAt, c.Seeded, clock.ZoneName(loc))
 	return err
 }
 

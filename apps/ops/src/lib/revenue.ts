@@ -270,8 +270,10 @@ function monthFigures(detail: RevenueRow[], months: string[]): MonthFigures[] {
     if (isAccount(r.account)) x.accounts[r.account] = addFigures(x.accounts[r.account] ?? zeroFigures(), pickFigures(r))
     byMonth.set(k, x)
   }
-  // A row dated outside the requested months is kept, never dropped. Date periods follow each holder's days, so this
-  // only happens for an RFC 3339 instant period near a holder's month edge (BUG-0548).
+  // A row dated outside the requested months is kept, never dropped. Date periods follow each holder's days, so the
+  // invoiced, collected, refunded and voided figures fall inside them; a row outside comes from an outstanding balance,
+  // shown under its invoice's month of issue (often earlier, BUG-0992), or from an RFC 3339 instant period near a
+  // holder's month edge (BUG-0548).
   const all = [...new Set([...months, ...[...byMonth.keys()].filter(Boolean)])].sort()
   return all.map((month) => byMonth.get(month) ?? { month, figures: zeroFigures(), accounts: {} })
 }

@@ -71,6 +71,9 @@ const en = {
   errorText: 'The simulator did not answer. Check that the Owletly API (owletly-core) is running, then try again.',
   retry: 'Try again',
   expired: 'This test session has expired. Start the payment again from the shop or the console.',
+  expiredPortal: 'This test billing portal link has expired. Go back to Owletly and open the billing portal again if you need it.',
+  expiredOnboarding: 'This test setup link has expired. Get a new one from Owletly to finish setting up the payout account.',
+  newLink: 'Get a new link',
 }
 
 export type SimCopy = typeof en
@@ -140,6 +143,9 @@ const bn: SimCopy = {
   errorText: 'সিমুলেটর সাড়া দেয়নি। Owletly API (owletly-core) চালু আছে কি না দেখে আবার চেষ্টা করুন।',
   retry: 'আবার চেষ্টা করুন',
   expired: 'এই টেস্ট সেশনের মেয়াদ শেষ। দোকান বা কনসোল থেকে আবার পেমেন্ট শুরু করুন।',
+  expiredPortal: 'এই টেস্ট বিলিং পোর্টাল লিংকের মেয়াদ শেষ। দরকার হলে Owletly-তে ফিরে গিয়ে আবার বিলিং পোর্টাল খুলুন।',
+  expiredOnboarding: 'এই টেস্ট সেটআপ লিংকের মেয়াদ শেষ। পেআউট অ্যাকাউন্টের সেটআপ শেষ করতে Owletly থেকে নতুন লিংক নিন।',
+  newLink: 'নতুন লিংক নিন',
 }
 
 export const SIM_COPY: Record<Lang, SimCopy> = { en, bn }

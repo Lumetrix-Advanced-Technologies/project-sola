@@ -174,8 +174,9 @@ type TaxProfileView struct {
 	Notes    []string `json:"notes"`
 }
 
-// profileView builds the view for a workspace in country.
-func profileView(p TaxProfile, country string) TaxProfileView {
+// profileView builds the view for a workspace in country. wallets are the usable wallets of the Bangladesh rail
+// (usableWallets): the withholding note names only those, like the collection notice (BUG-0993); nil words "bKash".
+func profileView(p TaxProfile, country string, wallets []string) TaxProfileView {
 	cc := strings.ToUpper(country)
 	v := TaxProfileView{TaxProfile: p, Country: cc, IDLabel: orStr(taxpack.For(cc).Registration.IDLabel, "Tax ID"),
 		Asks: []string{"legal_name", "address", "tax_id"}, Missing: []string{}, Notes: []string{}}
@@ -184,7 +185,8 @@ func profileView(p TaxProfile, country string) TaxProfileView {
 		v.Asks = append(v.Asks, "withholding_entity")
 		v.Notes = append(v.Notes,
 			"Your BIN, legal name and address appear on Owletly's Mushak-6.3 tax invoice; you need them on the invoice to claim input VAT credit, and they are required above Tk 25,000.",
-			"If your company withholds VAT at source (any limited company, or turnover of Tk 10 crore or more), declare it with your BIN: once Owletly has checked it you pay invoices net of VAT by bKash or Nagad and record each invoice's Mushak-6.6 certificate within 30 days of paying.")
+			"If your company withholds VAT at source (any limited company, or turnover of Tk 10 crore or more), declare it with your BIN: once Owletly has checked it you pay invoices net of VAT by "+
+				walletList(wallets, false)+" and record each invoice's Mushak-6.6 certificate within 30 days of paying.")
 		if p.WithholdingEntity && p.WithholdingReview == "" {
 			v.Notes = append(v.Notes, "Your VAT withholding declaration waits for Owletly's check of your BIN; until then invoices carry the full VAT.")
 		}
@@ -225,6 +227,12 @@ func profileView(p TaxProfile, country string) TaxProfileView {
 
 // getTaxProfile is GET /v1/billing/tax-profile.
 func (s *service) getTaxProfile(ctx context.Context, tenantID uuid.UUID) (TaxProfileView, error) {
+	return s.taxProfileView(ctx, tenantID, nil)
+}
+
+// taxProfileView builds GET /v1/billing/tax-profile. wallets, when not nil, are the usable wallets of the Bangladesh
+// rail the caller holds already (viewOf); nil looks them up for a Bangladeshi workspace.
+func (s *service) taxProfileView(ctx context.Context, tenantID uuid.UUID, wallets []string) (TaxProfileView, error) {
 	prof, err := s.profile(ctx, tenantID)
 	if err != nil {
 		return TaxProfileView{}, err
@@ -238,7 +246,31 @@ func (s *service) getTaxProfile(ctx context.Context, tenantID uuid.UUID) (TaxPro
 	if err != nil {
 		return TaxProfileView{}, err
 	}
-	return profileView(p, prof.Pack.Country), nil
+	if wallets == nil {
+		if wallets, err = s.usableWallets(ctx, tenantID, prof.Pack.Country); err != nil {
+			return TaxProfileView{}, err
+		}
+	}
+	return profileView(p, prof.Pack.Country, wallets), nil
+}
+
+// usableWallets lists the wallets of the Bangladesh rail that can take a payment for the workspace now (the list
+// viewOf gives collectionNotice; an ops kill flag such as billing.provider.nagad removes one). Nil outside Bangladesh.
+func (s *service) usableWallets(ctx context.Context, tenantID uuid.UUID, country string) ([]string, error) {
+	if !strings.EqualFold(country, countrypack.CodeBD) {
+		return nil, nil
+	}
+	cfg, err := s.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, p := range s.payProviders(ctx, cfg, tenantID, countrypack.RailBkash) {
+		if p.Usable {
+			out = append(out, p.Name)
+		}
+	}
+	return out, nil
 }
 
 // putTaxProfile is PUT /v1/billing/tax-profile (owner): merges the input, audited. A declaration change clears an
@@ -281,7 +313,11 @@ func (s *service) putTaxProfile(ctx context.Context, tenantID uuid.UUID, in TaxP
 	if err != nil {
 		return TaxProfileView{}, err
 	}
-	return profileView(out, prof.Pack.Country), nil
+	wallets, err := s.usableWallets(ctx, tenantID, prof.Pack.Country)
+	if err != nil {
+		return TaxProfileView{}, err
+	}
+	return profileView(out, prof.Pack.Country, wallets), nil
 }
 
 // reviewTaxProfile is ops action billing.review_tax_profile: records an operator's review of the customer's

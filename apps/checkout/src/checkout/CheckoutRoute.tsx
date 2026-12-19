@@ -9,7 +9,7 @@ import { appPathOf } from '../lib/route'
 import { CheckoutForm } from './CheckoutForm'
 import { useLoadedCheckoutCopy } from './copy'
 import { AdvanceScreen, StatusScreen } from './lazy'
-import { merchantOf } from './merchantOf'
+import { merchantOfLink } from './merchantOf'
 
 /**
  * `/o/<token>`: one route for every checkout link. The payload says what the link is for:
@@ -25,7 +25,8 @@ export function CheckoutRoute({ token, lang, onLang }: { token: string; lang: La
     retry: (n, e) => !(e.status >= 400 && e.status < 500) && n < 2,
   })
   const link = q.data
-  const merchant: Merchant | null = link ? merchantOf(link.merchant) : null
+  // the seller, with the shop's own details and policies for every screen's footer (BUG-0600)
+  const merchant: Merchant | null = link ? merchantOfLink(link, token) : null
   const t = useLoadedCheckoutCopy(lang)
   // Status and payment screens title themselves; the form page is "Shop: Confirm your order".
   const isForm = Boolean(link && !placed && !link.submitted && !link.status && link.link.purpose !== 'advance_fee' && link.link.purpose !== 'order_status')

@@ -27,6 +27,7 @@ import {
 import type { Tone } from '@owletly/ui'
 import type {
   AdvanceMode,
+  AdvanceRefundOutside,
   AdvanceStatus,
   BlacklistReasonCode,
   CallStatus,
@@ -179,6 +180,29 @@ export const ADVANCE_MODE: Record<AdvanceMode, string> = {
 
 export const WALLET: Record<WalletProvider, string> = { bkash: 'bKash', nagad: 'Nagad' }
 
+/**
+ * An advance fee's provider: a wallet, the Bangladesh card contingency's SSLCommerz store, or a card provider outside
+ * Bangladesh (BUG-1052: the payments rail stores any payments provider). Another provider shows its own name.
+ */
+export const ADVANCE_PROVIDER: Record<string, string> = { ...WALLET, sslcommerz: 'Card (SSLCommerz)', stripe: 'Card (Stripe)' }
+
+/**
+ * Why an advance's money can only go back to the customer outside Owletly (shield's refund_outside, BUG-1021), and
+ * what to do: refund it from the provider's merchant panel, then record that refund on the card.
+ */
+export function refundOutsideText(reason: AdvanceRefundOutside, wallet: string): string {
+  switch (reason) {
+    case 'refund_window_closed':
+      return `${wallet} refunds a payment only within 60 days of it: refund the customer from your ${wallet} merchant panel, then record the refund here.`
+    case 'no_refund_api':
+      return `${wallet} has no refund call on this connection: refund the customer from your ${wallet} merchant panel, then record the refund here.`
+    case 'wallet_rest':
+      return `This connection refunds an advance once: refund the rest from your ${wallet} merchant panel, then record the refund here.`
+    default:
+      return `Owletly has no payment to refund: refund the customer from your ${wallet} merchant panel, then record the refund here.`
+  }
+}
+
 export const COURIER: Record<CourierProvider, string> = { steadfast: 'Steadfast', pathao: 'Pathao', redx: 'RedX' }
 export const COURIERS: CourierProvider[] = ['steadfast', 'pathao', 'redx']
 
@@ -263,7 +287,11 @@ export const SHIELD_PROBLEM: Record<string, string> = {
   wallet_unavailable: 'The wallet is not answering. Try again in a minute.',
   not_refundable: 'Only paid advances can be refunded.',
   refund_failed: 'The wallet did not accept the refund. Nothing was taken from the customer twice.',
-  refund_window_closed: 'bKash refunds only within 60 days of the payment. Refund the customer outside Owletly, then record it.',
+  refund_window_closed:
+    'bKash refunds only within 60 days of the payment. Refund the customer from your bKash merchant panel, then record it with “Record refund made outside Owletly”.',
+  refund_through_owletly: 'Owletly refunds this advance itself: use “Refund to the customer” instead of recording a refund.',
+  refund_outside_owletly:
+    'Owletly cannot refund this advance. Refund the customer from the wallet’s merchant panel, then record it with “Record refund made outside Owletly”.',
   insufficient_provider_balance: 'Your bKash merchant account’s collection balance is too low for this refund. Add funds to it, then refund again.',
   refund_in_progress: 'A refund for this payment is already running.',
   not_ready_for_dispatch: 'Only orders that are ready for dispatch can be booked.',

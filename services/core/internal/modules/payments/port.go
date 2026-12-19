@@ -87,3 +87,10 @@ func (p paymentsPort) CancelAttempt(ctx context.Context, tenantID, attemptID uui
 	}
 	return a.toContract(), nil
 }
+
+var _ contracts.PaymentProviderOverrides = paymentsPort{}
+
+// ProviderOverride implements contracts.PaymentProviderOverrides (the ops tenant page, BUG-0481).
+func (p paymentsPort) ProviderOverride(ctx context.Context, tenantID uuid.UUID) (contracts.PaymentProviderOverride, error) {
+	return p.s.ProviderOverride(ctx, tenantID)
+}

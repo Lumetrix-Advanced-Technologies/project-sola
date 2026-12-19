@@ -73,9 +73,10 @@ own services: not money, not transferable, no cash value; tax charged when token
 refund window of an untouched pack and the plan-token rollover, all three from the catalogue: `packs[].expiry_days`,
 `token.pack_refund_business_days`, `token.plan_rollover`, N-11). On a narrow screen each table becomes cards, each cell
 named by its column, below the width where it fits beside the page's gutters, so nothing scrolls sideways (N-01): the
-product tables up to 40rem, the packs up to 34rem, the actions up to 50rem (their names do not wrap, so the table needs
-about 664-703px depending on the system font, more than its 40rem; `npm run demo:smoke` checks 375, 545, 720 and 801px,
-and a longer action name means measuring again, `page.test.ts`). The founder's equivalents
+product tables up to 40rem, the packs up to 34rem, the actions up to 50rem (their names do not wrap; the "Coming soon"
+badge sits under the name, BUG-0984, so the table needs its 40rem, 642px measured; up to 50rem the cards are no taller
+than the table would be; `npm run demo:smoke` checks 375, 545, 720 and 801px, and a longer action name means measuring
+again, `page.test.ts`). The founder's equivalents
 ("1,000 AI chats and 50 confirmation calls …") are shown in taka; other currencies get a plain count of AI chats. The
 page is HTML and CSS only (the policy allows no script): the currency is a radio group and a generated stylesheet
 (`assets/pricing-<hash>.css`) shows the chosen currency's prices using `:has()` (a browser without it sees taka); the

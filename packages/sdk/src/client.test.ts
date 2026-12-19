@@ -88,7 +88,7 @@ describe('createClient', () => {
     await expect(c.get('/v1/identity/me')).rejects.toBeInstanceOf(ProblemError)
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
     // bad credentials at login must not bounce the app to login again
-    await expect(identity.login(c, { email: 'a@b.co', password: 'nope' })).rejects.toMatchObject({ status: 401 })
+    await expect(identity.login(c, { email: 'a@b.example', password: 'nope' })).rejects.toMatchObject({ status: 401 })
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
   })
 
@@ -107,7 +107,7 @@ describe('createClient', () => {
     const m = mockFetch(json({ access_token: 'a' }), json({ access_token: 'b' }), new Response(null, { status: 204 }))
     const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
     // BUG-0436: the workspace's country (ISO 3166-1 alpha-2, picks the country pack) is part of the typed input
-    await identity.signup(c, { tenant_name: 'Shop', slug: 'shop', email: 'a@b.co', password: 'password123', name: 'A', country: 'AU' })
+    await identity.signup(c, { tenant_name: 'Shop', slug: 'shop', email: 'a@b.example', password: 'password123', name: 'A', country: 'AU' })
     const sw = await identity.switchTenant(c, '0190-tenant')
     await identity.logout(c)
     expect(m.calls.map((x) => x.url)).toEqual([

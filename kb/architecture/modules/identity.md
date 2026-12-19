@@ -41,7 +41,13 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
   the console lists them in the workspace switcher and in a shell notice, and choosing one calls switch-tenant, whose
   403 carries the pay link (`apps/console/src/shell/SuspendedWorkspace.tsx`). A session issued before the suspension
   stays valid but reaches nothing (the guard refuses its `/me` and switch-tenant too), so the console's billing banner
-  and switcher end it with "Sign in again" (`useSignInAgain`), and the new sign-in answers as above.
+  and switcher end it with "Sign in again" (`useSignInAgain`), and the new sign-in answers as above. An owner whose
+  workspaces are all suspended and who signs in without `tenant_slug` (the console never sends one) is told about the
+  oldest one billing can link a payment for, else the oldest; every such 403 also carries `suspended_workspaces` (the
+  same shape as the session's) so a sign-in by slug can reach each one (BUG-0987, 2026-12-18). Every refusal of a
+  non-active workspace by identity names it in `workspace`, a platform admin's support access included (no pay link:
+  only the owner pays); only the platform guard refuses without one, which the console reads as "this session's own
+  workspace was suspended" (BUG-0988, 2026-12-18).
 * **One-time passwords** (operator reset, invitation, tester workspace, `owletly admin create`) set
   `password_change_required`; until changed, the session reaches only `/me`, change-password and logout (403
   `password_change_required` elsewhere, ops included). 2026-12-07.

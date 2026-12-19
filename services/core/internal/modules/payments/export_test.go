@@ -3,8 +3,10 @@ package payments
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 )
@@ -28,4 +30,18 @@ func (m *Module) SetBeforeManualFinishForTest(f func(refundID uuid.UUID)) {
 func (m *Module) ApplyRemoteForTest(ctx context.Context, tenantID, attemptID uuid.UUID, remote payment.Attempt) error {
 	_, err := m.svc.applyRemote(ctx, tenantID, attemptID, remote)
 	return err
+}
+
+// StaleOverrideWriteForTest writes the workspace's provider override as an operator who read it at version (found
+// false: who saw none) would: a change (clear false) or a clear. It fails with the conflict when the override moved
+// on since (BUG-0481 optimistic lock).
+func (m *Module) StaleOverrideWriteForTest(ctx context.Context, tenantID uuid.UUID, found bool, version int, clear bool) error {
+	return m.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		prev := providerOverride{Version: version}
+		if clear {
+			return deleteOverride(ctx, tx, tenantID, prev)
+		}
+		return putOverride(ctx, tx, tenantID, prev, found, providerOverride{Providers: []string{}, Reason: "Stale write", SetBy: "ops-test",
+			SetAt: time.Now()})
+	})
 }

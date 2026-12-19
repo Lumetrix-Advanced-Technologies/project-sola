@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advanceChoices, disclosureLines, isSimulatorUrl, lastTryFailed, payStartUrl } from './advance'
+import { advanceChoices, disclosureLines, isSimulatorUrl, lastTryFailed, payStartUrl, providerName } from './advance'
 import { STATUS_COPY } from './statusCopy'
 import copyEn from './copy.en'
 import copyBn from './copy.bn'
@@ -106,5 +106,29 @@ describe('the card contingency on the advance page (SSLCommerz, the shop’s own
       expect(t.wallet.card).toBeTruthy()
     }
     expect(STATUS_COPY.en.advCard).toBe('Pay by card (Visa / Mastercard)')
+  })
+})
+
+// BUG-1053: shield lists every usable payments provider of the workspace, with no country filter, so a workspace outside
+// Bangladesh offers e.g. 'stripe'. The SDK types it (no casts here) and the button takes the server's label for it.
+describe('a payments provider outside Bangladesh on the advance page', () => {
+  const options = [{ name: 'stripe', label: 'card', label_bn: 'কার্ড', refund_mode: 'api' as const }]
+
+  it('offers it as one ordinary button, not the SSLCommerz card contingency', () => {
+    expect(advanceChoices({ providers: ['stripe'], provider: 'stripe', provider_options: options }, [])).toEqual([{ provider: 'stripe', primary: true }])
+    const resumed = advanceChoices({ providers: ['stripe'], provider: 'stripe', provider_options: options, next_action: { type: 'redirect', url: 'https://checkout.stripe.com/c/pay/x' } }, [])
+    expect(resumed).toEqual([{ provider: 'stripe', primary: true, resumeUrl: 'https://checkout.stripe.com/c/pay/x' }])
+  })
+
+  it('names it with the server’s label when the page has no words for it', () => {
+    for (const lang of ['en', 'bn'] as const) {
+      const t = STATUS_COPY[lang]
+      expect(providerName('bkash', t.wallet, options, lang)).toBe(lang === 'en' ? 'bKash' : 'বিকাশ')
+      expect(providerName('stripe', t.wallet, options, lang)).toBe(lang === 'en' ? 'card' : 'কার্ড')
+      expect(t.payWith(providerName('stripe', t.wallet, options, lang))).not.toMatch(/stripe/)
+    }
+    // no label from the server (an old server): the provider's own name, never an empty button
+    expect(providerName('stripe', STATUS_COPY.en.wallet, undefined, 'en')).toBe('stripe')
+    expect(providerName('constructor', STATUS_COPY.en.wallet, undefined, 'en')).toBe('constructor')
   })
 })

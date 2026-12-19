@@ -1,5 +1,5 @@
 import type { OrderStatus } from '@owletly/sdk'
-import type { PaymentMethod, ReturnState } from '@owletly/sdk/modules/sales'
+import type { DeliveryZone, PaymentMethod, ReturnState } from '@owletly/sdk/modules/sales'
 import { ORDER_STATUS, type Tone } from '@owletly/ui'
 
 /** The COD lifecycle as merchants think of it: stations grouped by where the parcel is. */
@@ -76,6 +76,21 @@ export function paymentLabel(m: string, provider?: string): string {
   const base = PAYMENT_LABEL[m as PaymentMethod] ?? m
   if (provider && m !== 'cod') return `${base} (${provider.charAt(0).toUpperCase()}${provider.slice(1)})`
   return base
+}
+
+/**
+ * How an order's delivery was priced: Bangladesh's courier zones, or outside Bangladesh the shop's own shipping (its
+ * flat rate, free over the threshold) or pickup (BUG-0490).
+ */
+export const DELIVERY_ZONE_LABEL: Record<DeliveryZone, string> = {
+  inside_dhaka: 'Inside Dhaka',
+  outside_dhaka: 'Outside Dhaka',
+  shipping: 'Shipping',
+  pickup: 'Pickup',
+}
+
+export function zoneLabel(z: string): string {
+  return DELIVERY_ZONE_LABEL[z as DeliveryZone] ?? z
 }
 
 export const RETURN_STATE: Record<ReturnState, { label: string; tone: Tone }> = {

@@ -174,6 +174,37 @@ describe('<BillingPanel>', () => {
   })
 })
 
+describe('<BillingPanel> with an unadopted card checkout (BUG-0991)', () => {
+  const active: TenantBilling = {
+    ...billing,
+    subscription: { ...billing.subscription, status: 'trialing', past_due_since: undefined, trial_end: '2026-12-24T18:00:00Z' },
+    in_good_standing: true,
+    invoices: [],
+  }
+
+  it('offers Sync from Stripe on the wallet rail when billing says a card checkout waits to be adopted', async () => {
+    const user = userEvent.setup()
+    const api = renderPanel({ ...active, subscription: { ...active.subscription, checkout_pending: true } })
+    expect(await screen.findByText('bKash')).toBeInTheDocument()
+    expect(screen.getByText('Opened, not adopted yet')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Sync from Stripe' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/a card checkout it opened has not been adopted/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Sync from Stripe' }))
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'POST')).toBe(true))
+    const post = api.calls.find((c) => c.method === 'POST')!
+    expect(post.path).toBe('/ops/v1/modules/billing/actions/billing.sync_from_stripe')
+    expect(post.body).toMatchObject({ tenant_id: TID })
+  })
+
+  it('keeps it hidden on the wallet rail without a pending checkout', async () => {
+    renderPanel(active)
+    expect(await screen.findByRole('button', { name: 'Extend trial' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Sync from Stripe' })).toBeNull()
+    expect(screen.queryByText('Opened, not adopted yet')).toBeNull()
+  })
+})
+
 describe('<BillingPanel> with the invoices billing serves (BUG-0453)', () => {
   const OLD = '01a23aaa-0000-7000-8000-000000000002'
   const row = (id: string, number: string, status: string, start: string, end: string, paid?: string) => ({

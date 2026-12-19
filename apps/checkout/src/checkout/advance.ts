@@ -1,5 +1,6 @@
 import type { AdvanceDisclosure, AdvanceProvider, AdvanceView, PayStart, WalletProvider } from '@owletly/sdk/modules/shield'
 import type { Lang } from '../lib/lang'
+import { appPathOf } from '../lib/route'
 
 /**
  * The advance-fee payment (shield, collected through owletly payments since 2026-12-02, ADR-0021 step 4): the shopper
@@ -56,6 +57,22 @@ export function advanceChoices(
   })
 }
 
+/**
+ * The name a pay button gives a provider: the page's own words (bKash), else the server's button label (BUG-1053: a
+ * workspace outside Bangladesh offers e.g. `stripe`, which the page has no words for: "Pay with card", not "Pay with
+ * stripe"), else the provider's name.
+ */
+export function providerName(
+  provider: string,
+  words: Readonly<Record<string, string>>,
+  options: AdvanceView['provider_options'],
+  lang: Lang,
+): string {
+  if (Object.hasOwn(words, provider) && words[provider]) return words[provider]
+  const o = options?.find((x) => x.name === provider)
+  return (lang === 'bn' ? o?.label_bn || o?.label : o?.label || o?.label_bn) || provider
+}
+
 /** Where to send the shopper after `payAdvance`: the payments `next_action`, else the legacy redirect URL. */
 export function payStartUrl(r: Pick<PayStart, 'next_action' | 'redirect_url'>): string | null {
   if (r.next_action?.type === 'redirect' && r.next_action.url) return r.next_action.url
@@ -90,4 +107,34 @@ export function disclosureLines(disclosures: readonly AdvanceDisclosure[] | unde
 /** A payment-attempt failure code, folded to "the last try failed" (the shopper may try again). */
 export function lastTryFailed(view: Pick<AdvanceView, 'failure_code' | 'attempt_status'> | undefined): boolean {
   return Boolean(view?.failure_code) || view?.attempt_status === 'failed' || view?.attempt_status === 'expired'
+}
+
+/**
+ * What a refused pay click means (BUG-1011). The shop recorded a payment since the link was sent, so shield replaced
+ * the advance with one for what is still due (409 `advance_amount_changed`):
+ * - `moved`: shield answered the new advance's link (`payment_url`). With checkout it superseded the link being paid
+ *   on, which no longer opens (a reload answers `link_revoked`): go to `path`, the new link marked `?payment=changed`,
+ *   which shows the new amount and says why.
+ * - `changed`: no link this page can open: say the new amount (`amount_minor`, when given) and reload shield's view.
+ *
+ * `closed` (409 `payment_closed`): nothing is left to pay in advance, or it was paid or closed meanwhile: reload the
+ * view, which shows why. `failed`: anything else, the provider's page could not be opened. A dead link (404) is the
+ * caller's to tell first (`isDeadLink`).
+ */
+export type PayRefusal =
+  | { kind: 'moved'; path: string }
+  | { kind: 'changed'; amountMinor: number | null; currency: string | null }
+  | { kind: 'closed' }
+  | { kind: 'failed' }
+
+export function payRefusalOf(problem: { code?: string; [member: string]: unknown } | undefined): PayRefusal {
+  if (problem?.code === 'payment_closed') return { kind: 'closed' }
+  if (problem?.code !== 'advance_amount_changed') return { kind: 'failed' }
+  const path = appPathOf(typeof problem.payment_url === 'string' ? problem.payment_url : null)
+  if (path) return { kind: 'moved', path: `${path}?payment=changed` }
+  return {
+    kind: 'changed',
+    amountMinor: typeof problem.amount_minor === 'number' ? problem.amount_minor : null,
+    currency: typeof problem.currency === 'string' && problem.currency ? problem.currency : null,
+  }
 }

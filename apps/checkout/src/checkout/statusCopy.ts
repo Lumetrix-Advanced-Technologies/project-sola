@@ -59,6 +59,8 @@ const en = {
     pending: 'We are checking your payment. This page updates by itself.',
     failed: 'The payment did not go through. You can try again.',
     unallocated: 'We received a payment that could not be matched to this order. The shop will contact you.',
+    /** Moved here from the old link: shield replaced the advance after a payment was recorded (BUG-1011). */
+    changed: 'The advance for this order changed, because a payment was recorded or the order changed. This is the new amount to pay.',
   } as Record<string, string>,
   advClosed: 'This payment request is closed. Message the shop if you have questions.',
   /** Advance fees through owletly payments (2026-12-02): the shopper chooses the wallet. */
@@ -66,6 +68,14 @@ const en = {
   advContinue: (w: string) => `Continue paying with ${w}`,
   advStarted: (w: string) => `You started paying with ${w}. Continue there, or choose another way to pay.`,
   advLastFailed: 'The last try did not go through. No money was taken. Try again, or choose another way to pay.',
+  /**
+   * A payment was recorded (or the order changed) since the link was sent and shield replaced the advance, but gave no
+   * link this page can open: the new amount when the server said it (BUG-1011).
+   */
+  advAmountChanged: (amount: string | null) =>
+    amount
+      ? `The advance for this order is now ${amount}, because a payment was recorded or the order changed. Check the amount and pay again.`
+      : 'The advance for this order changed, because a payment was recorded or the order changed. Check the new amount and pay again.',
   /**
    * The Bangladesh card contingency (D-585 / D-586, from 2026-12-03): the shop's own SSLCommerz store takes Visa and
    * Mastercard. The note says who is paid (the shop, directly); the server sends its own, this is the fallback.
@@ -189,12 +199,17 @@ const bn: StatusCopy = {
     pending: 'আপনার পেমেন্ট যাচাই হচ্ছে। এই পেজ নিজে থেকেই আপডেট হবে।',
     failed: 'পেমেন্ট সম্পন্ন হয়নি। আবার চেষ্টা করতে পারেন।',
     unallocated: 'একটি পেমেন্ট পেয়েছি, কিন্তু এই অর্ডারের সাথে মেলানো যায়নি। দোকান আপনার সাথে যোগাযোগ করবে।',
+    changed: 'এই অর্ডারের অগ্রিমের পরিমাণ বদলেছে, কারণ একটি পেমেন্ট রেকর্ড হয়েছে বা অর্ডারটি বদলেছে। এটিই এখন পরিশোধের নতুন পরিমাণ।',
   },
   advClosed: 'এই পেমেন্টের অনুরোধ বন্ধ হয়ে গেছে। কিছু জানার থাকলে দোকানকে মেসেজ করুন।',
   advChoose: 'কীভাবে পেমেন্ট করবেন বেছে নিন',
   advContinue: (w) => `${w}-এ পেমেন্ট চালিয়ে যান`,
   advStarted: (w) => `আপনি ${w}-এ পেমেন্ট শুরু করেছিলেন। সেখানে চালিয়ে যান, অথবা অন্যভাবে পেমেন্ট করুন।`,
   advLastFailed: 'আগের চেষ্টাটি সম্পন্ন হয়নি। কোনো টাকা কাটা হয়নি। আবার চেষ্টা করুন, অথবা অন্যভাবে পেমেন্ট করুন।',
+  advAmountChanged: (amount) =>
+    amount
+      ? `এই অর্ডারের অগ্রিম এখন ${amount}, কারণ একটি পেমেন্ট রেকর্ড হয়েছে বা অর্ডারটি বদলেছে। পরিমাণ দেখে আবার পেমেন্ট করুন।`
+      : 'এই অর্ডারের অগ্রিমের পরিমাণ বদলেছে, কারণ একটি পেমেন্ট রেকর্ড হয়েছে বা অর্ডারটি বদলেছে। নতুন পরিমাণ দেখে আবার পেমেন্ট করুন।',
   advCard: 'কার্ডে পেমেন্ট (ভিসা / মাস্টারকার্ড)',
   advCardContinue: 'কার্ডে পেমেন্ট চালিয়ে যান',
   advCardStarted: 'আপনি কার্ডে পেমেন্ট শুরু করেছিলেন। সেখানে চালিয়ে যান, অথবা অন্যভাবে পেমেন্ট করুন।',

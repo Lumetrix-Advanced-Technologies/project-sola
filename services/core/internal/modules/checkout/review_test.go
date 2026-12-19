@@ -290,6 +290,11 @@ func TestReviewRLSOnEveryCheckoutTable(t *testing.T) {
 	testkit.Status(t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
 	_, tok2 := h.issue(t, h.cart(cl(h.saree, 1)))
 	testkit.Status(t, h.pub(t, "POST", "/links/"+tok2+"/submit", onlineSubmit("bkash")), 201) // checkout.online_payments
+	// the shop's site (BUG-0600): checkout.shop_details, checkout.shop_policies, and a consent (checkout.consents)
+	testkit.Status(t, h.api(t, "owner", "PUT", "/shop/details", map[string]any{"legal_name": "Dhaka Threads Ltd"}), 200)
+	h.publishPolicy(t, "terms", policyText("terms"))
+	_, tok3 := h.issue(t, h.cart(cl(h.shawl, 1)))
+	testkit.Status(t, h.pub(t, "POST", "/links/"+tok3+"/submit", with(onlineSubmit("bkash"), h.agreeing(t, tok3))), 201)
 	ctx := context.Background()
 
 	var tables []string

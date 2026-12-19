@@ -45,6 +45,17 @@ type Config struct {
 	AccountantPassword string // OWLETLY_E2E_ACCOUNTANT_PASSWORD (default Password)
 	OpsPassword        string // OWLETLY_E2E_OPS_PASSWORD (default Password)
 	OpsTOTPSecret      string // OWLETLY_E2E_OPS_TOTP_SECRET: the operator's two-step secret (base32), when the stack asks for it
+	// Notes receives the harness's own "e2e: …" lines (settleJobs); nil is os.Stderr. Not from the environment: the
+	// harness's unit tests capture them, so a stub's wait never shows up in a live run's output (BUG-1042).
+	Notes io.Writer
+}
+
+// notes is where the harness writes its "e2e: …" lines.
+func (c Config) notes() io.Writer {
+	if c.Notes == nil {
+		return os.Stderr
+	}
+	return c.Notes
 }
 
 func getenv(def string, keys ...string) string {
@@ -326,11 +337,12 @@ func (e *Env) checkStack(cfg Config) error {
 // ---------------------------------------------------------------------------------------------------------
 
 const (
-	// settleLag is how long a due job may have waited in owletly-core's queue (GET /ops/v1/jobs/stats,
-	// oldest_due_seconds) for the queue to count as caught up.
+	// settleLag is how long a due job may have waited in owletly-core's queue (GET /ops/v1/jobs/stats, dueLag) for
+	// the queue to count as caught up.
 	settleLag = 5.0
-	// settleStall is how long the oldest due job may stay unclaimed, while rows of kinds no worker runs are due,
-	// before the wait stops counting it: such rows (a kind renamed or removed since they were queued) stay due for ever.
+	// settleStall, for a binary without oldest_due_registered_seconds only: how long the queue may stand still while
+	// rows of kinds no worker runs are due before the wait stops. Such rows (a kind renamed or removed since they were
+	// queued) are never claimed, stay due for ever and may be the oldest due job, which then holds the lag up.
 	settleStall = 15 * time.Second
 )
 
@@ -341,7 +353,7 @@ const (
 func (e *Env) settleJobs() {
 	_, note := waitSettled(e.jobStats, time.Now, time.Sleep, e.Cfg.Settle, settleLag)
 	if note != "" {
-		fmt.Fprintf(os.Stderr, "e2e: %s\n", note)
+		fmt.Fprintf(e.Cfg.notes(), "e2e: %s\n", note)
 	}
 }
 
@@ -351,8 +363,21 @@ func (e *Env) jobStats() (J, int, error) {
 	return r.J, r.Status, r.Err
 }
 
-// settled reports whether the job queue has caught up: no job has been due for more than maxLag seconds.
-func settled(stats J, maxLag float64) bool { return stats.Get("oldest_due_seconds").Float() <= maxLag }
+// dueLag is how long the oldest due job has waited, in seconds. registeredOnly: it counts only the kinds the stack's
+// workers run (oldest_due_registered_seconds, from 2026-12-18, BUG-1041), so a row no worker will ever claim cannot hold
+// it up. A binary from before that serves only oldest_due_seconds, which counts every kind.
+func dueLag(stats J) (lag float64, registeredOnly bool) {
+	if r := stats.Get("oldest_due_registered_seconds"); r.Exists() && len(stats.Get("registered_kinds").Arr()) > 0 {
+		return r.Float(), true
+	}
+	return stats.Get("oldest_due_seconds").Float(), false
+}
+
+// settled reports whether the job queue has caught up: no job has been due for more than maxLag seconds (dueLag).
+func settled(stats J, maxLag float64) bool {
+	lag, _ := dueLag(stats)
+	return lag <= maxLag
+}
 
 // orphanKinds lists the kinds with pending or failed rows that no worker of the stack runs, as "kind (rows)".
 func orphanKinds(stats J) []string {
@@ -373,14 +398,17 @@ func orphanKinds(stats J) []string {
 }
 
 // waitSettled polls the queue's stats (fetch, once a second) until the queue has caught up. It gives up when the
-// stats cannot be read (an operator without ops.job.read, a binary without the route), when bound has passed, or
-// when the oldest due job has not moved for settleStall while rows of kinds no worker runs are due (they would hold
-// the lag up for ever). It returns whether the queue caught up and a line for the log ("" when it was caught up at
-// the first look).
+// stats cannot be read (an operator without ops.job.read, a binary without the route) or when bound has passed, and
+// then names any rows of kinds no worker runs. Those rows never hold the wait up (dueLag leaves them out), except on a
+// binary from before 2026-12-18: there, with such rows due, it also gives up once the queue has stood still for
+// settleStall (the oldest due job's time has not moved by more than a second and the pending count has not fallen; a
+// batch of rows sharing one run_at drains with the first standing still and the second falling). It returns whether
+// the queue caught up and a line for the log ("" when it was caught up at the first look).
 func waitSettled(fetch func() (J, int, error), now func() time.Time, sleep func(time.Duration), bound time.Duration,
 	maxLag float64) (bool, string) {
 	start := now()
-	var dueAt, movedAt time.Time // the oldest due job's run_at (on this clock) and when that last moved
+	var dueAt, movedAt time.Time // the oldest due job's run_at (on this clock) and when the queue last moved
+	pending := int64(-1)         // the pending count at the last poll
 	for polls := 1; ; polls++ {
 		stats, status, err := fetch()
 		if err != nil {
@@ -396,18 +424,30 @@ func waitSettled(fetch func() (J, int, error), now func() time.Time, sleep func(
 			}
 			return true, fmt.Sprintf("waited %s for owletly-core's job backlog to drain", t.Sub(start).Round(time.Second))
 		}
-		lag := stats.Get("oldest_due_seconds").Float()
-		if due := t.Add(-time.Duration(lag * float64(time.Second))); dueAt.IsZero() || due.Sub(dueAt) > time.Second {
-			dueAt, movedAt = due, t
-		}
-		left := fmt.Sprintf("the oldest due job waiting %.0f s, %d jobs pending in all", lag, stats.Get("by_status.pending").Int())
-		if orphans := orphanKinds(stats); len(orphans) > 0 && t.Sub(movedAt) >= settleStall {
-			return false, fmt.Sprintf("not waiting for the job backlog any longer (%s): the oldest due job has not moved for %s and "+
-				"no worker runs %s (cancel those rows: ops → Jobs)", left, t.Sub(movedAt).Round(time.Second), strings.Join(orphans, ", "))
+		lag, registeredOnly := dueLag(stats)
+		n := stats.Get("by_status.pending").Int()
+		left := fmt.Sprintf("the oldest due job waiting %.0f s, %d jobs pending in all", lag, n)
+		orphans := orphanKinds(stats)
+		if !registeredOnly {
+			if due := t.Add(-time.Duration(lag * float64(time.Second))); dueAt.IsZero() || due.Sub(dueAt) > time.Second {
+				dueAt, movedAt = due, t
+			}
+			if n < pending {
+				movedAt = t
+			}
+			pending = n
+			if len(orphans) > 0 && t.Sub(movedAt) >= settleStall {
+				return false, fmt.Sprintf("not waiting for the job backlog any longer (%s): the queue has not moved for %s and "+
+					"no worker runs %s (cancel those rows: ops → Jobs)", left, t.Sub(movedAt).Round(time.Second), strings.Join(orphans, ", "))
+			}
 		}
 		if t.Sub(start) >= bound {
-			return false, fmt.Sprintf("owletly-core's job backlog did not drain within %s (%s): asynchronous waits may time out "+
+			note := fmt.Sprintf("owletly-core's job backlog did not drain within %s (%s): asynchronous waits may time out "+
 				"(OWLETLY_E2E_SETTLE_SECONDS)", bound, left)
+			if len(orphans) > 0 {
+				note += fmt.Sprintf("; no worker runs %s (cancel those rows: ops → Jobs)", strings.Join(orphans, ", "))
+			}
+			return false, note
 		}
 		sleep(time.Second)
 	}

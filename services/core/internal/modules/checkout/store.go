@@ -306,7 +306,8 @@ func (store) nextExpiry(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	return *t, nil
 }
 
-// purgeDead deletes links that died (expired or revoked) before cutoff and never produced a submission. An expired
+// purgeDead deletes links that died (expired or revoked) before cutoff and never produced a submission nor a consent
+// (an advance-fee page's shopper agreed to the shop's policies and then did not pay: kept as that record). An expired
 // link is deleted only once the sweep stamped (and announced) its expiry: a link nobody heard expire must not vanish,
 // however many expiries were due at once. With dryRun it only counts, and counts what a real manual purge deletes:
 // that one stamps and announces every due expiry first (service.Purge).
@@ -315,6 +316,7 @@ func (store) purgeDead(ctx context.Context, tx pgx.Tx, cutoff time.Time, dryRun 
 		WHERE l.submitted_at IS NULL AND l.uses = 0
 		  AND ((l.revoked_at IS NOT NULL AND l.revoked_at < $1) OR (l.revoked_at IS NULL AND ($2 OR l.expired_at IS NOT NULL) AND l.expires_at < $1))
 		  AND NOT EXISTS (SELECT 1 FROM checkout.submissions s WHERE s.link_id = l.id)
+		  AND NOT EXISTS (SELECT 1 FROM checkout.consents k WHERE k.link_id = l.id)
 		  AND NOT EXISTS (SELECT 1 FROM checkout.links c WHERE c.parent_link_id = l.id)`
 	if dryRun {
 		var n int64
@@ -434,7 +436,9 @@ func sandboxCond(arg string) string {
 	return `(` + arg + `::boolean OR NOT coalesce((source->>'sandbox')::boolean, false))`
 }
 
-func (store) funnelBy(ctx context.Context, tx pgx.Tx, groupExpr string, from, to, now time.Time, purposes []string, includeSandbox bool) ([]funnelRow, error) {
+// funnelBy groups the links created in [from, to) by groupExpr (a column or an expression of this package, never
+// input); extra are bound as $6, $7, ... for groupExpr (the day grouping's time zone).
+func (store) funnelBy(ctx context.Context, tx pgx.Tx, groupExpr string, from, to, now time.Time, purposes []string, includeSandbox bool, extra ...any) ([]funnelRow, error) {
 	rows, err := tx.Query(ctx, `SELECT `+groupExpr+` AS k,
 		count(*),
 		count(*) FILTER (WHERE opened_at IS NOT NULL),
@@ -443,7 +447,7 @@ func (store) funnelBy(ctx context.Context, tx pgx.Tx, groupExpr string, from, to
 		count(*) FILTER (WHERE revoked_at IS NOT NULL)
 		FROM checkout.links
 		WHERE created_at >= $1 AND created_at < $2 AND (cardinality($4::text[]) = 0 OR purpose = ANY($4)) AND `+sandboxCond("$5")+`
-		GROUP BY k ORDER BY k`, from, to, now, nonNilStrings(purposes), includeSandbox)
+		GROUP BY k ORDER BY k`, append([]any{from, to, now, nonNilStrings(purposes), includeSandbox}, extra...)...)
 	if err != nil {
 		return nil, err
 	}

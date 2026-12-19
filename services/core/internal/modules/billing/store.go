@@ -370,6 +370,14 @@ func (store) dismissNotification(ctx context.Context, tx pgx.Tx, tenantID, id uu
 	return nil
 }
 
+// dismissKind dismisses the tenant's open notifications of kind (BUG-0989: an outdated trial_ending notice leaves
+// with the transition that made it wrong).
+func (store) dismissKind(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, kind string, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE billing.notifications SET dismissed_at=$3
+		WHERE tenant_id=$1 AND kind=$2 AND dismissed_at IS NULL`, tenantID, kind, now)
+	return err
+}
+
 // --- webhook dedupe ----------------------------------------------------------------------------------------------
 
 // webhookSeen reports whether a provider event was already processed.

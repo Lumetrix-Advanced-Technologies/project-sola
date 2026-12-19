@@ -55,11 +55,13 @@ const (
 const pausedDelay = 5 * time.Minute
 
 type service struct {
-	d       *module.Deps
-	st      store
-	tr      *transports
-	pepper  []byte
-	linkKey []byte
+	d      *module.Deps
+	st     store
+	tr     *transports
+	pepper []byte
+	// linkKeys sign unsubscribe links: the current OWLETLY_LINK_SECRET's first (signs), then each
+	// OWLETLY_LINK_SECRET_PREVIOUS's (verify only), so a link mailed before a rotation keeps working (BUG-1001)
+	linkKeys [][]byte
 
 	sent     *prometheus.CounterVec
 	feedback *prometheus.CounterVec
@@ -68,9 +70,16 @@ type service struct {
 }
 
 func newService(d *module.Deps, tr *transports) *service {
-	k := hmac.New(sha256.New, []byte(d.Config.LinkSecret))
-	k.Write([]byte("owletly:notify:unsubscribe"))
-	return &service{d: d, tr: tr, pepper: []byte(d.Config.PIIPepper), linkKey: k.Sum(nil),
+	var keys [][]byte
+	for i, secret := range d.Config.LinkSecrets() {
+		if i > 0 && (secret == "" || secret == d.Config.LinkSecret) {
+			continue
+		}
+		k := hmac.New(sha256.New, []byte(secret))
+		k.Write([]byte("owletly:notify:unsubscribe"))
+		keys = append(keys, k.Sum(nil))
+	}
+	return &service{d: d, tr: tr, pepper: []byte(d.Config.PIIPepper), linkKeys: keys,
 		sent:     d.Metrics.Counter(ModuleID, "messages_total", "Messages by channel and outcome", "channel", "status"),
 		feedback: d.Metrics.Counter(ModuleID, "feedback_total", "Feedback reports by severity", "severity"),
 		bounces:  d.Metrics.Counter(ModuleID, "bounces_total", "Bounce and complaint reports by kind", "kind"),
@@ -772,7 +781,7 @@ func (s *service) notifyMembers(ctx context.Context, tenantID uuid.UUID, only *u
 func (s *service) unsubscribeURL(tenantID, userID uuid.UUID, category, channel string) string {
 	exp := s.now().Add(180 * 24 * time.Hour).Unix()
 	payload := strings.Join([]string{"v1", tenantID.String(), userID.String(), category, channel, strconv.FormatInt(exp, 10)}, ".")
-	m := hmac.New(sha256.New, s.linkKey)
+	m := hmac.New(sha256.New, s.linkKeys[0])
 	m.Write([]byte(payload))
 	tok := base64.RawURLEncoding.EncodeToString([]byte(payload)) + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:20])
 	return strings.TrimRight(s.d.Config.APIBaseURL(), "/") + "/public/v1/notify/unsubscribe?t=" + tok
@@ -794,9 +803,16 @@ func (s *service) parseUnsubscribe(tok string) (unsubscribe, error) {
 	if err1 != nil || err2 != nil {
 		return unsubscribe{}, bad
 	}
-	m := hmac.New(sha256.New, s.linkKey)
-	m.Write(payload)
-	if !hmac.Equal(m.Sum(nil)[:20], got) {
+	signed := false
+	for _, k := range s.linkKeys { // the current secret first, then the previous ones
+		m := hmac.New(sha256.New, k)
+		m.Write(payload)
+		if hmac.Equal(m.Sum(nil)[:20], got) {
+			signed = true
+			break
+		}
+	}
+	if !signed {
 		return unsubscribe{}, bad
 	}
 	f := strings.Split(string(payload), ".")

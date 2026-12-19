@@ -13,7 +13,7 @@ tags: [shield, fraud, scoring, ml]
 ## Context and Problem Statement
 
 Cash-on-delivery refusals are the single largest controllable loss for Bangladeshi social-commerce
-merchants: every refused parcel costs a two-way courier fee and ties up stock. owletly shield gates each
+merchants: every refused parcel costs a two-way courier fee and ties up stock. Owletly shield gates each
 COD order into *auto-approve*, *voice confirmation* or *advance delivery fee*. PRD v1 defines
 
 `S = w1·(1 − D_success/(D_total + ε))·100 + w2·min(100, R_count·25) + w3·B_flag`,

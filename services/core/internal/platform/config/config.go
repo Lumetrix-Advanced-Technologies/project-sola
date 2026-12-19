@@ -79,8 +79,10 @@ type Config struct {
 	Version      string // set at build time (-ldflags), not from env
 	// LinkSecretPrevious is OWLETLY_LINK_SECRET_PREVIOUS (comma separated): earlier link secrets, verify only, so a
 	// rotation of OWLETLY_LINK_SECRET keeps the links signed before it working until they expire (BUG-0479). New links
-	// are always signed with LinkSecret. Honoured by payments (return links, the Stripe link state) and billing (invoice
-	// pay and return links); other links still die at a rotation (kb/runbooks/payments.md §6). "" = none.
+	// are always signed with LinkSecret. Honoured by payments (return links, the Stripe link state), billing (invoice
+	// pay and return links) and, since BUG-1001, checkout, shield advance, notify unsubscribe and play / try links; only
+	// the simulators' session tokens and closer's simulated Meta secret die at a rotation (kb/runbooks/payments.md §6).
+	// "" = none.
 	LinkSecretPrevious []string
 	// PublicAPIURL is OWLETLY_PUBLIC_API_URL: the public origin of owletly-core's own API (e.g. https://api.owletly.com),
 	// announced to external clients such as AI assistants (the MCP endpoint <PublicAPIURL>/mcp). "" = derived:

@@ -357,11 +357,12 @@ func (m *Module) analytics(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	from, to, err := ResolveRange(r.URL.Query().Get("from"), r.URL.Query().Get("to"), m.deps.Clock.Now())
+	loc := m.svc.dayZone(r.Context(), tid)
+	from, to, err := ResolveRange(r.URL.Query().Get("from"), r.URL.Query().Get("to"), m.deps.Clock.Now(), loc)
 	if err != nil {
 		return err
 	}
-	q := AnalyticsQuery{From: from, To: to}
+	q := AnalyticsQuery{From: from, To: to, Loc: loc}
 	if q.ProductID, err = httpx.QueryUUID(r, "product_id"); err != nil {
 		return err
 	}

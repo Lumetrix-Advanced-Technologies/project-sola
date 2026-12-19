@@ -40,22 +40,37 @@ var (
 	errTokenExpired = errors.New("play: link token expired")
 )
 
+// signer signs with OWLETLY_LINK_SECRET and verifies with it, then with each OWLETLY_LINK_SECRET_PREVIOUS
+// (BUG-1001): a link issued before a rotation keeps working while the old secret is listed.
 type signer struct {
+	keys []linkKeys // the current secret first, then the previous ones (verify only)
+}
+
+type linkKeys struct {
 	macKey  []byte
 	maskKey []byte
 }
 
-func newSigner(secret string) *signer {
-	derive := func(label string) []byte {
-		m := hmac.New(sha256.New, []byte(secret))
-		m.Write([]byte(label))
-		return m.Sum(nil)
+func newSigner(secret string, previous ...string) *signer {
+	keysOf := func(secret string) linkKeys {
+		derive := func(label string) []byte {
+			m := hmac.New(sha256.New, []byte(secret))
+			m.Write([]byte(label))
+			return m.Sum(nil)
+		}
+		return linkKeys{macKey: derive("owletly/play/link/mac/v1"), maskKey: derive("owletly/play/link/tenant-mask/v1")}
 	}
-	return &signer{macKey: derive("owletly/play/link/mac/v1"), maskKey: derive("owletly/play/link/tenant-mask/v1")}
+	s := &signer{keys: []linkKeys{keysOf(secret)}}
+	for _, p := range previous {
+		if p != "" && p != secret {
+			s.keys = append(s.keys, keysOf(p))
+		}
+	}
+	return s
 }
 
-func (s *signer) mask(linkID uuid.UUID) [16]byte {
-	m := hmac.New(sha256.New, s.maskKey)
+func (k linkKeys) mask(linkID uuid.UUID) [16]byte {
+	m := hmac.New(sha256.New, k.maskKey)
 	m.Write([]byte{tokenVersion})
 	m.Write(linkID[:])
 	var out [16]byte
@@ -63,24 +78,40 @@ func (s *signer) mask(linkID uuid.UUID) [16]byte {
 	return out
 }
 
-func (s *signer) mac(body []byte) []byte {
-	m := hmac.New(sha256.New, s.macKey)
+func (k linkKeys) mac(body []byte) []byte {
+	m := hmac.New(sha256.New, k.macKey)
 	m.Write(body)
 	return m.Sum(nil)[:tokenMACLen]
 }
 
-// Token builds the token of a link. expiresAt must already be truncated to whole seconds.
-func (s *signer) Token(linkID, tenantID uuid.UUID, expiresAt time.Time) string {
+func (k linkKeys) token(linkID, tenantID uuid.UUID, expiresAt time.Time) string {
 	raw := make([]byte, tokenRawLen)
 	raw[0] = tokenVersion
 	copy(raw[1:17], linkID[:])
-	mk := s.mask(linkID)
+	mk := k.mask(linkID)
 	for i := 0; i < 16; i++ {
 		raw[17+i] = tenantID[i] ^ mk[i]
 	}
 	binary.BigEndian.PutUint32(raw[33:37], uint32(expiresAt.Unix()))
-	copy(raw[37:], s.mac(raw[:37]))
+	copy(raw[37:], k.mac(raw[:37]))
 	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// Token builds the token of a link with the current secret. expiresAt must already be truncated to whole seconds.
+func (s *signer) Token(linkID, tenantID uuid.UUID, expiresAt time.Time) string {
+	return s.keys[0].token(linkID, tenantID, expiresAt)
+}
+
+// Derives reports whether token is the token of the link (linkID, tenantID, expiresAt) under one of the secrets:
+// the link shown again after a rotation, re-derived with the new secret, is not the token fingerprinted at issue.
+func (s *signer) Derives(token string, linkID, tenantID uuid.UUID, expiresAt time.Time) bool {
+	ok := false
+	for _, k := range s.keys {
+		if subtle.ConstantTimeCompare([]byte(token), []byte(k.token(linkID, tenantID, expiresAt))) == 1 {
+			ok = true
+		}
+	}
+	return ok
 }
 
 type parsedToken struct {
@@ -99,12 +130,19 @@ func (s *signer) Verify(token string, now time.Time) (parsedToken, error) {
 	if err != nil || len(raw) != tokenRawLen || raw[0] != tokenVersion {
 		return parsedToken{}, errBadToken
 	}
-	if !hmac.Equal(raw[37:], s.mac(raw[:37])) {
+	var key *linkKeys
+	for i := range s.keys { // the current secret first, then the previous ones
+		if hmac.Equal(raw[37:], s.keys[i].mac(raw[:37])) {
+			key = &s.keys[i]
+			break
+		}
+	}
+	if key == nil {
 		return parsedToken{}, errBadToken
 	}
 	var p parsedToken
 	copy(p.LinkID[:], raw[1:17])
-	mk := s.mask(p.LinkID)
+	mk := key.mask(p.LinkID) // the tenant is masked with the secret that signed the token
 	for i := 0; i < 16; i++ {
 		p.TenantID[i] = raw[17+i] ^ mk[i]
 	}

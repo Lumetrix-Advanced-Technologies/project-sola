@@ -69,7 +69,8 @@ func (b *revenueBilling) TaxSummary(_ context.Context, q contracts.TaxSummaryQue
 	b.mu.Unlock()
 	return contracts.TaxSummary{From: q.From, To: q.To, Rows: []contracts.TaxSummaryRow{{Holder: "patihash", HolderEntity: "patiHash · Owletly team",
 		Country: "BD", Regime: "BD_VAT", TaxName: "VAT", Code: "VAT15", RateBps: 1500, Currency: "BDT", Period: "2026-11", Invoices: 1,
-		TaxableMinor: 433_913, TaxMinor: 65_087, TaxPaidMinor: 65_087, VATWithheldMinor: 65_087, NetTaxMinor: 65_087}}}, nil
+		TaxableMinor: 433_913, TaxMinor: 65_087, TaxPaidMinor: 65_087, VATWithheldMinor: 65_087, Voids: 1, VoidedTaxableMinor: 129_565,
+		VoidedTaxMinor: 19_435, NetTaxMinor: 65_087 - 19_435}}}, nil
 }
 
 func TestOpsBillingRevenueAndTaxSummary(t *testing.T) {
@@ -176,6 +177,15 @@ func TestOpsBillingRevenueAndTaxSummary(t *testing.T) {
 	rows, err = csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
 	if err != nil || len(rows) != 2 || rows[0][0] != "holder" || rows[1][5] != "VAT15" || rows[1][11] != "650.87" {
 		t.Fatalf("tax csv %v %v", rows, err)
+	}
+	// BUG-0990: voids of invoices counted in an earlier month are a decreasing adjustment, in their own columns
+	tcol := map[string]int{}
+	for i, name := range rows[0] {
+		tcol[name] = i
+	}
+	if r := rows[1]; r[tcol["voids"]] != "1" || r[tcol["voided_taxable"]] != "1295.65" || r[tcol["voided_tax"]] != "194.35" ||
+		r[tcol["net_tax"]] != "456.52" || len(r) != len(rows[0]) {
+		t.Fatalf("tax csv void columns %v %v", rows[0], r)
 	}
 
 	// read-only operators may read the reports (a .read permission)

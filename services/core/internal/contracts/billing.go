@@ -57,6 +57,11 @@ type SubscriptionSummary struct {
 	// LegalIssuer is the legal entity that issues the tax invoice for this rail (from billing's settings; entity
 	// names appear only here and on invoices / settlement accounts, ADR-0021 context).
 	LegalIssuer string `json:"legal_issuer"`
+	// CheckoutPending: a card subscription checkout billing opened is remembered and no card subscription was adopted
+	// from it yet (a Bangladeshi workspace still on its wallet rail with a card contingency checkout, or a card-rail
+	// workspace without a card subscription). If it was paid and every webhook was lost, billing.sync_from_stripe
+	// adopts it (BUG-0572); the ops tenant panel offers that action on this signal as well as on the card rail (BUG-0991).
+	CheckoutPending bool `json:"checkout_pending,omitempty"`
 }
 
 // Entitlements are what the tenant's plan allows.
@@ -226,8 +231,10 @@ type RevenueQuery struct {
 	To   time.Time `json:"to"`
 	// FromDate / ToDate ("YYYY-MM-DD", ToDate exclusive), when given, replace From / To with calendar days: those days
 	// in EACH holder's time zone (the issuer's: Asia/Dhaka for patiHash, Australia for Lumetrix), the zone its month
-	// rows are counted in, so every row's month falls inside the period and a month report covers each holder's own
-	// month (BUG-0548, added 2026-12-12). From / To are then normalised to those dates at 00:00 UTC (labels only).
+	// rows are counted in, so every invoiced, collected, refunded or voided figure falls in a month inside the period and
+	// a month report covers each holder's own month (BUG-0548, added 2026-12-12). An outstanding balance stays under its
+	// invoice's month of issue, which can be earlier than the period (BUG-0992). From / To are then normalised to those
+	// dates at 00:00 UTC (labels only).
 	// Without them, the period is the instants [From, To) for every holder.
 	FromDate string `json:"from_date,omitempty"`
 	ToDate   string `json:"to_date,omitempty"`
@@ -468,7 +475,7 @@ type TaxSummaryRow struct {
 	RateBps      int    `json:"rate_bps"`
 	Currency     string `json:"currency"`
 	Period       string `json:"period"` // YYYY-MM
-	// Invoice basis (tax invoices issued in the period).
+	// Invoice basis (tax invoices issued in the period; one voided later still counts here: BUG-0990).
 	Invoices     int   `json:"invoices"`
 	TaxableMinor int64 `json:"taxable_minor"` // value excluding tax
 	TaxMinor     int64 `json:"tax_minor"`     // output tax
@@ -480,7 +487,13 @@ type TaxSummaryRow struct {
 	// Credit notes recorded in the period (decreasing adjustments).
 	CreditNotes        int   `json:"credit_notes"`
 	CreditNoteTaxMinor int64 `json:"credit_note_tax_minor"`
-	// NetTaxMinor = TaxMinor − CreditNoteTaxMinor (invoice basis).
+	// Voids in the period of invoices counted in an earlier one (issued in an earlier month, or before the period
+	// starts): decreasing adjustments, like the revenue report's voided figures (P2-08, D-1442; BUG-0990, 2026-12-18).
+	// An invoice voided in its own month inside the period counts in neither.
+	Voids              int   `json:"voids"`
+	VoidedTaxableMinor int64 `json:"voided_taxable_minor"`
+	VoidedTaxMinor     int64 `json:"voided_tax_minor"`
+	// NetTaxMinor = TaxMinor − CreditNoteTaxMinor − VoidedTaxMinor (invoice basis).
 	NetTaxMinor       int64 `json:"net_tax_minor"`
 	VerifiedByAdviser bool  `json:"verified_by_adviser"`
 }

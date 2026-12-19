@@ -2,6 +2,7 @@ package billing
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -245,6 +246,10 @@ func TestTokensUntouchedPackRefundWithinThreeBusinessDays(t *testing.T) {
 	rec = h.do("POST", "/v1/billing/tokens/buckets/"+late.ID.String()+"/refund", h.token(tid), nil)
 	if rec.Code != 422 || testkit.ProblemCode(rec) != "refund_window_passed" {
 		t.Fatalf("late: %d %s", rec.Code, rec.Body.String())
+	}
+	// BUG-0983: the refusal words the window with the singular/plural helper and carries the day count
+	if body := rec.Body.String(); !strings.Contains(body, "refundable within 3 business days of its purchase") || !strings.Contains(body, `"business_days":3`) {
+		t.Fatalf("late refusal: %s", body)
 	}
 	// an operator acts on the owner's written request through the same rule
 	if _, err := h.runAs("op-ana", ActionRefundPack, &tid, map[string]any{"bucket_id": late.ID, "reason": "owner's email"}); err == nil {

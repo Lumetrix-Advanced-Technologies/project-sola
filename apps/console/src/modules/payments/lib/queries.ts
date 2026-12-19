@@ -14,6 +14,11 @@ export function availableProviders(list: readonly PaymentProvider[] | undefined)
   return (list ?? []).filter((p) => p.available)
 }
 
+/** Providers the country pack offers that Owletly's operations team has paused for this shop (an operator override, BUG-0481). */
+export function withheldProviders(list: readonly PaymentProvider[] | undefined): PaymentProvider[] {
+  return (list ?? []).filter((p) => !p.available && (p.reason as string | undefined) === 'operator_override')
+}
+
 export function usePaymentSettings(enabled = true) {
   return useOwletlyQuery(paymentsKeys.settings(), (c, { signal }) => payments.getSettings(c, { signal }), { staleTime: 60_000, enabled })
 }

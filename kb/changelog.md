@@ -35,6 +35,50 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.7.2 Round two: the found defects, the backlog and onboarding — 2026-12-20
+
+The founder asked (2026-12-18) to fix every remaining bug "including backlogged" and to add onboarding guides to the
+knowledge base. Round two covered the 77 defects found during round one and the 5 backlogged items that had waited on
+founders' decisions; for those, engineering built the safest default consistent with the standing decisions and
+recorded each as a decision row marked *founders' backlog default, to review*.
+
+### Fixed
+
+* (bugs) **72 fixed with regression tests**, each confirmed by an independent reviewer (BUG-1003's reviewer confirmed
+  the reported symptom and found a neighbouring dead end, logged as BUG-1155). Highlights: the card-number scanner's
+  cubic cost on one unauthenticated request (BUG-1038); pay-first checkout charging the full price for a pre-order cart
+  (BUG-1010); a lost-answer bKash refund re-sent and executed twice (BUG-1002); trial-ending notices that outlived the
+  purchase; tax summaries reversing voids in the month voided; sales stats and dashboards summing currencies; the
+  console's hard-coded taka inputs; shield advance re-checks on amended orders; SchemaForm's removed-entry errors;
+  Stripe card error wording; simulator state growth and lock files; the e2e settle wait; the KB contract listing
+  `notify`, with a test that keeps the contract's module tables equal to the manifests.
+* (backlog) **BUG-0481** operator overrides of a workspace's payment providers, narrowing only within its country pack,
+  with a reason, audited, shown in ops and the console. **BUG-0490** international checkout behind the country pack:
+  an international address model (Australia with state and postcode rules) and merchant-defined shipping; Bangladesh
+  unchanged. **BUG-0501** a bKash v2 tokenized-checkout client (authorize, capture, void, refund, IPN) selected by the
+  credential's `api_version`, v1.2.0-beta still the default until validated against a sandbox; every assumption marked.
+  **BUG-0600** the hosted shopper pages show the merchant content SSLCommerz's review lists, from the merchant's own
+  settings and policy templates with blanks the merchant must fill, and an unchecked consent box. **BUG-1043** days
+  follow the workspace's time zone (pulse, sales, crm, the console's ranges) with a pulse migration; Asia/Dhaka
+  workspaces unchanged. **BUG-0651** the name is written "Owletly" everywhere D-1081 requires.
+
+### Added
+
+* (kb) **Onboarding guides** in [`kb/onboarding/`](onboarding/README.md): start here with a timed first-day plan,
+  setup, a codebase tour, how we work, first tasks and a cheat sheet; reviewed as a first-day developer (25 problems
+  fixed), 675 links checked.
+
+### Recorded
+
+* 138 decision rows (D-1537 to D-1674), including the five backlog defaults and the contract amendment for ADR-0026.
+* 92 further defects found by the round (BUG-1065 to BUG-1156; 4 fixed, 88 open: 23 S3, 65 S4).
+
+### Verified
+
+* Gate (2026-12-20): Go build, vet, gofmt and the full suite (58 packages); 12 new migrations and the seed on the dev
+  database; every e2e scenario against the rebuilt core; brain ruff and pytest (767); web typecheck, ESLint, tests and
+  builds; pricing check; `git diff --check`; secret and personal-data scan. All green after two assertion repairs.
+
 ## v0.7.1 Bug-fix round and demo — 2026-12-13
 
 The founders asked (2026-12-12) to "fix any existing bugs and make the demo polished and fully functional (as much as

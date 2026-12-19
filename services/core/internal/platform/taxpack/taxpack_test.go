@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
@@ -455,14 +456,28 @@ func TestOverridesSchema(t *testing.T) {
 	// BUG-0555: a taxable rate change is written with the date it applies from (books.tax_rate_switch, which moves the
 	// codes stored in merchants' books, only sees dated changes; an immediate correction is dated today). Reading stays
 	// lenient: an undated override stored before keeps applying, never a fall-back to the built-in rates.
+	// BUG-1022: the date is the settings check RateDated on each taxable code ("x-check"), not JSON Schema: settings
+	// validate the whole merged document on every write, so a schema rule let one stored undated override refuse every
+	// books settings write. The schema accepts the stored override; the check refuses the code when a write sets it.
 	undated := `{"BD":{"VAT15":{"rate_bps":1600,"source_ref":"x"}}}`
-	err = sch.Validate(decode(undated))
-	onDate := false
-	for _, f := range apperr.From(err).Fields {
-		onDate = onDate || (f.Field == "BD.VAT15" && strings.Contains(f.Message, "effective_from"))
+	if err := sch.Validate(decode(undated)); err != nil {
+		t.Errorf("the schema must accept a stored undated override (the date is the x-check): %v", err)
 	}
-	if err == nil || !onDate {
-		t.Errorf("an undated rate change was not refused on effective_from: %v %+v", err, apperr.From(err).Fields)
+	props := func(n any) map[string]any { return n.(map[string]any)["properties"].(map[string]any) }
+	codes := props(props(OverridesSchema())["BD"])
+	if codes["VAT15"].(map[string]any)["x-check"] != CheckRateDated || codes["VAT5"].(map[string]any)["x-check"] != CheckRateDated {
+		t.Errorf("taxable codes carry no date check: %v", codes["VAT15"])
+	}
+	if _, ok := codes["VATEX"].(map[string]any)["x-check"]; ok {
+		t.Errorf("a 0 %% code cannot change and needs no date: %v", codes["VATEX"])
+	}
+	if msg := RateDated(decode(undated).(map[string]any)["BD"].(map[string]any)["VAT15"], time.Time{}); !strings.Contains(msg, "effective_from") {
+		t.Errorf("an undated rate change was not refused on effective_from: %q", msg)
+	}
+	for _, ok := range []string{`{"rate_bps":1600,"effective_from":"2027-07-01","source_ref":"x"}`, `{"note":"reviewed"}`, `{"verified_by_adviser":true}`} {
+		if msg := RateDated(decode(ok), time.Time{}); msg != "" {
+			t.Errorf("%s refused: %q", ok, msg)
+		}
 	}
 	var stored Overrides
 	if err := json.Unmarshal([]byte(undated), &stored); err != nil || stored.Validate() != nil {

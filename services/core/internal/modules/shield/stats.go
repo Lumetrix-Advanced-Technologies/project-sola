@@ -12,7 +12,7 @@ import (
 type Stats struct {
 	From     time.Time      `json:"from"`
 	To       time.Time      `json:"to"`
-	Currency string         `json:"currency"`
+	Currency string         `json:"currency"` // the workspace currency: the money figures below are in it (BUG-1048)
 	Assessed int            `json:"assessed"` // orders assessed in the window (latest assessment per order)
 	Decision map[string]int `json:"decisions"`
 	Basis    map[string]int `json:"decision_basis"`
@@ -62,7 +62,9 @@ func (s *service) stats(ctx context.Context, tenantID uuid.UUID, from, to time.T
 	if err != nil {
 		return Stats{}, err
 	}
-	st := Stats{From: from, To: to, Currency: "BDT", Decision: map[string]int{}, Basis: map[string]int{}, Bands: []BandStat{},
+	// the workspace's currency, which savings_return_cost_minor (and so the savings estimate) is in: not the last
+	// assessed order's, and never BDT for a workspace that runs in another currency (BUG-1048)
+	st := Stats{From: from, To: to, Currency: s.currencyOf(ctx, tenantID), Decision: map[string]int{}, Basis: map[string]int{}, Bands: []BandStat{},
 		Verification: map[string]int{}, Calls: map[string]int{}, Shipments: map[string]int{}, ReturnCostMinor: cfg.SavingsReturnCostMinor,
 		NetworkSignalsEnabled: s.participation(ctx, tenantID, cfg)}
 	for _, d := range []string{"auto_approve", "voice_confirm", "advance_fee"} {
@@ -70,20 +72,20 @@ func (s *service) stats(ctx context.Context, tenantID uuid.UUID, from, to time.T
 	}
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		latest := `WITH latest AS (
-			SELECT DISTINCT ON (order_id) order_id, decision, decision_basis, score, probability, currency
+			SELECT DISTINCT ON (order_id) order_id, decision, decision_basis, score, probability
 			FROM shield.assessments WHERE created_at >= $1 AND created_at < $2 AND trigger <> 'port'
 			ORDER BY order_id, created_at DESC, id DESC)`
-		rows, err := tx.Query(ctx, latest+` SELECT decision, decision_basis, count(*), coalesce(avg(score),0), max(currency)
+		rows, err := tx.Query(ctx, latest+` SELECT decision, decision_basis, count(*), coalesce(avg(score),0)
 			FROM latest GROUP BY decision, decision_basis`, from, to)
 		if err != nil {
 			return err
 		}
 		var sum float64
 		for rows.Next() {
-			var d, b, cur string
+			var d, b string
 			var n int
 			var avg float64
-			if err := rows.Scan(&d, &b, &n, &avg, &cur); err != nil {
+			if err := rows.Scan(&d, &b, &n, &avg); err != nil {
 				rows.Close()
 				return err
 			}
@@ -91,9 +93,6 @@ func (s *service) stats(ctx context.Context, tenantID uuid.UUID, from, to time.T
 			st.Basis[b] += n
 			st.Assessed += n
 			sum += avg * float64(n)
-			if cur != "" {
-				st.Currency = cur
-			}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {

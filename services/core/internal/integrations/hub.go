@@ -237,7 +237,9 @@ func (h *Hub) Ads(name string, creds Credentials) (ads.Provider, error) {
 //
 // In simulator mode every name resolves to one cached payment.Simulator per name that mimics that provider's
 // capabilities (bkash: confirm-required, unsigned hints; stripe: recurring, connected accounts) and never
-// constructs a live client; use payment.AsSimulator to drive it (Complete, Renew, Dispute, Payout).
+// constructs a live client; use payment.AsSimulator to drive it (Complete, Renew, Dispute, Payout). The only
+// credential read there is bKash's api_version: v2 resolves to the same simulator's BkashV2 view (BUG-0501), so the
+// v2 path (Auth & Capture, Void of a hold) runs in simulator mode exactly where the setting selects it live.
 func (h *Hub) Payment(name string, creds Credentials) (payment.Provider, error) {
 	if name == "" {
 		name = ikit.SimulatorName
@@ -251,13 +253,16 @@ func (h *Hub) Payment(name string, creds Credentials) (payment.Provider, error) 
 	key := KindPayment + "/" + name
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if s, ok := h.sims[key]; ok {
-		return s.(payment.Provider), nil
+	sim, ok := h.sims[key].(*payment.Simulator)
+	if !ok {
+		// the state directory keeps what a restart (every deploy) used to lose: refunds of earlier captures (BUG-0861)
+		sim = payment.NewSimulator(h.cfg(name, nil), payment.SimOptions{PublicBaseURL: h.opts.PublicBaseURL, Deliver: h.paymentDeliverer(),
+			StateDir: h.opts.SimStateDir})
+		h.sims[key] = sim
 	}
-	// the state directory keeps what a restart (every deploy) used to lose: refunds of earlier captures (BUG-0861)
-	sim := payment.NewSimulator(h.cfg(name, nil), payment.SimOptions{PublicBaseURL: h.opts.PublicBaseURL, Deliver: h.paymentDeliverer(),
-		StateDir: h.opts.SimStateDir})
-	h.sims[key] = sim
+	if name == payment.NameBkash && strings.TrimSpace(creds[payment.CredAPIVersion]) == payment.BkashAPIV2 {
+		return sim.BkashV2()
+	}
 	return sim, nil
 }
 

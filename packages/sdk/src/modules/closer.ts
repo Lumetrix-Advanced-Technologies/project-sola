@@ -527,6 +527,18 @@ export const closer = {
   close: (c: OwletlyClient, id: ID, outcome?: ConversationOutcome, opts?: Opts) =>
     c.post<Conversation>(`${conv(id)}/close`, outcome ? { outcome } : undefined, opts),
   reopen: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Conversation>(`${conv(id)}/reopen`, undefined, opts),
+  /**
+   * A message's photo the browser cannot load from the channel itself (a WhatsApp photo carries a media id only;
+   * BUG-1044): its `n`-th attachment (0-based) as an image Blob, fetched by Owletly from the channel. Only WhatsApp
+   * media ids and Meta's media CDN are fetched: 404 `media_unavailable` for anything else (not a photo, another host,
+   * gone at the channel), 503 `channel_unavailable` while the channel does not answer. Show it with URL.createObjectURL.
+   */
+  attachmentImage: (c: OwletlyClient, messageId: ID, n: number, opts?: Opts) =>
+    c.get<Blob>(`${base}/messages/${enc(messageId)}/attachments/${n}`, {
+      ...opts,
+      headers: { Accept: 'image/*, application/problem+json', ...opts?.headers },
+      responseType: 'blob',
+    }),
 
   // ── quick replies ──
   listQuickReplies: (c: OwletlyClient, q?: string, opts?: Opts) =>
@@ -582,6 +594,7 @@ export const closerKeys = {
   conversations: (params?: ConversationListParams) => ['closer', 'conversations', params ?? {}] as const,
   conversation: (id: ID) => ['closer', 'conversation', id] as const,
   messages: (id: ID) => ['closer', 'conversation', id, 'messages'] as const,
+  attachmentImage: (messageId: ID, n: number) => ['closer', 'message', messageId, 'attachment', n] as const,
   quickReplies: (q?: string) => ['closer', 'quick-replies', q ?? ''] as const,
   broadcasts: (params?: object) => ['closer', 'broadcasts', params ?? {}] as const,
   broadcast: (id: ID) => ['closer', 'broadcast', id] as const,

@@ -1,4 +1,4 @@
-# Whop — live connector for owletly connect (digital products and memberships)
+# Whop — live connector for Owletly connect (digital products and memberships)
 
 > Status: **Built, dormant** (live gate F-6) · Owner: `connect` module team · Written 2026-12-04 by engineering (integration research + adapter)
 > Decisions: [D-739 to D-746](../../decisions/decision-log.md) · Design: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) §3 · Module: [`modules/connect.md`](../modules/connect.md)
@@ -8,15 +8,15 @@
 
 ## 1. What it does
 
-Whop sells digital products, memberships and (newer) physical goods, and **collects the buyer's money**. owletly records each paid Whop payment as a sales order with `platform_collected` and books Whop's withdrawals (D-587, D-742).
+Whop sells digital products, memberships and (newer) physical goods, and **collects the buyer's money**. Owletly records each paid Whop payment as a sales order with `platform_collected` and books Whop's withdrawals (D-587, D-742).
 
 | Capability (profile) | Whop API (REST `https://api.whop.com/api/v1`) | Direction |
 |---|---|---|
-| connect | OAuth 2.1 + PKCE (`/oauth/authorize`, `/oauth/token`, `/oauth/revoke`), `GET /accounts` | owner → Whop consent → owletly |
-| `catalog.read` | `GET /products`, `GET /variants?product_ids=…` | Whop → owletly |
-| `catalog.write` | `POST/PATCH /products`, `POST/PATCH /variants` | owletly → Whop |
-| `orders.read` + `customers.read` | `GET /payments` (paid, then refunded), `GET /payments/{id}`, `GET /refunds/{id}` | Whop → owletly |
-| `payouts.read` | `GET /payouts` (completed withdrawals) | Whop → owletly → books |
+| connect | OAuth 2.1 + PKCE (`/oauth/authorize`, `/oauth/token`, `/oauth/revoke`), `GET /accounts` | owner → Whop consent → Owletly |
+| `catalog.read` | `GET /products`, `GET /variants?product_ids=…` | Whop → Owletly |
+| `catalog.write` | `POST/PATCH /products`, `POST/PATCH /variants` | Owletly → Whop |
+| `orders.read` + `customers.read` | `GET /payments` (paid, then refunded), `GET /payments/{id}`, `GET /refunds/{id}` | Whop → Owletly |
+| `payouts.read` | `GET /payouts` (completed withdrawals) | Whop → Owletly → books |
 | webhooks | Standard Webhooks (`payment.*`, `refund.*`, `membership.*`, `payout.*`, `product.*`, `app_installation.deleted`) | Whop → `/hooks/connect/whop` |
 
 No inventory and no fulfillment capability (digital goods; Whop's shipment API is not wired, see §8).
@@ -30,7 +30,7 @@ No inventory and no fulfillment capability (digital goods; Whop's shipment API i
 ## 3. Connect (OAuth 2.1 + PKCE)
 
 - Authorize: `https://api.whop.com/oauth/authorize?response_type=code&client_id=app_…&redirect_uri=…&scope=…&state=…&nonce=…&code_challenge=…&code_challenge_method=S256` [P: W1]. connect creates the PKCE verifier (sealed) and the state.
-- Scopes: `openid` plus the permissions of the endpoints owletly calls (OpenAPI `security` requirements): `company:basic:read`, `access_pass:basic:read`, `access_pass:create`, `access_pass:update`, `plan:basic:read`, `plan:create`, `plan:update`, `payment:basic:read`, `member:basic:read`, `member:email:read`, `payout:withdrawal:read` [P: W3, W4]. The profile's placeholder scopes (`read_products`, …) are not Whop permissions; the adapter replaces them.
+- Scopes: `openid` plus the permissions of the endpoints Owletly calls (OpenAPI `security` requirements): `company:basic:read`, `access_pass:basic:read`, `access_pass:create`, `access_pass:update`, `plan:basic:read`, `plan:create`, `plan:update`, `payment:basic:read`, `member:basic:read`, `member:email:read`, `payout:withdrawal:read` [P: W3, W4]. The profile's placeholder scopes (`read_products`, …) are not Whop permissions; the adapter replaces them.
 - Token: `POST /oauth/token` with a **JSON** body `{grant_type: authorization_code, code, redirect_uri, client_id, code_verifier}` (public client: no secret) → `access_token` (1 hour), `refresh_token`, `id_token` [P: W1].
 - Refresh: `{grant_type: refresh_token, refresh_token, client_id[, company_id]}`. **Refresh tokens rotate on every use**: the new one replaces the old (connect re-seals the whole grant). `invalid_grant` → reconnect [P: W1]. connect serialises refreshes per connection (advisory lock, the credential read again under it; 2026-12-05 review): concurrent jobs never spend the same refresh token, so the `invalid_grant` a lost race used to produce no longer marks a healthy connection `reconnect_required`. The simulator rotates refresh tokens the same way (per consent chain).
 - The business: `GET /accounts` lists the user's business accounts (`biz_…`); the one the owner named in `shop_domain` (case kept) is matched exactly, else the first; a named business also scopes the token with `company_id` (run 2). Every API call is scoped by `account_id`.
@@ -41,7 +41,7 @@ No inventory and no fulfillment capability (digital goods; Whop's shipment API i
 
 - `GET /products?account_id=…&first=…&after=…` (`data` + `page_info{end_cursor, has_next_page}`), then one `GET /variants?account_id=…&product_ids=a&product_ids=b…` per page (repeated parameter) [P: W3].
 - Product `visibility`: `visible` / `quick_link` → active, `hidden` → paused, `archived` → archived. Variant price: `initial_price_due` (exact `Money{amount: "29.00", currency, decimals}`), or `renewal_price` for a renewal variant; `stock` when not `unlimited_stock`.
-- Publish: `POST /products {account_id, title ≤ 80, description ≤ 1500, visibility, metadata.owletly_ref}` and `POST /variants {account_id, product_id, title ≤ 30, billing_type: one_time, initial_price (exact decimal), currency, sku, unlimited_stock: true, visibility, metadata.owletly_ref}`, each with an **`Idempotency-Key`** derived from the owletly ref so a retried create returns the same object [P: W3]. Updates `PATCH` the product and variants without `billing_type` (a membership keeps its billing). `/plans` is deprecated since 2026-09-24 in favour of `/variants` [P: W3].
+- Publish: `POST /products {account_id, title ≤ 80, description ≤ 1500, visibility, metadata.owletly_ref}` and `POST /variants {account_id, product_id, title ≤ 30, billing_type: one_time, initial_price (exact decimal), currency, sku, unlimited_stock: true, visibility, metadata.owletly_ref}`, each with an **`Idempotency-Key`** derived from the Owletly ref so a retried create returns the same object [P: W3]. Updates `PATCH` the product and variants without `billing_type` (a membership keeps its billing). `/plans` is deprecated since 2026-09-24 in favour of `/variants` [P: W3].
 
 ## 5. Orders (payments)
 
@@ -49,7 +49,7 @@ No inventory and no fulfillment capability (digital goods; Whop's shipment API i
 - `GetOrder` accepts the ids webhooks name: `pay_…`, `mem_…` (the membership's latest payment) and `rf_…` (the refund's payment). A payment of another business is not found.
 - Lines from `line_items` (`subtotal`, `discount_amount`, `quantity`, `variant_id`, `sku`); older payments without item snapshots become one line from the variant. `tax_amount` (exclusive or inclusive), `total` = account-facing total; what the lines do not explain becomes the order discount.
 - Customer: `user` (id, name or username) and `customer_email` (needs `member:email:read`); masked when neither is returned.
-- A payment with a `shipping_address` is a physical order (`paid`, owletly ships it); otherwise Whop delivers the digital access at payment (`delivered`, `fulfilled_by_channel`).
+- A payment with a `shipping_address` is a physical order (`paid`, Owletly ships it); otherwise Whop delivers the digital access at payment (`delivered`, `fulfilled_by_channel`).
 
 ### Status mapping
 
@@ -87,7 +87,7 @@ No inventory and no fulfillment capability (digital goods; Whop's shipment API i
 - Rate limits are not published as numbers; 429 (or `rate_limit_exceeded`) with `Retry-After` → `*RateLimitError` [P: W1].
 - **Closed 2026-12-04 (run 2):** Whop's fee per payment (`total − amount_after_fees`, Payment object) is `ExternalOrder.ChannelFee`; connect books it per order (Dr platform fees / Cr clearing) so a withdrawal (which carries what is left) nets the clearing account to zero. Profile: `fees_at_payment`.
 - Physical Whop orders: the shipment API (`/shipments`) is not wired (profile has no `fulfillment.write`).
-- New owletly variants are one-time with unlimited stock; creating renewal (membership) plans from owletly needs billing fields the owletly product does not have.
+- New Owletly variants are one-time with unlimited stock; creating renewal (membership) plans from Owletly needs billing fields the Owletly product does not have.
 - **Closed 2026-12-04 (run 2):** connect keeps the case of `shop_domain` for Whop; a `biz_…` id scopes the token with `company_id` on authorize ("tokens are scoped to that account for the user", OAuth guide [P: W1]) and the grant remembers it for refresh; the named business is matched exactly. A single business may connect with an **Account API key** (`POST /v1/connect/connections/api-key`, checked with `GET /accounts/{id}`, sealed, `credential_kind api_key`). The profile now pins API version `2026-12-04-1` and lists the real Whop permissions (the adapter no longer replaces placeholders).
 
 ## 9. Go-live steps (team)
@@ -96,7 +96,7 @@ No inventory and no fulfillment capability (digital goods; Whop's shipment API i
 2. Test end to end in the **sandbox** (separate dashboard and keys).
 3. Create the webhook with `api_version: v1` and `api_version_date` pinned, URL `<public base>/hooks/connect/whop`, events of §7; store the `ws_…` secret (shown once) [P: W2].
 4. `connect.set_app_credentials` (platform `whop`): `client_id` = `app_…`, `webhook_secret` = `ws_…`, optional `api_version`.
-5. If owletly is listed in the Whop App Store: app review against the listing requirements — **founders' question F-6** (list publicly, or connect only owletly's own merchants?). Then switch `connect.whop.enabled` on.
+5. If Owletly is listed in the Whop App Store: app review against the listing requirements — **founders' question F-6** (list publicly, or connect only Owletly's own merchants?). Then switch `connect.whop.enabled` on.
 
 ## 10. Sources (all read 2026-12-04)
 

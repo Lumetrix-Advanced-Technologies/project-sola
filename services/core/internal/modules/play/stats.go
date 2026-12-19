@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // DistRow compares a prize's configured odds with what actually happened.
@@ -182,7 +181,10 @@ func (s *service) Overview(ctx context.Context, tenantID uuid.UUID) (OverviewSta
 		return OverviewStats{}, err
 	}
 	now := s.now()
-	day := clock.StartOfDayDhaka(now)
+	if cfg.loc == nil { // the day the budget counts is shown even without a cap
+		cfg.loc = s.dayZone(ctx, tenantID)
+	}
+	day := cfg.dayStart(now)
 	out := OverviewStats{Campaigns: map[string]int{StatusDraft: 0, StatusActive: 0, StatusPaused: 0, StatusEnded: 0}, DailyBudget: cfg.MaxDailyBudgetMinor,
 		Currency: "BDT", StartOfDayAt: day}
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -260,7 +262,7 @@ func (s *service) simulate(ctx context.Context, tenantID, campaignID uuid.UUID, 
 			return err
 		}
 		if cfg.MaxDailyBudgetMinor > 0 {
-			spentToday, err = s.st.spentSince(ctx, tx, clock.StartOfDayDhaka(now))
+			spentToday, err = s.st.spentSince(ctx, tx, cfg.dayStart(now))
 		}
 		return err
 	}); err != nil {

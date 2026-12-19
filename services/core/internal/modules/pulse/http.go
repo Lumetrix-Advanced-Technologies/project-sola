@@ -37,9 +37,14 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Put("/settings", httpx.H(m.putSettings))
 }
 
-func (m *Module) rangeOf(r *http.Request) (DateRange, error) {
+// rangeOf reads ?from&to as days of the workspace's own zone (BUG-1043).
+func (m *Module) rangeOf(r *http.Request, tid uuid.UUID) (DateRange, error) {
+	loc, err := m.svc.dayZone(r.Context(), tid)
+	if err != nil {
+		return DateRange{}, err
+	}
 	q := r.URL.Query()
-	return ParseRange(q.Get("from"), q.Get("to"), m.d.Clock.Now())
+	return ParseRange(q.Get("from"), q.Get("to"), m.d.Clock.Now(), loc)
 }
 
 func (m *Module) requireProfit(r *http.Request, tid uuid.UUID) error {
@@ -55,7 +60,7 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rg, err := m.rangeOf(r)
+	rg, err := m.rangeOf(r, tid)
 	if err != nil {
 		return err
 	}
@@ -72,7 +77,7 @@ func (m *Module) campaigns(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rg, err := m.rangeOf(r)
+	rg, err := m.rangeOf(r, tid)
 	if err != nil {
 		return err
 	}
@@ -93,7 +98,7 @@ func (m *Module) campaign(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rg, err := m.rangeOf(r)
+	rg, err := m.rangeOf(r, tid)
 	if err != nil {
 		return err
 	}
@@ -110,7 +115,7 @@ func (m *Module) funnel(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rg, err := m.rangeOf(r)
+	rg, err := m.rangeOf(r, tid)
 	if err != nil {
 		return err
 	}
@@ -127,7 +132,7 @@ func (m *Module) channels(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rg, err := m.rangeOf(r)
+	rg, err := m.rangeOf(r, tid)
 	if err != nil {
 		return err
 	}
@@ -147,7 +152,7 @@ func (m *Module) orders(w http.ResponseWriter, r *http.Request) error {
 	if err := m.requireProfit(r, tid); err != nil {
 		return err
 	}
-	rg, err := m.rangeOf(r)
+	rg, err := m.rangeOf(r, tid)
 	if err != nil {
 		return err
 	}

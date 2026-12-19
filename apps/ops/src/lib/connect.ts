@@ -502,6 +502,8 @@ export interface MetaHealth {
   graphVersion: string | null
   counts: { invalid_tokens: number; subscription_problems: number; registration_overdue: number; capi_failed_24h: number }
   workspaces: MetaWorkspaceHealth[]
+  /** closer capped the list (500 workspaces, closer.meta_health): a workspace missing from it is unread there (BUG-1028) */
+  truncated: boolean
   present: boolean
   /** why the counters could not be read: closer's query failed (`meta_connect.error`) or the whole health check did
    *  ('health check timed out'); null when read (N-08 review: an unread list is not "none connected") */
@@ -528,6 +530,7 @@ export function parseMetaHealth(health: { status?: string; details?: unknown } |
       capi_failed_24h: num(o.capi_failed_24h),
       capi_sent_24h: num(o.capi_sent_24h),
     })),
+    truncated: mc?.truncated === true,
     present: mc !== null,
     error: healthError(d, mc),
   }
@@ -567,6 +570,9 @@ export interface ChannelWorkspaceHealth {
 
 export interface ChannelHealth {
   workspaces: ChannelWorkspaceHealth[]
+  /** closer capped the list (1,500 workspace × channel rows, closer.channel_health) and left out the workspaces past
+   *  the cap: one missing from it is unread there, never "none connected" (BUG-1028) */
+  truncated: boolean
   /** closer reported the list (false: an owletly-core older than closer migration 0011, or a health check that failed) */
   present: boolean
   /** why the list could not be read (closer's query failed, or the whole health check did); null when read */
@@ -584,6 +590,7 @@ export function parseChannelHealth(health: { details?: unknown } | null | undefi
       whatsapp: num(o.whatsapp),
       needs_attention: num(o.needs_attention),
     })),
+    truncated: ch?.truncated === true,
     present: ch !== null,
     error: healthError(d, ch),
   }
@@ -594,6 +601,18 @@ export const healthRead = (h: { present: boolean; error: string | null }) => h.p
 
 /** Why a health list is not there, for "could not be read: …" (the error, or the list missing from an older core). */
 export const healthUnreadReason = (h: { present: boolean; error: string | null }) => h.error ?? (h.present ? '' : 'this owletly-core does not report it')
+
+type HealthList = { present: boolean; error: string | null; truncated: boolean; workspaces: readonly { tenant_id: string }[] }
+
+/**
+ * Whether a health list speaks for one workspace: read, and either complete or listing it. closer caps both lists and
+ * says `truncated` when it hit the cap; a workspace past the cap is unread there, never "none connected" (BUG-1028).
+ */
+export const healthReadFor = (h: HealthList, tenantId: string) => healthRead(h) && (!h.truncated || h.workspaces.some((w) => w.tenant_id === tenantId))
+
+/** Why a health list does not speak for one workspace, for "could not be read: …" (healthUnreadReason, or the cap). */
+export const healthUnreadReasonFor = (h: HealthList, tenantId: string) =>
+  healthReadFor(h, tenantId) ? '' : healthRead(h) ? 'closer’s list is capped and stops before this workspace' : healthUnreadReason(h)
 
 const META_CHANNEL_PLURAL: Record<string, string> = { messenger: 'Facebook Pages', instagram: 'Instagram accounts', whatsapp: 'WhatsApp numbers' }
 

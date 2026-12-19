@@ -147,7 +147,9 @@ order commits.
 A link is a row in `play_links`; its token follows the checkout scheme (D-056): 71 base64url characters,
 `HMAC-SHA256(OWLETLY_LINK_SECRET)` with its own key domain (`owletly/play/link/…`, so a checkout token never opens a
 game), tenant id masked by a per-link keystream, expiry inside the MAC. The token is a pure function of
-(link id, tenant, expiry): never stored (only its sha256), re-derivable, no PII. `link_not_found` /
+(link id, tenant, expiry): never stored (only its sha256), re-derivable, no PII. It is verified with
+`OWLETLY_LINK_SECRET`, then each `OWLETLY_LINK_SECRET_PREVIOUS`, and a link re-derived with a new secret is accepted for
+its own id, tenant and expiry, so a rotation keeps live links working (BUG-1001). `link_not_found` /
 `link_expired` / `link_revoked` are 404 with the same shape, so a caller cannot probe which part was wrong.
 Issuing is idempotent per (campaign, contact): a live link is returned again (HTTP 200, `reused: true`).
 A link is **not** capped by the campaign window: after the campaign ends it still opens and shows the customer's
@@ -169,7 +171,7 @@ fingerprint, vouchers are bearer vouchers, and turning the setting off stops pla
 |---|---|
 | A prize's stock is never over-awarded, whatever the interleaving | `TestStockIsNeverOverAwardedUnderConcurrency` |
 | One link plays at most `max_plays_per_contact` times even when hammered | `TestOneLinkPlaysOnceEvenWhenHammered`, `TestSeveralPlaysPerContact` |
-| Campaign budget and daily budget are never exceeded; daily cap is exact across campaigns and resets at Dhaka midnight | `TestCampaignBudgetGatesExpensivePrizes`, `TestDailyBudgetIsSharedAcrossCampaignsAndResetsAtDhakaMidnight` |
+| Campaign budget and daily budget are never exceeded; daily cap is exact across campaigns and resets at the workspace's midnight (Dhaka in Bangladesh) | `TestCampaignBudgetGatesExpensivePrizes`, `TestDailyBudgetIsSharedAcrossCampaignsAndResetsAtDhakaMidnight`, `TestDailyBudgetFollowsTheWorkspaceDay` |
 | The roll alone decides the prize (cumulative weights, display order); every play replays from its audit | `TestPlayMapsRollsToPrizesInDisplayOrder`, `TestAuditTrailReplaysEveryPlay`, `TestAuditReplayReproducesEveryOutcome` |
 | The distribution matches the weights; a biased generator is detected | `TestDrawPrizeMatchesWeightsStatistically`, `TestSimulationMatchesConfiguredWeights`, `TestSimulationDetectsABiasedGenerator` |
 | A failed play leaves no trace (no play, counters, voucher or event) | `TestFailedPlayLeavesNoTrace` |
@@ -270,7 +272,7 @@ assumption beyond "the order was redeemed before its event".
 |---|---|---|---|---|
 | `default_voucher_validity_days` | setting | 14 | voucher lifetime when the prize has no `validity_days` | 1–365 |
 | `voucher_code_length` | setting | 8 | symbols per new code | 6–16; shorter = easier to guess |
-| `max_daily_budget_minor` | setting | 0 | cap on the expected cost awarded per Dhaka day across all campaigns (0 = none) | ≥ 0; lowering it mid-day stops awards at once |
+| `max_daily_budget_minor` | setting | 0 | cap on the expected cost awarded per day of the workspace's zone (Asia/Dhaka in Bangladesh; BUG-1043) across all campaigns (0 = none) | ≥ 0; lowering it mid-day stops awards at once |
 | `allow_anonymous_play` | setting | false | shareable links; bearer vouchers | turn on only for campaigns you can afford to be farmed |
 | `link_ttl_hours` | setting | 72 | default lifetime of an issued link | 1–720 |
 | `max_plays_per_device_per_day` | setting | 20 | per device fingerprint and 24 h; 0 = off | shared Wi-Fi + same phone model share a fingerprint: do not set it to 1 |

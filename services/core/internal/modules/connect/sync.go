@@ -668,6 +668,12 @@ func paymentKey(ref string) string {
 }
 
 func toAddress(a commerce.Address) contracts.Address {
+	if cc := strings.ToUpper(cleanText(a.Country, 2)); cc != "" && cc != "BD" {
+		// an order from outside Bangladesh keeps the international address as the channel gave it (BUG-0490): its
+		// own second line, city and state / region, never a Bangladeshi district or division
+		return contracts.Address{Line1: cleanText(a.Line1, 300), Line2: cleanText(a.Line2, 300), Area: cleanText(a.Area, 120),
+			City: cleanText(orDefault(a.City, a.District), 120), Region: cleanText(a.Region, 80), PostCode: cleanText(a.PostCode, 20), Country: cc}
+	}
 	district := orDefault(a.District, a.City)
 	line := strings.TrimSpace(strings.Join(nonEmpty(a.Line1, a.Line2), ", "))
 	return contracts.Address{Line1: cleanText(line, 300), Area: cleanText(orDefault(a.Area, a.City), 120), District: cleanText(district, 80),

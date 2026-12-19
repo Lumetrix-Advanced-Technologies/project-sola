@@ -1,8 +1,8 @@
 # Bangladesh — payments, bKash and the law that applies to Owletly
 
-> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
+> **Naming note (2026-12-04).** Written before the product was named Owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "Owletly books" or "Owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
-> Status: **Research, not reviewed by counsel** · Owner: Founders (the OWLETLY team) with counsel · Drafted by engineering
+> Status: **Research, not reviewed by counsel** · Owner: Founders (the Owletly team) with counsel · Drafted by engineering
 > (legal/regulatory research role, AI-assisted) · Created 2026-12-02 · Sources accessed 2026-12-02 · Next review: before any
 > Bangladesh rail goes live, after the FY2027-28 Finance Act (June 2027), and no later than 2027-06-01
 > · Related: [ADR-0021](../adr/0021-payment-providers.md) (payment rails; counsel items 1–6), [ADR-0019](../adr/0019-country-packs.md)
@@ -104,17 +104,17 @@ counsel · 9 What changed recently (2024–2026) · 10 Limits of this research �
 10. **Revenue by holder account is a legal fact, not just a report:** money in the patiHash bKash account is patiHash's
     Bangladeshi revenue (Bangladeshi VAT and income tax); money in the Lumetrix Stripe account is Lumetrix's. Moving value
     between them is a cross-border payment with FE, withholding and VAT consequences. Reports must show revenue **per
-    holder account and currency without netting**, and any consolidated "OWLETLY total" must be labelled a management view
+    holder account and currency without netting**, and any consolidated "Owletly total" must be labelled a management view
     (§6 row R1, §8 Q13).
 
 ## 2. Owletly's position (facts from ADR-0021, not legal conclusions)
 
 | | Flow A — merchant pays Owletly | Flow B — shopper pays merchant (checkout, shield advance fee) |
 |---|---|---|
-| Who receives the money in Bangladesh | **patiHash**, into the OWLETLY team's bKash merchant account | **the merchant**, into **its own** bKash merchant account (merchant of record) |
+| Who receives the money in Bangladesh | **patiHash**, into the Owletly team's bKash merchant account | **the merchant**, into **its own** bKash merchant account (merchant of record) |
 | Does Owletly hold or route the money? | It is Owletly's own revenue | **No.** Owletly creates the payment with the merchant's credentials and verifies the result; bKash settles to the merchant |
 | What Owletly is, in payments terms (our reading) | a merchant collecting its own fees | a software provider orchestrating a licensed provider's API for the merchant |
-| What would change the analysis | collecting for third parties into the team account; a Owletly wallet/credit balance | any pooled collection, payout to merchants, escrow run by Owletly, fees netted from shopper money (ADR-0021 option T3, rejected) |
+| What would change the analysis | collecting for third parties into the team account; an Owletly wallet/credit balance | any pooled collection, payout to merchants, escrow run by Owletly, fees netted from shopper money (ADR-0021 option T3, rejected) |
 
 ## 3. bKash for merchants
 
@@ -591,7 +591,7 @@ Precise enough to hand over as written. Each names what we will do until it is a
   advance when the buyer refuses a conforming delivery, if that is disclosed in Bangla before payment, and up to what amount
   (the actual return cost)?** (e) Does the 10-day refund in `৩.৫.১` run from the missed delivery deadline or from the
   cancellation, and does Bangladesh Bank's 3-day rule displace it? (f) Are the Guidelines enforceable against a merchant
-  selling through its own Facebook page and a Owletly-hosted checkout, and against Owletly? (g) Is a **pre-authorisation hold**
+  selling through its own Facebook page and an Owletly-hosted checkout, and against Owletly? (g) Is a **pre-authorisation hold**
   (bKash Auth & Capture, captured at dispatch) an "advance payment" for these rules?
 
 **D. VAT**
@@ -616,7 +616,7 @@ Precise enough to hand over as written. Each names what we will do until it is a
 * **Q13.** How may Owletly's revenue be attributed, shared and reported between patiHash (bKash, Bangladesh) and Lumetrix
   (Stripe, Australia): transfer pricing, Bangladesh Bank approval for outward remittances, withholding on payments to
   non-residents, VAT on imported services, the Australian side; which entity issues the tax invoice on each rail; and what
-  a consolidated "OWLETLY total" may be called in management reports (ADR-0021 counsel items 1–2).
+  a consolidated "Owletly total" may be called in management reports (ADR-0021 counsel items 1–2).
 * **Q14.** Does Lumetrix acquire any Bangladeshi obligation (digital PE at 100,000 subscribers; DBID under the draft
   Cross-Border Digital Trade Policy 2026) if Bangladeshi businesses subscribe on the Stripe rail with overseas cards? Should
   the product refuse a Bangladeshi-registered business on that rail?

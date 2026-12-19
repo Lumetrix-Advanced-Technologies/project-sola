@@ -13,7 +13,9 @@
  * is behind instead of being told it follows (kb/runbooks/web-hosting.md §1).
  *
  * Pure helpers; the comparison mirrors billing's public catalogue view (pricing_quote.go): a tier's monthly price is
- * the catalogue's `prices[currency]`, a pack's price likewise, an action's tokens are its tokens in the view's country.
+ * the catalogue's `prices[currency]`, a pack's price likewise, an action's tokens are its tokens in the view's country,
+ * and the token rules the page states (N-11) are the setting's buckets.plan_rollover and
+ * refunds.unused_pack_refund_business_days.
  */
 import { formatMoney } from '@owletly/ui'
 import snapshot from '../../../site/src/pricing/catalog.snapshot.json'
@@ -36,7 +38,22 @@ export interface PublishedView {
   packs: { code: string; tokens: number; price_minor: number }[]
   actions: { code: string; name: string; tokens: number }[]
   bundles: { code: string; name: string; monthly_minor: number }[]
+  /** Unused plan tokens carry over once, up to cap_months of the allowance (D-1131; the token's plan_rollover). */
+  plan_rollover: Rollover
+  /** An untouched pack is refunded on request within this many business days of buying it (D-1133; 0: never). */
+  pack_refund_business_days: number
 }
+
+export interface Rollover {
+  enabled: boolean
+  cap_months: number
+}
+
+/**
+ * The token rules of a snapshot taken before the endpoint carried them (N-11), as the site reads it
+ * (apps/site/src/pricing/catalog.ts TOKEN_RULES_BEFORE_N11): the founders' D-1131 and D-1133.
+ */
+const TOKEN_RULES_BEFORE_N11 = { plan_rollover: { enabled: true, cap_months: 1 }, pack_refund_business_days: 3 }
 
 export interface PublishedPricing {
   /** When the snapshot was read, and from which API origin. */
@@ -53,6 +70,13 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
 const objs = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : [])
 
+/** The token's plan_rollover as the site reads it (catalog.ts parseRollover); the pre-N11 rule when it is absent. */
+function parseRollover(token: Obj): Rollover {
+  const r = token.plan_rollover
+  if (!isObj(r) || typeof r.enabled !== 'boolean') return { ...TOKEN_RULES_BEFORE_N11.plan_rollover }
+  return { enabled: r.enabled, cap_months: num(r.cap_months) }
+}
+
 /** The snapshot as the site reads it ({source, fetched_at, catalogs[]} with the v2 fields), or null when it is not one. */
 export function parsePublished(raw: unknown): PublishedPricing | null {
   if (!isObj(raw) || !Array.isArray(raw.catalogs)) return null
@@ -67,6 +91,9 @@ export function parsePublished(raw: unknown): PublishedPricing | null {
     packs: objs(c.packs).map((k) => ({ code: str(k.code), tokens: num(k.tokens), price_minor: num(k.price_minor) })),
     actions: objs(c.actions).map((a) => ({ code: str(a.code), name: str(a.name), tokens: num(a.tokens) })),
     bundles: objs(c.tier_bundles).map((b) => ({ code: str(b.code), name: str(b.name), monthly_minor: num(b.monthly_minor) })),
+    plan_rollover: parseRollover(isObj(c.token) ? c.token : {}),
+    pack_refund_business_days:
+      isObj(c.token) && typeof c.token.pack_refund_business_days === 'number' ? c.token.pack_refund_business_days : TOKEN_RULES_BEFORE_N11.pack_refund_business_days,
   }))
   if (!views.length || views.some((v) => !v.currency || !v.tiers.length)) return null
   return { fetched_at: str(raw.fetched_at), source: str(raw.source), status: views.some((v) => v.status === 'proposal') ? 'proposal' : 'approved', views }
@@ -76,8 +103,19 @@ export function parsePublished(raw: unknown): PublishedPricing | null {
 export const PUBLISHED_PRICING: PublishedPricing | null = parsePublished(snapshot)
 
 export interface DriftLine {
-  kind: 'status' | 'price' | 'added' | 'removed' | 'tokens' | 'annual'
+  kind: 'status' | 'price' | 'added' | 'removed' | 'tokens' | 'annual' | 'rules'
   text: string
+}
+
+/** "carried over once (up to 1 month’s allowance)" / "not carried over" (the cap means nothing when it is off). */
+function rolloverText(r: Rollover): string {
+  if (!r.enabled) return 'not carried over'
+  return `carried over once (up to ${r.cap_months} ${r.cap_months === 1 ? 'month’s' : 'months’'} allowance)`
+}
+
+/** "within 3 business days" / "none" (0: an untouched pack is not refunded). */
+function packRefundText(days: number): string {
+  return days > 0 ? `within ${days} business ${days === 1 ? 'day' : 'days'}` : 'none'
 }
 
 /** An action's tokens in a view's country (the catalogue's per-country cost, else its default). */
@@ -107,6 +145,17 @@ export function pricingDrift(c: PricingV2, p: PublishedPricing): DriftLine[] {
     for (const k of c.packs) if (!first.packs.some((x) => x.code === k.code)) out.push({ kind: 'added', text: `The ${k.tokens.toLocaleString('en-US')}-token pack is not on the page yet.` })
     for (const k of first.packs) if (!c.packs.some((x) => x.code === k.code)) out.push({ kind: 'removed', text: `The ${k.tokens.toLocaleString('en-US')}-token pack is still on the page.` })
     if (first.annual_months !== c.annual_months) out.push({ kind: 'annual', text: `A year costs ${first.annual_months} months on the page, ${c.annual_months} here.` })
+    // the token rules the page states (N-11, BUG-0982), when the setting carries them (the effective setting does: billing's
+    // defaults are merged under every override)
+    const r = c.buckets?.plan_rollover
+    if (isObj(r) && typeof r.enabled === 'boolean') {
+      const here = rolloverText({ enabled: r.enabled, cap_months: num(r.cap_months) })
+      const page = rolloverText(first.plan_rollover)
+      if (page !== here) out.push({ kind: 'rules', text: `Unused plan tokens: ${page} on the page, ${here} here.` })
+    }
+    const days = c.refunds?.unused_pack_refund_business_days
+    if (typeof days === 'number' && days !== first.pack_refund_business_days)
+      out.push({ kind: 'rules', text: `Untouched pack refund: ${packRefundText(first.pack_refund_business_days)} on the page, ${packRefundText(days)} here.` })
   }
   for (const v of p.views) {
     for (const t of tiers) {

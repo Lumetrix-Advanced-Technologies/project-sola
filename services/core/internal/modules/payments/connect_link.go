@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -124,8 +125,8 @@ func (s *service) LinkStripe(ctx context.Context, tenantID uuid.UUID) (LinkResul
 		return LinkResult{}, err
 	}
 	name := countrypack.ProviderStripe
-	if !prof.Pack.OffersProvider(name) {
-		return LinkResult{}, providerUnavailable(name, prof.Pack)
+	if err := s.stripeOffered(ctx, tenantID, prof.Pack); err != nil {
+		return LinkResult{}, err
 	}
 	if !s.d.Flags.Enabled(ctx, tenantID, providerFlag(name)) {
 		return LinkResult{}, apperr.From(errProviderDisabled).WithMessage("payment provider stripe is switched off by operations").
@@ -201,6 +202,25 @@ func (s *service) completeLink(ctx context.Context, q map[string]string) (string
 	if !s.d.Flags.Enabled(ctx, tid, FlagLinkExisting) {
 		return back("disabled"), nil
 	}
+	// Stripe may have been withheld from the workspace since the link started (an operator override, BUG-0481): nothing
+	// is linked and the one-time code is left unused
+	prof, err := s.profile(ctx, tid)
+	if err != nil {
+		return "", err
+	}
+	if err := s.stripeOffered(ctx, tid, prof.Pack); err != nil {
+		if !errors.Is(err, errProviderUnavailable) {
+			return "", err
+		}
+		reason, _ := apperr.From(err).Meta["reason"].(string)
+		if err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+			return s.d.Audit.Record(ctx, tx, auditEntry(tid, "payments.provider.link_refused", "payments.provider", "stripe", nil,
+				map[string]any{"reason": reason}))
+		}); err != nil {
+			return "", err
+		}
+		return back("unavailable"), nil
+	}
 	platform, err := s.platformStripeClient(ctx, cfg.Stripe, tid)
 	if err != nil {
 		return "", err
@@ -246,6 +266,11 @@ func (s *service) completeLink(ctx context.Context, q map[string]string) (string
 		replaced := ""
 		if found && existing.ExternalAccountID != "" && existing.ExternalAccountID != link.AccountID {
 			replaced = existing.ExternalAccountID
+		}
+		if found && (existing.ExternalAccountID == "" || replaced != "") {
+			// a new account is connected now: the simulator-mode placeholder's date (when the rail was enabled) or the
+			// replaced account's is not this account's (BUG-1007); re-linking the same account keeps its date
+			acct.ConnectedAt = nil
 		}
 		acct.ExternalAccountID, acct.LastError, acct.DisconnectedAt = link.AccountID, "", nil
 		acct.Country, acct.DefaultCurrency = st.Country, st.DefaultCurrency

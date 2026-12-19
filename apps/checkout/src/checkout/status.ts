@@ -37,10 +37,14 @@ export function pollDelay(s: Pick<PublicStatus, 'poll_after_seconds'> | undefine
   return s.poll_after_seconds > 0 ? Math.max(3, s.poll_after_seconds) * 1000 : false
 }
 
-/** The return marker shield appends to `return_url` after the wallet: `?payment=paid|failed|pending|unallocated`. */
-export function paymentReturn(search: string): 'paid' | 'failed' | 'pending' | 'unallocated' | null {
+/**
+ * The return marker shield appends to `return_url` after the wallet: `?payment=paid|failed|pending|unallocated`; and
+ * `changed`, which the advance page puts on the new link it moves the shopper to after shield replaced the advance
+ * (BUG-1011).
+ */
+export function paymentReturn(search: string): 'paid' | 'failed' | 'pending' | 'unallocated' | 'changed' | null {
   const v = new URLSearchParams(search).get('payment')
-  return v === 'paid' || v === 'failed' || v === 'pending' || v === 'unallocated' ? v : null
+  return v === 'paid' || v === 'failed' || v === 'pending' || v === 'unallocated' || v === 'changed' ? v : null
 }
 
 /**

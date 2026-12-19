@@ -1,8 +1,8 @@
 # Tax per market — country-locked VAT / GST for Owletly (Bangladesh, Australia, everyone else)
 
-> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
+> **Naming note (2026-12-04).** Written before the product was named Owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "Owletly books" or "Owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
-> Status: **Research, proposed** · Owner: Founders (the OWLETLY team) with tax advisers; research drafted by engineering ·
+> Status: **Research, proposed** · Owner: Founders (the Owletly team) with tax advisers; research drafted by engineering ·
 > Created 2026-12-02 · Last researched 2026-12-02 · Counsel status: **not reviewed** (section 10) ·
 > Machine-readable companion: [`tax-regimes.proposed.json`](tax-regimes.proposed.json) (the build team seeds configuration from it) ·
 > Related: [ADR-0021](../adr/0021-payment-providers.md) counsel item 1, [ADR-0019](../adr/0019-country-packs.md) (tax is pack data),

@@ -48,6 +48,17 @@ func TestManifest(t *testing.T) {
 	if a := acts[ActionReseed]; a.Scope != module.ScopeGlobal || a.Dangerous {
 		t.Fatalf("reseed action %+v", a)
 	}
+	// BUG-1039: the action says what a run without overwrite does since BUG-0626 (an upgrade refreshes the starter rows
+	// nobody edited), and that overwrite also takes back the operator's edits
+	for _, phrase := range []string{"older than this version", "nobody has edited", "With overwrite", "operator edits included",
+		"status and order are kept", "Authored content is never touched"} {
+		if d := acts[ActionReseed].Description; !strings.Contains(d, phrase) {
+			t.Errorf("reseed action description %q does not say %q", d, phrase)
+		}
+	}
+	if d := acts[ActionReseed].InputSchema["properties"].(map[string]any)["overwrite"].(map[string]any)["description"].(string); !strings.Contains(d, "an operator edited") {
+		t.Errorf("overwrite description %q does not say it restores the operator-edited starter content", d)
+	}
 	if a := acts[ActionResetProgress]; a.Scope != module.ScopeTenant || !a.Dangerous {
 		t.Fatalf("reset action %+v", a)
 	}

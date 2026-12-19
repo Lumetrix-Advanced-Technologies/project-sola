@@ -49,9 +49,11 @@ type Academy interface {
 	UpdateLesson(ctx context.Context, lessonID uuid.UUID, in AcademyLessonInput) (AcademyLesson, error)
 	// DeleteLesson deletes a lesson; 409 has_progress when a learner has started it (unpublish it instead).
 	DeleteLesson(ctx context.Context, lessonID uuid.UUID) error
-	// ReorderCourses sets the display order of every course (ids must be exactly the existing courses).
+	// ReorderCourses sets the display order of every course (ids must be exactly the existing courses). It changes the
+	// position only: updated_at / updated_by stay, so a reordered starter row still counts as untouched for an upgrade
+	// (BUG-1038); the audit entry names who reordered.
 	ReorderCourses(ctx context.Context, courseIDs []uuid.UUID) error
-	// ReorderLessons sets the order of a course's lessons (ids must be exactly its lessons).
+	// ReorderLessons sets the order of a course's lessons (ids must be exactly its lessons); position only, as above.
 	ReorderLessons(ctx context.Context, courseID uuid.UUID, lessonIDs []uuid.UUID) error
 	// Stats returns platform-wide learning aggregates (counts only: no tenant or user ids).
 	Stats(ctx context.Context) (AcademyStats, error)

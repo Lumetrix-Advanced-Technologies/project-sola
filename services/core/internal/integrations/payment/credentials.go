@@ -18,7 +18,8 @@ const (
 	CredSecretKey     = "secret_key"     // Stripe secret or restricted key (sk_test_…, rk_live_…)
 	CredWebhookSecret = "webhook_secret" // Stripe endpoint secret(s) whsec_…; comma-separated during rotation
 	CredAccountID     = "account_id"     // Stripe connected account acct_… (Flow B direct charges)
-	CredAPIVersion    = "api_version"    // Stripe-Version override (setting; default StripeAPIVersion)
+	CredAPIVersion    = "api_version"    // Stripe-Version override (setting; default StripeAPIVersion); bKash: v1.2.0-beta (default) | v2
+	CredIPNTopicARN   = "ipn_topic_arn"  // bKash: the AWS SNS topic its IPN comes from (arn:aws:sns:…); "" = IPN refused
 	CredBaseURL       = "base_url"       // endpoint override (sandbox, tests)
 	CredMode          = "mode"           // bKash: test (default) | live
 	CredAppKey        = "app_key"        // bKash
@@ -50,6 +51,7 @@ type Credentials struct {
 	AppSecret      string
 	Username       string
 	Password       string
+	IPNTopicARN    string
 	LiveEnabled    bool
 }
 
@@ -60,6 +62,7 @@ func ParseCredentials(m map[string]string) Credentials {
 		SecretKey: get(CredSecretKey), AccountID: get(CredAccountID), APIVersion: get(CredAPIVersion),
 		BaseURL: strings.TrimRight(get(CredBaseURL), "/"), Mode: strings.ToLower(get(CredMode)),
 		AppKey: get(CredAppKey), AppSecret: get(CredAppSecret), Username: get(CredUsername), Password: get(CredPassword),
+		IPNTopicARN: get(CredIPNTopicARN),
 	}
 	for _, s := range strings.Split(get(CredWebhookSecret), ",") {
 		if s = strings.TrimSpace(s); s != "" {
@@ -88,6 +91,7 @@ func (c Credentials) Map() map[string]string {
 	set(CredAppSecret, c.AppSecret)
 	set(CredUsername, c.Username)
 	set(CredPassword, c.Password)
+	set(CredIPNTopicARN, c.IPNTopicARN)
 	if c.LiveEnabled {
 		out[CredLiveEnabled] = "true"
 	}

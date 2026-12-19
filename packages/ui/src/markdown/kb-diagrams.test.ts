@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * The knowledge base's diagrams draw in the ops console (`apps/ops` renders `kb/**` through this package's
- * `Mermaid`, ADR-0020). This is the "Mermaid blocks parse" check of the planned kb-lint (kb/README.md §5): every
+ * `Mermaid`, ADR-0020). This is the "Mermaid blocks parse" check of the planned kb-lint (kb/README.md §7): every
  * ```mermaid block in `kb/**` and the root README parses with the mermaid the renderer loads, uses only the D-060 types,
  * and keeps `;` and `#` out of its text (kb/README.md §4.7: `;` ends a Mermaid statement). BUG-0425: the second
  * diagram of modules/play.md §3.3 had `BEGIN; lock …` in a sequence label and showed its source instead of drawing;
@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest'
 // the repository root (packages/ui/src/markdown → four levels up); a path, since Vite rewrites `new URL(…, import.meta.url)`
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 const TYPES = ['flowchart', 'sequenceDiagram', 'stateDiagram-v2']
-// product/roadmap.md §1 is a gantt chart: it predates D-060 and is the one recorded exception (kb/README.md §5)
+// product/roadmap.md §1 is a gantt chart: it predates D-060 and is the one recorded exception (kb/README.md §7)
 const TYPE_EXCEPTIONS: Record<string, string> = { 'kb/product/roadmap.md': 'gantt' }
 
 interface Block {

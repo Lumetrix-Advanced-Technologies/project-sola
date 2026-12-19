@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/platform/settings"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
@@ -213,6 +214,12 @@ func codeMapSchema(desc string) map[string]any {
 		"propertyNames":        map[string]any{"pattern": "^[a-z][a-z0-9_]{0,30}$"},
 		"additionalProperties": strProp("account code", codePattern)}
 }
+
+// The date of a statutory rate change (tax_rate_overrides, BUG-0555) is a settings check on each taxable code, not
+// JSON Schema: settings validate the whole merged document on every write, so a schema rule let one undated override
+// stored before the rule refuse every books settings write; a check runs only on the codes a write sets or changes
+// (BUG-1022).
+func init() { settings.RegisterCheck(taxpack.CheckRateDated, taxpack.RateDated) }
 
 // settingsSchema is the manifest JSON Schema (draft 2020-12); settingsDefaults must satisfy it.
 var settingsSchema = map[string]any{

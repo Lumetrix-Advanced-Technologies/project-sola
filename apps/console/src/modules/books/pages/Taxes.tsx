@@ -164,6 +164,11 @@ export function Component() {
                                         regime now {rateLabel(t.regime_rate_bps)}
                                       </span>
                                     ) : null}
+                                    {t.scheduled_rate_bps !== undefined && t.scheduled_from ? (
+                                      <span className="block text-xs text-fg-subtle" title="A statutory rate change: Owletly moves this code to the new rate on that date">
+                                        {rateLabel(t.scheduled_rate_bps)} from {t.scheduled_from}
+                                      </span>
+                                    ) : null}
                                   </td>
                                   <td className="hidden px-4 py-2.5 text-fg-muted md:table-cell">{t.inclusive ? `${taxName} included` : `${taxName} added on top`}</td>
                                   <td className="hidden px-4 py-2.5 text-fg-muted md:table-cell">

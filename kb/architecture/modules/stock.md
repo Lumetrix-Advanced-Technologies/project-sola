@@ -52,7 +52,9 @@ product-scoped price event without one takes its product's (a fixed price in ano
 only when no module provides `contracts.Workspace` (a build without identity has no country pack); when the profile
 cannot be read the request is refused with 503 `workspace_unavailable`, never stored in a guessed currency. An
 explicit currency always wins. Callers that know no currency pass none (connect's channel and supplier imports, the
-console's product, price-event and purchase-order forms) so this default applies.
+console's product, price-event and purchase-order forms) so this default applies. The console types and shows those
+forms' amounts in the same currency: the record's own, else the workspace's (`/me` `tenant.currency`), with its sign
+(৳, A$) and its decimals (none for JPY), never a fixed ৳ (BUG-1024; `apps/console/src/lib/money.ts`).
 
 **Pricing** (`pricing.go`, pure, table-tested). `QuotePrice(product, at)`:
 
