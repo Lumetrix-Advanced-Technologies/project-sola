@@ -105,6 +105,9 @@ the boxes stay as the record of what was checked.
       Custom records, add the A (and AAAA) records for `@`, `www`, `app`, `ops`, `pay`, `api`, `auth`, `mon`, `mail`,
       `mta-sts`, the three CAA records (Let's Encrypt only, no wildcard, iodef to security@) and the mail records;
       delete Spaceship's parking or forwarding records for `@` and `www` first. TXT values without quotes.
+- [ ] If owletly.com is on **Vercel** ([deploy §1.5](deploy.md#15-dns-at-spaceship-d-1127-and-cloudflare-later)): do **not** add the server's `@` and `www`
+      rows (they would take the site down or split its traffic); keep Vercel's. `dns.sh --check` and `doctor.sh` then report
+      those two names as wrong, which is expected; every other row must be `ok`.
 - [ ] `deploy/prod/dns.sh --check` prints `ok` for every row (the DKIM row comes in §6.1, after the mail server made
       its key; the PTR is set in OVHcloud's panel).
 - [ ] No HSTS preload (NEW-25). Moving the DNS to Cloudflare later is optional ([deploy §1.5](deploy.md#15-dns-at-spaceship-d-1127-and-cloudflare-later)).

@@ -80,6 +80,12 @@ The guided installer (§1.4) runs this step for you; this is what it does, and h
 
 ### 1.3 Secrets and settings: `deploy/prod/.env`
 
+**The template is [`deploy/prod/.env.example`](../../deploy/prod/.env.example)**: every setting and secret the stack reads, grouped
+(identity of the server, release and mode, generated secrets, operators, each external service, monitoring), with what is
+required, what has a default and what stays off until a founder opens the account. Nothing of it is typed by hand except
+the external services' values; the rest comes from the installer and `gen-secrets.sh`. Commerce, Meta and payment
+credentials are **not** environment variables: they are entered in the ops console and sealed in the vault (§5.7 of the template).
+
 The installer's `secrets` step (§1.4) does this and sets what it asked (domain, image registry, server profile, alert
 channel, relay, heartbeat). By hand, as `deploy` in `/opt/owletly` (the deploy workflow syncs `deploy/` there, §6):
 
@@ -184,6 +190,24 @@ parking or forwarding records for `@` and `www` first (two answers split the tra
 1.1.1.1 and prints, under each missing record, the exact row to add; `--format json` prints the same records as
 Spaceship's API payload (`PUT https://spaceship.dev/api/v1/dns/records/<domain>` with an API key limited to
 `dnsrecords:write`) — **not yet used against the live API**, the panel is the tested path.
+
+**With the site and the demo on Vercel** (2026-12-21, [web hosting §3.2](web-hosting.md#32-vercel)) three names leave the server;
+every other record above stays as it is:
+
+| Host | Record | Instead of |
+|---|---|---|
+| `@` | the A record Vercel shows for `owletly.com` | the server's A **and AAAA** (an AAAA left behind sends IPv6 visitors to the server) |
+| `www` | the CNAME Vercel shows for `www.owletly.com` | the server's A and AAAA |
+| `demo` | the CNAME Vercel shows for `demo.owletly.com` | nothing: a new name |
+
+- Copy the values from Vercel's **Domains** page; they can differ per project.
+- The MX, SPF and CAA records at `@` stay. The CAA record allows Let's Encrypt, which Vercel uses too; if Vercel reports a
+  CAA problem, add the issuer it names rather than deleting the record.
+- The site can go live before the server exists: add only these three rows, and the server's rows when it is ready.
+- **`dns.sh` and `doctor.sh` do not know about Vercel.** They still print and expect `@` and `www` at the server, so
+  `dns.sh --check` shows `MISS` for both and `doctor.sh` FAILs on them (its DNS check, and their certificates: Caddy cannot
+  get one for a name that points elsewhere). Expected for these two names only; do not follow the printed fix. Caddy keeps
+  its site blocks, so moving back is a DNS change.
 
 **Moving DNS to Cloudflare later** (optional; for example with R2 backups or a hosted gate): create the site in a
 Lumetrix Cloudflare account (free), import `dns.sh --format zone` (DNS → Records → Import and Export), set **every
@@ -651,6 +675,8 @@ its live gates. On this stack:
 
 ## 10. Limitations
 
+- **The DNS tools assume every name is on this server**: with the site on Vercel, `dns.sh --check` and `doctor.sh` report
+  `@` and `www` as wrong (§1.5). A setting for names hosted elsewhere is not built.
 - **One server** is a single point of failure (ADR-0026 accepts it for the alpha); before real money: point-in-time
   recovery and a warm standby ([backups](backups.md) §6).
 - **The worker has no metrics endpoint** (`--role=worker` opens no HTTP listener): its queue health comes from the

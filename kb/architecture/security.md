@@ -119,8 +119,8 @@ would narrow it; not built.
 **What a meta tag cannot carry.** `frame-ancestors`, `report-uri` / `report-to` and `sandbox` are ignored in a meta
 policy, and COOP is a header, so the host (edge, ADR-0018) sends them: `frame-ancestors 'none'` and `X-Frame-Options:
 DENY` (clickjacking), and `Cross-Origin-Opener-Policy: same-origin-allow-popups` — **never `same-origin`**, which cuts
-the console off from Meta's popup. Since 2026-12-05 the repository carries them (§2.1.2); which host serves them in
-production is still open (a founders' question).
+the console off from Meta's popup. Since 2026-12-05 the repository carries them (§2.1.2); in production
+Caddy on the server sends them (ADR-0026).
 
 #### 2.1.2 Security headers of the console, ops and checkout (`deploy/web`, 2026-12-05)
 
@@ -132,7 +132,8 @@ production is still open (a founders' question).
   production set without HSTS).
 * `vite build` injects the meta-tag CSP into `index.html` (a host without headers still gets a strict policy) and writes
   `dist/_headers` (Netlify / Cloudflare Pages); `OWLETLY_EDGE_OUT=<dir>` also writes nginx, Caddy and Envoy configs for
-  that build. Reference configs for the production hosts are in `deploy/web/hosts/<app>/`.
+  that build. Reference configs for the production hosts are in `deploy/web/hosts/<app>/`. Vercel reads a committed
+  `vercel.json` rendered from the same source (`apps/site`, `apps/demo`), which tests keep current.
 * The header CSP is always the meta CSP plus `frame-ancestors` (browsers enforce both): `deploy/web/headers.test.ts`
   fails if they drift apart, if an app's `vite.config.ts` sets a policy of its own, or if `frame-ancestors` or COOP
   changes for an app.
@@ -822,7 +823,7 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | Payments (ADR-0021): no sandbox or test-mode run of the bKash, Nagad, SSLCommerz and Stripe adapters; webhook fixtures are hand-built, not recorded; SAQ A applicability not confirmed by a QSA; chargeback liability, tax and licensing are counsel items | live rails stay gated (`payments.live_mode`, `billing.live_mode`, `live_enabled`); [`payments.md`](../runbooks/payments.md) §9 is the sandbox run |
 | Owletly connect (ADR-0025): no adapter has run against a real platform; the Meta connect flows are unproven against Meta; platform app reviews may require scope or data changes | live per platform only after its gate (F-1..F-6) and a sandbox run; [`runbooks/connect.md`](../runbooks/connect.md) §10 |
 | The console trusts Meta's JS SDK bundle on its origin (CSP `script-src` path source) | accepted for live Meta connect; narrow by loading the SDK only on the Apps & channels pages (§2.1.1) |
-| `frame-ancestors` / COOP cannot be set by the console's meta-tag CSP | since 2026-12-05 generated for every host (`deploy/web`, §2.1.2; Netlify / Cloudflare Pages `_headers` in each build); the production host is not chosen yet: deploy it with one of these configs and check it with [web-hosting runbook](../runbooks/web-hosting.md) §4 |
+| `frame-ancestors` / COOP cannot be set by the console's meta-tag CSP | since 2026-12-05 generated for every host (`deploy/web`, §2.1.2; Netlify / Cloudflare Pages `_headers` in each build, `vercel.json` for the site and the demo); the console is served by Caddy on the server (ADR-0026): check a deploy with [web-hosting runbook](../runbooks/web-hosting.md) §4 |
 | No CSP violation reporting (`report-to`) | no collecting endpoint yet |
 | One Meta API version pin serves Graph (about 2 years) and Marketing API calls (about 12-13 months); settings accept any version | yearly move of the pin; a version-expiry guard is not built ([meta.md §2](integrations/meta.md)) |
 | `payments` card redaction is a module logger and request guard, not a platform-wide request / response log filter | paths are masked platform-wide since 2026-12-13 (`httpx.RedactPath`, BUG-0443); free text and module logs are not: a future module that handles card-like strings would need the same guard; revisit with the platform logger |

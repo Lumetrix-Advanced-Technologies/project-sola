@@ -88,6 +88,63 @@ export function renderRedirects(): string {
   ].join('\n')
 }
 
+/** How Vercel builds the demo: Root Directory apps/demo, the npm workspaces installed from the repo root. */
+export const VERCEL_BUILD = {
+  installCommand: 'cd ../.. && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund',
+  buildCommand: 'cd ../.. && npm run demo:build',
+  outputDirectory: 'dist',
+} as const
+
+export interface VercelInput {
+  /** The site's production headers (deploy/web/headers.ts, app `site`). */
+  site: Header[]
+  /** Each app's production headers as the demo builds it (same-origin API, no live Meta). */
+  apps: Record<DemoApp, Header[]>
+}
+
+const vercelRule = (source: string, headers: Header[]) => ({ source, headers: headers.map(([key, value]) => ({ key, value })) })
+
+/**
+ * The demo's vercel.json (apps/demo/vercel.json, pinned by host.test.ts: regenerate with `npx vitest run -u` in
+ * apps/demo). The same promises as `_headers` and `_redirects`, in Vercel's terms:
+ *  - Vercel checks the filesystem before `rewrites`, so each app's deep-link fallback never hides a real file;
+ *  - header rules never set one header twice for a path: the site's set on every path outside the apps (a negative
+ *    lookahead), each app's set on its own prefix, Cache-Control only on hashed assets and the mock workers;
+ *  - an API request that reaches the host (no service worker) gets Vercel's plain 404 (a rewrite cannot keep a 404
+ *    status, so the JSON problem body of `_redirects` is not sent here).
+ */
+export function renderVercel(input: VercelInput): string {
+  const robots: Header = ['X-Robots-Tag', 'noindex, nofollow']
+  const prefixes = Object.values(PREFIX)
+  // /app, /app/… (and the others) are an app's; /apple would be the site's
+  const parts = `(?:${prefixes.map((p) => p.slice(1, -1)).join('|')})(?:/|$)`
+  const config = {
+    $schema: 'https://openapi.vercel.sh/vercel.json',
+    framework: null,
+    ...VERCEL_BUILD,
+    redirects: ['o', 'try', 'play'].map((p) => ({ source: `/${p}/:path*`, destination: `${PREFIX.checkout}${p}/:path*`, permanent: false })),
+    rewrites: prefixes.flatMap((p) => {
+      // an API path under an app's prefix (/ops/v1/) stays a 404, never the app's page
+      const api = API_PREFIXES.filter((a) => a.startsWith(p)).map((a) => a.slice(p.length))
+      const rest = api.length ? `((?!${api.join('|')}).*)` : '(.*)'
+      // the bare prefix (/app) opens the app too: a redirect to /app/ could loop if the host ignores the trailing slash
+      return [
+        { source: p.slice(0, -1), destination: `${p}index.html` },
+        { source: `${p}${rest}`, destination: `${p}index.html` },
+      ]
+    }),
+    headers: [
+      vercelRule(`/((?!${parts}).*)`, [...withoutRobots(input.site), robots]),
+      ...(Object.keys(PREFIX) as DemoApp[]).flatMap((app) =>
+        [PREFIX[app].slice(0, -1), `${PREFIX[app]}(.*)`].map((s) => vercelRule(s, [...withoutRobots(input.apps[app]), robots])),
+      ),
+      ...['/assets/(.*)', ...prefixes.map((p) => `${p}assets/(.*)`)].map((s) => vercelRule(s, [['Cache-Control', 'public, max-age=31536000, immutable']])),
+      ...prefixes.map((p) => vercelRule(`${p}mockServiceWorker.js`, [['Cache-Control', 'no-cache']])),
+    ],
+  }
+  return `${JSON.stringify(config, null, 2)}\n`
+}
+
 /**
  * msw's worker script with one change: only owletly-core's API goes through the mock. Pages, assets and fonts never
  * pass through the worker, so they load as they do without it (a request the worker forwards is subject to the

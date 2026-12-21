@@ -1,6 +1,6 @@
 # Onboarding — How we work
 
-> Status: **Living** · Owner: Architecture · Created 2026-12-18 · Last reviewed 2026-12-19 · Checked against the
+> Status: **Living** · Owner: Architecture · Created 2026-12-18 · Last reviewed 2026-12-22 (§2 follows the git workflow runbook: `dev` → `master`, releases, protection) · Checked against the
 > repository on 2026-12-18 (branch `feat/alpha`, `.github/`, `Makefile`, `package.json`, `.env.example`, `git log`,
 > the pull requests and their CI runs) · Start page: [onboarding](README.md) · Companions: [first tasks](first-tasks.md),
 > [cheat sheet](cheat-sheet.md)
@@ -33,36 +33,29 @@ go run ./cmd/owletly migrate verify
 
 ## 2. Branches and pull requests
 
-* **`master` is the default branch.** Work happens on topic branches named `<type>/<kebab-topic>`, with the prefixes
-  already in use: `feat/` for product changes, bug fixes included (`feat/owletly-connect`, `feat/alpha`), and `chore/`
-  for maintenance such as a rename (`chore/rename-sola-to-owletly`). For a bug: `feat/bug-NNNN-short-topic`.
-* **Branch from the newest integration branch.** On 2026-12-18 that is `feat/alpha`: PR #5 (`feat/alpha`) is stacked
-  on #4 (`feat/owletly-connect`), which is stacked on #3 (`chore/rename-sola-to-owletly`, base `master`). Until they
-  merge, `master` lags behind. Check before you branch:
+The full workflow, the release process and the protection rules are the [git workflow runbook](../runbooks/git-workflow.md).
+The short form:
+
+* **`master` is production**: every commit on it is releasable and releases are tags (`vX.Y.Z`). **`dev` is where
+  finished work meets.** Nobody commits to either directly; both take pull requests only.
+* **Branch from `dev`**, named `<type>/<kebab-topic>`: `feat/` for product changes, `fix/bug-NNNN-short-topic` for a
+  bug, `chore/` for maintenance. One pull request, one purpose.
 
   ```bash
   git fetch origin
-  gh pr list --state open                      # what is open, and on which base
-  git switch -c feat/bug-NNNN-short-topic origin/feat/alpha
+  git switch -c fix/bug-NNNN-short-topic origin/dev
+  gh pr create --base dev --draft --fill          # a draft early, so CI runs on every push
   ```
 
-* **CI runs on every push** to `master`, `main` and `feat/**`, and on every pull request. A `chore/` branch gets CI
-  only once its pull request is open, so open a draft early.
-* **Stacked pull requests** set their base to the branch below and say so on the first line ("Stacked on #4 … Merge #3,
-  then #4, then this."). They are merged in order; the merges so far are titled `Merge PR #N: <title>`.
-* **The description.** The repository has no pull-request template and no `CODEOWNERS` file yet (`.github/` holds
-  `dependabot.yml`, `scripts/` and `workflows/`), so use these four sections. The existing pull requests (#3 to #5)
-  have `## Summary` and `## Test plan`; `## Why` and `## Reviewer notes` are what reviewers ask for:
-  * `## Summary`: what changed, grouped by area;
-  * `## Why`: the bug, decision or request behind it;
-  * `## Reviewer notes`: deliberate choices, known gaps, what looks odd but is intended;
-  * `## Test plan`: checkboxes naming the exact commands and their results; an unticked box is honest.
-
-  Then paste the checklist of §5. A worked example is in [first tasks](first-tasks.md) §2, step 10.
+* **CI runs on every push** to `master`, `dev`, `release/**`, `feat/**`, `fix/**` and `chore/**`, and on every pull
+  request (deploy.md §8). Green CI and the required review, then **squash-merge** into `dev`.
+* **The description** comes from `.github/pull_request_template.md`: what and why (with the bug and decision ids),
+  the checklist of §5, and how to verify. `CODEOWNERS` names the reviewers each path needs; money, tenancy, secrets
+  and deployment need both maintainers.
 * **Review.** Your lead names the reviewer of your first pull request ([start page](README.md) §1). Answer each
   comment with a new commit, not a force-push.
-* **One pull request, one purpose.** Do not mix a fix with an unrelated refactor or a mass rename (BUG-0651 shows how a
-  sweep is planned separately).
+* **Releases** are cut from `dev` as `release/vX.Y`, merged into `master` with a merge commit and tagged; hotfixes
+  branch from `master` and land in both (runbook §3 and §5).
 
 ## 3. Commits
 
@@ -101,8 +94,8 @@ Verified: <the exact commands you ran and their result>.
 | Deploy configs | `deploy/prod/tests/run.sh`, `deploy/web/validate.sh`, actionlint, every GitHub Action pinned by commit SHA | a deploy script or config is wrong, a workflow does not lint, an action is pinned by tag |
 
 On 2026-12-18 the Go job took about 10 minutes and the TypeScript job 4 to 5 on GitHub's runner (`gh run view`). The last runs on
-`feat/alpha` that day were red (govulncheck, `npm test`). Before you read a red check as yours, look at the base
-branch's latest run, `gh run list --branch feat/alpha --limit 3`, and ask your lead which failures are known.
+`feat/alpha` on 2026-12-18 were red (govulncheck, since fixed by pinning Go 1.27.5; `npm test`). Before you read a red check as yours, look at the base
+branch's latest run, `gh run list --branch dev --limit 3`, and ask your lead which failures are known.
 
 `release.yml` (tag `v*`) runs CI, then builds and signs the four images; `deploy-alpha.yml` is a manual deploy. You do
 not touch either for a normal change.

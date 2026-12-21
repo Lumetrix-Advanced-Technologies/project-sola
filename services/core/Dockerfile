@@ -12,7 +12,7 @@
 #   docker run --rm --entrypoint owletly owletly-core migrate up
 #
 # services/core/Dockerfile.dockerignore keeps the context small (BuildKit reads it for this Dockerfile only).
-ARG GO_VERSION=1.27
+ARG GO_VERSION=1.27.5
 ARG ALPINE_VERSION=3.24
 
 FROM golang:${GO_VERSION}-alpine AS build

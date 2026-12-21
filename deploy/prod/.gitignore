@@ -7,3 +7,4 @@ rehearsal/
 .deploy-history
 # the guided installer's answers and finished steps (setup.sh)
 .setup/
+!.env.example

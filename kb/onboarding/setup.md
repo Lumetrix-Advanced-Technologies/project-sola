@@ -86,7 +86,7 @@ python3 --version   # 3.12 or newer
 ```bash
 git clone <repository URL> owletly   # private: your lead gives you the URL and access (SSH or HTTPS)
 cd owletly                    # quote the path in every cd if it contains a space
-git switch feat/alpha         # the branch your lead names; on 2026-12-18 most work happens on feat/alpha, master is the main branch
+git switch dev                # the integration branch (runbooks/git-workflow.md); master is production
 cp .env.example .env          # development defaults; .env is git-ignored
 make help                     # every make target, one line each
 ```

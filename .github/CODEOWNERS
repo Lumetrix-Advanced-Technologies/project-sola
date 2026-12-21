@@ -1,0 +1,23 @@
+# Code owners: a review from one owner is required when branch protection asks for it (kb/runbooks/git-workflow.md).
+# Order matters: the last matching line wins.
+
+*                                   @SHINO-01
+
+# Money, tenancy and secrets: both maintainers.
+/services/core/internal/modules/billing/     @SHINO-01 @Nafi62742
+/services/core/internal/modules/payments/    @SHINO-01 @Nafi62742
+/services/core/internal/integrations/payment/ @SHINO-01 @Nafi62742
+/services/core/internal/integrations/wallet/  @SHINO-01 @Nafi62742
+/services/core/internal/platform/            @SHINO-01 @Nafi62742
+/deploy/                                     @SHINO-01 @Nafi62742
+/.github/                                    @SHINO-01 @Nafi62742
+
+# Hosting of the site and the demo.
+/apps/demo/                                  @Nafi62742 @SHINO-01
+/apps/site/                                  @Nafi62742 @SHINO-01
+/deploy/web/                                 @Nafi62742 @SHINO-01
+
+# The knowledge base's append-only records are written by the orchestrator.
+/kb/logbook/                                 @SHINO-01
+/kb/decisions/                               @SHINO-01
+/kb/adr/                                     @SHINO-01

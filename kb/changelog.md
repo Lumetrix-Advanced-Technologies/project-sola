@@ -20,6 +20,13 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (adr) The **Bangladesh card contingency** (option T4 of ADR-0021, founders' decisions D-585, D-586, D-587 of 2026-12-03) is built **dormant**: see **v0.4 Bangladesh card contingency** below.
 * (product) `Project SOLA PRD v2.docx` at the repository root: a Word edition of [PRD v2](product/prd-v2.md) with an executive evaluation of v1 and the brand family table.
 * (kb) Runbook and index coverage: every file in `kb/` is listed in [`README.md`](README.md) §2.
+* (deploy) **Vercel** as a host for the web apps and the demo: `vercel.json` rendered from the same header source as every
+  other host (`renderVercel` in `deploy/web/hosts.ts` and `apps/demo/scripts/lib/host.ts`), committed as
+  `apps/site/vercel.json` and `apps/demo/vercel.json` and pinned by tests ([web-hosting §3.2](runbooks/web-hosting.md),
+  [demo §4.4](runbooks/demo.md)). The demo build runs Vite through Node instead of a shell script. Not deployed yet.
+* (kb) The Vercel deployment documented end to end: what runs where, both projects, the DNS rows at Spaceship and what
+  `dns.sh` and `doctor.sh` then report ([deploy §1.5](runbooks/deploy.md)), what moving the console or checkout would need,
+  the go-live checklist, the account (A25) and `security.md` §2.1.2.
 
 ### Changed
 
@@ -34,6 +41,31 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
   TTL 5 s; ports refuse with `module_killed`, D-064).
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
+
+## v0.7.3 Integration of dev, Go 1.27.5, the Git workflow and the production env template — 2026-12-22
+
+The second maintainer's `dev` branch (Vercel as the host of the owletly.com site and the demo: `vercel.json` rendered
+from the same header source as every other host, pinned by tests; the demo build runs Vite through Node for Windows)
+was reviewed and merged. The founders asked for branch rules, a proper branch hierarchy and one `.env` for every
+external service.
+
+### Fixed
+
+* (ci) `govulncheck` was red on `master` and `feat/alpha`: six Go standard-library advisories (`net/http`,
+  `encoding/json`), all fixed in Go 1.27.5. `go.mod` now pins `toolchain go1.27.5` and `services/core/Dockerfile` builds
+  with 1.27.5; the scan is clean.
+* (kb) The onboarding pages pointed newcomers at `feat/alpha` as the integration branch; they now say `dev`.
+
+### Added
+
+* (repo) The Git workflow: [`runbooks/git-workflow.md`](runbooks/git-workflow.md) (`master` production, `dev` integration,
+  `release/*`, topic branches, hotfixes, releases by tag), `.github/CODEOWNERS`, `.github/pull_request_template.md`,
+  the rulesets to apply once the plan allows them (`.github/rulesets/*.json`), CI on `dev`, `release/**`, `fix/**` and
+  `chore/**` as well; repository settings: head branches deleted on merge, squash with the pull-request title, rebase
+  merging off, Actions token read-only by default.
+* (deploy) [`deploy/prod/.env.example`](../deploy/prod/.env.example): every setting and secret the production stack reads,
+  in six groups, with what is required, generated, defaulted or optional per external service; `gen-secrets.sh --check`
+  validates the filled file. Commerce, Meta and payment credentials stay in the vault, never in the file.
 
 ## v0.7.2 Round two: the found defects, the backlog and onboarding — 2026-12-20
 
