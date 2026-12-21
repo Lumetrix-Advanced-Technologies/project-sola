@@ -1,14 +1,14 @@
 import { useMemo } from 'react'
 import { keepPreviousData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import type { ProblemError } from '@sola/sdk'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type Product } from '@sola/sdk/modules/stock'
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { tryOn, tryKeys, type ListAssetsParams, type ListShareLinksParams, type ShareLink } from '@sola/sdk/modules/try'
+import type { ProblemError } from '@owletly/sdk'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type Product } from '@owletly/sdk/modules/stock'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { tryOn, tryKeys, type ListAssetsParams, type ListShareLinksParams, type ShareLink } from '@owletly/sdk/modules/try'
 import type { DayRange } from '../../pulse/lib/range'
 
 export function useTryMeta() {
-  return useSolaQuery(tryKeys.meta(), (c, { signal }) => tryOn.meta(c, { signal }), { staleTime: 5 * 60_000 })
+  return useOwletlyQuery(tryKeys.meta(), (c, { signal }) => tryOn.meta(c, { signal }), { staleTime: 5 * 60_000 })
 }
 
 /**
@@ -17,13 +17,13 @@ export function useTryMeta() {
  */
 export function useAssets(params: ListAssetsParams = {}) {
   const p: ListAssetsParams = { limit: 200, ...params }
-  return useSolaQuery(tryKeys.assets(p), (c, { signal }) => tryOn.listAssets(c, p, { signal }), {
+  return useOwletlyQuery(tryKeys.assets(p), (c, { signal }) => tryOn.listAssets(c, p, { signal }), {
     refetchInterval: (q) => (q.state.data?.data.some((a) => a.status === 'processing') ? 4000 : false),
   })
 }
 
 export function useShareLinks(params: Omit<ListShareLinksParams, 'cursor'> = {}) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const p = { limit: 50, ...params }
   return useInfiniteQuery<Awaited<ReturnType<typeof tryOn.listShareLinks>>, ProblemError>({
     queryKey: tryKeys.shareLinks(p),
@@ -36,12 +36,12 @@ export function useShareLinks(params: Omit<ListShareLinksParams, 'cursor'> = {})
 /** Analytics for an inclusive Dhaka-day range (the server accepts YYYY-MM-DD with `to` inclusive). */
 export function useAnalytics(r: DayRange, productId?: string, limit = 100) {
   const p = { from: r.from, to: r.to, limit, ...(productId ? { product_id: productId } : {}) }
-  return useSolaQuery(tryKeys.analytics(p), (c, { signal }) => tryOn.analytics(c, p, { signal }), { placeholderData: keepPreviousData })
+  return useOwletlyQuery(tryKeys.analytics(p), (c, { signal }) => tryOn.analytics(c, p, { signal }), { placeholderData: keepPreviousData })
 }
 
 export function useVisits(productId: string | undefined) {
   const p = { product_id: productId, limit: 20 }
-  return useSolaQuery(tryKeys.visits(p), (c, { signal }) => tryOn.listVisits(c, p, { signal }), { enabled: Boolean(productId) })
+  return useOwletlyQuery(tryKeys.visits(p), (c, { signal }) => tryOn.listVisits(c, p, { signal }), { enabled: Boolean(productId) })
 }
 
 /** Invalidate every try read after a write (assets, links and analytics feed each other). */
@@ -64,7 +64,7 @@ export interface Catalog {
  * old rows still resolve; capped so a huge catalogue cannot stall the page.
  */
 export function useCatalog() {
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     ['try', 'catalog'],
     async (c, { signal }) => {
       const out: Product[] = []
@@ -89,13 +89,13 @@ export function useCatalog() {
 
 /** One product (the detail page), even when it is not in the capped catalogue. */
 export function useProduct(id: string | undefined) {
-  return useSolaQuery(stockKeys.product(id ?? ''), (c, { signal }) => stock.getProduct(c, id!, { signal }), { enabled: Boolean(id), staleTime: 60_000 })
+  return useOwletlyQuery(stockKeys.product(id ?? ''), (c, { signal }) => stock.getProduct(c, id!, { signal }), { enabled: Boolean(id), staleTime: 60_000 })
 }
 
 /** Customer search for the share-link dialog (phone digits, name or email). */
 export function useContactSearch(q: string) {
   const term = q.trim()
-  return useSolaQuery(crmKeys.contacts({ q: term, limit: 8 }), (c, { signal }) => crm.listContacts(c, { q: term, limit: 8 }, { signal }), {
+  return useOwletlyQuery(crmKeys.contacts({ q: term, limit: 8 }), (c, { signal }) => crm.listContacts(c, { q: term, limit: 8 }, { signal }), {
     enabled: term.length >= 2,
     staleTime: 30_000,
     placeholderData: keepPreviousData,
@@ -104,7 +104,7 @@ export function useContactSearch(q: string) {
 
 /** A contact's name for a link row. */
 export function useContactName(id: string | null | undefined) {
-  const q = useSolaQuery(crmKeys.contact(id ?? ''), (c, { signal }) => crm.getContact(c, id!, { signal }), { enabled: Boolean(id), staleTime: 5 * 60_000, retry: false })
+  const q = useOwletlyQuery(crmKeys.contact(id ?? ''), (c, { signal }) => crm.getContact(c, id!, { signal }), { enabled: Boolean(id), staleTime: 5 * 60_000, retry: false })
   return q.data?.name || (q.data?.phone ?? null)
 }
 

@@ -1,5 +1,5 @@
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router'
-import { EmptyState, PageContainer, buttonClass } from '@sola/ui'
+import { EmptyState, PageContainer, buttonClass } from '@owletly/ui'
 
 /** Error boundary for a route: say what broke and offer the two ways out (reload, go home). */
 export function RouteError() {

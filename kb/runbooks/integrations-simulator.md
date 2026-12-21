@@ -22,21 +22,21 @@ kind and name; modules never construct HTTP clients themselves.
 | `telephony` | `PlaceCall`, result webhook parse | generic HTTP SIP/PSTN gateway | shield | shield (voice confirmation) |
 | `channel` | `VerifySignature`, `ParseWebhook`, `Send`, `PrivateReply(commentID)` | messenger, instagram, whatsapp (Meta Cloud APIs) | closer | closer, live |
 | `ads` | `Spend(adAccount, from, to)` per campaign/ad | Meta Marketing API | pulse | pulse |
-| `brain` | `Understand`, `Reply`, `Embed`, `VoiceScript` | sola-brain over HTTP, plus a local heuristic fallback | closer | closer, shield |
+| `brain` | `Understand`, `Reply`, `Embed`, `VoiceScript` | owletly-brain over HTTP, plus a local heuristic fallback | closer | closer, shield |
 | `payment` *(ADR-0021)* | `CreatePayment` (hosted session, next action), `Capture`, `Void`, `Refund`, `Retrieve` (pull-to-verify), `ParseWebhook`, `ListSettlements`; Flow A `CreateCustomer`, `CreateSubscriptionCheckout`, `RetrieveSubscription`, `CancelSubscription`, `CustomerPortal`; capabilities flags | bkash (wraps the wallet client), nagad (wraps the wallet client), **sslcommerz** (the merchant's own store; the dormant Bangladesh card contingency), stripe (raw HTTPS, no SDK) | payments | payments (Flow B), billing (Flow A) |
 
 ## 2. Mode rules
 
 | Rule | Detail |
 |---|---|
-| Switch | `SOLA_INTEGRATIONS_MODE=simulator` (**default**) or `live` |
+| Switch | `OWLETLY_INTEGRATIONS_MODE=simulator` (**default**) or `live` |
 | `simulator` | Every provider name resolves to that kind's simulator (one cached instance per kind+name, inspectable by tests). **Live adapters are never constructed**, so a real call cannot happen — not from dev, CI or a mis-set tenant setting |
 | `live` | The registered live adapter for the requested name is built with the tenant's credentials; a missing adapter or missing credentials → `422 integration_not_configured` |
 | Where | `live` only in **production**. Staging stays `simulator` unless explicitly overridden for a named test (D-026). Dev/test never `live` |
 | Per tenant | Provider choice and credentials are **tenant module settings** (secret fields are masked in ops and encrypted at rest); the global mode is the safety gate in front of them |
 | Webhook secret in simulator mode | Simulator webhooks are signed with `WebhookSecret` (defaults to the link secret) — dev only |
 
-Check the current mode: Ops → System (`GET /ops/v1/system`, platform admin) shows versions, uptime and component status; if it does not show the integrations mode in your build, read `SOLA_INTEGRATIONS_MODE` from the environment of **every** process (api, worker).
+Check the current mode: Ops → System (`GET /ops/v1/system`, platform admin) shows versions, uptime and component status; if it does not show the integrations mode in your build, read `OWLETLY_INTEGRATIONS_MODE` from the environment of **every** process (api, worker).
 
 ## 3. Simulator behaviour (deterministic)
 
@@ -82,7 +82,7 @@ calls, override outcomes, inject failures. Never assert against live providers i
 
 ## 5. Going live for a tenant
 
-Preconditions: production environment, `SOLA_ENV=prod` with real secrets, runtime role verified (BUG-0015), the
+Preconditions: production environment, `OWLETLY_ENV=prod` with real secrets, runtime role verified (BUG-0015), the
 module's `live` adapter implemented and reviewed, the merchant's written consent, provider sandbox tests done.
 
 1. **Sandbox first.** Configure the adapter's `BaseURL` to the provider sandbox for one internal tenant; run the
@@ -124,7 +124,7 @@ module's `live` adapter implemented and reviewed, the merchant's written consent
 | **Couriers (Steadfast, Pathao, RedX)** | Parcel creation must be idempotent per order (merchant reference). Customer-history endpoint availability and terms vary by courier and are to be confirmed contractually (E-ALG-16); telemetry is cached (`courier_history_cache_ttl_hours`) and lookups time out in about 2–2.5 s. Treat unsigned status webhooks as hints and pull-to-verify |
 | **Telephony** | Generic HTTP gateway. Respect quiet hours (21:00–09:00 tenant time); results arrive by signed webhook; recordings (if any) are PII with retention rules |
 | **Meta Marketing API** | Read-only spend import; respect rate limits; tokens are per ad account |
-| **sola-brain / LLM** | Not a tenant integration: `SOLA_BRAIN_URL`; if unreachable core falls back to the heuristic brain. Customer text reaches an external LLM only when the tenant allows it (D-058) |
+| **owletly-brain / LLM** | Not a tenant integration: `OWLETLY_BRAIN_URL`; if unreachable core falls back to the heuristic brain. Customer text reaches an external LLM only when the tenant allows it (D-058) |
 
 ## 8. Testing failure modes
 
@@ -144,7 +144,7 @@ Rehearse before go-live and in game days (each should leave the system consisten
 | Symptom | Cause | Fix |
 |---|---|---|
 | `422 integration_not_configured` | `live` mode with no adapter or missing credential key | add the credential in tenant settings; verify the adapter name |
-| Real provider unexpectedly called from dev | impossible in `simulator` mode; if observed, the mode is `live` | stop; check `SOLA_INTEGRATIONS_MODE` in every process; treat as an incident if customers were contacted |
+| Real provider unexpectedly called from dev | impossible in `simulator` mode; if observed, the mode is `live` | stop; check `OWLETLY_INTEGRATIONS_MODE` in every process; treat as an incident if customers were contacted |
 | Webhook returns `403` | wrong app secret / body modified by a proxy | verify against the **raw** body; check the secret for that tenant/app |
 | Webhook returns `404` | module disabled for the tenant, or route not mounted | check tenant module enablement and the kill switch |
 | Simulator results differ between runs | a test uses real time or random phone digits | use the fake clock and fixed digits |

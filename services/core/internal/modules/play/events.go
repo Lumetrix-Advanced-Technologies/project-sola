@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/events"
 )
 
 // Published event types (kb/architecture/event-catalog.md §3.13). Voucher codes are bearer secrets:

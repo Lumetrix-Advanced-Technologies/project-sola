@@ -62,7 +62,7 @@ awareness, no uncertainty, no explanation, and raw phones in the telemetry table
 
 All inputs are computed **as of** the assessment time `t` (from `Deps.Clock`), for the order being
 assessed (`order_id`), for tenant (merchant) `m`, and for the customer phone `phone` normalised to E.164
-by `contracts.NormalizePhone`. `h = phone_hmac = HMAC-SHA256(SOLA_PII_PEPPER, phone)` (ADR-0010).
+by `contracts.NormalizePhone`. `h = phone_hmac = HMAC-SHA256(OWLETLY_PII_PEPPER, phone)` (ADR-0010).
 The order being assessed is **never** counted in any history or velocity input.
 
 ### 3.1 Network ledger outcomes → `Dnet_w`, `Rnet_w`
@@ -572,7 +572,7 @@ Rules:
 
 * **Contract clarification (ADR-0009, D-044):** escalation `voice_confirming → advance_required` must be a
   valid sales transition.
-* Voice calls: `integrations/telephony.PlaceCall` with a script from sola-brain `/v1/voice/script`
+* Voice calls: `integrations/telephony.PlaceCall` with a script from owletly-brain `/v1/voice/script`
   (language `voice_language`); one job per attempt with `unique_key = order_id:attempt`; results arrive by
   verified telephony webhook. Calls are never placed during quiet hours — they are deferred to the window end.
 * Advance fee: `integrations/wallet.CreatePayment` (idempotency key `order_id:advance:attempt`), link via

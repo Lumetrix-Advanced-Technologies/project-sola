@@ -1,4 +1,4 @@
-# closer — sola closer module (AI sales agent + omnichannel inbox)
+# closer — owletly closer module (AI sales agent + omnichannel inbox)
 
 > Status: Living · Owner: closer team · Created 2026-11-18 · Last reviewed 2026-11-21
 > Manifest: `services/core/internal/modules/closer/module.go` · Version: 0.2.0 · Tier: suite
@@ -13,14 +13,14 @@ complains or asks for a person. Human agents work the same threads in one inbox 
 replies, templates), and marketers send opt-in broadcasts within Meta's 24-hour / template rules.
 
 Out of scope: product data (stock), orders and their state machine (sales), checkout pages (checkout), contact
-master data and consent (crm), COD risk (shield), the NLU/LLM itself (sola-brain; closer calls it through
+master data and consent (crm), COD risk (shield), the NLU/LLM itself (owletly-brain; closer calls it through
 `integrations/brain`), ad spend (pulse). Image matching is not implemented yet (ai.md §10).
 
 ## 2. Manifest summary
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `closer` / `closer` / `sola closer` |
+| ID / Product / Name | `closer` / `closer` / `owletly closer` |
 | Colour | `#F26B0F` |
 | DependsOn | `crm` (contacts, identities, consent), `stock` (catalog, prices, availability), `sales` (orders), `checkout` (order links). `play` (vouchers) is optional and resolved lazily. |
 | Permissions | `closer.read` (every role; viewer), `closer.conversation.manage`, `closer.broadcast.manage`, `closer.settings.manage` (sales holds `closer.*`; admin/owner everything) |
@@ -29,7 +29,7 @@ master data and consent (crm), COD risk (shield), the NLU/LLM itself (sola-brain
 | Actions | `closer.pause_autopilot_all` (dangerous, tenant), `closer.resume_autopilot_all`, `closer.reprocess_message {message_id}`, `closer.send_broadcast {broadcast_id}`, `closer.test_channel {channel, recipient_id?}` — all tenant-scoped |
 | Publishes | `closer.conversation.started`, `closer.conversation.attributed`, `closer.conversation.handed_off`, `closer.conversation.closed`, `closer.quote.sent`, `closer.brain.degraded`, `closer.brain.recovered`, `closer.channel_account.connected` / `.disconnected` / `.needs_attention` |
 | Consumes | `sales.order.pending_verification|dispatched|delivered|cancelled|refused|returned` (`closer__on_order`), `stock.season.starting` (`closer__season_reengage`), `crm.contact.merged` (`closer__repoint_contact`), `crm.contact.archived` (`closer__erase_contact`), `play.voucher.issued` (`closer__deliver_voucher`) |
-| Integrations | `channel.messenger`, `channel.instagram`, `channel.whatsapp` (live Graph adapters + simulator), `brain.sola-brain` (HTTP with local heuristic fallback) |
+| Integrations | `channel.messenger`, `channel.instagram`, `channel.whatsapp` (live Graph adapters + simulator), `brain.owletly-brain` (HTTP with local heuristic fallback) |
 | Metrics | `closer_messages_total{direction,channel,sender}`, `closer_agent_turns_total{intent,outcome}`, `closer_agent_turn_seconds{outcome}`, `closer_handoffs_total{reason}`, `closer_webhooks_total{channel,result}`, `closer_brain_fallback_total{op}`, `closer_guardrail_rejections_total{reason}`, `closer_broadcast_messages_total{result}`, `closer_orders_total{via}` |
 
 ## 3. Domain model
@@ -144,7 +144,7 @@ Hooks (`/hooks/closer`, no auth — closer verifies):
 | `contracts.Links` | consumes (lazy) | `IssueOrderLink` (prefilled checkout link carrying `conversation_id` and the cart) |
 | `contracts.Vouchers` | consumes (lazy, optional) | voucher details for `play.voucher.issued` |
 | `channel.*` | owns | `simulator` (records sends, signs webhooks, serves `SimulatedAudio`), live Graph adapters for Messenger Send API, Instagram Messaging, WhatsApp Cloud API `/messages` (text, reply buttons, templates), Private Replies, media download; base URL + version from settings; tokens never logged (errors are redacted, `appsecret_proof` signed) |
-| `brain` | owns | HTTP client to sola-brain (`/v1/understand`, `/v1/reply`, `/v1/transcribe`), local deterministic heuristic fallback (Banglish/Bengali/English lexicons) |
+| `brain` | owns | HTTP client to owletly-brain (`/v1/understand`, `/v1/reply`, `/v1/transcribe`), local deterministic heuristic fallback (Banglish/Bengali/English lexicons) |
 
 ## 7. Events
 
@@ -168,8 +168,8 @@ re-links the conversation).
 |---|---|---|---|
 | `autopilot_default` | setting | true | new conversations start with the AI on |
 | `persona_name` | setting | Owletly | agent name in replies |
-| `llm_model` | setting | "" | model *preference* forwarded to sola-brain as a hint; core never names a model (D-062) |
-| `llm_enabled` | setting | false | customer text may reach the external LLM via sola-brain (D-058); off = deterministic templates |
+| `llm_model` | setting | "" | model *preference* forwarded to owletly-brain as a hint; core never names a model (D-062) |
+| `llm_enabled` | setting | false | customer text may reach the external LLM via owletly-brain (D-058); off = deterministic templates |
 | `reply_languages`, `default_language` | setting | [bn, en, banglish], banglish | reply language selection (detected → conversation → default) |
 | `in_chat_order` | setting | false | confirm + create the order in chat instead of sending a checkout link |
 | `collect_details_before_link` | setting | true | ask name/phone/address before the link (prefills checkout) |
@@ -196,7 +196,7 @@ re-links the conversation).
 
 | Question | Answer |
 |---|---|
-| Healthy? | `Health()`: ports (catalog/orders needed — degraded otherwise), active webhook routes per channel, integration mode, brain reachability (degraded when `SOLA_BRAIN_URL` is set but down). Metrics: `closer_webhooks_total{result="bad_signature"}`, `closer_agent_turns_total{outcome="send_failed"}`, `closer_guardrail_rejections_total`, `closer_brain_fallback_total`. |
+| Healthy? | `Health()`: ports (catalog/orders needed — degraded otherwise), active webhook routes per channel, integration mode, brain reachability (degraded when `OWLETLY_BRAIN_URL` is set but down). Metrics: `closer_webhooks_total{result="bad_signature"}`, `closer_agent_turns_total{outcome="send_failed"}`, `closer_guardrail_rejections_total`, `closer_brain_fallback_total`. |
 | Failure modes | *401 on webhooks* → wrong `meta_app_secret` for the tenant. *Webhooks "ignored"* → account not connected (`POST /channel-accounts`). *Sends fail with `channel_auth_failed`* → token expired; the account flips to `needs_attention` and `closer.channel_account.needs_attention` fires; fix the token setting, run `closer.test_channel`. *Customers get "send the code" for photos* → no image matcher (flag off by design). *Replies in templates only* → `llm_enabled=false` or brain down (`closer.brain.degraded`). |
 | Kill switch | API → 503 `module_killed`; hooks still verify and **persist** (D-059); agent / broadcast / retention jobs re-queue themselves (5 min / 1 h) until release; consumers pause (platform). Nothing is lost. |
 | Replay / repair | `closer.reprocess_message` for one message; a stuck queued AI reply is re-sent on the next turn for that inbound; outbound sends are idempotent by key. |
@@ -218,7 +218,7 @@ entities and the agent memory. Sandbox traffic never reaches a live provider.
 ## 11. Testing
 
 `go test -p 2 ./internal/modules/closer/... ./internal/integrations/channel/... ./internal/integrations/brain/...`
-(integration tests need `SOLA_TEST_DATABASE_URL`).
+(integration tests need `OWLETLY_TEST_DATABASE_URL`).
 
 * Unit (`domain_test.go`): settings schema validates its defaults, manifest completeness, stage machine, Meta
   outbound rules, missing-field order, handoff triggers, language selection, name capture, variants and size

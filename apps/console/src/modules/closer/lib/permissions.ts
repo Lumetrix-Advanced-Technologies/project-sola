@@ -1,5 +1,5 @@
-import { identity, identityKeys, type ID } from '@sola/sdk'
-import { useSession, useSolaQuery } from '@sola/sdk/react'
+import { identity, identityKeys, type ID } from '@owletly/sdk'
+import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 
 /**
  * Permission check against the effective list from /v1/identity/me. Owners carry `*`; a module-wide
@@ -36,7 +36,7 @@ export interface Permissions {
 /** The signed-in user's permissions (cached /me; the console shell already fetches it). */
 export function usePermissions(): Permissions {
   const session = useSession()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
     enabled: Boolean(session),
     staleTime: 5 * 60_000,
   })
@@ -56,12 +56,12 @@ export interface TeamMember {
 }
 
 /**
- * Workspace users for the assignee picker. sola-core answers `user_id` where the SDK type says `id`
+ * Workspace users for the assignee picker. owletly-core answers `user_id` where the SDK type says `id`
  * (reported); accept both so the picker works either way.
  */
 export function useTeam() {
   const session = useSession()
-  return useSolaQuery(
+  return useOwletlyQuery(
     [...identityKeys.users({ limit: 200 })],
     async (c, { signal }) => {
       const page = await identity.listUsers(c, { limit: 200 }, { signal })

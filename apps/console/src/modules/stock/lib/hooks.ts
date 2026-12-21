@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type Product, type StockLevel } from '@sola/sdk/modules/stock'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type Product, type StockLevel } from '@owletly/sdk/modules/stock'
 import { useCatalogIndex } from './queries'
 import { qtyToScaled, scaledToNumber } from './qty'
 
@@ -54,7 +54,7 @@ export function useStockTotals(products: Product[]) {
     return m
   }, [products, index])
   const ids = useMemo(() => [...new Set([...leafOf.values()].flat())].sort(), [leafOf])
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     stockKeys.stockLevels(ids),
     async (c, { signal }) => {
       const out: Record<string, StockLevel[]> = {}
@@ -77,7 +77,7 @@ export function useStockTotals(products: Product[]) {
 
 /** The live quote of one product (price now, or at a Dhaka date). */
 export function useQuote(productId: string | undefined, at?: string, enabled = true) {
-  return useSolaQuery(stockKeys.quote(productId ?? '', at), (c, { signal }) => stock.quote(c, productId!, at, { signal }), {
+  return useOwletlyQuery(stockKeys.quote(productId ?? '', at), (c, { signal }) => stock.quote(c, productId!, at, { signal }), {
     enabled: Boolean(productId) && enabled,
     staleTime: 30_000,
   })

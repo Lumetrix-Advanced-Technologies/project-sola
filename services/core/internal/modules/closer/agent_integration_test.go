@@ -7,11 +7,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/modules/closer"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/modules/closer"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // A customer browses, gets a QuotePrice price, picks size/colour, gives name,
@@ -347,7 +347,7 @@ func TestInvalidPhoneIsNotAcknowledged(t *testing.T) {
 	const ch, user = "messenger", "psid-bad-phone"
 	h.sandbox(t, ch, user, "A2 er dam koto?", map[string]any{"name": "Rahim"})
 	h.sandbox(t, ch, user, "A2 M size black 1 ta nibo")
-	// sola-brain classifies "amar number <digits>" as provide_phone even when the digits are no BD mobile
+	// owletly-brain classifies "amar number <digits>" as provide_phone even when the digits are no BD mobile
 	// (the local heuristic would not); script that understanding.
 	h.env.Deps.Integr.SetBrain(scriptedBrain{Client: h.env.Deps.Integr.Brain(), text: "amar number 0171150000",
 		u: brain.Understanding{Language: "banglish", Intent: brain.IntentProvidePhone, Confidence: 0.95}})

@@ -1,6 +1,6 @@
 import { Check } from 'lucide-react'
-import { cn } from '@sola/ui'
-import type { Subscription } from '@sola/sdk/modules/billing'
+import { cn } from '@owletly/ui'
+import type { Subscription } from '@owletly/sdk/modules/billing'
 import { dunningStages, periodProgress } from '../lib/state'
 import { formatWhen } from '../../payments/lib/time'
 

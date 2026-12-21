@@ -1,4 +1,4 @@
-// Package shield is the "sola shield" module: COD fraud scoring (Shield Risk Score v2,
+// Package shield is the "owletly shield" module: COD fraud scoring (Shield Risk Score v2,
 // kb/architecture/fraud-scoring.md), courier telemetry, Bengali voice confirmation, the
 // advance fee (collected through the payments integration since 2026-12-02, ADR-0021 step 4) and courier
 // booking & tracking (Steadfast, Pathao, RedX). It provides contracts.Risk and owns the courier, wallet
@@ -25,13 +25,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql
@@ -282,7 +282,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	details["ports"] = ports
 	if !ports["orders"] {
-		status = module.HealthDegraded // nothing can be verified or dispatched without sola sales
+		status = module.HealthDegraded // nothing can be verified or dispatched without owletly sales
 		details["warning"] = "contracts.Orders is not provided: orders cannot be assessed or dispatched"
 	}
 	if m.deps.Integr != nil {

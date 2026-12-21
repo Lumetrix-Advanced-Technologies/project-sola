@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Network access (D-049, fraud-scoring §3.7 "SHOULD" design).

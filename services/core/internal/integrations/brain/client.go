@@ -1,7 +1,7 @@
-// Package brain is the sola-brain integration kind (contract §8, §9): an
+// Package brain is the owletly-brain integration kind (contract §8, §9): an
 // HTTP client for the Python NLP/LLM service with a timeout and a local,
 // deterministic heuristic fallback, so conversational flows keep working
-// (degraded) when sola-brain is not running.
+// (degraded) when owletly-brain is not running.
 //
 // Owned by module closer. Consumers must not edit; request changes from the owner.
 package brain
@@ -48,8 +48,8 @@ const (
 
 // Providers reported in results.
 const (
-	ProviderBrain     = "sola-brain"
-	ProviderHeuristic = "core-heuristic" // local fallback in sola-core
+	ProviderBrain     = "owletly-brain"
+	ProviderHeuristic = "core-heuristic" // local fallback in owletly-core
 )
 
 // UnderstandRequest is POST /v1/understand.
@@ -70,7 +70,7 @@ type Entities struct {
 	Color        string   `json:"color,omitempty"`
 }
 
-// Sentiment is {label, score}; sola-brain may also send a bare label string.
+// Sentiment is {label, score}; owletly-brain may also send a bare label string.
 type Sentiment struct {
 	Label string  `json:"label"` // positive | neutral | negative
 	Score float64 `json:"score"` // [-1, 1]
@@ -94,15 +94,15 @@ type Understanding struct {
 	Confidence     float64   `json:"confidence"`
 	Entities       Entities  `json:"entities"`
 	Sentiment      Sentiment `json:"sentiment"`
-	// SentimentScore is sola-brain's separate score field (copied into
+	// SentimentScore is owletly-brain's separate score field (copied into
 	// Sentiment.Score when the label arrived as a bare string).
 	SentimentScore float64 `json:"sentiment_score,omitempty"`
 	Provider       string  `json:"provider,omitempty"` // filled by the client
 }
 
-// Reply modes (sola-brain ReplyRequest.mode).
+// Reply modes (owletly-brain ReplyRequest.mode).
 const (
-	ModeAuto     = "auto"     // LLM when sola-brain has a provider, else templates
+	ModeAuto     = "auto"     // LLM when owletly-brain has a provider, else templates
 	ModeTemplate = "template" // deterministic templates only (tenant has not enabled the LLM, D-058)
 	ModeLLM      = "llm"
 )
@@ -145,13 +145,13 @@ type VoiceScriptRequest struct {
 type VoiceScript struct {
 	Turns []string `json:"turns"`
 	SSML  string   `json:"ssml"`
-	// TurnDetails carries sola-brain's structured turns (id, ssml, expected
+	// TurnDetails carries owletly-brain's structured turns (id, ssml, expected
 	// DTMF, branching) when it sent objects; Turns always holds their text.
 	TurnDetails []VoiceTurn `json:"turn_details,omitempty"`
 	Language    string      `json:"language,omitempty"`
 }
 
-// VoiceTurn is one structured call-script turn from sola-brain.
+// VoiceTurn is one structured call-script turn from owletly-brain.
 type VoiceTurn struct {
 	ID       string            `json:"id"`
 	Text     string            `json:"text"`
@@ -163,7 +163,7 @@ type VoiceTurn struct {
 }
 
 // UnmarshalJSON accepts turns as strings (heuristic / older brains) or as
-// sola-brain's objects {id, text, ssml, ...} (BUG: the plain []string decode
+// owletly-brain's objects {id, text, ssml, ...} (BUG: the plain []string decode
 // failed on objects, silently forcing the heuristic script).
 func (v *VoiceScript) UnmarshalJSON(b []byte) error {
 	var raw struct {
@@ -211,8 +211,8 @@ type Transcript struct {
 	Provider   string   `json:"provider"`
 }
 
-// ErrSTTUnavailable means no speech-to-text is configured (sola-brain answered
-// 501, or SOLA_BRAIN_URL is empty): callers ask the customer to type instead.
+// ErrSTTUnavailable means no speech-to-text is configured (owletly-brain answered
+// 501, or OWLETLY_BRAIN_URL is empty): callers ask the customer to type instead.
 var ErrSTTUnavailable = errors.New("brain: speech-to-text is not configured")
 
 // Transcriber is implemented by brain clients that support /v1/stt. It is a
@@ -229,14 +229,14 @@ type Client interface {
 	Reply(ctx context.Context, req ReplyRequest) (Reply, error)
 	Embed(ctx context.Context, texts []string) (Embeddings, error)
 	VoiceScript(ctx context.Context, req VoiceScriptRequest) (VoiceScript, error)
-	// Health returns nil when sola-brain is reachable (ErrNotConfigured when no URL).
+	// Health returns nil when owletly-brain is reachable (ErrNotConfigured when no URL).
 	Health(ctx context.Context) error
 }
 
-// ErrNotConfigured is returned by Health when SOLA_BRAIN_URL is empty.
-var ErrNotConfigured = errors.New("brain: SOLA_BRAIN_URL not configured (local heuristics only)")
+// ErrNotConfigured is returned by Health when OWLETLY_BRAIN_URL is empty.
+var ErrNotConfigured = errors.New("brain: OWLETLY_BRAIN_URL not configured (local heuristics only)")
 
-// HTTPClient calls sola-brain and falls back to heuristics on any error.
+// HTTPClient calls owletly-brain and falls back to heuristics on any error.
 type HTTPClient struct {
 	baseURL string
 	http    *http.Client
@@ -256,7 +256,7 @@ func New(baseURL string, timeout time.Duration, log *slog.Logger) *HTTPClient {
 	return &HTTPClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: timeout}, log: log, local: NewHeuristic()}
 }
 
-// httpStatusError is a non-2xx answer from sola-brain.
+// httpStatusError is a non-2xx answer from owletly-brain.
 type httpStatusError struct {
 	path   string
 	status int

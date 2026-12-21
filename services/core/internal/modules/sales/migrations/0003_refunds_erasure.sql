@@ -1,4 +1,4 @@
--- sola sales 0003 (review fixes, 2026-11-21). Forward-only; 0002 is applied in shared environments.
+-- owletly sales 0003 (review fixes, 2026-11-21). Forward-only; 0002 is applied in shared environments.
 --
 -- 1. Refunds: books publishes books.payment.recorded for outbound payments too (refunds of an
 --    order's advance / COD money). They were counted as money received; they are now stored as

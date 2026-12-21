@@ -1,5 +1,5 @@
 /**
- * checkout — signed public order links and the public checkout API (sola closer).
+ * checkout — signed public order links and the public checkout API (owletly closer).
  * Server: services/core/internal/modules/checkout · docs: kb/architecture/modules/checkout.md.
  *
  * Two surfaces, one module:
@@ -20,7 +20,7 @@
  *
  * The checkout app route is `/o/<token>`; `tokenFromUrl` extracts the token from a link URL.
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, OrderStatus, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -41,7 +41,7 @@ export type LinkState = 'open' | 'submitted' | 'expired' | 'revoked'
 export type LinkChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
 /**
  * The `payment_methods` setting (filtered by the workspace's country pack, ADR-0021): `cod` = cash on delivery;
- * `bkash` / `nagad` / `card` = pay online now through sola payments once that provider is ready (the page offers them
+ * `bkash` / `nagad` / `card` = pay online now through owletly payments once that provider is ready (the page offers them
  * as `online:<provider>`; Bangladesh: bKash and Nagad are both first-class, the shopper chooses — founders,
  * 2026-12-02); without a ready provider `bkash` / `nagad` = the legacy "pay in advance" collected by shield's
  * advance-fee flow, only with `legacy_wallet_methods`.
@@ -693,11 +693,11 @@ export const checkout = {
   // ── public (the customer's page; no credentials) ──
 
   /** The page payload for a link; records the first open. 404 `link_not_found | link_expired | link_revoked` when dead. */
-  getLink: (c: SolaClient, token: string, opts?: PublicOpts) =>
+  getLink: (c: OwletlyClient, token: string, opts?: PublicOpts) =>
     c.get<PublicLink>(`${PUB}/links/${enc(token)}`, { ...opts, auth: false }),
 
   /** Price what the customer is about to order (delivery for the chosen district, voucher, edited quantities). No side effects. */
-  quote: (c: SolaClient, token: string, input: QuoteRequest, opts?: PublicOpts) =>
+  quote: (c: OwletlyClient, token: string, input: QuoteRequest, opts?: PublicOpts) =>
     c.post<PublicQuote>(`${PUB}/links/${enc(token)}/quote`, input, { ...opts, auth: false }),
 
   /**
@@ -705,47 +705,47 @@ export const checkout = {
    * 502/504 with the same key), and the server answers a repeat from the same customer with the original order
    * (`replayed: true`). Field problems come back as 400 `validation_failed` with `errors[]`.
    */
-  submit: (c: SolaClient, token: string, input: SubmitRequest, opts?: PublicOpts) =>
+  submit: (c: OwletlyClient, token: string, input: SubmitRequest, opts?: PublicOpts) =>
     c.post<SubmitResult>(`${PUB}/links/${enc(token)}/submit`, input, { idempotencyKey: true, ...opts, auth: false }),
 
   /**
    * The order status for a `public_status_token` (or an advance-fee / used checkout token). Poll while
    * `poll_after_seconds > 0`; `next_action.type === 'pay_advance'` carries the payment URL and amount.
    */
-  orderStatus: (c: SolaClient, token: string, opts?: PublicOpts) =>
+  orderStatus: (c: OwletlyClient, token: string, opts?: PublicOpts) =>
     c.get<PublicStatus>(`${PUB}/orders/${enc(token)}/status`, { ...opts, auth: false }),
 
   /**
    * Pay-first order whose payment failed: open a new attempt (the open one is handed back). The status carries
    * `next_action: pay_online`. 422 `not_an_online_payment` | `insufficient_stock`, 409 `cod_chosen`.
    */
-  payOnline: (c: SolaClient, token: string, opts?: PublicOpts) =>
+  payOnline: (c: OwletlyClient, token: string, opts?: PublicOpts) =>
     c.post<PublicStatus>(`${PUB}/orders/${enc(token)}/pay`, undefined, { ...opts, auth: false }),
 
   /**
    * Pay-first order not paid: switch to cash on delivery (when `cod_available`). 422 `cod_not_available`,
    * 409 `already_paid` (a capture won the race).
    */
-  chooseCOD: (c: SolaClient, token: string, opts?: PublicOpts) =>
+  chooseCOD: (c: OwletlyClient, token: string, opts?: PublicOpts) =>
     c.post<PublicStatus>(`${PUB}/orders/${enc(token)}/cod`, undefined, { ...opts, auth: false }),
 
   // ── tenant (the merchant console) ──
 
   /** Newest first. Needs `checkout.read`. */
-  listLinks: (c: SolaClient, params?: ListLinksParams, opts?: Opts) => c.page<CheckoutLink>(`${API}/links`, params, opts),
+  listLinks: (c: OwletlyClient, params?: ListLinksParams, opts?: Opts) => c.page<CheckoutLink>(`${API}/links`, params, opts),
   /** One link with its submissions. Needs `checkout.read`. */
-  getLinkDetail: (c: SolaClient, id: ID, opts?: Opts) => c.get<CheckoutLinkDetail>(`${API}/links/${enc(id)}`, opts),
+  getLinkDetail: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<CheckoutLinkDetail>(`${API}/links/${enc(id)}`, opts),
   /** Create a link to share in a chat (needs `checkout.link.manage`). */
-  createLink: (c: SolaClient, input: CreateLinkInput, opts?: Opts) =>
+  createLink: (c: OwletlyClient, input: CreateLinkInput, opts?: Opts) =>
     c.post<CreatedLink>(`${API}/links`, input, { idempotencyKey: true, ...opts }),
   /** Invalidate a link immediately. A link that already produced an order cannot be revoked (409 `link_used`). */
-  revokeLink: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+  revokeLink: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<CheckoutLink>(`${API}/links/${enc(id)}/revoke`, reason ? { reason } : undefined, opts),
   /**
    * The conversion funnel over the last `days` Dhaka days (default 30, max 366). Sandbox (test) links from
    * closer's "Try the agent" are excluded unless `includeSandbox`.
    */
-  stats: (c: SolaClient, days?: number, opts?: Opts & { includeSandbox?: boolean }) => {
+  stats: (c: OwletlyClient, days?: number, opts?: Opts & { includeSandbox?: boolean }) => {
     const { includeSandbox, ...rest } = opts ?? {}
     const query: Record<string, number | boolean> = {}
     if (days !== undefined) query.days = days
@@ -753,12 +753,12 @@ export const checkout = {
     return c.get<CheckoutStats>(`${API}/stats`, { ...rest, query })
   },
   /** Effective settings, payment methods, districts: everything the "new link" form needs. */
-  meta: (c: SolaClient, opts?: Opts) => c.get<CheckoutMeta>(`${API}/meta`, opts),
+  meta: (c: OwletlyClient, opts?: Opts) => c.get<CheckoutMeta>(`${API}/meta`, opts),
   /**
    * Change the settings the workspace owns (needs `checkout.settings.manage`): today `show_powered_by`. Answers with
    * the effective settings. 403 `setting_operator_only` for any other key, 400 for a non-boolean value.
    */
-  updateSettings: (c: SolaClient, input: MerchantCheckoutSettings, opts?: Opts) =>
+  updateSettings: (c: OwletlyClient, input: MerchantCheckoutSettings, opts?: Opts) =>
     c.put<{ settings: CheckoutSettings }>(`${API}/settings`, input, opts),
 }
 

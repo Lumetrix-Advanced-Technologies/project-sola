@@ -1,4 +1,4 @@
--- sola shield: fixes from the independent review (2026-11-22). 0002 is applied in shared
+-- owletly shield: fixes from the independent review (2026-11-22). 0002 is applied in shared
 -- environments, so changes go here (never edit an applied migration).
 
 -- ---------------------------------------------------------------------------------------------

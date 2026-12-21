@@ -56,10 +56,10 @@ the 80 % safe circle).
 
 ## In code
 
-`@sola/ui` (npm name unchanged, D-664) renders the same outlines and the same owl, so the apps need no logo files:
+`@owletly/ui` (npm name unchanged, D-664) renders the same outlines and the same owl, so the apps need no logo files:
 
 ```tsx
-import { Wordmark, OwlMark, OwlDot, ProductMark } from '@sola/ui'
+import { Wordmark, OwlMark, OwlDot, ProductMark } from '@owletly/ui'
 
 <Wordmark />                              // owletly, letters in currentColor (theme aware)
 <Wordmark product="keeper" size="lg" />   // owlKEEPER
@@ -76,13 +76,13 @@ Sola-era product ids (`books`, `closer`, `shield`, …) still work everywhere an
 ## Regenerating
 
 ```sh
-python3 -m venv "$HOME/.cache/sola-brand-venv"
-"$HOME/.cache/sola-brand-venv/bin/pip" install fonttools uharfbuzz cairosvg pillow numpy
-"$HOME/.cache/sola-brand-venv/bin/python" brand/scripts/build_logos.py          # --no-png skips PNGs
-"$HOME/.cache/sola-brand-venv/bin/python" brand/scripts/build_logos.py --apps   # also copy favicons into apps/*/public
+python3 -m venv "$HOME/.cache/owletly-brand-venv"
+"$HOME/.cache/owletly-brand-venv/bin/pip" install fonttools uharfbuzz cairosvg pillow numpy
+"$HOME/.cache/owletly-brand-venv/bin/python" brand/scripts/build_logos.py          # --no-png skips PNGs
+"$HOME/.cache/owletly-brand-venv/bin/python" brand/scripts/build_logos.py --apps   # also copy favicons into apps/*/public
 python3 brand/scripts/palette.py --check                                        # contrast gate for tokens.json
 ```
 
 The script downloads Poppins (SIL OFL 1.1) from the official google/fonts repository into
-`~/.cache/sola-brand/fonts` when missing. Fonts and the venv are never committed; only the outlines are. Output is
+`~/.cache/owletly-brand/fonts` when missing. Fonts and the venv are never committed; only the outlines are. Output is
 byte-identical for the same font files.

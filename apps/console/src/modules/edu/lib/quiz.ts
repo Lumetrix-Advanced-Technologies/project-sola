@@ -1,4 +1,4 @@
-import type { QuestionResult, QuizQuestion, QuizResult } from '@sola/sdk/modules/edu'
+import type { QuestionResult, QuizQuestion, QuizResult } from '@owletly/sdk/modules/edu'
 
 /**
  * The lesson quiz, client side. The server holds the answer keys: the reader picks one option per question, the

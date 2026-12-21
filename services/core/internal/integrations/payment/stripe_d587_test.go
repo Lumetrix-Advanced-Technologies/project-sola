@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
-// Founders' rule D-587 (2026-12-03): Sola never takes, holds or routes a buyer's payment and takes no cut of it. On
+// Founders' rule D-587 (2026-12-03): Owletly never takes, holds or routes a buyer's payment and takes no cut of it. On
 // Stripe Connect that means the merchant's own full Stripe account (Standard controller properties) and direct
 // charges WITHOUT an application fee. BUG-0567: renewals that need 3-D Secure carry Stripe's hosted invoice page.
 

@@ -1,4 +1,4 @@
-import { formatPercent } from '@sola/ui'
+import { formatPercent } from '@owletly/ui'
 
 /** 0.2857 → "28.6%" (whole numbers lose the ".0"). */
 export function pct(fraction: number | null | undefined, digits = 1): string {

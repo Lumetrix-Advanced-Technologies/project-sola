@@ -1,5 +1,5 @@
 import { holderOf } from './revenue'
-import { HOLDER_ACCOUNTS, type RevenueHolder, type SettingsView, type SettlementAccount, type TaxSummaryRow } from '@sola/sdk/modules/ops'
+import { HOLDER_ACCOUNTS, type RevenueHolder, type SettingsView, type SettlementAccount, type TaxSummaryRow } from '@owletly/sdk/modules/ops'
 
 /**
  * Tax per market as the control plane shows it (founders' request 2026-12-02: country-locked tax). A workspace's

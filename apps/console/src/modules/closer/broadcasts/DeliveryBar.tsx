@@ -1,5 +1,5 @@
 import { CircleCheck, CircleDashed, CircleX, SkipForward } from 'lucide-react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 
 export interface DeliveryCounts {
   sent: number

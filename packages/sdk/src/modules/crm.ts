@@ -1,13 +1,13 @@
 /**
  * crm — contacts, channel identities, timelines, pipelines/deals (kanban), activities & tasks, segments
- * (/v1/crm/…, sola closer). Server: services/core/internal/modules/crm; docs: kb/architecture/modules/crm.md.
+ * (/v1/crm/…, owletly closer). Server: services/core/internal/modules/crm; docs: kb/architecture/modules/crm.md.
  *
  * Permissions: every read needs `crm.read` (all roles incl. viewer); writes need `crm.contact.manage`,
  * `crm.deal.manage`, `crm.activity.manage` or `crm.segment.manage` (sales, admin, owner).
  * Money is `<name>_minor` (integer paisa) + `currency`. Phones are E.164 (`+8801…`); inputs accept any
  * BD format (`01712345678`, `+880 1712-345678`).
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, List, OrderStatus, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -57,7 +57,7 @@ export interface ContactStats {
   delivery_rate_bp: number | null
 }
 
-/** Latest sola shield assessment seen for the contact (0–100, higher = riskier). */
+/** Latest owletly shield assessment seen for the contact (0–100, higher = riskier). */
 export interface ContactRisk {
   score: number
   decision: string
@@ -98,7 +98,7 @@ export interface Contact {
   addresses: ContactAddress[]
   /** District of the default address. */
   district: string
-  /** Normalised: lower-case, spaces → "-". `risk:high` is set from sola shield assessments. */
+  /** Normalised: lower-case, spaces → "-". `risk:high` is set from owletly shield assessments. */
   tags: string[]
   lifecycle: Lifecycle
   source_channel: Channel | ''
@@ -544,89 +544,89 @@ export type PageQuery = { limit?: number; cursor?: string | null }
 // ── API ──────────────────────────────────────────────────────────────────────────────────────
 
 export const crm = {
-  summary: (c: SolaClient, opts?: Opts) => c.get<CrmSummary>('/v1/crm/summary', opts),
+  summary: (c: OwletlyClient, opts?: Opts) => c.get<CrmSummary>('/v1/crm/summary', opts),
 
   // ── contacts ──
-  listContacts: (c: SolaClient, params?: ContactListParams, opts?: Opts) => c.page<Contact>('/v1/crm/contacts', params, opts),
-  getContact: (c: SolaClient, id: ID, opts?: Opts) => c.get<Contact>(`/v1/crm/contacts/${enc(id)}`, opts),
+  listContacts: (c: OwletlyClient, params?: ContactListParams, opts?: Opts) => c.page<Contact>('/v1/crm/contacts', params, opts),
+  getContact: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Contact>(`/v1/crm/contacts/${enc(id)}`, opts),
   /** 409 `phone_taken` (meta `contact_id`) when another contact has the phone. */
-  createContact: (c: SolaClient, input: ContactInput, opts?: Opts) => c.post<Contact>('/v1/crm/contacts', input, { idempotencyKey: true, ...opts }),
-  upsertContact: (c: SolaClient, input: UpsertContactInput, opts?: Opts) => c.post<Contact>('/v1/crm/contacts/upsert', input, { idempotencyKey: true, ...opts }),
-  updateContact: (c: SolaClient, id: ID, input: ContactPatch, opts?: Opts) => c.patch<Contact>(`/v1/crm/contacts/${enc(id)}`, input, opts),
+  createContact: (c: OwletlyClient, input: ContactInput, opts?: Opts) => c.post<Contact>('/v1/crm/contacts', input, { idempotencyKey: true, ...opts }),
+  upsertContact: (c: OwletlyClient, input: UpsertContactInput, opts?: Opts) => c.post<Contact>('/v1/crm/contacts/upsert', input, { idempotencyKey: true, ...opts }),
+  updateContact: (c: OwletlyClient, id: ID, input: ContactPatch, opts?: Opts) => c.patch<Contact>(`/v1/crm/contacts/${enc(id)}`, input, opts),
   /** Soft delete (crm.contact.archived); restore with `restoreContact`. */
-  archiveContact: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/contacts/${enc(id)}`, opts),
-  restoreContact: (c: SolaClient, id: ID, opts?: Opts) => c.post<Contact>(`/v1/crm/contacts/${enc(id)}/restore`, undefined, opts),
+  archiveContact: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/contacts/${enc(id)}`, opts),
+  restoreContact: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Contact>(`/v1/crm/contacts/${enc(id)}/restore`, undefined, opts),
   /** Atomic add/remove (no lost updates between agents). */
-  tagContact: (c: SolaClient, id: ID, change: { add?: string[]; remove?: string[] }, opts?: Opts) =>
+  tagContact: (c: OwletlyClient, id: ID, change: { add?: string[]; remove?: string[] }, opts?: Opts) =>
     c.post<Contact>(`/v1/crm/contacts/${enc(id)}/tags`, change, opts),
   /** Folds duplicates into the primary (identities, deals, activities, timeline, orders move). Irreversible. */
-  mergeContacts: (c: SolaClient, input: MergeInput, opts?: Opts) => c.post<MergeResult>('/v1/crm/contacts/merge', input, { idempotencyKey: true, ...opts }),
-  timeline: (c: SolaClient, id: ID, params?: PageQuery, opts?: Opts) => c.page<TimelineItem>(`/v1/crm/contacts/${enc(id)}/timeline`, params, opts),
-  contactOrders: (c: SolaClient, id: ID, opts?: Opts) => c.get<List<ContactOrder>>(`/v1/crm/contacts/${enc(id)}/orders`, opts),
-  tags: (c: SolaClient, params?: { limit?: number }, opts?: Opts) => c.get<List<TagCount>>('/v1/crm/tags', { ...opts, query: params }),
+  mergeContacts: (c: OwletlyClient, input: MergeInput, opts?: Opts) => c.post<MergeResult>('/v1/crm/contacts/merge', input, { idempotencyKey: true, ...opts }),
+  timeline: (c: OwletlyClient, id: ID, params?: PageQuery, opts?: Opts) => c.page<TimelineItem>(`/v1/crm/contacts/${enc(id)}/timeline`, params, opts),
+  contactOrders: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<List<ContactOrder>>(`/v1/crm/contacts/${enc(id)}/orders`, opts),
+  tags: (c: OwletlyClient, params?: { limit?: number }, opts?: Opts) => c.get<List<TagCount>>('/v1/crm/tags', { ...opts, query: params }),
 
   // ── channel identities ──
-  listIdentities: (c: SolaClient, contactId: ID, opts?: Opts) => c.get<List<ChannelIdentity>>(`/v1/crm/contacts/${enc(contactId)}/identities`, opts),
-  linkIdentity: (c: SolaClient, contactId: ID, input: LinkIdentityInput, opts?: Opts) =>
+  listIdentities: (c: OwletlyClient, contactId: ID, opts?: Opts) => c.get<List<ChannelIdentity>>(`/v1/crm/contacts/${enc(contactId)}/identities`, opts),
+  linkIdentity: (c: OwletlyClient, contactId: ID, input: LinkIdentityInput, opts?: Opts) =>
     c.post<ChannelIdentity>(`/v1/crm/contacts/${enc(contactId)}/identities`, input, { idempotencyKey: true, ...opts }),
-  unlinkIdentity: (c: SolaClient, contactId: ID, identityId: ID, opts?: Opts) =>
+  unlinkIdentity: (c: OwletlyClient, contactId: ID, identityId: ID, opts?: Opts) =>
     c.delete<void>(`/v1/crm/contacts/${enc(contactId)}/identities/${enc(identityId)}`, opts),
   /** Resolve (channel, external id) → identity (contact_id follows merges). 404 when unknown. */
-  findIdentity: (c: SolaClient, channel: Channel, externalId: string, opts?: Opts) =>
+  findIdentity: (c: OwletlyClient, channel: Channel, externalId: string, opts?: Opts) =>
     c.get<ChannelIdentity>('/v1/crm/identities', { ...opts, query: { channel, external_id: externalId } }),
 
   // ── pipelines & stages ──
   /** Provisions the default pipeline on first use. */
-  listPipelines: (c: SolaClient, params?: { include_archived?: boolean }, opts?: Opts) =>
+  listPipelines: (c: OwletlyClient, params?: { include_archived?: boolean }, opts?: Opts) =>
     c.get<List<Pipeline>>('/v1/crm/pipelines', { ...opts, query: params }),
-  getPipeline: (c: SolaClient, id: ID, opts?: Opts) => c.get<Pipeline>(`/v1/crm/pipelines/${enc(id)}`, opts),
-  createPipeline: (c: SolaClient, input: PipelineInput, opts?: Opts) => c.post<Pipeline>('/v1/crm/pipelines', input, { idempotencyKey: true, ...opts }),
-  updatePipeline: (c: SolaClient, id: ID, input: { name?: string; position?: number }, opts?: Opts) =>
+  getPipeline: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Pipeline>(`/v1/crm/pipelines/${enc(id)}`, opts),
+  createPipeline: (c: OwletlyClient, input: PipelineInput, opts?: Opts) => c.post<Pipeline>('/v1/crm/pipelines', input, { idempotencyKey: true, ...opts }),
+  updatePipeline: (c: OwletlyClient, id: ID, input: { name?: string; position?: number }, opts?: Opts) =>
     c.patch<Pipeline>(`/v1/crm/pipelines/${enc(id)}`, input, opts),
   /** 409 `pipeline_has_open_deals` / `last_pipeline`. */
-  archivePipeline: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/pipelines/${enc(id)}`, opts),
+  archivePipeline: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/pipelines/${enc(id)}`, opts),
   /** Kanban: columns with up to `per_stage` deals (default 50, max 200) and totals. */
-  board: (c: SolaClient, pipelineId: ID, params?: { per_stage?: number }, opts?: Opts) =>
+  board: (c: OwletlyClient, pipelineId: ID, params?: { per_stage?: number }, opts?: Opts) =>
     c.get<Board>(`/v1/crm/pipelines/${enc(pipelineId)}/board`, { ...opts, query: params }),
-  addStage: (c: SolaClient, pipelineId: ID, input: StageInput & { position?: number }, opts?: Opts) =>
+  addStage: (c: OwletlyClient, pipelineId: ID, input: StageInput & { position?: number }, opts?: Opts) =>
     c.post<Stage>(`/v1/crm/pipelines/${enc(pipelineId)}/stages`, input, { idempotencyKey: true, ...opts }),
   /** Every active stage id of the pipeline, in the new order. */
-  reorderStages: (c: SolaClient, pipelineId: ID, stageIds: ID[], opts?: Opts) =>
+  reorderStages: (c: OwletlyClient, pipelineId: ID, stageIds: ID[], opts?: Opts) =>
     c.put<Pipeline>(`/v1/crm/pipelines/${enc(pipelineId)}/stages/order`, { stage_ids: stageIds }, opts),
-  updateStage: (c: SolaClient, id: ID, input: Partial<StageInput>, opts?: Opts) => c.patch<Stage>(`/v1/crm/stages/${enc(id)}`, input, opts),
+  updateStage: (c: OwletlyClient, id: ID, input: Partial<StageInput>, opts?: Opts) => c.patch<Stage>(`/v1/crm/stages/${enc(id)}`, input, opts),
   /** Deals in the stage move to `move_to` (required when the stage holds deals). */
-  deleteStage: (c: SolaClient, id: ID, params?: { move_to?: ID }, opts?: Opts) =>
+  deleteStage: (c: OwletlyClient, id: ID, params?: { move_to?: ID }, opts?: Opts) =>
     c.delete<void>(`/v1/crm/stages/${enc(id)}`, { ...opts, query: params }),
 
   // ── deals ──
-  listDeals: (c: SolaClient, params?: DealListParams, opts?: Opts) => c.page<Deal>('/v1/crm/deals', params, opts),
-  getDeal: (c: SolaClient, id: ID, opts?: Opts) => c.get<Deal>(`/v1/crm/deals/${enc(id)}`, opts),
-  createDeal: (c: SolaClient, input: DealInput, opts?: Opts) => c.post<Deal>('/v1/crm/deals', input, { idempotencyKey: true, ...opts }),
-  updateDeal: (c: SolaClient, id: ID, input: DealPatch, opts?: Opts) => c.patch<Deal>(`/v1/crm/deals/${enc(id)}`, input, opts),
+  listDeals: (c: OwletlyClient, params?: DealListParams, opts?: Opts) => c.page<Deal>('/v1/crm/deals', params, opts),
+  getDeal: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Deal>(`/v1/crm/deals/${enc(id)}`, opts),
+  createDeal: (c: OwletlyClient, input: DealInput, opts?: Opts) => c.post<Deal>('/v1/crm/deals', input, { idempotencyKey: true, ...opts }),
+  updateDeal: (c: OwletlyClient, id: ID, input: DealPatch, opts?: Opts) => c.patch<Deal>(`/v1/crm/deals/${enc(id)}`, input, opts),
   /** Kanban drag: entering a won/lost stage closes the deal (crm.deal.won / crm.deal.lost); leaving reopens it. */
-  moveDeal: (c: SolaClient, id: ID, input: MoveDealInput, opts?: Opts) => c.post<Deal>(`/v1/crm/deals/${enc(id)}/move`, input, opts),
-  archiveDeal: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/deals/${enc(id)}`, opts),
+  moveDeal: (c: OwletlyClient, id: ID, input: MoveDealInput, opts?: Opts) => c.post<Deal>(`/v1/crm/deals/${enc(id)}/move`, input, opts),
+  archiveDeal: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/deals/${enc(id)}`, opts),
 
   // ── activities & tasks ──
-  listActivities: (c: SolaClient, params?: ActivityListParams, opts?: Opts) => c.page<Activity>('/v1/crm/activities', params, opts),
-  getActivity: (c: SolaClient, id: ID, opts?: Opts) => c.get<Activity>(`/v1/crm/activities/${enc(id)}`, opts),
-  createActivity: (c: SolaClient, input: ActivityInput, opts?: Opts) => c.post<Activity>('/v1/crm/activities', input, { idempotencyKey: true, ...opts }),
-  updateActivity: (c: SolaClient, id: ID, input: ActivityPatch, opts?: Opts) => c.patch<Activity>(`/v1/crm/activities/${enc(id)}`, input, opts),
-  completeTask: (c: SolaClient, id: ID, done = true, opts?: Opts) => c.patch<Activity>(`/v1/crm/activities/${enc(id)}`, { done }, opts),
-  deleteActivity: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/activities/${enc(id)}`, opts),
+  listActivities: (c: OwletlyClient, params?: ActivityListParams, opts?: Opts) => c.page<Activity>('/v1/crm/activities', params, opts),
+  getActivity: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Activity>(`/v1/crm/activities/${enc(id)}`, opts),
+  createActivity: (c: OwletlyClient, input: ActivityInput, opts?: Opts) => c.post<Activity>('/v1/crm/activities', input, { idempotencyKey: true, ...opts }),
+  updateActivity: (c: OwletlyClient, id: ID, input: ActivityPatch, opts?: Opts) => c.patch<Activity>(`/v1/crm/activities/${enc(id)}`, input, opts),
+  completeTask: (c: OwletlyClient, id: ID, done = true, opts?: Opts) => c.patch<Activity>(`/v1/crm/activities/${enc(id)}`, { done }, opts),
+  deleteActivity: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/activities/${enc(id)}`, opts),
   /** The signed-in user's tasks by due date (403 `user_required` for API keys). */
-  myTasks: (c: SolaClient, params?: MyTasksParams, opts?: Opts) => c.page<Activity>('/v1/crm/tasks/mine', params, opts),
+  myTasks: (c: OwletlyClient, params?: MyTasksParams, opts?: Opts) => c.page<Activity>('/v1/crm/tasks/mine', params, opts),
 
   // ── segments (flag crm.segments; 403 feature_disabled when off) ──
   /** `counts=false` skips live member counts (faster). */
-  listSegments: (c: SolaClient, params?: { counts?: boolean }, opts?: Opts) => c.get<List<Segment>>('/v1/crm/segments', { ...opts, query: params }),
-  getSegment: (c: SolaClient, id: ID, opts?: Opts) => c.get<Segment>(`/v1/crm/segments/${enc(id)}`, opts),
-  createSegment: (c: SolaClient, input: SegmentInput, opts?: Opts) => c.post<Segment>('/v1/crm/segments', input, { idempotencyKey: true, ...opts }),
-  updateSegment: (c: SolaClient, id: ID, input: SegmentPatch, opts?: Opts) => c.patch<Segment>(`/v1/crm/segments/${enc(id)}`, input, opts),
-  deleteSegment: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/segments/${enc(id)}`, opts),
+  listSegments: (c: OwletlyClient, params?: { counts?: boolean }, opts?: Opts) => c.get<List<Segment>>('/v1/crm/segments', { ...opts, query: params }),
+  getSegment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Segment>(`/v1/crm/segments/${enc(id)}`, opts),
+  createSegment: (c: OwletlyClient, input: SegmentInput, opts?: Opts) => c.post<Segment>('/v1/crm/segments', input, { idempotencyKey: true, ...opts }),
+  updateSegment: (c: OwletlyClient, id: ID, input: SegmentPatch, opts?: Opts) => c.patch<Segment>(`/v1/crm/segments/${enc(id)}`, input, opts),
+  deleteSegment: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/crm/segments/${enc(id)}`, opts),
   /** Count + sample for unsaved rules (live builder). Read permission only; nothing is stored. */
-  previewSegment: (c: SolaClient, rules: SegmentRules, opts?: Opts) => c.post<SegmentPreview>('/v1/crm/segments/preview', { rules }, opts),
-  segmentMembers: (c: SolaClient, id: ID, params?: PageQuery, opts?: Opts) => c.page<Contact>(`/v1/crm/segments/${enc(id)}/members`, params, opts),
+  previewSegment: (c: OwletlyClient, rules: SegmentRules, opts?: Opts) => c.post<SegmentPreview>('/v1/crm/segments/preview', { rules }, opts),
+  segmentMembers: (c: OwletlyClient, id: ID, params?: PageQuery, opts?: Opts) => c.page<Contact>(`/v1/crm/segments/${enc(id)}/members`, params, opts),
 }
 
 export type CrmApi = typeof crm

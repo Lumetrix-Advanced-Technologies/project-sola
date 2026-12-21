@@ -13,9 +13,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // Sent is a message recorded by the simulator.
@@ -47,7 +47,7 @@ type Simulator struct {
 }
 
 // SimulatedAudio is what FetchMedia returns for media nobody registered.
-var SimulatedAudio = []byte("SOLA-SIMULATED-AUDIO")
+var SimulatedAudio = []byte("OWLETLY-SIMULATED-AUDIO")
 
 // NewSimulator builds a simulator; cfg.Name selects messenger|instagram|whatsapp (default messenger).
 func NewSimulator(cfg ikit.Config) *Simulator {

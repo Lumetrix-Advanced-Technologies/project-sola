@@ -111,7 +111,7 @@ export function Markdown({ children, className, resolveHref, resolveSrc, linkCom
     hr: () => <hr className="my-8 border-0 border-t border-line" />,
     strong: ({ children: c }) => <strong className="font-semibold text-fg">{c}</strong>,
     table: ({ children: c }) => (
-      <div className="sola-scroll my-5 overflow-x-auto rounded-lg border border-line">
+      <div className="owletly-scroll my-5 overflow-x-auto rounded-lg border border-line">
         <table className="w-full border-collapse text-sm">{c}</table>
       </div>
     ),
@@ -179,7 +179,7 @@ export function Markdown({ children, className, resolveHref, resolveSrc, linkCom
   }
   }, [headingOffset, resolveHref, resolveSrc, LinkComp, mermaid])
   return (
-    <div className={cn('sola-markdown min-w-0 text-base text-fg', className)}>
+    <div className={cn('owletly-markdown min-w-0 text-base text-fg', className)}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} urlTransform={defaultUrlTransform} skipHtml>
         {children}
       </ReactMarkdown>

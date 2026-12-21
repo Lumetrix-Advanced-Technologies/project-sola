@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ListChecks, Radio, type LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 
 /**
@@ -109,7 +109,7 @@ export function LiveStyles() {
 /** Page frame for every live screen: product colour, header, area tabs. */
 export function LivePage({ title, description, actions, crumbs, meta, nav = true, width = 'wide', children }: LivePageProps) {
   return (
-    <div style={LIVE_STYLE} className="min-h-full [&_.sola-scroll]:relative">
+    <div style={LIVE_STYLE} className="min-h-full [&_.owletly-scroll]:relative">
       <LiveStyles />
       <PageContainer width={width}>
         <PageHeader

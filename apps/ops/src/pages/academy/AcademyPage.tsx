@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowDown, ArrowUp, ChevronRight, Clock, Plus, RotateCcw, Sparkles } from 'lucide-react'
-import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyStats } from '@sola/sdk/modules/edu'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, ConfirmDialog, EmptyState, IconButton, Menu, PageContainer, PageHeader, Skeleton, StatTile, Tooltip, cn, useToast } from '@sola/ui'
+import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyStats } from '@owletly/sdk/modules/edu'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, ConfirmDialog, EmptyState, IconButton, Menu, PageContainer, PageHeader, Skeleton, StatTile, Tooltip, cn, useToast } from '@owletly/ui'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { DIFFICULTIES, publishedLabel, reorderIds } from '../../lib/academy'
@@ -18,13 +18,13 @@ import { AcademyCrumbs, Bn, EDU_STYLE, NewCourseDialog, ProductTag, StatusBadge,
 export function AcademyPage() {
   const can = useCan()
   const canWrite = can('ops.edu.manage')
-  const courses = useSolaQuery(eduOpsKeys.courses(), (c, { signal }) => eduOps.listCourses(c, { signal }))
-  const stats = useSolaQuery(eduOpsKeys.stats(), (c, { signal }) => eduOps.stats(c, { signal }), { staleTime: 30_000 })
+  const courses = useOwletlyQuery(eduOpsKeys.courses(), (c, { signal }) => eduOps.listCourses(c, { signal }))
+  const stats = useOwletlyQuery(eduOpsKeys.stats(), (c, { signal }) => eduOps.stats(c, { signal }), { staleTime: 30_000 })
   const [creating, setCreating] = useState(false)
   const [restoring, setRestoring] = useState(false)
   const { toast } = useToast()
   const refresh = useAcademyRefresh()
-  const starter = useSolaMutation((c, overwrite: boolean) => eduOps.installStarter(c, overwrite), {
+  const starter = useOwletlyMutation((c, overwrite: boolean) => eduOps.installStarter(c, overwrite), {
     onSuccess: (r, overwrite) => {
       refresh()
       const made = r.courses_created + r.lessons_created
@@ -176,7 +176,7 @@ function CourseList({ courses, canWrite }: { courses: AcademyCourse[]; canWrite:
   const byId = new Map(courses.map((c) => [c.id, c]))
   const shown = (order ?? courses.map((c) => c.id)).map((id) => byId.get(id)).filter((c): c is AcademyCourse => Boolean(c))
   const capture = useFlip(listRef, shown.map((c) => c.id))
-  const save = useSolaMutation((c, ids: string[]) => eduOps.reorderCourses(c, ids), {
+  const save = useOwletlyMutation((c, ids: string[]) => eduOps.reorderCourses(c, ids), {
     onSuccess: () => {
       refresh()
       setOrder(null)

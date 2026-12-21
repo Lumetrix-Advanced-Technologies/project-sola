@@ -1,4 +1,4 @@
-// Package pulse is sola pulse: ad attribution (Meta) and net realised profit for conversation-driven,
+// Package pulse is owletly pulse: ad attribution (Meta) and net realised profit for conversation-driven,
 // cash-on-delivery commerce. It answers the question every COD seller asks and no ad dashboard can: "after
 // refusals, returns, courier fees, COD fees, packaging and ad spend, how much did we actually keep?"
 //
@@ -17,10 +17,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/patihash/sola/core/internal/integrations/ads"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/integrations/ads"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 //go:embed migrations/*.sql

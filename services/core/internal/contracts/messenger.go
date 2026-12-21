@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Message purposes (consent and 24h-window rules differ).

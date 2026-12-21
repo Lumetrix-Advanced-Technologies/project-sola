@@ -15,12 +15,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/checkout"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/qty"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // R17. shield.advance_fee.paid carries `unallocated: true` when shield keeps the money without applying it to the

@@ -2,8 +2,8 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Construction, FileKey2, LogOut, Moon, Search, Sun } from 'lucide-react'
-import { ops, opsKeys } from '@sola/sdk/modules/ops'
-import { useAuthStore, useSession, useSolaQuery } from '@sola/sdk/react'
+import { ops, opsKeys } from '@owletly/sdk/modules/ops'
+import { useAuthStore, useSession, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   AppShell,
   Avatar,
@@ -30,8 +30,8 @@ import {
   useRail,
   useTheme,
   type CommandItem,
-} from '@sola/ui'
-import { THEME_KEY } from '../app/sola'
+} from '@owletly/ui'
+import { THEME_KEY } from '../app/owletly'
 import { useAccessReason, useOpsMe } from '../lib/access'
 import { OPS_NAV, documentTitle, isActivePath } from './nav'
 
@@ -63,7 +63,7 @@ function Sidebar() {
 
 /** Global maintenance notice: when owletly is in maintenance, every operator sees it on every page. */
 function MaintenanceBanner() {
-  const q = useSolaQuery(opsKeys.maintenance(), (c, { signal }) => ops.getMaintenance(c, { signal }), { refetchInterval: 30_000, staleTime: 15_000 })
+  const q = useOwletlyQuery(opsKeys.maintenance(), (c, { signal }) => ops.getMaintenance(c, { signal }), { refetchInterval: 30_000, staleTime: 15_000 })
   const m = q.data
   if (!m?.active) return null
   return (
@@ -167,7 +167,7 @@ export function OpsLayout() {
     document.title = documentTitle(pathname)
   }, [pathname])
 
-  // The API (sola-core) has no logout route (tokens expire on their own), so signing out is local.
+  // The API (owletly-core) has no logout route (tokens expire on their own), so signing out is local.
   const signOut = () => {
     auth.clear()
     qc.clear()
@@ -186,7 +186,7 @@ export function OpsLayout() {
   return (
     <>
       <AppShell
-        storageKey="sola.ops.sidebar"
+        storageKey="owletly.ops.sidebar"
         sidebar={<Sidebar />}
         topbar={
           <>

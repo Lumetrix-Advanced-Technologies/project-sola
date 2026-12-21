@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Renewals that wait for the customer (BUG-0567, 2026-12-03; stripe-bd-cardholders.md §5).

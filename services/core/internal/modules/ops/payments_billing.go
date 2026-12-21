@@ -13,11 +13,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // billingScanLimit bounds the per-tenant scan of the overview's billing block when the billing port offers no
@@ -149,7 +149,7 @@ func monthlyRevenue(sub contracts.SubscriptionSummary) (int64, string) {
 }
 
 // paymentsModuleID owns Flow B and the merchant's own payment credentials (ADR-0021). billing also declares the
-// payment.* integrations, but with the SOLA team's platform accounts: those never belong to a tenant's providers.
+// payment.* integrations, but with the OWLETLY team's platform accounts: those never belong to a tenant's providers.
 const paymentsModuleID = "payments"
 
 // paymentProviders lists a tenant's payment providers for the integrations view, with the masked presence of the

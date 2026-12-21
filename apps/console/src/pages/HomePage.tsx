@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, CircleCheck, RotateCw, TriangleAlert } from 'lucide-react'
-import { identity, identityKeys, type ProblemError } from '@sola/sdk'
-import { useSession, useSolaQuery } from '@sola/sdk/react'
-import { sales, salesKeys, type SalesStats } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys, type Stats as ShieldStats } from '@sola/sdk/modules/shield'
-import { closer, closerKeys, type Overview as CloserOverview } from '@sola/sdk/modules/closer'
-import { stock, stockKeys, type Product, type Quant, type ReorderRule } from '@sola/sdk/modules/stock'
-import { pulse, pulseKeys, type Alert, type Overview as PulseOverview } from '@sola/sdk/modules/pulse'
-import { tryOn, tryKeys } from '@sola/sdk/modules/try'
+import { identity, identityKeys, type ProblemError } from '@owletly/sdk'
+import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
+import { sales, salesKeys, type SalesStats } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys, type Stats as ShieldStats } from '@owletly/sdk/modules/shield'
+import { closer, closerKeys, type Overview as CloserOverview } from '@owletly/sdk/modules/closer'
+import { stock, stockKeys, type Product, type Quant, type ReorderRule } from '@owletly/sdk/modules/stock'
+import { pulse, pulseKeys, type Alert, type Overview as PulseOverview } from '@owletly/sdk/modules/pulse'
+import { tryOn, tryKeys } from '@owletly/sdk/modules/try'
 import {
   Badge,
   DHAKA_TZ,
@@ -26,7 +26,7 @@ import {
   formatPercent,
   type OrderStatus,
   type ProductId,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { usePalette } from '../shell/palette'
 import { LearningCard } from '../modules/edu/components/LearningCard'
 import { hasPermission } from '../modules/pulse/lib/permissions'
@@ -74,7 +74,7 @@ interface MeWithModules {
 
 function useAccess() {
   const session = useSession()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
   const perms = me.data?.permissions
   const modules = (me.data as unknown as MeWithModules | undefined)?.modules
   const on = (id: string) => !modules || modules.find((m) => m.id === id)?.enabled !== false
@@ -98,7 +98,7 @@ interface LowStockItem {
  * available at all. Stockable products that never had a quant count as out, as on the inventory page.
  */
 function useLowStock(enabled: boolean) {
-  return useSolaQuery(
+  return useOwletlyQuery(
     [...stockKeys.all, 'home-low-stock'],
     async (c, { signal }) => {
       const [quants, rules, products] = await Promise.all([
@@ -247,13 +247,13 @@ export function HomePage() {
   const week = { from: addDays(today, -6), to: today }
   const first = (me.data?.user.name ?? session?.claims.name ?? '').split(' ')[0]
 
-  const salesQ = useSolaQuery(salesKeys.stats(), (c, { signal }) => sales.stats(c, { signal }), { enabled: can('sales'), refetchInterval: 120_000 })
-  const closerQ = useSolaQuery(closerKeys.overview(), (c, { signal }) => closer.overview(c, { signal }), { enabled: can('closer'), refetchInterval: 60_000 })
-  const shieldQ = useSolaQuery(shieldKeys.stats(), (c, { signal }) => shield.stats(c, undefined, { signal }), { enabled: can('shield') })
-  const pulseQ = useSolaQuery(pulseKeys.overview(week), (c, { signal }) => pulse.overview(c, week, { signal }), { enabled: can('pulse') })
-  const alertsQ = useSolaQuery(pulseKeys.alerts(), (c, { signal }) => pulse.alerts(c, { limit: 20 }, { signal }), { enabled: can('pulse') })
+  const salesQ = useOwletlyQuery(salesKeys.stats(), (c, { signal }) => sales.stats(c, { signal }), { enabled: can('sales'), refetchInterval: 120_000 })
+  const closerQ = useOwletlyQuery(closerKeys.overview(), (c, { signal }) => closer.overview(c, { signal }), { enabled: can('closer'), refetchInterval: 60_000 })
+  const shieldQ = useOwletlyQuery(shieldKeys.stats(), (c, { signal }) => shield.stats(c, undefined, { signal }), { enabled: can('shield') })
+  const pulseQ = useOwletlyQuery(pulseKeys.overview(week), (c, { signal }) => pulse.overview(c, week, { signal }), { enabled: can('pulse') })
+  const alertsQ = useOwletlyQuery(pulseKeys.alerts(), (c, { signal }) => pulse.alerts(c, { limit: 20 }, { signal }), { enabled: can('pulse') })
   const stockQ = useLowStock(can('stock'))
-  const tryQ = useSolaQuery(tryKeys.assets({ status: 'failed', limit: 50 }), (c, { signal }) => tryOn.listAssets(c, { status: 'failed', limit: 50 }, { signal }), { enabled: can('try') })
+  const tryQ = useOwletlyQuery(tryKeys.assets({ status: 'failed', limit: 50 }), (c, { signal }) => tryOn.listAssets(c, { status: 'failed', limit: 50 }, { signal }), { enabled: can('try') })
 
   const sources = [
     { id: 'closer' as const, name: 'owlKEEPER inbox', q: closerQ, on: can('closer') },

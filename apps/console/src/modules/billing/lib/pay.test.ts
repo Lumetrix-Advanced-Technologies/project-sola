@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PayProvider } from '@sola/sdk/modules/billing'
+import type { PayProvider } from '@owletly/sdk/modules/billing'
 import { payChoice, providerProblemText, railPayText } from './pay'
 
 const wallet = (name: 'bkash' | 'nagad', over: Partial<PayProvider> = {}): PayProvider => ({
@@ -8,7 +8,7 @@ const wallet = (name: 'bkash' | 'nagad', over: Partial<PayProvider> = {}): PayPr
   label_bn: '',
   account_label: '',
   holder: 'patihash',
-  holder_entity: 'patiHash · SOLA team',
+  holder_entity: 'patiHash · OWLETLY team',
   default: name === 'bkash',
   enabled: true,
   ready: true,

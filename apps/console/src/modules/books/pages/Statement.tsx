@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, CircleSlash, Link2, Plus, Sparkles, Unlink } from 'lucide-react'
-import { books, booksKeys, type BankStatement, type MatchCandidate, type StatementLine, type StatementLineState } from '@sola/sdk/modules/books'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, Drawer, Field, Input, KeyValue, Money, Skeleton, SkeletonText, cn, useToast } from '@sola/ui'
+import { books, booksKeys, type BankStatement, type MatchCandidate, type StatementLine, type StatementLineState } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, Drawer, Field, Input, KeyValue, Money, Skeleton, SkeletonText, cn, useToast } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BackLink, BooksPage, CheckMark, DocNumber, GatedButton, LineStateBadge, Note, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate } from '../lib/dates'
@@ -20,10 +20,10 @@ export function Component() {
   const perms = usePermissions()
   const toast = useToast()
   const written = useBooksWritten()
-  const q = useSolaQuery(booksKeys.statement(id), (c, { signal }) => books.getStatement(c, id, { signal }), { enabled: Boolean(id) })
+  const q = useOwletlyQuery(booksKeys.statement(id), (c, { signal }) => books.getStatement(c, id, { signal }), { enabled: Boolean(id) })
   const [filter, setFilter] = useState<StatementLineState | 'all'>('unmatched')
   const [openLine, setOpenLine] = useState<string | null>(null)
-  const auto = useSolaMutation((c) => books.autoMatch(c, id), {
+  const auto = useOwletlyMutation((c) => books.autoMatch(c, id), {
     onSuccess: (r) => {
       written()
       toast.toast({
@@ -82,7 +82,7 @@ export function Component() {
       ) : (
         <>
           <BalanceCheck statement={s} />
-          <div role="group" aria-label="Show lines" className="sola-scroll -mx-1 mb-3 mt-6 flex gap-1 overflow-x-auto px-1 pb-1">
+          <div role="group" aria-label="Show lines" className="owletly-scroll -mx-1 mb-3 mt-6 flex gap-1 overflow-x-auto px-1 pb-1">
             {FILTERS.map((f) => (
               <button
                 key={f}
@@ -99,7 +99,7 @@ export function Component() {
             ))}
           </div>
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
-            <div className="sola-scroll overflow-x-auto">
+            <div className="owletly-scroll overflow-x-auto">
               <table className="w-full border-collapse text-sm">
                 <caption className="sr-only">Statement lines</caption>
                 <thead>
@@ -204,7 +204,7 @@ function LineDrawer({ line: l, statement: s, canEdit, onClose }: { line: Stateme
   const written = useBooksWritten()
   const accounts = useAccounts()
   const unmatched = l.state === 'unmatched'
-  const sugg = useSolaQuery(['books', 'suggestions', l.id], (c, { signal }) => books.suggestions(c, l.id, { signal }).then((r) => r.data), {
+  const sugg = useOwletlyQuery(['books', 'suggestions', l.id], (c, { signal }) => books.suggestions(c, l.id, { signal }).then((r) => r.data), {
     enabled: unmatched,
     staleTime: 15_000,
   })
@@ -217,10 +217,10 @@ function LineDrawer({ line: l, statement: s, canEdit, onClose }: { line: Stateme
       toast.toast({ tone: 'ok', title })
       if (close) onClose()
     }
-  const match = useSolaMutation((c, cand: MatchCandidate) => books.reconcile(c, l.id, { journal_line_id: cand.journal_line_id }), {
+  const match = useOwletlyMutation((c, cand: MatchCandidate) => books.reconcile(c, l.id, { journal_line_id: cand.journal_line_id }), {
     onSuccess: done('Line reconciled'),
   })
-  const create = useSolaMutation(
+  const create = useOwletlyMutation(
     (c) =>
       books.reconcile(c, l.id, {
         counterpart_account_code: counterpart,
@@ -228,10 +228,10 @@ function LineDrawer({ line: l, statement: s, canEdit, onClose }: { line: Stateme
       }),
     { onSuccess: done('Entry posted and line reconciled') },
   )
-  const ignore = useSolaMutation((c) => books.ignoreLine(c, l.id), {
+  const ignore = useOwletlyMutation((c) => books.ignoreLine(c, l.id), {
     onSuccess: done('Line ignored'),
   })
-  const undo = useSolaMutation((c) => books.unreconcile(c, l.id, 'Unreconciled from the console'), {
+  const undo = useOwletlyMutation((c) => books.unreconcile(c, l.id, 'Unreconciled from the console'), {
     onSuccess: done(l.state === 'ignored' ? 'Line back to reconcile' : 'Line unreconciled', false),
   })
   const error = match.error ?? create.error ?? ignore.error ?? undo.error

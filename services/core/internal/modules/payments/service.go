@@ -14,16 +14,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 func newID() uuid.UUID { return ids.New() }
@@ -217,7 +217,7 @@ func (s *service) CreatePayment(ctx context.Context, tenantID uuid.UUID, in cont
 		Status: stCreated, Amount: money.New(in.Amount.Minor, in.Amount.Currency), NextAction: contracts.PaymentNextAction{Type: contracts.PaymentNextNone},
 		Description: in.Description, ReturnURL: in.ReturnURL, CancelURL: in.CancelURL, ExpiresAt: &exp, CreatedBy: truncate(createdBy, 200),
 		CreatedAt: now, UpdatedAt: now, Version: 1, idemKey: in.IdempotencyKey, requestHash: hash}
-	a.ApplicationFee = money.Zero(a.Amount.Currency) // always zero: Sola takes no cut of a buyer's payment (D-587)
+	a.ApplicationFee = money.Zero(a.Amount.Currency) // always zero: Owletly takes no cut of a buyer's payment (D-587)
 	if a.Description == "" {
 		a.Description = orDefault(cfg.StatementDescriptor, prof.Name)
 	}
@@ -321,7 +321,7 @@ func (s *service) returnURL(cfg Settings, tenantID, attemptID uuid.UUID) string 
 }
 
 // providerExpiry clamps the hosted session's lifetime to what the provider accepts (Stripe Checkout: 30 min to
-// 24 h after creation); Sola still closes the attempt at its own expiry (the expire job voids the session).
+// 24 h after creation); Owletly still closes the attempt at its own expiry (the expire job voids the session).
 func providerExpiry(provider string, now time.Time, ours time.Time) time.Time {
 	if provider == countrypack.ProviderStripe {
 		minT, maxT := now.Add(31*time.Minute), now.Add(23*time.Hour+50*time.Minute)
@@ -342,7 +342,7 @@ func (s *service) submit(ctx context.Context, tenantID uuid.UUID, a Attempt, cli
 		Purpose: a.Purpose, Reference: a.ID.String(), Amount: a.Amount, Description: a.Description,
 		Payer:     payment.Payer{Name: payer.Name, Email: payer.Email, Phone: payer.Phone},
 		ReturnURL: ret, CancelURL: ret + "?cancelled=1", CaptureMethod: payment.CaptureAutomatic,
-		Metadata: map[string]string{"sola_attempt": a.ID.String(), "sola_ref_type": a.RefType, "sola_ref_id": a.RefID.String()}}
+		Metadata: map[string]string{"owletly_attempt": a.ID.String(), "owletly_ref_type": a.RefType, "owletly_ref_id": a.RefID.String()}}
 	if a.ExpiresAt != nil && client.Capabilities().HostedCheckout && a.Provider != countrypack.ProviderBkash {
 		req.ExpiresAt = providerExpiry(a.Provider, s.now(), *a.ExpiresAt)
 	}
@@ -495,10 +495,10 @@ func statusFromAmounts(a *Attempt) string {
 // transition applies remote onto a (row locked by the caller) and returns the events it implies. Rules:
 //   - amount or currency disagreeing with the attempt → ErrAmountMismatch, nothing changes;
 //   - regressions are ignored (a captured attempt never goes back to requires_action);
-//   - money the provider reports captured is always recorded, even after Sola closed the attempt
+//   - money the provider reports captured is always recorded, even after Owletly closed the attempt
 //     (late capture: flagged, never silently dropped);
 //   - disputes are driven by dispute events only (Stripe keeps a charge "disputed" after the dispute closes);
-//   - refunded amounts beyond Sola's record settle pending refunds first, then become provider-made refunds.
+//   - refunded amounts beyond Owletly's record settle pending refunds first, then become provider-made refunds.
 func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a *Attempt, r payment.Attempt, now time.Time) ([]pendingEvent, error) {
 	cur := a.Amount.Currency
 	if (r.Amount.Currency != "" && !strings.EqualFold(r.Amount.Currency, cur)) || (r.Amount.Minor > 0 && r.Amount.Minor != a.Amount.Minor) ||
@@ -604,8 +604,8 @@ func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 	return evs, nil
 }
 
-// settleRefunds books delta minor units refunded at the provider: Sola's pending refunds first (oldest first),
-// then the rest as a refund made outside Sola (e.g. in the provider's dashboard).
+// settleRefunds books delta minor units refunded at the provider: Owletly's pending refunds first (oldest first),
+// then the rest as a refund made outside Owletly (e.g. in the provider's dashboard).
 func (s *service) settleRefunds(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a *Attempt, delta int64, now time.Time) ([]pendingEvent, error) {
 	cur := a.Amount.Currency
 	room := a.AmountCaptured.Minor - a.AmountRefunded.Minor - a.AmountDisputeLost.Minor
@@ -702,7 +702,7 @@ func (s *service) noteSyncFailure(ctx context.Context, tenantID, id uuid.UUID) {
 
 // captureApproved completes an attempt the payer approved on a confirm-required provider (bKash execute),
 // promptly as bKash requires. A closed attempt is never executed: it is only pulled, so no money moves after
-// Sola gave up on it.
+// Owletly gave up on it.
 func (s *service) captureApproved(ctx context.Context, tenantID uuid.UUID, a Attempt) (Attempt, error) {
 	if !openStatus(a.Status) || a.ProviderRef == "" {
 		return s.syncAttempt(ctx, tenantID, a)
@@ -730,7 +730,7 @@ func (s *service) captureApproved(ctx context.Context, tenantID uuid.UUID, a Att
 }
 
 // closeOpen closes an open attempt as `as` (cancelled or expired). Providers that cannot void (bKash) are pulled
-// first: if the money was taken meanwhile, the capture wins. Otherwise Sola closes the attempt FIRST (so its own
+// first: if the money was taken meanwhile, the capture wins. Otherwise Owletly closes the attempt FIRST (so its own
 // decision is not overtaken by the provider's resulting "expired" webhook) and then voids the hosted session; a
 // capture the provider still reports afterwards is recorded as a late capture, never dropped.
 func (s *service) closeOpen(ctx context.Context, tenantID uuid.UUID, a Attempt, as, reason string) (Attempt, error) {
@@ -937,7 +937,7 @@ func (s *service) Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amo
 		}
 		now := s.now()
 		r = Refund{ID: newID(), AttemptID: a.ID, Seq: seq, Amount: money.New(amount.Minor, a.Amount.Currency), Status: payment.RefundPending,
-			Origin: originSola, Reason: reason, RequestedBy: truncate(actor, 200), CreatedAt: now, UpdatedAt: now}
+			Origin: originOwletly, Reason: reason, RequestedBy: truncate(actor, 200), CreatedAt: now, UpdatedAt: now}
 		action := "payments.refund.requested"
 		if manual {
 			r.Origin, action = originManual, "payments.refund.manual_required"
@@ -1061,7 +1061,7 @@ func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 		ref = a.ProviderRef
 	}
 	pr, err := client.Refund(ctx, payment.RefundRequest{PaymentID: ref, Amount: r.Amount, Reason: r.Reason, IdempotencyKey: key,
-		Metadata: map[string]string{"sola_refund": r.ID.String()}})
+		Metadata: map[string]string{"owletly_refund": r.ID.String()}})
 	if err != nil {
 		inc(s.met.errors, a.Provider, "refund")
 		if payment.IsRetryable(err) {

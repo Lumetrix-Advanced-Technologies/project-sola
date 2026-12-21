@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from sola_brain.districts import _DATA, all_districts, all_divisions, build_gazetteer
-from sola_brain.entities import Entities, extract_entities, normalize_bd_phone
-from sola_brain.normalize import normalize
+from owletly_brain.districts import _DATA, all_districts, all_divisions, build_gazetteer
+from owletly_brain.entities import Entities, extract_entities, normalize_bd_phone
+from owletly_brain.normalize import normalize
 
 
 def ents(text: str) -> Entities:

@@ -3,7 +3,7 @@ import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * ADR-0021 Confirmation, "No card data": Sola is SAQ A, so no app may ever render an input that collects a card
+ * ADR-0021 Confirmation, "No card data": Owletly is SAQ A, so no app may ever render an input that collects a card
  * number, expiry or CVC. Card entry happens only on the provider-hosted page (Stripe Checkout) the shopper is sent
  * to. This scans every app's sources for the markers of a card field.
  */

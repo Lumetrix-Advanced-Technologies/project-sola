@@ -22,9 +22,9 @@ export interface RequestOptions {
 }
 
 export interface ClientOptions {
-  /** '' (same origin, e.g. behind the Vite proxy) or "https://api.sola.example". */
+  /** '' (same origin, e.g. behind the Vite proxy) or "https://api.owletly.example". */
   baseUrl?: string
-  /** Bearer token for each request (JWT or sola_sk_ API key). */
+  /** Bearer token for each request (JWT or owletly_sk_ API key). */
   getToken?: () => string | null | undefined
   /** Called once per 401 response on authenticated requests (clear the session, go to login). */
   onUnauthorized?: (error: ProblemError) => void
@@ -42,7 +42,7 @@ export interface ClientOptions {
   fetch?: typeof fetch
 }
 
-export interface SolaClient {
+export interface OwletlyClient {
   readonly baseUrl: string
   request<T = unknown>(method: string, path: string, opts?: RequestOptions): Promise<T>
   get<T = unknown>(path: string, opts?: Omit<RequestOptions, 'body'>): Promise<T>
@@ -155,13 +155,13 @@ function withTimeout(signal: AbortSignal | undefined, ms: number): { signal: Abo
 }
 
 /**
- * Typed fetch wrapper for sola-core.
+ * Typed fetch wrapper for owletly-core.
  *
  *   const client = createClient({ baseUrl: '', getToken: auth.getToken, onUnauthorized: () => auth.clear() })
  *   const me = await client.get<Me>('/v1/identity/me')
  *   await client.post('/v1/sales/orders', input, { idempotencyKey: true })
  */
-export function createClient(options: ClientOptions = {}): SolaClient {
+export function createClient(options: ClientOptions = {}): OwletlyClient {
   const baseUrl = (options.baseUrl ?? '').replace(/\/+$/, '')
   const doFetch = options.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args))
   const defaultTimeout = options.timeoutMs ?? 30_000
@@ -225,7 +225,7 @@ export function createClient(options: ClientOptions = {}): SolaClient {
     }
   }
 
-  const client: SolaClient = {
+  const client: OwletlyClient = {
     baseUrl,
     request,
     get: (path, opts) => request('GET', path, opts),
@@ -250,7 +250,7 @@ function normalizePage<T>(p: Page<T> | undefined): Page<T> {
 
 /** Async iterator over every item of a {data, next_cursor} list. Stops on a repeated cursor (server bug guard). */
 export async function* paginate<T>(
-  client: Pick<SolaClient, 'page'>,
+  client: Pick<OwletlyClient, 'page'>,
   path: string,
   params: PageParams = {},
   opts?: Omit<RequestOptions, 'body' | 'query'>,

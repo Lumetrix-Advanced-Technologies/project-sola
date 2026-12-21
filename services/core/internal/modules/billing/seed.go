@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // SeedNamespace derives the demo subscription and invoice ids (idempotent seeding).
@@ -17,7 +17,7 @@ var SeedNamespace = uuid.MustParse("b1ae4a07-5e1d-5c3a-9a2b-62696c6c0000")
 // seedHistory is how many paid invoices the demo workspace has.
 const seedHistory = 3
 
-// Seed implements module.Seeder (tenant "Dhaka Threads Ltd."): the workspace is on sola suite: Growth, on the
+// Seed implements module.Seeder (tenant "Dhaka Threads Ltd."): the workspace is on owletly suite: Growth, on the
 // Bangladesh (bKash) rail, active and paid up, with three paid monthly invoices. The current period started ten
 // days ago, so nothing renews, falls due or reaches dunning or suspension for about three weeks. A workspace that
 // already has a subscription is left exactly as it is (the seeder never resets billing state), except a trial that

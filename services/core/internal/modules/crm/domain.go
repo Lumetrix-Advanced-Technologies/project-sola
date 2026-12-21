@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // ModuleID is crm's module id.
@@ -68,7 +68,7 @@ const (
 	salesOrderPrefix          = "sales.order."
 	salesQuotePrefix          = "sales.quote."
 	jobStaleDeal              = "crm.deal_stale_check"
-	pepperVersion             = 1 // SOLA_PII_PEPPER has no version in config yet (platform request)
+	pepperVersion             = 1 // OWLETLY_PII_PEPPER has no version in config yet (platform request)
 	maxTags                   = 50
 	maxTagLen                 = 50
 	maxAddresses              = 10

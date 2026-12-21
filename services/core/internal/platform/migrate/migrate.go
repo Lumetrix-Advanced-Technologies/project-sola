@@ -6,13 +6,13 @@
 //     platform.schema_migrations(module, version, name, checksum, applied_at).
 //   - Re-running is a no-op (idempotent). An applied file whose content
 //     changed is reported (Status: "modified") and logged, never re-run.
-//   - The runner connects as the database OWNER (in dev the docker "sola"
+//   - The runner connects as the database OWNER (in dev the docker "owletly"
 //     user, a superuser). It idempotently creates the runtime role
-//     sola_app (NOLOGIN NOSUPERUSER NOBYPASSRLS), grants it to the current
-//     user, and after each module grants sola_app USAGE on the module's schema
+//     owletly_app (NOLOGIN NOSUPERUSER NOBYPASSRLS), grants it to the current
+//     user, and after each module grants owletly_app USAGE on the module's schema
 //     plus SELECT/INSERT/UPDATE/DELETE on its tables and USAGE/SELECT on its
 //     sequences (with ALTER DEFAULT PRIVILEGES for future objects).
-//     platform.audit_log is append-only for sola_app (INSERT, SELECT only).
+//     platform.audit_log is append-only for owletly_app (INSERT, SELECT only).
 package migrate
 
 import (
@@ -34,9 +34,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/migrations"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/migrations"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // PlatformModule is the schema_migrations "module" value for platform files.
@@ -271,7 +271,7 @@ func appliedVersions(ctx context.Context, conn *pgx.Conn, mod string) (map[int]A
 	return out, rows.Err()
 }
 
-// EnsureRole creates sola_app if missing and grants it to the current user.
+// EnsureRole creates owletly_app if missing and grants it to the current user.
 // Safe under concurrency (parallel test packages share the cluster-wide role).
 func EnsureRole(ctx context.Context, conn *pgx.Conn) error {
 	stmt := fmt.Sprintf(`DO $$
@@ -299,7 +299,7 @@ END $$`, db.AppRole)
 	return fmt.Errorf("migrate: ensure role %s: %w", db.AppRole, err)
 }
 
-// Grant gives sola_app DML on the module's schema (no-op if the schema does
+// Grant gives owletly_app DML on the module's schema (no-op if the schema does
 // not exist). The platform schema gets the audit_log/schema_migrations
 // restrictions.
 func Grant(ctx context.Context, conn *pgx.Conn, schema string) error {

@@ -3,8 +3,8 @@ package all
 import (
 	"testing"
 
-	"github.com/patihash/sola/core/internal/platform/migrate"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/migrate"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // TestRegistryIsValid guards the shared registration file: every module's

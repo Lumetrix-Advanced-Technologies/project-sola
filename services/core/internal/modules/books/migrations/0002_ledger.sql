@@ -1,4 +1,4 @@
--- sola books: ledger core (ADR-0008, D-009). Forward-only.
+-- owletly books: ledger core (ADR-0008, D-009). Forward-only.
 --
 -- Invariants enforced IN THE DATABASE (not only in Go):
 --   * every journal entry balances (Σ debit_minor = Σ credit_minor, base currency, ≥ 2 lines) — checked at

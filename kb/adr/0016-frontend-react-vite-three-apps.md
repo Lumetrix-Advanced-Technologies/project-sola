@@ -7,11 +7,11 @@ informed: ["All engineers"]
 tags: [frontend, react, design-system]
 ---
 
-# ADR-0016: Frontend — React + Vite + TypeScript + Tailwind; three apps (console / ops / checkout) on shared `@sola/ui` and `@sola/sdk`
+# ADR-0016: Frontend — React + Vite + TypeScript + Tailwind; three apps (console / ops / checkout) on shared `@owletly/ui` and `@owletly/sdk`
 
 ## Context and Problem Statement
 
-Sola has three very different web surfaces: (1) the **merchant console** — a dense, data-heavy
+Owletly has three very different web surfaces: (1) the **merchant console** — a dense, data-heavy
 workspace for all products (books, stock, closer inbox, shield queue, live control room, pulse
 dashboards); (2) the **ops control plane** — platform-admin only, manifest-driven forms (ADR-0014);
 (3) the **checkout page** — public, mobile-first, opened from Messenger/WhatsApp in-app browsers on
@@ -30,7 +30,7 @@ build the frontend?
 
 ## Considered Options
 
-* **Three Vite SPAs** (`apps/console`, `apps/ops`, `apps/checkout`) + `packages/ui` (`@sola/ui`) + `packages/sdk` (`@sola/sdk`) in npm workspaces
+* **Three Vite SPAs** (`apps/console`, `apps/ops`, `apps/checkout`) + `packages/ui` (`@owletly/ui`) + `packages/sdk` (`@owletly/sdk`) in npm workspaces
 * One SPA with role-based sections (console + ops + checkout together)
 * Next.js (SSR) monorepo app
 * Server-rendered templates from Go (htmx-style) for all surfaces
@@ -39,13 +39,13 @@ build the frontend?
 
 Chosen option: **three Vite SPAs with shared packages**, because separating the apps isolates the
 public checkout (small, cacheable, no merchant/admin code shipped) and the ops console (different
-audience, stricter access) while `@sola/ui` and `@sola/sdk` keep brand and API types consistent.
+audience, stricter access) while `@owletly/ui` and `@owletly/sdk` keep brand and API types consistent.
 
-* `@sola/ui`: React components and Tailwind theme built from `brand/tokens.json` (product colours,
+* `@owletly/ui`: React components and Tailwind theme built from `brand/tokens.json` (product colours,
   cream/ink base, Poppins/Inter), the `s●la` wordmark component with product-colour dot, accessible
   primitives (buttons, inputs, tables, dialogs, toasts), money/date formatting (`৳`, Bengali numerals
   optional), JSON-Schema-driven form renderer used by ops.
-* `@sola/sdk`: typed fetch client for `/v1`, `/public/v1`, `/ops/v1`; problem+json errors as typed
+* `@owletly/sdk`: typed fetch client for `/v1`, `/public/v1`, `/ops/v1`; problem+json errors as typed
   exceptions; cursor pagination helpers; `Idempotency-Key` generation for creating POSTs; minor-unit helpers.
 * `apps/checkout` budget: ≤ 100 KB gzipped JS on first load (target), no charts library, works in Meta
   in-app browsers, Bengali + English, no cookies required (signed link token — security.md §4).
@@ -64,7 +64,7 @@ audience, stricter access) while `@sola/ui` and `@sola/sdk` keep brand and API t
 
 * CI: `tsc --noEmit` and `vite build` per workspace; vitest for logic (contract §13).
 * Bundle-size check for `apps/checkout` (fail CI above budget; threshold tracked in its package.json script).
-* Lint/review: apps import API types only from `@sola/sdk` and brand values only from `@sola/ui`
+* Lint/review: apps import API types only from `@owletly/sdk` and brand values only from `@owletly/ui`
   (no hard-coded hex colours in apps).
 * Lighthouse (mobile, throttled) on checkout before GA: performance ≥ 90 (target).
 

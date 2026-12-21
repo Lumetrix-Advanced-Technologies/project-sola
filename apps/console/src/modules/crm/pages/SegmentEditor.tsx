@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { crm, crmKeys, type ContactBrief, type Segment, type SegmentRules } from '@sola/sdk/modules/crm'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, EmptyState, Field, Input, Money, PageContainer, PageHeader, Skeleton, Spinner, Textarea, buttonClass, cn, useToast, type Column } from '@sola/ui'
+import { crm, crmKeys, type ContactBrief, type Segment, type SegmentRules } from '@owletly/sdk/modules/crm'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, EmptyState, Field, Input, Money, PageContainer, PageHeader, Skeleton, Spinner, Textarea, buttonClass, cn, useToast, type Column } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { RuleBuilder, cleanRules, describeRules } from '../components/RuleBuilder'
@@ -46,7 +46,7 @@ const SAMPLE_COLUMNS: Column<ContactBrief>[] = [
 export function Component() {
   const { segmentId } = useParams()
   const isNew = !segmentId
-  const q = useSolaQuery(crmKeys.segment(segmentId ?? ''), (c, { signal }) => crm.getSegment(c, segmentId!, { signal }), { enabled: !isNew })
+  const q = useOwletlyQuery(crmKeys.segment(segmentId ?? ''), (c, { signal }) => crm.getSegment(c, segmentId!, { signal }), { enabled: !isNew })
   const style = productStyle('keeper')
   return (
     <div style={style}>
@@ -102,7 +102,7 @@ function Editor({ segment }: { segment?: Segment }) {
   // Live preview of the unsaved rules (count + 10 contacts). Nothing is stored.
   const previewRules = useDebounced(clean, 400)
   const previewKey = JSON.stringify(previewRules)
-  const preview = useSolaQuery(['crm', 'segments', 'preview', previewKey], (c, { signal }) => crm.previewSegment(c, previewRules, { signal }), {
+  const preview = useOwletlyQuery(['crm', 'segments', 'preview', previewKey], (c, { signal }) => crm.previewSegment(c, previewRules, { signal }), {
     staleTime: 15_000,
     retry: false,
     placeholderData: (p) => p,
@@ -111,7 +111,7 @@ function Editor({ segment }: { segment?: Segment }) {
 
   const members = useCursorList(crmKeys.segmentMembers(segment?.id ?? ''), (c, cursor, signal) => crm.segmentMembers(c, segment!.id, { limit: 50, cursor }, { signal }), { enabled: Boolean(segment) && !dirty })
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c) => (segment ? crm.updateSegment(c, segment.id, { name: name.trim(), description: description.trim(), rules: clean }) : crm.createSegment(c, { name: name.trim(), description: description.trim(), rules: clean })),
     {
       onSuccess: (s) => {
@@ -123,7 +123,7 @@ function Editor({ segment }: { segment?: Segment }) {
       },
     },
   )
-  const del = useSolaMutation((c) => crm.deleteSegment(c, segment!.id))
+  const del = useOwletlyMutation((c) => crm.deleteSegment(c, segment!.id))
 
   const parts = describeRules(clean)
   return (

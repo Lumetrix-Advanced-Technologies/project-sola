@@ -1,5 +1,5 @@
-import { identity, identityKeys } from '@sola/sdk'
-import { useSession, useSolaQuery } from '@sola/sdk/react'
+import { identity, identityKeys } from '@owletly/sdk'
+import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 
 /**
  * Permission check against the effective list from /v1/identity/me. Owners carry `*`; a module-wide grant may
@@ -30,7 +30,7 @@ export interface Permissions {
 
 export function usePermissions(): Permissions {
   const session = useSession()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
     enabled: Boolean(session),
     staleTime: 5 * 60_000,
   })

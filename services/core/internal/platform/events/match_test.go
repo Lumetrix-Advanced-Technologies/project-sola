@@ -40,7 +40,7 @@ func TestNewEvent(t *testing.T) {
 	if err != nil || e.Type != "sales.order.confirmed" || e.TenantID != tid || string(e.Data) != `{"n":1}` {
 		t.Fatalf("%+v %v", e, err)
 	}
-	if e.NATSSubject() != "sola.sales.order.confirmed" {
+	if e.NATSSubject() != "owletly.sales.order.confirmed" {
 		t.Fatal(e.NATSSubject())
 	}
 	if _, err := New(tid, "bad", "", nil); err == nil {

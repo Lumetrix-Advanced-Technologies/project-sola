@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Payment statuses.

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/contracts"
 )
 
 // AddressParserVersion is recorded in every assessment snapshot (fraud-scoring §3.6).
@@ -145,7 +145,7 @@ func isThana(s string) bool {
 
 // AssessAddress computes q for an address (fraud-scoring §3.6, bd-v1):
 // q = 0.4·[district resolved] + 0.3·[upazila/thana resolved] + 0.2·[street-level detail] + 0.1·[landmark or delivery note].
-// brainDistrict is the district sola-brain extracted from the address text ("" = not asked / none).
+// brainDistrict is the district owletly-brain extracted from the address text ("" = not asked / none).
 func AssessAddress(a contracts.Address, deliveryNote, brainDistrict string) AddressQuality {
 	aq := AddressQuality{Parser: AddressParserVersion}
 	if a.IsZero() && strings.TrimSpace(deliveryNote) == "" {

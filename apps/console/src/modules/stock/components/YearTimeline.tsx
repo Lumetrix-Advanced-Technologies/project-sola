@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Tooltip, cn, formatDateTime } from '@sola/ui'
-import type { PriceEventKind } from '@sola/sdk/modules/stock'
+import { Tooltip, cn, formatDateTime } from '@owletly/ui'
+import type { PriceEventKind } from '@owletly/sdk/modules/stock'
 import { EVENT_KIND } from '../lib/labels'
 import { monthShort, normalizeMonths } from '../lib/season'
 import { addDays, dhakaDate, dhakaDayStart, monthStart } from '../lib/dates'

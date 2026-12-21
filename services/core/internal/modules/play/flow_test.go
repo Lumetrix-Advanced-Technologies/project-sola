@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/modules/play"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/modules/play"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // The whole customer journey: staff creates and activates a campaign, issues a link to a contact, the

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { Badge, cn } from '@sola/ui'
-import type { LiveSessionStatus } from '@sola/sdk/modules/live'
+import { Badge, cn } from '@owletly/ui'
+import type { LiveSessionStatus } from '@owletly/sdk/modules/live'
 import { SESSION_STATUS, type StateMeta } from '../lib/labels'
 import { hasBengali } from '../lib/format'
 

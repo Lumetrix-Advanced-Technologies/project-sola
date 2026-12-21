@@ -12,7 +12,7 @@ tags: [process, knowledge-base, ops]
 ## Context and Problem Statement
 
 The founders require "a robust and updated knowledge base with all the ADRs, decisions, architecture
-and a bug/incident log book". Sola is built by parallel human and AI engineers; operators run it
+and a bug/incident log book". Owletly is built by parallel human and AI engineers; operators run it
 module by module from the ops console (ADR-0014). Knowledge that lives outside the repository (wikis,
 chat threads, slide decks — like PRD v1 as a .docx) drifts from the code and is invisible to agents and
 to operators during an incident. Where does institutional memory live, how is it kept current, and how
@@ -29,7 +29,7 @@ do operators reach it?
 
 ## Considered Options
 
-* **`kb/` directory of Markdown in the monorepo** (ADRs, decision log, architecture, logbook, runbooks, changelog), Mermaid diagrams, served read-only by `GET /ops/v1/kb` from `SOLA_KB_DIR`
+* **`kb/` directory of Markdown in the monorepo** (ADRs, decision log, architecture, logbook, runbooks, changelog), Mermaid diagrams, served read-only by `GET /ops/v1/kb` from `OWLETLY_KB_DIR`
 * External wiki (Notion/Confluence) linked from the repo
 * Docs site generator (Docusaurus/MkDocs) published separately
 * Code comments + README per package only
@@ -47,8 +47,8 @@ Structure (index and conventions in `kb/README.md`):
 `logbook/incidents/INC-NNNN-*.md`, `runbooks/`, `changelog.md`.
 
 Serving: the ops module exposes `GET /ops/v1/kb` (tree) and `GET /ops/v1/kb/*path` (raw Markdown) from
-`SOLA_KB_DIR`, **read-only**, platform admins only, with path-traversal protection (clean the path,
-reject `..`, resolve symlinks and require the result to stay under `SOLA_KB_DIR`, only `.md` and image
+`OWLETLY_KB_DIR`, **read-only**, platform admins only, with path-traversal protection (clean the path,
+reject `..`, resolve symlinks and require the result to stay under `OWLETLY_KB_DIR`, only `.md` and image
 files). `apps/ops` renders Markdown and Mermaid client-side. The container image includes `kb/`.
 Editing happens only through Git.
 

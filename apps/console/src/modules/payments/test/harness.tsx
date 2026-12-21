@@ -2,9 +2,9 @@ import type { ReactNode } from 'react'
 import { vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { render } from '@testing-library/react'
-import { createAuthStore, createClient } from '@sola/sdk'
-import { SolaProvider, createSolaQueryClient } from '@sola/sdk/react'
-import { ToastProvider } from '@sola/ui'
+import { createAuthStore, createClient } from '@owletly/sdk'
+import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
+import { ToastProvider } from '@owletly/ui'
 
 export interface Call {
   method: string
@@ -60,7 +60,7 @@ export function me(opts: { roles: string[]; permissions: string[]; pack: 'BD' | 
   }
 }
 
-/** Fake sola-core: routes by handler; unknown paths answer 404 problem+json. Records every call. */
+/** Fake owletly-core: routes by handler; unknown paths answer 404 problem+json. Records every call. */
 export function fakeApi(handlers: Handler[]) {
   const calls: Call[] = []
   const json = (status: number, body: unknown) =>
@@ -83,17 +83,17 @@ export function fakeApi(handlers: Handler[]) {
 /** Renders `ui` at `path` inside the providers the console gives every page. */
 export function renderAt(ui: ReactNode, opts: { path: string; route?: string; client: ReturnType<typeof fakeApi>['client']; roles: string[] }) {
   const auth = fakeAuth(opts.roles)
-  const qc = createSolaQueryClient()
+  const qc = createOwletlyQueryClient()
   return render(
     <MemoryRouter initialEntries={[opts.path]}>
-      <SolaProvider client={opts.client} auth={auth} queryClient={qc}>
+      <OwletlyProvider client={opts.client} auth={auth} queryClient={qc}>
         <ToastProvider>
           <Routes>
             <Route path={opts.route ?? '*'} element={ui} />
             <Route path="*" element={<p>elsewhere</p>} />
           </Routes>
         </ToastProvider>
-      </SolaProvider>
+      </OwletlyProvider>
     </MemoryRouter>,
   )
 }

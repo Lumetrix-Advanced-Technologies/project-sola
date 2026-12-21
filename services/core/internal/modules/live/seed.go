@@ -11,12 +11,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
-// Demo data for "Dhaka Threads Ltd." (sola seed). live seeds after stock, sales, checkout and closer, so it reads
+// Demo data for "Dhaka Threads Ltd." (owletly seed). live seeds after stock, sales, checkout and closer, so it reads
 // their demo data through ports and never the other way round:
 //
 //   - products by their live codes A1…A25 (stock.md §4.1) through Catalog.GetProductByCode;
@@ -220,7 +220,7 @@ func (s *service) seedEndedSession(ctx context.Context, tenantID uuid.UUID, key,
 	sess := Session{ID: sid, Title: title, Platform: PlatformFacebook, AccountID: "102938475610",
 		ExternalVideoID: fmt.Sprintf("102938475610_%d", 880000000+seedHash(key, 99999999)), Status: SessionEnded,
 		ScheduledAt: &start, StartedAt: &start, EndedAt: &end, CodePattern: "", CurrentCode: products[0].Code,
-		Notes: "Demo history (sola seed).", Stats: map[string]any{}, CreatedBy: "seed", Seeded: true,
+		Notes: "Demo history (owletly seed).", Stats: map[string]any{}, CreatedBy: "seed", Seeded: true,
 		CreatedAt: start.Add(-24 * time.Hour), UpdatedAt: end}
 	featured := make([]Featured, 0, len(products))
 	for i, p := range products {

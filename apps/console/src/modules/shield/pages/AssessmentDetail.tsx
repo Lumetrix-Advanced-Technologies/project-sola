@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, PenLine, PhoneCall, RefreshCw, ShieldAlert, Truck } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { salesKeys } from '@sola/sdk/modules/sales'
-import { VERIFICATION_STATUSES, shield, shieldKeys, type Assessment, type OrderView } from '@sola/sdk/modules/shield'
+import { ProblemError } from '@owletly/sdk'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { salesKeys } from '@owletly/sdk/modules/sales'
+import { VERIFICATION_STATUSES, shield, shieldKeys, type Assessment, type OrderView } from '@owletly/sdk/modules/shield'
 import {
   Button,
   Card,
@@ -22,7 +22,7 @@ import {
   buttonClass,
   cn,
   useToast,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { Bn, DecisionBadge, Gate, LabelPill, Phone } from '../components/bits'
 import { EvidenceTable, OrderInputs, ScoreLedger, ScoreRuler } from '../components/ScoreExplain'
@@ -50,11 +50,11 @@ const TRANSIENT: string[] = ['assessing', 'calling', 'advance_pending']
 export function Component() {
   const { assessmentId, orderId: orderParam } = useParams()
   const navigate = useNavigate()
-  const one = useSolaQuery(shieldKeys.assessment(assessmentId ?? ''), (c, { signal }) => shield.getAssessment(c, assessmentId!, { signal }), {
+  const one = useOwletlyQuery(shieldKeys.assessment(assessmentId ?? ''), (c, { signal }) => shield.getAssessment(c, assessmentId!, { signal }), {
     enabled: Boolean(assessmentId),
   })
   const orderId = orderParam ?? one.data?.order_id
-  const view = useSolaQuery(shieldKeys.order(orderId ?? ''), (c, { signal }) => shield.getOrder(c, orderId!, { signal }), {
+  const view = useOwletlyQuery(shieldKeys.order(orderId ?? ''), (c, { signal }) => shield.getOrder(c, orderId!, { signal }), {
     enabled: Boolean(orderId),
     // a call or a payment link is being worked on by shield's jobs: follow it until it settles
     refetchInterval: (q) => {
@@ -72,7 +72,7 @@ export function Component() {
   const qc = useQueryClient()
   const { toast } = useToast()
 
-  const reassess = useSolaMutation((c) => shield.reassess(c, orderId!), {
+  const reassess = useOwletlyMutation((c) => shield.reassess(c, orderId!), {
     onSuccess: (a) => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       void qc.invalidateQueries({ queryKey: salesKeys.order(orderId!) })
@@ -81,7 +81,7 @@ export function Component() {
     },
     onError: (e) => toast({ tone: 'down', title: 'Could not re-score', description: problemMessage(e) }),
   })
-  const retry = useSolaMutation((c) => shield.retryOrderCall(c, orderId!), {
+  const retry = useOwletlyMutation((c) => shield.retryOrderCall(c, orderId!), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       toast({ tone: 'ok', title: 'Calling again now', description: 'The result appears here within a few minutes.' })

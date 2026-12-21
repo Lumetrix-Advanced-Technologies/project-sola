@@ -12,10 +12,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // clientMeta is what the public handler knows about the requester (never stored raw).

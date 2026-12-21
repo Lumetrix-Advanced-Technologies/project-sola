@@ -1,4 +1,4 @@
--- sola sales: orders, lines, status history, payments, returns, number series.
+-- owletly sales: orders, lines, status history, payments, returns, number series.
 -- Conventions: kb/architecture/data-model.md §3 (tenant_id first after id, forced RLS,
 -- tenant-leading indexes, money = bigint minor units + currency, quantities numeric(18,4),
 -- enums as text + CHECK, no FKs to other modules' schemas — D-048).
@@ -69,7 +69,7 @@ CREATE TABLE sales.orders (
   idempotency_key                 text,
   cancel_reason                   text NOT NULL DEFAULT '',
   status_reason                   text NOT NULL DEFAULT '',      -- reason of the last transition
-  seeded                          boolean NOT NULL DEFAULT false,  -- demo data (sola seed)
+  seeded                          boolean NOT NULL DEFAULT false,  -- demo data (owletly seed)
   confirmed_at                    timestamptz,                   -- left draft (contract §7)
   ready_at                        timestamptz,
   dispatched_at                   timestamptz,

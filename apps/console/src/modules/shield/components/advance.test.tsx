@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
-import type { AdvancePayment } from '@sola/sdk/modules/shield'
-import type { AttemptDetail } from '@sola/sdk/modules/payments'
+import type { AdvancePayment } from '@owletly/sdk/modules/shield'
+import type { AttemptDetail } from '@owletly/sdk/modules/payments'
 import { fakeApi, renderAt } from '../../payments/test/harness'
 import { AdvanceCard, advanceRefundsManually, advanceWallet, humanizeCode, refundDueText } from './Panels'
 

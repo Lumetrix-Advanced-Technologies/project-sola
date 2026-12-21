@@ -26,7 +26,7 @@ still run on a laptop without a broker?
 * At-least-once delivery is acceptable if consumers are idempotent.
 * Durable, replayable streams for recovery and for new consumers (ops "replay" — contract §11).
 * Ordering per aggregate is desirable (order events for one order), global ordering is not required.
-* Dev/test must work with zero extra infrastructure (`SOLA_NATS_URL` empty).
+* Dev/test must work with zero extra infrastructure (`OWLETLY_NATS_URL` empty).
 * Operability: lag, failures and dead letters visible in the ops console.
 
 ## Considered Options
@@ -49,7 +49,7 @@ Mechanics (binding names in contract §6):
 1. Producers call `Bus.PublishTx(ctx, tx, evt)` inside the business transaction; it inserts the
    envelope into `platform.outbox`. Nothing else may publish.
 2. The **relay** (worker role) claims unpublished rows in `occurred_at, id` order using
-   `FOR UPDATE SKIP LOCKED`, publishes each to subject `sola.<type>` on stream `SOLA` (subjects `sola.>`)
+   `FOR UPDATE SKIP LOCKED`, publishes each to subject `owletly.<type>` on stream `OWLETLY` (subjects `owletly.>`)
    with header `Nats-Msg-Id = <event id>` so JetStream de-duplicates re-sends within its duplicate
    window, then sets `published_at`. Failures increment `attempts`, store `last_error`, back off.
 3. Each subscription is a JetStream **durable consumer** named `<module>__<handler>` with explicit ack.
@@ -58,7 +58,7 @@ Mechanics (binding names in contract §6):
    inbox row commit together (effectively-once processing for DB effects).
 4. Handlers that call external systems must themselves be idempotent (idempotency keys towards
    couriers/wallets) or enqueue a job (ADR-0006) inside the same transaction.
-5. **Fallback:** when `SOLA_NATS_URL` is empty, the relay dispatches rows in-process to registered
+5. **Fallback:** when `OWLETLY_NATS_URL` is empty, the relay dispatches rows in-process to registered
    subscribers (same inbox semantics). Tests use this mode for determinism.
 6. Poison messages: after `max_deliver` attempts the consumer stops redelivering, the event is recorded
    as a dead letter (visible in ops `GET outbox` / `GET events/recent`) and an alert fires. Replay is
@@ -83,7 +83,7 @@ Mechanics (binding names in contract §6):
   and `published_at` update results in a duplicate publish that the consumer inbox ignores;
   (c) the same event delivered twice produces one side effect.
 * Lint/review: no direct `nats.Publish` / `js.Publish` outside `internal/platform/events` and the relay.
-* Ops metrics: `sola_outbox_lag_seconds`, `sola_outbox_unpublished_total`, consumer redeliveries; alert
+* Ops metrics: `owletly_outbox_lag_seconds`, `owletly_outbox_unpublished_total`, consumer redeliveries; alert
   when lag > 60 s for 5 min (runbook: outbox-and-events.md).
 * Every published type appears in its module's `Manifest.Publishes` and in
   `kb/architecture/event-catalog.md` (startup check logs a warning for undeclared types; review).

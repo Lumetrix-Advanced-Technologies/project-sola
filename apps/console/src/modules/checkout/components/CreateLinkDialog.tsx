@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, ExternalLink, Minus, Plus, Search, Trash2 } from 'lucide-react'
-import { checkout, checkoutKeys, type CheckoutMeta, type CreateLinkInput, type CreatedLink, type LinkChannel } from '@sola/sdk/modules/checkout'
-import { sales, salesKeys } from '@sola/sdk/modules/sales'
-import { stock, stockKeys } from '@sola/sdk/modules/stock'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, CopyButton, Dialog, Field, IconButton, Input, Money, OrderStatusPill, Select, Skeleton, buttonClass, cn, useToast } from '@sola/ui'
+import { checkout, checkoutKeys, type CheckoutMeta, type CreateLinkInput, type CreatedLink, type LinkChannel } from '@owletly/sdk/modules/checkout'
+import { sales, salesKeys } from '@owletly/sdk/modules/sales'
+import { stock, stockKeys } from '@owletly/sdk/modules/stock'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, CopyButton, Dialog, Field, IconButton, Input, Money, OrderStatusPill, Select, Skeleton, buttonClass, cn, useToast } from '@owletly/ui'
 import { ContactPicker } from '../../closer/components/ContactPicker'
 import { ProblemNotice, fieldError } from '../../closer/components/ProblemNotice'
 import { priceRuleLabel } from '../../closer/lib/labels'
@@ -35,7 +35,7 @@ function useDebounced<T>(value: T, ms = 250): T {
 function ProductSearch({ onAdd, disabled }: { onAdd: (l: Line) => void; disabled?: boolean }) {
   const [q, setQ] = useState('')
   const dq = useDebounced(q.trim())
-  const res = useSolaQuery(stockKeys.search(dq), (c, { signal }) => stock.search(c, dq, { limit: 6 }, { signal }), { enabled: dq.length >= 1, staleTime: 30_000 })
+  const res = useOwletlyQuery(stockKeys.search(dq), (c, { signal }) => stock.search(c, dq, { limit: 6 }, { signal }), { enabled: dq.length >= 1, staleTime: 30_000 })
   const hits = res.data?.data ?? []
   return (
     <div className="flex flex-col gap-2">
@@ -104,7 +104,7 @@ function OrderPicker({ value, onChange }: { value: string; onChange: (id: string
   const [q, setQ] = useState('')
   const dq = useDebounced(q.trim())
   const params = { q: dq || undefined, limit: 6 }
-  const res = useSolaQuery(salesKeys.orders(params), (c, { signal }) => sales.listOrders(c, params, { signal }), { staleTime: 30_000 })
+  const res = useOwletlyQuery(salesKeys.orders(params), (c, { signal }) => sales.listOrders(c, params, { signal }), { staleTime: 30_000 })
   return (
     <div className="flex flex-col gap-2">
       <Input aria-label="Find an order" placeholder="Order number, name or phone" leading={<Search />} value={q} onChange={(e) => setQ(e.target.value)} />
@@ -185,7 +185,7 @@ export function CreateLinkDialog({ open, onClose, meta }: { open: boolean; onClo
     }
   }
 
-  const create = useSolaMutation((c, input: CreateLinkInput) => checkout.createLink(c, input), {
+  const create = useOwletlyMutation((c, input: CreateLinkInput) => checkout.createLink(c, input), {
     onSuccess: (res) => {
       setCreated(res)
       void qc.invalidateQueries({ queryKey: checkoutKeys.all })

@@ -1,8 +1,8 @@
-# Tax per market — country-locked VAT / GST for Sola (Bangladesh, Australia, everyone else)
+# Tax per market — country-locked VAT / GST for Owletly (Bangladesh, Australia, everyone else)
 
-> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. New platform invoices are numbered `OWL-BD-…` and `OWL-INT-…` (D-666), a new gapless series beside the `SOLA-…` one; whether two series in one fiscal year suit Mushak-6.3 is an adviser question (founders' question Q78).
+> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
-> Status: **Research, proposed** · Owner: Founders (the SOLA team) with tax advisers; research drafted by engineering ·
+> Status: **Research, proposed** · Owner: Founders (the OWLETLY team) with tax advisers; research drafted by engineering ·
 > Created 2026-12-02 · Last researched 2026-12-02 · Counsel status: **not reviewed** (section 10) ·
 > Machine-readable companion: [`tax-regimes.proposed.json`](tax-regimes.proposed.json) (the build team seeds configuration from it) ·
 > Related: [ADR-0021](../adr/0021-payment-providers.md) counsel item 1, [ADR-0019](../adr/0019-country-packs.md) (tax is pack data),
@@ -38,7 +38,7 @@ plus a question for the adviser.
 | Truncated or other rates a merchant needs | 7.5 % trading stage (goods resold unchanged), 5 % (ITES and a few services), 0 % export, exempt **high** | GST-free, GST-free export, input taxed **medium** | n/a |
 | Tax invoice | **Mushak-6.3**, serial per fiscal year, BINs of both parties for B2B input credit **medium** | **"Tax invoice"**, seller ABN, GST amount, buyer identity or ABN at A$1,000+ **medium** | plain "Invoice" plus a warning |
 | Consumer price display | VAT-inclusive by convention (MRP) **low** | GST-inclusive single price required (ACL s.48) **medium** | n/a |
-| Sola's own subscription (Flow A) | patiHash → BD merchant: local supply. Default **VAT 15 %**. Possible 5 % (ITES) or **exempt** (registered startup, to 30 Jun 2035). **Limited-company customers withhold the VAT at source (VDS).** | Lumetrix → AU business: **GST 10 %**. Lumetrix → non-resident business outside AU: **GST-free** (s.38-190 item 2), with exceptions | Lumetrix side follows AU rules (usually GST-free). The customer country's VAT/GST is **not computed**: warn, capture tax ID |
+| Owletly's own subscription (Flow A) | patiHash → BD merchant: local supply. Default **VAT 15 %**. Possible 5 % (ITES) or **exempt** (registered startup, to 30 Jun 2035). **Limited-company customers withhold the VAT at source (VDS).** | Lumetrix → AU business: **GST 10 %**. Lumetrix → non-resident business outside AU: **GST-free** (s.38-190 item 2), with exceptions | Lumetrix side follows AU rules (usually GST-free). The customer country's VAT/GST is **not computed**: warn, capture tax ID |
 | Returns | monthly Mushak-9.1, 15 days after the period (monthly restored 14 Oct 2026) **medium** | BAS (not researched) **low** | n/a |
 
 Three findings matter most for the build:
@@ -48,7 +48,7 @@ Three findings matter most for the build:
    S099.10 at 5 %, "other miscellaneous services" S099.20 at 15 %) they deduct the VAT and pay patiHash only the net
    price. patiHash then gets a **Mushak-6.6** certificate instead of the VAT money. Billing must accept "paid net plus
    VAT withheld" as a fully settled invoice, and the revenue report must not show withheld VAT as unpaid. **medium**
-2. **The 15 % default for Sola's BD subscription cannot under-collect.** A registered person may always pay 15 % instead of
+2. **The 15 % default for Owletly's BD subscription cannot under-collect.** A registered person may always pay 15 % instead of
    a truncated rate (s.15(3) second proviso). 5 % (ITES) or exemption (startup) are cheaper for customers but need an
    adviser's sign-off and, for the startup route, a registration patiHash may or may not hold. **high** (the rule) /
    decision needed (which rate applies).
@@ -84,8 +84,8 @@ also in the JSON's `conventions.country_lock`):
 **Two different questions** must not be mixed up:
 
 * **Flow B (merchant side):** the merchant's own VAT/GST on its sales and purchases (`sales`, `books`). The merchant's
-  country decides it. Sola computes, the merchant files.
-* **Flow A (platform billing):** VAT/GST on Sola's subscription invoices. The **issuer's** country decides it (patiHash for
+  country decides it. Owletly computes, the merchant files.
+* **Flow A (platform billing):** VAT/GST on Owletly's subscription invoices. The **issuer's** country decides it (patiHash for
   the bKash rail, Lumetrix for the Stripe rail) **together with** the customer's country and status. Those combinations are
   the `platform_billing_rules` in the JSON. The country lock still holds: a BD workspace is only ever billed by the bKash
   account (BD VAT), and every other country is billed by the Stripe account (AU GST rules).
@@ -117,7 +117,7 @@ s.15(3) lets a registered person choose 15 % instead.
 **Deleted heading worth knowing:** S099.60, "sale of goods online" at 5 %, was removed by the Finance Ordinance 2025
 (from 1 July 2025), so online sales fell back to the general rules [BD-ACT footnote; search reports]. The FY27 general
 order then let online retailers use 7.5 % or 15 %, and taxes online **marketplaces** at 15 % on their commission or fee
-only [BD-FA26-TNP]. Sola is not a marketplace: the merchant is the merchant of record (ADR-0021).
+only [BD-FA26-TNP]. Owletly is not a marketplace: the merchant is the merchant of record (ADR-0021).
 
 ### 3.2 Registration, enlistment, turnover tax
 
@@ -131,13 +131,13 @@ only [BD-FA26-TNP]. Sola is not a marketplace: the merchant is the merchant of r
 * **BIN everywhere (FY27):** a BIN or enlistment certificate is now required to **open an MFS merchant account** (bKash,
   Nagad, ...), open business bank accounts, take loans and renew trade licences (VSA s.4(3) as amended) [BD-FA26-TNP,
   BD-DS-MFS-BIN]. **medium.** This touches Flow B onboarding: a merchant enabling bKash checkout must already have a BIN or
-  an enlistment certificate. It is a bKash KYC matter, but Sola should ask for it up front.
+  an enlistment certificate. It is a bKash KYC matter, but Owletly should ask for it up front.
 
 Statuses the BD regime needs per merchant (books setting, merchant-declared and operator-visible): `below_enlistment`
 (no VAT on invoices), `enlisted_turnover_tax` (no VAT on invoices; turnover tax invoice, Mushak-6.9 **medium**),
 `registered_vat` (VAT, Mushak-6.3), `registered_startup_exempt` (exempt, no VDS by customers).
 
-### 3.3 Sola's own subscription: patiHash → Bangladeshi merchants (Flow A, bKash rail)
+### 3.3 Owletly's own subscription: patiHash → Bangladeshi merchants (Flow A, bKash rail)
 
 **What it is for VAT:** a supply of a service by a resident (s.17(1)(a)), so it is made in Bangladesh and taxable at
 15 % unless a truncated rate or an exemption applies. **high**
@@ -200,7 +200,7 @@ Required particulars:
 Also: keep tax documents for **5 years**. Purchases and sales above **Tk 2 lakh** are listed on **Mushak-6.10** with the
 return (**medium**). From FY27 **MFS notifications or statements are recognised as Mushak-6.3** [BD-FA26-TNP]. Read
 literally, a bKash payment notification could stand as the buyer's tax invoice for small purchases. The scope is unclear
-(**low**), so Sola should still issue its own Mushak-6.3.
+(**low**), so Owletly should still issue its own Mushak-6.3.
 
 **Credit and debit notes — Mushak-6.7 / 6.8 (s.52, high).** Each must carry: its own serial number, date and time; the
 supplier's name, address and BIN; the **serial number, date and time of the original tax invoice**; the nature of the
@@ -229,7 +229,7 @@ Seed for a BD workspace (JSON `merchant_defaults`): `VAT15`, `VAT7_5`, `VAT5`, `
   existing `default_tax_bps = 0` ("VAT-exempt SME") is the right default for small f-commerce sellers.
 * **Resellers.** Most f-commerce sellers buy and resell unchanged goods: once registered they are *traders* and the
   **7.5 % trading-stage rate** (or 15 % by election) is the realistic default. A merchant who manufactures or transforms goods
-  uses 15 %. Sola cannot know which applies, so onboarding should ask ("Do you make or modify the products you sell?").
+  uses 15 %. Owletly cannot know which applies, so onboarding should ask ("Do you make or modify the products you sell?").
   **medium**
 * **Threshold monitor:** books should warn when trailing-12-month turnover crosses **Tk 30 lakh** (enlist within 30 days) and
   **Tk 50 lakh** (register). This is a cheap, high-value feature.
@@ -238,11 +238,11 @@ Seed for a BD workspace (JSON `merchant_defaults`): `VAT15`, `VAT7_5`, `VAT5`, `
 * **Mushak-9.1 mapping:** books maps codes to Mushak-9.1 notes ("illustrative mapping" in `coa.go`). Confirm against the
   current form before any return export is built.
 
-### 3.7 Not for Sola's BD billing, but for awareness
+### 3.7 Not for Owletly's BD billing, but for awareness
 
 * **Imported services** (a BD merchant paying foreign SaaS): from 1 July 2026 a flat **15 %** (except First Schedule
   items), deducted by the remitting bank, whose challan doubles as the Mushak-6.3 (SRO 258/2026). Relevant to merchants'
-  books, not to Sola's own billing (patiHash is local). **medium**
+  books, not to Owletly's own billing (patiHash is local). **medium**
 * **Digital permanent establishment** (income tax, not VAT): a non-resident with **100,000 or more** digital customers in
   Bangladesh is treated as having a PE (ITA 2023 as amended by FA 2026). Under the country lock Lumetrix never bills BD
   workspaces. **medium**
@@ -275,7 +275,7 @@ From the ATO "Tax invoices" page [AU-TAX-INVOICE] (**medium**):
 8. for sales of **A$1,000 or more**: the **buyer's identity or ABN**.
 
 A buyer needs a tax invoice to claim a GST credit on purchases above **A$82.50** (GST-inclusive). A seller must provide one
-within **28 days** of a request. No statutory numbering format; Sola billing's gapless `SOLA-INT` sequence is fine.
+within **28 days** of a request. No statutory numbering format; Owletly billing's gapless `OWL-INT` sequence is fine.
 **Adjustment notes** (credits, refunds) need similar details referencing the original invoice; not researched in depth.
 **low**
 
@@ -287,7 +287,7 @@ within **28 days** of a request. No statutory numbering format; Sola billing's g
   invoice rule. **medium**
 * **Consumer prices must include GST.** The Australian Consumer Law s.48 single price rule requires a single total price
   including taxes and unavoidable fees. Prices shown **only to businesses** need not include GST [AU-ACCC-PRICE].
-  **medium.** So: AU merchants' storefront and checkout prices are GST-inclusive by default. Sola's own subscription prices
+  **medium.** So: AU merchants' storefront and checkout prices are GST-inclusive by default. Owletly's own subscription prices
   to AU businesses may be shown ex-GST with GST on the tax invoice. If the pricing page can be seen by sole traders who
   are consumers, show GST-inclusive or both.
 
@@ -316,7 +316,7 @@ work on goods in Australia and not connected with Australian real property [AU-E
   non-resident recipient whose acquisition is solely for a creditable purpose. The supplier must hold **"sufficient
   documentary evidence"** [AU-EM-2015 §2.131–2.145]. **medium**: the exposure-draft text was read, not the enacted
   section.
-* **Evidence Sola must keep:** customer country, business status, tax ID, billing address and, ideally, a declaration that
+* **Evidence Owletly must keep:** customer country, business status, tax ID, billing address and, ideally, a declaration that
   the service is not provided to an entity in Australia. Stripe's customer object can hold these; billing should store them
   on the invoice snapshot.
 
@@ -354,8 +354,8 @@ For a workspace whose country has no configured regime (today: every country exc
 * **No tax is computed** (effective rate 0). Merchants **cannot create tax codes** until an operator activates a regime for
   that country. This prevents ad-hoc rates that look official.
 * **Documents** are titled **"Invoice"**, never "Tax invoice", show no tax registration label, and carry a footer: *"No
-  tax has been calculated on this document. Tax rules for {country} are not configured in Sola."*
-* **Console banner** for the merchant: *"Tax is not configured for {country}. Sola is not calculating VAT, GST or sales
+  tax has been calculated on this document. Tax rules for {country} are not configured in Owletly."*
+* **Console banner** for the merchant: *"Tax is not configured for {country}. Owletly is not calculating VAT, GST or sales
   tax on your sales or invoices. Check your obligations with a local tax adviser."*
 * **Ops alert** (ops module): a workspace is active in a country without a regime. An operator either configures the
   regime or records an explicit "no indirect tax" regime (as for Hong Kong).
@@ -425,7 +425,7 @@ Each constraint is testable, and each traces to a finding above. Numbers are ref
   exceeds Tk 25,000.
 * **C-BD-5** — Credit notes against BD invoices carry the Mushak-6.7 fields (s.52). Recipient BIN is required when the VAT
   effect exceeds Tk 5,000.
-* **C-BD-6** — Sola's BD subscription rate code is an **operator setting** (`billing.tax.bd_rate_code`, default `VAT15`,
+* **C-BD-6** — Owletly's BD subscription rate code is an **operator setting** (`billing.tax.bd_rate_code`, default `VAT15`,
   allowed `VAT15` | `VAT5` | `VATEX`) with `verified_by_adviser` and a note. Never hard-coded.
 * **C-BD-7** — Flow B bKash onboarding asks for the merchant's BIN or enlistment certificate number (FY27 s.4(3)), as
   information, not a hard block (bKash enforces its own KYC).
@@ -470,7 +470,7 @@ Each constraint is testable, and each traces to a finding above. Numbers are ref
 
 | # | Item | Why uncertain | Effect if wrong |
 |---|---|---|---|
-| U1 | Is Sola's subscription ITES (5 %)? | Old ITES lists; one source adds "automated services by internet"; others say SaaS is 15 % | Under-collection at 5 %; hence the 15 % default |
+| U1 | Is Owletly's subscription ITES (5 %)? | Old ITES lists; one source adds "automated services by internet"; others say SaaS is 15 % | Under-collection at 5 %; hence the 15 % default |
 | U2 | Is patiHash a registered startup (SRO 147/2026)? | Unknown registration status; SRO seen only through a law-firm briefing | Exempt route not available without it |
 | U3 | Current VDS mandatory list (2025 Guidelines) | Full 2025 list not read; the 2021 list was read via ICAB; 2025 changes via a summary deck | Whether customers withhold 5 % or 15 %, or nothing |
 | U4 | Rule 40 particulars and the Tk 25,000 buyer-detail threshold | ICAB manual covers Finance Act 2023; Rule 40 primary text not obtained; FY27 amended Rule 40 | Missing or extra invoice fields |
@@ -493,9 +493,9 @@ Each constraint is testable, and each traces to a finding above. Numbers are ref
 2. Is patiHash **VAT-registered** (BIN) today? Its own turnover crosses Tk 50 lakh quickly at scale. Until it is registered
    it cannot issue Mushak-6.3, and limited-company customers may refuse to pay an unregistered supplier (s.49(2)).
 3. Is Lumetrix **registered for GST**, and does it want to bill AU customers in AUD with GST from day one?
-4. Will Sola sell to **consumers / sole traders without a tax ID** outside BD and AU? If not, we can require a business tax
+4. Will Owletly sell to **consumers / sole traders without a tax ID** outside BD and AU? If not, we can require a business tax
    ID at paid sign-up and keep the international position B2B.
-5. Sola's books keeps records "in ERP" for merchants. Do we want to pursue **NBR approval as VAT software**? It is a condition
+5. Owletly's books keeps records "in ERP" for merchants. Do we want to pursue **NBR approval as VAT software**? It is a condition
    of the startup exemption for our startup customers and a likely sales point.
 
 **For the Bangladeshi VAT adviser**

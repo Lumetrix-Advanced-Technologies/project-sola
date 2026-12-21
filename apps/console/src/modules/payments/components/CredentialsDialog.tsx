@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation } from '@sola/sdk/react'
-import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@sola/sdk/modules/payments'
-import { Button, Dialog, Field, Input, Select, Textarea, useToast } from '@sola/ui'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
+import { Button, Dialog, Field, Input, Select, Textarea, useToast } from '@owletly/ui'
 import { WALLET_FIELDS, storedWallet, walletPatch, type WalletProvider } from '../lib/credentials'
 import { ProblemNotice, fieldError } from '../lib/problem'
 
@@ -51,7 +51,7 @@ function CredentialsForm({ settings, onClose, provider }: { settings: PaymentSet
   const [mode, setMode] = useState<'test' | 'live'>(stored?.mode ?? 'test')
   const patch = walletPatch(provider, draft, mode, stored)
 
-  const save = useSolaMutation((c, p: PaymentSettingsPatch) => payments.updateSettings(c, p), {
+  const save = useOwletlyMutation((c, p: PaymentSettingsPatch) => payments.updateSettings(c, p), {
     onSuccess: (next) => {
       qc.setQueryData(paymentsKeys.settings(), next)
       void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })

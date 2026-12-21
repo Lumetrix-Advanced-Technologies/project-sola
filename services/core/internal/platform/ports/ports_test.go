@@ -3,8 +3,8 @@ package ports_test
 import (
 	"testing"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 type greeter interface{ Greet() string }

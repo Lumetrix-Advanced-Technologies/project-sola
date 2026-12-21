@@ -9,11 +9,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // The Bangladesh card contingency on the SUBSCRIPTION side (Flow A) — founders 2026-12-03, D-585 / D-586; research
@@ -24,12 +24,12 @@ import (
 // Billing on the team's Stripe account, held by Lumetrix — instead of paying patiHash's BDT invoices by bKash or
 // Nagad. The subscription then is a Lumetrix subscription, exactly like an international workspace's:
 //
-//   - issuer = holder = Lumetrix · SOLA team (issuer_intl), settlement account `stripe`: the entity that issues an
+//   - issuer = holder = Lumetrix · OWLETLY team (issuer_intl), settlement account `stripe`: the entity that issues an
 //     invoice is always the entity whose account receives its money (a patiHash invoice is never collected into
 //     Lumetrix's account);
 //   - currency bd_card_contingency_currency (USD by default, research §3); Stripe renews and retries
 //     (provider_managed) and billing applies the same grace / suspension clock as to every card subscription;
-//   - invoices mirrored from Stripe's verified invoices on the international sequence (SOLA-INT, calendar year);
+//   - invoices mirrored from Stripe's verified invoices on the international sequence (OWL-INT, calendar year);
 //   - tax under the issuer's regime (AU GST) as an export to an overseas business: GST_EXPORT only with the documented
 //     evidence (business, tax id / BIN, no Australian establishment, or an operator review), otherwise the purchase is
 //     HELD for review — the ADR-0022 country lock is relaxed for exactly that row (international issuer → Bangladeshi
@@ -37,7 +37,7 @@ import (
 //
 // The workspace returns to its own rail (bKash / Nagad, patiHash, BDT) when its card subscription ends. Turning the
 // switch off stops new card purchases and card plan changes at once; running card subscriptions continue until
-// cancelled (founders' question Q-F2). Card data never touches Sola: Stripe-hosted Checkout only (SAQ A).
+// cancelled (founders' question Q-F2). Card data never touches Owletly: Stripe-hosted Checkout only (SAQ A).
 //
 // The counsel gate: in live mode (live integrations, settings mode live AND flag billing.live_mode) the contingency
 // is refused unless the global setting bd_card_contingency_counsel_cleared is true — when an operator switches it on
@@ -52,8 +52,8 @@ const ContingencyBDCard = "bd_card"
 
 // Metadata billing writes on the team's Stripe account for a contingency checkout (customer and subscription).
 const (
-	metaContingency = "sola_contingency"
-	metaCountry     = "sola_country"
+	metaContingency = "owletly_contingency"
+	metaCountry     = "owletly_country"
 )
 
 // Why the card option is not offered or not usable (CardContingencyView.Reason).
@@ -144,7 +144,7 @@ func (s *service) stripeReady(cfg Settings) bool {
 
 // --- what the merchant sees ---------------------------------------------------------------------------------------
 
-// CardContingencyView describes paying Sola by card under the Bangladesh card contingency (GET
+// CardContingencyView describes paying Owletly by card under the Bangladesh card contingency (GET
 // /v1/billing/subscription, card_contingency). Present only for a Bangladeshi workspace while the card is offered,
 // or while its subscription is on the card rail; absent otherwise (D-508 stays true while the switch is off).
 type CardContingencyView struct {
@@ -156,7 +156,7 @@ type CardContingencyView struct {
 	Label    string `json:"label"`
 	LabelBN  string `json:"label_bn"`
 	Currency string `json:"currency"` // USD (setting bd_card_contingency_currency)
-	Issuer   string `json:"issuer"`   // the legal issuer of card invoices (issuer_intl: "Lumetrix · SOLA team")
+	Issuer   string `json:"issuer"`   // the legal issuer of card invoices (issuer_intl: "Lumetrix · OWLETLY team")
 	Holder   string `json:"holder"`   // contracts.HolderLumetrix
 	Ready    bool   `json:"ready"`    // the team's Stripe account is configured (or simulator mode)
 	Mode     string `json:"mode"`     // simulator | test | live
@@ -275,11 +275,11 @@ func (s *service) cardPrices(ctx context.Context, cfg Settings, sub Subscription
 
 // --- moving to the card rail (checkout) --------------------------------------------------------------------------
 
-// cardChoose starts a Stripe subscription checkout on the team's Stripe account (no Stripe-Account header: Sola sells
+// cardChoose starts a Stripe subscription checkout on the team's Stripe account (no Stripe-Account header: Owletly sells
 // its own subscription; Lumetrix is the seller of record) for a Bangladeshi workspace on its own rail, while the
 // contingency is offered. The workspace stays on its rail until the verified Stripe subscription is adopted (mirror).
 //
-// Trial: a Sola trial keeps its remaining days; a paid-up bKash / Nagad period runs out first (the card subscription
+// Trial: a Owletly trial keeps its remaining days; a paid-up bKash / Nagad period runs out first (the card subscription
 // starts billing at its end); otherwise (free plan, cancelled, an open or overdue BDT renewal invoice) the card is
 // charged at once and, on adoption, the open BDT invoices are voided as superseded — the card period starts now.
 func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription, plan Plan, price PlanPrice, st cardState) (CheckoutResult, error) {
@@ -360,7 +360,7 @@ func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription
 		return CheckoutResult{}, err
 	}
 	ret := s.returnURL(cfg, sub.TenantID, targetSubscription, sub.ID, ref)
-	md := map[string]string{"sola_plan": plan.Code, metaContingency: ContingencyBDCard, metaCountry: countrypack.CodeBD}
+	md := map[string]string{"owletly_plan": plan.Code, metaContingency: ContingencyBDCard, metaCountry: countrypack.CodeBD}
 	a, err := p.CreateSubscriptionCheckout(ctx, payment.SubscriptionCheckoutRequest{IdempotencyKey: key, TenantID: sub.TenantID,
 		Owner: payment.OwnerBilling, Reference: ref, CustomerID: sub.ProviderCustomerID,
 		Price:     payment.Price{Code: plan.Code, Name: plan.Name, Amount: price.amount(cur), Interval: price.Interval, IntervalCount: 1},
@@ -383,7 +383,7 @@ func errCardOff(reason string) error {
 // --- adopting the card subscription and returning from it (mirror) ----------------------------------------------
 
 // cardSwitchPending reports whether ps is a contingency subscription the workspace bought from its own rail: the
-// workspace's own customer on the team's Stripe account and the contingency marker Sola wrote there (always pulled
+// workspace's own customer on the team's Stripe account and the contingency marker Owletly wrote there (always pulled
 // from Stripe, never taken from a redirect). Any of its card checkouts counts, not only the latest: a merchant who
 // opened two and paid the older one is charged by Stripe, so that subscription must be adopted (money is never
 // dropped; mirror only adopts a live one).
@@ -427,14 +427,14 @@ func (t *txn) adoptCard(prev Subscription, next *Subscription) error {
 }
 
 // returnFromCard ends a contingency card subscription: the workspace returns to its own rail (the pack's: bKash /
-// Nagad, BDT, sola_managed) on the free plan, cancelled, so its next purchase is a patiHash invoice again.
+// Nagad, BDT, owletly_managed) on the free plan, cancelled, so its next purchase is a patiHash invoice again.
 func (t *txn) returnFromCard(prev Subscription, free Plan) error {
 	back := prev
 	rail, currency := countrypack.RailBkash, "BDT"
 	if t.customerErr == nil {
 		rail, currency = railFor(t.customer.Pack)
 	}
-	back.Rail, back.Collection, back.Currency, back.Contingency = rail, contracts.CollectionSolaManaged, currency, ""
+	back.Rail, back.Collection, back.Currency, back.Contingency = rail, contracts.CollectionOwletlyManaged, currency, ""
 	back.ProviderSubscriptionID, back.CheckoutRef, back.CheckoutPlanCode = "", "", ""
 	saved, err := t.downgradeFrom(prev, back, free, StatusCancelled, "cancelled")
 	if err != nil {

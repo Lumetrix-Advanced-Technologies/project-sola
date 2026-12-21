@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banknote, FlaskConical, TriangleAlert } from 'lucide-react'
-import { Button, cn } from '@sola/ui'
-import { ProblemError } from '@sola/sdk'
-import { useSolaMutation } from '@sola/sdk/react'
-import { checkout, checkoutKeys, type NextAction, type PublicOnlinePayment, type PublicStatus } from '@sola/sdk/modules/checkout'
+import { Button, cn } from '@owletly/ui'
+import { ProblemError } from '@owletly/sdk'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { checkout, checkoutKeys, type NextAction, type PublicOnlinePayment, type PublicStatus } from '@owletly/sdk/modules/checkout'
 import { Amount } from '../components/Amount'
 import { fmtFor, type Lang } from '../lib/lang'
 import { openIssuedLink } from '../lib/navigate'
@@ -45,7 +45,7 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
     if (code === 'already_paid' || code === 'cod_chosen') void qc.invalidateQueries({ queryKey: checkoutKeys.status(token) })
     setErr(o.actionErr[code] ?? o.actionErr.generic ?? '')
   }
-  const retry = useSolaMutation((c) => checkout.payOnline(c, token), {
+  const retry = useOwletlyMutation((c) => checkout.payOnline(c, token), {
     onSuccess: (st) => {
       settle(st)
       const url = st.next_action.type === 'pay_online' ? st.next_action.payment_url : undefined
@@ -56,7 +56,7 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
     },
     onError: explain,
   })
-  const cod = useSolaMutation((c) => checkout.chooseCOD(c, token), { onSuccess: settle, onError: explain })
+  const cod = useOwletlyMutation((c) => checkout.chooseCOD(c, token), { onSuccess: settle, onError: explain })
   const busy = retry.isPending || cod.isPending
 
   // checking: the headline says it all, and no pay button may show while the provider's answer is on its way.

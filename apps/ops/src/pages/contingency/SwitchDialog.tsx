@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Scale, TriangleAlert } from 'lucide-react'
-import { ProblemError, describeError } from '@sola/sdk'
-import type { ContingencyCounsel, ContingencySwitch } from '@sola/sdk/modules/ops'
-import { useSolaClient } from '@sola/sdk/react'
-import { Button, Dialog, Field, Input, Textarea, cn, useToast } from '@sola/ui'
+import { ProblemError, describeError } from '@owletly/sdk'
+import type { ContingencyCounsel, ContingencySwitch } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { Button, Dialog, Field, Input, Textarea, cn, useToast } from '@owletly/ui'
 import { confirmWord, effectiveAt, endSentence, overrideAt, switchLook, switchName, valueWord } from '../../lib/contingency'
 import { refreshAfterWrite, sendWrite } from './writes'
 
@@ -30,7 +30,7 @@ export function SwitchDialog({
   counsel: ContingencyCounsel
   onClose: () => void
 }) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const { toast } = useToast()
   const atTenant = tenant !== null

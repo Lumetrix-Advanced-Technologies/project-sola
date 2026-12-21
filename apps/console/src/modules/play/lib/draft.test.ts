@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CampaignDetail, Prize } from '@sola/sdk/modules/play'
+import type { CampaignDetail, Prize } from '@owletly/sdk/modules/play'
 import { blankPrize, campaignDraftFrom, campaignInputFrom, campaignPatchFrom, expectedCost, prizeDraftFrom, prizeInputFrom, prizePatchFrom, validateDraft } from './draft'
 
 const settings = { assumed_order_value_minor: 250000, assumed_delivery_cost_minor: 12000 }

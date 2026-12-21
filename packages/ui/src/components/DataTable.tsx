@@ -114,7 +114,7 @@ export function DataTable<T>({
 
   return (
     <div className={cn('overflow-hidden rounded-lg border border-line bg-surface', className)}>
-      <div className="sola-scroll overflow-x-auto">
+      <div className="owletly-scroll overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           {caption ? <caption className="sr-only">{caption}</caption> : null}
           <thead className={cn(stickyHeader && 'sticky top-0 z-10')}>

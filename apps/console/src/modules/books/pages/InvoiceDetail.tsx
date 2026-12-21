@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Ban, Banknote, FileCheck2, Pencil, Undo2 } from 'lucide-react'
-import { books, booksKeys, type Invoice, type InvoiceLine } from '@sola/sdk/modules/books'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, ConfirmDialog, DateTime, KeyValue, Money, Skeleton, SkeletonText, buttonClass, cn, useToast } from '@sola/ui'
+import { books, booksKeys, type Invoice, type InvoiceLine } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, ConfirmDialog, DateTime, KeyValue, Money, Skeleton, SkeletonText, buttonClass, cn, useToast } from '@owletly/ui'
 import { CancelInvoiceDialog, CreditNoteDialog, RegisterPaymentDialog } from '../components/InvoiceDialogs'
 import { TaxDocumentPanel } from '../components/TaxDocumentPanel'
 import { BackLink, BooksPage, DocNumber, GatedButton, InvoiceStateBadge, Panel, SectionTitle, TOTAL_ROW } from '../components/ui'
@@ -18,7 +18,7 @@ type Modal = 'pay' | 'cancel' | 'credit' | 'post' | null
 
 export function Component() {
   const { id = '' } = useParams()
-  const q = useSolaQuery(booksKeys.invoice(id), (c, { signal }) => books.getInvoice(c, id, { signal }), { enabled: Boolean(id) })
+  const q = useOwletlyQuery(booksKeys.invoice(id), (c, { signal }) => books.getInvoice(c, id, { signal }), { enabled: Boolean(id) })
   const inv = q.data
   const [modal, setModal] = useState<Modal>(null)
   const kind = inv ? INVOICE_KIND[inv.kind] : null
@@ -116,7 +116,7 @@ function Modals({ invoice: inv, modal, onClose }: { invoice: Invoice; modal: Mod
   const navigate = useNavigate()
   const toast = useToast()
   const written = useBooksWritten()
-  const post = useSolaMutation((c) => books.postInvoice(c, inv.id), {
+  const post = useOwletlyMutation((c) => books.postInvoice(c, inv.id), {
     onSuccess: (p) => {
       written()
       toast.toast({
@@ -195,7 +195,7 @@ function InvoiceBody({ invoice: inv }: { invoice: Invoice }) {
             Lines
           </SectionTitle>
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
-            <div className="sola-scroll overflow-x-auto">
+            <div className="owletly-scroll overflow-x-auto">
               <table className="w-full min-w-[560px] border-collapse text-sm">
                 <caption className="sr-only">Lines, {taxName} and totals</caption>
                 <thead>

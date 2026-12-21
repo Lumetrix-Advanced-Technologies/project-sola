@@ -1,6 +1,6 @@
-import { formatMoney, parseMoneyInput } from '@sola/ui'
-import type { MoneyValue } from '@sola/sdk'
-import type { ProviderStats } from '@sola/sdk/modules/payments'
+import { formatMoney, parseMoneyInput } from '@owletly/ui'
+import type { MoneyValue } from '@owletly/sdk'
+import type { ProviderStats } from '@owletly/sdk/modules/payments'
 
 // ── refunds ───────────────────────────────────────────────────────────────────────────────────
 

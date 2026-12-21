@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Call statuses (transport level).
@@ -39,7 +39,7 @@ type CallRequest struct {
 	To             string   `json:"to"`  // E.164
 	From           string   `json:"from,omitempty"`
 	Language       string   `json:"language"`        // "bn" | "en"
-	Turns          []string `json:"turns,omitempty"` // script turns (from sola-brain /v1/voice/script)
+	Turns          []string `json:"turns,omitempty"` // script turns (from owletly-brain /v1/voice/script)
 	SSML           string   `json:"ssml,omitempty"`
 	CallbackURL    string   `json:"callback_url,omitempty"`
 	MaxDurationSec int      `json:"max_duration_sec,omitempty"`

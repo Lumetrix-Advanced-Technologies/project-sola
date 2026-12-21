@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { OwlMark, type OwlState, type ProductId } from '@sola/ui'
+import { OwlMark, type OwlState, type ProductId } from '@owletly/ui'
 
 /**
  * The owlEDU owl on its branch (the same branch as the empty states and the sign-in panel), for the academy's

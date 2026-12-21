@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Contact } from '@sola/sdk/modules/crm'
+import type { Contact } from '@owletly/sdk/modules/crm'
 import { addressLine } from './AddressFields'
 import { likelyDuplicates, nameKey } from './duplicates'
 

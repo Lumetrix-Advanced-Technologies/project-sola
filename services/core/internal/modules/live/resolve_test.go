@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/contracts"
 )
 
 func variant(code, size, color string) contracts.Product {

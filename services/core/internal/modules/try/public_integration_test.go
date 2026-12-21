@@ -9,12 +9,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/try"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/qty"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/try"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 func assetKinds(e try.Experience) []string {
@@ -70,7 +70,7 @@ func TestExperienceHappyPath(t *testing.T) {
 		}
 	}
 
-	// the order button: sola checkout issued a single-use cart link of this product for this customer
+	// the order button: owletly checkout issued a single-use cart link of this product for this customer
 	if !e.Checkout.Available || e.Checkout.URL == nil || *e.Checkout.URL != "https://shop.example.test/o/cart-token-1" || e.Checkout.Label != "Order now" {
 		t.Fatalf("checkout = %+v", e.Checkout)
 	}

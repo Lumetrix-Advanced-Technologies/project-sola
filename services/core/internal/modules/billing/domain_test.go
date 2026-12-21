@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
 func TestRailSelectionFollowsTheCountryPack(t *testing.T) {
@@ -33,13 +33,13 @@ func TestRailSelectionFollowsTheCountryPack(t *testing.T) {
 	}
 	// collection degrades on capabilities, never on the provider name
 	if collectionFor(payment.Capabilities{Recurring: true}) != contracts.CollectionProviderManaged ||
-		collectionFor(payment.Capabilities{ConfirmRequired: true}) != contracts.CollectionSolaManaged {
+		collectionFor(payment.Capabilities{ConfirmRequired: true}) != contracts.CollectionOwletlyManaged {
 		t.Fatal("collection")
 	}
 	bk := payment.NewSimulator(simCfg(payment.NameBkash), payment.SimOptions{})
 	st := payment.NewSimulator(simCfg(payment.NameStripe), payment.SimOptions{})
-	if collectionFor(bk.Capabilities()) != contracts.CollectionSolaManaged || collectionFor(st.Capabilities()) != contracts.CollectionProviderManaged {
-		t.Fatal("bKash must be sola_managed (pay link per cycle), Stripe provider_managed")
+	if collectionFor(bk.Capabilities()) != contracts.CollectionOwletlyManaged || collectionFor(st.Capabilities()) != contracts.CollectionProviderManaged {
+		t.Fatal("bKash must be owletly_managed (pay link per cycle), Stripe provider_managed")
 	}
 }
 
@@ -112,7 +112,7 @@ func TestDunningStateMachineWithFixedClock(t *testing.T) {
 	if st := evaluateDunning(ext, t0, cfg, day(20), map[int]bool{0: true, 3: true, 7: true}, false); !st.Suspend {
 		t.Fatal("not suspended at grace_until")
 	}
-	// provider-managed: no Sola reminders, past_due at once, same suspension clock
+	// provider-managed: no Owletly reminders, past_due at once, same suspension clock
 	pm := evaluateDunning(Subscription{Status: StatusActive}, t0, cfg, t0, nil, true)
 	if !pm.PastDue || len(pm.Reminders) != 0 {
 		t.Fatalf("provider managed %+v", pm)

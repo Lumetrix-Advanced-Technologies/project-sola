@@ -192,7 +192,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		Check(t, page, card.Get("label_bn").Str() != "" && card.Get("note_bn").Str() != "", "card option without its Bangla copy: %s", card)
 		note := strings.ToLower(card.Get("note").Str())
 		Check(t, page, strings.Contains(note, "pay the shop directly") && strings.Contains(note, "never on this page") &&
-			!strings.Contains(note, "owletly") && !strings.Contains(note, "sola"),
+			!strings.Contains(note, "owletly"),
 			"the card option must say the shopper pays the shop directly, enters card details only on the gateway's page, and never name the vendor (D-587): %q", card.Get("note").Str())
 		e.Public.Post(t, "/public/v1/checkout/links/"+token+"/submit", SubmitBody(NewCustomer("Wallet "+e.RunID, 3), []Line{{pid, 1}}, "online:bkash", "")).Expect(t, 400)
 

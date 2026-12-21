@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ScrollText } from 'lucide-react'
-import type { OrderStatus } from '@sola/sdk'
-import { useSolaMutation } from '@sola/sdk/react'
-import { salesKeys } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys, type Decision, type OverrideDecision } from '@sola/sdk/modules/shield'
-import { Button, Dialog, Field, Input, Textarea, cn, formatMoney, parseMoneyInput, useToast } from '@sola/ui'
+import type { OrderStatus } from '@owletly/sdk'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { salesKeys } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys, type Decision, type OverrideDecision } from '@owletly/sdk/modules/shield'
+import { Button, Dialog, Field, Input, Textarea, cn, formatMoney, parseMoneyInput, useToast } from '@owletly/ui'
 import { DECISION, OVERRIDE } from '../lib/labels'
 import { ProblemNotice, fieldError } from '../lib/problem'
 
@@ -69,7 +69,7 @@ function Body({
   const amountInvalid = amount.trim() !== '' && (amountMinor === null || amountMinor <= 0n)
   const reasonInvalid = reason.trim().length < 3 || reason.trim().length > 500
 
-  const save = useSolaMutation((c, v: { decision: OverrideDecision; reason: string; amount_minor?: number }) => shield.override(c, orderId, v), {
+  const save = useOwletlyMutation((c, v: { decision: OverrideDecision; reason: string; amount_minor?: number }) => shield.override(c, orderId, v), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       void qc.invalidateQueries({ queryKey: salesKeys.all })

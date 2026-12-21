@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Webhooks (security.md §4, ADR-0021, D-057):
@@ -26,7 +26,7 @@ import (
 //   - GET|POST /hooks/billing/nagad?t=<return token>&payment_ref_id=&status=: Nagad's unsigned callback, a hint
 //     like bKash's: the payment is pulled (Nagad verify) on the Nagad provider and must belong to the token's
 //     invoice (added 2026-12-02 with patiHash's Nagad merchant account).
-//   - POST /hooks/billing/simulator: the payment simulators' signed deliveries (X-Sola-Signature), simulator
+//   - POST /hooks/billing/simulator: the payment simulators' signed deliveries (X-Owletly-Signature), simulator
 //     mode only.
 //
 // Verified events are recorded in billing.webhook_events under the provider's event id (unique): a replay is

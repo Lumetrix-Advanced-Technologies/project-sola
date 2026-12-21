@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Lock, OctagonX, Power, Siren } from 'lucide-react'
-import type { ID } from '@sola/sdk'
-import type { KillSwitch, KillSwitchInput, ReleaseResult } from '@sola/sdk/modules/ops'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Input, Textarea } from '@sola/ui'
+import type { ID } from '@owletly/sdk'
+import type { KillSwitch, KillSwitchInput, ReleaseResult } from '@owletly/sdk/modules/ops'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Input, Textarea } from '@owletly/ui'
 
 export interface KillSwitchPanelProps {
   moduleId: string

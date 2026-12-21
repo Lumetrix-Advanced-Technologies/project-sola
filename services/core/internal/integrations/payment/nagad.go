@@ -4,11 +4,11 @@ import (
 	"context"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/integrations/wallet"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/wallet"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Nagad check-out (API v-0.2.0) as a payment adapter (ADR-0021 step 4, added 2026-12-02). Like bkash.go it wraps
@@ -17,8 +17,8 @@ import (
 // Founders' decision of 2026-12-02: bKash and Nagad are BOTH first-class Bangladesh providers for Flow B (checkout
 // pay-first, shield's advance fee). The Bangladesh country pack offers "nagad" and enables it by default
 // (ProvidersEnabledByDefault); its kill switch payments.provider.nagad.enabled defaults to on. It is ready once the
-// merchant saves its own Nagad credentials (or in simulator mode). Flow A (Sola's own subscriptions) does NOT use it
-// (no Sola Nagad merchant account; billing.provider.nagad.enabled gate). Nagad's merchant terms, fees and
+// merchant saves its own Nagad credentials (or in simulator mode). Flow A (Owletly's own subscriptions) does NOT use it
+// (no Owletly Nagad merchant account; billing.provider.nagad.enabled gate). Nagad's merchant terms, fees and
 // regulatory status are NOT researched yet (kb/legal/bangladesh-payments-and-bkash.md §10; founders' question).
 //
 // Credentials: merchant_id, merchant_number, merchant_private_key (PKCS#8, PEM or base64; secret), pg_public_key
@@ -30,7 +30,7 @@ import (
 // state only (D-057). Nagad has no execute step (no ConfirmRequired) and no void.
 //
 // Refunds: the check-out API v-0.2.0 this client implements has no refund call, so Capabilities.ManualRefunds is
-// set: the merchant refunds from the Nagad merchant panel and records it in Sola (payments' manual refund record);
+// set: the merchant refunds from the Nagad merchant panel and records it in Owletly (payments' manual refund record);
 // Refund answers ErrNotSupported. An unofficial open-source client calls POST {base}/purchase/cancel?paymentRefId=
 // &orderId= with an encrypted cancelAmount (github.com/codeboxrcodehub/nagad, src/Payment/Refund.php, accessed
 // 2026-12-02) — not in the documentation this adapter was built from; implementing it needs Nagad's official refund
@@ -205,7 +205,7 @@ func (n *nagadProvider) Void(context.Context, VoidRequest) (Attempt, error) {
 }
 
 // Refund implements Provider: no refund call in this adapter (ManualRefunds: refunds are made in the Nagad merchant
-// panel and recorded in Sola).
+// panel and recorded in Owletly).
 func (n *nagadProvider) Refund(context.Context, RefundRequest) (Refund, error) {
 	return Refund{}, notSupported(NameNagad, "refunds through the API (refund from the Nagad merchant panel and record it)")
 }

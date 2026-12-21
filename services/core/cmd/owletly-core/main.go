@@ -1,13 +1,13 @@
-// Command sola-core is the Sola modular monolith: HTTP API and background
+// Command owletly-core is the Owletly modular monolith: HTTP API and background
 // workers in one binary.
 //
-//	sola-core --role=all      # api + worker (default; dev)
-//	sola-core --role=api      # HTTP only (/v1, /public/v1, /hooks, /ops/v1, /healthz, /readyz, /metrics)
-//	sola-core --role=worker   # outbox relay + job workers + event consumers + module Starters
-//	sola-core --migrate       # apply pending migrations first (dev convenience)
+//	owletly-core --role=all      # api + worker (default; dev)
+//	owletly-core --role=api      # HTTP only (/v1, /public/v1, /hooks, /ops/v1, /healthz, /readyz, /metrics)
+//	owletly-core --role=worker   # outbox relay + job workers + event consumers + module Starters
+//	owletly-core --migrate       # apply pending migrations first (dev convenience)
 //
-// Configuration comes from SOLA_* environment variables (see .env.example).
-// SIGINT/SIGTERM trigger a graceful shutdown bounded by SOLA_SHUTDOWN_TIMEOUT.
+// Configuration comes from OWLETLY_* environment variables (see .env.example).
+// SIGINT/SIGTERM trigger a graceful shutdown bounded by OWLETLY_SHUTDOWN_TIMEOUT.
 package main
 
 import (
@@ -20,10 +20,10 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/patihash/sola/core/internal/modules/all"
-	"github.com/patihash/sola/core/internal/platform/app"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/migrate"
+	"github.com/patihash/owletly/core/internal/modules/all"
+	"github.com/patihash/owletly/core/internal/platform/app"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/migrate"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
@@ -31,7 +31,7 @@ var version = "dev"
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "sola-core:", err)
+		fmt.Fprintln(os.Stderr, "owletly-core:", err)
 		os.Exit(1)
 	}
 }
@@ -73,7 +73,7 @@ func run() error {
 	if err := a.Init(ctx); err != nil {
 		return err
 	}
-	log.Info("sola-core starting", "role", *role, "version", version, "env", cfg.Env, "modules", len(a.Registry.IDs()),
+	log.Info("owletly-core starting", "role", *role, "version", version, "env", cfg.Env, "modules", len(a.Registry.IDs()),
 		"events", a.Deps.Platform.Relay.Mode(), "integrations", cfg.IntegrationsMode)
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -102,6 +102,6 @@ func run() error {
 	for err := range errc {
 		errs = append(errs, err)
 	}
-	log.Info("sola-core stopped")
+	log.Info("owletly-core stopped")
 	return errors.Join(errs...)
 }

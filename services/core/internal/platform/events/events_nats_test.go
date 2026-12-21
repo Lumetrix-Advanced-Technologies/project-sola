@@ -13,20 +13,20 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // TestNATSJetStreamDelivery exercises the production path: outbox → relay →
-// JetStream stream SOLA → durable consumer → handler (+ inbox). It runs only
-// when SOLA_TEST_NATS_URL is set (e.g. nats://localhost:54222) and uses a
+// JetStream stream OWLETLY → durable consumer → handler (+ inbox). It runs only
+// when OWLETLY_TEST_NATS_URL is set (e.g. nats://localhost:54222) and uses a
 // unique consumer name that is deleted afterwards, so it is safe against a
 // shared dev NATS.
 func TestNATSJetStreamDelivery(t *testing.T) {
-	url := os.Getenv("SOLA_TEST_NATS_URL")
+	url := os.Getenv("OWLETLY_TEST_NATS_URL")
 	if url == "" {
-		t.Skip("SOLA_TEST_NATS_URL not set")
+		t.Skip("OWLETLY_TEST_NATS_URL not set")
 	}
 	database := testkit.NewDB(t)
 	tenant := testkit.NewTenant(t, database)

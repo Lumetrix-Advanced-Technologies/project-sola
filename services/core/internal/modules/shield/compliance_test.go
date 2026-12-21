@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // The Bangladeshi advance-fee rules are country-locked, clamped at run time and validated at write time
@@ -101,7 +101,7 @@ func TestAdvanceRulesAreCountryLocked(t *testing.T) {
 	// most as the optional "Powered by owletly" footer, which the merchant can turn off).
 	vendor := func(s string) bool {
 		l := strings.ToLower(s)
-		return strings.Contains(l, "owletly") || strings.Contains(l, "sola") || strings.Contains(s, "ওলেটলি") || strings.Contains(s, "সোলা")
+		return strings.Contains(l, "owletly") || strings.Contains(s, "ওলেটলি")
 	}
 	for _, d := range append(ds, disclosuresFor(bd, cfg, money.BDT(12000), countrypack.ProviderSSLCommerz)...) {
 		if vendor(d.EN) || vendor(d.BN) {

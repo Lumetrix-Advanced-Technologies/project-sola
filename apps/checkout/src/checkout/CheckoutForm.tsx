@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { keepPreviousData, useQueryClient } from '@tanstack/react-query'
 import { Minus, Plus, Ticket, TriangleAlert } from 'lucide-react'
-import { Button, Field, Input, Select, Spinner, Textarea, cn } from '@sola/ui'
-import { newIdempotencyKey } from '@sola/sdk'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { checkout, checkoutKeys, type PaymentOption, type PublicLine, type PublicLink, type PublicOrderTotals, type SubmitRequest, type SubmitResult } from '@sola/sdk/modules/checkout'
+import { Button, Field, Input, Select, Spinner, Textarea, cn } from '@owletly/ui'
+import { newIdempotencyKey } from '@owletly/sdk'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { checkout, checkoutKeys, type PaymentOption, type PublicLine, type PublicLink, type PublicOrderTotals, type SubmitRequest, type SubmitResult } from '@owletly/sdk/modules/checkout'
 import { Amount } from '../components/Amount'
 import { Shell } from '../components/Shell'
 import { merchantOf } from './merchantOf'
@@ -73,7 +73,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
   const qreq = useMemo(() => quoteRequest(state, link), [state, link])
   const qkey = JSON.stringify(qreq)
   const debouncedKey = useDebounced(qkey, 350)
-  const quote = useSolaQuery(
+  const quote = useOwletlyQuery(
     [...checkoutKeys.page(token), 'quote', debouncedKey],
     (c, { signal }) => checkout.quote(c, token, JSON.parse(debouncedKey) as SubmitRequest, { signal }),
     { enabled: !link.quote_error, placeholderData: keepPreviousData, staleTime: 60_000, retry: false },
@@ -82,12 +82,14 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
 
   // A refused voucher comes back as a 422 on the quote: drop it, keep what the customer typed, say why.
   const qErr = quote.error
-  useEffect(() => {
+  const [seenQErr, setSeenQErr] = useState(qErr)
+  if (qErr !== seenQErr) {
+    setSeenQErr(qErr)
     if (qErr && isVoucherProblem(qErr.code)) {
       setVoucherErr(qErr.code)
       setState((s) => (s.voucher ? { ...s, voucher: '' } : s))
     }
-  }, [qErr])
+  }
 
   const district = effectiveDistrict(state, link)
   const local = localItems(state, link)
@@ -115,7 +117,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
   const online = isOnlineChoice(state.payment)
 
   // ── submit ──
-  const submit = useSolaMutation((c, v: { req: SubmitRequest; key: string }) => checkout.submit(c, token, v.req, { idempotencyKey: v.key }), {
+  const submit = useOwletlyMutation((c, v: { req: SubmitRequest; key: string }) => checkout.submit(c, token, v.req, { idempotencyKey: v.key }), {
     onSuccess: (res) => onPlaced(res),
     onError: async (e) => {
       if (isDeadLink(e)) {

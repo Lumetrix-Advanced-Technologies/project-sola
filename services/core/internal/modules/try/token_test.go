@@ -128,7 +128,7 @@ func TestTokenWrongSecretAndDomain(t *testing.T) {
 		m.Write([]byte(label))
 		return m.Sum(nil)
 	}
-	foreign := &signer{macKey: derive("sola/checkout/link/mac/v1"), maskKey: derive("sola/checkout/link/tenant-mask/v1")}
+	foreign := &signer{macKey: derive("owletly/checkout/link/mac/v1"), maskKey: derive("owletly/checkout/link/tenant-mask/v1")}
 	if _, err := a.Verify(foreign.Token(link, tenant, exp), time.Now()); err != errBadToken {
 		t.Fatalf("a token from another module's key domain opened a try page: %v", err)
 	}

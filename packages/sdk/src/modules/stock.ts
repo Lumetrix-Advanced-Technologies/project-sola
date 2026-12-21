@@ -1,7 +1,7 @@
 /**
  * stock — catalog (products, variants, live codes, categories), seasonal & festival pricing, warehouses and
  * Odoo-style double-entry stock moves, reservations, lots, reorder rules and purchase orders
- * (/v1/stock/…, sola stock). Server: services/core/internal/modules/stock; docs: kb/architecture/modules/stock.md.
+ * (/v1/stock/…, owletly stock). Server: services/core/internal/modules/stock; docs: kb/architecture/modules/stock.md.
  *
  * Permissions: every read needs `stock.read` (all roles incl. viewer). Writes: `stock.product.manage`
  * (products, categories, import), `stock.pricing.manage` (price events), `stock.move.manage` (warehouses,
@@ -12,7 +12,7 @@
  * ("2", "1.5", max 4 decimals) in responses and accept numbers or strings in requests. Season months are
  * evaluated in the tenant's `pricing_timezone` (Asia/Dhaka by default).
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, List, MoneyValue, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -718,122 +718,122 @@ const P = '/v1/stock'
 
 export const stock = {
   // ── categories ──
-  listCategories: (c: SolaClient, params?: { include_archived?: boolean }, opts?: Opts) =>
+  listCategories: (c: OwletlyClient, params?: { include_archived?: boolean }, opts?: Opts) =>
     c.get<List<Category>>(`${P}/categories`, { ...opts, query: params }),
-  createCategory: (c: SolaClient, input: CategoryInput, opts?: Opts) => c.post<Category>(`${P}/categories`, input, { idempotencyKey: true, ...opts }),
-  updateCategory: (c: SolaClient, id: ID, input: CategoryPatch, opts?: Opts) => c.patch<Category>(`${P}/categories/${enc(id)}`, input, opts),
+  createCategory: (c: OwletlyClient, input: CategoryInput, opts?: Opts) => c.post<Category>(`${P}/categories`, input, { idempotencyKey: true, ...opts }),
+  updateCategory: (c: OwletlyClient, id: ID, input: CategoryPatch, opts?: Opts) => c.patch<Category>(`${P}/categories/${enc(id)}`, input, opts),
 
   // ── products ──
-  listProducts: (c: SolaClient, params?: ProductListParams, opts?: Opts) => c.page<Product>(`${P}/products`, params, opts),
-  getProduct: (c: SolaClient, id: ID, opts?: Opts) => c.get<ProductDetail>(`${P}/products/${enc(id)}`, opts),
-  createProduct: (c: SolaClient, input: ProductInput, opts?: Opts) =>
+  listProducts: (c: OwletlyClient, params?: ProductListParams, opts?: Opts) => c.page<Product>(`${P}/products`, params, opts),
+  getProduct: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<ProductDetail>(`${P}/products/${enc(id)}`, opts),
+  createProduct: (c: OwletlyClient, input: ProductInput, opts?: Opts) =>
     c.post<ProductDetail>(`${P}/products`, input, { idempotencyKey: true, ...opts }),
-  updateProduct: (c: SolaClient, id: ID, input: ProductPatch, opts?: Opts) => c.patch<ProductDetail>(`${P}/products/${enc(id)}`, input, opts),
+  updateProduct: (c: OwletlyClient, id: ID, input: ProductPatch, opts?: Opts) => c.patch<ProductDetail>(`${P}/products/${enc(id)}`, input, opts),
   /** Archives (soft delete; frees its live codes). */
-  archiveProduct: (c: SolaClient, id: ID, opts?: Opts) => c.delete<Product>(`${P}/products/${enc(id)}`, opts),
-  restoreProduct: (c: SolaClient, id: ID, opts?: Opts) => c.post<Product>(`${P}/products/${enc(id)}/restore`, undefined, opts),
-  listVariants: (c: SolaClient, id: ID, params?: { include_archived?: boolean }, opts?: Opts) =>
+  archiveProduct: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<Product>(`${P}/products/${enc(id)}`, opts),
+  restoreProduct: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Product>(`${P}/products/${enc(id)}/restore`, undefined, opts),
+  listVariants: (c: OwletlyClient, id: ID, params?: { include_archived?: boolean }, opts?: Opts) =>
     c.get<List<Product>>(`${P}/products/${enc(id)}/variants`, { ...opts, query: params }),
-  addVariant: (c: SolaClient, id: ID, input: VariantInput, opts?: Opts) =>
+  addVariant: (c: OwletlyClient, id: ID, input: VariantInput, opts?: Opts) =>
     c.post<Product>(`${P}/products/${enc(id)}/variants`, input, { idempotencyKey: true, ...opts }),
   /** Replaces the product's live/chat codes. */
-  setCodes: (c: SolaClient, id: ID, codes: string[], opts?: Opts) => c.put<ProductDetail>(`${P}/products/${enc(id)}/codes`, { codes }, opts),
-  productStock: (c: SolaClient, id: ID, opts?: Opts) =>
+  setCodes: (c: OwletlyClient, id: ID, codes: string[], opts?: Opts) => c.put<ProductDetail>(`${P}/products/${enc(id)}/codes`, { codes }, opts),
+  productStock: (c: OwletlyClient, id: ID, opts?: Opts) =>
     c.get<{ product_id: ID; stock: StockLevel[] | null; variant_stock?: Record<ID, StockLevel[]> }>(`${P}/products/${enc(id)}/stock`, opts),
   /** Bulk create (or update with update_existing) up to 500 products; bad rows are reported, not fatal. */
-  importProducts: (c: SolaClient, input: ImportInput, opts?: Opts) =>
+  importProducts: (c: OwletlyClient, input: ImportInput, opts?: Opts) =>
     c.post<ImportResult>(`${P}/products/import`, input, { idempotencyKey: true, ...opts }),
   /** Live/chat code ("A12", "#a12") or barcode → product. */
-  lookup: (c: SolaClient, code: string, opts?: Opts) => c.get<Product>(`${P}/lookup`, { ...opts, query: { code } }),
-  byBarcode: (c: SolaClient, barcode: string, opts?: Opts) => c.get<Product>(`${P}/barcodes/${enc(barcode)}`, opts),
+  lookup: (c: OwletlyClient, code: string, opts?: Opts) => c.get<Product>(`${P}/lookup`, { ...opts, query: { code } }),
+  byBarcode: (c: OwletlyClient, barcode: string, opts?: Opts) => c.get<Product>(`${P}/barcodes/${enc(barcode)}`, opts),
   /** Hybrid search (trigram over name/name_bn/sku/codes + embeddings when stock.vector_search is on). */
-  search: (c: SolaClient, q: string, params?: { limit?: number }, opts?: Opts) =>
+  search: (c: OwletlyClient, q: string, params?: { limit?: number }, opts?: Opts) =>
     c.get<SearchResponse>(`${P}/search`, { ...opts, query: { q, ...params } }),
 
   // ── pricing ──
   /** Quote preview; `at` is RFC 3339 or YYYY-MM-DD in the tenant time zone (default: now). */
-  quote: (c: SolaClient, productId: ID, at?: string, opts?: Opts) =>
+  quote: (c: OwletlyClient, productId: ID, at?: string, opts?: Opts) =>
     c.get<Quote>(`${P}/quote`, { ...opts, query: { product_id: productId, at } }),
-  listPriceEvents: (c: SolaClient, params?: PriceEventListParams, opts?: Opts) =>
+  listPriceEvents: (c: OwletlyClient, params?: PriceEventListParams, opts?: Opts) =>
     c.get<List<PriceEvent>>(`${P}/price-events`, { ...opts, query: params }),
-  getPriceEvent: (c: SolaClient, id: ID, opts?: Opts) => c.get<PriceEvent>(`${P}/price-events/${enc(id)}`, opts),
-  createPriceEvent: (c: SolaClient, input: PriceEventInput, opts?: Opts) =>
+  getPriceEvent: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<PriceEvent>(`${P}/price-events/${enc(id)}`, opts),
+  createPriceEvent: (c: OwletlyClient, input: PriceEventInput, opts?: Opts) =>
     c.post<PriceEvent>(`${P}/price-events`, input, { idempotencyKey: true, ...opts }),
-  updatePriceEvent: (c: SolaClient, id: ID, input: PriceEventPatch, opts?: Opts) =>
+  updatePriceEvent: (c: OwletlyClient, id: ID, input: PriceEventPatch, opts?: Opts) =>
     c.patch<PriceEvent>(`${P}/price-events/${enc(id)}`, input, opts),
-  deletePriceEvent: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${P}/price-events/${enc(id)}`, opts),
+  deletePriceEvent: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${P}/price-events/${enc(id)}`, opts),
 
   // ── warehouses & locations ──
-  listWarehouses: (c: SolaClient, params?: { include_archived?: boolean }, opts?: Opts) =>
+  listWarehouses: (c: OwletlyClient, params?: { include_archived?: boolean }, opts?: Opts) =>
     c.get<List<Warehouse>>(`${P}/warehouses`, { ...opts, query: params }),
-  getWarehouse: (c: SolaClient, id: ID, opts?: Opts) => c.get<WarehouseDetail>(`${P}/warehouses/${enc(id)}`, opts),
-  createWarehouse: (c: SolaClient, input: WarehouseInput, opts?: Opts) =>
+  getWarehouse: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<WarehouseDetail>(`${P}/warehouses/${enc(id)}`, opts),
+  createWarehouse: (c: OwletlyClient, input: WarehouseInput, opts?: Opts) =>
     c.post<WarehouseDetail>(`${P}/warehouses`, input, { idempotencyKey: true, ...opts }),
-  updateWarehouse: (c: SolaClient, id: ID, input: WarehousePatch, opts?: Opts) =>
+  updateWarehouse: (c: OwletlyClient, id: ID, input: WarehousePatch, opts?: Opts) =>
     c.patch<WarehouseDetail>(`${P}/warehouses/${enc(id)}`, input, opts),
-  listLocations: (c: SolaClient, params?: { warehouse_id?: ID; kind?: LocationKind }, opts?: Opts) =>
+  listLocations: (c: OwletlyClient, params?: { warehouse_id?: ID; kind?: LocationKind }, opts?: Opts) =>
     c.get<List<Location>>(`${P}/locations`, { ...opts, query: params }),
-  createLocation: (c: SolaClient, input: LocationInput, opts?: Opts) => c.post<Location>(`${P}/locations`, input, { idempotencyKey: true, ...opts }),
+  createLocation: (c: OwletlyClient, input: LocationInput, opts?: Opts) => c.post<Location>(`${P}/locations`, input, { idempotencyKey: true, ...opts }),
 
   // ── stock levels ──
   /** Products below their reorder point (rule min_qty or the low_stock_threshold setting); read-only. */
-  lowStock: (c: SolaClient, warehouseId?: ID, opts?: Opts) =>
+  lowStock: (c: OwletlyClient, warehouseId?: ID, opts?: Opts) =>
     c.get<LowStockReport>(`${P}/low-stock`, { ...opts, query: warehouseId ? { warehouse_id: warehouseId } : undefined }),
-  listQuants: (c: SolaClient, params?: QuantListParams, opts?: Opts) => c.get<List<Quant>>(`${P}/quants`, { ...opts, query: params }),
+  listQuants: (c: OwletlyClient, params?: QuantListParams, opts?: Opts) => c.get<List<Quant>>(`${P}/quants`, { ...opts, query: params }),
   /** Per-warehouse levels for up to 200 products: {data: {<product_id>: StockLevel[]}}. */
-  stockLevels: (c: SolaClient, productIds: ID[], opts?: Opts) =>
+  stockLevels: (c: OwletlyClient, productIds: ID[], opts?: Opts) =>
     c.get<{ data: Record<ID, StockLevel[]> }>(`${P}/stock-levels`, { ...opts, query: { product_id: productIds.join(',') } }),
-  available: (c: SolaClient, productId: ID, warehouseId?: ID, opts?: Opts) =>
+  available: (c: OwletlyClient, productId: ID, warehouseId?: ID, opts?: Opts) =>
     c.get<{ product_id: ID; warehouse_id: ID | null; available: Qty }>(`${P}/available`, {
       ...opts,
       query: { product_id: productId, warehouse_id: warehouseId },
     }),
 
   // ── moves & operations ──
-  listMoves: (c: SolaClient, params?: MoveListParams, opts?: Opts) => c.page<Move>(`${P}/moves`, params, opts),
+  listMoves: (c: OwletlyClient, params?: MoveListParams, opts?: Opts) => c.page<Move>(`${P}/moves`, params, opts),
   /** Transfer / adjustment / write-off / manual receipt (applied immediately). */
-  createOperation: (c: SolaClient, input: OperationInput, opts?: Opts) =>
+  createOperation: (c: OwletlyClient, input: OperationInput, opts?: Opts) =>
     c.post<Operation>(`${P}/moves`, input, { idempotencyKey: true, ...opts }),
-  listOperations: (c: SolaClient, params?: OperationListParams, opts?: Opts) => c.page<Operation>(`${P}/operations`, params, opts),
-  getOperation: (c: SolaClient, id: ID, opts?: Opts) => c.get<Operation>(`${P}/operations/${enc(id)}`, opts),
+  listOperations: (c: OwletlyClient, params?: OperationListParams, opts?: Opts) => c.page<Operation>(`${P}/operations`, params, opts),
+  getOperation: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Operation>(`${P}/operations/${enc(id)}`, opts),
 
   // ── reservations ──
-  listReservations: (c: SolaClient, params?: ReservationListParams, opts?: Opts) => c.page<Reservation>(`${P}/reservations`, params, opts),
-  getReservation: (c: SolaClient, id: ID, opts?: Opts) => c.get<Reservation>(`${P}/reservations/${enc(id)}`, opts),
+  listReservations: (c: OwletlyClient, params?: ReservationListParams, opts?: Opts) => c.page<Reservation>(`${P}/reservations`, params, opts),
+  getReservation: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Reservation>(`${P}/reservations/${enc(id)}`, opts),
   /** Manual hold (phone order). Idempotent by ref; 422 insufficient_stock when any line cannot be met. */
-  createReservation: (c: SolaClient, input: ReservationInput, opts?: Opts) =>
+  createReservation: (c: OwletlyClient, input: ReservationInput, opts?: Opts) =>
     c.post<Reservation>(`${P}/reservations`, input, { idempotencyKey: true, ...opts }),
-  releaseReservation: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+  releaseReservation: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<Reservation>(`${P}/reservations/${enc(id)}/release`, reason ? { reason } : undefined, opts),
-  commitReservation: (c: SolaClient, id: ID, opts?: Opts) => c.post<Reservation>(`${P}/reservations/${enc(id)}/commit`, undefined, opts),
+  commitReservation: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Reservation>(`${P}/reservations/${enc(id)}/commit`, undefined, opts),
 
   // ── lots ──
-  listLots: (c: SolaClient, productId?: ID, opts?: Opts) => c.get<List<Lot>>(`${P}/lots`, { ...opts, query: { product_id: productId } }),
-  createLot: (c: SolaClient, input: LotInput, opts?: Opts) => c.post<Lot>(`${P}/lots`, input, { idempotencyKey: true, ...opts }),
+  listLots: (c: OwletlyClient, productId?: ID, opts?: Opts) => c.get<List<Lot>>(`${P}/lots`, { ...opts, query: { product_id: productId } }),
+  createLot: (c: OwletlyClient, input: LotInput, opts?: Opts) => c.post<Lot>(`${P}/lots`, input, { idempotencyKey: true, ...opts }),
 
   // ── reorder rules ──
-  listReorderRules: (c: SolaClient, params?: { product_id?: ID; warehouse_id?: ID }, opts?: Opts) =>
+  listReorderRules: (c: OwletlyClient, params?: { product_id?: ID; warehouse_id?: ID }, opts?: Opts) =>
     c.get<List<ReorderRule>>(`${P}/reorder-rules`, { ...opts, query: params }),
-  createReorderRule: (c: SolaClient, input: ReorderRuleInput, opts?: Opts) =>
+  createReorderRule: (c: OwletlyClient, input: ReorderRuleInput, opts?: Opts) =>
     c.post<ReorderRule>(`${P}/reorder-rules`, input, { idempotencyKey: true, ...opts }),
-  updateReorderRule: (c: SolaClient, id: ID, input: ReorderRulePatch, opts?: Opts) =>
+  updateReorderRule: (c: OwletlyClient, id: ID, input: ReorderRulePatch, opts?: Opts) =>
     c.patch<ReorderRule>(`${P}/reorder-rules/${enc(id)}`, input, opts),
-  deleteReorderRule: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${P}/reorder-rules/${enc(id)}`, opts),
+  deleteReorderRule: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${P}/reorder-rules/${enc(id)}`, opts),
   /** Evaluate reorder rules + low-stock threshold now (draft POs, stock.reorder.triggered). */
-  runReorder: (c: SolaClient, opts?: Opts) => c.post<ReorderResult>(`${P}/reorder-rules/run`, undefined, opts),
+  runReorder: (c: OwletlyClient, opts?: Opts) => c.post<ReorderResult>(`${P}/reorder-rules/run`, undefined, opts),
 
   // ── purchase orders ──
-  listPurchaseOrders: (c: SolaClient, params?: POListParams, opts?: Opts) => c.page<PurchaseOrder>(`${P}/purchase-orders`, params, opts),
-  getPurchaseOrder: (c: SolaClient, id: ID, opts?: Opts) => c.get<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}`, opts),
-  createPurchaseOrder: (c: SolaClient, input: POInput, opts?: Opts) =>
+  listPurchaseOrders: (c: OwletlyClient, params?: POListParams, opts?: Opts) => c.page<PurchaseOrder>(`${P}/purchase-orders`, params, opts),
+  getPurchaseOrder: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}`, opts),
+  createPurchaseOrder: (c: OwletlyClient, input: POInput, opts?: Opts) =>
     c.post<PurchaseOrder>(`${P}/purchase-orders`, input, { idempotencyKey: true, ...opts }),
-  updatePurchaseOrder: (c: SolaClient, id: ID, input: POPatch, opts?: Opts) =>
+  updatePurchaseOrder: (c: OwletlyClient, id: ID, input: POPatch, opts?: Opts) =>
     c.patch<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}`, input, opts),
-  sendPurchaseOrder: (c: SolaClient, id: ID, opts?: Opts) => c.post<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}/send`, undefined, opts),
+  sendPurchaseOrder: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}/send`, undefined, opts),
   /** Partial receipts keep the PO "sent"; the last one marks it "received". */
-  receivePurchaseOrder: (c: SolaClient, id: ID, input?: POReceiveInput, opts?: Opts) =>
+  receivePurchaseOrder: (c: OwletlyClient, id: ID, input?: POReceiveInput, opts?: Opts) =>
     c.post<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}/receive`, input ?? {}, opts),
-  cancelPurchaseOrder: (c: SolaClient, id: ID, opts?: Opts) =>
+  cancelPurchaseOrder: (c: OwletlyClient, id: ID, opts?: Opts) =>
     c.post<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}/cancel`, undefined, opts),
 }
 

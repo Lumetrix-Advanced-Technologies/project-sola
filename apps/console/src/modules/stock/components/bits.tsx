@@ -1,6 +1,6 @@
 import { cloneElement, useState, type ReactElement, type ReactNode } from 'react'
-import { Badge, Tooltip, cn } from '@sola/ui'
-import type { Product } from '@sola/sdk/modules/stock'
+import { Badge, Tooltip, cn } from '@owletly/ui'
+import type { Product } from '@owletly/sdk/modules/stock'
 import type { StateMeta } from '../lib/labels'
 import { NO_PERMISSION } from '../lib/permissions'
 

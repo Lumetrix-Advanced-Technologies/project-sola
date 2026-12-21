@@ -15,7 +15,7 @@ Contents: 1 The pipeline in one minute · 2 Health and alerts · 3 Diagnosing a 
 flowchart LR
     tx["business tx in module"] -->|"Bus.PublishTx"| ob[("platform.outbox")]
     ob -->|"relay claim batch, FOR UPDATE SKIP LOCKED"| rel["Relay (worker role)"]
-    rel -->|"NATS mode: publish sola.type, Nats-Msg-Id = event id"| js[["JetStream stream SOLA"]]
+    rel -->|"NATS mode: publish owletly.type, Nats-Msg-Id = event id"| js[["JetStream stream OWLETLY"]]
     rel -.->|"in-process mode"| h["handlers"]
     js -->|"durable consumer module__handler"| h
     h -->|"record result"| ib[("platform.inbox")]
@@ -23,15 +23,15 @@ flowchart LR
 ```
 
 1. A module writes the event to `platform.outbox` **in its own transaction** (all or nothing with the business change).
-2. The relay (running in `worker`/`all` roles) claims due rows in batches, publishes them to JetStream stream `SOLA`
-   (subject `sola.<type>`, `Nats-Msg-Id` = event id so the broker de-duplicates), and sets `published_at`.
+2. The relay (running in `worker`/`all` roles) claims due rows in batches, publishes them to JetStream stream `OWLETLY`
+   (subject `owletly.<type>`, `Nats-Msg-Id` = event id so the broker de-duplicates), and sets `published_at`.
    A failed publish keeps the row pending with `attempts+1`, `last_error` and exponential backoff.
 3. Each subscription is a durable consumer `<module>__<handler>`. The handler wrapper checks
    `platform.inbox(consumer, event_id)`; a processed event is skipped (idempotency). A failing handler is retried up
    to `MaxAttempts` (default 8) and then **dead-lettered**: `inbox.status = 'dead'` with `last_error`.
 4. Delivery is **at-least-once with no global ordering**; handlers must be idempotent and commutative.
 
-Defaults (`events.RelayOptions`): batch 100 rows, idle poll 1 s (also woken by `pg_notify('sola_outbox')`), claim lease 60 s,
+Defaults (`events.RelayOptions`): batch 100 rows, idle poll 1 s (also woken by `pg_notify('owletly_outbox')`), claim lease 60 s,
 backoff 2 s doubling to a 10 min cap, JetStream stream retention 7 days.
 
 ## 2. Health and alerts
@@ -83,8 +83,8 @@ FROM platform.inbox WHERE status = 'dead' ORDER BY processed_at DESC LIMIT 50;
 | # | Check | If yes → |
 |---|---|---|
 | 1 | Is any **worker** (`--role=worker` or `all`) running? Metrics/`GET /ops/v1/system`; the api role alone never relays | Start/scale workers |
-| 2 | Is `mode = nats` and NATS reachable? `curl localhost:58222/healthz` (dev) / the managed monitoring endpoint; `last_error` mentions `connection refused`, `no responders`, `timeout` | Restore NATS; rows retry automatically (backoff ≤ 10 min). If NATS will be down long, set `SOLA_NATS_URL=` empty on the **workers** to fall back to in-process dispatch (§8) — only after reading the caveats |
-| 3 | Do `last_error`s name a **stream** problem (`stream not found`, `maximum bytes exceeded`)? | The relay recreates/updates stream `SOLA` on start; restart a worker; if storage is full, free space or raise limits (consumers lag, not the outbox) |
+| 2 | Is `mode = nats` and NATS reachable? `curl localhost:58222/healthz` (dev) / the managed monitoring endpoint; `last_error` mentions `connection refused`, `no responders`, `timeout` | Restore NATS; rows retry automatically (backoff ≤ 10 min). If NATS will be down long, set `OWLETLY_NATS_URL=` empty on the **workers** to fall back to in-process dispatch (§8) — only after reading the caveats |
+| 3 | Do `last_error`s name a **stream** problem (`stream not found`, `maximum bytes exceeded`)? | The relay recreates/updates stream `OWLETLY` on start; restart a worker; if storage is full, free space or raise limits (consumers lag, not the outbox) |
 | 4 | Is the DB the bottleneck (long locks on `platform.outbox`, `pg_stat_activity` waiting)? | Cancel the blocker; check for a long transaction holding the claim lease (60 s) |
 | 5 | One event type repeating the same `last_error` with growing `attempts`? | A bad payload for the relay is rare (the relay does not parse `data`); look at the error text — usually publish size limit or auth |
 | 6 | All workers crashed on start? | Read logs (`log/slog` JSON, field `err`); common causes: DB role/grants (BUG-0015 class), config validation |
@@ -140,26 +140,26 @@ module owner first.
 | `platform.outbox` published rows | 7 days | `Relay.Prune(olderThan)` (to be run by a scheduled retention job; confirm it is registered) deletes published outbox rows and processed inbox rows older than the cutoff; **never** deletes rows that still have a dead inbox entry |
 | `platform.inbox` processed rows | 30 days (data-model §6; must exceed the JetStream replay/duplicate window) | same prune with the larger cutoff; if one cutoff is used it must be the larger value |
 | Dead letters | until replayed or skipped | alert on age > 7 days |
-| JetStream stream `SOLA` | 7 days (`StreamMaxAge`) | broker setting |
+| JetStream stream `OWLETLY` | 7 days (`StreamMaxAge`) | broker setting |
 
 ## 7. NATS operations
 
 ```bash
 curl -s localhost:58222/healthz                          # server health
 curl -s 'localhost:58222/jsz?streams=true&consumers=true' | head -c 2000   # stream + consumer lag (dev)
-nats stream info SOLA                                    # with the nats CLI
-nats consumer ls SOLA                                    # one per <module>__<handler>
+nats stream info OWLETLY                                    # with the nats CLI
+nats consumer ls OWLETLY                                    # one per <module>__<handler>
 ```
 
 * A consumer with growing **pending** and no handler errors = slow handler or paused consumer (kill switch).
 * Production runs a 3-node JetStream cluster with R3 file storage (overview.md §7.2). Losing one node is not an
   incident; losing quorum is SEV2 (events queue in the outbox meanwhile — no loss).
-* Do not delete stream `SOLA` casually: rows already marked `published_at` will not be re-sent. If it is ever
+* Do not delete stream `OWLETLY` casually: rows already marked `published_at` will not be re-sent. If it is ever
   recreated, reset affected outbox rows deliberately (SQL, reviewed) and rely on inbox idempotency.
 
 ## 8. In-process mode
 
-With `SOLA_NATS_URL` empty the relay calls handlers directly with the same inbox, retry and dead-letter semantics
+With `OWLETLY_NATS_URL` empty the relay calls handlers directly with the same inbox, retry and dead-letter semantics
 (`mode = inprocess`). Use it for dev/tests. In production it is an emergency fallback only: delivery happens inside
 the worker process, so a worker crash mid-batch re-delivers (safe, idempotent) and there is no cross-process
 fan-out — every consumer must live in the workers that run the relay.

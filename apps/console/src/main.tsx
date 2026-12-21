@@ -1,9 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
-import { SolaProvider } from '@sola/sdk/react'
-import { ToastProvider, initTheme } from '@sola/ui'
-import { auth, client, queryClient, THEME_KEY } from './app/sola'
+import { OwletlyProvider } from '@owletly/sdk/react'
+import { ToastProvider, initTheme } from '@owletly/ui'
+import { auth, client, queryClient, THEME_KEY } from './app/owletly'
 import { router } from './app/router'
 import './index.css'
 
@@ -14,10 +14,10 @@ if (!root) throw new Error('#root missing from index.html')
 
 createRoot(root).render(
   <StrictMode>
-    <SolaProvider client={client} auth={auth} queryClient={queryClient}>
+    <OwletlyProvider client={client} auth={auth} queryClient={queryClient}>
       <ToastProvider>
         <RouterProvider router={router} />
       </ToastProvider>
-    </SolaProvider>
+    </OwletlyProvider>
   </StrictMode>,
 )

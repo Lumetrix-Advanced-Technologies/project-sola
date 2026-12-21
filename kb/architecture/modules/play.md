@@ -1,4 +1,4 @@
-# play — sola play · Play module
+# play — owletly play · Play module
 
 > Status: Living · Owner: play team · Created 2026-11-20 · Last reviewed 2026-11-20
 > Manifest: `services/core/internal/modules/play/module.go` · Version: 0.2.0 · Tier: extension
@@ -20,7 +20,7 @@ loyalty points, referral rewards.
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `play` / `play` / `sola play` |
+| ID / Product / Name | `play` / `play` / `owletly play` |
 | Colour | `#CA8A04` |
 | DependsOn | `crm` (D-027: a link is issued to a contact and eligibility reads the contact). `sales`, `stock` and `closer` are never imported: sales calls play through `contracts.Vouchers`; stock's `Catalog` (gift products) and sales' `Orders` (seed only) are resolved lazily and are optional |
 | Permissions | `play.read` (every role incl. viewer; voucher codes are **masked**) · `play.campaign.manage` (marketer, admin, owner: every change, issuing links, seeing full voucher codes) |
@@ -145,7 +145,7 @@ order commits.
 ### 3.5 Links and tokens
 
 A link is a row in `play_links`; its token follows the checkout scheme (D-056): 71 base64url characters,
-`HMAC-SHA256(SOLA_LINK_SECRET)` with its own key domain (`sola/play/link/…`, so a checkout token never opens a
+`HMAC-SHA256(OWLETLY_LINK_SECRET)` with its own key domain (`owletly/play/link/…`, so a checkout token never opens a
 game), tenant id masked by a per-link keystream, expiry inside the MAC. The token is a pure function of
 (link id, tenant, expiry): never stored (only its sha256), re-derivable, no PII. `link_not_found` /
 `link_expired` / `link_revoked` are 404 with the same shape, so a caller cannot probe which part was wrong.
@@ -240,7 +240,7 @@ Error codes (problem+json `code`): public 404 `link_not_found` · `link_expired`
 |---|---|---|
 | `contracts.Vouchers` | **provides** | `Validate`, `Redeem`, `Release` (sales) plus additive `GetVoucher`, `ContactVouchers`, `IssueGameLink`, `ActiveCampaigns` (closer: deliver the code after `play.voucher.issued`, send a game link, list what is playable) |
 | `contracts.Contacts` | consumes (lazy) | `GetContact` when issuing a link and when eligibility needs the contact; `FindByPhone` in the seeder. Missing → 503 `crm_unavailable` (link issuing) |
-| `contracts.Catalog` | consumes (lazy, optional) | `GetProduct` validates `gift_product_id`; skipped when sola stock is not installed |
+| `contracts.Catalog` | consumes (lazy, optional) | `GetProduct` validates `gift_product_id`; skipped when owletly stock is not installed |
 | `contracts.Orders` | consumes (lazy, optional) | `ListOrdersByContact` in the seeder only, so redeemed demo vouchers point at real orders |
 
 ## 7. Events
@@ -301,7 +301,7 @@ A settings write replaces that tenant's whole override layer (platform behaviour
 * **Tenant isolation:** every table is under forced RLS; all access is through `InTenantTx` / `InTenantReadTx`; public handlers learn the tenant from the MAC-verified token and call `httpx.CheckModuleFor`.
 * **Randomness:** `crypto/rand` for draws and codes, rejection sampling, never `math/rand` (the simulation action uses the same generator).
 * **Bearer secrets:** voucher codes and link tokens are never logged, never in events or audit entries, masked for read-only roles; code search is manage-only (otherwise a viewer could rebuild masked codes by exact-match probing). Link tokens are stored as sha256 only.
-* **PII:** `contact_id` only. The device fingerprint is `HMAC-SHA256(SOLA_PII_PEPPER, "play/device/v1|tenant|ip|user-agent")`: no raw IP or user agent is stored, and fingerprints cannot be correlated across tenants. Erasure requests (`crm.contact.archived` reason `erasure`) detach the person and void what they hold.
+* **PII:** `contact_id` only. The device fingerprint is `HMAC-SHA256(OWLETLY_PII_PEPPER, "play/device/v1|tenant|ip|user-agent")`: no raw IP or user agent is stored, and fingerprints cannot be correlated across tenants. Erasure requests (`crm.contact.archived` reason `erasure`) detach the person and void what they hold.
 * **Abuse:** per-IP platform rate limit; per-link hourly attempt cap; per-device daily cap; one play per contact; budgets and stock bound the loss; anonymous play is off by default. Voucher guessing: 39-bit codes, throttled upstream by checkout's per-link quote limits.
 * **STRIDE:** spoofing/tampering of links: MAC + constant-time compare, uniform 404; repudiation: audit JSON per play and audit-log entries for every staff change; information disclosure: public config exposes labels and terms only (a test asserts no weights, stock, budgets or costs leak); denial of service: the campaign lock serialises plays per campaign by design (~ms each).
 
@@ -309,7 +309,7 @@ A settings write replaces that tenant's whole override layer (platform behaviour
 
 Unit (no DB): `domain_test.go` — codes, `CryptoIntn` bias, candidate building, expected cost, draw boundaries, audit replay, statistical weight check, voucher quote and usability tables, phases, prize/campaign/theme validation, `Opt` JSON, tokens (tamper every character), manifest and settings schema, simulation (fair, biased, limits).
 Integration (`testkit`, isolated database per package): `campaign_test.go` (CRUD, lifecycle, prize rules, RBAC, links, eligibility), `engine_test.go` (concurrency, budgets, daily budget across campaigns and days, audit, phases, limits, anonymous play, flags, kill switch, link failures, revoke, tenant isolation), `vouchers_test.go` (port semantics, races, transaction joining, void, filters, closer extras, all subscriptions), `jobs_test.go` (tick, expiry, actions, health), `seed_test.go` (seeder idempotency and consistency), `engine_internal_test.go` (roll → prize mapping, failed play leaves no trace).
-SDK: `packages/sdk/src/modules/play.test.ts`. Run: `cd services/core && SOLA_TEST_DATABASE_URL=… go test -p 2 ./internal/modules/play/...` (coverage ≈ 88%).
+SDK: `packages/sdk/src/modules/play.test.ts`. Run: `cd services/core && OWLETLY_TEST_DATABASE_URL=… go test -p 2 ./internal/modules/play/...` (coverage ≈ 88%).
 
 ## 12. Known limitations and open questions
 

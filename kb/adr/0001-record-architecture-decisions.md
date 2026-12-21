@@ -11,7 +11,7 @@ tags: [process, knowledge-base]
 
 ## Context and Problem Statement
 
-Sola is being built by several engineers (human and AI agents) in parallel, against a binding
+Owletly is being built by several engineers (human and AI agents) in parallel, against a binding
 architecture contract (`kb/architecture/00-architecture-contract.md`). The PRD v1 mixed product
 requirements, architecture and implementation detail in one Word document, with no record of *why*
 choices were made (e.g. why Asynq, why a separate vector DB, why that fraud formula). When the PRD

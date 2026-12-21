@@ -8,11 +8,11 @@ supersedes: ["PRD v1 §System Architecture C (fine-tuned SLMs, separate AI Sales
 tags: [ai, nlp, llm, python, voice]
 ---
 
-# ADR-0011: sola-brain — a Python AI service with a provider abstraction, Claude as primary provider when configured, a deterministic multilingual fallback, and price/stock guardrails
+# ADR-0011: owletly-brain — a Python AI service with a provider abstraction, Claude as primary provider when configured, a deterministic multilingual fallback, and price/stock guardrails
 
 ## Context and Problem Statement
 
-Sola's AI capabilities — understanding Bengali, English, Banglish and mixed messages; replying in the
+Owletly's AI capabilities — understanding Bengali, English, Banglish and mixed messages; replying in the
 customer's register; extracting phone/address/district/product codes; embeddings for retrieval; Bengali
 voice scripts, STT and TTS — need the Python ML ecosystem. PRD v1 proposed fine-tuned small language
 models and an "AI Sales Agent (Py/Go)" service. Fine-tuning requires labelled Bengali commerce data we
@@ -26,21 +26,21 @@ structure the AI layer?
 * Quality on Bengali/Banglish conversational commerce from day one.
 * Deterministic, offline, free operation for dev, CI and degraded production (provider outage).
 * No hallucinated commercial facts (price, stock, delivery charge, discounts).
-* Provider portability (cost, data-residency, outages); no vendor lock-in in sola-core.
+* Provider portability (cost, data-residency, outages); no vendor lock-in in owletly-core.
 * Cost control at chat volumes (thousands of messages/day per large merchant).
-* Clear boundary: sola-core owns business state and decisions; the AI service is stateless.
+* Clear boundary: owletly-core owns business state and decisions; the AI service is stateless.
 
 ## Considered Options
 
-* Separate stateless **Python FastAPI service "sola-brain"** with a provider abstraction (Claude primary when `ANTHROPIC_API_KEY` is set; deterministic rule-based fallback always available) and guardrails
-* LLM calls embedded directly in Go (sola-core) with no separate service
+* Separate stateless **Python FastAPI service "owletly-brain"** with a provider abstraction (Claude primary when `ANTHROPIC_API_KEY` is set; deterministic rule-based fallback always available) and guardrails
+* LLM calls embedded directly in Go (owletly-core) with no separate service
 * Fine-tuned self-hosted SLM (PRD v1) as the only engine
 * Third-party chatbot platform
 
 ## Decision Outcome
 
-Chosen option: **sola-brain**, a stateless Python 3.12 FastAPI service (port 8090, API in contract §9),
-because it isolates the Python ecosystem, keeps business logic in sola-core, works offline through a
+Chosen option: **owletly-brain**, a stateless Python 3.12 FastAPI service (port 8090, API in contract §9),
+because it isolates the Python ecosystem, keeps business logic in owletly-core, works offline through a
 deterministic fallback, and allows provider switching per deployment without touching Go code.
 
 Key rules:
@@ -53,16 +53,16 @@ Key rules:
    when `ANTHROPIC_API_KEY` is configured; the deterministic fallback (keyword/regex lexicons for
    Bengali script, Banglish transliterations and English; phone/district/address extractors; templated
    replies) serves when no key is set, on provider error/timeout, or when ops forces it.
-   sola-core's `integrations/brain` client also contains a minimal local heuristic fallback for when
-   sola-brain itself is unreachable (contract §8).
-3. **Guardrail — facts-only commerce**: `/v1/reply` receives `facts{}` assembled by sola-core
+   owletly-core's `integrations/brain` client also contains a minimal local heuristic fallback for when
+   owletly-brain itself is unreachable (contract §8).
+3. **Guardrail — facts-only commerce**: `/v1/reply` receives `facts{}` assembled by owletly-core
    (prices from `contracts.Catalog.QuotePrice`, availability from `contracts.Inventory`, delivery
    charges from settings). The reply must not state any price, discount, stock quantity, delivery
    charge or date that is not in `facts`; a post-generation validator extracts numbers/currency
    expressions (Bengali and Latin digits) and rejects/repairs replies containing unsupported figures,
    falling back to the template reply.
 4. **AI proposes, core disposes**: the AI never creates orders, changes prices or approves risk. It
-   returns structured intents/entities; sola-core validates and acts (closer → sales/checkout ports).
+   returns structured intents/entities; owletly-core validates and acts (closer → sales/checkout ports).
 5. **Customer text is untrusted input** (prompt-injection — security.md §8): it is placed only in
    delimited user-content positions, never in system instructions; tool access is not given to the LLM.
 6. Embeddings: `/v1/embed` returns 384-dim vectors with a `model` id (ADR-0004); the fallback embedder is
@@ -81,17 +81,17 @@ Key rules:
 
 ### Confirmation
 
-* sola-brain pytest suite: intent classification golden set (bn / en / Banglish / mixed) for the
+* owletly-brain pytest suite: intent classification golden set (bn / en / Banglish / mixed) for the
   fallback; extraction tests (phones in Bengali digits `০১৭…`, districts, sizes/colours); guardrail tests
   where an LLM stub emits an unsupported price and the validator rejects it.
-* Contract tests between sola-core `integrations/brain` and sola-brain (request/response shapes of contract §9).
+* Contract tests between owletly-core `integrations/brain` and owletly-brain (request/response shapes of contract §9).
 * Offline evaluation harness (ai.md §6) run before changing model/prompt; results recorded in the PR.
 * Ops: `GET /ops/v1/system` shows brain status and provider; alert when fallback ratio > 20 % for 15 min
   while a key is configured.
 
 ## Pros and Cons of the Options
 
-### sola-brain (Python, provider abstraction, fallback, guardrails)
+### owletly-brain (Python, provider abstraction, fallback, guardrails)
 
 * Good, because ecosystem fit, isolation, offline determinism, portability.
 * Bad, because one more service; cross-language contract to maintain.

@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Ban, CircleCheck, CircleX, PackagePlus, RefreshCw, TriangleAlert } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { useSolaClient, useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { sales, salesKeys, type Order } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys, type CourierProvider, type Shipment, type ShipmentListParams, type ShipmentStatus } from '@sola/sdk/modules/shield'
+import { ProblemError } from '@owletly/sdk'
+import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { sales, salesKeys, type Order } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys, type CourierProvider, type Shipment, type ShipmentListParams, type ShipmentStatus } from '@owletly/sdk/modules/shield'
 import {
   Button,
   Checkbox,
@@ -30,7 +30,7 @@ import {
   cn,
   useToast,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { Bn, FilterBar, Gate, LabelPill, OrderCell, ScoreChip } from '../components/bits'
 import { ShipmentSummary, TrackingTimeline } from '../components/Panels'
@@ -45,7 +45,7 @@ type Tab = 'ready' | 'parcels'
 export function Component() {
   const [params, setParams] = useSearchParams()
   const tab: Tab = params.get('tab') === 'parcels' || params.get('parcel') ? 'parcels' : 'ready'
-  const ready = useSolaQuery(salesKeys.orders({ status: 'ready_for_dispatch', limit: 200 }), (c, { signal }) =>
+  const ready = useOwletlyQuery(salesKeys.orders({ status: 'ready_for_dispatch', limit: 200 }), (c, { signal }) =>
     sales.listOrders(c, { status: 'ready_for_dispatch', limit: 200 }, { signal }),
   )
   return (
@@ -260,7 +260,7 @@ function ReadyTab({ orders, loading, error, refetch }: { orders: Order[] | undef
 }
 
 /**
- * A cancelled parcel leaves its order "dispatched" (sola-core does not move it back to ready for dispatch), so
+ * A cancelled parcel leaves its order "dispatched" (owletly-core does not move it back to ready for dispatch), so
  * it would never reappear in the list above. The order still needs a parcel while its tracking id is the
  * cancelled one; booking again is allowed for such orders.
  */
@@ -269,7 +269,7 @@ function needsRebooking(s: Shipment, o: Order | undefined): boolean {
 }
 
 function RebookList({ canBook, onBook }: { canBook: boolean; onBook: (o: Order) => void }) {
-  const cancelled = useSolaQuery(shieldKeys.shipments({ status: 'cancelled', limit: 50 }), (c, { signal }) =>
+  const cancelled = useOwletlyQuery(shieldKeys.shipments({ status: 'cancelled', limit: 50 }), (c, { signal }) =>
     shield.listShipments(c, { status: 'cancelled', limit: 50 }, { signal }),
   )
   const lookup = useOrderLookup(cancelled.data?.data.map((s) => s.order_id) ?? [])
@@ -325,7 +325,7 @@ function BookDialog({ orders, onClose }: { orders: Order[]; onClose: (bookedIds:
   const [note, setNote] = useState('')
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<BookResult[] | null>(null)
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const { toast } = useToast()
   const defaultWeight = settings.data?.settings.default_parcel_weight_grams ?? 500
@@ -665,7 +665,7 @@ function ParcelsTab() {
 }
 
 function ParcelDrawer({ id, fromList, onClose }: { id: string | null; fromList?: Shipment; onClose: () => void }) {
-  const one = useSolaQuery(['shield', 'shipment', id ?? ''] as const, (c, { signal }) => shield.getShipment(c, id!, { signal }), {
+  const one = useOwletlyQuery(['shield', 'shipment', id ?? ''] as const, (c, { signal }) => shield.getShipment(c, id!, { signal }), {
     enabled: Boolean(id),
     initialData: fromList,
   })
@@ -680,7 +680,7 @@ function ParcelDrawer({ id, fromList, onClose }: { id: string | null; fromList?:
   const [cancelling, setCancelling] = useState(false)
   const [rebook, setRebook] = useState(false)
   const [reason, setReason] = useState('')
-  const refresh = useSolaMutation((c) => shield.refreshShipment(c, id!), {
+  const refresh = useOwletlyMutation((c) => shield.refreshShipment(c, id!), {
     onSuccess: (sh) => {
       qc.setQueryData(['shield', 'shipment', id ?? ''] as const, sh)
       void qc.invalidateQueries({ queryKey: ['shield', 'shipments'] })
@@ -692,7 +692,7 @@ function ParcelDrawer({ id, fromList, onClose }: { id: string | null; fromList?:
     },
     onError: (e) => toast({ tone: 'down', title: 'Tracking check failed', description: problemMessage(e) }),
   })
-  const cancel = useSolaMutation((c, why: string) => shield.cancelShipment(c, id!, why || undefined), {
+  const cancel = useOwletlyMutation((c, why: string) => shield.cancelShipment(c, id!, why || undefined), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       void qc.invalidateQueries({ queryKey: salesKeys.all })

@@ -23,7 +23,7 @@ Contents: 1 The model in one page · 2 Simulator and the TEST page · 3 Enable b
 | Module | `payments` (core tier, tenant-scoped) | `billing` (platform tier, always on) |
 | Money goes to | the **merchant's own** account: its bKash or Nagad merchant account (Bangladesh; the shopper chooses) or its **own full Stripe account** connected to the team's Connect platform (elsewhere; Standard-equivalent, never Express — D-587). owletly never holds it and takes no cut (no application fee) | the **team's** accounts: the bKash and Nagad merchant accounts (both held by **patiHash**; the merchant chooses at pay time) or the Stripe account (held by **Lumetrix**). owletly presents as one owletly team; the entity names appear only as legal issuer on invoices |
 | Credentials | the merchant's (bKash app key, secret, user, password; Nagad merchant id, number, private key, PG public key: tenant settings, masked) or Stripe Connect (the merchant's `acct_…` plus the team's platform key, global settings) | the team's platform credentials (global settings only, ops-managed, masked) |
-| Rail chosen by | the tenant's **country pack**: `BD` → bKash and Nagad, both enabled by default (cash on delivery stays the default; **no cards for Bangladeshi shoppers unless the dormant card contingency is switched on**, section 3.2); every other country → Stripe | the pack's billing rail: `BD` → an invoice and pay link per cycle in BDT, paid by bKash or Nagad (`sola_managed`); other countries → Stripe Billing in USD or AUD (`provider_managed`) |
+| Rail chosen by | the tenant's **country pack**: `BD` → bKash and Nagad, both enabled by default (cash on delivery stays the default; **no cards for Bangladeshi shoppers unless the dormant card contingency is switched on**, section 3.2); every other country → Stripe | the pack's billing rail: `BD` → an invoice and pay link per cycle in BDT, paid by bKash or Nagad (`owletly_managed`); other countries → Stripe Billing in USD or AUD (`provider_managed`) |
 | Never accepted on | a client redirect: an attempt is paid only after a verified webhook or a server-side pull with matching amount and currency | the same rule |
 | Posted to books | by event: Dr provider clearing / Cr customer advances; refunds, chargebacks and payouts reverse or settle it | not at all: owletly's own revenue is not booked in a tenant's books |
 
@@ -35,13 +35,13 @@ Where things are: console **Payments** (`/payments`, tabs Transactions, Provider
 
 ## 2. Simulator and the TEST page
 
-`SOLA_INTEGRATIONS_MODE=simulator` (the default in dev, CI-style test runs and staging) resolves every payment provider name to the `payment` simulator. It mimics the provider it
+`OWLETLY_INTEGRATIONS_MODE=simulator` (the default in dev, CI-style test runs and staging) resolves every payment provider name to the `payment` simulator. It mimics the provider it
 stands in for (a `bkash` instance has bKash's capabilities: no authorise / capture, unsigned callbacks, execute-after-approval; a `stripe` instance has Stripe's:
 recurring, Connect accounts, settlements). No outbound call is possible.
 
-* **The hosted page is the checkout app's TEST page**, `<SOLA_PUBLIC_BASE_URL>/pay/sim/<token>` (dev: `http://localhost:5175/pay/sim/…`), clearly labelled TEST, with **Approve**, **Decline** and
+* **The hosted page is the checkout app's TEST page**, `<OWLETLY_PUBLIC_BASE_URL>/pay/sim/<token>` (dev: `http://localhost:5175/pay/sim/…`), clearly labelled TEST, with **Approve**, **Decline** and
   **Cancel** buttons. The same page serves shopper payments, owletly subscription invoices and Stripe Connect onboarding. Outside simulator mode the page API answers 404.
-* The buttons make the simulator deliver **signed webhooks** (`X-Sola-Signature`, key derived from `SOLA_LINK_SECRET`) to `POST /hooks/payments/simulator` or
+* The buttons make the simulator deliver **signed webhooks** (`X-Owletly-Signature`, key derived from `OWLETLY_LINK_SECRET`) to `POST /hooks/payments/simulator` or
   `/hooks/billing/simulator` on the server itself, so the verify → persist → pull path is the one real providers use.
 * The console and ops show a **TEST** badge wherever a provider's mode is not `live`.
 * Tokens are self-describing: a simulator session survives a core restart (state such as refunds of an old attempt does not).
@@ -194,7 +194,7 @@ version, because event payloads are rendered in the endpoint's version) and `mod
 | Connect (Flow B) | `https://<core>/hooks/payments/stripe` | events on **connected accounts**: `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed`, `.expired`; `payment_intent.succeeded`, `.payment_failed`, `.amount_capturable_updated`, `.canceled`; `charge.refunded`; `charge.dispute.created`, `.closed`; `account.updated`; `payout.paid` | payments `stripe.connect_webhook_secret` |
 | Billing (Flow A) | `https://<core>/hooks/billing/stripe` | events on the **account**: `checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`, `invoice.paid`, `invoice.payment_failed`, **`invoice.payment_action_required`** (since 2026-12-03: renewals waiting for 3-D Secure, section 10) | billing `stripe.webhook_secret` |
 
-Also set the operator-only URLs the module builds links from: payments `return_base_url` (sola-core's public URL) and `connect_return_url` (where merchants land after onboarding; default the console's
+Also set the operator-only URLs the module builds links from: payments `return_base_url` (owletly-core's public URL) and `connect_return_url` (where merchants land after onboarding; default the console's
 `/payments/providers`); billing `public_api_base_url` and `console_billing_url`. `platform_fee_bps` (payments, operator-only) **stays 0**: since 2026-12-03 it is capped at 0 by the settings schema (any other value is
 refused, also from the ops console) and no application fee is ever computed or sent — owletly takes no cut of buyer payments (D-587). In the Stripe dashboard, set the **platform profile** to a SaaS platform where
 **Stripe handles pricing** for connected accounts (no per-account or per-payout platform fees) and confirm it in test mode during the sandbox run (section 9).
@@ -227,7 +227,7 @@ provider and cash on delivery or manual methods apply.
 
 | Gate | What it is | Default |
 |---|---|---|
-| 1. Integrations mode | `SOLA_INTEGRATIONS_MODE=live` makes the hub build the live adapters at all (production only, ADR-0012, D-026) | `simulator` |
+| 1. Integrations mode | `OWLETLY_INTEGRATIONS_MODE=live` makes the hub build the live adapters at all (production only, ADR-0012, D-026) | `simulator` |
 | 2. Credential mode | payments `credentials.bkash.mode` and `stripe.mode`; billing `mode`. Stripe's mode is also read from the key prefix (`sk_test_` / `sk_live_`) | `test` |
 | 3. Live flag | `payments.live_mode`, `billing.live_mode` (ops → Flags; global or per tenant) | **off** |
 | 4. Adapter gate | the adapter refuses live keys unless the module passes `live_enabled=true`, which it does only when gates 2 and 3 hold | refused |
@@ -245,7 +245,7 @@ settlement bank accounts, and (d) the live webhook endpoints exist with live sec
 | `POST /hooks/billing/stripe` | Stripe Billing events of the platform account | same | billing `stripe.webhook_secret` | 404 in simulator mode |
 | `POST` or `GET /hooks/payments/bkash`, `/hooks/billing/bkash?t=<return token>`, `/hooks/billing/nagad?t=<return token>` (Nagad, 2026-12-02) | bKash / Nagad callbacks and notifications | **none** (bKash does not sign): the body is a hint, the payment is pulled and matched | — | routed by `paymentID` through a `SECURITY DEFINER` function |
 | `POST /hooks/payments/sslcommerz` (IPN, a form POST; Bangladesh card contingency, 2026-12-03) and the shopper's browser return `POST /public/v1/payments/return/{token}` (SSLCommerz posts a form to it) | SSLCommerz, on the **merchant's own** store | `verify_sign` (MD5 keyed by the store password) is only a **filter**: missing, wrong, or another store's `store_id` → 401; a valid one is still a **hint**. owletly routes by `tran_id`, then pulls the transaction query and the Order Validation API with the merchant's own credentials, and applies the payment only when `tran_id`, BDT and amount match exactly (D-588, D-589, D-601) | the merchant's own `store_passwd` (tenant setting, masked); owletly has no secret of its own for this endpoint | the merchant sets the IPN listener in its SSLCommerz panel (section 3.2 step 5); the browser return body is never read |
-| `POST /hooks/payments/simulator`, `/hooks/billing/simulator` | the simulator | `X-Sola-Signature` HMAC | key derived from `SOLA_LINK_SECRET` | 404 outside simulator mode |
+| `POST /hooks/payments/simulator`, `/hooks/billing/simulator` | the simulator | `X-Owletly-Signature` HMAC | key derived from `OWLETLY_LINK_SECRET` | 404 outside simulator mode |
 
 Every delivery is persisted under the provider's event id (`payments.webhook_events`, `billing.webhook_events`: a digest, never the body) and acknowledged 200 once persisted; duplicates are
 acknowledged and dropped; a provider outage while pulling leaves the event `failed` with a retry job and still answers 200. A redelivery of an event whose processing failed is processed again.
@@ -255,7 +255,7 @@ Forged, tampered, expired and unsigned Stripe bodies answer 401 and change nothi
 every value is tried), (3) watch `payments_webhooks_total{result="rejected"}` (or `billing_webhooks_total{outcome="rejected"}`) stay at zero for a day, (4) remove `whsec_old`.
 **Rotate the Stripe API key**: create a restricted or new secret key, write it to `stripe.secret_key` (global layer; masked afterwards), run a test payment, expire the old key in Stripe; no state depends on the key.
 **Rotate bKash credentials**: the merchant (or ops for owletly's billing account) writes the new values; new calls use them at once.
-**`SOLA_LINK_SECRET`** signs every public link (checkout links, payment return links, billing pay and return links, simulator sessions): changing it **invalidates all outstanding links** (a shopper on a provider
+**`OWLETLY_LINK_SECRET`** signs every public link (checkout links, payment return links, billing pay and return links, simulator sessions): changing it **invalidates all outstanding links** (a shopper on a provider
 page returns to a dead link; the reconcile job still pulls the attempt, so no money is lost, but the order page will not redirect). There is no overlap window: rotate it as a planned change, off-peak.
 Secrets never appear in logs, audit rows or any `/ops/v1` response (presence only, masked).
 
@@ -312,7 +312,7 @@ operator-editable setting with its source (`GET /v1/shield/compliance` shows the
   * `refund_window_closed`: bKash refunds a payment only within **60 days** (`advance_refund_window_days`). Refund from the merchant's bKash account by other means (e.g. send money to the payer's
     wallet from the merchant account, per the merchant's bKash agreement) and record it in books (`POST /v1/books/payments`, outbound, reason "advance refund").
   * `refund_failed`: typically the merchant's bKash **collection balance is too low** (bKash pays refunds from it, error 2023); top up and retry.
-  * `refund_outside_sola`: Nagad has no refund API; refund from the Nagad merchant panel and record it.
+  * `refund_outside_owletly`: Nagad has no refund API; refund from the Nagad merchant panel and record it.
   * A **refused** delivery's advance is never refunded automatically: whether the merchant may keep it is open with counsel (Q8d); books keeps it as a liability (`advance_on_refusal = refund`) until
     the merchant decides.
 * **Disclosures.** For a Bangladeshi workspace the advance page shows a Bangla-first block before the pay buttons (seller and identity number, what the advance covers, delivery time, refund policy and
@@ -431,7 +431,7 @@ Procedures for changing a rate, adding a country, filing-support exports and the
   Australian establishment (outside AU). A plan purchase is refused with 422 `tax_profile_required` (and the missing fields) when the tax invoice must show the buyer (BD above Tk 25,000;
   AU at A$1,000 or more; an export to a business needs its tax id). A **consumer outside Australia** is refused with 422 `tax_review_required`; after checking (with the adviser if in doubt)
   run **`billing.review_tax_profile {note}`** for the tenant (audited; `clear: true` removes it).
-* **Stripe rail**: billing creates one Stripe **tax rate** per (regime, code, rate, inclusive) on the team's account (`POST /v1/tax_rates`, metadata `sola_tax_key`), stores the id in
+* **Stripe rail**: billing creates one Stripe **tax rate** per (regime, code, rate, inclusive) on the team's account (`POST /v1/tax_rates`, metadata `owletly_tax_key`), stores the id in
   `billing.provider_tax_rates` and attaches it to the subscription Checkout Session line; Stripe then charges it on every renewal and billing **mirrors the tax from the verified
   `invoice.paid` / `invoice.payment_failed` events** (`tax_status: provider`; a difference from the expected tax is a warning on the invoice). **Existing Stripe subscriptions keep the
   tax rate they were created with**: after a rate change or a price-basis change, have the merchant re-subscribe (plan change) or update the subscription's tax rate in the Stripe dashboard.
@@ -569,8 +569,8 @@ logged "refusing a provider invoice action link"). In simulator mode, `Renew(…
 | Symptom | Likely cause | Check |
 |---|---|---|
 | Webhooks rejected (`result="rejected"`) | wrong `stripe.connect_webhook_secret`, API-version mismatch, or a proxy changing the body | the secret in ops (masked, last four), the endpoint's version in Stripe, `payments.webhook_events` |
-| Attempts pile up `requires_action` | shoppers abandon, or returns are not arriving (wrong `return_base_url`) | `return_base_url` is sola-core's public URL; the expire job closes them after `attempt_ttl_minutes` |
-| An SSLCommerz payment is "paid" at SSLCommerz but owletly shows `requires_action` | the IPN and the return were lost or `verify_sign` failed (401), or the validation did not match | the reconcile job pulls within 5 minutes (`payments.reconcile_pending`); check `payments_webhooks_total{provider="sslcommerz"}`, that the IPN listener is set in the merchant's panel and that `return_base_url` is sola-core's public URL; a changed `store_id` while attempts were open makes the pull ask the new store (the old store's panel has the payment) |
+| Attempts pile up `requires_action` | shoppers abandon, or returns are not arriving (wrong `return_base_url`) | `return_base_url` is owletly-core's public URL; the expire job closes them after `attempt_ttl_minutes` |
+| An SSLCommerz payment is "paid" at SSLCommerz but owletly shows `requires_action` | the IPN and the return were lost or `verify_sign` failed (401), or the validation did not match | the reconcile job pulls within 5 minutes (`payments.reconcile_pending`); check `payments_webhooks_total{provider="sslcommerz"}`, that the IPN listener is set in the merchant's panel and that `return_base_url` is owletly-core's public URL; a changed `store_id` while attempts were open makes the pull ask the new store (the old store's panel has the payment) |
 | An SSLCommerz refund stays pending | SSLCommerz completes refunds asynchronously (5–7 working days to the customer) and has no refund webhook | the reconcile job asks every 5 minutes; `cancelled` at SSLCommerz = failed, refund again; a manual refund (audit `payments.refund.manual_required`) is confirmed in owletly with SSLCommerz's reference (section 3.2 step 8) |
 | `payments_amount_mismatch_total` increases | a provider record differs from the attempt (currency or amount): the payment is **not applied** | the attempt detail; contact the provider; never mark it paid by hand |
 | Invoice paid at the provider but `open` in billing | lost webhook, or the amount differed (a `payment_failed` record with `amount_mismatch`), or the invoice was voided meanwhile (money recorded on the voided invoice with a `payment_unapplied` notice) | invoice detail, `billing.sync_from_stripe`, then `billing.mark_invoice_paid` with the reference |

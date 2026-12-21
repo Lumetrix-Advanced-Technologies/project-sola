@@ -9,12 +9,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
-// Revenue reporting (Sola's own subscription revenue, founders' requests of 2026-12-02; kb/legal C-REV-1/2, R1) on
+// Revenue reporting (Owletly's own subscription revenue, founders' requests of 2026-12-02; kb/legal C-REV-1/2, R1) on
 // two levels that always reconcile:
 //
 //   - per SETTLEMENT ACCOUNT, the provider account the money landed in: bKash · patiHash, Nagad · patiHash,

@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { CalendarClock, MessageSquareText, NotebookPen, PhoneCall, Users, type LucideIcon } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { crm, crmKeys, type Activity, type ActivityType, type Contact } from '@sola/sdk/modules/crm'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, cn, useToast } from '@sola/ui'
+import { crm, crmKeys, type Activity, type ActivityType, type Contact } from '@owletly/sdk/modules/crm'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, cn, useToast } from '@owletly/ui'
 import { ContactPicker } from '../shared/ContactPicker'
 import { addDays, dhakaLocalToIso, dhakaToday, isoToDhakaLocal } from '../shared/format'
 import { useTeam, usePermissions } from '../shared/permissions'
@@ -60,14 +60,14 @@ function ActivityBody({ onClose, contact, dealId, activity, defaultType = 'task'
   const [picked, setPicked] = useState<Contact | null>(null)
   const fixedContact = contact ?? null
   const contactId = fixedContact?.id ?? picked?.id ?? activity?.contact_id ?? undefined
-  const linkedContact = useSolaQuery(crmKeys.contact(activity?.contact_id ?? ''), (c, { signal }) => crm.getContact(c, activity!.contact_id!, { signal }), {
+  const linkedContact = useOwletlyQuery(crmKeys.contact(activity?.contact_id ?? ''), (c, { signal }) => crm.getContact(c, activity!.contact_id!, { signal }), {
     enabled: Boolean(activity?.contact_id && !fixedContact),
   })
 
   const isTask = type === 'task' || type === 'meeting'
   const dueIso = due ? dhakaLocalToIso(due) : null
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c) => {
       if (activity)
         return crm.updateActivity(c, activity.id, {

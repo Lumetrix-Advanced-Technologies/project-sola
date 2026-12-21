@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Archive, ChevronLeft, OctagonX, Pause, Pencil, Play } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type TenantDetail, type TenantModule, type TenantStatus, type UpdateTenantInput } from '@sola/sdk/modules/ops'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type TenantDetail, type TenantModule, type TenantStatus, type UpdateTenantInput } from '@owletly/sdk/modules/ops'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -30,7 +30,7 @@ import {
   buttonClass,
   useToast,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { AuditTrail } from '../components/AuditTrail'
 import { BarList } from '../components/BarList'
 import { EnablementSwitch } from '../components/EnablementSwitch'
@@ -49,7 +49,7 @@ export function TenantDetailPage() {
   const { tid = '' } = useParams()
   const { reason } = useAccessReason()
   // Audited read (ops.tenant_data.viewed); the operator's stated reason goes with it.
-  const q = useSolaQuery([...opsKeys.tenant(tid), reason], (c, { signal }) => ops.getTenant(c, tid, { signal, reason: reason || undefined }), { refetchInterval: 30_000 })
+  const q = useOwletlyQuery([...opsKeys.tenant(tid), reason], (c, { signal }) => ops.getTenant(c, tid, { signal, reason: reason || undefined }), { refetchInterval: 30_000 })
 
   if (q.isError && q.error instanceof ProblemError && (q.error.status === 404 || q.error.status === 400)) {
     return (
@@ -108,7 +108,7 @@ function TenantBody({ t }: { t: TenantDetail }) {
   const [editOpen, setEditOpen] = useState(false)
   const u = t.usage
 
-  const update = useSolaMutation((c, input: UpdateTenantInput) => ops.updateTenant(c, t.id, input), {
+  const update = useOwletlyMutation((c, input: UpdateTenantInput) => ops.updateTenant(c, t.id, input), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['ops', 'tenants'] })
       void qc.invalidateQueries({ queryKey: opsKeys.overview() })

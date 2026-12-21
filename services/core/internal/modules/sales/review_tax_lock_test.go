@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Adversarial review 2026-12-02 (tax per market, country lock): a catalog product or the sales default rate carrying

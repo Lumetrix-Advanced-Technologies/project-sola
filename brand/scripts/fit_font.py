@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Which OFL typeface is the owletly wordmark? Fit candidates against the founders' sample.
 
-    "$HOME/.cache/sola-brand-venv/bin/python" brand/scripts/fit_font.py
+    "$HOME/.cache/owletly-brand-venv/bin/python" brand/scripts/fit_font.py
 
 Renders "wletly" in each candidate (google/fonts, SIL OFL) at weights 600-900, scaled to the sample's
 73 px x-height and aligned to its "w" and baseline in brand/source/owletly-wordmark.png, searches the
@@ -30,7 +30,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-FONTS = Path.home() / ".cache" / "sola-brand" / "fonts"
+FONTS = Path.home() / ".cache" / "owletly-brand" / "fonts"
 GF = "https://raw.githubusercontent.com/google/fonts/main/ofl/"
 CANDIDATES = {
     "Poppins-SemiBold.ttf": "poppins", "Poppins-Bold.ttf": "poppins", "Poppins-ExtraBold.ttf": "poppins",

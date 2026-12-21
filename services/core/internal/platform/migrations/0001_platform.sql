@@ -1,6 +1,6 @@
 -- Platform schema (contract §5). Owned by Platform. Forward-only.
 -- Runs as the database owner (superuser in dev). The migration runner grants
--- the runtime role sola_app afterwards (see internal/platform/migrate).
+-- the runtime role owletly_app afterwards (see internal/platform/migrate).
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS citext;
@@ -196,7 +196,7 @@ CREATE INDEX jobs_tenant_idx ON platform.jobs (tenant_id, created_at DESC) WHERE
 CREATE INDEX jobs_finished_idx ON platform.jobs (finished_at) WHERE status IN ('done', 'dead');
 
 -- ---------------------------------------------------------------------------
--- Audit log: append-only (sola_app gets INSERT/SELECT only; triggers block
+-- Audit log: append-only (owletly_app gets INSERT/SELECT only; triggers block
 -- UPDATE/DELETE/TRUNCATE for everyone).
 -- ---------------------------------------------------------------------------
 CREATE TABLE platform.audit_log (

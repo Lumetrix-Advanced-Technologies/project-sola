@@ -157,7 +157,7 @@ func TestHTTPClientSTTAndVoiceTurns(t *testing.T) {
 	}
 	vs, err := c.VoiceScript(context.Background(), VoiceScriptRequest{Language: "bn"})
 	if err != nil || len(vs.Turns) != 2 || vs.Turns[0] != "Hello" || vs.TurnDetails[1].ID != "confirm" {
-		t.Fatalf("voice turns must decode sola-brain objects: %+v %v", vs, err)
+		t.Fatalf("voice turns must decode owletly-brain objects: %+v %v", vs, err)
 	}
 	u, err := c.Understand(context.Background(), UnderstandRequest{Text: "x"})
 	if err != nil || u.Provider != ProviderBrain || u.Sentiment.Label != "negative" || u.Sentiment.Score != -0.7 {

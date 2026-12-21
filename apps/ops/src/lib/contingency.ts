@@ -1,5 +1,5 @@
-import type { ContingencyPanel, ContingencySwitch } from '@sola/sdk/modules/ops'
-import type { Tone } from '@sola/ui'
+import type { ContingencyPanel, ContingencySwitch } from '@owletly/sdk/modules/ops'
+import type { Tone } from '@owletly/ui'
 
 /**
  * The Bangladesh contingency (founders 2026-12-03, D-585 / D-586) as pure helpers for the ops panel: what every switch

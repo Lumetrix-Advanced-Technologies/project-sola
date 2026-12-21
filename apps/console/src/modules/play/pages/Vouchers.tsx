@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { Ban, Search } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { play, type Voucher, type VoucherStatus } from '@sola/sdk/modules/play'
-import { useSolaClient } from '@sola/sdk/react'
-import { ConfirmDialog, CopyButton, DataTable, DateTime, EmptyState, Field, IconButton, Input, Money, Select, TabList, Tabs, Tooltip, type Column, useToast } from '@sola/ui'
+import { play, type Voucher, type VoucherStatus } from '@owletly/sdk/modules/play'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { ConfirmDialog, CopyButton, DataTable, DateTime, EmptyState, Field, IconButton, Input, Money, Select, TabList, Tabs, Tooltip, type Column, useToast } from '@owletly/ui'
 import { PlayPage } from '../components/PlayPage'
 import { Bn, VoucherBadge } from '../components/bits'
 import { prizeValue, shortId } from '../lib/format'
@@ -16,7 +16,7 @@ import { useCampaignNames, useVouchers } from '../lib/queries'
 type Filter = 'all' | VoucherStatus
 
 export function Component() {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const { toast } = useToast()
   const perms = usePermissions()

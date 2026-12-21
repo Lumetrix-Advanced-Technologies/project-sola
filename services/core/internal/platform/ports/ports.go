@@ -15,7 +15,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Registry maps a port type to its implementation. Safe for concurrent use.

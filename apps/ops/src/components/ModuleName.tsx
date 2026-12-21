@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
-import { OwlDot, cn, markColor, productOf } from '@sola/ui'
+import { OwlDot, cn, markColor, productOf } from '@owletly/ui'
 
 /**
  * Module identity in dense UI (brand §3, §10): the owning product's owl face (owlERP's green owl, owlKEEPER's teal
@@ -34,7 +34,7 @@ export function moduleLabel(id: string): string {
 
 /**
  * The module's product colour for accents inside its screens (theme aware: the master on light, the on-dark variant on
- * ink). @sola/ui declares `--color-product: var(--product, …)` on :root, where it is computed once, so setting
+ * ink). @owletly/ui declares `--color-product: var(--product, …)` on :root, where it is computed once, so setting
  * `--product` alone never reaches bg-product / text-product. Re-declare the derived tokens on the element too.
  */
 export function productStyle(id: string): CSSProperties {

@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { Ban, Check, Link2, UserRound, X } from 'lucide-react'
-import { useSolaMutation } from '@sola/sdk/react'
-import type { Contact } from '@sola/sdk/modules/crm'
-import type { Product } from '@sola/sdk/modules/stock'
-import { tryOn, type CreateShareLinkInput, type LinkChannel, type ShareLink, type TryMeta } from '@sola/sdk/modules/try'
-import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Dialog, Field, Input, Select, Skeleton, Textarea, cn, formatDateTime, useToast } from '@sola/ui'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import type { Contact } from '@owletly/sdk/modules/crm'
+import type { Product } from '@owletly/sdk/modules/stock'
+import { tryOn, type CreateShareLinkInput, type LinkChannel, type ShareLink, type TryMeta } from '@owletly/sdk/modules/try'
+import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Dialog, Field, Input, Select, Skeleton, Textarea, cn, formatDateTime, useToast } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../../pulse/lib/problem'
 import { LINK_CHANNELS, LINK_STATE, hoursLabel, linkChannelLabel } from '../lib/labels'
 import { useContactName, useContactSearch, useInvalidateTry } from '../lib/queries'
@@ -51,7 +51,7 @@ export function IssueLinkDialog({
   const invalidate = useInvalidateTry()
   const contacts = useContactSearch(contact ? '' : contactQ)
 
-  const create = useSolaMutation((c, input: CreateShareLinkInput) => tryOn.createShareLink(c, input), {
+  const create = useOwletlyMutation((c, input: CreateShareLinkInput) => tryOn.createShareLink(c, input), {
     onSuccess: (l) => {
       setIssued(l)
       setReused(Boolean(contact) && Date.now() - Date.parse(l.created_at) > 60_000)
@@ -219,7 +219,7 @@ export function RevokeLinkDialog({ link, onClose }: { link: ShareLink | null; on
   const [reason, setReason] = useState('')
   const invalidate = useInvalidateTry()
   const { toast } = useToast()
-  const revoke = useSolaMutation((c, id: string) => tryOn.revokeShareLink(c, id, reason.trim() || undefined), {
+  const revoke = useOwletlyMutation((c, id: string) => tryOn.revokeShareLink(c, id, reason.trim() || undefined), {
     onSuccess: () => {
       void invalidate()
       toast({ tone: 'ok', title: 'Link stopped', description: 'Anyone opening it now sees that it no longer works.' })
@@ -261,7 +261,7 @@ export function LinksTable({
   onRevoke: (l: ShareLink) => void
 }) {
   return (
-    <div className="sola-scroll relative overflow-x-auto">
+    <div className="owletly-scroll relative overflow-x-auto">
       <table className="w-full min-w-[720px] border-collapse text-sm">
         <caption className="sr-only">Try-on share links</caption>
         <thead>

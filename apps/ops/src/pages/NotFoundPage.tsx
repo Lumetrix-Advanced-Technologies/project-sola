@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router'
-import { EmptyState, PageContainer, buttonClass } from '@sola/ui'
+import { EmptyState, PageContainer, buttonClass } from '@owletly/ui'
 
 export function NotFoundPage() {
   const { pathname } = useLocation()

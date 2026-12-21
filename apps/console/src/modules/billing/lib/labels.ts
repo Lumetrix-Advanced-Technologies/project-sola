@@ -1,6 +1,6 @@
 import { Ban, CalendarClock, CircleCheck, CircleDashed, CircleX, FileText, Hourglass, Lock, Sparkles, TriangleAlert, type LucideIcon } from 'lucide-react'
-import type { Tone } from '@sola/ui'
-import type { BillingInterval, BillingRail, BillingReturnResult, InvoiceKind, InvoiceStatus, LimitKey, SubscriptionStatus } from '@sola/sdk/modules/billing'
+import type { Tone } from '@owletly/ui'
+import type { BillingInterval, BillingRail, BillingReturnResult, InvoiceKind, InvoiceStatus, LimitKey, SubscriptionStatus } from '@owletly/sdk/modules/billing'
 
 export interface Look {
   tone: Tone
@@ -94,8 +94,8 @@ export function humanize(s: string): string {
 }
 
 /**
- * The legal issuer line. The issuer setting already reads "<entity> · SOLA team" (billing.md §1), so the line is
- * "Billed by patiHash · SOLA team" / "Billed by Lumetrix · SOLA team". Entity names appear nowhere else.
+ * The legal issuer line. The issuer setting already reads "<entity> · OWLETLY team" (billing.md §1), so the line is
+ * "Billed by patiHash · OWLETLY team" / "Billed by Lumetrix · OWLETLY team". Entity names appear nowhere else.
  */
 export function billedBy(issuer: string | undefined): string | undefined {
   const name = issuer?.trim()

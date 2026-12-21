@@ -21,8 +21,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/events"
 )
 
 // Tiers.
@@ -150,7 +150,7 @@ type Starter interface {
 	Start(ctx context.Context) error
 }
 
-// Seeder inserts idempotent demo data for a tenant (`sola seed`). Seeders run
+// Seeder inserts idempotent demo data for a tenant (`owletly seed`). Seeders run
 // after the identity seed, in topological order.
 type Seeder interface {
 	Seed(ctx context.Context, d *Deps, tenantID uuid.UUID) error

@@ -1,4 +1,4 @@
-import type { PaymentSettings, PaymentSettingsPatch } from '@sola/sdk/modules/payments'
+import type { PaymentSettings, PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
 
 export interface BkashDraft {
   app_key: string

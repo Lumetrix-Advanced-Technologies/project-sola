@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { RouterProvider, createMemoryRouter } from 'react-router'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createClient } from '@sola/sdk'
-import { SolaProvider } from '@sola/sdk/react'
-import type { AcademyCourse, AcademyLesson } from '@sola/sdk/modules/edu'
-import { ToastProvider } from '@sola/ui'
+import { createClient } from '@owletly/sdk'
+import { OwletlyProvider } from '@owletly/sdk/react'
+import type { AcademyCourse, AcademyLesson } from '@owletly/sdk/modules/edu'
+import { ToastProvider } from '@owletly/ui'
 import { AcademyPage } from './AcademyPage'
 import { LessonEditorPage } from './LessonEditorPage'
 
@@ -94,11 +94,11 @@ function renderAt(api: ReturnType<typeof fakeApi>, path: string) {
     { initialEntries: [path] },
   )
   render(
-    <SolaProvider client={api.client}>
+    <OwletlyProvider client={api.client}>
       <ToastProvider>
         <RouterProvider router={router} />
       </ToastProvider>
-    </SolaProvider>,
+    </OwletlyProvider>,
   )
   return router
 }

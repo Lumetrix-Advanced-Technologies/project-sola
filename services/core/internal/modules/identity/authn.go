@@ -8,9 +8,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/auth"
-	"github.com/patihash/sola/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // authenticator implements httpx.Authenticator for JWTs and API keys. It is

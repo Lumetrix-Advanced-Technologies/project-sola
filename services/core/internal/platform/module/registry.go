@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/events"
 )
 
 // Registry holds modules in topological DependsOn order (dependencies first).

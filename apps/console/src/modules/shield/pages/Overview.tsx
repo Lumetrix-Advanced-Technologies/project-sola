@@ -2,10 +2,10 @@ import { useMemo, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQueries } from '@tanstack/react-query'
 import { ArrowRight, FlaskConical, Hourglass, PackageCheck, PhoneMissed, ShieldAlert, TriangleAlert, type LucideIcon } from 'lucide-react'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
-import { sales, salesKeys } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys, type Stats } from '@sola/sdk/modules/shield'
-import { Card, CardBody, CardHeader, Money, Skeleton, StatTile, buttonClass, cn } from '@sola/ui'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { sales, salesKeys } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys, type Stats } from '@owletly/sdk/modules/shield'
+import { Card, CardBody, CardHeader, Money, Skeleton, StatTile, buttonClass, cn } from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { DecisionBands, RefusalTrend, type TrendPoint } from '../components/Charts'
 import { ProblemNotice } from '../lib/problem'
@@ -22,7 +22,7 @@ const PERIODS = [
 const WEEKS = 12
 
 function useStats(from: string, to: string) {
-  return useSolaQuery(shieldKeys.stats({ from, to }), (c, { signal }) => shield.stats(c, { from, to }, { signal }))
+  return useOwletlyQuery(shieldKeys.stats({ from, to }), (c, { signal }) => shield.stats(c, { from, to }, { signal }))
 }
 
 export function Component() {
@@ -36,7 +36,7 @@ export function Component() {
   const prev = useStats(prevWindow.from, prevWindow.to)
   const settings = useShieldSettings()
 
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const weeks = useMemo(() => weeklyWindows(WEEKS), [])
   const trend = useQueries({
     queries: weeks.map((w) => ({
@@ -335,7 +335,7 @@ function FunnelCard({
 
 /** Work waiting on the merchant right now (not windowed): review, unpaid advances, parcels, ready orders. */
 function NeedsYou() {
-  const queue = useSolaQuery(
+  const queue = useOwletlyQuery(
     shieldKeys.verifications(['manual_review', 'awaiting_payment', 'advance_pending', 'retry_wait', 'exhausted', 'voice_pending', 'calling']),
     (c, { signal }) =>
       shield.listVerifications(
@@ -345,10 +345,10 @@ function NeedsYou() {
       ),
     { refetchInterval: 60_000 },
   )
-  const attention = useSolaQuery(shieldKeys.shipments({ needs_attention: true, limit: 50 }), (c, { signal }) =>
+  const attention = useOwletlyQuery(shieldKeys.shipments({ needs_attention: true, limit: 50 }), (c, { signal }) =>
     shield.listShipments(c, { needs_attention: true, limit: 50 }, { signal }),
   )
-  const ready = useSolaQuery(salesKeys.orders({ status: 'ready_for_dispatch', limit: 200 }), (c, { signal }) =>
+  const ready = useOwletlyQuery(salesKeys.orders({ status: 'ready_for_dispatch', limit: 200 }), (c, { signal }) =>
     sales.listOrders(c, { status: 'ready_for_dispatch', limit: 200 }, { signal }),
   )
   const by = (states: string[]) => queue.data?.data.filter((v) => states.includes(v.state)).length ?? 0

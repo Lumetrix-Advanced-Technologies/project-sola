@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { keepPreviousData } from '@tanstack/react-query'
 import { ChevronDown, RotateCcw, Sparkles } from 'lucide-react'
-import { useSolaQuery } from '@sola/sdk/react'
-import { shield, type Evidence, type SimulateInput, type Simulation } from '@sola/sdk/modules/shield'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { shield, type Evidence, type SimulateInput, type Simulation } from '@owletly/sdk/modules/shield'
 import {
   Button,
   Card,
@@ -19,7 +19,7 @@ import {
   formatMoney,
   parseMoneyInput,
   toBengaliDigits,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { EvidenceTable, ScoreLedger, ScoreRuler } from '../components/ScoreExplain'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -161,7 +161,7 @@ export function Component() {
   const tenant = useThresholds(settings.data)
   const { input, local } = useMemo(() => toInput(form), [form])
   const debounced = useDebounced(input, 350)
-  const sim = useSolaQuery(['shield', 'simulate', debounced] as const, (c, { signal }) => shield.simulate(c, debounced!, { signal }), {
+  const sim = useOwletlyQuery(['shield', 'simulate', debounced] as const, (c, { signal }) => shield.simulate(c, debounced!, { signal }), {
     enabled: Boolean(debounced),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
@@ -192,7 +192,7 @@ export function Component() {
         <div
           role="group"
           aria-labelledby="presets-label"
-          className="sola-scroll -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3"
+          className="owletly-scroll -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3"
         >
           {PRESETS.map((p) => (
             <button

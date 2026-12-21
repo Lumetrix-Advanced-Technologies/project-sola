@@ -13,7 +13,7 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // DefaultCurrency is the Bangladesh Taka.

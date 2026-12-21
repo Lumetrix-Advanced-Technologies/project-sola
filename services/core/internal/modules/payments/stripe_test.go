@@ -15,14 +15,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/modules/payments"
-	"github.com/patihash/sola/core/internal/platform/app"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/modules/payments"
+	"github.com/patihash/owletly/core/internal/platform/app"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // A fake Stripe API (shapes of the real one: form-encoded requests, JSON objects) — no real Stripe is ever
@@ -187,7 +187,7 @@ func expressController() map[string]any {
 }
 
 // noApplicationFee fails the test when any request to the fake carried a platform fee or moved money to another
-// account (D-587: Sola takes no cut and routes no money).
+// account (D-587: Owletly takes no cut and routes no money).
 func (f *fakeStripe) noApplicationFee(t *testing.T) {
 	t.Helper()
 	f.mu.Lock()
@@ -277,7 +277,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	if res.Account.ExternalAccountID != "acct_test1" || res.Account.Status != "pending" || !strings.HasPrefix(res.OnboardingURL, "https://connect.stripe.test/") || !res.Test {
 		t.Fatalf("connect %+v", res)
 	}
-	if r := res.Relationship; r.AccountHolder != "merchant" || r.Seller != "merchant" || r.SolaTakesCut || r.Dashboard != "stripe_full" ||
+	if r := res.Relationship; r.AccountHolder != "merchant" || r.Seller != "merchant" || r.OwletlyTakesCut || r.Dashboard != "stripe_full" ||
 		r.DashboardURL != payments.StripeDashboardURL || !strings.Contains(r.Notice, "your own full Stripe account") || !strings.Contains(r.Notice, "you are the seller") ||
 		res.Replaced != "" {
 		t.Fatalf("relationship %+v", res)
@@ -286,7 +286,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	if c.Account != "" || c.Form.Has("type") || c.Form.Get("controller[losses][payments]") != "stripe" || c.Form.Get("controller[fees][payer]") != "account" ||
 		c.Form.Get("controller[requirement_collection]") != "stripe" || c.Form.Get("controller[stripe_dashboard][type]") != "full" ||
 		c.Form.Get("capabilities[card_payments][requested]") != "true" ||
-		c.Form.Get("country") != "AU" || c.IdemKey != "sola:"+au.String()+":account:"+au.String()+":1" ||
+		c.Form.Get("country") != "AU" || c.IdemKey != "owletly:"+au.String()+":account:"+au.String()+":1" ||
 		c.Auth != "Bearer sk_test_platform_0123456789abcdef" {
 		t.Fatalf("create account call %+v", c)
 	}
@@ -342,13 +342,13 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	}
 	cs := fake.find("POST", "/v1/checkout/sessions")[0]
 	exp, _ := strconv.ParseInt(cs.Form.Get("expires_at"), 10, 64)
-	if cs.Account != "acct_test1" || cs.IdemKey != fmt.Sprintf("sola:%s:order_prepayment:%s:1", au, req.RefID) ||
+	if cs.Account != "acct_test1" || cs.IdemKey != fmt.Sprintf("owletly:%s:order_prepayment:%s:1", au, req.RefID) ||
 		cs.Form.Has("payment_intent_data[application_fee_amount]") || cs.Form.Get("mode") != "payment" ||
 		!strings.Contains(cs.Form.Get("success_url"), "/public/v1/payments/return/") || !strings.HasSuffix(cs.Form.Get("cancel_url"), "?cancelled=1") ||
 		cs.Form.Get("client_reference_id") != a.ID.String() || exp < now.Add(30*time.Minute).Unix() || cs.Form.Get("customer_email") != "r@shop.test" {
 		t.Fatalf("checkout session call %+v", cs)
 	}
-	for k := range cs.Form { // SAQ A: Sola never sends card data
+	for k := range cs.Form { // SAQ A: Owletly never sends card data
 		if strings.Contains(k, "card") || strings.Contains(k, "number") || strings.Contains(k, "cvc") {
 			t.Fatalf("card field %q sent to Stripe", k)
 		}
@@ -389,7 +389,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	testkit.Status(t, rec, 201)
 	rc := fake.find("POST", "/v1/refunds")[0]
 	if rc.Account != "acct_test1" || rc.Form.Get("payment_intent") != "pi_test_1" || rc.Form.Get("amount") != "1000" ||
-		rc.IdemKey != fmt.Sprintf("sola:%s:order_prepayment:%s:1:refund-1", au, req.RefID) {
+		rc.IdemKey != fmt.Sprintf("owletly:%s:order_prepayment:%s:1:refund-1", au, req.RefID) {
 		t.Fatalf("refund call %+v", rc)
 	}
 
@@ -417,7 +417,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	}
 
 	// an event naming another workspace's attempt through metadata is never trusted: routing is by account only
-	cs2 := map[string]any{"id": "cs_test_1", "object": "checkout.session", "metadata": map[string]string{"sola_tenant": uuid.NewString()}}
+	cs2 := map[string]any{"id": "cs_test_1", "object": "checkout.session", "metadata": map[string]string{"owletly_tenant": uuid.NewString()}}
 	body = stripeEvent(t, "evt_spoof", "checkout.session.completed", "acct_unknown", cs2, now)
 	rec = h.postStripe(t, body, payment.SignTimestamped(whsec, now, body))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "ignored") {

@@ -9,7 +9,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Campaign is an ad campaign.

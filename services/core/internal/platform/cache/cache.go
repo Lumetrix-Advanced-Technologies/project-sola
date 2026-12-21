@@ -1,5 +1,5 @@
 // Package cache provides a small key/value cache abstraction backed by Redis
-// (SOLA_REDIS_URL) or process memory (fallback, tests), plus a token-bucket
+// (OWLETLY_REDIS_URL) or process memory (fallback, tests), plus a token-bucket
 // rate limiter.
 //
 // Keys are global: prefix them with your module id and tenant

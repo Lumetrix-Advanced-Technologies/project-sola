@@ -9,9 +9,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/modules/ops"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/modules/ops"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 func TestAuthzNonAdminForbidden(t *testing.T) {
@@ -339,7 +339,7 @@ func TestKillSwitchLinksExistingIncidentAndTwoPersonRule(t *testing.T) {
 	h.do(t, "DELETE", "/ops/v1/modules/probe/kill-switch", h.admin, nil, http.StatusOK)
 	// approval by a second operator works without an incident
 	h.do(t, "POST", "/ops/v1/modules/probedep/kill-switch", h.admin,
-		map[string]any{"reason": "approved stop", "approved_by": "rafiq@sola.local"}, http.StatusCreated)
+		map[string]any{"reason": "approved stop", "approved_by": "rafiq@owletly.local"}, http.StatusCreated)
 }
 
 func TestMaintenanceMode(t *testing.T) {

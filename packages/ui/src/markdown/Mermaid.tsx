@@ -69,7 +69,7 @@ export default function Mermaid({ code }: { code: string }) {
   }
   return (
     <figure
-      className="sola-scroll my-5 flex justify-center overflow-x-auto rounded-lg border border-line bg-surface p-4 [&_svg]:h-auto [&_svg]:max-w-full"
+      className="owletly-scroll my-5 flex justify-center overflow-x-auto rounded-lg border border-line bg-surface p-4 [&_svg]:h-auto [&_svg]:max-w-full"
       // Output of mermaid.render with securityLevel "strict" (DOMPurify-sanitised SVG).
       dangerouslySetInnerHTML={{ __html: state.svg }}
     />

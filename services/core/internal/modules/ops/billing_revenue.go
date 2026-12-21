@@ -1,6 +1,6 @@
 package ops
 
-// Sola's own subscription revenue and the tax on it, for platform administrators (founders' request of
+// Owletly's own subscription revenue and the tax on it, for platform administrators (founders' request of
 // 2026-12-02): GET /ops/v1/billing/revenue (JSON or ?format=csv; filters holder, account, currency,
 // reporting_currency) — revenue per settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) and
 // per holder entity (patiHash, Lumetrix), currency, plan and month, with a total in a reporting currency
@@ -18,14 +18,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
-// PermBillingRead lets an operator read Sola's own revenue and tax reports (read-only operators hold it too).
+// PermBillingRead lets an operator read Owletly's own revenue and tax reports (read-only operators hold it too).
 const PermBillingRead = "ops.billing.read"
 
 // reportPeriod parses from / to (YYYY-MM-DD dates in UTC, or RFC 3339 instants; to is exclusive). Defaults: the

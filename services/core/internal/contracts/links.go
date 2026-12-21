@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // Link purposes.
@@ -72,7 +72,7 @@ type LinkRef struct {
 
 // Links is provided by checkout.
 type Links interface {
-	// IssueOrderLink returns the public URL (SOLA_PUBLIC_BASE_URL/...) and its opaque token.
+	// IssueOrderLink returns the public URL (OWLETLY_PUBLIC_BASE_URL/...) and its opaque token.
 	IssueOrderLink(ctx context.Context, tenantID uuid.UUID, in LinkInput) (url string, token string, err error)
 
 	// Added by checkout (additive; fakes should embed Links).

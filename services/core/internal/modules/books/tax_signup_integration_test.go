@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/modules/books"
-	"github.com/patihash/sola/core/internal/modules/identity"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/modules/books"
+	"github.com/patihash/owletly/core/internal/modules/identity"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // An Australian workspace created through the public sign-up gets GST codes, never BD VAT, and cannot add or use

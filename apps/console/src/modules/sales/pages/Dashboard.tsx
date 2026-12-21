@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Plus } from 'lucide-react'
-import type { OrderStatus } from '@sola/sdk'
-import { sales, salesKeys, type StatsWindow } from '@sola/sdk/modules/sales'
-import { useSolaQuery } from '@sola/sdk/react'
+import type { OrderStatus } from '@owletly/sdk'
+import { sales, salesKeys, type StatsWindow } from '@owletly/sdk/modules/sales'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Card,
   CardBody,
@@ -21,9 +21,9 @@ import {
   cn,
   formatMoneyCompact,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
-import type { Order } from '@sola/sdk/modules/sales'
+import type { Order } from '@owletly/sdk/modules/sales'
 import { PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice } from '../../crm/shared/problem'
 import { Bn, ChannelName } from '../../crm/shared/ui'
@@ -60,7 +60,7 @@ export function Component() {
   const w: StatsWindow | undefined = stats.data?.[win]
   const cur = stats.data?.currency ?? 'BDT'
   const needParams = { status: NEEDS_ACTION.join(','), limit: 8 }
-  const needs = useSolaQuery(salesKeys.orders(needParams), (c, { signal }) => sales.listOrders(c, needParams, { signal }))
+  const needs = useOwletlyQuery(salesKeys.orders(needParams), (c, { signal }) => sales.listOrders(c, needParams, { signal }))
 
   const statusRows = ALL_STATUSES.map((s) => ({ s, n: w?.by_status.find((x) => x.status === s)?.count ?? 0 })).filter((r) => r.n > 0)
   const channelRows = [...(w?.by_channel ?? [])].sort((a, b) => b.gmv_minor - a.gmv_minor)

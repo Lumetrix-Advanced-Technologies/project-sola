@@ -64,7 +64,7 @@ Why this is safe, like shield's network tables (§4 of `shield.md`) but readable
 
 - Workspace requests run in `db.InTenantTx` / `InTenantReadTx`: the policies let them **read published content only**
   and **never write** it (an INSERT fails with a row-level-security violation; UPDATE / DELETE match zero rows),
-  even though the migration runner grants `sola_app` DML on the schema. Tested in
+  even though the migration runner grants `owletly_app` DML on the schema. Tested in
   `TestContentRLSAndDrafts`.
 - Content is written only inside `db.InPlatformTx` (`app.bypass_rls = on`), which edu uses in exactly two places: the
   `contracts.Academy` port (called by ops for platform administrators) and the starter installer (action, seed, worker
@@ -135,7 +135,7 @@ and the caller (ops) authorises.
 | `edu.lesson.completed` | lesson id | `{user_id, lesson_id, lesson_slug, course_id, course_slug, product, minutes, quiz_passed, completed_at}` | once per user and lesson, in the completing transaction (complete or a passed quiz) |
 | `edu.course.completed` | course id | `{user_id, course_id, course_slug, product, lessons, completed_at}` | once per user and course, when every published lesson is completed |
 
-Demo progress written by `sola seed` publishes no events.
+Demo progress written by `owletly seed` publishes no events.
 
 ## 8. The starter academy
 
@@ -157,7 +157,7 @@ Demo progress written by `sola seed` publishes no events.
 8. owlXR (xr): assets, sharing try-on links.
 9. Reading your profit dashboard (erp): net realized profit, ad attribution.
 
-Installation: `edu.reseed_starter_content` (or `POST /ops/v1/edu/starter`), `sola seed`, and every worker at start
+Installation: `edu.reseed_starter_content` (or `POST /ops/v1/edu/starter`), `owletly seed`, and every worker at start
 when `auto_install_starter` is on and the installed version is older than `StarterVersion`. Missing rows are created
 (published); existing starter rows change only with `overwrite` (text restored, status and order kept); rows created in
 ops (`source = authored`) are never touched. Tax and legal lessons describe what the product does and point to an

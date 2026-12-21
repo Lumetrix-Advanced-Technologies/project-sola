@@ -7,14 +7,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/modules/identity"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/seed"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/modules/identity"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/seed"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
-const pw = "sola-dev-password" // testkit config default SOLA_SEED_PASSWORD (DEV ONLY)
+const pw = "owletly-dev-password" // testkit config default OWLETLY_SEED_PASSWORD (DEV ONLY)
 
 type session struct {
 	AccessToken string `json:"access_token"`
@@ -156,7 +156,7 @@ func TestLoginMeAndAPIKeys(t *testing.T) {
 	if rec := env.Do(t, "GET", "/v1/identity/me", created.Secret, nil); rec.Code != 401 {
 		t.Fatalf("revoked key still works: %d", rec.Code)
 	}
-	if rec := env.Do(t, "GET", "/v1/identity/me", "sola_sk_notarealkey", nil); rec.Code != 401 {
+	if rec := env.Do(t, "GET", "/v1/identity/me", "owletly_sk_notarealkey", nil); rec.Code != 401 {
 		t.Fatalf("malformed key: %d", rec.Code)
 	}
 }

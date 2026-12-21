@@ -1,5 +1,5 @@
 /* Design system (Tailwind v4 + owletly tokens and motion). This app's own sources are picked up from the Vite root. */
-@import "@sola/ui/styles.css";
+@import "@owletly/ui/styles.css";
 
 /*
  * Console-only motion, on the shared tokens (kb/brand/motion.md): transform and opacity only, micro-interactions

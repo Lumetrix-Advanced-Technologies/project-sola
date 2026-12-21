@@ -3,8 +3,8 @@
 //
 //   - Flow B (module payments): a shopper pays the MERCHANT through the merchant's own account (bKash merchant
 //     account in Bangladesh; Stripe Connect connected account elsewhere). The merchant is the merchant of
-//     record; Sola never holds the money.
-//   - Flow A (module billing): a merchant pays SOLA its subscription through the team's platform accounts
+//     record; Owletly never holds the money.
+//   - Flow A (module billing): a merchant pays OWLETLY its subscription through the team's platform accounts
 //     (bKash pay link per cycle in Bangladesh; Stripe Billing elsewhere).
 //
 // Owned by module payments (billing is the second consumer). Consumers must not edit; request changes from the
@@ -13,13 +13,13 @@
 //
 // Adapters (registered in init(), resolved by integrations.Hub.Payment):
 //
-//   - simulator: the default in dev and test (SOLA_INTEGRATIONS_MODE=simulator; every name resolves to it). The
+//   - simulator: the default in dev and test (OWLETLY_INTEGRATIONS_MODE=simulator; every name resolves to it). The
 //     hosted page is the checkout app's clearly-labelled TEST page; outcomes are chosen there (Complete) and
 //     delivered as signed webhooks to POST /hooks/<owner>/simulator.
 //   - bkash: tokenized checkout, wrapping the wallet kind's client (no HTTP code is duplicated). Callbacks are
 //     unsigned: ParseWebhook returns a hint and the owner pulls (Capture = bKash execute, Retrieve = query; D-057).
 //   - stripe: raw HTTPS against Stripe's API (form encoding, Bearer secret key, Idempotency-Key, Stripe-Account
-//     for Connect direct charges, pinned Stripe-Version), hosted Checkout only (SAQ A: Sola never sees card data),
+//     for Connect direct charges, pinned Stripe-Version), hosted Checkout only (SAQ A: Owletly never sees card data),
 //     Stripe-Signature webhook verification before anything is parsed.
 //   - nagad: Nagad check-out wrapping the wallet kind's client; unsigned callbacks, pull-to-verify, manual refunds.
 //   - sslcommerz: the Bangladesh CARD CONTINGENCY (D-585 / D-586, dormant until the operator switch
@@ -31,7 +31,7 @@
 //
 //  1. Never accept a payment on a client redirect: an attempt is paid only after a verified webhook or a
 //     server-side pull (Retrieve / Capture) shows it, with amount and currency matching.
-//  2. Every mutating call carries an idempotency key "sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]"
+//  2. Every mutating call carries an idempotency key "owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]"
 //     (IdempotencyKey builds one); adapters reject calls without a well-formed key.
 //  3. Webhook bodies are verified BEFORE parsing; forged, expired or replayed bodies return 401 errors and change
 //     nothing. Event.ID is the provider's event id: persist it under a unique constraint (dedupe).
@@ -54,9 +54,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Live adapter names.
@@ -72,7 +72,7 @@ const (
 	ModeLive      = "live" // real money (gated)
 )
 
-// Purposes: the <purpose> segment of idempotency keys and the sola_purpose metadata.
+// Purposes: the <purpose> segment of idempotency keys and the owletly_purpose metadata.
 const (
 	PurposeOrderPrepayment = "order_prepayment" // Flow B: a shopper prepays an order
 	PurposeAdvanceFee      = "advance_fee"      // Flow B: advance delivery charge
@@ -83,7 +83,7 @@ const (
 )
 
 // Owners: the module that receives a session's simulator webhooks (POST /hooks/<owner>/simulator) and whose
-// id is stored in sola_owner metadata.
+// id is stored in owletly_owner metadata.
 const (
 	OwnerPayments = "payments"
 	OwnerBilling  = "billing"
@@ -142,10 +142,10 @@ const (
 // routing HINTS: owners resolve tenants from their own provider-id records and, for Stripe Connect, check
 // Event.Account against the tenant's connected account (a merchant can edit metadata on its own objects).
 const (
-	MetaTenant    = "sola_tenant"
-	MetaOwner     = "sola_owner"
-	MetaPurpose   = "sola_purpose"
-	MetaReference = "sola_ref"
+	MetaTenant    = "owletly_tenant"
+	MetaOwner     = "owletly_owner"
+	MetaPurpose   = "owletly_purpose"
+	MetaReference = "owletly_ref"
 )
 
 // Capabilities let callers degrade instead of branching on provider names.
@@ -157,7 +157,7 @@ type Capabilities struct {
 	ThreeDS         bool `json:"three_ds"`         // 3-D Secure handled on the hosted page
 	RefundPartial   bool `json:"refund_partial"`
 	// ManualRefunds: the provider has no refund API in this adapter — refunds are made by the merchant in the
-	// provider's own merchant panel and recorded in Sola (payments' manual refund record), never sent through Refund
+	// provider's own merchant panel and recorded in Owletly (payments' manual refund record), never sent through Refund
 	// (which answers ErrNotSupported). Nagad (2026-12-02). Zero value = refunds through the API.
 	ManualRefunds  bool `json:"manual_refunds"`
 	Settlements    bool `json:"settlements"`        // ListSettlements returns payout reports with fees
@@ -220,10 +220,10 @@ type LineItem struct {
 // PaymentRequest creates a one-off payment (a hosted checkout session).
 type PaymentRequest struct {
 	IdempotencyKey string       `json:"idempotency_key"` // required (IdempotencyKey)
-	TenantID       uuid.UUID    `json:"tenant_id"`       // sola_tenant metadata; simulator routing
+	TenantID       uuid.UUID    `json:"tenant_id"`       // owletly_tenant metadata; simulator routing
 	Owner          string       `json:"owner"`           // OwnerPayments | OwnerBilling
 	Purpose        string       `json:"purpose"`         // Purpose*
-	Reference      string       `json:"reference"`       // Sola's id for the attempt, echoed back (client_reference_id)
+	Reference      string       `json:"reference"`       // Owletly's id for the attempt, echoed back (client_reference_id)
 	Amount         money.Amount `json:"amount"`          // > 0
 	Description    string       `json:"description,omitempty"`
 	LineItems      []LineItem   `json:"line_items,omitempty"` // optional; must sum to Amount (default: one line)
@@ -234,7 +234,7 @@ type PaymentRequest struct {
 	ReturnURL     string `json:"return_url"`
 	CancelURL     string `json:"cancel_url,omitempty"`
 	CaptureMethod string `json:"capture_method,omitempty"` // CaptureAutomatic (default) | CaptureManual
-	// There is deliberately no application-fee field (removed 2026-12-03, D-587): Sola takes no cut of a buyer's
+	// There is deliberately no application-fee field (removed 2026-12-03, D-587): Owletly takes no cut of a buyer's
 	// payment, so no adapter can ever send one (Stripe: payment_intent_data[application_fee_amount] is never set).
 	ExpiresAt time.Time         `json:"expires_at"` // optional hosted-session expiry (zero = provider default)
 	Metadata  map[string]string `json:"metadata,omitempty"`
@@ -385,7 +385,7 @@ type Customer struct {
 
 // Price is a plan price.
 type Price struct {
-	Code            string       `json:"code"` // Sola plan code
+	Code            string       `json:"code"` // Owletly plan code
 	Name            string       `json:"name"`
 	Amount          money.Amount `json:"amount"`
 	Interval        string       `json:"interval"`       // IntervalMonth | IntervalYear
@@ -450,7 +450,7 @@ type PortalSession struct {
 // WebhookInput is an inbound provider request exactly as received.
 type WebhookInput struct {
 	Body   []byte      // raw body (signatures cover these exact bytes); read with a size limit
-	Header http.Header // e.g. Stripe-Signature, X-Sola-Signature
+	Header http.Header // e.g. Stripe-Signature, X-Owletly-Signature
 	Query  url.Values  // redirect callbacks (bKash: paymentID, status)
 }
 
@@ -498,9 +498,9 @@ type Event struct {
 	CreatedAt    time.Time `json:"created_at"`
 
 	Account   string    `json:"account,omitempty"`   // Stripe connected account the event belongs to (Connect)
-	TenantID  uuid.UUID `json:"tenant_id"`           // from sola_tenant metadata: a routing HINT only
-	Owner     string    `json:"owner,omitempty"`     // from sola_owner metadata
-	Reference string    `json:"reference,omitempty"` // client_reference_id / sola_ref / merchantInvoiceNumber
+	TenantID  uuid.UUID `json:"tenant_id"`           // from owletly_tenant metadata: a routing HINT only
+	Owner     string    `json:"owner,omitempty"`     // from owletly_owner metadata
+	Reference string    `json:"reference,omitempty"` // client_reference_id / owletly_ref / merchantInvoiceNumber
 
 	AttemptID      string `json:"attempt_id,omitempty"`
 	PaymentID      string `json:"payment_id,omitempty"`
@@ -573,13 +573,13 @@ type AccountController struct {
 	LossesPayments string `json:"losses_payments,omitempty"`
 	// FeesPayer: "account" = the merchant pays Stripe's fees itself; "application…" = the platform does.
 	FeesPayer string `json:"fees_payer,omitempty"`
-	// RequirementCollection: "stripe" = Stripe collects and verifies the merchant's KYC (Sola never sees it).
+	// RequirementCollection: "stripe" = Stripe collects and verifies the merchant's KYC (Owletly never sees it).
 	RequirementCollection string `json:"requirement_collection,omitempty"`
 	// DashboardType: "full" = the merchant logs into its own full Stripe Dashboard; "express" | "none" otherwise.
 	DashboardType string `json:"dashboard_type,omitempty"`
 }
 
-// MerchantOwnedController is the only configuration Sola creates or charges on (founders' rule D-587, BUG-0565):
+// MerchantOwnedController is the only configuration Owletly creates or charges on (founders' rule D-587, BUG-0565):
 // the Standard mapping — the merchant holds its own full Stripe account, pays Stripe's fees, is the seller and
 // bears refunds and disputes from its own balance, and Stripe (never the platform) bears what that balance cannot
 // cover.
@@ -704,7 +704,7 @@ var (
 // MaxIdempotencyKeyLen is Stripe's limit (255).
 const MaxIdempotencyKeyLen = 255
 
-// IdempotencyKey builds "sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]". attempt is 1-based (a retry after a
+// IdempotencyKey builds "owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]". attempt is 1-based (a retry after a
 // failed attempt is a new attempt); op names a follow-up operation on the same attempt ("capture", "void",
 // "refund-2").
 func IdempotencyKey(tenant uuid.UUID, purpose, ref string, attempt int, op string) (string, error) {
@@ -725,7 +725,7 @@ type IdemKey struct {
 }
 
 func (k IdemKey) String() string {
-	s := fmt.Sprintf("sola:%s:%s:%s:%d", k.Tenant, k.Purpose, k.Ref, k.Attempt)
+	s := fmt.Sprintf("owletly:%s:%s:%s:%d", k.Tenant, k.Purpose, k.Ref, k.Attempt)
 	if k.Op != "" {
 		s += ":" + k.Op
 	}
@@ -754,12 +754,12 @@ func (k IdemKey) validate() error {
 // ParseIdempotencyKey parses and validates a key built by IdempotencyKey.
 func ParseIdempotencyKey(s string) (IdemKey, error) {
 	invalid := apperr.Invalid("invalid idempotency key", apperr.Field("idempotency_key", "invalid",
-		"expected sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]"))
+		"expected owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]"))
 	if len(s) > MaxIdempotencyKeyLen {
 		return IdemKey{}, invalid
 	}
 	parts := strings.Split(s, ":")
-	if (len(parts) != 5 && len(parts) != 6) || parts[0] != "sola" {
+	if (len(parts) != 5 && len(parts) != 6) || parts[0] != "owletly" {
 		return IdemKey{}, invalid
 	}
 	tenant, err := uuid.Parse(parts[1])

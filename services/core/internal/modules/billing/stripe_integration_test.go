@@ -16,11 +16,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 func TestStripeRailThroughTheSimulator(t *testing.T) {
@@ -29,7 +29,7 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 	owner := h.token(au)
 	trialEnd := *h.view(au).TrialEnd
 
-	// a trialing workspace buys growth: Stripe-hosted subscription checkout keeping the rest of the Sola trial
+	// a trialing workspace buys growth: Stripe-hosted subscription checkout keeping the rest of the Owletly trial
 	rec := h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "growth"})
 	testkit.Status(t, rec, 200)
 	res := testkit.JSON[CheckoutResult](t, rec)
@@ -55,7 +55,7 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 		t.Fatalf("return %d %s", ret.Code, ret.Header().Get("Location"))
 	}
 
-	// the provider renews: invoice.paid is mirrored as a Sola invoice on the international sequence
+	// the provider renews: invoice.paid is mirrored as a Owletly invoice on the international sequence
 	stripeSim := h.sim(payment.NameStripe)
 	if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 	}
 	// even if cancelling the replaced subscription had failed, a late event for it never flips the workspace back
 	stale := payment.Subscription{ID: old.ProviderSubscriptionID, CustomerID: old.ProviderCustomerID, Status: payment.SubscriptionActive,
-		Metadata: map[string]string{payment.MetaTenant: au.String(), payment.MetaReference: old.CheckoutRef, "sola_plan": "growth"}}
+		Metadata: map[string]string{payment.MetaTenant: au.String(), payment.MetaReference: old.CheckoutRef, "owletly_plan": "growth"}}
 	if out, err := h.s.mirror(h.ctx, h.cfg(), au, stale, "provider"); err != nil || out != resultIgnored || h.sub(au).ProviderSubscriptionID != cur.ProviderSubscriptionID {
 		t.Fatalf("stale subscription adopted: %s %v", out, err)
 	}
@@ -286,7 +286,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	now := h.env.Clock.Now()
 	periodEnd := now.AddDate(0, 1, 0)
 	meta := func() map[string]any {
-		return map[string]any{"sola_tenant": au.String(), "sola_owner": "billing", "sola_purpose": "subscription", "sola_plan": "growth"}
+		return map[string]any{"owletly_tenant": au.String(), "owletly_owner": "billing", "owletly_purpose": "subscription", "owletly_plan": "growth"}
 	}
 	fs.sub = map[string]any{"id": "sub_TEST1", "object": "subscription", "customer": "cus_TEST1", "status": "active",
 		"current_period_start": now.Unix(), "current_period_end": periodEnd.Unix(), "cancel_at_period_end": false,
@@ -301,7 +301,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 		t.Fatalf("checkout %+v", res)
 	}
 	cust, ok := fs.find("POST", "/v1/customers")
-	if !ok || cust.Auth != "Bearer sk_test_billing" || cust.Idem != fmt.Sprintf("sola:%s:customer:%s:1", au, au) ||
+	if !ok || cust.Auth != "Bearer sk_test_billing" || cust.Idem != fmt.Sprintf("owletly:%s:customer:%s:1", au, au) ||
 		cust.Version != payment.StripeAPIVersion || cust.Form.Get("email") != "owner-au@example.test" {
 		t.Fatalf("customer request %+v", cust)
 	}
@@ -309,9 +309,9 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	f := cs.Form
 	if !ok || f.Get("mode") != "subscription" || f.Get("customer") != "cus_TEST1" || f.Get("line_items[0][price_data][currency]") != "aud" ||
 		f.Get("line_items[0][price_data][unit_amount]") != "5900" || f.Get("line_items[0][price_data][recurring][interval]") != "month" ||
-		f.Get("subscription_data[trial_period_days]") != "14" || f.Get("metadata[sola_tenant]") != au.String() ||
-		f.Get("subscription_data[metadata][sola_plan]") != "growth" || !strings.Contains(f.Get("success_url"), "{CHECKOUT_SESSION_ID}") ||
-		!strings.HasPrefix(cs.Idem, "sola:"+au.String()+":subscription:chk_") {
+		f.Get("subscription_data[trial_period_days]") != "14" || f.Get("metadata[owletly_tenant]") != au.String() ||
+		f.Get("subscription_data[metadata][owletly_plan]") != "growth" || !strings.Contains(f.Get("success_url"), "{CHECKOUT_SESSION_ID}") ||
+		!strings.HasPrefix(cs.Idem, "owletly:"+au.String()+":subscription:chk_") {
 		t.Fatalf("checkout session request %+v", cs)
 	}
 	for k := range f {
@@ -323,8 +323,8 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	// rate (created once, then reused from billing.provider_tax_rates) on the subscription line
 	tr, ok := fs.find("POST", "/v1/tax_rates")
 	if !ok || tr.Form.Get("display_name") != "GST" || tr.Form.Get("percentage") != "10" || tr.Form.Get("inclusive") != "true" ||
-		tr.Form.Get("country") != "AU" || tr.Form.Get("tax_type") != "gst" || tr.Form.Get("metadata[sola_tax_key]") != "AU_GST:GST10:1000:inclusive" ||
-		tr.Auth != "Bearer sk_test_billing" || !strings.HasPrefix(tr.Idem, "sola:"+au.String()+":tax_rate:AU-GST.GST10.1000.inclusive:1") {
+		tr.Form.Get("country") != "AU" || tr.Form.Get("tax_type") != "gst" || tr.Form.Get("metadata[owletly_tax_key]") != "AU_GST:GST10:1000:inclusive" ||
+		tr.Auth != "Bearer sk_test_billing" || !strings.HasPrefix(tr.Idem, "owletly:"+au.String()+":tax_rate:AU-GST.GST10.1000.inclusive:1") {
 		t.Fatalf("tax rate request %+v", tr)
 	}
 	if f.Get("line_items[0][tax_rates][0]") != "txr_TEST_GST10" || f.Get("line_items[0][price_data][unit_amount]") != "5900" {
@@ -407,7 +407,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 		it.Tax.ProviderTaxRateIDs[0] != "txr_TEST_GST10" || slices.ContainsFunc(it.Tax.Warnings, func(w string) bool { return strings.Contains(w, "provider charged") }) {
 		t.Fatalf("mirrored tax %+v %+v", it.TaxStatus, it.Tax)
 	}
-	// the open provider invoice is paid through Stripe's portal, not a Sola pay link
+	// the open provider invoice is paid through Stripe's portal, not a Owletly pay link
 	if invs[0].PayURL != "" {
 		t.Fatal("provider invoices have no Owletly pay link")
 	}
@@ -445,7 +445,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	// cancel at period end goes to Stripe (POST cancel_at_period_end=true) and is mirrored
 	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
 	if r, ok := fs.find("POST", "/v1/subscriptions/sub_TEST1"); !ok || r.Form.Get("cancel_at_period_end") != "true" ||
-		r.Idem != fmt.Sprintf("sola:%s:subscription:sub_TEST1:1:cancel", au) {
+		r.Idem != fmt.Sprintf("owletly:%s:subscription:sub_TEST1:1:cancel", au) {
 		t.Fatalf("cancel request %+v", r)
 	}
 	if !h.sub(au).CancelAtPeriodEnd {

@@ -27,8 +27,8 @@ COD fraud defence, live commerce and operations. It **never takes a buyer's paym
 | **owlEDU** — learning | `edu` | the merchant academy: short lessons in Bangla and English, contextual tips, per-user progress ([module doc](kb/architecture/modules/edu.md)) |
 
 Sixteen modules in all; module ids never change with the brand, and the map above is binding in [contract §1](kb/architecture/00-architecture-contract.md).
-Internal identifiers keep the old code name on purpose (D-664): the Go module path, module ids, database schemas,
-the `SOLA_` settings prefix, `sola-core` / `sola-brain`, npm package names and the repository name; the full list and the reasons are in [ADR-0023 §6](kb/adr/0023-rebrand-to-owletly.md).
+Since 2026-12-04 the internal identifiers carry the name too (D-738, [ADR-0024](kb/adr/0024-full-rename-to-owletly.md)): the Go module path,
+the `OWLETLY_` settings prefix, `owletly-core` / `owletly-brain`, the `owletly` CLI, the `@owletly/*` packages, the database, roles and event names.
 
 ## Quickstart
 
@@ -36,17 +36,17 @@ Prerequisites: Docker with Compose v2, Go 1.27, Node 22+ with npm, Python 3.12+.
 if you start Redis and NATS only when you need them ([local-dev runbook](kb/runbooks/local-dev.md)).
 
 ```bash
-cp .env.example .env      # dev defaults (fake secrets; sola-core refuses them when SOLA_ENV=prod)
+cp .env.example .env      # dev defaults (fake secrets; owletly-core refuses them when OWLETLY_ENV=prod)
 make up                   # postgres+pgvector :55432, redis :56379, nats :54222 (monitor :58222)
 make migrate              # platform schema, then every module in dependency order (55 migrations)
 make seed                 # demo workspace "Dhaka Threads Ltd." and the starter owlEDU academy (idempotent)
-make run                  # sola-core API + workers on :8080
+make run                  # owletly-core API + workers on :8080
 ```
 
 In other terminals:
 
 ```bash
-make brain-venv brain-run          # sola-brain on :8090 (works offline; optional ANTHROPIC_API_KEY)
+make brain-venv brain-run          # owletly-brain on :8090 (works offline; optional ANTHROPIC_API_KEY)
 make web-install                   # npm install for all workspaces
 make web-dev-console               # merchant console (every product)   http://localhost:5173
 make web-dev-ops                   # owletly ops, the operations console   http://localhost:5174
@@ -59,19 +59,19 @@ Check it is alive and sign in as the demo owner:
 curl -s localhost:8080/readyz     # postgres, nats, redis (critical) and brain (non-critical)
 curl -s -X POST localhost:8080/public/v1/identity/auth/login \
   -H 'content-type: application/json' \
-  -d '{"email":"owner@dhakathreads.test","password":"sola-dev-password"}'   # returns access_token
+  -d '{"email":"owner@dhakathreads.test","password":"owletly-dev-password"}'   # returns access_token
 ```
 
 ### Ports and demo logins
 
 | Service | Port | Open |
 |---|---:|---|
-| sola-core (API, `/public`, `/hooks`, `/ops/v1`) | 8080 | `/healthz`, `/readyz`, `/metrics` |
-| sola-brain | 8090 | `/healthz`, `/v1/info` |
+| owletly-core (API, `/public`, `/hooks`, `/ops/v1`) | 8080 | `/healthz`, `/readyz`, `/metrics` |
+| owletly-brain | 8090 | `/healthz`, `/v1/info` |
 | console · owletly ops · shopper pages (Vite dev) | 5173 · 5174 · 5175 | the pages |
 | PostgreSQL · Redis · NATS (+ monitor) | 55432 · 56379 · 54222 (58222) | `make psql` |
 
-Demo workspace **Dhaka Threads Ltd.** (password `sola-dev-password`, set by `SOLA_SEED_PASSWORD`; **dev only**):
+Demo workspace **Dhaka Threads Ltd.** (password `owletly-dev-password`, set by `OWLETLY_SEED_PASSWORD`; **dev only**):
 
 | Login | Role | Use it in |
 |---|---|---|
@@ -79,7 +79,7 @@ Demo workspace **Dhaka Threads Ltd.** (password `sola-dev-password`, set by `SOL
 | `accounts@dhakathreads.test` | accountant | console (books) |
 | `sales@dhakathreads.test` | sales | console (closer, orders) |
 | `warehouse@dhakathreads.test` | warehouse | console (stock) |
-| `ops@owletly.local` | platform administrator (`ops@sola.local` before 2026-12-04; `make seed` renames it in place) | owletly ops (`/ops/v1`), owlEDU authoring |
+| `ops@owletly.local` | platform administrator | owletly ops (`/ops/v1`), owlEDU authoring |
 
 Other commands: `make help` (all targets) · `make modules` (manifests) · `make migrate-status` · `make test` (Go unit and
 integration tests, needs `make up`) · `make test-unit` · `make brain-test` · `make web-test` · `make web-typecheck` ·
@@ -94,7 +94,7 @@ Two money flows, one provider port, and the **country pack** of a workspace pick
 | Bangladesh (`BD`) | cash on delivery (default), or the merchant's own bKash or Nagad account (the shopper chooses); *dormant, off by default:* card through the merchant's own SSLCommerz store ([v0.4](#whats-new-in-v04-the-bangladesh-card-contingency-dormant)) | a BDT invoice with a bKash and a Nagad pay link each cycle (the payer chooses); *dormant, off by default:* the subscription by card through Stripe |
 | any other country | card (Visa, Mastercard) through Stripe-hosted Checkout, into the merchant's own Stripe account | Stripe Billing subscription in USD (AUD for Australia) |
 
-With `SOLA_INTEGRATIONS_MODE=simulator` (the default in `.env.example`) nothing leaves your machine: every provider is a simulator whose hosted page is a clearly labelled **TEST page**
+With `OWLETLY_INTEGRATIONS_MODE=simulator` (the default in `.env.example`) nothing leaves your machine: every provider is a simulator whose hosted page is a clearly labelled **TEST page**
 (`http://localhost:5175/pay/sim/<token>`, buttons Approve, Decline, Cancel). The demo workspace is on the Bangladesh pack with bKash already enabled (Nagad since the 2026-12-02 backfill) and the Growth plan paid up.
 
 **1. A shopper pays by bKash** (needs `make run` and `make web-dev-checkout`):
@@ -102,7 +102,7 @@ With `SOLA_INTEGRATIONS_MODE=simulator` (the default in `.env.example`) nothing 
 ```bash
 API=localhost:8080
 TOKEN=$(curl -s -X POST $API/public/v1/identity/auth/login -H 'content-type: application/json' \
-  -d '{"email":"owner@dhakathreads.test","password":"sola-dev-password"}' | jq -r .access_token)
+  -d '{"email":"owner@dhakathreads.test","password":"owletly-dev-password"}' | jq -r .access_token)
 PRODUCT=$(curl -s -H "authorization: Bearer $TOKEN" "$API/v1/stock/products?limit=1" | jq -r '.data[0].id')
 curl -s -X POST $API/v1/checkout/links -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d "{\"cart\":[{\"product_id\":\"$PRODUCT\",\"qty\":\"1\"}],\"channel\":\"messenger\"}" | jq -r .url      # http://localhost:5175/o/<token>
@@ -153,7 +153,7 @@ Try it (after `make migrate` and `make run`, with `API`, `TOKEN` as in the payme
 curl -s -H "authorization: Bearer $TOKEN" $API/v1/books/tax-regime | jq '{country, regime: .regime.code, status: .regime.status, charges_tax, default_sales_code, drift: (.drift | length)}'
 # owletly's own revenue and VAT, as a platform administrator
 OPS=$(curl -s -X POST $API/public/v1/identity/auth/login -H 'content-type: application/json' \
-  -d '{"email":"ops@owletly.local","password":"sola-dev-password"}' | jq -r .access_token)
+  -d '{"email":"ops@owletly.local","password":"owletly-dev-password"}' | jq -r .access_token)
 curl -s -H "authorization: Bearer $OPS" "$API/ops/v1/billing/revenue?reporting_currency=USD" | jq '{reconciliation, total: .total}'
 curl -s -H "authorization: Bearer $OPS" "$API/ops/v1/billing/tax-summary?format=csv"
 ```
@@ -194,7 +194,7 @@ The product is renamed from Sola to **owletly**, with a new identity and a new m
 * **The owl moves.** Loading, empty and success states are the owl's moods: it blinks while idle, looks around while data loads, thinks while the AI writes, hops once for a rare win and never quite falls asleep. Motion is CSS and SVG only, quick (120 to 250 ms), limited to transform and opacity, and **off under reduced motion**; the checkout stays under its 100 KB JavaScript budget ([motion](kb/brand/motion.md)).
 * **owlEDU, the merchant academy.** Short lessons in Bangla and English, quizzes graded on the server and tips where people work, with progress per person. The owletly team writes the content in the ops console (Academy), every workspace reads it ([module](kb/architecture/modules/edu.md)).
 * **Shoppers see the shop, not owletly.** Checkout and status pages carry the business owner's name and colour; "Powered by owletly" is a small optional line that the owner can turn off, and the AI agent speaks as the shop's assistant. Money still goes straight to the owner's own account.
-* **Only what people see was renamed.** The code name stays in internal identifiers on purpose: the Go module path, module ids, schemas, `SOLA_*`, `sola-core`, `sola-brain`, `@sola/*`, event subjects, headers and the repository ([the list](kb/adr/0023-rebrand-to-owletly.md)). New platform invoices are numbered `OWL-BD-…` / `OWL-INT-…`; issued `SOLA-…` numbers never change.
+* **Only what people see was renamed.** The code name stays in internal identifiers on purpose: the Go module path, module ids, schemas, `OWLETLY_*`, `owletly-core`, `owletly-brain`, `@owletly/*`, event subjects, headers and the repository ([the list](kb/adr/0023-rebrand-to-owletly.md)). New platform invoices are numbered `OWL-BD-…` / `OWL-INT-…`; issued `OWLETLY-…` numbers never change.
 
 Try it (after `make migrate`, `make seed` and `make run`; `API` and `TOKEN` as in the payments quickstart, here for the demo owner):
 
@@ -219,8 +219,8 @@ flowchart LR
         ops["owletly ops :5174"]
         checkout["shopper pages :5175<br/>checkout, status, play, try"]
     end
-    core["sola-core :8080<br/>Go modular monolith<br/>16 modules, api + worker"]
-    brain["sola-brain :8090<br/>Python FastAPI"]
+    core["owletly-core :8080<br/>Go modular monolith<br/>16 modules, api + worker"]
+    brain["owletly-brain :8090<br/>Python FastAPI"]
     pg[("PostgreSQL 17 + pgvector<br/>schema per module, forced RLS")]
     nats[["NATS JetStream<br/>transactional outbox"]]
     ext["providers<br/>Meta, couriers, bKash, Stripe, Nagad,<br/>telephony, Meta Ads<br/>(simulators by default)"]
@@ -242,12 +242,12 @@ flowchart LR
   ([ADR-0005](kb/adr/0005-transactional-outbox-nats-jetstream.md), [catalog](kb/architecture/event-catalog.md)).
 * **Money is integer minor units**, the ledger is immutable and balanced by a database trigger
   ([ADR-0007](kb/adr/0007-money-integer-minor-units.md), [ADR-0008](kb/adr/0008-immutable-double-entry-ledger.md)).
-* **Integrations are ports with simulators first**: `SOLA_INTEGRATIONS_MODE=simulator` (the default) makes a real outbound call impossible
+* **Integrations are ports with simulators first**: `OWLETLY_INTEGRATIONS_MODE=simulator` (the default) makes a real outbound call impossible
   ([ADR-0012](kb/adr/0012-integration-ports-and-simulators.md)).
 * **Everything is operable from the ops console** without module-specific UI: settings, flags, actions, kill switches, tenants, jobs, events, audit,
   incidents, maintenance mode and this knowledge base ([ADR-0014](kb/adr/0014-manifest-driven-ops-control-plane.md)).
-* **sola-brain** understands Bengali, English and Banglish, answers only with facts from the catalog, and works with no API key
-  ([ADR-0011](kb/adr/0011-sola-brain-ai-service.md)).
+* **owletly-brain** understands Bengali, English and Banglish, answers only with facts from the catalog, and works with no API key
+  ([ADR-0011](kb/adr/0011-owletly-brain-ai-service.md)).
 
 Details: [architecture overview](kb/architecture/overview.md) (§10 is the as-built state) · [data model](kb/architecture/data-model.md).
 
@@ -255,16 +255,16 @@ Details: [architecture overview](kb/architecture/overview.md) (§10 is the as-bu
 
 | Path | What is in it |
 |---|---|
-| `services/core/` | **sola-core**: Go API and workers; `cmd/sola` (CLI), `cmd/sola-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 16 modules). Guide: [`services/core/README.md`](services/core/README.md) |
-| `services/brain/` | **sola-brain**: Python FastAPI NLU, replies, embeddings and voice scripts. Guide: [`services/brain/README.md`](services/brain/README.md) |
+| `services/core/` | **owletly-core**: Go API and workers; `cmd/owletly` (CLI), `cmd/owletly-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 16 modules). Guide: [`services/core/README.md`](services/core/README.md) |
+| `services/brain/` | **owletly-brain**: Python FastAPI NLU, replies, embeddings and voice scripts. Guide: [`services/brain/README.md`](services/brain/README.md) |
 | `apps/console` | the merchant console: every owletly product, plus the owlEDU academy |
 | `apps/ops` | owletly ops, the operations control plane (also where the owletly team writes the academy) |
 | `apps/checkout` | the shopper pages, in the business owner's name: checkout, advance fee, order status, play, try |
-| `packages/ui`, `packages/sdk` | the design system on the brand tokens (`@sola/ui`: marks, owl motion, components; the npm names keep the code name) and the typed API client (`@sola/sdk`) |
+| `packages/ui`, `packages/sdk` | the design system on the brand tokens (`@owletly/ui`: marks, owl motion, components; the npm names keep the code name) and the typed API client (`@owletly/sdk`) |
 | `brand/` | the owl identity: generated logos, the founders' source art, `tokens.json`, `legacy-sola/` (the retired identity) ([`brand/README.md`](brand/README.md)) |
 | `kb/` | the knowledge base: contract, ADRs, decisions, logbook, runbooks, PRD and roadmap |
 | `docker-compose.yml`, `Makefile`, `.env.example` | local infrastructure, developer tasks, dev configuration |
-| `Project SOLA Draft.docx`, `Project SOLA PRD v2.docx` | the original PRD (v1) and the Word edition of PRD v2 (dated copies; they still say Sola) |
+| `Project OWLETLY Draft.docx`, `Project OWLETLY PRD v2.docx` | the original PRD (v1) and the Word edition of PRD v2 (dated copies; they still say Owletly) |
 
 ## Knowledge base
 

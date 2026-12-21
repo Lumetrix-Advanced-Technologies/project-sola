@@ -10,12 +10,12 @@
 //
 // Building blocks (use them directly for finer control):
 //
-//   - NewDB(t, mods...): skips the test when SOLA_TEST_DATABASE_URL is unset;
-//     otherwise creates database sola_t_<random> (from template1, which has
+//   - NewDB(t, mods...): skips the test when OWLETLY_TEST_DATABASE_URL is unset;
+//     otherwise creates database owletly_t_<random> (from template1, which has
 //     the extensions), applies platform + the given modules' migrations as the
 //     owner, and returns a runtime *db.DB whose connections run
-//     SET ROLE sola_app (RLS enforced). The database is dropped on cleanup
-//     (set SOLA_TEST_KEEP_DB=1 to keep it for debugging).
+//     SET ROLE owletly_app (RLS enforced). The database is dropped on cleanup
+//     (set OWLETLY_TEST_KEEP_DB=1 to keep it for debugging).
 //   - NewDeps(t, database, opts...): a full *module.Deps — in-process event
 //     bus, job queue, settings/flags from the modules' manifests, memory
 //     cache, a Fixed clock (2026-11-18 10:00 Asia/Dhaka), simulator
@@ -48,23 +48,23 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/patihash/sola/core/internal/integrations"
-	"github.com/patihash/sola/core/internal/platform/app"
-	"github.com/patihash/sola/core/internal/platform/cache"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/migrate"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/integrations"
+	"github.com/patihash/owletly/core/internal/platform/app"
+	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/migrate"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // Env vars.
 const (
-	EnvDatabaseURL = "SOLA_TEST_DATABASE_URL" // admin (owner/superuser) URL, e.g. postgres://sola:sola@localhost:55432/postgres?sslmode=disable
-	EnvKeepDB      = "SOLA_TEST_KEEP_DB"      // "1" keeps the throw-away database
-	EnvVerbose     = "SOLA_TEST_VERBOSE"      // "1" logs platform output (default: silent)
+	EnvDatabaseURL = "OWLETLY_TEST_DATABASE_URL" // admin (owner/superuser) URL, e.g. postgres://owletly:owletly@localhost:55432/postgres?sslmode=disable
+	EnvKeepDB      = "OWLETLY_TEST_KEEP_DB"      // "1" keeps the throw-away database
+	EnvVerbose     = "OWLETLY_TEST_VERBOSE"      // "1" logs platform output (default: silent)
 )
 
 // Epoch is the default Fixed clock time: 2026-11-18 10:00 Asia/Dhaka.
@@ -85,7 +85,7 @@ func URL(database *db.DB) string {
 	return s
 }
 
-// Logger returns a silent logger (or a text logger to stderr when SOLA_TEST_VERBOSE=1).
+// Logger returns a silent logger (or a text logger to stderr when OWLETLY_TEST_VERBOSE=1).
 func Logger() *slog.Logger {
 	if os.Getenv(EnvVerbose) == "1" {
 		return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -111,7 +111,7 @@ func randomSuffix() string {
 	return hex.EncodeToString(b)
 }
 
-// AdminURL returns SOLA_TEST_DATABASE_URL or skips the test.
+// AdminURL returns OWLETLY_TEST_DATABASE_URL or skips the test.
 func AdminURL(t testing.TB) string {
 	t.Helper()
 	u := strings.TrimSpace(os.Getenv(EnvDatabaseURL))
@@ -129,7 +129,7 @@ func NewDB(t testing.TB, mods ...module.Module) *db.DB {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	name := "sola_t_" + randomSuffix()
+	name := "owletly_t_" + randomSuffix()
 	if err := adminExec(ctx, admin, `CREATE DATABASE `+pgx.Identifier{name}.Sanitize()+` TEMPLATE template1`); err != nil {
 		t.Fatalf("testkit: create database: %v", err)
 	}
@@ -178,7 +178,7 @@ func NewDB(t testing.TB, mods ...module.Module) *db.DB {
 func withDatabase(admin, name string) (string, error) {
 	u, err := url.Parse(admin)
 	if err != nil {
-		return "", errors.New("SOLA_TEST_DATABASE_URL is not a URL")
+		return "", errors.New("OWLETLY_TEST_DATABASE_URL is not a URL")
 	}
 	u.Path = "/" + name
 	return u.String(), nil

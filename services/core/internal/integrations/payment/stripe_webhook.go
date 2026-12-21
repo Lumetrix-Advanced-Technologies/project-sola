@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Stripe webhooks: Stripe-Signature (t=…, v1=HMAC-SHA256(endpoint secret, "t.payload"), several v1 values
@@ -281,7 +281,7 @@ func amountPtr(minor int64, currency string) *money.Amount {
 	return &a
 }
 
-// routing copies the sola_* metadata into the routing hints.
+// routing copies the owletly_* metadata into the routing hints.
 func routing(ev *Event) {
 	if ev.Metadata == nil {
 		return

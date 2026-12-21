@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useBlocker, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Archive, ArchiveRestore, ChevronRight, Plus, Save, TriangleAlert, Undo2 } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type Product, type ProductDetail } from '@sola/sdk/modules/stock'
+import { ProblemError } from '@owletly/sdk'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type Product, type ProductDetail } from '@owletly/sdk/modules/stock'
 import {
   Badge,
   Button,
@@ -25,7 +25,7 @@ import {
   TagInput,
   useToast,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Bn, CodeChips, Gate, ProductThumb } from '../components/bits'
 import { AttributeRows, ProductForm } from '../components/ProductForm'
@@ -160,7 +160,7 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
   const [sku, setSku] = useState('')
   const [codes, setCodes] = useState<string[]>([])
   const [price, setPrice] = useState('')
-  const add = useSolaMutation(
+  const add = useOwletlyMutation(
     (c) => {
       const attributes: Record<string, string> = {}
       for (const [k, v] of attrs) if (k.trim() && v.trim()) attributes[k.trim().toLowerCase()] = v.trim()
@@ -303,7 +303,7 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
   const dirty = mode === 'create' ? JSON.stringify(draft) !== JSON.stringify(initial) : Boolean(patch && patchHasChanges(patch))
   const clientErrors = validateDraft(draft)
 
-  const save = useSolaMutation<ProductDetail, void>(
+  const save = useOwletlyMutation<ProductDetail, void>(
     (c) => {
       if (mode === 'create') return stock.createProduct(c, draftToInput(draft))
       return stock.updateProduct(c, product!.id, draftToPatch(draft, product!, applyToVariants))
@@ -324,13 +324,13 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
     },
   )
 
-  const archive = useSolaMutation((c) => stock.archiveProduct(c, product!.id), {
+  const archive = useOwletlyMutation((c) => stock.archiveProduct(c, product!.id), {
     onSuccess: () => {
       toast.toast({ title: 'Product archived', description: 'Its live codes are free to reuse. Restore it any time.', tone: 'neutral' })
       void qc.invalidateQueries({ queryKey: stockKeys.all })
     },
   })
-  const restore = useSolaMutation((c) => stock.restoreProduct(c, product!.id), {
+  const restore = useOwletlyMutation((c) => stock.restoreProduct(c, product!.id), {
     onSuccess: () => {
       toast.toast({ title: 'Product restored', tone: 'ok' })
       void qc.invalidateQueries({ queryKey: stockKeys.all })
@@ -340,7 +340,7 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
   // events touching this product over the coming year (for the overlay)
   const from = monthStart(new Date())
   const to = monthStart(new Date(), 12)
-  const events = useSolaQuery(stockKeys.priceEvents({ from, to }), (c, { signal }) => stock.listPriceEvents(c, { from, to }, { signal }), {
+  const events = useOwletlyQuery(stockKeys.priceEvents({ from, to }), (c, { signal }) => stock.listPriceEvents(c, { from, to }, { signal }), {
     enabled: Boolean(product),
     staleTime: 60_000,
   })
@@ -553,7 +553,7 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
 
 export function Component() {
   const { productId } = useParams()
-  const product = useSolaQuery(stockKeys.product(productId ?? ''), (c, { signal }) => stock.getProduct(c, productId!, { signal }), { enabled: Boolean(productId) })
+  const product = useOwletlyQuery(stockKeys.product(productId ?? ''), (c, { signal }) => stock.getProduct(c, productId!, { signal }), { enabled: Boolean(productId) })
 
   if (!productId) return <Editor mode="create" />
   if (product.error)

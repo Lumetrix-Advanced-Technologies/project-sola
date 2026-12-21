@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 
 /**
  * A product picture that degrades to a typeset tile when the image is missing or fails to load

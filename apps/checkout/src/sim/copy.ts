@@ -59,7 +59,7 @@ const en = {
   reference: 'Session',
   notFoundTitle: 'No test payment here',
   notFoundText: 'This test link does not exist, has expired, or owletly is not running in simulator mode. Real payments never use this page.',
-  errorText: 'The simulator did not answer. Check that the owletly API (sola-core) is running, then try again.',
+  errorText: 'The simulator did not answer. Check that the owletly API (owletly-core) is running, then try again.',
   retry: 'Try again',
   expired: 'This test session has expired. Start the payment again from the shop or the console.',
 }
@@ -119,7 +119,7 @@ const bn: SimCopy = {
   reference: 'সেশন',
   notFoundTitle: 'এখানে কোনো টেস্ট পেমেন্ট নেই',
   notFoundText: 'এই টেস্ট লিংকটি নেই, মেয়াদ শেষ, অথবা owletly সিমুলেটর মোডে চলছে না। আসল পেমেন্টে এই পেজ কখনো ব্যবহার হয় না।',
-  errorText: 'সিমুলেটর সাড়া দেয়নি। owletly API (sola-core) চালু আছে কি না দেখে আবার চেষ্টা করুন।',
+  errorText: 'সিমুলেটর সাড়া দেয়নি। owletly API (owletly-core) চালু আছে কি না দেখে আবার চেষ্টা করুন।',
   retry: 'আবার চেষ্টা করুন',
   expired: 'এই টেস্ট সেশনের মেয়াদ শেষ। দোকান বা কনসোল থেকে আবার পেমেন্ট শুরু করুন।',
 }

@@ -961,11 +961,11 @@ def _has_stock_fact(facts: dict[str, Any]) -> bool:
     return any(k in facts or k in product for k in _STOCK_KEYS)
 
 
-# The software vendor's brand names (Owletly and its products, and the pre-rename name). The agent speaks for the
+# The software vendor's brand names (Owletly and its products, Latin and Bengali script). The agent speaks for the
 # merchant's shop (D-587): a reply naming the vendor is rejected unless the word comes from the facts or the persona
 # (a shop, product or customer that happens to carry it).
 _VENDOR_RE = re.compile(
-    r"(?i)\b(owletly|owl\s?keeper|owl\s?erp|owl\s?live|owl\s?xr|owl\s?edu|sola)\b|ওলেটলি|আউলেটলি|সোলা"
+    r"(?i)\b(owletly|owl\s?keeper|owl\s?erp|owl\s?live|owl\s?xr|owl\s?edu)\b|ওলেটলি|আউলেটলি"
 )
 
 

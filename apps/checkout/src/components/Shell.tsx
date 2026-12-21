@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 import { labelOn } from '../lib/contrast'
 import { SHARED } from '../lib/copy'
 import { langIntent, type Lang } from '../lib/lang'

@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
 )
 
 type modeProvider struct {

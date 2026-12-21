@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowDown, ArrowUp, FlaskConical, Lock, MonitorPlay, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ProblemError } from '@sola/sdk'
-import { live, liveKeys, type LiveFeaturedInput, type LiveParsed, type LivePlatform, type LiveSession, type LiveSessionPatch } from '@sola/sdk/modules/live'
-import type { Product } from '@sola/sdk/modules/stock'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { ProblemError } from '@owletly/sdk'
+import { live, liveKeys, type LiveFeaturedInput, type LiveParsed, type LivePlatform, type LiveSession, type LiveSessionPatch } from '@owletly/sdk/modules/live'
+import type { Product } from '@owletly/sdk/modules/stock'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Button,
   Card,
@@ -23,7 +23,7 @@ import {
   formatMoney,
   parseMoneyInput,
   useToast,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { LivePage, SessionsCrumb } from '../components/LivePage'
 import { ProductSearch } from '../components/ProductSearch'
 import { ReplyTemplates } from '../components/ReplyTemplates'
@@ -137,7 +137,7 @@ function PatternTester({ pattern, sessionId }: { pattern: string; sessionId?: st
     const t = setTimeout(() => setDebounced({ text, pattern }), 350)
     return () => clearTimeout(t)
   }, [text, pattern])
-  const res = useSolaQuery(
+  const res = useOwletlyQuery(
     ['live', 'parse', debounced.text, debounced.pattern, sessionId ?? ''],
     (c, { signal }) => live.parse(c, { text: debounced.text, code_pattern: debounced.pattern || undefined, session_id: sessionId }, { signal }),
     { enabled: Boolean(debounced.text.trim()), staleTime: Infinity },
@@ -296,7 +296,7 @@ function SetupForm({ session }: { session: LiveSession | null }) {
 
   const stockQueries = useFeaturedStock(d.featured, canStock, false)
 
-  const save = useSolaMutation(async (c, draft: Draft) => {
+  const save = useOwletlyMutation(async (c, draft: Draft) => {
     const featured = draft.featured.map(featuredInput)
     const ttl = draft.lockTtl.trim() ? Number(draft.lockTtl) : null
     const scheduled = fromDhakaLocalInput(draft.scheduledAt)

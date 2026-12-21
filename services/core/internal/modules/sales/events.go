@@ -10,12 +10,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // --- published payloads ------------------------------------------------------------
@@ -103,7 +103,7 @@ type OrderEvent struct {
 	CreatedAt            time.Time               `json:"created_at"`
 	OrderVersion         int                     `json:"order_version"`
 	Version              int                     `json:"version"`          // = order_version (event-catalog §3.5 amended payload names it "version")
-	Seeded               bool                    `json:"seeded,omitempty"` // demo data (sola seed): skip customer messaging
+	Seeded               bool                    `json:"seeded,omitempty"` // demo data (owletly seed): skip customer messaging
 	Forced               bool                    `json:"forced,omitempty"` // sales.force_transition
 	Snapshot             contracts.OrderSnapshot `json:"snapshot"`
 

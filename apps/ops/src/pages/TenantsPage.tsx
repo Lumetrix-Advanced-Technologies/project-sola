@@ -2,10 +2,10 @@ import { useDeferredValue, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus, Search } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type CreateTenantInput, type CreatedTenant, type TenantRow, type TenantStatus } from '@sola/sdk/modules/ops'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Badge, Button, CopyButton, DataTable, DateTime, Dialog, Field, Input, PageContainer, PageHeader, Select, Textarea, Tooltip, type Column } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type CreateTenantInput, type CreatedTenant, type TenantRow, type TenantStatus } from '@owletly/sdk/modules/ops'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Badge, Button, CopyButton, DataTable, DateTime, Dialog, Field, Input, PageContainer, PageHeader, Select, Textarea, Tooltip, type Column } from '@owletly/ui'
 import { ProblemNotice } from '../components/QueryState'
 import { NO_PERMISSION, useCan } from '../lib/access'
 import { count } from '../lib/format'
@@ -130,7 +130,7 @@ function CreateTenantDialog({ open, onClose, onCreated }: { open: boolean; onClo
   const [owner, setOwner] = useState({ email: '', name: '' })
   const [reason, setReason] = useState('')
   const [created, setCreated] = useState<CreatedTenant | null>(null)
-  const create = useSolaMutation((c, input: CreateTenantInput) => ops.createTenant(c, input), {
+  const create = useOwletlyMutation((c, input: CreateTenantInput) => ops.createTenant(c, input), {
     onSuccess: (res) => {
       setCreated(res)
       void qc.invalidateQueries({ queryKey: ['ops', 'tenants'] })

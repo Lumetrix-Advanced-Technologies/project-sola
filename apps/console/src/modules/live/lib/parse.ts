@@ -1,4 +1,4 @@
-import type { LiveParsed } from '@sola/sdk/modules/live'
+import type { LiveParsed } from '@owletly/sdk/modules/live'
 
 export type TokenKind = 'code' | 'qty' | 'size' | 'color' | 'keyword' | 'question' | 'negation'
 

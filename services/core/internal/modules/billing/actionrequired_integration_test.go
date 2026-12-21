@@ -7,9 +7,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // BUG-0567: a card renewal the issuer wants authenticated (3-D Secure) — Stripe's invoice.payment_action_required —
@@ -134,7 +134,7 @@ func TestStripeActionRequiredIsPulledBeforeTheLinkIsShown(t *testing.T) {
 	h.setSettings(map[string]any{"stripe": map[string]any{"secret_key": "sk_test_billing", "webhook_secret": whsec, "base_url": fs.srv.URL}})
 	now := h.env.Clock.Now()
 	periodEnd := now.AddDate(0, 1, 0)
-	meta := map[string]any{"sola_tenant": au.String(), "sola_owner": "billing", "sola_purpose": "subscription", "sola_plan": "growth"}
+	meta := map[string]any{"owletly_tenant": au.String(), "owletly_owner": "billing", "owletly_purpose": "subscription", "owletly_plan": "growth"}
 	fs.sub = map[string]any{"id": "sub_TEST1", "object": "subscription", "customer": "cus_TEST1", "status": "active",
 		"current_period_start": now.Unix(), "current_period_end": periodEnd.Unix(), "cancel_at_period_end": false,
 		"metadata": meta, "items": map[string]any{"data": []any{map[string]any{"price": map[string]any{"id": "price_1",

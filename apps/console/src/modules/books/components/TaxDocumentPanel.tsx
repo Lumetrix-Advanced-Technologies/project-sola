@@ -1,6 +1,6 @@
 import { BadgeCheck, CircleAlert, ExternalLink, Lock } from 'lucide-react'
-import type { TaxDocument } from '@sola/sdk/modules/books'
-import { Badge, Money } from '@sola/ui'
+import type { TaxDocument } from '@owletly/sdk/modules/books'
+import { Badge, Money } from '@owletly/ui'
 import { CONFIDENCE_LABEL, countryName, rateLabel, registrationLabel } from '../lib/tax'
 import { Bn, Panel, SectionTitle } from './ui'
 

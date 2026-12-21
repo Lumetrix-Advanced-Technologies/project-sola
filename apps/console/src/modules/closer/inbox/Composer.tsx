@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Clock, FileText, Lock, MessageSquareText, SendHorizontal, Zap } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { closer, closerKeys, type Conversation, type QuickReply, type SendMessageInput } from '@sola/sdk/modules/closer'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Checkbox, Field, Input, Kbd, Textarea, cn, formatDateTime, useToast } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { closer, closerKeys, type Conversation, type QuickReply, type SendMessageInput } from '@owletly/sdk/modules/closer'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Checkbox, Field, Input, Kbd, Textarea, cn, formatDateTime, useToast } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../components/ProblemNotice'
 import { languageLabel } from '../lib/labels'
 import { langOf } from '../lib/text'
@@ -34,7 +34,7 @@ function QuickReplyPicker({
       id="closer-qr-list"
       role="listbox"
       aria-label="Quick replies"
-      className="sola-pop sola-scroll absolute bottom-full left-0 right-0 z-20 mb-2 max-h-72 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
+      className="owletly-pop owletly-scroll absolute bottom-full left-0 right-0 z-20 mb-2 max-h-72 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
       style={{ '--pop-origin': 'bottom left' } as CSSProperties}
     >
       {items.length === 0 ? (
@@ -133,7 +133,7 @@ export function Composer({ conversation: c, canReply, onReopen, reopening, inser
     return all.filter((q) => q.shortcut.toLowerCase().startsWith(query) || q.title.toLowerCase().includes(query))
   }, [quick.data, pickerOpen, query])
 
-  const send = useSolaMutation((client, input: SendMessageInput) => closer.sendMessage(client, c.id, input), {
+  const send = useOwletlyMutation((client, input: SendMessageInput) => closer.sendMessage(client, c.id, input), {
     onSuccess: () => {
       setText('')
       setPicked(null)

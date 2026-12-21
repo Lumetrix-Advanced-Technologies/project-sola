@@ -1,4 +1,4 @@
-import type { NextAction, PublicStatus } from '@sola/sdk/modules/checkout'
+import type { NextAction, PublicStatus } from '@owletly/sdk/modules/checkout'
 
 /**
  * Pay-first orders (ADR-0021 Flow B): the order is saved unpaid, the shopper pays on the provider's page (bKash, a

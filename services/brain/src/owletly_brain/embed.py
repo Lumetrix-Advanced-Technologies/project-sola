@@ -13,7 +13,7 @@ Two providers behind one interface:
   bias), and the vector is L2-normalised. Stable across processes and machines (BLAKE2b, not
   Python's salted ``hash``).
 * :class:`E5Embedder` (opt-in) — ``intfloat/multilingual-e5-small`` via sentence-transformers,
-  also 384-dim. Selected with ``SOLA_BRAIN_EMBED_PROVIDER=e5`` (or ``auto`` = use it if installed).
+  also 384-dim. Selected with ``OWLETLY_BRAIN_EMBED_PROVIDER=e5`` (or ``auto`` = use it if installed).
 
 Vectors from different providers are **not** comparable: the response carries ``model`` so callers
 store it next to each vector and re-embed on a model change.
@@ -32,10 +32,10 @@ from typing import Protocol, runtime_checkable
 from .config import Settings
 from .normalize import normalize
 
-log = logging.getLogger("sola_brain.embed")
+log = logging.getLogger("owletly_brain.embed")
 
 DIM = 384
-HASH_MODEL_ID = "sola-hash-384-v1"
+HASH_MODEL_ID = "owletly-hash-384-v1"
 
 # ------------------------------------------------------------------ Bengali → Latin (phonetic) --
 _BN_INDEPENDENT_VOWELS = {
@@ -245,7 +245,7 @@ class HashingEmbedder:
 
 
 class E5Embedder:
-    """``intfloat/multilingual-e5-small`` (384-dim). Requires ``pip install 'sola-brain[e5]'``."""
+    """``intfloat/multilingual-e5-small`` (384-dim). Requires ``pip install 'owletly-brain[e5]'``."""
 
     name = "e5"
     dim = DIM
@@ -257,7 +257,7 @@ class E5Embedder:
         self._model = SentenceTransformer(model_name)
         got = self._model.get_sentence_embedding_dimension()
         if got != DIM:
-            raise ValueError(f"{model_name} produces {got}-dim vectors; sola-brain requires {DIM}")
+            raise ValueError(f"{model_name} produces {got}-dim vectors; owletly-brain requires {DIM}")
 
     def embed(self, texts: list[str], *, input_type: str = "query") -> list[list[float]]:
         prefix = "passage: " if input_type == "passage" else "query: "  # e5 convention
@@ -274,7 +274,7 @@ def build_embedder(settings: Settings) -> Embedder:
         if settings.embed_provider == "e5":
             raise
         log.warning(
-            "e5 embedder unavailable (%s); SOLA_BRAIN_EMBED_PROVIDER=auto falls back to hashing",
+            "e5 embedder unavailable (%s); OWLETLY_BRAIN_EMBED_PROVIDER=auto falls back to hashing",
             type(exc).__name__,
         )
         return HashingEmbedder()

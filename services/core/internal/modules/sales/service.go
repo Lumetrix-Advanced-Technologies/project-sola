@@ -11,16 +11,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 type service struct {
@@ -78,7 +78,7 @@ func (s *service) contacts() (contracts.Contacts, bool) {
 	return c, err == nil
 }
 
-// vouchers is optional (sola play is not a sales dependency).
+// vouchers is optional (owletly play is not a sales dependency).
 func (s *service) vouchers(ctx context.Context, tenantID uuid.UUID) (contracts.Vouchers, error) {
 	if !s.d.Flags.Enabled(ctx, tenantID, FlagVouchers) {
 		return nil, errVouchersOff.WithMessage("vouchers are switched off for this workspace (flag %s)", FlagVouchers)

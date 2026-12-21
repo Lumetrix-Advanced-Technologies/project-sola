@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ChevronRight, FilePen, FilePlus, Landmark, Lock, OctagonAlert, Plus, ReceiptText, TriangleAlert } from 'lucide-react'
-import { books, booksKeys, type AccountView, type BooksSummary, type JournalEntry } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, DataTable, Money, Skeleton, buttonClass, cn, type Column } from '@sola/ui'
+import { books, booksKeys, type AccountView, type BooksSummary, type JournalEntry } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, DataTable, Money, Skeleton, buttonClass, cn, type Column } from '@owletly/ui'
 import { AgeBars } from '../components/AgeBars'
 import { BooksPage, DocNumber, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate, formatMonth, todayDhaka } from '../lib/dates'
@@ -16,7 +16,7 @@ import { useAccounts, useCompany, useJournals } from '../lib/queries'
 export function Component() {
   const perms = usePermissions()
   const company = useCompany()
-  const summary = useSolaQuery(booksKeys.reports('summary'), (c, { signal }) => books.summary(c, { signal }), { staleTime: 30_000 })
+  const summary = useOwletlyQuery(booksKeys.reports('summary'), (c, { signal }) => books.summary(c, { signal }), { staleTime: 30_000 })
   const accounts = useAccounts()
 
   const c = company.data
@@ -274,7 +274,7 @@ function MonthPanel({ summary }: { summary: BooksSummary | undefined }) {
 }
 
 function ReceivablesPanel() {
-  const aged = useSolaQuery(booksKeys.reports('aged-receivables', {}), (c, { signal }) => books.agedReceivables(c, undefined, { signal }), {
+  const aged = useOwletlyQuery(booksKeys.reports('aged-receivables', {}), (c, { signal }) => books.agedReceivables(c, undefined, { signal }), {
     staleTime: 60_000,
   })
   return (
@@ -313,18 +313,18 @@ function ReceivablesPanel() {
 }
 
 function AttentionPanel({ summary }: { summary: BooksSummary | undefined }) {
-  const drafts = useSolaQuery(
+  const drafts = useOwletlyQuery(
     booksKeys.invoices({ state: 'draft', limit: 50 }),
     (c, { signal }) => books.listInvoices(c, { state: 'draft', limit: 50 }, { signal }),
     {
       staleTime: 30_000,
     },
   )
-  const statements = useSolaQuery(booksKeys.statements(), (c, { signal }) => books.listStatements(c, { limit: 50 }, { signal }).then((r) => r.data), {
+  const statements = useOwletlyQuery(booksKeys.statements(), (c, { signal }) => books.listStatements(c, { limit: 50 }, { signal }).then((r) => r.data), {
     staleTime: 60_000,
     retry: false,
   })
-  const rejections = useSolaQuery(
+  const rejections = useOwletlyQuery(
     ['books', 'posting-rejections'],
     (c, { signal }) => books.listPostingRejections(c, { limit: 50 }, { signal }).then((r) => r.data),
     {
@@ -425,7 +425,7 @@ function AttentionPanel({ summary }: { summary: BooksSummary | undefined }) {
 function RecentEntries() {
   const navigate = useNavigate()
   const journals = useJournals()
-  const q = useSolaQuery(booksKeys.entries({ limit: 8 }), (c, { signal }) => books.listEntries(c, { limit: 8 }, { signal }), { staleTime: 15_000 })
+  const q = useOwletlyQuery(booksKeys.entries({ limit: 8 }), (c, { signal }) => books.listEntries(c, { limit: 8 }, { signal }), { staleTime: 15_000 })
   const jName = (code: string) => {
     const j = journals.data?.find((x) => x.code === code)
     return j ? (JOURNAL_TYPE[j.type] ?? j.name) : code

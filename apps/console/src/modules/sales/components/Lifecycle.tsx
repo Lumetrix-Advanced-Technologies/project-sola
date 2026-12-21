@@ -1,8 +1,8 @@
 import { Fragment } from 'react'
 import { ChevronRight, CircleX } from 'lucide-react'
-import type { OrderStatus } from '@sola/sdk'
-import type { StatusChange } from '@sola/sdk/modules/sales'
-import { ORDER_STATUS, Skeleton, cn } from '@sola/ui'
+import type { OrderStatus } from '@owletly/sdk'
+import type { StatusChange } from '@owletly/sdk/modules/sales'
+import { ORDER_STATUS, Skeleton, cn } from '@owletly/ui'
 import { shortStamp } from '../../crm/shared/format'
 import { NEEDS_ACTION } from '../lib/labels'
 
@@ -92,7 +92,7 @@ export function LifecycleFilter({ counts, value, onChange, className }: Lifecycl
   }
 
   return (
-    <div className={cn('sola-scroll -mx-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0', className)} role="group" aria-label="Filter orders by status">
+    <div className={cn('owletly-scroll -mx-4 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0', className)} role="group" aria-label="Filter orders by status">
       <div className="flex min-w-max items-end gap-4">
         <div className="flex flex-col gap-1.5">
           <span className="text-xs text-fg-subtle">Every order</span>
@@ -199,7 +199,7 @@ export function OrderTrack({ status, history, createdAt, className }: { status: 
   const stops = trackStops(status, history, createdAt)
   const finalOk = status === 'delivered'
   return (
-    <ol className={cn('sola-scroll flex overflow-x-auto pb-1', className)} aria-label="Order progress">
+    <ol className={cn('owletly-scroll flex overflow-x-auto pb-1', className)} aria-label="Order progress">
       {stops.map((s, i) => {
         const last = i === stops.length - 1
         const meta = s.status === 'outcome' ? null : ORDER_STATUS[s.status]

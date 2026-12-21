@@ -1,9 +1,9 @@
-"""sola-brain HTTP service (contract §9). Run: ``uvicorn sola_brain.main:create_app --factory --port 8090``.
+"""owletly-brain HTTP service (contract §9). Run: ``uvicorn owletly_brain.main:create_app --factory --port 8090``.
 
 Routes: ``GET /healthz`` · ``GET /readyz`` · ``GET /v1/info`` · ``POST /v1/understand`` ·
 ``POST /v1/reply`` · ``POST /v1/embed`` · ``POST /v1/voice/script`` · ``POST /v1/stt`` · ``POST /v1/tts``.
 
-Errors are RFC 9457 ``application/problem+json`` in the exact shape sola-core emits
+Errors are RFC 9457 ``application/problem+json`` in the exact shape owletly-core emits
 (``type: urn:owletly:problem:<code>``, ``title`` = HTTP status text, ``status``, ``detail``, ``code``,
 ``instance``, ``errors[] {field, code, message}``). Request validation → ``400 validation_failed``.
 Message bodies are never logged (they carry customer PII: phones, addresses).
@@ -63,8 +63,8 @@ from .schemas import (
 from .sentiment import sentiment_lexicon_size
 from .voice import build_call_script
 
-log = logging.getLogger("sola_brain")
-access_log = logging.getLogger("sola_brain.access")
+log = logging.getLogger("owletly_brain")
+access_log = logging.getLogger("owletly_brain.access")
 
 PROBLEM_JSON = "application/problem+json"
 AUDIO_PATHS = frozenset({"/v1/stt"})
@@ -255,7 +255,7 @@ def create_app(
     lexicon_stats = _lexicon_stats()
 
     app = FastAPI(
-        title="sola-brain",
+        title="owletly-brain",
         version=__version__,
         description="NLU, reply generation, embeddings and Bengali voice scripts for Owletly (owlKEEPER, owlERP Shield; contract §9).",
         docs_url=None if settings.env == "prod" else "/docs",
@@ -484,7 +484,7 @@ def create_app(
             raise ProblemError(
                 501,
                 "provider_not_configured",
-                "no speech-to-text provider is configured (SOLA_BRAIN_STT_PROVIDER)",
+                "no speech-to-text provider is configured (OWLETLY_BRAIN_STT_PROVIDER)",
             )
         content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if content_type == "application/json":
@@ -516,7 +516,7 @@ def create_app(
             raise ProblemError(
                 501,
                 "provider_not_configured",
-                "no text-to-speech provider is configured (SOLA_BRAIN_TTS_PROVIDER)",
+                "no text-to-speech provider is configured (OWLETLY_BRAIN_TTS_PROVIDER)",
             )
         if bool(req.text) == bool(req.ssml):
             raise ProblemError(400, "validation_failed", "provide exactly one of text or ssml")

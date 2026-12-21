@@ -1,4 +1,4 @@
--- sola billing 0004: the Bangladesh card contingency for Sola's own subscription (Flow A; founders 2026-12-03,
+-- owletly billing 0004: the Bangladesh card contingency for Owletly's own subscription (Flow A; founders 2026-12-03,
 -- D-585 / D-586; DORMANT until an operator switches flag billing.bd_card_contingency on).
 --
 --   subscriptions.contingency   'bd_card' marks a Bangladeshi workspace whose subscription moved to the card rail

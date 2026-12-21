@@ -6,12 +6,12 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/patihash/sola/core/internal/modules/identity"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/migrate"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/testkit"
-	"github.com/patihash/sola/core/internal/platform/testkit/testmod"
+	"github.com/patihash/owletly/core/internal/modules/identity"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/migrate"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
 func TestMigrationsIdempotent(t *testing.T) {
@@ -47,13 +47,13 @@ func TestMigrationsIdempotent(t *testing.T) {
 		}
 	}
 
-	// sola_app got DML grants on the module schema
+	// owletly_app got DML grants on the module schema
 	var ok bool
-	if err := owner.Pool().QueryRow(ctx, `SELECT has_table_privilege('sola_app', 'testmod.items', 'INSERT')`).Scan(&ok); err != nil || !ok {
-		t.Fatalf("sola_app lacks INSERT on testmod.items (err %v)", err)
+	if err := owner.Pool().QueryRow(ctx, `SELECT has_table_privilege('owletly_app', 'testmod.items', 'INSERT')`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("owletly_app lacks INSERT on testmod.items (err %v)", err)
 	}
-	if err := owner.Pool().QueryRow(ctx, `SELECT has_table_privilege('sola_app', 'platform.audit_log', 'UPDATE')`).Scan(&ok); err != nil || ok {
-		t.Fatalf("sola_app may UPDATE platform.audit_log (err %v)", err)
+	if err := owner.Pool().QueryRow(ctx, `SELECT has_table_privilege('owletly_app', 'platform.audit_log', 'UPDATE')`).Scan(&ok); err != nil || ok {
+		t.Fatalf("owletly_app may UPDATE platform.audit_log (err %v)", err)
 	}
 	var forced bool
 	if err := owner.Pool().QueryRow(ctx, `SELECT relforcerowsecurity FROM pg_class WHERE oid = 'testmod.items'::regclass`).Scan(&forced); err != nil || !forced {

@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Archive, ArchiveRestore, ArrowLeft, CalendarClock, ChevronDown, GitMerge, Mail, MapPin, MoreHorizontal, Pencil, Phone, Plus, ShoppingBag, Unlink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { crm, crmKeys, type ChannelIdentity, type Contact, type ContactStats } from '@sola/sdk/modules/crm'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { crm, crmKeys, type ChannelIdentity, type Contact, type ContactStats } from '@owletly/sdk/modules/crm'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Avatar,
   Badge,
@@ -30,10 +30,10 @@ import {
   useToast,
   type Column,
   type MenuEntry,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
-import type { ContactOrder } from '@sola/sdk/modules/crm'
-import { sales, salesKeys } from '@sola/sdk/modules/sales'
+import type { ContactOrder } from '@owletly/sdk/modules/crm'
+import { sales, salesKeys } from '@owletly/sdk/modules/sales'
 import { ActivityDialog } from '../components/ActivityDialog'
 import { ContactFormDialog } from '../components/ContactForm'
 import { CrmNav } from '../components/CrmNav'
@@ -50,7 +50,7 @@ const LOCALE: Record<string, string> = { bn: 'Bengali', en: 'English', banglish:
 
 export function Component() {
   const { contactId } = useParams()
-  const q = useSolaQuery(crmKeys.contact(contactId ?? ''), (c, { signal }) => crm.getContact(c, contactId!, { signal }), { enabled: Boolean(contactId) })
+  const q = useOwletlyQuery(crmKeys.contact(contactId ?? ''), (c, { signal }) => crm.getContact(c, contactId!, { signal }), { enabled: Boolean(contactId) })
   const style = productStyle('keeper')
   return (
     <div style={style}>
@@ -122,12 +122,12 @@ function ContactView({ contact: c }: { contact: Contact }) {
   const inactive = Boolean(c.archived_at || c.merged_into_id || c.anonymized_at)
 
   const dealParams = { contact_id: c.id, limit: 50 }
-  const deals = useSolaQuery(crmKeys.deals(dealParams), (cl, { signal }) => crm.listDeals(cl, dealParams, { signal }))
-  const orders = useSolaQuery(crmKeys.contactOrders(c.id), (cl, { signal }) => crm.contactOrders(cl, c.id, { signal }))
+  const deals = useOwletlyQuery(crmKeys.deals(dealParams), (cl, { signal }) => crm.listDeals(cl, dealParams, { signal }))
+  const orders = useOwletlyQuery(crmKeys.contactOrders(c.id), (cl, { signal }) => crm.contactOrders(cl, c.id, { signal }))
   // crm's projection only follows placed/dispatched/delivered-type events, so an order waiting on an advance
   // still reads "Verifying" there (reported). Overlay the live status from sales when this role can read it.
   const liveParams = { contact_id: c.id, limit: 100 }
-  const live = useSolaQuery(salesKeys.orders(liveParams), (cl, { signal }) => sales.listOrders(cl, liveParams, { signal }), {
+  const live = useOwletlyQuery(salesKeys.orders(liveParams), (cl, { signal }) => sales.listOrders(cl, liveParams, { signal }), {
     enabled: perms.can(PERM.salesRead),
     retry: false,
     staleTime: 30_000,
@@ -138,16 +138,16 @@ function ContactView({ contact: c }: { contact: Contact }) {
     return st && st !== o.status ? { ...o, status: st } : o
   })
   const taskParams = { contact_id: c.id, type: 'task' as const, open: true, limit: 50 }
-  const tasks = useSolaQuery(crmKeys.activities(taskParams), (cl, { signal }) => crm.listActivities(cl, taskParams, { signal }))
+  const tasks = useOwletlyQuery(crmKeys.activities(taskParams), (cl, { signal }) => crm.listActivities(cl, taskParams, { signal }))
 
-  const restore = useSolaMutation((cl) => crm.restoreContact(cl, c.id), {
+  const restore = useOwletlyMutation((cl) => crm.restoreContact(cl, c.id), {
     onSuccess: (n) => {
       written(n)
       toast({ title: 'Contact restored', tone: 'ok' })
     },
     onError: (e) => toast({ title: 'Could not restore', description: problemMessage(e), tone: 'down' }),
   })
-  const archive = useSolaMutation((cl) => crm.archiveContact(cl, c.id))
+  const archive = useOwletlyMutation((cl) => crm.archiveContact(cl, c.id))
 
   const more: MenuEntry[] = [
     { id: 'merge', label: 'Merge a duplicate into this contact', icon: <GitMerge />, disabled: !canContact || inactive, onSelect: () => navigate(`/crm/merge?primary=${c.id}`) },
@@ -463,7 +463,7 @@ function ProfileCard({ contact: c, canEdit }: { contact: Contact; canEdit: boole
   const { toast } = useToast()
   const written = useContactWritten()
   const userName = useUserName()
-  const optIn = useSolaMutation((cl, v: boolean) => crm.updateContact(cl, c.id, { marketing_opt_in: v, version: c.version }), {
+  const optIn = useOwletlyMutation((cl, v: boolean) => crm.updateContact(cl, c.id, { marketing_opt_in: v, version: c.version }), {
     onSuccess: (n) => {
       written(n)
       toast({ title: n.marketing_opt_in ? 'Opted in to offers' : 'Opted out of offers', tone: 'ok' })
@@ -547,7 +547,7 @@ function TagsCard({ contact: c, canEdit }: { contact: Contact; canEdit: boolean 
   const written = useContactWritten()
   const qc = useQueryClient()
   const [text, setText] = useState('')
-  const tag = useSolaMutation((cl, change: { add?: string[]; remove?: string[] }) => crm.tagContact(cl, c.id, change), {
+  const tag = useOwletlyMutation((cl, change: { add?: string[]; remove?: string[] }) => crm.tagContact(cl, c.id, change), {
     onSuccess: (n) => {
       written(n)
       void qc.invalidateQueries({ queryKey: crmKeys.tags() })
@@ -645,7 +645,7 @@ function IdentitiesCard({ contact: c, canEdit }: { contact: Contact; canEdit: bo
   const { toast } = useToast()
   const qc = useQueryClient()
   const [unlinking, setUnlinking] = useState<ChannelIdentity | null>(null)
-  const unlink = useSolaMutation((cl, id: string) => crm.unlinkIdentity(cl, c.id, id))
+  const unlink = useOwletlyMutation((cl, id: string) => crm.unlinkIdentity(cl, c.id, id))
   const ids = c.identities ?? []
   return (
     <Card>

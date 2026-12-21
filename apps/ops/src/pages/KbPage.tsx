@@ -1,17 +1,17 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { ChevronRight, FileText, Folder, Image as ImageIcon, Search } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type KbEntry } from '@sola/sdk/modules/ops'
-import { useSession, useSolaClient, useSolaQuery } from '@sola/sdk/react'
-import { DateTime, EmptyState, Input, PageContainer, Skeleton, SkeletonText, cn } from '@sola/ui'
-import type { MarkdownLinkProps } from '@sola/ui/markdown'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type KbEntry } from '@owletly/sdk/modules/ops'
+import { useSession, useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { DateTime, EmptyState, Input, PageContainer, Skeleton, SkeletonText, cn } from '@owletly/ui'
+import type { MarkdownLinkProps } from '@owletly/ui/markdown'
 import { ProblemNotice } from '../components/QueryState'
 import { count } from '../lib/format'
 import { dirOf, kbHref, kbImagePath, kbLabel, markdownImageSources } from '../lib/kbPaths'
 
 // react-markdown (+ lazy mermaid) ship only with the reader.
-const Markdown = lazy(() => import('@sola/ui/markdown').then((m) => ({ default: m.Markdown })))
+const Markdown = lazy(() => import('@owletly/ui/markdown').then((m) => ({ default: m.Markdown })))
 
 const HOME = 'README.md'
 
@@ -61,7 +61,7 @@ function KbLink({ href, children, className }: MarkdownLinkProps) {
 export function KbPage() {
   const params = useParams()
   const path = (params['*'] ?? '').replace(/^\/+/, '') || HOME
-  const tree = useSolaQuery(opsKeys.kb(), (c, { signal }) => ops.listKb(c, { signal }), { staleTime: 60_000 })
+  const tree = useOwletlyQuery(opsKeys.kb(), (c, { signal }) => ops.listKb(c, { signal }), { staleTime: 60_000 })
   const [needle, setNeedle] = useState('')
   const q = useDeferredValue(needle.trim())
   // The mobile tree closes on navigation: it is open only for the document it was opened on.
@@ -77,11 +77,11 @@ export function KbPage() {
         <EmptyState
           size="lg"
           title="The knowledge base is not mounted"
-          description="The API (sola-core) cannot read SOLA_KB_DIR on this replica. Set it to the repo's kb/ directory and restart, or read kb/ in the repository."
+          description="The API (owletly-core) cannot read OWLETLY_KB_DIR on this replica. Set it to the repo's kb/ directory and restart, or read kb/ in the repository."
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[288px_minmax(0,1fr)] lg:gap-10">
-          <aside className="min-w-0 lg:sticky lg:top-[72px] lg:max-h-[calc(100dvh-96px)] lg:self-start lg:overflow-y-auto sola-scroll">
+          <aside className="min-w-0 lg:sticky lg:top-[72px] lg:max-h-[calc(100dvh-96px)] lg:self-start lg:overflow-y-auto owletly-scroll">
             <Input aria-label="Search the knowledge base" placeholder="Search ADRs, runbooks, logbook" value={needle} onChange={(e) => setNeedle(e.target.value)} leading={<Search className="size-4" />} />
             <button
               type="button"
@@ -179,7 +179,7 @@ function TreeNode({ node, current, depth }: { node: Node; current: string; depth
 }
 
 function SearchResults({ q, onPick }: { q: string; onPick: () => void }) {
-  const res = useSolaQuery(opsKeys.kbSearch(q), (c, { signal }) => ops.searchKb(c, q, 30, { signal }), { staleTime: 60_000 })
+  const res = useOwletlyQuery(opsKeys.kbSearch(q), (c, { signal }) => ops.searchKb(c, q, 30, { signal }), { staleTime: 60_000 })
   if (res.isPending) return <SkeletonText lines={5} />
   if (res.isError) return <ProblemNotice error={res.error} compact />
   const hits = res.data.data
@@ -201,7 +201,7 @@ function SearchResults({ q, onPick }: { q: string; onPick: () => void }) {
 
 /** Fetch KB images with the operator's bearer token into blob: URLs (the token never goes in a URL). */
 function useKbImages(paths: string[]): Map<string, string> {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const session = useSession()
   const token = session?.token
   const key = paths.join('\n')
@@ -252,7 +252,7 @@ function Reader({ path, entries }: { path: string; entries: KbEntry[] | undefine
   const entry = entries?.find((e) => e.path === path)
   const isDir = entry?.kind === 'dir'
   const isImage = /\.(png|jpe?g|gif|svg|webp)$/i.test(path)
-  const doc = useSolaQuery(opsKeys.kb(path), (c, { signal }) => ops.getKbDoc(c, path, { signal }), { enabled: !isDir && !isImage, staleTime: 60_000 })
+  const doc = useOwletlyQuery(opsKeys.kb(path), (c, { signal }) => ops.getKbDoc(c, path, { signal }), { enabled: !isDir && !isImage, staleTime: 60_000 })
   const imgPaths = useMemo(() => {
     if (isImage) return [path]
     return doc.data ? markdownImageSources(doc.data.markdown).map((s) => kbImagePath(path, s)).filter((p): p is string => p !== null) : []

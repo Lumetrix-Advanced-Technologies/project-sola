@@ -1,6 +1,6 @@
-// Package ids generates and parses Sola identifiers.
+// Package ids generates and parses Owletly identifiers.
 //
-// Every primary key in Sola is a UUIDv7 generated in Go (time-ordered, so
+// Every primary key in Owletly is a UUIDv7 generated in Go (time-ordered, so
 // B-tree inserts stay append-mostly and ids sort by creation time).
 package ids
 

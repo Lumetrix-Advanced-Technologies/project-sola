@@ -2,14 +2,14 @@ import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
-/** sola-core in dev (contract §3). Override with SOLA_API_URL=http://host:port. */
-const api = process.env.SOLA_API_URL ?? 'http://localhost:8080'
+/** owletly-core in dev (contract §3). Override with OWLETLY_API_URL=http://host:port. */
+const api = process.env.OWLETLY_API_URL ?? 'http://localhost:8080'
 const proxy: Record<string, ProxyOptions> = Object.fromEntries(
   ['/v1', '/public', '/hooks', '/ops'].map((p) => [p, { target: api, changeOrigin: false }]),
 )
 
-/** Cross-origin API (VITE_SOLA_API_URL at build time) must be allowed by connect-src. */
-const apiOrigin = process.env.VITE_SOLA_API_URL ? new URL(process.env.VITE_SOLA_API_URL).origin : ''
+/** Cross-origin API (VITE_OWLETLY_API_URL at build time) must be allowed by connect-src. */
+const apiOrigin = process.env.VITE_OWLETLY_API_URL ? new URL(process.env.VITE_OWLETLY_API_URL).origin : ''
 
 /** Strict CSP for production builds only (dev needs Vite's inline HMR preamble). */
 function csp(): Plugin {
@@ -25,7 +25,7 @@ function csp(): Plugin {
     "object-src 'none'",
   ].join('; ')
   return {
-    name: 'sola-csp',
+    name: 'owletly-csp',
     apply: 'build',
     transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }],
   }

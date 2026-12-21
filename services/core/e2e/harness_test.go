@@ -28,12 +28,12 @@ import (
 
 // Config is read from the environment (kb/runbooks/e2e.md).
 type Config struct {
-	BaseURL         string // SOLA_E2E_BASE_URL (required; the suite is skipped when unset)
-	Password        string // SOLA_E2E_PASSWORD | SOLA_SEED_PASSWORD | sola-dev-password
-	OwnerEmail      string // SOLA_E2E_OWNER_EMAIL (default owner@dhakathreads.test)
-	AccountantEmail string // SOLA_E2E_ACCOUNTANT_EMAIL (default accounts@dhakathreads.test)
-	OpsEmail        string // SOLA_E2E_OPS_EMAIL (default ops@owletly.local)
-	HookSecret      string // SOLA_E2E_WEBHOOK_SECRET | SOLA_LINK_SECRET | the .env.example dev value
+	BaseURL         string // OWLETLY_E2E_BASE_URL (required; the suite is skipped when unset)
+	Password        string // OWLETLY_E2E_PASSWORD | OWLETLY_SEED_PASSWORD | owletly-dev-password
+	OwnerEmail      string // OWLETLY_E2E_OWNER_EMAIL (default owner@dhakathreads.test)
+	AccountantEmail string // OWLETLY_E2E_ACCOUNTANT_EMAIL (default accounts@dhakathreads.test)
+	OpsEmail        string // OWLETLY_E2E_OPS_EMAIL (default ops@owletly.local)
+	HookSecret      string // OWLETLY_E2E_WEBHOOK_SECRET | OWLETLY_LINK_SECRET | the .env.example dev value
 	Timeout         time.Duration
 }
 
@@ -48,32 +48,32 @@ func getenv(def string, keys ...string) string {
 
 func loadConfig() (Config, string) {
 	c := Config{
-		BaseURL:         strings.TrimRight(getenv("", "SOLA_E2E_BASE_URL"), "/"),
-		Password:        getenv("sola-dev-password", "SOLA_E2E_PASSWORD", "SOLA_SEED_PASSWORD"),
-		OwnerEmail:      getenv("owner@dhakathreads.test", "SOLA_E2E_OWNER_EMAIL"),
-		AccountantEmail: getenv("accounts@dhakathreads.test", "SOLA_E2E_ACCOUNTANT_EMAIL"),
-		OpsEmail:        getenv("ops@owletly.local", "SOLA_E2E_OPS_EMAIL"),
-		HookSecret:      getenv("dev-only-insecure-link-secret-change-me-000", "SOLA_E2E_WEBHOOK_SECRET", "SOLA_LINK_SECRET"),
+		BaseURL:         strings.TrimRight(getenv("", "OWLETLY_E2E_BASE_URL"), "/"),
+		Password:        getenv("owletly-dev-password", "OWLETLY_E2E_PASSWORD", "OWLETLY_SEED_PASSWORD"),
+		OwnerEmail:      getenv("owner@dhakathreads.test", "OWLETLY_E2E_OWNER_EMAIL"),
+		AccountantEmail: getenv("accounts@dhakathreads.test", "OWLETLY_E2E_ACCOUNTANT_EMAIL"),
+		OpsEmail:        getenv("ops@owletly.local", "OWLETLY_E2E_OPS_EMAIL"),
+		HookSecret:      getenv("dev-only-insecure-link-secret-change-me-000", "OWLETLY_E2E_WEBHOOK_SECRET", "OWLETLY_LINK_SECRET"),
 		Timeout:         20 * time.Second,
 	}
-	if v := getenv("", "SOLA_E2E_WAIT_SECONDS"); v != "" {
+	if v := getenv("", "OWLETLY_E2E_WAIT_SECONDS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Timeout = time.Duration(n) * time.Second
 		}
 	}
 	if c.BaseURL == "" {
-		return c, "SOLA_E2E_BASE_URL is not set (the E2E suite drives a running stack; see kb/runbooks/e2e.md)"
+		return c, "OWLETLY_E2E_BASE_URL is not set (the E2E suite drives a running stack; see kb/runbooks/e2e.md)"
 	}
 	u, err := url.Parse(c.BaseURL)
 	if err != nil || u.Host == "" {
-		return c, "SOLA_E2E_BASE_URL is not a URL: " + c.BaseURL
+		return c, "OWLETLY_E2E_BASE_URL is not a URL: " + c.BaseURL
 	}
 	// The suite creates data, flips tenant settings and engages kill switches: local stacks only unless the
 	// operator explicitly opts in (a staging stack with simulators).
 	host := u.Hostname()
 	local := host == "localhost" || host == "127.0.0.1" || host == "::1" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".test")
-	if !local && os.Getenv("SOLA_E2E_ALLOW_REMOTE") != "1" {
-		return c, "SOLA_E2E_BASE_URL is not a local host; set SOLA_E2E_ALLOW_REMOTE=1 to run against " + host
+	if !local && os.Getenv("OWLETLY_E2E_ALLOW_REMOTE") != "1" {
+		return c, "OWLETLY_E2E_BASE_URL is not a local host; set OWLETLY_E2E_ALLOW_REMOTE=1 to run against " + host
 	}
 	return c, ""
 }
@@ -104,7 +104,7 @@ var (
 	envSkip string
 )
 
-// E2E returns the shared environment; it skips the test when SOLA_E2E_BASE_URL is unset and fails it when the
+// E2E returns the shared environment; it skips the test when OWLETLY_E2E_BASE_URL is unset and fails it when the
 // stack is unreachable or the demo logins do not work.
 func E2E(t *testing.T) *Env {
 	t.Helper()
@@ -130,7 +130,7 @@ func newEnv(cfg Config) (*Env, error) {
 	e.Public = &Client{env: e, Name: "public"}
 	resp, err := http.Get(cfg.BaseURL + "/readyz")
 	if err != nil {
-		return nil, fmt.Errorf("sola-core not reachable at %s: %w", cfg.BaseURL, err)
+		return nil, fmt.Errorf("owletly-core not reachable at %s: %w", cfg.BaseURL, err)
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -252,7 +252,7 @@ func (c *Client) call(method, path string, body any, opts []Opt) *Res {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "sola-e2e/"+c.env.RunID)
+	req.Header.Set("User-Agent", "owletly-e2e/"+c.env.RunID)
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -363,7 +363,7 @@ func (r *Res) Dump() string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "  ── request (%s) ──\n  %s %s\n", r.Client, r.Method, r.URL)
-	for _, k := range []string{"Idempotency-Key", "X-Sola-Signature"} {
+	for _, k := range []string{"Idempotency-Key", "X-Owletly-Signature"} {
 		if v := r.ReqHeader.Get(k); v != "" {
 			fmt.Fprintf(&b, "  %s: %s\n", k, v)
 		}
@@ -677,10 +677,10 @@ func Phone(lastDigit int) string {
 func E164(local string) string { return "+88" + local }
 
 // ---------------------------------------------------------------------------------------------------------
-// Webhook signatures (simulator providers sign with SOLA_LINK_SECRET in dev)
+// Webhook signatures (simulator providers sign with OWLETLY_LINK_SECRET in dev)
 // ---------------------------------------------------------------------------------------------------------
 
-// SignedHook posts body to a /hooks route with the simulator HMAC (X-Sola-Signature: sha256=<hex>).
+// SignedHook posts body to a /hooks route with the simulator HMAC (X-Owletly-Signature: sha256=<hex>).
 func (e *Env) SignedHook(t *testing.T, path string, body any) *Res {
 	t.Helper()
 	raw, err := json.Marshal(body)
@@ -689,7 +689,7 @@ func (e *Env) SignedHook(t *testing.T, path string, body any) *Res {
 	}
 	m := hmac.New(sha256.New, []byte(e.Cfg.HookSecret))
 	m.Write(raw)
-	return e.Public.Do(t, http.MethodPost, path, raw, Header("X-Sola-Signature", "sha256="+hex.EncodeToString(m.Sum(nil))))
+	return e.Public.Do(t, http.MethodPost, path, raw, Header("X-Owletly-Signature", "sha256="+hex.EncodeToString(m.Sum(nil))))
 }
 
 // ---------------------------------------------------------------------------------------------------------

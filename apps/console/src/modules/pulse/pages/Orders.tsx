@@ -2,10 +2,10 @@ import { useMemo, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { ChevronRight, CircleCheck, CircleDashed, ExternalLink, Megaphone, TriangleAlert, X } from 'lucide-react'
-import type { ProblemError } from '@sola/sdk'
-import { useSolaClient } from '@sola/sdk/react'
-import { pulse, pulseKeys, type OrderEconomics, type OrderListParams, type OrderRow, type OrderTimeline, type WaterfallStep } from '@sola/sdk/modules/pulse'
-import { Badge, Button, DateTime, Drawer, EmptyState, Money, OrderStatusPill, Select, Skeleton, Tooltip, cn } from '@sola/ui'
+import type { ProblemError } from '@owletly/sdk'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { pulse, pulseKeys, type OrderEconomics, type OrderListParams, type OrderRow, type OrderTimeline, type WaterfallStep } from '@owletly/sdk/modules/pulse'
+import { Badge, Button, DateTime, Drawer, EmptyState, Money, OrderStatusPill, Select, Skeleton, Tooltip, cn } from '@owletly/ui'
 import { PulsePage } from '../components/PulsePage'
 import { ProfitBridge } from '../components/ProfitBridge'
 import { ATTRIBUTION_MODEL, COGS_SOURCE, SHIPPING_SOURCE, channelLabel, count, type BridgeStep } from '../lib/labels'
@@ -115,7 +115,7 @@ function Filters({
 }
 
 function useOrders(range: DayRange, status: string, channel: string, campaignId: string) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const params: OrderListParams = {
     from: range.from,
     to: range.to,
@@ -187,7 +187,7 @@ function OrderList({
         {rows.length > finishedRows.length ? ' Orders still on their way show only the costs known so far.' : ''}
       </p>
       <div className="overflow-hidden rounded-lg border border-line bg-surface">
-        <div className="sola-scroll overflow-x-auto">
+        <div className="owletly-scroll overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-sm">
             <caption className="sr-only">Orders with their net realised profit. Select an order for its full cost breakdown.</caption>
             <thead>
@@ -468,7 +468,7 @@ function EconomicsBody({ e }: { e: OrderEconomics }) {
           <h3 id="eco-lines-h" className="mb-2 text-sm font-medium text-fg">
             Goods
           </h3>
-          <div className="sola-scroll overflow-x-auto rounded-md border border-line">
+          <div className="owletly-scroll overflow-x-auto rounded-md border border-line">
             <table className="w-full min-w-[420px] text-sm">
               <caption className="sr-only">Order lines with unit cost</caption>
               <thead className="bg-surface-2/60 text-xs text-fg-subtle">

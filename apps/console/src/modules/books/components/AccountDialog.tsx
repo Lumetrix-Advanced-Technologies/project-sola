@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { books, type AccountType, type AccountView } from '@sola/sdk/modules/books'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, useToast } from '@sola/ui'
+import { books, type AccountType, type AccountView } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, useToast } from '@owletly/ui'
 import { ACCOUNT_TYPE, ACCOUNT_TYPES, SUBTYPE_OPTIONS, subtypeLabel } from '../lib/labels'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { useBooksWritten } from '../lib/queries'
@@ -49,7 +49,7 @@ function AccountDialogBody({
   const [reconcilable, setReconcilable] = useState(account?.reconcilable ?? false)
   const [description, setDescription] = useState(account?.description ?? '')
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c) =>
       account
         ? books.updateAccount(c, account.id, {

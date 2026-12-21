@@ -8,7 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Redis is a Cache backed by Redis (SOLA_REDIS_URL, e.g. redis://localhost:56379/0).
+// Redis is a Cache backed by Redis (OWLETLY_REDIS_URL, e.g. redis://localhost:56379/0).
 type Redis struct {
 	c *redis.Client
 }

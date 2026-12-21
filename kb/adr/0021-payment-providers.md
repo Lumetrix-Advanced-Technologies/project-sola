@@ -2,7 +2,7 @@
 status: "accepted"
 date: 2026-12-01
 accepted: 2026-12-01
-decision-makers: ["Founders (the SOLA team)", "Platform architect"]
+decision-makers: ["Founders (the OWLETLY team)", "Platform architect"]
 consulted: ["Shield lead (wallet adapters)", "Books lead", "Checkout lead", "Ops lead", "Counsel (open items in section More Information)"]
 informed: ["All engineers", "Product", "Finance"]
 supersedes: []
@@ -12,20 +12,20 @@ tags: [payments, billing, integrations, stripe, bkash, nagad, sslcommerz, cards,
 
 # ADR-0021: Market-based payment rails — bKash in Bangladesh, international processors elsewhere — behind one payment-provider port, with a `billing` module for platform subscriptions
 
-> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. ADR bodies are immutable once accepted (KB README §4.1), so nothing below was edited for the rename.
+> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
 ## Context and Problem Statement
 
-After Genesis v0.1 the founders asked (2026-12-01) for Sola to take payments through **Stripe, bKash, Visa and Mastercard**, and
+After Genesis v0.1 the founders asked (2026-12-01) for Owletly to take payments through **Stripe, bKash, Visa and Mastercard**, and
 then settled the shape of it:
 
 * **Both money flows are required.**
-  * **Flow A, platform billing:** a merchant pays **Sola** for its subscription (merchant → Sola).
+  * **Flow A, platform billing:** a merchant pays **Owletly** for its subscription (merchant → Owletly).
   * **Flow B, checkout payments:** a shopper pays the **merchant** at checkout, for prepaid orders and advance fees
-    (shopper → merchant). The merchant is the merchant of record; Sola never holds the money.
-* **Payment rails follow the market:** **Sola is local in Bangladesh via bKash**, and **international for the rest of the world via
+    (shopper → merchant). The merchant is the merchant of record; Owletly never holds the money.
+* **Payment rails follow the market:** **Owletly is local in Bangladesh via bKash**, and **international for the rest of the world via
   other payment gateways / processors** — Stripe first, more processors as country packs (ADR-0019) open new markets.
-* **One team, two settlement accounts.** Sola is built and run by one SOLA team. For legal and settlement purposes the team's
+* **One team, two settlement accounts.** Owletly is built and run by one OWLETLY team. For legal and settlement purposes the team's
   **bKash merchant account is held by patiHash** (Bangladesh) and the team's **Stripe account is held by Lumetrix** (Australia).
   Entity names matter only for which account settles which money, who issues the tax invoice, and tax — nowhere else.
 
@@ -35,7 +35,7 @@ Constraints:
   reportedly added only payouts *to* Bangladeshi bank accounts in 2026, which does not make a Bangladeshi business an eligible
   account holder — re-verify at acceptance, see References). Bangladeshi merchants and shoppers are therefore served by bKash,
   which is also where Bangladeshi social commerce already pays (alongside cash on delivery).
-* Visa and Mastercard are card networks, not integrations: Sola accepts them **through processors** (Stripe for the international
+* Visa and Mastercard are card networks, not integrations: Owletly accepts them **through processors** (Stripe for the international
   rail) using provider-hosted pages or fields, never by handling card numbers.
 
 What exists today (Genesis v0.1):
@@ -51,16 +51,16 @@ What exists today (Genesis v0.1):
   (BUG-0201 fixed); modules can be killed per tenant (D-059, D-064); provider availability per country belongs to country packs
   (ADR-0019).
 
-How should Sola structure wallet and card payments for both flows, per market, without becoming a card-data handler, a payment
+How should Owletly structure wallet and card payments for both flows, per market, without becoming a card-data handler, a payment
 facilitator or a single-provider product?
 
 ## Decision Drivers
 
 * **Market fit first:** Bangladesh pays with bKash (and cash on delivery); international merchants and shoppers expect cards and
   regional methods through established processors.
-* **Cards are in scope but card data is not.** Sola must never receive, log or store a card number, CVV or track data
+* **Cards are in scope but card data is not.** Owletly must never receive, log or store a card number, CVV or track data
   (PCI DSS scope: SAQ A target).
-* **Two money flows with different merchants of record** (Sola vs the merchant) and different credentials (the team's own
+* **Two money flows with different merchants of record** (Owletly vs the merchant) and different credentials (the team's own
   platform accounts vs each merchant's own accounts).
 * **A Bangladesh merchant cannot hold a Stripe account**, so the international rail cannot be the Bangladesh rail.
 * **Reuse before rebuild:** the bKash tokenized adapter, the integration hub, simulators, masked settings, the ops control plane,
@@ -85,7 +85,7 @@ facilitator or a single-provider product?
 *Card scope*
 
 * **C1.** Hosted pages or provider-hosted fields only (redirect or iframe), tokens and provider ids stored (SAQ A).
-* **C2.** Sola's own card form posting to Sola's API, then to the provider (SAQ D).
+* **C2.** Owletly's own card form posting to Owletly's API, then to the provider (SAQ D).
 
 *Topology (which rail serves which market, which account takes the money)*
 
@@ -94,8 +94,8 @@ facilitator or a single-provider product?
   bKash merchant account; cash on delivery stays the default checkout method.
   *International:* Flow A through Stripe Billing on the team's Stripe account (Lumetrix); Flow B through Stripe Connect accounts
   of merchants incorporated in Stripe-supported countries, with further processors added per country pack.
-* **T2.** One Stripe account collects for everyone, Stripe Connect for all merchants, Sola pays merchants out.
-* **T3.** Sola (or a Sola subsidiary) collects shopper payments for all merchants and settles to them (payment aggregator).
+* **T2.** One Stripe account collects for everyone, Stripe Connect for all merchants, Owletly pays merchants out.
+* **T3.** Owletly (or a Owletly subsidiary) collects shopper payments for all merchants and settles to them (payment aggregator).
 * **T4.** T1 plus a Bangladesh card gateway (SSLCommerz, ShurjoPay, aamarPay or a bank acquirer) at launch for BDT Visa /
   Mastercard.
 
@@ -105,15 +105,15 @@ Chosen: **S2 + C1 + T1**. *Accepted 2026-12-01 by the founders for implementatio
 
 1. **A new integration kind `payment`** (`internal/integrations/payment`, port `payments.Provider`) next to `courier`, `wallet`,
    `telephony`, `channel`, `ads`, `brain`. It follows ADR-0012: a deterministic simulator is the default in dev and test; live
-   adapters are registered in `init()`; `SOLA_INTEGRATIONS_MODE=simulator` never constructs a live client. Adapters declare
+   adapters are registered in `init()`; `OWLETLY_INTEGRATIONS_MODE=simulator` never constructs a live client. Adapters declare
    **capabilities** (`auth_capture`, `recurring`, `three_ds`, `refund_partial`, currencies, minor-unit exponent) so callers
    degrade instead of branching on provider names.
-2. **Port surface** (all calls carry an idempotency key `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`):
+2. **Port surface** (all calls carry an idempotency key `owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`):
    `CreatePayment` (returns a **next action**: hosted redirect URL, client secret or `none`), `Authorise` / `Capture` (partial and
    full), `Void`, `Refund` (partial and full), `Retrieve` (the pull that verifies state), `ParseWebhook` (**signature verified
    before anything is parsed**; unsigned providers return a hint to pull, D-057), `ListSettlements` (payout reports with fees),
    and for Flow A `CreateCustomer`, `CreateSubscription` / `CancelSubscription` where `recurring` is supported.
-   **3-D Secure** is handled by the provider's hosted flow: the port reports `requires_action` and the next action URL; Sola
+   **3-D Secure** is handled by the provider's hosted flow: the port reports `requires_action` and the next action URL; Owletly
    never implements the challenge.
 3. **Rail selection by country pack (ADR-0019).** Each country pack declares its payment providers and defaults
    (`BD`: `bkash` + cash on delivery; international packs: `stripe` first, others as they are added). A tenant can only enable
@@ -132,9 +132,9 @@ Chosen: **S2 + C1 + T1**. *Accepted 2026-12-01 by the founders for implementatio
      layer, secret, ops-managed): the bKash merchant account for Bangladesh, the Stripe account internationally. It maps
      subscription state onto `platform.tenants.plan` / `status` through ops actions, so non-payment ends in the existing
      `tenant_suspended` path, never in an ad-hoc check.
-6. **Flow A (merchant → Sola):**
+6. **Flow A (merchant → Owletly):**
    * **Bangladesh merchants** pay their subscription by **bKash** into the team's bKash merchant account (held by patiHash).
-     `billing` issues a BDT invoice with a bKash payment link and runs its own dunning schedule (`sola_managed`). Whether
+     `billing` issues a BDT invoice with a bKash payment link and runs its own dunning schedule (`owletly_managed`). Whether
      renewals can be charged automatically through a bKash agreement or need a pay link each cycle is confirmed with bKash
      before build (capability flag `recurring` on the adapter).
    * **International merchants** pay by Visa / Mastercard (and other methods Stripe offers in their market) through **Stripe
@@ -148,8 +148,8 @@ Chosen: **S2 + C1 + T1**. *Accepted 2026-12-01 by the founders for implementatio
      choice; a Bangladesh card gateway can be added later as one more adapter behind the same port without redesign (T4 kept
      as a future option). *(2026-12-03: built, **dormant**, as the Bangladesh card contingency — see the v0.4 implementation note.)*
    * **International merchants** (incorporated in Stripe-supported countries) connect through **Stripe Connect** (their own
-     connected account; Sola takes no custody). Further processors are added per country pack.
-8. **Cards: SAQ A only.** Card entry happens on a provider-hosted page or in provider-hosted fields. Sola stores only provider ids,
+     connected account; Owletly takes no custody). Further processors are added per country pack.
+8. **Cards: SAQ A only.** Card entry happens on a provider-hosted page or in provider-hosted fields. Owletly stores only provider ids,
    brand, last four digits and expiry month and year for display. A "pay by card" button always leaves `apps/checkout` for the
    provider page or mounts the provider's iframe.
 9. **Settlement and fees post to books** through events, never by `payments` writing the ledger:
@@ -168,11 +168,11 @@ Chosen: **S2 + C1 + T1**. *Accepted 2026-12-01 by the founders for implementatio
 ```mermaid
 flowchart LR
     subgraph bd["Bangladesh rail (country pack BD)"]
-        bdA["Flow A: merchant pays Sola<br/>bKash into the team's<br/>bKash merchant account"]
+        bdA["Flow A: merchant pays Owletly<br/>bKash into the team's<br/>bKash merchant account"]
         bdB["Flow B: shopper pays merchant<br/>merchant's own bKash<br/>plus cash on delivery"]
     end
     subgraph intl["International rail (other country packs)"]
-        inA["Flow A: merchant pays Sola<br/>Stripe Billing on the<br/>team's Stripe account"]
+        inA["Flow A: merchant pays Owletly<br/>Stripe Billing on the<br/>team's Stripe account"]
         inB["Flow B: shopper pays merchant<br/>Stripe Connect and further<br/>processors per country"]
     end
     billing["billing module<br/>plans, subscriptions, dunning"]
@@ -242,14 +242,14 @@ sequenceDiagram
   methods through established processors elsewhere.
 * Good, because one port serves bKash, Stripe Billing and Stripe Connect, and every further processor or market is one adapter
   plus a country-pack entry.
-* Good, because Sola stays out of card data (SAQ A) and out of the money flow for Flow B (no custody, no aggregator licence).
+* Good, because Owletly stays out of card data (SAQ A) and out of the money flow for Flow B (no custody, no aggregator licence).
 * Good, because the existing bKash adapter, simulators, masked settings, kill switches, country packs and ledger are reused.
 * Good, because the Bangladesh rail avoids cross-border card payments by Bangladeshi merchants to a foreign account.
 * Bad, because Bangladeshi shoppers cannot pay by card at launch; acceptable because cash on delivery and bKash dominate the
   market, and reversible with one adapter (T4).
 * Bad, because two new modules (`payments`, `billing`) widen the contract (§4 module list, §8 integration kinds); this ADR
   must be **accepted** before either lands, and the contract header requires it.
-* Bad, because **two subscription collection paths** (bKash invoices with Sola-run dunning, Stripe Billing) means two dunning
+* Bad, because **two subscription collection paths** (bKash invoices with Owletly-run dunning, Stripe Billing) means two dunning
   behaviours and a mapping layer.
 * Bad, because the team's revenue settles into two accounts in two countries (bKash → patiHash, Stripe → Lumetrix); reporting,
   tax invoicing and the internal arrangement between them need counsel and finance work.
@@ -260,7 +260,7 @@ sequenceDiagram
 ### Confirmation
 
 * **Simulator contract tests** per adapter in `internal/integrations/payment/*_test.go` run in CI with
-  `SOLA_INTEGRATIONS_MODE=simulator`; a hub test asserts that simulator mode never constructs a live Stripe or bKash client.
+  `OWLETLY_INTEGRATIONS_MODE=simulator`; a hub test asserts that simulator mode never constructs a live Stripe or bKash client.
 * **Rail selection tests:** a BD tenant can enable only country-pack-BD providers (bkash); an international tenant cannot
   enable bkash unless its pack offers it; ops overrides are audited.
 * **Webhook verification tests** use the providers' published algorithms and recorded, scrubbed fixtures: Stripe `Stripe-Signature`
@@ -290,7 +290,7 @@ below means "runs in `make test`".
 | Rail selection: a BD tenant enables only pack-BD providers; an international tenant cannot enable bKash | **Proven** | `modules/payments/flow_test.go` `TestRailsFollowTheCountryPack` (422 `provider_unavailable`, `not_in_country_pack`); `platform/countrypack/countrypack_test.go`; `modules/checkout/online_test.go` `TestPaymentChoicesFollowTheCountryPack` (no card choice in Bangladesh); `modules/identity/me_pack_test.go` |
 | "Ops overrides are audited" | **Partly; differs from the text** | Merchant settings writes and enable / disable are audited (`payments.settings.updated`, `payments.provider.enabled` / `.disabled`); operator writes through `/ops/v1` are audited by the ops settings audit. The pack is data, not a setting: an operator cannot make a provider usable that the pack does not offer (it is never `available`), and nothing like a per-tenant pack override exists. Changing a tenant's rail means changing its country (set at sign-up or by ops at tenant creation). §3's "ops can override per tenant" is therefore not built; per-tenant enablement and the kill flags are |
 | Webhook verification: Stripe `Stripe-Signature` (HMAC-SHA256 over timestamp and body, tolerance, replay rejection); bKash pull-to-verify on a forged callback; a forged or replayed webhook changes no state | **Proven** against fixtures built from the published algorithm | `integrations/payment/stripe_test.go` `TestStripeWebhookSignature` (forged body, forged signature, unsigned, garbage-forged, expired, future, replay late, secret rotation, no secret), `bkash_test.go` `TestBkashForgedCallbackIsPulledNotTrusted`, `modules/payments/stripe_test.go` `TestStripeConnectCheckoutAndWebhooks` (end to end through the router, direct charges, refunds, disputes), `security_test.go` `TestSimulatorWebhookSecurity`, `modules/billing/stripe_integration_test.go`. **Caveat:** the fixtures are hand-built from Stripe's documented payload shapes, not recorded from a real account, so the "recorded, scrubbed fixtures" wording is not yet true |
-| No card data: a test scans `apps/*/src` for card inputs; request and response logging drops Luhn-valid values; settings reject card-like values | **Proven for what Sola owns** | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app's sources for `autocomplete="cc-*"`, `name="card*"`, CVC / PAN names); `modules/payments/unit_test.go` `TestCardDetection`, `TestRedactingLogger` and `security_test.go` `TestCardNumbersAreNeverLogged` (the payments module logger redacts every record); card-like numbers in a path or query are refused with 400 `card_data_rejected` before the access log sees them; card-like text is rejected in payments settings and redacted from refund reasons and descriptions. **Caveat:** redaction is the payments module's, not a platform-wide request / response logging filter |
+| No card data: a test scans `apps/*/src` for card inputs; request and response logging drops Luhn-valid values; settings reject card-like values | **Proven for what Owletly owns** | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app's sources for `autocomplete="cc-*"`, `name="card*"`, CVC / PAN names); `modules/payments/unit_test.go` `TestCardDetection`, `TestRedactingLogger` and `security_test.go` `TestCardNumbersAreNeverLogged` (the payments module logger redacts every record); card-like numbers in a path or query are refused with 400 `card_data_rejected` before the access log sees them; card-like text is rejected in payments settings and redacted from refund reasons and descriptions. **Caveat:** redaction is the payments module's, not a platform-wide request / response logging filter |
 | Ledger property test: clearing nets to zero after payout, every entry balances, duplicates post once | **Proven as scenarios, not as a property test** | `modules/books/payments_integration_test.go` `TestOnlinePrepaymentCaptureAndRefund`, `TestCardClearingSettlementAndDisputes` (captures, refund paying a credit note, lost and won chargebacks, payout with fees, every event delivered twice, clearing `1156` and hold `1157` back to zero, `assertBooksSound`), `TestOnlinePrepaymentIsNotForfeited`, `review_payments_test.go`. A randomised sequence generator is still to be written (same position as Genesis G4) |
 | Ops end to end: a disabled provider returns 503 `provider_disabled` for new payments; existing attempts finish through verified webhooks; no `/ops/v1` route returns a credential | **Mostly proven** | 503 `provider_disabled` with reason `provider_killed` (the flag) and `disabled_for_tenant`: `TestRailsFollowTheCountryPack`; masked credentials, operator-only and global-only keys: `payments/security_test.go` `TestSettingsSecretsAndOperatorOnlyKeys`; ops views show presence only: `modules/ops/payments_billing_integration_test.go` `TestOpsIntegrationsShowPaymentProviders`, `TestOpsTenantBillingAndOverview`. **Gap:** "existing attempts still finish while the flag is off" holds by design (the client builder does not check enablement) but no test asserts it; the test is owed |
 | Review checklist item for new payment adapters | **Done** | the checklist in `services/core/README.md` ("How to build a module"; this ADR called it README §5) now has the payment-adapter line |
@@ -312,7 +312,7 @@ API), Stripe fees at settlement; payments events carry `money.Amount` objects ([
 
 **Still gated (unchanged):** the six counsel items in More Information (indirect tax and invoice issuer per rail, revenue attribution across the two settlement
 accounts, bKash terms for subscriptions and for platforms, payment-service licensing, PCI / SAQ A confirmation with a QSA, chargeback liability) and the sandbox
-runs above. Live traffic additionally needs `SOLA_INTEGRATIONS_MODE=live`, the credential `mode` set to `live`, the flag `payments.live_mode` /
+runs above. Live traffic additionally needs `OWLETLY_INTEGRATIONS_MODE=live`, the credential `mode` set to `live`, the flag `payments.live_mode` /
 `billing.live_mode` turned on and the adapter's `live_enabled` (all default off); the procedure is in [`runbooks/payments.md`](../runbooks/payments.md).
 
 #### Implementation note (2026-12-02, v0.3): shield's advance fee on payments, Nagad first-class, settlement accounts and holders
@@ -320,18 +320,18 @@ runs above. Live traffic additionally needs `SOLA_INTEGRATIONS_MODE=live`, the c
 *A second dated note. It records what the code does after the founders' follow-up request of 2026-12-02 and one founders' decision of the same day; it changes no option and no rejected alternative. Where it contradicts a sentence of the
 status block above ("step 4 not started", "shield's advance fee still uses the wallet kind"), **this note is current**. Design of the tax and revenue part: [ADR-0022](0022-tax-per-market-country-locked.md).*
 
-* **Staged plan step 4 is built.** shield collects its advance fee through `contracts.Payments` (purpose `advance_fee`, ref `sales.order <order>`; the shopper picks the provider, the attempt records it). Money goes into the merchant's own account, never Sola's
+* **Staged plan step 4 is built.** shield collects its advance fee through `contracts.Payments` (purpose `advance_fee`, ref `sales.order <order>`; the shopper picks the provider, the attempt records it). Money goes into the merchant's own account, never Owletly's
   (invariant A1). `payments.payment.captured` / `.refunded` are the **only** books and sales postings of such an advance (`shield.advance_fee.paid` / `.refunded` with `rail: "payments"` are ignored: exactly once, BUG-0518, `TestAdvanceFeeIsPostedExactlyOnce`).
   The `wallet` kind is **deprecated, not removed**: advances requested before 2026-12-02 finish on it (rail `wallet`), and the global ops action `shield.migrate_advance_payments` reports and moves stragglers. Shield migration `0006_payments_rail.sql`; shield 0.3.0.
   A cancelled order's advance is refunded in full to the original payment inside the Bangladeshi deadlines; a rail without a refund API raises a pending manual refund. The Bangladeshi advance-fee rules are **country-locked** configuration with sources and `verified_by_advisor: false`
   ([`shield.md`](../architecture/modules/shield.md) §3.1; research [`kb/legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §5). Steps 0 to 2 and 4 are done; step 3 (further processors) and the Bangladesh card gateway (T4) are not started.
-* **Founders' decision of 2026-12-02: bKash and Nagad are both first-class Bangladesh providers**, for checkout (pay-first orders) and for advance fees, and **patiHash will hold a Nagad merchant account as well as the bKash one**, so Bangladeshi merchants pay Sola's
+* **Founders' decision of 2026-12-02: bKash and Nagad are both first-class Bangladesh providers**, for checkout (pay-first orders) and for advance fees, and **patiHash will hold a Nagad merchant account as well as the bKash one**, so Bangladeshi merchants pay Owletly's
   subscription by **bKash or Nagad** (their choice at pay time). Read "bKash" for Bangladesh in the decision text above as "bKash and Nagad": the topology (T1: market-based rails, merchants' own accounts for Flow B, the team's accounts for Flow A) is unchanged, and
   T1 already says a further processor is one adapter plus a country-pack entry. What was built: payment adapter `nagad` (wraps the wallet kind's Nagad client; no execute step, no void, unsigned callbacks pulled to verify (D-057), **no refund API** — a refund is a pending
-  `manual` refund the merchant makes in the Nagad merchant panel and confirms in Sola); pack `BD` lists `[bkash, nagad]` for checkout, billing and `ProvidersEnabledByDefault`, checkout methods `cod, bkash, nagad` (default `cod`), pack version `2026.12.3`; flags
+  `manual` refund the merchant makes in the Nagad merchant panel and confirms in Owletly); pack `BD` lists `[bkash, nagad]` for checkout, billing and `ProvidersEnabledByDefault`, checkout methods `cod, bkash, nagad` (default `cod`), pack version `2026.12.3`; flags
   `payments.provider.nagad.enabled` and `billing.provider.<bkash|nagad>.enabled` default on; migrations payments `0003_nagad.sql`, `0004_nagad_first_class.sql` and checkout `0004_nagad_method.sql` (idempotent backfills for Bangladeshi workspaces that already offer bKash).
   The decision-log row D-538 ("Nagad off by default") is **superseded** by this decision. **Nagad's merchant terms, fees, limits, settlement timing and refund rules were not researched**: they are unset configuration (`nagad.*`, `verified_by_adviser: false`) and an open question for Nagad and counsel.
-* **Settlement accounts and holders.** Sola's own subscription revenue is reported per **settlement account** and per **holder entity** ([ADR-0022](0022-tax-per-market-country-locked.md) §7, ops `GET /ops/v1/billing/revenue`, runbook [`tax.md`](../runbooks/tax.md) §8):
+* **Settlement accounts and holders.** Owletly's own subscription revenue is reported per **settlement account** and per **holder entity** ([ADR-0022](0022-tax-per-market-country-locked.md) §7, ops `GET /ops/v1/billing/revenue`, runbook [`tax.md`](../runbooks/tax.md) §8):
 
   | Settlement account | Holder entity | Rail |
   |---|---|---|
@@ -339,7 +339,7 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
   | Nagad merchant account | patiHash | Bangladesh |
   | Stripe account | Lumetrix (Australia) | international |
 
-  Sola still presents as **one SOLA team**; the holder names appear to operators, on the legal issuer line of invoices and in the revenue and tax reports only. Counsel item 2 (attribution and sharing between the two entities) stays open; the report never nets the holders and labels its converted total a management view.
+  Owletly still presents as **one OWLETLY team**; the holder names appear to operators, on the legal issuer line of invoices and in the revenue and tax reports only. Counsel item 2 (attribution and sharing between the two entities) stays open; the report never nets the holders and labels its converted total a management view.
 * **Counsel items 1 and 3 have research, not answers.** Indirect tax per rail and the issuer of each tax invoice are designed in ADR-0022 (patiHash issues the Bangladeshi VAT invoice, Lumetrix the Australian GST one; every value `verified_by_adviser: false`); bKash's subscription terms are in
   [`kb/legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §3 (collection stays a pay link per cycle). Both items remain **open** for counsel; ADR-0022 lists the gates. The Nagad terms are a new, unresearched counsel and provider question.
 * **Not changed:** the four live switches, the sandbox-run gate, the SAQ A rule, no card payments for Bangladeshi shoppers. Nothing in v0.3 moves real money.
@@ -348,25 +348,25 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
 
 *A third dated note. It records the founders' decisions of 2026-12-03 and what the code now does; it adds a built, switched-off path and changes no accepted option. Where it contradicts a sentence above ("no card payments for Bangladeshi shoppers", "the Stripe rail is never offered to a Bangladeshi workspace", Express connected accounts), **this note is current**. Design detail: [`modules/payments.md`](../architecture/modules/payments.md) §14, [`modules/billing.md`](../architecture/modules/billing.md) §3.10, [`modules/ops.md`](../architecture/modules/ops.md) §5; research: [`integrations/sslcommerz.md`](../architecture/integrations/sslcommerz.md) and [`integrations/stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md); operating it: [`runbooks/payments.md`](../runbooks/payments.md) §3.2, §3.3 and §10.5.*
 
-* **The decision (founders, 2026-12-03; D-585, D-586).** bKash and Nagad **stay the Bangladesh rails**. If either rejects Sola, operators switch it off from the ops console (the per-provider kill flags `payments.provider.<name>.enabled` and `billing.provider.<name>.enabled`) and Sola runs on Visa and Mastercard.
+* **The decision (founders, 2026-12-03; D-585, D-586).** bKash and Nagad **stay the Bangladesh rails**. If either rejects Owletly, operators switch it off from the ops console (the per-provider kill flags `payments.provider.<name>.enabled` and `billing.provider.<name>.enabled`) and Owletly runs on Visa and Mastercard.
   The founders chose to build that fallback now and **leave it dormant**: **option T4 is built, but as a contingency, not "at launch"**. The "revisit when" trigger "the founders decide to offer card payments to Bangladeshi shoppers (T4)" has fired; what it brings in is switched off by default.
-* **Two halves, two switches, both default off, both global or per workspace** (a pilot): `payments.bd_card_contingency` for shoppers (Flow B) and `billing.bd_card_contingency` for Sola's own subscription (Flow A). Each is a manifest flag, visible in the ops flags view, audited when written,
+* **Two halves, two switches, both default off, both global or per workspace** (a pilot): `payments.bd_card_contingency` for shoppers (Flow B) and `billing.bd_card_contingency` for Owletly's own subscription (Flow A). Each is a manifest flag, visible in the ops flags view, audited when written,
   and shown on one page: **ops → Payments → Bangladesh contingency** (`GET /ops/v1/payments/contingency`, permission `ops.flag.read`), whose procedures are runbook §3.3.
-* **Shopper side (Flow B): SSLCommerz on the merchant's own account.** Stripe cannot onboard Bangladesh-registered merchants, so cards for Bangladeshi shoppers need a **local gateway**; **SSLCommerz** is first, and per its documentation it also carries bKash and Nagad, which keeps wallets reachable even if Sola's direct bKash or Nagad
+* **Shopper side (Flow B): SSLCommerz on the merchant's own account.** Stripe cannot onboard Bangladesh-registered merchants, so cards for Bangladeshi shoppers need a **local gateway**; **SSLCommerz** is first, and per its documentation it also carries bKash and Nagad, which keeps wallets reachable even if Owletly's direct bKash or Nagad
   integration is rejected (`channels: auto`). Each merchant contracts with SSLCommerz **itself** (its own Merchant Enrollment Form, store id and password); the shopper pays on SSLCommerz's **hosted** page (never its embedded "Easy Checkout", D-590) and SSLCommerz settles the net amount to the **merchant's own bank account**. New payment adapter `payment.sslcommerz`
   (raw HTTPS, no SDK; simulator by default and never constructed in simulator mode), country pack `BD` gains **gated** data (`CheckoutPaymentProvidersGated = [sslcommerz]`, `CheckoutMethodsGated = [card]`, pack version `2026.12.3.2`) that only payments applies, and only while its switch is on (D-598), so checkout and shield never read the flag: they offer the card only when payments reports a usable provider.
   Other countries never see it. **Verify before trust (D-057, D-588, D-589):** an IPN or a browser return is only a hint (`verify_sign` is an MD5 filter, not proof); a payment is applied only after the transaction query and the **Order Validation API** with the merchant's credentials, with an exact `tran_id`, BDT, amount and a fresh `val_id`.
   The merchant connects its store itself (credential writes are refused while the switch is off, D-604), `base_url` is operator-only, refunds are by API and stay pending until SSLCommerz reports them, books posts SSLCommerz's fee at capture (D-603), and BDT 10.00 to 500,000.00 is the range SSLCommerz accepts.
-* **Subscription side (Flow A): Stripe Billing on the team's account (Lumetrix).** While `billing.bd_card_contingency` is on, a Bangladeshi merchant may pay its Sola subscription by Visa / Mastercard. **This supersedes D-508's "never offered the Stripe rail" only while the switch is on.** The subscription **moves** to the card rail (Model B, D-609):
-  issuer **and** holder Lumetrix, USD (D-593), `SOLA-INT` numbering, rail `stripe`, tracked by `subscriptions.contingency = 'bd_card'`, and it returns to bKash / Nagad and the free plan when the card subscription ends (D-614). The card is **never a way to pay a BDT invoice** (D-611), so no entity ever collects another entity's invoice. Australian GST is treated as an export (`GST_EXPORT`) **only** with documented evidence
+* **Subscription side (Flow A): Stripe Billing on the team's account (Lumetrix).** While `billing.bd_card_contingency` is on, a Bangladeshi merchant may pay its Owletly subscription by Visa / Mastercard. **This supersedes D-508's "never offered the Stripe rail" only while the switch is on.** The subscription **moves** to the card rail (Model B, D-609):
+  issuer **and** holder Lumetrix, USD (D-593), `OWL-INT` numbering, rail `stripe`, tracked by `subscriptions.contingency = 'bd_card'`, and it returns to bKash / Nagad and the free plan when the card subscription ends (D-614). The card is **never a way to pay a BDT invoice** (D-611), so no entity ever collects another entity's invoice. Australian GST is treated as an export (`GST_EXPORT`) **only** with documented evidence
   (a declared business, its BIN and no Australian establishment, or an operator review); otherwise the purchase is **held for review**, never taxed with the domestic fallback (D-610; the [ADR-0022](0022-tax-per-market-country-locked.md) lock is relaxed for exactly this one issuer-and-customer pair, see its v0.4 note).
   A Stripe renewal that needs 3-D Secure (likelier for Bangladeshi cards) is handled for every Stripe-rail workspace (BUG-0567).
 * **The counsel gate is in code, twice (D-615, D-616).** "Live" means live integrations **and** settings `mode = live` **and** flag `billing.live_mode`. In live mode ops refuses to switch `billing.bd_card_contingency` on (422 `counsel_not_cleared`, audited `ops.flag.refused`) and billing hides the card unless the global setting `bd_card_contingency_counsel_cleared` is true, which ops will only set **with a reason** that names counsel's written advice.
   Test and simulator modes need no clearance. Live use also stays behind `payments.live_mode`, SSLCommerz's own questions (Q-S1 to Q-S7) and the sandbox run.
-* **Sola's role (founders, 2026-12-03, binding; D-587).** Sola is a dashboard and management layer for business owners. It never takes, holds, pools, routes or forwards a payment from the owners' customers, takes no cut and is never their merchant of record; every buyer payment goes straight into the owner's **own** provider account under the owner's own agreement; Sola's own revenue is subscriptions only (answers decision report P2-06: no per-transaction fee).
-  Consequences already built: the Stripe Connect account Sola creates for a merchant is a **Standard-equivalent** account (`controller.losses.payments=stripe`, `fees.payer=account`, `requirement_collection=stripe`, `stripe_dashboard.type=full`), **not Express**; Sola refuses to charge on any account that is not merchant-owned (reason `reconnect_required`); there is **no application fee** (`platform_fee_bps` capped at 0, the request type has no fee field); shopper copy says
-  who is paid ("You pay the shop directly on SSLCommerz's secure page. Your card details never reach Sola."). This **supersedes the Express wording** of this ADR's body and of counsel item 6, which becomes simpler: chargeback and refund handling sit in the merchant's own full Stripe Dashboard or SSLCommerz panel, and the platform carries no negative-balance risk when Stripe is the loss bearer (BUG-0565 and BUG-0566, [`stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md) §8).
-* **Unchanged:** SAQ A (hosted pages only; no card data reaches Sola on either side), the four live switches of runbook §5, the sandbox-run gate, the rail rules and the [ADR-0022](0022-tax-per-market-country-locked.md) country lock for everything but the one pair above, the invariant that the merchant is the merchant of record in Flow B.
+* **Owletly's role (founders, 2026-12-03, binding; D-587).** Owletly is a dashboard and management layer for business owners. It never takes, holds, pools, routes or forwards a payment from the owners' customers, takes no cut and is never their merchant of record; every buyer payment goes straight into the owner's **own** provider account under the owner's own agreement; Owletly's own revenue is subscriptions only (answers decision report P2-06: no per-transaction fee).
+  Consequences already built: the Stripe Connect account Owletly creates for a merchant is a **Standard-equivalent** account (`controller.losses.payments=stripe`, `fees.payer=account`, `requirement_collection=stripe`, `stripe_dashboard.type=full`), **not Express**; Owletly refuses to charge on any account that is not merchant-owned (reason `reconnect_required`); there is **no application fee** (`platform_fee_bps` capped at 0, the request type has no fee field); shopper copy says
+  who is paid ("You pay the shop directly on SSLCommerz's secure page. Your card details never reach Owletly."). This **supersedes the Express wording** of this ADR's body and of counsel item 6, which becomes simpler: chargeback and refund handling sit in the merchant's own full Stripe Dashboard or SSLCommerz panel, and the platform carries no negative-balance risk when Stripe is the loss bearer (BUG-0565 and BUG-0566, [`stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md) §8).
+* **Unchanged:** SAQ A (hosted pages only; no card data reaches Owletly on either side), the four live switches of runbook §5, the sandbox-run gate, the rail rules and the [ADR-0022](0022-tax-per-market-country-locked.md) country lock for everything but the one pair above, the invariant that the merchant is the merchant of record in Flow B.
 * **Evidence (the tests that exist on 2026-12-03; run them with `go test -count=1 -p 2` and the test database, [`runbooks/local-dev.md`](../runbooks/local-dev.md); this note lists test names and does not itself record a pass: the phase's full-suite run is reported by the build, not by the KB).** Adapter: `integrations/payment/sslcommerz_test.go` and `sslcommerz_review_test.go` (identifiers and amounts, request shape, retrieve verifies before trusting, refunds, IPN as a filtered hint, credentials never leaked, mode and host agree, a refund whose answer was lost); `modules/payments/sslcommerz_test.go` and `sslcommerz_review_test.go`
   (dormant by default and invisible outside Bangladesh, per-workspace switch, simulator end to end, live adapter against an `httptest` fake with forged, unsigned and replayed IPNs, form-POST return); `modules/billing/contingency_test.go`, `contingency_integration_test.go` (dormant, checkout, adoption, return, overdue BDT invoice superseded, paid-up period kept, an older checkout adopted, counsel gate, first invoice before the subscription events, Stripe request shapes);
   `modules/ops/contingency_integration_test.go` (the panel, authorisation, the live-mode gate); `modules/checkout/card_contingency_test.go`, `modules/shield/advance_card_contingency_integration_test.go`, `modules/books/payments_sslcommerz_integration_test.go`, `modules/books/payments_capture_fee_review_test.go`, `modules/pulse/online_payments_sslcommerz_integration_test.go`;
@@ -400,13 +400,13 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
 
 ### C1. Hosted pages or provider-hosted fields (chosen)
 
-* Good, because Sola's PCI scope stays at SAQ A and no card number touches Sola.
+* Good, because Owletly's PCI scope stays at SAQ A and no card number touches Owletly.
 * Bad, because checkout styling is limited to what the provider allows, and the shopper leaves `apps/checkout` for a moment.
 
 ### C2. Own card form
 
 * Good, because full control of the experience.
-* Bad, because it brings Sola into SAQ D scope (network segmentation, quarterly scans, key management, annual assessment) and makes
+* Bad, because it brings Owletly into SAQ D scope (network segmentation, quarterly scans, key management, annual assessment) and makes
   every log line a liability. Rejected.
 
 ### T1. Market-based rails (chosen — founders' decision of 2026-12-01)
@@ -416,7 +416,7 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
 | Bangladesh (core market) | bKash for subscriptions and checkout, cash on delivery stays the default; no Stripe needed; no cross-border card payment by BD merchants. |
 | International | Stripe Billing for subscriptions on the team's Stripe account; Stripe Connect for merchants in supported countries; more processors per country pack. |
 | Money custody | None for Flow B (each merchant's own account). Flow A settles into the team's two accounts by rail. |
-| Merchant of record | Flow A: the SOLA team via the account of the rail (bKash → patiHash, Stripe → Lumetrix); Flow B: the merchant. |
+| Merchant of record | Flow A: the OWLETLY team via the account of the rail (bKash → patiHash, Stripe → Lumetrix); Flow B: the merchant. |
 | Cost of change | Adding a market or processor is one adapter plus a country-pack entry. |
 
 ### T2. One Stripe account with Connect for all merchants
@@ -424,11 +424,11 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
 * Good, because one integration and one payout model.
 * Bad, because **Bangladesh-registered merchants cannot be onboarded to Stripe**, so it excludes the core market. Rejected.
 
-### T3. Sola collects and settles (aggregator)
+### T3. Owletly collects and settles (aggregator)
 
-* Good, because one checkout for everything and a fee model Sola controls.
+* Good, because one checkout for everything and a fee model Owletly controls.
 * Bad, because holding merchant funds probably needs a payment-service licence (Bangladesh Bank and others) and creates
-  settlement, AML and chargeback liability Sola cannot carry in H1 (counsel). Rejected for now; revisit with a licensed partner.
+  settlement, AML and chargeback liability Owletly cannot carry in H1 (counsel). Rejected for now; revisit with a licensed partner.
 
 ### T4. T1 plus a Bangladesh card gateway at launch
 
@@ -436,13 +436,13 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
 * Bad, because it adds a gateway contract, an adapter, reconciliation and support load for a small share of Bangladeshi social
   commerce payments, where cash on delivery and bKash dominate. **Not chosen for launch** (founders' decision); kept as a future
   adapter behind the same port.
-  **Update 2026-12-03:** the founders asked for it as a **contingency**, built now and dormant (D-586; the v0.4 implementation note above): still not chosen for launch, but ready to switch on from the ops console if bKash or Nagad rejects Sola.
+  **Update 2026-12-03:** the founders asked for it as a **contingency**, built now and dormant (D-586; the v0.4 implementation note above): still not chosen for launch, but ready to switch on from the ops console if bKash or Nagad rejects Owletly.
 
 ## More Information
 
 **Settled by the founders (2026-12-01):** both flows are required; Bangladesh is served via bKash and the rest of the world via
 international gateways / processors; the team's bKash merchant account is held by patiHash and the team's Stripe account by
-Lumetrix; patiHash and Lumetrix together are the SOLA team.
+Lumetrix; patiHash and Lumetrix together are the OWLETLY team.
 
 **Open items for counsel** (this ADR asserts no legal conclusion on any of them; each blocks acceptance of the part it names):
 
@@ -454,11 +454,11 @@ Lumetrix; patiHash and Lumetrix together are the SOLA team.
    and whether the Stripe account's entity acting as merchant of record suits Stripe's terms for the international customer mix.
 3. **bKash merchant account terms** for subscription collection (recurring / agreement-based charging, settlement times, fees)
    and for platforms whose merchants connect their own bKash accounts.
-4. **Payment-service licensing** if Sola ever holds, routes or settles merchant funds (T3), and the position of a platform that only
+4. **Payment-service licensing** if Owletly ever holds, routes or settles merchant funds (T3), and the position of a platform that only
    links merchants to licensed providers.
-5. **Card-scheme and PCI obligations** of Sola as a platform that never touches card data (confirm SAQ A applicability with a QSA)
+5. **Card-scheme and PCI obligations** of Owletly as a platform that never touches card data (confirm SAQ A applicability with a QSA)
    and the data-protection treatment of customer and token identifiers (PDPO programme, roadmap H1).
-6. **Chargeback and dispute liability** between Sola, the merchant and the provider in Flow B; terms of service changes.
+6. **Chargeback and dispute liability** between Owletly, the merchant and the provider in Flow B; terms of service changes.
 
 **Staged plan (proposed, not a commitment):** (0) `payment` kind, simulator, `payments.Provider` port, country-pack provider
 lists and contract tests; (1) bKash adapter re-homed; `billing` with the Bangladesh bKash invoice flow and Stripe Billing in

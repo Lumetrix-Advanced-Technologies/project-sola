@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router'
-import { ops, opsKeys, type JobKindStats, type JobStatus } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { DataTable, Input, PageContainer, PageHeader, Select, StatTile, type Column } from '@sola/ui'
+import { ops, opsKeys, type JobKindStats, type JobStatus } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { DataTable, Input, PageContainer, PageHeader, Select, StatTile, type Column } from '@owletly/ui'
 import { JobsTable } from '../components/JobsTable'
 import { ModuleName } from '../components/ModuleName'
 import { ProblemNotice, SectionTitle } from '../components/QueryState'
@@ -31,7 +31,7 @@ export function JobsPage() {
     setParams(sp, { replace: true })
   }
 
-  const stats = useSolaQuery(opsKeys.jobStats(), (c, { signal }) => ops.jobStats(c, { signal }), { refetchInterval: 15_000 })
+  const stats = useOwletlyQuery(opsKeys.jobStats(), (c, { signal }) => ops.jobStats(c, { signal }), { refetchInterval: 15_000 })
   const filter = { status: status || undefined, kind: kind || undefined, tenant_id: tenantId ?? undefined, limit: 50 }
   const list = usePaged(opsKeys.jobs({ ...filter, reason }), (c, cursor, signal) => ops.listJobs(c, { ...filter, cursor, reason: tenantId ? reason || undefined : undefined }, { signal }), { refetchInterval: 30_000 })
 

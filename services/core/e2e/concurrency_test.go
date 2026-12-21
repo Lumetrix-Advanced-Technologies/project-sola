@@ -10,7 +10,7 @@ import (
 
 // Scenario 5 — inventory integrity under concurrency.
 //
-// The last 3 units of a product are on sale and 12 customers (SOLA_E2E_RUSH) submit their checkout pages at the same instant
+// The last 3 units of a product are on sale and 12 customers (OWLETLY_E2E_RUSH) submit their checkout pages at the same instant
 // (each their own link and phone). Exactly 3 orders may be created; everyone else is refused with
 // insufficient_stock; stock never goes negative and on-hand + reserved add up to the orders. A second burst
 // hammers ONE link with 6 identical submits (a customer double-tapping on a bad connection): one order. A third
@@ -19,7 +19,7 @@ func TestInventoryConcurrency(t *testing.T) {
 	e := E2E(t)
 	const units = 3
 	buyers := 12 // more than the API's default pool size on most dev machines (pgx: max(4, NumCPU))
-	if n, err := strconv.Atoi(os.Getenv("SOLA_E2E_RUSH")); err == nil && n > units {
+	if n, err := strconv.Atoi(os.Getenv("OWLETLY_E2E_RUSH")); err == nil && n > units {
 		buyers = n
 	}
 	p := e.NewProduct(t, ProductSpec{Label: "Last units", ListPrice: 120000, Cost: 60000, Qty: units})
@@ -52,7 +52,7 @@ func TestInventoryConcurrency(t *testing.T) {
 		case r.Status == 201:
 			created = append(created, r.J.Get("order_number").Str())
 		case r.Status == 422 && r.J.Get("code").Str() == "insufficient_stock":
-		case r.Status == 429: // per-IP public rate limit (burst 60): only with a large SOLA_E2E_RUSH from one machine
+		case r.Status == 429: // per-IP public rate limit (burst 60): only with a large OWLETLY_E2E_RUSH from one machine
 			limited++
 		default:
 			t.Errorf("buyer %d: unexpected answer\n%s", i, r.Dump())

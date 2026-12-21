@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/modules/shield"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/modules/shield"
 )
 
 // TestAdvanceFeeWithNagad: the shopper chooses Nagad on the advance page (founders' decision 2026-12-02: bKash and

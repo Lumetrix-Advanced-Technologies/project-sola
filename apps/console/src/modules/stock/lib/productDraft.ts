@@ -1,5 +1,5 @@
-import { parseMoneyInput } from '@sola/ui'
-import type { OffSeasonBehavior, Product, ProductInput, ProductPatch, ProductType, Tracking, VariantInput } from '@sola/sdk/modules/stock'
+import { parseMoneyInput } from '@owletly/ui'
+import type { OffSeasonBehavior, Product, ProductInput, ProductPatch, ProductType, Tracking, VariantInput } from '@owletly/sdk/modules/stock'
 import { normalizeMonths } from './season'
 
 /** Form state of the product editor. Money is typed in taka (major units) and sent as paisa. */

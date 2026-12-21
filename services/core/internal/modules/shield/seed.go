@@ -11,16 +11,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/courier"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
-// Demo data for "Dhaka Threads Ltd." (`sola seed`, idempotent).
+// Demo data for "Dhaka Threads Ltd." (`owletly seed`, idempotent).
 //
 //   - Network history (other, anonymous merchants) for crm's demo contacts (crm.md §4.1: phone of
 //     contact NN = "+880" + operator cycling 17/18/19/15/16/13 + "115000" + NN), consistent with the
@@ -333,7 +333,7 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, cfg Setting
 }
 
 // seedCallScript is the Bengali confirmation script of a seeded call (what the live flow stores from
-// sola-brain), so the console's script view shows real text instead of a placeholder.
+// owletly-brain), so the console's script view shows real text instead of a placeholder.
 func seedCallScript(cfg Settings, o contracts.OrderSnapshot) json.RawMessage {
 	merchant := cfg.MerchantName
 	if merchant == "" {

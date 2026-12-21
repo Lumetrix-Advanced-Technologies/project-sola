@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { ArrowLeft, CalendarClock, Ban, FileText, Pencil, Send, Trash2 } from 'lucide-react'
-import type { Page, ProblemError } from '@sola/sdk'
-import { closer, closerKeys, type Recipient, type RecipientStatus } from '@sola/sdk/modules/closer'
-import { useSolaClient, useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import type { Page, ProblemError } from '@owletly/sdk'
+import { closer, closerKeys, type Recipient, type RecipientStatus } from '@owletly/sdk/modules/closer'
+import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -26,7 +26,7 @@ import {
   formatDateTime,
   useToast,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { ChannelName } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
@@ -49,7 +49,7 @@ const RECIPIENT_FILTERS = [
 ]
 
 function Recipients({ id, live }: { id: string; live: boolean }) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const [status, setStatus] = useState('')
   const params = status ? { status: status as RecipientStatus } : {}
   const q = useInfiniteQuery<Page<Recipient>, ProblemError, InfiniteData<Page<Recipient>>, readonly unknown[], string | null>({
@@ -147,11 +147,11 @@ export function Component() {
   const now = useNow()
   const [editing, setEditing] = useState(false)
   const [confirm, setConfirm] = useState<'send' | 'schedule' | 'cancel' | 'delete' | null>(null)
-  const q = useSolaQuery(closerKeys.broadcast(broadcastId), (c, { signal }) => closer.getBroadcast(c, broadcastId, { signal }), {
+  const q = useOwletlyQuery(closerKeys.broadcast(broadcastId), (c, { signal }) => closer.getBroadcast(c, broadcastId, { signal }), {
     refetchInterval: (query) => (query.state.data?.status === 'sending' ? 2000 : false),
   })
   const b = q.data
-  const preview = useSolaQuery(['closer', 'audience-preview', b?.audience ?? null], (c, { signal }) => closer.previewAudience(c, b!.audience, { signal }), {
+  const preview = useOwletlyQuery(['closer', 'audience-preview', b?.audience ?? null], (c, { signal }) => closer.previewAudience(c, b!.audience, { signal }), {
     // The preview endpoint needs closer.broadcast.manage: read-only roles see the size once it sends.
     enabled: Boolean(b && (b.status === 'draft' || b.status === 'scheduled') && perms.can(PERM.broadcastManage)),
     staleTime: 30_000,
@@ -162,21 +162,21 @@ export function Component() {
     void qc.invalidateQueries({ queryKey: ['closer', 'broadcasts'] })
     void qc.invalidateQueries({ queryKey: closerKeys.recipients(broadcastId) })
   }
-  const send = useSolaMutation((c, at: string | undefined) => closer.sendBroadcast(c, broadcastId, at), {
+  const send = useOwletlyMutation((c, at: string | undefined) => closer.sendBroadcast(c, broadcastId, at), {
     onSuccess: (x) => {
       qc.setQueryData(closerKeys.broadcast(x.id), x)
       refresh()
       toast({ tone: 'ok', title: x.status === 'scheduled' ? 'Broadcast scheduled' : 'Broadcast is sending' })
     },
   })
-  const cancel = useSolaMutation((c) => closer.cancelBroadcast(c, broadcastId), {
+  const cancel = useOwletlyMutation((c) => closer.cancelBroadcast(c, broadcastId), {
     onSuccess: (x) => {
       qc.setQueryData(closerKeys.broadcast(x.id), x)
       refresh()
       toast({ tone: 'ok', title: 'Broadcast cancelled', description: 'Nobody else will receive it.' })
     },
   })
-  const remove = useSolaMutation((c) => closer.deleteBroadcast(c, broadcastId), {
+  const remove = useOwletlyMutation((c) => closer.deleteBroadcast(c, broadcastId), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['closer', 'broadcasts'] })
       toast({ tone: 'ok', title: 'Draft deleted' })

@@ -1,6 +1,6 @@
 # Stripe and Bangladeshi cardholders (Flow A contingency) — and Stripe Connect account types and liability
 
-> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. The settlement-account names (patiHash, Lumetrix) are legal entities and did not change; the issuer line now reads `patiHash · Owletly team` and `Lumetrix · Owletly team`.
+> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
 > Status: **Living** · Owner: `billing` module team (sections 2–7) and `payments` module team (section 8) · Drafted by engineering (integration research) 2026-12-03 ·
 > **Research, not legal or tax advice**
@@ -9,7 +9,7 @@
 > Related research: [`kb/legal/bangladesh-payments-and-bkash.md`](../../legal/bangladesh-payments-and-bkash.md) §1 item 8, §4.8, §6 R22, §8 Q13–Q14; decision report
 > [`decision-bank-v0.3.json`](../../product/decision-bank-v0.3.json) P1-16 · Companion: [`sslcommerz.md`](sslcommerz.md) · Runbook: [`runbooks/payments.md`](../../runbooks/payments.md)
 >
-> Source tags (section 11, each with its access date): **[P]** Stripe's own documentation, pricing or policy pages; **[I]** Sola's own KB or code; **[W]** weak secondary
+> Source tags (section 11, each with its access date): **[P]** Stripe's own documentation, pricing or policy pages; **[I]** Owletly's own KB or code; **[W]** weak secondary
 > (only as cited by our legal research); **[U]** unconfirmed or inferred — test in Stripe test mode or ask Stripe / counsel before relying on it.
 
 Contents: 1 Summary · 2 Can the team's Australian Stripe account charge Bangladesh-issued cards? · 3 Currency: BDT or USD · 4 Restrictions on Bangladesh as a customer country ·
@@ -25,20 +25,20 @@ Contents: 1 Summary · 2 Can the team's Australian Stripe account charge Banglad
    cardholder's bank's matter (section 6) [I, W].
 2. **BDT is a supported presentment currency** for an Australian Stripe account (two-decimal, not excluded for Amex) [P: ST3]. **Recommendation: charge Bangladeshi workspaces in
    USD**, not BDT (section 3): the payment is cross-border whatever the currency, Bangladesh Bank limits are expressed in USD, BDT would add Stripe's 2 % conversion on top of
-   the international-card rate, and USD is already a Sola billing currency.
+   the international-card rate, and USD is already a Owletly billing currency.
 3. **No Stripe restriction on Bangladesh as a customer country** was found beyond the general prohibited-jurisdiction and sanctions rules [P: ST2]. Stripe still does **not**
    onboard Bangladesh-registered businesses (no "BD" in the Express / Custom country lists; Bangladesh absent from stripe.com/global) [P: ST6, ST11] — irrelevant to Flow A,
    where the seller is Lumetrix.
 4. **3-D Secure:** Stripe triggers it when a regulation mandates it, when the issuer soft-declines, through Radar rules, or when requested; Stripe Checkout runs the challenge
    [P: ST4]. A renewal that needs authentication produces `invoice.payment_action_required` and `invoice.payment_failed` with the PaymentIntent in `requires_action` [P: ST5];
-   Sola's billing endpoint does not subscribe to `invoice.payment_action_required` today [I] — section 5 says what to do.
+   Owletly's billing endpoint does not subscribe to `invoice.payment_action_required` today [I] — section 5 says what to do.
 5. **Legal research (unchanged, not re-opened here):** individual online card payments capped at **USD 300 per transaction**; business card quotas such as **USD 40,000 a year
    for BASIS members** and **USD 10,000 for e-CAB members**; 15 % VAT on imported services deducted by the bank; possible withholding; Lumetrix's possible digital-PE / DBID
    exposure — all **for counsel** (legal Q14, decision report P1-16) [I, W].
-6. **Connect (Flow B, international merchants):** Sola creates **Express** accounts and makes **direct charges** [I]. Under Stripe's documentation that makes the **platform —
+6. **Connect (Flow B, international merchants):** Owletly creates **Express** accounts and makes **direct charges** [I]. Under Stripe's documentation that makes the **platform —
    the team's Stripe account, held by Lumetrix — liable for negative balances and for fraud and dispute losses** that a merchant's balance cannot cover [P: ST6, ST7, ST8].
    **Recommendation: Standard-equivalent connected accounts** (controller `losses.payments=stripe`, `fees.payer=account`, `requirement_collection=stripe`,
-   `stripe_dashboard.type=full`) with **direct charges and no application fee** — this keeps Sola and Lumetrix out of buyer payments, as the founders require (section 8).
+   `stripe_dashboard.type=full`) with **direct charges and no application fee** — this keeps Owletly and Lumetrix out of buyer payments, as the founders require (section 8).
 
 ## 2. Can the team's Australian Stripe account charge Bangladesh-issued cards?
 
@@ -63,7 +63,7 @@ for domestic cards, **3.5 % + A$0.30 for international cards, plus 2 % if curren
 | Option | For | Against |
 |---|---|---|
 | **BDT** | the merchant sees its home currency; plan prices already exist in BDT | +2 % Stripe conversion into AUD (no BDT payout account for an AU entity [U]); still cross-border for the issuer; Bangladesh Bank limits are in USD so the USD equivalent the bank books is not the price shown; the bank's own FX margin on top [U] |
-| **USD** (recommended) | Sola's international price list is already USD / AUD (`billing` plans: USD 12 / 39 / 119 placeholders) [I]; Bangladesh Bank quotas and the dual-currency card's international part are in USD [I: legal §4.8, W1]; no Stripe conversion if Lumetrix settles USD [U: needs a USD bank account and USD settlement enabled] | the merchant sees a foreign currency; USD prices are still placeholders [I] |
+| **USD** (recommended) | Owletly's international price list is already USD / AUD (`billing` plans: USD 12 / 39 / 119 placeholders) [I]; Bangladesh Bank quotas and the dual-currency card's international part are in USD [I: legal §4.8, W1]; no Stripe conversion if Lumetrix settles USD [U: needs a USD bank account and USD settlement enabled] | the merchant sees a foreign currency; USD prices are still placeholders [I] |
 | AUD | no Stripe conversion (default settlement) | double conversion for the cardholder (AUD→USD→BDT at the bank) [U]; least familiar to Bangladeshi merchants |
 
 **Recommendation: USD.** Use the plan's USD price; enable USD settlement on Lumetrix's account if the finance team wants to avoid the 2 % (a business choice). Showing an
@@ -90,7 +90,7 @@ approximate BDT figure for information is fine; charge in USD. The invoice and i
 * **Renewals** (off-session): if the issuer requires authentication, the PaymentIntent is `requires_action`, Stripe sends **`invoice.payment_action_required`** and
   `invoice.payment_failed`; for renewals the subscription becomes `past_due` and follows the retry settings [P: ST5]. Stripe can email "a Stripe-hosted link for customers to
   confirm their payments when required" (Billing → Subscriptions and emails) [P: ST13].
-* **Sola today** [I]: the Billing endpoint listens to `checkout.session.completed`, `customer.subscription.created/.updated/.deleted`, `invoice.paid`,
+* **Owletly today** [I]: the Billing endpoint listens to `checkout.session.completed`, `customer.subscription.created/.updated/.deleted`, `invoice.paid`,
   `invoice.payment_failed` (runbook §4). `invoice.payment_failed` already starts dunning, so state stays correct; the **merchant is not told it must authenticate**.
   Before the contingency goes live: either turn on Stripe's hosted confirmation email on Lumetrix's account, or subscribe to `invoice.payment_action_required` and put the
   invoice's `hosted_invoice_url` in the dunning notice (recorded as a gap, section 9).
@@ -112,7 +112,7 @@ From [`kb/legal/bangladesh-payments-and-bkash.md`](../../legal/bangladesh-paymen
   a Bangladeshi-registered business on that rail?"; decision report **P1-16** (open): the written patiHash–Lumetrix agreement before any money moves between the entities.
 
 For orientation only (arithmetic, not a legal reading): the monthly USD placeholder prices in `billing` (12, 39, 119) are each below the USD 300 per-transaction figure the
-research reports for individuals; which limit applies to a business paying Sola, and the annual quotas, are counsel's questions.
+research reports for individuals; which limit applies to a business paying Owletly, and the annual quotas, are counsel's questions.
 
 ## 7. Flow A contingency design notes and verification sequence
 
@@ -125,13 +125,13 @@ implementer, not a design decision:
 | Settlement account and holder | the Stripe account, holder **Lumetrix** (revenue report: account `stripe`, holder `lumetrix`, never netted with patiHash) [I: ADR-0021 v0.3 note] |
 | Currency | USD (section 3) |
 | Tax | Lumetrix issues under `AU_GST`; a Bangladeshi **business** with a tax ID and no Australian establishment fits `GST_EXPORT` per ADR-0022 §6; collect `bd_bin` (section 4). Counsel and the Australian tax agent decide before live (ADR-0022 G3, legal Q14) [I] |
-| Checkout | Stripe Checkout in `subscription` mode on the team's account (no `Stripe-Account` header: Sola is the seller of its own subscription), `billing_address_collection=required` for the country evidence, `tax_id_collection` for `bd_bin`, `customer` metadata with the Sola tenant id and `country=BD` [P: ST5, ST12; I] |
+| Checkout | Stripe Checkout in `subscription` mode on the team's account (no `Stripe-Account` header: Owletly is the seller of its own subscription), `billing_address_collection=required` for the country evidence, `tax_id_collection` for `bd_bin`, `customer` metadata with the Owletly tenant id and `country=BD` [P: ST5, ST12; I] |
 | Webhooks | existing Billing endpoint `/hooks/billing/stripe` (signature verified before parsing); add `invoice.payment_action_required` (section 5) |
 | Switch turned off | new purchases and plan changes stop at once; what happens to **running** Stripe subscriptions of Bangladeshi workspaces (run to period end, cancel at period end, move to bKash / Nagad invoices) is a founders' decision (section 10) |
 
-**As built (2026-12-03, added by the KB editor; design [`billing.md`](../modules/billing.md) §3.10, decisions D-609 to D-619).** The notes above held, with these differences: the subscription **moves** to the Lumetrix / Stripe rail as a whole (issuer and holder Lumetrix, USD, `SOLA-INT` numbering), and the card never pays a BDT invoice (D-609, D-611); the country lock is relaxed for exactly the pair "international issuer, Bangladeshi customer" and
+**As built (2026-12-03, added by the KB editor; design [`billing.md`](../modules/billing.md) §3.10, decisions D-609 to D-619).** The notes above held, with these differences: the subscription **moves** to the Lumetrix / Stripe rail as a whole (issuer and holder Lumetrix, USD, `OWL-INT` numbering), and the card never pays a BDT invoice (D-609, D-611); the country lock is relaxed for exactly the pair "international issuer, Bangladeshi customer" and
 only while the switch is on or the subscription is marked `bd_card` (ADR-0022 [v0.4 note](../../adr/0022-tax-per-market-country-locked.md)); without the export evidence the purchase is **held for review** (422 `tax_review_required`), never taxed with `GST10` (D-610); **the BIN is not sent to Stripe** as a `bd_bin` tax id and `tax_id_collection` is not used (D-618, a gap: the combination with an existing customer needs extra
-`customer_update` parameters that were not tested); `billing_address_collection=required`, Sola's markers on the customer and the subscription, and the 0 % export tax rate **are** used; switching off keeps running card subscriptions running (503 `card_contingency_off` for new purchases, D-614; the founders' question stands); and in live mode the switch is refused until counsel's clearance is recorded (D-615).
+`customer_update` parameters that were not tested); `billing_address_collection=required`, Owletly's markers on the customer and the subscription, and the 0 % export tax rate **are** used; switching off keeps running card subscriptions running (503 `card_contingency_off` for new purchases, D-614; the founders' question stands); and in live mode the switch is refused until counsel's clearance is recorded (D-615).
 
 **Verify before trusting** (Stripe events are signed — HMAC-SHA256 `Stripe-Signature`, tolerance and replay window, already implemented — and the billing module pulls the
 object before applying money because this rail is cross-border and dormant by default):
@@ -167,13 +167,13 @@ sequenceDiagram
 
 ## 8. Stripe Connect account types and liability (Flow B, international merchants)
 
-> **As built (2026-12-03, added by the KB editor).** This section was written before the code changed and describes Sola's **former** Express set-up. The founders' statement of Sola's role (D-587) and the recommendation of §8.4 were implemented the same day: Sola now creates **Standard-equivalent** connected accounts with the controller properties below,
+> **As built (2026-12-03, added by the KB editor).** This section was written before the code changed and describes Owletly's **former** Express set-up. The founders' statement of Owletly's role (D-587) and the recommendation of §8.4 were implemented the same day: Owletly now creates **Standard-equivalent** connected accounts with the controller properties below,
 > never charges on an account that is not the merchant's own full Stripe account (reason `reconnect_required`), uses direct charges and sends **no application fee** (`platform_fee_bps` capped at 0, the request type has no fee field) ([BUG-0565](../../logbook/bugs.md), [BUG-0566](../../logbook/bugs.md); [`modules/payments.md`](../modules/payments.md) §3 invariant 9 and §14; [ADR-0021 v0.4 note](../../adr/0021-payment-providers.md)).
 > Where this section says "today" or "Express set-up", read "before 2026-12-03". Still true: nothing has run against Stripe test mode, so the Standard controller request and Lumetrix's platform profile are unconfirmed there; OAuth linking of an existing Stripe account and Accounts v2 are not built; question Q-F3 below was acted on rather than asked (the change follows from D-587; the founders' explicit approval is not recorded in the decision log).
 
 This section answers: who is liable for refunds, chargebacks, disputes and negative balances; who is the merchant of record; who owns onboarding and KYC; who gets which
-dashboard; whether a 0 %-fee platform can use Standard accounts with direct charges; whether Sola's current Express set-up makes Lumetrix liable; and which account type keeps
-Sola out of buyer payments.
+dashboard; whether a 0 %-fee platform can use Standard accounts with direct charges; whether Owletly's current Express set-up makes Lumetrix liable; and which account type keeps
+Owletly out of buyer payments.
 
 **Note on Stripe's documentation status.** Stripe now labels the legacy account types (Standard, Express, Custom) a "Deprecated feature" for **new** platforms and
 recommends **controller properties** (Accounts v1) or **Accounts v2** instead; the account types map one-to-one onto controller values [P: ST6, ST7]. The pages also carry
@@ -203,12 +203,12 @@ responsibility as the platform if you're confident in your ability to manage mer
 ### 8.2 Can a platform with a 0 % application fee use Standard accounts with direct charges?
 
 **Yes.** Standard accounts support direct charges (their only charge type) [P: ST6]; an application fee is optional — `payment_intent_data[application_fee_amount]` "must be
-positive and less than the amount of the charge" **when present** [P: ST15], and Sola already omits it when `platform_fee_bps` is 0 [I: `modules/payments/service.go`]. Direct
+positive and less than the amount of the charge" **when present** [P: ST15], and Owletly already omits it when `platform_fee_bps` is 0 [I: `modules/payments/service.go`]. Direct
 charges need the connected account's `card_payments` capability [P: ST8]. Under "Stripe handles pricing for your users" the platform pays no account or payout fees [P: ST16].
 Direct charges "work best for platforms that provide software as a service" and Stripe recommends them "for connected accounts that have access to the full Stripe Dashboard"
 [P: ST8, ST15].
 
-### 8.3 What Sola does today, and what it means
+### 8.3 What Owletly does today, and what it means
 
 [I] `services/core/internal/integrations/payment/stripe_connect.go` creates accounts with **`type=express`** and requests `card_payments` and `transfers`; Flow B charges are
 **direct charges** with the `Stripe-Account` header (`stripe.go`), application fee from the operator-only `platform_fee_bps` (default 0, not sent at 0); the runbook (§4) says
@@ -217,7 +217,7 @@ Direct charges "work best for platforms that provide software as a service" and 
 **Plainly:** yes — with Express connected accounts the **platform, i.e. the team's Stripe account held by Lumetrix, is liable**: Stripe's table puts fraud and dispute
 liability on the platform for Express, and Express maps to `losses.payments = application` ("Your platform is responsible for negative balances") [P: ST6, ST7, ST17]. In
 everyday operation refunds and chargebacks are debited from the merchant's own Stripe balance (direct charges) [P: ST8], so Lumetrix pays only what a merchant's balance
-cannot cover — but that residual exposure to buyer payments exists, and it contradicts the founders' rule that Sola never carries buyer-payment risk. The same choice also:
+cannot cover — but that residual exposure to buyer payments exists, and it contradicts the founders' rule that Owletly never carries buyer-payment risk. The same choice also:
 uses a charge type Stripe does not recommend for legacy Express accounts [P: ST8]; may cost Lumetrix A$2 per active merchant per month plus per-payout fees [P: ST6, ST16]
 [U: confirm the pricing model on Lumetrix's account]; and gives merchants only the Express Dashboard, where disputes and refunds are handled by the platform unless enabled —
 while runbook §7 tells merchants to submit dispute evidence "in the merchant's Stripe dashboard" [I].
@@ -227,7 +227,7 @@ flowchart TB
     buyer["Buyer pays the merchant on Stripe Checkout"] --> charge["Direct charge on the merchant's connected account"]
     charge --> bal["Refunds, chargebacks and fees debit the merchant's Stripe balance"]
     bal --> enough{"Merchant balance covers it?"}
-    enough -->|"yes"| done["Merchant bears it - Sola and Lumetrix untouched"]
+    enough -->|"yes"| done["Merchant bears it - Owletly and Lumetrix untouched"]
     enough -->|"no, negative balance"| who{"controller.losses.payments"}
     who -->|"stripe - Standard"| stripe["Stripe bears the unrecovered loss"]
     who -->|"application - Express today"| lumetrix["Platform bears it - the team's Stripe account held by Lumetrix"]
@@ -240,7 +240,7 @@ Use **Standard-equivalent connected accounts with direct charges and no applicat
 * Create accounts with controller properties `controller[losses][payments]=stripe`, `controller[fees][payer]=account`, `controller[requirement_collection]=stripe`,
   `controller[stripe_dashboard][type]=full` (the Standard mapping; omitting all controller properties yields the same defaults) [P: ST7], or the Accounts v2 equivalent
   Stripe now recommends for SaaS platforms [P: ST19]; merchants who already have a Stripe account connect with OAuth [P: ST20]. Onboarding stays Stripe-hosted (Account
-  Links, `type=account_onboarding`), so Sola never collects KYC data [P: ST20].
+  Links, `type=account_onboarding`), so Owletly never collects KYC data [P: ST20].
 * Keep **direct charges** (`Stripe-Account` header) and **no application fee** (`platform_fee_bps` 0). The merchant then has its own full Stripe relationship and Dashboard,
   the payment is the merchant's, Stripe debits refunds, disputes and fees from the merchant, and an unrecoverable negative balance is **Stripe's**, not Lumetrix's [P: ST7, ST8].
 * Account type and dashboard cannot be changed after creation ("After you create a connected account, you can't change its type"; dashboard type immutable) [P: ST6, ST7].
@@ -267,10 +267,10 @@ For the **founders**:
 * **Q-F2.** When the contingency switch is turned **off**, what happens to Bangladeshi workspaces' running Stripe subscriptions: run to period end, cancel at period end, or
   move to bKash / Nagad invoices at the next renewal?
 * **Q-F3.** Approve moving Flow B Connect from **Express** to **Standard-equivalent** accounts before any live traffic (section 8.4)?
-* **Q-F4.** Turn on Stripe's hosted "confirm payment" email on Lumetrix's account, or have Sola's dunning notices carry the Stripe link (section 5)?
+* **Q-F4.** Turn on Stripe's hosted "confirm payment" email on Lumetrix's account, or have Owletly's dunning notices carry the Stripe link (section 5)?
 
 For **counsel and tax advisers** (existing items, not new conclusions): legal **Q14** and decision report **P1-16** gate live use (Lumetrix's Bangladeshi exposure; the
-written patiHash–Lumetrix agreement); which Bangladesh Bank card limit applies to a business paying Sola by card and who bears the 15 % VAT deduction (legal §4.8);
+written patiHash–Lumetrix agreement); which Bangladesh Bank card limit applies to a business paying Owletly by card and who bears the 15 % VAT deduction (legal §4.8);
 the GST treatment of Lumetrix's invoices to Bangladeshi businesses (ADR-0022 G3); and ADR-0021 counsel item 6, which section 8 simplifies if accepted.
 
 For **Stripe** (through the founders): the pricing model and fees for Lumetrix's Connect platform; confirmation that Standard-equivalent accounts with direct charges and no

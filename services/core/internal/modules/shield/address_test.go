@@ -3,7 +3,7 @@ package shield
 import (
 	"testing"
 
-	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/contracts"
 )
 
 func TestAddressQualityBDv1(t *testing.T) {

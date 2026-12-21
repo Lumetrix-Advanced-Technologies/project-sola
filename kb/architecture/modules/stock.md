@@ -1,4 +1,4 @@
-# stock — sola stock module
+# stock — owletly stock module
 
 > Status: Living · Owner: stock team · Created 2026-11-18 · Last reviewed 2026-11-21 (adversarial review)
 > Manifest: `services/core/internal/modules/stock/module.go` · Version: 0.1.0 · Tier: core
@@ -18,7 +18,7 @@ stock events), supplier master data (suppliers are crm contacts referenced by id
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `stock` / `stock` / `sola stock` |
+| ID / Product / Name | `stock` / `stock` / `owletly stock` |
 | Colour | `#4D7C0F` |
 | DependsOn | `identity` (tenants exist). Everything else is reached through events; stock calls no other port. |
 | Permissions | `stock.read` (every role incl. viewer) · `stock.product.manage` · `stock.pricing.manage` · `stock.move.manage` · `stock.purchase.manage` (warehouse role holds `stock.*`; admin, owner) |
@@ -27,7 +27,7 @@ stock events), supplier master data (suppliers are crm contacts referenced by id
 | Actions | `stock.expire_reservations` · `stock.reindex_embeddings` · `stock.run_reorder_rules` · `stock.recompute_quants` (**dangerous**) · `stock.run_season_alerts` · `stock.run_tick` · `stock.provision_tenant` — all tenant-scoped |
 | Publishes | `stock.product.created`, `stock.product.updated`, `stock.product.archived`, `stock.price_rule.changed`, `stock.reservation.created`, `stock.reservation.committed`, `stock.reservation.released`, `stock.reservation.expired`, `stock.move.completed`, `stock.reorder.triggered`, `stock.purchase_order.created`, `stock.purchase_order.received`, `stock.season.starting` ([catalog §3.4](../event-catalog.md)) |
 | Consumes | `identity.tenant.created`, `ops.tenant.created` → `stock__provision_tenant` · `sales.order.cancelled` → `stock__release_or_rereserve` · `sales.order.refused`, `sales.order.returned` → `stock__return_on_refusal` · `sales.return.received` → `stock__restock_return` |
-| Integrations | `brain.embed` (sola-brain `/v1/embed`; the client falls back to the local `core-hash-384` embedder) |
+| Integrations | `brain.embed` (owletly-brain `/v1/embed`; the client falls back to the local `core-hash-384` embedder) |
 | Metrics | `stock_reservations_total{result}`, `stock_reserve_seconds{result}`, `stock_moves_done_total{kind}`, `stock_searches_total{mode}`, `stock_embeddings_total{result}`, `stock_reservations_expired_total` |
 
 ## 3. Domain model
@@ -164,7 +164,7 @@ when a tenant passes ~10⁷ rows (not needed for v0.1).
 
 ### 4.1 Demo data and coordination keys (seeder)
 
-`sola seed` creates "Dhaka Threads Ltd." stock data (idempotent; every step keyed by a natural key):
+`owletly seed` creates "Dhaka Threads Ltd." stock data (idempotent; every step keyed by a natural key):
 
 - **Ids:** product id = `uuid.NewSHA1(stock.SeedNamespace, "<tenant_id>:stock-product:<SKU>")` for templates **and**
   variants (`stock.SeedNamespace = 5d0c3a71-9b2e-5f4a-8c17-73746f636b00`; helper `stock.SeedProductID`).
@@ -300,7 +300,7 @@ limits; long transactions on hot rows are avoided by locking only the needed qua
 
 ## 11. Testing
 
-`go test -p 2 ./internal/modules/stock/...` (integration tests need `SOLA_TEST_DATABASE_URL`).
+`go test -p 2 ./internal/modules/stock/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`).
 
 - Unit (package `stock`): `pricing_test.go` (season wrap-around, time zones, precedence, half-open boundaries,
   rounding, `ValidUntil`), `domain_test.go` (manifest/settings defaults, validation, variant inheritance, moving

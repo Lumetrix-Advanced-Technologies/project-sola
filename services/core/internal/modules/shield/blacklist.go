@@ -9,10 +9,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // Blacklist reports (fraud-scoring §3.4, §12). A report is a merchant's explicit, consented act of
@@ -187,7 +187,7 @@ func (s *service) verifyReportTx(ctx context.Context, tx pgx.Tx, tenantID uuid.U
 	return s.publish(ctx, tx, tenantID, EvBlacklistVerified, r.ID.String(), reportStatusEvent{ReportID: r.ID, Status: "verified", By: by})
 }
 
-// setReportStatus withdraws (merchant), verifies or rejects (Sola trust & safety, ops) a report.
+// setReportStatus withdraws (merchant), verifies or rejects (Owletly trust & safety, ops) a report.
 func (s *service) setReportStatus(ctx context.Context, tenantID, reportID uuid.UUID, action string) (BlacklistReport, error) {
 	var out BlacklistReport
 	actor := audit.ActorFrom(ctx)

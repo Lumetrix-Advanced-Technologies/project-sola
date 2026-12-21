@@ -1,4 +1,4 @@
-/** Small, ops-specific formatters. Money and dates come from @sola/ui (Money, DateTime). */
+/** Small, ops-specific formatters. Money and dates come from @owletly/ui (Money, DateTime). */
 
 const nf = new Intl.NumberFormat('en-IN')
 

@@ -28,20 +28,22 @@ Manifest `Name`s read "<product> · <module>", e.g. `owlERP · Books`, `owlKEEPE
 `owlEDU · Academy`, `owletly ops`; every module of a product carries the product's colour. Module ids never change
 with the brand.
 
-**Rename depth (D-664).** Everything people see says owletly. Internal identifiers keep the old code name on purpose:
-the Go module path `github.com/patihash/sola/core`, module ids, database schemas and table names, the `SOLA_`
-settings prefix, `sola-core` / `sola-brain` service and binary names (and the `sola` CLI), npm package names
-(`@sola/ui`, `@sola/sdk`, …), Makefile targets, the repository, event subjects (`sola.<type>`, stream `SOLA`), the JWT
-issuer, the `sola_sk_` API key prefix, webhook headers (`X-Sola-*`), provider metadata keys (`sola_*`) and stored enum
-values such as `sola_managed`. Where an internal identifier reaches people it is translated: problem types are
-`urn:owletly:problem:<code>`, the demo platform admin is `ops@owletly.local`, new platform invoices are numbered
-`OWL-BD-…` / `OWL-INT-…` (issued `SOLA-…` numbers never change; each prefix keeps its own gapless series). [ADR-0023 §6](../adr/0023-rebrand-to-owletly.md) is the complete list with the reason for each (it adds the database name and
-roles, browser-storage keys and the demo password value `sola-dev-password`). A mechanical internal rename is a separate future job.
+**Rename depth (D-664, D-738).** Everything people see says owletly, and since 2026-12-04 so does everything engineers
+see ([ADR-0024](../adr/0024-full-rename-to-owletly.md)): the Go module path `github.com/patihash/owletly/core`, the
+`OWLETLY_` settings prefix, `owletly-core` / `owletly-brain` service and binary names and the `owletly` CLI, npm packages
+(`@owletly/ui`, `@owletly/sdk`, …), the Docker Compose project, the `owletly` database with roles `owletly` / `owletly_app`
+and test databases `owletly_t_*`, event subjects (`owletly.<type>`, stream `OWLETLY`), the JWT issuer `owletly`, the
+`owletly_sk_` API key prefix, webhook headers (`X-Owletly-*`), provider metadata keys (`owletly_*`), idempotency keys
+(`owletly:<tenant>:…`), metric names (`owletly_*`), browser-storage keys (`owletly.*`), CSS motion classes and stored enum
+values such as `owletly_managed`. Module ids and schemas are named by module, never by product. Problem types are
+`urn:owletly:problem:<code>`, the demo platform admin is `ops@owletly.local`, platform invoices are numbered `OWL-BD-…` /
+`OWL-INT-…` (D-736). Provider-side identifiers with length limits use `OWL` (Nagad order ids). Append-only records keep
+the old name as written (KB README).
 
 **owletly's role (D-587).** owletly is the business owner's dashboard and never takes buyer payments. Shopper-facing
 pages present the merchant as the seller; owletly appears to shoppers at most as a small "Powered by owletly" footer
 (checkout setting `show_powered_by`, default on). The AI agent and the voice-confirmation calls speak as the shop's
-assistant, never as owletly (closer `persona_name` empty = "<shop name> assistant"; sola-brain rejects replies naming
+assistant, never as owletly (closer `persona_name` empty = "<shop name> assistant"; owletly-brain rejects replies naming
 the vendor).
 
 Payment features are named by function inside the parent family, never as a product (no "owlPAY" or other
@@ -65,20 +67,20 @@ with the owl-face `o` filled in the product colour. App icon: rounded square in 
 /                         monorepo root (git)
 ├─ kb/                    knowledge base (ADRs, architecture, product, logbook, runbooks) — see §12
 ├─ brand/                 source art + generated SVG logos + tokens.json
-├─ services/core/         Go modular monolith "sola-core"   (go module: github.com/patihash/sola/core)
-│  ├─ cmd/sola-core/      HTTP API + workers (single binary, role via flags)
-│  ├─ cmd/sola/           CLI: migrate | seed | modules | outbox | jobs
+├─ services/core/         Go modular monolith "owletly-core"   (go module: github.com/patihash/owletly/core)
+│  ├─ cmd/owletly-core/      HTTP API + workers (single binary, role via flags)
+│  ├─ cmd/owletly/           CLI: migrate | seed | modules | outbox | jobs
 │  ├─ internal/platform/  config, db, httpx, auth, tenancy, events, outbox, jobs, settings, flags,
 │  │                      audit, money, ids, clock, telemetry, module (registry), countrypack, taxpack, testkit
 │  ├─ internal/contracts/ cross-module port interfaces + shared DTOs (§7)
 │  ├─ internal/integrations/<kind>/  provider interfaces + adapters + simulators (§8)
 │  └─ internal/modules/<id>/          one directory per module (§4)
-├─ services/brain/        Python FastAPI "sola-brain" (NLP, RAG embeddings, LLM, voice) (§9)
+├─ services/brain/        Python FastAPI "owletly-brain" (NLP, RAG embeddings, LLM, voice) (§9)
 ├─ apps/console/          merchant workspace SPA (every owletly product)
 ├─ apps/ops/              operations control plane SPA (module-by-module control)
 ├─ apps/checkout/         mobile order/checkout landing page (public)
 ├─ packages/ui/           React design system built on brand tokens
-├─ packages/sdk/          typed TS client for sola-core
+├─ packages/sdk/          typed TS client for owletly-core
 ├─ docker-compose.yml     postgres(pgvector) + redis + nats (+ optional app containers)
 └─ Makefile               dev, test, lint, migrate, seed, up, down
 ```
@@ -87,11 +89,11 @@ with the owl-face `o` filled in the product colour. App icon: rounded square in 
 
 | Concern | Choice |
 |---|---|
-| Core language | Go 1.27 (module `github.com/patihash/sola/core`) |
+| Core language | Go 1.27 (module `github.com/patihash/owletly/core`) |
 | HTTP | `github.com/go-chi/chi/v5` |
 | DB | PostgreSQL 17 + pgvector (`pgvector/pgvector:pg17`), driver `github.com/jackc/pgx/v5` (pgxpool) |
-| Events | NATS JetStream (`github.com/nats-io/nats.go`) + transactional outbox; in-process bus when `SOLA_NATS_URL` empty |
-| Cache / rate-limit | Redis (`github.com/redis/go-redis/v9`); in-memory fallback when `SOLA_REDIS_URL` empty |
+| Events | NATS JetStream (`github.com/nats-io/nats.go`) + transactional outbox; in-process bus when `OWLETLY_NATS_URL` empty |
+| Cache / rate-limit | Redis (`github.com/redis/go-redis/v9`); in-memory fallback when `OWLETLY_REDIS_URL` empty |
 | Jobs | Postgres `SKIP LOCKED` queue (`platform.jobs`) — no Asynq (see ADR) |
 | Auth | JWT HS256 (`github.com/golang-jwt/jwt/v5`), passwords argon2id (`golang.org/x/crypto`), API keys |
 | JSON Schema | `github.com/santhosh-tekuri/jsonschema/v6` |
@@ -106,18 +108,18 @@ Prefer stdlib. Do not add others without an ADR.
 
 | Port | Service |
 |---|---|
-| 8080 | sola-core API |
-| 8090 | sola-brain |
+| 8080 | owletly-core API |
+| 8090 | owletly-brain |
 | 5173 / 5174 / 5175 | console / ops / checkout (Vite dev) |
-| 55432 | Postgres (user `sola`, pass `sola`, db `sola`) |
+| 55432 | Postgres (user `owletly`, pass `owletly`, db `owletly`) |
 | 56379 | Redis |
 | 54222 / 58222 | NATS client / monitoring |
 
-Environment variables (all prefixed `SOLA_`, documented in `.env.example`): `SOLA_ENV` (dev|test|prod),
-`SOLA_HTTP_ADDR`, `SOLA_DATABASE_URL`, `SOLA_TEST_DATABASE_URL`, `SOLA_NATS_URL`, `SOLA_REDIS_URL`,
-`SOLA_JWT_SECRET`, `SOLA_PII_PEPPER` (HMAC key for phone hashing), `SOLA_LINK_SECRET` (signed public links),
-`SOLA_BRAIN_URL`, `SOLA_KB_DIR` (path to `kb/`, served read-only to ops), `SOLA_PUBLIC_BASE_URL`,
-`SOLA_INTEGRATIONS_MODE` (`simulator` | `live`, default `simulator`), `SOLA_CORS_ORIGINS`.
+Environment variables (all prefixed `OWLETLY_`, documented in `.env.example`): `OWLETLY_ENV` (dev|test|prod),
+`OWLETLY_HTTP_ADDR`, `OWLETLY_DATABASE_URL`, `OWLETLY_TEST_DATABASE_URL`, `OWLETLY_NATS_URL`, `OWLETLY_REDIS_URL`,
+`OWLETLY_JWT_SECRET`, `OWLETLY_PII_PEPPER` (HMAC key for phone hashing), `OWLETLY_LINK_SECRET` (signed public links),
+`OWLETLY_BRAIN_URL`, `OWLETLY_KB_DIR` (path to `kb/`, served read-only to ops), `OWLETLY_PUBLIC_BASE_URL`,
+`OWLETLY_INTEGRATIONS_MODE` (`simulator` | `live`, default `simulator`), `OWLETLY_CORS_ORIGINS`.
 
 ## 4. Module system (the heart of the contract)
 
@@ -229,7 +231,7 @@ Rules:
   `money.Amount{Minor int64, Currency string}`. API fields are `<name>_minor` + `currency`. Never floats.
   FX rates `numeric(18,8)`. Quantities `numeric(18,4)` in DB, `string` decimal in API where fractional.
 - PII: raw phone numbers only inside tenant-scoped tables. Cross-tenant/network data keys on
-  `phone_hmac = HMAC-SHA256(SOLA_PII_PEPPER, E.164 phone)` — never plain SHA-256 (BD phone space is brute-forceable).
+  `phone_hmac = HMAC-SHA256(OWLETLY_PII_PEPPER, E.164 phone)` — never plain SHA-256 (BD phone space is brute-forceable).
   Phones normalised to E.164 (`+8801XXXXXXXXX`) by `contracts.NormalizePhone`.
 - Platform schema `platform.*` (owned by platform): `tenants`, `schema_migrations`, `outbox`, `inbox`, `jobs`,
   `module_settings`, `feature_flags`, `tenant_modules`, `kill_switches`, `audit_log`, `incidents`, `idempotency_keys`.
@@ -245,7 +247,7 @@ type Event struct {
 }
 ```
 - Type naming: `<module>.<entity>.<past_tense_verb>` — e.g. `sales.order.confirmed`, `shield.assessment.completed`.
-  NATS subject: `sola.<type>`; JetStream stream `SOLA` (subjects `sola.>`), durable consumer per subscription
+  NATS subject: `owletly.<type>`; JetStream stream `OWLETLY` (subjects `owletly.>`), durable consumer per subscription
   named `<module>__<handler>`.
 - Publish **only** via `Bus.PublishTx` inside the business transaction (outbox). The relay ships rows to NATS
   (or dispatches in-process) and marks `published_at`. Consumers are idempotent via `platform.inbox(consumer, event_id)`.
@@ -293,16 +295,16 @@ memory or `platform`-agnostic tables owned by the consuming module), and live ad
 | `telephony` | sip/pstn gateway (generic HTTP) | `PlaceCall(CallRequest)`, result webhook parse |
 | `channel` | messenger, instagram, whatsapp (Cloud API) | `VerifySignature`, `ParseWebhook`, `Send`, `PrivateReply(commentID)` |
 | `ads` | meta marketing API | `Spend(adAccount, from, to)` per campaign/ad |
-| `brain` | sola-brain HTTP | `Understand`, `Reply`, `Embed`, `VoiceScript` (+ local heuristic fallback) |
-| `payment` (owner `payments`; `billing` also uses it) | bkash (wraps the `wallet` kind's tokenized-checkout client), nagad (wraps the wallet kind's Nagad client; no refund API: manual refunds), sslcommerz (the merchant's own store; the Bangladesh card contingency, **dormant**, v0.4: raw HTTPS, hosted redirect only, notifications are hints verified through its Order Validation API), stripe (raw HTTPS: Checkout Sessions, Billing, Connect onboarding of the merchant's own full account, no application fee) | `CreatePayment` → `Attempt{NextAction{redirect\|none, URL}}`, `Retrieve` (pull-to-verify), `Capture`, `Void`, `Refund`, `ParseWebhook` (signature verified **before** parsing; bKash callbacks are unsigned hints, D-057), `ListSettlements`; Flow A `CreateCustomer`, `CreateSubscriptionCheckout`, `RetrieveSubscription`, `CancelSubscription`, `CustomerPortal`; `Capabilities{AuthCapture, Recurring, ThreeDS, RefundPartial, Currencies, …}`; idempotency keys `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`; Connect onboarding via `payment.AsAccounts` ([ADR-0021](../adr/0021-payment-providers.md)) |
+| `brain` | owletly-brain HTTP | `Understand`, `Reply`, `Embed`, `VoiceScript` (+ local heuristic fallback) |
+| `payment` (owner `payments`; `billing` also uses it) | bkash (wraps the `wallet` kind's tokenized-checkout client), nagad (wraps the wallet kind's Nagad client; no refund API: manual refunds), sslcommerz (the merchant's own store; the Bangladesh card contingency, **dormant**, v0.4: raw HTTPS, hosted redirect only, notifications are hints verified through its Order Validation API), stripe (raw HTTPS: Checkout Sessions, Billing, Connect onboarding of the merchant's own full account, no application fee) | `CreatePayment` → `Attempt{NextAction{redirect\|none, URL}}`, `Retrieve` (pull-to-verify), `Capture`, `Void`, `Refund`, `ParseWebhook` (signature verified **before** parsing; bKash callbacks are unsigned hints, D-057), `ListSettlements`; Flow A `CreateCustomer`, `CreateSubscriptionCheckout`, `RetrieveSubscription`, `CancelSubscription`, `CustomerPortal`; `Capabilities{AuthCapture, Recurring, ThreeDS, RefundPartial, Currencies, …}`; idempotency keys `owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`; Connect onboarding via `payment.AsAccounts` ([ADR-0021](../adr/0021-payment-providers.md)) |
 
-`integrations.Hub` selects simulator vs live per `SOLA_INTEGRATIONS_MODE` and per-tenant module settings.
+`integrations.Hub` selects simulator vs live per `OWLETLY_INTEGRATIONS_MODE` and per-tenant module settings.
 Credentials are never logged; ops shows them masked. Payment simulators (one per provider name, mimicking its
-capabilities) host a TEST page at `<SOLA_PUBLIC_BASE_URL>/pay/sim/<token>` and deliver webhooks signed with a key
-derived from `SOLA_LINK_SECRET` to `POST /hooks/<owner>/simulator`. Live payment credentials are refused unless
+capabilities) host a TEST page at `<OWLETLY_PUBLIC_BASE_URL>/pay/sim/<token>` and deliver webhooks signed with a key
+derived from `OWLETLY_LINK_SECRET` to `POST /hooks/<owner>/simulator`. Live payment credentials are refused unless
 `live_enabled` is set, which happens only after the ADR-0021 counsel items and sandbox run for that rail are closed.
 
-## 9. sola-brain API (Python, port 8090)
+## 9. owletly-brain API (Python, port 8090)
 
 `GET /healthz` · `GET /v1/info` (providers, models) ·
 `POST /v1/understand` `{text, locale_hint?, context?}` → `{language: "bn"|"en"|"banglish"|"mixed", normalized_text, intent, confidence, entities{phone?, address?, district?, product_codes[], quantity?, size?, color?}, sentiment}` ·
@@ -321,7 +323,7 @@ Deterministic rule-based fallback always works offline; Claude is used when `ANT
   `/ops/v1/…` (platform admins only), `/healthz`, `/readyz`, `/metrics`.
 - JSON `snake_case`. Errors: RFC 9457 `application/problem+json` `{type, title, status, detail, code, errors?}`.
 - Auth: `Authorization: Bearer <jwt>` (claims `sub`, `tid` tenant, `roles`, `pa` platform-admin bool) or
-  `Authorization: Bearer sola_sk_<...>` API keys. Tenant always comes from the credential, never from the URL/body.
+  `Authorization: Bearer owletly_sk_<...>` API keys. Tenant always comes from the credential, never from the URL/body.
 - Pagination: `?limit=` (default 50, max 200) & `?cursor=` (opaque) → `{data: [...], next_cursor}`.
 - `POST` that creates resources honours `Idempotency-Key` (stored in `platform.idempotency_keys`, 24h).
 - Module guard middleware returns `403 module_disabled` when the tenant has the module off and
@@ -337,7 +339,7 @@ Required endpoints: `GET modules` (manifests + health + enablement counts), `GET
 `POST modules/{id}/actions/{key}` (audited; dangerous actions require `confirm: true`),
 `POST/DELETE modules/{id}/kill-switch`, `GET/PUT tenants`, `PUT tenants/{id}/modules/{module}`,
 `GET jobs`, `POST jobs/{id}/retry`, `GET outbox` (lag, failures), `POST outbox/replay`, `GET events/recent`,
-`GET audit`, `GET/POST/PATCH incidents`, `GET kb` + `GET kb/*path` (read-only markdown from `SOLA_KB_DIR`),
+`GET audit`, `GET/POST/PATCH incidents`, `GET kb` + `GET kb/*path` (read-only markdown from `OWLETLY_KB_DIR`),
 `GET system` (versions, uptime, db/nats/redis/brain status), `GET metrics/summary`.
 
 ## 12. Knowledge base rules (`kb/`)
@@ -354,7 +356,7 @@ Whoever changes behaviour updates the KB in the same change.
 ## 13. Quality bar
 
 - Go: `go vet ./...` clean, `gofmt`, unit tests for domain logic (state machines, pricing, scoring, ledger
-  balancing, parsers), integration tests behind `SOLA_TEST_DATABASE_URL` using `testkit.NewDB(t, modules...)`
+  balancing, parsers), integration tests behind `OWLETLY_TEST_DATABASE_URL` using `testkit.NewDB(t, modules...)`
   which creates an isolated throw-away database per test package.
 - Python: `pytest` green, type hints, ruff-clean.
 - Frontend: `tsc --noEmit` clean, `vite build` succeeds, vitest for logic.

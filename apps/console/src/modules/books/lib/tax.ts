@@ -1,4 +1,4 @@
-import type { Tax, TaxRegime, TaxRegimeRate, TaxRegistrationStatus, TaxScope, WorkspaceTaxView } from '@sola/sdk/modules/books'
+import type { Tax, TaxRegime, TaxRegimeRate, TaxRegistrationStatus, TaxScope, WorkspaceTaxView } from '@owletly/sdk/modules/books'
 
 /**
  * Country-locked tax as the merchant sees it (books §3.9): the workspace's country picks its regime (Bangladesh

@@ -12,12 +12,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/ops"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/ops"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Manifest-only stand-ins of payments and billing that declare the contingency's flags and billing's counsel setting
@@ -150,7 +150,7 @@ func TestOpsContingencyPanel(t *testing.T) {
 		t.Fatalf("billing side %+v", p.Billing)
 	}
 
-	// bKash rejects Sola: kill it on both sides, turn on the shopper contingency globally and the subscription one for a
+	// bKash rejects Owletly: kill it on both sides, turn on the shopper contingency globally and the subscription one for a
 	// pilot workspace — through the ordinary audited flag endpoints
 	bd := h.Tenant
 	off, on := false, true

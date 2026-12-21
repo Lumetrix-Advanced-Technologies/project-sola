@@ -1,8 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowDown, ArrowUp, ChevronsUpDown, Receipt } from 'lucide-react'
-import type { CampaignRow, Campaigns as CampaignsData } from '@sola/sdk/modules/pulse'
-import { Badge, Drawer, EmptyState, KeyValue, Money, Skeleton, cn } from '@sola/ui'
+import type { CampaignRow, Campaigns as CampaignsData } from '@owletly/sdk/modules/pulse'
+import { Badge, Drawer, EmptyState, KeyValue, Money, Skeleton, cn } from '@owletly/ui'
 import { PulsePage } from '../components/PulsePage'
 import { DailyChart, InlineBar } from '../components/charts'
 import { bpPct, count, money, moneyCompact, ratio } from '../lib/labels'
@@ -100,7 +100,7 @@ function CampaignTable({ data, dim, onOpen, selectedId }: { data: CampaignsData;
   return (
     <div className={cn('flex flex-col gap-3 transition-opacity', dim && 'opacity-55')}>
       <div className="overflow-hidden rounded-lg border border-line bg-surface">
-        <div className="sola-scroll overflow-x-auto">
+        <div className="owletly-scroll overflow-x-auto">
           <table className="w-full min-w-[960px] border-collapse text-sm">
             <caption className="sr-only">Campaigns, {rangeLabel(data.range)}. Select a campaign for its ads and daily spend.</caption>
             <thead>
@@ -364,7 +364,7 @@ function CampaignDrawer({ id, range, onClose }: { id: string; range: DayRange; o
               {q.data.ads.length === 0 ? (
                 <p className="text-sm text-fg-muted">No ad of this campaign spent money in these days.</p>
               ) : (
-                <div className="sola-scroll overflow-x-auto rounded-md border border-line">
+                <div className="owletly-scroll overflow-x-auto rounded-md border border-line">
                   <table className="w-full min-w-[480px] text-sm">
                     <caption className="sr-only">Ads of {c.name}</caption>
                     <thead className="bg-surface-2/60 text-xs text-fg-subtle">

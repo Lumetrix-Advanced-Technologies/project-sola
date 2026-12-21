@@ -6,7 +6,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // PublicRoutes is mounted at /public/v1/identity (no auth, per-IP rate limit).

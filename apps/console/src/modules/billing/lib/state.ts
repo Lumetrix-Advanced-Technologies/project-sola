@@ -1,4 +1,4 @@
-import type { Banner, BannerState, Subscription } from '@sola/sdk/modules/billing'
+import type { Banner, BannerState, Subscription } from '@owletly/sdk/modules/billing'
 
 // ── global banner ────────────────────────────────────────────────────────────────────────────────
 
@@ -12,7 +12,7 @@ export function bannerDismissible(b: Pick<Banner, 'state' | 'severity'>): boolea
 
 /** Session key for a dismissed banner: a new invoice or a new state shows it again. */
 export function bannerKey(b: Pick<Banner, 'state' | 'invoice_id' | 'trial_end' | 'due_at'>): string {
-  return `sola.billing.banner:${b.state}:${b.invoice_id ?? b.trial_end ?? b.due_at ?? ''}`
+  return `owletly.billing.banner:${b.state}:${b.invoice_id ?? b.trial_end ?? b.due_at ?? ''}`
 }
 
 export function showGlobalBanner(b: Banner | undefined, pathname: string, dismissed: (key: string) => boolean): boolean {

@@ -13,15 +13,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/integrations/wallet"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/wallet"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Advance-fee collection (fraud-scoring.md §10–11). Since 2026-12-02 new advance fees are collected through the
@@ -95,7 +95,7 @@ type slaBreachedEvent struct {
 	SLAHours int       `json:"sla_hours"`
 }
 
-// --- shield's own payment-page token (used when sola checkout is not installed) -----------------
+// --- shield's own payment-page token (used when owletly checkout is not installed) -----------------
 
 const advanceTokenPrefix = "sa1."
 
@@ -285,7 +285,7 @@ func strPtrOrNil(s string) *string {
 	return &s
 }
 
-// issueLink returns the customer-facing payment link: sola checkout's advance-fee page when
+// issueLink returns the customer-facing payment link: owletly checkout's advance-fee page when
 // checkout provides contracts.Links, else shield's own signed payment page.
 func (s *service) issueLink(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, o contracts.OrderSnapshot, adv AdvancePayment) (string, *uuid.UUID) {
 	ttl := adv.ExpiresAt.Sub(s.now())
@@ -430,7 +430,7 @@ type AdvanceProviderOption struct {
 	Name    string `json:"name"`     // bkash | nagad | sslcommerz (Bangladesh card contingency) | stripe
 	Label   string `json:"label"`    // "bKash", "Nagad", "Card (Visa / Mastercard)"
 	LabelBN string `json:"label_bn"` // "বিকাশ", "নগদ", "কার্ড (ভিসা / মাস্টারকার্ড)"
-	// RefundMode is how a refund of this payment is made: api (Sola sends it) or manual (Nagad: the shop refunds from
+	// RefundMode is how a refund of this payment is made: api (Owletly sends it) or manual (Nagad: the shop refunds from
 	// its Nagad merchant account). "" for the deprecated wallet rail.
 	RefundMode string `json:"refund_mode,omitempty"`
 	// Note says who the shopper pays when the provider's page carries a gateway's brand (SSLCommerz: the shop,
@@ -464,7 +464,7 @@ type PayStart struct {
 }
 
 // resolveAdvanceToken returns (tenant, current advance attempt) for a public token
-// (sola checkout advance-fee link or shield's own token).
+// (owletly checkout advance-fee link or shield's own token).
 func (s *service) resolveAdvanceToken(ctx context.Context, token string) (uuid.UUID, AdvancePayment, error) {
 	var tenantID, orderID uuid.UUID
 	var advanceID uuid.UUID
@@ -652,8 +652,8 @@ func (s *service) startPayment(ctx context.Context, tenantID uuid.UUID, adv Adva
 }
 
 // allowedReturnURL reports whether raw may be where the wallet callback sends the customer: an
-// absolute http(s) URL on Sola's public origin (webhook_base_url) or on the origin of the
-// advance's payment link (sola checkout). Anything else would make the callback an open redirect.
+// absolute http(s) URL on Owletly's public origin (webhook_base_url) or on the origin of the
+// advance's payment link (owletly checkout). Anything else would make the callback an open redirect.
 func allowedReturnURL(raw string, cfg Settings, adv AdvancePayment) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {

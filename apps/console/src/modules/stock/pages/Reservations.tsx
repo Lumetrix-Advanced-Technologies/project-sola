@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { Lock, Plus, Trash2, Unlock } from 'lucide-react'
-import type { ProblemError } from '@sola/sdk'
-import { useSolaClient, useSolaMutation } from '@sola/sdk/react'
-import { stock, stockKeys, type Reservation, type ReservationInput, type ReservationListParams, type ReservationState } from '@sola/sdk/modules/stock'
-import { Button, ConfirmDialog, DataTable, DateTime, Dialog, Drawer, EmptyState, Field, IconButton, Input, KeyValue, Select, useToast, type Column } from '@sola/ui'
+import type { ProblemError } from '@owletly/sdk'
+import { useOwletlyClient, useOwletlyMutation } from '@owletly/sdk/react'
+import { stock, stockKeys, type Reservation, type ReservationInput, type ReservationListParams, type ReservationState } from '@owletly/sdk/modules/stock'
+import { Button, ConfirmDialog, DataTable, DateTime, Dialog, Drawer, EmptyState, Field, IconButton, Input, KeyValue, Select, useToast, type Column } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Gate, Segmented, StateBadge } from '../components/bits'
 import { LiveCountdown } from '../components/meters'
@@ -31,7 +31,7 @@ function NewHoldDialog({ onClose }: { onClose: () => void }) {
   const [ttl, setTtl] = useState('60')
   const [lines, setLines] = useState<Array<{ key: number; product_id: string | null; qty: string; warehouse_id: string }>>([{ key: 1, product_id: null, qty: '1', warehouse_id: '' }])
   const [local, setLocal] = useState<Record<string, string>>({})
-  const save = useSolaMutation((c, body: ReservationInput) => stock.createReservation(c, body), {
+  const save = useOwletlyMutation((c, body: ReservationInput) => stock.createReservation(c, body), {
     onSuccess: (r) => {
       toast.toast({ title: 'Stock held', description: `${r.lines.length} ${r.lines.length === 1 ? 'line' : 'lines'} under ${r.ref}`, tone: 'ok' })
       void qc.invalidateQueries({ queryKey: stockKeys.all })
@@ -136,7 +136,7 @@ function NewHoldDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function Component() {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const toast = useToast()
   const perms = usePermissions()
@@ -162,7 +162,7 @@ export function Component() {
   })
   const rows = useMemo(() => list.data?.pages.flatMap((p) => p.data) ?? [], [list.data])
 
-  const release = useSolaMutation((c, v: { id: string; reason: string }) => stock.releaseReservation(c, v.id, v.reason), {
+  const release = useOwletlyMutation((c, v: { id: string; reason: string }) => stock.releaseReservation(c, v.id, v.reason), {
     onSuccess: (r) => {
       toast.toast({ title: 'Hold released', description: `Stock under ${holdSource(r.ref).label.toLowerCase()} ${holdSource(r.ref).detail} is free to sell again.`, tone: 'ok' })
       void qc.invalidateQueries({ queryKey: stockKeys.all })

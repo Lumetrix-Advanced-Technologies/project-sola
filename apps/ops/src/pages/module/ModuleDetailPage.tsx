@@ -1,9 +1,9 @@
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ChevronLeft, Lock, OctagonX } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type ModuleDetail } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, EmptyState, PageContainer, PageHeader, Skeleton, TabList, TabPanel, Tabs, Wordmark, buttonClass } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type ModuleDetail } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, EmptyState, PageContainer, PageHeader, Skeleton, TabList, TabPanel, Tabs, Wordmark, buttonClass } from '@owletly/ui'
 import { productStyle } from '../../components/ModuleName'
 import { familyOf, featureName } from '../../lib/family'
 import { PageSkeleton, ProblemNotice } from '../../components/QueryState'
@@ -39,7 +39,7 @@ export function ModuleDetailPage() {
   const raw = params.get('tab') ?? ''
   const tab: ModuleTab = (TABS as readonly string[]).includes(raw) ? (raw as ModuleTab) : 'overview'
   const tenantId = params.get('tenant')
-  const q = useSolaQuery(opsKeys.module(id), (c, { signal }) => ops.getModule(c, id, { signal }), { refetchInterval: 30_000 })
+  const q = useOwletlyQuery(opsKeys.module(id), (c, { signal }) => ops.getModule(c, id, { signal }), { refetchInterval: 30_000 })
 
   const update = (next: { tab?: ModuleTab; tenant?: string | null }) => {
     const sp = new URLSearchParams(params)

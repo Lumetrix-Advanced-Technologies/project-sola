@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { Building2, Globe2 } from 'lucide-react'
-import type { ID } from '@sola/sdk'
-import { Select, cn } from '@sola/ui'
+import type { ID } from '@owletly/sdk'
+import { Select, cn } from '@owletly/ui'
 import { useTenantLookup } from '../lib/tenants'
 
 export interface ScopePickerProps {

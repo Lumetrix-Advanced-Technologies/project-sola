@@ -6,9 +6,9 @@
   adaptive thinking is the model default (no ``thinking`` field is sent), depth is set with
   ``output_config.effort`` (``low`` for chat), and server-side refusal fallback
   (``fallbacks: "default"``, beta ``server-side-fallback-2026-07-01``) is opted into unless
-  ``SOLA_BRAIN_LLM_FALLBACKS=off``.
+  ``OWLETLY_BRAIN_LLM_FALLBACKS=off``.
 
-Providers never decide what is safe to send to a customer — :mod:`sola_brain.reply` runs the fact
+Providers never decide what is safe to send to a customer — :mod:`owletly_brain.reply` runs the fact
 guardrail on every output and falls back to templates on any :class:`LLMError`.
 """
 
@@ -20,7 +20,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from ..config import Settings
 
-log = logging.getLogger("sola_brain.llm")
+log = logging.getLogger("owletly_brain.llm")
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
@@ -80,7 +80,7 @@ class AnthropicProvider:
         self.effort = settings.llm_effort
         self.fallbacks = settings.llm_fallbacks
         if client is None:
-            import anthropic  # optional dependency: pip install 'sola-brain[llm]'
+            import anthropic  # optional dependency: pip install 'owletly-brain[llm]'
 
             client = anthropic.AsyncAnthropic(
                 api_key=settings.anthropic_api_key,
@@ -152,7 +152,7 @@ def build_llm_provider(settings: Settings) -> LLMProvider:
         return NoLLM()
     if not settings.anthropic_api_key:
         if settings.llm_provider == "anthropic":
-            raise ValueError("SOLA_BRAIN_LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY")
+            raise ValueError("OWLETLY_BRAIN_LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY")
         return NoLLM()
     try:
         return AnthropicProvider(settings)

@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router'
 import { FilePlus, Search, X } from 'lucide-react'
-import { books, booksKeys, type Invoice, type InvoiceKind, type InvoiceListParams, type InvoiceState } from '@sola/sdk/modules/books'
-import { Button, DataTable, EmptyState, Input, Money, Select, Switch, buttonClass, cn, type Column } from '@sola/ui'
+import { books, booksKeys, type Invoice, type InvoiceKind, type InvoiceListParams, type InvoiceState } from '@owletly/sdk/modules/books'
+import { Button, DataTable, EmptyState, Input, Money, Select, Switch, buttonClass, cn, type Column } from '@owletly/ui'
 import { DateRange } from '../components/controls'
 import { BooksPage, DocNumber, InvoiceStateBadge } from '../components/ui'
 import { daysBetween, formatBizDate, isDateString, todayDhaka } from '../lib/dates'
@@ -132,7 +132,7 @@ export function Component() {
       }
     >
       <div className="mb-4 flex flex-col gap-3">
-        <div role="group" aria-label="Document kind" className="sola-scroll -mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+        <div role="group" aria-label="Document kind" className="owletly-scroll -mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
           {KINDS.map((k) => {
             const active = kind === k.value
             return (

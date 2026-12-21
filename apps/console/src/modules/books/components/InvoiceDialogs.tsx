@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { ProblemError, newIdempotencyKey } from '@sola/sdk'
-import { books, type Invoice, type PaymentDirection, type PaymentMethod } from '@sola/sdk/modules/books'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Dialog, Field, Input, Money, Select, Textarea, useToast } from '@sola/ui'
+import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
+import { books, type Invoice, type PaymentDirection, type PaymentMethod } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Dialog, Field, Input, Money, Select, Textarea, useToast } from '@owletly/ui'
 import { amountToMinor, minorToInput } from '../lib/amounts'
 import { formatBizDate, todayDhaka } from '../lib/dates'
 import { INVOICE_KIND, PAYMENT_METHOD, PAYMENT_METHODS } from '../lib/labels'
@@ -25,7 +25,7 @@ export function RegisterPaymentDialog({ invoice: inv, onClose }: { invoice: Invo
   const tooMuch = minor !== null && minor > inv.amount_due_minor
   const invalid = amount.trim() !== '' && (minor === null || minor === 0)
 
-  const pay = useSolaMutation(
+  const pay = useOwletlyMutation(
     (c) =>
       books.registerPayment(
         c,
@@ -140,7 +140,7 @@ export function CancelInvoiceDialog({ invoice: inv, onClose }: { invoice: Invoic
   const toast = useToast()
   const written = useBooksWritten()
   const [reason, setReason] = useState('')
-  const cancel = useSolaMutation((c) => books.cancelInvoice(c, inv.id, reason.trim()), {
+  const cancel = useOwletlyMutation((c) => books.cancelInvoice(c, inv.id, reason.trim()), {
     onSuccess: () => {
       written()
       toast.toast({
@@ -194,7 +194,7 @@ export function CreditNoteDialog({ invoice: inv, onClose, onCreated }: { invoice
   const toast = useToast()
   const written = useBooksWritten()
   const [reason, setReason] = useState('')
-  const credit = useSolaMutation((c) => books.creditNote(c, inv.id, reason.trim()), {
+  const credit = useOwletlyMutation((c) => books.creditNote(c, inv.id, reason.trim()), {
     onSuccess: (cn) => {
       written()
       toast.toast({

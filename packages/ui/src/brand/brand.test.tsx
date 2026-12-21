@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
-import { Wordmark, SolaDot } from './Wordmark'
+import { Wordmark } from './Wordmark'
 import { OwlDot, OwlMark, OWL_STATES } from './OwlMark'
 import { ProductBadge, ProductMark } from './ProductIcon'
 import { MODULE_PRODUCT, PRODUCTS, PRODUCT_ORDER, isProductId, markColor, productOf, resolveProduct } from './products'
@@ -39,7 +39,7 @@ describe('products (D-662 product map)', () => {
     expect(PRODUCT_ORDER).toEqual(['erp', 'keeper', 'live', 'edu', 'xr'])
   })
 
-  it('keeps the Sola-era ids as aliases of the family product', () => {
+  it('keeps the pre-rebrand ids as aliases of the family product', () => {
     expect(PRODUCTS.books).toBe(PRODUCTS.erp)
     expect(PRODUCTS.closer.name).toBe('owlKEEPER')
     expect(PRODUCTS.try.color).toBe('#5048E0')
@@ -61,7 +61,7 @@ describe('<Wordmark>', () => {
     expect(container.querySelectorAll('.owl-ear')).toHaveLength(0)
   })
 
-  it('renders the product family and resolves Sola-era ids', () => {
+  it('renders the product family and resolves pre-rebrand ids', () => {
     render(
       <>
         <Wordmark product="erp" />
@@ -96,11 +96,6 @@ describe('<Wordmark>', () => {
     expect(Number(svg.getAttribute('height'))).toBeCloseTo((20 * 750) / 740, 1)
   })
 
-  it('SolaDot still works and is now the owl face', () => {
-    const { container } = render(<SolaDot size={8} />)
-    expect(container.querySelector('svg.owl .owl-face')).toBeInTheDocument()
-    expect(container.querySelector('svg')).toHaveAttribute('width', '8')
-  })
 })
 
 describe('<OwlMark>', () => {

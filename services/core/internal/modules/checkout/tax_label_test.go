@@ -3,7 +3,7 @@ package checkout_test
 import (
 	"testing"
 
-	"github.com/patihash/sola/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/modules/checkout"
 )
 
 // The page names the tax of the workspace's country-locked regime: VAT in Bangladesh, GST in Australia, nothing where

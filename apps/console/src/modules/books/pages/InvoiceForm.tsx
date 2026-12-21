@@ -1,10 +1,10 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
-import { ProblemError, newIdempotencyKey } from '@sola/sdk'
-import { books, booksKeys, type Invoice, type InvoiceInput, type InvoiceKind, type InvoiceLineKind, type Tax } from '@sola/sdk/modules/books'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Checkbox, EmptyState, Field, IconButton, Input, Money, Select, SkeletonText, Textarea, cn, useToast } from '@sola/ui'
+import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
+import { books, booksKeys, type Invoice, type InvoiceInput, type InvoiceKind, type InvoiceLineKind, type Tax } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Checkbox, EmptyState, Field, IconButton, Input, Money, Select, SkeletonText, Textarea, cn, useToast } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BackLink, BooksPage, Panel, TOTAL_ROW } from '../components/ui'
 import { amountToMinor, minorToInput } from '../lib/amounts'
@@ -45,7 +45,7 @@ const EDITABLE_KINDS: InvoiceKind[] = ['out_invoice', 'in_invoice']
 export function Component() {
   const { id } = useParams()
   const perms = usePermissions()
-  const existing = useSolaQuery(booksKeys.invoice(id ?? ''), (c, { signal }) => books.getInvoice(c, id!, { signal }), { enabled: Boolean(id) })
+  const existing = useOwletlyQuery(booksKeys.invoice(id ?? ''), (c, { signal }) => books.getInvoice(c, id!, { signal }), { enabled: Boolean(id) })
   const taxes = useTaxes()
   const back = id ? `/books/invoices/${id}` : '/books/invoices'
   const title = id ? 'Edit draft' : 'New invoice'
@@ -172,7 +172,7 @@ function InvoiceFormBody({ invoice, taxes, crumbs }: { invoice: Invoice | null; 
   const issueLocked = Boolean(lock && issue && issue <= lock)
   const valid = used.length > 0 && !lineErrors && !dueBeforeIssue && Boolean(issue)
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c, post: boolean) => {
       const input: InvoiceInput = {
         kind,

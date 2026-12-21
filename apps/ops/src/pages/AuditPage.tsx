@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { FilterX } from 'lucide-react'
-import { ops, opsKeys, type AuditEntry } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, DataTable, DateTime, Drawer, Field, Input, KeyValue, PageContainer, PageHeader, Select, type Column } from '@sola/ui'
+import { ops, opsKeys, type AuditEntry } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, DataTable, DateTime, Drawer, Field, Input, KeyValue, PageContainer, PageHeader, Select, type Column } from '@owletly/ui'
 import { AuditDiff, actionLabel, actorLabel, auditReason } from '../components/AuditTrail'
 import { ProblemNotice } from '../components/QueryState'
 import { ScopePicker } from '../components/ScopePicker'
@@ -35,7 +35,7 @@ export function AuditPage() {
   const { reason } = useAccessReason()
   const { byId } = useTenantLookup()
   const [open, setOpen] = useState<AuditEntry | null>(null)
-  const modules = useSolaQuery(opsKeys.modules(), (c, { signal }) => ops.listModules(c, { signal }), { staleTime: 60_000 })
+  const modules = useOwletlyQuery(opsKeys.modules(), (c, { signal }) => ops.listModules(c, { signal }), { staleTime: 60_000 })
   const get = (k: string) => params.get(k) ?? ''
   const set = (k: string, v: string | null) => {
     const sp = new URLSearchParams(params)

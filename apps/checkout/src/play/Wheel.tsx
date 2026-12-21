@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { PublicPrize } from '@sola/sdk/modules/play'
+import type { PublicPrize } from '@owletly/sdk/modules/play'
 import { labelOn } from '../lib/contrast'
 import { prefersReducedMotion } from '../lib/hooks'
 import { fmtFor, type Lang } from '../lib/lang'
@@ -21,25 +21,34 @@ export function Wheel({ segments, landOn, phase, lang, onStopped }: { segments: 
   const n = Math.max(1, segments.length)
   const [rotation, setRotation] = useState(0)
   const [duration, setDuration] = useState(0)
+  const [spins, setSpins] = useState(0)
+  const [seen, setSeen] = useState<{ phase: WheelPhase; landOn: number | null }>({ phase: 'idle', landOn: null })
   const stopped = useRef(onStopped)
-  stopped.current = onStopped
-
   useEffect(() => {
+    stopped.current = onStopped
+  })
+
+  if (seen.phase !== phase || seen.landOn !== landOn) {
+    setSeen({ phase, landOn })
     if (phase === 'winding') {
       setDuration(320)
       setRotation((r) => r - 14)
     } else if (phase === 'spinning' && landOn !== null) {
       const reduce = prefersReducedMotion()
-      const jitter = (Math.random() - 0.5) * 0.6
+      // Where inside the segment the pointer stops: varies per spin, fixed per render.
+      const jitter = ((((landOn + 1) * 7919 + spins * 104729) % 1000) / 1000 - 0.5) * 0.6
+      setSpins((k) => k + 1)
       setDuration(reduce ? 0 : SPIN_MS)
       setRotation((r) => targetRotation(r, landOn < 0 ? 0 : landOn, n, reduce ? 1 : 6, jitter))
-      if (reduce) {
-        const t = setTimeout(() => stopped.current(), 50)
-        return () => clearTimeout(t)
-      }
     }
-    return undefined
-  }, [phase, landOn, n])
+  }
+
+  // Reduced motion: no transition runs, so no transitionend arrives; report the stop on the next tick.
+  useEffect(() => {
+    if (phase !== 'spinning' || landOn === null || !prefersReducedMotion()) return undefined
+    const t = setTimeout(() => stopped.current(), 50)
+    return () => clearTimeout(t)
+  }, [phase, landOn])
 
   return (
     <div className="relative mx-auto aspect-square w-full max-w-[340px]">

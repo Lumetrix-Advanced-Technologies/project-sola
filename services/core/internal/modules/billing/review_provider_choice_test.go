@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Regression (E2E suite 2026-12-02, TestTaxAndRevenue/au_workspace_gst_only): on the Stripe rail an explicit
-// provider choice was ignored — an Australian workspace asking to pay Sola by Nagad got a Stripe checkout (200)
+// provider choice was ignored — an Australian workspace asking to pay Owletly by Nagad got a Stripe checkout (200)
 // instead of the documented 400 for another rail's provider. The choice is now checked on every rail, before
 // anything is opened at the provider; "stripe" (or no choice) still opens the card checkout.
 func TestProviderChoiceIsCheckedOnTheStripeRail(t *testing.T) {

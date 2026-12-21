@@ -1,12 +1,12 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { safeStorage } from '@sola/ui'
-import type { EduLanguage } from '@sola/sdk/modules/edu'
+import { safeStorage } from '@owletly/ui'
+import type { EduLanguage } from '@owletly/sdk/modules/edu'
 
 /**
  * The reader's academy language (bn / en). A per-viewer convenience kept in this browser: the workspace's
  * `settings.default_language` decides until the reader picks one, then their pick wins on every lesson.
  */
-const KEY = 'sola.console.edu.lang'
+const KEY = 'owletly.console.edu.lang'
 const listeners = new Set<() => void>()
 
 export function isEduLanguage(v: unknown): v is EduLanguage {
@@ -92,7 +92,7 @@ export const EDU_COPY = {
 
 /**
  * The text of a bilingual field pair (`title_en` / `title_bn`) in a language, falling back to the other language
- * when it is empty. Same rule as `pick` in @sola/sdk/modules/edu, typed for the SDK's interfaces (the SDK's
+ * when it is empty. Same rule as `pick` in @owletly/sdk/modules/edu, typed for the SDK's interfaces (the SDK's
  * signature wants an index signature, which interfaces do not have).
  */
 export function pick(obj: object, field: string, lang: EduLanguage): string {

@@ -9,14 +9,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // ModuleID is the module id (schema, URLs, events).
 const ModuleID = "shield"
 
-// pepperVersion is the version of SOLA_PII_PEPPER network keys are derived
+// pepperVersion is the version of OWLETLY_PII_PEPPER network keys are derived
 // with (ADR-0010 rotation re-derives with a new version). Platform config has
 // a single pepper today, so this is 1 (same as sales' order events).
 const pepperVersion = 1
@@ -377,7 +377,7 @@ type AdvancePayment struct {
 	RefundedAmountMinor *int64    `json:"refunded_amount_minor"`
 	CreatedAt           time.Time `json:"created_at"`
 	UpdatedAt           time.Time `json:"updated_at"`
-	// RefundMode is how this advance goes back to the shopper (rail payments, provider known): "api" (bKash: Sola
+	// RefundMode is how this advance goes back to the shopper (rail payments, provider known): "api" (bKash: Owletly
 	// sends the refund) or "manual" (Nagad: the merchant refunds in the Nagad merchant panel, then confirms the pending
 	// manual refund under Payments with Nagad's reference). Response-only (not stored). Added 2026-12-02.
 	RefundMode string `json:"refund_mode,omitempty"`

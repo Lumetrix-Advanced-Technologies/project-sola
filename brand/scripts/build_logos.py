@@ -23,12 +23,12 @@ packages/ui/src/brand/wordmark.generated.ts   the same outlines for the React <W
 apps/*/public/                                favicons, only with --apps (the apps are owned by their teams)
 
 Usage
-  python3 -m venv "$HOME/.cache/sola-brand-venv"
-  "$HOME/.cache/sola-brand-venv/bin/pip" install fonttools uharfbuzz cairosvg pillow
-  "$HOME/.cache/sola-brand-venv/bin/python" brand/scripts/build_logos.py [--fonts DIR] [--no-png] [--apps]
+  python3 -m venv "$HOME/.cache/owletly-brand-venv"
+  "$HOME/.cache/owletly-brand-venv/bin/pip" install fonttools uharfbuzz cairosvg pillow
+  "$HOME/.cache/owletly-brand-venv/bin/python" brand/scripts/build_logos.py [--fonts DIR] [--no-png] [--apps]
 
 Fonts: Poppins (SIL OFL 1.1) from https://github.com/google/fonts/tree/main/ofl/poppins, downloaded into
-~/.cache/sola-brand/fonts when missing. The fonts are never committed; only the outlines are.
+~/.cache/owletly-brand/fonts when missing. The fonts are never committed; only the outlines are.
 Why Poppins: brand/scripts/fit_font.py renders 13 OFL grotesques at 600-900 against
 brand/source/owletly-wordmark.png; Poppins SemiBold at -40/1000 em wins with soft IoU 0.968.
 
@@ -321,7 +321,7 @@ def owl_only_svg(face: str, *, ears: bool, title: str, glint: bool = True, small
 # ───────────────────────────── main ─────────────────────────────
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--fonts", type=Path, default=Path.home() / ".cache" / "sola-brand" / "fonts")
+    ap.add_argument("--fonts", type=Path, default=Path.home() / ".cache" / "owletly-brand" / "fonts")
     ap.add_argument("--no-png", action="store_true", help="skip PNG exports")
     ap.add_argument("--apps", action="store_true", help="also copy favicons into apps/*/public")
     args = ap.parse_args()

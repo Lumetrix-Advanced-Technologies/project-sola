@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ContingencyPanel, ContingencySwitch } from '@sola/sdk/modules/ops'
+import type { ContingencyPanel, ContingencySwitch } from '@owletly/sdk/modules/ops'
 import { billingSide, confirmWord, effectiveAt, engagedSummary, endSentence, rejectionPlan, sendable, standDownPlan, switchLook, switchName, tenantSummary } from './contingency'
 
 const sw = (key: string, kind: ContingencySwitch['kind'], def: boolean, over: Partial<ContingencySwitch> = {}): ContingencySwitch => ({

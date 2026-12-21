@@ -1,4 +1,4 @@
-# sales — sola closer module (quote → order → invoice, returns)
+# sales — owletly closer module (quote → order → invoice, returns)
 
 > Status: Living · Owner: Sales team · Created 2026-11-18 · Last reviewed 2026-12-02 (country-locked tax, §3.2.1)
 > Manifest: `services/core/internal/modules/sales/module.go` · Version: 0.2.0 · Tier: core
@@ -19,12 +19,12 @@ invoices and credit notes (books), courier booking (shield), stock valuation (st
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `sales` / `closer` / `sola sales` |
+| ID / Product / Name | `sales` / `closer` / `owletly sales` |
 | Colour | `#F26B0F` |
 | DependsOn | `stock` (catalog + inventory ports), `books` (consumes its invoice/payment events), `crm` (contacts port) — D-027 |
 | Permissions | `sales.read` (viewer and every role), `sales.order.manage`, `sales.order.transition`, `sales.return.manage` (sales, admin, owner) |
 | Settings | see §8 (pricing, numbering, reservation TTL, auto-cancel, verification mode) |
-| Flags | `sales.returns` (default on), `sales.vouchers` (default on; also needs sola play) |
+| Flags | `sales.returns` (default on), `sales.vouchers` (default on; also needs owletly play) |
 | Actions | `sales.cancel_stale_orders` (tenant), `sales.recalculate_order` (tenant), `sales.force_transition` (tenant, **dangerous**) |
 | Publishes | `sales.order.created`, `sales.order.<status>` for the 9 non-draft statuses, `sales.order.amended`, `sales.order.tracking_attached`, `sales.return.requested/received/refunded/rejected` |
 | Consumes | `payments.payment.captured` / `.refunded` + `payments.dispute.closed` (`sales__apply_online_payment`, ADR-0021, §3.4), `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` (except books' echo of online payments, `source_module: "payments"`) + `shield.advance_fee.paid` (`sales__apply_payment`; deprecated wallet-kind advances only — rail `payments` is recorded from `payments.payment.captured`, §3.4), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
@@ -233,7 +233,7 @@ Error codes: `invalid_transition` (409), `version_conflict` (409), `idempotency_
 `order_not_editable`, `manual_discounts_disabled`, `vouchers_unavailable`, `voucher_*` (play's typed errors),
 `tracking_not_allowed`, `returns_disabled`, `order_not_delivered`, `nothing_to_return`, `invalid_return_transition`,
 `return_not_editable` (422 unless noted), `catalog_unavailable` / `inventory_unavailable` (503).
-No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@sola/sdk/modules/sales`).
+No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@owletly/sdk/modules/sales`).
 
 ## 6. Ports and integrations
 
@@ -252,7 +252,7 @@ No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@so
 Payloads are in the [event catalog](../event-catalog.md) §3.5. Every `sales.order.*` event carries the catalog's common
 fields **plus `snapshot`** (a `contracts.OrderSnapshot` with PII removed: no name/phone/email/notes, address reduced to
 district/division/country) so consumers never need to call back for amounts or lines; `phone_hmac` + `pepper_version`
-are included when `SOLA_PII_PEPPER` is set. Extra fields: `status`, `items_total_minor`, `voucher_discount_minor`,
+are included when `OWLETLY_PII_PEPPER` is set. Extra fields: `status`, `items_total_minor`, `voucher_discount_minor`,
 `advance_paid_minor`, `due_minor`, `vat_inclusive`, `payment_method`, `delivery_zone`, `shipping_district`,
 `has_pre_order`, `order_version` (= `version`), `seeded`, `forced`, per-line `name`, `unit_cost_minor`,
 `order_discount_minor`, `tax_rate_bp`, `pre_order`, `tracked`, `warehouse_id`, `parent_product_id`; `variant_id` = `product_id` when the
@@ -308,7 +308,7 @@ orders already erased or already scheduled).
 | Jobs | `sales.stale_sweep`: per tenant, self-rescheduling every full hour while the tenant has drafts/unverified orders; enqueued by every create/confirm (unique key per tenant + hour). Max 5 attempts, 5 min timeout. |
 | Pages | none directly; mass auto-cancellation would show as `sales_stale_orders_cancelled_total` spikes (SEV2 if wrong, incidents/README.md §3). |
 
-### Demo data (`sola seed`, tenant "Dhaka Threads Ltd.")
+### Demo data (`owletly seed`, tenant "Dhaka Threads Ltd.")
 
 ~63 orders over 90 days, created through the real service and state machine with backdated timestamps (`seeded =
 true`): 25 delivered, 6 refused, 1 returned (≈78 % delivery rate), 4 cancelled, 6 dispatched, 5 ready for dispatch,
@@ -354,7 +354,7 @@ credential. Port callers are trusted modules but still go through validation, pr
 
 ## 11. Testing
 
-`go test -p 2 ./internal/modules/sales/...` (integration tests need `SOLA_TEST_DATABASE_URL`).
+`go test -p 2 ./internal/modules/sales/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`).
 Unit: `pricing_test.go` (table tests: zones, inclusive/exclusive VAT, banker's rounding, discount allocation, free
 delivery, overrides, invariants), `domain_test.go` (manifest + settings schema/defaults, zones, payment method,
 numbering, return state machine, refunds, PII-free event payload), seed plan (every step allowed by

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import { ops, opsKeys, type OpsMe } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
+import { ops, opsKeys, type OpsMe } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 
 /** Ops permission keys (services/core/internal/modules/ops, GET /ops/v1/me). */
 export type OpsPermission =
@@ -31,7 +31,7 @@ export type OpsPermission =
 
 /** The signed-in operator: identity, read-only flag and effective ops permissions. */
 export function useOpsMe() {
-  return useSolaQuery(opsKeys.me(), (c, { signal }) => ops.me(c, { signal }), { staleTime: 60_000 })
+  return useOwletlyQuery(opsKeys.me(), (c, { signal }) => ops.me(c, { signal }), { staleTime: 60_000 })
 }
 
 /**
@@ -63,7 +63,7 @@ interface ReasonCtx {
 }
 
 const ReasonContext = createContext<ReasonCtx | null>(null)
-const REASON_KEY = 'sola.ops.access-reason'
+const REASON_KEY = 'owletly.ops.access-reason'
 
 /** sessionStorage that never throws (private mode, blocked storage): the reason lasts for this tab only. */
 const session = {

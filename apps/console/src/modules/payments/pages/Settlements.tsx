@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams } from 'react-router'
-import { useSolaQuery } from '@sola/sdk/react'
-import { payments, paymentsKeys, type Settlement, type SettlementLine } from '@sola/sdk/modules/payments'
-import { DataTable, Drawer, EmptyState, Money, Skeleton, type Column } from '@sola/ui'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type Settlement, type SettlementLine } from '@owletly/sdk/modules/payments'
+import { DataTable, Drawer, EmptyState, Money, Skeleton, type Column } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { Fact, Mono } from '../components/bits'
 import { useWorkspace } from '../lib/access'
@@ -76,7 +76,7 @@ export function Component() {
 }
 
 function SettlementDrawer({ id, onClose, timeZone }: { id: string | undefined; onClose: () => void; timeZone: string }) {
-  const q = useSolaQuery(paymentsKeys.settlement(id ?? ''), (c, { signal }) => payments.getSettlement(c, id!, { signal }), { enabled: Boolean(id) })
+  const q = useOwletlyQuery(paymentsKeys.settlement(id ?? ''), (c, { signal }) => payments.getSettlement(c, id!, { signal }), { enabled: Boolean(id) })
   const s = q.data
   const lineColumns: Column<SettlementLine>[] = [
     {

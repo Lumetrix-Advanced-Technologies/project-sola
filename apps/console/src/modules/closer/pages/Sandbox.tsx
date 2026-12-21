@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ExternalLink, Link2, Megaphone, Pencil, Play, RotateCcw, SendHorizontal, Square, UserPlus } from 'lucide-react'
-import { identity, identityKeys } from '@sola/sdk'
-import type { CloserChannel, QuickReplyButton, SandboxInput } from '@sola/sdk/modules/closer'
-import { useSolaQuery } from '@sola/sdk/react'
+import { identity, identityKeys } from '@owletly/sdk'
+import type { CloserChannel, QuickReplyButton, SandboxInput } from '@owletly/sdk/modules/closer'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Avatar,
   Badge,
@@ -23,7 +23,7 @@ import {
   Wordmark,
   buttonClass,
   cn,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
@@ -69,7 +69,7 @@ function Section({ title, children, aside }: { title: string; children: ReactNod
 /** The moment the agent closes: the order page it issued, ready to open as the customer would. */
 function CheckoutMoment({ url, total, currency, items }: { url: string; total: number; currency: string; items: number }) {
   return (
-    <div className="sola-pop relative overflow-hidden rounded-xl border border-accent/40 bg-surface shadow-md" style={{ '--pop-origin': 'top center' } as CSSProperties}>
+    <div className="owletly-pop relative overflow-hidden rounded-xl border border-accent/40 bg-surface shadow-md" style={{ '--pop-origin': 'top center' } as CSSProperties}>
       <div aria-hidden="true" className="absolute -right-10 -top-10 size-36 rounded-full bg-accent-soft" />
       <div className="relative flex flex-col gap-3 p-5">
         <div className="flex items-center gap-3">
@@ -112,7 +112,7 @@ export function Component() {
   const [channel, setChannel] = useState<CloserChannel>('messenger')
   const sb = useSandbox(channel)
   const catalog = useCatalogPrompts()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { staleTime: 5 * 60_000 })
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { staleTime: 5 * 60_000 })
   const [text, setText] = useState('')
   const [fromAd, setFromAd] = useState(false)
   const [editingName, setEditingName] = useState(false)
@@ -311,7 +311,7 @@ export function Component() {
             {/* On large screens the whole phone (composer included) fits the first screen: 490 px is the page header plus the phone's chrome. */}
             <div
               ref={scroller}
-              className="sola-scroll flex h-[min(560px,62dvh)] flex-col gap-3 overflow-y-auto bg-bg px-4 py-4 lg:h-[clamp(340px,calc(100dvh-490px),560px)]"
+              className="owletly-scroll flex h-[min(560px,62dvh)] flex-col gap-3 overflow-y-auto bg-bg px-4 py-4 lg:h-[clamp(340px,calc(100dvh-490px),560px)]"
               aria-live="polite"
             >
               {sb.messagesLoading ? (
@@ -385,7 +385,7 @@ export function Component() {
             {sb.reset.error ? <ProblemNotice error={sb.reset.error} compact className="mx-3 mt-3" /> : null}
 
             <div className="border-t border-line">
-              <div className="sola-scroll flex gap-1.5 overflow-x-auto px-3 pb-1 pt-2.5" role="group" aria-label="Example messages">
+              <div className="owletly-scroll flex gap-1.5 overflow-x-auto px-3 pb-1 pt-2.5" role="group" aria-label="Example messages">
                 {catalog.loading
                   ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-8 w-36 shrink-0 rounded-full" />)
                   : catalog.prompts.map((p: Prompt) => (

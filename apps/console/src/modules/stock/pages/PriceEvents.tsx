@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, CircleCheck, CircleDashed, Clock, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type PriceEvent, type PriceEventInput, type PriceEventKind, type PriceEventPatch, type PriceEventScope } from '@sola/sdk/modules/stock'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type PriceEvent, type PriceEventInput, type PriceEventKind, type PriceEventPatch, type PriceEventScope } from '@owletly/sdk/modules/stock'
 import {
   Badge,
   Button,
@@ -23,7 +23,7 @@ import {
   formatRelative,
   useToast,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Bn, Gate, Segmented } from '../components/bits'
 import { YearTimeline, type TimelineBar } from '../components/YearTimeline'
@@ -162,7 +162,7 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
     }
   }
 
-  const save = useSolaMutation<PriceEvent, PriceEventInput | PriceEventPatch>(
+  const save = useOwletlyMutation<PriceEvent, PriceEventInput | PriceEventPatch>(
     (c, body) => (event ? stock.updatePriceEvent(c, event.id, body as PriceEventPatch) : stock.createPriceEvent(c, body as PriceEventInput)),
     {
       onSuccess: (e) => {
@@ -319,14 +319,14 @@ export function Component() {
   const categories = useCategories()
   const { index } = useCatalogIndex()
 
-  const windowed = useSolaQuery(stockKeys.priceEvents({ from, to }), (c, { signal }) => stock.listPriceEvents(c, { from, to }, { signal }), { staleTime: 30_000 })
-  const everything = useSolaQuery(stockKeys.priceEvents({}), (c, { signal }) => stock.listPriceEvents(c, undefined, { signal }), { staleTime: 30_000, enabled: show === 'all' })
+  const windowed = useOwletlyQuery(stockKeys.priceEvents({ from, to }), (c, { signal }) => stock.listPriceEvents(c, { from, to }, { signal }), { staleTime: 30_000 })
+  const everything = useOwletlyQuery(stockKeys.priceEvents({}), (c, { signal }) => stock.listPriceEvents(c, undefined, { signal }), { staleTime: 30_000, enabled: show === 'all' })
   const list = (show === 'all' ? everything.data?.data : windowed.data?.data) ?? []
   const rows = [...list].sort((a, b) => a.starts_at.localeCompare(b.starts_at))
   const loading = show === 'all' ? everything.isPending : windowed.isPending
   const error = show === 'all' ? everything.error : windowed.error
 
-  const del = useSolaMutation((c, id: string) => stock.deletePriceEvent(c, id), {
+  const del = useOwletlyMutation((c, id: string) => stock.deletePriceEvent(c, id), {
     onSuccess: () => {
       toast.toast({ title: 'Price event deleted', tone: 'neutral' })
       void qc.invalidateQueries({ queryKey: ['stock', 'price-events'] })

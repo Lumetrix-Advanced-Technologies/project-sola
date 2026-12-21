@@ -61,7 +61,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         if (dismissible && e.target === e.currentTarget) onClose()
       }}
       className={cn(
-        'sola-dialog m-auto max-h-[calc(100dvh-48px)] max-w-none overflow-hidden rounded-xl border border-line bg-surface p-0 text-fg shadow-dialog',
+        'owletly-dialog m-auto max-h-[calc(100dvh-48px)] max-w-none overflow-hidden rounded-xl border border-line bg-surface p-0 text-fg shadow-dialog',
         DIALOG_SIZE[size],
         className,
       )}
@@ -82,7 +82,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
             <X />
           </IconButton>
         </div>
-        {children ? <div className="sola-scroll min-h-0 flex-1 overflow-y-auto px-6 py-3">{children}</div> : null}
+        {children ? <div className="owletly-scroll min-h-0 flex-1 overflow-y-auto px-6 py-3">{children}</div> : null}
         {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2/50 px-6 py-3.5">{footer}</div> : null}
       </div>
     </dialog>
@@ -109,7 +109,7 @@ export function Drawer({ open, onClose, title, description, children, footer, si
       style={{ width: `min(${width}px, 100vw)` }}
       className={cn(
         'm-0 h-dvh max-h-none max-w-none border-line bg-surface p-0 text-fg shadow-dialog',
-        side === 'right' ? 'sola-drawer-right ml-auto border-l' : 'sola-drawer-left mr-auto border-r',
+        side === 'right' ? 'owletly-drawer-right ml-auto border-l' : 'owletly-drawer-left mr-auto border-r',
         className,
       )}
     >
@@ -125,7 +125,7 @@ export function Drawer({ open, onClose, title, description, children, footer, si
             <X />
           </IconButton>
         </div>
-        <div className="sola-scroll min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="owletly-scroll min-h-0 flex-1 overflow-y-auto">{children}</div>
         {footer ? <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div> : null}
       </div>
     </dialog>

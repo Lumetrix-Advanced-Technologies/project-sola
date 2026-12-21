@@ -1,10 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowLeft, Plus, Scale, Trash2 } from 'lucide-react'
-import { ProblemError, newIdempotencyKey } from '@sola/sdk'
-import { books, type ManualEntryInput } from '@sola/sdk/modules/books'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, EmptyState, Field, IconButton, Input, Money, Select, cn, useToast } from '@sola/ui'
+import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
+import { books, type ManualEntryInput } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, EmptyState, Field, IconButton, Input, Money, Select, cn, useToast } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BackLink, BooksPage, CheckMark, Panel } from '../components/ui'
 import { amountToMinor, balanceOf, minorToInput, type DraftLine } from '../lib/amounts'
@@ -57,7 +57,7 @@ export function Component() {
   const dateLocked = Boolean(closedThrough && date && date <= closedThrough)
   const canPost = bal.balanced && bal.usable >= 2 && bal.issues.size === 0 && Boolean(date) && !dateLocked
 
-  const post = useSolaMutation((c, input: ManualEntryInput) => books.postEntry(c, input, { idempotencyKey: idemKey }), {
+  const post = useOwletlyMutation((c, input: ManualEntryInput) => books.postEntry(c, input, { idempotencyKey: idemKey }), {
     onSuccess: (e) => {
       written()
       toast.toast({

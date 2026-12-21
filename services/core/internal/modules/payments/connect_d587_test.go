@@ -6,13 +6,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/modules/payments"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/modules/payments"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
-// Founders' rule D-587 (2026-12-03) and BUG-0565: Sola never carries a buyer-payment risk, so it never charges on a
+// Founders' rule D-587 (2026-12-03) and BUG-0565: Owletly never carries a buyer-payment risk, so it never charges on a
 // connected account whose losses the platform (the team's Stripe account, held by Lumetrix) would bear. A legacy
 // Express account is refused for charges whatever Stripe says about charges_enabled, and connecting again creates the
 // merchant's own full Stripe account in its place.
@@ -24,7 +24,7 @@ func TestStripeConnectRefusesPlatformLiableAccounts(t *testing.T) {
 	h.enable(t, au, "stripe")
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
 
-	// Stripe reports the account as Express (as a pre-D-587 test account would be): charges stay off in Sola's view
+	// Stripe reports the account as Express (as a pre-D-587 test account would be): charges stay off in Owletly's view
 	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
 		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
 		"type": "express", "controller": expressController()}
@@ -72,7 +72,7 @@ func TestStripeConnectRefusesPlatformLiableAccounts(t *testing.T) {
 		t.Fatalf("replacement %+v", res)
 	}
 	creates := fake.find("POST", "/v1/accounts")
-	if len(creates) != 2 || creates[1].IdemKey != "sola:"+au.String()+":account:acct_test1:1:replace" || creates[1].Form.Has("type") ||
+	if len(creates) != 2 || creates[1].IdemKey != "owletly:"+au.String()+":account:acct_test1:1:replace" || creates[1].Form.Has("type") ||
 		creates[1].Form.Get("controller[losses][payments]") != "stripe" || creates[1].Form.Get("controller[stripe_dashboard][type]") != "full" {
 		t.Fatalf("replacement account call %+v", creates)
 	}
@@ -168,7 +168,7 @@ func TestPlatformFeeIsCappedAtZero(t *testing.T) {
 	}
 }
 
-// Every rail tells the merchant the same thing (D-587): its own account, it is the seller, Sola takes no cut.
+// Every rail tells the merchant the same thing (D-587): its own account, it is the seller, Owletly takes no cut.
 func TestProvidersCarryTheMerchantRelationship(t *testing.T) {
 	h := newHarness(t)
 	for cc, rails := range map[string][]string{"BD": {"bkash", "nagad"}, "AU": {"stripe"}} {
@@ -176,7 +176,7 @@ func TestProvidersCarryTheMerchantRelationship(t *testing.T) {
 		list := testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", h.owner(t, tid), nil))
 		for _, name := range rails {
 			r := providerOf(t, list.Data, name).Relationship
-			if r.AccountHolder != "merchant" || r.Seller != "merchant" || r.SolaTakesCut || !strings.Contains(r.Notice, "takes no cut") ||
+			if r.AccountHolder != "merchant" || r.Seller != "merchant" || r.OwletlyTakesCut || !strings.Contains(r.Notice, "takes no cut") ||
 				!strings.Contains(r.Notice, "seller") {
 				t.Errorf("%s %s: %+v", cc, name, r)
 			}

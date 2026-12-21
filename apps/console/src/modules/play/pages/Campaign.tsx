@@ -2,9 +2,9 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { CircleStop, Ellipsis, Link2, Pause, Pencil, Play as PlayIcon, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { play, playKeys, type CampaignDetail } from '@sola/sdk/modules/play'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, IconButton, Menu, Money, Skeleton, Tooltip, buttonClass, cn, formatMoney, useToast } from '@sola/ui'
+import { play, playKeys, type CampaignDetail } from '@owletly/sdk/modules/play'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, IconButton, Menu, Money, Skeleton, Tooltip, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
 import { CampaignsCrumb, PLAY_BUTTON, PlayPage } from '../components/PlayPage'
 import { Distribution } from '../components/Distribution'
 import { Fairness } from '../components/Fairness'
@@ -63,16 +63,16 @@ function useLifecycle(c: CampaignDetail | undefined) {
   }
   const fail = (title: string) => (e: unknown) => toast({ title, description: problemMessage(e), tone: 'down' })
   return {
-    activate: useSolaMutation((cl) => play.activateCampaign(cl, c!.id), {
+    activate: useOwletlyMutation((cl) => play.activateCampaign(cl, c!.id), {
       onSuccess: (n) => done(c?.status === 'paused' ? 'Campaign resumed' : 'Campaign started', n.phase === 'scheduled' ? 'It opens at the start time you set.' : 'Customers with a link can play now.')(n),
       onError: fail('Could not start the campaign'),
     }),
-    pause: useSolaMutation((cl) => play.pauseCampaign(cl, c!.id), {
+    pause: useOwletlyMutation((cl) => play.pauseCampaign(cl, c!.id), {
       onSuccess: done('Campaign paused', 'Nobody can play until you resume it. Vouchers already won keep working.'),
       onError: fail('Could not pause the campaign'),
     }),
-    end: useSolaMutation((cl) => play.endCampaign(cl, c!.id), { onSuccess: done('Campaign ended') }),
-    remove: useSolaMutation((cl) => play.deleteCampaign(cl, c!.id)),
+    end: useOwletlyMutation((cl) => play.endCampaign(cl, c!.id), { onSuccess: done('Campaign ended') }),
+    remove: useOwletlyMutation((cl) => play.deleteCampaign(cl, c!.id)),
   }
 }
 

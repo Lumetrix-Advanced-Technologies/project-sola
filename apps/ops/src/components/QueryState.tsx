@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { RefreshCw, TriangleAlert } from 'lucide-react'
-import { ProblemError, describeError } from '@sola/sdk'
-import { Button, Skeleton, cn } from '@sola/ui'
+import { ProblemError, describeError } from '@owletly/sdk'
+import { Button, Skeleton, cn } from '@owletly/ui'
 
-/** Plain-language headline for a problem+json error from the owletly API (sola-core). */
+/** Plain-language headline for a problem+json error from the owletly API (owletly-core). */
 export function problemHeadline(error: unknown): string {
   if (!(error instanceof ProblemError)) return 'Something went wrong'
   if (error.isNetwork) return 'The owletly API is not reachable from this browser'

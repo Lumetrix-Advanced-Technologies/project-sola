@@ -29,7 +29,7 @@ export function merchantAccent(color: string | null | undefined): MerchantAccent
 }
 
 /**
- * CSS variables that re-point @sola/ui's accent tokens at the merchant for a subtree (utilities read
+ * CSS variables that re-point @owletly/ui's accent tokens at the merchant for a subtree (utilities read
  * `var(--color-accent-fill)` etc., so `bg-accent-fill`, `text-on-accent`, `bg-accent`, `bg-product` follow).
  * Text-coloured accents (`text-accent-strong`, the focus ring) stay on the neutral text colour, which always passes.
  */

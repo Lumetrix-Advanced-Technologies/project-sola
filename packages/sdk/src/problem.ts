@@ -1,5 +1,5 @@
 /**
- * RFC 9457 problem details as returned by sola-core (contract §10):
+ * RFC 9457 problem details as returned by owletly-core (contract §10):
  *   { type, title, status, detail?, code, instance?, errors?: [{field, code, message}], ...extra }
  * `field` is a dotted JSON path ("courier.retries", "lines.0.qty"; "$" = the whole document).
  */

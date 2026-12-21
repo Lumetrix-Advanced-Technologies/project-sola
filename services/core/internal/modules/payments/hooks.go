@@ -11,10 +11,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // Provider webhooks /hooks/payments/... (ADR-0021, security.md §4). Providers post without our tenant:
@@ -28,10 +28,10 @@ import (
 //   - nagad      unsigned callbacks (?payment_ref_id=&status=) / notifications, like bKash: the payment_ref_id routes
 //                the hint and the attempt is pulled (Nagad verify), D-057. Added 2026-12-02.
 //   - sslcommerz the IPN of a merchant's SSLCommerz store (Bangladesh card contingency, D-585 / D-586): a form POST
-//                whose tran_id (a Sola attempt id) routes it; its verify_sign (MD5 keyed by the store password) is
+//                whose tran_id (a Owletly attempt id) routes it; its verify_sign (MD5 keyed by the store password) is
 //                checked as a filter (401 when missing or wrong) and the attempt is ALWAYS pulled (query by tran_id +
 //                Order Validation API), D-057. Added 2026-12-03.
-//   - simulator  the payment simulators' signed webhooks (X-Sola-Signature, key derived from SOLA_LINK_SECRET);
+//   - simulator  the payment simulators' signed webhooks (X-Owletly-Signature, key derived from OWLETLY_LINK_SECRET);
 //                404 outside simulator mode.
 //
 // Every event is persisted under its provider event id (duplicates acknowledged and dropped) and answered 200

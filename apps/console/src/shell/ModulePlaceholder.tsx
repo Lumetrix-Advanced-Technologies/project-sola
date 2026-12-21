@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { Command } from 'lucide-react'
-import { Button, buttonClass, EmptyState, Kbd, PageContainer, PageHeader, StatusPill, Wordmark, productOf } from '@sola/ui'
+import { Button, buttonClass, EmptyState, Kbd, PageContainer, PageHeader, StatusPill, Wordmark, productOf } from '@owletly/ui'
 import { usePalette } from './palette'
 import { productStyle } from './productStyle'
 

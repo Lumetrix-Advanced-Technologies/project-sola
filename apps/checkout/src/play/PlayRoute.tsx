@@ -1,11 +1,11 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Gift, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
-import { Button, Skeleton, Spinner } from '@sola/ui'
+import { Button, Skeleton, Spinner } from '@owletly/ui'
 import { Empty } from '../components/Empty'
-import { newIdempotencyKey } from '@sola/sdk'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { canPlay, play, playKeys, wonVoucher, type PublicGame, type PublicPrize, type PublicResult } from '@sola/sdk/modules/play'
+import { newIdempotencyKey } from '@owletly/sdk'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { canPlay, play, playKeys, wonVoucher, type PublicGame, type PublicPrize, type PublicResult } from '@owletly/sdk/modules/play'
 import { Shell } from '../components/Shell'
 import { ShopperFace } from '../components/ShopperFace'
 import { DeadLink, LoadError, isDeadLink } from '../components/States'
@@ -23,7 +23,7 @@ type Phase = 'idle' | 'playing' | 'animating' | 'revealed'
 /** `/play/<token>`: spin-the-wheel or scratch-card. The server draws the prize; the page animates to it. */
 export default function PlayRoute({ token, lang, onLang }: { token: string; lang: Lang; onLang: (l: Lang) => void }) {
   const t = PLAY_COPY[lang]
-  const q = useSolaQuery(playKeys.game(token), (c, { signal }) => play.getGame(c, token, { signal }), {
+  const q = useOwletlyQuery(playKeys.game(token), (c, { signal }) => play.getGame(c, token, { signal }), {
     staleTime: Infinity,
     retry: (n, e) => !(e.status >= 400 && e.status < 500) && n < 2,
   })
@@ -77,7 +77,7 @@ function Game({ token, game, lang, onLang, onDead }: { token: string; game: Publ
   // One key per play intent: a retried tap (flaky network) replays the stored draw instead of failing.
   const intent = useRef(newIdempotencyKey())
 
-  const playM = useSolaMutation((c) => play.playGame(c, token, { idempotencyKey: intent.current }), {
+  const playM = useOwletlyMutation((c) => play.playGame(c, token, { idempotencyKey: intent.current }), {
     onSuccess: (r) => {
       setResult(r)
       setPhase('animating')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Banner, CheckoutResult, Plan, Subscription } from '@sola/sdk/modules/billing'
+import type { Banner, CheckoutResult, Plan, Subscription } from '@owletly/sdk/modules/billing'
 import { billedBy, intervalText, limitRows } from './labels'
 import { isCardSubscribed, planEffect, resultMessage } from './plan'
 import { bannerDismissible, bannerKey, bannerText, bannerTone, dunningStages, periodProgress, showGlobalBanner } from './state'
@@ -10,18 +10,18 @@ const sub = (over: Partial<Subscription> = {}): Subscription => ({
   id: 's1',
   plan: 'growth',
   plan_name: 'owletly suite: Growth',
-  plan_name_bn: 'সোলা স্যুট: গ্রোথ',
+  plan_name_bn: 'ওলেটলি স্যুট: গ্রোথ',
   status: 'active',
   rail: 'bkash',
-  collection: 'sola_managed',
+  collection: 'owletly_managed',
   currency: 'BDT',
   amount: { minor: 499000, currency: 'BDT' },
   interval: 'month',
   current_period_start: '2026-11-20T18:00:00Z',
   current_period_end: '2026-12-20T18:00:00Z',
   cancel_at_period_end: false,
-  legal_issuer: 'patiHash · SOLA team',
-  issuer: { name: 'patiHash · SOLA team' },
+  legal_issuer: 'patiHash · OWLETLY team',
+  issuer: { name: 'patiHash · OWLETLY team' },
   banner: { state: 'none' },
   entitlements: { plan: 'growth', status: 'active', modules: [], limits: {} },
   notifications: [],
@@ -168,8 +168,8 @@ describe('labels', () => {
     expect(limitRows({ seats: 1, ai_conversations: 100 }).map((r) => r.unit)).toEqual(['team seat', 'orders a month', 'AI conversations a month', 'order risk checks a month'])
   })
   it('prints the legal issuer line from the setting, and the interval', () => {
-    expect(billedBy('patiHash · SOLA team')).toBe('Billed by patiHash · SOLA team')
-    expect(billedBy('Lumetrix · SOLA team')).toBe('Billed by Lumetrix · SOLA team')
+    expect(billedBy('patiHash · OWLETLY team')).toBe('Billed by patiHash · OWLETLY team')
+    expect(billedBy('Lumetrix · OWLETLY team')).toBe('Billed by Lumetrix · OWLETLY team')
     expect(billedBy('  ')).toBeUndefined()
     expect(intervalText('month')).toBe('a month')
     expect(intervalText('year', 2)).toBe('every 2 years')

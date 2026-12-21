@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { ArrowRight } from 'lucide-react'
-import type { AssessmentInputs, Decision, DecisionBasis, Reason } from '@sola/sdk/modules/shield'
-import { Money, cn } from '@sola/ui'
+import type { AssessmentInputs, Decision, DecisionBasis, Reason } from '@owletly/sdk/modules/shield'
+import { Money, cn } from '@owletly/ui'
 import { BASIS, DECISION, REASON, channelLabel } from '../lib/labels'
 import { evidence, pct, signedPoints } from '../lib/format'
 import { bands, basisNote, breakdown, clamp100, confidenceWord, evidenceOf } from '../lib/score'
@@ -241,7 +241,7 @@ export function EvidenceTable({ inputs, probability }: { inputs: AssessmentInput
   const ev = evidenceOf(inputs)
   return (
     <div className="flex flex-col gap-3">
-      <div className="sola-scroll overflow-x-auto rounded-lg border border-line">
+      <div className="owletly-scroll overflow-x-auto rounded-lg border border-line">
         <table className="w-full min-w-[520px] text-sm">
           <caption className="sr-only">Delivery history behind the refusal probability</caption>
           <thead className="bg-surface-2/60 text-xs text-fg-subtle">

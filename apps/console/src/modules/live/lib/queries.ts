@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueries, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import type { Page, ProblemError } from '@sola/sdk'
+import type { Page, ProblemError } from '@owletly/sdk'
 import {
   live,
   liveKeys,
@@ -9,13 +9,13 @@ import {
   type LiveFeatured,
   type LiveSession,
   type LiveSessionListParams,
-} from '@sola/sdk/modules/live'
-import { stock, type StockLevel } from '@sola/sdk/modules/stock'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
+} from '@owletly/sdk/modules/live'
+import { stock, type StockLevel } from '@owletly/sdk/modules/stock'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { qtyNumber } from './format'
 
 export function useSessions(params: LiveSessionListParams) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   return useInfiniteQuery<Page<LiveSession>, ProblemError, InfiniteData<Page<LiveSession>>, ReturnType<typeof liveKeys.sessions>, string | null>({
     queryKey: liveKeys.sessions(params),
     queryFn: ({ pageParam, signal }) => live.listSessions(client, { limit: 30, ...params, cursor: pageParam }, { signal }),
@@ -26,15 +26,15 @@ export function useSessions(params: LiveSessionListParams) {
 }
 
 export function useSession(id: string | undefined) {
-  return useSolaQuery(liveKeys.session(id ?? ''), (c, { signal }) => live.getSession(c, id!, { signal }), { enabled: Boolean(id) })
+  return useOwletlyQuery(liveKeys.session(id ?? ''), (c, { signal }) => live.getSession(c, id!, { signal }), { enabled: Boolean(id) })
 }
 
 export function useOverview() {
-  return useSolaQuery(liveKeys.overview(), (c, { signal }) => live.overview(c, undefined, { signal }), { staleTime: 60_000 })
+  return useOwletlyQuery(liveKeys.overview(), (c, { signal }) => live.overview(c, undefined, { signal }), { staleTime: 60_000 })
 }
 
 export function useClaims(params: LiveClaimListParams) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   return useInfiniteQuery<Page<LiveClaim>, ProblemError, InfiniteData<Page<LiveClaim>>, ReturnType<typeof liveKeys.claims>, string | null>({
     queryKey: liveKeys.claims(params),
     queryFn: ({ pageParam, signal }) => live.listClaims(client, { limit: 50, ...params, cursor: pageParam }, { signal }),
@@ -45,7 +45,7 @@ export function useClaims(params: LiveClaimListParams) {
 }
 
 export function useOlderComments(sessionId: string, params: LiveCommentListParams) {
-  return useSolaQuery(
+  return useOwletlyQuery(
     [...liveKeys.comments(sessionId, params)],
     (c, { signal }) => live.listComments(c, sessionId, params, { signal }),
     { enabled: Boolean(params.cursor) },
@@ -78,7 +78,7 @@ export const featuredStockKey = (productId: string) => ['live', 'stock', product
  * `stock.read`; without it the column says so instead of failing the page.
  */
 export function useFeaturedStock(featured: Pick<LiveFeatured, 'product_id'>[], enabled: boolean, refetchMs: number | false = 30_000) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   return useQueries({
     queries: featured.map((f) => ({
       queryKey: featuredStockKey(f.product_id),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Change, JSONSchema } from '@sola/ui'
+import type { Change, JSONSchema } from '@owletly/ui'
 import { patchFromChanges } from '../pages/module/SettingsTab'
 import { count, goDuration, humanPath, seconds, shortId } from './format'
 import { kbHref, kbImagePath, kbLabel, markdownImageSources, resolveKbPath } from './kbPaths'
@@ -36,7 +36,7 @@ describe('kb paths', () => {
   it('labels tree entries briefly', () => {
     expect(kbLabel('adr/0014-x.md', 'ADR-0014: Manifest-driven `ops` control plane')).toBe('0014 Manifest-driven ops control plane')
     expect(kbLabel('runbooks/jobs.md', 'Runbook — Background jobs')).toBe('Background jobs')
-    expect(kbLabel('architecture/modules/shield.md', 'shield — sola shield module')).toBe('shield')
+    expect(kbLabel('architecture/modules/shield.md', 'shield — owletly shield module')).toBe('shield')
     expect(kbLabel('adr/0000-template.md', 'MADR 4.0 front matter. Copy this file to kb/adr/…')).toBe('0000 template')
   })
 })

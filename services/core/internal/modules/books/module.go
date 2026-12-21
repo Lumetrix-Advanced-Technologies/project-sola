@@ -1,4 +1,4 @@
-// Package books is the "sola books" module: double-entry ledger, chart of accounts, journals, taxes/VAT,
+// Package books is the "owletly books" module: double-entry ledger, chart of accounts, journals, taxes/VAT,
 // invoices, credit notes, vendor bills, payments, bank reconciliation, FX and financial reports.
 //
 // Ledger invariants live in the database (migrations/0002_ledger.sql, ADR-0008): every entry balances at
@@ -20,13 +20,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
 //go:embed migrations/*.sql

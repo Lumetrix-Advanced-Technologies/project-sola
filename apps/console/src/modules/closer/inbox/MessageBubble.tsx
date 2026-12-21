@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, CheckCheck, Clock, FileText, Image as ImageIcon, Link2, Mic, MousePointerClick, Video } from 'lucide-react'
-import type { Message, QuickReplyButton } from '@sola/sdk/modules/closer'
-import { Badge, OwlDot, Tooltip, cn, formatDateTime } from '@sola/ui'
+import type { Message, QuickReplyButton } from '@owletly/sdk/modules/closer'
+import { Badge, OwlDot, Tooltip, cn, formatDateTime } from '@owletly/ui'
 import { flagLabel, intentLabel, languageLabel } from '../lib/labels'
 import { langOf, shortUrl, splitLinks } from '../lib/text'
 

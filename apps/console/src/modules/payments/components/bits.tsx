@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { FlaskConical, Radio } from 'lucide-react'
-import { Badge, Tooltip, cn } from '@sola/ui'
-import type { PaymentMode } from '@sola/sdk/modules/payments'
+import { Badge, Tooltip, cn } from '@owletly/ui'
+import type { PaymentMode } from '@owletly/sdk/modules/payments'
 import { DISPUTE_STATUS, REFUND_STATUS, modeLook, paymentStatusLook, type StatusLook } from '../lib/labels'
 
 function Pill({ look, className }: { look: StatusLook; className?: string }) {

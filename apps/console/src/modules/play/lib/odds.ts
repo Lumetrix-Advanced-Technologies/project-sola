@@ -1,4 +1,4 @@
-import type { ExclusionReason, PrizeType } from '@sola/sdk/modules/play'
+import type { ExclusionReason, PrizeType } from '@owletly/sdk/modules/play'
 
 /** The fields of a prize that decide whether and how often it comes up. */
 export interface OddsPrize {

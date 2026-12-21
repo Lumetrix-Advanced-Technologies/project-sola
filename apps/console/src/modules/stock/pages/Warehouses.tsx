@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Archive, ArchiveRestore, MapPin, MoreHorizontal, Pencil, Plus, Star, Warehouse as WarehouseIcon } from 'lucide-react'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type Address, type Location, type LocationInput, type LocationKind, type Warehouse, type WarehouseInput, type WarehousePatch } from '@sola/sdk/modules/stock'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Skeleton, useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type Address, type Location, type LocationInput, type LocationKind, type Warehouse, type WarehouseInput, type WarehousePatch } from '@owletly/sdk/modules/stock'
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, ConfirmDialog, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Skeleton, useToast } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Gate } from '../components/bits'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -28,7 +28,7 @@ function WarehouseDialog({ warehouse, onClose }: { warehouse?: Warehouse; onClos
   const [addr, setAddr] = useState<Address>(warehouse?.address ?? { line1: '', country: 'BD' })
   const [isDefault, setIsDefault] = useState(warehouse?.is_default ?? false)
   const [local, setLocal] = useState<Record<string, string>>({})
-  const save = useSolaMutation<Warehouse, WarehouseInput | WarehousePatch>(
+  const save = useOwletlyMutation<Warehouse, WarehouseInput | WarehousePatch>(
     (c, body) => (warehouse ? stock.updateWarehouse(c, warehouse.id, body as WarehousePatch) : stock.createWarehouse(c, body as WarehouseInput)),
     {
       onSuccess: (w) => {
@@ -121,7 +121,7 @@ function LocationDialog({ warehouse, onClose }: { warehouse: Warehouse; onClose:
   const [code, setCode] = useState(`${warehouse.code}/`)
   const [name, setName] = useState('')
   const [kind, setKind] = useState<LocationKind>('internal')
-  const save = useSolaMutation((c, body: LocationInput) => stock.createLocation(c, body), {
+  const save = useOwletlyMutation((c, body: LocationInput) => stock.createLocation(c, body), {
     onSuccess: (l) => {
       toast.toast({ title: 'Location added', description: l.code, tone: 'ok' })
       void qc.invalidateQueries({ queryKey: ['stock', 'locations'] })
@@ -297,7 +297,7 @@ export function Component() {
   const [archiving, setArchiving] = useState<Warehouse | null>(null)
   const warehouses = useWarehouses({ includeArchived: showArchived })
   const locations = useLocations()
-  const quants = useSolaQuery(stockKeys.quants({ limit: 1000 }), (c, { signal }) => stock.listQuants(c, { limit: 1000 }, { signal }), { staleTime: 30_000 })
+  const quants = useOwletlyQuery(stockKeys.quants({ limit: 1000 }), (c, { signal }) => stock.listQuants(c, { limit: 1000 }, { signal }), { staleTime: 30_000 })
 
   const stats = useMemo(() => {
     const m = new Map<string, { units: number; products: Set<string> }>()
@@ -311,7 +311,7 @@ export function Component() {
     return m
   }, [quants.data])
 
-  const archive = useSolaMutation((c, v: { id: string; archived: boolean }) => stock.updateWarehouse(c, v.id, { archived: v.archived }), {
+  const archive = useOwletlyMutation((c, v: { id: string; archived: boolean }) => stock.updateWarehouse(c, v.id, { archived: v.archived }), {
     onSuccess: (w) => {
       toast.toast({ title: w.archived_at ? 'Warehouse archived' : 'Warehouse restored', description: w.name, tone: 'neutral' })
       void qc.invalidateQueries({ queryKey: stockKeys.warehouses() })

@@ -1,6 +1,6 @@
 import { useId, type CSSProperties, type SVGProps } from 'react'
 import { cn } from '../lib/cn'
-import { OwlDot, OwlFigure, type OwlDotProps, type OwlState } from './OwlMark'
+import { OwlFigure, type OwlState } from './OwlMark'
 import { PRODUCTS, isFamilyProduct, markColor, type ProductId } from './products'
 import {
   FACE,
@@ -18,7 +18,7 @@ import {
 
 const SIZES = { xs: 11, sm: 14, md: 18, lg: 24, xl: 36, '2xl': 56, '3xl': 80 } as const
 export type WordmarkSize = keyof typeof SIZES
-/** Any product id the wordmark accepts: the family ids, plus the Sola-era aliases (books → owlERP, …). */
+/** Any product id the wordmark accepts: the family ids, plus the pre-rebrand aliases (books → owlERP, …). */
 export type WordmarkProduct = ProductId
 
 const CAP = -L_TOP // 740 units = height of the "l"
@@ -102,10 +102,3 @@ export function Wordmark({
   )
 }
 
-/** @deprecated Sola-era name. The dot is now the owl face: use <OwlDot/>. */
-export type SolaDotProps = OwlDotProps
-
-/** @deprecated Sola-era name kept for compatibility; renders the owl face (<OwlDot/>). */
-export function SolaDot(props: OwlDotProps) {
-  return <OwlDot {...props} />
-}

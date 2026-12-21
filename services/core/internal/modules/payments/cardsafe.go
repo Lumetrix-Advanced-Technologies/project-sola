@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Card-data hygiene (ADR-0021 §8 and Confirmation; SAQ A): Sola never receives card numbers, but a shopper or a
+// Card-data hygiene (ADR-0021 §8 and Confirmation; SAQ A): Owletly never receives card numbers, but a shopper or a
 // merchant can still type one into a free-text field (refund reason, description, a URL). Everything payments
 // logs passes through redactingHandler, free text it stores or forwards passes through redactCards, and its
 // routes refuse card-like path segments before the platform access log records them.

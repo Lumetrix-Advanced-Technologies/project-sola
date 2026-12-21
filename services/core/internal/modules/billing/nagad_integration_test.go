@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
-// Flow A in Bangladesh (founders, 2026-12-02): a Bangladeshi workspace pays its Sola invoice by bKash or Nagad, its
+// Flow A in Bangladesh (founders, 2026-12-02): a Bangladeshi workspace pays its Owletly invoice by bKash or Nagad, its
 // choice at pay time. Both are patiHash's merchant accounts, enabled by default, each ready once its platform
 // credentials are configured (here: simulator mode); kill flags per provider.
 

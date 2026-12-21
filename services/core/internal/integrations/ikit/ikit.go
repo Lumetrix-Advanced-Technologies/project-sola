@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // SimulatorName is the registry name of every kind's simulator.
@@ -134,7 +134,7 @@ func VerifyHex(secret string, body []byte, sig string) bool {
 }
 
 // SignatureHeader is used by every simulator webhook.
-const SignatureHeader = "X-Sola-Signature"
+const SignatureHeader = "X-Owletly-Signature"
 
 // LastDigit returns the last ASCII digit in s (0 when none). Simulators use
 // it to derive deterministic outcomes from phone numbers.

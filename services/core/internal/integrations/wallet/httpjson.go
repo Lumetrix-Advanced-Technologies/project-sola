@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // call performs a JSON request (5xx / transport → ikit.ErrUnavailable; 401/403 → integration_not_configured).

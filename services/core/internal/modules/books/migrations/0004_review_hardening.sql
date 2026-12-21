@@ -1,4 +1,4 @@
--- sola books: independent-review hardening (2026-11-21). Forward-only.
+-- owletly books: independent-review hardening (2026-11-21). Forward-only.
 --
 -- 1. Period lock vs concurrent postings. The insert trigger read books.companies.lock_date with a plain SELECT, so a
 --    posting that started before books.lock_period committed could still commit an entry dated inside the freshly

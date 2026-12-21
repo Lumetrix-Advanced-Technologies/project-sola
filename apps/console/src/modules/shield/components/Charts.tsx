@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Decision, Stats } from '@sola/sdk/modules/shield'
-import { cn } from '@sola/ui'
+import type { Decision, Stats } from '@owletly/sdk/modules/shield'
+import { cn } from '@owletly/ui'
 import { DECISION, DECISIONS } from '../lib/labels'
 import { count, pct } from '../lib/format'
 
@@ -92,7 +92,7 @@ export function RefusalTrend({ points, prior }: { points: TrendPoint[]; prior?: 
         </button>
       </div>
       {table ? (
-        <div className="sola-scroll max-h-72 overflow-auto rounded-md border border-line">
+        <div className="owletly-scroll max-h-72 overflow-auto rounded-md border border-line">
           <table className="w-full text-sm">
             <caption className="sr-only">Weekly refusal rate</caption>
             <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">
@@ -270,7 +270,7 @@ export function DecisionBands({ stats }: { stats: Stats }) {
           )
         })}
       </ul>
-      <div className="sola-scroll hidden overflow-x-auto sm:block">
+      <div className="owletly-scroll hidden overflow-x-auto sm:block">
         <table className="w-full min-w-[560px] text-sm">
           <caption className="sr-only">Decisions and what happened to the orders</caption>
           <thead className="text-xs text-fg-subtle">

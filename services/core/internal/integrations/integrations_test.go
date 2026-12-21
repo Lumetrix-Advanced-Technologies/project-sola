@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/integrations/telephony"
-	"github.com/patihash/sola/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/integrations/telephony"
+	"github.com/patihash/owletly/core/internal/platform/config"
 )
 
 func TestHubSimulatorModeCachesInstances(t *testing.T) {
@@ -71,7 +71,7 @@ func TestTelephonySimulatorOutcomeByLastDigit(t *testing.T) {
 }
 
 func TestBrainHeuristicFallback(t *testing.T) {
-	h := NewHub(Options{}) // no SOLA_BRAIN_URL → heuristics only
+	h := NewHub(Options{}) // no OWLETLY_BRAIN_URL → heuristics only
 	b := h.Brain()
 	if err := b.Health(context.Background()); err == nil {
 		t.Fatal("Health should report not configured")

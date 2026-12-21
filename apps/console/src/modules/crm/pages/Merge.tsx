@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ArrowLeft, Crown, GitMerge, Plus, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { crm, crmKeys, type Contact, type MergeResult } from '@sola/sdk/modules/crm'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Avatar, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, PageContainer, PageHeader, Skeleton, buttonClass, cn, useToast } from '@sola/ui'
+import { crm, crmKeys, type Contact, type MergeResult } from '@owletly/sdk/modules/crm'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Avatar, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, PageContainer, PageHeader, Skeleton, buttonClass, cn, useToast } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { ContactPicker } from '../shared/ContactPicker'
@@ -32,7 +32,7 @@ export function Component() {
   const { toast } = useToast()
   const [search] = useSearchParams()
   const preId = search.get('primary')
-  const pre = useSolaQuery(crmKeys.contact(preId ?? ''), (c, { signal }) => crm.getContact(c, preId!, { signal }), { enabled: Boolean(preId) })
+  const pre = useOwletlyQuery(crmKeys.contact(preId ?? ''), (c, { signal }) => crm.getContact(c, preId!, { signal }), { enabled: Boolean(preId) })
   const [primaryPicked, setPrimary] = useState<Contact | null | undefined>(undefined)
   const primary = primaryPicked === undefined ? (pre.data ?? null) : primaryPicked
   const [dups, setDups] = useState<Contact[]>([])
@@ -43,19 +43,19 @@ export function Component() {
   // Likely duplicates: same name (chat-only contacts often share the name with the one who has the phone).
   const nameQ = primary?.name?.trim() ?? ''
   const sugParams = { q: nameQ, limit: 8 }
-  const suggestions = useSolaQuery(crmKeys.contacts(sugParams), (c, { signal }) => crm.listContacts(c, sugParams, { signal }), { enabled: nameQ.length >= 3 && !result })
+  const suggestions = useOwletlyQuery(crmKeys.contacts(sugParams), (c, { signal }) => crm.listContacts(c, sugParams, { signal }), { enabled: nameQ.length >= 3 && !result })
   const sug = (suggestions.data?.data ?? []).filter((c) => c.id !== primary?.id && !dups.some((d) => d.id === c.id) && !c.merged_into_id)
 
   // Before anything is picked: likely duplicate groups among the most recent contacts (no server-side
   // duplicate detection exists yet, so this reads the newest page of the contact list).
   const recentParams = { limit: 200 }
-  const recent = useSolaQuery(crmKeys.contacts(recentParams), (c, { signal }) => crm.listContacts(c, recentParams, { signal }), {
+  const recent = useOwletlyQuery(crmKeys.contacts(recentParams), (c, { signal }) => crm.listContacts(c, recentParams, { signal }), {
     enabled: !primary && dups.length === 0 && !result,
     staleTime: 60_000,
   })
   const groups = useMemo(() => likelyDuplicates(recent.data?.data ?? []), [recent.data])
 
-  const merge = useSolaMutation((c) => crm.mergeContacts(c, { primary_id: primary!.id, duplicate_ids: dups.map((d) => d.id) }))
+  const merge = useOwletlyMutation((c) => crm.mergeContacts(c, { primary_id: primary!.id, duplicate_ids: dups.map((d) => d.id) }))
 
   const all = primary ? [primary, ...dups] : dups
   const style = productStyle('keeper')
@@ -254,7 +254,7 @@ export function Component() {
               {all.length === 0 ? (
                 <p className="py-8 text-center text-sm text-fg-subtle">Pick contacts to compare them here.</p>
               ) : (
-                <div className="sola-scroll overflow-x-auto">
+                <div className="owletly-scroll overflow-x-auto">
                   <table className="w-full min-w-[420px] text-sm">
                     <caption className="sr-only">Contacts to merge, compared</caption>
                     <thead>

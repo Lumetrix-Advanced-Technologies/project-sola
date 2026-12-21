@@ -1,6 +1,6 @@
-import { formatMoney } from '@sola/ui'
-import type { Plan, Subscription } from '@sola/sdk/modules/billing'
-import type { CheckoutResult } from '@sola/sdk/modules/billing'
+import { formatMoney } from '@owletly/ui'
+import type { Plan, Subscription } from '@owletly/sdk/modules/billing'
+import type { CheckoutResult } from '@owletly/sdk/modules/billing'
 
 /**
  * What choosing `plan` does for this subscription, mirrored from the server's rules (billing.md §3.2, §6.2) so the
@@ -85,7 +85,7 @@ export function planEffect(sub: Subscription, plan: Plan, fmtDate: (iso: string)
       redirects: true,
     }
   }
-  // bKash rail (sola_managed)
+  // bKash rail (owletly_managed)
   const immediate = !settled || sub.amount.minor === 0
   if (immediate) {
     if (free) return { kind: 'free_now', text: `The workspace moves to ${name} now. Nothing is charged.`, action: `Move to ${name}`, redirects: false }

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { ContingencyCounsel } from '@sola/sdk/modules/ops'
-import { ops } from '@sola/sdk/modules/ops'
-import { useSolaClient } from '@sola/sdk/react'
-import { Button, Dialog, Field, Input, Textarea, useToast } from '@sola/ui'
+import type { ContingencyCounsel } from '@owletly/sdk/modules/ops'
+import { ops } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { Button, Dialog, Field, Input, Textarea, useToast } from '@owletly/ui'
 import { WriteProblem } from './SwitchDialog'
 
 const SETTING = 'bd_card_contingency_counsel_cleared'
@@ -14,7 +14,7 @@ const SETTING = 'bd_card_contingency_counsel_cleared'
  * names counsel's written advice (the server refuses one without it); the operator also types `cleared` / `withdrawn`.
  */
 export function CounselDialog({ counsel, onClose }: { counsel: ContingencyCounsel; onClose: () => void }) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const { toast } = useToast()
   const clearing = !counsel.counsel_cleared
@@ -79,7 +79,7 @@ export function CounselDialog({ counsel, onClose }: { counsel: ContingencyCounse
           required
           help={clearing ? 'Name counsel’s written advice: who, the date and the reference. At least 15 characters.' : 'Why the clearance no longer stands.'}
         >
-          <Textarea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={clearing ? 'Written advice of [firm], 12 Jan 2027, ref. SOLA-BB-04' : ''} />
+          <Textarea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={clearing ? 'Written advice of [firm], 12 Jan 2027, ref. OWLETLY-BB-04' : ''} />
         </Field>
         <Field label={<>Type <span className="font-mono">{word}</span> to confirm</>} required>
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />

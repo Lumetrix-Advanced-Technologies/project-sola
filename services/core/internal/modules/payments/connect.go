@@ -10,11 +10,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Stripe Connect onboarding (ADR-0021 §7, Flow B international; founders' rule D-587, BUG-0565): each merchant gets
@@ -22,7 +22,7 @@ import (
 // the merchant holds the Stripe relationship, is the seller and merchant of record, pays Stripe's fees and handles
 // refunds and disputes in its own Stripe Dashboard, and Stripe — never the platform (the team's Stripe account, held
 // by Lumetrix) — bears what the merchant's balance cannot cover. Charges are direct charges on it (Stripe-Account
-// header) with no application fee: Sola takes no custody and no cut. Onboarding happens on Stripe's hosted page
+// header) with no application fee: Owletly takes no custody and no cut. Onboarding happens on Stripe's hosted page
 // (account link; Stripe collects the KYC); readiness follows charges_enabled AND the controller properties from
 // account.updated webhooks and status refreshes. An account that is not merchant-owned (a legacy Express test
 // account) is never charged on (reason reconnect_required); connecting again replaces it with the merchant's own.
@@ -33,7 +33,7 @@ type ConnectResult struct {
 	OnboardingURL string          `json:"onboarding_url"`
 	ExpiresAt     time.Time       `json:"expires_at"`
 	Test          bool            `json:"test"`
-	// Relationship: the merchant's own full Stripe account, the merchant is the seller, Sola takes no cut (D-587).
+	// Relationship: the merchant's own full Stripe account, the merchant is the seller, Owletly takes no cut (D-587).
 	Relationship Relationship `json:"relationship"`
 	// Replaced is the previous connected account when it was not merchant-owned and a new one was created. Added
 	// 2026-12-03.
@@ -52,7 +52,7 @@ func withQuery(raw, k, v string) string {
 }
 
 // ConnectStripe creates (or reuses) the tenant's own full Stripe account and returns a fresh onboarding link. A stored
-// account Sola refuses to charge on (not merchant-owned, last_error account_not_merchant_owned) is replaced by a new
+// account Owletly refuses to charge on (not merchant-owned, last_error account_not_merchant_owned) is replaced by a new
 // one: Stripe cannot change an account's type or dashboard after creation.
 func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (ConnectResult, error) {
 	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {

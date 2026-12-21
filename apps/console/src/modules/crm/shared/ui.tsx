@@ -1,7 +1,7 @@
 import type { ReactNode, SVGProps } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Globe, PenLine, Radio, ShieldAlert, ShieldCheck, ShieldQuestion, Store, type LucideIcon } from 'lucide-react'
-import { Badge, Tooltip, cn } from '@sola/ui'
+import { Badge, Tooltip, cn } from '@owletly/ui'
 import { channelLabel, LIFECYCLE, RISK_DECISION, riskBand, type LifecycleId } from './labels'
 import { hasBengali, tagLabel } from './format'
 
@@ -166,7 +166,7 @@ export function AreaNav({ items, label, aside, className }: { items: AreaNavItem
   const { pathname } = useLocation()
   return (
     <div className={cn('mb-6 flex min-w-0 items-center justify-between gap-3 border-b border-line', className)}>
-      <nav aria-label={label} className="sola-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
+      <nav aria-label={label} className="owletly-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
         {items.map((it) => {
           const Icon = it.icon
           const active = it.match ? it.match(pathname) : pathname === it.to || pathname.startsWith(`${it.to}/`)

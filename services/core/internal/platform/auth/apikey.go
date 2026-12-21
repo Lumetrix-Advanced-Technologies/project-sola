@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// APIKeyPrefix starts every Sola secret key.
-const APIKeyPrefix = "sola_sk_"
+// APIKeyPrefix starts every Owletly secret key.
+const APIKeyPrefix = "owletly_sk_"
 
 const base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
@@ -20,8 +20,8 @@ const apiKeyBodyLen = 43
 // APIKey is a freshly generated key. Secret is shown to the user ONCE;
 // only Hash and Prefix are stored.
 type APIKey struct {
-	Secret string // sola_sk_<43 base62 chars>
-	Prefix string // display prefix, e.g. "sola_sk_3fZk9Q" (first 6 body chars)
+	Secret string // owletly_sk_<43 base62 chars>
+	Prefix string // display prefix, e.g. "owletly_sk_3fZk9Q" (first 6 body chars)
 	Hash   string // hex sha256(secret)
 }
 
@@ -43,13 +43,13 @@ func HashAPIKey(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// IsAPIKey reports whether s looks like a Sola API key.
+// IsAPIKey reports whether s looks like a Owletly API key.
 func IsAPIKey(s string) bool { return strings.HasPrefix(s, APIKeyPrefix) }
 
 // ValidateAPIKeyFormat checks prefix, length and alphabet.
 func ValidateAPIKeyFormat(s string) error {
 	if !IsAPIKey(s) {
-		return errors.New("auth: not a sola api key")
+		return errors.New("auth: not a owletly api key")
 	}
 	body := strings.TrimPrefix(s, APIKeyPrefix)
 	if len(body) != apiKeyBodyLen {

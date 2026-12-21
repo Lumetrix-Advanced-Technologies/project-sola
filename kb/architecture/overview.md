@@ -1,6 +1,6 @@
 # owletly — Architecture overview (C4)
 
-> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Product and brand names below are the new ones (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR); internal identifiers keep the old code name on purpose (`sola-core`, `sola-brain`, `SOLA_*`, stream `SOLA`, module ids and schemas). The as-built state of the rebrand is §10.10.
+> **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** Product and brand names below are the current ones (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR); since 2026-12-04 the internal identifiers carry the name too (`owletly-core`, `owletly-brain`, `OWLETLY_*`, stream `OWLETLY`, D-738). The as-built state of the rebrand is §10.10.
 
 > Status: **Living document** · Owner: Architecture · Created 2026-11-17 · Revised 2026-12-04 (v0.5 owletly rebrand and the owlEDU module: §10.10); 2026-12-02 (v0.2 Payments: `payment` integration kind, `payments` and `billing` modules, country-pack rails, flows 6.5 and 6.6, **as built §10.7**); 2026-12-01 (Genesis v0.1: **as-built state in §10**, ports and kill-switch flow corrected); 2026-11-18 (flow 6.3, SLO alignment with PRD v2 §8.1, kill-switch scopes)
 > Binding rules are in [`00-architecture-contract.md`](00-architecture-contract.md); this document explains
@@ -8,7 +8,7 @@
 > Diagrams are Mermaid (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`) so they diff in Git and render
 > in GitHub and in the ops console (ADR-0020).
 
-Contents: 1 System context (C4 L1) · 2 Containers (C4 L2) · 3 sola-core components (C4 L3) ·
+Contents: 1 System context (C4 L1) · 2 Containers (C4 L2) · 3 owletly-core components (C4 L3) ·
 4 Module dependency graph · 5 Cross-cutting mechanics · 6 Key runtime flows · 7 Deployment ·
 8 Scaling notes · 9 Quality attributes · 10 As built (Genesis v0.1, updated through the v0.5 owletly rebrand)
 
@@ -53,7 +53,7 @@ flowchart TB
     telephony -->|"call result webhook"| owletly
     telephony -->|"Bengali voice call"| shopper
     owletly -->|"fetch spend"| metaads
-    owletly -->|"understand / reply (via sola-brain)"| llm
+    owletly -->|"understand / reply (via owletly-brain)"| llm
 ```
 
 | External actor/system | Interaction | Trust |
@@ -65,7 +65,7 @@ flowchart TB
 | Couriers / wallets / telephony | Outbound API, inbound webhooks (provider-specific signatures/tokens) | verified per provider; simulators in dev (ADR-0012) |
 | Payment providers (bKash, Stripe) | Outbound API for hosted sessions, refunds and payouts; inbound `Stripe-Signature` webhooks and unsigned bKash callbacks (pulled to verify) | rails follow the tenant's country pack; card data never reaches owletly (SAQ A); simulator by default, live gated (ADR-0021) |
 | Meta Marketing API | Outbound pulls of spend | read-only |
-| LLM provider | Outbound from sola-brain only; customer text is data, never instructions | optional; deterministic fallback (ADR-0011) |
+| LLM provider | Outbound from owletly-brain only; customer text is data, never instructions | optional; deterministic fallback (ADR-0011) |
 
 ## 2. Containers (C4 Level 2)
 
@@ -77,19 +77,19 @@ flowchart LR
         checkout["apps/checkout<br/>Public mobile checkout SPA<br/>(5175)"]
     end
 
-    subgraph core["sola-core (Go, single binary, roles)"]
+    subgraph core["owletly-core (Go, single binary, roles)"]
         api["API role<br/>/v1, /public/v1, /hooks, /ops/v1<br/>:8080"]
         worker["Worker role<br/>outbox relay, NATS consumers,<br/>job runners, module Starters"]
     end
 
-    brain["sola-brain<br/>Python FastAPI :8090<br/>understand, reply, embed,<br/>voice script, STT/TTS"]
+    brain["owletly-brain<br/>Python FastAPI :8090<br/>understand, reply, embed,<br/>voice script, STT/TTS"]
     pg[("PostgreSQL 17 + pgvector<br/>schema per module, forced RLS<br/>:55432")]
-    nats[["NATS JetStream<br/>stream SOLA, subjects sola.><br/>:54222"]]
+    nats[["NATS JetStream<br/>stream OWLETLY, subjects owletly.><br/>:54222"]]
     redis[("Redis<br/>cache, rate limits<br/>:56379 (optional)")]
     ext["External providers<br/>Meta, couriers, wallets, payment processors,<br/>telephony, Meta Ads"]
     llm["LLM provider (optional)"]
 
-    console -->|"HTTPS JSON /v1 (@sola/sdk)"| api
+    console -->|"HTTPS JSON /v1 (@owletly/sdk)"| api
     opsui -->|"HTTPS JSON /ops/v1"| api
     checkout -->|"HTTPS JSON /public/v1 (signed token)"| api
     ext -->|"webhooks /hooks/{module}"| api
@@ -110,22 +110,22 @@ flowchart LR
 | `apps/console` | Merchant UI for every owletly product (owlKEEPER inbox and orders, owlERP order risk, books, stock and profit, owlLIVE room, owlEDU academy) | none (browser) | CDN |
 | `apps/ops` | Platform-admin UI ("owletly ops") rendered from module manifests (ADR-0014); owlEDU authoring; KB viewer | none | CDN |
 | `apps/checkout` | Public pages opened from chat, in the merchant's name (order, advance fee, status, play, try); tiny bundle (ADR-0016) | none | CDN |
-| sola-core `api` | HTTP: auth, tenancy, RBAC, module guard, handlers, webhooks (verify → persist → ack) | stateless | horizontal replicas |
-| sola-core `worker` | Outbox relay, JetStream durable consumers, `platform.jobs` runners, recurring jobs, module `Starter` loops | stateless (claims via DB locks) | replicas; SKIP LOCKED |
-| sola-brain | NLP/LLM/embeddings/voice; stateless; provider abstraction + deterministic fallback (ADR-0011) | none (caches) | horizontal; optional GPU pool for STT |
+| owletly-core `api` | HTTP: auth, tenancy, RBAC, module guard, handlers, webhooks (verify → persist → ack) | stateless | horizontal replicas |
+| owletly-core `worker` | Outbox relay, JetStream durable consumers, `platform.jobs` runners, recurring jobs, module `Starter` loops | stateless (claims via DB locks) | replicas; SKIP LOCKED |
+| owletly-brain | NLP/LLM/embeddings/voice; stateless; provider abstraction + deterministic fallback (ADR-0011) | none (caches) | horizontal; optional GPU pool for STT |
 | PostgreSQL + pgvector | System of record; schemas per module; RLS; outbox/inbox/jobs; vectors | durable | vertical + read replicas |
 | NATS JetStream | Durable event streams, fan-out to module consumers (ADR-0005) | durable (file) | 3-node cluster |
 | Redis | Cache, rate-limit buckets, short-lived locks; optional (in-memory fallback) | ephemeral | managed |
 
-`sola-core` runs as `--role=api`, `--role=worker` or `--role=all` (dev). In dev with `SOLA_NATS_URL`
-empty the relay dispatches in-process; with `SOLA_REDIS_URL` empty caches/limits are in memory.
+`owletly-core` runs as `--role=api`, `--role=worker` or `--role=all` (dev). In dev with `OWLETLY_NATS_URL`
+empty the relay dispatches in-process; with `OWLETLY_REDIS_URL` empty caches/limits are in memory.
 
-## 3. sola-core components (C4 Level 3)
+## 3. owletly-core components (C4 Level 3)
 
 ```mermaid
 flowchart TB
     subgraph http["HTTP edge (internal/platform/httpx)"]
-        mw["Middleware chain:<br/>request id → recover → logging/metrics →<br/>rate limit → auth (JWT / sola_sk_) → tenant →<br/>module guard (enabled? killed?) → RBAC Require()"]
+        mw["Middleware chain:<br/>request id → recover → logging/metrics →<br/>rate limit → auth (JWT / owletly_sk_) → tenant →<br/>module guard (enabled? killed?) → RBAC Require()"]
         routers["Mounts per module:<br/>/v1/{id} Router · /public/v1/{id} PublicRouter ·<br/>/hooks/{id} HookRouter · /ops/v1 (ops)"]
     end
 
@@ -261,14 +261,14 @@ and `contracts.Billing`) are resolved lazily at call time. `payments` and `billi
 * **Tenancy** (ADR-0003): every tenant table has `tenant_id` + forced RLS; `InTenantTx` sets `app.tenant_id`
   transaction-locally; the runtime DB role is non-superuser; missing tenant ⇒ zero rows.
 * **Events** (ADR-0005): `Bus.PublishTx` writes to `platform.outbox` in the business tx; relay ships to
-  `sola.<type>` on stream `SOLA`; consumers `<module>__<handler>` dedupe via `platform.inbox`.
+  `owletly.<type>` on stream `OWLETLY`; consumers `<module>__<handler>` dedupe via `platform.inbox`.
   Catalogue: [`event-catalog.md`](event-catalog.md).
 * **Jobs** (ADR-0006): `EnqueueTx` into `platform.jobs`; claimed with `FOR UPDATE SKIP LOCKED`; retries
   with backoff; dead jobs visible in ops.
 * **Money** (ADR-0007): `bigint` minor units + ISO-4217; API `<name>_minor`.
 * **Ledger** (ADR-0008): immutable, balanced at commit by a deferred constraint trigger, corrections by reversal.
 * **Integrations** (ADR-0012): `integrations.Hub` chooses simulator or live adapter per tenant; simulator by default.
-* **AI** (ADR-0011): sola-brain; facts-only guardrail; deterministic fallback. Details: [`ai.md`](ai.md).
+* **AI** (ADR-0011): owletly-brain; facts-only guardrail; deterministic fallback. Details: [`ai.md`](ai.md).
 * **Ops control plane** (ADR-0014): manifests → settings/flags/actions/kill switches/health in `apps/ops`.
 * **Security** (ADR-0010/0013/0018): HMAC phones, webhook signatures, signed links, rate limits in core.
   Details: [`security.md`](security.md).
@@ -283,7 +283,7 @@ sequenceDiagram
     actor C as Customer
     participant M as Meta (Messenger/IG/WA)
     participant CL as closer (core)
-    participant B as sola-brain
+    participant B as owletly-brain
     participant ST as stock (Catalog/Inventory)
     participant CK as checkout
     participant SA as sales
@@ -574,13 +574,13 @@ sequenceDiagram
 
 Invariants (tests: [`modules/payments.md`](modules/payments.md) §3 and §11, [`modules/checkout.md`](modules/checkout.md) §3.5): an attempt is paid only after a
 verified webhook or a server-side pull, never on the shopper's redirect; the amount comes from the order, never from the client; every provider call
-carries `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]` as its idempotency key; a failed or expired attempt releases the stock hold and offers a retry or
+carries `owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]` as its idempotency key; a failed or expired attempt releases the stock hold and offers a retry or
 cash on delivery; refunds, chargebacks and payouts reach books as events (§10.7), never as ledger writes by `payments`.
 
 ### 6.6 Flow A: a merchant pays owletly (subscriptions, dunning, suspension)
 
 `billing` owns one subscription per workspace. The **rail follows the workspace's country pack**: a Bangladesh workspace is invoiced in BDT and pays each
-invoice by bKash or Nagad into patiHash's merchant accounts (`sola_managed`: owletly runs the reminders; VAT is on the invoice, [ADR-0022](../adr/0022-tax-per-market-country-locked.md)); any other workspace subscribes through Stripe Billing on the
+invoice by bKash or Nagad into patiHash's merchant accounts (`owletly_managed`: owletly runs the reminders; VAT is on the invoice, [ADR-0022](../adr/0022-tax-per-market-country-locked.md)); any other workspace subscribes through Stripe Billing on the
 team's Stripe account (`provider_managed`: Stripe charges and retries, billing mirrors verified webhooks). Entity names appear only as the legal issuer on the
 invoice. **Dormant exception (card contingency, §10.9):** while an operator switch is on, a Bangladeshi workspace may instead move its whole subscription to Stripe Billing on Lumetrix's account. Non-payment ends in the existing `tenant_suspended` path.
 
@@ -595,7 +595,7 @@ sequenceDiagram
 
     EV->>BL: identity.tenant.created starts the trial
     O->>BL: choose a plan
-    alt Bangladesh pack (bKash, sola_managed)
+    alt Bangladesh pack (bKash, owletly_managed)
         BL->>BL: issue a gapless BDT invoice with a stable pay link
         O->>PR: pay on the bKash page (pay link)
         PR->>BL: unsigned return, the attempt is pulled and executed
@@ -645,8 +645,8 @@ flowchart LR
             rd[("redis<br/>localhost:56379")]
             nt[["nats -js<br/>localhost:54222 / 58222"]]
         end
-        core["sola-core --role=all<br/>localhost:8080<br/>SOLA_INTEGRATIONS_MODE=simulator"]
-        br["sola-brain (uvicorn)<br/>localhost:8090<br/>fallback provider unless ANTHROPIC_API_KEY"]
+        core["owletly-core --role=all<br/>localhost:8080<br/>OWLETLY_INTEGRATIONS_MODE=simulator"]
+        br["owletly-brain (uvicorn)<br/>localhost:8090<br/>fallback provider unless ANTHROPIC_API_KEY"]
         vite["Vite dev servers<br/>console 5173 · ops 5174 · checkout 5175"]
     end
     core --> pg
@@ -667,9 +667,9 @@ flowchart TB
     cdn["CDN / object storage<br/>console, ops, checkout static builds"]
     lb["Managed L7 LB or Envoy<br/>TLS, HTTP/2, coarse IP limits, body caps<br/>(ADR-0018)"]
     subgraph cluster["Kubernetes cluster (or VM group)"]
-        apid["sola-core api<br/>Deployment, HPA 2..N"]
-        wrkd["sola-core worker<br/>Deployment, 2..N"]
-        brd["sola-brain<br/>Deployment, HPA 2..N"]
+        apid["owletly-core api<br/>Deployment, HPA 2..N"]
+        wrkd["owletly-core worker<br/>Deployment, 2..N"]
+        brd["owletly-brain<br/>Deployment, HPA 2..N"]
     end
     subgraph data["Managed data services"]
         pgp[("PostgreSQL 17 primary<br/>+ synchronous standby, PITR")]
@@ -700,7 +700,7 @@ flowchart TB
 
 * Ops host (`ops.`) is additionally restricted at the edge (VPN / zero-trust proxy / IP allow-list).
 * Runtime DB role is non-superuser (ADR-0003); migrations run as a separate job with the owner role before rollout.
-* `SOLA_INTEGRATIONS_MODE=live` only in production; staging stays `simulator` unless explicitly overridden.
+* `OWLETLY_INTEGRATIONS_MODE=live` only in production; staging stays `simulator` unless explicitly overridden.
 * Region: the cloud region nearest Bangladesh that satisfies data-residency advice (confirm with counsel);
   backups encrypted, cross-region copy.
 * Zero-downtime deploys: forward-only, backward-compatible migrations (expand → migrate → contract across
@@ -731,7 +731,7 @@ architectural mechanism that serves each. Where the two ever disagree, PRD v2 wi
 | API availability | 99.9 % monthly for `/v1` and `/public/v1` (H1 pilot 99.5 %) | stateless `api` replicas, managed Postgres HA |
 | Webhook ingest | 99.95 % acknowledged; p99 ≤ 500 ms | verify → dedupe → persist → ack; work in workers |
 | Checkout page | 99.9 %; first-load JS ≤ 100 KB gz; usable on slow 3G | static SPA on CDN (ADR-0016) |
-| closer reply (end to end) | deterministic path p95 ≤ 1 s; LLM path p50 ≤ 3 s, p95 ≤ 8 s | sola-brain `/v1/reply` itself p95 < 1.5 s with LLM, < 50 ms fallback (ADR-0011) |
+| closer reply (end to end) | deterministic path p95 ≤ 1 s; LLM path p50 ≤ 3 s, p95 ≤ 8 s | owletly-brain `/v1/reply` itself p95 < 1.5 s with LLM, < 50 ms fallback (ADR-0011) |
 | `QuotePrice` / Ledger `Post` | p95 ≤ 50 ms / ≤ 100 ms | in-process ports, indexed lookups |
 | Shield assessment | p95 ≤ 300 ms with cached telemetry; courier lookups 2–2.5 s timeout | fraud-scoring.md §3.2, §13 |
 | Event delivery | outbox relay lag p95 ≤ 2 s, alert at 30 s; no loss (outbox + inbox) | ADR-0005, runbook outbox-and-events.md |
@@ -743,7 +743,7 @@ architectural mechanism that serves each. Where the two ever disagree, PRD v2 wi
 ## 10. As built — Genesis v0.1 (2026-12-01), updated for v0.2 Payments, v0.3 Tax, revenue & advance fee (2026-12-02), v0.4 Bangladesh card contingency (2026-12-03) and the v0.5 owletly rebrand with owlEDU (2026-12-04)
 
 Everything above is the architecture; this section records what actually exists in the repository today, derived from the
-module manifests (`go run ./cmd/sola modules --json` in `services/core`), the migrations, the integration registries and a
+module manifests (`go run ./cmd/owletly modules --json` in `services/core`), the migrations, the integration registries and a
 running stack. Where an earlier section describes something that is not built, this section says so. §10.1 to §10.6 were written for Genesis v0.1 and
 updated on 2026-12-02 for the two modules and the integration kind that ADR-0021 added and for v0.3 (country-locked tax, revenue reporting, shield's advance fee on payments, Nagad); §10.7 is the payments-specific as-built view, §10.8 the tax-and-revenue one and §10.9 the Bangladesh card contingency (built dormant on 2026-12-03) and §10.10 the owletly rebrand and owlEDU (2026-12-04).
 
@@ -756,8 +756,8 @@ flowchart LR
         opsui["apps/ops :5174<br/>operations control plane"]
         checkout["apps/checkout :5175<br/>public mobile checkout, 3D / AR / play pages"]
     end
-    core["sola-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>16 modules, 155 tables"]
-    brain["sola-brain :8090<br/>FastAPI, offline-capable NLU, replies,<br/>embeddings, voice scripts"]
+    core["owletly-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>16 modules, 155 tables"]
+    brain["owletly-brain :8090<br/>FastAPI, offline-capable NLU, replies,<br/>embeddings, voice scripts"]
     pg[("PostgreSQL 17 + pgvector :55432")]
     nats[["NATS JetStream :54222<br/>monitor :58222"]]
     redis[("Redis :56379")]
@@ -773,8 +773,8 @@ flowchart LR
 | Component | Start | Health | Notes |
 |---|---|---|---|
 | Postgres, Redis, NATS | `make up` (docker compose) | `make ps` | ports are non-default on purpose (contract §3); volumes survive `make down` |
-| sola-core | `make migrate seed run` | `GET :8080/readyz` (postgres, nats and redis critical; brain non-critical), `/healthz`, `/metrics` | `SOLA_NATS_URL` empty → in-process event relay; `SOLA_REDIS_URL` empty → in-memory cache and limits |
-| sola-brain | `make brain-venv brain-run` | `GET :8090/healthz`, `GET /v1/info` | works with no network and no key: deterministic NLU, template replies and hash embeddings; Claude phrasing only with `ANTHROPIC_API_KEY` and a fact guardrail (ADR-0011) |
+| owletly-core | `make migrate seed run` | `GET :8080/readyz` (postgres, nats and redis critical; brain non-critical), `/healthz`, `/metrics` | `OWLETLY_NATS_URL` empty → in-process event relay; `OWLETLY_REDIS_URL` empty → in-memory cache and limits |
+| owletly-brain | `make brain-venv brain-run` | `GET :8090/healthz`, `GET /v1/info` | works with no network and no key: deterministic NLU, template replies and hash embeddings; Claude phrasing only with `ANTHROPIC_API_KEY` and a fact guardrail (ADR-0011) |
 | console, ops, checkout | `make web-install` then `make web-dev-console` / `web-dev-ops` / `web-dev-checkout` | the page | Vite proxies `/v1`, `/public`, `/hooks` (and `/ops`) to `:8080`; production builds with `make web-build` |
 
 ### 10.2 The sixteen modules
@@ -806,7 +806,7 @@ Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `
 
 *Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 346 tunables,
 45 flags and 75 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
-counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116; v0.3 78 / 338 / 40 / 72, 147 and 121; v0.4 (re-derived 2026-12-03 from `go run ./cmd/sola modules --json`) 78 / 341 / 43 / 73, 147 and 121: it added 3 settings (books `capture_fee_providers`, billing `bd_card_contingency_counsel_cleared` and `bd_card_contingency_currency`) and 3 flags (`payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `billing.bd_card_contingency`); the one action more than the v0.3 count is shield's `shield.expire_advances` (D-581), not a v0.4 addition. v0.5 owletly rebrand (re-derived 2026-12-04) 83 / 346 / 45 / 75, 149 and 121: the new `edu` module (2 permissions, 4 settings, 2 flags, 2 actions, 2 events), checkout's permission `checkout.settings.manage` and setting `show_powered_by`, and ops's permissions `ops.edu.read` and `ops.edu.manage`; the rebrand changed no other count.*
+counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116; v0.3 78 / 338 / 40 / 72, 147 and 121; v0.4 (re-derived 2026-12-03 from `go run ./cmd/owletly modules --json`) 78 / 341 / 43 / 73, 147 and 121: it added 3 settings (books `capture_fee_providers`, billing `bd_card_contingency_counsel_cleared` and `bd_card_contingency_currency`) and 3 flags (`payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `billing.bd_card_contingency`); the one action more than the v0.3 count is shield's `shield.expire_advances` (D-581), not a v0.4 addition. v0.5 owletly rebrand (re-derived 2026-12-04) 83 / 346 / 45 / 75, 149 and 121: the new `edu` module (2 permissions, 4 settings, 2 flags, 2 actions, 2 events), checkout's permission `checkout.settings.manage` and setting `show_powered_by`, and ops's permissions `ops.edu.read` and `ops.edu.manage`; the rebrand changed no other count.*
 
 ### 10.3 Ports: provided and consumed
 
@@ -837,7 +837,7 @@ at order confirmation. Mutating port methods of a killed provider return 503 `mo
 
 ### 10.4 Integrations: live adapters versus simulators
 
-`SOLA_INTEGRATIONS_MODE=simulator` (the default and the only mode ever run in Genesis) resolves **every** provider name to that
+`OWLETLY_INTEGRATIONS_MODE=simulator` (the default and the only mode ever run in Genesis) resolves **every** provider name to that
 kind's deterministic simulator, so no outbound call to a real provider is possible. `live` builds the registered adapter with
 the tenant's credentials and fails with 422 `integration_not_configured` if one is missing (ADR-0012).
 
@@ -848,7 +848,7 @@ the tenant's credentials and fails with 422 `integration_not_configured` if one 
 | `telephony` | yes | `gateway` (generic HTTP gateway for any SIP/PSTN provider fronted by a small adapter, HMAC-signed result webhook) | `httptest` fake only |
 | `channel` | yes (inbound webhook generator) | `messenger`, `instagram`, `whatsapp` via the Meta Graph API (signature verification per ADR-0013) | `httptest` fakes only |
 | `ads` | yes (+ a demo mode) | `meta` (Marketing API, read-only spend) | `httptest` fake only |
-| `brain` | local heuristic client | HTTP client to sola-brain `/v1/*` | integration tests against the FastAPI app |
+| `brain` | local heuristic client | HTTP client to owletly-brain `/v1/*` | integration tests against the FastAPI app |
 | `payment` *(ADR-0021)* | yes, one per provider name, mimicking that provider's capabilities; its hosted page is the checkout app's labelled **TEST page** `/pay/sim/<token>` and its webhooks are signed and delivered to `POST /hooks/<owner>/simulator` | `bkash` (wraps the wallet kind's tokenized-checkout client; unsigned callbacks, pull-to-verify), `nagad` (2026-12-02; wraps the wallet kind's Nagad client; no refund API), `sslcommerz` (2026-12-03, **dormant**: the merchant's own SSLCommerz store, raw HTTPS, hosted redirect only, IPN as a hint then the Order Validation API), `stripe` (raw HTTPS, no SDK: Checkout Sessions, Billing, Connect onboarding of the merchant's own full account, payouts and disputes, pinned `Stripe-Version`, `Stripe-Signature` verified before parsing) | `httptest` fakes of bKash and of Stripe's HTTP API with recorded request shapes and forged, expired, tampered and replayed webhook fixtures; **no run against Stripe test mode or the bKash sandbox is recorded** |
 
 No run against a real provider sandbox is recorded in the logbook; treat every live adapter as **unproven until a sandbox
@@ -886,7 +886,7 @@ module enablement, events, jobs, audit, incidents, KB viewer, system). Details: 
 
 | Gap | Where it matters | Tracking |
 |---|---|---|
-| Runtime pool still connects as an owner role and relies on `SET ROLE sola_app` | production deploy is **blocked** (D-066) | BUG-0015 |
+| Runtime pool still connects as an owner role and relies on `SET ROLE owletly_app` | production deploy is **blocked** (D-066) | BUG-0015 |
 | No live-provider adapter has run against a real sandbox, **including the Stripe, bKash, Nagad and SSLCommerz `payment` adapters** | every external flow; payments live traffic is gated on it (ADR-0021) | roadmap Next, Payments track |
 | Counsel items of ADR-0021 (indirect tax per rail, revenue attribution across the two settlement accounts, bKash subscription terms, licensing, PCI, chargeback liability) are open | no live money on any rail | ADR-0021 More Information |
 | The `wallet` kind is deprecated, not retired: advances requested before 2026-12-02 finish on it, so bKash and Nagad each exist as two code paths until `shield.migrate_advance_payments` has moved the stragglers | duplication, one-off action | ADR-0021 note (v0.3), [`modules/shield.md`](modules/shield.md) §3.1 |
@@ -938,24 +938,24 @@ flowchart LR
 
 | Pack | Checkout methods (default first) | Flow B provider | Flow A rail, collection, currency | Legal issuer on invoices (a setting, counsel item 1) |
 |---|---|---|---|---|
-| `BD` | cash on delivery, bKash, Nagad; **plus `card` while the dormant contingency is on** (§10.9) | `bkash` and `nagad` (both first-class, enabled by default since the founders' decision of 2026-12-02): the merchant's own bKash or Nagad merchant account; **gated:** `sslcommerz`, the merchant's own SSLCommerz store | `bkash` rail, `sola_managed` (invoice and pay link per cycle, owletly-run dunning), BDT, paid by **bKash or Nagad** (the payer's choice) into patiHash's two merchant accounts | patiHash · owletly team |
+| `BD` | cash on delivery, bKash, Nagad; **plus `card` while the dormant contingency is on** (§10.9) | `bkash` and `nagad` (both first-class, enabled by default since the founders' decision of 2026-12-02): the merchant's own bKash or Nagad merchant account; **gated:** `sslcommerz`, the merchant's own SSLCommerz store | `bkash` rail, `owletly_managed` (invoice and pay link per cycle, owletly-run dunning), BDT, paid by **bKash or Nagad** (the payer's choice) into patiHash's two merchant accounts | patiHash · owletly team |
 | `INTL` (any other country) | card (Visa, Mastercard and other Stripe methods) | `stripe`: the merchant's own full Stripe account connected to the team's Connect platform (Standard-equivalent, no application fee) | `stripe`, `provider_managed` (Stripe charges and retries; billing mirrors verified webhooks), USD (AUD for an Australian workspace) | Lumetrix · owletly team |
 
 A tenant can enable only the providers its pack offers (422 `provider_unavailable` otherwise); Bangladeshi shoppers are never offered a card **unless the dormant card contingency is switched on** (§10.9).
 Adding a market is a pack literal plus, if needed, one adapter ([`countrypack.go`](../../services/core/internal/platform/countrypack/countrypack.go) lists the steps).
 
-**Adapters, live versus simulator.** Simulator mode (`SOLA_INTEGRATIONS_MODE=simulator`, the default everywhere) resolves every provider name to the
+**Adapters, live versus simulator.** Simulator mode (`OWLETLY_INTEGRATIONS_MODE=simulator`, the default everywhere) resolves every provider name to the
 `payment` simulator; a hub test asserts it never constructs a live Stripe or bKash client.
 
 | Adapter | Capabilities | Webhook authenticity | Idempotency | Verified how today |
 |---|---|---|---|---|
-| `simulator` (named `bkash`, `stripe` or anything else) | mimics the named provider; `Dispute`, `Payout`, `Renew`, `CompleteOnboarding`, `FailWith` for tests and demos | `X-Sola-Signature` HMAC, key derived from `SOLA_LINK_SECRET` | the same keys | contract tests per behaviour |
-| `bkash` | no auth / capture, no void, no recurring, partial refunds, no settlements API, **unsigned callbacks** (a hint; owletly executes and queries), BDT | none: pull-to-verify (D-057) | `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]` | `httptest` fake of the tokenized-checkout API |
+| `simulator` (named `bkash`, `stripe` or anything else) | mimics the named provider; `Dispute`, `Payout`, `Renew`, `CompleteOnboarding`, `FailWith` for tests and demos | `X-Owletly-Signature` HMAC, key derived from `OWLETLY_LINK_SECRET` | the same keys | contract tests per behaviour |
+| `bkash` | no auth / capture, no void, no recurring, partial refunds, no settlements API, **unsigned callbacks** (a hint; owletly executes and queries), BDT | none: pull-to-verify (D-057) | `owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]` | `httptest` fake of the tokenized-checkout API |
 | `nagad` *(2026-12-02)* | no execute step (verify is authoritative), no void, no recurring, **no refund API** (a refund is a pending manual refund the merchant makes in the Nagad merchant panel and confirms in owletly), unsigned callbacks, BDT | none: pull-to-verify (D-057) | the same keys | `httptest` fake of the Nagad check-out API; Nagad's merchant terms are not researched |
 | `sslcommerz` *(2026-12-03, dormant)* | the merchant's own store; hosted redirect only (never "Easy Checkout"), BDT 10.00 to 500,000.00, 3-D Secure on the hosted page, partial refunds by API that stay pending until a status query says `refunded`, **no** auth / capture, void, recurring, settlement or dispute API | `verify_sign` (MD5) is only a **filter**: every notification is a hint and the payment is pulled from the transaction query and the Order Validation API with the merchant's credentials (D-588) | refund id derived from the idempotency key | `httptest` fake built from SSLCommerz's documentation; **never run against its sandbox** |
 | `stripe` | Checkout Sessions, auth / capture, void, partial refunds, recurring (Billing), 3-D Secure on the hosted page, Connect onboarding of the merchant's own full account (Standard controller properties, no application fee, D-587), payouts and balance lines, disputes | `Stripe-Signature` (HMAC-SHA256 over `t.body`, 5-minute tolerance, comma-separated secrets for rotation) verified **before** parsing | `Idempotency-Key` on every POST | `httptest` fake of Stripe's HTTP API; **never run against Stripe test mode yet** |
 
-**Live is gated four times:** (1) `SOLA_INTEGRATIONS_MODE=live` builds live adapters at all (production only, ADR-0012); (2) the credential
+**Live is gated four times:** (1) `OWLETLY_INTEGRATIONS_MODE=live` builds live adapters at all (production only, ADR-0012); (2) the credential
 `mode` setting must say `live` (the default is `test`); (3) the flag `payments.live_mode` or `billing.live_mode` must be on (default **off**); (4) the adapter
 refuses live keys unless `live_enabled=true`, which the module sets only when (2) and (3) hold. Turning (3) on is a decision for after the ADR-0021
 counsel items and a recorded sandbox run for that rail.
@@ -1046,7 +1046,7 @@ stateDiagram-v2
   Switches are manifest flags, visible and audited in ops; the **Bangladesh contingency panel** (`GET /ops/v1/payments/contingency`) shows all of them with defaults and per-workspace overrides, and procedures live in runbook §3.3.
 * **Shopper side (Flow B).** The merchant connects **its own** SSLCommerz store (credentials are tenant settings, masked, writable only while the switch is on); payments creates the hosted session with the merchant's credentials; the shopper pays on SSLCommerz's page; SSLCommerz settles to the merchant's bank. An IPN or a browser return is only a **hint**: payments pulls the transaction query and the **Order Validation API** with the merchant's credentials and applies the payment only on an exact `tran_id`, BDT and amount match.
   Books posts the capture to `1155` (card and gateway clearing) and SSLCommerz's fee at capture (Dr 6310 / Cr 1155); a refund is pending until SSLCommerz reports it; chargebacks and payouts stay in the merchant's SSLCommerz panel (no API).
-* **Subscription side (Flow A).** While the switch is on, a Bangladeshi workspace may buy a plan by card on Stripe's hosted page. Once billing has **pulled** the subscription from Stripe (verify before trust), the **whole subscription moves** to the card rail: issuer and holder **Lumetrix**, USD, `OWL-INT` numbering (`SOLA-INT` before the v0.5 rebrand), `provider_managed`; Australian GST is treated as an export only with documented evidence, otherwise the purchase is held for review (never the domestic fallback). The card never pays a BDT invoice. When the card subscription ends the workspace returns to the Bangladesh rail.
+* **Subscription side (Flow A).** While the switch is on, a Bangladeshi workspace may buy a plan by card on Stripe's hosted page. Once billing has **pulled** the subscription from Stripe (verify before trust), the **whole subscription moves** to the card rail: issuer and holder **Lumetrix**, USD, `OWL-INT` numbering (`OWL-INT` before the v0.5 rebrand), `provider_managed`; Australian GST is treated as an export only with documented evidence, otherwise the purchase is held for review (never the domestic fallback). The card never pays a BDT invoice. When the card subscription ends the workspace returns to the Bangladesh rail.
   The one relaxation of the country lock ([ADR-0022 v0.4 note](../adr/0022-tax-per-market-country-locked.md)) is exactly this pair. A card renewal that needs 3-D Secure shows the owner Stripe's hosted invoice page (BUG-0567).
 * **Counsel gate.** In live mode (live integrations, settings `mode = live` and `billing.live_mode`) ops refuses to switch `billing.bd_card_contingency` on, and billing hides the card, unless the global setting `bd_card_contingency_counsel_cleared` is true; ops requires a reason to set it. Simulator and test modes need no clearance.
 * **Provider research and open questions:** [`integrations/`](integrations/README.md) (SSLCommerz; Stripe and Bangladeshi cardholders), [`legal/`](../legal/README.md) Q19 to Q22. **No run against SSLCommerz's sandbox or Stripe's test mode exists.** Module detail: [`modules/payments.md`](modules/payments.md) §14, [`modules/billing.md`](modules/billing.md) §3.10, [`modules/ops.md`](modules/ops.md) §5.
@@ -1055,9 +1055,9 @@ stateDiagram-v2
 
 Founders' decisions D-661 to D-664 ([ADR-0023](../adr/0023-rebrand-to-owletly.md), which supersedes ADR-0017). What changed, and what deliberately did not:
 
-* **One identity, five products.** The owl identity and the family map live in `brand/tokens.json` and [contract §1](00-architecture-contract.md); the apps get them from `@sola/ui` (the npm name is an internal identifier). Every module manifest carries a product id (`owletly`, `erp`, `keeper`, `live`, `edu`, `xr`), a name of the form "<product> · <module>" and the product's colour, and ops groups modules by product (D-665, D-707). **Module ids, schemas, ports, events and URLs did not change.**
+* **One identity, five products.** The owl identity and the family map live in `brand/tokens.json` and [contract §1](00-architecture-contract.md); the apps get them from `@owletly/ui` (the npm name is an internal identifier). Every module manifest carries a product id (`owletly`, `erp`, `keeper`, `live`, `edu`, `xr`), a name of the form "<product> · <module>" and the product's colour, and ops groups modules by product (D-665, D-707). **Module ids, schemas, ports, events and URLs did not change.**
 * **The rename is user-facing only.** Text, titles, favicons, colours, demo logins, example domains, problem types (`urn:owletly:problem:<code>`) and the numbers of *new* platform invoices (`OWL-BD-…`, `OWL-INT-…`) changed; the kept identifiers and the reason for each are in [ADR-0023 §6](../adr/0023-rebrand-to-owletly.md). Nothing in the ports, the outbox or the database was renamed, so a deployment needs no data migration beyond the new `edu` schema.
-* **Shopper pages present the merchant (D-587).** `apps/checkout` shows the merchant's name and colour (neutral ink on mist without one) and no mascot; an optional "Powered by owletly" line is the checkout setting `show_powered_by` (default on; `PUT /v1/checkout/settings` with `checkout.settings.manage`, accepts only that key and is audited). The AI agent speaks as the shop's assistant (closer `persona_name` empty), and sola-brain's guardrail `vendor_named` rejects a reply that names the vendor. Flow B is unchanged: the money still goes straight to the merchant's own account.
+* **Shopper pages present the merchant (D-587).** `apps/checkout` shows the merchant's name and colour (neutral ink on mist without one) and no mascot; an optional "Powered by owletly" line is the checkout setting `show_powered_by` (default on; `PUT /v1/checkout/settings` with `checkout.settings.manage`, accepts only that key and is audited). The AI agent speaks as the shop's assistant (closer `persona_name` empty), and owletly-brain's guardrail `vendor_named` rejects a reply that names the vendor. Flow B is unchanged: the money still goes straight to the merchant's own account.
 * **owlEDU (`edu`).** A suite-tier module with eight tables (§4.16 of the data model), two events ([event catalog §3.16](event-catalog.md)), the `contracts.Academy` port that ops calls for authoring on `/ops/v1/edu/*`, and a starter academy installed by seed, by an action and on worker start. Global content is readable by every workspace under two RLS policies and writable only inside a platform transaction ([`modules/edu.md`](modules/edu.md) §4).
-* **Motion.** The owl-mascot motion language is CSS and SVG in `@sola/ui` ([motion](../brand/motion.md)): transform and opacity only, reduced motion respected, no animation library, so the checkout's critical path stays under its 100 KB gzipped JavaScript budget (98.1 KB on 2026-12-03).
-* **Numbers.** 16 modules, 155 tables in 17 schemas, 55 migrations, 149 published event types, 83 permissions, 346 settings, 45 flags and 75 actions (§10.2), re-derived on 2026-12-04 from `go run ./cmd/sola modules --json` and the migrated development database.
+* **Motion.** The owl-mascot motion language is CSS and SVG in `@owletly/ui` ([motion](../brand/motion.md)): transform and opacity only, reduced motion respected, no animation library, so the checkout's critical path stays under its 100 KB gzipped JavaScript budget (98.1 KB on 2026-12-03).
+* **Numbers.** 16 modules, 155 tables in 17 schemas, 55 migrations, 149 published event types, 83 permissions, 346 settings, 45 flags and 75 actions (§10.2), re-derived on 2026-12-04 from `go run ./cmd/owletly modules --json` and the migrated development database.

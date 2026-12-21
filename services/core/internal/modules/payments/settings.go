@@ -9,9 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/settings"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // Settings are the payments module settings (tenant layer over the global layer over the defaults). The
@@ -40,7 +40,7 @@ type Credentials struct {
 
 // SSLCommerz channel choices (credentials.sslcommerz.channels): which channels the hosted page shows.
 const (
-	// ChannelsAuto (default): cards only while Sola's direct bKash or Nagad can take payments for the workspace;
+	// ChannelsAuto (default): cards only while Owletly's direct bKash or Nagad can take payments for the workspace;
 	// every channel the merchant's store has (cards and wallets) once both direct wallets are off — the contingency
 	// keeps wallets reachable through SSLCommerz's own wallet relationships (D-585).
 	ChannelsAuto  = "auto"
@@ -50,7 +50,7 @@ const (
 
 // SSLCommerzCredentials are the merchant's own SSLCommerz store (the payment adapter "sslcommerz": the Bangladesh
 // card contingency of D-585 / D-586, offered only while payments.bd_card_contingency is on). The merchant signs its
-// own Merchant Enrollment Form with SSLCommerz; Sola only operates the integration with these credentials.
+// own Merchant Enrollment Form with SSLCommerz; Owletly only operates the integration with these credentials.
 type SSLCommerzCredentials struct {
 	StoreID     string `json:"store_id"`
 	StorePasswd string `json:"store_passwd"` // secret
@@ -112,7 +112,7 @@ func (s StripePlatform) Configured() bool {
 	return strings.TrimSpace(s.SecretKey) != "" && strings.TrimSpace(s.ConnectWebhookSecret) != ""
 }
 
-// Setting keys a merchant can never change (the operator sets them in the ops console): URLs sola-core calls or
+// Setting keys a merchant can never change (the operator sets them in the ops console): URLs owletly-core calls or
 // sends payers to (SSRF / open redirect, security.md §4, BUG-0190), the (always zero, D-587) platform fee, and the
 // platform account.
 var (
@@ -185,7 +185,7 @@ func settingsSchema() map[string]any {
 			"statement_descriptor": map[string]any{"type": "string", "maxLength": 22, "pattern": descriptorPattern,
 				"description": "Short merchant name shown on the hosted payment page (≤ 22 characters, at least one letter; never a card-like number)."},
 			"return_base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
-				"description": "Public base URL of sola-core: shoppers return to <base>/public/v1/payments/return/… after the provider page. Operator-only."},
+				"description": "Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page. Operator-only."},
 			"connect_return_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 500,
 				"description": "Where a merchant lands after Stripe Connect onboarding (the console's payments page). Operator-only."},
 			"credentials": map[string]any{"type": "object", "additionalProperties": false,

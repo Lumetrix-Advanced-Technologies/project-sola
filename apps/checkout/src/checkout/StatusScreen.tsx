@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Ban, Check, CircleCheck, Hourglass, PackageCheck, PhoneCall, RotateCcw, Truck, Wallet } from 'lucide-react'
-import { CopyButton, Skeleton, cn } from '@sola/ui'
-import { useSolaQuery } from '@sola/sdk/react'
-import { checkout, checkoutKeys, tokenFromUrl, type CustomerStage, type PublicStatus, type SubmitResult } from '@sola/sdk/modules/checkout'
+import { CopyButton, Skeleton, cn } from '@owletly/ui'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { checkout, checkoutKeys, tokenFromUrl, type CustomerStage, type PublicStatus, type SubmitResult } from '@owletly/sdk/modules/checkout'
 import { Amount } from '../components/Amount'
 import { ShopperFace } from '../components/ShopperFace'
 import { Shell, type Merchant } from '../components/Shell'
@@ -66,7 +66,7 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
   const marker = useReturnMarker()
   const { back, fresh } = usePaymentsReturn()
   const [mountedAt] = useState(() => Date.now())
-  const q = useSolaQuery(checkoutKeys.status(token), (c, { signal }) => checkout.orderStatus(c, token, { signal }), {
+  const q = useOwletlyQuery(checkoutKeys.status(token), (c, { signal }) => checkout.orderStatus(c, token, { signal }), {
     initialData: initial,
     initialDataUpdatedAt: initial ? mountedAt : undefined,
     staleTime: initial ? 3_000 : 0,

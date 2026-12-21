@@ -1,4 +1,4 @@
-# crm — sola closer · CRM module
+# crm — owletly closer · CRM module
 
 > Status: Living · Owner: crm team · Created 2026-11-18 · Last reviewed 2026-11-19
 > Manifest: `services/core/internal/modules/crm/module.go` · Version: 0.2.0 · Tier: core
@@ -18,7 +18,7 @@ sending (closer / play). crm only *reads* those through events and ports.
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `crm` / `closer` / `sola crm` |
+| ID / Product / Name | `crm` / `closer` / `owletly crm` |
 | Colour | `#F26B0F` |
 | DependsOn | `identity` (tenants exist; users own deals/tasks). Other modules are reached lazily (`contracts.Orders` for the assessment fallback) or through events. |
 | Permissions | `crm.read` (every role incl. viewer) · `crm.contact.manage` · `crm.deal.manage` · `crm.activity.manage` · `crm.segment.manage` (sales, admin, owner — rbac grants `crm.*` to sales) |
@@ -37,7 +37,7 @@ sending (closer / play). crm only *reads* those through events and ports.
 | Invariant | Enforced by | Test |
 |---|---|---|
 | At most one *live* contact per phone per tenant (E.164) | `UNIQUE (tenant_id, phone_e164) WHERE phone_e164 IS NOT NULL`; merges and erasure free the phone | `TestContactsCRUDSearchAndIsolation`, `TestContactsPortUpsertsIdentitiesAndDedupe` |
-| `phone_hmac = HMAC(SOLA_PII_PEPPER, phone_e164)` whenever a phone is set; kept after erasure | `service.setPhone`, `store.anonymize` | `TestMergeAndErasure` |
+| `phone_hmac = HMAC(OWLETLY_PII_PEPPER, phone_e164)` whenever a phone is set; kept after erasure | `service.setPhone`, `store.anonymize` | `TestMergeAndErasure` |
 | Exactly one default address when the list is non-empty; `district` = district of the default | `normalizeAddresses` / `fixDefault` | `TestAddressesKeepExactlyOneDefault` |
 | Tags are lower-case, `-` for spaces, ≤ 50 chars, no commas/quotes, ≤ 50 per contact | `normalizeTags` | `TestNormalizeTags` |
 | Stats are a pure function of `crm.order_facts` (never incremented blindly) | `store.recomputeStats` (SQL) ≡ `statsFromFacts` (Go) | `TestStatsFromFactsAndLifecycle`, `TestOrderEventsDriveStatsLifecycleAndTimeline` |
@@ -253,7 +253,7 @@ Ordering: none assumed (facts are commutative; risk uses `occurred_at`).
   upserts and identity dedupe, merge and erasure (incl. HMAC non-relinking), order events → stats/lifecycle/timeline,
   shield tagging, conversations/quotes/tenant events, pipelines/deals/kanban/RBAC, activities/tasks/stale-deal job,
   segments against Postgres, seeder richness and idempotency.
-* Run: `cd services/core && SOLA_TEST_DATABASE_URL='postgres://sola:sola@localhost:55432/postgres?sslmode=disable' go test -p 2 ./internal/modules/crm/...`
+* Run: `cd services/core && OWLETLY_TEST_DATABASE_URL='postgres://owletly:owletly@localhost:55432/postgres?sslmode=disable' go test -p 2 ./internal/modules/crm/...`
 
 ### Demo data (seeder, tenant "Dhaka Threads Ltd.")
 

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, Flag, Undo2 } from 'lucide-react'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { shield, shieldKeys, type BlacklistReport, type ReportStatus } from '@sola/sdk/modules/shield'
-import { Button, ConfirmDialog, DataTable, DateTime, EmptyState, TabList, Tabs, Tooltip, useToast, type Column } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { shield, shieldKeys, type BlacklistReport, type ReportStatus } from '@owletly/sdk/modules/shield'
+import { Button, ConfirmDialog, DataTable, DateTime, EmptyState, TabList, Tabs, Tooltip, useToast, type Column } from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { Bn, Gate, LabelPill, OrderCell, Phone } from '../components/bits'
 import { ReportDialog } from '../components/ReportDialog'
@@ -23,7 +23,7 @@ const TABS: { value: ReportStatus | 'all'; label: string }[] = [
 ]
 
 function ContactName({ id }: { id: string }) {
-  const q = useSolaQuery(crmKeys.contact(id), (c, { signal }) => crm.getContact(c, id, { signal }), { staleTime: 5 * 60_000, retry: false })
+  const q = useOwletlyQuery(crmKeys.contact(id), (c, { signal }) => crm.getContact(c, id, { signal }), { staleTime: 5 * 60_000, retry: false })
   if (q.isPending) return <span className="text-sm text-fg-subtle">Loading…</span>
   if (!q.data) return <span className="text-sm text-fg-subtle">Contact not available</span>
   return (
@@ -51,7 +51,7 @@ export function Component() {
     shield.listReports(c, { status, cursor, limit: 50 }, { signal }),
   )
   const orders = useOrderLookup(list.rows?.map((r) => r.order_id) ?? [])
-  const withdrawal = useSolaMutation((c, id: string) => shield.withdrawReport(c, id), {
+  const withdrawal = useOwletlyMutation((c, id: string) => shield.withdrawReport(c, id), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['shield', 'blacklist'] })
       toast({ tone: 'ok', title: 'Report withdrawn', description: 'It no longer counts at your shop or on the network.' })

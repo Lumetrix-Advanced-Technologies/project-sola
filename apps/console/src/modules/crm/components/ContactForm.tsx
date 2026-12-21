@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { Plus, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { crm, crmKeys, type Channel, type Contact, type ContactKind, type Lifecycle } from '@sola/sdk/modules/crm'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, useToast } from '@sola/ui'
+import { crm, crmKeys, type Channel, type Contact, type ContactKind, type Lifecycle } from '@owletly/sdk/modules/crm'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Checkbox, Dialog, Field, Input, Select, Textarea, useToast } from '@owletly/ui'
 import { AddressFields, cleanAddress, type AddressValue } from '../shared/AddressFields'
 import { normTag } from '../shared/format'
 import { CHANNELS, LIFECYCLE, channelLabel, type LifecycleId } from '../shared/labels'
@@ -52,7 +52,7 @@ function ContactFormBody({ onClose, contact, initial, onSaved }: { onClose: () =
     setTagText('')
   }
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c) => {
       const addrs = addresses.filter((a) => a.line1.trim() || a.district).map((a) => ({ ...cleanAddress(a), is_default: a.is_default }))
       if (contact) {

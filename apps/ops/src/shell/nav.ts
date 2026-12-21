@@ -38,7 +38,7 @@ export const OPS_NAV: OpsNavItem[] = [
   { to: '/audit', label: 'Audit', icon: ScrollText, description: 'Who changed what, when, and from where. Read-only.', keywords: ['log', 'history'] },
   { to: '/incidents', label: 'Incidents', icon: Siren, description: 'Open incidents, their timeline and the postmortem link.', keywords: ['outage', 'sev'] },
   { to: '/kb', label: 'Knowledge Base', icon: BookMarked, description: 'Architecture, ADRs, runbooks and the bug log, straight from kb/.', keywords: ['docs', 'adr', 'runbook'] },
-  { to: '/system', label: 'System', icon: Server, description: 'Versions, uptime and the status of Postgres, NATS, Redis and the AI service (sola-brain).', keywords: ['version', 'database', 'redis', 'brain'] },
+  { to: '/system', label: 'System', icon: Server, description: 'Versions, uptime and the status of Postgres, NATS, Redis and the AI service (owletly-brain).', keywords: ['version', 'database', 'redis', 'brain'] },
 ]
 
 export function isActivePath(pathname: string, to: string): boolean {

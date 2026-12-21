@@ -1,8 +1,8 @@
 import { Link, useNavigate } from 'react-router'
 import { OctagonX, RefreshCw, Route, Siren } from 'lucide-react'
-import { ops, opsKeys, type BillingOverview, type ModuleHealthRow, type Overview } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, DataTable, DateTime, IconButton, Money, PageContainer, PageHeader, StatTile, Tooltip, buttonClass, cn, type Column } from '@sola/ui'
+import { ops, opsKeys, type BillingOverview, type ModuleHealthRow, type Overview } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, DataTable, DateTime, IconButton, Money, PageContainer, PageHeader, StatTile, Tooltip, buttonClass, cn, type Column } from '@owletly/ui'
 import { ProportionBar } from '../components/BarList'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
@@ -17,8 +17,8 @@ const REFRESH_MS = 15_000
 
 /** Platform at a glance: dependencies, throughput, queues, every module's health, and what is on fire. */
 export function OverviewPage() {
-  const q = useSolaQuery(opsKeys.overview(), (c, { signal }) => ops.overview(c, undefined, { signal }), { refetchInterval: REFRESH_MS, staleTime: 5_000 })
-  const fresh = useSolaQuery([...opsKeys.overview(), 'fresh'], (c, { signal }) => ops.overview(c, { fresh: true }, { signal }), { enabled: false })
+  const q = useOwletlyQuery(opsKeys.overview(), (c, { signal }) => ops.overview(c, undefined, { signal }), { refetchInterval: REFRESH_MS, staleTime: 5_000 })
+  const fresh = useOwletlyQuery([...opsKeys.overview(), 'fresh'], (c, { signal }) => ops.overview(c, { fresh: true }, { signal }), { enabled: false })
   const data = fresh.data && q.data && fresh.dataUpdatedAt > q.dataUpdatedAt ? fresh.data : q.data
 
   return (
@@ -294,7 +294,7 @@ function HealthMatrix({ rows, maintenanceActive }: { rows: ModuleHealthRow[]; ma
     },
   ]
   return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-surface sola-scroll">
+    <div className="overflow-x-auto rounded-lg border border-line bg-surface owletly-scroll">
       <DataTable
         columns={columns}
         rows={rows}
@@ -310,7 +310,7 @@ function HealthMatrix({ rows, maintenanceActive }: { rows: ModuleHealthRow[]; ma
 
 function OpenIncidents({ counts }: { counts: Record<string, number> }) {
   const params = { status: 'open' as const, limit: 5 }
-  const q = useSolaQuery(opsKeys.incidents(params), (c, { signal }) => ops.listIncidents(c, params, { signal }), { refetchInterval: 30_000 })
+  const q = useOwletlyQuery(opsKeys.incidents(params), (c, { signal }) => ops.listIncidents(c, params, { signal }), { refetchInterval: 30_000 })
   const total = counts.total ?? 0
   return (
     <section aria-labelledby="inc-h">
@@ -361,7 +361,7 @@ function OpenIncidents({ counts }: { counts: Record<string, number> }) {
 function BangladeshRails() {
   const can = useCan()
   const allowed = can('ops.flag.read')
-  const q = useSolaQuery(opsKeys.paymentsContingency(null), (c, { signal }) => ops.paymentsContingency(c, undefined, { signal }), { enabled: allowed, refetchInterval: 60_000, retry: false })
+  const q = useOwletlyQuery(opsKeys.paymentsContingency(null), (c, { signal }) => ops.paymentsContingency(c, undefined, { signal }), { enabled: allowed, refetchInterval: 60_000, retry: false })
   if (!allowed) return null
   const s = q.data ? engagedSummary(q.data) : null
   return (
@@ -396,7 +396,7 @@ function BangladeshRails() {
 }
 
 function KillSwitches({ total }: { total: number }) {
-  const q = useSolaQuery(opsKeys.killSwitches(), (c, { signal }) => ops.listKillSwitches(c, { signal }), { enabled: total > 0, refetchInterval: 30_000 })
+  const q = useOwletlyQuery(opsKeys.killSwitches(), (c, { signal }) => ops.listKillSwitches(c, { signal }), { enabled: total > 0, refetchInterval: 30_000 })
   const { byId } = useTenantLookup()
   return (
     <section aria-labelledby="ks-h">
@@ -487,7 +487,7 @@ function Integrations({ data }: { data: Overview }) {
       <div className="rounded-lg border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={i.simulated ? 'info' : 'ok'}>{i.simulated ? 'Simulator mode' : 'Live mode'}</Badge>
-          <Badge tone={i.brain_configured ? 'ok' : 'degraded'}>{i.brain_configured ? 'AI service (sola-brain) configured' : 'AI service (sola-brain) not configured'}</Badge>
+          <Badge tone={i.brain_configured ? 'ok' : 'degraded'}>{i.brain_configured ? 'AI service (owletly-brain) configured' : 'AI service (owletly-brain) not configured'}</Badge>
         </div>
         <p className="mt-2 text-xs text-fg-subtle">
           {i.simulated ? 'Couriers, wallets, channels and calls answer from built-in simulators. No real parcel, payment or message leaves owletly.' : 'Providers with credentials talk to the real APIs.'}

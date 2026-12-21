@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AttemptDetail, PaymentSettings, ProviderStats } from '@sola/sdk/modules/payments'
+import type { AttemptDetail, PaymentSettings, ProviderStats } from '@owletly/sdk/modules/payments'
 import { canManageBilling, canReadBilling, hasPermission } from './access'
 import { bkashPatch, credentialRows } from './credentials'
 import { activeFilterCount, rangeError, readFilters, toAttemptFilter, writeFilters } from './filters'
@@ -8,7 +8,7 @@ import { checkRefund, moneySplit, orderCurrencies, pctText, totalsByCurrency } f
 import { problemMessage } from './problem'
 import { buildTimeline, createdByText } from './timeline'
 import { formatWhen, isoDay, zoneCity, zonedDayEnd, zonedDayStart } from './time'
-import { ProblemError } from '@sola/sdk'
+import { ProblemError } from '@owletly/sdk'
 
 const bdt = (minor: number) => ({ minor, currency: 'BDT' })
 
@@ -140,7 +140,7 @@ describe('timeline', () => {
       updated_at: '2026-12-01T10:05:00Z',
       version: 3,
       refunds: [
-        { id: 'r1', attempt_id: 'a1', seq: 1, amount: bdt(10000), status: 'succeeded', origin: 'sola', reason: 'Size exchange', created_at: '2026-12-01T11:00:00Z', updated_at: '2026-12-01T11:00:01Z', completed_at: '2026-12-01T11:00:01Z' },
+        { id: 'r1', attempt_id: 'a1', seq: 1, amount: bdt(10000), status: 'succeeded', origin: 'owletly', reason: 'Size exchange', created_at: '2026-12-01T11:00:00Z', updated_at: '2026-12-01T11:00:01Z', completed_at: '2026-12-01T11:00:01Z' },
       ],
       disputes: [],
       webhooks: [

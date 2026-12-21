@@ -1,6 +1,6 @@
-// Package billing is Flow A of ADR-0021: a merchant (tenant) pays SOLA for its subscription. The rail follows
+// Package billing is Flow A of ADR-0021: a merchant (tenant) pays OWLETLY for its subscription. The rail follows
 // the tenant's country pack (internal/platform/countrypack via contracts.Workspace): Bangladeshi tenants pay a
-// BDT invoice by bKash into the team's bKash merchant account with Sola-run dunning (sola_managed); other tenants
+// BDT invoice by bKash into the team's bKash merchant account with Owletly-run dunning (owletly_managed); other tenants
 // pay through Stripe Billing on the team's Stripe account (provider_managed). Legal entity names appear only as
 // the invoice issuer / settlement account (contracts.SubscriptionSummary.LegalIssuer), never as branding.
 //
@@ -36,13 +36,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql
@@ -59,7 +59,7 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-// Manifest implements module.Module. Product "platform": billing is part of the parent sola family (ink word,
+// Manifest implements module.Module. Product "platform": billing is part of the parent owletly family (ink word,
 // orange dot) and, as platform tier, always on and exempt from tenant enablement.
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{

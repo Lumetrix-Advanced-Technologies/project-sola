@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { CourseDetail, Lesson, LessonSummary, QuizResult, Summary } from '@sola/sdk/modules/edu'
+import type { CourseDetail, Lesson, LessonSummary, QuizResult, Summary } from '@owletly/sdk/modules/edu'
 import { fakeApi, renderAt, type Handler } from '../../payments/test/harness'
 import { Component as LessonPage } from './Lesson'
 import { Component as AcademyPage } from './Academy'
@@ -151,7 +151,7 @@ describe('owlEDU lesson player', () => {
     const h1 = screen.getByRole('heading', { level: 1, name: 'টিমকে যুক্ত করুন' })
     expect(h1).toHaveAttribute('lang', 'bn')
     expect(screen.getByText('মালিক সব করতে পারেন।')).toBeInTheDocument()
-    expect(window.localStorage.getItem('sola.console.edu.lang')).toBe('bn')
+    expect(window.localStorage.getItem('owletly.console.edu.lang')).toBe('bn')
   })
 })
 

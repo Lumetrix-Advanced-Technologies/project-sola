@@ -1,4 +1,4 @@
-# payments — online payments module (sola platform family)
+# payments — online payments module (owletly platform family)
 
 > Status: Living · Owner: payments team · Created 2026-12-01 · Last reviewed 2026-12-03 (Bangladesh card contingency: SSLCommerz, dormant; Stripe Connect on the merchant's own full Stripe account, no platform fee — D-587)
 > Manifest: `services/core/internal/modules/payments/module.go` · Version: 0.1.0 · Tier: core
@@ -29,7 +29,7 @@ negative-balance losses. Charges are **direct charges** (`Stripe-Account`) with 
 pays Stripe's fees, handles refunds and disputes in its own full Stripe Dashboard, and Stripe — not the platform — bears
 what the merchant's balance cannot cover. Owletly refuses to charge on any connected account that is not merchant-owned
 (reason `reconnect_required`, §3 invariant 8); `platform_fee_bps` is capped at 0. Every rail's provider view carries a
-`relationship` (account holder and seller = the merchant, `sola_takes_cut: false`, a sentence for the merchant).
+`relationship` (account holder and seller = the merchant, `owletly_takes_cut: false`, a sentence for the merchant).
 
 **Bangladesh card contingency (D-585 / D-586, founders 2026-12-03), built DORMANT** (§14): if bKash or Nagad rejects
 Owletly, operators switch it off and Bangladeshi shoppers can pay by Visa / Mastercard through **SSLCommerz on the
@@ -73,7 +73,7 @@ refund API — invariant 8). Errors: not in pack → 422
 each carries `reason`.
 
 **Attempt** (`payments.attempts`): one try at collecting `amount` for `(purpose, ref_type, ref_id)`; attempts of a
-ref are numbered 1, 2, … and the provider idempotency key is `sola:<tenant>:<purpose>:<ref_id>:<number>[:<op>]`
+ref are numbered 1, 2, … and the provider idempotency key is `owletly:<tenant>:<purpose>:<ref_id>:<number>[:<op>]`
 (ops `capture`, `void`, `refund-<seq>`). State machine (ADR-0021 + `cancelled`):
 
 ```mermaid
@@ -131,7 +131,7 @@ Invariants (tests in brackets):
    anything else — Express, Custom, an unreported configuration — is mirrored with charges off, `status = restricted`,
    `last_error = account_not_merchant_owned` (reason `reconnect_required`, audited `payments.provider.account_refused`)
    whatever Stripe says about `charges_enabled`, and a failing refresh never clears that. `POST …/stripe/connect`
-   then creates the merchant's own account in its place (idempotency key `sola:<tenant>:account:<old acct>:1:replace`,
+   then creates the merchant's own account in its place (idempotency key `owletly:<tenant>:account:<old acct>:1:replace`,
    audited `payments.provider.account_replaced`); events for the old account are ignored. No application fee is ever
    computed or sent (`application_fee` is always 0) [`TestStripeConnectRefusesPlatformLiableAccounts`,
    `TestStripeConnectNeverOnboardsAPlatformLiableAccount`, `TestPlatformFeeIsCappedAtZero`,
@@ -143,7 +143,7 @@ Invariants (tests in brackets):
 |---|---|---|
 | `payments.provider_accounts` | the merchant's account per rail (mode, status pending/active/restricted/disabled, `external_account_id` acct_…, charges/payouts/details flags, capabilities, requirements, connected/disconnected/synced at) | RLS; unique (tenant, provider); **global** unique (provider, external_account_id) |
 | `payments.attempts` | attempts (see §3): provider ids, amounts captured/refunded/dispute_lost, fee, application fee, net, settlement JSON (FX), next action, payment method (brand/last4/expiry only), return/cancel URLs, idempotency key + request hash, failure, timestamps, `version` | RLS; unique (tenant, idempotency_key), (tenant, purpose, ref_type, ref_id, number); global unique (provider, provider_ref) |
-| `payments.refunds` | refunds per attempt (`seq`, provider refund id, status, origin sola/provider/manual, external ref, reason — card numbers redacted) | RLS; one `pending` per attempt |
+| `payments.refunds` | refunds per attempt (`seq`, provider refund id, status, origin owletly/provider/manual, external ref, reason — card numbers redacted) | RLS; one `pending` per attempt |
 | `payments.webhook_events` | every received event: provider, event id, type, verified, account, object ref, attempt, **SHA-256 digest of the body** (no raw payload, no PII), status, error, process count | RLS; **global** unique (provider, event_id) = dedupe |
 | `payments.settlements` + `settlement_lines` | payouts with gross/fees/net and their balance lines (linked to attempts) | RLS; unique (tenant, provider, payout id) |
 | `payments.disputes` | chargebacks (open/won/lost/closed, provider status, reason, amount) | RLS; unique (tenant, provider, dispute id) |
@@ -180,13 +180,13 @@ hint, never proof. `GET /return/{token}/status` — polling view (no PII). `GET 
 `apps/checkout` (`/pay/sim/:token`) for **every** simulator session (payments, billing, Connect onboarding, and since
 2026-12-03 billing's renewal confirmations — kind `invoice`, outcomes approve / cancel);
 **404 outside simulator mode** and for forged tokens. The return token is `base64url(v1 | attempt | tenant ⊕
-mask | HMAC)` derived from `SOLA_LINK_SECRET` (never stored).
+mask | HMAC)` derived from `OWLETLY_LINK_SECRET` (never stored).
 
 Hooks (`/hooks/payments`): `POST /stripe` — the Connect endpoint of the team's platform account:
 `Stripe-Signature` verified with `stripe.connect_webhook_secret` **before parsing** (5-minute tolerance, rotation
 via comma-separated secrets), tenant from the event's `account` only (`route_account`), 404 in simulator mode.
 `POST|GET /bkash` — unsigned callbacks/notifications: routed by paymentID (`route_attempt`), always a hint →
-execute/query. `POST /simulator` — simulator webhooks signed with a key derived from `SOLA_LINK_SECRET`; 404
+execute/query. `POST /simulator` — simulator webhooks signed with a key derived from `OWLETLY_LINK_SECRET`; 404
 outside simulator mode. Every event is persisted under its provider event id (duplicate → 200 `duplicate`), then
 processed; a provider outage leaves it `failed` with a retry job and still answers 200. A redelivery of an event
 whose processing failed (or stopped for more than 2 minutes) is processed again rather than dropped as a duplicate
@@ -235,7 +235,7 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 | `attempt_ttl_minutes` | setting | 30 | attempt expiry (Stripe sessions are clamped to ≥ 31 min / ≤ 24 h; Owletly voids them at its own expiry) | 5–1440 |
 | `platform_fee_bps` | setting, operator-only | 0 | kept for compatibility; never applied | **capped at 0** (schema `maximum: 0` on every write path, the ops console's included; `validate` code `d587_no_platform_fee`): Owletly takes no cut of buyer payments (D-587). Since 2026-12-03 no application fee is computed or sent whatever is stored |
 | `statement_descriptor` | setting | "" | name on the hosted page (≤ 22 chars, a letter, ≤ 12 digits: never card-like) | — |
-| `return_base_url` | setting, operator-only | `http://localhost:8080` | public base URL of sola-core for the return endpoint | must be sola-core's public URL |
+| `return_base_url` | setting, operator-only | `http://localhost:8080` | public base URL of owletly-core for the return endpoint | must be owletly-core's public URL |
 | `connect_return_url` | setting, operator-only | console `/payments/providers` | where merchants land after Stripe onboarding | — |
 | `credentials.bkash.*` | setting (secrets masked) | — | merchant's bKash credentials; `base_url` operator-only; `mode` test/live | live needs `payments.live_mode` |
 | `credentials.nagad.*` | setting (private key masked) | — | merchant's Nagad credentials (2026-12-02); `base_url` operator-only (mirrors bKash's R11 rule) | live needs `payments.live_mode` |
@@ -267,7 +267,7 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
   Luhn) are redacted from every free-text field before storage or provider calls, rejected in settings and in any
   path/query, and the module logger redacts them from every record (`cardsafe.go`) [`TestCardNumbersAreNeverLogged`].
 * **Webhooks**: verify before parse (Stripe HMAC with tolerance; simulator HMAC); unsigned bKash = hint + pull;
-  dedupe by event id; routing by provider-issued ids through SECURITY DEFINER functions — metadata `sola_tenant`
+  dedupe by event id; routing by provider-issued ids through SECURITY DEFINER functions — metadata `owletly_tenant`
   is never trusted for Stripe; Connect events must name the tenant's own account.
 * **Secrets**: merchant credentials are write-only settings, masked in every response and the audit trail; the
   platform Stripe account is global-only and invisible to merchants; URLs Owletly calls or redirects to are
@@ -282,7 +282,7 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 
 ## 11. Testing
 
-`SOLA_TEST_DATABASE_URL=… go test -p 2 ./internal/modules/payments/...` — unit tests (Luhn/redaction, return
+`OWLETLY_TEST_DATABASE_URL=… go test -p 2 ./internal/modules/payments/...` — unit tests (Luhn/redaction, return
 tokens, settings rules, schema/defaults, state helpers) and DB integration tests with testkit: rails per pack and
 kill switch; bKash flow through the simulator (TEST page, signed hint, execute, return redirect, idempotency,
 events without PII); decline/cancel/expiry; refunds (permission, limits, flag, single event per refund); amount

@@ -1,9 +1,9 @@
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronsUpDown } from 'lucide-react'
-import { identity, identityKeys, describeError, type TenantMembership } from '@sola/sdk'
-import { useAuthStore, useSession, useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Menu, Skeleton, cn, initials, useToast, type MenuEntry } from '@sola/ui'
+import { identity, identityKeys, describeError, type TenantMembership } from '@owletly/sdk'
+import { useAuthStore, useSession, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Menu, Skeleton, cn, initials, useToast, type MenuEntry } from '@owletly/ui'
 
 /** Square workspace monogram: ink tile with the first letters of the business. */
 function TenantMark({ name, className }: { name: string; className?: string }) {
@@ -30,9 +30,9 @@ export function TenantSwitcher() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const toast = useToast()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session) })
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session) })
 
-  const switchTenant = useSolaMutation((c, t: TenantMembership) => identity.switchTenant(c, t.id), {
+  const switchTenant = useOwletlyMutation((c, t: TenantMembership) => identity.switchTenant(c, t.id), {
     onSuccess: (res, t) => {
       auth.setToken(res.token)
       qc.clear()

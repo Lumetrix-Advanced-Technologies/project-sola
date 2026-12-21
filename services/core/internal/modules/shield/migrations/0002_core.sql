@@ -1,4 +1,4 @@
--- sola shield: tenant tables (forced RLS) and network tables (cross-tenant, SECURITY DEFINER access only).
+-- owletly shield: tenant tables (forced RLS) and network tables (cross-tenant, SECURITY DEFINER access only).
 -- kb/architecture/fraud-scoring.md §3.7, §6, §10 · data-model §4.6 · D-049 · ADR-0010.
 
 -- ---------------------------------------------------------------------------------------------
@@ -74,7 +74,7 @@ CREATE TABLE shield.voice_calls (
   provider_call_id text,
   status           text NOT NULL CHECK (status IN ('queued','ringing','answered','confirmed','declined','no_answer','failed')),
   outcome          text,                                 -- raw provider outcome (confirmed/declined/address_changed/unclear)
-  script           jsonb NOT NULL DEFAULT '{}',          -- sola-brain VoiceScript {turns, ssml, language, provider}
+  script           jsonb NOT NULL DEFAULT '{}',          -- owletly-brain VoiceScript {turns, ssml, language, provider}
   dtmf             text,
   transcript       text,
   new_address      text,
@@ -223,7 +223,7 @@ COMMENT ON TABLE shield.blacklist_reports IS 'Tenant-local view of what this mer
 
 -- ---------------------------------------------------------------------------------------------
 -- Network tables (D-049): cross-tenant by design, no raw PII, no tenant ids.
--- RLS is ENABLED (not forced) with NO policies: the runtime role sola_app sees and writes zero rows
+-- RLS is ENABLED (not forced) with NO policies: the runtime role owletly_app sees and writes zero rows
 -- even though the migration runner grants it DML on the schema; only the SECURITY DEFINER
 -- functions below (owned by the schema owner, which bypasses non-forced RLS) touch them.
 -- ---------------------------------------------------------------------------------------------
@@ -473,4 +473,4 @@ REVOKE ALL ON FUNCTION shield.net_erase_phone(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION shield.net_stats() FROM PUBLIC;
 REVOKE ALL ON FUNCTION shield.route_put(text, text, text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION shield.route_get(text, text, text) FROM PUBLIC;
--- EXECUTE for sola_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA shield).
+-- EXECUTE for owletly_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA shield).

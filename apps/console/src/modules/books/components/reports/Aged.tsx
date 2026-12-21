@@ -1,8 +1,8 @@
 import { useNavigate } from 'react-router'
 import { X } from 'lucide-react'
-import { books, booksKeys, type AgeBucket, type AgedReport } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Button, Money, SkeletonText, cn } from '@sola/ui'
+import { books, booksKeys, type AgeBucket, type AgedReport } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Money, SkeletonText, cn } from '@owletly/ui'
 import { minorToCsv } from '../../lib/csv'
 import { formatBizDate } from '../../lib/dates'
 import { useFilterParams } from '../../lib/hooks'
@@ -19,7 +19,7 @@ export function AgedReportView({ kind }: { kind: 'receivable' | 'payable' }) {
   const [params, setParams] = useFilterParams()
   const bucket = (AGE_BUCKETS as string[]).includes(params.get('bucket') ?? '') ? (params.get('bucket') as AgeBucket) : null
   const p = { as_of: asOf }
-  const q = useSolaQuery(booksKeys.reports(kind === 'receivable' ? 'aged-receivables' : 'aged-payables', p), (c, { signal }) =>
+  const q = useOwletlyQuery(booksKeys.reports(kind === 'receivable' ? 'aged-receivables' : 'aged-payables', p), (c, { signal }) =>
     kind === 'receivable' ? books.agedReceivables(c, p, { signal }) : books.agedPayables(c, p, { signal }),
   )
   const r = q.data
@@ -59,7 +59,7 @@ export function AgedReportView({ kind }: { kind: 'receivable' | 'payable' }) {
               <h3 className="border-b border-line px-4 py-2.5 font-display text-md font-medium text-fg">
                 {kind === 'receivable' ? 'By customer' : 'By supplier'}
               </h3>
-              <div className="sola-scroll max-h-[420px] overflow-auto">
+              <div className="owletly-scroll max-h-[420px] overflow-auto">
                 <table className="w-full min-w-[640px] border-collapse text-sm">
                   <caption className="sr-only">Balances by partner and age</caption>
                   <thead className="sticky top-0 bg-surface-2">
@@ -132,7 +132,7 @@ export function AgedReportView({ kind }: { kind: 'receivable' | 'payable' }) {
               {bucket ? `Documents ${AGE_BUCKET[bucket].toLowerCase()}` : 'Open documents'}
             </SectionTitle>
             <Panel className="overflow-hidden">
-              <div className="sola-scroll overflow-x-auto">
+              <div className="owletly-scroll overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-sm">
                   <caption className="sr-only">Open documents</caption>
                   <thead>

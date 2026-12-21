@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router'
 import { ChevronRight } from 'lucide-react'
-import { EmptyState } from '@sola/ui'
+import { EmptyState } from '@owletly/ui'
 import { AgedReportView } from '../components/reports/Aged'
 import { BalanceSheetReport } from '../components/reports/BalanceSheet'
 import { GeneralLedgerReport } from '../components/reports/GeneralLedger'

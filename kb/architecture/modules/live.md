@@ -1,4 +1,4 @@
-# live — sola live module
+# live — owletly live module
 
 > Status: Living · Owner: live team · Created 2026-11-21 · Last reviewed 2026-11-21
 > Manifest: `services/core/internal/modules/live/module.go` · Version: 0.2.0 · Tier: suite
@@ -19,7 +19,7 @@ ad attribution (pulse consumes our events), messaging policy (closer owns the Me
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `live` / `live` / `sola live` |
+| ID / Product / Name | `live` / `live` / `owletly live` |
 | Colour | `#D9363E` |
 | DependsOn | `stock` (Catalog + Inventory: codes, variants, quotes, reservations), `sales` (Orders: conversion check, order events), `checkout` (Links: live checkout links), `closer` (Messenger: private replies). crm (Contacts) is resolved lazily (D-027 keeps it out of the list; best effort). |
 | Permissions | `live.read` (every role incl. viewer: sessions, comments, claims **without checkout links**, stats, stream) · `live.session.manage` (sales, admin, owner: create/start/end, featured, simulate, manual claim, release, replay) |
@@ -244,7 +244,7 @@ the module/tenant enablement check (`httpx.CheckModuleFor`). Code patterns are R
 
 ## 11. Testing
 
-`go test -p 2 ./internal/modules/live/...` (integration tests need `SOLA_TEST_DATABASE_URL`; `-short` runs unit tests only).
+`go test -p 2 ./internal/modules/live/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`; `-short` runs unit tests only).
 
 * Unit: `parser_test.go` (table of ~90 comments, custom patterns, keyword options, tokenizer), `resolve_test.go`
   (variant picking, quantity resolution, template rendering, claim state machine), `domain_test.go` (manifest validity,

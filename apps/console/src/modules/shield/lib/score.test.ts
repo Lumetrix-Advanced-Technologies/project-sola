@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AssessmentInputs } from '@sola/sdk/modules/shield'
+import type { AssessmentInputs } from '@owletly/sdk/modules/shield'
 import { bands, basisNote, breakdown, confidenceWord, decisionForScore, evidenceOf } from './score'
 import { addDays, pct, readablePhone, signedPoints, weeklyWindows } from './format'
 import { hasPermission } from './permissions'

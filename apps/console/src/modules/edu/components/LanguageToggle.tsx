@@ -1,5 +1,5 @@
-import type { EduLanguage } from '@sola/sdk/modules/edu'
-import { cn } from '@sola/ui'
+import type { EduLanguage } from '@owletly/sdk/modules/edu'
+import { cn } from '@owletly/ui'
 
 /**
  * বাংলা / English switch for lesson text. A two-option radio group: arrow keys move between the options, the change

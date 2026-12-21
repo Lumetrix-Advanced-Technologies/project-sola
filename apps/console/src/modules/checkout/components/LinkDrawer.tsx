@@ -2,17 +2,17 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import { Ban, CircleCheck, CircleX, ExternalLink, MessagesSquare } from 'lucide-react'
-import { checkout, checkoutKeys, type CheckoutLink, type CheckoutLinkDetail } from '@sola/sdk/modules/checkout'
-import { stock, stockKeys } from '@sola/sdk/modules/stock'
-import { useSolaClient, useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Drawer, EmptyState, Field, Input, KeyValue, Money, Skeleton, Tooltip, useToast } from '@sola/ui'
+import { checkout, checkoutKeys, type CheckoutLink, type CheckoutLinkDetail } from '@owletly/sdk/modules/checkout'
+import { stock, stockKeys } from '@owletly/sdk/modules/stock'
+import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, ConfirmDialog, CopyButton, DateTime, Drawer, EmptyState, Field, Input, KeyValue, Money, Skeleton, Tooltip, useToast } from '@owletly/ui'
 import { ContactName } from '../../closer/components/ContactName'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 import { PERM, usePermissions } from '../../closer/lib/permissions'
 import { STATE, channelLabel, creatorLabel, paymentLabel, purposeLabel, rejectLabel } from '../lib/labels'
 
 function CartLines({ link }: { link: CheckoutLink }) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const products = useQueries({
     queries: link.cart.map((l) => ({
       queryKey: stockKeys.product(l.product_id),
@@ -76,8 +76,8 @@ export function LinkDrawer({ id, onClose }: { id: string | null; onClose: () => 
   const perms = usePermissions()
   const [confirm, setConfirm] = useState(false)
   const [reason, setReason] = useState('')
-  const q = useSolaQuery(checkoutKeys.link(id ?? ''), (c, { signal }) => checkout.getLinkDetail(c, id!, { signal }), { enabled: Boolean(id) })
-  const revoke = useSolaMutation((c, r: string) => checkout.revokeLink(c, id!, r || undefined), {
+  const q = useOwletlyQuery(checkoutKeys.link(id ?? ''), (c, { signal }) => checkout.getLinkDetail(c, id!, { signal }), { enabled: Boolean(id) })
+  const revoke = useOwletlyMutation((c, r: string) => checkout.revokeLink(c, id!, r || undefined), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: checkoutKeys.all })
       toast({ tone: 'ok', title: 'Link revoked', description: 'Anyone opening it now sees “ask the seller for a new link”.' })

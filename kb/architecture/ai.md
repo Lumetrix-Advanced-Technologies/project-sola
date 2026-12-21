@@ -1,11 +1,11 @@
-# owletly — AI architecture (sola-brain and the closer agent, owlKEEPER)
+# owletly — AI architecture (owletly-brain and the closer agent, owlKEEPER)
 
-> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** The AI sales agent is the heart of **owlKEEPER**; its service and package names (`sola-brain`, `sola_brain`) are internal identifiers and keep the old code name. The agent speaks as the shop's assistant, never as owletly (§4.2, §4.3).
+> **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The AI sales agent is the heart of **owlKEEPER**; its service is `owletly-brain` (Python package `owletly_brain`). The agent speaks as the shop's assistant, never as owletly (§4.2, §4.3).
 
-> Status: **Living** · Owner: AI lead (sola-brain) with Closer and Shield leads · Created 2026-11-18
+> Status: **Living** · Owner: AI lead (owletly-brain) with Closer and Shield leads · Created 2026-11-18
 > Binding: contract §9 (API, closed intent set, facts-only guardrail) and ADR-0011. This document explains
 > the design, the guardrails, evaluation, provider and cost strategy, and the Bengali voice pipeline.
-> Implementation lives in `services/brain/` (Python package `sola_brain`) and in sola-core
+> Implementation lives in `services/brain/` (Python package `owletly_brain`) and in owletly-core
 > `internal/integrations/brain` + `internal/modules/closer`.
 
 Contents: 1 Principles · 2 Architecture · 3 Understanding pipeline · 4 Replies and guardrails ·
@@ -16,10 +16,10 @@ Contents: 1 Principles · 2 Architecture · 3 Understanding pipeline · 4 Replie
 
 ## 1. Principles
 
-1. **AI proposes, core disposes.** sola-brain classifies, extracts and phrases; sola-core owns state, prices,
+1. **AI proposes, core disposes.** owletly-brain classifies, extracts and phrases; owletly-core owns state, prices,
    stock, orders, payments and risk decisions (ADR-0011 rule 4).
 2. **Facts-only commerce.** No price, discount, stock level, delivery charge, date, phone number, wallet
-   number or URL appears in a reply unless sola-core supplied it in `facts` (D-039).
+   number or URL appears in a reply unless owletly-core supplied it in `facts` (D-039).
 3. **Always works offline.** A deterministic multilingual fallback answers every endpoint without network
    or keys; dev and CI are deterministic and free.
 4. **Bengali-first, mixed-language native.** Bengali script, Banglish (romanised Bengali), English and mixed
@@ -33,13 +33,13 @@ Contents: 1 Principles · 2 Architecture · 3 Understanding pipeline · 4 Replie
 
 ```mermaid
 flowchart LR
-    subgraph core["sola-core"]
+    subgraph core["owletly-core"]
         closer["closer module<br/>conversation state, inbox, handoff"]
         shield["shield module<br/>voice confirmation"]
         stockm["stock module<br/>catalog, embeddings"]
         bclient["integrations/brain client<br/>timeouts, retries, local heuristic fallback"]
     end
-    subgraph brain["sola-brain (FastAPI :8090, stateless)"]
+    subgraph brain["owletly-brain (FastAPI :8090, stateless)"]
         api["HTTP API<br/>/v1/understand, /v1/reply, /v1/embed,<br/>/v1/voice/script, /v1/stt, /v1/tts, /v1/info"]
         nlu["Deterministic NLU<br/>normalise, language id, lexicon intents,<br/>entity extractors, gazetteer, sentiment"]
         llm["LLM provider adapter<br/>(Anthropic when configured)"]
@@ -53,7 +53,7 @@ flowchart LR
     closer --> bclient
     shield --> bclient
     stockm --> bclient
-    bclient -->|"HTTP + SOLA_BRAIN_API_KEY"| api
+    bclient -->|"HTTP + OWLETLY_BRAIN_API_KEY"| api
     api --> nlu
     api --> llm
     api --> guard
@@ -72,7 +72,7 @@ flowchart LR
 | `POST /v1/stt`, `/v1/tts` | — | provider-gated; `501` when unconfigured |
 | `GET /v1/info` | providers, models, versions, fallback state | — |
 
-sola-core's brain client has its own minimal heuristic fallback (contract §8) for when sola-brain itself is
+owletly-core's brain client has its own minimal heuristic fallback (contract §8) for when owletly-brain itself is
 unreachable (e.g. phone regex + "order"/"dam" keywords), so closer degrades rather than stops.
 
 ## 3. Understanding pipeline
@@ -83,10 +83,10 @@ unreachable (e.g. phone regex + "order"/"dam" keywords), so closer degrades rath
    Bengali digits `০–৯` → ASCII for extraction (original kept for display); collapse repeated punctuation and
    elongations ("pleeeease"); lower-case Latin.
 2. **Language id** → `bn` (Bengali script dominant), `en`, `banglish` (Latin script with Bengali lexicon hits),
-   or `mixed` (minority script share ≥ `SOLA_BRAIN_MIXED_MINORITY_SHARE`, default 0.2). Messages without letters
-   (only digits/emoji) use `SOLA_BRAIN_DEFAULT_LANGUAGE` (default `banglish`).
+   or `mixed` (minority script share ≥ `OWLETLY_BRAIN_MIXED_MINORITY_SHARE`, default 0.2). Messages without letters
+   (only digits/emoji) use `OWLETLY_BRAIN_DEFAULT_LANGUAGE` (default `banglish`).
 3. **Intent scoring** against lexicons per language (Bengali, Banglish transliteration variants, English).
-   Below `SOLA_BRAIN_INTENT_MIN_SCORE` → `unknown`. Confidence is mapped from the top and runner-up scores into
+   Below `OWLETLY_BRAIN_INTENT_MIN_SCORE` → `unknown`. Confidence is mapped from the top and runner-up scores into
    [0.05, 0.99] and is calibrated on the evaluation sets (ECE reported, §6).
 4. **Entities:** `phone` (E.164 via local patterns `01…`, `+880…`, `880…`, Bengali digits; final
    normalisation in core with `contracts.NormalizePhone`), `address` and `district` (gazetteer of 64 districts,
@@ -206,7 +206,7 @@ and pauses automated replies for that conversation until an agent releases it.
 
 ### 6.1 Offline harness
 
-`python -m sola_brain.evaluation <file.jsonl> [...]` (`services/brain/src/sola_brain/evaluation.py`) runs the
+`python -m owletly_brain.evaluation <file.jsonl> [...]` (`services/brain/src/owletly_brain/evaluation.py`) runs the
 NLU on labelled rows `{id, lang, text, intent, context?, entities?}` and reports overall and per-language intent
 accuracy, the confusion pairs, entity exact-match accuracy, confidence calibration (ECE) and latency.
 
@@ -244,10 +244,10 @@ production (with consent, PII-scrubbed) are added to `eval`/`holdout` quarterly.
 | Voice script | templates | templates (+ optional LLM polish) |
 | STT / TTS | none (`501`) | provider-gated Bengali STT/TTS (§8) |
 
-* The LLM provider is Anthropic Claude when `ANTHROPIC_API_KEY` is set and `SOLA_BRAIN_LLM_PROVIDER` is
-  `auto`/`anthropic`; the model id is configuration (`SOLA_BRAIN_LLM_MODEL`), reported by `GET /v1/info`,
-  never hard-coded in core (D-062). Effort, max tokens and timeout are settings (`SOLA_BRAIN_LLM_EFFORT`,
-  `SOLA_BRAIN_LLM_MAX_TOKENS`, `SOLA_BRAIN_LLM_TIMEOUT_S`).
+* The LLM provider is Anthropic Claude when `ANTHROPIC_API_KEY` is set and `OWLETLY_BRAIN_LLM_PROVIDER` is
+  `auto`/`anthropic`; the model id is configuration (`OWLETLY_BRAIN_LLM_MODEL`), reported by `GET /v1/info`,
+  never hard-coded in core (D-062). Effort, max tokens and timeout are settings (`OWLETLY_BRAIN_LLM_EFFORT`,
+  `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`).
 * Provider errors, timeouts or refusals fall back to templates within the same request.
 * Tenant control (D-058): closer setting `llm_enabled` (default off for new tenants until they accept the
   data-processing terms) — customer text never reaches an external LLM otherwise.
@@ -275,7 +275,7 @@ currency amounts.
 sequenceDiagram
     autonumber
     participant SH as shield (job per attempt)
-    participant B as sola-brain
+    participant B as owletly-brain
     participant TEL as telephony gateway
     actor C as Customer
 
@@ -303,7 +303,7 @@ sequenceDiagram
   validator applies.
 * **TTS:** pre-rendered audio per template segment where the provider supports it (cost and latency), dynamic
   segments (amounts, merchant name) synthesised per call; Bengali numerals read as words.
-* **STT:** provider-gated (`SOLA_BRAIN_STT_PROVIDER`); transcripts are untrusted input and never shown to other
+* **STT:** provider-gated (`OWLETLY_BRAIN_STT_PROVIDER`); transcripts are untrusted input and never shown to other
   customers; recordings off by default (retention 90 days if enabled — security.md §6.3).
 * **Outcomes:** `confirmed`, `address_corrected`, `declined`, `no_answer`, `busy`, `failed`, `unclear`.
 * The same STT path serves voice notes sent in chat (closer), followed by `/v1/understand`.
@@ -316,7 +316,7 @@ sequenceDiagram
 | Metrics | `brain_requests_total{endpoint,provider}`, `brain_latency_seconds{endpoint}`, `brain_fallback_ratio`, `brain_guardrail_rejections_total{reason}`, `brain_llm_tokens_total`, `brain_llm_errors_total{kind}` |
 | Alerts | fallback ratio > 20 % for 15 min while a key is configured (ADR-0011); guardrail rejections > 5 % of LLM replies for 30 min; LLM error rate > 10 % |
 | Kill switches | closer kill switch stops automated replies (messages still persisted); flag to force deterministic mode globally or per tenant |
-| Brain env (as implemented) | `SOLA_ENV`, `SOLA_BRAIN_LOG_LEVEL`, `SOLA_BRAIN_LLM_PROVIDER` (auto/anthropic/none), `SOLA_BRAIN_LLM_MODEL`, `SOLA_BRAIN_LLM_MAX_TOKENS`, `SOLA_BRAIN_LLM_EFFORT`, `SOLA_BRAIN_LLM_TIMEOUT_S`, `SOLA_BRAIN_LLM_FALLBACKS`, `ANTHROPIC_API_KEY`, `SOLA_BRAIN_EMBED_PROVIDER` (hash/e5/auto), `SOLA_BRAIN_EMBED_MODEL`, `SOLA_BRAIN_STT_PROVIDER`, `SOLA_BRAIN_TTS_PROVIDER`, `SOLA_BRAIN_DEFAULT_LANGUAGE`, `SOLA_BRAIN_INTENT_MIN_SCORE`, `SOLA_BRAIN_MIXED_MINORITY_SHARE`, `SOLA_BRAIN_API_KEY`, `SOLA_BRAIN_MAX_BODY_BYTES`, `SOLA_BRAIN_MAX_AUDIO_BODY_BYTES`, `SOLA_BRAIN_MAX_TEXT_CHARS`, `SOLA_BRAIN_MAX_EMBED_TEXTS` |
+| Brain env (as implemented) | `OWLETLY_ENV`, `OWLETLY_BRAIN_LOG_LEVEL`, `OWLETLY_BRAIN_LLM_PROVIDER` (auto/anthropic/none), `OWLETLY_BRAIN_LLM_MODEL`, `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_EFFORT`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`, `OWLETLY_BRAIN_LLM_FALLBACKS`, `ANTHROPIC_API_KEY`, `OWLETLY_BRAIN_EMBED_PROVIDER` (hash/e5/auto), `OWLETLY_BRAIN_EMBED_MODEL`, `OWLETLY_BRAIN_STT_PROVIDER`, `OWLETLY_BRAIN_TTS_PROVIDER`, `OWLETLY_BRAIN_DEFAULT_LANGUAGE`, `OWLETLY_BRAIN_INTENT_MIN_SCORE`, `OWLETLY_BRAIN_MIXED_MINORITY_SHARE`, `OWLETLY_BRAIN_API_KEY`, `OWLETLY_BRAIN_MAX_BODY_BYTES`, `OWLETLY_BRAIN_MAX_AUDIO_BODY_BYTES`, `OWLETLY_BRAIN_MAX_TEXT_CHARS`, `OWLETLY_BRAIN_MAX_EMBED_TEXTS` |
 
 ## 10. Open questions
 

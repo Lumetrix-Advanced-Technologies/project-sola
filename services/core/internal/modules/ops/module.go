@@ -1,4 +1,4 @@
-// Package ops is the "sola ops" module: the operations control plane
+// Package ops is the "owletly ops" module: the operations control plane
 // (contract §11, ADR-0014). It is platform tier: its Routes are mounted at
 // /ops/v1 (not /v1/ops) behind RequireAuth + RequirePlatformAdmin, it may use
 // d.Platform (tenancy, incidents, relay, registry, system) and
@@ -31,11 +31,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
 
 //go:embed migrations/*.sql

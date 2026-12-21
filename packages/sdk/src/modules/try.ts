@@ -1,5 +1,5 @@
 /**
- * try — WebAR try-on assets, 3D / 360 viewers and shareable try-on links (sola try).
+ * try — WebAR try-on assets, 3D / 360 viewers and shareable try-on links (owletly try).
  * Server: services/core/internal/modules/try · docs: kb/architecture/modules/try.md.
  *
  * `try` is a reserved word, so the binding is `tryOn` (`import { tryOn }` or `import { try as tryApi }`).
@@ -29,7 +29,7 @@
  * 409 `version_conflict`, 422 `asset_limit`, 422 `product_unavailable`, 422 `probe_disabled`, 422 `cta_disabled`,
  * 429 `rate_limited` (honour `retry_after`), 503 `catalog_unavailable` / `checkout_unavailable`.
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -367,7 +367,7 @@ export interface PublicAsset {
   metadata: AssetMetadata
 }
 
-/** The live price of the product (sola stock: season, event and off-season rules). `null` when the theme hides prices. */
+/** The live price of the product (owletly stock: season, event and off-season rules). `null` when the theme hides prices. */
 export interface PublicPrice {
   amount_minor: number
   /** The regular price, for "was ৳X" displays. */
@@ -463,55 +463,55 @@ export const tryOn = {
   // ── public (the customer's page; no credentials) ──
 
   /** The page payload: product, live price, assets, viewer config and the order button. 404 `link_not_found | link_expired | link_revoked` when dead. */
-  experience: (c: SolaClient, token: string, opts?: PublicOpts) =>
+  experience: (c: OwletlyClient, token: string, opts?: PublicOpts) =>
     c.get<Experience>(`${PUB}/experiences/${enc(token)}`, { ...opts, auth: false }),
 
   /** Report one visit event. Cheap and idempotent enough to fire-and-forget; use `createVisitTracker` for the session bookkeeping. */
-  visit: (c: SolaClient, token: string, input: VisitEventInput, opts?: PublicOpts) =>
+  visit: (c: OwletlyClient, token: string, input: VisitEventInput, opts?: PublicOpts) =>
     c.post<VisitEventResult>(`${PUB}/experiences/${enc(token)}/events`, input, { ...opts, auth: false }),
 
   /**
    * The order button when `experience.checkout.url` is null (or stale): records the tap and creates the
    * single-use cart link. 422 `product_unavailable | cta_disabled`, 503 `checkout_unavailable`.
    */
-  checkout: (c: SolaClient, token: string, sessionId?: ID | null, opts?: PublicOpts) =>
+  checkout: (c: OwletlyClient, token: string, sessionId?: ID | null, opts?: PublicOpts) =>
     c.post<CheckoutResult>(`${PUB}/experiences/${enc(token)}/checkout`, sessionId ? { session_id: sessionId } : undefined, { ...opts, auth: false }),
 
   // ── tenant: assets ──
 
   /** The settings, flags, kinds and anchors the console forms need. Needs `try.read`. */
-  meta: (c: SolaClient, opts?: Opts) => c.get<TryMeta>(`${API}/meta`, opts),
+  meta: (c: OwletlyClient, opts?: Opts) => c.get<TryMeta>(`${API}/meta`, opts),
   /** Newest first. Needs `try.read`. */
-  listAssets: (c: SolaClient, params?: ListAssetsParams, opts?: Opts) => c.page<TryAsset>(`${API}/assets`, params, opts),
-  getAsset: (c: SolaClient, id: ID, opts?: Opts) => c.get<TryAsset>(`${API}/assets/${enc(id)}`, opts),
+  listAssets: (c: OwletlyClient, params?: ListAssetsParams, opts?: Opts) => c.page<TryAsset>(`${API}/assets`, params, opts),
+  getAsset: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<TryAsset>(`${API}/assets/${enc(id)}`, opts),
   /** Register an asset by URL (needs `try.asset.manage`). Comes back `processing`; poll or reload until `ready` / `failed`. */
-  createAsset: (c: SolaClient, input: CreateAssetInput, opts?: Opts) =>
+  createAsset: (c: OwletlyClient, input: CreateAssetInput, opts?: Opts) =>
     c.post<TryAsset>(`${API}/assets`, input, { idempotencyKey: true, ...opts }),
-  updateAsset: (c: SolaClient, id: ID, input: UpdateAssetInput, opts?: Opts) => c.patch<TryAsset>(`${API}/assets/${enc(id)}`, input, opts),
-  deleteAsset: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${API}/assets/${enc(id)}`, opts),
+  updateAsset: (c: OwletlyClient, id: ID, input: UpdateAssetInput, opts?: Opts) => c.patch<TryAsset>(`${API}/assets/${enc(id)}`, input, opts),
+  deleteAsset: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${API}/assets/${enc(id)}`, opts),
   /** Check the URL right now (HEAD request) instead of waiting for the background check. 422 `probe_disabled` when probing is off. */
-  validateAsset: (c: SolaClient, id: ID, opts?: Opts) => c.post<ValidateAssetResult>(`${API}/assets/${enc(id)}/validate`, undefined, opts),
+  validateAsset: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<ValidateAssetResult>(`${API}/assets/${enc(id)}/validate`, undefined, opts),
 
   // ── tenant: share links ──
 
   /** Newest first. URLs and tokens are only included for `try.link.manage`. */
-  listShareLinks: (c: SolaClient, params?: ListShareLinksParams, opts?: Opts) => c.page<ShareLink>(`${API}/share-links`, params, opts),
-  getShareLink: (c: SolaClient, id: ID, opts?: Opts) => c.get<ShareLink>(`${API}/share-links/${enc(id)}`, opts),
+  listShareLinks: (c: OwletlyClient, params?: ListShareLinksParams, opts?: Opts) => c.page<ShareLink>(`${API}/share-links`, params, opts),
+  getShareLink: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<ShareLink>(`${API}/share-links/${enc(id)}`, opts),
   /**
    * Issue a link to send in a chat (needs `try.link.manage`). 201 for a new link, 200 when a contact already
    * had a live link for the product (the same URL is returned).
    */
-  createShareLink: (c: SolaClient, input: CreateShareLinkInput, opts?: Opts) =>
+  createShareLink: (c: OwletlyClient, input: CreateShareLinkInput, opts?: Opts) =>
     c.post<ShareLink>(`${API}/share-links`, input, { idempotencyKey: true, ...opts }),
   /** Stop a link now (idempotent). */
-  revokeShareLink: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+  revokeShareLink: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<ShareLink>(`${API}/share-links/${enc(id)}/revoke`, reason ? { reason } : undefined, opts),
 
   // ── tenant: visits and funnel ──
 
-  listVisits: (c: SolaClient, params?: ListVisitsParams, opts?: Opts) => c.page<Visit>(`${API}/sessions`, params, opts),
+  listVisits: (c: OwletlyClient, params?: ListVisitsParams, opts?: Opts) => c.page<Visit>(`${API}/sessions`, params, opts),
   /** Views, AR launches, order-button rate and conversions: overall, per product, per day, per device and OS. */
-  analytics: (c: SolaClient, params?: AnalyticsParams, opts?: Opts) => c.get<TryAnalytics>(`${API}/analytics`, { ...opts, query: params }),
+  analytics: (c: OwletlyClient, params?: AnalyticsParams, opts?: Opts) => c.get<TryAnalytics>(`${API}/analytics`, { ...opts, query: params }),
 }
 
 // `try` is a reserved word as a binding name; it is fine as an export name.
@@ -573,7 +573,7 @@ export interface VisitTracker {
  * Keeps a visit's session id and elapsed time for a page: `track('view')` on load, `track('rotate')` on the first
  * drag, `track('ar_launch')`, `track('cta_click')` when the order button is tapped. `now` is injectable for tests.
  */
-export function createVisitTracker(c: SolaClient, token: string, now: () => number = () => Date.now()): VisitTracker {
+export function createVisitTracker(c: OwletlyClient, token: string, now: () => number = () => Date.now()): VisitTracker {
   const t0 = now()
   let sessionId: ID | null = null
   return {

@@ -10,19 +10,19 @@ what they *mean*, how the module works and how to operate it.
 
 | Module | Doc | Brand product | Tier | Depends on |
 |---|---|---|---|---|
-| `identity` | `identity.md` | sola | platform | — |
-| `ops` | `ops.md` | sola | platform | identity |
-| `books` | `books.md` | sola books | core | identity |
-| `stock` | `stock.md` | sola stock | core | identity |
-| `crm` | `crm.md` | sola closer | core | identity |
-| `sales` | `sales.md` | sola closer | core | stock, books, crm |
-| `checkout` | `checkout.md` | sola closer | suite | sales |
-| `closer` | `closer.md` | sola closer | suite | crm, stock, sales, checkout |
-| `shield` | `shield.md` | sola shield | suite | sales, crm |
-| `live` | `live.md` | sola live | suite | stock, sales, checkout, closer |
-| `pulse` | `pulse.md` | sola pulse | suite | sales, books |
-| `try` | `try.md` | sola try | extension | stock |
-| `play` | `play.md` | sola play | extension | crm |
+| `identity` | `identity.md` | owletly | platform | — |
+| `ops` | `ops.md` | owletly | platform | identity |
+| `books` | `books.md` | owletly books | core | identity |
+| `stock` | `stock.md` | owletly stock | core | identity |
+| `crm` | `crm.md` | owletly closer | core | identity |
+| `sales` | `sales.md` | owletly closer | core | stock, books, crm |
+| `checkout` | `checkout.md` | owletly closer | suite | sales |
+| `closer` | `closer.md` | owletly closer | suite | crm, stock, sales, checkout |
+| `shield` | `shield.md` | owletly shield | suite | sales, crm |
+| `live` | `live.md` | owletly live | suite | stock, sales, checkout, closer |
+| `pulse` | `pulse.md` | owletly pulse | suite | sales, books |
+| `try` | `try.md` | owletly try | extension | stock |
+| `play` | `play.md` | owletly play | extension | crm |
 
 *(Module docs appear in this directory as teams create them; a missing file means "not yet written", and the
 module's row in [`../../README.md`](../../README.md) §2 stays "being written". Dependencies are the contract stub `DependsOn`

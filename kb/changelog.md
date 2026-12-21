@@ -35,6 +35,31 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.5.1 Full rename — 2026-12-04
+
+The founders answered report items B-02 to B-05 (D-735 to D-738); B-05 asked for every remaining use of the former name
+to go ([ADR-0024](adr/0024-full-rename-to-owletly.md)). Entries from here on use the new names; older entries keep theirs.
+
+### Changed
+
+* (platform) Go module `github.com/patihash/owletly/core`; binaries `owletly-core` and `owletly`; settings `OWLETLY_*`; stream
+  `OWLETLY` and subjects `owletly.<type>`; JWT issuer `owletly`; API keys `owletly_sk_`; headers `X-Owletly-*`; metrics `owletly_*`;
+  idempotency keys `owletly:…`; stored values `owletly_managed` and refund origin `owletly` (ADR-0024).
+* (infra) Compose project `owletly`, database `owletly`, roles `owletly` / `owletly_app`, test databases `owletly_t_*`. Dev data,
+  sessions and keys from before the rename are not carried over (migrate and seed a fresh database).
+* (brain) Service `owletly-brain`, package `owletly_brain`, settings `OWLETLY_BRAIN_*`.
+* (web) Packages `@owletly/*`; `OwletlyClient`, `useOwletlyQuery`, `useOwletlyMutation`, `OwletlyProvider`; storage keys `owletly.*`;
+  CSS motion classes `owletly-*`; the deprecated dot alias of the old wordmark is removed.
+* (payments) Nagad order ids start `OWL` (provider limit of 20 characters).
+* (billing) Invoice series `OWL-BD` / `OWL-INT` (D-736); the one-off rename of the demo platform admin is removed.
+* (kb) Living documents, ADR bodies and research carry the new names, with a naming note on dated records; the decision log,
+  logbook, older changelog entries, the PRD v1 mirror, ADR-0017, ADR-0023 and `brand/legacy-sola/` keep the former name.
+
+### Fixed
+
+* (checkout) Render-purity lint errors that were already on `master`: confetti scatter is deterministic per piece, the voucher
+  error and the prize wheel adjust their state while rendering instead of in effects (the wheel keeps one timer for reduced motion).
+
 ## v0.5 Owletly rebrand — 2026-12-04
 
 The founders' decisions of 2026-12-03 (D-661 to D-664, [ADR-0023](adr/0023-rebrand-to-owletly.md), which supersedes ADR-0017), built on the branch `feat/owletly-rebrand` on 2026-12-03 and 2026-12-04 **in simulator mode; nothing is deployed**. The product is renamed from Sola to **owletly** (owletly.com): an owl identity, a five-product family (**owlERP**, **owlKEEPER**, **owlLIVE**, **owlEDU**, **owlXR**) under the owletly parent, an owl-mascot motion language, and one new module, **owlEDU**, the merchant academy.

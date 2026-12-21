@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { Badge, cn } from '@sola/ui'
-import type { CampaignPhase, PrizeType, VoucherStatus } from '@sola/sdk/modules/play'
+import { Badge, cn } from '@owletly/ui'
+import type { CampaignPhase, PrizeType, VoucherStatus } from '@owletly/sdk/modules/play'
 import { PHASE, PRIZE_TYPE, VOUCHER_STATUS, type StateMeta } from '../lib/labels'
 import { hasBengali } from '../lib/format'
 

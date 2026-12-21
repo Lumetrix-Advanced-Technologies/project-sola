@@ -1,4 +1,4 @@
-import type { Broadcast } from '@sola/sdk/modules/closer'
+import type { Broadcast } from '@owletly/sdk/modules/closer'
 
 /** One line saying who a broadcast goes to. */
 export function audienceSummary(b: Pick<Broadcast, 'audience'>): string {

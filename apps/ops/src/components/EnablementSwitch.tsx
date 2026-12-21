@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ProblemError, describeError } from '@sola/sdk'
-import { ops } from '@sola/sdk/modules/ops'
-import { useSolaClient } from '@sola/sdk/react'
-import { ConfirmDialog, Field, Spinner, Switch, Textarea, useToast } from '@sola/ui'
+import { ProblemError, describeError } from '@owletly/sdk'
+import { ops } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { ConfirmDialog, Field, Spinner, Switch, Textarea, useToast } from '@owletly/ui'
 
 export interface EnablementSwitchProps {
   tenantId: string
@@ -22,7 +22,7 @@ export interface EnablementSwitchProps {
  * `dependents_enabled` and the operator can force it after reading which ones.
  */
 export function EnablementSwitch({ tenantId, tenantName, moduleId, moduleName, enabled, disabled, label }: EnablementSwitchProps) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const { toast } = useToast()
   const [busy, setBusy] = useState(false)

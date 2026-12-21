@@ -1,4 +1,4 @@
-import type { PublicMerchant } from '@sola/sdk/modules/checkout'
+import type { PublicMerchant } from '@owletly/sdk/modules/checkout'
 import type { Merchant } from '../components/Shell'
 
 /**

@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createClient } from '@sola/sdk'
-import { SolaProvider } from '@sola/sdk/react'
-import type { ContingencyPanel, ContingencySwitch } from '@sola/sdk/modules/ops'
-import { ToastProvider } from '@sola/ui'
+import { createClient } from '@owletly/sdk'
+import { OwletlyProvider } from '@owletly/sdk/react'
+import type { ContingencyPanel, ContingencySwitch } from '@owletly/sdk/modules/ops'
+import { ToastProvider } from '@owletly/ui'
 import { ContingencyPage } from './ContingencyPage'
 
 const TID = '01a21b99-f650-7e9f-bb2e-963f84cd79f2'
@@ -55,7 +55,7 @@ function panel(blocked = false): ContingencyPanel {
         plan: 'growth',
         status: 'active',
         rail: 'bkash',
-        collection: 'sola_managed',
+        collection: 'owletly_managed',
         currency: 'BDT',
         amount: { minor: 499000, currency: 'BDT' },
         interval: 'month',
@@ -108,13 +108,13 @@ function fakeApi(opts: { blocked?: boolean; refuseKey?: string; perms?: string[]
 function renderPage(api: ReturnType<typeof fakeApi>, path = `/payments/contingency?tenant=${TID}`) {
   render(
     <MemoryRouter initialEntries={[path]}>
-      <SolaProvider client={api.client}>
+      <OwletlyProvider client={api.client}>
         <ToastProvider>
           <Routes>
             <Route path="/payments/contingency" element={<ContingencyPage />} />
           </Routes>
         </ToastProvider>
-      </SolaProvider>
+      </OwletlyProvider>
     </MemoryRouter>,
   )
 }

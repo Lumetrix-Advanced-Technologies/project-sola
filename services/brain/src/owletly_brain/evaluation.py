@@ -1,7 +1,7 @@
 """Offline evaluation of the deterministic NLU on a labelled JSONL set.
 
 Row format: ``{"id", "lang", "text", "intent", "context"?, "entities"?}``.
-Run: ``python -m sola_brain.evaluation tests/data/eval_utterances.jsonl [more.jsonl ...]``
+Run: ``python -m owletly_brain.evaluation tests/data/eval_utterances.jsonl [more.jsonl ...]``
 """
 
 from __future__ import annotations

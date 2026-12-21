@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Course, LessonSummary, QuizQuestion, QuizResult } from '@sola/sdk/modules/edu'
+import type { Course, LessonSummary, QuizQuestion, QuizResult } from '@owletly/sdk/modules/edu'
 import { bnDigits, minutesLabel, pick } from './lang'
 import { brandProduct, courseAction, lessonAfter, percentOf, resumeLesson, ring, shelves, streakHint, streakLabel } from './progress'
 import { gradedQuestion, initialQuiz, optionMark, quizReducer, readyToSubmit } from './quiz'

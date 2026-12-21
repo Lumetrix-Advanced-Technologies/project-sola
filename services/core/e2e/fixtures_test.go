@@ -79,7 +79,7 @@ func (e *Env) NewProduct(t *testing.T, sp ProductSpec) Product {
 	}
 	r.Expect(t, 201)
 	p.ID = r.J.Get("id").Str()
-	if os.Getenv("SOLA_E2E_KEEP_DATA") != "1" {
+	if os.Getenv("OWLETLY_E2E_KEEP_DATA") != "1" {
 		// Archive the product when the scenario is over so runs do not pile up in the demo tenant's catalog (its
 		// orders, entries and stock history stay; archiving frees the code).
 		t.Cleanup(func() { e.Owner.call(http.MethodDelete, "/v1/stock/products/"+p.ID, nil, nil) })

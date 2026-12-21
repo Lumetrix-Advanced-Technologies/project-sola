@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Check, Tag, X } from 'lucide-react'
-import { Button, Field, Input } from '@sola/ui'
+import { Button, Field, Input } from '@owletly/ui'
 import type { CheckoutCopy } from './copy'
 import { groupCode } from './form'
 

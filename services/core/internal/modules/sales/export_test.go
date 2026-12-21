@@ -3,7 +3,7 @@ package sales
 import (
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // SetBeforeAutoCancel installs the test seam that runs between an automatic

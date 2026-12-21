@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import type { LiveComment, LiveStats } from '@sola/sdk/modules/live'
-import { Money, Skeleton, Sparkline, cn } from '@sola/ui'
+import type { LiveComment, LiveStats } from '@owletly/sdk/modules/live'
+import { Money, Skeleton, Sparkline, cn } from '@owletly/ui'
 import { bpPercent, duration } from '../lib/format'
 
 /** Comments per minute over the last `minutes`, oldest first (for the feed-rate sparkline). */

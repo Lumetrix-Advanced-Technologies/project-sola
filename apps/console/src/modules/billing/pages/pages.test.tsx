@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { Invoice, Plan, Subscription } from '@sola/sdk/modules/billing'
+import type { Invoice, Plan, Subscription } from '@owletly/sdk/modules/billing'
 import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
 import { BillingBanner } from '../components/BillingBanner'
 import { Component as Billing } from './Billing'
@@ -16,7 +16,7 @@ vi.mock('../lib/queries', async (orig) => ({ ...(await orig<typeof Queries>()), 
 const invoice: Invoice = {
   id: 'inv1',
   subscription_id: 's1',
-  number: 'SOLA-BD-2026-000004',
+  number: 'OWL-BD-2026-000004',
   rail: 'bkash',
   kind: 'renewal',
   plan_code: 'growth',
@@ -28,7 +28,7 @@ const invoice: Invoice = {
   status: 'open',
   issued_at: '2026-11-20T18:00:00Z',
   due_at: '2026-11-20T18:00:00Z',
-  legal_issuer: { name: 'patiHash · SOLA team', address: 'Dhaka, Bangladesh' },
+  legal_issuer: { name: 'patiHash · OWLETLY team', address: 'Dhaka, Bangladesh' },
   provider: 'bkash',
   payment_attempts: 0,
   pay_url: 'http://core.test/public/v1/billing/pay/tok',
@@ -40,18 +40,18 @@ const sub = (over: Partial<Subscription> = {}): Subscription => ({
   id: 's1',
   plan: 'growth',
   plan_name: 'owletly suite: Growth',
-  plan_name_bn: 'সোলা স্যুট: গ্রোথ',
+  plan_name_bn: 'ওলেটলি স্যুট: গ্রোথ',
   status: 'active',
   rail: 'bkash',
-  collection: 'sola_managed',
+  collection: 'owletly_managed',
   currency: 'BDT',
   amount: { minor: 499000, currency: 'BDT' },
   interval: 'month',
   current_period_start: '2026-11-20T18:00:00Z',
   current_period_end: '2026-12-20T18:00:00Z',
   cancel_at_period_end: false,
-  legal_issuer: 'patiHash · SOLA team',
-  issuer: { name: 'patiHash · SOLA team', address: 'Dhaka, Bangladesh', timezone: 'Asia/Dhaka' },
+  legal_issuer: 'patiHash · OWLETLY team',
+  issuer: { name: 'patiHash · OWLETLY team', address: 'Dhaka, Bangladesh', timezone: 'Asia/Dhaka' },
   next_invoice: { date: '2026-12-20T18:00:00Z', plan: 'growth', amount: { minor: 499000, currency: 'BDT' } },
   banner: { state: 'none' },
   entitlements: { plan: 'growth', status: 'active', modules: ['books', 'stock', 'crm', 'sales', 'closer', 'checkout', 'shield', 'payments'], limits: { seats: 5, ai_conversations: 1000 } },
@@ -66,7 +66,7 @@ const pastDue = sub({
   past_due_since: '2026-11-21T18:00:00Z',
   suspend_at: '2026-12-04T18:00:00Z',
   open_invoice: invoice,
-  banner: { state: 'past_due', severity: 'warning', message: 'Your owletly invoice SOLA-BD-2026-000004 is overdue.', invoice_id: 'inv1', pay_url: invoice.pay_url, due_at: invoice.due_at },
+  banner: { state: 'past_due', severity: 'warning', message: 'Your owletly invoice OWL-BD-2026-000004 is overdue.', invoice_id: 'inv1', pay_url: invoice.pay_url, due_at: invoice.due_at },
 })
 
 const plans: Plan[] = [
@@ -95,7 +95,7 @@ describe('<BillingBanner>', () => {
   it('warns an owner about an overdue invoice on every page, with the public pay link', async () => {
     const { client } = api(OWNER, pastDue)
     renderAt(<BillingBanner />, { path: '/sales', client, roles: OWNER.roles })
-    expect(await screen.findByText('Your owletly invoice SOLA-BD-2026-000004 is overdue.')).toBeInTheDocument()
+    expect(await screen.findByText('Your owletly invoice OWL-BD-2026-000004 is overdue.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Pay now' })).toHaveAttribute('href', invoice.pay_url)
     expect(screen.getByRole('link', { name: 'Plan & billing' })).toHaveAttribute('href', '/billing')
   })
@@ -129,13 +129,13 @@ describe('Plan & billing page', () => {
     const { client } = api(OWNER, sub())
     renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
     expect(await screen.findByRole('heading', { name: /owletly suite: Growth/ })).toBeInTheDocument()
-    expect(screen.getByText('সোলা স্যুট: গ্রোথ')).toHaveAttribute('lang', 'bn')
-    expect(screen.getByText('Billed by patiHash · SOLA team')).toBeInTheDocument()
+    expect(screen.getByText('ওলেটলি স্যুট: গ্রোথ')).toHaveAttribute('lang', 'bn')
+    expect(screen.getByText('Billed by patiHash · OWLETLY team')).toBeInTheDocument()
     expect(screen.getByRole('meter', { name: 'Billing period used' })).toBeInTheDocument()
     expect(screen.getByText('Team seats')).toBeInTheDocument()
     expect(screen.getAllByText('Unlimited').length).toBeGreaterThan(0)
     expect(screen.getByText('Paid by bKash')).toBeInTheDocument()
-    expect(await screen.findByText('SOLA-BD-2026-000004')).toBeInTheDocument()
+    expect(await screen.findByText('OWL-BD-2026-000004')).toBeInTheDocument()
   })
 
   it('an overdue workspace sees the reminder track and pays through bKash (owner)', async () => {
@@ -212,8 +212,8 @@ describe('Invoice', () => {
   it('reads as a document with the issuer, lines, total and a pay action', async () => {
     const { client } = api(OWNER, sub())
     renderAt(<InvoiceDetail />, { path: '/billing/invoices/inv1', route: '/billing/invoices/:invoiceId', client, roles: OWNER.roles })
-    const doc = await screen.findByRole('article', { name: 'Invoice SOLA-BD-2026-000004' })
-    expect(within(doc).getByText('Billed by patiHash · SOLA team')).toBeInTheDocument()
+    const doc = await screen.findByRole('article', { name: 'Invoice OWL-BD-2026-000004' })
+    expect(within(doc).getByText('Billed by patiHash · OWLETLY team')).toBeInTheDocument()
     expect(within(doc).getByText('Dhaka Threads Ltd.')).toBeInTheDocument()
     expect(within(doc).getByText('৳4,990.00')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Pay with bKash' })).toBeEnabled()
@@ -223,8 +223,8 @@ describe('Invoice', () => {
 
 describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
   const wallets: Subscription['pay_providers'] = [
-    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', account_label: 'bKash merchant account', holder: 'patihash', holder_entity: 'patiHash · SOLA team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
-    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', account_label: 'Nagad merchant account', holder: 'patihash', holder_entity: 'patiHash · SOLA team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', account_label: 'bKash merchant account', holder: 'patihash', holder_entity: 'patiHash · OWLETLY team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', account_label: 'Nagad merchant account', holder: 'patihash', holder_entity: 'patiHash · OWLETLY team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
   ]
 
   it('the owner pays an overdue invoice with Nagad: the chosen provider is sent', async () => {
@@ -257,7 +257,7 @@ describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
     const taxed: Invoice = {
       ...invoice,
       id: 'inv2',
-      legal_issuer: { name: 'patiHash · SOLA team', address: 'Dhaka, Bangladesh', country: 'BD', registration_id: '000123456-0101' },
+      legal_issuer: { name: 'patiHash · OWLETLY team', address: 'Dhaka, Bangladesh', country: 'BD', registration_id: '000123456-0101' },
       lines: [{ ...invoice.lines[0]!, tax_code: 'VAT15', tax_rate_bps: 1500, net_minor: 433913, tax_minor: 65087, gross_minor: 499000 }],
       net_minor: 433913,
       tax_minor: 65087,
@@ -274,7 +274,7 @@ describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
         rate_bps: 1500,
         inclusive: true,
         decision_required: true,
-        issuer: { name: 'patiHash · SOLA team', id_label: 'BIN', id: '000123456-0101' },
+        issuer: { name: 'patiHash · OWLETLY team', id_label: 'BIN', id: '000123456-0101' },
         buyer: { name: 'Dhaka Threads Ltd.', business_status: 'business', id_label: 'BIN' },
         buyer_details_required: false,
         buyer_details_missing: ['tax_id'],
@@ -283,7 +283,7 @@ describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
     }
     const { client } = api(OWNER, sub({ pay_providers: wallets }), [({ path }) => (path === '/v1/billing/invoices/inv2' ? { body: taxed } : undefined)])
     renderAt(<InvoiceDetail />, { path: '/billing/invoices/inv2', route: '/billing/invoices/:invoiceId', client, roles: OWNER.roles })
-    const doc = await screen.findByRole('article', { name: 'Tax Invoice SOLA-BD-2026-000004' })
+    const doc = await screen.findByRole('article', { name: 'Tax Invoice OWL-BD-2026-000004' })
     expect(within(doc).getByRole('heading', { name: 'Tax Invoice' })).toBeInTheDocument()
     expect(within(doc).getByText('Mushak-6.3')).toBeInTheDocument()
     expect(within(doc).getByText('000123456-0101')).toBeInTheDocument()
@@ -303,14 +303,14 @@ describe('Bangladesh card contingency: paying owletly by card (D-586)', () => {
     label: 'Card (Visa / Mastercard)',
     label_bn: 'কার্ড (ভিসা / মাস্টারকার্ড)',
     currency: 'USD',
-    issuer: 'Lumetrix · SOLA team',
+    issuer: 'Lumetrix · OWLETLY team',
     holder: 'lumetrix',
     ready: true,
     mode: 'simulator',
     notice: 'You can also pay owletly by card (Visa / Mastercard) on Stripe’s secure page.',
-    notice_bn: 'আপনি চাইলে Stripe-এর নিরাপদ পেজে কার্ডেও সোলার মূল্য পরিশোধ করতে পারেন।',
+    notice_bn: 'আপনি চাইলে Stripe-এর নিরাপদ পেজে কার্ডেও ওলেটলির মূল্য পরিশোধ করতে পারেন।',
   }
-  const usd = (minor: number) => ({ provider: 'stripe' as const, amount: { minor, currency: 'USD' }, interval: 'month' as const, placeholder: false, tax_inclusive: false, issuer: 'Lumetrix · SOLA team' })
+  const usd = (minor: number) => ({ provider: 'stripe' as const, amount: { minor, currency: 'USD' }, interval: 'month' as const, placeholder: false, tax_inclusive: false, issuer: 'Lumetrix · OWLETLY team' })
   const cardPlans: Plan[] = plans.map((p) => (p.amount.minor > 0 ? { ...p, card: usd(p.code === 'growth' ? 2900 : 7900) } : p))
 
   function cardApi(s: Subscription, planList: Plan[], extra: Handler[] = []) {
@@ -339,7 +339,7 @@ describe('Bangladesh card contingency: paying owletly by card (D-586)', () => {
     ])
     renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
     const section = (await screen.findByRole('heading', { name: 'Pay by card' })).closest('section')!
-    expect(within(section).getByText('Lumetrix · SOLA team, instead of patiHash · SOLA team')).toBeInTheDocument()
+    expect(within(section).getByText('Lumetrix · OWLETLY team, instead of patiHash · OWLETLY team')).toBeInTheDocument()
     expect(within(section).getByText('USD')).toBeInTheDocument()
     expect(within(section).getByText('কার্ড (ভিসা / মাস্টারকার্ড)')).toHaveAttribute('lang', 'bn')
     expect(within(section).getByText(card.notice_bn)).toHaveAttribute('lang', 'bn')
@@ -348,7 +348,7 @@ describe('Bangladesh card contingency: paying owletly by card (D-586)', () => {
     // the plan's card price arrives with the plans query
     await user.click(await within(section).findByRole('button', { name: 'Pay by card instead, US$29 a month' }))
     const dialog = await screen.findByRole('dialog', { name: 'Pay owletly suite: Growth by card?' })
-    expect(within(dialog).getByText(/Invoice SOLA-BD-2026-000004 is replaced by the card subscription/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Invoice OWL-BD-2026-000004 is replaced by the card subscription/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Continue to Stripe' }))
     await waitFor(() => expect(calls.find((c) => c.path === '/v1/billing/subscription/checkout')?.body).toEqual({ plan_code: 'growth', provider: 'stripe' }))
     await waitFor(() => expect(goTo).toHaveBeenCalledWith('http://localhost:5175/pay/sim/tok'))
@@ -375,7 +375,7 @@ describe('Bangladesh card contingency: paying owletly by card (D-586)', () => {
     ])
     renderAt(<Plans />, { path: '/billing/plans', client, roles: OWNER.roles })
     expect(await screen.findByText('US$79 a month')).toBeInTheDocument()
-    expect(screen.getByText(/You can also pay by card in USD, billed by Lumetrix · SOLA team/)).toBeInTheDocument()
+    expect(screen.getByText(/You can also pay by card in USD, billed by Lumetrix · OWLETLY team/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Choose owletly suite: Scale' }))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('radio', { name: /Card \(Visa \/ Mastercard\)/ }))
@@ -385,11 +385,11 @@ describe('Bangladesh card contingency: paying owletly by card (D-586)', () => {
   })
 
   it('a workspace already on the card rail sees how it pays and how to return to the wallets', async () => {
-    const onCard = sub({ rail: 'stripe', collection: 'provider_managed', currency: 'USD', amount: { minor: 2900, currency: 'USD' }, legal_issuer: 'Lumetrix · SOLA team', card_contingency: { ...card, offered: false, active: true, reason: 'contingency_off', notice: 'Your owletly subscription is paid by card (Visa / Mastercard) through Stripe.' } })
+    const onCard = sub({ rail: 'stripe', collection: 'provider_managed', currency: 'USD', amount: { minor: 2900, currency: 'USD' }, legal_issuer: 'Lumetrix · OWLETLY team', card_contingency: { ...card, offered: false, active: true, reason: 'contingency_off', notice: 'Your owletly subscription is paid by card (Visa / Mastercard) through Stripe.' } })
     const { client } = cardApi(onCard, plans)
     renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
     const section = (await screen.findByRole('heading', { name: 'Paid by card' })).closest('section')!
-    expect(within(section).getByText('Lumetrix · SOLA team')).toBeInTheDocument()
+    expect(within(section).getByText('Lumetrix · OWLETLY team')).toBeInTheDocument()
     expect(within(section).queryByRole('button', { name: /Pay .* by card/ })).toBeNull()
   })
 })

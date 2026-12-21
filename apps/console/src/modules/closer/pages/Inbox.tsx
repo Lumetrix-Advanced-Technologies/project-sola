@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { Bot, CircleAlert, PlugZap, Sparkles } from 'lucide-react'
-import { Drawer, EmptyState, Skeleton, OwlDot, StatusPill, buttonClass, cn } from '@sola/ui'
+import { Drawer, EmptyState, Skeleton, OwlDot, StatusPill, buttonClass, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { CloserNav } from '../components/CloserNav'
 import { ChannelGlyph } from '../components/ChannelGlyph'
@@ -39,7 +39,7 @@ function InboxAtAGlance() {
     { label: 'AI off', value: counts.autopilot_off ?? 0, to: null },
   ]
   return (
-    <div className="sola-scroll flex-1 overflow-y-auto">
+    <div className="owletly-scroll flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-xl flex-col gap-6 px-6 py-10">
         <div>
           <h2 className="font-display text-xl font-semibold text-fg">Pick a conversation</h2>
@@ -74,7 +74,7 @@ function InboxAtAGlance() {
                   ? agent.paused_reason
                   : agent.brain_degraded
                     ? 'The language service is degraded, so replies use safe templates.'
-                    : brain === 'sola-brain'
+                    : brain === 'owletly-brain'
                       ? 'Understanding and replies come from the owletly AI, with catalog prices only.'
                       : 'Using the built-in fallback for understanding and replies.'}
               </p>
@@ -220,7 +220,7 @@ export function Component() {
           ) : null}
         </div>
         {c && wide ? (
-          <aside aria-label="Customer, cart and actions" className="sola-scroll w-[340px] shrink-0 overflow-y-auto border-l border-line bg-surface">
+          <aside aria-label="Customer, cart and actions" className="owletly-scroll w-[340px] shrink-0 overflow-y-auto border-l border-line bg-surface">
             <ContextRail conversation={c} perms={perms} team={team.data ?? []} onInsert={onInsert} />
           </aside>
         ) : null}

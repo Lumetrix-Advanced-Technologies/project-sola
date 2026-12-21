@@ -1,14 +1,14 @@
 import { useMemo } from 'react'
 import { useInfiniteQuery, useQueries, type QueryKey } from '@tanstack/react-query'
-import { identity, type ID, type Page, type ProblemError, type SolaClient } from '@sola/sdk'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
-import { sales, salesKeys, type Order } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys, type SettingsView } from '@sola/sdk/modules/shield'
+import { identity, type ID, type Page, type ProblemError, type OwletlyClient } from '@owletly/sdk'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { sales, salesKeys, type Order } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys, type SettingsView } from '@owletly/sdk/modules/shield'
 import { DEFAULT_THRESHOLDS } from './score'
 
 /** Tenant shield settings (thresholds, couriers). Every role may read them. */
 export function useShieldSettings() {
-  return useSolaQuery(shieldKeys.settings(), (c, { signal }) => shield.getSettings(c, { signal }), { staleTime: 5 * 60_000 })
+  return useOwletlyQuery(shieldKeys.settings(), (c, { signal }) => shield.getSettings(c, { signal }), { staleTime: 5 * 60_000 })
 }
 
 export function useThresholds(settings?: SettingsView): { low: number; high: number } {
@@ -22,10 +22,10 @@ export function useThresholds(settings?: SettingsView): { low: number; high: num
  */
 export function useCursorList<T>(
   queryKey: QueryKey,
-  fetchPage: (c: SolaClient, cursor: string | null, signal: AbortSignal) => Promise<Page<T>>,
+  fetchPage: (c: OwletlyClient, cursor: string | null, signal: AbortSignal) => Promise<Page<T>>,
   options: { enabled?: boolean; refetchInterval?: number | false } = {},
 ) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const q = useInfiniteQuery<Page<T>, ProblemError, { pages: Page<T>[] }, QueryKey, string | null>({
     queryKey,
     initialPageParam: null,
@@ -45,7 +45,7 @@ const ORDER_INDEX_KEY = [...salesKeys.orders({ limit: 200 }), 'shield-index'] as
  * One list call covers a typical shop; ids outside it are fetched one by one (capped).
  */
 export function useOrderLookup(ids: readonly (ID | null | undefined)[]) {
-  const index = useSolaQuery(ORDER_INDEX_KEY, (c, { signal }) => sales.listOrders(c, { limit: 200 }, { signal }), {
+  const index = useOwletlyQuery(ORDER_INDEX_KEY, (c, { signal }) => sales.listOrders(c, { limit: 200 }, { signal }), {
     staleTime: 60_000,
   })
   const known = useMemo(() => {
@@ -59,7 +59,7 @@ export function useOrderLookup(ids: readonly (ID | null | undefined)[]) {
     for (const id of ids) if (id && !known.has(id)) seen.add(id)
     return [...seen].slice(0, 30)
   }, [ids, known, index.data])
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const extra = useQueries({
     queries: missing.map((id) => ({
       queryKey: salesKeys.order(id),
@@ -83,7 +83,7 @@ export function useOrderLookup(ids: readonly (ID | null | undefined)[]) {
 
 /** One order (detail pages). */
 export function useOrder(id: ID | null | undefined) {
-  return useSolaQuery(salesKeys.order(id ?? ''), (c, { signal }) => sales.getOrder(c, id!, { signal }), {
+  return useOwletlyQuery(salesKeys.order(id ?? ''), (c, { signal }) => sales.getOrder(c, id!, { signal }), {
     enabled: Boolean(id),
     retry: false,
   })
@@ -91,7 +91,7 @@ export function useOrder(id: ID | null | undefined) {
 
 /** Workspace users by id (names for audit actors). The API answers `user_id`; accept `id` too. */
 export function useTeamNames() {
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     ['shield', 'team-names'] as const,
     async (c, { signal }) => {
       const page = await identity.listUsers(c, { limit: 200 }, { signal })

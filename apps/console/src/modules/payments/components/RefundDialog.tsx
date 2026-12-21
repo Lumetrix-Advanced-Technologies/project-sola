@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { newIdempotencyKey } from '@sola/sdk'
-import { useSolaMutation } from '@sola/sdk/react'
-import { payments, paymentsKeys, type AttemptDetail, type PaymentRefund } from '@sola/sdk/modules/payments'
-import { Button, Dialog, Field, Input, Money, Textarea, cn, currencySymbol, formatMoney, useToast } from '@sola/ui'
+import { newIdempotencyKey } from '@owletly/sdk'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type AttemptDetail, type PaymentRefund } from '@owletly/sdk/modules/payments'
+import { Button, Dialog, Field, Input, Money, Textarea, cn, currencySymbol, formatMoney, useToast } from '@owletly/ui'
 import { checkRefund, type RefundMode } from '../lib/money'
 import { providerLabel } from '../lib/labels'
 import { ProblemNotice } from '../lib/problem'
@@ -40,7 +40,7 @@ function RefundForm({ attempt, onClose, partialAllowed }: { attempt: AttemptDeta
   const refundable = attempt.amount_refundable
   const check = checkRefund(mode, typed, refundable, partialAllowed)
 
-  const refund = useSolaMutation(
+  const refund = useOwletlyMutation(
     (c, input: { amount?: { minor: number; currency: string }; reason?: string }) => payments.refund(c, attempt.id, input, { idempotencyKey: key }),
     {
       onSuccess: (r: PaymentRefund) => {

@@ -6,7 +6,7 @@ import (
 	"math"
 	"math/big"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Line is one line to tax.

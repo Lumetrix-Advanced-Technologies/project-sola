@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
 // Flow A providers (founders, 2026-12-02): the Bangladesh rail is collected by bKash or Nagad, both settlement
@@ -82,7 +82,7 @@ func TestBuildPayProvidersReadinessAndKillFlags(t *testing.T) {
 	if !ps[0].Usable || ps[1].Enabled || ps[1].Usable || ps[1].Reason != payReasonKilled {
 		t.Fatalf("Nagad killed: %+v", ps)
 	}
-	// the international rail: Stripe only (no Sola-side kill switch), held by Lumetrix
+	// the international rail: Stripe only (no Owletly-side kill switch), held by Lumetrix
 	ps = buildPayProviders(cfg, countrypack.RailStripe, true, payment.ModeSimulator, func(string) bool { return false })
 	if len(ps) != 1 || ps[0].Name != "stripe" || !ps[0].Enabled || ps[0].Holder != contracts.HolderLumetrix || ps[0].HolderEntity != "Lumetrix · Owletly team" {
 		t.Fatalf("INTL providers %+v", ps)

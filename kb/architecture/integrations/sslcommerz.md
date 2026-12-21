@@ -1,6 +1,6 @@
 # SSLCommerz — Bangladesh card gateway on the merchant's own account (integration research)
 
-> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. Provider-facing questions in this document (Q-S1 to Q-S7) should name owletly when they are sent.
+> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
 > Status: **Living** · Owner: `payments` module team · Drafted by engineering (integration research) 2026-12-03 · **Research, not legal advice**
 > Decisions: [D-585, D-586](../../decisions/decision-log.md) (Bangladesh card contingency, built **dormant**), [ADR-0021](../../adr/0021-payment-providers.md) (option T4 "Bangladesh card gateway", now the
@@ -10,7 +10,7 @@
 > Every fact carries a source tag (section 15, each with its access date). **[P]** = SSLCommerz's own documentation, pages, terms or official library; **[S]** = press or other
 > secondary source; **[U]** = unconfirmed or inferred by us — test it in the sandbox or ask SSLCommerz before relying on it. Nothing here has been run against SSLCommerz's sandbox.
 
-Contents: 1 Summary · 2 Sola's role and the money flow · 3 Merchant onboarding · 4 Environments, hosts and network · 5 API reference · 6 Amounts, currency, limits and duplicates ·
+Contents: 1 Summary · 2 Owletly's role and the money flow · 3 Merchant onboarding · 4 Environments, hosts and network · 5 API reference · 6 Amounts, currency, limits and duplicates ·
 7 Payment methods and how a merchant restricts them · 8 Risk, 3-D Secure and fraud flags · 9 Fees, settlement, refunds and chargebacks · 10 Security and PCI posture ·
 11 Licence and regulatory status · 12 Verify before trusting (sequence) · 13 Status mapping and proposed adapter shape · 14 What we could not confirm · 15 Questions · 16 Sources
 
@@ -22,36 +22,36 @@ Contents: 1 Summary · 2 Sola's role and the money flow · 3 Merchant onboarding
    wallets (bKash among the documented gateway keys) on **one hosted page** and settles the net amount in BDT to the **merchant's** bank account [P: SC1, SC5, SC8].
 2. **Who contracts.** Each merchant signs its **own** Merchant Enrollment Form (MEF) with SSLCommerz and gets its own store credentials (`store_id`, `store_passwd`), separately for
    sandbox and live [P: SC1, SC3, SC8]. The merchant "authorizes SSL to receive all the payments and act as the Online Payment Gateway Facilitator on behalf of the merchant"
-   (MEF 1.5) [P: SC8]. Sola is not a party and never holds, pools or forwards the money.
+   (MEF 1.5) [P: SC8]. Owletly is not a party and never holds, pools or forwards the money.
 3. **Integration in three calls** [P: SC1]: create a session (`POST /gwprocess/v4/api.php`) → redirect the shopper to `GatewayPageURL` → receive the **IPN** (server-to-server form
    POST) and **always** call the **Order Validation API** (`GET /validator/api/validationserverAPI.php?val_id=…`) before trusting the payment. SSLCommerz's own documentation says
    "You must validate your transaction and amount by calling our Order Validation API" [P: SC1].
 4. **The IPN signature is weak.** `verify_sign` is an MD5 over the posted fields plus `md5(store_passwd)` (scheme from the official library, not from the API document) and the
-   official library ships with hash verification **off** by default [P: SC9]. Sola treats every IPN and browser return as a **hint** and pulls the validation API (D-057).
+   official library ships with hash verification **off** by default [P: SC9]. Owletly treats every IPN and browser return as a **hint** and pulls the validation API (D-057).
 5. **Hosts:** sandbox `https://sandbox.sslcommerz.com`, live `https://securepay.sslcommerz.com`; TLS 1.2 or higher only [P: SC1].
-6. **Amounts:** `total_amount` is a decimal string with two places, **10.00 to 500,000.00 BDT**; other currencies are converted to BDT by SSLCommerz [P: SC1]. Sola sends **BDT only**.
+6. **Amounts:** `total_amount` is a decimal string with two places, **10.00 to 500,000.00 BDT**; other currencies are converted to BDT by SSLCommerz [P: SC1]. Owletly sends **BDT only**.
 7. **`tran_id` is at most 30 characters** and SSLCommerz does **not** appear to reject a repeated `tran_id`: its own example of a query by `tran_id` returns five transactions
-   under one `tran_id` [P: SC1, inference U]. A Sola attempt UUID (36 characters) does not fit; see section 13.
-8. **Refunds** go through an API (partial allowed), need a unique `refund_trans_id` (mandatory since 24/02/2025) and, in live, **Sola's public IP registered with SSLCommerz** for
+   under one `tran_id` [P: SC1, inference U]. A Owletly attempt UUID (36 characters) does not fit; see section 13.
+8. **Refunds** go through an API (partial allowed), need a unique `refund_trans_id` (mandatory since 24/02/2025) and, in live, **Owletly's public IP registered with SSLCommerz** for
    the merchant's store [P: SC1, SC4]. Customers receive refunds in 5 to 7 working days [P: SC4].
 9. **No dispute, settlement or void API** is documented. Chargebacks are handled with SSLCommerz in the merchant panel, the merchant bears them without delivery proof, and
    SSLCommerz may charge back within **180 days** (MEF 3.2, 3.4) [P: SC4, SC8]. Settlement is "released on proof of delivery" (MEF 2.5) [P: SC8].
 10. **Price (published):** 2.5 % per successful transaction (3.5 % Amex) across "Visa, Mastercard, bKash, Nagad, Rocket, and more", plus a one-time setup fee of ৳ 25,500
     (non-refundable) on the Basic plan [P: SC5].
-11. **PCI:** a full redirect to SSLCommerz's hosted page keeps Sola at **SAQ A** without the script-protection criterion that applies to embedded pages; Sola must **not** use the
+11. **PCI:** a full redirect to SSLCommerz's hosted page keeps Owletly at **SAQ A** without the script-protection criterion that applies to embedded pages; Owletly must **not** use the
     "Easy Checkout" pop-up embed [P: SC1; PCI1].
 12. **Licence:** SSLCommerz states it holds a Bangladesh Bank **Payment System Operator (PSO)** licence [P: SC6]; the press reported the PSO licence to SSLCOMMERZ Limited in
     December 2022 [S: N1, N2]. We could **not** read Bangladesh Bank's own list (bot challenge) [U: N3].
 
-## 2. Sola's role and the money flow
+## 2. Owletly's role and the money flow
 
-Founders, 2026-12-03 (binding): Sola is a dashboard / management layer for **business owners**. It never takes, holds, pools, routes or forwards a buyer's payment, takes no
+Founders, 2026-12-03 (binding): Owletly is a dashboard / management layer for **business owners**. It never takes, holds, pools, routes or forwards a buyer's payment, takes no
 cut of it and is never the buyer's merchant of record. For SSLCommerz that means:
 
 * the shopper pays on **SSLCommerz's** hosted page, under the **merchant's** store (the merchant supplies its logo to SSLCommerz for the payment page, MEF 1.2 [P: SC8]; the
   session response returns the store's `storeLogo` and `storeBanner` [P: SC1]);
 * SSLCommerz settles the net amount to the **merchant's** bank account under the **merchant's** MEF [P: SC8];
-* Sola only creates the session with the merchant's own credentials, verifies the result, records it in the merchant's books and, on the merchant's instruction, asks
+* Owletly only creates the session with the merchant's own credentials, verifies the result, records it in the merchant's books and, on the merchant's instruction, asks
   SSLCommerz to refund. **No application fee, no split, no payout** — none exists in the SSLCommerz API anyway [P: SC1].
 * Shopper-facing pages present **the merchant as the seller** (name, trade licence or TIN number, address, refund policy: section 3.3).
 
@@ -59,13 +59,13 @@ cut of it and is never the buyer's merchant of record. For SSLCommerz that means
 flowchart LR
     shopper["Shopper - the merchant's buyer"] -->|"card or wallet on the hosted page"| gw["SSLCommerz hosted page under the merchant's store_id"]
     gw -->|"net amount after fees, released on proof of delivery"| bank["Merchant's own bank account"]
-    sola["Sola - software only, never in the money path"] -.->|"create session with the merchant's credentials"| gw
-    gw -.->|"IPN and browser return, hints only"| sola
-    sola -.->|"validate by val_id, query, refund on the merchant's instruction"| gw
+    owletly["Owletly - software only, never in the money path"] -.->|"create session with the merchant's credentials"| gw
+    gw -.->|"IPN and browser return, hints only"| owletly
+    owletly -.->|"validate by val_id, query, refund on the merchant's instruction"| gw
 ```
 
 Contract notes that bear on this role (for counsel, no conclusion drawn): MEF 1.4 says the merchant "is not authorized to resell or sub-contract this service to any third
-parties" [P: SC8]. Sola must therefore never let one merchant's store serve another merchant's orders (already a Sola rule for bKash, legal §3.8), and whether a merchant
+parties" [P: SC8]. Owletly must therefore never let one merchant's store serve another merchant's orders (already a Owletly rule for bKash, legal §3.8), and whether a merchant
 letting a software provider operate its integration with its credentials is acceptable to SSLCommerz is an open question (section 15, Q-S1).
 
 ## 3. Merchant onboarding
@@ -85,7 +85,7 @@ letting a software provider operate its integration with its credentials is acce
 
 ### 3.2 Documents (as published on the onboarding page)
 
-[P: SC3] lists per business type. The rows most relevant to Sola's merchants:
+[P: SC3] lists per business type. The rows most relevant to Owletly's merchants:
 
 | Business type | Documents listed |
 |---|---|
@@ -94,15 +94,15 @@ letting a software provider operate its integration with its credentials is acce
 | Partnership | partnership deed, trade licence, company BIN, TIN certificate, signatory NID and photo, authorisation letter for the signatory, cheque leaf, DBID, MEF |
 | Private limited | updated trade licence, owner / signatory NID and photo, incorporation certificate, MOA / AOA, Form XII, cheque leaf, BIN / VAT certificate, NIDs of shareholders named in Form XII, TIN, MEF, RCBFI (foreign investment), DBID |
 
-The **DBID** (Digital Business Identification Number, `dbid.gov.bd`) is listed for every commercial type [P: SC3]. Sola collects none of these documents: the merchant
+The **DBID** (Digital Business Identification Number, `dbid.gov.bd`) is listed for every commercial type [P: SC3]. Owletly collects none of these documents: the merchant
 deals with SSLCommerz directly.
 
-### 3.3 Website requirements a merchant must meet (they bind Sola-hosted shopper pages)
+### 3.3 Website requirements a merchant must meet (they bind Owletly-hosted shopper pages)
 
 SSLCommerz's published terms require, on the merchant's website [P: SC7]: Terms and Conditions, Return and Refund Policy and Privacy Policy in the footer; a refund timeline
 ("7 to 10 working days"); About Us with company and management details; the registered address from the trade licence; delivery times ("Inside Dhaka – 5 days & Outside
 Dhaka – 10 days"); the trade licence or TIN number; SSLCommerz's payment banner; stock quantity on product pages; **an unchecked checkbox before placing the order** linking to
-the T&C, privacy and refund policies; and "No demo version or maintenance site will be acceptable". Whether a **Sola-hosted** checkout or storefront page counts as the
+the T&C, privacy and refund policies; and "No demo version or maintenance site will be acceptable". Whether a **Owletly-hosted** checkout or storefront page counts as the
 merchant's website for SSLCommerz's review is not stated [U] (Q-S2). Design consequence for checkout when the contingency is on: the shopper page names the merchant as the
 seller and shows the items above from the merchant's settings, with the consent checkbox.
 
@@ -114,18 +114,18 @@ seller and shows the items above from the merchant's settings, with the consent 
 | Hosted page (returned) | `https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=…` | `https://securepay.sslcommerz.com/gwprocess/v4/gw.php?…` (host as returned) | browser |
 | Order validation | `https://sandbox.sslcommerz.com/validator/api/validationserverAPI.php` | `https://securepay.sslcommerz.com/validator/api/validationserverAPI.php` | GET |
 | Query by `sessionkey` / `tran_id`, refund, refund status | `https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php` | `https://securepay.sslcommerz.com/validator/api/merchantTransIDvalidationAPI.php` | GET |
-| Easy Checkout embed script (**not used by Sola**) | `https://sandbox.sslcommerz.com/embed.min.js` | `https://seamless-epay.sslcommerz.com/embed.min.js` | script |
+| Easy Checkout embed script (**not used by Owletly**) | `https://sandbox.sslcommerz.com/embed.min.js` | `https://seamless-epay.sslcommerz.com/embed.min.js` | script |
 | TLS check | `curl "https://sandbox.sslcommerz.com/public/tls/" -v` prints "TLS is okay" | — | GET |
 
 All from [P: SC1, SC2]. One endpoint (`merchantTransIDvalidationAPI.php`) serves four operations; the **parameters** select the operation (section 5.6, 5.7).
 
 **Network** [P: SC1, SC2, "Common Issues"]: the IPN listener must be on port 80 or 443 and reachable from the internet. Live IPNs come **from** `103.26.139.81` and
-`103.132.153.81` (sandbox `103.26.139.87`); Sola must reach TCP 443 of `103.26.139.148` and `103.132.153.148` (sandbox `103.26.139.87`). Use these for firewall rules and
+`103.132.153.81` (sandbox `103.26.139.87`); Owletly must reach TCP 443 of `103.26.139.148` and `103.132.153.148` (sandbox `103.26.139.87`). Use these for firewall rules and
 alerting only, **never as authentication** (validation is the authentication).
 
 ## 5. API reference
 
-Conventions for this section: all names are exactly as SSLCommerz documents them; lengths are SSLCommerz's; "Sola" says what Sola sends or checks. Credentials in examples
+Conventions for this section: all names are exactly as SSLCommerz documents them; lengths are SSLCommerz's; "Owletly" says what Owletly sends or checks. Credentials in examples
 are placeholders.
 
 ### 5.1 Create a session — `POST /gwprocess/v4/api.php`
@@ -133,32 +133,32 @@ are placeholders.
 Form-encoded POST (`application/x-www-form-urlencoded`, as in SSLCommerz's curl example; the PHP library's array body is sent as multipart, so both appear to be
 accepted [U]). Fields [P: SC1]:
 
-| Field | Type | Required | Notes, and what Sola sends |
+| Field | Type | Required | Notes, and what Owletly sends |
 |---|---|---|---|
 | `store_id` | string (30) | yes | the merchant's store id |
-| `store_passwd` | string (30) | yes | the merchant's store password (masked secret in Sola) |
-| `total_amount` | decimal (10,2) | yes | "from 10.00 BDT to 500000.00 BDT"; Sola formats minor units as `"1250.00"` |
-| `currency` | string (3) | yes | `BDT`, `USD`, `EUR`, … — non-BDT is converted to BDT at SSLCommerz's rate. Sola: **`BDT` only** |
+| `store_passwd` | string (30) | yes | the merchant's store password (masked secret in Owletly) |
+| `total_amount` | decimal (10,2) | yes | "from 10.00 BDT to 500000.00 BDT"; Owletly formats minor units as `"1250.00"` |
+| `currency` | string (3) | yes | `BDT`, `USD`, `EUR`, … — non-BDT is converted to BDT at SSLCommerz's rate. Owletly: **`BDT` only** |
 | `tran_id` | string (30) | yes | "Unique transaction ID to identify your order"; see section 6.3 |
 | `product_category` | string (50 / 100) | yes | open text (`clothing`, `electronic`, …) |
-| `success_url`, `fail_url`, `cancel_url` | string (255) | yes | browser return targets; Sola: its public return link (must accept **POST**, section 5.3) |
-| `ipn_url` | string (255) | "Important! Not mandatory" | server-to-server notification target; Sola: its hook with a signed routing token (section 13) |
+| `success_url`, `fail_url`, `cancel_url` | string (255) | yes | browser return targets; Owletly: its public return link (must accept **POST**, section 5.3) |
+| `ipn_url` | string (255) | "Important! Not mandatory" | server-to-server notification target; Owletly: its hook with a signed routing token (section 13) |
 | `multi_card_name` | string (30) | no ("Do not Use! If you do not customize the gateway list") | restricts the channels shown (section 7) |
-| `allowed_bin` | string (255) | no ("Do not Use! If you do not control on transaction") | comma-separated card BINs; Sola: not sent |
-| `emi_option` | integer (1) | yes if EMI enabled | `1` offers EMI; Sola: `0` |
-| `emi_max_inst_option`, `emi_selected_inst`, `emi_allow_only` | integer | no | EMI tenor controls; Sola: not sent |
-| `cus_name`, `cus_email`, `cus_add1`, `cus_city`, `cus_postcode`, `cus_country`, `cus_phone` | string (50; phone 20; postcode 30) | marked "Mandatory" (several also "Not mandatory but useful") | the shopper; `cus_email` receives SSLCommerz's receipt. Sola sends what the order holds (data minimisation; see Q-S4 for shoppers without email) |
+| `allowed_bin` | string (255) | no ("Do not Use! If you do not control on transaction") | comma-separated card BINs; Owletly: not sent |
+| `emi_option` | integer (1) | yes if EMI enabled | `1` offers EMI; Owletly: `0` |
+| `emi_max_inst_option`, `emi_selected_inst`, `emi_allow_only` | integer | no | EMI tenor controls; Owletly: not sent |
+| `cus_name`, `cus_email`, `cus_add1`, `cus_city`, `cus_postcode`, `cus_country`, `cus_phone` | string (50; phone 20; postcode 30) | marked "Mandatory" (several also "Not mandatory but useful") | the shopper; `cus_email` receives SSLCommerz's receipt. Owletly sends what the order holds (data minimisation; see Q-S4 for shoppers without email) |
 | `cus_add2`, `cus_state`, `cus_fax` | string | no | — |
 | `shipping_method` | string (50) | yes | `YES`, `NO`, `Courier` or `SSLCOMMERZ_LOGISTIC` |
 | `num_of_item` | integer (1) | yes | item count |
-| `weight_of_items`, `logistic_pickup_id`, `logistic_delivery_type` | | only for `SSLCOMMERZ_LOGISTIC` | Sola: not used |
+| `weight_of_items`, `logistic_pickup_id`, `logistic_delivery_type` | | only for `SSLCOMMERZ_LOGISTIC` | Owletly: not used |
 | `ship_name`, `ship_add1`, `ship_area`, `ship_city`, `ship_sub_city`, `ship_postcode`, `ship_country` | string (50) | yes if `shipping_method=YES` | delivery address (also the chargeback evidence, MEF 3.3–3.4) |
 | `product_name` | string (255) | yes | comma-separated names |
-| `product_profile` | string (100) | yes | `general`, `physical-goods`, `non-physical-goods`, `airline-tickets`, `travel-vertical`, `telecom-vertical` ("necessary … to avoid chargeback"); Sola: `physical-goods` for orders |
+| `product_profile` | string (100) | yes | `general`, `physical-goods`, `non-physical-goods`, `airline-tickets`, `travel-vertical`, `telecom-vertical` ("necessary … to avoid chargeback"); Owletly: `physical-goods` for orders |
 | vertical fields (`hours_till_departure`, `pnr`, `hotel_name`, `topup_number`, …) | | only for those profiles | not used |
 | `cart` | JSON | no (required for logistics) | `[{"sku","product","quantity","amount","unit_price"}]` |
 | `product_amount`, `vat`, `discount_amount`, `convenience_fee` | decimal (10,2) | no | shown in the merchant panel for reconciliation |
-| `value_a` … `value_d` | string (255) | no | echoed back in IPN, validation and query responses; Sola: `value_a` = attempt id (informational only) |
+| `value_a` … `value_d` | string (255) | no | echoed back in IPN, validation and query responses; Owletly: `value_a` = attempt id (informational only) |
 
 Request (sandbox, placeholders):
 
@@ -203,22 +203,22 @@ Abridged example (SSLCommerz's sample values):
 }
 ```
 
-Sola rules: HTTP status other than 200, `status` ≠ `SUCCESS` or an empty `GatewayPageURL` → the attempt fails with the provider's `failedreason` (never shown verbatim to
+Owletly rules: HTTP status other than 200, `status` ≠ `SUCCESS` or an empty `GatewayPageURL` → the attempt fails with the provider's `failedreason` (never shown verbatim to
 shoppers); **check that `GatewayPageURL`'s scheme is `https` and its host is the configured SSLCommerz host** before redirecting (no open redirect); store `sessionkey`.
 No numeric error codes are documented for this call [P: SC1]. No idempotency header exists (section 6.3).
 
 ### 5.2 Hosted page
 
 The shopper chooses a channel on SSLCommerz's page; card entry and 3-D Secure happen there [P: SC1, SC4]. `redirectGatewayURL` / per-gateway `desc[].redirectGatewayURL`
-deep-link to one channel ("If you add this key with the parameter of redirectGatewayURL, then it will be redirected to that gateway directly") [P: SC1]. Sola uses
+deep-link to one channel ("If you add this key with the parameter of redirectGatewayURL, then it will be redirected to that gateway directly") [P: SC1]. Owletly uses
 `GatewayPageURL` (all channels the store and `multi_card_name` allow) and does not deep-link.
 
 ### 5.3 Browser return (`success_url`, `fail_url`, `cancel_url`)
 
 After payment SSLCommerz sends the shopper back to the merchant side [P: SC1]. The official library's `success.php` reads `tran_id`, `amount`, `currency` and the rest from
-**`$_POST`**, i.e. the return is a **browser form POST** carrying the IPN-style fields [P: SC9]. Sola's return endpoint must accept POST, treat the body as a hint and verify by
+**`$_POST`**, i.e. the return is a **browser form POST** carrying the IPN-style fields [P: SC9]. Owletly's return endpoint must accept POST, treat the body as a hint and verify by
 `val_id` or by `sessionkey` query (section 12). **Pitfall in the official sample:** it passes the **posted** `amount` as the expected amount into the validation check, so a
-tampered post would be compared with itself; Sola compares with **its own stored** attempt amount [P: SC9].
+tampered post would be compared with itself; Owletly compares with **its own stored** attempt amount [P: SC9].
 
 ### 5.4 IPN — what SSLCommerz posts
 
@@ -265,7 +265,7 @@ The API document only names them "Data Validation Key" [P: SC1]. The official PH
 4. `MD5(joined string)` must equal `verify_sign`.
 
 Assessment: an MD5 keyed only by the store password, over a field list chosen by the sender, with no timestamp or nonce — it does not stop replay and is weak by modern
-standards, and the library's default config has `'verify_hash' => false` [P: SC9]. **Sola may compute it as a cheap filter (log and count mismatches) but never as proof**:
+standards, and the library's default config has `'verify_hash' => false` [P: SC9]. **Owletly may compute it as a cheap filter (log and count mismatches) but never as proof**:
 the validation API is the proof (D-057; ADR-0021 §2 "unsigned providers return a hint to pull").
 
 ### 5.5 Order Validation API — `GET /validator/api/validationserverAPI.php`
@@ -318,11 +318,11 @@ idempotent), **`INVALID_TRANSACTION`** (invalid `val_id`). Also returned: `disco
 `account_details`. SSLCommerz's own "Security Check Points": track the order by transaction id, "Must validate amount and incoming amount from your Database", "check the
 currency type", check the status [P: SC1].
 
-**Sola's acceptance rule** (all must hold, else the attempt is not paid and `payments_amount_mismatch_total` increments where amounts differ):
+**Owletly's acceptance rule** (all must hold, else the attempt is not paid and `payments_amount_mismatch_total` increments where amounts differ):
 `APIConnect = DONE` (when present) · `status ∈ {VALID, VALIDATED}` · `tran_id` = the attempt's `tran_id` · `currency_type = BDT` and `currency_amount` = the attempt amount
 **exactly** · `currency = BDT` and `amount` = the attempt amount exactly · `val_id` not already applied to another attempt (unique) · the call was made with **this tenant's**
 credentials. Record `bank_tran_id`, `store_amount` (fee), `card_brand`, masked `card_no` → brand and last four only, `card_issuer_country_code`, `risk_level`. The official
-library accepts an amount difference under 1.00 (`abs(…) < 1`) — **Sola does not** [P: SC9].
+library accepts an amount difference under 1.00 (`abs(…) < 1`) — **Owletly does not** [P: SC9].
 
 ### 5.6 Transaction query — `GET /validator/api/merchantTransIDvalidationAPI.php`
 
@@ -334,7 +334,7 @@ library accepts an amount difference under 1.00 (`abs(…) < 1`) — **Sola does
 `tran_id`** (each with its own `val_id`, `status`, `bank_tran_id`, `amount`, `store_amount`, `card_*`, `risk_*`, `bank_gw`, `error` "Transaction failed reason (if any)!"). SSLCommerz's
 own example returns `"no_of_trans_found": 5` for one `tran_id`, mixing `VALIDATED` and `FAILED` entries.
 
-Sola uses **by session** in the reconcile job and on the browser return (one attempt = one session), and **by `tran_id`** in the "provider says paid twice" investigation and
+Owletly uses **by session** in the reconcile job and on the browser return (one attempt = one session), and **by `tran_id`** in the "provider says paid twice" investigation and
 after a session-creation timeout (section 6.3).
 
 `APIConnect` values for this endpoint [P: SC1]: `INVALID_REQUEST` (invalid data), `FAILED` (authentication failed), `INACTIVE` (API user / store inactive), `DONE`.
@@ -348,7 +348,7 @@ after a session-creation timeout (section 6.3).
 | `bank_tran_id` | string (80) | yes | from validation |
 | `refund_trans_id` | string (30) | yes | "Generate a unique transaction ID for the refund … Note: this is a new parameter introduced on 24/02/2025" |
 | `refund_amount` | decimal (10,2) | yes | partial allowed [P: SC4] |
-| `refund_remarks` | string (255) | yes | reason (Sola redacts card-like text, as for other providers) |
+| `refund_remarks` | string (255) | yes | reason (Owletly redacts card-like text, as for other providers) |
 | `refe_id` | string (50) | no | your reconciliation reference |
 | `store_id`, `store_passwd` | string (30) | yes | |
 | `format` | string | no | `json` / `xml` |
@@ -377,7 +377,7 @@ curl -G https://sandbox.sslcommerz.com/validator/api/merchantTransIDvalidationAP
 ```
 
 `status`: `refunded` (done), `processing`, `cancelled`. The document describes `cancelled` as "Refund request has been proceeded successfully" — an evident copy error;
-Sola treats `cancelled` as **not refunded** (refund `failed`, money still with the merchant) until SSLCommerz confirms otherwise [P: SC1; U].
+Owletly treats `cancelled` as **not refunded** (refund `failed`, money still with the merchant) until SSLCommerz confirms otherwise [P: SC1; U].
 
 Both refund calls: "Your Public IP must be registered at SSLCOMMERZ Live System" [P: SC1]. Refunds reach the customer in "5 to 7 working days" [P: SC4]; no refund **window**
 (maximum age of a refundable payment) is published [U]. Refunds are funded from the merchant's settlement: SSLCommerz debits the merchant's account and, if insufficient,
@@ -402,26 +402,26 @@ No HTTP status codes or numeric error codes are documented; the library treats a
 
 ### 6.1 Amount format and limits
 
-* `total_amount`, `refund_amount`: decimal (10,2), e.g. `55.40` [P: SC1]. Sola converts `money.Amount{Minor, "BDT"}` (paisa) to `fmt.Sprintf("%d.%02d", minor/100, minor%100)`
+* `total_amount`, `refund_amount`: decimal (10,2), e.g. `55.40` [P: SC1]. Owletly converts `money.Amount{Minor, "BDT"}` (paisa) to `fmt.Sprintf("%d.%02d", minor/100, minor%100)`
   and parses responses back to minor units with exact decimal parsing (never floats).
 * Per transaction **10.00 to 500,000.00 BDT** [P: SC1]; "Transaction limit depends on the acquiring bank. The standard limit for a single transaction through our gateway is
-  5 Lac BDT" [P: SC4]. Sola refuses below 10.00 BDT before calling (422, the shopper keeps the other methods) and lets SSLCommerz refuse above the store's own limit.
+  5 Lac BDT" [P: SC4]. Owletly refuses below 10.00 BDT before calling (422, the shopper keeps the other methods) and lets SSLCommerz refuse above the store's own limit.
 
 ### 6.2 Currency
 
 * BDT is the settlement currency; a non-BDT `currency` is converted "based on the current convert rate" and `amount` / `currency` then carry BDT while `currency_type` /
   `currency_amount` carry the original [P: SC1]. SSLCommerz also markets "Accept international payments" from customers outside Bangladesh [P: SC10].
-* **Sola sends BDT only**: the provider is offered only to Bangladeshi workspaces (country lock, ADR-0022) whose orders are in BDT; a non-BDT attempt is refused before the call.
+* **Owletly sends BDT only**: the provider is offered only to Bangladeshi workspaces (country lock, ADR-0022) whose orders are in BDT; a non-BDT attempt is refused before the call.
 
 ### 6.3 `tran_id`, duplicates and idempotency
 
 * `tran_id` is the merchant's key, **≤ 30 characters** [P: SC1]. SSLCommerz offers **no idempotency header**. Its query-by-`tran_id` example returns several transactions for
   one `tran_id` [P: SC1], so **a repeated `tran_id` is evidently not rejected** [U: confirm in the sandbox].
-* Sola rules: one **fresh `tran_id` per attempt**, generated and persisted **before** the session call (section 13); after a timeout of the session call, query by `tran_id`
+* Owletly rules: one **fresh `tran_id` per attempt**, generated and persisted **before** the session call (section 13); after a timeout of the session call, query by `tran_id`
   and reuse an existing session only if one exists and is unpaid, otherwise start a **new attempt** (new `tran_id`); never reuse a `tran_id` for a different amount.
 * Because several payments can complete under one `tran_id` or one shopper can pay two sessions, the second **validated** payment is recorded (never dropped) and flagged like
   `late_capture` / unapplied for a refund decision; the unique index is on `val_id` (and `bank_tran_id`).
-* Refunds: a unique `refund_trans_id` per Sola refund; a retry with the same values returns `processing` "initiated already" [P: SC1]; whether SSLCommerz keys that duplicate
+* Refunds: a unique `refund_trans_id` per Owletly refund; a retry with the same values returns `processing` "initiated already" [P: SC1]; whether SSLCommerz keys that duplicate
   check on `refund_trans_id` or on `bank_tran_id` + amount is not documented [U].
 
 ## 7. Payment methods and how a merchant restricts them
@@ -434,19 +434,19 @@ No HTTP status codes or numeric error codes are documented; the library treats a
   group keys `internetbank` (all internet banking), `mobilebank` (all mobile banking), `othercard` (all cards except Visa, Master and Amex), `visacard`, `mastercard`, `amexcard`.
   **No `nagad` key is documented** [U] — Nagad's presence on a store can only be read from the session's `gw` / `desc` lists (Q-S5).
 * **How a merchant restricts methods:** per session with `multi_card_name` (comma-separated, e.g. `visacard,mastercard,amexcard` for cards only), or per card range with
-  `allowed_bin`; both are flagged "Do not Use!" unless you customise [P: SC1]. Proposed Sola behaviour: a merchant setting chooses **cards only** (`visacard,mastercard,amexcard`)
-  while Sola's direct bKash / Nagad are working, or **cards and wallets** (omit `multi_card_name`) when operators have switched the direct wallets off (D-585). This is how the
+  `allowed_bin`; both are flagged "Do not Use!" unless you customise [P: SC1]. Proposed Owletly behaviour: a merchant setting chooses **cards only** (`visacard,mastercard,amexcard`)
+  while Owletly's direct bKash / Nagad are working, or **cards and wallets** (omit `multi_card_name`) when operators have switched the direct wallets off (D-585). This is how the
   contingency keeps wallets reachable through SSLCommerz's own wallet relationships — **provided the merchant's store has those channels enabled** [U].
-* **EMI** (`emi_option`): Sola sends `0`; EMI needs the merchant's EMI arrangement with SSLCommerz and converts after payment in 5–7 working days [P: SC4].
+* **EMI** (`emi_option`): Owletly sends `0`; EMI needs the merchant's EMI arrangement with SSLCommerz and converts after payment in 5–7 working days [P: SC4].
 
 ## 8. Risk, 3-D Secure and fraud flags
 
 * `risk_level` `1` = "most risky"; SSLCommerz advises to "hold the service and proceed to collect customer verification documents" [P: SC1]. "When a card does not comply
   with 3D security, it is considered a risky transaction"; most flagged transactions "are made by foreign cards" [P: SC4].
 * SSLCommerz "shall have the full authority to reject any transaction request if it seems suspicious or fraudulent" (MEF 2.2) [P: SC8].
-* 3-D Secure (OTP) happens on the hosted page; the sandbox uses a mobile OTP of `111111` or `123456` [P: SC1]. Sola never implements the challenge (ADR-0021 §2).
-* Proposed Sola behaviour: a validated payment with `risk_level = 1` is **captured** (the money did move to the merchant's store) but the order is held for the merchant's review
-  (shield / manual review), with the risk title shown; the merchant may refund. Sola does not decide fraud on the merchant's behalf.
+* 3-D Secure (OTP) happens on the hosted page; the sandbox uses a mobile OTP of `111111` or `123456` [P: SC1]. Owletly never implements the challenge (ADR-0021 §2).
+* Proposed Owletly behaviour: a validated payment with `risk_level = 1` is **captured** (the money did move to the merchant's store) but the order is held for the merchant's review
+  (shield / manual review), with the risk title shown; the merchant may refund. Owletly does not decide fraud on the merchant's behalf.
 
 ## 9. Fees, settlement, refunds and chargebacks
 
@@ -464,23 +464,23 @@ No HTTP status codes or numeric error codes are documented; the library treats a
 | Dispute handling | SSLCommerz asks the merchant for proof of delivery and forwards it to the acquirer; "Chargeback executed as per agreement" | [P: SC4] |
 | Customer data | the merchant provides customers' information for successful transactions to SSL when asked (MEF 1.3) | [P: SC8] |
 
-Consequences for Sola: **no settlement API** → like bKash and Nagad, the payout and its fees reach books through bank reconciliation (books → bank statement import); the
+Consequences for Owletly: **no settlement API** → like bKash and Nagad, the payout and its fees reach books through bank reconciliation (books → bank statement import); the
 per-transaction fee is known from `store_amount` and can be recorded on the attempt. Books already has **1155 "Card & gateway clearing (SSLCommerz)"** and **6310 "Payment
-gateway fees (bKash/Nagad/SSLCommerz)"** in the chart of accounts. **No dispute API or event** → Sola cannot open a `disputed` state automatically; chargebacks surface in
+gateway fees (bKash/Nagad/SSLCommerz)"** in the chart of accounts. **No dispute API or event** → Owletly cannot open a `disputed` state automatically; chargebacks surface in
 the merchant panel and the bank statement (gap, section 14). Payments must not be treated as settled at capture while escrow / proof-of-delivery rules apply.
 
 ## 10. Security and PCI posture
 
-* **SAQ A.** Sola redirects the shopper to `GatewayPageURL`; no card field exists on any Sola page (ADR-0021 C1, the `nocarddata` test). Since PCI DSS v4.0.1 SAQ A (effective
+* **SAQ A.** Owletly redirects the shopper to `GatewayPageURL`; no card field exists on any Owletly page (ADR-0021 C1, the `nocarddata` test). Since PCI DSS v4.0.1 SAQ A (effective
   1 April 2025) the new criterion "not susceptible to attacks from scripts" applies to merchants that **embed** a provider's form (iframe); per the PCI SSC's FAQ summary,
-  pure redirect models are outside that criterion [PCI1]. Therefore **do not use SSLCommerz's "Easy Checkout" pop-up** (`embed.min.js` on Sola's page). The merchant, not
-  Sola, is the PCI "merchant"; Sola's own SAQ A position stays the ADR-0021 counsel item 5 (QSA confirmation).
+  pure redirect models are outside that criterion [PCI1]. Therefore **do not use SSLCommerz's "Easy Checkout" pop-up** (`embed.min.js` on Owletly's page). The merchant, not
+  Owletly, is the PCI "merchant"; Owletly's own SAQ A position stays the ADR-0021 counsel item 5 (QSA confirmation).
 * SSLCommerz's certifications page cites **PCI DSS v3.2.1**, ISO/IEC 27001:2013 and CMMI-DEV level 3 [P: SC6]; v3.2.1 has been superseded by v4.x, so ask for a current
   Attestation of Compliance (Q-S6) [U].
-* **Card data from SSLCommerz is masked** (`card_no` like `425272XXXXXX3456`) [P: SC1]; Sola keeps only brand and last four (ADR-0021 §8) and still runs its Luhn redaction.
-* **Credentials travel in query strings** on every GET (validation, query, refund) [P: SC1]. Sola must: never log outbound URLs for this adapter; strip the query from any
+* **Card data from SSLCommerz is masked** (`card_no` like `425272XXXXXX3456`) [P: SC1]; Owletly keeps only brand and last four (ADR-0021 §8) and still runs its Luhn redaction.
+* **Credentials travel in query strings** on every GET (validation, query, refund) [P: SC1]. Owletly must: never log outbound URLs for this adapter; strip the query from any
   wrapped transport error (Go's `*url.Error` prints the full URL, including `store_passwd`); keep `store_passwd` a masked, write-only tenant secret; keep `base_url` operator-only.
-* **Never disable TLS verification.** SSLCommerz's samples set `CURLOPT_SSL_VERIFYPEER` to false "IF YOU RUN FROM LOCAL PC" [P: SC1, SC9]; Sola's client verifies certificates
+* **Never disable TLS verification.** SSLCommerz's samples set `CURLOPT_SSL_VERIFYPEER` to false "IF YOU RUN FROM LOCAL PC" [P: SC1, SC9]; Owletly's client verifies certificates
   always; TLS 1.2+ is required by SSLCommerz anyway.
 * The IPN source IPs (section 4) are an allow-list hint for the edge, never authentication.
 
@@ -574,25 +574,25 @@ stateDiagram-v2
 | Dormancy | the provider is offered **only** to `BD` workspaces and **only** while its operator switch is on; the per-provider kill flag `payments.provider.sslcommerz.enabled` defaults **off**, unlike the existing providers' flags; both visible and audited in ops |
 | Books | clearing **1155**, fees **6310** (both already in the chart of accounts); fees via `store_amount` and bank reconciliation |
 | Refunds | API refunds with `refund_trans_id`; status polled with `refund_ref_id`; `cancelled` → refund failed |
-| Flow A | **not used** — Sola's own subscription never runs through a merchant's store (and the contingency's Flow A rail is Stripe, see the companion document) |
+| Flow A | **not used** — Owletly's own subscription never runs through a merchant's store (and the contingency's Flow A rail is Stripe, see the companion document) |
 
 **As built (2026-12-03, added by the KB editor from the decision log and the code; the adapter and module were built after this section was written).** The shape above held, with four deliberate differences:
 (1) the per-provider kill flag `payments.provider.sslcommerz.enabled` defaults **on**, like every provider's; dormancy is the separate operator flag `payments.bd_card_contingency` (default off), and the merchant must still enable `sslcommerz` itself ([D-599](../../decisions/decision-log.md));
-(2) the IPN is routed by its `tran_id` (the provider reference), not by a signed token in the `ipn_url`; Sola sends `ipn_url = <return_base_url>/hooks/payments/sslcommerz` per session, and the retrieve looks a transaction up by `tran_id`, not by session key (D-600);
+(2) the IPN is routed by its `tran_id` (the provider reference), not by a signed token in the `ipn_url`; Owletly sends `ipn_url = <return_base_url>/hooks/payments/sslcommerz` per session, and the retrieve looks a transaction up by `tran_id`, not by session key (D-600);
 (3) `refund_trans_id` is derived from the refund's idempotency key rather than `R` plus base32 of the refund id, refunds stay pending until the status query says `refunded` (the optional `RefundQuerier`), and a refund accepted without a reference becomes a manual refund (D-602, review 2026-12-03);
 (4) SSLCommerz's own fee (amount minus `store_amount`) is posted by books **at capture**, not left to bank reconciliation (D-603). Everything else (capabilities, credentials, hosted redirect only, `S` plus base32 `tran_id`, clearing 1155, fees 6310) is as proposed. Behaviour and tests: [`modules/payments.md`](../modules/payments.md) §14.
 
 ## 14. What we could not confirm
 
 * Bangladesh Bank's own register of SSLCommerz's PSO licence, and any re-licensing under the PSS Act 2024 (bot challenge on bb.org.bd; legal research §4.1).
-* Settlement timing (T+n) and how "released on proof of delivery" works operationally for a Sola merchant (what proof, submitted where, by whom).
+* Settlement timing (T+n) and how "released on proof of delivery" works operationally for a Owletly merchant (what proof, submitted where, by whom).
 * Whether a repeated `tran_id` is accepted or rejected at session creation (inferred accepted).
 * IPN retry schedule, expected acknowledgement, and whether a per-session `ipn_url` overrides the store's panel IPN URL.
 * Session lifetime before `EXPIRED`.
 * The gateway key for **Nagad** and whether a given store has bKash / Nagad enabled (only the session's `gw` list tells).
 * Refund window (maximum age of a refundable transaction), the duplicate-refund key, and the true meaning of refund status `cancelled`.
 * Any dispute / chargeback API or notification; any settlement report API.
-* Whether SSLCommerz accepts a software platform operating merchant-owned credentials (MEF 1.4 "not … sub-contract"), and whether Sola-hosted pages satisfy its website review.
+* Whether SSLCommerz accepts a software platform operating merchant-owned credentials (MEF 1.4 "not … sub-contract"), and whether Owletly-hosted pages satisfy its website review.
 * Which legal entity currently signs the MEF (Software Shop Limited, SSL Wireless or SSLCOMMERZ Ltd.).
 * The "1–2 business days" verification time (seen only in a search summary).
 * Current PCI DSS attestation version.
@@ -601,25 +601,25 @@ stateDiagram-v2
 
 For **SSLCommerz** (through the founders):
 
-* **Q-S1.** May a merchant authorise a software provider (Sola) to create sessions, validate, query and refund on the merchant's own store with the merchant's credentials,
-  without Sola ever receiving funds? Is a written consent or a partner / technology-provider agreement required, and does MEF 1.4 apply?
-* **Q-S2.** Does a Sola-hosted checkout and storefront page satisfy the website requirements for a merchant with no website of its own (Facebook merchants), and does a
-  merchant already using SSLCommerz on its own website need a second store (MID) for Sola (FAQ "another website")?
+* **Q-S1.** May a merchant authorise a software provider (Owletly) to create sessions, validate, query and refund on the merchant's own store with the merchant's credentials,
+  without Owletly ever receiving funds? Is a written consent or a partner / technology-provider agreement required, and does MEF 1.4 apply?
+* **Q-S2.** Does a Owletly-hosted checkout and storefront page satisfy the website requirements for a merchant with no website of its own (Facebook merchants), and does a
+  merchant already using SSLCommerz on its own website need a second store (MID) for Owletly (FAQ "another website")?
 * **Q-S3.** Settlement timing and the proof-of-delivery process (MEF 2.5): what the merchant submits, where, and whether an API exists for it or for settlement reports.
 * **Q-S4.** What should be sent as `cus_email` when the shopper has no email (common in social commerce)? Is it truly mandatory?
 * **Q-S5.** The `multi_card_name` key for Nagad; whether bKash and Nagad are enabled by default on new stores; per-channel fees if they differ from 2.5 %.
 * **Q-S6.** A current PCI DSS AOC (v4.x); the refund window; the duplicate-refund rule; the meaning of refund status `cancelled`; the IPN retry policy and `ipn_url` precedence;
   whether a repeated `tran_id` is rejected; a dispute notification or API.
-* **Q-S7.** For the live refund API's IP registration: can one Sola egress IP be registered once for all merchants who authorise Sola, or must each merchant register it?
+* **Q-S7.** For the live refund API's IP registration: can one Owletly egress IP be registered once for all merchants who authorise Owletly, or must each merchant register it?
 
 For the **founders**:
 
-* **Q-F1.** Is the ৳ 25,500 one-time setup fee plus 2.5 % (3.5 % Amex) acceptable for small Bangladeshi merchants as the card fallback, and will Sola tell merchants to apply
-  to SSLCommerz themselves when the switch is turned on (Sola cannot apply for them)?
+* **Q-F1.** Is the ৳ 25,500 one-time setup fee plus 2.5 % (3.5 % Amex) acceptable for small Bangladeshi merchants as the card fallback, and will Owletly tell merchants to apply
+  to SSLCommerz themselves when the switch is turned on (Owletly cannot apply for them)?
 * **Q-F2.** When the switch is on and bKash / Nagad direct are off, should SSLCommerz show wallets as well as cards (omit `multi_card_name`) by default?
 
 For **counsel** (no conclusion drawn here): the PSO licence and PSS Act 2024 status; the escrow / proof-of-delivery regime for cards and wallets collected through a PSO
-(legal §4.4, Q5); whether Sola-hosted pages make Sola a "marketplace" (legal Q16) now that a card gateway is involved; chargeback liability stays the merchant's under the MEF
+(legal §4.4, Q5); whether Owletly-hosted pages make Owletly a "marketplace" (legal Q16) now that a card gateway is involved; chargeback liability stays the merchant's under the MEF
 (ADR-0021 counsel item 6).
 
 ## 16. Sources

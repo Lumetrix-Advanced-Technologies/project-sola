@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SettingsView, TaxSummaryRow } from '@sola/sdk/modules/ops'
+import type { SettingsView, TaxSummaryRow } from '@owletly/sdk/modules/ops'
 import { bpsLabel, issuersFromBilling, overridesSchema, parseCodeDescription, regimeCodeFromDescription, regimesFromSettings, taxByCountryPeriod, taxTotals } from './taxRegimes'
 
 const code = (desc: string) => ({ type: 'object', description: desc })

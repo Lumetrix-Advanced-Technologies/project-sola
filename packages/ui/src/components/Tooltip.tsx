@@ -58,7 +58,7 @@ export function Tooltip({ content, children, side = 'top', delay = 250, disabled
               id={id}
               role="tooltip"
               style={{ left: Math.max(8, Math.min(pos.x, window.innerWidth - 8)), top: pos.y, transform }}
-              className="sola-pop pointer-events-none fixed z-[110] max-w-64 rounded-md bg-inverse px-2 py-1 text-xs font-medium text-on-inverse shadow-popover"
+              className="owletly-pop pointer-events-none fixed z-[110] max-w-64 rounded-md bg-inverse px-2 py-1 text-xs font-medium text-on-inverse shadow-popover"
             >
               {content}
             </div>,

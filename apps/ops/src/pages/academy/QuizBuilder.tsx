@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, CircleCheck, ListPlus, Plus, Trash2, X } from 'lucide-react'
-import type { AcademyQuizQuestion } from '@sola/sdk/modules/edu'
-import { Button, EmptyState, IconButton, Textarea, Tooltip, cn } from '@sola/ui'
+import type { AcademyQuizQuestion } from '@owletly/sdk/modules/edu'
+import { Button, EmptyState, IconButton, Textarea, Tooltip, cn } from '@owletly/ui'
 import { LIMITS, addOption, moveItem, newQuestion, removeOption, type FieldErrors } from '../../lib/academy'
 import { fromPointer, useFlip } from '../../lib/useFlip'
 

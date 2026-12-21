@@ -11,17 +11,17 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/modules/identity"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/seed"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/modules/identity"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/seed"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 func TestSeedPutsDhakaThreadsOnGrowthIdempotently(t *testing.T) {
@@ -40,7 +40,7 @@ func TestSeedPutsDhakaThreadsOnGrowthIdempotently(t *testing.T) {
 	sub := h.sub(demo.ID)
 	now := env.Clock.Now()
 	if sub.PlanCode != "growth" || sub.Status != StatusActive || sub.Rail != countrypack.RailBkash ||
-		sub.Collection != contracts.CollectionSolaManaged || sub.Currency != "BDT" || sub.AmountMinor != 499_000 ||
+		sub.Collection != contracts.CollectionOwletlyManaged || sub.Currency != "BDT" || sub.AmountMinor != 499_000 ||
 		!sub.CurrentPeriodEnd.After(now.AddDate(0, 0, 14)) || h.tenantRow(demo.ID).Plan != "growth" {
 		t.Fatalf("demo subscription %+v", sub)
 	}

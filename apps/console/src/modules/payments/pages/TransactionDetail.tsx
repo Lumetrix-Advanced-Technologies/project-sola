@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
-import type { PaymentRefund } from '@sola/sdk/modules/payments'
+import type { PaymentRefund } from '@owletly/sdk/modules/payments'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, Ban, RefreshCw, TriangleAlert, Undo2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { isOpen, isPaid, payments, paymentsKeys, type AttemptDetail } from '@sola/sdk/modules/payments'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, Dialog, Field, Input, Money, Skeleton, Tooltip, cn, formatMoney, useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { isOpen, isPaid, payments, paymentsKeys, type AttemptDetail } from '@owletly/sdk/modules/payments'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, Dialog, Field, Input, Money, Skeleton, Tooltip, cn, formatMoney, useToast } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { DisputeStatusPill, Fact, ModeBadge, Mono, PaymentStatusPill, RefundStatusPill } from '../components/bits'
 import { RefundDialog } from '../components/RefundDialog'
@@ -21,7 +21,7 @@ import { When } from '../lib/time'
 export function Component() {
   const { attemptId = '' } = useParams()
   const ws = useWorkspace()
-  const q = useSolaQuery(paymentsKeys.attempt(attemptId), (c, { signal }) => payments.getAttempt(c, attemptId, { signal }), {
+  const q = useOwletlyQuery(paymentsKeys.attempt(attemptId), (c, { signal }) => payments.getAttempt(c, attemptId, { signal }), {
     // keep a waiting payment (or a pending refund) fresh while the page is open
     refetchInterval: (query) => {
       const a = query.state.data
@@ -77,7 +77,7 @@ function Detail({ a, crumbs, timeZone }: { a: AttemptDetail; crumbs: ReactNode; 
           ? 'A refund is still being processed.'
           : undefined
 
-  const sync = useSolaMutation((c) => payments.syncAttempt(c, a.id), {
+  const sync = useOwletlyMutation((c) => payments.syncAttempt(c, a.id), {
     onSuccess: (fresh) => {
       qc.setQueryData(paymentsKeys.attempt(a.id), fresh)
       void qc.invalidateQueries({ queryKey: ['payments', 'attempts'] })
@@ -86,7 +86,7 @@ function Detail({ a, crumbs, timeZone }: { a: AttemptDetail; crumbs: ReactNode; 
     onError: (e) => toast({ tone: 'down', title: `Could not check with ${providerLabel(a.provider)}`, description: problemMessage(e) }),
   })
 
-  const cancel = useSolaMutation((c) => payments.cancelAttempt(c, a.id, 'Cancelled in the console'), {
+  const cancel = useOwletlyMutation((c) => payments.cancelAttempt(c, a.id, 'Cancelled in the console'), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.all })
       toast({ tone: 'ok', title: 'Payment cancelled', description: 'The shopper can no longer pay with this link.' })
@@ -390,10 +390,10 @@ function ManualRefundActions({ refund, provider, attemptId, canManage }: { refun
     toast({ tone: 'ok', title })
     setMode(null)
   }
-  const confirm = useSolaMutation((c) => payments.confirmManualRefund(c, refund.id, { external_ref: ref.trim(), note: text.trim() || undefined }), {
+  const confirm = useOwletlyMutation((c) => payments.confirmManualRefund(c, refund.id, { external_ref: ref.trim(), note: text.trim() || undefined }), {
     onSuccess: done('Refund confirmed'),
   })
-  const cancel = useSolaMutation((c) => payments.cancelManualRefund(c, refund.id, { reason: text.trim() }), { onSuccess: done('Refund withdrawn') })
+  const cancel = useOwletlyMutation((c) => payments.cancelManualRefund(c, refund.id, { reason: text.trim() }), { onSuccess: done('Refund withdrawn') })
   const m = mode === 'confirm' ? confirm : cancel
   return (
     <div className="mt-2 flex flex-col gap-2 rounded-md bg-sunken px-3 py-2">

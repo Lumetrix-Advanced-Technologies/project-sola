@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // Nagad online payment gateway (check-out API v-0.2.0). Credentials: merchant_id, merchant_number,
@@ -167,7 +167,7 @@ func (n *nagad) dhakaNow() string {
 // orderID derives Nagad's ≤ 20-char alphanumeric order id from the idempotency key.
 func nagadOrderID(key string) string {
 	sum := sha256.Sum256([]byte(key))
-	return "SOLA" + strings.ToUpper(hex.EncodeToString(sum[:8]))
+	return "OWL" + strings.ToUpper(hex.EncodeToString(sum[:8]))
 }
 
 func (n *nagad) CreatePayment(ctx context.Context, req PaymentRequest) (Payment, error) {

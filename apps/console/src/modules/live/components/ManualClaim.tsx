@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Hand } from 'lucide-react'
-import { live, type LiveComment, type LiveFeatured, type LiveProcessResult } from '@sola/sdk/modules/live'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Dialog, Field, Input, Select } from '@sola/ui'
+import { live, type LiveComment, type LiveFeatured, type LiveProcessResult } from '@owletly/sdk/modules/live'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Dialog, Field, Input, Select } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { COMMENT_ACTION, reasonLabel } from '../lib/labels'
 import { CommentText } from './CommentText'
@@ -34,7 +34,7 @@ function ManualClaimForm({
   const [color, setColor] = useState(p?.color ?? '')
   const [qtyError, setQtyError] = useState<string | null>(null)
 
-  const claim = useSolaMutation((c, v: { code: string; qty: number; size: string; color: string }) =>
+  const claim = useOwletlyMutation((c, v: { code: string; qty: number; size: string; color: string }) =>
     live.claimComment(c, comment.id, { code: v.code, qty: v.qty, size: v.size || undefined, color: v.color || undefined }),
   )
 

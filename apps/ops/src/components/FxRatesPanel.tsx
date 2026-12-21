@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Plus, RefreshCw } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops } from '@sola/sdk/modules/ops'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, DateTime, Field, IconButton, Input, Select, Tooltip, useToast } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { ops } from '@owletly/sdk/modules/ops'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, Card, CardBody, CardHeader, DateTime, Field, IconButton, Input, Select, Tooltip, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useCan } from '../lib/access'
 import { REPORTING_CURRENCIES, fxRowsFromResult, trimRate, validateFXRate, type FXRateInput, type FXTableRow } from '../lib/revenue'
 import { ProblemNotice } from './QueryState'
@@ -35,7 +35,7 @@ export function FxRatesPanel({
 }) {
   const can = useCan()
   const canRun = can('ops.action.run')
-  const list = useSolaQuery(
+  const list = useOwletlyQuery(
     fxTableKey,
     async (c, { signal }) => fxRowsFromResult((await ops.runAction(c, 'billing', 'billing.list_fx_rates', { input: { limit: 200 } }, { signal })).result),
     { enabled: open, staleTime: 5 * 60_000, retry: false },
@@ -87,7 +87,7 @@ function FxTable({ rows, loading }: { rows: FXTableRow[] | undefined; loading: b
   if (loading) return <p className="text-sm text-fg-subtle">Reading the FX table…</p>
   if (!rows?.length) return <p className="text-sm text-fg-subtle">No rates yet. Until a rate exists for a currency, the total leaves it out and names it.</p>
   return (
-    <div className="sola-scroll max-h-80 overflow-auto rounded-md border border-line">
+    <div className="owletly-scroll max-h-80 overflow-auto rounded-md border border-line">
       <table className="w-full text-sm">
         <caption className="sr-only">Platform FX rates, newest date first</caption>
         <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">
@@ -151,7 +151,7 @@ function FxRateForm({ reportingCurrency, missing, prefill }: { reportingCurrency
   const errors = validateFXRate(v)
   const set = <K extends keyof FXRateInput>(k: K, val: FXRateInput[K]) => setV((x) => ({ ...x, [k]: val }))
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c, input: FXRateInput) =>
       ops.runAction(c, 'billing', 'billing.set_fx_rate', {
         input: { ...input, rate: input.rate.trim(), source: input.source.trim(), note: input.note?.trim() || undefined },

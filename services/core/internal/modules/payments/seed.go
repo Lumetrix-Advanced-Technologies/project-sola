@@ -10,15 +10,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
-// Demo data (`sola seed`, idempotent): the workspace's country-pack default provider is enabled (Dhaka Threads,
+// Demo data (`owletly seed`, idempotent): the workspace's country-pack default provider is enabled (Dhaka Threads,
 // BD → bKash, in simulator mode on a dev stack) and a few historical attempts are recorded — captured, partly
 // and fully refunded, failed then paid — tied to the prepaid orders sales seeded when crm and sales are there
 // (resolved through contracts.Contacts / contracts.Orders), otherwise to standalone demo references.
@@ -206,7 +206,7 @@ func (s *service) seedHistory(ctx context.Context, tenantID uuid.UUID, provider,
 			}
 			rAt := at.Add(26 * time.Hour)
 			if err := insertRefund(ctx, tx, tenantID, Refund{ID: seedID(tenantID, kind+"-refund", i+1), AttemptID: id, Seq: 1,
-				ProviderRefundID: "simref_seed_" + strings.ReplaceAll(id.String(), "-", ""), Amount: money.New(p.refunded, cur), Status: "succeeded", Origin: "sola",
+				ProviderRefundID: "simref_seed_" + strings.ReplaceAll(id.String(), "-", ""), Amount: money.New(p.refunded, cur), Status: "succeeded", Origin: "owletly",
 				Reason: "item out of stock (demo)", RequestedBy: "seed", CreatedAt: rAt, UpdatedAt: rAt, CompletedAt: &rAt}); err != nil {
 				return fmt.Errorf("payments seed: refund %d: %w", i+1, err)
 			}

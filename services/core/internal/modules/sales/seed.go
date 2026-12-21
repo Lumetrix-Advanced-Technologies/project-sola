@@ -9,13 +9,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
-// Demo data for "Dhaka Threads Ltd." (`sola seed`).
+// Demo data for "Dhaka Threads Ltd." (`owletly seed`).
 //
 // ~63 orders over the last 90 days, created through the real service (catalog
 // prices, VAT, delivery zones, numbering, crm contacts via Contacts.UpsertByPhone)
@@ -33,7 +33,7 @@ import (
 //
 // Every order id is deterministic (UUIDv5 of tenant + index), so a re-run skips
 // existing orders and resumes any order whose path was interrupted. Products
-// come from contracts.Catalog (whatever sola stock seeded); without a catalog
+// come from contracts.Catalog (whatever owletly stock seeded); without a catalog
 // or sellable products the seed is skipped with a log line (re-run later).
 
 // seedMeta marks an order created by the demo seed.
@@ -258,7 +258,7 @@ var seedReasons = map[contracts.OrderStatus][]string{
 func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	cat, err := s.catalog()
 	if err != nil {
-		s.d.Log.Warn("sales seed skipped: no product catalog (owlERP Stock) registered; run `sola seed` again once stock is available")
+		s.d.Log.Warn("sales seed skipped: no product catalog (owlERP Stock) registered; run `owletly seed` again once stock is available")
 		return nil
 	}
 	now := s.now()
@@ -279,7 +279,7 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 		products = append(products, p)
 	}
 	if len(products) == 0 {
-		s.d.Log.Warn("sales seed skipped: the catalog has no sellable products yet; run `sola seed` again after stock is seeded")
+		s.d.Log.Warn("sales seed skipped: the catalog has no sellable products yet; run `owletly seed` again after stock is seeded")
 		return nil
 	}
 	slices.SortFunc(products, func(a, b contracts.Product) int {

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { BookOpen, CheckCircle2, ChevronLeft, Pencil, RotateCcw, Trash2 } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type Incident, type IncidentSeverity, type IncidentStatus, type PatchIncidentInput } from '@sola/sdk/modules/ops'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Dialog, EmptyState, Field, Input, KeyValue, PageContainer, PageHeader, Select, Textarea, buttonClass, cn, useToast } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type Incident, type IncidentSeverity, type IncidentStatus, type PatchIncidentInput } from '@owletly/sdk/modules/ops'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Dialog, EmptyState, Field, Input, KeyValue, PageContainer, PageHeader, Select, Textarea, buttonClass, cn, useToast } from '@owletly/ui'
 import { AuditTrail } from '../components/AuditTrail'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice } from '../components/QueryState'
@@ -17,7 +17,7 @@ const OPEN_STATUSES: IncidentStatus[] = ['investigating', 'identified', 'monitor
 
 export function IncidentDetailPage() {
   const { code = '' } = useParams()
-  const q = useSolaQuery(opsKeys.incident(code), (c, { signal }) => ops.getIncident(c, code, { signal }), { refetchInterval: 20_000 })
+  const q = useOwletlyQuery(opsKeys.incident(code), (c, { signal }) => ops.getIncident(c, code, { signal }), { refetchInterval: 20_000 })
   if (q.isError && q.error instanceof ProblemError && q.error.status === 404) {
     return (
       <PageContainer width="narrow">
@@ -78,7 +78,7 @@ function IncidentBody({ inc }: { inc: Incident }) {
   const [dismissOpen, setDismissOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   // A postmortem file for this incident, if someone has written one (kb/logbook/incidents/INC-NNNN-*.md).
-  const kb = useSolaQuery(opsKeys.kb(), (c, { signal }) => ops.listKb(c, { signal }), { staleTime: 5 * 60_000, retry: false })
+  const kb = useOwletlyQuery(opsKeys.kb(), (c, { signal }) => ops.listKb(c, { signal }), { staleTime: 5 * 60_000, retry: false })
   const postmortem = kb.data?.data.find((e) => e.kind === 'file' && e.path.startsWith(`logbook/incidents/${inc.code}`))
 
   const refresh = (next?: Incident) => {
@@ -87,10 +87,10 @@ function IncidentBody({ inc }: { inc: Incident }) {
     void qc.invalidateQueries({ queryKey: opsKeys.overview() })
     void qc.invalidateQueries({ queryKey: ['ops', 'audit'] })
   }
-  const append = useSolaMutation((c, v: { note: string; status?: IncidentStatus }) => ops.appendIncidentTimeline(c, inc.code, v), { onSuccess: refresh })
-  const patch = useSolaMutation((c, v: PatchIncidentInput) => ops.patchIncident(c, inc.code, v), { onSuccess: refresh })
-  const resolve = useSolaMutation((c, v: { root_cause?: string; note?: string }) => ops.resolveIncident(c, inc.code, v), { onSuccess: refresh })
-  const dismiss = useSolaMutation((c) => ops.deleteIncident(c, inc.code))
+  const append = useOwletlyMutation((c, v: { note: string; status?: IncidentStatus }) => ops.appendIncidentTimeline(c, inc.code, v), { onSuccess: refresh })
+  const patch = useOwletlyMutation((c, v: PatchIncidentInput) => ops.patchIncident(c, inc.code, v), { onSuccess: refresh })
+  const resolve = useOwletlyMutation((c, v: { root_cause?: string; note?: string }) => ops.resolveIncident(c, inc.code, v), { onSuccess: refresh })
+  const dismiss = useOwletlyMutation((c) => ops.deleteIncident(c, inc.code))
 
   const timeline = [...inc.timeline].sort((a, b) => b.at.localeCompare(a.at))
 

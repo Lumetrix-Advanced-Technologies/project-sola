@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Clock is the time source used across Sola.
+// Clock is the time source used across Owletly.
 type Clock interface {
 	Now() time.Time
 }

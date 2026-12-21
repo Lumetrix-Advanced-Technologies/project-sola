@@ -10,10 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // Demo data for "Dhaka Threads Ltd." (a Dhaka clothing brand selling on
@@ -31,7 +31,7 @@ import (
 //     digits without "+".
 //
 // The order history below is crm's *imported* history (crm.order_facts,
-// source "import": pre-Sola orders migrated from the merchant's sheet); real
+// source "import": pre-Owletly orders migrated from the merchant's sheet); real
 // orders seeded by sales arrive through sales.order.* and add to it.
 
 // SeedNamespace is the UUIDv5 namespace of crm's deterministic demo ids.

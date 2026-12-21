@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { CircleCheck, CircleDashed, CircleX, ExternalLink, KeyRound, Link2Off, RefreshCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation } from '@sola/sdk/react'
-import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, type ProviderAccount } from '@sola/sdk/modules/payments'
-import { Badge, Button, Card, ConfirmDialog, Skeleton, Switch, Tooltip, cn, useToast } from '@sola/ui'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, type ProviderAccount } from '@owletly/sdk/modules/payments'
+import { Badge, Button, Card, ConfirmDialog, Skeleton, Switch, Tooltip, cn, useToast } from '@owletly/ui'
 import { ModeBadge, Mono } from './bits'
 import { CredentialsDialog } from './CredentialsDialog'
 import { NO_PERMISSION } from '../lib/access'
@@ -41,7 +41,7 @@ export function Readiness({ p }: { p: PaymentProvider }) {
 function useToggle(p: PaymentProvider) {
   const qc = useQueryClient()
   const { toast } = useToast()
-  return useSolaMutation((c, on: boolean) => (on ? payments.enableProvider(c, p.name) : payments.disableProvider(c, p.name)), {
+  return useOwletlyMutation((c, on: boolean) => (on ? payments.enableProvider(c, p.name) : payments.disableProvider(c, p.name)), {
     onSuccess: (res, on) => {
       qc.setQueryData(paymentsKeys.providers(), res)
       void qc.invalidateQueries({ queryKey: paymentsKeys.settings() })
@@ -213,18 +213,18 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   const account: ProviderAccount | undefined = p.account && p.account.status !== 'disabled' ? p.account : undefined
 
-  const connect = useSolaMutation((c) => payments.connectStripe(c), {
+  const connect = useOwletlyMutation((c) => payments.connectStripe(c), {
     onSuccess: (r) => window.location.assign(r.onboarding_url),
     onError: (e) => toast({ tone: 'down', title: 'Could not open Stripe', description: problemMessage(e) }),
   })
-  const refresh = useSolaMutation((c) => payments.stripeStatus(c), {
+  const refresh = useOwletlyMutation((c) => payments.stripeStatus(c), {
     onSuccess: (acc) => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
       toast({ tone: acc.charges_enabled ? 'ok' : 'info', title: 'Stripe status updated', description: stripeStatusLine(acc) })
     },
     onError: (e) => toast({ tone: 'down', title: 'Could not reach Stripe', description: problemMessage(e) }),
   })
-  const disconnect = useSolaMutation((c) => payments.disconnectStripe(c), {
+  const disconnect = useOwletlyMutation((c) => payments.disconnectStripe(c), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.all })
       toast({ tone: 'ok', title: 'Stripe disconnected', description: 'Your Stripe account stays yours; owletly no longer uses it for checkout.' })

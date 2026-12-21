@@ -1,8 +1,8 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Search, UserPlus, X } from 'lucide-react'
-import { crm, crmKeys, type Contact } from '@sola/sdk/modules/crm'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Avatar, IconButton, Spinner, cn, useFieldControl } from '@sola/ui'
+import { crm, crmKeys, type Contact } from '@owletly/sdk/modules/crm'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Avatar, IconButton, Spinner, cn, useFieldControl } from '@owletly/ui'
 import { useDebounced } from './hooks'
 import { formatPhone } from './format'
 import { Bn, LifecycleBadge, RiskBadge } from './ui'
@@ -37,7 +37,7 @@ export function ContactPicker({ value, onChange, onCreate, exclude, placeholder,
   const ctl = useFieldControl({ id, 'aria-describedby': rest['aria-describedby'], 'aria-invalid': invalid || undefined, disabled })
   const dq = useDebounced(q.trim(), 220)
   const params = { q: dq, limit: 8 }
-  const results = useSolaQuery(crmKeys.contacts(params), (c, { signal }) => crm.listContacts(c, params, { signal }), {
+  const results = useOwletlyQuery(crmKeys.contacts(params), (c, { signal }) => crm.listContacts(c, params, { signal }), {
     enabled: open && dq.length >= 2,
     staleTime: 15_000,
   })
@@ -154,7 +154,7 @@ export function ContactPicker({ value, onChange, onCreate, exclude, placeholder,
           id={listId}
           role="listbox"
           aria-label="Contacts"
-          className="sola-pop absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
+          className="owletly-pop absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
         >
           {results.isError ? (
             <li className="px-3 py-2 text-sm text-down">Search failed. Keep typing to try again.</li>

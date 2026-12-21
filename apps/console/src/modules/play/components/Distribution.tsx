@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { DistributionRow } from '@sola/sdk/modules/play'
-import { Money, cn } from '@sola/ui'
+import type { DistributionRow } from '@owletly/sdk/modules/play'
+import { Money, cn } from '@owletly/ui'
 import { bp } from '../lib/format'
 import { PrizeTypeLabel } from './bits'
 

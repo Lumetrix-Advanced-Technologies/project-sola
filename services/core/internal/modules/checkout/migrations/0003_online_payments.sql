@@ -1,4 +1,4 @@
--- sola checkout: pay-first checkout (online prepayment through the payments module, ADR-0021 Flow B).
+-- owletly checkout: pay-first checkout (online prepayment through the payments module, ADR-0021 Flow B).
 -- One row per order a customer chose to pay online from a checkout link: the order is created as a DRAFT holding
 -- its stock, the customer pays on the provider's hosted page, and payments.payment.captured confirms the order.
 -- Attempts themselves live in payments (no card data, no PII here); this row is checkout's state machine:

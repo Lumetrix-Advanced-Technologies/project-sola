@@ -1,16 +1,15 @@
-# sola-core
+# owletly-core
 
-The Owletly backend ([owletly.com](https://owletly.com)). Go modular monolith (`github.com/patihash/sola/core`): one
-binary serving the HTTP API and running background workers, built from independent **modules**. `sola-core`, the
-module path, module ids, schemas and the `SOLA_` settings prefix are internal identifiers kept from the code name
-(D-664); everything people see (manifest names, problem titles, notices, invoices, demo logins) says Owletly
-(contract §1). The binding rules are in
+The Owletly backend ([owletly.com](https://owletly.com)). Go modular monolith (`github.com/patihash/owletly/core`): one
+binary serving the HTTP API and running background workers, built from independent **modules**. The service,
+its module path and the `OWLETLY_` settings prefix carry the product name (D-738, ADR-0024); module ids and schemas
+are named by module, never by product (contract §1). The binding rules are in
 [`kb/architecture/00-architecture-contract.md`](../../kb/architecture/00-architecture-contract.md); this
 page is the practical guide.
 
 ```
-cmd/sola-core/            HTTP API + workers   (--role=all|api|worker, --migrate)
-cmd/sola/                 CLI: migrate up|status · seed · modules [--json] · outbox status · jobs list
+cmd/owletly-core/            HTTP API + workers   (--role=all|api|worker, --migrate)
+cmd/owletly/                 CLI: migrate up|status · seed · modules [--json] · outbox status · jobs list
 internal/platform/        app, config, db, httpx, auth, rbac, tenancy, events, jobs, settings, flags,
                           audit, cache, money, qty, ids, clock, telemetry, ports, module, migrate, seed,
                           countrypack (per-market defaults and payment rails, ADR-0019/0021), testkit
@@ -22,7 +21,7 @@ internal/modules/<id>/    one directory per module;  internal/modules/all/all.go
 ```bash
 make up && make migrate && make seed && make run      # from the repo root
 make test                                             # unit + integration (needs `make up`)
-go run ./cmd/sola modules                             # what is registered, with capabilities
+go run ./cmd/owletly modules                             # what is registered, with capabilities
 ```
 
 ---
@@ -47,7 +46,7 @@ each module **in topological `DependsOn` order**, registers `Subscriptions()` as
 | `RunAction(ctx, module.ActionCall) (any, error)` | ops actions declared in the manifest |
 | `Health(ctx) module.Health` | ops module list / health |
 | `Start(ctx) error` | background loop in the worker role (return when ctx is cancelled) |
-| `Seed(ctx, d, tenantID) error` | `sola seed` demo data for tenant `dhaka-threads` (idempotent!) |
+| `Seed(ctx, d, tenantID) error` | `owletly seed` demo data for tenant `dhaka-threads` (idempotent!) |
 
 The `ops` module is special: its `Routes` are mounted at `/ops/v1` and require a platform admin.
 
@@ -67,9 +66,9 @@ import (
 
     "github.com/go-chi/chi/v5"
 
-    "github.com/patihash/sola/core/internal/platform/events"
-    "github.com/patihash/sola/core/internal/platform/jobs"
-    "github.com/patihash/sola/core/internal/platform/module"
+    "github.com/patihash/owletly/core/internal/platform/events"
+    "github.com/patihash/owletly/core/internal/platform/jobs"
+    "github.com/patihash/owletly/core/internal/platform/module"
 )
 
 //go:embed migrations/*.sql
@@ -164,8 +163,8 @@ SELECT platform.enable_tenant_rls('notes.notes');   -- ENABLE + FORCE RLS, polic
 -- optional: CREATE TRIGGER t_upd BEFORE UPDATE ON notes.notes FOR EACH ROW EXECUTE FUNCTION platform.touch_updated_at();
 ```
 
-The runner grants the runtime role `sola_app` DML on your schema automatically. The runtime pool runs
-`SET ROLE sola_app` (no superuser, no BYPASSRLS), so **a query outside `InTenantTx` sees zero rows**.
+The runner grants the runtime role `owletly_app` DML on your schema automatically. The runtime pool runs
+`SET ROLE owletly_app` (no superuser, no BYPASSRLS), so **a query outside `InTenantTx` sees zero rows**.
 
 ### 4. Store + service (`store.go`, `service.go`)
 
@@ -253,7 +252,7 @@ id, err := ledger.Post(ctx, tenantID, contracts.JournalEntryInput{ /* ... */ })
 ```
 
 Feature flags: `s.d.Flags.Enabled(ctx, tenantID, "notes.markdown")`. Integrations:
-`p, err := s.d.Integr.Courier("steadfast", creds)` (simulator unless `SOLA_INTEGRATIONS_MODE=live`).
+`p, err := s.d.Integr.Courier("steadfast", creds)` (simulator unless `OWLETLY_INTEGRATIONS_MODE=live`).
 
 Markets and payments ([ADR-0021](../../kb/adr/0021-payment-providers.md)): never branch on a country code. Ask
 identity for the tenant's profile and use its country pack:
@@ -330,7 +329,7 @@ Public routes that resolve a tenant themselves (signed link, webhook payload) mu
 
 ### 6. Tests (`*_test.go`) with `testkit`
 
-Integration tests run against a throw-away database per test (`SOLA_TEST_DATABASE_URL`; skipped when
+Integration tests run against a throw-away database per test (`OWLETLY_TEST_DATABASE_URL`; skipped when
 unset). `make test` sets it. Use an external test package (`package notes_test`).
 
 ```go
@@ -375,7 +374,7 @@ func TestCreateNote(t *testing.T) {
   With `identity` registered, log in for real via `/public/v1/identity/auth/login` after `seed.Run`.
 - A complete working reference module lives in `internal/platform/testkit/testmod` (with its tests in
   `internal/platform/{db,events,jobs,httpx}`).
-- `SOLA_TEST_KEEP_DB=1` keeps the database for inspection; `SOLA_TEST_VERBOSE=1` prints platform logs.
+- `OWLETLY_TEST_KEEP_DB=1` keeps the database for inspection; `OWLETLY_TEST_VERBOSE=1` prints platform logs.
 
 ### 7. Checklist before you push
 
@@ -391,14 +390,14 @@ func TestCreateNote(t *testing.T) {
 
 ## Platform notes
 
-- **Identity / auth.** JWT HS256 (`sub`, `tid`, `roles`, `pa`; 12 h default) or `Authorization: Bearer sola_sk_…`
+- **Identity / auth.** JWT HS256 (`sub`, `tid`, `roles`, `pa`; 12 h default) or `Authorization: Bearer owletly_sk_…`
   API keys (sha256 stored). The identity module re-checks membership + roles per request (30 s cache), so role
   changes and disables apply quickly. Role → permission grants are computed from every manifest
   (`internal/platform/rbac`): viewer = every `*.read|list|view|export`, accountant `books.*`, sales
   `crm.* sales.* closer.* checkout.* live.*`, warehouse `stock.* shield.dispatch.*`, marketer `pulse.* play.* try.*`,
   admin everything except `identity.owner.*`, owner everything.
-- **Events.** In-process delivery when `SOLA_NATS_URL` is empty; otherwise JetStream stream `SOLA`
-  (`sola.>`), durable pull consumers `<module>__<name>` (new consumers start at new messages). Retries with
+- **Events.** In-process delivery when `OWLETLY_NATS_URL` is empty; otherwise JetStream stream `OWLETLY`
+  (`owletly.>`), durable pull consumers `<module>__<name>` (new consumers start at new messages). Retries with
   exponential backoff, dead letters in `platform.inbox` (`status='dead'`), replay via `Relay.Replay`.
 - **Jobs.** `platform.jobs`, `SELECT … FOR UPDATE SKIP LOCKED`; statuses pending → running → done | failed | dead;
   `UniqueKey` dedupes active jobs; `Every` keeps one occurrence per kind; stale running jobs are reaped after 15 min.

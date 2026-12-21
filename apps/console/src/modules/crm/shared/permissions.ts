@@ -1,5 +1,5 @@
-import { identity, identityKeys, type ID } from '@sola/sdk'
-import { useSession, useSolaQuery } from '@sola/sdk/react'
+import { identity, identityKeys, type ID } from '@owletly/sdk'
+import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 
 /**
  * Permission check against the effective list from /v1/identity/me. Owners carry `*`; a module-wide
@@ -15,7 +15,7 @@ export function hasPermission(perms: readonly string[] | undefined, permission: 
   return false
 }
 
-/** Permission keys used by the sales and CRM screens (sola-core manifests). */
+/** Permission keys used by the sales and CRM screens (owletly-core manifests). */
 export const PERM = {
   salesRead: 'sales.read',
   orderManage: 'sales.order.manage',
@@ -38,7 +38,7 @@ export interface Permissions {
 /** The signed-in user's permissions (cached /me; the console shell already fetches it). */
 export function usePermissions(): Permissions {
   const session = useSession()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
     enabled: Boolean(session),
     staleTime: 5 * 60_000,
   })
@@ -60,12 +60,12 @@ export interface TeamMember {
 }
 
 /**
- * Workspace users (owners of deals, assignees of tasks). sola-core answers `user_id` where the SDK type
+ * Workspace users (owners of deals, assignees of tasks). owletly-core answers `user_id` where the SDK type
  * says `id` (reported); accept both so names resolve either way.
  */
 export function useTeam() {
   const session = useSession()
-  return useSolaQuery(
+  return useOwletlyQuery(
     // Own key: closer caches a different shape under identityKeys.users().
     ['crm', 'team'] as const,
     async (c, { signal }) => {

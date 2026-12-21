@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Badge, PRODUCTS, PageContainer, PageHeader, isProductId, productOf, Wordmark, type ProductId, PRODUCT_ORDER } from '@sola/ui'
+import { Badge, PRODUCTS, PageContainer, PageHeader, isProductId, productOf, Wordmark, type ProductId, PRODUCT_ORDER } from '@owletly/ui'
 import { INVOICE_STATUS, SUBSCRIPTION_STATUS, lookOf, type Look } from '../lib/labels'
 import { PAYMENTS_STYLE } from '../../payments/components/PaymentsPage'
 
@@ -39,7 +39,7 @@ export function BillingPage({
   children: ReactNode
 }) {
   return (
-    <div style={PAYMENTS_STYLE} className="min-h-full [&_.sola-scroll]:relative">
+    <div style={PAYMENTS_STYLE} className="min-h-full [&_.owletly-scroll]:relative">
       <PageContainer width={width}>
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} />
         <div className="flex flex-col gap-6">{children}</div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PublicLink } from '@sola/sdk/modules/checkout'
+import type { PublicLink } from '@owletly/sdk/modules/checkout'
 import {
   choiceLine,
   clampQty,
@@ -204,7 +204,7 @@ describe('the line under a payment choice', () => {
   const sslcommerz = {
     kind: 'online' as const,
     channel: 'card',
-    note: 'You pay the shop directly on SSLCommerz’s secure page. Your card details never reach Sola.',
+    note: 'You pay the shop directly on SSLCommerz’s secure page. Your card details never reach Owletly.',
     note_bn: 'আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন।',
   }
   it('uses the server’s note on who is paid for the card contingency, in the page’s language', () => {

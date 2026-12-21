@@ -9,8 +9,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
 )
 
 // bKash subscription collection and the Bangladeshi rules that bear on it (kb/legal/bangladesh-payments-and-bkash.md
@@ -20,7 +20,7 @@ import (
 //   - Collection is a pay link per cycle (bKash Checkout: the customer enters wallet number, OTP and PIN on bKash's
 //     page for EVERY payment). Nothing is debited automatically: bKash's Subscription Payment / Direct Charge
 //     auto-debit products need separate enablement on the team's account and fixed amounts (R5, R6, counsel Q6).
-//     The sign-up and invoice copy says so (R7); Sola never makes charge attempts of its own.
+//     The sign-up and invoice copy says so (R7); Owletly never makes charge attempts of its own.
 //   - Limits: bKash's own limit errors are shown as they come; an operator may set caps (R11). Customer-to-merchant
 //     PGW limits are not published (Q6).
 //   - Refunds: within 60 days of the payment, at most 10 partial refunds, paid from the merchant's current
@@ -71,7 +71,7 @@ func bkashRulesDefaults() map[string]any {
 // CollectionNotice is the copy the console shows next to a Bangladeshi plan purchase and on every Bangladeshi
 // invoice (R7). Since 2026-12-02 the payer chooses bKash or Nagad (Providers: the usable ones, default first).
 type CollectionNotice struct {
-	Method    string   `json:"method"`    // bkash_pay_link: a Sola pay link per invoice on the Bangladesh rail (bKash or Nagad)
+	Method    string   `json:"method"`    // bkash_pay_link: a Owletly pay link per invoice on the Bangladesh rail (bKash or Nagad)
 	Providers []string `json:"providers"` // the wallets the payer can choose now (bkash, nagad)
 	Automatic bool     `json:"automatic"` // false: every payment is authorised by the customer
 	Text      string   `json:"text"`

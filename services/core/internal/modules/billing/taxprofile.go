@@ -10,14 +10,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
-// A workspace's tax profile is the buyer side of Sola's subscription invoices: legal name, address and
+// A workspace's tax profile is the buyer side of Owletly's subscription invoices: legal name, address and
 // registration id (BIN in Bangladesh, ABN in Australia, a tax id elsewhere) and the declarations the tax decision
 // relies on (business or consumer, VAT withholding entity, Australian establishment). They are the customer's own
 // statements, kept as tax evidence on every invoice snapshot; the owner edits them, an operator may record a

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { BookOpen, Plus } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type CreateIncidentInput, type Incident, type IncidentSeverity } from '@sola/sdk/modules/ops'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, DataTable, DateTime, Dialog, Field, Input, PageContainer, PageHeader, Select, TabList, Tabs, Textarea, Tooltip, buttonClass, type Column } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type CreateIncidentInput, type Incident, type IncidentSeverity } from '@owletly/sdk/modules/ops'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, DataTable, DateTime, Dialog, Field, Input, PageContainer, PageHeader, Select, TabList, Tabs, Textarea, Tooltip, buttonClass, type Column } from '@owletly/ui'
 import { ModuleName } from '../components/ModuleName'
 import { ProblemNotice } from '../components/QueryState'
 import { NO_PERMISSION, useCan } from '../lib/access'
@@ -138,10 +138,10 @@ export function IncidentsPage() {
 function CreateIncidentDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (i: Incident) => void }) {
   const qc = useQueryClient()
   const { tenants } = useTenantLookup()
-  const modules = useSolaQuery(opsKeys.modules(), (c, { signal }) => ops.listModules(c, { signal }), { staleTime: 60_000, enabled: open })
+  const modules = useOwletlyQuery(opsKeys.modules(), (c, { signal }) => ops.listModules(c, { signal }), { staleTime: 60_000, enabled: open })
   const empty: CreateIncidentInput = { title: '', severity: 'sev3', module_id: '', tenant_id: null, summary: '' }
   const [form, setForm] = useState<CreateIncidentInput>(empty)
-  const create = useSolaMutation((c, input: CreateIncidentInput) => ops.createIncident(c, input), {
+  const create = useOwletlyMutation((c, input: CreateIncidentInput) => ops.createIncident(c, input), {
     onSuccess: (inc) => {
       void qc.invalidateQueries({ queryKey: ['ops', 'incidents'] })
       void qc.invalidateQueries({ queryKey: opsKeys.overview() })

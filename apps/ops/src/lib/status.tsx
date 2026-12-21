@@ -1,6 +1,6 @@
 import { CircleCheck, CircleDashed, CircleDot, CircleX, Clock, Loader, RotateCcw, Skull, type LucideIcon } from 'lucide-react'
-import type { IncidentSeverity, IncidentStatus, JobStatus, SystemComponent } from '@sola/sdk/modules/ops'
-import { Badge, StatusPill, type HealthStatus, type Tone } from '@sola/ui'
+import type { IncidentSeverity, IncidentStatus, JobStatus, SystemComponent } from '@owletly/sdk/modules/ops'
+import { Badge, StatusPill, type HealthStatus, type Tone } from '@owletly/ui'
 
 export const SEVERITY: Record<IncidentSeverity, { tone: Tone; label: string; meaning: string }> = {
   sev1: { tone: 'down', label: 'Sev 1', meaning: 'Platform down or money at risk for many tenants' },
@@ -86,5 +86,5 @@ export const COMPONENT_LABEL: Record<string, { name: string; role: string }> = {
   postgres: { name: 'PostgreSQL', role: 'Every module’s data, the outbox and the job queue' },
   nats: { name: 'NATS JetStream', role: 'Event delivery between modules' },
   redis: { name: 'Redis', role: 'Cache, rate limits and idempotency' },
-  brain: { name: 'AI service', role: 'owlKEEPER’s agent, embeddings and scoring (sola-brain)' },
+  brain: { name: 'AI service', role: 'owlKEEPER’s agent, embeddings and scoring (owletly-brain)' },
 }

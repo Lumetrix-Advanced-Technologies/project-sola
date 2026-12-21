@@ -70,7 +70,7 @@ passes it directly).
 | Component | Motion | Accessibility |
 |---|---|---|
 | `OwlMark` | The states above. Sizes `xs` 16 · `sm` 24 · `md` 32 · `lg` 48 · `xl` 72 · `2xl` 112 · `3xl` 160 px, or a number. `playKey` replays one-shot states. | Decorative unless `title` is given. |
-| `OwlDot` / `ProductMark` | The owl face as a product dot; `pulse` breathes (scale 0.88 ↔ 1, opacity 0.6 ↔ 1, 1.8 s); `blink` optional. `SolaDot` is a deprecated alias. | `ProductMark` names the product. |
+| `OwlDot` / `ProductMark` | The owl face as a product dot; `pulse` breathes (scale 0.88 ↔ 1, opacity 0.6 ↔ 1, 1.8 s); `blink` optional. `OwletlyDot` is a deprecated alias. | `ProductMark` names the product. |
 | `Wordmark` | Static by default; `owl="idle-blink"` in headers. | `role="img"` with the mark's name. |
 | `OwlLoader` | `page` (fills the viewport), `block`, `inline`. The owl looks around and bobs 8 % over a soft shadow that shrinks as it rises (1.8 s alternate). Fades in after `delay` (150 ms default) so fast loads never flash. `mood="thinking"` for the AI. | `role="status"`, `aria-live="polite"`, `aria-busy="true"`, a visible or screen-reader label. |
 | `OwlSpinner` (and `Spinner`, same API) | One-colour owl face in `currentColor` with eye holes; the pupils circle inside the eyes (0.9 s linear). Works at 14–20 px inside buttons; safe on the checkout. | Decorative unless labelled; the busy control carries `aria-busy`. Reduced motion: still pupils, the face dims in opacity. |
@@ -124,9 +124,9 @@ Firefox 112; older browsers fall back to `ease`). Never use `ease-in` on UI.
 
 ## 6. How to check
 
-- `npm test -w @sola/ui`: states render, reduced motion yields `static`, the pointer chase writes transforms, toasts leave
+- `npm test -w @owletly/ui`: states render, reduced motion yields `static`, the pointer chase writes transforms, toasts leave
   before unmounting, the tab indicator is instant from the keyboard, the token and budget checks hold.
 - Play a new animation at 2–5× duration (DevTools Animations panel) and look for colours or parts out of sync; look again the
   next day. Check reduced motion with DevTools' rendering emulation.
-- Re-measure the checkout budget after any change to `@sola/ui` that the checkout imports:
-  `npm run build -w @sola/checkout`, then gzip the entry, vendor, runtime and preloaded chunks.
+- Re-measure the checkout budget after any change to `@owletly/ui` that the checkout imports:
+  `npm run build -w @owletly/checkout`, then gzip the entry, vendor, runtime and preloaded chunks.

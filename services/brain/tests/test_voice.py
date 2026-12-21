@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from sola_brain.voice import build_call_script
+from owletly_brain.voice import build_call_script
 
 ORDER: dict[str, Any] = {
     "order_number": "SO-1042",

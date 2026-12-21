@@ -1,8 +1,8 @@
 import { useId } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { checkout, checkoutKeys, type CheckoutMeta } from '@sola/sdk/modules/checkout'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Switch } from '@sola/ui'
+import { checkout, checkoutKeys, type CheckoutMeta } from '@owletly/sdk/modules/checkout'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Switch } from '@owletly/ui'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 
 /**
@@ -13,7 +13,7 @@ import { ProblemNotice } from '../../closer/components/ProblemNotice'
 export function PoweredBySetting({ on, canChange }: { on: boolean; canChange: boolean }) {
   const qc = useQueryClient()
   const id = useId()
-  const save = useSolaMutation((c, next: boolean) => checkout.updateSettings(c, { show_powered_by: next }), {
+  const save = useOwletlyMutation((c, next: boolean) => checkout.updateSettings(c, { show_powered_by: next }), {
     onSuccess: (res) => {
       qc.setQueryData<CheckoutMeta>(checkoutKeys.meta(), (m) => (m ? { ...m, settings: res.settings } : m))
     },

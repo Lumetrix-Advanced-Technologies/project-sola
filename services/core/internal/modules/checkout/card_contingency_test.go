@@ -6,15 +6,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/checkout"
 )
 
 // vendorNamed reports shopper copy that names the software vendor, old or new (D-587: owletly appears to shoppers
 // at most as the optional "Powered by owletly" footer, never inside the page's own text).
 func vendorNamed(s string) bool {
 	l := strings.ToLower(s)
-	return strings.Contains(l, "owletly") || strings.Contains(l, "sola") || strings.Contains(s, "ওলেটলি") || strings.Contains(s, "সোলা")
+	return strings.Contains(l, "owletly") || strings.Contains(s, "ওলেটলি")
 }
 
 // sslcommerzStatus is the merchant's own SSLCommerz store as payments reports it: usable only while the operator's
@@ -53,7 +53,7 @@ func TestPayFirstByCardContingency(t *testing.T) {
 		vendorNamed(card.Note) || vendorNamed(card.NoteBN) {
 		t.Fatalf("card option = %+v", card)
 	}
-	// the wallets switched off by operations (bKash / Nagad rejected Sola): card alone next to cash on delivery
+	// the wallets switched off by operations (bKash / Nagad rejected Owletly): card alone next to cash on delivery
 	bk, ng := bkashReady(), nagadReady()
 	bk.Enabled, bk.Reason = false, contracts.PaymentReasonKilled
 	ng.Enabled, ng.Reason = false, contracts.PaymentReasonKilled

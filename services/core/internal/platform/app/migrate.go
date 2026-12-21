@@ -4,10 +4,10 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/migrate"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/migrate"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // Migrate applies platform migrations then every module's (topological
@@ -17,7 +17,7 @@ func Migrate(ctx context.Context, cfg config.Config, mods []module.Module, log *
 	if err != nil {
 		return migrate.Result{}, err
 	}
-	owner, err := db.Open(ctx, cfg.DatabaseURL, db.Options{Admin: true, MaxConns: 2, AppName: "sola-migrate", Log: log})
+	owner, err := db.Open(ctx, cfg.DatabaseURL, db.Options{Admin: true, MaxConns: 2, AppName: "owletly-migrate", Log: log})
 	if err != nil {
 		return migrate.Result{}, err
 	}
@@ -31,7 +31,7 @@ func MigrationStatus(ctx context.Context, cfg config.Config, mods []module.Modul
 	if err != nil {
 		return nil, err
 	}
-	owner, err := db.Open(ctx, cfg.DatabaseURL, db.Options{Admin: true, MaxConns: 2, AppName: "sola-migrate", Log: log})
+	owner, err := db.Open(ctx, cfg.DatabaseURL, db.Options{Admin: true, MaxConns: 2, AppName: "owletly-migrate", Log: log})
 	if err != nil {
 		return nil, err
 	}

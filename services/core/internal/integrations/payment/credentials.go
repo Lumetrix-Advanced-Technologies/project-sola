@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Credential keys (the map handed to Hub.Payment comes from the owning module's settings: per-tenant

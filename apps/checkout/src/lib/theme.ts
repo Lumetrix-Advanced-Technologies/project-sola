@@ -4,7 +4,7 @@
  */
 export type ThemeName = 'light' | 'dark'
 
-export const THEME_KEY = 'sola.checkout.theme'
+export const THEME_KEY = 'owletly.checkout.theme'
 /** Re-render hooks for the theme toggle (lib/themeToggle). */
 export const themeListeners = new Set<() => void>()
 

@@ -1,4 +1,4 @@
-// Package apperr defines Sola's application error model and its mapping to
+// Package apperr defines Owletly's application error model and its mapping to
 // RFC 9457 problem details (application/problem+json) with a stable "code".
 //
 // Return these from services/stores; httpx.Problem / httpx.H render them.

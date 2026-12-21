@@ -1,11 +1,11 @@
-import { formatMoney } from '@sola/ui'
-import type { CardContingency, Plan, PlanCardPrice, Subscription } from '@sola/sdk/modules/billing'
+import { formatMoney } from '@owletly/ui'
+import type { CardContingency, Plan, PlanCardPrice, Subscription } from '@owletly/sdk/modules/billing'
 
 /**
  * Paying owletly by card under the Bangladesh card contingency (D-585 / D-586, dormant until owletly's operators switch it on).
  * A Bangladeshi workspace normally pays patiHash's BDT invoices by bKash or Nagad; while the card is offered it may MOVE
  * its subscription to the card rail instead: Stripe's hosted page, invoices issued by the international issuer (Lumetrix
- * · SOLA team) in USD, renewed automatically on the card. It never pays a BDT invoice by card. Pure helpers mirroring
+ * · OWLETLY team) in USD, renewed automatically on the card. It never pays a BDT invoice by card. Pure helpers mirroring
  * billing's rules (billing.md §3.10) so the page says what happens before anything is charged.
  */
 

@@ -1,4 +1,4 @@
-// Package httpx is Sola's HTTP toolkit (contract §10): router assembly that
+// Package httpx is Owletly's HTTP toolkit (contract §10): router assembly that
 // mounts module capabilities, the middleware stack, the authenticated
 // Principal, RBAC checks, JSON/problem helpers and cursor pagination.
 //
@@ -27,10 +27,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/auth"
-	"github.com/patihash/sola/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
 
 // Principal is the authenticated caller. TenantID always comes from the
@@ -129,7 +129,7 @@ func Check(ctx context.Context, perm string) error {
 	return nil
 }
 
-// Authenticator turns a bearer credential (JWT or "sola_sk_..." API key)
+// Authenticator turns a bearer credential (JWT or "owletly_sk_..." API key)
 // into a Principal. The identity module implements it and provides it via
 // ports.ProvideAs[httpx.Authenticator]. Errors should be apperr 401s.
 type Authenticator interface {

@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query'
 import { CalendarClock, Megaphone, Plus, Sparkles } from 'lucide-react'
-import type { Page, ProblemError } from '@sola/sdk'
-import { closer, closerKeys, type Broadcast, type BroadcastStatus } from '@sola/sdk/modules/closer'
-import { useSolaClient } from '@sola/sdk/react'
-import { Badge, Button, DataTable, DateTime, EmptyState, PageContainer, PageHeader, Tabs, TabList, Tooltip, type Column } from '@sola/ui'
+import type { Page, ProblemError } from '@owletly/sdk'
+import { closer, closerKeys, type Broadcast, type BroadcastStatus } from '@owletly/sdk/modules/closer'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { Badge, Button, DataTable, DateTime, EmptyState, PageContainer, PageHeader, Tabs, TabList, Tooltip, type Column } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
@@ -27,7 +27,7 @@ const FILTERS: { value: string; label: string }[] = [
 ]
 
 export function Component() {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const navigate = useNavigate()
   const perms = usePermissions()
   const [status, setStatus] = useState('')

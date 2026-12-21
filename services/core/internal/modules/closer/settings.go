@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/channel"
+	"github.com/patihash/owletly/core/internal/integrations/channel"
 )
 
 // BusinessHours is when the merchant's team answers handed-off chats. The AI
@@ -125,7 +125,7 @@ type Settings struct {
 	MessageRetentionDays      int           `json:"message_retention_days"`
 }
 
-// ReplyMode is the sola-brain reply mode: templates only unless the tenant enabled the LLM (D-058).
+// ReplyMode is the owletly-brain reply mode: templates only unless the tenant enabled the LLM (D-058).
 func (s Settings) ReplyMode() string {
 	if s.LLMEnabled {
 		return "auto"
@@ -178,9 +178,9 @@ var settingsSchema = map[string]any{
 		"autopilot_default": boolP("New conversations start with the AI agent answering (autopilot). Agents can toggle it per conversation."),
 		"persona_name": map[string]any{"type": "string", "minLength": 0, "maxLength": 40, "description": "The agent's name in replies (e.g. Nodi). " +
 			"Empty (default) = \"<your shop name> assistant\": the agent always speaks for your shop, never as Owletly (D-587)."},
-		"llm_model": strP(80, "Optional model preference forwarded to sola-brain as a hint. Empty = the model sola-brain is configured with "+
-			"(SOLA_BRAIN_LLM_MODEL; sola-core never names a model, D-062)."),
-		"llm_enabled": boolP("Allow customer text to reach the external LLM through sola-brain (D-058, needs accepted data-processing terms). " +
+		"llm_model": strP(80, "Optional model preference forwarded to owletly-brain as a hint. Empty = the model owletly-brain is configured with "+
+			"(OWLETLY_BRAIN_LLM_MODEL; owletly-core never names a model, D-062)."),
+		"llm_enabled": boolP("Allow customer text to reach the external LLM through owletly-brain (D-058, needs accepted data-processing terms). " +
 			"Off: deterministic templates only."),
 		"reply_languages":              map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": map[string]any{"type": "string", "enum": languageEnum}, "description": "Languages the agent replies in; others fall back to default_language. Default bn + en: Banglish messages are answered in Bengali script (brand guidelines §10.2); add banglish to answer in Banglish."},
 		"default_language":             map[string]any{"type": "string", "enum": languageEnum, "description": "Reply language when the customer's language is unknown or not allowed."},

@@ -1,4 +1,4 @@
-import { Wordmark } from '@sola/ui'
+import { Wordmark } from '@owletly/ui'
 import { SHARED } from '../lib/copy'
 import type { Lang } from '../lib/lang'
 

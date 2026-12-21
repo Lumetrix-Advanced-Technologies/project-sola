@@ -1,8 +1,8 @@
-import type { SolaClient } from '@sola/sdk'
+import type { OwletlyClient } from '@owletly/sdk'
 
 /**
- * Sign-in against identity's real public route. `identity.login` in @sola/sdk posts to
- * /public/v1/identity/login and reads `token`, but sola-core serves POST /public/v1/identity/auth/login
+ * Sign-in against identity's real public route. `identity.login` in @owletly/sdk posts to
+ * /public/v1/identity/login and reads `token`, but owletly-core serves POST /public/v1/identity/auth/login
  * and answers `access_token` (reported to the identity team). This keeps ops working either way: when
  * the SDK is fixed, `token` or `access_token` are both accepted.
  */
@@ -19,7 +19,7 @@ interface RawLogin {
   user?: SignInResult['user']
 }
 
-export async function signIn(client: SolaClient, input: { email: string; password: string }): Promise<SignInResult> {
+export async function signIn(client: OwletlyClient, input: { email: string; password: string }): Promise<SignInResult> {
   const res = await client.post<RawLogin>('/public/v1/identity/auth/login', input, { auth: false })
   const token = res.access_token ?? res.token ?? ''
   return { token, expiresAt: res.expires_at ?? null, user: res.user ?? null }

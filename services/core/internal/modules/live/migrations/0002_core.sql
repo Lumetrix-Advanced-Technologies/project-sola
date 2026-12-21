@@ -1,4 +1,4 @@
--- sola live: live-stream sessions, code mappings (featured products), comments, claims (timed stock locks)
+-- owletly live: live-stream sessions, code mappings (featured products), comments, claims (timed stock locks)
 -- and the cross-tenant webhook routing table (live video id -> tenant/session).
 -- Conventions: data-model.md §3 (tenant_id right after id, tenant-leading indexes, text + CHECK enums, money in
 -- minor units, quantities numeric(18,4), no cross-schema FKs). Business timestamps are written from Deps.Clock
@@ -193,7 +193,7 @@ CREATE TABLE live.video_routes (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (platform, video_key)
 );
-ALTER TABLE live.video_routes ENABLE ROW LEVEL SECURITY; -- no policies: sola_app sees nothing; functions only
+ALTER TABLE live.video_routes ENABLE ROW LEVEL SECURITY; -- no policies: owletly_app sees nothing; functions only
 REVOKE ALL ON live.video_routes FROM PUBLIC;
 
 -- Claim (or refresh) the route of a session. Returns false when another session owns an active route.
@@ -233,7 +233,7 @@ $$;
 REVOKE ALL ON FUNCTION live.route_claim(text, text, uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION live.route_release(uuid, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION live.route_lookup(text, text[]) FROM PUBLIC;
--- EXECUTE for sola_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA live).
+-- EXECUTE for owletly_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA live).
 
 -- ---------------------------------------------------------------------------------------------
 -- Expiry safety net and health: which tenants have locked claims past their expiry (ids and counts only, no

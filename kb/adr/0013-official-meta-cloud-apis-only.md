@@ -11,7 +11,7 @@ tags: [integrations, meta, messaging, security, compliance]
 
 ## Context and Problem Statement
 
-sola closer (AI sales agent, omnichannel inbox) and sola live (comment-code parsing, private replies)
+owletly closer (AI sales agent, omnichannel inbox) and owletly live (comment-code parsing, private replies)
 depend on Meta messaging. In Bangladesh many F-commerce tools use unofficial methods — WhatsApp Web
 QR-linking, browser automation of Facebook pages, scraped comment feeds — which risk account bans,
 break without notice and expose merchants' sessions. PRD v1 already prefers "Meta's official WhatsApp
@@ -47,7 +47,7 @@ Rules:
 2. **Every** `/hooks/closer/*` and `/hooks/live/*` POST is verified before parsing: compute
    `HMAC-SHA256(app_secret, raw_request_body)`, hex-encode, compare to the `sha256=` value of
    `X-Hub-Signature-256` with a **constant-time** comparison (`hmac.Equal`). Mismatch → `401`, metric
-   `sola_webhook_signature_failures_total{module,channel}`, nothing parsed. The raw body is read once
+   `owletly_webhook_signature_failures_total{module,channel}`, nothing parsed. The raw body is read once
    (size-limited) before JSON decoding, because re-serialised JSON will not match.
 3. Subscription handshake (`GET` with `hub.mode=subscribe`, `hub.verify_token`, `hub.challenge`) is
    answered only when the verify token matches the configured one (constant-time compare).
@@ -89,7 +89,7 @@ Rules:
 ### Allow unofficial methods
 
 * Good, because instant onboarding for tiny merchants.
-* Bad, because bans, ToS violations, session-hijack risk, breaks without notice; reputational risk for Sola.
+* Bad, because bans, ToS violations, session-hijack risk, breaks without notice; reputational risk for Owletly.
 
 ### BSP aggregator only
 

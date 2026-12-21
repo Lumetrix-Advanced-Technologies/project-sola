@@ -193,7 +193,7 @@ describe('labels and display', () => {
 })
 
 describe('server error mapping', () => {
-  it('maps sola-core dotted field paths and "$" to pointers', () => {
+  it('maps owletly-core dotted field paths and "$" to pointers', () => {
     expect(
       fieldErrorsToPointers([
         { field: 'thresholds.block_above', message: 'too high' },

@@ -8,8 +8,8 @@ import sys
 
 import pytest
 
-from sola_brain.config import Settings
-from sola_brain.embed import DIM, HASH_MODEL_ID, HashingEmbedder, build_embedder, cosine, hash_embed
+from owletly_brain.config import Settings
+from owletly_brain.embed import DIM, HASH_MODEL_ID, HashingEmbedder, build_embedder, cosine, hash_embed
 
 
 def test_dimension_and_unit_norm() -> None:
@@ -24,7 +24,7 @@ def test_deterministic_within_and_across_processes() -> None:
     text = "apu lal kurti ta XL e ache?"
     assert hash_embed(text) == hash_embed(text)
     # Python's str hash is salted per process; the embedding must not depend on it.
-    code = f"from sola_brain.embed import hash_embed; print(repr(hash_embed({text!r})[:8]))"
+    code = f"from owletly_brain.embed import hash_embed; print(repr(hash_embed({text!r})[:8]))"
     outs = {
         subprocess.run(
             [sys.executable, "-c", code],
@@ -76,7 +76,7 @@ def test_embedder_interface_and_selection() -> None:
 
 
 def test_auto_falls_back_to_hashing_when_e5_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    import sola_brain.embed as embed_mod
+    import owletly_brain.embed as embed_mod
 
     def boom(_name: str) -> None:
         raise OSError("model download blocked")

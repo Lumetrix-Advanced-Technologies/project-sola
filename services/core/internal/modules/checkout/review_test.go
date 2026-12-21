@@ -12,13 +12,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/checkout"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/qty"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Event payloads must use the purpose enum of kb/architecture/event-catalog.md §3.7 ("order" | "advance_fee" |
@@ -140,7 +140,7 @@ func (h *harness) openAdvanceLinks(t *testing.T, orderID uuid.UUID) []checkout.L
 }
 
 // The seeder's demo advance-fee link fought shield's (D-117: one live advance link per order): when the amounts
-// differed it superseded the link shield had sent, and on the next `sola seed` it "renewed in place" its own
+// differed it superseded the link shield had sent, and on the next `owletly seed` it "renewed in place" its own
 // superseded link, leaving two payable links with different amounts for one order.
 func TestReviewSeedLeavesShieldsAdvanceLinkAlone(t *testing.T) {
 	h := setup(t)
@@ -166,7 +166,7 @@ func TestReviewSeedLeavesShieldsAdvanceLinkAlone(t *testing.T) {
 		t.Errorf("shield's advance link was killed by the seeder: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// the other order: checkout seeded first, then shield superseded the demo link, then `sola seed` again
+	// the other order: checkout seeded first, then shield superseded the demo link, then `owletly seed` again
 	h2 := setup(t)
 	h2.seedWorld(t)
 	var adv2 contracts.OrderSnapshot

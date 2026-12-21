@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronDown, History } from 'lucide-react'
-import { ops, opsKeys, type AuditEntry } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, DateTime, DiffPreview, JsonViewer, Skeleton, buttonClass, cn, diffValues, type JSONSchema } from '@sola/ui'
+import { ops, opsKeys, type AuditEntry } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, DateTime, DiffPreview, JsonViewer, Skeleton, buttonClass, cn, diffValues, type JSONSchema } from '@owletly/ui'
 import { ProblemNotice } from './QueryState'
 import { useAccessReason } from '../lib/access'
 
@@ -94,7 +94,7 @@ export function AuditTrail({
 }) {
   const fetchLimit = match ? Math.max(limit * 6, 30) : limit
   const { reason } = useAccessReason()
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     opsKeys.audit({ ...filter, limit: fetchLimit, trail: true }),
     (c, { signal }) => ops.listAudit(c, { ...filter, limit: fetchLimit, reason: filter.tenant_id ? reason || undefined : undefined }, { signal }),
     { staleTime: 10_000 },

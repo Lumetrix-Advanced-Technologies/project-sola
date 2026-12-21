@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/modules/play"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/modules/play"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 type gameState struct {

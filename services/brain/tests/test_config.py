@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from sola_brain.config import Settings
+from owletly_brain.config import Settings
 
 ENV_EXAMPLE = Path(__file__).resolve().parents[1] / ".env.example"
 
@@ -35,7 +35,7 @@ def test_env_example_is_valid_and_has_no_real_secrets(monkeypatch: pytest.Monkey
 
 
 def test_defaults_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for key in [*_env_lines(), "ANTHROPIC_API_KEY", "SOLA_BRAIN_API_KEY"]:
+    for key in [*_env_lines(), "ANTHROPIC_API_KEY", "OWLETLY_BRAIN_API_KEY"]:
         monkeypatch.delenv(key, raising=False)
     s = Settings.from_env()
     assert (s.host, s.port, s.env) == ("127.0.0.1", 8090, "dev")
@@ -46,12 +46,12 @@ def test_defaults_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("key", "value"),
     [
-        ("SOLA_BRAIN_PORT", "eighty"),
-        ("SOLA_BRAIN_LLM_EFFORT", "turbo"),
-        ("SOLA_BRAIN_EMBED_PROVIDER", "openai"),
-        ("SOLA_BRAIN_DEFAULT_LANGUAGE", "hindi"),
-        ("SOLA_BRAIN_MIXED_MINORITY_SHARE", "0.9"),
-        ("SOLA_BRAIN_LLM_MAX_TOKENS", "10"),
+        ("OWLETLY_BRAIN_PORT", "eighty"),
+        ("OWLETLY_BRAIN_LLM_EFFORT", "turbo"),
+        ("OWLETLY_BRAIN_EMBED_PROVIDER", "openai"),
+        ("OWLETLY_BRAIN_DEFAULT_LANGUAGE", "hindi"),
+        ("OWLETLY_BRAIN_MIXED_MINORITY_SHARE", "0.9"),
+        ("OWLETLY_BRAIN_LLM_MAX_TOKENS", "10"),
     ],
 )
 def test_invalid_env_fails_fast(monkeypatch: pytest.MonkeyPatch, key: str, value: str) -> None:

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/flags"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/flags"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Regression (E2E suite 2026-12-02, TestPaymentsOps/provider_kill_flag): a background consumer read a tenant's

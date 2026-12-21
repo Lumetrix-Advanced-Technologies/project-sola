@@ -1,4 +1,4 @@
--- sola pulse: marketing intelligence and net realised profit.
+-- owletly pulse: marketing intelligence and net realised profit.
 -- kb/architecture/modules/pulse.md · data-model §4.10 · contract §5 (RLS on every tenant table).
 -- Money is bigint minor units; *_base_* / order economics are in the order's currency (BDT in v0.1).
 -- Dates named *_on are Asia/Dhaka calendar days (clock.DhakaDate); timestamps are timestamptz.
@@ -124,7 +124,7 @@ CREATE TABLE pulse.conversations (
   campaign_ref     text NOT NULL DEFAULT '',
   started_at       timestamptz NOT NULL,
   started_on       date NOT NULL,
-  seeded           boolean NOT NULL DEFAULT false,                               -- demo funnel top created by `sola seed`
+  seeded           boolean NOT NULL DEFAULT false,                               -- demo funnel top created by `owletly seed`
   UNIQUE (tenant_id, conversation_id)
 );
 CREATE INDEX conversations_day_idx ON pulse.conversations (tenant_id, started_on);

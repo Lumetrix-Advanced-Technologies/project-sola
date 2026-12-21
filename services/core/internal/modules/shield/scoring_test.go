@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 )
 
 // defaultSettings decodes the manifest defaults exactly as Settings.Decode would.

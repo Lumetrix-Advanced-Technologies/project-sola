@@ -8,11 +8,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // The one-off move of advance fees off the deprecated wallet kind (ADR-0021 step 4; ops action
@@ -20,7 +20,7 @@ import (
 // finish on it unless this action moves them:
 //
 //   - open (initiated, before its deadline): one last pull of every wallet payment of the attempt (a payment made
-//     without its callback reaching Sola is applied through the legacy path); still unpaid → the attempt is
+//     without its callback reaching Owletly is applied through the legacy path); still unpaid → the attempt is
 //     cancelled ("moved_to_payments") and a payments-rail attempt with the same amount, deadline and link takes
 //     its place (the shopper's link resolves to the latest attempt of the order; no new message is sent). A
 //     wallet payment completed later is still found and kept as an unallocated advance, owed back — never dropped.

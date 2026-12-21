@@ -1,4 +1,4 @@
-import { parseMoneyInput } from '@sola/ui'
+import { parseMoneyInput } from '@owletly/ui'
 
 /**
  * Amount inputs: people type major units ("1,450", "1450.5", "১৪৫০"); the API wants integer paisa.

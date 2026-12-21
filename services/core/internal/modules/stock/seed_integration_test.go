@@ -3,9 +3,9 @@ package stock_test
 import (
 	"testing"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/stock"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/stock"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // TestSeedDemoTenant runs the seeder twice (idempotent) and checks the demo "Dhaka Threads Ltd." looks alive.

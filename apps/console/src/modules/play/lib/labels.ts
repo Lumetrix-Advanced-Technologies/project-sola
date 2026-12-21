@@ -14,8 +14,8 @@ import {
   Banknote,
   type LucideIcon,
 } from 'lucide-react'
-import type { Tone } from '@sola/ui'
-import type { CampaignKind, CampaignPhase, ExclusionReason, PrizeType, VoucherStatus } from '@sola/sdk/modules/play'
+import type { Tone } from '@owletly/ui'
+import type { CampaignKind, CampaignPhase, ExclusionReason, PrizeType, VoucherStatus } from '@owletly/sdk/modules/play'
 
 export interface StateMeta {
   label: string

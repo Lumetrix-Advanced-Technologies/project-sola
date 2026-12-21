@@ -19,8 +19,8 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react'
-import type { Tone } from '@sola/ui'
-import type { LiveClaimStatus, LiveCommentAction, LivePlatform, LiveReplyStatus, LiveSessionStatus } from '@sola/sdk/modules/live'
+import type { Tone } from '@owletly/ui'
+import type { LiveClaimStatus, LiveCommentAction, LivePlatform, LiveReplyStatus, LiveSessionStatus } from '@owletly/sdk/modules/live'
 
 export interface StateMeta {
   label: string

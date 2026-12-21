@@ -1,5 +1,5 @@
 // Package auth holds authentication primitives: HS256 JWT access tokens,
-// argon2id password hashing and Sola API keys. Identity decides WHO gets a
+// argon2id password hashing and Owletly API keys. Identity decides WHO gets a
 // token; this package only mints and verifies.
 package auth
 
@@ -11,20 +11,20 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // DefaultTTL is the access-token lifetime (identity setting session_ttl_hours overrides).
 const DefaultTTL = 12 * time.Hour
 
 // Issuer is the "iss" claim.
-const Issuer = "sola"
+const Issuer = "owletly"
 
 // ErrInvalidToken is returned for any token that fails verification.
 var ErrInvalidToken = errors.New("auth: invalid token")
 
-// Claims are Sola access-token claims (contract §10): sub, tid, roles, pa.
+// Claims are Owletly access-token claims (contract §10): sub, tid, roles, pa.
 type Claims struct {
 	jwt.RegisteredClaims
 	TenantID      string   `json:"tid,omitempty"`

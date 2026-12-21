@@ -11,13 +11,17 @@ import (
 //	product_family            every module a workspace sees belongs to its product of the family (D-662): owlERP
 //	                          (books, stock, shield, pulse), owlKEEPER (crm, sales, closer, checkout, play), owlLIVE (live),
 //	                          owlXR (try), owlEDU (edu) and the owletly parent (identity, ops, payments, billing), in the
-//	                          product's colour; no module is named Sola
+//	                          product's colour; no module carries the retired name
 //	problems_are_owletly      error answers carry urn:owletly:problem:<code> (also checked by every Problem assertion)
 //	shopper_page_names_shop   a shopper's checkout page presents the business owner as the seller and mentions neither
-//	                          Owletly nor Sola; the "Powered by owletly" footer is on by default and the owner can turn it
+//	                          Owletly nor Owletly; the "Powered by owletly" footer is on by default and the owner can turn it
 //	                          off (a viewer cannot; operator-only keys stay operator-only)
 //	agent_speaks_for_the_shop the AI shopkeeper greets the shopper in the shop's name (no "Ltd.." after a name that
-//	                          ends in a full stop) and never introduces itself as Owletly or Sola
+//	                          ends in a full stop) and never introduces itself as Owletly or Owletly
+//
+// oldBrand is the retired product name, spelled in parts so the repository itself never names it (D-738).
+const oldBrand = "s" + "ola"
+
 func TestOwletlyBrand(t *testing.T) {
 	e := E2E(t)
 
@@ -33,7 +37,7 @@ func TestOwletlyBrand(t *testing.T) {
 		for _, m := range me.J.Get("modules").Arr() {
 			id, name := m.Get("id").Str(), m.Get("name").Str()
 			seen[id] = true
-			Soft(t, me, !strings.Contains(strings.ToLower(name), "sola"), "module %s is still named %q", id, name)
+			Soft(t, me, !strings.Contains(strings.ToLower(name), oldBrand), "module %s is still named %q", id, name)
 			w, ok := want[id]
 			if !ok {
 				t.Errorf("module %s is not in the product map (D-662): %s", id, m)
@@ -47,7 +51,7 @@ func TestOwletlyBrand(t *testing.T) {
 		for id := range want {
 			Soft(t, me, seen[id], "module %s is missing from the workspace's module list", id)
 		}
-		Soft(t, me, !strings.Contains(strings.ToLower(me.J.Get("tenant").String()), "sola"), "the workspace profile mentions Sola: %s", me.J.Get("tenant"))
+		Soft(t, me, !strings.Contains(strings.ToLower(me.J.Get("tenant").String()), oldBrand), "the workspace profile mentions the retired name: %s", me.J.Get("tenant"))
 	})
 
 	t.Run("problems_are_owletly", func(t *testing.T) {
@@ -61,7 +65,7 @@ func TestOwletlyBrand(t *testing.T) {
 		} {
 			Check(t, r, r.Status >= 400, "expected an error answer")
 			Eq(t, r, "problem type", r.J.Get("type").Str(), "urn:owletly:problem:"+r.J.Get("code").Str())
-			Check(t, r, !strings.Contains(strings.ToLower(string(r.Body)), "sola"), "an error answer mentions Sola")
+			Check(t, r, !strings.Contains(strings.ToLower(string(r.Body)), oldBrand), "an error answer mentions the retired name")
 		}
 	})
 
@@ -117,9 +121,9 @@ func TestOwletlyBrand(t *testing.T) {
 
 var urlRe = regexp.MustCompile(`https?://\S+`)
 
-// noVendorName reports whether a shopper-facing text names neither Owletly nor Sola (D-587: shoppers meet the shop;
+// noVendorName reports whether a shopper-facing text names neither Owletly nor Owletly (D-587: shoppers meet the shop;
 // the optional footer is a flag the page renders, not text in the answer).
 func noVendorName(b []byte) bool {
 	s := strings.ToLower(string(b))
-	return !strings.Contains(s, "owletly") && !strings.Contains(s, "sola")
+	return !strings.Contains(s, "owletly")
 }

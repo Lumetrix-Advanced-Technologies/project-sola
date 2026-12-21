@@ -7,10 +7,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // Manifest actions of ops itself. Registry.Invoke already validated the input
@@ -34,7 +34,7 @@ var actionSpecs = []module.ActionSpec{
 			"dry_run":          map[string]any{"type": "boolean"},
 		}}},
 	{Key: ActionReindexKB, Title: "Re-index knowledge base",
-		Description: "Rebuilds the knowledge-base tree and search index from SOLA_KB_DIR now (on the replica that runs the action).",
+		Description: "Rebuilds the knowledge-base tree and search index from OWLETLY_KB_DIR now (on the replica that runs the action).",
 		Scope:       module.ScopeGlobal,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
 	{Key: ActionAuditRetention, Title: "Enforce audit retention",
@@ -186,7 +186,7 @@ func (s *service) auditRetention(ctx context.Context, dryRun bool) (map[string]a
 		}
 		if !has {
 			out["deleted"] = int64(0)
-			out["note"] = "platform.audit_log is append-only for sola_app; Platform must install platform.prune_audit_log(timestamptz)"
+			out["note"] = "platform.audit_log is append-only for owletly_app; Platform must install platform.prune_audit_log(timestamptz)"
 			return nil
 		}
 		deleted, err := s.st.pruneAudit(ctx, tx, cut)

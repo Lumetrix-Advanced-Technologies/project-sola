@@ -12,7 +12,7 @@ tags: [i18n, localisation, tax, expansion]
 
 ## Context and Problem Statement
 
-Sola launches in Bangladesh, but the founders' goal is a next-generation ERP/CRM that competes with Odoo
+Owletly launches in Bangladesh, but the founders' goal is a next-generation ERP/CRM that competes with Odoo
 across emerging markets where conversation-driven, cash-on-delivery commerce dominates. PRD v1 hard-wires
 Bangladesh into the design: Bengali-only voice/NLP, bKash/Nagad, Steadfast/Pathao, implicit BDT
 amounts, and month-based seasonal pricing — while festival seasons it names (Eid, Ramadan) follow the
@@ -44,14 +44,14 @@ A country pack (ISO 3166-1 alpha-2 code, e.g. `BD`) provides:
 
 | Area | Bangladesh pack (`BD`) content | Consumers |
 |---|---|---|
-| Currency & formatting | `BDT` (exponent 2), symbol `৳`, lakh/crore digit grouping, optional Bengali numerals (০–৯) | platform/money, `@sola/ui` |
+| Currency & formatting | `BDT` (exponent 2), symbol `৳`, lakh/crore digit grouping, optional Bengali numerals (০–৯) | platform/money, `@owletly/ui` |
 | Time & calendars | `Asia/Dhaka` (UTC+06:00, no DST); Gregorian + Bengali calendar dates (e.g. Pohela Boishakh); **event calendar with dated, per-year ranges** for Eid-ul-Fitr, Eid-ul-Adha, Ramadan, Durga Puja, Pohela Boishakh, monsoon season — published per year by the pack, overridable per tenant | stock pricing (seasonal/event rules), pulse, play |
 | Phone | E.164 `+880`, mobile pattern `+8801[3-9]XXXXXXXX`, parsing of local forms (`01…`, `8801…`, Bengali digits) | `contracts.NormalizePhone`, shield, crm |
 | Address model | Division (8) → District (64) → Upazila/Thana → Union/Ward/Area + free text; gazetteer with Bengali and English names and common misspellings; inside/outside-Dhaka delivery zones | crm, checkout, shield (address quality `q`), courier booking |
 | Tax | VAT rules (rates, inclusive/exclusive pricing, invoice requirements such as the Mushak tax-invoice format), effective-dated rule versions | books |
 | Couriers | provider list + adapters: Steadfast, Pathao, RedX (contract §8) + zone/charge tables | shield, sales |
 | Wallets | bKash (tokenized checkout), Nagad (contract §8); others later | shield (advance fee), checkout, books |
-| Language | locales `bn-BD`, `en`; Banglish transliteration lexicon; voice locale for STT/TTS | sola-brain, closer, shield voice, `@sola/ui` i18n |
+| Language | locales `bn-BD`, `en`; Banglish transliteration lexicon; voice locale for STT/TTS | owletly-brain, closer, shield voice, `@owletly/ui` i18n |
 | Shield priors | default `prior_refusal_rate`, high-value threshold, delivery charge defaults | shield settings defaults |
 | Chart of accounts template | BD-oriented COA (VAT payable, courier receivables, mobile-wallet clearing accounts) | books |
 

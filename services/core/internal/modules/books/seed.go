@@ -8,12 +8,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
-// Demo data for "Dhaka Threads Ltd." (`sola seed`). Idempotent: every document and entry carries a
+// Demo data for "Dhaka Threads Ltd." (`owletly seed`). Idempotent: every document and entry carries a
 // deterministic source_ref "seed:<key>" (source_module books), FX rates are inserted only when missing, the bank
 // statement is keyed by its name and the period lock is applied once. Running the seeder twice changes nothing.
 //

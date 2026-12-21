@@ -1,5 +1,5 @@
-import { identity, identityKeys, type CountryPackSummary, type Me } from '@sola/sdk'
-import { useSession, useSolaQuery } from '@sola/sdk/react'
+import { identity, identityKeys, type CountryPackSummary, type Me } from '@owletly/sdk'
+import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 
 /**
  * Permission check against the effective list from /v1/identity/me. Owners carry `*`; a module-wide grant may
@@ -54,7 +54,7 @@ export interface Workspace {
 /** The signed-in user and workspace (cached /me; the console shell already fetches it). */
 export function useWorkspace(): Workspace {
   const session = useSession()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
     enabled: Boolean(session),
     staleTime: 5 * 60_000,
   })

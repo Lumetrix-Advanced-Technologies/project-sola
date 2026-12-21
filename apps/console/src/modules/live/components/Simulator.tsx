@@ -1,8 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { Dices, FlaskConical, Send } from 'lucide-react'
-import { live, type LiveParsed, type LiveProcessResult, type LiveSession } from '@sola/sdk/modules/live'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, IconButton, Input, Money, cn } from '@sola/ui'
+import { live, type LiveParsed, type LiveProcessResult, type LiveSession } from '@owletly/sdk/modules/live'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, IconButton, Input, Money, cn } from '@owletly/ui'
 import { COMMENT_ACTION, reasonLabel } from '../lib/labels'
 import { qty, simAuthorId } from '../lib/format'
 import { sampleComments } from '../lib/parse'
@@ -45,10 +45,10 @@ export function Simulator({ session, canManage }: { session: LiveSession; canMan
   const codes = [...session.featured].sort((a, b) => a.position - b.position).map((f) => f.code)
   const samples = sampleComments(codes, session.current_code)
 
-  const simulate = useSolaMutation((c, v: { text: string; name: string }) =>
+  const simulate = useOwletlyMutation((c, v: { text: string; name: string }) =>
     live.simulateComment(c, session.id, { text: v.text, author_name: v.name, author_id: simAuthorId(v.name) }),
   )
-  const parse = useSolaMutation((c, t: string) => live.parse(c, { text: t, session_id: session.id }))
+  const parse = useOwletlyMutation((c, t: string) => live.parse(c, { text: t, session_id: session.id }))
 
   if (session.status === 'ended') return null
 

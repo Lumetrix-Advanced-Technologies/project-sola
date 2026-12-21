@@ -8,15 +8,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
 // Flow A providers and settlement accounts (founders' decisions of 2026-12-02).
 //
-// A billing RAIL is the legal side of Sola's invoices: its issuer (the HOLDER entity), its gapless invoice sequence
+// A billing RAIL is the legal side of Owletly's invoices: its issuer (the HOLDER entity), its gapless invoice sequence
 // and its country-locked tax. A rail has one or more PROVIDERS, each a settlement ACCOUNT of that holder:
 //
 //	rail bkash (Bangladesh)       holder patiHash   accounts: bKash merchant account, Nagad merchant account
@@ -92,7 +92,7 @@ func accountLabel(provider string) string {
 // providerFlag is the kill switch of a Flow A provider.
 func providerFlag(name string) string { return "billing.provider." + name + ".enabled" }
 
-// killableProviders have a kill switch (the Sola-managed wallets; Stripe collects its own subscriptions and is
+// killableProviders have a kill switch (the Owletly-managed wallets; Stripe collects its own subscriptions and is
 // stopped with the module or the live-mode gate).
 var killableProviders = []string{payment.NameBkash, payment.NameNagad}
 
@@ -110,7 +110,7 @@ type PayProvider struct {
 	LabelBN      string `json:"label_bn"`
 	AccountLabel string `json:"account_label"` // "Nagad merchant account"
 	Holder       string `json:"holder"`        // contracts.HolderPatiHash | HolderLumetrix
-	HolderEntity string `json:"holder_entity"` // the legal issuer of the rail ("patiHash · SOLA team")
+	HolderEntity string `json:"holder_entity"` // the legal issuer of the rail ("patiHash · OWLETLY team")
 	Default      bool   `json:"default"`
 	Enabled      bool   `json:"enabled"` // flag billing.provider.<name>.enabled
 	Ready        bool   `json:"ready"`   // platform credentials complete, or simulator mode

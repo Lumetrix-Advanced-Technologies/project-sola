@@ -1,6 +1,6 @@
-"""``python -m sola_brain`` / ``sola-brain`` — run the HTTP service with uvicorn.
+"""``python -m owletly_brain`` / ``owletly-brain`` — run the HTTP service with uvicorn.
 
-Host/port come from ``SOLA_BRAIN_HOST`` (default 127.0.0.1) / ``SOLA_BRAIN_PORT`` (default 8090).
+Host/port come from ``OWLETLY_BRAIN_HOST`` (default 127.0.0.1) / ``OWLETLY_BRAIN_PORT`` (default 8090).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def main() -> None:
     settings = Settings.from_env()
     configure_logging(settings.log_level)
     uvicorn.run(
-        "sola_brain.main:create_app",
+        "owletly_brain.main:create_app",
         factory=True,
         host=settings.host,
         port=settings.port,

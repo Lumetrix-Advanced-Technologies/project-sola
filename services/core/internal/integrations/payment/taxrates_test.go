@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 func TestPercentString(t *testing.T) {
@@ -20,7 +20,7 @@ func TestPercentString(t *testing.T) {
 	}
 }
 
-// Stripe tax_rates: created once per Sola rate key (form fields, idempotency key, the team's own account), then
+// Stripe tax_rates: created once per Owletly rate key (form fields, idempotency key, the team's own account), then
 // attached to the subscription Checkout Session's line; invoices report the tax back through verified webhooks.
 func TestStripeTaxRatesOnSubscriptionCheckout(t *testing.T) {
 	ctx := context.Background()
@@ -41,8 +41,8 @@ func TestStripeTaxRatesOnSubscriptionCheckout(t *testing.T) {
 	c := e.fake.last()
 	assertHeaders(t, c, tk, "")
 	assertForm(t, c, map[string]string{"display_name": "GST", "percentage": "10", "inclusive": "false", "country": "AU",
-		"tax_type": "gst", "description": "GST 10% (AU_GST GST10)", "metadata[sola_tax_key]": "AU_GST:GST10:1000:exclusive",
-		"metadata[sola_owner]": OwnerBilling, "metadata[sola_purpose]": PurposeTaxRate, "jurisdiction": ""})
+		"tax_type": "gst", "description": "GST 10% (AU_GST GST10)", "metadata[owletly_tax_key]": "AU_GST:GST10:1000:exclusive",
+		"metadata[owletly_owner]": OwnerBilling, "metadata[owletly_purpose]": PurposeTaxRate, "jurisdiction": ""})
 
 	// an inclusive 7.5 % VAT-style rate renders a decimal percentage; an unknown tax_type is left out
 	e.fake.reply(http.MethodPost, "/v1/tax_rates", 200, map[string]any{"id": "txr_incl", "active": true, "inclusive": true, "percentage": 7.5})

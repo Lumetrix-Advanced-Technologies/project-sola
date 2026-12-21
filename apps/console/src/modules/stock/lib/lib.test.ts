@@ -4,10 +4,10 @@ import { addDays, daysBetween, dhakaDate, dhakaMonth, formatCountdown, fromDhaka
 import { formatQty, formatUnits, parseQtyInput, sumQty } from './qty'
 import { hasPermission } from './permissions'
 import { fieldLabel, isNotFound } from './problem'
-import { ProblemError } from '@sola/sdk'
+import { ProblemError } from '@owletly/sdk'
 import { shortRef } from './labels'
 import { draftFromProduct, draftToInput, draftToPatch, emptyDraft, normalizeCode, patchHasChanges, validateDraft, variantMatrix } from './productDraft'
-import type { Product } from '@sola/sdk/modules/stock'
+import type { Product } from '@owletly/sdk/modules/stock'
 
 describe('season', () => {
   it('reports a wrap-around season as one run', () => {

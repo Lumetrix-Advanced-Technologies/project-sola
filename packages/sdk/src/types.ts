@@ -18,7 +18,7 @@ export type Currency = string
 
 /**
  * Money on the wire is `<name>_minor` (integer paisa) + `currency` (contract §5). Helpers below keep
- * conversions explicit; formatting lives in @sola/ui (formatMoney / <Money>).
+ * conversions explicit; formatting lives in @owletly/ui (formatMoney / <Money>).
  */
 export interface MoneyValue {
   minor: number

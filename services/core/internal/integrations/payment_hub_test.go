@@ -15,10 +15,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // spyBuilds counts constructions of a live payment adapter registered only for these tests: simulator mode must
@@ -76,7 +76,7 @@ func TestHubPaymentSimulatorModeNeverBuildsLiveClients(t *testing.T) {
 	if bk.Capabilities().Recurring || !bk.Capabilities().ConfirmRequired || !st.Capabilities().Recurring || !st.Capabilities().Connect {
 		t.Fatalf("capabilities bkash %+v stripe %+v", bk.Capabilities(), st.Capabilities())
 	}
-	// hosted TEST page on SOLA_PUBLIC_BASE_URL
+	// hosted TEST page on OWLETLY_PUBLIC_BASE_URL
 	a, err := st.CreatePayment(context.Background(), hubPayReq(t, "hub-1", "USD"))
 	if err != nil || !strings.HasPrefix(a.NextAction.URL, "http://localhost:5175"+payment.SimPagePath) {
 		t.Fatalf("attempt %+v %v", a, err)
@@ -134,7 +134,7 @@ func TestHubPaymentLiveMode(t *testing.T) {
 	}
 }
 
-// hookSink is a fake sola-core receiving simulator webhooks on /hooks/<owner>/simulator.
+// hookSink is a fake owletly-core receiving simulator webhooks on /hooks/<owner>/simulator.
 type hookSink struct {
 	mu     sync.Mutex
 	paths  []string
@@ -256,6 +256,6 @@ func TestSelfURL(t *testing.T) {
 		}
 	}
 	if FromConfig(config.Default(), nil, nil).opts.SelfURL != "http://127.0.0.1:8080" {
-		t.Fatal("FromConfig derives SelfURL from SOLA_HTTP_ADDR")
+		t.Fatal("FromConfig derives SelfURL from OWLETLY_HTTP_ADDR")
 	}
 }

@@ -1,8 +1,8 @@
-# sola-brain
+# owletly-brain
 
 The conversational brain of **owlKEEPER**, Owletly's AI sales agent ("your AI shopkeeper that never sleeps"), and
 the voice-script generator for **owlERP Shield** (Bengali COD confirmation calls). Python 3.12+, FastAPI, port
-**8090**. The service, package and `SOLA_BRAIN_*` names are internal identifiers and stay as they are (D-664).
+**8090**. Settings use the `OWLETLY_BRAIN_*` prefix (D-738).
 Replies and calls always speak for the merchant's shop (`persona.name`, `persona.shop_name`), never as Owletly (D-587).
 Contract: `kb/architecture/00-architecture-contract.md` §9.
 
@@ -26,41 +26,41 @@ make run             # uvicorn on 127.0.0.1:8090 (Ctrl-C to stop)
 make eval            # evaluation report over every labelled set in tests/data/
 ```
 
-Without make: `.venv/bin/python -m sola_brain` (or `.venv/bin/sola-brain`), or
-`.venv/bin/uvicorn sola_brain.main:create_app --factory --port 8090`.
+Without make: `.venv/bin/python -m owletly_brain` (or `.venv/bin/owletly-brain`), or
+`.venv/bin/uvicorn owletly_brain.main:create_app --factory --port 8090`.
 
-Docker: `make docker-build && docker run --rm -p 8090:8090 sola-brain:dev`
+Docker: `make docker-build && docker run --rm -p 8090:8090 owletly-brain:dev`
 (image: `python:3.12-slim`, runs as uid 10001, includes the `llm` extra).
 
 ## Environment
 
-All service variables are prefixed `SOLA_BRAIN_` (contract §3); see `.env.example`.
+All service variables are prefixed `OWLETLY_BRAIN_` (contract §3); see `.env.example`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SOLA_ENV` | `dev` | `prod` disables `/docs` and `/openapi.json` |
-| `SOLA_BRAIN_HOST` / `SOLA_BRAIN_PORT` | `127.0.0.1` / `8090` | bind address (`0.0.0.0` in the image) |
-| `SOLA_BRAIN_LOG_LEVEL` | `INFO` | JSON logs to stdout; message bodies are never logged |
-| `SOLA_BRAIN_API_KEY` | – | if set, `/v1/*` requires `Authorization: Bearer <key>` (or `X-API-Key`) |
+| `OWLETLY_ENV` | `dev` | `prod` disables `/docs` and `/openapi.json` |
+| `OWLETLY_BRAIN_HOST` / `OWLETLY_BRAIN_PORT` | `127.0.0.1` / `8090` | bind address (`0.0.0.0` in the image) |
+| `OWLETLY_BRAIN_LOG_LEVEL` | `INFO` | JSON logs to stdout; message bodies are never logged |
+| `OWLETLY_BRAIN_API_KEY` | – | if set, `/v1/*` requires `Authorization: Bearer <key>` (or `X-API-Key`) |
 | `ANTHROPIC_API_KEY` | – | enables Claude replies (standard Anthropic SDK variable) |
-| `SOLA_BRAIN_LLM_PROVIDER` | `auto` | `auto` (Claude iff key + SDK present) · `anthropic` (fail fast without key) · `none` |
-| `SOLA_BRAIN_LLM_MODEL` | `claude-sonnet-5-5` | Claude model id for chat replies |
-| `SOLA_BRAIN_LLM_EFFORT` | `low` | `output_config.effort` (`low` keeps chat latency down) |
-| `SOLA_BRAIN_LLM_MAX_TOKENS` | `16000` | cap incl. adaptive-thinking tokens (not a target) |
-| `SOLA_BRAIN_LLM_TIMEOUT_S` | `15` | per request; 1 SDK retry; templates are the fallback |
-| `SOLA_BRAIN_LLM_FALLBACKS` | `default` | server-side refusal fallback (`fallbacks: "default"`), `off` to disable |
-| `SOLA_BRAIN_EMBED_PROVIDER` | `hash` | `hash` (deterministic) · `e5` (multilingual-e5-small) · `auto` |
-| `SOLA_BRAIN_EMBED_MODEL` | `intfloat/multilingual-e5-small` | sentence-transformers model for `e5` (must be 384-dim) |
-| `SOLA_BRAIN_STT_PROVIDER` / `SOLA_BRAIN_TTS_PROVIDER` | `none` | speech providers (only `none` ships; endpoints return 501) |
-| `SOLA_BRAIN_DEFAULT_LANGUAGE` | `banglish` | language when a message has no letters (e.g. only `"2"`) |
-| `SOLA_BRAIN_INTENT_MIN_SCORE` | `1.0` | evidence below this → `unknown` |
-| `SOLA_BRAIN_MIXED_MINORITY_SHARE` | `0.2` | minority-script share for `mixed` |
-| `SOLA_BRAIN_MAX_TEXT_CHARS` / `_MAX_EMBED_TEXTS` | `4000` / `256` | input limits |
-| `SOLA_BRAIN_MAX_BODY_BYTES` / `_MAX_AUDIO_BODY_BYTES` | 1 MiB / 15 MiB | request body limits (413) |
+| `OWLETLY_BRAIN_LLM_PROVIDER` | `auto` | `auto` (Claude iff key + SDK present) · `anthropic` (fail fast without key) · `none` |
+| `OWLETLY_BRAIN_LLM_MODEL` | `claude-sonnet-5-5` | Claude model id for chat replies |
+| `OWLETLY_BRAIN_LLM_EFFORT` | `low` | `output_config.effort` (`low` keeps chat latency down) |
+| `OWLETLY_BRAIN_LLM_MAX_TOKENS` | `16000` | cap incl. adaptive-thinking tokens (not a target) |
+| `OWLETLY_BRAIN_LLM_TIMEOUT_S` | `15` | per request; 1 SDK retry; templates are the fallback |
+| `OWLETLY_BRAIN_LLM_FALLBACKS` | `default` | server-side refusal fallback (`fallbacks: "default"`), `off` to disable |
+| `OWLETLY_BRAIN_EMBED_PROVIDER` | `hash` | `hash` (deterministic) · `e5` (multilingual-e5-small) · `auto` |
+| `OWLETLY_BRAIN_EMBED_MODEL` | `intfloat/multilingual-e5-small` | sentence-transformers model for `e5` (must be 384-dim) |
+| `OWLETLY_BRAIN_STT_PROVIDER` / `OWLETLY_BRAIN_TTS_PROVIDER` | `none` | speech providers (only `none` ships; endpoints return 501) |
+| `OWLETLY_BRAIN_DEFAULT_LANGUAGE` | `banglish` | language when a message has no letters (e.g. only `"2"`) |
+| `OWLETLY_BRAIN_INTENT_MIN_SCORE` | `1.0` | evidence below this → `unknown` |
+| `OWLETLY_BRAIN_MIXED_MINORITY_SHARE` | `0.2` | minority-script share for `mixed` |
+| `OWLETLY_BRAIN_MAX_TEXT_CHARS` / `_MAX_EMBED_TEXTS` | `4000` / `256` | input limits |
+| `OWLETLY_BRAIN_MAX_BODY_BYTES` / `_MAX_AUDIO_BODY_BYTES` | 1 MiB / 15 MiB | request body limits (413) |
 
 ## API (contract §9)
 
-Errors are RFC 9457 `application/problem+json` in sola-core's shape:
+Errors are RFC 9457 `application/problem+json` in owletly-core's shape:
 `{type: "urn:owletly:problem:<code>", title, status, detail, code, instance, errors?: [{field, code, message}]}`.
 Validation → `400 validation_failed`; missing STT/TTS/LLM provider → `501 provider_not_configured`;
 oversize body → `413 payload_too_large`; bad API key → `401 unauthorized`.
@@ -115,17 +115,17 @@ curl -s $B/v1/reply -H 'content-type: application/json' -d '{
 * `provider` is `template` or `anthropic`; when Claude's text is rejected, `fallback_reason` is
   `guardrail` (with `guardrail_violations`, e.g. `ungrounded_number:999`) or `llm_<reason>`
   (`llm_refusal`, `llm_rate_limited`, `llm_connection`, …).
-* Full facts schema: see the docstring at the top of `src/sola_brain/reply.py`.
+* Full facts schema: see the docstring at the top of `src/owletly_brain/reply.py`.
 
 ### `POST /v1/embed`
 
 ```bash
 curl -s $B/v1/embed -H 'content-type: application/json' -d '{"texts": ["লাল শাড়ি", "lal shari"]}'
-# {"model":"sola-hash-384-v1","dim":384,"vectors":[[...384 floats...],[...]]}
+# {"model":"owletly-hash-384-v1","dim":384,"vectors":[[...384 floats...],[...]]}
 ```
 
 Always 384-dim, L2-normalised (cosine = dot product). Store `model` next to each vector: vectors from
-`sola-hash-384-v1` and `intfloat/multilingual-e5-small` are not comparable. `input_type`
+`owletly-hash-384-v1` and `intfloat/multilingual-e5-small` are not comparable. `input_type`
 (`query` | `passage`) only matters for e5.
 
 ### `POST /v1/voice/script`
@@ -203,6 +203,6 @@ Pipe the transcript into `/v1/understand`.
 The voice-script SSML is engine-neutral SSML 1.1; Azure additionally needs a `<voice name="...">`
 wrapper, which the provider should add. Pre-render static turns (closings) once and cache them.
 
-**Real embeddings.** `pip install -e '.[e5]'` and `SOLA_BRAIN_EMBED_PROVIDER=e5` switches to
+**Real embeddings.** `pip install -e '.[e5]'` and `OWLETLY_BRAIN_EMBED_PROVIDER=e5` switches to
 `intfloat/multilingual-e5-small` (384-dim, same pgvector column). Re-embed stored vectors — the
 `model` field tells you which ones are stale.

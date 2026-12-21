@@ -7,12 +7,12 @@
  * Errors are problem+json (`ProblemError`): settings that violate the schema → 422 `settings_invalid` with
  * per-field `errors`; dangerous actions without `confirm: true` → 422 `confirmation_required`; protected
  * modules (identity, ops) → 422 `kill_switch_forbidden` / `module_protected`; KB path tricks → 400
- * `kb_path_invalid` (or 404 for links escaping SOLA_KB_DIR); kill-switch / enablement policy unreadable → 503
+ * `kb_path_invalid` (or 404 for links escaping OWLETLY_KB_DIR); kill-switch / enablement policy unreadable → 503
  * `settings_unavailable`. Password-like secrets (password, passphrase, PIN, private key) never show a tail.
  * Reads of one tenant's data (tenant detail, tenant settings layer, tenant-filtered events / jobs / audit, a
  * tenant job's detail, tenant integrations) are audited; pass `reason` (e.g. "INC-0007") to explain them.
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, List, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -22,7 +22,7 @@ type Opts = Omit<RequestOptions, 'body' | 'query'>
 export type Tier = 'platform' | 'core' | 'suite' | 'extension'
 export type HealthStatus = 'ok' | 'degraded' | 'down'
 
-/** Minimal JSON Schema object as sent by the API (rendered by @sola/ui SchemaForm). */
+/** Minimal JSON Schema object as sent by the API (rendered by @owletly/ui SchemaForm). */
 export type JsonSchema = Record<string, unknown>
 
 export interface Permission {
@@ -798,7 +798,7 @@ export interface TenantBilling {
   in_good_standing: boolean
 }
 
-// ── Sola's own revenue and the tax on it (permission ops.billing.read; contracts.Billing) ────────────────────────
+// ── Owletly's own revenue and the tax on it (permission ops.billing.read; contracts.Billing) ────────────────────────
 
 /**
  * @deprecated 2026-12-02: report rows' `holder` is now the holder ENTITY (`RevenueHolder`) and the account is in
@@ -808,7 +808,7 @@ export interface TenantBilling {
 export type HolderAccount = 'bkash' | 'stripe'
 
 /**
- * Settlement accounts Sola's own subscription money lands in (founders, 2026-12-02): bKash · patiHash,
+ * Settlement accounts Owletly's own subscription money lands in (founders, 2026-12-02): bKash · patiHash,
  * Nagad · patiHash, Stripe · Lumetrix.
  */
 export type SettlementAccount = 'bkash' | 'nagad' | 'stripe'
@@ -864,7 +864,7 @@ export interface RevenueFigures {
 export interface RevenueRow extends RevenueFigures {
   /** The holder ENTITY (since 2026-12-02; it was the account id before). */
   holder: ReportHolder | ''
-  /** "patiHash · SOLA team" */
+  /** "patiHash · OWLETLY team" */
   holder_entity: string
   holder_country: string
   /** Detail and account rows only. */
@@ -1089,7 +1089,7 @@ export interface ContingencyTenant {
   country: string
   bangladesh: boolean
   subscription?: TenantBilling['subscription']
-  /** The workspace's Sola subscription moved to the card rail (Stripe, Lumetrix). */
+  /** The workspace's Owletly subscription moved to the card rail (Stripe, Lumetrix). */
   on_card_rail: boolean
   /** Flow B providers with the readiness of the merchant's own credentials (SSLCommerz store, wallets). */
   payment_providers: Omit<OpsPaymentProvider, 'credentials' | 'credentials_configured'>[]
@@ -1161,180 +1161,180 @@ const m = (id: string) => `/ops/v1/modules/${enc(id)}`
 const kbPath = (path: string) => path.split('/').filter(Boolean).map(enc).join('/')
 
 export const ops = {
-  me: (c: SolaClient, opts?: Opts) => c.get<OpsMe>('/ops/v1/me', opts),
-  overview: (c: SolaClient, params?: { fresh?: boolean }, opts?: Opts) => c.get<Overview>('/ops/v1/overview', { ...opts, query: params }),
+  me: (c: OwletlyClient, opts?: Opts) => c.get<OpsMe>('/ops/v1/me', opts),
+  overview: (c: OwletlyClient, params?: { fresh?: boolean }, opts?: Opts) => c.get<Overview>('/ops/v1/overview', { ...opts, query: params }),
 
   // maintenance
-  getMaintenance: (c: SolaClient, opts?: Opts) => c.get<MaintenanceView>('/ops/v1/maintenance', opts),
-  setMaintenance: (c: SolaClient, input: MaintenanceInput, opts?: Opts) => c.put<MaintenanceView>('/ops/v1/maintenance', input, opts),
+  getMaintenance: (c: OwletlyClient, opts?: Opts) => c.get<MaintenanceView>('/ops/v1/maintenance', opts),
+  setMaintenance: (c: OwletlyClient, input: MaintenanceInput, opts?: Opts) => c.put<MaintenanceView>('/ops/v1/maintenance', input, opts),
 
   // modules
-  listModules: (c: SolaClient, opts?: Opts) => c.get<List<ModuleSummary>>('/ops/v1/modules', opts),
-  getModule: (c: SolaClient, id: string, opts?: Opts) => c.get<ModuleDetail>(m(id), opts),
-  moduleMetrics: (c: SolaClient, id: string, opts?: Opts) => c.get<ModuleMetrics>(`${m(id)}/metrics`, opts),
+  listModules: (c: OwletlyClient, opts?: Opts) => c.get<List<ModuleSummary>>('/ops/v1/modules', opts),
+  getModule: (c: OwletlyClient, id: string, opts?: Opts) => c.get<ModuleDetail>(m(id), opts),
+  moduleMetrics: (c: OwletlyClient, id: string, opts?: Opts) => c.get<ModuleMetrics>(`${m(id)}/metrics`, opts),
   moduleEvents: (
-    c: SolaClient,
+    c: OwletlyClient,
     id: string,
     params?: Paged & { kind?: 'published' | 'consumed'; type?: string; tenant_id?: ID; since?: Timestamp } & ReadReason,
     opts?: Opts,
   ) => c.page<EventRecord>(`${m(id)}/events`, params, opts),
   moduleJobs: (
-    c: SolaClient,
+    c: OwletlyClient,
     id: string,
     params?: Paged & { status?: JobStatus; kind?: string; tenant_id?: ID } & ReadReason,
     opts?: Opts,
   ) => c.get<ModuleJobs>(`${m(id)}/jobs`, { ...opts, query: params }),
 
   // settings
-  getSettings: (c: SolaClient, id: string, tenantId?: ID | null, opts?: Opts & ReadReason) => {
+  getSettings: (c: OwletlyClient, id: string, tenantId?: ID | null, opts?: Opts & ReadReason) => {
     const { reason, ...rest } = opts ?? {}
     return c.get<SettingsView>(`${m(id)}/settings`, { ...rest, query: { tenant_id: tenantId ?? undefined, reason } })
   },
-  putSettings: (c: SolaClient, id: string, input: PutSettingsInput, opts?: Opts) =>
+  putSettings: (c: OwletlyClient, id: string, input: PutSettingsInput, opts?: Opts) =>
     c.put<SettingsView>(
       `${m(id)}/settings`,
       { values: input.values, reason: input.reason, expected_version: input.expected_version },
       { ...opts, query: { tenant_id: input.tenant_id ?? undefined } },
     ),
-  patchSettings: (c: SolaClient, id: string, input: PutSettingsInput, opts?: Opts) =>
+  patchSettings: (c: OwletlyClient, id: string, input: PutSettingsInput, opts?: Opts) =>
     c.patch<SettingsView>(
       `${m(id)}/settings`,
       { values: input.values, reason: input.reason, expected_version: input.expected_version },
       { ...opts, query: { tenant_id: input.tenant_id ?? undefined } },
     ),
-  resetSettings: (c: SolaClient, id: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
+  resetSettings: (c: OwletlyClient, id: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
     c.delete<SettingsView>(`${m(id)}/settings`, { ...opts, query: { tenant_id: tenantId ?? undefined, reason } }),
 
   // actions
-  listActions: (c: SolaClient, id: string, opts?: Opts) => c.get<List<ActionView>>(`${m(id)}/actions`, opts),
-  runAction: (c: SolaClient, id: string, key: string, input: RunActionInput, opts?: Opts) =>
+  listActions: (c: OwletlyClient, id: string, opts?: Opts) => c.get<List<ActionView>>(`${m(id)}/actions`, opts),
+  runAction: (c: OwletlyClient, id: string, key: string, input: RunActionInput, opts?: Opts) =>
     c.post<ActionResult>(`${m(id)}/actions/${enc(key)}`, input, { idempotencyKey: true, ...opts }),
 
   // kill switches
-  moduleKillSwitches: (c: SolaClient, id: string, opts?: Opts) => c.get<List<KillSwitch>>(`${m(id)}/kill-switch`, opts),
-  listKillSwitches: (c: SolaClient, opts?: Opts) => c.get<List<KillSwitch>>('/ops/v1/kill-switches', opts),
+  moduleKillSwitches: (c: OwletlyClient, id: string, opts?: Opts) => c.get<List<KillSwitch>>(`${m(id)}/kill-switch`, opts),
+  listKillSwitches: (c: OwletlyClient, opts?: Opts) => c.get<List<KillSwitch>>('/ops/v1/kill-switches', opts),
   /** 201 when newly engaged, 200 when an engaged switch got a new reason. */
-  engageKillSwitch: (c: SolaClient, id: string, input: KillSwitchInput, opts?: Opts) =>
+  engageKillSwitch: (c: OwletlyClient, id: string, input: KillSwitchInput, opts?: Opts) =>
     c.post<KillSwitch>(`${m(id)}/kill-switch`, input, { idempotencyKey: true, ...opts }),
   /** Idempotent: `released: false` when nothing was engaged at that scope. */
-  releaseKillSwitch: (c: SolaClient, id: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
+  releaseKillSwitch: (c: OwletlyClient, id: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
     c.delete<ReleaseResult>(`${m(id)}/kill-switch`, { ...opts, query: { tenant_id: tenantId ?? undefined, reason } }),
 
   // flags
-  listFlags: (c: SolaClient, params?: { module?: string; tenant_id?: ID }, opts?: Opts) => c.get<List<FlagState>>('/ops/v1/flags', { ...opts, query: params }),
-  moduleFlags: (c: SolaClient, id: string, tenantId?: ID | null, opts?: Opts) =>
+  listFlags: (c: OwletlyClient, params?: { module?: string; tenant_id?: ID }, opts?: Opts) => c.get<List<FlagState>>('/ops/v1/flags', { ...opts, query: params }),
+  moduleFlags: (c: OwletlyClient, id: string, tenantId?: ID | null, opts?: Opts) =>
     c.get<List<FlagState>>(`${m(id)}/flags`, { ...opts, query: { tenant_id: tenantId ?? undefined } }),
-  getFlag: (c: SolaClient, key: string, opts?: Opts) => c.get<FlagDetail>(`/ops/v1/flags/${enc(key)}`, opts),
-  putFlag: (c: SolaClient, input: PutFlagInput, opts?: Opts) => c.put<FlagState>('/ops/v1/flags', input, opts),
-  clearFlag: (c: SolaClient, key: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
+  getFlag: (c: OwletlyClient, key: string, opts?: Opts) => c.get<FlagDetail>(`/ops/v1/flags/${enc(key)}`, opts),
+  putFlag: (c: OwletlyClient, input: PutFlagInput, opts?: Opts) => c.put<FlagState>('/ops/v1/flags', input, opts),
+  clearFlag: (c: OwletlyClient, key: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
     c.delete<FlagState>(`/ops/v1/flags/${enc(key)}`, { ...opts, query: { tenant_id: tenantId ?? undefined, reason } }),
 
   // tenants
-  listTenants: (c: SolaClient, params?: Paged & { q?: string; status?: TenantStatus }, opts?: Opts) => c.page<TenantRow>('/ops/v1/tenants', params, opts),
-  createTenant: (c: SolaClient, input: CreateTenantInput, opts?: Opts) =>
+  listTenants: (c: OwletlyClient, params?: Paged & { q?: string; status?: TenantStatus }, opts?: Opts) => c.page<TenantRow>('/ops/v1/tenants', params, opts),
+  createTenant: (c: OwletlyClient, input: CreateTenantInput, opts?: Opts) =>
     c.post<CreatedTenant>('/ops/v1/tenants', input, { idempotencyKey: true, ...opts }),
   /** Audited read (ops.tenant_data.viewed); pass a reason for the audit log. */
-  getTenant: (c: SolaClient, id: ID, opts?: Opts & ReadReason) => {
+  getTenant: (c: OwletlyClient, id: ID, opts?: Opts & ReadReason) => {
     const { reason, ...rest } = opts ?? {}
     return c.get<TenantDetail>(`/ops/v1/tenants/${enc(id)}`, { ...rest, query: { reason } })
   },
-  updateTenant: (c: SolaClient, id: ID, input: UpdateTenantInput, opts?: Opts) => c.patch<OpsTenant>(`/ops/v1/tenants/${enc(id)}`, input, opts),
-  tenantModules: (c: SolaClient, id: ID, opts?: Opts) => c.get<List<TenantModule>>(`/ops/v1/tenants/${enc(id)}/modules`, opts),
+  updateTenant: (c: OwletlyClient, id: ID, input: UpdateTenantInput, opts?: Opts) => c.patch<OpsTenant>(`/ops/v1/tenants/${enc(id)}`, input, opts),
+  tenantModules: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<List<TenantModule>>(`/ops/v1/tenants/${enc(id)}/modules`, opts),
   /** The workspace's subscription and entitlements (contracts.Billing). Audited read; 503 `billing_unavailable` without billing. */
-  tenantBilling: (c: SolaClient, id: ID, opts?: Opts & ReadReason) => {
+  tenantBilling: (c: OwletlyClient, id: ID, opts?: Opts & ReadReason) => {
     const { reason, ...rest } = opts ?? {}
     return c.get<TenantBilling>(`/ops/v1/tenants/${enc(id)}/billing`, { ...rest, query: { reason } })
   },
   /**
-   * Sola's own revenue per settlement account and holder entity, currency, plan and month, with a reporting-currency
+   * Owletly's own revenue per settlement account and holder entity, currency, plan and month, with a reporting-currency
    * total and a reconciliation of the levels (ops.billing.read).
    */
-  billingRevenue: (c: SolaClient, params?: RevenueParams, opts?: Opts) =>
+  billingRevenue: (c: OwletlyClient, params?: RevenueParams, opts?: Opts) =>
     c.get<RevenueReport>('/ops/v1/billing/revenue', { ...opts, query: { ...params } }),
   /**
    * The same report as CSV text (row_type: detail | account_total | holder_total | currency_total | fx_rate |
    * reporting_account | reporting_holder | reporting_total | reconciliation).
    */
-  billingRevenueCSV: (c: SolaClient, params?: RevenueParams, opts?: Opts) =>
+  billingRevenueCSV: (c: OwletlyClient, params?: RevenueParams, opts?: Opts) =>
     c.get<string>('/ops/v1/billing/revenue', { ...opts, query: { ...params, format: 'csv' } }),
-  /** VAT / GST on Sola's invoices per holder, regime, code and month (filing support; ops.billing.read). */
-  billingTaxSummary: (c: SolaClient, params?: TaxSummaryParams, opts?: Opts) =>
+  /** VAT / GST on Owletly's invoices per holder, regime, code and month (filing support; ops.billing.read). */
+  billingTaxSummary: (c: OwletlyClient, params?: TaxSummaryParams, opts?: Opts) =>
     c.get<TaxSummary>('/ops/v1/billing/tax-summary', { ...opts, query: { ...params } }),
-  billingTaxSummaryCSV: (c: SolaClient, params?: TaxSummaryParams, opts?: Opts) =>
+  billingTaxSummaryCSV: (c: OwletlyClient, params?: TaxSummaryParams, opts?: Opts) =>
     c.get<string>('/ops/v1/billing/tax-summary', { ...opts, query: { ...params, format: 'csv' } }),
   /**
    * The Bangladesh contingency panel (ops.flag.read). With `tenant_id` the read of that workspace is audited (pass a
    * `reason`). Switch with `putFlag`; record counsel's clearance with `patchSettings('billing', …)` and a reason.
    */
-  paymentsContingency: (c: SolaClient, params?: { tenant_id?: ID } & ReadReason, opts?: Opts) =>
+  paymentsContingency: (c: OwletlyClient, params?: { tenant_id?: ID } & ReadReason, opts?: Opts) =>
     c.get<ContingencyPanel>('/ops/v1/payments/contingency', { ...opts, query: params }),
-  setTenantModule: (c: SolaClient, tenantId: ID, moduleId: string, enabled: boolean, opts?: Opts & { force?: boolean; reason?: string }) => {
+  setTenantModule: (c: OwletlyClient, tenantId: ID, moduleId: string, enabled: boolean, opts?: Opts & { force?: boolean; reason?: string }) => {
     const { force, reason, ...rest } = opts ?? {}
     return c.put<SetModuleResult>(`/ops/v1/tenants/${enc(tenantId)}/modules/${enc(moduleId)}`, { enabled, force, reason }, rest)
   },
 
   // jobs
-  listJobs: (c: SolaClient, params?: Paged & { status?: JobStatus; kind?: string; tenant_id?: ID } & ReadReason, opts?: Opts) =>
+  listJobs: (c: OwletlyClient, params?: Paged & { status?: JobStatus; kind?: string; tenant_id?: ID } & ReadReason, opts?: Opts) =>
     c.page<Job>('/ops/v1/jobs', params, opts),
-  jobStats: (c: SolaClient, opts?: Opts) => c.get<JobStats>('/ops/v1/jobs/stats', opts),
+  jobStats: (c: OwletlyClient, opts?: Opts) => c.get<JobStats>('/ops/v1/jobs/stats', opts),
   /** A tenant job's payload is tenant data: the read is audited (`reason` explains it). */
-  getJob: (c: SolaClient, id: ID, opts?: Opts & ReadReason) => {
+  getJob: (c: OwletlyClient, id: ID, opts?: Opts & ReadReason) => {
     const { reason, ...rest } = opts ?? {}
     return c.get<Job>(`/ops/v1/jobs/${enc(id)}`, { ...rest, query: { reason } })
   },
-  retryJob: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+  retryJob: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<Job>(`/ops/v1/jobs/${enc(id)}/retry`, reason ? { reason } : undefined, { idempotencyKey: true, ...opts }),
-  cancelJob: (c: SolaClient, id: ID, reason: string, opts?: Opts) =>
+  cancelJob: (c: OwletlyClient, id: ID, reason: string, opts?: Opts) =>
     c.post<Job>(`/ops/v1/jobs/${enc(id)}/cancel`, { reason }, { idempotencyKey: true, ...opts }),
 
   // outbox & events
-  getOutbox: (c: SolaClient, opts?: Opts) => c.get<OutboxStatus>('/ops/v1/outbox', opts),
-  deadLetters: (c: SolaClient, params?: { consumer?: string; limit?: number }, opts?: Opts) =>
+  getOutbox: (c: OwletlyClient, opts?: Opts) => c.get<OutboxStatus>('/ops/v1/outbox', opts),
+  deadLetters: (c: OwletlyClient, params?: { consumer?: string; limit?: number }, opts?: Opts) =>
     c.get<List<DeadLetter>>('/ops/v1/outbox/dead-letters', { ...opts, query: params }),
-  replayOutbox: (c: SolaClient, input: ReplayInput, opts?: Opts) =>
+  replayOutbox: (c: OwletlyClient, input: ReplayInput, opts?: Opts) =>
     c.post<ReplayResult>('/ops/v1/outbox/replay', input, { idempotencyKey: true, ...opts }),
   recentEvents: (
-    c: SolaClient,
+    c: OwletlyClient,
     params?: Paged & { type?: string; source?: string; tenant_id?: ID; since?: Timestamp; pending?: boolean } & ReadReason,
     opts?: Opts,
   ) => c.page<EventRecord>('/ops/v1/events/recent', params, opts),
 
   // audit
   listAudit: (
-    c: SolaClient,
+    c: OwletlyClient,
     params?: Paged & { module?: string; action?: string; tenant_id?: ID; actor?: string; resource?: string; resource_id?: string; from?: Timestamp; to?: Timestamp } & ReadReason,
     opts?: Opts,
   ) => c.page<AuditEntry>('/ops/v1/audit', params, opts),
 
   // incidents
   listIncidents: (
-    c: SolaClient,
+    c: OwletlyClient,
     params?: Paged & { status?: IncidentStatus | 'open'; module?: string; severity?: IncidentSeverity; tenant_id?: ID; draft?: boolean },
     opts?: Opts,
   ) => c.page<Incident>('/ops/v1/incidents', params, opts),
-  getIncident: (c: SolaClient, idOrCode: string, opts?: Opts) => c.get<Incident>(`/ops/v1/incidents/${enc(idOrCode)}`, opts),
-  createIncident: (c: SolaClient, input: CreateIncidentInput, opts?: Opts) => c.post<Incident>('/ops/v1/incidents', input, { idempotencyKey: true, ...opts }),
-  patchIncident: (c: SolaClient, idOrCode: string, input: PatchIncidentInput, opts?: Opts) => c.patch<Incident>(`/ops/v1/incidents/${enc(idOrCode)}`, input, opts),
-  appendIncidentTimeline: (c: SolaClient, idOrCode: string, input: TimelineInput, opts?: Opts) =>
+  getIncident: (c: OwletlyClient, idOrCode: string, opts?: Opts) => c.get<Incident>(`/ops/v1/incidents/${enc(idOrCode)}`, opts),
+  createIncident: (c: OwletlyClient, input: CreateIncidentInput, opts?: Opts) => c.post<Incident>('/ops/v1/incidents', input, { idempotencyKey: true, ...opts }),
+  patchIncident: (c: OwletlyClient, idOrCode: string, input: PatchIncidentInput, opts?: Opts) => c.patch<Incident>(`/ops/v1/incidents/${enc(idOrCode)}`, input, opts),
+  appendIncidentTimeline: (c: OwletlyClient, idOrCode: string, input: TimelineInput, opts?: Opts) =>
     c.post<Incident>(`/ops/v1/incidents/${enc(idOrCode)}/timeline`, input, { idempotencyKey: true, ...opts }),
-  resolveIncident: (c: SolaClient, idOrCode: string, input?: ResolveIncidentInput, opts?: Opts) =>
+  resolveIncident: (c: OwletlyClient, idOrCode: string, input?: ResolveIncidentInput, opts?: Opts) =>
     c.post<Incident>(`/ops/v1/incidents/${enc(idOrCode)}/resolve`, input ?? {}, { idempotencyKey: true, ...opts }),
   /** Drafts only (auto-opened by a kill switch); confirmed incidents are resolved, never deleted. */
-  deleteIncident: (c: SolaClient, idOrCode: string, opts?: Opts) => c.delete<void>(`/ops/v1/incidents/${enc(idOrCode)}`, opts),
+  deleteIncident: (c: OwletlyClient, idOrCode: string, opts?: Opts) => c.delete<void>(`/ops/v1/incidents/${enc(idOrCode)}`, opts),
 
-  // knowledge base (read-only markdown + images from SOLA_KB_DIR)
-  listKb: (c: SolaClient, opts?: Opts) => c.get<List<KbEntry>>('/ops/v1/kb', opts),
-  searchKb: (c: SolaClient, q: string, limit?: number, opts?: Opts) =>
+  // knowledge base (read-only markdown + images from OWLETLY_KB_DIR)
+  listKb: (c: OwletlyClient, opts?: Opts) => c.get<List<KbEntry>>('/ops/v1/kb', opts),
+  searchKb: (c: OwletlyClient, q: string, limit?: number, opts?: Opts) =>
     c.get<{ query: string; data: KbHit[] }>('/ops/v1/kb', { ...opts, query: { q, limit } }),
-  getKbDoc: (c: SolaClient, path: string, opts?: Opts) => c.get<KbDocument>(`/ops/v1/kb/${kbPath(path)}`, opts),
+  getKbDoc: (c: OwletlyClient, path: string, opts?: Opts) => c.get<KbDocument>(`/ops/v1/kb/${kbPath(path)}`, opts),
   /** Path of a KB image (fetch it with the bearer token, e.g. into an object URL). */
   kbFilePath: (path: string) => `/ops/v1/kb/${kbPath(path)}`,
 
   // system & integrations
-  system: (c: SolaClient, opts?: Opts) => c.get<SystemStatus>('/ops/v1/system', opts),
-  metricsSummary: (c: SolaClient, prefixes?: string[], opts?: Opts) =>
+  system: (c: OwletlyClient, opts?: Opts) => c.get<SystemStatus>('/ops/v1/system', opts),
+  metricsSummary: (c: OwletlyClient, prefixes?: string[], opts?: Opts) =>
     c.get<MetricsSummary>('/ops/v1/metrics/summary', { ...opts, query: { prefix: prefixes } }),
-  integrations: (c: SolaClient, params?: Paged & { tenant_id?: ID } & ReadReason, opts?: Opts) =>
+  integrations: (c: OwletlyClient, params?: Paged & { tenant_id?: ID } & ReadReason, opts?: Opts) =>
     c.get<IntegrationsView>('/ops/v1/integrations', { ...opts, query: params }),
 }
 

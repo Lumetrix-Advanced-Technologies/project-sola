@@ -1,6 +1,6 @@
-import { books, booksKeys, type VatRow, type VatSummary } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Money, SkeletonText, cn } from '@sola/ui'
+import { books, booksKeys, type VatRow, type VatSummary } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Money, SkeletonText, cn } from '@owletly/ui'
 import { minorToCsv } from '../../lib/csv'
 import { formatRate, mushakNote } from '../../lib/labels'
 import { ProblemNotice } from '../../lib/problem'
@@ -12,7 +12,7 @@ import { ReportToolbar, useRangeParams } from './shared'
 export function VatReport() {
   const r = useRangeParams('month')
   const range = validRange(r.from, r.to)
-  const q = useSolaQuery(booksKeys.reports('vat-summary', range ?? undefined), (c, { signal }) => books.vatSummary(c, range ?? undefined, { signal }), {
+  const q = useOwletlyQuery(booksKeys.reports('vat-summary', range ?? undefined), (c, { signal }) => books.vatSummary(c, range ?? undefined, { signal }), {
     enabled: Boolean(range),
   })
   const v = q.data
@@ -128,7 +128,7 @@ function VatTable({ title, rows, base, tax, ledger }: { title: string; rows: Vat
   return (
     <Panel className="overflow-hidden">
       <h3 className="border-b border-line px-4 py-2.5 font-display text-md font-medium text-fg">{title}</h3>
-      <div className="sola-scroll overflow-x-auto">
+      <div className="owletly-scroll overflow-x-auto">
         <table className="w-full min-w-[600px] table-fixed border-collapse text-sm">
           <caption className="sr-only">{title}</caption>
           {/* Same column widths in Part 3 and Part 4, so the two tables read as one return. */}

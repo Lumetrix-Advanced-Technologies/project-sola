@@ -33,7 +33,7 @@ type ViewTransitionDocument = Document & {
 
 /**
  * Run a DOM update inside a CSS View Transition where the browser supports it (Chrome, Edge, Safari 18+), so the
- * old and new page cross-fade (styled by `::view-transition-*` in @sola/ui/styles.css). Falls back to a plain update
+ * old and new page cross-fade (styled by `::view-transition-*` in @owletly/ui/styles.css). Falls back to a plain update
  * elsewhere and under reduced motion. Use it for navigation, not for keyboard-driven, repeated actions.
  *
  *   startViewTransition(() => navigate('/orders'))

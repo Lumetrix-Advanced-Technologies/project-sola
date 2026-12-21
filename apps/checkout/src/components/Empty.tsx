@@ -3,7 +3,7 @@ import { ShopperFace } from './ShopperFace'
 
 /**
  * Nothing to show (a dead link, a failed load, an unavailable product): the quiet shop-neutral face, what happened
- * and the next step. The shopper pages' stand-in for @sola/ui's EmptyState, whose owl is owletly's mascot and never
+ * and the next step. The shopper pages' stand-in for @owletly/ui's EmptyState, whose owl is owletly's mascot and never
  * appears to shoppers (brand §9, D-587).
  */
 export function Empty({ title, description, icon, action }: { title: ReactNode; description?: ReactNode; icon?: ReactNode; action?: ReactNode }) {

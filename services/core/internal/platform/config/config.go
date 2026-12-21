@@ -1,4 +1,4 @@
-// Package config loads and validates sola-core configuration from SOLA_*
+// Package config loads and validates owletly-core configuration from OWLETLY_*
 // environment variables (contract §3). Every variable is documented in the
 // repository-root .env.example.
 package config
@@ -25,35 +25,35 @@ const (
 	ModeLive      = "live"
 )
 
-// Insecure development defaults. Validate() refuses them when SOLA_ENV=prod.
+// Insecure development defaults. Validate() refuses them when OWLETLY_ENV=prod.
 const (
 	DevJWTSecret    = "dev-only-insecure-jwt-secret-change-me-0000"
 	DevPIIPepper    = "dev-only-insecure-pii-pepper-change-me-0000"
 	DevLinkSecret   = "dev-only-insecure-link-secret-change-me-000"
-	DevSeedPassword = "sola-dev-password"
+	DevSeedPassword = "owletly-dev-password"
 )
 
 // Config is the fully parsed configuration.
 type Config struct {
-	Env               string        // SOLA_ENV: dev | test | prod
-	HTTPAddr          string        // SOLA_HTTP_ADDR (default :8080)
-	DatabaseURL       string        // SOLA_DATABASE_URL (connects as owner; runtime does SET ROLE sola_app)
-	TestDatabaseURL   string        // SOLA_TEST_DATABASE_URL (admin URL for throw-away test DBs)
-	NATSURL           string        // SOLA_NATS_URL (empty = in-process event bus)
-	RedisURL          string        // SOLA_REDIS_URL (empty = in-memory cache)
-	JWTSecret         string        // SOLA_JWT_SECRET (HS256)
-	PIIPepper         string        // SOLA_PII_PEPPER (HMAC key for phone hashing)
-	LinkSecret        string        // SOLA_LINK_SECRET (signed public links)
-	BrainURL          string        // SOLA_BRAIN_URL (empty = local heuristic brain)
-	KBDir             string        // SOLA_KB_DIR (kb/ served read-only to ops)
-	PublicBaseURL     string        // SOLA_PUBLIC_BASE_URL (used to build public links)
-	IntegrationsMode  string        // SOLA_INTEGRATIONS_MODE: simulator | live
-	CORSOrigins       []string      // SOLA_CORS_ORIGINS (comma separated; "*" allowed in dev)
-	SeedPassword      string        // SOLA_SEED_PASSWORD (DEV ONLY demo users password)
-	LogLevel          string        // SOLA_LOG_LEVEL: debug | info | warn | error
-	LogFormat         string        // SOLA_LOG_FORMAT: json | text
-	WorkerConcurrency int           // SOLA_WORKER_CONCURRENCY (job workers per process)
-	ShutdownTimeout   time.Duration // SOLA_SHUTDOWN_TIMEOUT (graceful drain)
+	Env               string        // OWLETLY_ENV: dev | test | prod
+	HTTPAddr          string        // OWLETLY_HTTP_ADDR (default :8080)
+	DatabaseURL       string        // OWLETLY_DATABASE_URL (connects as owner; runtime does SET ROLE owletly_app)
+	TestDatabaseURL   string        // OWLETLY_TEST_DATABASE_URL (admin URL for throw-away test DBs)
+	NATSURL           string        // OWLETLY_NATS_URL (empty = in-process event bus)
+	RedisURL          string        // OWLETLY_REDIS_URL (empty = in-memory cache)
+	JWTSecret         string        // OWLETLY_JWT_SECRET (HS256)
+	PIIPepper         string        // OWLETLY_PII_PEPPER (HMAC key for phone hashing)
+	LinkSecret        string        // OWLETLY_LINK_SECRET (signed public links)
+	BrainURL          string        // OWLETLY_BRAIN_URL (empty = local heuristic brain)
+	KBDir             string        // OWLETLY_KB_DIR (kb/ served read-only to ops)
+	PublicBaseURL     string        // OWLETLY_PUBLIC_BASE_URL (used to build public links)
+	IntegrationsMode  string        // OWLETLY_INTEGRATIONS_MODE: simulator | live
+	CORSOrigins       []string      // OWLETLY_CORS_ORIGINS (comma separated; "*" allowed in dev)
+	SeedPassword      string        // OWLETLY_SEED_PASSWORD (DEV ONLY demo users password)
+	LogLevel          string        // OWLETLY_LOG_LEVEL: debug | info | warn | error
+	LogFormat         string        // OWLETLY_LOG_FORMAT: json | text
+	WorkerConcurrency int           // OWLETLY_WORKER_CONCURRENCY (job workers per process)
+	ShutdownTimeout   time.Duration // OWLETLY_SHUTDOWN_TIMEOUT (graceful drain)
 	Version           string        // set at build time (-ldflags), not from env
 }
 
@@ -62,7 +62,7 @@ func Default() Config {
 	return Config{
 		Env:               EnvDev,
 		HTTPAddr:          ":8080",
-		DatabaseURL:       "postgres://sola:sola@localhost:55432/sola?sslmode=disable",
+		DatabaseURL:       "postgres://owletly:owletly@localhost:55432/owletly?sslmode=disable",
 		NATSURL:           "",
 		RedisURL:          "",
 		JWTSecret:         DevJWTSecret,
@@ -93,38 +93,38 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 			*dst = strings.TrimSpace(v)
 		}
 	}
-	str("SOLA_ENV", &c.Env)
-	str("SOLA_HTTP_ADDR", &c.HTTPAddr)
-	str("SOLA_DATABASE_URL", &c.DatabaseURL)
-	str("SOLA_TEST_DATABASE_URL", &c.TestDatabaseURL)
-	str("SOLA_NATS_URL", &c.NATSURL)
-	str("SOLA_REDIS_URL", &c.RedisURL)
-	str("SOLA_JWT_SECRET", &c.JWTSecret)
-	str("SOLA_PII_PEPPER", &c.PIIPepper)
-	str("SOLA_LINK_SECRET", &c.LinkSecret)
-	str("SOLA_BRAIN_URL", &c.BrainURL)
-	str("SOLA_KB_DIR", &c.KBDir)
-	str("SOLA_PUBLIC_BASE_URL", &c.PublicBaseURL)
-	str("SOLA_INTEGRATIONS_MODE", &c.IntegrationsMode)
-	str("SOLA_SEED_PASSWORD", &c.SeedPassword)
-	str("SOLA_LOG_LEVEL", &c.LogLevel)
-	str("SOLA_LOG_FORMAT", &c.LogFormat)
-	if v, ok := lookup("SOLA_CORS_ORIGINS"); ok {
+	str("OWLETLY_ENV", &c.Env)
+	str("OWLETLY_HTTP_ADDR", &c.HTTPAddr)
+	str("OWLETLY_DATABASE_URL", &c.DatabaseURL)
+	str("OWLETLY_TEST_DATABASE_URL", &c.TestDatabaseURL)
+	str("OWLETLY_NATS_URL", &c.NATSURL)
+	str("OWLETLY_REDIS_URL", &c.RedisURL)
+	str("OWLETLY_JWT_SECRET", &c.JWTSecret)
+	str("OWLETLY_PII_PEPPER", &c.PIIPepper)
+	str("OWLETLY_LINK_SECRET", &c.LinkSecret)
+	str("OWLETLY_BRAIN_URL", &c.BrainURL)
+	str("OWLETLY_KB_DIR", &c.KBDir)
+	str("OWLETLY_PUBLIC_BASE_URL", &c.PublicBaseURL)
+	str("OWLETLY_INTEGRATIONS_MODE", &c.IntegrationsMode)
+	str("OWLETLY_SEED_PASSWORD", &c.SeedPassword)
+	str("OWLETLY_LOG_LEVEL", &c.LogLevel)
+	str("OWLETLY_LOG_FORMAT", &c.LogFormat)
+	if v, ok := lookup("OWLETLY_CORS_ORIGINS"); ok {
 		c.CORSOrigins = splitList(v)
 	}
 	var errs []error
-	if v, ok := lookup("SOLA_WORKER_CONCURRENCY"); ok && strings.TrimSpace(v) != "" {
+	if v, ok := lookup("OWLETLY_WORKER_CONCURRENCY"); ok && strings.TrimSpace(v) != "" {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil {
-			errs = append(errs, fmt.Errorf("SOLA_WORKER_CONCURRENCY: %w", err))
+			errs = append(errs, fmt.Errorf("OWLETLY_WORKER_CONCURRENCY: %w", err))
 		} else {
 			c.WorkerConcurrency = n
 		}
 	}
-	if v, ok := lookup("SOLA_SHUTDOWN_TIMEOUT"); ok && strings.TrimSpace(v) != "" {
+	if v, ok := lookup("OWLETLY_SHUTDOWN_TIMEOUT"); ok && strings.TrimSpace(v) != "" {
 		d, err := time.ParseDuration(strings.TrimSpace(v))
 		if err != nil {
-			errs = append(errs, fmt.Errorf("SOLA_SHUTDOWN_TIMEOUT: %w", err))
+			errs = append(errs, fmt.Errorf("OWLETLY_SHUTDOWN_TIMEOUT: %w", err))
 		} else {
 			c.ShutdownTimeout = d
 		}
@@ -155,44 +155,44 @@ func (c Config) Validate() error {
 	switch c.Env {
 	case EnvDev, EnvTest, EnvProd:
 	default:
-		errs = append(errs, fmt.Errorf("SOLA_ENV must be dev|test|prod, got %q", c.Env))
+		errs = append(errs, fmt.Errorf("OWLETLY_ENV must be dev|test|prod, got %q", c.Env))
 	}
 	switch c.IntegrationsMode {
 	case ModeSimulator, ModeLive:
 	default:
-		errs = append(errs, fmt.Errorf("SOLA_INTEGRATIONS_MODE must be simulator|live, got %q", c.IntegrationsMode))
+		errs = append(errs, fmt.Errorf("OWLETLY_INTEGRATIONS_MODE must be simulator|live, got %q", c.IntegrationsMode))
 	}
 	if c.DatabaseURL == "" {
-		errs = append(errs, errors.New("SOLA_DATABASE_URL is required"))
+		errs = append(errs, errors.New("OWLETLY_DATABASE_URL is required"))
 	}
 	if c.HTTPAddr == "" {
-		errs = append(errs, errors.New("SOLA_HTTP_ADDR is required"))
+		errs = append(errs, errors.New("OWLETLY_HTTP_ADDR is required"))
 	}
 	if c.WorkerConcurrency < 1 || c.WorkerConcurrency > 256 {
-		errs = append(errs, fmt.Errorf("SOLA_WORKER_CONCURRENCY must be 1..256, got %d", c.WorkerConcurrency))
+		errs = append(errs, fmt.Errorf("OWLETLY_WORKER_CONCURRENCY must be 1..256, got %d", c.WorkerConcurrency))
 	}
-	for name, v := range map[string]string{"SOLA_JWT_SECRET": c.JWTSecret, "SOLA_PII_PEPPER": c.PIIPepper, "SOLA_LINK_SECRET": c.LinkSecret} {
+	for name, v := range map[string]string{"OWLETLY_JWT_SECRET": c.JWTSecret, "OWLETLY_PII_PEPPER": c.PIIPepper, "OWLETLY_LINK_SECRET": c.LinkSecret} {
 		if len(v) < 32 {
 			errs = append(errs, fmt.Errorf("%s must be at least 32 characters", name))
 		}
 	}
 	if c.Env == EnvProd {
 		if c.JWTSecret == DevJWTSecret || c.PIIPepper == DevPIIPepper || c.LinkSecret == DevLinkSecret {
-			errs = append(errs, errors.New("refusing dev secrets with SOLA_ENV=prod"))
+			errs = append(errs, errors.New("refusing dev secrets with OWLETLY_ENV=prod"))
 		}
 		for _, o := range c.CORSOrigins {
 			if o == "*" {
-				errs = append(errs, errors.New("SOLA_CORS_ORIGINS=* is not allowed in prod"))
+				errs = append(errs, errors.New("OWLETLY_CORS_ORIGINS=* is not allowed in prod"))
 			}
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// IsProd reports SOLA_ENV=prod.
+// IsProd reports OWLETLY_ENV=prod.
 func (c Config) IsProd() bool { return c.Env == EnvProd }
 
-// IsDev reports SOLA_ENV=dev.
+// IsDev reports OWLETLY_ENV=dev.
 func (c Config) IsDev() bool { return c.Env == EnvDev }
 
 // Simulated reports whether integrations run against simulators.

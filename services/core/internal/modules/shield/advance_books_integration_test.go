@@ -12,22 +12,22 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/modules/books"
-	"github.com/patihash/sola/core/internal/modules/checkout"
-	"github.com/patihash/sola/core/internal/modules/crm"
-	"github.com/patihash/sola/core/internal/modules/identity"
-	"github.com/patihash/sola/core/internal/modules/payments"
-	"github.com/patihash/sola/core/internal/modules/pulse"
-	"github.com/patihash/sola/core/internal/modules/sales"
-	"github.com/patihash/sola/core/internal/modules/shield"
-	"github.com/patihash/sola/core/internal/modules/stock"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/qty"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/modules/books"
+	"github.com/patihash/owletly/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/modules/crm"
+	"github.com/patihash/owletly/core/internal/modules/identity"
+	"github.com/patihash/owletly/core/internal/modules/payments"
+	"github.com/patihash/owletly/core/internal/modules/pulse"
+	"github.com/patihash/owletly/core/internal/modules/sales"
+	"github.com/patihash/owletly/core/internal/modules/shield"
+	"github.com/patihash/owletly/core/internal/modules/stock"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // TestAdvanceFeeIsPostedExactlyOnce runs the advance fee through the REAL modules (identity, books, stock, crm,
@@ -119,7 +119,7 @@ func TestAdvanceFeeIsPostedExactlyOnce(t *testing.T) {
 		t.Fatalf("advance %+v", adv)
 	}
 	link := *adv.LinkURL
-	token := link[strings.LastIndex(link, "/")+1:] // sola checkout's advance-fee link
+	token := link[strings.LastIndex(link, "/")+1:] // owletly checkout's advance-fee link
 	start := testkit.JSON[shield.PayStart](t, call("POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{}, 200))
 	i := strings.Index(start.RedirectURL, payment.SimPagePath)
 	if start.Provider != "bkash" || i < 0 {

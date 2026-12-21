@@ -7,16 +7,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Stripe Connect onboarding for Flow B (ADR-0021 §7; founders' rule D-587, BUG-0565): each international merchant
 // gets its OWN full Stripe account — the Standard-equivalent controller properties (MerchantOwnedController:
 // losses.payments=stripe, fees.payer=account, requirement_collection=stripe, stripe_dashboard.type=full), never an
 // Express or Custom account, which would make the platform (the team's Stripe account, held by Lumetrix) liable for
-// the merchant's fraud, dispute and negative-balance losses. Sola charges on it directly (Stripe-Account header,
+// the merchant's fraud, dispute and negative-balance losses. Owletly charges on it directly (Stripe-Account header,
 // direct charges, no application fee): the merchant is the seller and merchant of record, pays Stripe's fees, and
-// handles refunds and disputes in its own Stripe Dashboard; Sola takes no custody and no cut. These calls use the
+// handles refunds and disputes in its own Stripe Dashboard; Owletly takes no custody and no cut. These calls use the
 // PLATFORM key (the team's Stripe account) and never send Stripe-Account.
 
 type stAccount struct {
@@ -72,7 +72,7 @@ func fromStripeAccount(a *stAccount) Account {
 
 // CreateAccount implements Accounts: the merchant's own full Stripe account — the Standard controller properties
 // (no `type`: Stripe's Accounts v1 controller properties replace it, and the two cannot be combined), with
-// card_payments requested (direct charges need it; Stripe requires transfers to be requested with it, although Sola
+// card_payments requested (direct charges need it; Stripe requires transfers to be requested with it, although Owletly
 // never makes transfers: no destination charges, no separate charges and transfers).
 func (s *stripeProvider) CreateAccount(ctx context.Context, req AccountRequest) (Account, error) {
 	if err := requireKey(req.IdempotencyKey); err != nil {
@@ -106,7 +106,7 @@ func (s *stripeProvider) CreateAccount(ctx context.Context, req AccountRequest) 
 }
 
 // AccountLink implements Accounts: a hosted onboarding link (type account_onboarding: Stripe collects the merchant's
-// details and KYC on its own page; Sola never sees them). The link is single-use and short-lived; after onboarding
+// details and KYC on its own page; Owletly never sees them). The link is single-use and short-lived; after onboarding
 // the merchant manages its account in its own Stripe Dashboard.
 func (s *stripeProvider) AccountLink(ctx context.Context, req AccountLinkRequest) (AccountLink, error) {
 	if !strings.HasPrefix(req.AccountID, "acct_") {

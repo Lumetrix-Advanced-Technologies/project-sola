@@ -1,5 +1,5 @@
 {
-  "name": "@sola/ops",
+  "name": "@owletly/ops",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,8 +11,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@sola/sdk": "*",
-    "@sola/ui": "*",
+    "@owletly/sdk": "*",
+    "@owletly/ui": "*",
     "@tanstack/react-query": "^5.107.2",
     "lucide-react": "^1.74.0",
     "react": "^19.3.1",

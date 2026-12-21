@@ -1,4 +1,4 @@
--- sola checkout: Nagad is a first-class Bangladesh checkout method (founders' decision 2026-12-02): the default
+-- owletly checkout: Nagad is a first-class Bangladesh checkout method (founders' decision 2026-12-02): the default
 -- payment_methods became [cod, bkash, nagad, card] (filtered by the country pack). A Bangladeshi workspace that set
 -- its own payment_methods and offers bKash gets nagad added (it was only a legacy advance choice before); one that
 -- does not offer bKash keeps its choice. Idempotent; returns the number of workspaces changed.

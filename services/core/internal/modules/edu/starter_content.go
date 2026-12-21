@@ -1,6 +1,6 @@
 package edu
 
-import "github.com/patihash/sola/core/internal/contracts"
+import "github.com/patihash/owletly/core/internal/contracts"
 
 // The built-in starter academy (StarterVersion). Short, practical lessons in English and Bangla about Owletly's
 // own products, written for Bangladeshi business owners. Legal and tax lessons describe what the product does and

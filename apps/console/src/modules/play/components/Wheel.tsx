@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 import { textOn } from '../lib/color'
 
 export interface WheelSegment {

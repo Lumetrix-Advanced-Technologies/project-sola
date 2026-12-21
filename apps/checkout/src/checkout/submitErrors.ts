@@ -1,4 +1,4 @@
-import type { ProblemError } from '@sola/sdk'
+import type { ProblemError } from '@owletly/sdk'
 import type { CheckoutCopy } from './copy'
 import { isVoucherProblem, type FieldKey, type FormErrors } from './form'
 

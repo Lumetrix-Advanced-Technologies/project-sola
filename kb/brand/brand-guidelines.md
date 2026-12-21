@@ -2,7 +2,7 @@
 
 > **Status:** Accepted · **Owner:** Brand (product strategy) with the frontend lead · **Date:** 2026-12-03 ·
 > **Decisions:** D-661 (rebrand), D-662 (product map), D-663 (owlEDU), D-664 (rename depth), D-587 (owletly never takes
-> buyer payments) · ADR-0023 (to be written; supersedes [ADR-0017](../adr/0017-brand-system-flat-family.md), the Sola
+> buyer payments) · ADR-0023 (to be written; supersedes [ADR-0017](../adr/0017-brand-system-flat-family.md), the Owletly
 > identity).
 > **Sources of truth:** colours, contrast variants, type, motion and logo geometry in [`brand/tokens.json`](../../brand/tokens.json);
 > generated logos in [`brand/logos/`](../../brand/logos/) (built by [`brand/scripts/build_logos.py`](../../brand/scripts/build_logos.py));
@@ -67,8 +67,8 @@ shy. Do not draw new owl characters, accessories or poses outside this set witho
 | **owlEDU** | sky `#1D85C4` | Learning: the merchant academy (D-663) | শেখা | `edu` (new) | `owlEDU-{light,dark}.svg`, `owl-edu.svg` |
 | **owlXR** | indigo `#5048E0` | AR try-on and 3D | এআর ট্রাই-অন ও থ্রিডি | `try` | `owlXR-{light,dark}.svg`, `owl-xr.svg` |
 
-The descriptors match `brand/tokens.json` (`color.product.*.tagline` / `taglineBn`) and `PRODUCTS` in `@sola/ui`. Module ids,
-schemas, the `SOLA_` settings prefix, npm names and service names stay as they are (D-664); only what people see changes.
+The descriptors match `brand/tokens.json` (`color.product.*.tagline` / `taglineBn`) and `PRODUCTS` in `@owletly/ui`. Module ids,
+schemas, the `OWLETLY_` settings prefix, npm names and service names stay as they are (D-664); only what people see changes.
 In code, Sola-era product ids (`books`, `closer`, `shield`, `try`, …) still resolve to their owletly product so nothing breaks
 while the apps move over.
 
@@ -177,7 +177,7 @@ Rules that follow:
    the one primary action, selected states and key chart series. Everything else is ink, muted and hairline on mist.
 2. **One product accent per screen.** A widget from another product (an owlERP order-risk badge inside an owlKEEPER
    conversation) shows that product's small owl dot plus its name, never a second large accent.
-3. **Tokens only.** Apps never hard-code hex values: use the `@sola/ui` CSS variables (`bg-accent-fill`, `text-accent-strong`,
+3. **Tokens only.** Apps never hard-code hex values: use the `@owletly/ui` CSS variables (`bg-accent-fill`, `text-accent-strong`,
    `--color-p-<id>-text`, `--color-p-<id>-mark`) and the brand components.
 4. **Meaning never rides on colour alone**, nor on the owl's mood alone. A happy owl in a toast sits next to the words
    "Order confirmed"; an error keeps its icon and its sentence.

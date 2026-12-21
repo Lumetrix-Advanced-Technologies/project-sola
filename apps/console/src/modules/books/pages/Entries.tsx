@@ -1,8 +1,8 @@
 import { Link, useNavigate } from 'react-router'
 import { OctagonAlert, Plus, Search, X } from 'lucide-react'
-import { books, booksKeys, type EntryListParams, type EntryState, type JournalEntry } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Button, DataTable, DateTime, EmptyState, Input, Money, Select, buttonClass, type Column } from '@sola/ui'
+import { books, booksKeys, type EntryListParams, type EntryState, type JournalEntry } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, DataTable, DateTime, EmptyState, Input, Money, Select, buttonClass, type Column } from '@owletly/ui'
 import { AccountSelect, DateRange } from '../components/controls'
 import { BooksPage, DocNumber, EntryStateBadge, FillCell, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate, isDateString } from '../lib/dates'
@@ -252,7 +252,7 @@ export function Component() {
 
 /** Automated postings books refused (locked period, missing account): ops replays them once fixed. */
 function Rejections() {
-  const q = useSolaQuery(['books', 'posting-rejections'], (c, { signal }) => books.listPostingRejections(c, { limit: 50 }, { signal }).then((r) => r.data), {
+  const q = useOwletlyQuery(['books', 'posting-rejections'], (c, { signal }) => books.listPostingRejections(c, { limit: 50 }, { signal }).then((r) => r.data), {
     staleTime: 60_000,
   })
   if (!q.data?.length) return null

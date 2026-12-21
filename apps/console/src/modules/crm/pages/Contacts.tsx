@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { GitMerge, Search, UserPlus, X } from 'lucide-react'
-import { crm, crmKeys, type Channel, type Contact, type ContactListParams, type Lifecycle } from '@sola/sdk/modules/crm'
-import { useSolaQuery } from '@sola/sdk/react'
+import { crm, crmKeys, type Channel, type Contact, type ContactListParams, type Lifecycle } from '@owletly/sdk/modules/crm'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Avatar,
   Button,
@@ -19,7 +19,7 @@ import {
   buttonClass,
   formatMoneyCompact,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { ContactFormDialog } from '../components/ContactForm'
 import { CrmNav } from '../components/CrmNav'
@@ -101,8 +101,8 @@ export function Component() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync the debounced box into the URL only
   }, [dq])
 
-  const summary = useSolaQuery(crmKeys.summary(), (c, { signal }) => crm.summary(c, { signal }), { staleTime: 60_000 })
-  const tags = useSolaQuery(crmKeys.tags(), (c, { signal }) => crm.tags(c, { limit: 100 }, { signal }), { staleTime: 5 * 60_000 })
+  const summary = useOwletlyQuery(crmKeys.summary(), (c, { signal }) => crm.summary(c, { signal }), { staleTime: 60_000 })
+  const tags = useOwletlyQuery(crmKeys.tags(), (c, { signal }) => crm.tags(c, { limit: 100 }, { signal }), { staleTime: 5 * 60_000 })
 
   const params: ContactListParams = {
     limit: 50,

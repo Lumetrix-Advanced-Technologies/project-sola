@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { CircleX, RotateCw, WifiOff } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { Button, cn } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { Button, cn } from '@owletly/ui'
 
 /** Plain-language messages for the problem codes of pulse and try (kb pulse §5, try §5) and the platform. */
 const CODE_MESSAGE: Record<string, string> = {

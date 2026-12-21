@@ -77,7 +77,7 @@ function PaletteDialog({ onOpenChange, items, placeholder = 'Search pages and ac
       ref={ref}
       aria-label="Command palette"
       onMouseDown={(e) => e.target === e.currentTarget && onOpenChange(false)}
-      className="sola-dialog mx-auto mt-[12vh] w-[min(620px,calc(100vw-24px))] max-w-none overflow-hidden rounded-xl border border-line bg-surface p-0 text-fg shadow-dialog"
+      className="owletly-dialog mx-auto mt-[12vh] w-[min(620px,calc(100vw-24px))] max-w-none overflow-hidden rounded-xl border border-line bg-surface p-0 text-fg shadow-dialog"
     >
       <div className="flex items-center gap-3 border-b border-line px-4">
         <Search className="size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
@@ -109,7 +109,7 @@ function PaletteDialog({ onOpenChange, items, placeholder = 'Search pages and ac
         />
         <Kbd>Esc</Kbd>
       </div>
-      <div ref={listRef} id={listId} role="listbox" aria-label="Results" className="sola-scroll max-h-[min(420px,60vh)] overflow-y-auto p-2">
+      <div ref={listRef} id={listId} role="listbox" aria-label="Results" className="owletly-scroll max-h-[min(420px,60vh)] overflow-y-auto p-2">
         {results.length === 0 ? <p className="px-3 py-8 text-center text-sm text-fg-subtle">No matches for “{query}”.</p> : null}
         {results.map((item, i) => {
           const header = item.group && item.group !== results[i - 1]?.group ? item.group : null

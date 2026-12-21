@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ArrowLeftRight, ClipboardCheck, Search, TriangleAlert } from 'lucide-react'
-import { useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type Product, type Quant } from '@sola/sdk/modules/stock'
-import { Badge, Button, Card, DataTable, DateTime, Drawer, EmptyState, Input, Skeleton, StatTile, cn, type Column } from '@sola/ui'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type Product, type Quant } from '@owletly/sdk/modules/stock'
+import { Badge, Button, Card, DataTable, DateTime, Drawer, EmptyState, Input, Skeleton, StatTile, cn, type Column } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Bn, Gate, ProductThumb, Segmented } from '../components/bits'
 import { StockBar, StockLegend } from '../components/meters'
@@ -66,7 +66,7 @@ function StatusBadge({ view }: { view: View }) {
 }
 
 function LocationsDrawer({ row, onClose, onAct, canMove, permsLoading }: { row: Row; onClose: () => void; onAct: (k: OpKind) => void; canMove: boolean; permsLoading: boolean }) {
-  const moves = useSolaQuery(stockKeys.moves({ product_id: row.product.id, limit: 8 }), (c, { signal }) => stock.listMoves(c, { product_id: row.product.id, limit: 8 }, { signal }))
+  const moves = useOwletlyQuery(stockKeys.moves({ product_id: row.product.id, limit: 8 }), (c, { signal }) => stock.listMoves(c, { product_id: row.product.id, limit: 8 }, { signal }))
   const p = row.product
   return (
     <Drawer
@@ -180,8 +180,8 @@ export function Component() {
 
   const warehouses = useWarehouses()
   const { index, isPending: indexPending, error: indexError } = useCatalogIndex()
-  const quants = useSolaQuery(stockKeys.quants({ nonzero: false, limit: 1000 }), (c, { signal }) => stock.listQuants(c, { nonzero: false, limit: 1000 }, { signal }), { staleTime: 15_000 })
-  const rules = useSolaQuery(stockKeys.reorderRules(), (c, { signal }) => stock.listReorderRules(c, undefined, { signal }), { staleTime: 60_000 })
+  const quants = useOwletlyQuery(stockKeys.quants({ nonzero: false, limit: 1000 }), (c, { signal }) => stock.listQuants(c, { nonzero: false, limit: 1000 }, { signal }), { staleTime: 15_000 })
+  const rules = useOwletlyQuery(stockKeys.reorderRules(), (c, { signal }) => stock.listReorderRules(c, undefined, { signal }), { staleTime: 60_000 })
 
   const activeWarehouses = useMemo(() => warehouses.list.filter((w) => !w.archived_at), [warehouses.list])
 

@@ -1,4 +1,4 @@
-# ops — sola ops module (control plane backend)
+# ops — owletly ops module (control plane backend)
 
 > Status: Living · Owner: ops team · Created 2026-11-21 · Last reviewed 2026-12-03 (Bangladesh contingency panel)
 > Manifest: `services/core/internal/modules/ops/module.go` · Version: 1.0.0 · Tier: platform
@@ -22,7 +22,7 @@ only asks identity to create a new tenant's first owner).
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `ops` / `platform` / `sola ops` |
+| ID / Product / Name | `ops` / `platform` / `owletly ops` |
 | Colour | `#1C1917` |
 | DependsOn | `identity` — the request authenticator ops decorates and the users API that creates a tenant's owner |
 | Permissions | 22 keys, all `ops.*` (table in §5; `ops.billing.read` added 2026-12-02). Every platform admin holds all of them; admins listed in `read_only_operators` hold only the `*.read` keys. Tenant roles never grant ops permissions. |
@@ -224,8 +224,8 @@ platform-wide changes. Ops consumes nothing, so it has no inbox idempotency keys
 
 | Question | Answer |
 |---|---|
-| How do I know it is healthy? | `GET /ops/v1/modules/ops` → health `details`: `maintenance_mode`, `maintenance_active`, `guard_wired` (true once the platform routes through Guard), `kill_switches`, `open_incidents`, `draft_incidents`, `kb_available`. `degraded` = KB directory missing (`SOLA_KB_DIR`); `down` = platform tables unreadable. Metrics: `ops_maintenance_mode`, `ops_maintenance_rejections_total{module}`. |
-| What are the usual failure modes? | 503 `maintenance` everywhere → maintenance left on or `maintenance_until` malformed → `PUT /ops/v1/maintenance {"enabled": false}`. · Identity can no longer be put into maintenance (always exempt; the schema refuses an exempt list without it), so operators can always sign in to end it. · A stored ops setting that does not decode (older build, hand edit) keeps its default and logs `ops: a stored ops setting does not decode` with the field; every other setting keeps working — repair the layer with `PATCH /ops/v1/modules/ops/settings`. · `POST /tenants` 422 `owner_provisioning_failed` → identity rejected the owner (field errors are prefixed `owner.`); the tenant was rolled back, so retry with the same slug. · KB 503 `kb_unavailable` → `SOLA_KB_DIR` unset or missing. |
+| How do I know it is healthy? | `GET /ops/v1/modules/ops` → health `details`: `maintenance_mode`, `maintenance_active`, `guard_wired` (true once the platform routes through Guard), `kill_switches`, `open_incidents`, `draft_incidents`, `kb_available`. `degraded` = KB directory missing (`OWLETLY_KB_DIR`); `down` = platform tables unreadable. Metrics: `ops_maintenance_mode`, `ops_maintenance_rejections_total{module}`. |
+| What are the usual failure modes? | 503 `maintenance` everywhere → maintenance left on or `maintenance_until` malformed → `PUT /ops/v1/maintenance {"enabled": false}`. · Identity can no longer be put into maintenance (always exempt; the schema refuses an exempt list without it), so operators can always sign in to end it. · A stored ops setting that does not decode (older build, hand edit) keeps its default and logs `ops: a stored ops setting does not decode` with the field; every other setting keeps working — repair the layer with `PATCH /ops/v1/modules/ops/settings`. · `POST /tenants` 422 `owner_provisioning_failed` → identity rejected the owner (field errors are prefixed `owner.`); the tenant was rolled back, so retry with the same slug. · KB 503 `kb_unavailable` → `OWLETLY_KB_DIR` unset or missing. |
 | What does the kill switch do here? | Ops cannot be killed (D-064). For other modules ops engages the switch: their `/v1` routes answer 503 `module_killed`, their hooks keep verifying and storing (D-059). See [kill-switch runbook](../../runbooks/kill-switch.md). |
 | How do I replay or repair? | `POST /ops/v1/outbox/replay` (`all`, `consumer`, `ids`, or `retry_failing`); consumers dedupe through `platform.inbox`. `POST /jobs/{id}/retry` for dead jobs. |
 | Which jobs run? | `ops.audit_retention` every 24 h, 3 attempts, 10-minute timeout ([jobs runbook](../../runbooks/jobs.md)). |
@@ -247,7 +247,7 @@ platform-wide changes. Ops consumes nothing, so it has no inbox idempotency keys
 - **Audit after side effects**: actions, job retry/cancel, replays and tenant creation finish their audit row and
   event with a context detached from the request, so a client that disconnects after the change took effect cannot
   suppress its audit trail (`TestReviewActionAuditSurvivesClientDisconnect`).
-- **Knowledge base**: only `.md` and images (`png`, `jpg`, `jpeg`, `gif`, `svg`, `webp`) under `SOLA_KB_DIR`. Every
+- **Knowledge base**: only `.md` and images (`png`, `jpg`, `jpeg`, `gif`, `svg`, `webp`) under `OWLETLY_KB_DIR`. Every
   path is checked lexically first: no absolute paths, backslashes, NUL or control characters, `.`/`..` segments,
   hidden segments (`.git`, `.env`) or other extensions, and percent-escapes are decoded before the check. The file is
   then opened through `os.Root`, which refuses symlink escapes at the OS level (404). Images are served with
@@ -257,7 +257,7 @@ platform-wide changes. Ops consumes nothing, so it has no inbox idempotency keys
 
 ## 11. Testing
 
-`SOLA_TEST_DATABASE_URL=… go test -p 2 ./internal/modules/ops/...` runs 59 top-level tests (the `TestReview*` ones
+`OWLETLY_TEST_DATABASE_URL=… go test -p 2 ./internal/modules/ops/...` runs 59 top-level tests (the `TestReview*` ones
 are regression tests from the 2026-11-27 adversarial review; each failed before its fix).
 
 - Unit (table) tests: settings schema and defaults (`TestManifestIsValidAndDefaultsSatisfySchema`,
@@ -285,7 +285,7 @@ the audit row).
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
 | ~~Platform passes `d.Platform.Tenancy` as `RouterConfig.Guard` and has no hook for a decorated guard.~~ **Resolved 2026-12-01**: `app.Guard` resolves the `httpx.ModuleChecker` port (§12.1). | Authenticated `/v1` traffic honours maintenance today; unauthenticated `/public` routes do so only once Platform resolves the guard from the `httpx.ModuleChecker` port (one line in `app.NewHandler`). `guard_wired` in Health shows the state. | Platform | Reported in the ops report |
-| `platform.audit_log` is append-only for `sola_app`. | Audit retention only counts rows past retention (`ops_audit_rows_past_retention`) until Platform installs `platform.prune_audit_log(cutoff timestamptz) returns bigint` (SECURITY DEFINER). | Platform | Reported in the ops report |
+| `platform.audit_log` is append-only for `owletly_app`. | Audit retention only counts rows past retention (`ops_audit_rows_past_retention`) until Platform installs `platform.prune_audit_log(cutoff timestamptz) returns bigint` (SECURITY DEFINER). | Platform | Reported in the ops report |
 | Identity has no port for owner provisioning; ops calls identity's users API in-process. | Works and is audited by identity, but it is coupled to the HTTP contract. Swap to a `contracts.Directory.ProvisionOwner` port when it exists (only `provision.go` changes). | identity | Reported in the ops report |
 | Tenant creation is three steps: tenant tx → identity owner tx → audit + `ops.tenant.created` tx. | A failed owner deletes the tenant again (also when the request itself was cancelled: the compensation and the final step use a detached context, `TestReviewTenantCompensationSurvivesCancellation`). A process crash between the second and third step leaves a tenant with an owner but no `ops.tenant.created`, so downstream defaults (warehouse, number series) are not provisioned; a retry hits a slug conflict. Recovery: re-publish through the outbox, or delete the tenant. | ops | — |
 | "Orders today" is counted from `sales.order.created` rows in `platform.outbox`, because ops may not read `sales.*`. | `ops.prune_events_buffer` with `older_than_hours` < 24 under-counts today. A `contracts.Orders` cross-tenant count would remove this. | ops / sales | — |

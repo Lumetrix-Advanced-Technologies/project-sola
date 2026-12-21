@@ -1,4 +1,4 @@
-// Package play is the "sola play" module: in-chat gamification — spin-the-wheel and scratch-card
+// Package play is the "owletly play" module: in-chat gamification — spin-the-wheel and scratch-card
 // campaigns, signed public game links, and vouchers redeemable at checkout.
 //
 // Fairness is server-side and auditable: one transaction holding the campaign row lock decides the
@@ -20,11 +20,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql

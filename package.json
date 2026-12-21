@@ -1,9 +1,9 @@
 {
-  "name": "sola-workspace",
+  "name": "owletly-workspace",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Sola frontend workspace: design system, SDK, merchant console, ops control plane and public checkout.",
+  "description": "Owletly frontend workspace: design system, SDK, merchant console, ops control plane and public checkout.",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -12,10 +12,10 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev:console": "npm run dev -w @sola/console",
-    "dev:ops": "npm run dev -w @sola/ops",
-    "dev:checkout": "npm run dev -w @sola/checkout",
-    "build": "npm run build -w @sola/console && npm run build -w @sola/ops && npm run build -w @sola/checkout",
+    "dev:console": "npm run dev -w @owletly/console",
+    "dev:ops": "npm run dev -w @owletly/ops",
+    "dev:checkout": "npm run dev -w @owletly/checkout",
+    "build": "npm run build -w @owletly/console && npm run build -w @owletly/ops && npm run build -w @owletly/checkout",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "lint": "eslint --max-warnings=0 packages apps",

@@ -8,11 +8,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/courier"
-	"github.com/patihash/sola/core/internal/modules/shield"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/modules/shield"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // TestDispatchAndTracking: auto-dispatch on ready_for_dispatch, polling to delivered, a courier
@@ -107,7 +107,7 @@ func TestDispatchAndTracking(t *testing.T) {
 	}
 	// unknown parcels are acknowledged and ignored; bad signatures rejected
 	testkit.Status(t, testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/courier/steadfast", "", `{"tracking_id":"X1","status":"delivered"}`), 200)
-	if rec := testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/courier/steadfast", "", body, "X-Sola-Signature", "sha256=00"); rec.Code != 401 {
+	if rec := testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/courier/steadfast", "", body, "X-Owletly-Signature", "sha256=00"); rec.Code != 401 {
 		t.Fatalf("forged courier webhook: %d", rec.Code)
 	}
 

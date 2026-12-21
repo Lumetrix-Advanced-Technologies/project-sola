@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { books, booksKeys, type ProfitAndLoss, type ReportSection } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Money, SkeletonText, cn } from '@sola/ui'
+import { books, booksKeys, type ProfitAndLoss, type ReportSection } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Money, SkeletonText, cn } from '@owletly/ui'
 import { minorToCsv, type CsvRow } from '../../lib/csv'
 import { ProblemNotice } from '../../lib/problem'
 import { CsvButton, DateRange, rangeLabel, validRange } from '../controls'
@@ -13,7 +13,7 @@ const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).
 export function ProfitLossReport() {
   const r = useRangeParams()
   const range = validRange(r.from, r.to)
-  const q = useSolaQuery(booksKeys.reports('profit-and-loss', range ?? undefined), (c, { signal }) => books.profitAndLoss(c, range ?? undefined, { signal }), {
+  const q = useOwletlyQuery(booksKeys.reports('profit-and-loss', range ?? undefined), (c, { signal }) => books.profitAndLoss(c, range ?? undefined, { signal }), {
     enabled: Boolean(range) && r.ready,
   })
   const pl = q.data
@@ -98,7 +98,7 @@ function PlBody({ pl }: { pl: ProfitAndLoss }) {
         <p className="border-b border-line px-4 py-3 text-sm text-fg-muted">
           {rangeLabel(pl.from, pl.to)}, in {pl.currency}. Revenue is invoiced revenue net of VAT and credit notes.
         </p>
-        <div className="sola-scroll overflow-x-auto">
+        <div className="owletly-scroll overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <caption className="sr-only">Profit and loss</caption>
             <thead>

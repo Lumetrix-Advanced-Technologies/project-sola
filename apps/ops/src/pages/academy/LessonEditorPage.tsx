@@ -2,9 +2,9 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEv
 import { Link, useBlocker, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Clock, Eye, Lightbulb, Save, Trash2, TriangleAlert, X } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { eduOps, eduOpsKeys, type AcademyLesson, type AcademyLessonInput, type Difficulty, type EduProduct } from '@sola/sdk/modules/edu'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { ProblemError } from '@owletly/sdk'
+import { eduOps, eduOpsKeys, type AcademyLesson, type AcademyLessonInput, type Difficulty, type EduProduct } from '@owletly/sdk/modules/edu'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Button,
   Card,
@@ -29,8 +29,8 @@ import {
   buttonClass,
   cn,
   useToast,
-} from '@sola/ui'
-import { Markdown } from '@sola/ui/markdown'
+} from '@owletly/ui'
+import { Markdown } from '@owletly/ui/markdown'
 import { PageSkeleton, ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import {
@@ -58,7 +58,7 @@ import { AcademyCrumbs, Bn, EDU_STYLE, ProductTag, StatusBadge, serverFieldError
  */
 export function LessonEditorPage() {
   const { lid = '' } = useParams()
-  const q = useSolaQuery(eduOpsKeys.lesson(lid), (c, { signal }) => eduOps.getLesson(c, lid, { signal }))
+  const q = useOwletlyQuery(eduOpsKeys.lesson(lid), (c, { signal }) => eduOps.getLesson(c, lid, { signal }))
   if (q.isError && q.error instanceof ProblemError && (q.error.status === 404 || q.error.status === 400)) {
     return (
       <PageContainer width="narrow">
@@ -102,7 +102,7 @@ function Editor({ lesson }: { lesson: AcademyLesson }) {
   const qc = useQueryClient()
   const { toast } = useToast()
   const refresh = useAcademyRefresh()
-  const course = useSolaQuery(eduOpsKeys.course(lesson.course_id), (c, { signal }) => eduOps.getCourse(c, lesson.course_id, { signal }), { staleTime: 30_000 })
+  const course = useOwletlyQuery(eduOpsKeys.course(lesson.course_id), (c, { signal }) => eduOps.getCourse(c, lesson.course_id, { signal }), { staleTime: 30_000 })
 
   const [base, setBase] = useState<LessonDraft>(() => draftOf(lesson))
   const [draft, setDraft] = useState<LessonDraft>(() => draftOf(lesson))
@@ -126,7 +126,7 @@ function Editor({ lesson }: { lesson: AcademyLesson }) {
     if (!dirty) setDraft(next)
   }
 
-  const save = useSolaMutation((c, input: AcademyLessonInput) => eduOps.updateLesson(c, lesson.id, input), {
+  const save = useOwletlyMutation((c, input: AcademyLessonInput) => eduOps.updateLesson(c, lesson.id, input), {
     onSuccess: (l, input) => {
       qc.setQueryData(eduOpsKeys.lesson(l.id), l)
       const next = draftOf(l)
@@ -144,7 +144,7 @@ function Editor({ lesson }: { lesson: AcademyLesson }) {
       }
     },
   })
-  const remove = useSolaMutation((c) => eduOps.deleteLesson(c, lesson.id))
+  const remove = useOwletlyMutation((c) => eduOps.deleteLesson(c, lesson.id))
 
   const fe: FieldErrors = { ...(showErrors ? clientErrors : {}), ...serverFieldErrors(save.error) }
   const errorCount = Object.keys(fe).length

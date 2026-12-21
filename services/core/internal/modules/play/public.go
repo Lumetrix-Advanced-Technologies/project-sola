@@ -7,7 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // publicRoutes mounts the unauthenticated game API at /public/v1/play. The tenant comes from the signed

@@ -1,5 +1,5 @@
-import type { LinkChannel, LinkPurpose, LinkState, PaymentMethod } from '@sola/sdk/modules/checkout'
-import type { Tone } from '@sola/ui'
+import type { LinkChannel, LinkPurpose, LinkState, PaymentMethod } from '@owletly/sdk/modules/checkout'
+import type { Tone } from '@owletly/ui'
 import { humanize } from '../../closer/lib/labels'
 
 export const PURPOSE_LABEL: Record<LinkPurpose, string> = {

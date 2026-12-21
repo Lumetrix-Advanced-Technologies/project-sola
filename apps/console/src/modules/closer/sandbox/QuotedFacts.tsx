@@ -1,9 +1,9 @@
 import { useQueries } from '@tanstack/react-query'
 import { CalendarClock, PackageSearch, Sparkle, Tag } from 'lucide-react'
-import type { ConversationContext } from '@sola/sdk/modules/closer'
-import { stock, stockKeys, type Quote } from '@sola/sdk/modules/stock'
-import { useSolaClient } from '@sola/sdk/react'
-import { Badge, DateTime, Money, Skeleton, cn } from '@sola/ui'
+import type { ConversationContext } from '@owletly/sdk/modules/closer'
+import { stock, stockKeys, type Quote } from '@owletly/sdk/modules/stock'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { Badge, DateTime, Money, Skeleton, cn } from '@owletly/ui'
 import { priceRuleLabel } from '../lib/labels'
 
 interface Row {
@@ -50,7 +50,7 @@ function RuleIcon({ rule }: { rule?: string }) {
  * The agent may only say what `Catalog.QuotePrice` returns, so these two always agree.
  */
 export function QuotedFacts({ context }: { context: ConversationContext | undefined }) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const rows = rowsOf(context)
   const quotes = useQueries({
     queries: rows.map((r) => ({

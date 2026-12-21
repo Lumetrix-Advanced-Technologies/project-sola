@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
-import { ops, opsKeys, type ModuleSummary, type Tier } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { EmptyState, Input, PageContainer, PageHeader, Skeleton, StatusPill, TabList, Tabs, Wordmark, buttonClass, productOf } from '@sola/ui'
+import { ops, opsKeys, type ModuleSummary, type Tier } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { EmptyState, Input, PageContainer, PageHeader, Skeleton, StatusPill, TabList, Tabs, Wordmark, buttonClass, productOf } from '@owletly/ui'
 import { ModuleCard } from '../panels/ModuleCard'
 import { ProblemNotice } from '../components/QueryState'
 import { featureName, groupByFamily, type FamilyGroup } from '../lib/family'
@@ -26,7 +26,7 @@ function effectiveStatus(s: ModuleSummary): 'ok' | 'degraded' | 'down' {
  * Filter by tier, id, product or name.
  */
 export function ModulesPage() {
-  const q = useSolaQuery(opsKeys.modules(), (c, { signal }) => ops.listModules(c, { signal }), { refetchInterval: 30_000 })
+  const q = useOwletlyQuery(opsKeys.modules(), (c, { signal }) => ops.listModules(c, { signal }), { refetchInterval: 30_000 })
   const [needle, setNeedle] = useState('')
   const [tier, setTier] = useState<'all' | Tier>('all')
   const all = useMemo(() => q.data?.data ?? [], [q.data])

@@ -1,6 +1,6 @@
 # Glossary: Bangladesh commerce and owletly terms
 
-> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Entries describe the current names; "Sola" is the former code name and appears only in the entries that explain it.
+> **Owletly is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Entries describe the current names; "Owletly" is the former code name and appears only in the entries that explain it.
 
 > **Status:** Living document · **Owner:** Product strategy · **Date:** 2026-11-18 · **Revised:** 2026-12-04
 > **Related:** [PRD v2](prd-v2.md) · [roadmap](roadmap.md) · [competitive analysis](competitive-analysis-odoo.md) ·
@@ -54,7 +54,7 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 | **Taka (৳, BDT) and paisa** | Bangladesh's currency; 1 taka = 100 paisa. | Money is stored as `bigint` paisa with `currency = 'BDT'` ([ADR-0007](../adr/0007-money-integer-minor-units.md)). |
 | **Lakh / crore** (লাখ / কোটি) | 1 lakh = 100,000; 1 crore = 10,000,000. Written with South Asian grouping: ১২,৩৪,৫৬৭ / 12,34,567. | Locale formatting in the console ([PRD v2 §8.6](prd-v2.md)). |
 | **Bengali digits** | ০ ১ ২ ৩ ৪ ৫ ৬ ৭ ৮ ৯. Shoppers mix them freely with Latin digits in phones, prices and comment codes. | Parsers in closer and live accept both. |
-| **Banglish** | Bengali written in Latin script, often mixed with English ("apu dam koto?"). | `language: "banglish"` in sola-brain ([contract §9](../architecture/00-architecture-contract.md)). |
+| **Banglish** | Bengali written in Latin script, often mixed with English ("apu dam koto?"). | `language: "banglish"` in owletly-brain ([contract §9](../architecture/00-architecture-contract.md)). |
 | **Apu / bhaiya** (আপু / ভাইয়া) | Polite forms of address ("sister" / "brother") used by shoppers and sellers in chat. | Recognised as greetings. The agent persona may use them if the merchant opts in. |
 | **Boosted post** | A Facebook page post promoted with paid reach. A common ad format for small sellers. | Attributed in pulse. |
 | **Festival seasons** | Eid-ul-Fitr and Eid-ul-Adha (lunar, so the dates move every year), Durga Puja, Pohela Boishakh (Bengali New Year, 14 April), Ramadan, plus online events such as 11.11. | stock event overlays; play festival templates. |
@@ -132,24 +132,24 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 
 | Term | Meaning |
 |---|---|
-| **owletly** | The AI-native business operating system and its parent brand (owletly.com): an ERP and CRM hybrid for business owners in conversation-driven, COD-heavy commerce. Always written lowercase, also at the start of a sentence; the wordmark's "o" is an owl face ([brand guidelines §3.2](../brand/brand-guidelines.md)). Formerly code-named **Sola** ("Project SOLA" and "Project X Mark 2" are retired names); the rename is [ADR-0023](../adr/0023-rebrand-to-owletly.md). |
+| **owletly** | The AI-native business operating system and its parent brand (owletly.com): an ERP and CRM hybrid for business owners in conversation-driven, COD-heavy commerce. Always written lowercase, also at the start of a sentence; the wordmark's "o" is an owl face ([brand guidelines §3.2](../brand/brand-guidelines.md)). Formerly code-named **Sola** ("Project OWLETLY" and "Project X Mark 2" are retired names); the rename is [ADR-0023](../adr/0023-rebrand-to-owletly.md). |
 | **Product family** | **owlERP** (business, stock and accounts: `books`, `stock`, `shield`, `pulse`) · **owlKEEPER** (AI sales agent: `crm`, `sales`, `closer`, `checkout`, `play`) · **owlLIVE** (`live`) · **owlEDU** (`edu`) · **owlXR** (`try`), under the **owletly** parent (`identity`, `ops`, `payments`, `billing`). Colours and modules are in [contract §1](../architecture/00-architecture-contract.md) and the [brand guidelines §3](../brand/brand-guidelines.md). |
 | **owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR** | The five products. Written `owl` + SUFFIX in capitals; the logo shows "owl" in ink and the suffix in the product colour (green `#228041`, owl teal `#239588`, blue `#2450D3`, sky `#1D85C4`, indigo `#5048E0`). Inside a product, features keep plain names (Books, Stock, Order risk, Profit, Inbox, Games). |
 | **owlEDU / academy** | The merchant academy: short lessons and quizzes in Bangla and English, tips on the screens where people work, progress per person; content is global and authored by the owletly team in ops ([`modules/edu.md`](../architecture/modules/edu.md), D-663). |
 | **Owl mascot / owl states** | The owl face is the "o" of the wordmark and the only character; its moods (idle blink, look around, thinking, happy hop, sleepy but awake, wink, shy) are the product's loading, empty and success states ([motion](../brand/motion.md)). Never shown on shopper pages. |
 | **Powered by owletly** | The small optional footer line on shopper pages. A checkout setting (`show_powered_by`, default on) that the business owner can turn off; with it off, no owletly branding reaches the shopper (D-587). |
-| **Code name Sola, internal identifiers** | The old name survives only in internal identifiers: the Go module path, module ids, schemas, `SOLA_` settings, `sola-core`, `sola-brain`, `@sola/*` packages, event subjects, headers, the repository. List and reasons: [ADR-0023 §6](../adr/0023-rebrand-to-owletly.md). |
+| **Former code name** | The product was built under a code name until the rebrand of 2026-12-03 ([ADR-0023](../adr/0023-rebrand-to-owletly.md)). On 2026-12-04 every internal identifier was renamed too ([ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738). Only dated records (decision log, logbook, older changelog entries, PRD v1 mirror) and the archived identity in `brand/legacy-sola/` keep it. |
 | **Genesis v0.1** | The first build: the platform, all records and the order spine, plus every product's foundations, on simulators ([roadmap §2](roadmap.md)). |
 | **Horizon (H1, H2, H3)** | Roadmap stages gated by exit criteria: H1 launch in Bangladesh, H2 suite and second market, H3 platform. |
 | **Future suite** | Procure, POS, Desk, People, Make, Projects, Flow and Studio, each with an entry criterion ([PRD v2 §7](prd-v2.md)); names and product homes are decided when each enters build. |
 | **Tenant / company** | A tenant is one customer account (the isolation boundary). A tenant can hold several companies (legal entities with their own books). |
-| **Module** | A self-contained unit of `sola-core` with its own Postgres schema, manifest, migrations, ports and events ([contract §4](../architecture/00-architecture-contract.md)). |
+| **Module** | A self-contained unit of `owletly-core` with its own Postgres schema, manifest, migrations, ports and events ([contract §4](../architecture/00-architecture-contract.md)). |
 | **Manifest** | A module's declaration of permissions, settings, flags, actions, events, integrations and metrics. owletly ops renders its controls from it. |
 | **Port** | A cross-module interface in `internal/contracts` (for example `Catalog`, `Ledger`, `Risk`). Modules never import each other directly. |
 | **RLS (row-level security)** | The Postgres feature that enforces `tenant_id` isolation on every tenant table, forced even for table owners ([ADR-0003](../adr/0003-postgres-schema-per-module-forced-rls.md)). |
 | **Outbox / inbox** | The outbox writes events in the same transaction as the business change; a relay ships them to NATS. The inbox records which events a consumer has processed, making consumers idempotent ([ADR-0005](../adr/0005-transactional-outbox-nats-jetstream.md)). |
 | **Job queue** | Background work in Postgres using `SKIP LOCKED` ([ADR-0006](../adr/0006-postgres-skip-locked-job-queue.md)). |
-| **Simulator** | A deterministic stand-in for an external provider (courier, wallet, telephony, channel, ads), the default in dev and test. `SOLA_INTEGRATIONS_MODE` selects simulator or live ([ADR-0012](../adr/0012-integration-ports-and-simulators.md)). |
+| **Simulator** | A deterministic stand-in for an external provider (courier, wallet, telephony, channel, ads), the default in dev and test. `OWLETLY_INTEGRATIONS_MODE` selects simulator or live ([ADR-0012](../adr/0012-integration-ports-and-simulators.md)). |
 | **Country pack** | Localisation as configuration: currency, tax, chart of accounts, couriers, wallets, language, residency and regulatory timers ([ADR-0019](../adr/0019-country-packs.md)). Built slice (2026-12-02): `BD` and `INTL` with currency, time zone, locale, checkout methods, payment providers and the billing rail. |
 | **owletly ops / control plane** | The operator console: modules, settings, flags, actions, kill switches, tenants, jobs, outbox, events, audit, incidents and the KB ([ADR-0014](../adr/0014-manifest-driven-ops-control-plane.md)). |
 | **Kill switch** | An ops control that stops one module immediately (API returns `503 module_killed`) without a deploy. |
@@ -159,8 +159,8 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 | **Order lifecycle** | `draft → pending_verification → (voice_confirming \| advance_required) → ready_for_dispatch → dispatched → delivered \| refused \| returned`, plus `cancelled` before dispatch ([contract §7](../architecture/00-architecture-contract.md)). |
 | **Reservation / hold (TTL)** | A time-limited stock lock for a checkout or a live comment. It is released automatically if unpaid. |
 | **Comment code** | A short product code that live viewers type to buy (for example `L-23 1 pc`). |
-| **Signed link** | A public checkout or private-reply URL carrying a signed, expiring token and no personal data (`SOLA_LINK_SECRET`). |
-| **sola-brain** | The Python AI service behind owlKEEPER (service name kept from the code name): understand, reply, embed, voice script, with an offline rule-based fallback ([ADR-0011](../adr/0011-sola-brain-ai-service.md)). |
+| **Signed link** | A public checkout or private-reply URL carrying a signed, expiring token and no personal data (`OWLETLY_LINK_SECRET`). |
+| **owletly-brain** | The Python AI service behind owlKEEPER (service name kept from the code name): understand, reply, embed, voice script, with an offline rule-based fallback ([ADR-0011](../adr/0011-owletly-brain-ai-service.md)). |
 | **Closed intent set** | The fixed list of intents the AI agent recognises (greeting, product_inquiry, price_inquiry … human_handoff, unknown). Anything else is handed off. |
 | **Facts guardrail** | The rule that the AI never states a price, stock level or discount that was not supplied in `facts` by stock, sales or play. |
 | **AI containment** | The share of conversations resolved without a human. |
@@ -182,7 +182,7 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 | **New-customer policy** | A tenant setting (`auto`, `voice` or `advance`) that sets the *minimum* treatment for customers with no history. It never lowers a risk-driven decision. |
 | **Velocity** | How many orders the same phone placed across the network in the last 24 hours (excluding the current one). |
 | **Network ledger** | The cross-merchant, consented record of delivery outcomes keyed by `phone_hmac`. Its signals are released only above the k-threshold. |
-| **`phone_hmac` / pepper** | `HMAC-SHA256(pepper, E.164 phone)`. The pepper is a server-side secret (`SOLA_PII_PEPPER`), so the pseudonym cannot be brute-forced the way a salted SHA-256 can ([ADR-0010](../adr/0010-phone-pseudonymisation-hmac.md)). |
+| **`phone_hmac` / pepper** | `HMAC-SHA256(pepper, E.164 phone)`. The pepper is a server-side secret (`OWLETLY_PII_PEPPER`), so the pseudonym cannot be brute-forced the way a salted SHA-256 can ([ADR-0010](../adr/0010-phone-pseudonymisation-hmac.md)). |
 | **E.164** | The international phone format; Bangladeshi mobiles normalise to `+8801XXXXXXXXX`. |
 | **k-threshold / min-merchants** | Network evidence counts only when at least `min_merchants` (default 2) *other* merchants contributed it, so no single merchant's data can be singled out. |
 | **Give-to-get** | Merchants receive network signals only if they contribute their own outcomes, with consent. |

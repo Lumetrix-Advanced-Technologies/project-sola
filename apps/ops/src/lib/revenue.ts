@@ -9,7 +9,7 @@ import {
   type RevenueReport,
   type RevenueRow,
   type SettlementAccount,
-} from '@sola/sdk/modules/ops'
+} from '@owletly/sdk/modules/ops'
 
 /**
  * owletly's own subscription revenue (GET /ops/v1/billing/revenue) as the Revenue page shows it. Pure helpers: the

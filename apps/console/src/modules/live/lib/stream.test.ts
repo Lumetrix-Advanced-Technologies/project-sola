@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { LiveClaim, LiveComment } from '@sola/sdk/modules/live'
+import type { LiveClaim, LiveComment } from '@owletly/sdk/modules/live'
 import { INITIAL_ROOM, MAX_COMMENTS, roomReducer, upsertRows } from './stream'
 import { highlightComment, parsedChips } from './parse'
 import { perMinute } from '../components/Counters'

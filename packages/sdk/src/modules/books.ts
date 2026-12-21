@@ -1,6 +1,6 @@
 /**
  * books — double-entry ledger, chart of accounts, journals, VAT (Mushak), invoices / credit notes / vendor
- * bills, payments, bank reconciliation, FX rates and financial reports (/v1/books/…, sola books).
+ * bills, payments, bank reconciliation, FX rates and financial reports (/v1/books/…, owletly books).
  * Server: services/core/internal/modules/books; docs: kb/architecture/modules/books.md.
  *
  * Permissions: reads need `books.read` (every role incl. viewer); reports `books.reports.read` (every role).
@@ -14,7 +14,7 @@
  * quantities are decimal strings in responses and accept numbers or strings in requests. Lists are
  * `{data, next_cursor}`; entries, invoices and payments are cursor-paginated (newest first).
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, List, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -1008,120 +1008,120 @@ const B = '/v1/books'
 
 export const books = {
   // company
-  getCompany: (c: SolaClient, opts?: Opts) => c.get<CompanyView>(`${B}/company`, opts),
+  getCompany: (c: OwletlyClient, opts?: Opts) => c.get<CompanyView>(`${B}/company`, opts),
   /** Tax registration of the books company (status validated against the country's regime). */
-  updateCompanyTax: (c: SolaClient, input: CompanyTaxPatch, opts?: Opts) => c.patch<CompanyView>(`${B}/company`, input, opts),
+  updateCompanyTax: (c: OwletlyClient, input: CompanyTaxPatch, opts?: Opts) => c.patch<CompanyView>(`${B}/company`, input, opts),
   /** The workspace's country-locked tax regime, registration, warnings and code states. */
-  getTaxRegime: (c: SolaClient, opts?: Opts) => c.get<WorkspaceTaxView>(`${B}/tax-regime`, opts),
+  getTaxRegime: (c: OwletlyClient, opts?: Opts) => c.get<WorkspaceTaxView>(`${B}/tax-regime`, opts),
 
   // chart of accounts (archive, never delete)
-  listAccounts: (c: SolaClient, params?: AccountListParams, opts?: Opts) =>
+  listAccounts: (c: OwletlyClient, params?: AccountListParams, opts?: Opts) =>
     c.get<List<AccountView>>(`${B}/accounts`, { ...opts, query: params }),
-  getAccount: (c: SolaClient, id: ID, opts?: Opts) => c.get<AccountView>(`${B}/accounts/${enc(id)}`, opts),
-  createAccount: (c: SolaClient, input: AccountInput, opts?: Opts) =>
+  getAccount: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<AccountView>(`${B}/accounts/${enc(id)}`, opts),
+  createAccount: (c: OwletlyClient, input: AccountInput, opts?: Opts) =>
     c.post<Account>(`${B}/accounts`, input, { idempotencyKey: true, ...opts }),
-  updateAccount: (c: SolaClient, id: ID, input: AccountPatch, opts?: Opts) => c.patch<Account>(`${B}/accounts/${enc(id)}`, input, opts),
-  archiveAccount: (c: SolaClient, id: ID, opts?: Opts) => c.post<Account>(`${B}/accounts/${enc(id)}/archive`, undefined, opts),
-  restoreAccount: (c: SolaClient, id: ID, opts?: Opts) => c.post<Account>(`${B}/accounts/${enc(id)}/restore`, undefined, opts),
+  updateAccount: (c: OwletlyClient, id: ID, input: AccountPatch, opts?: Opts) => c.patch<Account>(`${B}/accounts/${enc(id)}`, input, opts),
+  archiveAccount: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Account>(`${B}/accounts/${enc(id)}/archive`, undefined, opts),
+  restoreAccount: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Account>(`${B}/accounts/${enc(id)}/restore`, undefined, opts),
 
   // journals & entries
-  listJournals: (c: SolaClient, opts?: Opts) => c.get<List<Journal>>(`${B}/journals`, opts),
-  listEntries: (c: SolaClient, params?: EntryListParams, opts?: Opts) => c.page<JournalEntry>(`${B}/entries`, params, opts),
-  getEntry: (c: SolaClient, id: ID, opts?: Opts) => c.get<JournalEntry>(`${B}/entries/${enc(id)}`, opts),
+  listJournals: (c: OwletlyClient, opts?: Opts) => c.get<List<Journal>>(`${B}/journals`, opts),
+  listEntries: (c: OwletlyClient, params?: EntryListParams, opts?: Opts) => c.page<JournalEntry>(`${B}/entries`, params, opts),
+  getEntry: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<JournalEntry>(`${B}/entries/${enc(id)}`, opts),
   /** The Idempotency-Key makes the posting idempotent (same key → same entry). */
-  postEntry: (c: SolaClient, input: ManualEntryInput, opts?: Opts) =>
+  postEntry: (c: OwletlyClient, input: ManualEntryInput, opts?: Opts) =>
     c.post<JournalEntry>(`${B}/entries`, input, { idempotencyKey: true, ...opts }),
   /** Posts the mirror entry and flips the original to reversed (409 already_reversed / entry_owned_by_document / entry_reconciled). */
-  reverseEntry: (c: SolaClient, id: ID, input?: ReverseInput, opts?: Opts) =>
+  reverseEntry: (c: OwletlyClient, id: ID, input?: ReverseInput, opts?: Opts) =>
     c.post<JournalEntry>(`${B}/entries/${enc(id)}/reverse`, input ?? {}, opts),
-  listPostingRejections: (c: SolaClient, params?: { limit?: number }, opts?: Opts) =>
+  listPostingRejections: (c: OwletlyClient, params?: { limit?: number }, opts?: Opts) =>
     c.get<List<PostingRejection>>(`${B}/posting-rejections`, { ...opts, query: params }),
 
   // invoices, credit notes, vendor bills
-  listInvoices: (c: SolaClient, params?: InvoiceListParams, opts?: Opts) => c.page<Invoice>(`${B}/invoices`, params, opts),
-  getInvoice: (c: SolaClient, id: ID, opts?: Opts) => c.get<Invoice>(`${B}/invoices/${enc(id)}`, opts),
-  createInvoice: (c: SolaClient, input: InvoiceInput, opts?: Opts) =>
+  listInvoices: (c: OwletlyClient, params?: InvoiceListParams, opts?: Opts) => c.page<Invoice>(`${B}/invoices`, params, opts),
+  getInvoice: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Invoice>(`${B}/invoices/${enc(id)}`, opts),
+  createInvoice: (c: OwletlyClient, input: InvoiceInput, opts?: Opts) =>
     c.post<Invoice>(`${B}/invoices`, input, { idempotencyKey: true, ...opts }),
   /** Drafts only (409 invoice_frozen once posted). */
-  updateInvoice: (c: SolaClient, id: ID, input: InvoiceInput, opts?: Opts) => c.patch<Invoice>(`${B}/invoices/${enc(id)}`, input, opts),
-  postInvoice: (c: SolaClient, id: ID, opts?: Opts) => c.post<Invoice>(`${B}/invoices/${enc(id)}/post`, undefined, opts),
+  updateInvoice: (c: OwletlyClient, id: ID, input: InvoiceInput, opts?: Opts) => c.patch<Invoice>(`${B}/invoices/${enc(id)}`, input, opts),
+  postInvoice: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Invoice>(`${B}/invoices/${enc(id)}/post`, undefined, opts),
   /** Drafts and unsettled posted invoices (the entry is reversed); otherwise issue a credit note. */
-  cancelInvoice: (c: SolaClient, id: ID, reason: string, opts?: Opts) =>
+  cancelInvoice: (c: OwletlyClient, id: ID, reason: string, opts?: Opts) =>
     c.post<Invoice>(`${B}/invoices/${enc(id)}/cancel`, { reason }, opts),
   /** Credits what is not yet credited; the open part settles the invoice, the rest is owed back (refund via registerPayment). */
-  creditNote: (c: SolaClient, id: ID, reason: string, opts?: Opts) =>
+  creditNote: (c: OwletlyClient, id: ID, reason: string, opts?: Opts) =>
     c.post<Invoice>(`${B}/invoices/${enc(id)}/credit-note`, { reason }, { idempotencyKey: true, ...opts }),
-  registerPayment: (c: SolaClient, invoiceId: ID, input: Omit<PaymentInput, 'invoice_id'>, opts?: Opts) =>
+  registerPayment: (c: OwletlyClient, invoiceId: ID, input: Omit<PaymentInput, 'invoice_id'>, opts?: Opts) =>
     c.post<Payment>(`${B}/invoices/${enc(invoiceId)}/payments`, input, { idempotencyKey: true, ...opts }),
 
   // payments
-  listPayments: (c: SolaClient, params?: PaymentListParams, opts?: Opts) => c.page<Payment>(`${B}/payments`, params, opts),
-  getPayment: (c: SolaClient, id: ID, opts?: Opts) => c.get<Payment>(`${B}/payments/${enc(id)}`, opts),
+  listPayments: (c: OwletlyClient, params?: PaymentListParams, opts?: Opts) => c.page<Payment>(`${B}/payments`, params, opts),
+  getPayment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Payment>(`${B}/payments/${enc(id)}`, opts),
   /** Without invoice_id / an invoiced order_id an inbound payment is a customer advance (liability) until allocated. */
-  recordPayment: (c: SolaClient, input: PaymentInput, opts?: Opts) =>
+  recordPayment: (c: OwletlyClient, input: PaymentInput, opts?: Opts) =>
     c.post<Payment>(`${B}/payments`, input, { idempotencyKey: true, ...opts }),
   /** amount_minor omitted or 0 = as much as possible. */
-  allocatePayment: (c: SolaClient, id: ID, input: { invoice_id: ID; amount_minor?: number }, opts?: Opts) =>
+  allocatePayment: (c: OwletlyClient, id: ID, input: { invoice_id: ID; amount_minor?: number }, opts?: Opts) =>
     c.post<Payment>(`${B}/payments/${enc(id)}/allocate`, input, opts),
-  refundPayment: (c: SolaClient, id: ID, input?: RefundInput, opts?: Opts) =>
+  refundPayment: (c: OwletlyClient, id: ID, input?: RefundInput, opts?: Opts) =>
     c.post<Payment>(`${B}/payments/${enc(id)}/refund`, input ?? {}, { idempotencyKey: true, ...opts }),
-  cancelPayment: (c: SolaClient, id: ID, reason: string, opts?: Opts) =>
+  cancelPayment: (c: OwletlyClient, id: ID, reason: string, opts?: Opts) =>
     c.post<Payment>(`${B}/payments/${enc(id)}/cancel`, { reason }, opts),
 
   // taxes
-  listTaxes: (c: SolaClient, params?: { archived?: boolean }, opts?: Opts) => c.get<List<Tax>>(`${B}/taxes`, { ...opts, query: params }),
-  createTax: (c: SolaClient, input: TaxInput, opts?: Opts) => c.post<Tax>(`${B}/taxes`, input, { idempotencyKey: true, ...opts }),
-  updateTax: (c: SolaClient, id: ID, input: TaxPatch, opts?: Opts) => c.patch<Tax>(`${B}/taxes/${enc(id)}`, input, opts),
+  listTaxes: (c: OwletlyClient, params?: { archived?: boolean }, opts?: Opts) => c.get<List<Tax>>(`${B}/taxes`, { ...opts, query: params }),
+  createTax: (c: OwletlyClient, input: TaxInput, opts?: Opts) => c.post<Tax>(`${B}/taxes`, input, { idempotencyKey: true, ...opts }),
+  updateTax: (c: OwletlyClient, id: ID, input: TaxPatch, opts?: Opts) => c.patch<Tax>(`${B}/taxes/${enc(id)}`, input, opts),
 
   // fiscal periods
-  listPeriods: (c: SolaClient, params?: { fiscal_year?: number }, opts?: Opts) =>
+  listPeriods: (c: OwletlyClient, params?: { fiscal_year?: number }, opts?: Opts) =>
     c.get<List<FiscalPeriod>>(`${B}/fiscal-periods`, { ...opts, query: params }),
   /** Hard-locks every period ending on/before through_date (books.period.lock; 409 already_locked, 422 lock_in_future). */
-  lockPeriods: (c: SolaClient, throughDate: DateString, opts?: Opts) =>
+  lockPeriods: (c: OwletlyClient, throughDate: DateString, opts?: Opts) =>
     c.post<LockResult>(`${B}/fiscal-periods/lock`, { through_date: throughDate }, opts),
-  reopenPeriods: (c: SolaClient, fromDate: DateString, reason: string, opts?: Opts) =>
+  reopenPeriods: (c: OwletlyClient, fromDate: DateString, reason: string, opts?: Opts) =>
     c.post<LockResult>(`${B}/fiscal-periods/reopen`, { from_date: fromDate, reason }, opts),
 
   // exchange rates
-  listFxRates: (c: SolaClient, params?: { currency?: Currency; limit?: number }, opts?: Opts) =>
+  listFxRates: (c: OwletlyClient, params?: { currency?: Currency; limit?: number }, opts?: Opts) =>
     c.get<List<FxRate>>(`${B}/fx-rates`, { ...opts, query: params }),
   /** Upserts the rate of (from, to, date). */
-  setFxRate: (c: SolaClient, input: FxRateInput, opts?: Opts) => c.post<FxRate>(`${B}/fx-rates`, input, opts),
+  setFxRate: (c: OwletlyClient, input: FxRateInput, opts?: Opts) => c.post<FxRate>(`${B}/fx-rates`, input, opts),
 
   // bank statements (flag books.bank_reconciliation)
-  listStatements: (c: SolaClient, params?: { account_code?: string; limit?: number }, opts?: Opts) =>
+  listStatements: (c: OwletlyClient, params?: { account_code?: string; limit?: number }, opts?: Opts) =>
     c.get<List<BankStatement>>(`${B}/bank-statements`, { ...opts, query: params }),
-  getStatement: (c: SolaClient, id: ID, opts?: Opts) => c.get<BankStatement>(`${B}/bank-statements/${enc(id)}`, opts),
-  importStatement: (c: SolaClient, input: StatementImportInput, opts?: Opts) =>
+  getStatement: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<BankStatement>(`${B}/bank-statements/${enc(id)}`, opts),
+  importStatement: (c: OwletlyClient, input: StatementImportInput, opts?: Opts) =>
     c.post<ImportResult>(`${B}/bank-statements`, input, { idempotencyKey: true, ...opts }),
-  autoMatch: (c: SolaClient, id: ID, opts?: Opts) => c.post<MatchRun>(`${B}/bank-statements/${enc(id)}/auto-match`, undefined, opts),
-  suggestions: (c: SolaClient, lineId: ID, opts?: Opts) =>
+  autoMatch: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<MatchRun>(`${B}/bank-statements/${enc(id)}/auto-match`, undefined, opts),
+  suggestions: (c: OwletlyClient, lineId: ID, opts?: Opts) =>
     c.get<List<MatchCandidate>>(`${B}/bank-statement-lines/${enc(lineId)}/suggestions`, opts),
-  reconcile: (c: SolaClient, lineId: ID, input: ReconcileInput, opts?: Opts) =>
+  reconcile: (c: OwletlyClient, lineId: ID, input: ReconcileInput, opts?: Opts) =>
     c.post<StatementLine>(`${B}/bank-statement-lines/${enc(lineId)}/reconcile`, input, opts),
   /** Reverses any entry the reconciliation created. */
-  unreconcile: (c: SolaClient, lineId: ID, reason?: string, opts?: Opts) =>
+  unreconcile: (c: OwletlyClient, lineId: ID, reason?: string, opts?: Opts) =>
     c.post<StatementLine>(`${B}/bank-statement-lines/${enc(lineId)}/unreconcile`, { reason: reason ?? '' }, opts),
-  ignoreLine: (c: SolaClient, lineId: ID, opts?: Opts) =>
+  ignoreLine: (c: OwletlyClient, lineId: ID, opts?: Opts) =>
     c.post<StatementLine>(`${B}/bank-statement-lines/${enc(lineId)}/ignore`, undefined, opts),
 
   // reports (base currency)
-  summary: (c: SolaClient, opts?: Opts) => c.get<BooksSummary>(`${B}/reports/summary`, opts),
-  trialBalance: (c: SolaClient, params?: RangeParams & { include_zero?: boolean }, opts?: Opts) =>
+  summary: (c: OwletlyClient, opts?: Opts) => c.get<BooksSummary>(`${B}/reports/summary`, opts),
+  trialBalance: (c: OwletlyClient, params?: RangeParams & { include_zero?: boolean }, opts?: Opts) =>
     c.get<TrialBalance>(`${B}/reports/trial-balance`, { ...opts, query: params }),
-  profitAndLoss: (c: SolaClient, params?: RangeParams, opts?: Opts) =>
+  profitAndLoss: (c: OwletlyClient, params?: RangeParams, opts?: Opts) =>
     c.get<ProfitAndLoss>(`${B}/reports/profit-and-loss`, { ...opts, query: params }),
-  balanceSheet: (c: SolaClient, params?: { company_id?: ID; as_of?: DateString }, opts?: Opts) =>
+  balanceSheet: (c: OwletlyClient, params?: { company_id?: ID; as_of?: DateString }, opts?: Opts) =>
     c.get<BalanceSheet>(`${B}/reports/balance-sheet`, { ...opts, query: params }),
-  generalLedger: (c: SolaClient, params: GeneralLedgerParams, opts?: Opts) =>
+  generalLedger: (c: OwletlyClient, params: GeneralLedgerParams, opts?: Opts) =>
     c.get<GeneralLedger>(`${B}/reports/general-ledger`, { ...opts, query: params }),
-  agedReceivables: (c: SolaClient, params?: { as_of?: DateString }, opts?: Opts) =>
+  agedReceivables: (c: OwletlyClient, params?: { as_of?: DateString }, opts?: Opts) =>
     c.get<AgedReport>(`${B}/reports/aged-receivables`, { ...opts, query: params }),
-  agedPayables: (c: SolaClient, params?: { as_of?: DateString }, opts?: Opts) =>
+  agedPayables: (c: OwletlyClient, params?: { as_of?: DateString }, opts?: Opts) =>
     c.get<AgedReport>(`${B}/reports/aged-payables`, { ...opts, query: params }),
-  vatSummary: (c: SolaClient, params?: RangeParams, opts?: Opts) =>
+  vatSummary: (c: OwletlyClient, params?: RangeParams, opts?: Opts) =>
     c.get<VatSummary>(`${B}/reports/vat-summary`, { ...opts, query: params }),
-  integrity: (c: SolaClient, params?: RangeParams, opts?: Opts) =>
+  integrity: (c: OwletlyClient, params?: RangeParams, opts?: Opts) =>
     c.get<IntegrityReport>(`${B}/reports/integrity`, { ...opts, query: params }),
 }
 

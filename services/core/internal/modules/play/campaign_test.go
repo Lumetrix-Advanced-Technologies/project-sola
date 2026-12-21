@@ -9,11 +9,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/play"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/play"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 type page[T any] struct {
@@ -250,7 +250,7 @@ func TestPrizeCountLimitAndGiftValidation(t *testing.T) {
 	}
 	h.problem("POST", "/v1/play/campaigns/"+id+"/prizes", h.owner, nothing(1), 422, "too_many_prizes")
 
-	// gift products are checked against the catalog when sola stock is installed
+	// gift products are checked against the catalog when owletly stock is installed
 	gift := ids.New()
 	ports.Replace[contracts.Catalog](h.env.Deps.Ports, fakeCatalog{known: map[uuid.UUID]bool{gift: true}})
 	c2 := h.campaign(nil, nothing(1))

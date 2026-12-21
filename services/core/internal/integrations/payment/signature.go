@@ -10,7 +10,7 @@ import (
 )
 
 // Timestamped HMAC signatures, the scheme of Stripe's Stripe-Signature header (and of security.md §4.2 for
-// gateways we integrate), also used by the payment simulator's X-Sola-Signature:
+// gateways we integrate), also used by the payment simulator's X-Owletly-Signature:
 //
 //	t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>[,v1=<another>]
 //

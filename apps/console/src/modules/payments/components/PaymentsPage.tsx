@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ArrowLeftRight, Gauge, Landmark, PlugZap, Scale, type LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 
 /**
@@ -83,7 +83,7 @@ export interface PaymentsPageProps {
 /** Page frame for every payments screen: header, area tabs, a positioned scroller (sr-only text stays clipped). */
 export function PaymentsPage({ title, description, actions, crumbs, meta, nav = true, width = 'default', children }: PaymentsPageProps) {
   return (
-    <div style={PAYMENTS_STYLE} className="min-h-full [&_.sola-scroll]:relative">
+    <div style={PAYMENTS_STYLE} className="min-h-full [&_.owletly-scroll]:relative">
       <PageContainer width={width}>
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
           {nav ? <PaymentsNav /> : null}

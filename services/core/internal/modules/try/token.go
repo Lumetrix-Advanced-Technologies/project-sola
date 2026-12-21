@@ -26,7 +26,7 @@ import (
 //
 // The tenant must be known before the first query (public requests carry no credential and every table is
 // under forced RLS), so it travels in the token, masked with a per-link keystream: no PII, no readable ids.
-// The token is a pure function of (link id, tenant, expiry) and SOLA_LINK_SECRET, so it is never stored
+// The token is a pure function of (link id, tenant, expiry) and OWLETLY_LINK_SECRET, so it is never stored
 // (only its sha256, as a defence-in-depth check) and can be re-derived to show the same link again.
 const (
 	tokenVersion  = 1
@@ -51,7 +51,7 @@ func newSigner(secret string) *signer {
 		m.Write([]byte(label))
 		return m.Sum(nil)
 	}
-	return &signer{macKey: derive("sola/try/link/mac/v1"), maskKey: derive("sola/try/link/tenant-mask/v1")}
+	return &signer{macKey: derive("owletly/try/link/mac/v1"), maskKey: derive("owletly/try/link/tenant-mask/v1")}
 }
 
 func (s *signer) mask(linkID uuid.UUID) [16]byte {

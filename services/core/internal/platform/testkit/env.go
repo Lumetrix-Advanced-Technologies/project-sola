@@ -10,12 +10,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/app"
-	"github.com/patihash/sola/core/internal/platform/auth"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/app"
+	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 // Env is a ready-to-use module test environment.
@@ -29,7 +29,7 @@ type Env struct {
 
 // New creates a throw-away database migrated for mods, builds Deps,
 // initialises the modules (ports, jobs, subscriptions), builds the HTTP
-// router and creates one tenant. Skips when SOLA_TEST_DATABASE_URL is unset.
+// router and creates one tenant. Skips when OWLETLY_TEST_DATABASE_URL is unset.
 func New(t testing.TB, mods ...module.Module) *Env {
 	t.Helper()
 	return NewWith(t, mods, nil)

@@ -1,17 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { billing, billingKeys, type BillingProvider, type Invoice, type Subscription } from '@sola/sdk/modules/billing'
-import { useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { billing, billingKeys, type BillingProvider, type Invoice, type Subscription } from '@owletly/sdk/modules/billing'
+import { useToast } from '@owletly/ui'
 import { problemMessage } from '../../payments/lib/problem'
 import { payChoice, providerProblemText } from './pay'
 
 /** The subscription with banner, open invoice, entitlements and notices (starts the trial on first read). */
 export function useSubscription(enabled = true) {
-  return useSolaQuery(billingKeys.subscription(), (c, { signal }) => billing.getSubscription(c, { signal }), { enabled, staleTime: 60_000 })
+  return useOwletlyQuery(billingKeys.subscription(), (c, { signal }) => billing.getSubscription(c, { signal }), { enabled, staleTime: 60_000 })
 }
 
 export function usePlans(enabled = true) {
-  return useSolaQuery(billingKeys.plans(), (c, { signal }) => billing.listPlans(c, { signal }), { enabled, staleTime: 5 * 60_000 })
+  return useOwletlyQuery(billingKeys.plans(), (c, { signal }) => billing.listPlans(c, { signal }), { enabled, staleTime: 5 * 60_000 })
 }
 
 /** Refetch everything billing shows (after a plan change, payment return or dismissal). */
@@ -32,7 +32,7 @@ export function goTo(url: string) {
 export function usePayInvoice(sub?: Pick<Subscription, 'pay_providers'> | null) {
   const qc = useQueryClient()
   const { toast } = useToast()
-  const m = useSolaMutation((c, v: { invoice: Invoice; provider?: BillingProvider }) => billing.payInvoice(c, v.invoice.id, { provider: v.provider }), {
+  const m = useOwletlyMutation((c, v: { invoice: Invoice; provider?: BillingProvider }) => billing.payInvoice(c, v.invoice.id, { provider: v.provider }), {
     onSuccess: (r) => {
       if (r.next_action.type === 'redirect' && r.next_action.url) goTo(r.next_action.url)
       else {

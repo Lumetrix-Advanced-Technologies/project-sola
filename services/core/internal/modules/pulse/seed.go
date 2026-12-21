@@ -11,16 +11,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/ads"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/settings"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/ads"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
-// Demo data for "Dhaka Threads Ltd." (`sola seed`).
+// Demo data for "Dhaka Threads Ltd." (`owletly seed`).
 //
 //   - Ads: the simulated Meta account act_dt_demo (integrations/ads/demo.go) is connected and synced for 60 days:
 //     two campaigns (dt-winter-collection, dt-hijab-ctwa), six ads dt-ad-01…06, ≈৳220/day.
@@ -36,7 +36,7 @@ import (
 //   - Economics and KPIs are rebuilt and the alerts evaluated at the end.
 //
 // Everything degrades gracefully: without sales/crm ports only the ad spend is seeded and a log line says to
-// run `sola seed` again later; in live integration mode the demo ad account is not created (it would not exist
+// run `owletly seed` again later; in live integration mode the demo ad account is not created (it would not exist
 // at Meta).
 
 var seedNS = uuid.MustParse("5b3d7e62-1f0a-5c4e-8d19-2e6a0b9c4f71")
@@ -166,12 +166,12 @@ func (s *service) seedAds(ctx context.Context, tenantID uuid.UUID) error {
 func (s *service) seedFindOrders(ctx context.Context, tenantID uuid.UUID) []contracts.OrderSnapshot {
 	contacts, err := ports.Get[contracts.Contacts](s.d.Ports)
 	if err != nil {
-		s.d.Log.Warn("pulse seed: no contacts port (crm) — orders are not seeded; run `sola seed` again once crm and sales are seeded")
+		s.d.Log.Warn("pulse seed: no contacts port (crm) — orders are not seeded; run `owletly seed` again once crm and sales are seeded")
 		return nil
 	}
 	orders, err := ports.Get[contracts.Orders](s.d.Ports)
 	if err != nil {
-		s.d.Log.Warn("pulse seed: no orders port (sales) — orders are not seeded; run `sola seed` again once sales is seeded")
+		s.d.Log.Warn("pulse seed: no orders port (sales) — orders are not seeded; run `owletly seed` again once sales is seeded")
 		return nil
 	}
 	seen := map[uuid.UUID]bool{}

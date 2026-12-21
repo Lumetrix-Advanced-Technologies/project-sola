@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AcademyLesson, AcademyQuizQuestion } from '@sola/sdk/modules/edu'
+import type { AcademyLesson, AcademyQuizQuestion } from '@owletly/sdk/modules/edu'
 import {
   addOption,
   brandOf,

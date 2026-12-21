@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Settings are the shield module settings. The SRS-2 keys and defaults are
@@ -362,7 +362,7 @@ var settingsSchema = map[string]any{
 			"items": map[string]any{"type": "string", "enum": anySlice(courierProviders)}, "description": "Couriers asked for customer history (empty = enabled_couriers)."},
 		"courier_history_timeout_ms":      intP(100, 10000, "Timeout per courier history lookup."),
 		"courier_history_cache_ttl_hours": intP(0, 720, "Cache courier history per phone for this long (0 = no cache)."),
-		"address_brain_fallback":          map[string]any{"type": "boolean", "description": "Ask sola-brain for the district when the local gazetteer does not recognise it."},
+		"address_brain_fallback":          map[string]any{"type": "boolean", "description": "Ask owletly-brain for the district when the local gazetteer does not recognise it."},
 
 		"default_courier": map[string]any{"type": "string", "enum": anySlice(courierProviders), "description": "Courier for automatic bookings."},
 		"enabled_couriers": map[string]any{"type": "array", "uniqueItems": true, "minItems": 1,
@@ -379,7 +379,7 @@ var settingsSchema = map[string]any{
 		"savings_return_cost_minor": intP(0, 10_000_000, "Average cost of one refused parcel (two-way delivery + handling) for the savings estimate (paisa)."),
 
 		"webhook_base_url": map[string]any{"type": "string", "pattern": "^https?://", "maxLength": 300,
-			"description": "Public base URL of sola-core for provider callbacks (/hooks/shield/...)."},
+			"description": "Public base URL of owletly-core for provider callbacks (/hooks/shield/...)."},
 		"credentials": map[string]any{"type": "object", "additionalProperties": false, "description": "Provider credentials (write-only; masked in responses).",
 			"properties": map[string]any{
 				"steadfast": credObject(map[string]any{"api_key": secret("Steadfast Api-Key"), "secret_key": secret("Steadfast Secret-Key"),

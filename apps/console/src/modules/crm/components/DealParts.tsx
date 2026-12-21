@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { Archive, CalendarClock, Pencil, Plus, Trophy } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { crm, crmKeys, type Contact, type Deal, type Pipeline, type Stage } from '@sola/sdk/modules/crm'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, ConfirmDialog, DateTime, Dialog, Drawer, Field, Input, KeyValue, Money, Select, Skeleton, Textarea, cn, useToast } from '@sola/ui'
+import { crm, crmKeys, type Contact, type Deal, type Pipeline, type Stage } from '@owletly/sdk/modules/crm'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, ConfirmDialog, DateTime, Dialog, Drawer, Field, Input, KeyValue, Money, Select, Skeleton, Textarea, cn, useToast } from '@owletly/ui'
 import { ContactPicker } from '../shared/ContactPicker'
 import { formatPhone, minorToTaka, shortDay, takaToMinor } from '../shared/format'
 import { NO_PERMISSION, PERM, usePermissions, useTeam, useUserName } from '../shared/permissions'
@@ -15,7 +15,7 @@ import { ACTIVITY_TYPE, ActivityDialog } from './ActivityDialog'
 export const LOST_REASONS = ['Price too high', 'Went with another supplier', 'No reply', 'Timeline did not work', 'Out of stock']
 
 export function usePipelines() {
-  return useSolaQuery(crmKeys.pipelines(), (c, { signal }) => crm.listPipelines(c, undefined, { signal }), { staleTime: 5 * 60_000 })
+  return useOwletlyQuery(crmKeys.pipelines(), (c, { signal }) => crm.listPipelines(c, undefined, { signal }), { staleTime: 5 * 60_000 })
 }
 
 export function DealStatusBadge({ deal }: { deal: Pick<Deal, 'status' | 'is_stale'> }) {
@@ -52,7 +52,7 @@ function DealBody({ onClose, deal, contact, pipelineId, stageId, onSaved }: { on
   const me = usePermissions().userId
   // undefined = untouched: show the deal's (or the given) contact until the person picks another.
   const [picked, setPicked] = useState<Contact | null | undefined>(undefined)
-  const linked = useSolaQuery(crmKeys.contact(deal?.contact_id ?? ''), (c, { signal }) => crm.getContact(c, deal!.contact_id, { signal }), { enabled: Boolean(deal) && !contact })
+  const linked = useOwletlyQuery(crmKeys.contact(deal?.contact_id ?? ''), (c, { signal }) => crm.getContact(c, deal!.contact_id, { signal }), { enabled: Boolean(deal) && !contact })
   const chosen = picked === undefined ? (contact ?? linked.data ?? null) : picked
   const [title, setTitle] = useState(deal?.title ?? '')
   const [value, setValue] = useState(deal ? minorToTaka(deal.value_minor) : '')
@@ -67,7 +67,7 @@ function DealBody({ onClose, deal, contact, pipelineId, stageId, onSaved }: { on
   const [sid, setSid] = useState(stageId ?? '')
   const valueMinor = value.trim() ? takaToMinor(value) : 0
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c) => {
       if (deal)
         return crm.updateDeal(c, deal.id, {
@@ -236,7 +236,7 @@ export function useMoveDeal(opts?: { onMoved?: (d: Deal) => void; onFailed?: (e:
   const written = useDealWritten()
   const { toast } = useToast()
   const [pendingLost, setPendingLost] = useState<{ deal: Deal; stage: Stage } | null>(null)
-  const move = useSolaMutation((c, v: { deal: Deal; stage: Stage; lost_reason?: string }) => crm.moveDeal(c, v.deal.id, { stage_id: v.stage.id, lost_reason: v.lost_reason, version: v.deal.version }), {
+  const move = useOwletlyMutation((c, v: { deal: Deal; stage: Stage; lost_reason?: string }) => crm.moveDeal(c, v.deal.id, { stage_id: v.stage.id, lost_reason: v.lost_reason, version: v.deal.version }), {
     onSuccess: (d, v) => {
       written(d)
       setPendingLost(null)
@@ -279,14 +279,14 @@ export function DealDrawer({ dealId, onClose }: { dealId: string | null; onClose
   const pipelines = usePipelines()
   const written = useDealWritten()
   const { toast } = useToast()
-  const q = useSolaQuery(crmKeys.deal(dealId ?? ''), (c, { signal }) => crm.getDeal(c, dealId!, { signal }), { enabled: Boolean(dealId) })
+  const q = useOwletlyQuery(crmKeys.deal(dealId ?? ''), (c, { signal }) => crm.getDeal(c, dealId!, { signal }), { enabled: Boolean(dealId) })
   const acts = { deal_id: dealId ?? '', limit: 50 }
-  const activities = useSolaQuery(crmKeys.activities(acts), (c, { signal }) => crm.listActivities(c, acts, { signal }), { enabled: Boolean(dealId) })
+  const activities = useOwletlyQuery(crmKeys.activities(acts), (c, { signal }) => crm.listActivities(c, acts, { signal }), { enabled: Boolean(dealId) })
   const [editing, setEditing] = useState(false)
   const [logging, setLogging] = useState(false)
   const [archiving, setArchiving] = useState(false)
   const mover = useMoveDeal()
-  const archive = useSolaMutation((c, id: string) => crm.archiveDeal(c, id))
+  const archive = useOwletlyMutation((c, id: string) => crm.archiveDeal(c, id))
   const d = q.data
   const pipeline: Pipeline | undefined = pipelines.data?.data.find((p) => p.id === d?.pipeline_id)
   const canDeal = perms.can(PERM.dealManage)

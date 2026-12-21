@@ -8,10 +8,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 func objectSchema(required []any, props map[string]any) map[string]any {
@@ -354,7 +354,7 @@ func (s *service) voidByOps(ctx context.Context, cfg Settings, tid, invoiceID uu
 		if err != nil {
 			return err
 		}
-		if inv.Kind == KindRenewal && prev.unpaid() && prev.solaCollected() {
+		if inv.Kind == KindRenewal && prev.unpaid() && prev.owletlyCollected() {
 			rest, err := s.st.openInvoices(t.ctx, t.tx, tid, KindRenewal)
 			if err != nil {
 				return err

@@ -14,11 +14,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/courier"
-	"github.com/patihash/sola/core/internal/modules/shield"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/modules/shield"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // advanceOrder creates a COD order the courier history sends to advance_fee and runs the
@@ -217,8 +217,8 @@ func TestReviewSwitchingWalletsNeverDropsAPayment(t *testing.T) {
 }
 
 // R5: the public pay step stored any https:// (or "http://localhost<anything>") return_url and
-// the wallet callback redirected the customer there — an open redirect on Sola's domain.
-func TestReviewReturnURLIsRestrictedToSolaOrigins(t *testing.T) {
+// the wallet callback redirected the customer there — an open redirect on Owletly's domain.
+func TestReviewReturnURLIsRestrictedToOwletlyOrigins(t *testing.T) {
 	h := newHarness(t)
 	_, token := h.advanceOrder(t, "+8801711000205", 150000, 12000)
 	for _, bad := range []string{"https://evil.example/phish", "http://localhost.evil.example/x", "javascript:alert(1)"} {

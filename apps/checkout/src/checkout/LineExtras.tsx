@@ -1,5 +1,5 @@
-import { Button, Field, Select } from '@sola/ui'
-import type { PublicLine } from '@sola/sdk/modules/checkout'
+import { Button, Field, Select } from '@owletly/ui'
+import type { PublicLine } from '@owletly/sdk/modules/checkout'
 
 /** Rare line states, loaded only when a cart needs them: a removed line, and a template line's option picker. */
 

@@ -24,7 +24,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import type { Tone } from '@sola/ui'
+import type { Tone } from '@owletly/ui'
 import type {
   AdvanceStatus,
   BlacklistReasonCode,
@@ -38,7 +38,7 @@ import type {
   ShipmentStatus,
   VerificationState,
   WalletProvider,
-} from '@sola/sdk/modules/shield'
+} from '@owletly/sdk/modules/shield'
 
 /**
  * Words for every shield enum. Brand rule (§8.5, §10.3): risk decisions are words plus reason codes,

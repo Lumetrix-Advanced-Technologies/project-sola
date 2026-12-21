@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ArrowRight, Bell, CalendarClock, CreditCard, ExternalLink, Lock, RotateCcw, TriangleAlert, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { billing, billingKeys, returnResult, type BillingProvider, type BillingReturnResult, type Invoice, type Subscription } from '@sola/sdk/modules/billing'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, Skeleton, SuccessBurst, buttonClass, cn, formatMoney, useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { billing, billingKeys, returnResult, type BillingProvider, type BillingReturnResult, type Invoice, type Subscription } from '@owletly/sdk/modules/billing'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, Skeleton, SuccessBurst, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
 import { BillingPage, IncludedProducts, PlanName, SubscriptionStatusPill } from '../components/bits'
 import { InvoiceTable } from '../components/InvoiceTable'
 import { TaxDetails } from '../components/TaxDetails'
@@ -126,11 +126,11 @@ function useBillingActions() {
   const onError = (title: string) => (e: unknown) => toast({ tone: 'down', title, description: problemMessage(e) })
   const after = (r: { subscription: Subscription }) => qc.setQueryData(billingKeys.subscription(), r.subscription)
 
-  const portal = useSolaMutation((c) => billing.portal(c), {
+  const portal = useOwletlyMutation((c) => billing.portal(c), {
     onSuccess: (next) => (next.url ? goTo(next.url) : undefined),
     onError: onError('Could not open the Stripe portal'),
   })
-  const cancel = useSolaMutation((c) => billing.cancel(c), {
+  const cancel = useOwletlyMutation((c) => billing.cancel(c), {
     onSuccess: (r) => {
       after(r)
       void qc.invalidateQueries({ queryKey: billingKeys.plans() })
@@ -138,7 +138,7 @@ function useBillingActions() {
       toast({ tone: 'ok', title: 'Cancellation scheduled', description: end ? `Your plan runs until ${fmt(end)}, then the workspace moves to the free plan.` : undefined })
     },
   })
-  const resume = useSolaMutation((c) => billing.resume(c), {
+  const resume = useOwletlyMutation((c) => billing.resume(c), {
     onSuccess: (r) => {
       if (r.next_action.type === 'redirect' && r.next_action.url) return goTo(r.next_action.url)
       after(r)
@@ -156,8 +156,8 @@ function Loaded({ sub }: { sub: Subscription }) {
   const actions = useBillingActions()
   const [confirmCancel, setConfirmCancel] = useState(false)
   const fmt = (iso: string) => formatWhen(iso, 'date', ws.timeZone)
-  const invoices = useSolaQuery(billingKeys.invoices({ limit: 6 }), (c, { signal }) => billing.listInvoices(c, { limit: 6 }, { signal }))
-  const dunning = useSolaQuery(billingKeys.dunning(), (c, { signal }) => billing.listDunning(c, { signal }), { staleTime: 60_000 })
+  const invoices = useOwletlyQuery(billingKeys.invoices({ limit: 6 }), (c, { signal }) => billing.listInvoices(c, { limit: 6 }, { signal }))
+  const dunning = useOwletlyQuery(billingKeys.dunning(), (c, { signal }) => billing.listDunning(c, { signal }), { staleTime: 60_000 })
   const plans = usePlans()
   const nameOf = (code: string) => plans.data?.find((p) => p.code === code)?.name ?? planLabel(code)
 
@@ -460,7 +460,7 @@ function StatusNotice({
 function Notices({ sub }: { sub: Subscription }) {
   const ws = useWorkspace()
   const qc = useQueryClient()
-  const dismiss = useSolaMutation((c, id: string) => billing.dismissNotification(c, id), {
+  const dismiss = useOwletlyMutation((c, id: string) => billing.dismissNotification(c, id), {
     onSuccess: () => void qc.invalidateQueries({ queryKey: billingKeys.subscription() }),
   })
   const list = sub.notifications ?? []

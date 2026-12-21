@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 )
 
 // R12: the two-person rule compared approved_by with the operator's user id
@@ -22,14 +22,14 @@ import (
 func TestReviewSelfApprovalByEmailRefused(t *testing.T) {
 	strict := defaultSettings()
 	strict.RequireIncidentForGlobalKill = true
-	me := httpx.Principal{UserID: uuid.New(), Name: "Rahim Uddin", Email: "rahim@sola.local", PlatformAdmin: true}
-	for _, approver := range []string{"rahim@sola.local", " RAHIM@sola.local ", me.UserID.String(), "rahim uddin"} {
+	me := httpx.Principal{UserID: uuid.New(), Name: "Rahim Uddin", Email: "rahim@owletly.local", PlatformAdmin: true}
+	for _, approver := range []string{"rahim@owletly.local", " RAHIM@owletly.local ", me.UserID.String(), "rahim uddin"} {
 		err := validateKill("closer", KillSwitchInput{Reason: "loops on customers", ApprovedBy: approver}, strict, me)
 		if err == nil || apperr.From(err).Code != "global_kill_needs_approval" {
 			t.Errorf("approved_by %q (the operator themselves) accepted: %v", approver, err)
 		}
 	}
-	if err := validateKill("closer", KillSwitchInput{Reason: "loops on customers", ApprovedBy: "farzana@sola.local"}, strict, me); err != nil {
+	if err := validateKill("closer", KillSwitchInput{Reason: "loops on customers", ApprovedBy: "farzana@owletly.local"}, strict, me); err != nil {
 		t.Fatalf("a second operator must be accepted: %v", err)
 	}
 }

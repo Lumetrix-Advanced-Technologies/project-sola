@@ -14,8 +14,8 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react'
-import type { EntryState, InvoiceKind, InvoiceState, StatementLineState } from '@sola/sdk/modules/books'
-import { Badge, Button, Money, PageContainer, PageHeader, Tooltip, cn, type PageHeaderProps } from '@sola/ui'
+import type { EntryState, InvoiceKind, InvoiceState, StatementLineState } from '@owletly/sdk/modules/books'
+import { Badge, Button, Money, PageContainer, PageHeader, Tooltip, cn, type PageHeaderProps } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { ENTRY_STATE, INVOICE_STATE, LINE_STATE } from '../lib/labels'
 import { NO_PERMISSION } from '../lib/permissions'
@@ -51,7 +51,7 @@ export function BooksNav({ aside }: { aside?: ReactNode }) {
   const { pathname } = useLocation()
   return (
     <div className="mb-6 flex min-w-0 items-center justify-between gap-3 border-b border-line">
-      <nav aria-label="Books" className="sola-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
+      <nav aria-label="Books" className="owletly-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
         {NAV.map((it) => {
           const Icon = it.icon
           const active = it.match ? it.match(pathname) : pathname === it.to || pathname.startsWith(`${it.to}/`)

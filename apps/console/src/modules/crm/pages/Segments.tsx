@@ -1,8 +1,8 @@
 import { Link, useNavigate } from 'react-router'
 import { Plus, Users } from 'lucide-react'
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Card, DateTime, EmptyState, PageContainer, PageHeader, Skeleton, buttonClass } from '@sola/ui'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Card, DateTime, EmptyState, PageContainer, PageHeader, Skeleton, buttonClass } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { describeRules } from '../components/RuleBuilder'
@@ -13,7 +13,7 @@ import { Bn } from '../shared/ui'
 export function Component() {
   const perms = usePermissions()
   const navigate = useNavigate()
-  const segments = useSolaQuery(crmKeys.segments(), (c, { signal }) => crm.listSegments(c, { counts: true }, { signal }), { staleTime: 30_000 })
+  const segments = useOwletlyQuery(crmKeys.segments(), (c, { signal }) => crm.listSegments(c, { counts: true }, { signal }), { staleTime: 30_000 })
   const canManage = perms.can(PERM.segmentManage)
   const disabled = segments.error?.code === 'feature_disabled'
 

@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // Simulator is a deterministic, thread-safe, inspectable courier.
@@ -396,7 +396,7 @@ func (s *Simulator) StatusWebhook(trackingID, status string) ([]byte, http.Heade
 	return body, h, nil
 }
 
-// ParseStatusWebhook implements Provider (verifies X-Sola-Signature when a secret is configured).
+// ParseStatusWebhook implements Provider (verifies X-Owletly-Signature when a secret is configured).
 func (s *Simulator) ParseStatusWebhook(body []byte, h http.Header) (StatusUpdate, error) {
 	signed := false
 	if s.secret != "" {

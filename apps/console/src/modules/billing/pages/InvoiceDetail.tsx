@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, CircleAlert, FileCheck2, Link2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { billing, billingKeys, type Invoice } from '@sola/sdk/modules/billing'
-import { Button, Dialog, Field, Input, Money, Skeleton, Wordmark, cn, copyText, useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { billing, billingKeys, type Invoice } from '@owletly/sdk/modules/billing'
+import { Button, Dialog, Field, Input, Money, Skeleton, Wordmark, cn, copyText, useToast } from '@owletly/ui'
 import { BillingPage, InvoiceStatusPill } from '../components/bits'
 import { PayButton } from '../components/PayButton'
 import { INVOICE_KIND, RAIL_TEXT, billedBy } from '../lib/labels'
@@ -25,7 +25,7 @@ export function Component() {
   const ws = useWorkspace()
   const allowed = canReadBilling(ws.roles, ws.me?.permissions)
   const owner = canManageBilling(ws.roles, ws.me?.permissions)
-  const q = useSolaQuery(billingKeys.invoice(invoiceId), (c, { signal }) => billing.getInvoice(c, invoiceId, { signal }), { enabled: allowed })
+  const q = useOwletlyQuery(billingKeys.invoice(invoiceId), (c, { signal }) => billing.getInvoice(c, invoiceId, { signal }), { enabled: allowed })
   const sub = useSubscription(allowed)
   const { toast } = useToast()
   const payer = usePayInvoice(sub.data)
@@ -174,7 +174,7 @@ function InvoiceDocument({ inv, workspace, timeZone }: { inv: Invoice; workspace
         </div>
       </div>
 
-      <div className="sola-scroll relative mt-8 overflow-x-auto">
+      <div className="owletly-scroll relative mt-8 overflow-x-auto">
         <table className={cn('w-full border-collapse text-sm', taxCols ? 'min-w-[560px]' : 'min-w-[420px]')}>
           <caption className="sr-only">Invoice lines</caption>
           <thead>
@@ -352,7 +352,7 @@ function VdsDialog({ invoice, onClose }: { invoice: Invoice; onClose: () => void
   const { toast } = useToast()
   const [number, setNumber] = useState('')
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10))
-  const save = useSolaMutation((c) => billing.recordVDSCertificate(c, invoice.id, number.trim(), date), {
+  const save = useOwletlyMutation((c) => billing.recordVDSCertificate(c, invoice.id, number.trim(), date), {
     onSuccess: (inv) => {
       qc.setQueryData(billingKeys.invoice(invoice.id), inv)
       void qc.invalidateQueries({ queryKey: billingKeys.all })

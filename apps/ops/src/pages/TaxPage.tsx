@@ -9,8 +9,8 @@ import {
   Lock,
   Scale,
 } from "lucide-react";
-import { ops, opsKeys, type SettingsView } from "@sola/sdk/modules/ops";
-import { useSolaClient, useSolaMutation, useSolaQuery } from "@sola/sdk/react";
+import { ops, opsKeys, type SettingsView } from "@owletly/sdk/modules/ops";
+import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from "@owletly/sdk/react";
 import {
   Badge,
   Button,
@@ -31,7 +31,7 @@ import {
   buttonClass,
   cn,
   useToast,
-} from "@sola/ui";
+} from "@owletly/ui";
 import {
   PageSkeleton,
   ProblemNotice,
@@ -75,10 +75,10 @@ const RESEARCH_DOC = "/kb/legal/tax-per-market.md";
  * country and month. Not tax advice: every rate shows its source and whether an adviser verified it.
  */
 export function TaxPage() {
-  const books = useSolaQuery(opsKeys.settings("books", null), (c, { signal }) =>
+  const books = useOwletlyQuery(opsKeys.settings("books", null), (c, { signal }) =>
     ops.getSettings(c, "books", null, { signal }),
   );
-  const billing = useSolaQuery(
+  const billing = useOwletlyQuery(
     opsKeys.settings("billing", null),
     (c, { signal }) => ops.getSettings(c, "billing", null, { signal }),
   );
@@ -555,7 +555,7 @@ function OverridesSection({ view }: { view: SettingsView }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const schema = useMemo(() => overridesSchema(view), [view]);
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c, input: { values: Record<string, unknown>; reason: string }) =>
       ops.patchSettings(c, "books", {
         values: input.values,
@@ -666,7 +666,7 @@ function OverridesSection({ view }: { view: SettingsView }) {
 // ── tax collected ────────────────────────────────────────────────────────────────────────────
 
 function TaxCollected() {
-  const client = useSolaClient();
+  const client = useOwletlyClient();
   const { toast } = useToast();
   const [preset, setPreset] =
     useState<Exclude<PeriodPreset, "custom">>("last_12");
@@ -677,7 +677,7 @@ function TaxCollected() {
     to: period.to,
     country: country || undefined,
   };
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     opsKeys.billingTaxSummary(params),
     (c, { signal }) => ops.billingTaxSummary(c, params, { signal }),
     {

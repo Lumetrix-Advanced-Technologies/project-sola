@@ -2,10 +2,10 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleDashed, CircleCheck } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyCourseInput, type ContentStatus, type Difficulty, type EduProduct } from '@sola/sdk/modules/edu'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Badge, Button, Dialog, Field, Input, OwlDot, Select, Textarea, Wordmark, cn, markColor, useToast } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyCourseInput, type ContentStatus, type Difficulty, type EduProduct } from '@owletly/sdk/modules/edu'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Badge, Button, Dialog, Field, Input, OwlDot, Select, Textarea, Wordmark, cn, markColor, useToast } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { DIFFICULTIES, EDU_PRODUCTS, LIMITS, SLUG_RE, brandOf, productLabel, slugFrom, suggestedMinutes } from '../../lib/academy'
 
@@ -97,7 +97,7 @@ export function NewCourseDialog({ open, onClose }: { open: boolean; onClose: () 
   const refresh = useAcademyRefresh()
   const [form, setForm] = useState<CourseForm>(BLANK_COURSE)
   const [slugEdited, setSlugEdited] = useState(false)
-  const create = useSolaMutation((c, input: AcademyCourseInput) => eduOps.createCourse(c, input), {
+  const create = useOwletlyMutation((c, input: AcademyCourseInput) => eduOps.createCourse(c, input), {
     onSuccess: (course) => {
       refresh()
       toast({ tone: 'ok', title: 'Course created as a draft', description: 'Add its lessons, then publish it.' })
@@ -188,7 +188,7 @@ export function NewLessonDialog({ course, open, onClose }: { course: AcademyCour
   const refresh = useAcademyRefresh()
   const [titleEn, setTitleEn] = useState('')
   const [titleBn, setTitleBn] = useState('')
-  const create = useSolaMutation(
+  const create = useOwletlyMutation(
     (c) =>
       eduOps.createLesson(c, course.id, {
         slug: slugFrom(titleEn),

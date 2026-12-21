@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
-import type { Order } from '@sola/sdk/modules/sales'
-import { DateTime, Money, OrderStatusPill, type Column } from '@sola/ui'
+import type { Order } from '@owletly/sdk/modules/sales'
+import { DateTime, Money, OrderStatusPill, type Column } from '@owletly/ui'
 import { formatPhone, formatQty } from '../../crm/shared/format'
 import { Bn, ChannelName, RiskBadge } from '../../crm/shared/ui'
 

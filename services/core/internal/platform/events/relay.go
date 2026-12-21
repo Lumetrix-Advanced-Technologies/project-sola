@@ -18,22 +18,22 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/telemetry"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 // Delivery modes.
 const (
-	ModeInProcess = "inprocess" // SOLA_NATS_URL empty: the relay calls handlers directly
+	ModeInProcess = "inprocess" // OWLETLY_NATS_URL empty: the relay calls handlers directly
 	ModeNATS      = "nats"      // relay publishes to JetStream; durable consumers call handlers
 )
 
 // JetStream names (contract §6).
 const (
-	StreamName     = "SOLA"
+	StreamName     = "OWLETLY"
 	StreamSubjects = SubjectPrefix + ">"
 )
 
@@ -510,8 +510,8 @@ func (r *Relay) inboxRecord(ctx context.Context, consumer string, e Event, statu
 // --- running -------------------------------------------------------------------
 
 // Run relays continuously until ctx is cancelled. In NATS mode it also
-// ensures the SOLA stream and starts one durable consumer per subscription.
-// Wake-ups: polling plus LISTEN sola_outbox (best effort).
+// ensures the OWLETLY stream and starts one durable consumer per subscription.
+// Wake-ups: polling plus LISTEN owletly_outbox (best effort).
 func (r *Relay) Run(ctx context.Context) error {
 	if r.js != nil {
 		if err := r.EnsureStream(ctx); err != nil {
@@ -557,7 +557,7 @@ func (r *Relay) samplePending(ctx context.Context) {
 	}
 }
 
-// listen wakes the relay on pg_notify('sola_outbox') (sent by PublishTx).
+// listen wakes the relay on pg_notify('owletly_outbox') (sent by PublishTx).
 func (r *Relay) listen(ctx context.Context, wake chan<- struct{}) {
 	for ctx.Err() == nil {
 		conn, err := r.db.Pool().Acquire(ctx)
@@ -565,7 +565,7 @@ func (r *Relay) listen(ctx context.Context, wake chan<- struct{}) {
 			sleepCtx(ctx, 5*time.Second)
 			continue
 		}
-		if _, err := conn.Exec(ctx, "LISTEN sola_outbox"); err != nil {
+		if _, err := conn.Exec(ctx, "LISTEN owletly_outbox"); err != nil {
 			conn.Release()
 			sleepCtx(ctx, 5*time.Second)
 			continue
@@ -592,7 +592,7 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 	}
 }
 
-// EnsureStream creates or updates the SOLA JetStream stream.
+// EnsureStream creates or updates the OWLETLY JetStream stream.
 func (r *Relay) EnsureStream(ctx context.Context) error {
 	if r.js == nil {
 		return nil
