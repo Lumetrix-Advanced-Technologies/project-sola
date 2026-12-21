@@ -28,6 +28,7 @@ import { NO_PERMISSION } from '../../lib/access'
 import { infoOf, remittedTaxNote } from '../../lib/platforms'
 import { fieldError, ProblemNotice } from '../../lib/problem'
 import { Stat } from '../../components/bits'
+import { Settlements } from '../../components/Settlements'
 import type { DetailProps } from './types'
 
 /** "1,234.50" → 123450 (minor units, 2 decimals). null when it is not an amount. */
@@ -90,9 +91,11 @@ export default function MoneyTab({ connection: c, canManage }: DetailProps) {
   return (
     <div className="flex flex-col gap-6">
       <p className="max-w-prose text-sm text-fg-muted">
-        {name} collects the buyers’ money and pays it out to you. owletly never holds it: it records each payment on {name}’s clearing account and books every payout to your bank once {name} marks it paid.
+        {name} collects the buyers’ money and pays it out to you. Owletly never holds it: it records each payment on {name}’s clearing account and books every payout to your bank once {name} marks it paid.
         {remittedTaxNote(c.platform) ? ` ${remittedTaxNote(c.platform)}` : ''}
       </p>
+
+      <Settlements connection={c} canManage={canManage} />
 
       <Card>
         <CardHeader
@@ -162,7 +165,7 @@ export default function MoneyTab({ connection: c, canManage }: DetailProps) {
             onRowClick={setOpen}
             selectedId={open?.id}
             caption={`Payouts from ${name}`}
-            empty={<p className="py-8 text-center text-sm text-fg-muted">No payouts from {name} yet. owletly reads them on a schedule; payouts from before you connected are not imported.</p>}
+            empty={<p className="py-8 text-center text-sm text-fg-muted">No payouts from {name} yet. Owletly reads them on a schedule; payouts from before you connected are not imported.</p>}
           />
         )}
       </section>
@@ -260,7 +263,7 @@ function PayoutDrawer({ payout, onClose, platformName }: { payout: Payout | null
           />
           {!payoutBalances(p) ? <p className="text-sm text-degraded">The parts do not add up to the net amount; the difference is booked as an adjustment.</p> : null}
           {p.posting_status === 'pending' && p.status !== 'paid' ? <p className="text-sm text-fg-muted">Booked once {platformName} marks it paid. Nothing is booked for a payout that is still on its way.</p> : null}
-          {p.reversal_entry_ids?.length ? <p className="text-sm text-fg-muted">{platformName} changed this payout after it was booked, so owletly reversed the old entry and booked it again.</p> : null}
+          {p.reversal_entry_ids?.length ? <p className="text-sm text-fg-muted">{platformName} changed this payout after it was booked, so Owletly reversed the old entry and booked it again.</p> : null}
           <div>
             <h3 className="mb-2 text-sm font-semibold text-fg">Lines</h3>
             {detail.isPending ? (
@@ -374,7 +377,7 @@ function SettleDialog({ connectionId, view, platformName, onClose }: { connectio
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
         </div>
-        <p className="text-xs text-fg-subtle">Books: your bank and the fees are debited, {platformName}’s clearing account is credited. owletly never moves the money itself.</p>
+        <p className="text-xs text-fg-subtle">Books: your bank and the fees are debited, {platformName}’s clearing account is credited. Owletly never moves the money itself.</p>
         {settle.isError && !fieldError(settle.error, 'fees_minor', 'reference', 'settled_at') ? <ProblemNotice error={settle.error} compact /> : null}
       </form>
     </Dialog>

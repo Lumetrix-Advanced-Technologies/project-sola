@@ -13,16 +13,16 @@ export function disconnectEffects(c: Pick<Connection, 'platform' | 'credential_k
   return {
     removed: [
       c.credential_kind === 'api_key'
-        ? `owletly’s sealed copy of your API key (delete the key itself in ${name} to stop it everywhere)`
-        : `owletly’s access to ${name}: revoked where ${name} allows it, and the sealed token deleted`,
+        ? `Owletly’s sealed copy of your API key (delete the key itself in ${name} to stop it everywhere)`
+        : `Owletly’s access to ${name}: revoked where ${name} allows it, and the sealed token deleted`,
       'Syncing: no more orders imported, stock pushed, listings published or payouts read',
       `Buyers who came only from ${name} are erased from your CRM, and orders without a CRM contact lose the buyer’s name and phone (a privacy request records it)`,
-      'Platform updates owletly kept while processing them',
+      'Platform updates Owletly kept while processing them',
     ],
     kept: [
       'Every imported order, with its status and history',
       'Payouts, fees and every books entry, so your accounts still add up',
-      `Your listings on ${name}: they stay as they are, but owletly stops updating their stock`,
+      `Your listings on ${name}: they stay as they are, but Owletly stops updating their stock`,
     ],
   }
 }
@@ -59,7 +59,7 @@ export function DisconnectDialog({ connection: c, open, onClose }: { connection:
       tone="danger"
       size="md"
       title={`Disconnect ${connectionName(c)}?`}
-      description={`owletly stops working with this ${name} account. You can connect it again later; listings are matched again by SKU.`}
+      description={`Owletly stops working with this ${name} account. You can connect it again later; listings are matched again by SKU.`}
       confirmLabel="Disconnect"
       requireText={name}
       onConfirm={async () => {
@@ -69,13 +69,13 @@ export function DisconnectDialog({ connection: c, open, onClose }: { connection:
           throw new Error(problemMessage(e), { cause: e })
         }
         await refresh()
-        toast({ tone: 'neutral', title: `${connectionName(c)} is disconnected`, description: 'Orders, payouts and books entries stay in owletly.' })
+        toast({ tone: 'neutral', title: `${connectionName(c)} is disconnected`, description: 'Orders, payouts and books entries stay in Owletly.' })
         navigate('/apps')
       }}
     >
       <EffectsList title="Removed" items={fx.removed} tone="removed" />
       <EffectsList title="Kept" items={fx.kept} tone="kept" />
-      <p className="text-xs text-fg-subtle">Only want owletly’s access back? Use Reconnect instead: it keeps this channel and everything above.</p>
+      <p className="text-xs text-fg-subtle">Only want Owletly’s access back? Use Reconnect instead: it keeps this channel and everything above.</p>
     </ConfirmDialog>
   )
 }

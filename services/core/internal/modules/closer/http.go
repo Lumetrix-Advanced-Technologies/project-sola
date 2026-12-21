@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
@@ -38,6 +40,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Post("/conversations/{id}/status", httpx.H(m.setStatus))
 	r.With(manage).Post("/conversations/{id}/close", httpx.H(m.closeConversation))
 	r.With(manage).Post("/conversations/{id}/reopen", httpx.H(m.reopen))
+	r.With(read).Get("/messages/{id}/attachments/{n}", httpx.H(m.messageAttachment)) // a photo the console cannot load itself (BUG-1044)
 
 	r.With(read).Get("/quick-replies", httpx.H(m.listQuickReplies))
 	r.With(manage).Post("/quick-replies", httpx.H(m.createQuickReply))
@@ -220,6 +223,33 @@ func (m *Module) listMessages(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, httpx.NewPage(rows, limit, func(x Message) any { return cursorPos{At: x.CreatedAt, ID: x.ID} }))
 }
 
+// messageAttachment serves a message's photo from the channel provider (media.go, BUG-1044): the bytes with their
+// sniffed image type, cacheable by this browser only, never sniffed or run as a document.
+func (m *Module) messageAttachment(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := m.convParams(r)
+	if err != nil {
+		return err
+	}
+	n, err := strconv.Atoi(chi.URLParam(r, "n"))
+	if err != nil || n < 0 {
+		return apperr.NotFound("attachment", chi.URLParam(r, "n"))
+	}
+	media, err := m.svc.AttachmentImage(r.Context(), tid, id, n)
+	if err != nil {
+		return err
+	}
+	h := w.Header()
+	h.Set("Content-Type", media.ContentType)
+	h.Set("Content-Length", strconv.Itoa(len(media.Data)))
+	h.Set("Cache-Control", "private, max-age=300")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Content-Disposition", "inline")
+	w.WriteHeader(http.StatusOK)
+	_, err = w.Write(media.Data)
+	return err
+}
+
 func (m *Module) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	tid, id, err := m.convParams(r)
 	if err != nil {
@@ -234,6 +264,9 @@ func (m *Module) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 	msg, err := m.svc.SendHuman(r.Context(), tid, id, userIDPtr(r), in)
 	if err != nil {
+		if contracts.IsTokensExhausted(err) { // action tokens (usage.go): 422, the paused template stays failed in the thread
+			return err
+		}
 		if msg.ID != uuid.Nil && msg.Status == MsgFailed { // stored but the provider refused: report the failed message
 			return httpx.JSON(w, http.StatusBadGateway, map[string]any{"message": msg, "error": apperr.From(err).Message,
 				"code": apperr.From(err).Code})

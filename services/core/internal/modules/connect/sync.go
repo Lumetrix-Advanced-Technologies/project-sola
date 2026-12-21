@@ -300,6 +300,12 @@ func (s *service) PullOrders(ctx context.Context, tid, connID uuid.UUID, trigger
 				"connect:orders-more:"+c.ID.String()+":"+digestHex([]byte(cursor))[:16], time.Time{})
 		})
 	}
+	// P2h: gateways' settlement reports (adapters that offer them), at most every payouts poll interval
+	if _, ok := p.(commerce.SettlementReporter); ok && s.d.Flags.Enabled(ctx, tid, FlagSettlementReports) && s.settlementsDue(ctx, tid, c, cfg) {
+		if serr := s.PullSettlements(ctx, tid, c, p); serr != nil {
+			s.d.Log.Warn("connect: settlement reports not pulled", "connection", c.ID, "code", apperr.From(serr).Code)
+		}
+	}
 	// orders whose status change (or import) failed for a reason that may pass: pulled again and re-applied
 	resynced, rerr := s.retryOrderSyncs(ctx, tid, c, p, 20)
 	if rerr != nil && streamError(rerr) {
@@ -517,7 +523,8 @@ func (s *service) resolveLines(ctx context.Context, tid uuid.UUID, c Connection,
 		}
 		out = append(out, contracts.ImportLine{ProductID: *link.ProductID, Qty: qty.Int(l.Quantity),
 			UnitPrice: money.New(l.UnitPrice.Minor, o.Currency), Discount: money.New(l.Discount.Minor, o.Currency),
-			WarehouseID: c.Settings.WarehouseID, Note: cleanText(l.Title, 200)})
+			WarehouseID: c.Settings.WarehouseID, Note: cleanText(l.Title, 200),
+			ChannelHeld: link.ChannelHeld}) // P2l: FBA / FBD lines ship from the channel's stock, never the merchant's
 	}
 	return out, missing, nil
 }
@@ -532,7 +539,7 @@ func (s *service) importOrder(ctx context.Context, tid uuid.UUID, c Connection, 
 		return false, err
 	}
 	if len(missing) > 0 {
-		msg := "listings not linked to owletly products: " + strings.Join(missing, ", ")
+		msg := "listings not linked to Owletly products: " + strings.Join(missing, ", ")
 		s.recordOrderFailure(ctx, tid, c, o, "unlinked_listing", cleanText(msg, 400))
 		return false, apperr.Unprocessable("unlinked_listing", msg)
 	}
@@ -590,6 +597,11 @@ func (s *service) importOrder(ctx context.Context, tid uuid.UUID, c Connection, 
 	}); err != nil {
 		return false, err
 	}
+	if res.Created { // P2l: the channel's own count of the stock it holds goes down with the order
+		if err := s.takeChannelStock(ctx, tid, c, o); err != nil {
+			s.d.Log.Warn("connect: channel-held stock not lowered", "connection", c.ID, "code", apperr.From(err).Code)
+		}
+	}
 	if paid {
 		s.recordBooksPayment(ctx, tid, c, o, oid, pref, o.Total.Minor)
 		s.bookOrderFee(ctx, tid, c, o)
@@ -602,6 +614,10 @@ func (s *service) importOrder(ctx context.Context, tid uuid.UUID, c Connection, 
 		if err := s.oversellGuard(ctx, tid, pid, &c.ID, &oid, "import",
 			fmt.Sprintf("%s order %s could not be reserved: not enough stock", c.Platform, orDefault(o.Number, o.ExternalID))); err != nil {
 			s.d.Log.Error("connect: oversell guard failed", "connection", c.ID, "err", err)
+		}
+		// P2g (NEW-10): who keeps the last unit, and the losing order's cancellation (lastunit.go)
+		if err := s.contestLastUnit(ctx, tid, c, o, oid, pid); err != nil {
+			s.d.Log.Error("connect: last-unit decision failed", "connection", c.ID, "code", apperr.From(err).Code)
 		}
 	}
 	// the channel's state may already be ahead of "ready" (a re-import after a failure)
@@ -652,6 +668,12 @@ func paymentKey(ref string) string {
 }
 
 func toAddress(a commerce.Address) contracts.Address {
+	if cc := strings.ToUpper(cleanText(a.Country, 2)); cc != "" && cc != "BD" {
+		// an order from outside Bangladesh keeps the international address as the channel gave it (BUG-0490): its
+		// own second line, city and state / region, never a Bangladeshi district or division
+		return contracts.Address{Line1: cleanText(a.Line1, 300), Line2: cleanText(a.Line2, 300), Area: cleanText(a.Area, 120),
+			City: cleanText(orDefault(a.City, a.District), 120), Region: cleanText(a.Region, 80), PostCode: cleanText(a.PostCode, 20), Country: cc}
+	}
 	district := orDefault(a.District, a.City)
 	line := strings.TrimSpace(strings.Join(nonEmpty(a.Line1, a.Line2), ", "))
 	return contracts.Address{Line1: cleanText(line, 300), Area: cleanText(orDefault(a.Area, a.City), 120), District: cleanText(district, 80),
@@ -887,13 +909,18 @@ func (s *service) ProductsChanged(ctx context.Context, tid uuid.UUID, productIDs
 	if err != nil {
 		return err
 	}
+	pids := uniqueIDs(productIDs)
+	debounce := cfg.debounce()
+	if debounce > 0 && s.lastUnitsReached(ctx, tid, pids) {
+		debounce = 0 // P2g: sold out (or down to the safety buffer) — every channel at once, in this one transaction
+	}
 	return s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		conns, err := markDirtyProducts(ctx, tx, uniqueIDs(productIDs), s.now())
+		conns, err := markDirtyProducts(ctx, tx, pids, s.now())
 		if err != nil {
 			return err
 		}
 		for _, cid := range conns {
-			if err := s.schedulePush(ctx, tx, tid, cid, cfg.debounce()); err != nil {
+			if err := s.schedulePush(ctx, tx, tid, cid, debounce); err != nil {
 				return err
 			}
 		}
@@ -948,13 +975,25 @@ func (s *service) PushInventory(ctx context.Context, tid, connID uuid.UUID, trig
 		qty  int64
 	}
 	var targets []target
+	// P2g (NEW-10): a slower channel never gets a product's last units — its safety buffer is withheld from it
+	safety := map[uuid.UUID]int64{}
+	if c.withholdsSafetyBuffer() {
+		if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+			var err error
+			safety, err = safetyBuffers(ctx, tx, pids)
+			return err
+		}); err != nil {
+			return s.finish(ctx, r, err, nil)
+		}
+	}
+	buffer := func(l Link) qty.Qty { return s.bufferOf(l, c).Add(qty.Int(safety[*l.ProductID])) }
 	if len(c.Settings.LocationMap) == 0 {
 		avail, err := inv.AvailableMany(ctx, tid, pids, c.Settings.WarehouseID)
 		if err != nil {
 			return s.finish(ctx, r, err, nil)
 		}
-		for _, l := range links {
-			targets = append(targets, target{link: l, qty: pushQty(avail[*l.ProductID], s.bufferOf(l, c), l.MaxQty, l.Paused)})
+		for _, l := range links { // the default location (DefaultLocationID, else the channel's primary one)
+			targets = append(targets, target{link: l, loc: c.Settings.DefaultLocationID, qty: pushQty(avail[*l.ProductID], buffer(l), l.MaxQty, l.Paused)})
 		}
 	} else {
 		locs := make([]string, 0, len(c.Settings.LocationMap))
@@ -962,14 +1001,35 @@ func (s *service) PushInventory(ctx context.Context, tid, connID uuid.UUID, trig
 			locs = append(locs, k)
 		}
 		sort.Strings(locs)
+		shown := map[uuid.UUID]map[uuid.UUID]qty.Qty{} // warehouse → product → available, for the default location
 		for _, loc := range locs {
 			wh := c.Settings.LocationMap[loc]
 			avail, err := inv.AvailableMany(ctx, tid, pids, &wh)
 			if err != nil {
 				return s.finish(ctx, r, err, nil)
 			}
+			shown[wh] = avail
 			for _, l := range links {
-				targets = append(targets, target{link: l, loc: loc, qty: pushQty(avail[*l.ProductID], s.bufferOf(l, c), l.MaxQty, l.Paused)})
+				targets = append(targets, target{link: l, loc: loc, qty: pushQty(avail[*l.ProductID], buffer(l), l.MaxQty, l.Paused)})
+			}
+		}
+		// NEW-37 (D-1118, CF-19): one explicit default location also gets stock — the warehouses no mapped location
+		// shows (the default warehouse when set), never a quantity another location already shows
+		if def := c.Settings.DefaultLocationID; def != "" {
+			if _, mapped := c.Settings.LocationMap[def]; !mapped {
+				avail, err := inv.AvailableMany(ctx, tid, pids, c.Settings.WarehouseID)
+				if err != nil {
+					return s.finish(ctx, r, err, nil)
+				}
+				for _, l := range links {
+					a := avail[*l.ProductID]
+					if c.Settings.WarehouseID == nil { // every warehouse: minus what the mapped locations show
+						for _, m := range shown {
+							a = a.Sub(m[*l.ProductID])
+						}
+					}
+					targets = append(targets, target{link: l, loc: def, qty: pushQty(a, buffer(l), l.MaxQty, l.Paused)})
+				}
 			}
 		}
 	}
@@ -1307,7 +1367,7 @@ func (s *service) linkVariant(ctx context.Context, tid uuid.UUID, c Connection, 
 			}
 			if p, err := cat.CreateProduct(ctx, tid, contracts.NewProduct{SKU: base.ExternalSKU, Name: cleanText(base.ExternalTitle, 200),
 				Description: cleanText(l.Description, 2000), Barcode: base.ExternalBarcode, Images: imgs,
-				BasePrice: money.New(price, orDefault(base.Currency, c.Currency)), Attributes: v.Options}); err == nil {
+				BasePrice: priceIn(price, orDefault(base.Currency, c.Currency)), Attributes: v.Options}); err == nil {
 				base.ProductID, base.Status, base.MatchMethod, base.PushDirty = &p.ID, LinkLinked, MatchCreated, true
 			}
 		}
@@ -1322,6 +1382,9 @@ func (s *service) linkVariant(ctx context.Context, tid uuid.UUID, c Connection, 
 	if v.ChannelHeld || prof.Has(commerce.CapInventoryRead) { // platforms that report channel stock set it both ways
 		held := v.ChannelHeld
 		meta.ChannelHeld = &held
+	}
+	if v.ChannelHeld && v.Available != nil { // P2l: the channel's own count of the stock it holds
+		meta.ChannelQty = v.Available
 	}
 	var out Link
 	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
@@ -1669,7 +1732,7 @@ func (s *service) notSyncingReason(ctx context.Context, tid uuid.UUID, c Connect
 	case c.OpsKilled:
 		return "operations stopped this connection"
 	case !s.platformEnabled(ctx, tid, c.Platform):
-		return c.Platform + " is switched off on owletly"
+		return c.Platform + " is switched off on Owletly"
 	case !toggle:
 		return "this sync is switched off in the connection's settings"
 	}

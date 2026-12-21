@@ -17,14 +17,14 @@ const base: Invoice = {
   status: 'open',
   issued_at: '2026-12-01T00:00:00Z',
   due_at: '2026-12-01T00:00:00Z',
-  legal_issuer: { name: 'patiHash · OWLETLY team', country: 'BD', registration_id: '000123456-0101' },
+  legal_issuer: { name: 'Lumetrix · Owletly team', country: 'BD', registration_id: '000123456-0101' },
   provider: 'bkash',
   payment_attempts: 0,
   created_at: '',
   updated_at: '',
 }
 
-describe('tax on owletly invoices', () => {
+describe('tax on Owletly invoices', () => {
   it('prints a Bangladeshi tax invoice: title, form, issuer BIN, VAT and the amount after VDS', () => {
     const t = invoiceTax({
       ...base,
@@ -46,7 +46,7 @@ describe('tax on owletly invoices', () => {
         rate_bps: 1500,
         inclusive: true,
         decision_required: true,
-        issuer: { name: 'patiHash', id_label: 'BIN', id: '000123456-0101' },
+        issuer: { name: 'Lumetrix · Owletly team', id_label: 'BIN', id: '000123456-0101' },
         buyer: { name: 'Dhaka Threads Ltd.', business_status: 'business', id_label: 'BIN' },
         buyer_details_required: false,
         buyer_details_missing: ['tax_id'],
@@ -61,7 +61,7 @@ describe('tax on owletly invoices', () => {
   it('reads a pre-0.2 invoice as a plain invoice with no tax', () => {
     const t = invoiceTax({ ...base, lines: [{ description: 'x', quantity: 1, unit_amount_minor: 100, amount_minor: 100 }], amount_minor: 100, tax_status: 'legacy' })
     expect(t).toMatchObject({ title: 'Invoice', taxName: '', tax: 0, net: 100, legacy: true })
-    expect(t.notes[0]).toMatch(/before owletly computed tax/)
+    expect(t.notes[0]).toMatch(/before Owletly computed tax/)
   })
 
   it('splits lines and formats rates', () => {

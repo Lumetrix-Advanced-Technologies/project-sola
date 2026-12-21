@@ -18,11 +18,13 @@ import (
 // known yet (InPlatformTx — identity is platform tier, contract §5).
 type store struct{}
 
-const userCols = `id, email::text, name, password_hash, is_platform_admin, created_at, last_login_at, disabled_at`
+const userCols = `id, email::text, name, password_hash, is_platform_admin, created_at, last_login_at, disabled_at,
+	totp_enabled_at, password_change_required`
 
 func scanUser(row pgx.Row) (userRow, error) {
 	var u userRow
-	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.IsPlatformAdmin, &u.CreatedAt, &u.LastLoginAt, &u.DisabledAt)
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.IsPlatformAdmin, &u.CreatedAt, &u.LastLoginAt, &u.DisabledAt,
+		&u.TOTPEnabledAt, &u.PasswordChangeRequired)
 	return u, err
 }
 
@@ -43,8 +45,9 @@ func (store) userByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (userRow, er
 }
 
 func (store) insertUser(ctx context.Context, tx pgx.Tx, u userRow) error {
-	_, err := tx.Exec(ctx, `INSERT INTO identity.users (id, email, name, password_hash, is_platform_admin, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$6)`, u.ID, u.Email, u.Name, u.PasswordHash, u.IsPlatformAdmin, u.CreatedAt)
+	_, err := tx.Exec(ctx, `INSERT INTO identity.users (id, email, name, password_hash, is_platform_admin, created_at, updated_at,
+		password_change_required) VALUES ($1,$2,$3,$4,$5,$6,$6,$7)`, u.ID, u.Email, u.Name, u.PasswordHash, u.IsPlatformAdmin, u.CreatedAt,
+		u.PasswordChangeRequired)
 	if apperr.IsConflict(err) {
 		return apperr.Conflict("email_taken", "a user with this email already exists")
 	}
@@ -65,8 +68,11 @@ func (store) setUserDisabled(ctx context.Context, tx pgx.Tx, id uuid.UUID, at *t
 	return err
 }
 
-func (store) setPassword(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash string, now time.Time) error {
-	_, err := tx.Exec(ctx, `UPDATE identity.users SET password_hash=$2, updated_at=$3 WHERE id=$1`, id, hash, now)
+// setPassword stores a new password hash; mustChange marks a one-time password (operator reset, CLI) that the person
+// is asked to replace.
+func (store) setPassword(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash string, now time.Time, mustChange bool) error {
+	_, err := tx.Exec(ctx, `UPDATE identity.users SET password_hash=$2, updated_at=$3, password_change_required=$4 WHERE id=$1`,
+		id, hash, now, mustChange)
 	return err
 }
 
@@ -162,6 +168,8 @@ func (store) activeOwners(ctx context.Context, tx pgx.Tx) (int, error) {
 
 // membershipState is what the authenticator re-checks per request (cached).
 type membershipState struct {
+	// Listed: the user's email is on the console access allow-list (identity.access_allowlist).
+	Listed     bool     `json:"listed"`
 	Found      bool     `json:"found"`
 	Roles      []string `json:"roles"`
 	Disabled   bool     `json:"disabled"`
@@ -171,12 +179,16 @@ type membershipState struct {
 	Name       string   `json:"name"`
 	Email      string   `json:"email"`
 	TenantGone bool     `json:"tenant_gone"`
+	// MustChange: the account still runs on a one-time password (users.password_change_required).
+	MustChange bool `json:"must_change"`
 }
 
 func (store) principalState(ctx context.Context, tx pgx.Tx, userID, tenantID uuid.UUID) (membershipState, error) {
 	var st membershipState
-	err := tx.QueryRow(ctx, `SELECT name, email::text, is_platform_admin, disabled_at IS NOT NULL FROM identity.users WHERE id=$1`, userID).
-		Scan(&st.Name, &st.Email, &st.Admin, &st.UserOff)
+	err := tx.QueryRow(ctx, `SELECT u.name, u.email::text, u.is_platform_admin, u.disabled_at IS NOT NULL,
+			EXISTS (SELECT 1 FROM identity.access_allowlist a WHERE a.email = u.email), u.password_change_required
+		FROM identity.users u WHERE u.id=$1`, userID).
+		Scan(&st.Name, &st.Email, &st.Admin, &st.UserOff, &st.Listed, &st.MustChange)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, nil
 	}
@@ -252,11 +264,14 @@ func (store) insertCompanyIfMissing(ctx context.Context, tx pgx.Tx, id uuid.UUID
 
 // --- API keys ----------------------------------------------------------------------
 
-const keyCols = `id, name, prefix, roles, scopes, created_by, created_by_key, created_at, last_used_at, revoked_at`
+const keyCols = `id, name, prefix, roles, scopes, created_by, created_by_key, created_at, last_used_at, revoked_at,
+	oauth_client_id, coalesce((SELECT c.client_name FROM identity.oauth_clients c WHERE c.client_id = api_keys.oauth_client_id), '')`
 
 func scanKey(row pgx.Row) (APIKeyView, error) {
 	var k APIKeyView
-	err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.Roles, &k.Scopes, &k.CreatedBy, &k.CreatedByKey, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt)
+	err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.Roles, &k.Scopes, &k.CreatedBy, &k.CreatedByKey, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt,
+		&k.OAuthClientID, &k.OAuthClientName)
+	k.decorate()
 	return k, err
 }
 
@@ -278,8 +293,9 @@ func (store) listKeys(ctx context.Context, tx pgx.Tx) ([]APIKeyView, error) {
 }
 
 func (store) insertKey(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, k APIKeyView, hash string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO identity.api_keys (id, tenant_id, name, prefix, key_hash, roles, scopes, created_by, created_by_key, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.Scopes, k.CreatedBy, k.CreatedByKey, k.CreatedAt)
+	_, err := tx.Exec(ctx, `INSERT INTO identity.api_keys (id, tenant_id, name, prefix, key_hash, roles, scopes, created_by, created_by_key, created_at,
+		oauth_client_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.Scopes, k.CreatedBy,
+		k.CreatedByKey, k.CreatedAt, k.OAuthClientID)
 	return err
 }
 
@@ -350,13 +366,16 @@ type keyState struct {
 	Scopes    []string   `json:"scopes"`
 	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
 	Revoked   bool       `json:"revoked"`
+	// OAuth: the row is an assistant's OAuth grant (no secret was ever issued; only its access tokens work).
+	OAuth bool `json:"oauth,omitempty"`
 }
 
 // keyByHash resolves a key across tenants (platform tx).
 func (store) keyByHash(ctx context.Context, tx pgx.Tx, hash string) (keyState, error) {
 	var k keyState
-	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, scopes, created_by, revoked_at IS NOT NULL FROM identity.api_keys WHERE key_hash=$1`, hash).
-		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Scopes, &k.CreatedBy, &k.Revoked)
+	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, scopes, created_by, revoked_at IS NOT NULL, oauth_client_id IS NOT NULL
+		FROM identity.api_keys WHERE key_hash=$1`, hash).
+		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Scopes, &k.CreatedBy, &k.Revoked, &k.OAuth)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return k, nil
 	}

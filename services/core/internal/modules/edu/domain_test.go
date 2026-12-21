@@ -2,6 +2,7 @@ package edu
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -47,6 +48,17 @@ func TestManifest(t *testing.T) {
 	if a := acts[ActionReseed]; a.Scope != module.ScopeGlobal || a.Dangerous {
 		t.Fatalf("reseed action %+v", a)
 	}
+	// BUG-1039: the action says what a run without overwrite does since BUG-0626 (an upgrade refreshes the starter rows
+	// nobody edited), and that overwrite also takes back the operator's edits
+	for _, phrase := range []string{"older than this version", "nobody has edited", "With overwrite", "operator edits included",
+		"status and order are kept", "Authored content is never touched"} {
+		if d := acts[ActionReseed].Description; !strings.Contains(d, phrase) {
+			t.Errorf("reseed action description %q does not say %q", d, phrase)
+		}
+	}
+	if d := acts[ActionReseed].InputSchema["properties"].(map[string]any)["overwrite"].(map[string]any)["description"].(string); !strings.Contains(d, "an operator edited") {
+		t.Errorf("overwrite description %q does not say it restores the operator-edited starter content", d)
+	}
 	if a := acts[ActionResetProgress]; a.Scope != module.ScopeTenant || !a.Dangerous {
 		t.Fatalf("reset action %+v", a)
 	}
@@ -63,6 +75,9 @@ func TestManifest(t *testing.T) {
 func hasBengali(s string) bool {
 	return strings.IndexFunc(s, func(r rune) bool { return unicode.Is(unicode.Bengali, r) }) >= 0
 }
+
+// bengaliListMarker is a line that reads as a numbered list item but numbers it in Bengali digits (BUG-0626).
+var bengaliListMarker = regexp.MustCompile(`^\s*[০-৯]+[.)]\s`)
 
 // The starter academy is the founders' brief: >= 6 courses, >= 24 short lessons, Bangla + English, practical, and
 // every row must pass the same validation as operator-authored content.
@@ -108,6 +123,15 @@ func TestStarterContentIsValidAndBilingual(t *testing.T) {
 			}
 			if oldBrand := "S" + "ola"; strings.Contains(sl.BodyEN, oldBrand) || strings.Contains(sl.BodyBN, oldBrand) {
 				t.Errorf("lesson %s still names the old brand", sl.Slug)
+			}
+			// BUG-0626: "১." is not a markdown list marker (CommonMark takes ASCII digits only), so such a list renders as
+			// one run-on paragraph; lists use "1." in both languages
+			for _, body := range []string{sl.BodyEN, sl.BodyBN} {
+				for _, line := range strings.Split(body, "\n") {
+					if bengaliListMarker.MatchString(line) {
+						t.Errorf("lesson %s: list item with a Bengali-digit marker (not a markdown list): %q", sl.Slug, line)
+					}
+				}
 			}
 			if len(l.Quiz) > 0 {
 				quizzes++

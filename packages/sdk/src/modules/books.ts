@@ -374,8 +374,11 @@ export interface WorkspaceTaxView {
   document_title: string
   tax_invoice: boolean
   warnings: string[]
-  codes: (Tax & { in_regime: boolean; locked: boolean; regime_rate_bps: number | null; confidence?: string })[]
-  /** Codes whose stored rate differs from the regime's rate in force (an operator changed it). */
+  /** `regime_rate_bps` is the rate in force today; `scheduled_rate_bps` / `scheduled_from` an operator's change dated later,
+   *  which Owletly applies to the stored code on that date (BUG-1023). */
+  codes: (Tax & { in_regime: boolean; locked: boolean; regime_rate_bps: number | null; confidence?: string; scheduled_rate_bps?: number; scheduled_from?: string })[]
+  /** Codes whose stored rate differs from the regime's rate in force today (an operator changed it; a change dated later
+   *  is not drift). */
   drift: (Tax & { in_regime: boolean; locked: boolean; regime_rate_bps: number | null })[]
 }
 

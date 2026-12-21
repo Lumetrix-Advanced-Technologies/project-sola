@@ -1,5 +1,9 @@
 import type { CheckoutCopy } from './copy.en'
 
+/** The server's tax name (`totals.tax_label`) as Bengali readers say it; another name is shown as sent. */
+const TAX_NAME: Record<string, string> = { VAT: 'ভ্যাট', GST: 'জিএসটি' }
+const taxName = (label: string) => TAX_NAME[label.toUpperCase()] ?? label
+
 /** Checkout form copy, Bengali (চলিত register, everyday loanwords: অর্ডার, ডেলিভারি, কনফার্ম). */
 const bn: CheckoutCopy = {
   docTitle: 'অর্ডার কনফার্ম করুন',
@@ -37,17 +41,49 @@ const bn: CheckoutCopy = {
   note: 'দোকানের জন্য নোট (ঐচ্ছিক)',
   noteHint: 'গিফট র‍্যাপ, কল করার সুবিধাজনক সময়…',
 
+  intl: {
+    title: 'আপনার তথ্য',
+    method: 'কীভাবে নিতে চান?',
+    ship: 'আমার ঠিকানায় পাঠান',
+    shipText: 'নিচের ঠিকানায় পাঠানো হবে।',
+    freeOver: (amount) => `${amount} বা তার বেশি অর্ডারে শিপিং ফ্রি।`,
+    pickup: 'দোকান থেকে নিয়ে যাব',
+    pickupText: 'ফ্রি। তৈরি হলে দোকান আপনাকে জানাবে।',
+    country: 'দেশ',
+    line1: 'রাস্তার ঠিকানা',
+    line1Hint: '1 George Street',
+    line2: 'অ্যাপার্টমেন্ট, স্যুট বা ইউনিট (ঐচ্ছিক)',
+    regionPick: 'বেছে নিন',
+    optional: '(ঐচ্ছিক)',
+    phone: 'ফোন (ঐচ্ছিক)',
+    phoneHelp: 'শুধু দোকান বা কুরিয়ারের আপনাকে প্রয়োজন হলে।',
+    phonePlaceholder: '+61 412 345 678',
+    shippingLine: 'শিপিং',
+    pickupLine: 'পিকআপ',
+    savedAddress: 'আমার সেভ করা ঠিকানায় পাঠান',
+    err: {
+      phone: { invalid_intl: 'দেশের কোডসহ ফোন নম্বর দিন, যেমন +61 412 345 678।', invalid: 'দেশের কোডসহ ফোন নম্বর দিন, যেমন +61 412 345 678।' },
+      line1: { required_intl: 'রাস্তার ঠিকানা লিখুন।', required: 'রাস্তার ঠিকানা লিখুন।' },
+      country: { required: 'দেশ বেছে নিন।', not_shipped: 'দোকান এই দেশে পাঠায় না।', invalid: 'দেশ বেছে নিন।' },
+      city: { required: 'শহর লিখুন।' },
+      region: { required: 'রাজ্য বা অঞ্চল বেছে নিন।', unknown_region: 'তালিকা থেকে রাজ্য বা অঞ্চল বেছে নিন।' },
+      post_code: { required: 'পোস্টকোড লিখুন।', invalid_postcode: 'পোস্টকোডটি দেখে নিন।', invalid: 'পোস্টকোডটি দেখে নিন।' },
+      delivery: { required: 'দোকান পিকআপ দেয় না। শিপিং বেছে নিন।', invalid: 'শিপিং বা পিকআপ বেছে নিন।' },
+    },
+  },
+
   payment: 'কীভাবে পেমেন্ট করবেন?',
   codText: 'পার্সেল হাতে পেয়ে রাইডারকে নগদ টাকা দিন।',
   advanceText: 'অর্ডার করার পর এই পেজেই পেমেন্টের নিয়ম দেখাবে।',
   onlineText: {
     bkash: 'এখনই বিকাশ অ্যাপ বা পেজে পেমেন্ট করুন। পেমেন্ট হলেই অর্ডার কনফার্ম হবে।',
-    nagad: 'এখনই নগদ অ্যাপ বা পেজে পেমেন্ট করুন। পেমেন্ট হলেই অর্ডার কনফার্ম হবে।',
     card: 'এখনই নিরাপদ কার্ড পেজে ভিসা বা মাস্টারকার্ডে পেমেন্ট করুন। দোকান আপনার কার্ড নম্বর দেখতে পায় না।',
     other: 'এখনই পেমেন্ট পেজে পেমেন্ট করুন। পেমেন্ট হলেই অর্ডার কনফার্ম হবে।',
   },
   testMode: 'টেস্ট',
   testModeHint: 'টেস্ট পেমেন্ট: আসল টাকা কাটা হবে না।',
+  preOrderPayOnDelivery: 'আপনার অর্ডারে প্রি-অর্ডারের পণ্য আছে, তাই পুরো দাম আগে দেওয়া যাবে না: পেমেন্ট হবে ডেলিভারির সময়। দোকান আগে অল্প কিছু অগ্রিম চাইতে পারে।',
+  preOrderNoWayToPay: 'প্রি-অর্ডারের পণ্যের পুরো দাম আগে দেওয়া যায় না, আর এই দোকানে ক্যাশ অন ডেলিভারি নেই। এগুলো অর্ডার করতে দোকানকে মেসেজ করুন।',
 
   voucher: 'ভাউচার কোড',
   haveVoucher: 'ভাউচার কোড আছে?',
@@ -65,10 +101,12 @@ const bn: CheckoutCopy = {
   free: 'ফ্রি',
   discount: 'ছাড়',
   total: 'মোট',
+  totalBeforeTax: 'সাবটোটাল (কোনো কর যোগ হলে তা বাদে)',
   payOnDelivery: 'ডেলিভারির সময় দেবেন',
   payNowNote: 'পরের পেজে এখনই পেমেন্ট করবেন',
   updating: 'মোট হিসাব আপডেট হচ্ছে',
-  taxIncluded: 'দামের মধ্যে ভ্যাট ধরা আছে।',
+  taxIncluded: (label) => `দামের মধ্যে ${taxName(label)} ধরা আছে।`,
+  taxLine: (label) => taxName(label) || 'কর',
 
   ctaPlace: 'অর্ডার করুন',
   placing: 'অর্ডার হচ্ছে',
@@ -101,6 +139,7 @@ const bn: CheckoutCopy = {
     orders_unavailable: 'দোকান এখন অর্ডার নিতে পারছে না। কয়েক মিনিট পর আবার চেষ্টা করুন।',
     payments_unavailable: 'এখন অনলাইনে পেমেন্ট করা যাচ্ছে না। ক্যাশ অন ডেলিভারি বেছে নিন, বা কয়েক মিনিট পর আবার চেষ্টা করুন।',
     provider_disabled: 'এখন অনলাইনে পেমেন্ট করা যাচ্ছে না। ক্যাশ অন ডেলিভারি বেছে নিন, বা কয়েক মিনিট পর আবার চেষ্টা করুন।',
+    prepayment_not_for_pre_order: 'প্রি-অর্ডারের পণ্যের পুরো দাম আগে দেওয়া যায় না। ক্যাশ অন ডেলিভারি বেছে নিন; দোকান অল্প কিছু অগ্রিম চাইতে পারে।',
   },
   voucherErr: {
     voucher_not_for_this_customer: 'এই কোডটি অন্য একজন গ্রাহকের।',

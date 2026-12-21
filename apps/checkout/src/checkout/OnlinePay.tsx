@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Banknote, FlaskConical, TriangleAlert } from 'lucide-react'
 import { Button, cn } from '@owletly/ui'
@@ -8,7 +8,7 @@ import { checkout, checkoutKeys, type NextAction, type PublicOnlinePayment, type
 import { Amount } from '../components/Amount'
 import { fmtFor, type Lang } from '../lib/lang'
 import { openIssuedLink } from '../lib/navigate'
-import { isTestMode, payPageKey, type OnlineView } from './online'
+import { isTestMode, onlineChoicesOf, payPageKey, type OnlineView } from './online'
 import { useStatusCopy } from './statusCopy'
 
 interface Props {
@@ -23,8 +23,9 @@ interface Props {
 
 /**
  * The pay-first part of the status page: the button to the payment page, the "checking" wait after coming back,
- * and after a failure the retry and the cash-on-delivery fallback. Money is never taken here: the buttons only open
- * the provider's page or ask the shop to switch the order to cash on delivery.
+ * and after a failure the retry. The cash-on-delivery fallback shows whenever the server offers it, beside the pay
+ * button too (switching cancels the open attempt, BUG-0456). Money is never taken here: the buttons only open the
+ * provider's page or ask the shop to switch the order to cash on delivery.
  */
 export function OnlinePay({ token, view, action, payment, currency, lang }: Props) {
   const t = useStatusCopy(lang)
@@ -33,6 +34,15 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
   const qc = useQueryClient()
   const [leaving, setLeaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // back from the provider's page through the browser's back/forward cache: the page comes back frozen mid-"leaving"
+  // (pay button spinning, cash on delivery disabled), although the shopper is here to choose again
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setLeaving(false)
+    }
+    window.addEventListener('pageshow', onShow)
+    return () => window.removeEventListener('pageshow', onShow)
+  }, [])
   // the line under the pay button names the page the shopper goes to; SSLCommerz's also says the shop is paid directly
   const key = payPageKey(action?.provider ?? payment?.provider, payment?.method)
   const amountMinor = action?.amount_minor ?? payment?.amount_minor ?? 0
@@ -58,15 +68,39 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
   })
   const cod = useOwletlyMutation((c) => checkout.chooseCOD(c, token), { onSuccess: settle, onError: explain })
   const busy = retry.isPending || cod.isPending
+  // which buttons this view renders (BUG-0456: cash on delivery beside the pay button too), decided in online.ts
+  const ways = onlineChoicesOf(view, action, payment)
+  const codButton = ways.cod ? (
+    <div>
+      <Button
+        variant="secondary"
+        size="xl"
+        fullWidth
+        icon={<Banknote />}
+        loading={cod.isPending}
+        disabled={busy || leaving}
+        onClick={() => (setErr(null), cod.mutate())}
+      >
+        {cod.isPending ? o.switching : o.useCod}
+      </Button>
+      <p className="mt-2 text-center text-xs text-fg-subtle">{o.codHint}</p>
+    </div>
+  ) : null
+  const errLine = err ? (
+    <p role="alert" className="flex items-start gap-2 text-sm text-down">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      {err}
+    </p>
+  ) : null
 
   // checking: the headline says it all, and no pay button may show while the provider's answer is on its way.
   if (view === 'checking') return null
-  if (view === 'paid' || view === 'review') {
+  if (!ways.panel) {
     return test ? <TestNote text={o.test} className="mt-5" /> : null
   }
 
-  if (view === 'pay' && action?.payment_url) {
-    const url = action.payment_url
+  const url = action?.payment_url
+  if (ways.panel === 'pay' && url) {
     return (
       <section className="mt-8 rounded-xl border border-line bg-surface p-5" aria-label={o.payTitle}>
         <div className="mb-4 flex items-baseline justify-between gap-4">
@@ -81,6 +115,7 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
           size="xl"
           fullWidth
           loading={leaving}
+          disabled={busy}
           onClick={() => {
             setLeaving(true)
             openIssuedLink(url)
@@ -90,18 +125,17 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
         </Button>
         <p className="mt-3 text-center text-xs text-fg-subtle">
           {o.leaving[key]}
-          {action.expires_at ? ` ${o.payBy(f.date(action.expires_at))}` : ''}
+          {action?.expires_at ? ` ${o.payBy(f.date(action.expires_at))}` : ''}
         </p>
+        {codButton || errLine ? <div className="mt-5 flex flex-col gap-3">{codButton}{errLine}</div> : null}
       </section>
     )
   }
 
   // failed: say what happened, then the ways forward the server offers.
-  const canRetry = action?.can_retry ?? payment?.can_retry ?? false
-  const codOk = action?.cod_available ?? payment?.cod_available ?? false
   return (
     <section className="mt-8 flex flex-col gap-3" aria-label={o.failedTitle}>
-      {canRetry ? (
+      {ways.retry ? (
         <Button variant="accent" size="xl" fullWidth loading={retry.isPending} disabled={busy} onClick={() => (setErr(null), retry.mutate())}>
           {retry.isPending ? o.retrying : o.tryAgain}
           {retry.isPending ? null : (
@@ -112,22 +146,10 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
           )}
         </Button>
       ) : null}
-      {codOk ? (
-        <div>
-          <Button variant="secondary" size="xl" fullWidth icon={<Banknote />} loading={cod.isPending} disabled={busy} onClick={() => (setErr(null), cod.mutate())}>
-            {cod.isPending ? o.switching : o.useCod}
-          </Button>
-          <p className="mt-2 text-center text-xs text-fg-subtle">{o.codHint}</p>
-        </div>
-      ) : null}
-      {!canRetry && !codOk ? <p className="text-sm text-fg-muted">{o.noRetry}</p> : null}
+      {codButton}
+      {!ways.retry && !ways.cod ? <p className="text-sm text-fg-muted">{o.noRetry}</p> : null}
       {test ? <TestNote text={o.test} /> : null}
-      {err ? (
-        <p role="alert" className="flex items-start gap-2 text-sm text-down">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {err}
-        </p>
-      ) : null}
+      {errLine}
     </section>
   )
 }

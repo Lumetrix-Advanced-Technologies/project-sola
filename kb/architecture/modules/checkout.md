@@ -1,4 +1,4 @@
-# checkout — owletly closer · Checkout module
+# checkout — owlKEEPER · Checkout module
 
 > Status: Living · Owner: checkout team · Created 2026-11-19 · Last reviewed 2026-12-02 (country-locked tax label)
 > Manifest: `services/core/internal/modules/checkout/module.go` · Version: 0.2.0 · Tier: suite
@@ -25,12 +25,12 @@ shield), fraud scoring (shield), order lifecycle and prices (sales, stock), mess
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `checkout` / `closer` / `owletly checkout` |
+| ID / Product / Name | `checkout` / `keeper` / `owlKEEPER · Checkout` |
 | Colour | `#F26B0F` |
 | DependsOn | `sales` (D-027: orders are the whole point; stock and crm are reached lazily through `contracts.Catalog` / `contracts.Contacts` and are optional at runtime — see §6) |
-| Permissions | `checkout.read` (every role incl. viewer) · `checkout.link.manage` (sales, admin, owner — rbac grants `checkout.*` to sales). The shareable `url` of a link is a bearer secret and is returned only to holders of `checkout.link.manage` · `checkout.settings.manage` (sales, admin, owner): the checkout settings a workspace owns, today the "Powered by owletly" line (D-587) |
+| Permissions | `checkout.read` (every role incl. viewer) · `checkout.link.manage` (sales, admin, owner — rbac grants `checkout.*` to sales). The shareable `url` of a link is a bearer secret and is returned only to holders of `checkout.link.manage` · `checkout.settings.manage` (sales, admin, owner): the checkout settings a workspace owns, the "Powered by Owletly" line (D-587) and, since 2026-12-19, the shop's details and policies on its pages (§3.7, BUG-0600) |
 | Settings | `link_ttl_hours` 72 · `order_status_ttl_hours` 720 · `advance_fee_link_ttl_hours` 24 · `max_link_ttl_hours` 2160 · `allow_qty_edit` true · `max_qty_per_line` 10 · `max_cart_lines` 30 · `payment_methods` ["cod","bkash","card"] · `legacy_wallet_methods` false · `online_hold_grace_minutes` 15 · `require_address_area` false · `public_base_url` "" · `link_path_prefix` "/o" · `merchant_name` "" · `logo_color` "" (neutral page) · `show_powered_by` true · `submit_attempts_per_hour` 20 · `quote_requests_per_hour` 120 · `status_poll_seconds` 5 · `purge_after_days` 90 (§8) |
-| Flags | `checkout.vouchers` (default on) — show the voucher field; also needs `sales.vouchers` and owletly play |
+| Flags | `checkout.vouchers` (default on) — show the voucher field; also needs `sales.vouchers` and the play module (owlKEEPER vouchers) |
 | Actions | `checkout.revoke_link` `{link_id, reason?}` (tenant) · `checkout.purge_expired_links` `{older_than_days?, dry_run?}` (tenant, **dangerous**) |
 | Publishes | `checkout.link.issued`, `checkout.link.opened`, `checkout.link.completed`, `checkout.link.expired`, `checkout.link.revoked`, `checkout.submission.received` ([catalog §3.7](../event-catalog.md)) |
 | Consumes | `live.lock.expired`, `live.lock.released` → `checkout__revoke_link` · `sales.order.cancelled` → `checkout__revoke_for_cancelled_order` (also closes a pay-first order's open payment) · `shield.advance_fee.paid` → `checkout__complete_advance_link` · `shield.advance_fee.expired` → `checkout__revoke_expired_advance_link` · `payments.payment.captured` / `.failed` / `.expired` / `.cancelled` → `checkout__online_payment` (§3.5) |
@@ -82,6 +82,10 @@ A token is **one URL-safe string of 71 characters** over 53 bytes (`token.go`):
   (idempotent issue, status polling, the console). Token ≡ row is enforced on every request.
 * Expiry is signed (a forged longer lifetime fails the MAC) and truncated to whole seconds; the row's `expires_at`
   must agree.
+* Rotation (BUG-1001, 2026-12-18): tokens are signed with `OWLETLY_LINK_SECRET` and verified with it, then each
+  `OWLETLY_LINK_SECRET_PREVIOUS`. A link shown again after a rotation is re-derived with the new secret, so it is not
+  the token fingerprinted at issue: the row accepts its stored fingerprint **or** its own id, tenant and expiry
+  re-derived under a listed secret (`signer.Derives`), so a reissued link (new expiry) never takes its old token back.
 
 ### 3.3 Invariants
 
@@ -95,7 +99,8 @@ A token is **one URL-safe string of 71 characters** over 53 bytes (`token.go`):
 | A customer can only change what the merchant put on the link: quantities within `max_qty_per_line`, removal only when `allow_qty_edit`, a variant only of a template line, at least one line left | `pickLines` | `TestPickLines`, `TestSubmitLineRules`, `TestQuantityBeyondTheMaxIsRejectedAndTheSettingIsLive` |
 | Only a plain cart link is editable: a draft-order link confirms the order as typed, and a link backed by a stock reservation (live lock) sells exactly what the reservation holds, because sales adopts the reservation without reserving again and commits it as is at dispatch | `lineRuleFor` | `TestReviewLiveLinkQuantitiesAreFixedByTheLock` |
 | A reference that is matched later (`reservation_ref`, `conversation_id`) is stored exactly as it is matched: trimmed once (`normRef`), refused when too long or containing control characters, never silently rewritten | `normRef` in `planLink`, `RevokeLinksFor`, the `live.lock.*` consumer | `TestReviewReservationRefsAreMatchedAsStored`, `TestReviewNormRef` |
-| A draft-order link exists only for a draft that has a phone (the link can change the address, not the customer) | `checkReferences`, `baseLines`, `place` | `TestReviewDraftOrderLinkNeedsAPhoneOnTheOrder` |
+| A draft-order link exists only for a draft that has a phone (the link can change the address, not the customer); outside Bangladesh, where the phone is optional, also for one without (§3.6) | `checkReferences`, `baseLines`, `place` | `TestReviewDraftOrderLinkNeedsAPhoneOnTheOrder`, `TestInternationalSavedDetailsAndDraftWithoutPhone` |
+| Outside Bangladesh the page never lists Bangladesh's districts or prices the Dhaka zones: the international address is checked against the rules of a country the merchant ships to and delivery is the merchant's shipping or pickup; Bangladesh is unchanged (§3.6) | `service.form`, `normalizeInternational`, `addressform.Normalize`, `quoteMethod` | `TestInternationalCheckoutPage`, `TestInternationalCheckoutSubmit` |
 | Page totals never add amounts in different currencies | `fillOrderable` (`currency_mismatch`) | `TestReviewPageNeverAddsDifferentCurrencies` |
 | One live link per thing sold: an advance fee or tracking link per order, a live link per stock reservation; re-issuing returns the live one or supersedes it | advisory lock + `activeByRef` | `TestAdvanceAndLiveLinksAreIdempotent` |
 | A dead link (expired, revoked) never creates an order | `resolve` + the row lock in submit | `TestDeadLinks`, `TestEventConsumers` |
@@ -124,7 +129,7 @@ A token is **one URL-safe string of 71 characters** over 53 bytes (`token.go`):
 | `draft` | `received` | `none` |
 | `pending_verification` | `verifying` | `none` (poll) |
 | `voice_confirming` | `verifying` | `await_call` — "our team will call you to confirm" |
-| `advance_required` | `awaiting_payment` | `pay_advance` + `payment_url` + `amount_minor` — the live `advance_fee` link shield issued for the order |
+| `advance_required` | `awaiting_payment` | `pay_advance` + `payment_url` + `amount_minor` — the live `advance_fee` link shield issued for the order; without `payment_url` the link is still being issued (the page says it is preparing the link and polls, BUG-0563); `advance_expired` once every link lapsed (§12.1) |
 | `ready_for_dispatch` | `confirmed` | `none` |
 | `dispatched` | `shipped` | `none` (+ `tracking`) |
 | `delivered` | `delivered` | `none` (final) |
@@ -136,8 +141,8 @@ payment:
 
 | Online payment state | `stage` | `next_action` |
 |---|---|---|
-| attempt open | `awaiting_payment` | `pay_online` + `payment_url` (the provider's hosted page; simulator: the TEST page `/pay/sim/<token>`) + `amount_minor`, `currency`, `expires_at`, `provider` |
-| attempt failed / expired / cancelled, or not opened (provider down) | `awaiting_payment` | `payment_failed` + `failure_code`, `can_retry: true`, `cod_available` (the store offers cash on delivery) |
+| attempt open | `awaiting_payment` | `pay_online` + `payment_url` (the provider's hosted page; simulator: the TEST page `/pay/sim/<token>`) + `amount_minor`, `currency`, `expires_at`, `provider`, `cod_available` (the store offers cash on delivery; `…/cod` cancels the open attempt, BUG-0456) |
+| attempt failed / expired / cancelled, or not opened (provider down), or the open attempt cannot be read (`payment_unavailable`) | `awaiting_payment` | `payment_failed` + `failure_code`, `can_retry: true`, `cod_available` (the store offers cash on delivery; not while payments does not answer for the attempt on record, since `…/cod` could not cancel it; an attempt payments no longer knows counts as closed) |
 | captured, the order being confirmed | `received` | `paid` (keep polling) |
 | confirmed | as the order status above | as above (`none` once shield approved it as prepaid) |
 
@@ -156,7 +161,10 @@ enabled by default since the founders' decision of 2026-12-02, each once ready; 
 installed); the checkout app's advance screen
 calls shield's `POST /public/v1/shield/advance/{token}/pay`, which answers the payments attempt's `next_action` (the
 provider's page, or the simulator's TEST page at `/pay/sim/:token`); the payer comes back through payments' return
-page and shield's return endpoint to the same page with `?payment=`. checkout's `payments.payment.*` consumer ignores
+page and shield's return endpoint to the same page with `?payment=`. When the shop recorded a payment since the link was
+sent, shield replaces the advance with one for what is still due, and its new `advance_fee` link supersedes (revokes) the
+old one: the pay call answers 409 `advance_amount_changed` with that link (`payment_url`) and the screen goes to it with
+`?payment=changed` (BUG-1011). checkout's `payments.payment.*` consumer ignores
 `advance_fee` attempts (it acts on `order_prepayment` attempts of its own pay-first orders); a legacy
 `collect_prepayment` request is an `order_prepayment` attempt for which checkout has no online-payment row, so it is
 ignored too. Since 2026-12-02 `nagad` is a checkout method of the Bangladesh pack (`cod, bkash, nagad`): the shopper chooses
@@ -182,6 +190,29 @@ Bangladesh pack when identity is unreachable), in pack order, that `payment_meth
 The default is cash on delivery when the pack's default is COD (Bangladesh), else the first choice. Quote and submit
 accept exactly these choices (400 `validation_failed` / `payment_method: not_available` otherwise): Bangladeshi
 shoppers can never pick a card (ADR-0021 §7).
+
+**Goods not ready to ship** (BUG-1012, 2026-12-18): where the country allows only a small advance for goods not ready
+to ship (Bangladesh: at most 10 % of the goods value, DCOG 2021 ৩.২.১০; D-541, D-1472) pay-first, which takes the whole
+price and cannot be capped, is not offered for them. Goods are not ready on the same two counts as shield's capped
+advance (`advanceRules.readyToShip`): the merchant's attestation, and a pre-order line.
+
+* **The merchant says so** (shield's `advance_fee_goods_ready_to_ship` off; read-only from the settings store like
+  payments' attempt TTL, on when shield is not installed; settings that cannot be read count as not ready): no
+  online choice is offered at all, nor the legacy wallet choice in its place (shield sends a prepayment above its
+  cap to review). Quote and submit then refuse `online:<provider>` like any choice not offered (400
+  `payment_method: not_available`, before anything is held or created): a page loaded before the switch. Cash on
+  delivery still orders, with shield's capped advance. A shop that also disallows cash on delivery has no choice
+  left (§12).
+* **A pre-order cart**: a cart with a pre-order line is never paid in full online. The page says so with
+  `payment.online_blocked_for_pre_order` (BD workspaces offering an online choice) next to each line's and variant's
+  `pre_order`; apps/checkout then hides the pay-now choices and moves the choice to cash on delivery (`preOrder.ts`;
+  a shop without cash on delivery has no way to take such a cart, so the page says so and its submit is disabled),
+  and a submit of `online:<provider>` with a pre-order line is refused before anything is held or created: 422
+  `prepayment_not_for_pre_order` {cod_available}, recorded as a rejection. Cash on delivery places the order, and
+  shield may ask its capped advance (BUG-0502).
+
+A draft-order link never pays first here (its method is staff's), and a staff draft paid by bKash goes through
+shield's prepayment, which is capped the same way.
 
 **Submit `online:<provider>`** (cart links; a draft-order link keeps its own method):
 
@@ -237,7 +268,141 @@ Invariants (tests in `online_test.go`, and through the real modules in
 | Only the capture event confirms; it records the money once, pins the hold and confirms; duplicates do nothing | same |
 | A failure releases the hold; a retry opens n+1 and re-holds; a stale event of an older attempt changes nothing; COD fallback confirms as COD; a later capture is recorded but does not change the choice | `TestPayFirstFailureRetryAndCashOnDelivery` |
 | No COD fallback where the store has no COD; a capture racing the COD switch wins; provider down at submit leaves a payable order; out of stock is a recorded rejection; a cancelled order's attempt is cancelled and a late capture is flagged; a live link keeps its lock | `TestPayFirstEdgeCases` |
+| Bangladesh: a cart with a pre-order line (or a pre-order variant picked) is never paid first: the page flags it and the submit refuses it before holding or creating anything; cash on delivery still orders; other countries unaffected (BUG-1012) | `TestPayFirstRefusedForPreOrderInBangladesh`; apps/checkout `preOrder.test.ts` |
+| Bangladesh: a merchant whose goods are not ready to ship (shield's `advance_fee_goods_ready_to_ship` off) is offered no online choice (nor the legacy wallet in its place); quote and submit refuse one before holding or creating anything; cash on delivery still orders; back on, pay-first returns; other countries unaffected (BUG-1012) | `TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip` |
 | End to end: pay on the simulator page → sales paid, order confirmed, shield PREPAID auto-approve, books Dr bKash wallet / Cr customer advances balanced, pulse real fee, return refunded through payments | `TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules` |
+
+### 3.6 International checkout: address and shipping outside Bangladesh (2026-12-18)
+
+Founders' default of 2026-12-18 for BUG-0490, built complete under D-1097 ("international checkout after the
+Bangladesh launch") but **behind the country pack**: it is on for every workspace whose pack is not Bangladesh's (the
+`INTL` pack: Australia and every other country) and Bangladesh is exactly as before. The pack says which model applies
+(`countrypack.Pack.AddressModel` / `DeliveryModel`, ADR-0019): `bd_district` + `bd_zones` in Bangladesh,
+`international` + `merchant_shipping` everywhere else. `service.form` reads it through `contracts.Workspace`
+(Bangladesh's when identity is unreachable).
+
+| | Bangladesh (`bd_district`, unchanged) | Outside Bangladesh (`international`) |
+|---|---|---|
+| Page payload | `districts` (64) + `divisions`, `delivery` (inside / outside Dhaka charge), `address_form{model: bd_district, phone_required: true}` | no districts and no `delivery`; `address_form{model: international, country, phone_required: false, countries[]}` and `shipping{currency, ship_minor, free_over_minor, pickup, pickup_instructions, method?}` |
+| Address | line1, area (when `require_address_area`), one of the 64 districts | country (one the merchant ships to; default the workspace's), line1 (≥ 3), line2, city, region, post_code — checked per country where the platform knows the rules (`internal/platform/addressform`; Australia: one of its 8 states and territories, stored as its code — "new south wales" → `NSW` — and a 4-digit postcode), generic limits elsewhere (free-text region, optional postcode of letters, digits, spaces and dashes). `address_form.countries[]` carries each country's rules (labels, `regions`, `postcode_pattern`, `postcode_required`, examples) for the page |
+| Phone | a Bangladeshi mobile, required unless one is on file | optional; any number in the international form (`+61 412 345 678`, `0061…`) or the national form of a country whose calling code the platform knows, stored in E.164 (`addressform.NormalizePhone`) |
+| Delivery | sales' inside / outside Dhaka charge for the district (operator-set) | the merchant's own shipping (sales' `contracts.Shipping`, set by the merchant on the console's Checkout links page): a flat rate per order, free once the items total after discounts reaches `free_over_minor`, or **pickup** (free, no address) when the shop offers it. The charge is known before any address: `quote` reads `delivery_method` (`ship` / `pickup`) and answers `delivery_known: true` |
+| Submit | as before; `delivery_method` other than `ship` is a field error | `{name, phone?, address{country?, line1, line2?, city, region?, post_code?}, delivery_method?: ship\|pickup, …}`; field errors `address.country` `not_shipped` / `invalid`, `address.region` `unknown_region`, `address.post_code` `invalid_postcode`, `phone` `invalid_phone`, `delivery_method` `not_available` |
+| Status | `delivery_district` | `delivery_method`, `delivery_city`, `delivery_region`, `delivery_country` (never the street) |
+
+`shipping` is on the page whether or not the cart can be priced yet: from the merchant's policy alone
+(`policyShipping`: the flat rate, 0 once the items reach `free_over_minor`, pickup and its instructions) while a line
+still needs its variant or the cart is otherwise not orderable, and the quoted charge once it is, so pickup is offered
+before the shopper picks a size too.
+
+What is on file is offered only where the page can use it (`addressForm.keeps`): an international page never offers a
+saved Bangladeshi address, nor one in a country the shop does not ship to (`prefill.has_address` false, the shopper
+types a new one); a draft-order link keeps the delivery method staff chose (`shipping.method`; a pickup draft is
+confirmed without an address). Because the phone is optional outside Bangladesh, a draft without a phone can be sent
+and confirmed through its link there (`order_phone_missing` stays Bangladesh's). A submission without a phone stores
+no `phone_hmac`: its replay goes to whoever holds the link, who also sees the order through the used link (§12). The
+dispute record (`submissions.payload`) carries the delivery method, city, region and country, never the street.
+
+Tests: `intl_checkout_test.go` (`TestInternationalCheckoutPage`, `TestInternationalCheckoutSubmit`,
+`TestInternationalDraftKeepsItsDeliveryMethod`, `TestInternationalSavedDetailsAndDraftWithoutPhone`,
+`TestInternationalPageWithoutTheShippingPolicy`, `TestInternationalPageOffersPickupBeforeAVariantIsPicked`),
+`intl_flow_integration_test.go`
+(`TestInternationalCheckoutThroughTheRealModules`: an AU signup's page, quote and submits through the real identity,
+stock, sales and checkout modules), `intl_internal_test.go`, `internal/platform/addressform`, sales
+`TestMerchantShippingOutsideBangladesh`; apps/checkout
+`intl.test.ts`, `IntlAddress.test.ts` (renders the page and the international fields); e2e `TestPaymentsInternational` (an Australian shopper without a phone).
+
+### 3.7 The shop's own content on its pages: details, policies and consent (2026-12-19, BUG-0600)
+
+Founders' default of 2026-12-18 for Q73 (backlog item BUG-0600, built complete for the founders to review).
+SSLCommerz's website review binds the page where its payment is offered
+([sslcommerz.md §3.3](../integrations/sslcommerz.md)): the seller's legal name, address and contacts, a trade licence
+or other registration number, terms and conditions, a refund and return policy with its timeline, a privacy policy,
+delivery times and an **unchecked** consent checkbox before the order. Every Owletly-hosted checkout page now carries
+them **from the merchant's own settings**, and nothing is invented on the merchant's behalf.
+
+| What | Where it is set | Shown |
+|---|---|---|
+| Legal name, business address, phone, e-mail | `PUT /v1/checkout/shop/details` (`checkout.shop_details`, one row per workspace) | the page footer (`site`) |
+| Registration number (trade licence, TIN, BIN, VAT enlistment, UBID, DBID, PRA) | shield's `merchant_identity_type` / `merchant_identity_number` (`PUT /v1/shield/settings`): one number for the advance page's disclosures and these pages (DCOG ৩.১.১২); checkout only reads it | the footer, with its English and Bangla name |
+| Terms, refund and return, privacy, delivery policies | `PUT /v1/checkout/shop/policies/{kind}` (`checkout.shop_policies`, every published version kept) | footer links; each opens over the page (`GET /public/v1/checkout/links/{token}/policies/{kind}`) |
+| The shopper's consent | the shopper ticks the box (`accept_terms`) | `checkout.consents` with the policy versions agreed to |
+
+* **The merchant writes every text.** It may start from a plain template (`GET /v1/checkout/shop/templates?lang=en|bn`,
+  `shop_templates.go`): the template fills in only the shop's own details from its settings and leaves a `[[blank]]`
+  for every fact only the merchant knows (return days, refund working days, delivery days, couriers, who pays a return;
+  in the privacy policy, whom else the shop shares the shopper's details with and whether it sends offers). A policy is
+  published only with **no blank left** (422 `template_blanks_left`; since the review of
+  2026-12-19 what is left of a blank whose brackets were partly deleted counts too: the template's words next to a
+  bracket, as in `[[number of days` or `[number of days]`, and any `[[` or `]]` on its own) and with the
+  merchant's confirmation that it read the text (`reviewed: true`, else 422 `review_required`). A template states only
+  what the checkout itself does (the shop is paid directly, card details are never typed on the page, what the page
+  collects), names nobody but the shop (D-587), is not legal advice, and its wording is for counsel before go-live (legal
+  R13). The **privacy template never promises less than the platform does** with the shopper's details, which the
+  merchant cannot know from its review (second review of 2026-12-19): it names what is recorded (also the IP address
+  and browser, kept with every submit and consent), every kind of recipient (the courier that delivers; couriers asked
+  about the phone's earlier deliveries, shield's `courier_history_providers`, by default its enabled couriers; the
+  payment provider chosen; the phone, SMS and chat services that carry calls, advance links and messages; the software
+  that runs the page and keeps the records), and **no keeping period**: submissions and consents are the dispute record,
+  never purged with their link, and no job deletes them. Bodies are plain text, 20 to 20 000 characters, paragraphs
+  kept, never cut (a text too long is refused). A phone is digits (ASCII or Bangla) with spaces, brackets, dots and
+  dashes, a leading `+` or an area code in brackets first (`(02) 9000 0000`), at least six digits.
+* **Versions.** A publish appends a version (`version` = last + 1 under an advisory lock; the same text again
+  publishes nothing); `DELETE …/policies/{kind}` appends a `withdrawn` version that takes it off the pages. Earlier
+  versions stay: they are what earlier shoppers agreed to. Every change is audited (`checkout.shop.details_updated`,
+  `checkout.shop.policy_published`, `checkout.shop.policy_withdrawn`).
+* **The setup checklist** (`GET /v1/checkout/shop` → `checklist[]`, `complete`): legal name, address, phone, e-mail,
+  registration number and the four policies. The registration number is on it only where `identity_required`
+  (Bangladesh: DCOG 2021 ৩.১.১২; shield's identity types are Bangladesh's); elsewhere the list has eight items, a
+  number given anyway is still shown, and the console leaves out the number card and the trade-licence and Dhaka
+  wording (`country`). The console's "Shop details and policies" page (`/checkout/shop`, linked from the Checkout links
+  page and, with how much of the list is done, from the SSLCommerz store on Payments → Providers; the operators'
+  card-contingency procedure in ops names it) shows it, the forms, the templates (English, বাংলা; read again on every
+  click, never a copy cached before the details were saved) and the review box.
+* **The page.** Every link payload carries `site` (absent while the shop gave nothing): `legal_name`, `address`, `phone`,
+  `email`, `identity {type, label, label_bn, number}`, `policies[] {kind, version, published_at}` and
+  `consent_policies` (the published ones of terms, refund, privacy). apps/checkout shows them at the foot of every
+  checkout screen (form, status, advance page) and opens a policy in a sheet, so a shopper half way through the form
+  keeps what they typed. A footer that cannot be read is logged and left out; the page never fails for it. The phone,
+  e-mail and address in `site` are the **seller's** published contacts, shown on purpose; the customer's own phone and
+  street still never appear in a public payload (§3.3).
+* **Consent before paying online.** While the shop publishes any of terms, refund or privacy, a submit with an online
+  choice (`online:<provider>`) needs `accept_terms: true`, else 400 `validation_failed`, field `accept_terms`
+  `required` (nothing is held, created or recorded); the page shows an unchecked box ("I have read and agree to the
+  shop's terms and conditions, refund and return policy and privacy policy", each name opening the policy) under the
+  payment choices. The page sends the versions it showed (`accepted_policies`, from `site.policies`); they must be the
+  ones published now, else 409 `policies_changed` with `policies` = the current versions (nothing created): the page
+  unticks the box, says the shop has just updated its policies, loads itself again and asks again. So the consent,
+  inserted in the submit transaction (it exists iff the order does) with the submission, the order, the payment method,
+  IP and user agent, names exactly the versions the shopper was offered. Cash on delivery shows no box; a box ticked
+  anyway is recorded when it names the current versions (otherwise the order goes ahead without a consent). A shop that
+  published none of the three has no box: there is nothing to agree to. On the **advance-fee page** the same box sits
+  above the pay buttons; the page records the consent through `POST /public/v1/checkout/links/{token}/consent`
+  (`advance_pay`, the same `accepted_policies` rule) **before** calling shield's pay (`payAfterConsent`), and shield's
+  pay refuses an advance whose payer has no consent to the versions published now (422 `consent_required`, asked through
+  `contracts.ShopSite.AdvanceConsent`, keyed by the order). A link with a consent is never purged. Staff see the
+  consents on the link (`GET /v1/checkout/links/{id}` → `consents[]`).
+* **The Bangladesh card contingency waits for it.** `online:sslcommerz` is offered only while the shop's checklist is
+  `complete` (`cardSiteReady`, read only when the provider is usable at all; unreadable = not ready), so the card is
+  never offered on a page that lacks what SSLCommerz's review lists. A card order paid again from its status page
+  (`…/pay` after a decline) opens a new SSLCommerz attempt only while the list is still complete; otherwise the attempt
+  fails `provider_unavailable` ("paying online is not possible right now") and cash on delivery is offered (2026-12-19,
+  `TestCardRetryNeedsTheShopsSite`). Shield's advance-fee page applies the same rule
+  through `contracts.ShopSite.CardSiteReady`: its methods (`providers`, `provider_options`) and its pay leave
+  `sslcommerz` out until then. bKash, Stripe and cash on delivery do not wait.
+
+| Invariant | Test |
+|---|---|
+| A shop that gave nothing shows nothing; the page shows exactly what was published; details are validated (lengths, a phone, an e-mail) and audited; only `checkout.settings.manage` changes them; a phone may start with an area code in brackets or use dots (outside Bangladesh) | `TestShopSiteDetailsPoliciesAndChecklist`, `TestShopChecklistOutsideBangladesh` |
+| A template has a blank for every fact only the merchant knows, the shop's own details, never the vendor; it is published only with no blank left (a partly deleted one and a lone `[[` / `]]` included) and the review confirmed; same text = no new version; withdrawn = off the page, versions kept; the privacy template names the IP address and browser recorded, every kind of recipient (couriers' delivery-history checks, messaging services, the software included) and no keeping period, its blanks being whom else the shop shares with and whether it sends offers | `TestShopSiteDetailsPoliciesAndChecklist`; console `shop.test.tsx` |
+| Paying online needs the box while terms, refund or privacy are published; refused without it before anything is created; the consent names the versions the page showed, which must be the ones published now (409 `policies_changed`, nothing created); a new version is named by the next consent; COD has no box | `TestConsentBeforePayingOnline` |
+| The advance page records its consent to the versions it shows; only an advance link; `AdvanceConsent` says whether the order's payer agreed to what is published now; a link with a consent is never purged | `TestConsentOnTheAdvancePage` |
+| Shield's advance page hides the SSLCommerz card and its pay refuses it until the checklist is complete, and refuses to pay without the payer's consent; a closed advance answers 409 `payment_closed` first; the refusal names the checkout page the payer agrees on (`payment_url`), issued then for an advance sent on shield's own link | shield `TestAdvancePageFollowsTheShopsSite`, `TestAdvanceConsentIsAskedWhereItCanBeGiven`, e2e `TestBangladeshCardContingency` |
+| The SSLCommerz card is offered only while every checklist item is there; one item missing again and it goes; a card order paid again (`…/pay` after a decline) opens no new attempt while an item is missing (`provider_unavailable`, cash on delivery offered) | `TestSSLCommerzCardNeedsTheShopsSite`, `TestCardRetryNeedsTheShopsSite`, `TestPayFirstByCardContingency`, e2e `TestBangladeshCardContingency` |
+| Outside Bangladesh the checklist asks for no registration number | `TestShopChecklistOutsideBangladesh`; console `shop.test.tsx` |
+| Where the merchant switches the card on (Payments → Providers, its SSLCommerz store), it sees how much of the checklist is done and is led to it | console `SSLCommerzCard.test.tsx` |
+| The box starts unticked, is required only before paying online, maps the server's field error and a `policies_changed`; the footer shows only what the shop gave and never names the vendor | apps/checkout `consent.test.ts`, `advanceConsent.test.ts`; console `shop.test.tsx` |
+| The advance page (its own page and the status page's block) shows the unticked box; unticked it pays nothing; ticked it records the consent before shield's pay; a consent overtaken by a new version, or one shield does not find, unticks the box and asks again | apps/checkout `advanceConsent.test.ts`, `advancePay.dom.test.ts` |
 
 ## 4. Data
 
@@ -247,9 +412,13 @@ Invariants (tests in `online_test.go`, and through the real modules in
 | `checkout.submissions` | every submit attempt, accepted or rejected: outcome, `reject_code`, order id / number, `phone_hmac`, payment method, IP, user agent, `payload jsonb` (lines, prices and totals shown, district — **no** name, phone or street) | RLS forced. Unique partial index: one accepted submission per link |
 
 | `checkout.online_payments` | one row per pay-first order: link, order, provider, checkout method, stock hold (`reservation_ref`, `own_reservation`), amount, `state` (§3.5), current `attempt_no` / `attempt_id` (payments ids, no card data, no PII), `paid_attempt_id`, `failure_code`, `return_url` (the tracking page) | RLS forced; unique (tenant, order) |
+| `checkout.shop_details` | one row per workspace: the seller's legal name, address, phone and e-mail as its pages show them (§3.7) | RLS forced; tenant is the key |
+| `checkout.shop_policies` | every published version of the shop's terms, refund, privacy and delivery policies (`kind`, `version`, `body`, `source` own / template / withdrawn) | RLS forced; append-only; PK (tenant, kind, version); a withdrawn version has an empty body |
+| `checkout.consents` | a shopper's consent before paying online: link, submission, order, `context` (`checkout_submit` / `advance_pay`), payment method, `policies` `[{kind, version}]`, IP, user agent | RLS forced; a link with a consent is never purged |
 
 Migrations: `0001_schema.sql` (schema), `0002_links.sql` (both link tables, checks, indexes), `0003_online_payments.sql`
-(pay-first rows; submissions' `payment_method` bounded to 40 characters). Conventions: [data-model §3](../data-model.md)
+(pay-first rows; submissions' `payment_method` bounded to 40 characters), `0006_shop_site.sql` (the shop's details,
+policies and shoppers' consents, §3.7). Conventions: [data-model §3](../data-model.md)
 (tenant first, forced RLS, no FKs to other modules' schemas — D-048; `order_id`, `contact_id` are plain uuids).
 Volume: one row per link (a few per order) and per attempt; unused expired links are purged after `purge_after_days`,
 links with a submission are kept as the dispute record (retention decisions for them belong to the privacy policy).
@@ -262,25 +431,34 @@ Public routes are mounted at `/public/v1/checkout` (no authentication, per-IP ra
 
 | Method and path | Permission | Idempotent? | Purpose |
 |---|---|---|---|
-| `GET /public/v1/checkout/links/{token}` | token | n/a | Page payload: merchant `{name, initials, logo_color, show_powered_by}`, `lines` with live quotes, `delivery` charge per zone, 64 `districts` + 8 `divisions`, `payment` options (cart links only: a draft-order link keeps the draft's method), masked `prefill`, `rules`; a used link returns `submitted` (+ `status`), an advance link `advance` (`methods` = the wallets, whatever `payment_methods` says), a tracking link `status`. Records the first open |
-| `POST /public/v1/checkout/links/{token}/quote` | token | n/a (no side effects) | Price edited quantities / a district / a voucher / a payment method; takes the submit-shaped body, reads only `lines`, `address.district`, `payment_method`, `voucher_code` (a draft-order link ignores `payment_method` and answers with the draft's) |
-| `POST /public/v1/checkout/links/{token}/submit` | token | **yes** — replay-safe by construction; also honours `Idempotency-Key` | `{name, phone, address{line1, area, district}, lines[{product_id, qty}], payment_method, voucher_code?, note}` → `201 {order_number, public_status_token, status_url, status, stage, next_action, totals, outcome, replayed}`; the same customer again → `200` with `replayed: true` |
+| `GET /public/v1/checkout/links/{token}` | token | n/a | Page payload: merchant `{name, initials, logo_color, show_powered_by}`, `lines` with live quotes, `address_form` (the address model, §3.6), in Bangladesh `delivery` charge per zone, 64 `districts` + 8 `divisions`, elsewhere `shipping` (the merchant's flat rate, free-over threshold, pickup), `payment` options (cart links only: a draft-order link keeps the draft's method), masked `prefill`, `rules`; a used link returns `submitted` (+ `status`), an advance link `advance` (`methods` = the wallets, whatever `payment_methods` says), a tracking link `status`. Records the first open |
+| `POST /public/v1/checkout/links/{token}/quote` | token | n/a (no side effects) | Price edited quantities / a district / a voucher / a payment method; takes the submit-shaped body, reads only `lines`, `address.district` (Bangladesh), `delivery_method` (elsewhere: `ship` / `pickup`, the charge is known without an address), `payment_method`, `voucher_code` (a draft-order link ignores `payment_method` and answers with the draft's, and outside Bangladesh its own delivery method) |
+| `POST /public/v1/checkout/links/{token}/submit` | token | **yes** — replay-safe by construction; also honours `Idempotency-Key` | `{name, phone, address{line1, area, district}, lines[{product_id, qty}], payment_method, voucher_code?, note}`; outside Bangladesh `{name, phone?, address{country?, line1, line2?, city, region?, post_code?}, delivery_method?, …}` (§3.6) → `201 {order_number, public_status_token, status_url, status, stage, next_action, totals, outcome, replayed}`; the same customer again → `200` with `replayed: true` |
 | `GET /public/v1/checkout/orders/{token}/status` | token | n/a | `{status, stage, next_action{type, payment_url, amount_minor, currency, expires_at, provider?, failure_code?, can_retry?, cod_available?}, poll_after_seconds, totals, lines, tracking, payment?, …}`; the token is a `public_status_token`, an advance-fee token or a used checkout token |
 | `POST /public/v1/checkout/orders/{token}/pay` | token | yes (an open attempt is handed back) | pay-first order: a new payment attempt after a failed one → the status with `next_action: pay_online`; 422 `not_an_online_payment`, `insufficient_stock`; 409 `cod_chosen`; budget `submit_attempts_per_hour` |
-| `POST /public/v1/checkout/orders/{token}/cod` | token | yes | pay-first order not paid: switch to cash on delivery (only when the store offers it: 422 `cod_not_available`) → the status; 409 `already_paid` (a capture won); 422 `order_cancelled` |
+| `POST /public/v1/checkout/orders/{token}/cod` | token | yes | pay-first order not paid: switch to cash on delivery (only when the store offers it: 422 `cod_not_available`; also while an attempt is open, which is cancelled first) → the status; 409 `already_paid` (a capture won); 422 `order_cancelled` |
+| `GET /public/v1/checkout/links/{token}/policies/{kind}` | token | n/a | One of the shop's published policies (`terms`, `refund`, `privacy`, `delivery`): `{kind, version, body, published_at}`; 404 `policy_not_found`. Any link that resolves (a used one too) (§3.7) |
+| `POST /public/v1/checkout/links/{token}/consent` | token | n/a (each call is a record) | The advance-fee page, before shield's pay (which refuses without it: 422 `consent_required`): `{accept_terms: true, accepted_policies: [{kind, version}]}` (the versions the page shows) records the consent to the shop's published terms, refund and privacy policies → `{recorded, policies[], consented_at?}` (`recorded: false` when the shop published none); 400 `accept_terms` `required`; 409 `policies_changed` (`policies` = the versions published now) when `accepted_policies` names others; 422 `link_purpose_mismatch` for any other purpose; budget `submit_attempts_per_hour` |
 | `GET /v1/checkout/links` | `checkout.read` | n/a | Newest first; filters `purpose`, `channel`, `state`, `order_id`, `contact_id`; `limit` / `cursor` |
-| `GET /v1/checkout/links/{id}` | `checkout.read` | n/a | One link with its submissions |
+| `GET /v1/checkout/links/{id}` | `checkout.read` | n/a | One link with its submissions and its shoppers' `consents` (§3.7) |
 | `POST /v1/checkout/links` | `checkout.link.manage` | yes | Staff-created `checkout` (cart or draft order) or `order_status` link; returns the URL |
 | `POST /v1/checkout/links/{id}/revoke` | `checkout.link.manage` | yes (revoking twice is a no-op) | `{reason?}`; a link that already produced an order cannot be revoked |
-| `GET /v1/checkout/stats?days=` | `checkout.read` | n/a | Funnel (issued → opened → submitted, expired, revoked) in total, by purpose, by channel, per Dhaka day; rates; median minutes to submit; rejected-submission reasons; `online_payments` (pay-first orders by state) |
+| `GET /v1/checkout/stats?days=` | `checkout.read` | n/a | Funnel (issued → opened → submitted, expired, revoked) in total, by purpose, by channel, per day of the workspace's zone (`timezone`, BUG-1043); rates; median minutes to submit; rejected-submission reasons; `online_payments` (pay-first orders by state) |
 | `GET /v1/checkout/meta` | `checkout.read` | n/a | Effective settings, payment methods, the payment choices a cart page offers right now (`payment`), districts, base URL — what the console's "new link" form needs |
-| `PUT /v1/checkout/settings` | `checkout.settings.manage` | yes (last write wins) | The settings a workspace owns, today only `{show_powered_by: bool}`: the small "Powered by owletly" line on shopper pages (D-587: on by default, the merchant turns it off from the console's Checkout links page). Any other key is 403 `setting_operator_only`; a non-boolean is 400. Audited as `checkout.settings.updated`. Answers `{settings}` (effective) |
+| `PUT /v1/checkout/settings` | `checkout.settings.manage` | yes (last write wins) | The settings a workspace owns, today only `{show_powered_by: bool}`: the small "Powered by Owletly" line on shopper pages (D-587: on by default, the merchant turns it off from the console's Checkout links page). Any other key is 403 `setting_operator_only`; a non-boolean is 400. Audited as `checkout.settings.updated`. Answers `{settings}` (effective) |
+| `GET /v1/checkout/shop` | `checkout.read` | n/a | The shop's `details`, `identity` (shield's), published `policies`, the setup `checklist[]`, `complete`, `card_needs_complete` (Bangladesh), `country`, `identity_required` (Bangladesh: the checklist has the registration number), `seller_name` (§3.7) |
+| `GET /v1/checkout/shop/templates?lang=en\|bn` | `checkout.read` | n/a | A plain template per policy, the shop's details filled in, `[[blanks]]` counted |
+| `PUT /v1/checkout/shop/details` | `checkout.settings.manage` | yes (replace) | `{legal_name, address, phone, email}` (every field; `""` clears); field errors `too_long`, `phone` / `email` `invalid` (a phone: digits with spaces, `+ ( ) . -`, at least six digits); audited → the shop view |
+| `PUT /v1/checkout/shop/policies/{kind}` | `checkout.settings.manage` | yes (the same text publishes nothing new) | `{body, source?: own\|template, reviewed: true}` → a new version; 422 `template_blanks_left` {blanks}, 422 `review_required`, 400 `body` `required` / `too_short` / `too_long`, 404 unknown kind; audited → the shop view |
+| `DELETE /v1/checkout/shop/policies/{kind}` | `checkout.settings.manage` | yes | Takes the policy off the pages (a withdrawn version; earlier versions stay); audited → the shop view |
 
 Error codes (`problem+json` `code`): `link_not_found`, `link_expired`, `link_revoked` (all **404**, the page shows
 "ask the seller for a new link"), `link_used` (409), `link_purpose_mismatch` (422), `validation_failed` (400, per-field
 `errors[]`), `price_changed` (422, carries `unit_price_minor`), `qty_edit_disabled`, `vouchers_disabled`,
 `voucher_not_applicable`, `order_not_draft`, `order_phone_missing`, `purpose_not_allowed` (422), `rate_limited` (429,
-`retry_after`), `validation_failed` on `reservation_ref` / `conversation_id` for port callers (§3.3); order-system
+`retry_after`), `validation_failed` on `reservation_ref` / `conversation_id` for port callers (§3.3), and outside
+Bangladesh the field codes of §3.6 (`not_shipped`, `unknown_region`, `invalid_postcode`, `delivery_method`
+`not_available`); order-system
 rejections such as `insufficient_stock` pass through as sales returned them. The page's non-fatal `quote_error.code`
 can also be `currency_mismatch`, `order_phone_missing`, `order_not_draft`, `order_not_found` or `orders_unavailable`.
 `voucher_applied` on a quote is true whenever the quote was priced with a code (sales refuses invalid and
@@ -290,12 +468,14 @@ non-qualifying codes), including free-delivery and gift vouchers that change no 
 
 | Port / integration | Direction | Notes |
 |---|---|---|
-| `contracts.Links` | **provides** | `IssueOrderLink` (URL + token), `ResolveLink(token)` (verifies signature, expiry, revocation; for other modules' public handlers — returns `LinkInfo`, never the token), `RevokeLink`, `RevokeLinksFor(ref)`. Used by closer (`checkout` links), live (`live_checkout`, revoke on lock end), shield (`advance_fee`, resolve on its payment page). Callers may pass a context carrying their own tenant transaction (`db.WithTx`): the link then exists iff they commit. Issue is trusted and skips staff-only reference checks so live links issue in milliseconds |
+| `contracts.Links` | **provides** | `IssueOrderLink` (URL + token), `ResolveLink(token)` (verifies signature, expiry, revocation; for other modules' public handlers — returns `LinkInfo`, never the token), `RevokeLink`, `RevokeLinksFor(ref)`, and the optional extensions `contracts.MerchantBrand.PublicMerchant(tenant)`: the page's seller header (`PublicMerchant` is `contracts.PublicMerchant`), so try-on and game pages show the same shop and the same `show_powered_by` (BUG-0625), and `contracts.ShopSite` (BUG-0600): `CardSiteReady(tenant)` (the checklist is complete: shield's advance page offers the SSLCommerz card only then) and `AdvanceConsent(tenant, order)` (required: the shop publishes consent policies; given: the order's payer agreed to the versions published now; shield's pay refuses without it). Used by closer (`checkout` links), live (`live_checkout`, revoke on lock end), shield (`advance_fee`, resolve on its payment page). Callers may pass a context carrying their own tenant transaction (`db.WithTx`): the link then exists iff they commit. Issue is trusted and skips staff-only reference checks so live links issue in milliseconds |
 | `contracts.Orders` | consumes (declared dependency) | `QuoteOrder` (prices and delivery for the page), `CreateOrderWith` (idempotency key `checkout:<link id>`, `Submit=true`, voucher, adopted reservation, campaign), `GetOrder`, `UpdateShippingAddress` + `Transition` (confirming a draft order), `ListOrdersByContact` (seeder only) |
 | `contracts.Catalog` | consumes (lazy) | `GetProduct`, `QuotePrice` (live quote per line), `ListVariants` (size/colour picker), `SearchProducts` (seeder) |
 | `contracts.Payments` | consumes (lazy, optional) | `ListProviders` (page choices), `CreatePayment` (purpose `order_prepayment`, ref `sales.order`), `GetAttempt` (status page), `CancelAttempt` (COD fallback, cancelled orders). Without payments the page offers no online choice |
 | `contracts.Inventory` | consumes (lazy, optional) | `Reserve` / `Release` / `GetReservation` for the pay-first stock hold `checkout:<link id>` (pinned with TTL 0 at confirmation) |
-| `contracts.Workspace` | consumes (lazy, optional) | the tenant's country pack (payment choices); the Bangladesh pack when identity is unreachable |
+| `contracts.Workspace` | consumes (lazy, optional) | the tenant's country pack (payment choices, and since 2026-12-18 the address and delivery model, §3.6); the Bangladesh pack when identity is unreachable |
+| shield settings (read-only) | reads | `merchant_identity_type` / `merchant_identity_number` from the settings store (like `advance_fee_goods_ready_to_ship`): the registration number of §3.7; empty when shield is not installed. Requested from shield: expose it on a port |
+| `contracts.Shipping` | consumes (lazy, optional; provided by sales, 2026-12-18) | outside Bangladesh: the merchant's shipping policy (countries shipped to, pickup and its instructions, flat rate, free-over threshold) that the page offers and validates against; the charge itself always comes from `QuoteOrder`. Without it, or while sales answers 503 `workspace_unavailable` (the workspace's model cannot be read; it no longer guesses Bangladesh's, which shipped to BD only), the workspace's own country is shipped to and pickup is not offered (`TestInternationalPageWithoutTheShippingPolicy`) |
 | `contracts.Orders` additions | consumes | `RecordPayment` (the capture, before confirming), `SetPaymentMethod` (COD fallback), `CreateOrderWith{Submit:false, ReservationRef}` (pay-first draft) |
 | `contracts.Contacts` | consumes (lazy, **optional**) | `GetContact` (masked prefill), `UpsertByPhone`, `UpsertByChannelIdentity` (a chat contact without a phone gets the checkout phone attached to the same person), `FindByPhone` (seeder). Without crm the order keeps the customer snapshot only |
 
@@ -354,7 +534,7 @@ public request re-checks the tenant's enablement, suspension and kill switch.
 | `require_address_area` | setting | false | Area / thana becomes mandatory | |
 | `public_base_url` | setting | "" | Origin of the checkout app in links (empty = `OWLETLY_PUBLIC_BASE_URL`) | existing links keep working: the token does not contain the URL |
 | `link_path_prefix` | setting | /o | Path the app serves links under (`<base><prefix>/<token>`) | must match `apps/checkout` routing |
-| `merchant_name`, `logo_color` | setting | "", "" | Store header on the page (the seller). An empty `logo_color` (the default since the owletly rebrand) keeps shopper pages neutral ink on mist: they never wear owletly's teal (brand guidelines §9). Empty `merchant_name` = the workspace's name from identity (`contracts.Workspace`), so the business owner is always presented as the seller (D-587; since 2026-12-03, found by the E2E card contingency scenario); neutral only when identity cannot say | |
+| `merchant_name`, `logo_color` | setting | "", "" | Store header on the page (the seller). An empty `logo_color` (the default since the Owletly rebrand) keeps shopper pages neutral ink on mist: they never wear Owletly's teal (brand guidelines §9). Empty `merchant_name` = the workspace's name from identity (`contracts.Workspace`), so the business owner is always presented as the seller (D-587; since 2026-12-03, found by the E2E card contingency scenario); neutral only when identity cannot say | |
 | `submit_attempts_per_hour` | setting | 20 | Submit attempts per link **and client IP** per hour (form-stuffing bots; another holder of the link cannot use up the customer's budget) | too low blocks honest retries |
 | `quote_requests_per_hour` | setting | 120 | Price-preview requests per link and client IP per hour | |
 | `status_poll_seconds` | setting | 5 | Poll interval returned while shield is still deciding | 2–300 |
@@ -370,8 +550,9 @@ Settings are read per request, so a change in ops takes effect on the next call 
 | Question | Answer |
 |---|---|
 | How do I know it is healthy? | `Health()`: database ping, `orders_port` and `catalog_port` present (else `degraded`), `contacts_port` informational, `expiry_sweep` (last run / success / error of the sweep in this process; `degraded` when the last run failed; an API-only process reports `ran_in_this_process: false`). Metrics above; `http_request_duration_seconds{module="checkout"}`. Funnel in `GET /v1/checkout/stats` — a sudden fall in `open_rate` means links are not reaching customers (closer), in `submit_rate` means the page or pricing is broken |
-| "Customers say the link is invalid" | 404 `link_expired` → TTL too short (`link_ttl_hours`) or the lock ended (live); `link_revoked` → find the reason in `GET /v1/checkout/links/{id}` (`revoke_reason`: `live_lock_expired`, `order_cancelled`, `superseded`, …); `link_not_found` for **every** link at once → `OWLETLY_LINK_SECRET` changed (tokens signed with the old secret no longer verify; there is no rotation window yet, §12) |
+| "Customers say the link is invalid" | 404 `link_expired` → TTL too short (`link_ttl_hours`) or the lock ended (live); `link_revoked` → find the reason in `GET /v1/checkout/links/{id}` (`revoke_reason`: `live_lock_expired`, `order_cancelled`, `superseded`, …); `link_not_found` for **every** link at once → `OWLETLY_LINK_SECRET` changed without the old one in `OWLETLY_LINK_SECRET_PREVIOUS` (tokens signed with a secret that is not listed no longer verify; kb/runbooks/payments.md §6) |
 | "Submit fails with `insufficient_stock` / `price_changed`" | The order system refused: recorded as a `rejected` submission (visible in the link detail and `submissions.reject_codes` in stats); the link stays open and works again once stock/price is fixed |
+| "An Australian (non-Bangladeshi) shop's page lists Bangladesh's districts" / "shipping is wrong" | The page follows the workspace's country pack (§3.6): districts appear only when `GET /v1/identity/me` `tenant.pack.address_model` is `bd_district`, i.e. the workspace's country is Bangladesh or identity could not be read (then the quote answers 503 `workspace_unavailable` rather than pricing the Dhaka zones). Shipping is the merchant's own: `GET /v1/sales/settings/shipping` (flat rate, free-over threshold, pickup, `ship_to_countries`), set by the merchant on the console's Checkout links page (permission `sales.settings.manage`); an address refused as `not_shipped` is a country missing from that list |
 | "A link was posted publicly by mistake" | `POST /v1/checkout/links/{id}/revoke` or ops action `checkout.revoke_link`. A link that already produced an order cannot be revoked (the order exists; cancel it in sales) |
 | What does the kill switch do? | The public and tenant API answer `503 module_killed` (the check uses the **link's tenant**, so a per-tenant kill stops that merchant's links only); consumers and jobs pause and resume on release. In-process ports (`Links`) are not guarded (open question D-064). Nothing is lost: links and submissions persist |
 | How do I replay or repair? | Re-run the sweep: enqueue `checkout.expire_links` for the tenant (unique per 5-minute bucket). Event consumers are replayable from the outbox/inbox ([outbox runbook](../../runbooks/outbox-and-events.md)); double deliveries are harmless |
@@ -434,14 +615,23 @@ Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
 **Tax (2026-12-02).** The page never computes tax: totals come from sales, which prices with the workspace
 country's regime (sales.md §3.2.1: VAT-inclusive in Bangladesh, GST-inclusive in Australia, no tax where the country
 has no regime). Every `totals` object (quote, submit, status, draft totals) adds `tax_label`, the regime's tax name
-from the workspace's country pack (`"VAT"`, `"GST"`, `""` = none computed); the page must show it instead of a
-hard-coded "VAT" (apps/checkout still prints its own label: requested from the checkout app owners).
-`TestQuoteNamesTheCountrysTax`.
+from the workspace's country pack (`"VAT"`, `"GST"`, `""` = none computed). The page names that tax and no other
+(BUG-0549, 2026-12-13; apps/checkout `taxShown`): "Prices include GST." under the total when the prices include it,
+a line of its own when it is added on top, nothing when no tax is computed (`tax_minor` 0) or it has no name.
+`TestQuoteNamesTheCountrysTax`; apps/checkout `form.test.ts`, `StatusScreen.test.ts`. Since the link's own totals
+carry no tax, the page never calls its own sum (items − discount + delivery) the total (BUG-1054, 2026-12-18;
+apps/checkout `preQuoteTotal`): while the first quote loads the total is a dash beside the updating spinner, and
+without a quote (`quote_error`, or the quote failed) the row reads "Subtotal, before any added tax".
 
 ## 12. Known limitations and open questions
 
 **Pay-first (2026-12-01):** the hold's TTL reads payments' `attempt_ttl_minutes` from the settings store (read-only;
-requested from payments: expose the attempt lifetime on `PaymentProviderStatus` or a port method) · a voucher on a
+requested from payments: expose the attempt lifetime on `PaymentProviderStatus` or a port method), and the choices
+read shield's `advance_fee_goods_ready_to_ship` the same way (BUG-1012) · a Bangladeshi shop that disallows cash on
+delivery and attests its goods are not ready to ship has no payment choice left, so its page cannot take an order
+(correct under DCOG ৩.২.১০, but nothing warns the merchant yet) · a retry of a pay-first order already placed
+(`POST …/orders/{token}/pay`) does not re-read the choices, so it is still paid online after the merchant switches
+the attestation off (the order was placed while the goods were ready) · a voucher on a
 pay-first order is validated when priced but redeemed only at confirmation (two concurrent unpaid drafts can carry the
 same single-use code; the second confirmation is refused by play and the order flagged `needs_review`) · a live link
 paid online keeps live's lock TTL; a capture after the lock lapsed is confirmed only if stock is still there · the
@@ -452,7 +642,7 @@ checkout app).
 
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
-| No key rotation: one `OWLETLY_LINK_SECRET`; rotating it invalidates every outstanding link. The token has a version byte reserved for a key id; D-056 / security §4.3 describe `kid` | A rotation is a planned outage for open links | platform (config), checkout | platform request in the 2026-11-20 report |
+| ~~No key rotation~~ Fixed 2026-12-18 (BUG-1001): tokens are verified with `OWLETLY_LINK_SECRET`, then each `OWLETLY_LINK_SECRET_PREVIOUS`; a link re-derived with the new secret (shown again) is accepted as the same link when it is the row's own id, tenant and expiry under a listed secret (`signer.Derives`), so the stored fingerprint keeps its reissue protection | A rotation keeps open links working while the old secret is listed (kb/runbooks/payments.md §6) | checkout | `TestTokenVerifiesWithPreviousSecret`, `TestLinkSurvivesSecretRotation` |
 | Token format is a fixed 53-byte binary layout, not the JSON payload sketched in D-056 / security §4.3 (that payload would expose `tid` and `ref` in clear, against the "no order or tenant ids in clear" requirement) | Documentation drift; behaviour is stricter than the sketch | architecture (update D-056) | decision recorded in the 2026-11-20 report |
 | Link purposes are the contract constants (`checkout`, `live_checkout`, `advance_fee`, `order_status`) in the API and the port; events use the catalog enum in `purpose` and the constant in `link_purpose` (fixed 2026-11-21; pulse had been dropping every event) | Catalog §3.7 should list `link_purpose` and the additive `order_status` value | architecture (catalog update) | 2026-11-21 report |
 | A draft-order link cannot change the customer's name, phone, payment method or note: `contracts.Orders` only offers `UpdateShippingAddress`. A phoneless draft is refused (`order_phone_missing`); a different phone typed on the page is used for the crm contact and the replay key but the order keeps the draft's phone. The page offers no payment choice for a draft (since 2026-11-27) and the record carries the draft's method | Shield calls the phone staff typed | sales (`Orders.UpdateCustomer`) | platform request, 2026-11-21 report |
@@ -466,6 +656,8 @@ checkout app).
 | ~~The advance-fee page's `methods` is the fixed wallet set (bkash, nagad)~~ **Resolved 2026-12-02**: `methods` = the workspace's usable payments providers (`advanceMethods`) | — | — | ADR-0021 step 4 |
 | `live.lock.created → checkout__link_for_lock` (catalog §3.10 / §4) is not consumed: live issues the link synchronously through `Links.IssueOrderLink` (one link per reservation, so a consumer would only re-find it) | Catalog drift | architecture (catalog update) | 2026-11-27 report |
 | District list is duplicated in Go and `apps/checkout` | Drift risk | checkout app | `TestDistricts` asserts the Go list; the page should prefer the API's `districts` |
+| The shop's site (§3.7, 2026-12-19): an open SSLCommerz attempt the shopper resumes (its own page) is not closed when the checklist stops being complete (a new attempt, `…/pay` after a decline, is: it fails `provider_unavailable`); outside Bangladesh no registration number can be given (shield's identity types are Bangladesh's); whether an Owletly-hosted page counts as the merchant's website for SSLCommerz is still SSLCommerz's Q-S2; the templates' wording and a mandatory Bangla block are for counsel (legal R13–R15); SSLCommerz's own payment banner (an image asset of theirs) is not shown, the card choice names the card brands and SSLCommerz in text | Founders to review the default (decision log, BUG-0600) | checkout / shield / legal | BUG-0600 |
+| International checkout (§3.6, 2026-12-18): crm keys contacts by a Bangladeshi mobile, so a shopper outside Bangladesh is not linked to a contact (the order keeps the customer snapshot and the link's own contact); a submission without a phone has no `phone_hmac`, so its replay (and the used link's status) goes to whoever holds the link; only Australia's rules are known (every other country gets the generic limits); shipping amounts are in the workspace currency and an order in another currency is charged the same minor amounts | Founders to review the default (decision log, BUG-0490) | checkout / crm | BUG-0490 |
 
 ### 12.1 Changes from the UI review (2026-12-01)
 
@@ -475,7 +667,9 @@ checkout app).
   `total_minor` / `due_minor` exclude delivery (sales would otherwise price the outside-Dhaka rate).
 - **Lapsed advance request.** The status endpoint answers `next_action.type = "advance_expired"` (nothing to pay;
   shield's `advance_fee_expired_action` hands the order to the shop) when every advance-fee link of the order has
-  lapsed; `pay_advance` without `payment_url` now only means the link is still being issued.
+  lapsed; `pay_advance` without `payment_url` now only means the link is still being issued. The page (apps/checkout
+`advanceNotice`) shows "Preparing your payment link" for the latter and "The advance was not paid in time" for
+`advance_expired`; until 2026-12-13 it called a link still being issued expired (BUG-0563).
 - **Sandbox links.** `contracts.LinkInput.Sandbox` (closer's "Try the agent") is stored in `source.sandbox`, exposed
   as `sandbox` on the link, filterable (`GET /links?sandbox=true|false`), carried on every `checkout.link.*` /
   `checkout.submission.received` event, and excluded from `GET /stats` unless `include_sandbox=true`.
@@ -509,6 +703,17 @@ list leaves out `card` keeps its choice. Tests: `card_contingency_test.go`.
 | 2026-11-22 | Second adversarial review: R11–R16 and the sweep's health (tables below; this entry was written by the third review, the second was interrupted before documenting) | — |
 | 2026-11-27 | Third adversarial review: R17–R21 fixed with regression tests, the second review's findings documented, SDK and this document updated | — |
 | 2026-12-01 | Pay-first checkout (online prepayment): choices by country pack + payments providers, draft + stock hold + attempt, capture confirms, retry / COD fallback, `checkout.online_payments`, settings `legacy_wallet_methods`, `online_hold_grace_minutes`, `payment_methods` default `cod, bkash, card` | ADR-0021 |
+| 2026-12-01 | UI review: quote contact, unknown-district totals, `advance_expired`, sandbox links, token redaction, D-064 | §12.1 |
+| 2026-12-02 | Country-locked tax: `totals.tax_label` (VAT / GST / none) from the workspace's regime; pricing follows sales' regime defaults | §11 |
+| 2026-12-02 | Advance fee on online payments: `advance.methods` = usable payments providers; the advance flow uses the payments `next_action` through shield's pay / return endpoints | §3.4, ADR-0021 step 4 |
+| 2026-12-02 | Nagad first-class (founders): BD checkout methods `cod, bkash, nagad`; pay-first offers `online:nagad` next to `online:bkash` when usable; default `payment_methods` gains `nagad`; migration 0004 backfills Bangladeshi workspaces that offer bKash | §3.5, founders 2026-12-02 |
+| 2026-12-03 | Bangladesh card contingency (dormant): gated method `card` offered through a usable `sslcommerz` provider only; `PaymentOption.note` / `note_bn` (who is paid) | §12.x, D-585 / D-586 |
+| 2026-12-07 | Nagad left the checkout methods (founders: "Nagad only for our subscriptions"): `payment_methods` default and enum `cod, bkash, card`; legacy advance choices bKash only; migration `0005_nagad_subscriptions_only.sql` (`checkout.remove_nagad_method()`). **B-08:** "Powered by Owletly" can be hidden only on a paid plan (`contracts.Billing`: a priced plan, active / past due / grace); on a trial, the free or the alpha plan `PUT /v1/checkout/settings {show_powered_by:false}` answers `403 paid_plan_required` and a page whose plan lapsed shows the footer again. Tests: `TestNagadIsNeverOfferedToShoppers`, `TestPoweredByNeedsAPaidPlan` | founders 2026-12-07 (B-08) |
+| 2026-12-12 | BUG-0456: `cod_available` is also offered with `pay_online` (an attempt open), where the store offers cash on delivery; `POST …/cod` cancels the open attempt. Not offered while payments does not answer for the attempt on record (`POST …/cod` could not cancel it); an attempt payments no longer knows counts as closed, so it is offered. The status page shows the cash-on-delivery button beside the pay button; which buttons each view renders is `onlineChoicesOf` (apps/checkout `online.ts`). Tests: `TestCODOfferedWhileAwaitingPayment`, apps/checkout `OnlinePay.test.ts` (renders the component) and `online.test.ts` | BUG-0456 |
+| 2026-12-13 | apps/checkout: the summary and status page name the tax from `totals.tax_label` (VAT, GST or nothing) instead of a fixed "Prices include VAT." (BUG-0549); the status page says the advance link is being prepared for `pay_advance` without `payment_url`, and that the advance was not paid in time for `advance_expired` (BUG-0563). Tests: apps/checkout `form.test.ts`, `status.test.ts`, `StatusScreen.test.ts` (renders the screen) | §11, §12.1 |
+| 2026-12-18 | BUG-0490 (founders' default, under D-1097, behind the country pack): international checkout. Outside Bangladesh the page asks for an international address (country, two lines, city, state / region, postcode; Australia's states and 4-digit postcode checked) with an optional phone and prices the merchant's own shipping (flat rate, free-over threshold, pickup) instead of the 64 districts and the Dhaka zones: `address_form`, `shipping`, `delivery_method` on quote / submit, status `delivery_method` / `delivery_city` / `delivery_region` / `delivery_country`; consumes sales' `contracts.Shipping`; a draft without a phone can be confirmed there; saved addresses the page cannot ship to are not offered. Bangladesh unchanged | §3.6 |
+| 2026-12-19 | BUG-0600 (founders' default for Q73, backlog): the shop's own content on its pages, from its settings — legal name, address, phone, e-mail (`checkout.shop_details`), shield's registration number, and its terms, refund, privacy and delivery policies (`checkout.shop_policies`, versioned; plain templates in English and Bangla whose blanks the merchant fills and whose review it confirms); `site` on every link payload, the footer and a policy sheet in apps/checkout; an unchecked consent box before paying online (`accept_terms`, recorded in `checkout.consents` with the versions agreed to; the advance page through `POST …/consent`); the setup checklist on the console's `/checkout/shop`; the SSLCommerz card is offered only while the checklist is complete. Migration `0006_shop_site.sql`. After review the same day: a consent names the versions the page showed (`accepted_policies`, 409 `policies_changed`); shield's advance page hides the card and its pay refuses it until the checklist is complete, and refuses to pay without the payer's consent (`contracts.ShopSite`); a partly deleted blank is still a blank; templates are never served from a stale cache; no registration number outside Bangladesh (`country`, `identity_required`); a card order paid again (`…/pay` after a decline) opens no new SSLCommerz attempt while the checklist is incomplete (`provider_unavailable`, `TestCardRetryNeedsTheShopsSite`) Second review the same day: the privacy template says what the platform does with the shopper's details (the IP address and browser recorded; couriers' delivery-history checks, the messaging services and the software as recipients; no keeping period, the records being kept), with blanks for whom else the shop shares with and for offers; a phone may start with an area code in brackets or use dots; the console's done line names a registration number only when one is shown; shield's pay answers 409 `payment_closed` before `consent_required` and names the checkout page to agree on (`payment_url`). Tests: `TestShopSiteDetailsPoliciesAndChecklist`, `TestShopChecklistOutsideBangladesh`, shield `TestAdvanceConsentIsAskedWhereItCanBeGiven`, console `shop.test.tsx` | §3.7 |
+| 2026-12-18 | BUG-1012: pay-first is not offered for Bangladeshi goods not ready to ship: a cart with a pre-order line (`payment.online_blocked_for_pre_order`, `PublicVariant.pre_order`; submit 422 `prepayment_not_for_pre_order`, recorded; apps/checkout hides the pay-now choices and preselects cash on delivery), and any cart of a merchant who switched shield's `advance_fee_goods_ready_to_ship` off (no online choice offered; quote / submit 400 `payment_method: not_available`). Advance page (BUG-1011): a 409 `advance_amount_changed` from shield's pay goes to the replacement advance's link it names (`payment_url`, marked `?payment=changed`: the new page shows the new amount and says why), because that link superseded, so revoked, the one paid on; without a link the page can open it says the new amount and reloads shield's view. `payment_closed` reloads the view. A view or pay call answering a dead link (`link_revoked`) offers nothing more and reloads the link or status page around it | §3 pay-first |
 
 ### Review log (2026-11-21)
 
@@ -546,8 +751,3 @@ list leaves out `card` keeps its choice. Tests: `card_contingency_test.go`.
 | R19 | medium | Submit / quote budgets were per link only (security §9 says "link jti + IP"): whoever else held a forwarded link could burn its hourly budget with garbage submits and lock the customer out of their own checkout (429 on a valid submit); this document claimed "honest customers are unaffected" | budget key = tenant, link, kind and client IP | `TestReview3RateLimitIsPerLinkAndClient` |
 | R20 | low | A draft-order link offered the cod / bKash / Nagad picker although confirming a draft cannot change its payment method: the choice was silently dropped, a COD-only store refused a submit over a choice that did not apply, and the submission (dispute record) and `checkout.submission.received` recorded a method the order does not have | no `payment` block for draft links; `payment_method` ignored on quote / submit; record and events carry the order's method | `TestReview3DraftLinkPaymentIsTheDrafts` |
 | R21 | low | The sweep purged in the same run that stamped expiries without requiring the stamp: with more than one batch (500) of expiries due (worker down, bulk import), links beyond the batch were deleted without their `checkout.link.expired` (R9 had fixed only the manual purge) | purge deletes only stamped expiries; the manual purge's dry run still counts what its real run deletes | `TestReview3SweepNeverPurgesAnUnannouncedExpiry`, `TestActions` |
-| 2026-12-01 | UI review: quote contact, unknown-district totals, `advance_expired`, sandbox links, token redaction, D-064 | §12.1 |
-| 2026-12-02 | Country-locked tax: `totals.tax_label` (VAT / GST / none) from the workspace's regime; pricing follows sales' regime defaults | §11 |
-| 2026-12-02 | Advance fee on online payments: `advance.methods` = usable payments providers; the advance flow uses the payments `next_action` through shield's pay / return endpoints | §3.4, ADR-0021 step 4 |
-| 2026-12-02 | Nagad first-class (founders): BD checkout methods `cod, bkash, nagad`; pay-first offers `online:nagad` next to `online:bkash` when usable; default `payment_methods` gains `nagad`; migration 0004 backfills Bangladeshi workspaces that offer bKash | §3.5, founders 2026-12-02 |
-| 2026-12-03 | Bangladesh card contingency (dormant): gated method `card` offered through a usable `sslcommerz` provider only; `PaymentOption.note` / `note_bn` (who is paid) | §12.x, D-585 / D-586 |

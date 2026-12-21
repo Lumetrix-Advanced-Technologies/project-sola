@@ -1,10 +1,11 @@
-# connect — owletly connect, "Apps & channels" (owletly platform family)
+# connect — Owletly connect, "Apps & channels" (Owletly platform family)
 
 > Status: Living · Owner: platform team · Created 2026-12-04 · Updated 2026-12-05 (last leftovers: §4 migration 0014 `order_links.channel_remitted_tax_minor`, §5 order links, §8 demo simulator prices restored from linked products; minor fixes: §4 migration 0013, §5 Shopify shop forms, §9 connecting again cancels a pending disconnect erasure, §10 cross-origin consent binding and the WooCommerce development exception, `contracts.Connect` removed; final verification pass: console consent confirmation and channel-fulfilled actions, migration list; reliability, money and security reviews: §2, §4, §5, §8, §10, §12-§14; run 4: in-place reconnect, ops read APIs, channel locations, dismissed imports, failed runs' error text, the Meta catalog privacy review, simulator persistence; run 2: settlement, privacy, sourcing; follow-ups: landing links, coalesced resync, one Meta app, platform-wide rewrap, open-platform health, listing jobs)
-> Manifest: `services/core/internal/modules/connect/module.go` · Version: 0.5.0 · Tier: suite · Product `owletly`
+> Manifest: `services/core/internal/modules/connect/module.go` · Version: 0.6.0 · Tier: suite · Product `owletly`
+> Alpha Phase 2 (2026-12-07, founders' answers D-1068..D-1119, alpha-plan §5 P2g-P2o): §15.
 > Decision: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) (Accepted 2026-12-04), D-739..D-746.
 > Related: ADR-0012 (ports and simulators), ADR-0013 (official Meta APIs, extended to every platform by D-743),
-> ADR-0014 (control plane), ADR-0021 / D-587 (owletly never holds buyer money).
+> ADR-0014 (control plane), ADR-0021 / D-587 (Owletly never holds buyer money).
 > Integration kind: `services/core/internal/integrations/commerce` · Vault: `services/core/internal/platform/vault`
 > SDK: `packages/sdk/src/modules/connect.ts` · Runbook: [`runbooks/connect.md`](../../runbooks/connect.md) ·
 > Adapters: [`integrations/README.md`](../integrations/README.md) §1.1
@@ -13,7 +14,7 @@
 
 One cockpit over every store, marketplace and catalog a small business sells on, so one owner works as a
 "supercharged one-person army" (founders, 2026-12-04): catalog, stock, orders and money from Shopify, WooCommerce,
-Daraz, Amazon, Whop, the Meta catalog, Google Merchant Center and AliExpress sourcing land in owletly, and owletly keeps
+Daraz, Amazon, Whop, the Meta catalog, Google Merchant Center and AliExpress sourcing land in Owletly, and Owletly keeps
 every channel's stock right. Official APIs only (D-743): no scraping and no automated seller-centre sessions.
 
 Every platform runs end to end on the **commerce simulator** (default, `OWLETLY_INTEGRATIONS_MODE=simulator`); a live
@@ -24,10 +25,10 @@ cleared.
 
 | Data | Leader | Rule in code |
 |---|---|---|
-| Catalog | owletly by default; per connection `catalog_source: owletly \| channel` | owletly: `POST …/publish` pushes templates + variants (price from `Catalog.QuotePrice`), with the product's **per-channel listing data** (§5.2: category, attributes, SKU attributes) and, for platforms whose profile has `landing_link` (Meta catalog, Google), the variant's **landing link** `<callback_base_url>/public/v1/connect/l/<slug>?v=<variant>` (follow-up 2026-12-04, `landing.go`: stable and non-expiring per (connection, product); each visit issues that visitor's own checkout link through `contracts.Links.IssueOrderLink`, 48 h, one unit of the variant, and answers 303 — before, one single-use checkout link was published, so after the first buyer's order every later shopper landed on that buyer's order page, and it expired after checkout's 90-day cap; without checkout installed no link is published and the channel reports it); product edits re-publish (debounced 30 s). channel: the catalog pull links listings and, with `create_missing_products`, creates owletly products. Matching: SKU (exact) → barcode (exact) → a **proposed** title match the owner confirms. The channel's review findings (`Listing.Issues`: Google / Meta disapprovals) are stored on the links |
-| Stock | **always owletly** | `available − buffer`, capped by `max_qty`, never negative, whole units, `0` while paused, pushed to every linked listing (`pushQty`) — **except channel-held listings** (Amazon FBA, Daraz FBD: `channel_held`, never pushed; set from the catalog, from a push result, or by the owner). Debounced after `stock.reservation.*` / `stock.move.completed`, reconciled every `inventory_reconcile_minutes`. A channel order reserves stock on import (no expiry) |
+| Catalog | Owletly by default; per connection `catalog_source: owletly \| channel` | Owletly: `POST …/publish` pushes templates + variants (price from `Catalog.QuotePrice`), with the product's **per-channel listing data** (§5.2: category, attributes, SKU attributes) and, for platforms whose profile has `landing_link` (Meta catalog, Google), the variant's **landing link** `<callback_base_url>/public/v1/connect/l/<slug>?v=<variant>` (follow-up 2026-12-04, `landing.go`: stable and non-expiring per (connection, product); each visit issues that visitor's own checkout link through `contracts.Links.IssueOrderLink`, 48 h, one unit of the variant, and answers 303 — before, one single-use checkout link was published, so after the first buyer's order every later shopper landed on that buyer's order page, and it expired after checkout's 90-day cap; without checkout installed no link is published and the channel reports it); product edits re-publish (debounced 30 s). channel: the catalog pull links listings and, with `create_missing_products`, creates Owletly products. Matching: SKU (exact) → barcode (exact) → a **proposed** title match the owner confirms. The channel's review findings (`Listing.Issues`: Google / Meta disapprovals) are stored on the links |
+| Stock | **always Owletly** | `available − buffer`, capped by `max_qty`, never negative, whole units, `0` while paused, pushed to every linked listing (`pushQty`) — **except channel-held listings** (Amazon FBA, Daraz FBD: `channel_held`, never pushed; set from the catalog, from a push result, or by the owner). Debounced after `stock.reservation.*` / `stock.move.completed`, reconciled every `inventory_reconcile_minutes`. A channel order reserves stock on import (no expiry) |
 | Orders | the channel | `contracts.Orders.ImportOrder`: idempotent per (connection, external order id), channel prices **and the channel's tax** kept as charged (sales tax lines code `CHANNEL`, the order total equals the channel's; on free or fully discounted items with taxed shipping an exclusive tax sits on the first line at 0 bp and an inclusive one is taken out of the shipping price), channel `marketplace`. Channel-prepaid and channel-fulfilled orders skip COD verification and land in `ready_for_dispatch`; a **merchant-shipped COD** order (e.g. WooCommerce COD) waits in `pending_verification` for shield's COD checks (sales setting `marketplace_cod_verification`, default on). **History policy** (every platform, the simulator included): open orders placed up to 30 days before the connection are imported, orders already closed before it never are (`skip_reason history_closed` / `history_too_old`) |
-| Fulfillment | owletly | a merchant-shipped marketplace order dispatched by owletly's courier pushes carrier + tracking back. A **channel-fulfilled** order is never booked with a courier (shield refuses, 409 `channel_fulfilled`) and, since 2026-12-05, never handed to a courier by the merchant either (sales refuses `POST /v1/sales/orders/{id}/transition {to: dispatched}` with 409 `channel_fulfilled`; the channel's status sync moves it through the Orders port); the owner marks it packed (`POST /orders/{order_id}/ready-to-ship`) and connect asks the channel to pack it and set it ready to ship (Daraz: pack with TFS + RTS), storing the carrier, tracking and label (package) reference the channel allocated |
+| Fulfillment | Owletly | a merchant-shipped marketplace order dispatched by Owletly's courier pushes carrier + tracking back. A **channel-fulfilled** order is never booked with a courier (shield refuses, 409 `channel_fulfilled`) and, since 2026-12-05, never handed to a courier by the merchant either (sales refuses `POST /v1/sales/orders/{id}/transition {to: dispatched}` with 409 `channel_fulfilled`; the channel's status sync moves it through the Orders port); the owner marks it packed (`POST /orders/{order_id}/ready-to-ship`) and connect asks the channel to pack it and set it ready to ship (Daraz: pack with TFS + RTS), storing the carrier, tracking and label (package) reference the channel allocated |
 | Money | the channel | channel-collected money (`platform_collected`) is recorded, never held. **Daraz COD** (run 4, 2026-12-05): Daraz collects the cash on delivery, so the order is `platform_collected` with `source.marketplace.payment_method = cod`; sales shows nothing due from the buyer to the merchant (`due_minor` 0, never courier COD) and the total owed by Daraz (`channel_due_minor`), paid out through the clearing account — before, the order showed "prepaid" and "to collect" at once (BUG-0704). The money is recorded: sales `RecordPayment` + books `RecordPayment` (method `platform`, Dr the connection's clearing account `1158.<id>` / Cr customer advances → AR). **Channel fees** kept at payment (`ExternalOrder.ChannelFee`: Whop) are booked per order: Dr fees `6330` / Cr clearing. **Payouts** are upserted by external id and booked only when **final (paid)**: Dr bank (net), Dr fees `6330` (minus order fees already booked), Dr shipping `6110`, ± adjustments, Cr clearing (gross minus refunds minus order fees already booked — the refunds were booked per order against the clearing account, never against `2320`); a posted payout that changes is reversed and posted again (`posting_version`), one that fails is reversed; sale lines settle their orders. **Order of arrival does not matter:** a payout that posts before one of its orders imported (a failed import fixed later, or an order first pulled after it) has booked that order's fee line and paid it out, so the late import settles the order from the posted payout and does not book the fee again; order-fee bookings and payout postings serialise on a per-connection lock (`connect:fees:<id>`) and post to books inside that transaction The **clearing view** (§5.3) shows what each channel or gateway still owes, aged; settlements outside a payout are booked by hand (`…/clearing/settle`). **A channel that pays the buyer back before its payout** (an order cancelled / refunded on the channel with `payment_status refunded`): the recorded channel payment is refunded out of the clearing account (books `contracts.PaymentRefunds`: Dr customer advances / Cr clearing, reference `<platform>:<order>:refund`, idempotent) and the order link is settled `refunded` — the clearing account no longer claims it and sales shows nothing paid and nothing to refund (E2E finding, 2026-12-04). Money already paid out comes back as a refund line of a later payout. **A channel that lowers an order after import** (2026-12-05 review, `reductions.go`): items it cancelled while the rest still ships (Daraz) and **partial refunds** (`ExternalOrder.Refunded`: Shopify `totalRefundedSet`, WooCommerce `refunds`, Whop `refunded_amount`) are applied per order — the recorded payment is refunded by the amount (Dr customer advances or the receivable / Cr clearing; what is left re-settles the invoice), and the order is lowered before dispatch (`contracts.MarketplaceOrderReducer`: cancelled lines leave with their stock, the rest becomes discount) or its invoice credited after (`contracts.OrderCredits`); `order_links.reduced_minor` keeps the cumulative amount (§5.3). **Marketplace-facilitator tax** (Amazon US / UK / EU deemed supplier, `ExternalOrder.TaxRemittedByChannel`): imported net of the tax and untaxed (lines `CHANNEL_REMITTED`, `source.marketplace.channel_remitted_tax_minor`), and the payout nets the withheld tax out of the sale |
 | Customers | the channel | through sales → crm (`UpsertByPhone`, source channel `marketplace`) only when the channel shares a phone; masked buyers keep a name only. connect itself stores no buyer contact details. Disconnect and the platforms' privacy requests erase the buyers that came only from the channel (§9) |
 
@@ -41,7 +42,7 @@ listing (`PATCH /links/{id} {"paused": false}`, which also clears its failure co
 
 ## 3. Domain model
 
-- **Connection** — tenant ↔ platform account (`platform`, `external_account_id`, unique across owletly while not
+- **Connection** — tenant ↔ platform account (`platform`, `external_account_id`, unique across Owletly while not
   disconnected), `mode`, `status` active | paused | error | disconnected, `capabilities`, `settings` (§3.1),
   `credential_kind` oauth | api_key, the clearing account code, health counters, poll times, webhook registration
   state (`webhooks_url`, `webhooks_at`, `webhooks_error`). `ops_killed` is the per-connection kill switch.
@@ -49,7 +50,7 @@ listing (`PATCH /links/{id} {"paused": false}`, which also clears its failure co
   bound to the tenant), token hint, key id, scopes, expiry. Deleted on disconnect or `app.uninstalled`.
 - **OAuth state** — SHA-256 of the state, sealed PKCE verifier, redirect URI, return URL, initial settings; single use,
   15 minutes.
-- **Listing link** — channel listing / variant ↔ owletly product (a variant or standalone product; never a template)
+- **Listing link** — channel listing / variant ↔ Owletly product (a variant or standalone product; never a template)
   with `buffer_qty`, `max_qty`, `paused`, dirty flag, last push, failures, `channel_held`, `issues`.
 - **Channel listing data** — per (connection, product template): channel `category`, `attributes`, per-variant SKU
   `variant_attributes`.
@@ -65,7 +66,7 @@ listing (`PATCH /links/{id} {"paused": false}`, which also clears its failure co
   `meta_user_hash`, closer's HMAC of that user; never the id).
 - **Alert** (oversell / push failure), **payout** + **payout lines** (with its books posting versions).
 - **Privacy request** — customer redact | shop redact | customer data request | disconnect erasure; ids only.
-- **Sourcing order** — one supplier (dropship) order per offer of an owletly order; draft → confirmed → placed →
+- **Sourcing order** — one supplier (dropship) order per offer of an Owletly order; draft → confirmed → placed →
   shipped / delivered (cancelled, failed).
 
 ### 3.1 Connection settings (`PATCH /v1/connect/connections/{id}`)
@@ -90,7 +91,7 @@ They may also be passed at `POST /connections` (`settings.platform`) and reach t
 Migrations `0001_init.sql`, `0002_open_platform.sql` (the open platform, [open-platform.md](../open-platform.md) §8), `0004_settlement_privacy_sourcing.sql` (run 2), `0005_channel_refunds.sql` (2026-12-04: `order_links.settlement` may be `refunded`), the follow-ups of 2026-12-04: `0006_mcp_usage.sql` (open platform, [open-platform.md](../open-platform.md) §7), `0007_landing_links.sql`, `0008_listing_jobs.sql`, and run 4's `0009_reconnect_review_dismiss.sql` (2026-12-05: reconnect state, the Meta catalog privacy review, dismissed imports, app secrets' source variables; no new table). Tenant tables, all with **forced RLS**
 (`TestConnectRLSIsolation`, `TestConnectRun2RLSIsolation`; follow-ups: `TestCatalogLandingLinks`, `TestOpenPlatformHealthAndMCPLimiter`, `TestListingDraftJobs`): `connections`, `credentials`, `oauth_states`,
 `listing_links`, `sync_cursors`, `order_links`, `webhook_inbox`, `sync_runs`, `oversell_alerts`, `payouts`,
-`payout_lines`, `channel_listings`, `privacy_requests`, `sourcing_orders`, `landing_links` (slug, published listing, visits), `mcp_usage`, `listing_jobs`. Global: `app_credentials` (owletly's app per
+`payout_lines`, `channel_listings`, `privacy_requests`, `sourcing_orders`, `landing_links` (slug, published listing, visits), `mcp_usage`, `listing_jobs`. Global: `app_credentials` (Owletly's app per
 platform; secrets and secret extras sealed). Table by table: [data-model.md §4.17](../data-model.md).
 
 SECURITY DEFINER functions (ids and counters only): `route_account`, `route_state`, `due_connections`, `health_rows`, `route_landing` (slug → tenant, connection, product), `landing_due` (published listings without an accepted landing link), and (run 4) `flag_meta_user` (flags the live meta_catalog connections of a Facebook user's hash) and `review_rows` (flagged connections for ops).
@@ -152,8 +153,8 @@ failed import; 0 for every other order and for links imported before the migrati
 | `GET /clearing[?connection_id=]` | read | **run 2**: per connection: ledger balance of the clearing account, outstanding (channels whose payouts list their orders (`per_order`): every unsettled collected order, whatever the balance — a negative balance shows as `unexplained_minor`; otherwise FIFO over the unsettled collected orders; each order counts `total − fee − reduced`), buckets 0_7 / 8_14 / 15_30 / 31_60 / 61_plus days, by payment method, oldest days, the outstanding orders |
 | `GET /alerts?status=` · `POST /alerts/{id}/resolve` | read / manage | |
 | `GET /privacy?connection_id=&status=` · `GET /privacy/{id}/export` | manage | **run 2**: privacy requests; the export package of a customer data request (contains the customer's data: managers only, `Cache-Control: no-store`; downloading completes it) |
-| `GET /sourcing/offers?connection_id=&q=` · `POST /sourcing/import?connection_id=` | manage | AliExpress-style sourcing → an owletly product (attributes `supplier_offer`, `source`) |
-| `POST /sourcing/orders` `{connection_id, order_id, lines?}` · `GET /sourcing/orders?order_id=&connection_id=` · `POST /sourcing/orders/{id}/confirm` · `/cancel` | manage / read / manage | **run 2**: drafts per offer (409-free: one active per offer), confirm → placed by a job (owletly never pays the supplier, D-587), tracking imported onto the owletly order; cancel only before placing (409 `sourcing_order_placed`) |
+| `GET /sourcing/offers?connection_id=&q=` · `POST /sourcing/import?connection_id=` `{offer_id, sku, price_minor, currency?}` | manage | AliExpress-style sourcing → an Owletly product (attributes `supplier_offer`, `source`). The selling price is in the `currency` the owner names, else the **workspace's** (stock's default) — never the connection's currency, which is the one the supplier quotes offers in (AliExpress `currency` setting, USD by default), nor an assumed BDT (BUG-0490, 2026-12-12). A product created from a channel listing (`create_missing_products`) takes the listing's currency, else the connection's, else the workspace's |
+| `POST /sourcing/orders` `{connection_id, order_id, lines?}` · `GET /sourcing/orders?order_id=&connection_id=` · `POST /sourcing/orders/{id}/confirm` · `/cancel` | manage / read / manage | **run 2**: drafts per offer (409-free: one active per offer), confirm → placed by a job (Owletly never pays the supplier, D-587), tracking imported onto the Owletly order; cancel only before placing (409 `sourcing_order_placed`) |
 
 **Console (apps/console, D-847, D-880):** `/apps` (Apps & channels home: platforms, connections, the consent return
 `?connect=connected|reconnected|error`, and `?connect=confirm&confirm=<token>` — the **ConsentConfirmDialog** shows the
@@ -168,9 +169,9 @@ starting browser's binding cookie, otherwise parks the grant and asks the starte
 POST: WooCommerce's server-to-server key delivery, always parked until the browser's return or the confirmation, a
 failure answers 422 with the code so WooCommerce shows it), `GET|POST /simulator/consent` (simulator only), **`GET /l/{slug}?v=<variant id>`** (catalog landing links, 2026-12-04: 303 to a fresh checkout link for one unit of the variant — an unknown or foreign variant gets the product's first; 404 unknown slug, 410 disconnected connection or product gone, 503 checkout unavailable, 429 above 60 requests a minute per address; the pages present the shop by name, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`).
 Hooks: `POST /hooks/connect/{platform}` (live) and `POST /hooks/connect/simulator` (simulator mode). The verifier gets
-owletly's app secrets **and the app client id** (`WebhookRequest.ClientID`; Daraz signs app_key + body).
+Owletly's app secrets **and the app client id** (`WebhookRequest.ClientID`; Daraz signs app_key + body).
 
-Ports: `contracts.Connect` (`ListConnections`, `ListingsForProduct`) was **removed** on 2026-12-05 (minor fixes): no other module called it. owlKEEPER's agent quotes owletly's own stock and price whatever channel the buyer writes on (one stock pool) and sends buyers to owletly's checkout, so "where else is this listed" is not a fact its facts-only guardrail should offer (it would send a chat buyer to a marketplace that charges the shop a commission, and connect keeps the channels' listing ids, not buyer-facing URLs); where a product is listed stays with the owner (Apps & channels, the product editor's Channels tab) and the owner's own assistant (MCP tool `list_product_listings`), both inside connect. A future caller asks for a port shaped to its need. connect provides, since 2026-12-04, **`contracts.MetaApp`** (owletly's one Meta app from the `meta_catalog` app credentials — app id, secret, `config_id`, `whatsapp_config_id`, `verify_token` extras — and the public origin; cached 30 s, dropped on `connect.set_app_credentials`; closer reads it, [meta.md](../integrations/meta.md) §10);
+Ports: `contracts.Connect` (`ListConnections`, `ListingsForProduct`) was **removed** on 2026-12-05 (minor fixes): no other module called it. owlKEEPER's agent quotes Owletly's own stock and price whatever channel the buyer writes on (one stock pool) and sends buyers to Owletly's checkout, so "where else is this listed" is not a fact its facts-only guardrail should offer (it would send a chat buyer to a marketplace that charges the shop a commission, and connect keeps the channels' listing ids, not buyer-facing URLs); where a product is listed stays with the owner (Apps & channels, the product editor's Channels tab) and the owner's own assistant (MCP tool `list_product_listings`), both inside connect. A future caller asks for a port shaped to its need. connect provides, since 2026-12-04, **`contracts.MetaApp`** (Owletly's one Meta app from the `meta_catalog` app credentials — app id, secret, `config_id`, `whatsapp_config_id`, `verify_token` extras — and the public origin; cached 30 s, dropped on `connect.set_app_credentials`; closer reads it, [meta.md](../integrations/meta.md) §10);
 uses `Orders.ImportOrder / RecordPayment / Transition / AttachTracking / GetOrder`, `OrderRedaction.RedactOrders`,
 `ChannelContactErasure.EraseChannelContacts`, `Inventory.AvailableMany / GetReservation`, `Catalog.*`,
 `Links.IssueOrderLink`, `Ledger.EnsureAccount / Post / ReverseEntry / BalanceOf`, `Invoicing.RecordPayment`, `PaymentRefunds.RefundRecordedPayment`,
@@ -231,7 +232,7 @@ connections (BUG-0701).
 | Route | Permission | Answer |
 |---|---|---|
 | `GET /connect/platforms` | `ops.integration.read` | every profile (pinned `api_version`, `live_gate`, `docs`, capabilities, `rate_limit` notes, scopes, settings specs), `live_adapter` (a live adapter is registered), `app_configured`, `api_version_override`, the platform flag (`key`, `default`, `global`, `effective`), live `connections` and `errors` across workspaces |
-| `GET /connect/app-credentials` | `ops.integration.read` | per platform: `configured`, `client_id`, `api_version`, `client_secret` / `webhook_secret` `{set, hint ••••last4, key_id, source env \| db, env, env_present, env_matches}` (env_matches false = the variable changed since; run `connect.set_app_credentials` again), `extras` (public and secret, all masked), `source` db \| none, `updated_at` / `updated_by`, `meta_app` for owletly's one Meta app |
+| `GET /connect/app-credentials` | `ops.integration.read` | per platform: `configured`, `client_id`, `api_version`, `client_secret` / `webhook_secret` `{set, hint ••••last4, key_id, source env \| db, env, env_present, env_matches}` (env_matches false = the variable changed since; run `connect.set_app_credentials` again), `extras` (public and secret, all masked), `source` db \| none, `updated_at` / `updated_by`, `meta_app` for Owletly's one Meta app |
 | `GET /connect/meta/data-deletions?status=&code=&before=&limit=` | `ops.integration.read` | Meta data deletion requests (closer, `contracts.MetaPrivacy`): code, kind, status, workspace ids, counters, `catalog_flagged`, attempts, last error, and the `catalog_reviews` (connections flagged for that code); `next_before` pages |
 | `GET /connect/privacy-reviews?ref=` | `ops.integration.read` | connections waiting for a privacy review across workspaces (ids, platform, status, reason, reference) |
 | `GET /tenants/{tid}/connect/connections[?include_disconnected=false]` | `ops.tenant.read` (audited) | the workspace's connections with health — **disconnected ones included by default** |
@@ -260,7 +261,7 @@ connection: buyer data past its platform's retention, queued by the tick at most
 
 **Landing links are swept** (`connect.landing_sweep`, every 15 minutes): listings on landing-link platforms whose landing link the channel has not accepted yet — those published with the old single-use checkout link — are re-published (≤ 50 products per connection per sweep).
 
-**Pushes never lose a change.** A push records what it sent only for links that did not change while it ran (`linkPushed` compares the link's `updated_at` with the one it read): a reservation, release or oversell pause that lands mid-push keeps the link dirty and another push is queued (`pushAgainIfDirty`). Before 2026-12-04 the push cleared the dirty flag with a stale quantity and the channel showed more stock than owletly had until the reconcile (E2E finding).
+**Pushes never lose a change.** A push records what it sent only for links that did not change while it ran (`linkPushed` compares the link's `updated_at` with the one it read): a reservation, release or oversell pause that lands mid-push keeps the link dirty and another push is queued (`pushAgainIfDirty`). Before 2026-12-04 the push cleared the dirty flag with a stale quantity and the channel showed more stock than Owletly had until the reconcile (E2E finding).
 
 Every run passes the gate (active, not killed, capability declared, stream on, not rate limited), records a
 `sync_runs` row and the connection's outcome; throttling defers the job without counting a failure;
@@ -308,17 +309,21 @@ connect always passes the profile's value, so the role is never used without the
 
 **Compliance webhooks reach disconnected connections** (2026-12-05 reliability review). `customers/data_request`,
 `customers/redact` and `shop/redact` route through `route_account_all` to **every** connection of the account in every
-workspace, disconnected ones included (owletly's own disconnect uninstalls the Shopify app, and Shopify sends
+workspace, disconnected ones included (Owletly's own disconnect uninstalls the Shopify app, and Shopify sends
 shop/redact 48 hours later and customers/redact up to months later), and are recorded and acted on as privacy requests
 (a shop/redact redacts every order of the shop, including those the disconnect erasure kept because the buyer is also
 the merchant's own contact). `app/uninstalled` routes to the account's most recent connection (`route_account_any`), so
-it is recorded too. A compliance topic for an account owletly never connected is still acknowledged 200 and logged
+it is recorded too. A compliance topic for an account Owletly never connected is still acknowledged 200 and logged
 (`TestComplianceWebhooksReachDisconnectedConnections`).
 
 **Simulator state shared by processes** (2026-12-05 reliability review). The CLI (`owletly seed`) and the running
 server use one `OWLETLY_SIM_STATE_DIR`. Every simulator operation that touches an account holds the directory's
 cross-process lock (`<dir>/.lock`, flock), reads the account again when another process changed its file, and writes
 it before releasing the lock; owletly-core and the CLI close the integrations hub on exit, which flushes the rest.
+The directory emptied under a running process (alpha graduation, a reset) is a purge (BUG-0997, 2026-12-18): each
+operation checks that its lock is still the file at `<dir>/.lock` and locks the new one when it is not, follows (or
+starts) the epoch in the directory, and an account whose file is gone starts again from its seeded catalog, its order
+and payout counters continuing, instead of the old copy being written back (`TestSimulatorProcessesAfterAPurge`).
 Variants published before the accounts were kept on disk (or after the directory was wiped) are restored from
 connect's links (listing, title, SKU, price, last pushed quantity) the first time a process builds the connection's
 provider (`SimControl.RestoreListings`), instead of coming back as price-0 stubs (commerce
@@ -326,7 +331,7 @@ provider (`SimControl.RestoreListings`), instead of coming back as price-0 stubs
 workspace's simulated Shopify and Daraz orders came in at ৳0 per line): a price-0 variant on a stub listing
 (`<account>-L-r…`, title `commerce.SimStubTitle` "Rehydrated listing") counts as a stub when a state file is read even
 without the `rehydrated` flag (files written before the flag existed), so it is restored; a restored listing is named
-after its **linked owletly product's** template and each variant gets its label, as Publish does (a listing of several
+after its **linked Owletly product's** template and each variant gets its label, as Publish does (a listing of several
 variants came back named after its first link, "… (L)" on an XL order); a link that a catalog pull re-read from a stub
 (price 0 or the stub title) also takes the product's price (`QuotePrice` now, else the base price — what Publish sends)
 and the link is repaired with it; restoring into the stub's own listing gives that listing the published title (commerce
@@ -357,12 +362,12 @@ Operator runbook: [`runbooks/connect.md`](../../runbooks/connect.md). Highlights
   Orders, payouts, books entries and order links stay. **Connecting the same account again** revives this connection
   (§5, `revive.go`): its open orders are recognised, never imported a second time.
 - **Connected again within seconds of a disconnect** (2026-12-05 minor fixes). What the owner is promised on
-  disconnect: "owletly erases the buyers who came only from it and records that here" — a promise about a channel the
+  disconnect: "Owletly erases the buyers who came only from it and records that here" — a promise about a channel the
   owner has *left*. When the owner connects the **same account** again before the erasure job ran, the revive cancels
   the pending disconnect erasure in the same transaction (`cancelDisconnectErasure`: status `cancelled`,
   `cancelled_at`, error "cancelled: the account was connected again before the erasure ran", audit
   `connect.privacy.cancelled`, ids only): the channel shares those buyers again, and erasing them seconds later would
-  delete contacts (and their owletly history) the next pull brings back bare. A job already picked up re-checks the
+  delete contacts (and their Owletly history) the next pull brings back bare. A job already picked up re-checks the
   connection inside its transaction and cancels instead of erasing. The erasure job runs in **one transaction** that
   locks the connection (`FOR SHARE`) and then the request (`FOR UPDATE`), in the revive's lock order, with the crm and
   sales erasure calls joined to it (2026-12-05 review): a revive that commits while an erasure runs waits for it (the
@@ -491,10 +496,11 @@ Last leftovers (2026-12-05, `leftovers_integration_test.go`): `TestSimulatedOrde
 - No live adapter is exercised against a real platform (no credentials; gates F-1..F-6). Shopify installs started
   from the App Store / admin and embedded token exchange are not supported (needed before an App Store listing, F-1).
 - Amazon SQS / EventBridge notifications are not built (polling only, D-764).
-- FBA orders reserve owletly stock on import although Amazon holds that stock (FBA as a channel warehouse is open).
+- ~~FBA orders reserve Owletly stock on import although Amazon holds that stock~~ — since 2026-12-07 (P2l, §15.6)
+  channel-held lines never reserve the merchant's stock; the channel's own count is kept per listing.
 - ~~Catalog landing links expire after 90 days~~ — resolved 2026-12-04 (stable landing links, §2). Each landing visit
   creates a checkout link row (48 h); crawlers (Googlebot, Meta's) count as visits, bounded by the per-address limit.
-  Google requires the landing page on the merchant's verified domain: `callback_base_url` (owletly's API origin) is
+  Google requires the landing page on the merchant's verified domain: `callback_base_url` (Owletly's API origin) is
   not the merchant's site — part of gate F-5 (founders' question).
 - The Daraz product-create payload follows the Lazada-family CreateProduct XML; confirm it in the Daraz console during
   the F-4 gate.
@@ -518,15 +524,49 @@ Last leftovers (2026-12-05, `leftovers_integration_test.go`): `TestSimulatedOrde
 - ~~Channel refunds: only a full refund before the payout is booked~~ — since the 2026-12-05 money review partial
   refunds and channel-cancelled items are booked per order (§2 Money, `reductions.go`). A fee the channel kept at
   payment (Whop) on a refunded order is still left to the next payout's lines or to the owner (the clearing view shows
-  the difference as unexplained). A channel that **raises** an order after import (an item added by an order edit) is
+  the difference as unexplained). Gateway fees kept on refunds are booked from settlement reports since 2026-12-07
+  (§15.2). A channel that **raises** an order after import (an item added by an order edit) is
   not followed.
 - Marketplace-facilitator tax is recognised from Amazon's TAX dataset (`taxCollections.model MARKETPLACE_FACILITATOR`,
   order or item) and, without that dataset, for Amazon.com only; other channels' tax stays the merchant's.
 
 ## 14. Change history
 
+- 2026-12-18 — BUG-0490 (international checkout, founders' default under D-1097): a channel order shipped outside
+  Bangladesh is imported with its international address (`line2`, `city`, `region`, the channel's country) instead of
+  a district and division made from its city and state (`toAddress`), and a dropshipped order of a workspace outside
+  Bangladesh reaches the supplier with its own second line, city and region (`toCommerceAddress`). Bangladeshi
+  addresses (or ones without a country) map as before. Tests `TestImportedAddressOfInternationalOrders`,
+  `TestCommerceAddressOfInternationalOrders`.
+- 2026-12-12 — BUG-0490: products created from a supplier offer without a currency are priced in the workspace's
+  currency (they were in the connection's offer currency, USD on a live AliExpress connection, else BDT); products
+  created from a channel listing with no currency on a connection with none (Meta catalog, Google) leave the currency
+  to stock instead of BDT (`priceIn`). The console's "Add to my products" sends no currency and labels the price in the
+  workspace's currency. Tests `TestSourcedProductsTakeTheWorkspaceCurrency`, `TestPriceInLeavesAnUnknownCurrencyToTheCatalog`.
+- 2026-12-08 — money review of the alpha's phases 1-2 (§15): a losing last-unit order is never cancelled only in
+  Owletly (Whop off the default auto-cancel list; a channel that cannot cancel and refund hands the decision back to
+  the owner as `failed`); WooCommerce's cancellation refunds a paid order through its gateway first; a last-unit
+  contest needs another connection's order holding the shortfall; accepting a settlement line no longer expenses the
+  payment-time fee twice; decisions carry both orders' channel numbers; reconciliation details in major units; the
+  privacy review's `overdue` on the owner's connection; ops lists open reconciliation items and dismissal requests
+  across workspaces (`connect.list_reconciliation_items`, `connect.list_dismiss_requests`, migration
+  `0052_ops_money_queues.sql`); a guard test lists the MCP write tools reviewed for the money confirmation (NEW-18).
+- 2026-12-07 — 0.6.0, alpha Phase 2 (§15): the last unit (P2g), gateways' settlement reports and the reconciliation
+  queue (P2h), automatic disconnect on a Meta data deletion request (P2i), the per-connection courier-booking switch
+  (P2j), the WooCommerce shop code and "assist me" (P2k), channel-held stock (P2l), automatic supplier orders for
+  trusted suppliers (P2m), ops decisions on paid-out dismissals and account moves, and the explicit default location
+  (P2n). Migration `0016_alpha_phase2.sql`; sales `ImportLine.ChannelHeld` and `contracts.MarketplaceReservations`;
+  `contracts.ConnectPolicies`; shield honours the courier switch.
+
+- 2026-12-07 — D-851 adapted to the alpha on the production system (A-01 option 2, NEW-21): the TEST tools (TEST orders
+  and payouts through `simulate`, the TEST seller centre, the payment simulator's TEST page) follow the integrations
+  mode, not `OWLETLY_ENV`: they work on `OWLETLY_ENV=prod` with the simulators and answer 404 in live mode
+  (`TestTestToolsFollowTheIntegrationsMode`). `connect.rewrap_secrets` also re-seals identity's two-step login secrets
+  (`contracts.IdentitySealedSecrets`). Running-text strings say "Owletly" (B-01); identifiers, stored values, hash domains
+  and the names other platforms match on (WooCommerce webhook names, the Shopify metafield namespace, the Google data
+  source, the Meta catalog, the MCP server name) stay lower-case.
 - 2026-12-05 — last leftovers: demo simulator orders carry real prices again (BUG-0802; §8: flagless stubs in older
-  state files are restored, restored listings are named after their linked owletly products, links re-read from stubs
+  state files are restored, restored listings are named after their linked Owletly products, links re-read from stubs
   are restored and repaired with the product's price);
   `order_links.channel_remitted_tax_minor` (migration `0014_order_link_remitted_tax.sql`, API `GET /orders`, SDK
   `OrderLink.channel_remitted_tax_minor` + `channelRemittedTax`) records the marketplace-facilitator tax per order
@@ -594,11 +634,176 @@ Last leftovers (2026-12-05, `leftovers_integration_test.go`): `TestSimulatedOrde
   Region); shop ids keep their case; Whop API key paste and business-scoped tokens; app-credential extras;
   `WebhookRequest.ClientID` (Daraz registry removed); `EnsureWebhooks` (WooCommerce, Shopify) on connect and on origin
   change; listing category / attributes / issues and landing links; Daraz product create and ready-to-ship from
-  owletly; AliExpress sourcing orders; privacy requests (Shopify compliance webhooks, disconnect erasure) with the crm
+  Owletly; AliExpress sourcing orders; privacy requests (Shopify compliance webhooks, disconnect erasure) with the crm
   and sales erasure ports; shield never books couriers for channel-fulfilled orders; payments credentials sealed.
   Run 2 follow-up: an order imported after the payout that paid it out is settled by that payout and its fee is not
   booked twice (fee lock); channel tax on free / fully discounted items (taxed shipping) no longer fails the import.
 - 2026-12-04 — E2E `TestConnect` (black-box, running stack): simulator levers `payout` status / `payout_status` /
   `inventory`; channel refunds before a payout leave the clearing account (migration 0005, books `PaymentRefunds`);
   a push never clears a change that landed while it ran; `/webhooks` of an unknown connection is 404; the module
-  wears the owletly product colour (`#0E2E32`); crm's concurrent upsert of a new phone no longer loses the contact.
+  wears the Owletly product colour (`#0E2E32`); crm's concurrent upsert of a new phone no longer loses the contact.
+
+## 15. Alpha Phase 2 (2026-12-07)
+
+Founders' answers of 2026-12-07 (decision log D-1068..D-1119; [alpha-plan](../../product/alpha-plan.md) §5 P2g-P2o,
+§11 CF-14, CF-17, CF-18, CF-19, CF-29). Migration **`0016_alpha_phase2.sql`** adds the tenant tables
+`last_unit_decisions`, `product_safety_buffers`, `settlement_imports`, `reconciliation_items`, `assist_requests`,
+`channel_stock_corrections` (all FORCED RLS, `TestPhase2TablesAreIsolated`), columns on `connections`
+(`review_due_at`, `review_disconnected_at`, `account_move_until` / `_by` / `_reason`, `moved_from_account`),
+`oauth_states` (`verify_hash`, `verify_attempts`, `verify_where`, `verify_ref`, `verify_error`), `listing_links`
+(`channel_qty`, `channel_qty_at`, `channel_qty_source`), `sourcing_orders` (`supplier`, `auto`) and `order_links`
+(`dismiss_requested_at` / `_by` / `dismiss_request_reason`; settlement may be `gateway`), and the SECURITY DEFINER
+functions `review_rows` (now with the deadline) and `assist_rows`. Routes: `TestPhase2Authz` (every role reads, owner
+and admin act). Wiring: `phase2.go`.
+
+### 15.1 The last unit (P2g, NEW-10, D-1074, CF-18) — `lastunit.go`
+
+| Step | Rule |
+|---|---|
+| Arrival | Importing an order reserves its stock atomically and conditionally (stock `Reserve`: quants locked `FOR UPDATE`, all or nothing), so the import that commits first keeps the unit; the next is recorded without stock (Oversold) and the oversell guard pauses the product on every channel (push 0) in the same transaction as its alert |
+| Contest | Opened only when another **channel's** order (another connection) imported within `last_unit_lookback_hours` (24) holds enough of the product that the shortfall is its reservation (this order's quantity ≤ available + what that order holds) — two channels sold the last unit. An order that finds no stock for another reason (an Owletly order or an earlier order of the **same** channel holds it, Owletly's count was lowered by hand, a larger order) is never cancelled: pause + alert, the owner decides (as before; money review 2026-12-08) |
+| Tie-break | Imports within `last_unit_tie_window_seconds` (120) of each other are simultaneous: the earlier order time **on its own channel** wins; equal → `last_unit_channel_order` (default amazon, daraz, shopify, woocommerce, whop: a marketplace wins a perfect tie because cancelling there hurts the seller rating); then the external id. When the order holding the unit loses, the winner gets the freed stock once the loser is cancelled (sales `contracts.MarketplaceReservations.ReserveImportedOrder`) |
+| Losing order | Channels in `last_unit_auto_cancel` (default **shopify, woocommerce** — the adapters that cancel AND refund; flag `connect.last_unit_auto_cancel`): cancelled automatically on the channel (`commerce.OrderCanceller`: Shopify `orderCancel` with refund and restock; WooCommerce refunds a paid order through its gateway first — `POST /orders/{id}/refunds` with `api_refund` for what is not refunded yet — then sets cancelled; the simulator plays both and Daraz) and in Owletly (job `connect.cancel_losing_order`). The channel restocks the cancelled order's units, so after a cancellation on the channel the product's listing there forgets the quantity last pushed and is pushed again at once (no debounce): Owletly's 0 replaces the restored unit instead of waiting up to `inventory_reconcile_minutes` (2026-12-11, found by E2E TestConnect; test TestLastUnitDecisions). **Owletly never cancels a paid channel order only on its own side**: when the channel cannot be cancelled that way (no `OrderCanceller` — Whop —, `ErrUnsupported` — a WooCommerce gateway without API refunds —, the connection gone, a refusal) the decision becomes `failed` (`cancel_on_channel: failed`, `error` says why), nothing is cancelled, and the owner is told to cancel and refund it on the channel ("Cancel an order on … yourself"); they may then approve it in the queue (recorded `by_hand`). Daraz, Amazon and Whop (**CF-18 interim**, the founders decide whether to accept the rating risk): the owner's approval queue — `GET /last-unit?status=pending_approval`, `POST /last-unit/{id}/approve` (cancel; where the channel has no cancel API — Amazon, Whop — `cancel_on_channel: by_hand`: the owner cancels there) or `POST /last-unit/{id}/keep {note}` (both orders stay; Owletly tries to hold stock for the second). A decision names both orders as their channels number them (`loser_order_number`, `winner_platform`, `winner_external_order_id`, `winner_order_number`). The owner is told (`contracts.Notifier`, generic_alert) |
+| Safety buffer | `GET · PUT /products/{product_id}/safety-buffer {safety_qty}` (0 removes it; audited): withheld from slower channels — connection setting `withhold_safety_buffer` (absent = marketplaces) — so the last units sell where Owletly hears of orders first |
+| Instant zero | A stock change that brings a product to its safety buffer or 0 is pushed to every channel at once, without the debounce, in one transaction (`ProductsChanged` → `schedulePush(…, 0)`) |
+
+Tests: `TestLastUnitDecisions` (arrival, channel time with the stock moving to the winner, owner approval on Daraz,
+flag off → keep, no competitor → no decision), `TestSafetyBufferAndInstantZero`; money review 2026-12-08:
+`TestLastUnitAutoCancelNeverCancelsOnlyInOwletly` (Whop waits for the owner; a listed channel without a canceller is
+handed back, then approved by hand), `TestLastUnitContestNeedsAnotherChannelsHolder` (same channel; a shortfall the
+holder does not explain), commerce `TestWooCancelRefundsAPaidOrder`.
+
+### 15.2 Gateways' settlement reports and reconciliation (P2h, NEW-12, D-1075) — `settlement_reports.go`
+
+Orders a payment gateway collects on a channel stay in the clearing account until the gateway settles them. A
+**settlement report** (one gateway settlement; lines sale / refund / fee / adjustment per order) arrives from the
+adapter where the gateway has an API (`commerce.SettlementReporter`, pulled after an orders poll at most every
+`payouts_poll_interval_minutes`; the simulator plays it, lever `simulate {action: settlement}`) or as a CSV
+(`POST /connections/{id}/settlements/import {csv}`; header `settlement_id, external_order_id, type, amount, currency,
+settled_at, description`; amounts in major units; refunds and fees count as money out whatever their sign).
+Idempotent per (connection, settlement id). Matching under the connection's fee lock: the report's sale less refunds
+must equal what the channel collected (total − reduced), the order collected, recorded and unsettled. Matched orders
+post one entry — Cr clearing (less fees booked at payment), Dr fees, Dr / Cr bank (the net), adjustments to other
+income / misc expense — and settle (`settlement: gateway`). **Fees kept on refunds**: an order refunded before
+(settlement `refunded`) whose report keeps the gateway's fee books that fee as an expense automatically, in the same
+entry. Everything else is a **reconciliation item** (`no_order`, `amount_mismatch`, `refund_unrecorded`,
+`already_settled`, `not_collected`, `currency_mismatch`, `unknown_line`; the item's `detail` states money in major
+units, "the report settles ৳1,234.00, Owletly expected ৳1,244.00", the amounts themselves are the item's `*_minor`
+fields); the owner is told. Human in the loop:
+`GET /reconciliation?status=&connection_id=`, `POST /reconciliation/{id}/accept {note}` (booked as reported, the
+difference to other income / misc expense; for an order whose fee was booked at payment only the report's fee beyond
+it is expensed — as matching does — never the whole fee again; refused for `already_settled` / `currency_mismatch`), `…/ignore {note}`,
+`…/retry`; recovery: `POST /settlements/{id}/rerun` and every API pull retry the open items (a failed import fixed, a
+refund recorded). `GET /connections/{id}/settlements`. Flag `connect.settlement_reports` (default on) switches the
+adapters' pull off (CSV imports still work). Live gateways' report APIs are not adapted yet (CSV meanwhile).
+Ops sees the open items of every workspace with action `connect.list_reconciliation_items {status?}` (global; open by
+default; ids, platform, reason, amounts, times — never the report's text; SECURITY DEFINER `connect.recon_rows`,
+migration `0052_ops_money_queues.sql`).
+Tests: `TestGatewaySettlementsAndReconciliation`, `TestAcceptedSettlementDoesNotBookTheFeeTwice`,
+`TestOpsListsMoneyQueuesAcrossWorkspaces`.
+
+### 15.3 Meta data deletion disconnects the catalog (P2i, NEW-16, D-1068, CF-29) — `privacy_review.go`
+
+closer erases the requester's own data at once (as built). connect now **disconnects** the person's Meta catalog
+connections at once (`disconnect` without the kill-switch refusal: an erasure is not postponed), stamps
+`privacy_review.disconnected_at` and a deadline `due_at` (`meta_deletion_review_days`, 7), and tells the owners
+(one-click reconnect: connecting the same catalog again revives the connection with its links and history). The
+owner's connection view carries `privacy_review.due_at` and `privacy_review.overdue` (Owletly's clock). Ops sees
+the review (deadline first, `overdue`) in `contracts.ConnectOps.OpsPrivacyReviews` and closes it with
+`connect.resolve_privacy_review` (`disconnect` confirms; `keep` clears the flag and, after an automatic disconnect,
+tells the owner again to reconnect). Setting `meta_deletion_auto_disconnect` off falls back to the operator deciding by
+hand. Test: `TestMetaDeletionDisconnectsTheCatalog` (and `TestConnectMetaCatalogPrivacyReview` for the manual mode).
+
+### 15.4 Automatic courier booking is the merchant's switch (P2j, NEW-20, D-1077) — `policies.go`
+
+Connection setting `auto_courier_booking` (off by default; `PATCH /connections/{id}`). `contracts.ConnectPolicies`
+(`AutoCourierBooking(tenant, connection)`) answers shield's auto-dispatch: an imported order is booked automatically
+only when the switch is on (shield `marketplaceAutoBooking`; without connect, never). Tests: `TestAutoCourierBookingSwitch`,
+shield `TestChannelFulfilledOrdersAreNeverBooked`.
+
+### 15.5 WooCommerce self-serve connect (P2k, NEW-22, D-1078, CF-17) — `woo_verify.go`
+
+As soon as WooCommerce's keys arrive, Owletly places an **8-digit one-time code** in the shop where only its
+administrators can read it (`commerce.ShopVerifier`: a *disabled* webhook named "Owletly verification code NNNNNNNN"
+under WooCommerce → Settings → Advanced → Webhooks) and parks the keys. Every WooCommerce connect request then lands on
+`?connect=confirm&…&verify=1`, even in the starting browser: the starter types the code (`POST /consent/confirm
+{confirm, code}`; `PendingConsent.verification` says where to look, never the code). 422 `shop_code_required` /
+`shop_code_invalid`; the fifth wrong code drops the request (409 `shop_code_failed`); a code that could not be placed
+answers 409 `shop_code_unavailable`. The code is removed from the shop once connected. Reconnects need no code.
+Setting `woocommerce_shop_code` (default on) is switched off by an operator only for a workspace it connects by hand.
+**Assist me** (human in the loop): `POST /assist-requests {platform, shop?, message?}` (one open request per platform),
+`GET /assist-requests`, `POST /assist-requests/{id}/cancel`; ops actions `connect.list_assist_requests` (all workspaces;
+ids, platform, status) and `connect.handle_assist_request {request_id, status, note}` (the merchant sees the note and
+is told). Test: `TestWooCommerceShopCodeAndAssist`.
+
+### 15.6 Channel-held stock (P2l, NEW-23, D-1079) — `channel_stock.go`
+
+A channel-held listing (Amazon FBA, Daraz FBD) ships from the channel's stock: its order lines are imported with
+`contracts.ImportLine.ChannelHeld` and sales records them untracked, so they never reserve or move the merchant's own
+stock. Owletly keeps the channel's count per listing (`channel_qty`, source channel / order / owner): from catalog
+pulls, `POST /connections/{id}/channel-stock/refresh` (the channel's inventory), lowered by each imported order, and
+corrected by the owner (`PUT /links/{id}/channel-stock {qty, reason}`; audited, history `GET
+/links/{id}/channel-stock/history`). `GET /connections/{id}/channel-stock` presents it as a location ("Amazon
+fulfilment (FBA)"). Test: `TestChannelHeldStock`.
+
+### 15.7 Automatic supplier orders for trusted suppliers (P2m, NEW-32, D-1114) — `autosource.go`
+
+Connection setting `auto_order_suppliers` (sourcing platforms only; the supplier as recorded on the product,
+attribute `supplier`). When an Owletly order is ready for dispatch (`sales.order.ready_for_dispatch`), its lines from a
+trusted supplier's offers are drafted, confirmed (`auto: true`, actor `system:connect (trusted supplier)`) and placed
+by the usual job on the **merchant's own AliExpress account**, where the merchant pays; **Owletly never pays a
+supplier** (D-587: the commerce kind has no supplier payment call; the order stays `placed` until the supplier reports
+it paid). Other suppliers wait for the owner (as built). Kill switch: flag `connect.sourcing_auto_order`. Test:
+`TestAutoSupplierOrders`.
+
+### 15.8 Ops decisions and the default location (P2n) — `ops_decisions.go`, `sync.go`
+
+- **NEW-33 (D-1115):** the owner dismisses a failed import, except when the channel may already have paid it out (it
+  collects the buyer's money, or a payout line names the order): then the owner's dismissal is a request (202
+  `{requested: true, order_link}`, `dismiss_requested_*` on the link, audited) and ops decides with
+  `connect.dismiss_import`. Ops lists the open requests of every workspace with action
+  `connect.list_dismiss_requests` (global; link, platform, order, who asked, why, when; SECURITY DEFINER
+  `connect.dismiss_request_rows`, migration `0052_ops_money_queues.sql`).
+- **NEW-35 (D-1117):** ops opens a move window (`connect.allow_account_move {connection_id, reason, hours ≤ 72}`,
+  dangerous, audited, the owner is told); within it the owner's reconnect may sign in to another account (Shopify /
+  WooCommerce: `reconnect {shop_domain}`); the connection keeps its id, links, orders, payouts and books,
+  `moved_from_account` keeps the old one, the window closes (`account_already_connected` when the target is connected
+  elsewhere).
+- **NEW-37 (D-1118, CF-19):** connection setting `default_location_id`: the one unmapped channel location that also
+  gets stock — the default warehouse (`warehouse_id`) or, without one, every warehouse minus what the mapped locations
+  show. A warehouse shown at two locations, or a default location that is mapped or shows a mapped warehouse, is
+  refused (400 `duplicate_warehouse` / `mapped`): one quantity is never shown twice (the channel would add them up).
+- **NEW-38 (D-1119):** the four small defaults are as built — separate "Meta catalog" and "Facebook & Instagram" cards
+  (console Apps & channels), "Renew access" on healthy connections (connection detail), API keys only on the
+  Developer page (`/developer`), per-workspace platform pilots set in ops (tenant flags `connect.<platform>.enabled`).
+
+Test: `TestOpsDecisionsAndDefaultLocation`; `TestConnectOrderLinksDismissAndRunErrors` (a Daraz COD import goes to ops).
+
+### 15.9 NEW-17: a reason before ops' connect, Meta and API-key views (P2o, CF-14)
+
+Verified 2026-12-07: ops audits every such read with the operator's access reason (`?reason=` / `X-Ops-Reason`), but
+the reason is **optional** server-side (an empty one is recorded as "ops console") and the ops console sends it only
+when the operator has set one. The interim reading (a reason is required) needs ops' `tenantRead` to refuse an empty
+reason for the connect, Meta and API-key resources and the ops console to ask for it first — both in the ops module
+and app, outside connect (handed to their owners).
+
+### 15.10 Console (apps/console, 2026-12-08)
+
+The merchant's side of §15.1-§15.8 in Apps & channels (`apps/console/src/modules/connect`):
+
+| Screen | What the owner sees and does | Code |
+|---|---|---|
+| Apps & channels home | "Your decisions": two cards with what waits (last units waiting for the owner, open reconciliation lines); "Help connecting": the "Assist me" requests (open, in progress and the last finished ones with the team's note), an open one can be withdrawn | `components/Queues.tsx` |
+| `/apps/last-unit` | Waiting / all decisions: which channel's order lost the last unit and which kept it, by the numbers the owner looks up on the channels (`loser_order_number`, `winner_*`; the channel's order id when it has no number), why (the rule in words), links to both orders, what happened or what is left to do; on Daraz and Amazon "Cancel the … order" (approve) or "Keep both" (a note on how both are fulfilled is required); "Safety buffers": pick a product, set the units withheld from slower channels (0 removes it) | `pages/LastUnit.tsx`, `components/SafetyBufferDialog.tsx`, `lib/decisions.ts` |
+| `/apps/reconciliation` | Open / all lines, filtered by channel: the reason in words, the amounts (sale, fee, refund, what Owletly expected), the server's note as a sentence (not its minor-unit amounts); Book as reported / Ignore (note required), Match again (only where the line names an order); actions the server refuses (409 `not_acceptable` / `not_retryable`) are not offered | `pages/Reconciliation.tsx` |
+| Connection → Money | "Settlement reports": each imported report (lines, net, fees, refunds, matched / waiting), Match again (re-run), Import a report (CSV file or paste; the header is checked first), a link to the queue for that channel | `components/Settlements.tsx` |
+| Connection → Channel-held stock (Amazon, Daraz) | The channel location ("Daraz fulfilment (FBD)"), each listing's count and where it came from, Read counts now, Correct (whole number and a reason, audited), the history of corrections | `pages/detail/ChannelStock.tsx` |
+| Connection → Settings | Book the courier automatically (off by default), Last units (withhold safety buffers: default / on / off), one unmapped location that sells the rest (only unmapped locations offered; the same quantity never at two locations), Trusted suppliers on sourcing connections | `pages/detail/Settings.tsx` |
+| Connection → Supplier orders | Who places orders (trusted suppliers without asking, the rest wait), the supplier per order, "Placed automatically (trusted supplier)"; the owner always pays on their own AliExpress account | `pages/detail/Sourcing.tsx` |
+| Connection header | A catalog disconnected after a Meta data-deletion request: what happened, that listings and history are kept, "Reconnect the catalog"; an account-move window opened by ops: "Reconnect" with the new shop's address (Shopify, WooCommerce) | `pages/ConnectionDetail.tsx`, `components/ReconnectDialog.tsx` |
+| Connect and consent confirmation | WooCommerce: the 8-digit shop code (tries left, 422 / 409 codes in words), "Assist me" when the code could not be placed; Connect dialog: "Assist me" for any platform | `components/ConsentConfirmDialog.tsx`, `components/ConnectDialog.tsx` |
+| Connection → Orders | A dismissal answered 202 (the channel may have paid it out): "sent to Owletly's team", and the row says the dismissal was asked, by whom and why, until ops decides | `components/DismissImportDialog.tsx`, `pages/detail/Orders.tsx` |
+
+Tests: `pages/phase2.test.tsx` (words, last unit, safety buffer, reconciliation, settlement import, home queues and
+assist requests, P2i notice, account move, channel-held stock, trusted suppliers), `pages/pages.test.tsx` (202
+dismissal, unmapped locations, the WooCommerce shop code and "Assist me"), `lib/lib.test.ts` (settings patch). Browser walk at 1280 and 375 px (2026-12-08).

@@ -318,6 +318,8 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/refund", "sales", map[string]any{}), 200)
 	h.env.RunJobs(t, sales.JobRefundOnline) // sales.online_refunds
 	h.publishAt(t, "ops.module.disabled", time.Now().UTC(), map[string]any{"module_id": "pulse"})
+	h.publishAt(t, "shield.advance_fee.paid", time.Now().UTC(), map[string]any{"advance_fee_id": uuid.New(), "order_id": o.ID, // sales.payment_holds
+		"amount_minor": 1000, "currency": "BDT", "unallocated": true, "rail": "payments", "payment_attempt_id": uuid.New()})
 	h.env.Drain(t)
 
 	type tbl struct {

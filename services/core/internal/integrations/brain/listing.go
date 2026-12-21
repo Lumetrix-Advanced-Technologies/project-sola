@@ -49,6 +49,9 @@ type ListingRequest struct {
 	Languages []string       `json:"languages"` // en | bn
 	Mode      string         `json:"mode,omitempty"`
 	Tone      string         `json:"tone,omitempty"` // neutral (default) | friendly | premium
+	// WorkspaceID keys owletly-brain's per-workspace daily LLM budget (opaque tenant id). owletly-brain never sends
+	// listing prompts (platform data) to a backend whose terms let it train on them.
+	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 
 // ListingDraft is one channel × language draft.
@@ -93,12 +96,12 @@ type Limits struct {
 // channelLimits are the documented limits (kb/architecture/open-platform.md §5 cites each source).
 var channelLimits = map[string]Limits{
 	"shopify":         {Title: 255, Bullets: 5, Bullet: 200, Description: 5000, HTML: true, Source: "Shopify product title limit 255; bullets rendered in descriptionHtml"},
-	"woocommerce":     {Title: 200, Bullets: 6, Bullet: 200, Description: 5000, HTML: true, Source: "WooCommerce REST name/description (no hard limit; owletly default)"},
+	"woocommerce":     {Title: 200, Bullets: 6, Bullet: 200, Description: 5000, HTML: true, Source: "WooCommerce REST name/description (no hard limit; Owletly default)"},
 	"daraz":           {Title: 150, Bullets: 6, Bullet: 150, Description: 3000, HTML: true, Source: "Daraz seller guidance (name ≤ 150); highlights → short_description"},
 	"amazon":          {Title: 200, Bullets: 5, Bullet: 200, Description: 2000, Source: "Amazon product title requirements (≤ 200, 2025-01-21); 5 key features"},
 	"meta_catalog":    {Title: 200, Bullets: 5, Bullet: 150, Description: 5000, Source: "Meta catalog title ≤ 200, description ≤ 9999 plain text"},
 	"google_merchant": {Title: 150, Bullets: 6, Bullet: 150, Description: 5000, Source: "Google product data specification: title ≤ 150, description ≤ 5000, highlight ≤ 150"},
-	"whop":            {Title: 100, Bullets: 5, Bullet: 150, Description: 3000, Source: "Whop product (no documented limit; owletly default)"},
+	"whop":            {Title: 100, Bullets: 5, Bullet: 150, Description: 3000, Source: "Whop product (no documented limit; Owletly default)"},
 }
 
 // ChannelLimits returns a channel's limits (ok = false for channels without listing copy, e.g. aliexpress sourcing).
@@ -130,6 +133,7 @@ func (c *HTTPClient) WriteListings(ctx context.Context, req ListingRequest) (Lis
 		return ListingResult{}, err
 	}
 	hreq.Header.Set("Content-Type", "application/json")
+	c.authorize(hreq)
 	// generating several channels × languages with an LLM takes longer than the chat calls' default timeout
 	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(hreq)
 	if err == nil {

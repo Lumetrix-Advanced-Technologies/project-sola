@@ -1,4 +1,4 @@
-import { createBrowserRouter, type RouteObject } from 'react-router'
+import { Outlet, createBrowserRouter, type RouteObject } from 'react-router'
 import { OwlLoader } from '@owletly/ui'
 import { MODULES } from '../modules'
 import { ConsoleLayout } from '../shell/ConsoleLayout'
@@ -10,6 +10,17 @@ import { RequireAuth } from './RequireAuth'
 
 const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
+  // the AI-assistant consent screen (NEW-27): signed in, but outside the console frame (it is a decision page)
+  {
+    element: (
+      <RequireAuth>
+        <Outlet />
+      </RequireAuth>
+    ),
+    errorElement: <RouteError />,
+    hydrateFallbackElement: <OwlLoader variant="page" label="Opening Owletly…" />,
+    children: [{ path: '/oauth/consent', lazy: () => import('../pages/OAuthConsent') }],
+  },
   {
     path: '/',
     element: (
@@ -19,7 +30,7 @@ const routes: RouteObject[] = [
     ),
     errorElement: <RouteError />,
     // first load straight into a lazy page: the owl looks around while that page's code arrives
-    hydrateFallbackElement: <OwlLoader variant="page" label="Opening owletly…" />,
+    hydrateFallbackElement: <OwlLoader variant="page" label="Opening Owletly…" />,
     children: [
       { index: true, element: <HomePage /> },
       { path: 'settings', lazy: () => import('../pages/SettingsPage') },

@@ -451,8 +451,12 @@ func compiledActionSchema(spec module.ActionSpec) (*jsonschemax.Schema, error) {
 }
 
 // sensitiveKeyRe matches input/result keys whose values must never reach the
-// audit log (Registry.Invoke audits raw input/result; ops does not).
-var sensitiveKeyRe = regexp.MustCompile(`(?i)(password|passphrase|secret|token|api_?key|private_?key|credential|otp|pin$)`)
+// audit log (Registry.Invoke audits raw input/result; ops does not). A token is
+// a credential when its key ENDS in token (token, access_token, bot_token,
+// accessToken, ...): counts of action tokens (tokens, tokens_left,
+// top_up_tokens, ...) are kept, so the audit of billing.grant_tokens records
+// how many were granted (review 2026-12-11).
+var sensitiveKeyRe = regexp.MustCompile(`(?i)(password|passphrase|secret|token$|api_?key|private_?key|credential|otp|pin$)`)
 
 // redactSensitive masks secret-looking keys and schema-marked secrets in v.
 func redactSensitive(v any, schema map[string]any) any {

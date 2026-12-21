@@ -43,7 +43,7 @@ describe('live Meta consent and popup blockers', () => {
     await expect(p).rejects.toThrow(CONSENT_CLOSED_TEXT)
   })
 
-  it('refuses without owletly’s Meta app, and reads user activation defensively', async () => {
+  it('refuses without Owletly’s Meta app, and reads user activation defensively', async () => {
     const FB = fakeFB(() => undefined)
     await expect(openLiveConsent({ ...START, app_id: undefined }, FB)).rejects.toThrow(/not set up yet/)
     expect(FB.login).not.toHaveBeenCalled()

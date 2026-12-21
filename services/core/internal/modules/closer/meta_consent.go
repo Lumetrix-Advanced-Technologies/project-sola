@@ -64,7 +64,7 @@ type consentView struct {
 
 var consentTpl = template.Must(template.New("consent").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TEST · Meta consent (owletly simulator)</title>
+<title>TEST · Meta consent (Owletly simulator)</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#f5f6f8;color:#1c1e21;margin:0;padding:24px}
 main{max-width:520px;margin:0 auto;background:#fff;border-radius:12px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
@@ -74,9 +74,9 @@ label{display:block;padding:6px 0} small{color:#606770} .row{display:flex;gap:8p
 button{flex:1;padding:10px;border-radius:6px;border:1px solid #1877f2;background:#1877f2;color:#fff;font-weight:600;cursor:pointer}
 button.secondary{background:#fff;color:#1877f2} code{word-break:break-all;background:#f0f2f5;padding:2px 4px;border-radius:4px}
 </style></head><body><main>
-<div class="test">TEST — owletly Meta simulator. No real Facebook, Instagram or WhatsApp account is used.</div>
+<div class="test">TEST — Owletly Meta simulator. No real Facebook, Instagram or WhatsApp account is used.</div>
 {{if .Done}}
-  {{if .Denied}}<h1>TEST: connection cancelled</h1><p>Nothing was shared with owletly.</p>
+  {{if .Denied}}<h1>TEST: connection cancelled</h1><p>Nothing was shared with Owletly.</p>
   {{else}}<h1>TEST: consent recorded</h1>
   <p>Post these values to <code>/v1/connect/meta/{{.Kind}}/complete</code> (the console does it for you):</p>
   <p>state: <code>{{.State}}</code></p><p>code: <code>{{.Code}}</code></p>
@@ -84,7 +84,7 @@ button.secondary{background:#fff;color:#1877f2} code{word-break:break-all;backgr
   {{end}}
 {{else}}
 <h1>{{if eq .Kind "whatsapp"}}TEST: connect a WhatsApp number{{else}}TEST: connect Facebook Pages &amp; Instagram{{end}}</h1>
-<p><small>owletly (TEST app) asks to manage messages{{if eq .Kind "facebook"}}, comments and webhooks of the Pages and Instagram accounts you choose{{else}} of the WhatsApp Business number you choose; the shop's own WhatsApp account pays for its conversations{{end}}.</small></p>
+<p><small>Owletly (TEST app) asks to manage messages{{if eq .Kind "facebook"}}, comments and webhooks of the Pages and Instagram accounts you choose{{else}} of the WhatsApp Business number you choose; the shop's own WhatsApp account pays for its conversations{{end}}.</small></p>
 <form method="post" action="">
 <input type="hidden" name="state" value="{{.State}}">
 {{if eq .Kind "whatsapp"}}
@@ -121,7 +121,7 @@ func (s *service) consentSession(ctx context.Context, state string) (uuid.UUID, 
 		return uuid.Nil, metaSession{}, err
 	}
 	if tid == nil {
-		return uuid.Nil, metaSession{}, apperr.Unprocessable("meta_session_invalid", "this consent link expired or was used; start again in owletly")
+		return uuid.Nil, metaSession{}, apperr.Unprocessable("meta_session_invalid", "this consent link expired or was used; start again in Owletly")
 	}
 	var sess metaSession
 	err := s.d.DB.InTenantReadTx(ctx, *tid, func(tx pgx.Tx) error {
@@ -129,7 +129,7 @@ func (s *service) consentSession(ctx context.Context, state string) (uuid.UUID, 
 		var err error
 		sess, ok, err = s.st.metaSessionByHash(ctx, tx, hash, false)
 		if err == nil && !ok {
-			err = apperr.Unprocessable("meta_session_invalid", "this consent link expired or was used; start again in owletly")
+			err = apperr.Unprocessable("meta_session_invalid", "this consent link expired or was used; start again in Owletly")
 		}
 		return err
 	})
@@ -171,7 +171,7 @@ func (m *Module) metaConsentDecision(w http.ResponseWriter, r *http.Request) err
 		return err
 	}
 	if sess.Decision != "" {
-		return apperr.Conflict("meta_consent_decided", "this consent was already answered; start again in owletly")
+		return apperr.Conflict("meta_consent_decided", "this consent was already answered; start again in Owletly")
 	}
 	shop := s.tenantName(ctx, tid)
 	world := channel.SimulatedMetaWorld(tid.String(), shop)
@@ -220,7 +220,7 @@ func (m *Module) metaConsentDecision(w http.ResponseWriter, r *http.Request) err
 	if err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		ok, err := s.st.setMetaSessionConsent(ctx, tx, sess.ID, decision, codeHash, grant)
 		if err == nil && !ok {
-			err = apperr.Conflict("meta_consent_decided", "this consent was already answered; start again in owletly")
+			err = apperr.Conflict("meta_consent_decided", "this consent was already answered; start again in Owletly")
 		}
 		return err
 	}); err != nil {

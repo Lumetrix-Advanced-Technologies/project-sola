@@ -69,7 +69,7 @@ describe('marketplace orders', () => {
     expect(remittedTax({ channel_remitted_tax_minor: -5 })).toBe(0)
   })
 
-  it('says who ships and who holds the money; owletly never does', () => {
+  it('says who ships and who holds the money; Owletly never does', () => {
     const mp = marketplaceOf(mpOrder())!
     expect(shippingLine(mp, 'Daraz').head).toBe('Daraz ships it.')
     expect(shippingLine({ ...mp, fulfilled_by_channel: false }, 'Shopify').rest).toMatch(/tracking number goes back to Shopify/)

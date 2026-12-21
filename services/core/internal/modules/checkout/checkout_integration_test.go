@@ -211,7 +211,7 @@ func (h *harness) linkID(t *testing.T, token string) uuid.UUID {
 func TestIssueAndPublicView(t *testing.T) {
 	h := setup(t)
 	// the legacy "pay in advance" wallet choices (shield's advance flow) are offered only when asked for
-	h.set(t, map[string]any{"legacy_wallet_methods": true, "payment_methods": []any{"cod", "bkash", "nagad"}})
+	h.set(t, map[string]any{"legacy_wallet_methods": true, "payment_methods": []any{"cod", "bkash"}})
 	farhana := h.crm.add(contracts.Contact{Name: "Farhana Akter", Phone: "+8801712345678",
 		DefaultAddress: &contracts.Address{Line1: "Flat 4B, Green Road", Area: "Farmgate", District: "Dhaka"}})
 	h.cat.setQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(151200), ListPrice: money.BDT(189000), Rule: "event:winter_sale", Detail: "Winter Sale: 20% off",
@@ -258,7 +258,7 @@ func TestIssueAndPublicView(t *testing.T) {
 	if len(v.Districts) != 64 || len(v.Divisions) != 8 {
 		t.Errorf("districts = %d, divisions = %d", len(v.Districts), len(v.Divisions))
 	}
-	if v.Payment == nil || v.Payment.Default != "cod" || len(v.Payment.Options) != 3 || v.Payment.Options[1].Method != "bkash" || v.Payment.Options[1].Kind != "advance" {
+	if v.Payment == nil || v.Payment.Default != "cod" || len(v.Payment.Options) != 2 || v.Payment.Options[1].Method != "bkash" || v.Payment.Options[1].Kind != "advance" {
 		t.Errorf("payment = %+v", v.Payment)
 	}
 	if v.Prefill == nil || v.Prefill.Name != "Farhana Akter" || v.Prefill.PhoneMasked != "01•••••5678" || !v.Prefill.HasPhone || !v.Prefill.HasAddress ||
@@ -777,7 +777,7 @@ func TestStatusEndpoint(t *testing.T) {
 		t.Errorf("pay_advance = %+v", st.NextAction)
 	}
 	adv := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+advTok, nil), 200)
-	if adv.Link.Purpose != "advance_fee" || adv.Advance == nil || adv.Advance.AmountMinor != 7000 || adv.Advance.Paid || len(adv.Advance.Methods) != 2 ||
+	if adv.Link.Purpose != "advance_fee" || adv.Advance == nil || adv.Advance.AmountMinor != 7000 || adv.Advance.Paid || len(adv.Advance.Methods) != 1 ||
 		adv.Status == nil || adv.Status.OrderNumber != res.OrderNumber || adv.Lines != nil {
 		t.Errorf("advance page = %+v", adv)
 	}

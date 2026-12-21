@@ -65,8 +65,10 @@ func TestTaxAndRevenue(t *testing.T) {
 			if p.Get("usable").Bool() {
 				offered = append(offered, p.Get("name").Str())
 			}
-			Eq(t, s, "BD pay provider holder", p.Get("holder").Str(), "patihash")
+			// operators see the holder in the revenue reports; the merchant only the public issuer (B-01, review 2026-12-08)
+			Check(t, s, !p.Get("holder").Exists() && p.Get("holder_entity").Str() != "", "BD pay provider %s: internal holder shown or no issuer: %s", p.Get("name").Str(), p)
 		}
+		Check(t, s, !strings.Contains(strings.ToLower(string(s.Body)), "patihash"), "the subscription names patiHash to the merchant")
 		Eq(t, s, "a Bangladeshi workspace pays Owletly by bKash or Nagad", strings.Join(offered, ","), "bkash,nagad")
 		Soft(t, s, strings.Contains(s.J.Get("collection_notice").String(), "Nagad"), "the collection notice should name both wallets: %s", s.J.Get("collection_notice"))
 		price := planPrice(t, w, "closer", "BDT")
@@ -101,12 +103,13 @@ func TestTaxAndRevenue(t *testing.T) {
 
 		// neither Bangladeshi wallet, anywhere
 		provs, pr := e.Providers(t, w.Owner)
-		for _, name := range []string{"bkash", "nagad"} {
+		for _, name := range []string{"bkash"} {
 			Check(t, pr, !provs[name].Get("available").Bool() && !provs[name].Get("enabled").Bool(), "an AU workspace is offered %s: %s", name, provs[name])
 			Eq(t, pr, name+" outside Bangladesh", provs[name].Get("reason").Str(), "not_in_country_pack")
 		}
-		en := w.Owner.Post(t, "/v1/payments/providers/nagad/enable", nil).Problem(t, 422, "provider_unavailable")
-		Eq(t, en, "Nagad refusal reason", en.J.Get("reason").Str(), "not_in_country_pack")
+		_, nagadListed := provs["nagad"] // Nagad is no shopper rail anywhere (Owletly's subscriptions only, 2026-12-07)
+		Check(t, pr, !nagadListed, "Nagad is listed to an AU workspace: %s", provs["nagad"])
+		w.Owner.Post(t, "/v1/payments/providers/nagad/enable", nil).Expect(t, 404)
 		s := e.Subscription(t, w.Owner)
 		Eq(t, s, "INTL rail", s.J.Get("rail").Str(), "stripe")
 		var names []string
@@ -303,10 +306,11 @@ func (e *Env) verifyBooksCodesLocked(t *testing.T, c *Client, country, regime, f
 	Eq(t, tr, "tax regime country", tr.J.Get("country").Str(), country)
 	Eq(t, tr, "tax regime", tr.J.Get("regime.code").Str(), regime)
 	Check(t, tr, tr.J.Get("configured").Bool(), "the %s regime is not configured", regime)
-	// the code invoices use cites its source (legal care); research gaps in other codes are logged, not invented
+	// the code invoices use cites its source (legal care); research gaps in other codes are logged, not invented. A
+	// statutory reference (source_ref) cites as well as a URL (BUG-0562; taxpack's TestEveryRateCitesASourceOrIsMarkedUnresearched)
 	var uncited []string
 	for _, r := range tr.J.Get("regime.rates").Arr() {
-		if r.Get("source_url").Str() == "" {
+		if r.Get("source_url").Str() == "" && r.Get("source_ref").Str() == "" {
 			uncited = append(uncited, r.Get("code").Str())
 		}
 		if r.Get("code").Str() == mustHave {

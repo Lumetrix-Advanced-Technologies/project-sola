@@ -101,9 +101,12 @@ func TestExperienceTheRowWinsOverTheToken(t *testing.T) {
 	wantProblem(t, h.experience(t, l.Token), 404, "link_expired")
 	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}), 404, "link_expired")
 
-	// a row whose stored hash does not match the presented token is not that link (defence in depth on top of the MAC)
+	// a row whose stored hash does not match the presented token is not that link (defence in depth on top of the MAC);
+	// the same link re-derived under a listed secret is accepted only for the row's own expiry (BUG-1001: a link
+	// shown again after a rotation), so a correctly signed token of another expiry stays refused
 	l2 := h.shareLink(t, h.hoodie.ID, nil)
-	h.owner(t, `UPDATE try.share_links SET token_hash = $2 WHERE id = $1`, l2.ID, hashHex("something else"))
+	h.owner(t, `UPDATE try.share_links SET token_hash = $2, expires_at = expires_at - interval '1 hour' WHERE id = $1`, l2.ID,
+		hashHex("something else"))
 	wantProblem(t, h.experience(t, l2.Token), 404, "link_not_found")
 }
 

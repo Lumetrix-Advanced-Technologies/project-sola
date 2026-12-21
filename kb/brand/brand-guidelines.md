@@ -1,9 +1,10 @@
-# owletly brand guidelines
+# Owletly brand guidelines
 
 > **Status:** Accepted · **Owner:** Brand (product strategy) with the frontend lead · **Date:** 2026-12-03 ·
-> **Decisions:** D-661 (rebrand), D-662 (product map), D-663 (owlEDU), D-664 (rename depth), D-587 (owletly never takes
-> buyer payments) · ADR-0023 (to be written; supersedes [ADR-0017](../adr/0017-brand-system-flat-family.md), the Owletly
-> identity).
+> **Decisions:** D-661 (rebrand), D-662 (product map), D-663 (owlEDU), D-664 (rename depth), D-587 (Owletly never takes
+> buyer payments) · [ADR-0023](../adr/0023-rebrand-to-owletly.md) (accepted 2026-12-03; supersedes
+> [ADR-0017](../adr/0017-brand-system-flat-family.md), the Owletly identity; its rename depth amended by
+> [ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738).
 > **Sources of truth:** colours, contrast variants, type, motion and logo geometry in [`brand/tokens.json`](../../brand/tokens.json);
 > generated logos in [`brand/logos/`](../../brand/logos/) (built by [`brand/scripts/build_logos.py`](../../brand/scripts/build_logos.py));
 > the founders' samples in [`brand/source/`](../../brand/source/). If this document and the tokens disagree, the tokens win and this
@@ -11,11 +12,22 @@
 > **Measurement:** every contrast ratio here was computed on 2026-12-03 with the WCAG 2.x relative-luminance formula by
 > `python3 brand/scripts/palette.py` (§4.6). `palette.py --check` fails if a token breaks a rule.
 
+> **Founders' answers of 2026-12-07** (alpha questionnaire; decision log D-1019 onwards, [alpha-plan §4.12](../product/alpha-plan.md)):
+> **B-01** "Owletly everywhere": in running text, page titles, metadata, legal pages and invoices the name is written
+> **Owletly**; the public company line is **"Lumetrix · Owletly team"** and no other entity is named in public. The logo
+> wordmark stays the lower-case `owletly` drawn in §6 until the founders answer CF-16. Product names keep their grammar
+> (owlERP, owlKEEPER, …); the parent and the control plane read "Owletly" and "Owletly ops" in text. Applied to the apps,
+> the design system and owletly.com on 2026-12-07 (`apps/**`, `packages/ui/**`, the `name` of `brand/tokens.json`).
+> **B-06** owlXR moves from indigo `#5048E0` to **violet `#7A3EDB`** (on dark `#B193FE`), so it no longer reads as
+> owlLIVE's blue: OKLab ΔE to owlLIVE 5.3 → **11.9** (§3.1, §4.3). **B-08** "Powered by Owletly" shows on every plan and
+> only a paid plan can turn it off (§9).
+> Sections below that still say "always lowercase" describe the logo only.
+
 ---
 
 ## 1. Summary
 
-- **One name, one mascot.** The company and the product are **owletly** (owletly.com). The wordmark is lowercase
+- **One name, one mascot.** The company and the product are **Owletly** (owletly.com). The wordmark is lowercase
   `owletly` in heavy geometric Poppins, and its "o" is an owl face: a teal circle, two big white eyes, ink pupils and a small
   golden beak.
 - **Five products, one owl.** owlERP, owlKEEPER, owlLIVE, owlEDU and owlXR each write "owl" in ink and their suffix in the
@@ -24,15 +36,15 @@
   text has a measured text-safe variant (§4).
 - **The owl moves.** It blinks, looks around, thinks while the AI writes, hops when something good happens and never quite
   falls asleep. Motion is quick, quiet and off when the viewer asks for reduced motion ([motion.md](motion.md)).
-- **owletly is the shop owner's dashboard, never the seller.** Shoppers see the merchant's brand. owletly appears to them at
-  most as a small "Powered by owletly" line that the merchant can turn off (§9, D-587).
+- **Owletly is the shop owner's dashboard, never the seller.** Shoppers see the merchant's brand. Owletly appears to them at
+  most as a small "Powered by Owletly" line, which a merchant on a paid plan can turn off (§9, D-587, B-08).
 
 ## 2. Story and mascot
 
 ### 2.1 Why an owl
 
 Shop owners in Bangladesh sell through chat at all hours: an order comes in on Messenger at 1 a.m., a customer asks about
-a size during Friday prayers, a parcel needs a rider before the shop opens. owletly is the colleague who keeps watch while
+a size during Friday prayers, a parcel needs a rider before the shop opens. Owletly is the colleague who keeps watch while
 the owner rests. An owl is the animal that is awake when everyone else is asleep, sees in the dark and notices everything.
 The name says it softly: *owlet*, a young owl, plus the friendly *-ly*.
 
@@ -59,26 +71,26 @@ shy. Do not draw new owl characters, accessories or poses outside this set witho
 
 | Mark | Master colour | Role | বাংলা | Modules (D-662) | Logo files (`brand/logos/svg/`) |
 |---|---|---|---|---|---|
-| **owletly** (parent) | owl teal `#239588` | Business dashboard for shop owners | দোকান মালিকদের ব্যবসার ড্যাশবোর্ড | `identity`, `payments`, `billing` | `owletly-{light,dark}.svg`, `owletly-parent-{light,dark}.svg` |
-| **owletly ops** | owl teal, "ops" in the letter colour | Operations control plane (internal) | (English only; internal) | `ops` | `owletly-ops-{light,dark}.svg` |
+| **Owletly** (parent) | owl teal `#239588` | Business dashboard for shop owners | দোকান মালিকদের ব্যবসার ড্যাশবোর্ড | `identity`, `payments`, `billing` | `owletly-{light,dark}.svg`, `owletly-parent-{light,dark}.svg` |
+| **Owletly ops** | owl teal, "ops" in the letter colour | Operations control plane (internal) | (English only; internal) | `ops` | `owletly-ops-{light,dark}.svg` |
 | **owlERP** | green `#228041` | Business, stock and accounts | ব্যবসা, স্টক ও হিসাব | `books`, `stock`, `shield` (delivery and COD gate), `pulse` (profit) | `owlERP-{light,dark}.svg`, `owl-erp.svg` |
 | **owlKEEPER** | owl teal `#239588` | AI sales agent · "Your AI shopkeeper that never sleeps." | এআই সেলস এজেন্ট | `crm`, `sales`, `closer` (AI agent and inbox), `checkout`, `play` (vouchers) | `owlKEEPER-{light,dark}.svg`, `owl-keeper.svg`, `owlkeeper-by-owletly-{light,dark}.svg` |
 | **owlLIVE** | blue `#2450D3` | Live selling | লাইভ সেলিং | `live` | `owlLIVE-{light,dark}.svg`, `owl-live.svg` |
 | **owlEDU** | sky `#1D85C4` | Learning: the merchant academy (D-663) | শেখা | `edu` (new) | `owlEDU-{light,dark}.svg`, `owl-edu.svg` |
-| **owlXR** | indigo `#5048E0` | AR try-on and 3D | এআর ট্রাই-অন ও থ্রিডি | `try` | `owlXR-{light,dark}.svg`, `owl-xr.svg` |
+| **owlXR** | violet `#7A3EDB` (B-06; was indigo `#5048E0`) | AR try-on and 3D | এআর ট্রাই-অন ও থ্রিডি | `try` | `owlXR-{light,dark}.svg`, `owl-xr.svg` |
 
 The descriptors match `brand/tokens.json` (`color.product.*.tagline` / `taglineBn`) and `PRODUCTS` in `@owletly/ui`. Module ids,
 schemas, the `OWLETLY_` settings prefix, npm names and service names stay as they are (D-664); only what people see changes.
-In code, Sola-era product ids (`books`, `closer`, `shield`, `try`, …) still resolve to their owletly product so nothing breaks
+In code, Sola-era product ids (`books`, `closer`, `shield`, `try`, …) still resolve to their Owletly product so nothing breaks
 while the apps move over.
 
 ### 3.2 Naming grammar
 
 1. A product is written **`owl` + SUFFIX**, the suffix in capitals: owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR. In the logo the
    "owl" part is ink and the suffix is the product colour; in running text it is plain text, same spelling.
-2. The company and parent mark are always lowercase **owletly**, also at the start of a sentence and in titles ("owletly
-   ops", "Powered by owletly"). Never "Owletly", "OWLETLY" or "Owlet.ly". Exception: legal entity names follow the company
-   registration.
+2. The **logo** is always the lower-case wordmark **owletly** (CF-16 open). In **text** the name is **Owletly** (founders B-01,
+   2026-12-07), also in titles ("Owletly ops", "Powered by Owletly"). Never "OWLETLY" or "Owlet.ly". The public company line
+   is "Lumetrix · Owletly team". Identifiers (owletly.com, `owletly-core`, `OWLETLY_*`, the `owletly` CLI) do not change.
 3. Inside a product, features keep their plain names: Books, Stock, Order risk, Profit, Inbox, CRM, Sales, Checkout links,
    Games, Live sessions, Try-on, Lessons. Say "Order risk in owlERP", not "owlERP Shield".
 4. A new product joins the family only through a founders' decision. It follows the same pattern (`owl` + a short English
@@ -132,11 +144,11 @@ Wordmarks are logotypes and exempt, but we hold every product suffix to ≥ 3:1 
 
 | Product | Master | on mist | worst light | on ink | worst dark | **Text on light** (`-text`) | worst light | **On dark** (`-on-dark`) | worst dark |
 |---|---|--:|--:|--:|--:|---|--:|---|--:|
-| owletly / owlKEEPER / ops | `#239588` | 3.42 | 3.06 | 3.93 | 3.13 | `#19756B` | 4.62 | `#4BB5A7` | 4.62 |
+| Owletly / owlKEEPER / ops | `#239588` | 3.42 | 3.06 | 3.93 | 3.13 | `#19756B` | 4.62 | `#4BB5A7` | 4.62 |
 | owlERP | `#228041` | 4.63 | 4.15 | 2.91 | 2.31 | `#1F783D` | 4.60 | `#5EB774` | 4.64 |
 | owlLIVE | `#2450D3` | 6.19 | 5.55 | 2.17 | 1.73 | `#2450D3` (master passes) | 5.55 | `#79A2FF` | 4.60 |
 | owlEDU | `#1D85C4` | 3.76 | 3.37 | 3.58 | 2.84 | `#166EA4` | 4.62 | `#4DACED` | 4.61 |
-| owlXR | `#5048E0` | 5.85 | 5.25 | 2.30 | 1.83 | `#5048E0` (master passes) | 5.25 | `#929DFE` | 4.63 |
+| owlXR (B-06) | `#7A3EDB` | 5.53 | 4.96 | 2.43 | 1.93 | `#7A3EDB` (master passes) | 4.96 | `#B193FE` | 4.63 |
 
 **Method.** Keep the master's OKLCH hue. For `-text`, lower lightness (scaling chroma with it) until the colour reaches
 **≥ 4.6:1 on every light surface**; for `-on-dark`, raise lightness (reducing chroma only to stay in sRGB) until it reaches
@@ -146,12 +158,13 @@ Rules that follow:
 
 - **Teal and sky are never small text at master strength** (3.42 and 3.76 on mist). Use `#19756B` / `#166EA4`.
 - **Dark marks** (`*-dark.svg`, and `<Wordmark/>` under `data-theme="dark"`) paint the product owl and suffix in the
-  `-on-dark` colour; owlERP, owlLIVE and owlXR masters would fall below 3:1 on ink. The owletly owl stays master teal on
+  `-on-dark` colour; owlERP, owlLIVE and owlXR masters would fall below 3:1 on ink. The Owletly owl stays master teal on
   ink (3.93:1, as in the app icon).
 - **Fills with labels** use the `-text` colour and a white label: owlERP 5.51, owlKEEPER 5.53, owlLIVE 6.64, owlEDU 5.53,
-  owlXR 6.28. In dark mode use the `-on-dark` colour and an ink label.
-- **owlLIVE and owlXR are close** (OKLab ΔE 5.3; every other pair is ≥ 10.4). Never let blue versus indigo carry meaning
-  on its own: always show the product name next to its colour.
+  owlXR 5.93. In dark mode use the `-on-dark` colour and an ink label.
+- **owlLIVE and owlXR were close** (OKLab ΔE 5.3 with the old indigo `#5048E0`); B-06 moved owlXR to violet `#7A3EDB`, now
+  ΔE 11.9 from owlLIVE (every other pair ≥ 14.3). Still, colour never carries meaning on its own: show the product name next
+  to its colour. The chart palette keeps its validated violet slot `#5048E0` (§4.4); it is a chart hue, not owlXR's.
 
 ### 4.4 Status, charts and new colours
 
@@ -208,8 +221,8 @@ lg 18/26 · xl 21/28 · 2xl 24/32 · 3xl 30/36 · 4xl 36/42 · 5xl 48/52.
 **Bengali:** at least 14 px; line height ≥ 1.6; no letter-spacing (it breaks the মাত্রা line); no faux italics, emphasise with
 weight; let each script use its own font through the font stack.
 
-**Case:** the wordmark and the company name are lowercase; product names follow §3.2; the UI uses sentence case ("Create
-order"). No all-caps labels, except the small spaced descriptor in a formal lockup.
+**Case:** the wordmark is lowercase (CF-16 open) and the company name in text is **Owletly** (B-01); product names follow
+§3.2; the UI uses sentence case ("Create order"). No all-caps labels, except the small spaced descriptor in a formal lockup.
 
 ## 6. Logo construction
 
@@ -252,7 +265,7 @@ Keep **1 D** of clear space on every side of any mark, measured from its ink box
 | Asset | Screen minimum | Print minimum | Below the minimum, use |
 |---|---|---|---|
 | `owletly` wordmark | 16 px tall | 4 mm | the owl face |
-| Product mark (owlERP …) | 18 px tall | 5 mm | the owletly wordmark + the product name as text |
+| Product mark (owlERP …) | 18 px tall | 5 mm | the Owletly wordmark + the product name as text |
 | Owl face / product owl dot | 12 px | 3 mm | `owl-face-small.svg` at 12–16 px |
 | Owl head with ear tufts | 16 px | 4 mm | the face without ears |
 
@@ -316,7 +329,7 @@ merchant's voice (§9).
 |---|---|---|---|
 | Shopper | Chat replies, checkout page, voice call, SMS | The merchant's voice: warm, short, polite (আপনি) | Matches the shopper (bn, en or Banglish in → bn or en out) |
 | Business owner and staff | Console, owlEDU, email | Direct, practical, numbers first; a little of the owl's warmth in empty states and success | bn or en per user preference |
-| Platform operator | owletly ops | Precise, technical, consequences stated | English |
+| Platform operator | Owletly ops | Precise, technical, consequences stated | English |
 
 ### 8.3 Microcopy (English and Bangla)
 
@@ -334,7 +347,7 @@ Examples use a fictional merchant, "Rina's Closet". `[link]` is a signed checkou
 | Console: order risk (owlERP) | Voice confirm · score 42 · 5 orders from this number at different shops in 24 h (+24) | ভয়েস কনফার্ম · স্কোর ৪২ · ২৪ ঘণ্টায় বিভিন্ন দোকানে এই নম্বর থেকে ৫টি অর্ডার (+২৪) | Decision, score and every reason. |
 | Console: profit insight | Profit fell 12% this week: returns from Chattogram doubled. | এই সপ্তাহে লাভ ১২% কমেছে: চট্টগ্রাম থেকে রিটার্ন দ্বিগুণ হয়েছে। | Number first, then the cause. |
 | owlEDU: lesson done | Lesson done. Next: set your delivery charges (4 min). | পাঠ শেষ। এরপর: ডেলিভারি চার্জ ঠিক করুন (৪ মিনিট)। | Always offer the next lesson with its length. |
-| Shopper: greeting (merchant's voice) | Hi! Thanks for messaging Rina's Closet. How can I help? | হ্যালো! রিনা'স ক্লোজেটে মেসেজ করার জন্য ধন্যবাদ। কীভাবে সাহায্য করতে পারি? | The agent speaks as the shop's assistant, never as owletly. |
+| Shopper: greeting (merchant's voice) | Hi! Thanks for messaging Rina's Closet. How can I help? | হ্যালো! রিনা'স ক্লোজেটে মেসেজ করার জন্য ধন্যবাদ। কীভাবে সাহায্য করতে পারি? | The agent speaks as the shop's assistant, never as Owletly. |
 | Shopper: advance delivery charge | To confirm your order, please pay the ৳120 delivery charge in advance with bKash or Nagad: [link]. If we can't ship within 48 hours, it comes back to you automatically. | অর্ডার কনফার্ম করতে বিকাশ বা নগদে ৳১২০ ডেলিভারি চার্জ আগে দিন: [লিংক]। ৪৮ ঘণ্টার মধ্যে পাঠাতে না পারলে টাকা নিজে থেকেই ফেরত যাবে। | The money goes to the merchant's own account (D-587). Never mention risk scores to the shopper. |
 | Shopper: automated call | Hello, this is an automated call from Rina's Closet about your order… | হ্যালো, এটি রিনা'স ক্লোজেট থেকে একটি স্বয়ংক্রিয় কল… | Disclosure first, merchant's name, never "owletly". |
 | Shopper: not in facts | Let me check that with the shop and get back to you. | বিষয়টি দোকান থেকে জেনে আপনাকে জানাচ্ছি। | Never guess a price, stock or discount. |
@@ -347,19 +360,22 @@ Bangla register: everyday চলিত Bangla with the loanwords merchants alrea
 
 Money: `৳1,450`, `৳1,25,000` (lakh grouping); Bangla `৳১,৪৫০`. Bengali digits for amounts, quantities, dates and durations in
 Bangla copy; Latin digits for IDs, tracking numbers, SKUs, comment codes and phone numbers (they get copied). Dates `9 April
-2027` / `৯ এপ্রিল ২০২৭`; Asia/Dhaka unless the tenant's country pack says otherwise.
+2027` / `৯ এপ্রিল ২০২৭`; Asia/Dhaka unless the tenant's country pack says otherwise. Times `3:04 pm` / `৩:০৪ দুপুর`,
+`5:04 pm` / `৫:০৪ বিকেল`: Bangla names the time of day, never AM/PM, by CLDR's hours in চলিত spelling: ভোর 04:00–06:00,
+সকাল 06:00–12:00, দুপুর 12:00–16:00, বিকেল 16:00–18:00, সন্ধ্যা 18:00–20:00, রাত 20:00–04:00 (`formatDateTime` in
+`@owletly/ui` does this, and its tests hold it to these examples and hours).
 
 ## 9. Shopper-facing pages (D-587)
 
-owletly is a dashboard for business owners. It never takes, holds or forwards buyer payments, and it is never the seller.
+Owletly is a dashboard for business owners. It never takes, holds or forwards buyer payments, and it is never the seller.
 
 - **Checkout pages, payment pages, order-status pages, receipts, SMS and chat replies present the merchant as the seller**:
   the merchant's name and logo lead; payments go to the merchant's own provider account.
-- owletly appears to shoppers **at most** as a small "Powered by owletly" line in the footer (the owletly wordmark at its
-  minimum size, muted). It is a **merchant setting, on by default, and the merchant can turn it off**. With it off, no owletly
+- Owletly appears to shoppers **at most** as a small "Powered by Owletly" line in the footer (the Owletly wordmark at its
+  minimum size, muted). It is a **merchant setting, on by default; only a paid plan can turn it off** (founders B-08, 2026-12-07: on the free plan, a trial and the alpha plan it always shows, whatever was saved). With it off, no Owletly
   name, logo, colour or owl appears to the shopper.
 - The AI agent (owlKEEPER) speaks **as the shop's assistant** in the merchant's voice and persona. It never introduces itself
-  as owletly or owlKEEPER, and the owl mascot never appears in shopper chats.
+  as Owletly or owlKEEPER, and the owl mascot never appears in shopper chats.
 - Shopper pages take the merchant's brand colour where configured; otherwise they use neutral ink and mist, not owl teal, so
   the merchant's brand is the one that is remembered. Loading states there use the neutral `OwlSpinner` in `currentColor`
   (it reads as a pair of eyes, not as our logo) or a plain skeleton.
@@ -388,8 +404,8 @@ owletly is a dashboard for business owners. It never takes, holds or forwards bu
 | Use `-text` and `-on-dark` variants for coloured text | Set body text in master teal or sky |
 | White labels on `-text` fills; ink labels on `-on-dark` fills | Put any label on master teal |
 | Show the product name next to its colour (owlLIVE vs owlXR) | Rely on blue versus indigo to tell products apart |
-| Let shoppers see the merchant; keep "Powered by owletly" small and optional | Put owletly branding, the owl or owl teal on a merchant's checkout by default |
-| Let the agent speak as the shop | Let the agent say "I'm owletly" |
+| Let shoppers see the merchant; keep "Powered by Owletly" small (paid plans may hide it) | Put Owletly branding, the owl or owl teal on a merchant's checkout by default |
+| Let the agent speak as the shop | Let the agent say "I'm Owletly" |
 | Save the happy hop for rare wins | Celebrate every save |
 | Respect reduced motion (the components do) | Add looping motion outside the owl components |
 | Use mono-ink for receipts and labels | Print the colour logo on a thermal printer |

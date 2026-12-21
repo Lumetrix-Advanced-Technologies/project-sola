@@ -20,7 +20,7 @@ import (
 // Tax on Owletly's own subscription invoices (Flow A), per market and COUNTRY-LOCKED (founders' request of
 // 2026-12-02; research kb/legal/tax-per-market.md, kb/legal/tax-regimes.proposed.json; NOT tax advice).
 //
-//   - The regime is the ISSUER's (the OWLETLY-team entity holding the rail's account): patiHash → BD VAT on the
+//   - The regime is the ISSUER's (the Owletly-team entity holding the rail's account): patiHash → BD VAT on the
 //     bKash rail, Lumetrix → AU GST on the Stripe rail. The issuer's country comes from settings and is locked to
 //     its rail (issuer_bd is always BD; the international issuer is never BD).
 //   - The customer workspace's country (platform.tenants.country via its pack) picks the rule: domestic (same
@@ -198,13 +198,14 @@ func taxSchema() map[string]any {
 
 func taxDefaults() map[string]any {
 	return map[string]any{
-		// BDT: the Tk price is what the merchant pays (VAT carved out; Mushak-6.3 shows value excl. VAT + VAT).
-		// AUD: single-price display (ACL s.48 if a consumer sees it); USD: GST-free exports mostly, net prices.
-		"price_basis": map[string]any{"BDT": BasisInclusive, "AUD": BasisInclusive, "USD": BasisExclusive},
+		// Every price is tax-inclusive (founders' P2-05, D-1058: "Tax inclusive, final costs show after the user selects"):
+		// the price is what the merchant pays, VAT / GST is carved out (Mushak-6.3 shows value excl. VAT + VAT; AUD
+		// single-price display, ACL s.48; USD mostly GST-free exports, where inclusive and exclusive agree).
+		"price_basis": map[string]any{"BDT": BasisInclusive, "AUD": BasisInclusive, "USD": BasisInclusive},
 		"rules": map[string]any{
-			"BD": map[string]any{"domestic_code": "VAT15", "withholding_at_source": true, "credit_note_recipient_threshold_minor": 500000,
+			"BD": map[string]any{"domestic_code": "VAT5", "withholding_at_source": true, "credit_note_recipient_threshold_minor": 500000,
 				"decision_required": true, "verified_by_adviser": false,
-				"note": "Default VAT15: a registered person may always pay 15 % instead of a truncated rate (VAT & SD Act 2012 s.15(3) proviso 2), so it cannot under-collect. Alternatives: VAT5 if an adviser confirms ITES S099.10; VATEX while patiHash is a registered startup (SRO 147/2026, to 30 June 2035; customers then must not deduct VDS). kb/legal/tax-per-market.md §3.3, questions 1, 2, 6, 7."},
+				"note": "VAT5 (IT-enabled services, S099.10) is the founders' answer P1-03 (D-1049, 2026-12-07), chosen without an adviser: lawful only if the Bangladeshi seller is VAT-registered and the service code fits (alpha-plan CF-01, CF-04). Prices are tax-inclusive, so the rate changes the VAT carved out, never what the merchant pays. Alternatives: VAT15 (a registered person may always pay 15 %, s.15(3) proviso 2: cannot under-collect); VATEX while the seller is a registered startup (SRO 147/2026). kb/legal/tax-per-market.md §3.3, questions 1, 2, 6, 7."},
 			"AU": map[string]any{"domestic_code": "GST10", "foreign_code": "GST_EXPORT", "foreign_fallback_code": "GST10",
 				"foreign_requires_business": true, "foreign_requires_no_local_establishment": true, "hold_foreign_consumers": true,
 				"credit_note_recipient_threshold_minor": 0, "decision_required": true, "verified_by_adviser": false,
@@ -312,7 +313,7 @@ type taxInput struct {
 // errCountryLocked is the 422 refusing a rail / customer country combination the lock forbids.
 func errCountryLocked(issuerCountry, customerCountry string) error {
 	return apperr.Unprocessable("billing_country_locked",
-		fmt.Sprintf("a %s workspace cannot be billed by the %s entity: Bangladeshi workspaces are billed only by bKash (patiHash, BD VAT) and other workspaces only through the international rail (country lock)",
+		fmt.Sprintf("a %s workspace cannot be billed by the %s entity: Bangladeshi workspaces are billed only on the Bangladesh rail (bKash or Nagad, BD VAT) and other workspaces only through the international rail (country lock)",
 			orStr(customerCountry, "??"), orStr(issuerCountry, "??"))).
 		WithMeta("issuer_country", issuerCountry).WithMeta("customer_country", customerCountry)
 }
@@ -429,8 +430,11 @@ func decideTax(cfg Settings, reg *taxpack.Registry, in taxInput) (taxDecision, e
 		snap.Warnings = append(snap.Warnings, "Rate and rule not yet verified by a tax adviser.")
 	}
 	dec.Code = rate.Code
-	dec.Withhold = which == ruleDomestic && rule.WithholdingAtSource && p.WithholdingEntity && rate.RateBps > 0 &&
+	dec.Withhold = which == ruleDomestic && rule.WithholdingAtSource && withholdingAccepted(cfg, p) && rate.RateBps > 0 &&
 		rate.Treatment == taxpack.TreatmentTaxable
+	if which == ruleDomestic && rule.WithholdingAtSource && p.WithholdingEntity && !dec.Withhold && rate.RateBps > 0 { // P2-07
+		snap.Warnings = append(snap.Warnings, "VAT withholding is declared but not approved by Owletly yet (BIN check): the full VAT is charged on this invoice.")
+	}
 	snap.WithholdingAtSource = dec.Withhold
 	dec.Snap = snap
 	return dec, nil

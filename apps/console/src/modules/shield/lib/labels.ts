@@ -26,6 +26,8 @@ import {
 } from 'lucide-react'
 import type { Tone } from '@owletly/ui'
 import type {
+  AdvanceMode,
+  AdvanceRefundOutside,
   AdvanceStatus,
   BlacklistReasonCode,
   CallStatus,
@@ -92,7 +94,7 @@ export const REASON: Record<ReasonCode, { label: string; bn: string; icon: Lucid
     label: 'Reported by other shops',
     bn: 'অন্য দোকানের রিপোর্ট',
     icon: ShieldAlert,
-    explain: 'Verified reports from other merchants on the owletly network.',
+    explain: 'Verified reports from other merchants on the Owletly network.',
   },
   VELOCITY: {
     label: 'Many orders in 24 h',
@@ -168,7 +170,38 @@ export const ADVANCE_STATUS: Record<AdvanceStatus, Label> = {
   refunded: { label: 'Refunded', icon: Undo2, tone: 'neutral' },
 }
 
+/** What an advance asks for, as the end of "Attempt 2, …" (BUG-0522: a prepayment read as a teammate's amount). */
+export const ADVANCE_MODE: Record<AdvanceMode, string> = {
+  delivery_charge: 'the delivery charge',
+  percent: 'a share of the order',
+  manual: 'an amount set by a teammate',
+  prepayment: 'the whole amount due (prepaid order)',
+}
+
 export const WALLET: Record<WalletProvider, string> = { bkash: 'bKash', nagad: 'Nagad' }
+
+/**
+ * An advance fee's provider: a wallet, the Bangladesh card contingency's SSLCommerz store, or a card provider outside
+ * Bangladesh (BUG-1052: the payments rail stores any payments provider). Another provider shows its own name.
+ */
+export const ADVANCE_PROVIDER: Record<string, string> = { ...WALLET, sslcommerz: 'Card (SSLCommerz)', stripe: 'Card (Stripe)' }
+
+/**
+ * Why an advance's money can only go back to the customer outside Owletly (shield's refund_outside, BUG-1021), and
+ * what to do: refund it from the provider's merchant panel, then record that refund on the card.
+ */
+export function refundOutsideText(reason: AdvanceRefundOutside, wallet: string): string {
+  switch (reason) {
+    case 'refund_window_closed':
+      return `${wallet} refunds a payment only within 60 days of it: refund the customer from your ${wallet} merchant panel, then record the refund here.`
+    case 'no_refund_api':
+      return `${wallet} has no refund call on this connection: refund the customer from your ${wallet} merchant panel, then record the refund here.`
+    case 'wallet_rest':
+      return `This connection refunds an advance once: refund the rest from your ${wallet} merchant panel, then record the refund here.`
+    default:
+      return `Owletly has no payment to refund: refund the customer from your ${wallet} merchant panel, then record the refund here.`
+  }
+}
 
 export const COURIER: Record<CourierProvider, string> = { steadfast: 'Steadfast', pathao: 'Pathao', redx: 'RedX' }
 export const COURIERS: CourierProvider[] = ['steadfast', 'pathao', 'redx']
@@ -254,11 +287,17 @@ export const SHIELD_PROBLEM: Record<string, string> = {
   wallet_unavailable: 'The wallet is not answering. Try again in a minute.',
   not_refundable: 'Only paid advances can be refunded.',
   refund_failed: 'The wallet did not accept the refund. Nothing was taken from the customer twice.',
+  refund_window_closed:
+    'bKash refunds only within 60 days of the payment. Refund the customer from your bKash merchant panel, then record it with “Record refund made outside Owletly”.',
+  refund_through_owletly: 'Owletly refunds this advance itself: use “Refund to the customer” instead of recording a refund.',
+  refund_outside_owletly:
+    'Owletly cannot refund this advance. Refund the customer from the wallet’s merchant panel, then record it with “Record refund made outside Owletly”.',
+  insufficient_provider_balance: 'Your bKash merchant account’s collection balance is too low for this refund. Add funds to it, then refund again.',
   refund_in_progress: 'A refund for this payment is already running.',
   not_ready_for_dispatch: 'Only orders that are ready for dispatch can be booked.',
   parcel_not_cancellable: 'Only parcels still waiting for pickup can be cancelled.',
   report_closed: 'This report is already closed.',
-  network_participation_off: 'This workspace does not share with the owletly network.',
+  network_participation_off: 'This workspace does not share with the Owletly network.',
   invalid_settings: 'One of the settings is not valid.',
   integration_not_configured: 'This courier is not connected yet. Add its keys in shield settings.',
   invalid_transition: 'The order has moved on since you opened it. Reload to see its current status.',

@@ -58,7 +58,7 @@ export function AdvanceScreen({ token, link, merchant, lang, onLang }: { token: 
         </p>
       ) : null}
 
-      <AdvancePay token={token} amountMinor={adv.amount_minor} currency={currency} lang={lang} fallbackProviders={adv.methods.filter((m): m is 'bkash' | 'nagad' => m === 'bkash' || m === 'nagad')} className="mt-2" />
+      <AdvancePay token={token} amountMinor={adv.amount_minor} currency={currency} lang={lang} fallbackProviders={adv.methods.filter((m): m is 'bkash' => m === 'bkash')} site={link.site} className="mt-2" />
 
       {link.status ? (
         <dl className="mt-10 flex flex-col gap-2 border-t border-line pt-5 text-sm">

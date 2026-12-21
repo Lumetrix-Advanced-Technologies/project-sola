@@ -497,6 +497,9 @@ func (s *service) CancelBroadcast(ctx context.Context, tid, id uuid.UUID) (Broad
 		out = b
 		return s.audit(ctx, tx, "closer.broadcast.cancelled", "closer.broadcast", id.String(), nil, map[string]any{"status": b.Status})
 	})
+	if err == nil {
+		s.settleBroadcast(ctx, tid, out) // action tokens (usage.go): what was sent before the cancel
+	}
 	return out, err
 }
 
@@ -657,6 +660,9 @@ func (s *service) RunBroadcastBatch(ctx context.Context, tid, id uuid.UUID, batc
 			}
 			return 0, err
 		}
+		if err := s.reserveBroadcast(ctx, tid, b, len(contacts)); err != nil { // action tokens (usage.go): never half-sent
+			return 0, s.finishBroadcast(ctx, tid, id, BroadcastFailed, contracts.ErrCodeTokensExhausted)
+		}
 		if err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 			cur, err := s.st.getBroadcast(ctx, tx, id, true)
 			if err != nil {
@@ -712,7 +718,11 @@ func (s *service) RunBroadcastBatch(ctx context.Context, tid, id uuid.UUID, batc
 		})
 		return len(pending), err
 	}
-	return len(pending), s.finishBroadcast(ctx, tid, id, BroadcastSent, "")
+	if err := s.finishBroadcast(ctx, tid, id, BroadcastSent, ""); err != nil {
+		return len(pending), err
+	}
+	s.settleBroadcast(ctx, tid, b) // action tokens (usage.go)
+	return len(pending), nil
 }
 
 var errCancelled = errors.New("closer: broadcast cancelled")

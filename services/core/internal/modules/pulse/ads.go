@@ -46,7 +46,7 @@ type SyncResult struct {
 	Error          string    `json:"error,omitempty"`
 }
 
-// syncWindow chooses the Dhaka days a sync reads: from the day after the last fully synced day, but never later
+// syncWindow chooses the days a sync reads (today's zone: the workspace's, BUG-1043): from the day after the last fully synced day, but never later
 // than `lookback` days back (Meta restates recent spend) and never earlier than `backfill` days back; to is today.
 // forceDays > 0 overrides the start (an operator asked for the last N days).
 func syncWindow(syncedThrough *time.Time, today time.Time, cfg Settings, forceDays int) (from, to time.Time) {
@@ -59,7 +59,9 @@ func syncWindow(syncedThrough *time.Time, today time.Time, cfg Settings, forceDa
 	case syncedThrough == nil:
 		from = earliest
 	default:
-		from = syncedThrough.AddDate(0, 0, 1)
+		// synced_through reads back from a date column (UTC midnight): the same calendar day at midnight of today's zone
+		st := time.Date(syncedThrough.Year(), syncedThrough.Month(), syncedThrough.Day(), 0, 0, 0, 0, today.Location())
+		from = st.AddDate(0, 0, 1)
 		if from.After(latest) {
 			from = latest
 		}
@@ -70,7 +72,7 @@ func syncWindow(syncedThrough *time.Time, today time.Time, cfg Settings, forceDa
 	if from.After(to) {
 		from = to
 	}
-	return clock.StartOfDayDhaka(from), to
+	return from, to
 }
 
 // adsEnabled reports whether the ads sync flag is on for the tenant.
@@ -166,7 +168,7 @@ func (s *service) syncAll(ctx context.Context, tenantID uuid.UUID, trigger strin
 // syncAccount pulls campaigns and per-ad daily spend for one ad account and stores them in one transaction.
 func (s *service) syncAccount(ctx context.Context, tenantID uuid.UUID, cfg Settings, a AdAccount, trigger string, forceDays int) SyncResult {
 	started := s.now()
-	today := clock.StartOfDayDhaka(started)
+	today := clock.StartOfDayIn(started, cfg.Zone())
 	from, to := syncWindow(a.SyncedThrough, today, cfg, forceDays)
 	res := SyncResult{AdAccountID: a.ID, ExternalID: a.ExternalID, From: from.Format("2006-01-02"), To: to.Format("2006-01-02"), Status: "ok", Currency: a.Currency}
 	fail := func(err error) SyncResult {
@@ -290,8 +292,8 @@ func (s *service) syncAccount(ctx context.Context, tenantID uuid.UUID, cfg Setti
 		if err := s.st.markSynced(ctx, tx, a.ID, res.To, cur, now); err != nil {
 			return err
 		}
-		// spend arrived: resolve attributions that waited for the ads, re-split ad cost over every day in range
-		if err := s.afterSpendChange(ctx, tx, tenantID, cfg, res.From, res.To); err != nil {
+		// spend arrived: re-split ad cost over every day in range (pending attributions are resolved after the commit)
+		if err := s.afterSpendChange(ctx, tx, tenantID, res.From, res.To); err != nil {
 			return err
 		}
 		if err := s.st.insertSyncRun(ctx, tx, tenantID, syncRun{AdAccountID: a.ID, Trigger: trigger, From: res.From, To: res.To, Status: "ok",
@@ -306,6 +308,11 @@ func (s *service) syncAccount(ctx context.Context, tenantID uuid.UUID, cfg Setti
 	}
 	s.syncRuns.WithLabelValues("ok").Inc()
 	s.spendRows.WithLabelValues().Add(float64(res.Rows))
+	// the synced ads can now resolve attributions that waited for them; a failure here leaves them pending for the
+	// next sync and does not fail this one (the spend is stored)
+	if err := s.resolvePending(ctx, tenantID, cfg); err != nil {
+		s.d.Log.Warn("pulse: resolving pending attributions failed", "tenant", tenantID, "account", a.ExternalID, "err", redact(err.Error(), cfg))
+	}
 	return res
 }
 
@@ -317,18 +324,11 @@ func orStatus(st string) string {
 	return "active"
 }
 
-// afterSpendChange re-resolves attributions that still lack an ad / campaign, re-splits the ad cost of every
-// (campaign, day) with attributed orders inside [from, to] and marks those days for KPI recomputation.
-func (s *service) afterSpendChange(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, from, to string) error {
-	pending, err := s.st.unresolvedAttributions(ctx, tx, 500)
-	if err != nil {
-		return err
-	}
-	for _, id := range pending {
-		if err := s.mutateOrder(ctx, tx, tenantID, id, cfg, false, nil); err != nil {
-			return err
-		}
-	}
+// afterSpendChange re-splits the ad cost of every (campaign, day) with attributed orders inside [from, to] and marks
+// those days for KPI recomputation. It takes group locks only, in the global order, and no order lock: re-resolving
+// pending orders in this transaction held a later order's group while waiting on an earlier window group, the
+// inverse of a concurrent order event (BUG-0113). resolvePending does that afterwards, one order per transaction.
+func (s *service) afterSpendChange(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, from, to string) error {
 	groups, err := s.st.attributedGroups(ctx, tx, from, to)
 	if err != nil {
 		return err
@@ -341,9 +341,23 @@ func (s *service) afterSpendChange(ctx context.Context, tx pgx.Tx, tenantID uuid
 			return err
 		}
 	}
-	a, _ := clock.ParseDhakaDate(from)
-	b, _ := clock.ParseDhakaDate(to)
+	a, _ := clock.ParseDateIn(from, time.UTC) // only the YYYY-MM-DD days between them: any zone lists the same
+	b, _ := clock.ParseDateIn(to, time.UTC)
 	return s.markDirty(ctx, tx, tenantID, DateRange{From: a, To: b}.Dates())
+}
+
+// resolvePending re-derives the orders whose attribution waited for an ad / campaign that is now synced, one order
+// per transaction like an event handler (each re-splits its own groups and marks its days).
+func (s *service) resolvePending(ctx context.Context, tenantID uuid.UUID, cfg Settings) error {
+	var pending []uuid.UUID
+	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		pending, err = s.st.unresolvedAttributions(ctx, tx, 500)
+		return err
+	}); err != nil {
+		return err
+	}
+	return s.mutateEach(ctx, tenantID, cfg, pending)
 }
 
 // redact removes secrets from an error message before it is stored or shown.

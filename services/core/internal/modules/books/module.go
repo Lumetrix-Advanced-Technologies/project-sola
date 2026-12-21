@@ -96,6 +96,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActionRebuildCache, Title: "Rebuild report cache", Scope: module.ScopeTenant,
 				Description: "Recompute books.account_balances from the journal lines and invalidate cached reports.",
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false}},
+			taxRateActionSpec(), // P2-11 scheduled statutory rate changes (taxrate_switch.go)
 			{Key: ActionProvision, Title: "Provision chart of accounts", Scope: module.ScopeTenant,
 				Description: "Create the books company and add any missing country-pack accounts, taxes and journals (never changes existing rows).",
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false,
@@ -104,7 +105,8 @@ func (m *Module) Manifest() module.Manifest {
 		Publishes: []string{EventInvoiceIssued, EventInvoicePaid, EventCreditNoteIssued, EventPaymentRecorded, EventEntryPosted,
 			EventEntryReversed, EventPostingRejected, EventPeriodClosed, EventPeriodReopened, EventFXRateUpdated},
 		Consumes: append([]string{EvOrderDispatched, EvOrderDelivered, EvOrderRefused, EvOrderReturned, EvOrderCancelled, EvReturnRefunded, EvStockMoveDone,
-			EvPurchaseReceived, EvAdvancePaid, EvAdvanceRefunded, EvParcelReturned, EvParcelSettled, EvCompanyCreated}, paymentsEvents...),
+			EvPurchaseReceived, EvAdvancePaid, EvAdvanceRefunded, EvAdvanceAllocated, EvParcelReturned, EvParcelSettled, EvCompanyCreated},
+			paymentsEvents...),
 		Metrics: []string{"books_entries_posted_total", "books_postings_rejected_total", "books_invoices_issued_total", "books_ledger_anomalies"},
 	}
 }
@@ -124,6 +126,9 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.TaxRegimes](d.Ports, ModuleID, taxPort{s: m.svc})
 	if d.Jobs != nil {
 		d.Jobs.Register(JobIntegrityDaily, m.svc.integrityJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
+		// P2-11: notices and the switch of scheduled statutory rate changes (taxrate_switch.go)
+		d.Jobs.Register(JobTaxRateSwitch, m.svc.runTaxRateSwitch, jobs.WithMaxAttempts(5), jobs.WithTimeout(10*time.Minute))
+		d.Jobs.Every(JobTaxRateSwitch, time.Hour)
 	}
 	return nil
 }
@@ -136,6 +141,15 @@ func (m *Module) Subscriptions() []events.Subscription { return m.subscriptions(
 
 // RunAction implements module.ActionRunner.
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
+	if call.Key == ActionTaxRateChanges { // global
+		var in struct {
+			Run bool `json:"run"`
+		}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return m.svc.taxRateChangesAction(ctx, in.Run)
+	}
 	if call.TenantID == nil {
 		return nil, apperr.Invalid("tenant required", apperr.Field("tenant_id", "required", "books actions are tenant-scoped"))
 	}

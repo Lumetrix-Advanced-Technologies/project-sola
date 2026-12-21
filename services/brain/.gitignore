@@ -1,0 +1,5 @@
+# scorecard output (make scorecard) and any model file: never committed
+/out/
+*.gguf
+*.gguf.partial
+*.gguf.partial.bad

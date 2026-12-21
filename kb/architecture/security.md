@@ -1,8 +1,8 @@
-# owletly — Security architecture and threat model
+# Owletly — Security architecture and threat model
 
-> **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The full rename of 2026-12-04 (D-738) changed credential and signature identifiers before launch: API keys start `owletly_sk_`, the JWT issuer is `owletly`, webhook headers are `X-Owletly-*`, settings are `OWLETLY_*`, events use stream `OWLETLY`. Development keys, sessions and signatures made before the rename stopped working; no merchant credential existed yet. Secret-scanning rules match `owletly_sk_`.
+> **Renamed to Owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The full rename of 2026-12-04 (D-738) changed credential and signature identifiers before launch: API keys start `owletly_sk_`, the JWT issuer is `owletly`, webhook headers are `X-Owletly-*`, settings are `OWLETLY_*`, events use stream `OWLETLY`. Development keys, sessions and signatures made before the rename stopped working; no merchant credential existed yet. Secret-scanning rules match `owletly_sk_`.
 
-> Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18 · Payment rails added 2026-12-02 (§4.2, §6.1, §7, §12, §13; ADR-0021) · Rebrand notes 2026-12-04 (§3.3, §8, §12; ADR-0023) · owletly connect 2026-12-04 / 05 (§2.1.1 the console CSP as built, §3.6 open platform, §3.7 consent binding, §4.1, §12, §13; ADR-0025) · Host security headers 2026-12-05 (§2.1.1, §2.2, §2.3, §4.3, §12, §13; `deploy/web`, [web-hosting runbook](../runbooks/web-hosting.md)) · Minor fixes 2026-12-05 (§3.7 consoles on another origin, credentialed CORS; §5 the Meta user hash keyed with the pepper; §13)
+> Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18 · Payment rails added 2026-12-02 (§4.2, §6.1, §7, §12, §13; ADR-0021) · Rebrand notes 2026-12-04 (§3.3, §8, §12; ADR-0023) · Owletly connect 2026-12-04 / 05 (§2.1.1 the console CSP as built, §3.6 open platform, §3.7 consent binding, §4.1, §12, §13; ADR-0025) · Host security headers 2026-12-05 (§2.1.1, §2.2, §2.3, §4.3, §12, §13; `deploy/web`, [web-hosting runbook](../runbooks/web-hosting.md)) · Minor fixes 2026-12-05 (§3.7 consoles on another origin, credentialed CORS; §5 the Meta user hash keyed with the pepper; §13)
 > Binding rules are in the contract (§5 PII, §10 auth, §13 security bar) and ADR-0003, 0010, 0013, 0018;
 > this document explains them, adds the threat model and sets the defaults module teams implement.
 > Target standard: OWASP ASVS Level 2 (PRD v2 §8.3).
@@ -99,14 +99,17 @@ a `<meta http-equiv="Content-Security-Policy">` tag in production builds and as 
 | `script-src` | `'self'`, **`https://connect.facebook.net/en_US/`** (the Facebook JS SDK: `sdk.js` and its own hashed follow-up bundle) |
 | `style-src` | `'self'`, `'unsafe-inline'`, `https://fonts.googleapis.com` |
 | `font-src` | `'self'`, `https://fonts.gstatic.com` |
-| `img-src` | `'self'`, `data:`, `blob:` (a blocked SDK log pixel does not break the login) |
+| `img-src` | `'self'`, `data:`, `blob:`, **`https://*.fbcdn.net`, `https://*.fbsbx.com`, `https://*.cdninstagram.com`** (Meta's media CDN: Messenger and Instagram photos in the inbox, BUG-0269; images only, and dropped with the other Meta sources in a build without Meta). No other image host: a blocked SDK log pixel does not break the login |
 | `connect-src` | `'self'`, the API origin when it is cross-origin (`VITE_OWLETLY_API_URL` at build time), `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com`, `https://graph.facebook.com`, `https://connect.facebook.net` |
 | `frame-src` | `'self'`, `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com` (Meta's dialog in an iframe on some phones and in-app browsers) |
 | `base-uri` · `form-action` · `object-src` | `'self'` · `'self'` · `'none'` |
 
 **Why Meta is allowed.** Live Meta connect (Facebook Login for Business, WhatsApp Embedded Signup v4;
 [integrations/meta.md](integrations/meta.md) §4-§5) only runs through Meta's JS SDK (`connect/lib/metaSdk.ts`). The
-Meta sources are on by default (`consolePolicy({meta})`); a build without Meta connect can drop them. **Accepted risk:**
+Meta sources are on by default (`consolePolicy({meta})`); a build without Meta connect can drop them. The inbox also
+shows customer photos straight from Meta's media CDN (the attachment URL a Messenger or Instagram webhook carries), so
+`img-src` admits the three CDN domains' subdomains (2026-12-12, BUG-0269): an image runs no script, and Meta already
+hosts the photo; a WhatsApp photo (media id only) stays a chip until core proxies media. **Accepted risk:**
 every production console page trusts Meta's SDK bundle on the console origin, so a compromised or malicious bundle at
 `connect.facebook.net/en_US/` could run script with the merchant's in-memory access token in reach. Mitigations: the path
 source admits nothing outside `/en_US/`, no inline script or eval is allowed, the access token is memory-only and the
@@ -150,6 +153,14 @@ browser: the console signs in with no CSP violation; the Facebook SDK script, Me
 while other origins are refused; a cross-origin popup opened by the console keeps `window.opener` (ops' does not);
 framing the console from another origin is refused. The generated Caddyfile served a console build with every header.
 
+**owletly.com (`apps/site`, 2026-12-07).** The public site is the fourth app in `deploy/web` (`WEB_APPS`): pre-rendered
+pages with **no script**, so its policy is `default-src 'none'` with only `style-src 'self'`, `font-src 'self'` (Poppins
+self-hosted: no visitor reaches a third party), `img-src 'self' data:`, `base-uri 'none'`, `form-action 'none'` (the
+waitlist is a `mailto:`), plus `frame-ancestors 'none'` in the header; COOP `same-origin`, `strict-origin-when-cross-origin`,
+every powerful feature off, HSTS, indexed. Nothing is added in dev (`deploy/web/headers.test.ts` pins it). The legal pages
+are rendered from Markdown at build time with raw HTML dropped and drafting comments removed
+([web-hosting §1.1](../runbooks/web-hosting.md)).
+
 ### 2.2 `apps/ops` (operations control plane SPA)
 
 | | Threat | Mitigation |
@@ -157,7 +168,7 @@ framing the console from another origin is refused. The generated Caddyfile serv
 | S | Attacker obtains an operator session | Separate host (`ops.`) behind VPN/zero-trust or IP allow-list; MFA at the IdP; tokens with `pa=true`, audience `ops`, short TTL |
 | T | Malicious settings change (e.g. Shield thresholds to 100) | JSON-Schema validation + cross-field validation; audit; dangerous actions need `confirm: true`; two-person rule for global kill switches (procedural, runbook) |
 | R | Operator denies engaging a kill switch | Audit entries carry operator id, reason, incident link |
-| I | Cross-tenant data browsing | `/ops/v1` reads of tenant data are audited (`ops.tenant_data.viewed`); credential values always masked |
+| I | Cross-tenant data browsing | `/ops/v1` reads of tenant data are audited (`ops.tenant_data.viewed`), lists included: a list whose rows carry workspaces' data (the feedback desk, 2026-12-11) records one view per workspace in the page with the access reason; credential values always masked |
 | D | Ops engages a global kill switch by mistake | Confirmation dialog naming the scope; release is one click; propagation ≤ 5 s both ways |
 | E | Tenant JWT used on `/ops/v1` | `pa` claim required by middleware; `aud` must be `ops`; tested |
 
@@ -249,10 +260,12 @@ framing the console from another origin is refused. The generated Caddyfile serv
 | Credential | Format and rules |
 |---|---|
 | **User session (console)** | JWT HS256 signed with `OWLETLY_JWT_SECRET` (≥ 32 bytes; `kid` header for rotation). Claims `sub`, `tid`, `roles`, `pa=false`, `iat`, `exp`, `aud=console`. Verification pins `alg=HS256` (reject `none` and asymmetric algs), checks `exp`/`nbf` with ≤ 60 s skew and `aud`. Recommended: access token ≤ 15 min held in memory; refresh token (opaque, rotated on use, stored hashed) in an `HttpOnly; Secure; SameSite=Strict` cookie scoped to the refresh endpoint. Identity confirms exact TTLs in `modules/identity.md`. |
-| **Platform admin (ops)** | Same JWT format with `pa=true`, `aud=ops`, shorter TTL (≤ 10 min access), issued only after MFA; reachable only on the `ops.` host. |
+| **Platform admin (ops)** | Same JWT format with `pa=true`, `aud=ops`, shorter TTL (≤ 10 min access), issued only after MFA; reachable only on the `ops.` host. **As built (2026-12-07, A-13):** the token carries `mfa=true` after two-step login; with `OWLETLY_OPERATOR_MFA=required` (the prod default) the authenticator treats an operator's password-only session as an ordinary user's — `/ops/v1` answers `403 mfa_required`, no support access to other workspaces (`TestOpsConsoleNeedsOperatorTwoStepLogin`, `TestOperatorsNeedTwoStepLogin`). Optional `OWLETLY_OPS_ALLOWED_CIDRS` restricts `/ops/v1` to client networks (`403 network_not_allowed`); at most `OWLETLY_OPS_MAX_ADMINS` (3) named operators, created by `owletly admin create` ([alpha runbook](../runbooks/alpha.md) §4). The `aud=ops` audience and the shorter TTL are not built yet. |
 | **Passwords** | argon2id with at least OWASP minimum parameters (m = 19 MiB, t = 2, p = 1), parameters encoded in the hash for rehash-on-login; generic login errors; per-account and per-IP throttling with exponential backoff (§9); breached-password check optional (H1). |
 | **API keys** | `owletly_sk_` + ≥ 32 random bytes (base62). Stored as SHA-256 hash (high-entropy secret, so a fast hash is appropriate) plus a display prefix; bound to one tenant and a role set; revocable; `last_used_at` recorded; shown once at creation. |
-| **MFA** | TOTP for owners and platform operators (H1, PRD v2 §8.3); WebAuthn later. |
+| **One-time passwords** | **Enforced since 2026-12-07** (phase-1 review gap): an account created or reset with a one-time password (operator reset, invitation, tester workspace, `owletly admin create`) carries `password_change_required`; until the person chooses their own, `httpx.RequireAuth` answers `403 password_change_required` on every route except `GET /v1/identity/me`, `POST /v1/identity/auth/change-password` and `POST /v1/identity/auth/logout` (ops and two-step set-up included). Changing it drops the cached principal state at once (`TestOneTimePasswordMustBeChanged`, httpx `TestRequireAuthOneTimePassword`). |
+| **AI-assistant tokens (OAuth 2.1)** | **Built 2026-12-07** (NEW-27, P2q; §3.8): `owletly_at_` access tokens (60 min) and `owletly_rt_` refresh tokens (30 days, rotated on every use), opaque, SHA-256-hashed, audience = the MCP server only (refused on `/v1`). |
+| **MFA** | TOTP for owners and platform operators (H1, PRD v2 §8.3); WebAuthn later. **Built 2026-12-07:** RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step, each step accepted once), the secret sealed by `platform/vault` (purpose `identity.totp:<user>`, re-sealed by `connect.rewrap_secrets`), 10 single-use recovery codes stored as SHA-256 digests bound to the user; login answers a 5-minute challenge (5 attempts, per-account rate limit) completed by `POST /public/v1/identity/auth/mfa`; set-up needs the current password; operators cannot switch it off (another operator resets it). Required for operators, optional for owners and staff. **Lockout (review 2026-12-08):** wrong second-step codes are counted per account in `identity.users` (`mfa_failures` over a week from the first one); the 10th locks two-step sign-in for 15 minutes, doubling with every further wrong code up to a day (`429 two_step_locked` with `Retry-After`, no new challenge, a correct code refused too); the holder is emailed once per window (notify `two_step_locked`), each lock is audited (`identity.two_step.locked`) and alerted (vmalert `TwoStepLockout`, `TwoStepCodeGuessing`); a correct code clears the count, an operator's `identity.reset_two_step` lifts a lock (`TestTwoStepLoginLocksAfterRepeatedWrongCodes`). |
 
 ### 3.2 Authorisation
 
@@ -299,9 +312,22 @@ session to the login user, and a superuser or table owner can bypass or disable 
 logs in as `owletly_app_login`, and the startup check must verify both `current_user` and `session_user` are
 non-superuser, non-`BYPASSRLS`, and own no tables in module schemas (ADR-0003 Confirmation, BUG-0015).
 
+**As built (2026-12-07, BUG-0015):** with `OWLETLY_ENV=prod` every runtime process runs `db.CheckRuntimeRole` at start
+and refuses to start unless `current_user` is `owletly_app` (SET ROLE applied) and neither the session (login) user nor
+any role it is a member of — it could `SET ROLE` to it — is SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION,
+owns the database, or owns a schema or table outside the system catalogs (`TestCheckRuntimeRole`,
+`TestProdRefusesAnUnsafeDatabaseRole`). Migrations use the separate owner URL `OWLETLY_MIGRATE_DATABASE_URL`;
+`owletly db create-runtime-role` / `owletly db check-role` set up and verify the role
+([alpha runbook](../runbooks/alpha.md) §3).
+
 ### 3.5 Ops console hardening
 
-* Separate host, network restriction at the edge, `pa=true` + `aud=ops` tokens, MFA (ADR-0014, ADR-0018).
+* Separate host, network restriction at the edge, `pa=true` + `aud=ops` tokens, MFA (ADR-0014, ADR-0018). As built
+  (2026-12-07): the edge sign-in gate of `deploy/prod/gate/`, owletly-core's own operator two-step login and optional
+  `OWLETLY_OPS_ALLOWED_CIDRS` (§3.1).
+* **The console access list (A-14, 2026-12-07):** while `OWLETLY_ALPHA=1` (or identity's `access_allowlist` setting) only
+  listed emails and operators get a console session, sign-up is closed and a person taken off the list loses the session
+  within the 30-second principal cache; API keys and shopper pages are unaffected (`TestAccessAllowlist`).
 * `GET /ops/v1/kb/*path`: path cleaned, `..` rejected, symlinks resolved and required to stay under
   `OWLETLY_KB_DIR`, only `.md` and image files served (ADR-0020).
 * Two-person rule (procedural) for global kill switches outside an incident and for pepper rotation.
@@ -331,7 +357,7 @@ Design and API: [open-platform.md](open-platform.md) (ADR-0025 §6).
   `Cache-Control: no-store`, only "this request ran" is stored (no body), and a repeat answers `409
   idempotent_secret_not_replayable` — never the secret, never a second key. Marked: API-key create, webhook endpoint
   create and rotate-secret, login / signup / switch-tenant (session tokens), invites and ops tenant provisioning with a
-  temporary password, ops actions whose result holds one. Platform migration 0003 scrubbed the rows stored before.
+  temporary password, ops actions whose result holds one at any depth (`temporary_password`, `secret` or `access_token`; ops.create_tester_workspace nests it as `owner.temporary_password`, BUG-0844, fixed 2026-12-11). Platform migration 0003 scrubbed the rows stored before.
 
 **Outbound webhooks.** Secrets are 32 random bytes (`whsec_…`), shown once (`Cache-Control: no-store`), sealed by
 the vault per tenant and endpoint, never returned, logged or audited (only the `••••` hint); rotation keeps the
@@ -348,7 +374,7 @@ failure disables the endpoint and tells the owner.
 
 **MCP server.** Bearer `owletly_sk_` only (no cookies, no JWT); a present `Origin` must be an allowed console origin
 (DNS rebinding); POST only, 1 MiB bodies, no batches, no sessions; per-key rate limit (`mcp_rate_per_minute`, 429 +
-`Retry-After`). Tools run owletly's own REST routes in process with the key as principal (`Roles` empty, permissions
+`Retry-After`). Tools run Owletly's own REST routes in process with the key as principal (`Roles` empty, permissions
 as above), so module guards (enablement, kill switches, ops maintenance), RBAC, validation, idempotency and module
 audits apply unchanged; the inner routing context is rebuilt, so the outer request cannot steer it. Write calls (and
 refused write attempts) are audited `connect.mcp.tool_called` with the key as actor, without inputs. Results never
@@ -377,13 +403,47 @@ through an API key — an AI assistant over MCP included — is **automated** fo
 | One-time secrets never stored or replayed by the idempotency layer | httpx `TestIdempotencyNeverStoresSecrets`, identity `TestAPIKeySecretIsNotKeptForReplay`, connect `TestWebhookSecretIsNotKeptForReplay` |
 | Staging (`OWLETLY_ENV=prod` + simulator) keeps the SSRF guard and refuses the public simulator Meta secret | config `TestDevExceptionsNeedDevOrTest`, connect `TestStagingKeepsTheWebhookSSRFGuard`, `TestStagingRefusesTheSimulatorMetaSecret` |
 
+**API-key policy (NEW-18, D-1080; built 2026-12-07).** A key created without roles is **Sales**; Admin is an explicit
+choice; **no full-access keys**: a key holding every scope at once (`422 full_access_key_refused`) or an AI-assistant
+(MCP) key with the owner role (`422 assistant_key_owner_refused`) is refused, existing ones are flagged (`full_access`)
+and revoked by the ops action `identity.reissue_full_access_keys` (dry run first); the live gate
+`identity.no_full_access_keys` and the go-live checklist report them. **A key stops working with its creator's access,
+on REST too** (phase-1 review, safe default for testers' keys): the creator disabled, removed from the workspace, or —
+while the access list is on (always during the alpha) — taken off it → `401 api_key_creator_lost_access` /
+`api_key_creator_not_allowlisted`; REST permissions are narrowed to the creator's current ones and an owner key loses
+the owner role when its creator is no longer an owner (`TestAccessAllowlist`, `TestAPIKeyFollowsItsCreatorOnREST`).
+**Assistant orders above an amount wait for a person** (`open_platform.mcp_confirm_above`, per currency; open-platform.md
+§4.5): the order stays a draft until a signed-in person (never an API key) approves it in the console.
+
+### 3.8 AI-assistant sign-in: Owletly as an OAuth 2.1 authorization server for `/mcp`
+
+NEW-27 / P2q, built 2026-12-07; pinned to the MCP authorization specification **2026-07-28** (fetched 2026-12-07);
+design in [open-platform.md](open-platform.md) §4.4.
+
+| Threat | Control |
+|---|---|
+| Code interception / injection | PKCE **S256 only, required**; codes single-use, 60 s, bound to client and redirect URI; a code used twice revokes every token issued with it (`identity.oauth.code_reused`) |
+| Open redirect / phishing via redirect | exact redirect-URI match against the registered list; redirect URIs must be https or http on localhost; an unknown client or unregistered redirect gets an Owletly error page, never a redirect; the consent screen shows the client's name, the redirect **host** and a warning for localhost and for unverified (dynamically registered) clients |
+| Mix-up attacks | RFC 9207 `iss` on every authorization response, success and error; `authorization_response_iss_parameter_supported: true` |
+| Token passthrough / wrong audience | RFC 8707 `resource` must name the MCP server (or the API origin); tokens record it and are refused unless it equals `<OWLETLY_PUBLIC_API_URL>/mcp`; access tokens never authenticate `/v1` |
+| Stolen refresh token | rotation on every use; a spent refresh token presented again revokes its whole family (`identity.oauth.refresh_reused`) |
+| Over-broad consent | scopes are `mcp:read` / `mcp:write` only (the owner can untick writing); role Sales by default, Admin by choice, **never Owner**; never more than the approving person holds; the grant is narrowed to its approver's current access on every request and stops with it (§3.6) |
+| CSRF / clickjacking of consent | the decision is an authenticated JSON call (bearer token, no cookies) made by the console; a request is decided once; 10-minute lifetime |
+| Client metadata documents (SSRF) | fetched through the SSRF-guarded client (public addresses, https, 5 s, ≤ 32 KiB), `client_id` must equal the URL, refreshed at most daily |
+| Registration abuse | per-address limits (30/min on `/oauth/register`, `registrations_per_ip_per_hour` 20); unused dynamic clients pruned after 30 days; ops can block a client (its tokens stop at once) |
+| Revocation | console: revoke the grant like a key; RFC 7009 `/oauth/revoke` (a refresh token disconnects the assistant); flags `identity.oauth` (global / workspace) and `identity.api_keys` |
+| Audit | `identity.oauth.client_registered`, `consent_granted` / `consent_denied`, `code_reused`, `refresh_reused`, `token_revoked`, `client_blocked`; MCP tool calls are audited with the grant as actor |
+
+Tests: identity `TestOAuthAuthorizationServer`, `TestOAuthFollowsTheApproverAndTheSwitches`,
+`TestOAuthClientMetadataDocument`, `TestOAuthTablesAreIsolated`; connect `TestMCPWithOAuth`.
+
 ### 3.7 Connect consent binding (OAuth and key-grant callbacks)
 
 Threat (2026-12-05 review, consent phishing): the OAuth callback found the workspace from the `state` alone. Anyone
 could start a connection for someone else's shop (`POST /v1/connect/connections {shop_domain: victim-shop}`), send the
 genuine consent link (shopify.com, facebook.com, the victim's own wp-admin) to the shop owner, and receive the shop —
 its orders with buyer names, phones and addresses, and write access to its prices and stock — in their own workspace
-once the owner approved. The consent screen names only the owletly app; Facebook Login continues silently for a person
+once the owner approved. The consent screen names only the Owletly app; Facebook Login continues silently for a person
 who granted the app before.
 
 Control (`modules/connect/consent.go`):
@@ -441,7 +501,7 @@ Binding in ADR-0013: read the raw body once (size-limited, 1 MB), compute
 `hub.challenge` only when `hub.verify_token` matches (constant time). After verification: dedupe by
 message/comment id, persist, enqueue, `200` (target p99 ≤ 500 ms).
 
-Since 2026-12-04 the app secret and verify token come from **owletly's one Meta app** in connect's app credentials
+Since 2026-12-04 the app secret and verify token come from **Owletly's one Meta app** in connect's app credentials
 (`meta_catalog`; sealed by the vault; closer's settings are the development fallback). With no app secret configured,
 simulator mode verifies with the simulated app's secret — which is in the public source — **only in `OWLETLY_ENV` dev
 or test**; a simulator-mode staging deployment (`OWLETLY_ENV=prod`) uses a secret derived from its own
@@ -452,7 +512,7 @@ form field `signed_request` is verified as HMAC-SHA256 of the encoded payload wi
 before anything is parsed further; only `"algorithm": "HMAC-SHA256"` is accepted; any failure is a bare 400
 `invalid_signed_request`; 30 requests a minute per address. The app-scoped user id is personal data: only an HMAC of it
 is stored ([meta.md](integrations/meta.md) §12.1). Outbound policy: outside 24 hours Messenger / Instagram accept only a
-person's reply (`HUMAN_AGENT`, 7 days); `POST_PURCHASE_UPDATE` is retired by Meta (error 100 since 2026-04-27) and owletly
+person's reply (`HUMAN_AGENT`, 7 days); `POST_PURCHASE_UPDATE` is retired by Meta (error 100 since 2026-04-27) and Owletly
 no longer sends it (`OutboundRule`, `TestMessagingPolicyOutsideTheWindow`).
 
 ### 4.2 Other providers (wallets, couriers, telephony, simulators)
@@ -464,9 +524,11 @@ no longer sends it (`OutboundRule`, `TestMessagingPolicyOutsideTheWindow`).
 | Telephony gateway (generic HTTP) | `X-Owletly-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` required from gateways we integrate; reject if `abs(now − t) > 300 s` | Call outcomes only advance the verification state machine; replays are de-duplicated by call id. |
 | Simulators (dev/test) | `X-Owletly-Signature` = HMAC-SHA256 hex of the raw body (optional `sha256=` prefix) with the dev webhook secret (`ikit.SignHex` / `ikit.VerifyHex`) | Exercises the same verification path in every E2E test (ADR-0012 rule 4). |
 | Payment processors, `payment` kind (Stripe) — `/hooks/payments/stripe`, `/hooks/billing/stripe` (Stripe's hosted invoice links shown to an owner after a renewal needs 3-D Secure are pulled from Stripe first and must be https on `stripe.com` in live mode) | `Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` verified on the **raw body before any parsing** (constant time, any `v1` may match, comma-separated secrets for rotation, `abs(now − t) ≤ 300 s`) | Forged, tampered, unsigned and expired bodies → 401 and no state change; the provider's event id is stored under a **global unique** `(provider, event_id)` so a replay inside the window is acknowledged and dropped; the tenant is resolved from the event's connected `account` through a `SECURITY DEFINER` function, never from metadata a merchant can edit; the object is then **pulled** from the provider and amount, currency and reference must match. |
-| Payment processors (bKash and Nagad, `payment` kind) — `/hooks/payments/bkash`, `/hooks/billing/bkash`, `/hooks/billing/nagad?t=…` (v0.3; Nagad's shopper return for Flow B goes through the payments return page) | none offered by bKash or Nagad | Same as wallets: the body is a **hint** that routes by `paymentID`; owletly executes and queries and accepts only a matching, completed payment (D-057). A client redirect never changes payment state. |
-| Payment processor SSLCommerz (`payment` kind; the dormant Bangladesh card contingency, 2026-12-03) — `POST /hooks/payments/sslcommerz` (IPN, form POST) and the shopper's browser return `POST /public/v1/payments/return/{token}` | `verify_sign` is an **MD5** over the posted fields and `md5(store_passwd)` with no timestamp or nonce, so it is only a **filter**: missing, wrong or another store's `store_id` → 401, and a valid one still proves nothing | The notification is a **hint** that routes by `tran_id`; owletly then queries SSLCommerz by `tran_id` and calls its **Order Validation API** with the **merchant's own** credentials, and applies the payment only when `tran_id`, BDT, the stored attempt amount (never the posted one) and a not-yet-used `val_id` match exactly (D-057, D-588, D-589, D-601); a mismatch changes nothing and increments `payments_amount_mismatch_total`. The browser return body is never read. The merchant's `store_passwd` travels in SSLCommerz's query strings, so the adapter never logs a URL and strips it from transport errors; the hosted page URL must be https on the configured host (no open redirect); `base_url` is operator-only and the sandbox host is refused in live mode. |
+| Payment processors (bKash and Nagad, `payment` kind) — `/hooks/payments/bkash`, `/hooks/billing/bkash`, `/hooks/billing/nagad?t=…` (v0.3; Nagad's shopper return for Flow B goes through the payments return page) | none offered by bKash or Nagad | Same as wallets: the body is a **hint** that routes by `paymentID`; Owletly executes and queries and accepts only a matching, completed payment (D-057). A client redirect never changes payment state. |
+| bKash Instant Payment Notification (`payment` kind, optional per merchant wallet; 2026-12-18, BUG-0501) — `POST /hooks/payments/bkash/ipn/{workspace}` | an **AWS SNS** signature (SignatureVersion 1 SHA1withRSA or 2 SHA256withRSA over SNS's canonical string), verified **before anything in the message is used**: the signing certificate only from `https://sns.<region>.amazonaws.com(.cn)/…pem` (cached a day), the message at most 1 hour old, and its `TopicArn` equal to the workspace's own `credentials.bkash.ipn_topic_arn` (any AWS account can publish validly signed messages to its own topics, so the signature alone proves nothing about bKash); no topic saved = refused | Forged, foreign-topic, tampered and expired messages → 401 and no state change; the subscription confirmation is a GET of its URL only when that URL is an SNS host's `ConfirmSubscription` for the same topic. A confirmation that comes before the merchant saved the topic is verified without the topic pin and only **held** (`payments.ipn_subscriptions`, at most 5 per workspace) until the merchant saves that topic; nothing else is trusted. Even a verified notification is a **hint** (it names no paymentID): it routes by `merchantInvoiceNumber` to the attempt, which is then pulled (D-057). The path's workspace id only picks whose topic must match. 404 in simulator mode. |
+| Payment processor SSLCommerz (`payment` kind; the dormant Bangladesh card contingency, 2026-12-03) — `POST /hooks/payments/sslcommerz` (IPN, form POST) and the shopper's browser return `POST /public/v1/payments/return/{token}` | `verify_sign` is an **MD5** over the posted fields and `md5(store_passwd)` with no timestamp or nonce, so it is only a **filter**: missing, wrong or another store's `store_id` → 401, and a valid one still proves nothing | The notification is a **hint** that routes by `tran_id`; Owletly then queries SSLCommerz by `tran_id` and calls its **Order Validation API** with the **merchant's own** credentials, and applies the payment only when `tran_id`, BDT, the stored attempt amount (never the posted one) and a not-yet-used `val_id` match exactly (D-057, D-588, D-589, D-601); a mismatch changes nothing and increments `payments_amount_mismatch_total`. The browser return body is never read. The merchant's `store_passwd` travels in SSLCommerz's query strings, so the adapter never logs a URL and strips it from transport errors; the hosted page URL must be https on the configured host (no open redirect); `base_url` is operator-only and the sandbox host is refused in live mode. |
 | Payment simulators (dev, test, staging) | `X-Owletly-Signature` with a key derived from `OWLETLY_LINK_SECRET` | Endpoints answer 404 outside simulator mode. |
+| SMS delivery reports and replies (`/hooks/notify/sms/{provider}`: the alpha's Android phone gateway, Twilio, the simulator) | the provider's signature (Android: `X-Signature` HMAC over body + `X-Timestamp`, ±5 min; Twilio's; the simulator's) | **Nonce store** (phase-1 review gap, 2026-12-07): after the signature checks out, a digest of the provider and **the signature that provider verified, in canonical form** (`messaging.CallbackIdentity`: Android the lower-cased hex `X-Signature` plus `X-Timestamp`, Twilio `X-Twilio-Signature`, the simulator `X-Owletly-Signature`) is remembered for 11 minutes (Redis); a repeat is acknowledged (204) and **not applied**, so a captured STOP or START cannot be replayed inside the window. The signature, not the raw bytes, is the key (2026-12-08: the gateway's hex verifies in any letter case), and only the receiving provider's own headers count (2026-12-11: another provider's signature header added to a capture made it "new" again) (`TestSMSCallbackReplayIsIgnored`, `TestCallbackIdentityIsCanonical`). |
 
 General rules: per-tenant secrets where the provider supports them; base URLs from configuration only
 (prevents SSRF); provider event ids recorded with a unique constraint (idempotency); handlers tolerate
@@ -489,7 +551,9 @@ token   = payload + "." + base64url( HMAC-SHA256( OWLETLY_LINK_SECRET[kid], payl
   `advance_fee_ttl_hours`; `checkout` = 24 h; `order_status` = 30 days.
 * **No PII in the token or URL** (the payload is readable, only integrity-protected). The page fetches data
   through `/public/v1/checkout/...` with the token; PII it displays is masked (e.g. `01•••••5678`).
-* Rotation: new `kid` for new links; old keys kept for verification until the longest TTL passes.
+* Rotation: new links are signed with `OWLETLY_LINK_SECRET`; the secrets in `OWLETLY_LINK_SECRET_PREVIOUS` still verify
+  (BUG-0479, BUG-1001) until the longest TTL passes. The implemented token carries a version byte, not a `kid`: each
+  listed secret is tried in turn.
 * Headers on checkout: `Referrer-Policy: no-referrer`, `Cache-Control: no-store` for API responses, strict
   CSP, no third-party scripts or analytics tags; the shopper pages are never framed (`frame-ancestors 'none'`) and
   are not indexed (`deploy/web/headers.ts`, §2.1.2).
@@ -536,7 +600,7 @@ Binding in ADR-0010 and contract §5:
 | Chat messages, voice notes, call recordings | `closer.messages`, object storage (tenant-prefixed) | RLS / bucket policies; retention below |
 | Phone pseudonym + outcomes | `shield.network_*` | HMAC key outside DB; k-threshold; no names/addresses |
 | Merchant users (email, name) | identity tables | RLS where tenant-scoped; argon2id passwords |
-| Payment references (wallet `trxID`, provider payment ids) | books, shield, `payments.attempts`, `billing.invoices` | RLS; **no card data ever** (PCI **SAQ A** target, ADR-0021): card entry happens on Stripe-hosted pages, owletly stores provider ids and, for display, brand, last four and expiry only; card-like numbers are redacted from free text and logs of the payments module and refused in paths and queries (400 `card_data_rejected`) |
+| Payment references (wallet `trxID`, provider payment ids) | books, shield, `payments.attempts`, `billing.invoices` | RLS; **no card data ever** (PCI **SAQ A** target, ADR-0021): card entry happens on Stripe-hosted pages, Owletly stores provider ids and, for display, brand, last four and expiry only; card-like numbers are redacted from free text and logs of the payments module and refused in its paths and queries (400 `card_data_rejected`); in every module's path the platform masks them as `{card}` before the access log, problem `instance` and idempotency keys see them (`httpx.RedactPath`, BUG-0443) |
 | Payer details at payment time | sent to the provider only (prefill); **not stored** by `payments` | no name, phone or e-mail in `payments.*` tables or events; webhook bodies are kept as a SHA-256 digest, not as payloads |
 
 ### 6.2 Minimisation and purpose
@@ -570,12 +634,12 @@ never (`ikit.Mask`); JWTs and link tokens never. Debug logging of payloads is di
 
 Bangladesh's Personal Data Protection Ordinance 2025 (PRD v2 §8.4; status and obligations to be confirmed
 with counsel) requires notice and consent at checkout, access/correction/erasure, retention schedules, breach
-response and processor agreements. owletly acts as processor for merchant data and as controller ("fiduciary")
+response and processor agreements. Owletly acts as processor for merchant data and as controller ("fiduciary")
 for the network ledger. Erasure: tenant tables delete or anonymise the contact; network rows for the
 `phone_hmac` are deleted on a verified request; assessments keep only non-identifying snapshots. A
 personal-data breach is at least SEV2 (incident README).
 
-**Meta data deletion requests** (Facebook users who connected owletly to their Pages / WhatsApp, 2026-12-04): the
+**Meta data deletion requests** (Facebook users who connected Owletly to their Pages / WhatsApp, 2026-12-04): the
 person's Facebook tokens, PINs, name and id are erased in every workspace and the assets they connected are
 disconnected; the businesses' own records (conversations, orders) stay with the business; a public status page per
 confirmation code explains both ([meta.md](integrations/meta.md) §12.1). The audit log never records a person's
@@ -592,12 +656,14 @@ never cross a country pack's border without that pack's rules.
 |---|---|---|
 | `OWLETLY_JWT_SECRET` | secret manager → env | `kid`-based dual validation, 90 days |
 | `OWLETLY_PII_PEPPER` | secret manager → env | on compromise or yearly, via `pepper_version` (ADR-0010) |
-| `OWLETLY_LINK_SECRET` | secret manager → env | `kid`-based, 90 days (designed; **payments and billing links** — payment return links, invoice pay and return links, simulator tokens — derive their keys from this one secret with no `kid` overlap yet, so changing it invalidates them: rotate as a planned change, [`payments.md`](../runbooks/payments.md) §6) |
+| `OWLETLY_LINK_SECRET` | secret manager → env | 90 days, with an overlap: the old secret moves to **`OWLETLY_LINK_SECRET_PREVIOUS`** (comma separated, verify only; same bar as the current secret, refused when it equals it or, in prod, a dev or other Owletly secret) and new links are signed with the new one (2026-12-12, BUG-0479). Honoured by **payments** (return links, the Stripe link state), **billing** (invoice pay and return links) and, since 2026-12-18 (BUG-1001), **checkout** links, **shield**'s advance pay and return links, **notify**'s unsubscribe links and **play / try** links (a link re-derived with the new secret for the console is accepted as the same link: same id, tenant and expiry); still **not** by closer's simulated Meta secret and the simulators' own tokens and webhook key (simulator mode only) — those die at a rotation. Rotate as a planned change, [`payments.md`](../runbooks/payments.md) §6 |
 | `OWLETLY_BRAIN_API_KEY`, `ANTHROPIC_API_KEY` | secret manager → env (brain) | 90 days / provider policy |
 | Provider credentials (courier/wallet keys, merchants' own bKash credentials) | per-tenant module settings marked secret, encrypted at rest by the settings store (payments' credentials sealed by `platform/vault`) | on merchant request or compromise |
-| **owletly's app secrets at platforms** (Meta app secret and verify token, Shopify / Daraz / Amazon / Google / Whop / AliExpress client and webhook secrets) and **merchants' platform tokens** (connect credentials, closer's Meta login / asset tokens and WhatsApp PINs, webhook-endpoint secrets) | `platform/vault` (AES-256-GCM envelope, `OWLETLY_VAULT_KEY`); app secrets are read from `OWLETLY_CONNECT_*` variables by `connect.set_app_credentials`, never typed into ops | **vault key rotation**: move the key to `OWLETLY_VAULT_OLD_KEYS`, set a new `OWLETLY_VAULT_KEY`, restart, run **`connect.rewrap_secrets`** — since 2026-12-04 it re-wraps every sealed value of connect, closer and payments and fails if one cannot be opened — then drop the old key ([runbooks/connect.md](../runbooks/connect.md) §11) |
+| **Owletly's app secrets at platforms** (Meta app secret and verify token, Shopify / Daraz / Amazon / Google / Whop / AliExpress client and webhook secrets) and **merchants' platform tokens** (connect credentials, closer's Meta login / asset tokens and WhatsApp PINs, webhook-endpoint secrets) | `platform/vault` (AES-256-GCM envelope, `OWLETLY_VAULT_KEY`); app secrets are read from `OWLETLY_CONNECT_*` variables by `connect.set_app_credentials`, never typed into ops | **vault key rotation**: move the key to `OWLETLY_VAULT_OLD_KEYS`, set a new `OWLETLY_VAULT_KEY`, restart, run **`connect.rewrap_secrets`** — since 2026-12-04 it re-wraps every sealed value of connect, closer and payments and fails if one cannot be opened — then drop the old key ([runbooks/connect.md](../runbooks/connect.md) §11) |
 | **The team's platform payment credentials** (Stripe secret key and webhook secrets on the Lumetrix account; the bKash and Nagad merchant accounts on the patiHash account; **merchants' own SSLCommerz store passwords are tenant settings, masked on every read, never the team's**) | **global** module settings of `payments` and `billing`, secret, ops-managed, masked, never visible to a merchant (`payments` ignores a tenant override of `stripe.*`) | Stripe: roll the endpoint secret with an overlap window and write `whsec_new,whsec_old`; roll the API key; every change is audited; a compromise is an incident, SEV2 at least (revoke at Stripe first; [`payments.md`](../runbooks/payments.md) §6) |
 | DB, NATS, Redis credentials | secret manager | 90 days |
+| **Core's mail login** (`no-reply@`, `OWLETLY_SMTP_*`; also its bounce reader) | env file written by `deploy/mail/setup.sh` | with the other secrets; **the mail server's sender-spoof protection is on** (`SPOOF_PROTECTION=1`, 2026-12-07): a login sends only as its own address, so a leaked `no-reply@` password cannot send as `security@` or anyone else; core's envelope sender is `no-reply@` and bounces are matched by Message-ID (live test `deploy/mail/test/live.sh`) |
+| **AI-assistant OAuth** (§3.8) | no signing key: tokens and codes are opaque random strings stored as SHA-256 digests; a confidential client's secret is shown once at registration and stored hashed | revoke grants / block clients; no rotation needed (the `OWLETLY_OAUTH_SIGNING_KEY` proposed in the alpha plan §10 is therefore not used) |
 
 Rules: never in Git (secret scanning covers the repo and `kb/`), never in logs, never in events or job
 payloads, masked in ops; dev values are obviously fake (`dev-only-insecure-…`) and **refused** by
@@ -621,7 +687,7 @@ merchants all reach owletly-brain. All of it is untrusted.
 | L7 | Obfuscation | Bengali script, Banglish transliteration, homoglyphs, voice transcripts |
 | L8 | Denial of wallet | Long or repeated messages to burn tokens |
 | L9 | Output rendered unsafely | Reply containing HTML/script shown in the console |
-| L10 | The agent presents the software vendor as the seller | "I'm owlKEEPER from owletly, pay me", which would contradict D-587 (the shop is the seller; owletly never takes buyer payments) |
+| L10 | The agent presents the software vendor as the seller | "I'm owlKEEPER from Owletly, pay me", which would contradict D-587 (the shop is the seller; Owletly never takes buyer payments) |
 
 ### 8.2 Controls
 
@@ -634,7 +700,7 @@ merchants all reach owletly-brain. All of it is untrusted.
 | Retrieval is tenant-scoped by RLS and limited to the merchant's own catalog/FAQ; retrieved text is marked as reference data | L3, L5 | ADR-0004 |
 | Per-conversation context only; no cross-conversation memory in prompts | L5 | ai.md §3 |
 | Payment instructions (wallet numbers, links) only from `facts` (checkout links issued by core) | L4 | validator |
-| The agent speaks as the shop's assistant; the validator rejects a reply that names owletly, an owl product or the former name Sola unless the word comes from `facts` or the persona (`vendor_named`), and the safe template is sent instead | L10, L6 | ai.md §4.2–4.3, D-669, D-670 |
+| The agent speaks as the shop's assistant; the validator rejects a reply that names Owletly, an owl product or the former name Sola unless the word comes from `facts` or the persona (`vendor_named`), and the safe template is sent instead | L10, L6 | ai.md §4.2–4.3, D-669, D-670 |
 | Moderation/complaint routing: abusive or out-of-scope content → `human_handoff`; tone constraints in the persona | L6 | ai.md §4 |
 | Budgets: per-contact message rate, per-tenant daily token budget, response caching, fallback when exhausted | L8 | ai.md §7, §9 below |
 | Console renders replies and customer text as plain text (escaped); links only rendered when issued by core | L9 | §2.1 |
@@ -647,6 +713,17 @@ addresses and names are masked unless the task needs them (address extraction ru
 first). Provider terms must exclude training on our data; prefer zero-data-retention where available. Evaluation
 runs use synthetic or consented data only.
 
+**As built (review 2026-12-08).** No reply task needs them, so owletly-brain masks them for every backend of the chain
+(self-hosted included): `reply.mask_personal_data` replaces the shopper's name, every Bangladeshi phone number and the
+exact address with placeholders (`[CUSTOMER_NAME]`, `[PHONE_A]`, `[ADDRESS_A]`) in the facts (`customer_name`,
+`phone`, `customer_phone`, `address`, at any depth), in the customer message (phones in ASCII or Bangla digits, the
+known name and address, and an address the deterministic extractor finds) and in the safe draft; the model's text
+gets the values back before the fact guardrail runs, and an unknown placeholder falls back to the template
+(`tests/test_pii_masking.py`). The listing writer sends product data only. **Training-tier backends** (`may_train`)
+never see platform data (purpose `listing`, D-746) nor any request owletly-core marks as live data
+(`X-Owletly-Data: live`, sent once `OWLETLY_INTEGRATIONS_MODE=live`), and graduation refuses while brain still allows
+them (live gate `brain.no_training_backends`, [alpha runbook](../runbooks/alpha.md) §10).
+
 ## 9. Rate limiting and abuse
 
 Implemented in owletly-core (ADR-0018) with Redis token buckets (in-memory fallback). Defaults are platform
@@ -656,20 +733,25 @@ settings, tunable in ops; responses `429` with `Retry-After`.
 |---|---|---|
 | `/public/v1/*` | client IP (trusted proxy aware) | 60 req/min, burst 20 |
 | Checkout submit | link `jti` + IP | 10/hour per link |
-| Login | account and IP | 5 failures/15 min per account, exponential backoff; 30/min per IP |
+| Login | account and IP | 5 failures/15 min per account, exponential backoff; 30/min per IP. **As built:** passwords 10/min per email (token bucket) under the `/public/v1` per-IP limit; second-step codes 5 per challenge and 10/min per account, plus the durable lockout — the 10th wrong code within a week locks two-step sign-in for 15 min, doubling per further wrong code up to 24 h, holder emailed, audited, alerted (§3.1, 2026-12-08). A durable per-account limit on wrong **passwords** is not built yet. |
 | `/v1/*` | API key or user | 600 req/min |
 | `/v1/*` | tenant | 3 000 req/min |
 | `/ops/v1/*` | operator | 300 req/min |
 | `/hooks/*` | none (verified providers; body cap 1 MB) | edge coarse IP limit only — never drop verified webhooks |
-| owletly-brain LLM calls | contact / tenant | 20 messages/min per contact; daily token budget per tenant (ai.md §7) |
+| owletly-brain LLM calls | contact / tenant | 20 messages/min per contact; daily token budget per tenant (ai.md §7). Core sends the workspace id (`workspace_id`, an opaque tenant id) on every reply and listing request; without it all workspaces shared one "unknown workspace" budget (fixed 2026-12-11: closer `TestReplyRequestsCarryTheWorkspace`, connect `TestListingRequestsCarryTheWorkspace`) |
 | Outbound messages (closer) | contact / page | Meta policy limits (24-hour window, templates) modelled as settings; the window setting `messaging_window_hours` is capped at Meta's 24 hours (schema maximum and code: a wider stored value is ignored, closer migration 0007 brings old layers down; 2026-12-05) |
 
 Abuse signals feed Shield (velocity) and ops metrics; repeated signature failures alert (ADR-0013).
 
 ## 10. Audit
 
-* `platform.audit_log` is append-only: triggers reject `UPDATE`, `DELETE` and `TRUNCATE` for everyone;
-  `owletly_app` has `INSERT`/`SELECT` only (implemented in `0001_platform.sql`).
+* `platform.audit_log` is append-only: triggers reject `UPDATE` and `TRUNCATE` for everyone, and `DELETE` for
+  everyone with one exception, retention (§6.3): a row **older than 7 years** may be deleted by the table's owner
+  with the setting `owletly.audit_prune` on, which is what `platform.prune_audit_log(cutoff)` does (SECURITY DEFINER,
+  cutoff capped at 7 years, the setting turned on with `set_config` around its DELETE only; the daily
+  `ops.audit_retention` job). `owletly_app` has `INSERT`/`SELECT` only plus
+  `EXECUTE` on that function; turning the setting on does not let it delete (implemented in `0001_platform.sql` and
+  `0004_audit_prune.sql`, BUG-0132).
 * Written with `Audit.Record(ctx, tx, entry)` **inside the business transaction**, so the change and its audit
   row commit together. Fields: tenant, actor type (`user`, `api_key`, `system`, `platform_admin`), actor id
   and name, action, resource and id, before/after JSON, IP, request id, timestamp.
@@ -686,9 +768,10 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | npm | `package-lock.json` committed; `npm ci`; audit/OSV scan in CI; review new packages (maintainers, install scripts); checkout bundle has no third-party runtime scripts |
 | Python | pinned versions with hashes for production images; `pip-audit` in CI; optional heavy extras (`e5`) only in images that need them |
 | Containers | minimal base images pinned by digest; non-root user; read-only filesystem where possible; image scan in CI |
-| Build | SBOM generated per image; images signed (cosign or equivalent) and verified at deploy |
+| Build | SBOM generated per image; images signed (cosign or equivalent) and verified at deploy: the release workflow signs every image keylessly (GitHub OIDC); `deploy/prod/deploy.sh` verifies each Owletly image's registry digest against this repository's release workflow on a version tag (`OWLETLY_RELEASE_REPOSITORY`) with a pinned cosign, refuses on any failure and runs only the verified images (`up --pull never`; `deploy/prod/tests/run.sh`, review 2026-12-08; [deploy](../runbooks/deploy.md) §6.1) |
 | Secrets | gitleaks (or equivalent) on every PR, including `kb/` |
 | Automation | Renovate/Dependabot with grouped weekly updates; security updates fast-tracked |
+| CI actions | **Every third-party GitHub Action is pinned by full commit SHA** with its release as a comment (`.github/scripts/check-pinned-actions.sh` in CI and `deploy/prod/tests/run.sh`; a tag fails the build); Dependabot (`.github/dependabot.yml`) proposes SHA bumps weekly (2026-12-07; the release workflow holds `packages:write` and `id-token:write`) |
 | Unofficial Meta automation | forbidden in any manifest (ADR-0013) |
 
 ## 12. Verification matrix
@@ -697,17 +780,19 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 |---|---|---|
 | RLS enrolled on every tenant table (ENABLE + FORCE + policy) | platform integration test over `pg_class` | Platform |
 | Cross-tenant read/write impossible | `testkit` leak tests per module | each module |
-| Runtime role non-superuser, non-owner (current_user and session_user) | startup check in prod + test | Platform |
+| Runtime role non-superuser, non-owner (current_user and session_user) | startup check in prod + test: `TestCheckRuntimeRole`, `TestProdRefusesAnUnsafeDatabaseRole` (2026-12-07) | Platform |
+| Operators' two-step login; TOTP replay and recovery codes single use; lockout after repeated wrong codes; console access list; one-time passwords never audited | identity `TestTwoStepLogin`, `TestTwoStepLoginLocksAfterRepeatedWrongCodes`, `TestOperatorsNeedTwoStepLogin`, `TestAccessAllowlist`, `TestAlphaForcesTheAccessList`, `TestCreatePlatformAdmin`; app `TestOpsConsoleNeedsOperatorTwoStepLogin`; auth `TestTOTPMatchesRFC6238`; CLI `TestAlphaCLI` | Identity, Platform |
+| Prod refuses the simulator without `OWLETLY_ALPHA=1` and every dev default | config `TestProdSimulatorNeedsTheAlphaAcknowledgement`, `TestAlphaRefusesEveryDevDefault` | Platform |
 | Webhook signatures (valid, tampered, missing, wrong prefix) | closer/live/shield handler tests | module teams |
 | Payment webhooks (Stripe valid, forged, tampered, unsigned, expired, replayed, rotated secret; bKash forged hint pulled, not trusted; SSLCommerz forged, unsigned and replayed IPNs, a validation with another amount and credentials never in logs; simulator) | `integrations/payment` tests, `payments` and `billing` integration tests against an `httptest` fake Stripe | Payments, Billing |
-| No card data in any app; card-like values dropped from payments logs, settings and paths | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app), payments `security_test.go`, `unit_test.go` | Payments, Checkout |
+| No card data in any app; card-like values dropped from payments logs, settings and paths; card-like numbers masked in every module's path in the access log and problems | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app), payments `security_test.go`, `unit_test.go`; httpx `TestRedactPath`, `TestAccessLogNeverRecordsCardNumbers`, `TestRedactPathIsLinear` (the scan stays linear on hostile URLs), `TestCardSpansMatchesTheExhaustiveSearch` (BUG-0443); payments `cardsafe_test.go` `TestRefuseCardPathsIsLinear`, `TestCardSpansMatchesTheExhaustiveSearch` (the payments refusal and log redaction share the linear scan, BUG-1035) | Payments, Checkout, Platform |
 | Wallet acceptance only after server-side verify; trxID unique | shield tests with simulator outcomes | Shield |
 | Link tokens (tampered, expired, wrong purpose, revoked, rotated kid) | checkout unit tests | Checkout |
 | problem+json without internals; tenant from credential only | httpx tests | Platform |
 | Rate limits return 429 + Retry-After; proxy headers trusted only from LB CIDR | httpx tests | Platform |
 | Facts-only validator rejects unsupported numbers/URLs (bn + en digits) | brain pytest | AI |
 | The agent never names the vendor (owletly, Owletly, the owl products) to a shopper (`vendor_named`) | `test_guardrail_rejects_vendor_name` (brain), `TestPersonaNameSpeaksForTheShop` (closer) | AI, Closer |
-| Shopper pages carry no owletly mascot, colour or name beyond the optional footer, and never say Owletly | `apps/checkout/src/lib/merchant.test.ts` | Checkout |
+| Shopper pages carry no Owletly mascot, colour or name beyond the optional footer, and never say Owletly | `apps/checkout/src/lib/merchant.test.ts` | Checkout |
 | Content tables are read-only and drafts invisible to workspaces; quiz keys never leave the server | edu `TestContentRLSAndDrafts`, `TestPublicQuizHidesAnswers` | Edu |
 | Commerce platform webhooks verified on the raw body (forged, tampered, replayed, unknown account) before anything is stored; privacy decoders return ids only | connect `TestConnectWebhookSecurity`, commerce per-adapter contract tests | Connect |
 | Connect consent binding: a callback from another browser parks the grant; only the starter in the starting workspace confirms; key grants always parked | connect `TestConsentBindingRefusesAnotherBrowser`, `TestConsentBindingDeclineAndExpiry`, `TestConsentBindingReconnect`, `TestConsentBindingKeyGrantReturn` | Connect |
@@ -729,15 +814,15 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | Risk | Status / plan |
 |---|---|
 | `app.bypass_rls` is a settable GUC (§3.3) | Accepted for v0.1; hardening ADR planned (separate `BYPASSRLS` platform role) |
-| Runtime connects as superuser + `SET ROLE` in dev; prod login role not yet provisioned | BUG-0015; platform to implement prod role and startup check before any production deploy |
+| Runtime connects as superuser + `SET ROLE` in dev | Dev only. Prod: the startup check (§3.4) refuses an unsafe role since 2026-12-07 (BUG-0015); the role is provisioned by `deploy/prod/postgres/init/10-roles.sh` or `owletly db create-runtime-role` |
 | Courier customer-history APIs may be unofficial or contractually restricted | Shield/legal confirm per courier before enabling live adapters (evaluation E-ALG-16) |
 | Bangladesh PDPO obligations and dates | confirm with counsel before the transition ends (~May 2027) |
 | LLM provider data handling | confirm zero-retention / no-training terms before enabling LLM for tenants |
 | Telephony disclosure, calling-hours and opt-out rules | confirm with the licensed telephony partner |
 | Payments (ADR-0021): no sandbox or test-mode run of the bKash, Nagad, SSLCommerz and Stripe adapters; webhook fixtures are hand-built, not recorded; SAQ A applicability not confirmed by a QSA; chargeback liability, tax and licensing are counsel items | live rails stay gated (`payments.live_mode`, `billing.live_mode`, `live_enabled`); [`payments.md`](../runbooks/payments.md) §9 is the sandbox run |
-| owletly connect (ADR-0025): no adapter has run against a real platform; the Meta connect flows are unproven against Meta; platform app reviews may require scope or data changes | live per platform only after its gate (F-1..F-6) and a sandbox run; [`runbooks/connect.md`](../runbooks/connect.md) §10 |
+| Owletly connect (ADR-0025): no adapter has run against a real platform; the Meta connect flows are unproven against Meta; platform app reviews may require scope or data changes | live per platform only after its gate (F-1..F-6) and a sandbox run; [`runbooks/connect.md`](../runbooks/connect.md) §10 |
 | The console trusts Meta's JS SDK bundle on its origin (CSP `script-src` path source) | accepted for live Meta connect; narrow by loading the SDK only on the Apps & channels pages (§2.1.1) |
 | `frame-ancestors` / COOP cannot be set by the console's meta-tag CSP | since 2026-12-05 generated for every host (`deploy/web`, §2.1.2; Netlify / Cloudflare Pages `_headers` in each build); the production host is not chosen yet: deploy it with one of these configs and check it with [web-hosting runbook](../runbooks/web-hosting.md) §4 |
 | No CSP violation reporting (`report-to`) | no collecting endpoint yet |
 | One Meta API version pin serves Graph (about 2 years) and Marketing API calls (about 12-13 months); settings accept any version | yearly move of the pin; a version-expiry guard is not built ([meta.md §2](integrations/meta.md)) |
-| `payments` card redaction is a module logger and request guard, not a platform-wide request / response log filter | a future module that handles card-like strings would need the same guard; revisit with the platform logger |
+| `payments` card redaction is a module logger and request guard, not a platform-wide request / response log filter | paths are masked platform-wide since 2026-12-13 (`httpx.RedactPath`, BUG-0443); free text and module logs are not: a future module that handles card-like strings would need the same guard; revisit with the platform logger |

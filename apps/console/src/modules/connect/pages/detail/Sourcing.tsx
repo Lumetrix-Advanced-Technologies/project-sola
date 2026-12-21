@@ -6,7 +6,7 @@ import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/
 import { connect, connectKeys, type SourcingOffer, type SourcingOrder } from '@owletly/sdk/modules/connect'
 import { sales } from '@owletly/sdk/modules/sales'
 import { Badge, Button, ConfirmDialog, DataTable, Dialog, Field, Input, Money, SkeletonText, useToast, type Column } from '@owletly/ui'
-import { NO_PERMISSION } from '../../lib/access'
+import { NO_PERMISSION, useConnectAccess } from '../../lib/access'
 import { fieldError, problemMessage, ProblemNotice } from '../../lib/problem'
 import { Notice } from '../../components/bits'
 import { parseMajor } from './Money'
@@ -21,6 +21,18 @@ const STATUS: Record<SourcingOrder['status'], { label: string; tone: 'neutral' |
   delivered: { label: 'Delivered', tone: 'ok' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
   failed: { label: 'Failed', tone: 'down' },
+}
+
+/**
+ * Who places supplier orders (NEW-32, P2m): the owner one by one, or by itself for the suppliers the owner trusts. Either
+ * way the order is on the owner's own AliExpress account and the owner pays it there (D-587). Exported for tests.
+ */
+export function sourcingNote(trusted: readonly string[]): string {
+  const base = 'Owletly drafts a supplier order for each AliExpress product in an Owletly order.'
+  const pay = 'You pay the supplier in your own AliExpress account: Owletly never pays or holds money. Tracking comes back onto the Owletly order by itself.'
+  if (!trusted.length) return `${base} Nothing is ordered until you place it. ${pay}`
+  const names = trusted.length <= 3 ? trusted.join(', ') : `${trusted.slice(0, 3).join(', ')} and ${trusted.length - 3} more`
+  return `${base} Orders for your trusted suppliers (${names}) are placed without asking you; the rest wait for you. ${pay}`
 }
 
 /** Cancel is allowed only before the supplier order is placed (409 sourcing_order_placed). */
@@ -70,10 +82,20 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
           <p className="truncate font-mono text-xs text-fg-subtle">
             Offer {o.offer_id} × {o.quantity}
           </p>
+          {o.supplier ? <p className="truncate text-xs text-fg-muted">{o.supplier}</p> : null}
         </div>
       ),
     },
-    { id: 'status', header: 'Status', cell: (o) => <Badge tone={STATUS[o.status]?.tone ?? 'neutral'}>{STATUS[o.status]?.label ?? o.status}</Badge> },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (o) => (
+        <div className="flex flex-col items-start gap-1">
+          <Badge tone={STATUS[o.status]?.tone ?? 'neutral'}>{STATUS[o.status]?.label ?? o.status}</Badge>
+          {o.auto ? <span className="text-2xs text-fg-subtle">Placed automatically (trusted supplier)</span> : null}
+        </div>
+      ),
+    },
     {
       id: 'total',
       header: 'Supplier total',
@@ -92,7 +114,7 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
               {o.carrier ?? 'Carrier'}
             </p>
             <p className="font-mono text-fg-subtle">{o.tracking_number}</p>
-            {o.tracking_attached ? <p className="text-ok">On the owletly order</p> : null}
+            {o.tracking_attached ? <p className="text-ok">On the Owletly order</p> : null}
           </div>
         ) : o.error ? (
           <span className="text-xs text-down">{o.error}</span>
@@ -130,13 +152,17 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
   return (
     <div className="flex flex-col gap-6">
       <Notice title="You stay in charge of supplier spending">
-        owletly drafts a supplier order for each AliExpress product in an owletly order. Nothing is ordered until you place it, and you pay the supplier in your own AliExpress account:
-        owletly never pays or holds money. Tracking comes back onto the owletly order by itself.
+        {sourcingNote(c.settings?.auto_order_suppliers ?? [])}{' '}
+        {canManage ? (
+          <Link to="?tab=settings" className="font-medium underline underline-offset-4">
+            {(c.settings?.auto_order_suppliers ?? []).length ? 'Change trusted suppliers' : 'Trust a supplier'}
+          </Link>
+        ) : null}
       </Notice>
 
       {canManage ? (
         <form onSubmit={submitDraft} noValidate className="flex flex-wrap items-start gap-2">
-          <Field label="Draft supplier orders for owletly order" help="The order number, for example SO-2026-000061." error={fieldError(draft.error, 'order_id')} className="min-w-60 flex-1 sm:max-w-sm">
+          <Field label="Draft supplier orders for Owletly order" help="The order number, for example SO-2026-000061." error={fieldError(draft.error, 'order_id')} className="min-w-60 flex-1 sm:max-w-sm">
             <Input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} placeholder="SO-2026-…" spellCheck={false} />
           </Field>
           <Button type="submit" icon={<PackagePlus />} loading={draft.isPending} disabled={!orderNo.trim()} className="sm:mt-[26px]">
@@ -155,17 +181,17 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
           getRowId={(o) => o.id}
           loading={orders.isPending}
           caption="Supplier orders"
-          empty={<p className="py-8 text-center text-sm text-fg-muted">No supplier orders yet. Draft them from an owletly order that sells an imported AliExpress product.</p>}
+          empty={<p className="py-8 text-center text-sm text-fg-muted">No supplier orders yet. Draft them from an Owletly order that sells an imported AliExpress product.</p>}
         />
       )}
 
-      {canManage ? <OfferSearch connectionId={c.id} currency={c.currency ?? 'BDT'} /> : null}
+      {canManage ? <OfferSearch connectionId={c.id} /> : null}
 
       <ConfirmDialog
         open={Boolean(confirming)}
         onClose={() => setConfirming(null)}
         title={`Place the supplier order for ${confirming?.order_number ?? 'this order'}?`}
-        description="owletly asks AliExpress to place it for your buyer’s address. Then you pay it in your own AliExpress account; owletly never pays or holds money."
+        description="Owletly asks AliExpress to place it for your buyer’s address. Then you pay it in your own AliExpress account; Owletly never pays or holds money."
         confirmLabel="Place with the supplier"
         onConfirm={async () => {
           if (!confirming) return
@@ -195,7 +221,7 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
 }
 
 /** Find supplier offers and add one to your products at your own selling price. */
-function OfferSearch({ connectionId, currency }: { connectionId: string; currency: string }) {
+function OfferSearch({ connectionId }: { connectionId: string }) {
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
   const [importing, setImporting] = useState<SourcingOffer | null>(null)
@@ -248,18 +274,28 @@ function OfferSearch({ connectionId, currency }: { connectionId: string; currenc
           ))}
         </ul>
       )}
-      {importing ? <ImportOfferDialog connectionId={connectionId} currency={currency} offer={importing} onClose={() => setImporting(null)} /> : null}
+      {importing ? <ImportOfferDialog connectionId={connectionId} offer={importing} onClose={() => setImporting(null)} /> : null}
     </section>
   )
 }
 
-function ImportOfferDialog({ connectionId, currency, offer, onClose }: { connectionId: string; currency: string; offer: SourcingOffer; onClose: () => void }) {
+/**
+ * The import request (BUG-0490). It names no currency: the selling price is what the owner's buyers pay, so the server
+ * prices it in the workspace's currency. The connection's currency is the one the supplier quotes offers in (USD on
+ * AliExpress), and 'BDT' was assumed when it had none.
+ */
+function offerImport(offerId: string, sku: string, priceMinor: number): { offer_id: string; sku: string; price_minor: number } {
+  return { offer_id: offerId, sku: sku.trim(), price_minor: priceMinor }
+}
+
+function ImportOfferDialog({ connectionId, offer, onClose }: { connectionId: string; offer: SourcingOffer; onClose: () => void }) {
   const { toast } = useToast()
+  const { currency } = useConnectAccess() // the workspace's: the label only
   const [sku, setSku] = useState(`AE-${offer.external_id.slice(-6).toUpperCase()}`)
   const [price, setPrice] = useState('')
   const [touched, setTouched] = useState(false)
   const minor = parseMajor(price)
-  const imp = useOwletlyMutation((cl, input: { offer_id: string; sku: string; price_minor: number; currency: string }) => connect.importOffer(cl, connectionId, input), {
+  const imp = useOwletlyMutation((cl, input: ReturnType<typeof offerImport>) => connect.importOffer(cl, connectionId, input), {
     onSuccess: (r) => {
       toast({ tone: 'ok', title: 'Added to your products', description: `${r.product.name} (${r.product.sku}).` })
       onClose()
@@ -291,7 +327,7 @@ function ImportOfferDialog({ connectionId, currency, offer, onClose }: { connect
           e.preventDefault()
           setTouched(true)
           if (!minor || minor <= 0 || !sku.trim()) return
-          imp.mutate({ offer_id: offer.external_id, sku: sku.trim(), price_minor: minor, currency })
+          imp.mutate(offerImport(offer.external_id, sku, minor))
         }}
         className="flex flex-col gap-3 pb-2"
       >

@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { initials as dsInitials } from '@owletly/ui'
 import { labelOn, parseHex } from './contrast'
 
 /**
@@ -50,11 +51,14 @@ export function merchantVars(color: string | null | undefined): CSSProperties {
   } as CSSProperties
 }
 
-/** Up to two letters, Unicode-aware (Bangla shop names keep their first characters). */
+/**
+ * Up to two letters, Unicode-aware (Bangla shop names keep their first characters): the design system's initials()
+ * (BUG-1050: a private copy split on spaces only, so '"Dhaka" Threads' gave '"T'), with the shopper pages' '•' for a
+ * name without letters.
+ */
 export function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  const first = (s: string | undefined) => (s ? (Array.from(s)[0] ?? '') : '')
-  return (first(parts[0]) + first(parts[1])).toUpperCase() || '•'
+  const i = dsInitials(name)
+  return i === '·' ? '•' : i
 }
 
 const SAFE = /[^\p{L}\p{N}•]/gu

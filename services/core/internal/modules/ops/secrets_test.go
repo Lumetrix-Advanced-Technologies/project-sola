@@ -166,7 +166,7 @@ func TestChangedKeys(t *testing.T) {
 }
 
 func TestRedactSensitive(t *testing.T) {
-	in := json.RawMessage(`{"email":"a@b.co","password":"Sup3rSecret!","nested":{"api_key":"k-123"},"list":[{"token":"t"}],"empty_secret":""}`)
+	in := json.RawMessage(`{"email":"a@b.example","password":"Sup3rSecret!","nested":{"api_key":"k-123"},"list":[{"token":"t"}],"empty_secret":""}`)
 	out, _ := json.Marshal(redactSensitive(in, nil))
 	s := string(out)
 	for _, leak := range []string{"Sup3rSecret", "k-123", `"t"`} {
@@ -174,7 +174,7 @@ func TestRedactSensitive(t *testing.T) {
 			t.Fatalf("redaction leaked %s: %s", leak, s)
 		}
 	}
-	if !strings.Contains(s, "a@b.co") {
+	if !strings.Contains(s, "a@b.example") {
 		t.Fatalf("non-secret dropped: %s", s)
 	}
 	res := map[string]any{"user_id": "u1", "temporary_password": "Tmp-Pass-123"}
@@ -187,6 +187,27 @@ func TestRedactSensitive(t *testing.T) {
 	out, _ = json.Marshal(redactSensitive(json.RawMessage(`{"value":"opaque-thing-0000"}`), sch))
 	if strings.Contains(string(out), "opaque-thing") {
 		t.Fatalf("schema secret leaked: %s", out)
+	}
+}
+
+// Token COUNTS are not credentials: the ops audit of billing.grant_tokens and billing.adjust_tokens keeps how many tokens
+// were granted or removed, while every credential-like token stays masked (review 2026-12-11, S4: BUG: any key
+// containing "token" was masked, so the audited grant did not record its amount).
+func TestRedactKeepsTokenCountsAndMasksCredentials(t *testing.T) {
+	in := json.RawMessage(`{"tokens":40000,"kind":"pilot","reason":"pilot shop","tokens_left":900,"tokens_granted":40000,"top_up_tokens":17250,
+		"low_floor_tokens":1500,"access_token":"EAAsecret1","refresh_token":"rt-secret2","token":"tk-secret3","mfa_token":"mfa-secret4",
+		"meta_verify_token":"vt-secret5","fb_exchange_token":"fx-secret6","bot_token":"123:secret7","accessToken":"camel-secret8","pin":1234}`)
+	out, _ := json.Marshal(redactSensitive(in, nil))
+	s := string(out)
+	for _, kept := range []string{`"tokens":40000`, `"tokens_left":900`, `"tokens_granted":40000`, `"top_up_tokens":17250`, `"low_floor_tokens":1500`} {
+		if !strings.Contains(s, kept) {
+			t.Fatalf("a token count was masked (%s): %s", kept, s)
+		}
+	}
+	for _, leak := range []string{"secret1", "secret2", "secret3", "secret4", "secret5", "secret6", "secret7", "secret8", "1234"} {
+		if strings.Contains(s, leak) {
+			t.Fatalf("a credential leaked (%s): %s", leak, s)
+		}
 	}
 }
 

@@ -182,7 +182,7 @@ func ValidateEvent(e ServerEvent, now time.Time) error {
 	for k, vs := range e.UserData.hashed() {
 		for _, v := range vs {
 			if !IsHashed(v) {
-				return fmt.Errorf("user_data.%s must be a SHA-256 hex digest (owletly never sends raw customer data)", k)
+				return fmt.Errorf("user_data.%s must be a SHA-256 hex digest (Owletly never sends raw customer data)", k)
 			}
 		}
 	}

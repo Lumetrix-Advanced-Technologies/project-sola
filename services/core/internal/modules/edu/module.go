@@ -64,11 +64,13 @@ func (m *Module) Manifest() module.Manifest {
 		},
 		Actions: []module.ActionSpec{
 			{Key: ActionReseed, Title: "Install or refresh the starter academy",
-				Description: "Installs the built-in starter courses and lessons that are missing (published). With overwrite, also restores the text of " +
-					"existing starter content (operator edits to starter lessons are lost; their status and order are kept). Authored content is never touched.",
+				Description: "Installs the built-in starter courses and lessons that are missing (published). When the installed starter is older " +
+					"than this version, it also gives the new text to starter courses and lessons nobody has edited since the starter wrote them " +
+					"(their status and order are kept). With overwrite, it restores the starter text of every existing starter course and lesson, " +
+					"operator edits included (their status and order are kept). Authored content is never touched.",
 				Scope: module.ScopeGlobal,
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-					"overwrite": map[string]any{"type": "boolean", "default": false, "description": "Restore the text of existing starter content"},
+					"overwrite": map[string]any{"type": "boolean", "default": false, "description": "Also restore the starter text of starter content an operator edited (their edits are lost)"},
 				}}},
 			{Key: ActionResetProgress, Title: "Reset a member's learning progress",
 				Description: "Deletes one member's owlEDU progress in this workspace: lessons, quiz attempts, course completions, streak days and dismissed tips. Cannot be undone.",

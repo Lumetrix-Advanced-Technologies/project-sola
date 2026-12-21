@@ -41,7 +41,7 @@ import { DealDialog, DealDrawer, DealStatusBadge } from '../components/DealParts
 import { ContactTimeline } from '../components/Timeline'
 import { addressLine } from '../shared/AddressFields'
 import { bpPercent, formatPhone, normTag, shortStamp } from '../shared/format'
-import { channelLabel } from '../shared/labels'
+import { channelLabel, orderSourceLabel } from '../shared/labels'
 import { NO_PERMISSION, PERM, usePermissions, useUserName } from '../shared/permissions'
 import { ProblemNotice, problemMessage } from '../shared/problem'
 import { Bn, ChannelGlyph, ChannelName, HeaderActions, LifecycleBadge, RiskBadge, SectionTitle, TagChip } from '../shared/ui'
@@ -431,14 +431,14 @@ const ORDER_COLUMNS: Column<ContactOrder>[] = [
           {o.number}
         </Link>
       ) : (
-        <span className="text-fg-muted" title="Imported from before owletly">
+        <span className="text-fg-muted" title="Imported from before Owletly">
           {o.number}
         </span>
       ),
   },
   { id: 'status', header: 'Status', cell: (o) => <OrderStatusPill status={o.status} className="whitespace-nowrap" /> },
   { id: 'placed', header: 'Placed', hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap text-fg-muted">{o.placed_at ? shortStamp(o.placed_at) : '—'}</span> },
-  { id: 'source', header: 'Source', hideOnMobile: true, cell: (o) => <span className="text-fg-subtle">{o.source === 'import' ? 'Imported' : 'owletly'}</span> },
+  { id: 'source', header: 'Source', hideOnMobile: true, cell: (o) => <span className="text-fg-subtle">{orderSourceLabel(o.source)}</span> },
   { id: 'total', header: 'Total', align: 'right', cell: (o) => <Money fraction="auto" minor={o.total_minor} currency={o.currency} /> },
 ]
 

@@ -1,6 +1,7 @@
 package payments_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -156,6 +157,169 @@ func TestDisputesSettlementsAndStats(t *testing.T) {
 	if len(stats.Settlements) != 1 {
 		t.Fatalf("settled %+v", stats.Settlements)
 	}
+
+	// BUG-0442: a partial refund, then a lost dispute over the rest: the provider still reports the refund alone
+	// (a chargeback is never a refund), and a pull books nothing more
+	c := pay(8000)
+	if _, err := h.port.Refund(h.ctx, au, c.ID, money.New(3000, "AUD"), "partial"); err != nil {
+		t.Fatal(err)
+	}
+	refunds := len(h.events(t, au, contracts.EventPaymentRefunded))
+	dc := h.attempt(t, au, c.ID)
+	if _, err := sim.Dispute(h.ctx, dc.ProviderRef); err != nil {
+		t.Fatal(err)
+	}
+	lost, err := sim.ResolveDispute(h.ctx, dc.ProviderRef, false)
+	if err != nil || lost.AmountRefunded.Minor != 3000 {
+		t.Fatalf("provider view after the loss %+v %v", lost, err)
+	}
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+c.ID.String()+"/sync", tok, nil), 200)
+	dc = h.attempt(t, au, c.ID)
+	if dc.Status != contracts.PaymentRefunded || dc.AmountRefunded.Minor != 3000 || dc.AmountDisputeLost.Minor != 5000 || len(dc.Refunds) != 1 ||
+		dc.AmountRefundable.Minor != 0 {
+		t.Fatalf("partial refund + lost dispute %+v refunds %+v", dc.Attempt, dc.Refunds)
+	}
+	if n := len(h.events(t, au, contracts.EventPaymentRefunded)); n != refunds {
+		t.Fatalf("refund events after the loss: %d, want %d", n, refunds)
+	}
+}
+
+// BUG-0492: the simulator's customer portal is a TEST page on the single-segment route the checkout app serves
+// (/pay/sim/<token>): nothing to choose on it, only the way back (redirect_url, the signed return URL).
+func TestSimPortalPage(t *testing.T) {
+	h := newHarness(t)
+	au := h.tenant(t, "AU")
+	sim := h.stripeSim(t)
+	k, err := payment.IdempotencyKey(au, payment.PurposeCustomer, "portal-test", 1, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cust, err := sim.CreateCustomer(h.ctx, payment.CustomerRequest{IdempotencyKey: k, TenantID: au, Reference: "portal-test", Name: "Shop", Email: "o@shop.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err := sim.CustomerPortal(h.ctx, payment.PortalRequest{CustomerID: cust.ID, ReturnURL: "https://console.test/billing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := simToken(t, contracts.PaymentNextAction{Type: contracts.PaymentNextRedirect, URL: ps.URL})
+	if strings.ContainsAny(tok, "/?") {
+		t.Fatalf("portal URL %s", ps.URL)
+	}
+	page := testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+tok, "", nil))
+	if page.Kind != payment.SimKindPortal || page.Finished || len(page.Outcomes) != 0 || page.RedirectURL != "https://console.test/billing" ||
+		!page.Test || page.Owner != payment.OwnerBilling {
+		t.Fatalf("portal page %+v", page)
+	}
+	// BUG-0463: the customer has no subscription yet, so the portal names no workspace: no currency, never BDT by default
+	if page.Amount != money.Zero("XXX") {
+		t.Fatalf("portal page amount %+v", page.Amount)
+	}
+	if done := h.complete(t, tok, payment.OutcomeApprove); done.Kind != payment.SimKindPortal || done.Finished || done.RedirectURL != page.RedirectURL {
+		t.Fatalf("portal page after a click %+v", done)
+	}
+	// BUG-0999: an hour later the link has expired (it answered open forever): the page says so, keeps the way back and
+	// offers nothing to choose
+	h.env.Clock.Advance(time.Hour)
+	for _, late := range []payments.SimPage{testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+tok, "", nil)),
+		h.complete(t, tok, payment.OutcomeApprove)} {
+		if late.Kind != payment.SimKindPortal || late.Status != payment.StatusExpired || late.Finished || len(late.Outcomes) != 0 ||
+			late.RedirectURL != page.RedirectURL {
+			t.Fatalf("expired portal page %+v", late)
+		}
+	}
+	if n := len(sim.Deliveries()); n != 0 {
+		t.Fatalf("the portal page delivered %d webhooks", n)
+	}
+}
+
+// BUG-0999: a TEST onboarding link past its expiry (5 minutes, like Stripe's account links) worked forever. Now its
+// page says expired, offers nothing to choose and leads to the refresh URL (the console's "link expired, connect
+// again"); approving it finishes nothing.
+func TestSimOnboardingLinkExpires(t *testing.T) {
+	h := newHarness(t)
+	au := h.tenant(t, "AU")
+	tok := h.owner(t, au)
+	h.enable(t, au, "stripe")
+	res := testkit.JSON[payments.ConnectResult](t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil))
+	link := res.OnboardingURL[strings.Index(res.OnboardingURL, payment.SimPagePath)+len(payment.SimPagePath):]
+	if page := testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+link, "", nil)); page.Status != "pending" || len(page.Outcomes) != 2 {
+		t.Fatalf("open onboarding page %+v", page)
+	}
+	h.env.Clock.Advance(res.ExpiresAt.Sub(h.env.Clock.Now()))
+	for _, page := range []payments.SimPage{testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+link, "", nil)),
+		h.complete(t, link, payment.OutcomeApprove)} {
+		if page.Kind != payment.SimKindOnboarding || page.Status != payment.StatusExpired || page.Finished || len(page.Outcomes) != 0 ||
+			!strings.Contains(page.RedirectURL, "stripe=refresh") {
+			t.Fatalf("expired onboarding page %+v", page)
+		}
+	}
+	rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
+	testkit.Status(t, rec, 200)
+	if acct := testkit.JSON[payments.ProviderAccount](t, rec); acct.Status != "pending" || acct.ChargesEnabled {
+		t.Fatalf("an expired link onboarded the account %+v", acct)
+	}
+}
+
+type unavailableWorkspace struct{ contracts.Workspace }
+
+func (unavailableWorkspace) Profile(context.Context, uuid.UUID) (contracts.WorkspaceProfile, error) {
+	return contracts.WorkspaceProfile{}, apperr.Unavailable("workspace_unavailable", "the workspace profile is not available")
+}
+
+// BUG-0463: a TEST page whose session carries no amount (here the customer portal of a workspace's subscription)
+// says zero in the currency its owner deals in, never money's BDT default: billing's pages in what owletly bills the
+// workspace in (AUD in Australia, USD in New Zealand, whose own currency is NZD), and no currency (ISO 4217 XXX)
+// when the workspace profile cannot be read.
+func TestSimPageWithoutAnAmount(t *testing.T) {
+	h := newHarness(t)
+	sim := h.stripeSim(t)
+	portal := func(t *testing.T, tenant uuid.UUID, ref string) string {
+		t.Helper()
+		ck, err := payment.IdempotencyKey(tenant, payment.PurposeCustomer, ref, 1, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cust, err := sim.CreateCustomer(h.ctx, payment.CustomerRequest{IdempotencyKey: ck, TenantID: tenant, Reference: ref, Name: "Shop", Email: "o@shop.test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sk, err := payment.IdempotencyKey(tenant, payment.PurposeSubscription, ref, 1, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := sim.CreateSubscriptionCheckout(h.ctx, payment.SubscriptionCheckoutRequest{IdempotencyKey: sk, TenantID: tenant,
+			Owner: payment.OwnerBilling, Reference: ref, CustomerID: cust.ID,
+			Price:      payment.Price{Code: "growth", Name: "Growth", Amount: money.New(2900, "USD"), Interval: payment.IntervalMonth},
+			SuccessURL: "https://console.test/billing", CancelURL: "https://console.test/billing"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sim.Complete(h.ctx, simToken(t, contracts.PaymentNextAction{Type: at.NextAction.Type, URL: at.NextAction.URL}),
+			payment.OutcomeApprove); err != nil {
+			t.Fatal(err)
+		}
+		ps, err := sim.CustomerPortal(h.ctx, payment.PortalRequest{CustomerID: cust.ID, ReturnURL: "https://console.test/billing"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return simToken(t, contracts.PaymentNextAction{Type: contracts.PaymentNextRedirect, URL: ps.URL})
+	}
+	au, nz := portal(t, h.tenant(t, "AU"), "portal-au"), portal(t, h.tenant(t, "NZ"), "portal-nz")
+	for tok, want := range map[string]money.Amount{au: money.Zero("AUD"), nz: money.Zero("USD")} {
+		page := testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+tok, "", nil))
+		if page.Kind != payment.SimKindPortal || page.Amount != want || page.Merchant == "" {
+			t.Fatalf("portal page %+v, want amount %+v", page, want)
+		}
+		if done := h.complete(t, tok, payment.OutcomeApprove); done.Amount != want {
+			t.Fatalf("portal page after a click %+v, want amount %+v", done, want)
+		}
+	}
+	ports.Replace[contracts.Workspace](h.env.Deps.Ports, unavailableWorkspace{})
+	defer ports.Replace[contracts.Workspace](h.env.Deps.Ports, h.ws)
+	if page := testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+au, "", nil)); page.Amount != money.Zero("XXX") {
+		t.Fatalf("portal page without its workspace profile %+v", page)
+	}
 }
 
 func TestOpsActionsAndConnectSimulator(t *testing.T) {
@@ -171,17 +335,34 @@ func TestOpsActionsAndConnectSimulator(t *testing.T) {
 	if res.Account.ExternalAccountID == "" || res.Account.Status != "pending" || !res.Test || !strings.Contains(res.OnboardingURL, payment.SimPagePath) {
 		t.Fatalf("sim connect %+v", res)
 	}
+	// BUG-0491: the simulator-mode placeholder Stripe row (active since the rail was enabled) replaced by the account
+	// being onboarded is no disconnect: the rail kept taking payments
+	if evs := h.events(t, au, contracts.EventProviderDisconnect); len(evs) != 0 {
+		t.Fatalf("connecting published disconnected: %+v", evs)
+	}
+	connected := len(h.events(t, au, contracts.EventProviderConnected))
 	tok2 := res.OnboardingURL[strings.Index(res.OnboardingURL, payment.SimPagePath)+len(payment.SimPagePath):]
 	view := testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+tok2, "", nil))
 	if view.Kind != payment.SimKindOnboarding || view.Finished {
 		t.Fatalf("onboarding page %+v", view)
 	}
-	if view = h.complete(t, tok2, payment.OutcomeApprove); !view.Finished {
+	// BUG-0463: no money in onboarding, but the amount is in the workspace's currency (it said BDT)
+	if view.Amount.Currency != "AUD" || view.Amount.Minor != 0 {
+		t.Fatalf("onboarding page amount %+v", view.Amount)
+	}
+	if view = h.complete(t, tok2, payment.OutcomeApprove); !view.Finished || view.Amount.Currency != "AUD" {
 		t.Fatalf("onboarding done %+v", view)
 	}
 	acct := testkit.JSON[payments.ProviderAccount](t, h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil))
 	if acct.Status != "active" || !acct.ChargesEnabled || acct.ConnectedAt == nil {
 		t.Fatalf("after onboarding %+v", acct)
+	}
+	if evs := h.events(t, au, contracts.EventProviderConnected); len(evs) != connected+1 ||
+		evs[len(evs)-1]["external_account_id"] != res.Account.ExternalAccountID {
+		t.Fatalf("connected events after onboarding %+v", evs)
+	}
+	if evs := h.events(t, au, contracts.EventProviderDisconnect); len(evs) != 0 {
+		t.Fatalf("onboarding published disconnected: %+v", evs)
 	}
 	if out := h.action(t, au, payments.ActionSyncConnect, map[string]any{}); out["status"] != "active" {
 		t.Fatalf("sync connect %+v", out)
@@ -286,12 +467,12 @@ func TestSeedIsIdempotent(t *testing.T) {
 	if stats.Attempts != 5 || stats.ByProvider[0].Volume.Currency != "BDT" {
 		t.Fatalf("seeded stats %+v", stats)
 	}
-	// historical rows publish nothing; the seed's sync connected the two Bangladeshi rails (bKash and Nagad, both
-	// enabled by default) once each
+	// historical rows publish nothing; the seed's sync connected the Bangladeshi rail (bKash; Nagad is Owletly's
+	// subscription rail only since 2026-12-07) once
 	if n := len(h.events(t, bd, contracts.EventPaymentCaptured)); n != 0 {
 		t.Fatalf("seed published captures: %d", n)
 	}
-	if n := len(h.events(t, bd, contracts.EventProviderConnected)); n != 2 {
+	if n := len(h.events(t, bd, contracts.EventProviderConnected)); n != 1 {
 		t.Fatalf("seed connected events: %d", n)
 	}
 	// a seeded captured attempt can be refunded through the simulator (the token-less session is unknown to the
@@ -386,6 +567,29 @@ func TestExpireAttemptsRefusesAsOfInProduction(t *testing.T) {
 	}
 	if out := h.action(t, au, payments.ActionExpireAttempts, map[string]any{}); out["expired"].(float64) != 0 {
 		t.Fatalf("expire now in production: %+v", out)
+	}
+}
+
+// The as_of lever runs on a disposable copy of the production stack (prod + simulator on a reserved test domain: the
+// rehearsal and the E2E copy, config.Disposable) and stays refused in live mode, whatever the domain.
+func TestExpireAttemptsAsOfOnADisposableProductionCopy(t *testing.T) {
+	disposable := func(c *config.Config) {
+		c.Env, c.Alpha, c.PublicBaseURL = config.EnvProd, true, "https://pay.owletly.test:18443"
+	}
+	mod := payments.New().(*payments.Module)
+	env := testkit.NewWith(t, []module.Module{mod}, []testkit.Option{testkit.WithConfig(disposable)})
+	h := wire(t, env, mod)
+	au := h.tenant(t, "AU")
+	if out := h.action(t, au, payments.ActionExpireAttempts, map[string]any{"as_of": "2030-01-01T00:00:00Z"}); out["expired"].(float64) != 0 {
+		t.Fatalf("as_of on a disposable copy: %+v", out)
+	}
+	live := payments.New().(*payments.Module)
+	lenv := testkit.NewWith(t, []module.Module{live}, []testkit.Option{testkit.WithConfig(disposable), testkit.WithIntegrationsMode(config.ModeLive)})
+	lh := wire(t, lenv, live)
+	lau := lh.tenant(t, "AU")
+	_, err := lh.mod.RunAction(lh.ctx, module.ActionCall{Key: payments.ActionExpireAttempts, TenantID: &lau, Input: []byte(`{"as_of":"2030-01-01T00:00:00Z"}`)})
+	if apperr.From(err).Code != "as_of_not_allowed" {
+		t.Fatalf("as_of in live mode on a test domain: %v", err)
 	}
 }
 

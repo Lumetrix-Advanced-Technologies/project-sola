@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { CircleCheck, CircleDashed, CircleX, ExternalLink, KeyRound, Link2Off, RefreshCw } from 'lucide-react'
+import { CircleCheck, CircleDashed, CircleX, ExternalLink, KeyRound, Link2, Link2Off, RefreshCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
+import { ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, type ProviderAccount } from '@owletly/sdk/modules/payments'
 import { Badge, Button, Card, ConfirmDialog, Skeleton, Switch, Tooltip, cn, useToast } from '@owletly/ui'
@@ -8,7 +9,7 @@ import { ModeBadge, Mono } from './bits'
 import { CredentialsDialog } from './CredentialsDialog'
 import { NO_PERMISSION } from '../lib/access'
 import { storedWallet, walletRows, type WalletProvider } from '../lib/credentials'
-import { ACCOUNT_STATUS, humanize, providerLabel, reasonText } from '../lib/labels'
+import { ACCOUNT_STATUS, accountErrorText, humanize, providerLabel, reasonText, stripeAccountGone, stripeNeedsReconnect } from '../lib/labels'
 import { problemMessage } from '../lib/problem'
 import { When } from '../lib/time'
 
@@ -26,7 +27,7 @@ export function Readiness({ p }: { p: PaymentProvider }) {
   const ok = p.enabled && p.ready && !p.killed
   // a provider owletly's operators paused (kill switch, e.g. the Bangladesh contingency) is reported disabled too: say who paused it
   const why = p.killed
-    ? (reasonText('provider_killed') ?? 'Paused by owletly.')
+    ? (reasonText('provider_killed') ?? 'Paused by Owletly.')
     : !p.enabled
       ? 'Switched off: shoppers do not see it at checkout.'
       : (providerReasonText(p) ?? 'Not ready yet.')
@@ -70,7 +71,7 @@ export function ProviderShell({ p, blurb, children, showDefault, badge }: { p: P
   )
 }
 
-const PAUSED_BY_OPS = 'Paused by owletly’s operations team; your setting is kept and applies again when they resume it.'
+const PAUSED_BY_OPS = 'Paused by Owletly’s operations team; your setting is kept and applies again when they resume it.'
 
 export function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boolean; label: string }) {
   const toggle = useToggle(p)
@@ -96,12 +97,12 @@ export function EnableRow({ p, canManage, label }: { p: PaymentProvider; canMana
 
 const WALLET_TEXT: Record<WalletProvider, { blurb: string; enable: string; testEnv: string }> = {
   bkash: {
-    blurb: 'Shoppers pay in the bKash app on your own bKash merchant account. The money settles to you from bKash; owletly never holds it.',
+    blurb: 'Shoppers pay in the bKash app on your own bKash merchant account. The money settles to you from bKash; Owletly never holds it.',
     enable: 'Take bKash payments at checkout',
     testEnv: 'Test (bKash sandbox)',
   },
   nagad: {
-    blurb: 'Shoppers pay in the Nagad app on your own Nagad merchant account. The money settles to you from Nagad; owletly never holds it.',
+    blurb: 'Shoppers pay in the Nagad app on your own Nagad merchant account. The money settles to you from Nagad; Owletly never holds it.',
     enable: 'Take Nagad payments at checkout',
     testEnv: 'Test (Nagad sandbox)',
   },
@@ -179,13 +180,13 @@ function WalletCard({
         )}
         {simulated ? (
           <p className="mt-3 rounded-md bg-sunken px-3 py-2 text-sm text-fg-muted">
-            Payments run on the owletly simulator right now, so {name} works without credentials and no money moves. Add your merchant credentials before going
+            Payments run on the Owletly simulator right now, so {name} works without credentials and no money moves. Add your merchant credentials before going
             live.
           </p>
         ) : null}
         {manualRefunds ? (
           <p className="mt-3 text-sm text-fg-muted">
-            Refunds: {name} has no refund API. You refund in your {name} merchant panel, then confirm the refund in owletly with {name}&rsquo;s transaction
+            Refunds: {name} has no refund API. You refund in your {name} merchant panel, then confirm the refund in Owletly with {name}&rsquo;s transaction
             reference so your books and the order stay right.
           </p>
         ) : null}
@@ -212,35 +213,65 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
   const { toast } = useToast()
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   const account: ProviderAccount | undefined = p.account && p.account.status !== 'disabled' ? p.account : undefined
+  // Stripe answered 404 for the stored account: a status pull (which records last_error not_found), or the onboarding
+  // link Connect Stripe makes for it. The simulator-mode placeholder has no account id; its 404 means onboarding never
+  // started. Both say what the card says: contact support (BUG-1003)
+  const goneAtStripe = (e: unknown) => e instanceof ProblemError && e.code === 'not_found' && Boolean(p.account?.external_account_id)
 
   const connect = useOwletlyMutation((c) => payments.connectStripe(c), {
     onSuccess: (r) => window.location.assign(r.onboarding_url),
-    onError: (e) => toast({ tone: 'down', title: 'Could not open Stripe', description: problemMessage(e) }),
+    // after Disconnect the card offers Connect Stripe, which reuses an account Stripe no longer finds (BUG-1003). The
+    // server records the account as connecting again before Stripe refuses its onboarding link: the card is reloaded
+    onError: (e) => {
+      const gone = goneAtStripe(e)
+      if (gone) void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
+      toast({ tone: 'down', title: 'Could not open Stripe', description: gone ? accountErrorText('not_found') : problemMessage(e) })
+    },
   })
   const refresh = useOwletlyMutation((c) => payments.stripeStatus(c), {
     onSuccess: (acc) => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
       toast({ tone: acc.charges_enabled ? 'ok' : 'info', title: 'Stripe status updated', description: stripeStatusLine(acc) })
     },
-    onError: (e) => toast({ tone: 'down', title: 'Could not reach Stripe', description: problemMessage(e) }),
+    onError: (e) => {
+      // another environment's account: Stripe was not asked; the pull records why on the account (BUG-0493), and the
+      // card then offers "Connect Stripe again" (BUG-1004). One Stripe no longer finds is recorded too (BUG-1003)
+      if (e instanceof ProblemError && (e.code === 'account_other_environment' || goneAtStripe(e))) {
+        void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
+        toast({ tone: 'down', title: 'This Stripe account cannot be used here', description: accountErrorText(e.code) })
+        return
+      }
+      toast({ tone: 'down', title: 'Could not reach Stripe', description: problemMessage(e) })
+    },
+  })
+  // C-15 option 2: link the merchant's EXISTING Stripe account (Stripe Connect OAuth) instead of creating a new one
+  const link = useOwletlyMutation((c) => payments.linkStripe(c), {
+    onSuccess: (r) => window.location.assign(r.authorize_url),
+    onError: (e) => toast({ tone: 'down', title: 'Could not open Stripe', description: problemMessage(e) }),
   })
   const disconnect = useOwletlyMutation((c) => payments.disconnectStripe(c), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.all })
-      toast({ tone: 'ok', title: 'Stripe disconnected', description: 'Your Stripe account stays yours; owletly no longer uses it for checkout.' })
+      toast({ tone: 'ok', title: 'Stripe disconnected', description: 'Your Stripe account stays yours; Owletly no longer uses it for checkout.' })
     },
   })
 
   const platformMissing = p.reason === 'platform_not_configured'
   const setupDone = Boolean(account?.details_submitted)
-  const ctaLabel = !account ? 'Connect Stripe' : setupDone ? 'Update details in Stripe' : 'Continue Stripe setup'
-  const showCta = !account || !account.charges_enabled || account.requirements.length > 0
+  // an account Owletly never charges on (another environment's, or not the merchant's own) may be active with charges
+  // on: Connect Stripe replaces it, so the card must offer it (BUG-1004: only Disconnect then Connect got out)
+  const reconnect = Boolean(account) && stripeNeedsReconnect({ reason: p.reason, account })
+  const ctaLabel = !account ? 'Connect Stripe' : reconnect ? 'Connect Stripe again' : setupDone ? 'Update details in Stripe' : 'Continue Stripe setup'
+  // an account Stripe no longer finds: Connect Stripe would reuse it and its onboarding link fail the same way, so the
+  // card offers no setup button and its text sends the merchant to support (BUG-1003)
+  const gone = Boolean(account) && !reconnect && stripeAccountGone(account)
+  const showCta = !gone && (reconnect || !account || !account.charges_enabled || account.requirements.length > 0)
 
   return (
     <ProviderShell
       p={p}
       showDefault={showDefault}
-      blurb="Shoppers pay by card (Visa, Mastercard and the methods Stripe offers in your country) on Stripe's own secure page. Card numbers never reach owletly, and the money goes to your own Stripe account."
+      blurb="Shoppers pay by card (Visa, Mastercard and the methods Stripe offers in your country) on Stripe's own secure page. Card numbers never reach Owletly, and the money goes to your own Stripe account."
     >
       <EnableRow p={p} canManage={canManage} label="Take card payments at checkout" />
       <section aria-labelledby="stripe-account" className="border-t border-line px-5 py-4">
@@ -265,6 +296,15 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
                   Refresh status
                 </Button>
               </>
+            ) : null}
+            {!account && !platformMissing ? (
+              <Tooltip content={!canManage ? NO_PERMISSION : undefined}>
+                <span tabIndex={!canManage ? 0 : undefined} className="inline-flex">
+                  <Button size="sm" variant="secondary" icon={<Link2 />} iconEnd={<ExternalLink />} loading={link.isPending} disabled={!canManage} onClick={() => link.mutate()}>
+                    Link an existing account
+                  </Button>
+                </span>
+              </Tooltip>
             ) : null}
             {showCta ? (
               <Tooltip content={!canManage ? NO_PERMISSION : platformMissing ? reasonText(p.reason) : undefined}>
@@ -317,13 +357,13 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
                 </ul>
               </div>
             ) : null}
-            {account.last_error ? <p className="mt-2 text-sm text-down">{account.last_error}</p> : null}
+            {account.last_error ? <p className="mt-2 text-sm text-down">{accountErrorText(account.last_error)}</p> : null}
           </>
         ) : (
           <p className="mt-3 text-sm text-fg-muted">
             {platformMissing
-              ? 'Card payments are not available on owletly in your country yet. Nothing to do on your side.'
-              : 'You will go to Stripe to create or link your account (business details and a bank account for payouts), then come back here.'}
+              ? 'Card payments are not available on Owletly in your country yet. Nothing to do on your side.'
+              : 'Connect Stripe creates your own Stripe account (business details and a bank account for payouts). Already sell with Stripe? Link that account instead: it stays yours, and Stripe, not Owletly, pays it out.'}
           </p>
         )}
       </section>
@@ -386,7 +426,7 @@ export function Capabilities({ p }: { p: PaymentProvider }) {
   if (!c) return null
   const items = [
     c.refund_partial ? 'Full and partial refunds' : 'Full refunds only',
-    c.settlements ? 'Settlement reports in owletly' : `Settlement reports in your ${providerLabel(p.name)} portal`,
+    c.settlements ? 'Settlement reports in Owletly' : `Settlement reports in your ${providerLabel(p.name)} portal`,
     c.signed_webhooks ? 'Signed notifications' : 'Every notice double-checked with the provider',
   ]
   if (c.currencies?.length) items.push(`Currencies: ${c.currencies.join(', ')}`)

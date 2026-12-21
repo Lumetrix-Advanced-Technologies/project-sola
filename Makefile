@@ -19,7 +19,7 @@ TEST_DB   ?= postgres://owletly:owletly@localhost:55432/postgres?sslmode=disable
 TEST_NATS ?= nats://localhost:54222
 NPM       ?= npm
 
-.PHONY: help up down ps logs psql migrate migrate-status seed run run-api run-worker modules \
+.PHONY: help up down ps logs psql migrate migrate-status migrate-verify seed run run-api run-worker modules \
         test test-unit test-integration vet fmt tidy build \
         brain-venv brain-run brain-test brain-lint \
         web-install web-dev-console web-dev-ops web-dev-checkout web-build web-typecheck web-test web-lint
@@ -49,6 +49,9 @@ migrate: ## Apply pending migrations (platform, then modules in dependency order
 
 migrate-status: ## Show migration state
 	cd $(CORE) && OWLETLY_DATABASE_URL=$${OWLETLY_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/owletly migrate status
+
+migrate-verify: ## Fail when an applied migration changed on disk or is missing (checksum drift, BUG-0094)
+	cd $(CORE) && OWLETLY_DATABASE_URL=$${OWLETLY_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/owletly migrate verify
 
 seed: ## Load idempotent demo data (tenant dhaka-threads; DEV ONLY passwords)
 	cd $(CORE) && OWLETLY_DATABASE_URL=$${OWLETLY_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/owletly seed
@@ -126,3 +129,55 @@ web-test: ## vitest in every workspace
 
 web-lint: ## eslint
 	$(NPM) run lint
+
+# --- production deploy (deploy/prod, kb/runbooks/deploy.md) -----------------------------
+PROD        := deploy/prod
+PROD_VERSION ?= dev
+
+.PHONY: prod-test prod-validate-web prod-images prod-config rehearse rehearse-up rehearse-check rehearse-walk rehearse-e2e rehearse-down \
+        prod-secrets prod-deploy prod-backup prod-restore-test
+
+prod-test: ## deploy/prod tests: scripts, every config with its own tool (needs docker)
+	$(PROD)/tests/run.sh
+
+prod-validate-web: ## nginx / Caddy / Envoy reference configs of the web apps (deploy/web/validate.sh)
+	deploy/web/validate.sh
+
+prod-images: ## Build the four production images locally, one at a time (PROD_VERSION=dev)
+	docker build -f services/core/Dockerfile --build-arg VERSION=$(PROD_VERSION) -t owletly-core:$(PROD_VERSION) .
+	docker build --build-arg VERSION=$(PROD_VERSION) -t owletly-brain:$(PROD_VERSION) services/brain
+	docker build -f $(PROD)/web.Dockerfile --build-arg VERSION=$(PROD_VERSION) -t owletly-web:$(PROD_VERSION) .
+	docker build -t owletly-backup:$(PROD_VERSION) $(PROD)/backup
+
+prod-config: ## Render the production compose file with deploy/prod/.env (server)
+	$(PROD)/compose.sh config
+
+rehearse: ## Rehearse the production stack locally (owletly.test on 127.0.0.1:18443): check, walk, e2e, tear down
+	$(PROD)/rehearse.sh all
+
+rehearse-up: ## Rehearsal: build and start (leaves it running)
+	$(PROD)/rehearse.sh up
+
+rehearse-check: ## Rehearsal: gate accounts, smoke test, backup, restore test, memory
+	$(PROD)/rehearse.sh check
+
+rehearse-walk: ## Rehearsal: the alpha walk (operator, tester, demo shop, an order end to end, feedback, mail, SMS, alert)
+	$(PROD)/rehearse.sh walk
+
+rehearse-e2e: ## Rehearsal: the E2E suite against this disposable copy (E2E_RUN=<regex>)
+	$(PROD)/rehearse.sh e2e
+
+rehearse-down: ## Rehearsal: remove containers, volumes and files
+	$(PROD)/rehearse.sh down
+
+prod-secrets: ## SERVER ONLY: create or complete deploy/prod/.env (gen-secrets.sh)
+	$(PROD)/gen-secrets.sh
+
+prod-deploy: ## SERVER ONLY: deploy a released version (PROD_VERSION=v1.2.3)
+	$(PROD)/deploy.sh $(PROD_VERSION)
+
+prod-backup: ## SERVER ONLY: one backup now
+	$(PROD)/compose.sh run --rm backup backup
+
+prod-restore-test: ## SERVER ONLY: restore the latest backup into a throwaway container and check it
+	$(PROD)/compose.sh run --rm restore-test

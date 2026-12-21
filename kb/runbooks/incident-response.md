@@ -33,7 +33,7 @@ One person may hold several roles in a small incident; **never** merge IC and th
 
 ## 3. Severity and response times
 
-Full matrix with owletly examples: [incident README §2–3](../logbook/incidents/README.md). Summary of the commitments:
+Full matrix with Owletly examples: [incident README §2–3](../logbook/incidents/README.md). Summary of the commitments:
 
 | Sev | Acknowledge | Merchant/status update cadence | Who is engaged | Postmortem |
 |---|---|---|---|---|

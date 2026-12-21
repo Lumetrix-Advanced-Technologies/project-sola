@@ -1,0 +1,11 @@
+{
+  "name": "owletly",
+  "label": "Owletly",
+  "description": "Owletly is an online shop back office for merchants in Bangladesh and Australia: orders, stock, customers and sales channels in one place. Watch orders and stock alerts, create orders, find products and call any Owletly API endpoint.",
+  "version": 1,
+  "language": "en",
+  "theme": "#239588",
+  "audience": "global",
+  "countries": [],
+  "comment": "Make custom app in the layout of Make's Apps SDK (VS Code extension). Not submitted: integrations/apps/README.md lists Make's review prerequisites and what is still needed."
+}

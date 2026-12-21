@@ -94,11 +94,6 @@ export function normTag(t: string): string {
     .slice(0, 50)
 }
 
-/** Today's date in Asia/Dhaka as YYYY-MM-DD. */
-export function dhakaToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-}
-
 /** Add days to a YYYY-MM-DD date (calendar arithmetic, no time zone drift). */
 export function addDays(ymd: string, days: number): string {
   const [y, m, d] = ymd.split('-').map(Number)
@@ -106,20 +101,8 @@ export function addDays(ymd: string, days: number): string {
   return t.toISOString().slice(0, 10)
 }
 
-/** A Dhaka-local "YYYY-MM-DDTHH:mm" (datetime-local input) → RFC 3339 instant. */
-export function dhakaLocalToIso(local: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null
-  return new Date(`${local}:00+06:00`).toISOString()
-}
-
-/** RFC 3339 instant → Dhaka-local "YYYY-MM-DDTHH:mm" for a datetime-local input. */
-export function isoToDhakaLocal(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const t = new Date(d.getTime() + 6 * 3_600_000)
-  return t.toISOString().slice(0, 16)
-}
+// Today, and the wall clock of date-time inputs, are the workspace's (lib/zone: zoneToday, zonedLocalToIso,
+// isoToZonedLocal; BUG-1043), not a fixed UTC+6.
 
 /**
  * The 64 districts of Bangladesh (English spelling as couriers use it), for address pickers and segment

@@ -1,7 +1,7 @@
 # Runbook — Local development
 
 > Status: **Living** · Owner: Platform · Created 2026-11-18 · Contract: §2 (layout), §3 (stack and ports)
-> Goal: from a fresh checkout to a running owletly stack with the demo tenant in about 15 minutes, on a laptop with
+> Goal: from a fresh checkout to a running Owletly stack with the demo tenant in about 15 minutes, on a laptop with
 > 8 GB of RAM or less.
 
 Contents: 1 Prerequisites · 2 Ports · 3 Environment · 4 Start the infrastructure · 5 Migrate and seed ·
@@ -91,12 +91,15 @@ From `services/core`:
 ```bash
 go run ./cmd/owletly migrate up       # platform schema first, then every module in dependency order
 go run ./cmd/owletly migrate status   # every migration file and its state
+go run ./cmd/owletly migrate verify   # exit 1 when an applied file changed on disk (make migrate-verify)
 go run ./cmd/owletly modules          # list registered modules, versions, enablement
 go run ./cmd/owletly seed             # demo tenant "Dhaka Threads" + users (DEV ONLY)
 ```
 
 * `migrate up` is idempotent: running it again applies nothing. It records files in `platform.schema_migrations`
-  and reports a *modified* checksum instead of re-running an edited file ([`migrations.md`](migrations.md)).
+  and reports a *modified* checksum instead of re-running an edited file ([`migrations.md`](migrations.md)). If a
+  seeder fails on a missing column, run `migrate verify`: a file applied while it was still being edited never re-runs
+  (BUG-0094); export `OWLETLY_MIGRATE_STRICT=1` to make `migrate up` refuse such drift.
 * `seed` creates a demo tenant, the five demo users (§7), catalogue, stock, contacts, orders and the per-module demo history, and installs
   owlEDU's starter academy (idempotent; operator edits are never overwritten). It is
   **never** run against staging or production: it creates users with a published password. Databases from before the full rename (D-738)

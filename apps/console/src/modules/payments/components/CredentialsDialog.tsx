@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
 import { Button, Dialog, Field, Input, Select, Textarea, useToast } from '@owletly/ui'
-import { WALLET_FIELDS, storedWallet, walletPatch, type WalletProvider } from '../lib/credentials'
+import { WALLET_FIELDS, bkashAPIText, ipnStatusText, ipnTopicError, storedWallet, walletPatch, withIPNTopic, type WalletProvider } from '../lib/credentials'
 import { ProblemNotice, fieldError } from '../lib/problem'
 
 const TEXT: Record<WalletProvider, { title: string; description: string; env: string; testEnv: string; saved: string }> = {
@@ -49,7 +49,14 @@ function CredentialsForm({ settings, onClose, provider }: { settings: PaymentSet
   const t = TEXT[provider]
   const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, ''])))
   const [mode, setMode] = useState<'test' | 'live'>(stored?.mode ?? 'test')
-  const patch = walletPatch(provider, draft, mode, stored)
+  // bKash only: the API in use (an operator setting) and the IPN topic (BUG-0501)
+  const bkash = provider === 'bkash' ? settings.credentials.bkash : undefined
+  const [ipnTopic, setIPNTopic] = useState(bkash?.ipn_topic_arn ?? '')
+  const topicError = bkash ? ipnTopicError(ipnTopic) : null
+  const base = walletPatch(provider, draft, mode, stored)
+  const patch = topicError ? null : bkash ? withIPNTopic(base, ipnTopic, bkash) : base
+  const api = bkash ? bkashAPIText(bkash) : null
+  const ipn = bkash ? ipnStatusText(bkash) : null
 
   const save = useOwletlyMutation((c, p: PaymentSettingsPatch) => payments.updateSettings(c, p), {
     onSuccess: (next) => {
@@ -122,7 +129,7 @@ function CredentialsForm({ settings, onClose, provider }: { settings: PaymentSet
             </Field>
           )
         })}
-        <Field label={t.env} help="Use sandbox credentials with Test. Live payments are switched on by owletly after the go-live checks.">
+        <Field label={t.env} help="Use sandbox credentials with Test. Live payments are switched on by Owletly after the go-live checks.">
           <Select
             value={mode}
             onChange={(e) => setMode(e.target.value as 'test' | 'live')}
@@ -132,6 +139,37 @@ function CredentialsForm({ settings, onClose, provider }: { settings: PaymentSet
             ]}
           />
         </Field>
+        {bkash ? (
+          <Field
+            label="Instant Payment Notification topic (optional)"
+            help={
+              topicError ??
+              (bkash.ipn_url
+                ? `The AWS SNS topic bKash gives you when it sets up IPN for your wallet. Give bKash this listener URL: ${bkash.ipn_url}`
+                : 'The AWS SNS topic bKash gives you when it sets up IPN for your wallet. Leave it empty to keep IPN off.')
+            }
+            error={topicError ?? fieldError(save.error, 'credentials.bkash.ipn_topic_arn')}
+          >
+            <Input
+              type="text"
+              spellCheck={false}
+              className="font-mono text-xs"
+              placeholder="arn:aws:sns:ap-southeast-1:…"
+              value={ipnTopic}
+              onChange={(e) => setIPNTopic(e.target.value)}
+            />
+          </Field>
+        ) : null}
+        {ipn ? (
+          <p role="status" className={`text-xs ${ipn.tone === 'ok' ? 'text-ok' : ipn.tone === 'warn' ? 'text-degraded' : 'text-fg-muted'}`}>
+            {ipn.text}
+          </p>
+        ) : null}
+        {api ? (
+          <p className="text-xs text-fg-muted">
+            {api.label} (set by Owletly).{api.note ? ` ${api.note}` : ''}
+          </p>
+        ) : null}
         {save.error ? <ProblemNotice error={save.error} compact /> : null}
         <button type="submit" hidden />
       </form>

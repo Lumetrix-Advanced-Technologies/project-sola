@@ -30,7 +30,8 @@ import (
 //   - The order skips COD verification (the channel verified the buyer) and lands in ready_for_dispatch with its
 //     stock reserved WITHOUT expiry (a channel order holds its stock until it ships or is cancelled).
 //   - Oversell: when stock cannot be reserved the order is still recorded (the channel sold it), with no
-//     reservation, and the result lists its stock-tracked products in Oversold (connect pauses the listings).
+//     reservation, and the result lists its stock-tracked products in Oversold (connect pauses the listings). It is
+//     marked HasPreOrder (no stock to ship yet) until ReserveImportedOrder holds its stock (BUG-1014).
 
 func marketplaceKey(ref contracts.MarketplaceRef) string {
 	return "marketplace:" + ref.ConnectionID.String() + ":" + ref.ExternalOrderID
@@ -89,13 +90,23 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 	if err != nil {
 		return contracts.ImportOrderResult{}, err
 	}
+	// no order currency: the one its lines' prices name (every line must then agree), else the workspace's; never an
+	// assumed BDT (BUG-0490: AUD lines were stored as taka)
 	cur := strings.ToUpper(strings.TrimSpace(in.Currency))
+	for _, l := range in.Lines {
+		if cur != "" {
+			break
+		}
+		cur = strings.ToUpper(strings.TrimSpace(l.UnitPrice.Currency))
+	}
+	if cur == "" {
+		if cur, err = s.workspaceCurrency(ctx, tenantID); err != nil {
+			return contracts.ImportOrderResult{}, err
+		}
+	}
 	lines, err := s.resolveImportLines(ctx, tenantID, cfg, cur, in.Lines)
 	if err != nil {
 		return contracts.ImportOrderResult{}, err
-	}
-	if cur == "" {
-		cur = money.DefaultCurrency
 	}
 	pcfg := cfg.pricing()
 	if in.Tax.Minor < 0 || (in.Tax.Minor > 0 && in.Tax.Currency != "" && !strings.EqualFold(in.Tax.Currency, cur)) {
@@ -145,18 +156,20 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 		}
 	}
 	// customer: crm by phone when the channel shared one (minimised: name / email / address only otherwise)
+	// the address and phone as the workspace reads them (BUG-0490): outside Bangladesh an address naming no country is
+	// the workspace's own and a phone is kept in E.164; in Bangladesh, as before
 	ci := createInput{Channel: contracts.ChannelMarketplace, ContactID: in.ContactID, Customer: in.Customer,
-		ShippingAddress: normAddress(in.ShippingAddress)}
+		ShippingAddress: normAddressFor(cfg, in.ShippingAddress)}
 	ci.Customer.Name = cleanText(ci.Customer.Name, 200)
 	ci.Customer.Email = cleanText(ci.Customer.Email, 200)
 	if p := strings.TrimSpace(ci.Customer.Phone); p != "" {
-		if e164, err := contracts.NormalizePhone(p); err == nil {
+		if e164, err := normPhoneFor(cfg, ci.ShippingAddress.Country, p, "customer.phone"); err == nil {
 			ci.Customer.Phone = e164
 		} else {
 			ci.Customer.Phone = "" // a foreign / malformed phone is not kept (the channel keeps the buyer relationship)
 		}
 	}
-	if err := s.resolveCustomer(ctx, tenantID, &ci); err != nil {
+	if err := s.resolveCustomer(ctx, tenantID, cfg, &ci); err != nil {
 		return contracts.ImportOrderResult{}, err
 	}
 	now := s.now()
@@ -273,6 +286,9 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 			}
 		}
 		o.ConfirmedAt = &now
+		// an oversold import holds no stock to ship it: shield's ready-to-ship check counts it as a pre-order
+		// (Bangladesh: at most 10 % of the goods in advance, DCOG ৩.২.১০) until a reservation is won (BUG-1014)
+		o.syncPreOrder()
 		if err := s.enter(tctx, tx, tenantID, cfg, &o, contracts.StatusPendingVerification, reason, actor, false, now); err != nil {
 			return err
 		}
@@ -427,7 +443,7 @@ func (s *service) resolveImportLines(ctx context.Context, tenantID uuid.UUID, cf
 		}
 		pl := priceLineInput{ProductID: p.ID, ParentID: p.ParentID, SKU: p.SKU, Name: p.Name, Attributes: p.Attributes, Qty: l.Qty,
 			UnitPrice: l.UnitPrice.Minor, Discount: l.Discount.Minor, TaxRateBP: rate, PriceRule: "marketplace",
-			Tracked: p.Tracked, WarehouseID: l.WarehouseID, Note: cleanText(l.Note, 500)}
+			Tracked: p.Tracked && !l.ChannelHeld, WarehouseID: l.WarehouseID, Note: cleanText(l.Note, 500)} // channel-held stock (FBA / FBD) never reserves the merchant's own (P2l)
 		if coster != nil {
 			if c, err := coster.UnitCost(ctx, tenantID, p.ID); err == nil && c.Minor >= 0 {
 				v := c.Minor

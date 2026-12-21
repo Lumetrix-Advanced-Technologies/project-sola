@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/addressform"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
@@ -31,6 +32,8 @@ func (m *Module) routes(r chi.Router) {
 
 	r.With(read).Get("/meta", httpx.H(m.meta))
 	r.With(read).Get("/stats", httpx.H(m.stats))
+	r.With(read).Get("/settings/shipping", httpx.H(m.getShipping))
+	r.With(httpx.Require(PermSettings)).Put("/settings/shipping", httpx.H(m.putShipping))
 	r.With(manage).Post("/quote", httpx.H(m.quote))
 
 	r.With(read).Get("/orders", httpx.H(m.listOrders))
@@ -73,11 +76,9 @@ func toLineRequests(in []LineInput, currency string) []lineRequest {
 	for i, l := range in {
 		out[i] = lineRequest{ProductID: l.ProductID, Qty: l.Qty, DiscountMinor: l.DiscountMinor, WarehouseID: l.WarehouseID, Note: l.Note}
 		if l.ExpectedUnitPriceMinor != nil {
-			cur := strings.ToUpper(strings.TrimSpace(currency))
-			if cur == "" {
-				cur = money.DefaultCurrency
-			}
-			a := money.New(*l.ExpectedUnitPriceMinor, cur)
+			// in the order's currency, or (none named: the console never sends one) in the line's own price currency,
+			// which resolveLines fills in; a BDT default refused every shown price of an AUD product (BUG-0490)
+			a := money.Amount{Minor: *l.ExpectedUnitPriceMinor, Currency: strings.ToUpper(strings.TrimSpace(currency))}
 			out[i].ExpectedUnitPrice = &a
 		}
 	}
@@ -101,13 +102,16 @@ type CreateOrderInput struct {
 	VoucherCode                 string             `json:"voucher_code"`
 	IdempotencyKey              string             `json:"idempotency_key"`
 	Submit                      bool               `json:"submit"` // confirm immediately (→ pending_verification)
+	// DeliveryMethod: ship (default) | pickup (outside Bangladesh, when the shop offers pickup; BUG-0490).
+	DeliveryMethod string `json:"delivery_method"`
 }
 
 func (in CreateOrderInput) toCreate() createInput {
 	return createInput{IdempotencyKey: in.IdempotencyKey, Channel: in.Channel, ContactID: in.ContactID, Customer: in.Customer,
 		ShippingAddress: in.ShippingAddress, Lines: toLineRequests(in.Lines, in.Currency), Currency: in.Currency,
 		DeliveryOverride: in.DeliveryChargeOverrideMinor, ManualDiscount: in.DiscountMinor, PaymentMethod: in.PaymentMethod,
-		PrepaidMinor: in.PrepaidMinor, Notes: in.Notes, Source: in.Source, VoucherCode: in.VoucherCode, Submit: in.Submit}
+		PrepaidMinor: in.PrepaidMinor, Notes: in.Notes, Source: in.Source, VoucherCode: in.VoucherCode, Submit: in.Submit,
+		DeliveryMethod: in.DeliveryMethod}
 }
 
 // UpdateOrderInput is PATCH /v1/sales/orders/{id} (absent fields unchanged).
@@ -121,6 +125,7 @@ type UpdateOrderInput struct {
 	VoucherCode                 *string             `json:"voucher_code"`
 	PaymentMethod               *string             `json:"payment_method"`
 	Channel                     *contracts.Channel  `json:"channel"`
+	DeliveryMethod              *string             `json:"delivery_method"` // ship | pickup (outside Bangladesh, BUG-0490)
 	Reason                      string              `json:"reason"`
 	Version                     *int                `json:"version"`
 }
@@ -203,9 +208,9 @@ func (m *Module) quote(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, o)
 }
 
-// parseDateParam accepts a business date (YYYY-MM-DD, Asia/Dhaka) or RFC 3339.
+// parseDateParam accepts a business date (YYYY-MM-DD, a day of loc: the workspace's zone, BUG-1043) or RFC 3339.
 // endOfDay moves a date to the next midnight (exclusive upper bound).
-func parseDateParam(r *http.Request, name string, endOfDay bool) (*time.Time, error) {
+func parseDateParam(r *http.Request, name string, endOfDay bool, loc *time.Location) (*time.Time, error) {
 	v := strings.TrimSpace(r.URL.Query().Get(name))
 	if v == "" {
 		return nil, nil
@@ -213,7 +218,7 @@ func parseDateParam(r *http.Request, name string, endOfDay bool) (*time.Time, er
 	if t, err := time.Parse(time.RFC3339, v); err == nil {
 		return &t, nil
 	}
-	t, err := clock.ParseDhakaDate(v)
+	t, err := clock.ParseDateIn(v, loc)
 	if err != nil {
 		return nil, apperr.Invalid("invalid date", apperr.Field(name, "invalid_date", "use YYYY-MM-DD or an RFC 3339 timestamp"))
 	}
@@ -259,10 +264,11 @@ func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
 	if f.ConnectionID, err = httpx.QueryUUID(r, "connection_id"); err != nil {
 		return err
 	}
-	if f.From, err = parseDateParam(r, "from", false); err != nil {
+	_, _, loc := m.svc.statsFrame(r.Context(), tid) // the dashboard's business days: the workspace's (BUG-1043)
+	if f.From, err = parseDateParam(r, "from", false, loc); err != nil {
 		return err
 	}
-	if f.To, err = parseDateParam(r, "to", true); err != nil {
+	if f.To, err = parseDateParam(r, "to", true, loc); err != nil {
 		return err
 	}
 	var after orderCursor
@@ -328,7 +334,7 @@ func (m *Module) updateOrder(w http.ResponseWriter, r *http.Request) error {
 	o, err := m.svc.update(r.Context(), tid, id, orderPatch{Customer: in.Customer, ShippingAddress: in.ShippingAddress,
 		Notes: in.Notes, DiscountMinor: in.DiscountMinor, DeliveryOverride: in.DeliveryChargeOverrideMinor,
 		ClearDeliveryOverr: in.ClearDeliveryOverride, VoucherCode: in.VoucherCode, PaymentMethod: in.PaymentMethod,
-		Channel: in.Channel, Reason: in.Reason, ExpectedVersion: in.Version})
+		Channel: in.Channel, DeliveryMethod: in.DeliveryMethod, Reason: in.Reason, ExpectedVersion: in.Version})
 	if err != nil {
 		return err
 	}
@@ -633,6 +639,17 @@ type MetaSettings struct {
 	TaxName     string   `json:"tax_name"`
 	TaxComputed bool     `json:"tax_computed"`
 	TaxWarnings []string `json:"tax_warnings"`
+	// The workspace's address and delivery model (added 2026-12-18, BUG-0490): bd_district + bd_zones in Bangladesh
+	// (the Dhaka charges above), international + merchant_shipping elsewhere (the merchant's shipping below; districts
+	// do not apply, a city does, the phone is optional); "" while the workspace's model cannot be read.
+	AddressModel          string   `json:"address_model"`
+	DeliveryModel         string   `json:"delivery_model"`
+	ShippingFlatRateMinor int64    `json:"shipping_flat_rate_minor"`
+	PickupEnabled         bool     `json:"pickup_enabled"`
+	ShipToCountries       []string `json:"ship_to_countries"`
+	// AddressCountries are the address rules of each country shipped to (international model only; the console's
+	// address form labels its fields and offers Australia's states from them), as checkout's page gets them.
+	AddressCountries []addressform.Rules `json:"address_countries,omitempty"`
 }
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
@@ -645,6 +662,17 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	_, vouchersErr := m.svc.vouchers(r.Context(), tid)
+	ship := shippingSettingsOf(cfg)
+	addressModel, deliveryModel := cfg.delivery.address, cfg.delivery.delivery
+	var rules []addressform.Rules
+	switch {
+	case cfg.delivery.unread != nil: // not known: never Bangladesh's guessed model (creating an order answers 503 until it is)
+		addressModel, deliveryModel, ship.ShipToCountries = "", "", []string{}
+	case cfg.delivery.international():
+		for _, cc := range ship.ShipToCountries {
+			rules = append(rules, addressform.RulesFor(cc))
+		}
+	}
 	return httpx.OK(w, Meta{
 		Statuses: contracts.OrderStatuses, Transitions: contracts.AllowedTransitions, Channels: contracts.Channels,
 		PaymentMethods: []string{PayCOD, PayPrepaid, PayPartial}, ReturnStates: returnTransitions,
@@ -652,10 +680,52 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 			DeliveryChargeOutsideDhakaMinor: cfg.DeliveryChargeOutsideDhakaMinor, InsideDhakaDistricts: cfg.InsideDhakaDistricts,
 			FreeDeliveryOverMinor: cfg.FreeDeliveryOverMinor, VATInclusive: cfg.VATInclusive, DefaultTaxBPS: cfg.DefaultTaxBPS,
 			VerificationMode: cfg.VerificationMode, AllowManualDiscounts: cfg.AllowManualDiscounts, MaxLinesPerOrder: cfg.MaxLinesPerOrder,
-			TaxRegime: cfg.tax.Regime.Code, TaxName: cfg.tax.taxLabel(), TaxComputed: !cfg.tax.Forbidden, TaxWarnings: cfg.tax.warnings()},
+			TaxRegime: cfg.tax.Regime.Code, TaxName: cfg.tax.taxLabel(), TaxComputed: !cfg.tax.Forbidden, TaxWarnings: cfg.tax.warnings(),
+			AddressModel: addressModel, DeliveryModel: deliveryModel, ShippingFlatRateMinor: ship.FlatRateMinor,
+			PickupEnabled: ship.PickupEnabled, ShipToCountries: ship.ShipToCountries, AddressCountries: rules},
 		Features: map[string]bool{
 			"returns":  m.deps.Flags.Enabled(r.Context(), tid, FlagReturns),
 			"vouchers": vouchersErr == nil,
 		},
 	})
+}
+
+// getShipping is GET /v1/sales/settings/shipping: the workspace's delivery model and, outside Bangladesh, the shipping
+// the merchant charges (BUG-0490). 503 workspace_unavailable while the model cannot be read: Bangladesh's guessed
+// answer (bd_zones, not editable) would hide an Australian merchant's shipping form.
+func (m *Module) getShipping(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	cfg, err := m.svc.settings(r.Context(), tid)
+	if err != nil {
+		return err
+	}
+	if err := cfg.delivery.unread; err != nil {
+		return err
+	}
+	return httpx.OK(w, shippingSettingsOf(cfg))
+}
+
+// putShipping is PUT /v1/sales/settings/shipping (sales.settings.manage): the merchant sets its own shipping
+// (shipping_flat_rate_minor, free_delivery_over_minor, pickup_enabled, pickup_instructions, ship_to_countries). 422
+// shipping_operator_set for a Bangladeshi workspace; any other key is 403 setting_operator_only.
+func (m *Module) putShipping(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var patch map[string]any
+	if err := httpx.Decode(r, &patch); err != nil {
+		return err
+	}
+	if err := m.deps.RefuseIfKilled(r.Context(), tid); err != nil {
+		return err
+	}
+	out, err := m.svc.UpdateShippingSettings(r.Context(), tid, patch)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
 }

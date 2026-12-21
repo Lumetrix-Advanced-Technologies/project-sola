@@ -1,7 +1,7 @@
-# WooCommerce — live adapter for owletly connect (integration research and adapter notes)
+# WooCommerce — live adapter for Owletly connect (integration research and adapter notes)
 
 > Status: **Living** · Owner: `connect` module team · Written 2026-12-04 with the adapter · **Research, not legal advice**
-> Decisions: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) (D-739..D-746), D-587 (owletly never holds buyer money), D-743 (official APIs only)
+> Decisions: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) (D-739..D-746), D-587 (Owletly never holds buyer money), D-743 (official APIs only)
 > Code: `services/core/internal/integrations/commerce/woocommerce.go` (+ shared helpers in `shopify_common.go`) · Contract tests: `woocommerce_test.go`, fixtures
 > `testdata/woocommerce/` · Module: [`modules/connect.md`](../modules/connect.md) · Live gate: **none** beyond an HTTPS shop (ADR-0025 §3)
 >
@@ -17,7 +17,7 @@ Contents: 1 Summary · 2 What is synced · 3 API version · 4 Connect flow · 5 
 
 1. **Why it matters in Bangladesh.** Many Bangladeshi small brands run their own WordPress + WooCommerce shop with cash on delivery, bKash and SSLCOMMERZ plugins.
    WooCommerce needs no app review: any shop owner can connect today.
-2. **Auth.** The application key grant `/wc-auth/v1/authorize`: the owner approves in wp-admin and the shop POSTs a consumer key and secret to owletly's callback
+2. **Auth.** The application key grant `/wc-auth/v1/authorize`: the owner approves in wp-admin and the shop POSTs a consumer key and secret to Owletly's callback
    [P: W1]. Keys do not expire; they are sealed by the vault.
 3. **API.** REST API **v3** (`/wp-json/wc/v3`), HTTP Basic auth over HTTPS [P: W1]. Requires WooCommerce 3.5+, WordPress 4.4+ and pretty permalinks [P: W1];
    the incremental order scan uses `modified_after`, available from WooCommerce **5.8** [U: older shops ignore the filter, which only costs re-reads].
@@ -58,7 +58,22 @@ shipping_total, total_tax, total, customer_id, customer_note, payment_method, bi
    the browser that started it (its binding cookie) gets the connection at once (`?connect=connected`); any other
    browser gets `?connect=confirm&confirm=<token>` and the starter confirms in the console; a later return is refused
    (`state_used`). `success=0` → `access_denied`.
-5. owletly's webhooks are created once the connection exists (best effort; a failure leaves the connection on polling).
+5. Owletly's webhooks are created once the connection exists (best effort; a failure leaves the connection on polling).
+
+### 4.1 Shop code (self-serve, 2026-12-07; NEW-22, CF-17)
+
+Once the keys arrive, Owletly creates a **disabled** webhook named "Owletly verification code NNNNNNNN"
+(`POST /wp-json/wc/v3/webhooks`, status `disabled`: it never delivers) and keeps the keys parked; the person who
+started the connection reads the code under WooCommerce → Settings → Advanced → Webhooks and types it in Owletly
+(five tries). The webhook is deleted once connected. This closes the documented gap where a starter returning to the
+callback before the shop owner's browser got the shop ([connect.md](../modules/connect.md) §15.5). Cancelling an
+order that lost the last unit (§15.1): `GET /orders/{id}`; a **paid** order (`date_paid` set, not cash on delivery) is
+first refunded through its gateway — `POST /orders/{id}/refunds {amount: total − refunds so far, api_refund: true,
+api_restock: false}` — because moving it to `cancelled` alone refunds nobody; then `PUT /orders/{id}` status `cancelled`
+plus a private order note. A gateway that cannot refund through the API (HTTP 500
+`woocommerce_rest_cannot_create_order_refund`) is `ErrUnsupported`: the order is left as it is and the owner cancels
+and refunds it in the shop. A retry refunds only what is still unrefunded; an order already cancelled is done (money
+review 2026-12-08, `TestWooCancelRefundsAPaidOrder`).
 
 ## 5. Webhooks
 
@@ -66,7 +81,7 @@ Topics registered: `order.created`, `order.updated`, `order.deleted`, `product.u
 `https://<public origin>/hooks/connect/woocommerce?account=<account id>`.
 
 **Per-shop secret.** WooCommerce signs `X-WC-Webhook-Signature` = base64(HMAC-SHA256(raw body, the webhook's secret)) [P: W4], and a shop owner can read their
-webhooks' secrets in wp-admin. A single owletly-wide secret would let one shop forge webhooks for another, so each shop's secret is
+webhooks' secrets in wp-admin. A single Owletly-wide secret would let one shop forge webhooks for another, so each shop's secret is
 `base64url(HMAC-SHA256(<app webhook secret>, "owletly:woocommerce:webhook:" + account))`; the verifier derives it from the account in `?account=` (or
 `X-WC-Webhook-Source`) and compares in constant time **before** parsing. Operators set the master with `connect.set_app_credentials` (`webhook_secret_env`); without
 one, no webhooks are created and the connection polls.
@@ -79,9 +94,9 @@ order reads `cancelled`, a deleted one is not found); `product.created/updated/r
 WP-Cron and can lag for hours on a quiet shop, and a delivery refused as stale counts towards the shop **disabling the webhook** after repeated failures [U: the
 exact threshold]. The window is therefore 24 hours on `date_modified_gmt`. WooCommerce's unsigned ping (`webhook_id=<id>`) is refused.
 
-## 6. Status mapping (WooCommerce → owletly)
+## 6. Status mapping (WooCommerce → Owletly)
 
-| WooCommerce `status` | owletly `status` |
+| WooCommerce `status` | Owletly `status` |
 |---|---|
 | `pending` (awaiting payment), `on-hold`, `checkout-draft` | `pending` |
 | `processing` (paid, or cash on delivery placed) | `paid` (ready to fulfil) |
@@ -92,22 +107,22 @@ exact threshold]. The window is therefore 24 hours on `date_modified_gmt`. WooCo
 | anything else | `pending` |
 
 Payment status: `refunded` → `refunded`; refunds present → `partially_refunded` (their totals, summed, → `ExternalOrder.Refunded`: connect books each partial refund per order, 2026-12-05); `date_paid_gmt` set and not cash on delivery → `paid`; cash on delivery → `cod`;
-otherwise `pending`. **Platform collected** = the payment method is not `cod` (the money moved outside owletly's courier: bKash, SSLCOMMERZ, bank transfer);
-cash-on-delivery orders are collected by the merchant's courier through owletly.
+otherwise `pending`. **Platform collected** = the payment method is not `cod` (the money moved outside Owletly's courier: bKash, SSLCOMMERZ, bank transfer);
+cash-on-delivery orders are collected by the merchant's courier through Owletly.
 
 **Lines and totals.** Unit price = ⌈line `subtotal` / quantity⌉ in minor units; line discount = unit × quantity − line `total` (the rounding residual of an uneven
 subtotal lands in the discount, never negative). Shipping = `shipping_total`, tax = `total_tax`, total = `total`. Fee lines (a "COD charge", a bKash fee) are not
-lines in owletly: the reconciliation adds what the buyer paid on top to shipping, and an unallocated discount becomes order discount (`balanceOrder`).
+lines in Owletly: the reconciliation adds what the buyer paid on top to shipping, and an unallocated discount becomes order discount (`balanceOrder`).
 
 **First backfill and history:** 30 days; orders already closed before the connection's first scan began are never imported (as for every live adapter),
 open orders are, and an order that closes later flows.
 
 ## 7. Money
 
-WooCommerce itself never holds money: the shop's gateway pays the merchant. owletly records an online-paid order as `platform_collected` so its courier never collects
+WooCommerce itself never holds money: the shop's gateway pays the merchant. Owletly records an online-paid order as `platform_collected` so its courier never collects
 it again; that amount sits in the connection's clearing account in books until the gateway pays the merchant: the clearing view shows it aged and the owner books the
 settlement with `POST /v1/connect/connections/{id}/clearing/settle` (run 2; WooCommerce has no payouts API). WooCommerce does not declare `payouts.read`.
-Webhooks are created by `EnsureWebhooks` once the connection exists (run 2, moved out of the key exchange) and moved when `callback_base_url` changes (owletly's
+Webhooks are created by `EnsureWebhooks` once the connection exists (run 2, moved out of the key exchange) and moved when `callback_base_url` changes (Owletly's
 webhooks on another delivery URL are deleted; other plugins' webhooks are left alone). Merchant-shipped COD orders go through shield's COD checks (sales setting
 `marketplace_cod_verification`).
 
@@ -134,7 +149,7 @@ found; other 4xx → `woo_error`; an HTML answer (a security plugin or a CDN cha
    master for per-shop webhook secrets); then switch `connect.woocommerce.enabled` on (live mode).
 3. Owner prerequisites (show them in the console): WooCommerce 5.8+ over https, pretty permalinks, the REST API not blocked by a security plugin, WP-Cron running (or a
    real cron) so webhooks are delivered.
-4. On disconnect the owner deletes the key under WooCommerce → Settings → Advanced → REST API (no API can revoke it; the adapter deletes owletly's webhooks and
+4. On disconnect the owner deletes the key under WooCommerce → Settings → Advanced → REST API (no API can revoke it; the adapter deletes Owletly's webhooks and
    connect reports `not_supported`).
 5. Before the first live shop: one staging shop end to end (connect, publish simple and variable products, stock push, a COD order and a bKash order, fulfil,
    webhook delivery, disconnect).
@@ -142,7 +157,7 @@ found; other 4xx → `woo_error`; an HTML answer (a security plugin or a CDN cha
 ## 11. Known limits
 
 - One stock location (WooCommerce core). Multi-warehouse plugins are not supported.
-- No shipment-tracking extension API is used; tracking goes into an order note and owletly's meta. A shop using the official Shipment Tracking extension does not see
+- No shipment-tracking extension API is used; tracking goes into an order note and Owletly's meta. A shop using the official Shipment Tracking extension does not see
   it in that extension's box.
 - Marking an order `completed` sends WooCommerce's completed-order email (shop setting), whatever `notify_customer` says.
 - More than 20 × 100 variations per product are not read.

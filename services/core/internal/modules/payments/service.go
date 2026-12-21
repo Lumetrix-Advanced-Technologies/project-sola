@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -42,10 +43,13 @@ type service struct {
 	d      *module.Deps
 	tokens tokenSigner
 	met    metrics
+	// beforeManualFinish, when set (tests only, SetBeforeManualFinishForTest), runs in a manual refund's confirm or cancel
+	// between its read and finishRefund: the window a concurrent confirm or cancel can win (BUG-0547).
+	beforeManualFinish func(refundID uuid.UUID)
 }
 
 func newService(d *module.Deps) *service {
-	s := &service{d: d, tokens: newTokenSigner(d.Config.LinkSecret)}
+	s := &service{d: d, tokens: newTokenSigner(d.Config.LinkSecret, d.Config.LinkSecretPrevious...)}
 	if d.Metrics != nil {
 		s.met = metrics{
 			created:   d.Metrics.Counter(ModuleID, "attempts_created_total", "Payment attempts created", "provider", "purpose"),
@@ -53,7 +57,7 @@ func newService(d *module.Deps) *service {
 			webhooks:  d.Metrics.Counter(ModuleID, "webhooks_total", "Provider webhooks by result", "provider", "result"),
 			refunds:   d.Metrics.Counter(ModuleID, "refunds_total", "Refunds by result", "provider", "status"),
 			errors:    d.Metrics.Counter(ModuleID, "provider_errors_total", "Provider call failures", "provider", "op"),
-			mismatch:  d.Metrics.Counter(ModuleID, "amount_mismatch_total", "Provider records whose amount or currency disagreed with the attempt", "provider"),
+			mismatch:  d.Metrics.Counter(ModuleID, "amount_mismatch_total", "Provider records whose amount or currency disagreed with the attempt, not applied (one that says money was taken counts once per open attempt: it is then held for review)", "provider"),
 			lateCapts: d.Metrics.Counter(ModuleID, "late_captures_total", "Captures reported after the attempt was closed", "provider"),
 		}
 	}
@@ -174,11 +178,17 @@ func (s *service) CreatePayment(ctx context.Context, tenantID uuid.UUID, in cont
 	if err != nil {
 		return Attempt{}, err
 	}
-	prof.Pack = s.effectivePack(ctx, tenantID, prof.Pack) // the card contingency's providers only while its switch is on
+	// the card contingency's providers only while its switch is on; an operator override narrows them (BUG-0481)
+	if prof.Pack, err = s.effectivePack(ctx, tenantID, prof.Pack); err != nil {
+		return Attempt{}, err
+	}
 	name := in.Provider
 	if name == "" {
 		name = prof.Pack.DefaultCheckoutProvider()
 		if name == "" {
+			if w := prof.Pack.CheckoutPaymentProvidersWithheld; len(w) > 0 { // the override withholds every provider
+				return Attempt{}, providerUnavailable(w[0], prof.Pack)
+			}
 			return Attempt{}, providerUnavailable("(none)", prof.Pack)
 		}
 	}
@@ -218,6 +228,7 @@ func (s *service) CreatePayment(ctx context.Context, tenantID uuid.UUID, in cont
 		Description: in.Description, ReturnURL: in.ReturnURL, CancelURL: in.CancelURL, ExpiresAt: &exp, CreatedBy: truncate(createdBy, 200),
 		CreatedAt: now, UpdatedAt: now, Version: 1, idemKey: in.IdempotencyKey, requestHash: hash}
 	a.ApplicationFee = money.Zero(a.Amount.Currency) // always zero: Owletly takes no cut of a buyer's payment (D-587)
+	a.providerAPI = clientAPI(name, client)          // the API it is made on stays its own (BUG-0501 review: clientForAttempt)
 	if a.Description == "" {
 		a.Description = orDefault(cfg.StatementDescriptor, prof.Name)
 	}
@@ -266,7 +277,7 @@ func (s *service) replay(ctx context.Context, tenantID uuid.UUID, a Attempt, has
 		return Attempt{}, contracts.ErrPaymentIdempotencyReused
 	}
 	if a.Status == stCreated && a.ProviderRef == "" {
-		client, err := s.clientFor(ctx, tenantID, a.Provider)
+		client, err := s.clientForAttempt(ctx, tenantID, a)
 		if err != nil {
 			return Attempt{}, err
 		}
@@ -384,6 +395,9 @@ func (s *service) submit(ctx context.Context, tenantID uuid.UUID, a Attempt, cli
 		}
 		evs, err := s.transition(ctx, tx, tenantID, &cur, remote, now)
 		if err != nil {
+			if errors.Is(err, contracts.ErrAmountMismatch) {
+				s.noteMismatch(tenantID, cur, remote)
+			}
 			return err
 		}
 		if err := updateAttempt(ctx, tx, &cur, now); err != nil {
@@ -450,6 +464,8 @@ func (s *service) emit(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Att
 // way an attempt becomes paid: never from a client redirect.
 func (s *service) applyRemote(ctx context.Context, tenantID, attemptID uuid.UUID, remote payment.Attempt) (Attempt, error) {
 	var out Attempt
+	var refused error // transition refused the record (ErrAmountMismatch): returned once the hold is committed
+	count := false
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		a, err := getAttempt(ctx, tx, attemptID, true)
 		if err != nil {
@@ -457,6 +473,19 @@ func (s *service) applyRemote(ctx context.Context, tenantID, attemptID uuid.UUID
 		}
 		now := s.now()
 		evs, err := s.transition(ctx, tx, tenantID, &a, remote, now)
+		if errors.Is(err, contracts.ErrAmountMismatch) {
+			// transition refuses before changing anything, so a is still the row this transaction locked: the hold is
+			// judged and written against the very state that refused the record (no capture can slip in between)
+			refused = err
+			var closed bool
+			count, closed, err = s.holdForReview(ctx, tx, tenantID, &a, remote, now)
+			out = a
+			if err != nil || !closed {
+				return err
+			}
+			refused = nil // the record ended the attempt (refunded in full at the provider): closed, not refused
+			return s.emit(ctx, tx, tenantID, a, []pendingEvent{{contracts.EventPaymentFailed, a.ID.String(), contracts.PaymentEvent{}}})
+		}
 		if err != nil {
 			return err
 		}
@@ -467,7 +496,88 @@ func (s *service) applyRemote(ctx context.Context, tenantID, attemptID uuid.UUID
 		out = a
 		return s.emit(ctx, tx, tenantID, a, evs)
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	if count {
+		s.noteMismatch(tenantID, out, remote)
+	}
+	return out, refused
+}
+
+// holdForReview runs in applyRemote's transaction (row a locked) when transition refused the provider's record of a
+// (a different amount or currency, or a payment without its amount), and reports whether the record is to be counted
+// and logged (noteMismatch, after the commit) and whether it closed the attempt (applyRemote then emits
+// payments.payment.failed). BUG-1006: the refusal rolled everything back, so the expire and reconcile jobs pulled the
+// same open attempt on every run (on bKash, Nagad and SSLCommerz, which cannot void, the expire job failed for the
+// tenant every minute), health counted it as overdue and payments_amount_mismatch_total counted pulls.
+//
+// On an OPEN attempt the record decides, and every change is audited; nothing is applied or dropped:
+//   - money taken and kept (keepsMoney: a paid status other than refunded in full; a paid record without its amount
+//     too, unless the provider says nothing was charged): the attempt is held for review once (failure_code
+//     amount_mismatch and its pull time; audit payments.attempt.needs_review; counted once). The jobs skip it
+//     (dueOpenAttempts, staleOpenAttempts, payments.due_tenants), closeOpen pulls it first on every provider, and health
+//     reports it under review_attempts. It stays open: a matching record (a webhook, the merchant's sync, ops'
+//     payments.reconcile_provider) still applies as usual and ends the hold (transition), and an operator who has
+//     settled it with the merchant closes it (payments.resolve_review, resolveReview);
+//   - money taken and refunded in full (StatusRefunded): nothing is kept against the attempt and that provider payment
+//     can no longer pay it, so it closes as failed with failure_code amount_mismatch kept (audit
+//     payments.attempt.review_closed, resolution refunded_at_provider). A merchant who refunds a payment of the wrong
+//     amount thereby ends its review;
+//   - no money taken (an unpaid record of another amount, a Stripe session with nothing to charge: BUG-0473): nothing
+//     is held and a hold ends (audit payments.attempt.review_released); the attempt keeps its expiry and closes at it
+//     as usual (closeOpen does not apply such a record). It is counted each time it is reported.
+//
+// A record of a closed attempt changes nothing and is counted each time it is reported (the jobs never pull those).
+func (s *service) holdForReview(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a *Attempt, remote payment.Attempt, now time.Time) (count, closed bool, err error) {
+	if !openStatus(a.Status) {
+		return true, false, nil
+	}
+	held := a.held()
+	after := map[string]any{"reason": failureAmountMismatch, "provider": a.Provider, "status": a.Status, "amount": a.Amount,
+		"remote_status": remote.Status, "remote_amount": remote.Amount, "remote_captured": remote.AmountCaptured,
+		"remote_refunded": remote.AmountRefunded}
+	var action string
+	switch {
+	case keepsMoney(remote):
+		if held {
+			return false, false, nil // held already: counted once
+		}
+		action = "payments.attempt.needs_review"
+		a.FailureCode, a.FailureMessage = failureAmountMismatch, "the provider's record disagrees with this payment (amount or currency): needs review"
+		if remote.Amount.Minor <= 0 && remote.AmountCaptured.Minor <= 0 {
+			a.FailureMessage = "the provider reports this payment as paid but not its amount: needs review"
+		}
+	case movedMoney(remote): // refunded in full at the provider
+		action, closed = "payments.attempt.review_closed", true
+		after["resolution"], after["was_held"] = "refunded_at_provider", held
+		a.Status, a.FinishedAt = stFailed, &now
+		a.FailureCode = failureAmountMismatch
+		a.FailureMessage = "the provider took another amount or currency for this payment and refunded it in full"
+		a.NextAction = contracts.PaymentNextAction{Type: contracts.PaymentNextNone}
+		inc(s.met.finished, a.Provider, stFailed)
+	case held: // the provider no longer says money was taken
+		action = "payments.attempt.review_released"
+		a.FailureCode, a.FailureMessage = "", ""
+	default:
+		return true, false, nil
+	}
+	a.LastSyncedAt, a.syncFailures = &now, 0
+	if err := updateAttempt(ctx, tx, a, now); err != nil {
+		return false, false, err
+	}
+	return !held, closed, s.d.Audit.Record(ctx, tx, auditEntry(tenantID, action, "payments.attempt", a.ID.String(), nil, after))
+}
+
+// held reports whether a is an open attempt held for review (holdForReview, BUG-1006).
+func (a Attempt) held() bool { return openStatus(a.Status) && a.FailureCode == failureAmountMismatch }
+
+// noteMismatch counts and logs a provider record that disagrees with attempt a (not applied).
+func (s *service) noteMismatch(tenantID uuid.UUID, a Attempt, remote payment.Attempt) {
+	inc(s.met.mismatch, a.Provider)
+	s.d.Log.Error("payments: provider record disagrees with the attempt; not applied", "tenant_id", tenantID, "attempt_id", a.ID,
+		"provider", a.Provider, "status", a.Status, "remote_status", remote.Status, "amount", a.Amount.Minor,
+		"remote_amount", remote.Amount.Minor, "remote_currency", remote.Amount.Currency, "remote_captured", remote.AmountCaptured.Minor)
 }
 
 func sanitizeMethod(pm *payment.PaymentMethod) *payment.PaymentMethod {
@@ -493,20 +603,33 @@ func statusFromAmounts(a *Attempt) string {
 }
 
 // transition applies remote onto a (row locked by the caller) and returns the events it implies. Rules:
-//   - amount or currency disagreeing with the attempt → ErrAmountMismatch, nothing changes;
+//   - amount or currency disagreeing with the attempt → ErrAmountMismatch, nothing changes (applyRemote then holds an
+//     open attempt the record says money was taken on for review, in the same transaction: holdForReview); a record
+//     that agrees ends such a hold;
 //   - regressions are ignored (a captured attempt never goes back to requires_action);
 //   - money the provider reports captured is always recorded, even after Owletly closed the attempt
 //     (late capture: flagged, never silently dropped);
 //   - disputes are driven by dispute events only (Stripe keeps a charge "disputed" after the dispute closes);
-//   - refunded amounts beyond Owletly's record settle pending refunds first, then become provider-made refunds.
+//   - refunded amounts beyond Owletly's record settle pending refunds first, then become provider-made refunds; the
+//     provider's refunded amount never includes a lost dispute (payment.Attempt, BUG-0442), so it is compared with
+//     Owletly's refunds alone.
 func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a *Attempt, r payment.Attempt, now time.Time) ([]pendingEvent, error) {
 	cur := a.Amount.Currency
+	// a mismatch is counted and logged by the caller (noteMismatch, holdForReview: BUG-1006); nothing below runs
 	if (r.Amount.Currency != "" && !strings.EqualFold(r.Amount.Currency, cur)) || (r.Amount.Minor > 0 && r.Amount.Minor != a.Amount.Minor) ||
 		r.AmountCaptured.Minor > a.Amount.Minor {
-		inc(s.met.mismatch, a.Provider)
-		s.d.Log.Error("payments: provider record disagrees with the attempt; not applied", "tenant_id", tenantID, "attempt_id", a.ID,
-			"provider", a.Provider, "remote_status", r.Status)
 		return nil, apperr.From(contracts.ErrAmountMismatch).WithMessage("the provider reports a different amount or currency for this payment")
+	}
+	// a first capture must carry its amount: a paid record with no positive amount (a Stripe Checkout Session
+	// no_payment_required with amount_total 0, a wallet query without the amount) is never recorded as the full
+	// attempt amount (BUG-0473)
+	if paidRemote(r.Status) && a.AmountCaptured.Minor == 0 && r.Amount.Minor <= 0 && r.AmountCaptured.Minor <= 0 {
+		return nil, apperr.From(contracts.ErrAmountMismatch).WithMessage("the provider reports a payment with no amount")
+	}
+	// the provider's record agrees again, whatever its status (an authorisation too): a review hold ends, so the jobs
+	// expire, void or pull the attempt as usual (BUG-1006); the branches below may set a failure code of their own
+	if a.FailureCode == failureAmountMismatch {
+		a.FailureCode, a.FailureMessage = "", ""
 	}
 	if r.PaymentID != "" && r.PaymentID != a.ProviderRef {
 		a.ProviderPaymentID = r.PaymentID
@@ -554,7 +677,7 @@ func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 			}
 			captured := r.AmountCaptured.Minor
 			if captured <= 0 {
-				captured = a.Amount.Minor
+				captured = r.Amount.Minor // the provider's own amount (positive and equal to the attempt's: checked above)
 			}
 			a.AmountCaptured = money.New(captured, cur)
 			a.CapturedAt = r.CapturedAt
@@ -569,7 +692,7 @@ func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 			a.AmountCaptured = money.New(r.AmountCaptured.Minor, cur)
 		}
 		if a.Status != stDisputed {
-			delta := r.AmountRefunded.Minor - a.AmountRefunded.Minor - a.AmountDisputeLost.Minor
+			delta := r.AmountRefunded.Minor - a.AmountRefunded.Minor
 			if delta > 0 {
 				revs, err := s.settleRefunds(ctx, tx, tenantID, a, delta, now)
 				if err != nil {
@@ -680,7 +803,7 @@ func (s *service) syncAttempt(ctx context.Context, tenantID uuid.UUID, a Attempt
 	if a.ProviderRef == "" {
 		return a, nil
 	}
-	client, err := s.clientFor(ctx, tenantID, a.Provider)
+	client, err := s.clientForAttempt(ctx, tenantID, a)
 	if err != nil {
 		return a, err
 	}
@@ -707,7 +830,7 @@ func (s *service) captureApproved(ctx context.Context, tenantID uuid.UUID, a Att
 	if !openStatus(a.Status) || a.ProviderRef == "" {
 		return s.syncAttempt(ctx, tenantID, a)
 	}
-	client, err := s.clientFor(ctx, tenantID, a.Provider)
+	client, err := s.clientForAttempt(ctx, tenantID, a)
 	if err != nil {
 		return a, err
 	}
@@ -718,7 +841,10 @@ func (s *service) captureApproved(ctx context.Context, tenantID uuid.UUID, a Att
 	if err != nil {
 		return a, err
 	}
-	remote, err := client.Capture(ctx, payment.CaptureRequest{ID: a.ProviderRef, IdempotencyKey: key})
+	// ConfirmOnly: this is the payer's approval (the callback hint or the payer's return; the reconcile job only pulls).
+	// It executes an approved payment and stops there: a hold (bKash v2 Auth & Capture, Stripe manual capture) is never
+	// taken by it however often the approval comes (BUG-0501)
+	remote, err := client.Capture(ctx, payment.CaptureRequest{ID: a.ProviderRef, IdempotencyKey: key, ConfirmOnly: true})
 	if err != nil {
 		inc(s.met.errors, a.Provider, "capture")
 		if payment.IsRetryable(err) {
@@ -729,21 +855,30 @@ func (s *service) captureApproved(ctx context.Context, tenantID uuid.UUID, a Att
 	return s.applyRemote(ctx, tenantID, a.ID, remote)
 }
 
-// closeOpen closes an open attempt as `as` (cancelled or expired). Providers that cannot void (bKash) are pulled
-// first: if the money was taken meanwhile, the capture wins. Otherwise Owletly closes the attempt FIRST (so its own
-// decision is not overtaken by the provider's resulting "expired" webhook) and then voids the hosted session; a
-// capture the provider still reports afterwards is recorded as a late capture, never dropped.
+// closeOpen closes an open attempt as `as` (cancelled or expired). Providers that cannot void (bKash v1.2.0-beta), and
+// confirm-required ones whose Void releases only a hold (bKash v2: a payment the payer may still approve cannot be
+// cancelled; BUG-0501), are pulled first: if the money was taken meanwhile, the capture wins. So is an attempt held for
+// review on any provider (BUG-1006): its provider said money was taken, so it closes only once a pull says otherwise.
+// Otherwise Owletly closes the attempt FIRST (so its own decision is not overtaken by the provider's resulting
+// "expired" webhook) and then voids the hosted session (on bKash v2 only a hold); a capture the provider still reports
+// afterwards is recorded as a late capture, never dropped. Only a record that took money is applied here (movedMoney),
+// and one of another amount holds the attempt open for review, or closes it as failed when the money was refunded in
+// full (holdForReview). A paid record without its amount holds it too, unless the provider says nothing was charged (a
+// Stripe session no_payment_required: BUG-0473), which does not keep the attempt open.
 func (s *service) closeOpen(ctx context.Context, tenantID uuid.UUID, a Attempt, as, reason string) (Attempt, error) {
 	if !openStatus(a.Status) {
 		return a, nil
 	}
 	var client payment.Provider
+	voidable := false
 	if a.ProviderRef != "" {
 		var err error
-		if client, err = s.clientFor(ctx, tenantID, a.Provider); err != nil {
+		if client, err = s.clientForAttempt(ctx, tenantID, a); err != nil {
 			return a, err
 		}
-		if !client.Capabilities().Void {
+		caps := client.Capabilities()
+		voidable = caps.Void && !caps.ConfirmRequired
+		if !voidable || a.held() {
 			remote, err := client.Retrieve(ctx, a.ProviderRef)
 			switch {
 			case err != nil && apperr.IsNotFound(err):
@@ -755,8 +890,11 @@ func (s *service) closeOpen(ctx context.Context, tenantID uuid.UUID, a Attempt, 
 			case err != nil:
 				inc(s.met.errors, a.Provider, "retrieve")
 				return a, err
-			case paidRemote(remote.Status):
-				return s.applyRemote(ctx, tenantID, a.ID, remote) // the money moved: record it
+			case movedMoney(remote):
+				// the money moved: record it, hold it for review, or close the attempt as failed (refunded in full)
+				return s.applyRemote(ctx, tenantID, a.ID, remote)
+			case caps.Void && remote.Status == payment.StatusAuthorised:
+				voidable = true // a hold (bKash v2): released after the attempt is closed
 			}
 		}
 	}
@@ -767,11 +905,19 @@ func (s *service) closeOpen(ctx context.Context, tenantID uuid.UUID, a Attempt, 
 		if err != nil {
 			return err
 		}
-		if !openStatus(cur.Status) {
+		// held for review since a was read (a concurrent pull said money was taken; this one did not pull it): left open
+		if !openStatus(cur.Status) || (cur.held() && !a.held()) {
 			out = cur
 			return nil
 		}
 		now := s.now()
+		if cur.held() { // pulled first: its provider no longer says money was taken, or does not know it (BUG-1006)
+			cur.FailureCode, cur.FailureMessage = "", ""
+			if err := s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.attempt.review_released", "payments.attempt", cur.ID.String(), nil,
+				map[string]any{"reason": failureAmountMismatch, "provider": cur.Provider, "status": cur.Status, "amount": cur.Amount, "closed_as": as})); err != nil {
+				return err
+			}
+		}
 		evType := contracts.EventPaymentExpired
 		if as == stCancelled {
 			evType = contracts.EventPaymentCancelled
@@ -787,7 +933,7 @@ func (s *service) closeOpen(ctx context.Context, tenantID uuid.UUID, a Attempt, 
 		out, closed = cur, true
 		return s.emit(ctx, tx, tenantID, cur, []pendingEvent{{evType, cur.ID.String(), contracts.PaymentEvent{}}})
 	})
-	if err != nil || !closed || client == nil || !client.Capabilities().Void {
+	if err != nil || !closed || client == nil || !voidable {
 		return out, err
 	}
 	key, err := payment.IdempotencyKey(tenantID, a.Purpose, a.RefID.String(), a.Number, "void")
@@ -804,7 +950,7 @@ func (s *service) closeOpen(ctx context.Context, tenantID uuid.UUID, a Attempt, 
 			"attempt_id", a.ID, "code", apperr.From(verr).Code)
 		return out, nil
 	}
-	if paidRemote(remote.Status) {
+	if movedMoney(remote) {
 		return s.applyRemote(ctx, tenantID, a.ID, remote)
 	}
 	return out, nil
@@ -816,6 +962,22 @@ func paidRemote(status string) bool {
 		return true
 	}
 	return false
+}
+
+// movedMoney reports whether the provider's record says money was taken: a paid status, with a positive amount or
+// with none at all, unless the provider says nothing was charged (payment.Attempt.NothingCharged: a Stripe Checkout
+// Session no_payment_required, amount_total 0; BUG-0473). A bKash, Nagad or SSLCommerz query that answers paid without
+// a usable amount says the money was taken, only not how much: it is never closed over (BUG-1006 review). An unpaid
+// record is not (an authorisation is released by closeOpen's void).
+func movedMoney(r payment.Attempt) bool {
+	return paidRemote(r.Status) && (r.Amount.Minor > 0 || r.AmountCaptured.Minor > 0 || !r.NothingCharged)
+}
+
+// keepsMoney reports whether the provider's record says money was taken and not all given back: movedMoney, except a
+// payment refunded in full (StatusRefunded). A disagreeing record that keeps money holds its attempt for review
+// (holdForReview, BUG-1006).
+func keepsMoney(r payment.Attempt) bool {
+	return movedMoney(r) && r.Status != payment.StatusRefunded
 }
 
 // CancelAttempt implements contracts.Payments.
@@ -860,7 +1022,10 @@ func (s *service) expireDueAt(ctx context.Context, tenantID uuid.UUID, at time.T
 	var firstErr error
 	for _, a := range due {
 		out, err := s.closeOpen(ctx, tenantID, a, stExpired, "expired")
-		if err != nil {
+		// the provider's record disagrees (BUG-1006): not a failure of the job. An attempt it holds for review stays open
+		// and is not expired over it; one closed before a later pull disagreed (a provider that voids), or closed as
+		// failed because the provider refunded the other amount in full, is counted
+		if err != nil && !errors.Is(err, contracts.ErrAmountMismatch) {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -876,8 +1041,9 @@ func (s *service) expireDueAt(ctx context.Context, tenantID uuid.UUID, at time.T
 // --- refunds --------------------------------------------------------------------------------------------------------
 
 // Refund implements contracts.Payments: refunds amount of a captured attempt through its provider. One pending
-// refund per attempt; the provider call is idempotent by "…:refund-<seq>", so a timed-out refund is retried by
-// the reconcile job without refunding twice.
+// refund per attempt, and one provider call at a time for it (sendRefund claims it). A refund whose call never reached
+// the provider is retried by the reconcile job; one whose answer was lost is sent again only to a provider that honours
+// its key "…:refund-<seq>" (Capabilities.RefundIdempotent), and handed to the merchant otherwise (bKash, BUG-1002).
 //
 // A provider without a refund API (Capabilities.ManualRefunds: Nagad) is never called: the refund is recorded as a
 // PENDING manual refund (origin manual) — the merchant refunds the payer in the provider's merchant panel, then
@@ -900,7 +1066,7 @@ func (s *service) Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amo
 	if err != nil {
 		return Refund{}, err
 	}
-	client, err := s.clientFor(ctx, tenantID, a.Provider)
+	client, err := s.clientForAttempt(ctx, tenantID, a)
 	if err != nil {
 		return Refund{}, err
 	}
@@ -1003,8 +1169,13 @@ func (s *service) ConfirmManualRefund(ctx context.Context, tenantID, refundID uu
 	if err != nil || done {
 		return r, err
 	}
-	if err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{ID: ref, Status: payment.RefundSucceeded}); err != nil {
+	s.manualWindow(r.ID)
+	settled, err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{ID: ref, Status: payment.RefundSucceeded})
+	if err != nil {
 		return Refund{}, err
+	}
+	if !settled {
+		return s.settledMeanwhile(ctx, tenantID, r.ID, payment.RefundSucceeded)
 	}
 	if err := s.d.Audit.RecordStandalone(ctx, auditEntry(tenantID, "payments.refund.manual_confirmed", "payments.attempt", r.AttemptID.String(), nil,
 		map[string]any{"refund_id": r.ID, "amount": r.Amount, "external_ref": ref, "note": note, "confirmed_by": truncate(actor, 200)})); err != nil {
@@ -1025,14 +1196,43 @@ func (s *service) CancelManualRefund(ctx context.Context, tenantID, refundID uui
 	if err != nil || done {
 		return r, err
 	}
-	if err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: "manual_refund_cancelled"}); err != nil {
+	s.manualWindow(r.ID)
+	settled, err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: "manual_refund_cancelled"})
+	if err != nil {
 		return Refund{}, err
+	}
+	if !settled {
+		return s.settledMeanwhile(ctx, tenantID, r.ID, payment.RefundFailed)
 	}
 	if err := s.d.Audit.RecordStandalone(ctx, auditEntry(tenantID, "payments.refund.manual_cancelled", "payments.attempt", r.AttemptID.String(), nil,
 		map[string]any{"refund_id": r.ID, "amount": r.Amount, "reason": reason, "cancelled_by": truncate(actor, 200)})); err != nil {
 		return Refund{}, err
 	}
 	return s.refundByID(ctx, tenantID, r.ID)
+}
+
+// manualWindow runs the test hook between a manual refund's read and its finishRefund (BUG-0547).
+func (s *service) manualWindow(refundID uuid.UUID) {
+	if s.beforeManualFinish != nil {
+		s.beforeManualFinish(refundID)
+	}
+}
+
+// settledMeanwhile answers a confirm or cancel whose manual refund another request (a concurrent confirm or cancel,
+// or a provider pull settling pending refunds) settled between manualRefund's read and finishRefund's lock: this call
+// changed nothing, so it records no audit entry and no metric (BUG-0547). The refund is returned unchanged when it ended
+// as this call wanted (idempotent, like a replay); otherwise 409 refund_not_manual_pending, never a confirmation of a
+// cancelled refund or the reverse.
+func (s *service) settledMeanwhile(ctx context.Context, tenantID, refundID uuid.UUID, want string) (Refund, error) {
+	r, err := s.refundByID(ctx, tenantID, refundID)
+	if err != nil {
+		return Refund{}, err
+	}
+	if r.Status != want {
+		return Refund{}, apperr.From(errNotManualRefund).WithMessage("this manual refund was settled meanwhile and is %s", r.Status).
+			WithMeta("status", r.Status)
+	}
+	return r, nil
 }
 
 func (s *service) refundByID(ctx context.Context, tenantID, id uuid.UUID) (Refund, error) {
@@ -1045,9 +1245,73 @@ func (s *service) refundByID(ctx context.Context, tenantID, id uuid.UUID) (Refun
 	return out, err
 }
 
+// refundInFlight is how long a refund's provider call may take, answer recorded, before its claim (sending_since) is
+// taken for a call that ended without its answer recorded (a crash, a failed write). bKash's refund is three calls of
+// at most 10 s each (verify, token, refund); Stripe's and SSLCommerz's are one. BUG-1002.
+const refundInFlight = 5 * time.Minute
+
+// refundClaim is what claimRefund found.
+type refundClaim int
+
+const (
+	claimSend    refundClaim = iota // claimed by this caller: call the provider
+	claimBusy                       // another caller's provider call is under way: leave it to that caller
+	claimSettled                    // settled or handed to the merchant meanwhile: nothing to send
+	claimLost                       // a call ended without its answer recorded, on a provider without refund idempotency
+)
+
+// claimRefund claims a pending refund for one provider call: sending_since is set under the row's lock, so two callers
+// (Refund and the ops reconcile action, a slow call and the reconcile job) never send one refund at once. A claim older
+// than refundInFlight belongs to a call that ended without its answer recorded: a provider that honours the refund's
+// idempotency key gets it again (claimSend), any other may have made the refund (claimLost). BUG-1002.
+func (s *service) claimRefund(ctx context.Context, tenantID, id uuid.UUID, idempotent bool) (refundClaim, time.Time, error) {
+	how, now := claimSend, s.now().Truncate(time.Microsecond) // as stored, so releaseRefund matches it
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var status, origin string
+		var since *time.Time
+		err := tx.QueryRow(ctx, `SELECT status, origin, sending_since FROM payments.refunds WHERE id = $1 FOR UPDATE`, id).
+			Scan(&status, &origin, &since)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound("refund", id)
+		}
+		switch {
+		case err != nil:
+			return err
+		case status != payment.RefundPending || origin == originManual:
+			how = claimSettled
+		case since != nil && since.After(now.Add(-refundInFlight)):
+			how = claimBusy
+		case since != nil && !idempotent:
+			how = claimLost
+		default:
+			_, err = tx.Exec(ctx, `UPDATE payments.refunds SET sending_since = $2, updated_at = $2 WHERE id = $1`, id, now)
+		}
+		return err
+	})
+	return how, now, err
+}
+
+// releaseRefund ends this caller's claim on a refund whose call did not reach the provider (or reached one that honours
+// its key), so the reconcile job sends it again; a claim taken since by another caller is left alone.
+func (s *service) releaseRefund(ctx context.Context, tenantID, id uuid.UUID, since time.Time) error {
+	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE payments.refunds SET sending_since = NULL WHERE id = $1 AND sending_since = $2`, id, since)
+		return err
+	})
+}
+
 // sendRefund calls the provider for a pending refund and records the outcome. A refund the provider already accepted
 // (it has the provider's refund id) on a provider that reports refunds asynchronously (payment.RefundQuerier:
 // SSLCommerz) is polled for its status instead of being sent again.
+//
+// Sending never refunds twice (BUG-1002). The refund is claimed first (claimRefund): a refund another caller is sending
+// is left to it, and only one call is ever under way. A retryable error releases the claim and the refund stays pending
+// for the reconcile job, which sends it again with the same key: safe because an adapter answers a retryable error only
+// when the call did not reach the provider, or reached one that honours the key (Stripe's idempotency key, SSLCommerz's
+// refund_trans_id). bKash takes no key: its adapter answers a call that may have reached bKash as
+// payment.RefundOutcomeUnknown, and the refund goes to the merchant (refundToMerchant). An answer that could not be
+// recorded (a failed write, a crash before it) leaves the claim: once refundInFlight has passed, the reconcile job sends
+// the refund again to an idempotent provider and hands it to the merchant otherwise.
 func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt, r Refund, client payment.Provider) (Refund, error) {
 	if q, ok := payment.AsRefundQuerier(client); ok && r.ProviderRefundID != "" && r.Status == payment.RefundPending {
 		return s.pollRefund(ctx, tenantID, a, r, q)
@@ -1060,23 +1324,45 @@ func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 	if ref == "" || a.Provider == countrypack.ProviderBkash {
 		ref = a.ProviderRef
 	}
+	how, since, err := s.claimRefund(ctx, tenantID, r.ID, client.Capabilities().RefundIdempotent)
+	switch {
+	case err != nil:
+		return Refund{}, err
+	case how == claimLost:
+		// an earlier call may have made it (its answer was never recorded) and this provider takes no idempotency key
+		return s.refundToMerchant(ctx, tenantID, a, r, payment.RefundOutcomeUnknown)
+	case how != claimSend:
+		return s.refundByID(ctx, tenantID, r.ID) // another caller is sending it, or it was settled meanwhile
+	}
 	pr, err := client.Refund(ctx, payment.RefundRequest{PaymentID: ref, Amount: r.Amount, Reason: r.Reason, IdempotencyKey: key,
 		Metadata: map[string]string{"owletly_refund": r.ID.String()}})
+	// the provider may have acted on it: its answer is recorded even when the caller has gone away meanwhile, or a bKash
+	// refund whose answer was lost (the caller's own timeout) would wait for the claim to expire instead of going to the
+	// merchant at once (BUG-1002)
+	ctx = context.WithoutCancel(ctx)
 	if err != nil {
 		inc(s.met.errors, a.Provider, "refund")
 		if payment.IsRetryable(err) {
+			if rerr := s.releaseRefund(ctx, tenantID, r.ID, since); rerr != nil { // the claim then expires by itself
+				s.d.Log.Error("payments: releasing a refund's claim", "tenant_id", tenantID, "refund_id", r.ID, "err", rerr)
+			}
 			return r, nil // stays pending: the reconcile job retries with the same key
 		}
 		e := apperr.From(err)
-		if ferr := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: orDefault(e.Code, "refund_failed")}); ferr != nil {
+		if _, ferr := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: orDefault(e.Code, "refund_failed")}); ferr != nil {
 			return Refund{}, ferr
 		}
 		return Refund{}, err
 	}
-	if pr.Status == payment.RefundPending && pr.ID == "" && pr.FailureCode == payment.RefundReferenceLost {
-		return s.refundToMerchant(ctx, tenantID, a, r)
+	if pr.Status == payment.RefundPending && pr.ID == "" &&
+		(pr.FailureCode == payment.RefundReferenceLost || pr.FailureCode == payment.RefundOutcomeUnknown) {
+		return s.refundToMerchant(ctx, tenantID, a, r, pr.FailureCode)
 	}
-	if err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
+	if _, err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
+		// the claim stays: the reconcile job decides once refundInFlight has passed (see above). The provider's reference
+		// is logged for the merchant or an operator who looks for the refund in the provider's panel
+		s.d.Log.Error("payments: the provider answered a refund but its answer could not be recorded", "tenant_id", tenantID,
+			"attempt_id", a.ID, "refund_id", r.ID, "provider", a.Provider, "provider_refund_id", pr.ID, "status", pr.Status, "err", err)
 		return Refund{}, err
 	}
 	var out Refund
@@ -1090,13 +1376,16 @@ func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 	return out, err
 }
 
-// refundToMerchant hands a pending refund the provider accepted WITHOUT its refund reference (payment.RefundReferenceLost:
-// SSLCommerz answers a retry of a refund whose first answer was lost with "processing" and no refund_ref_id) to the
-// merchant: it becomes a pending MANUAL refund — never re-sent (the reconcile job skips manual refunds), shown with
-// Confirm / Cancel — because without the reference its status can never be asked. The merchant checks the refund in the
-// provider's merchant panel and confirms it with the provider's reference (ConfirmManualRefund: payments.payment.refunded
-// follows) or cancels it when the provider shows none. Audited as payments.refund.manual_required. Review 2026-12-03.
-func (s *service) refundToMerchant(ctx context.Context, tenantID uuid.UUID, a Attempt, r Refund) (Refund, error) {
+// refundToMerchant hands a pending refund whose state only the provider's merchant panel can tell to the merchant: one
+// the provider accepted WITHOUT its refund reference (payment.RefundReferenceLost: SSLCommerz answers a retry of a refund
+// whose first answer was lost with "processing" and no refund_ref_id), so its status can never be asked; or one whose
+// call failed after it may have reached a provider without refund idempotency, or ended without its answer recorded
+// (payment.RefundOutcomeUnknown: bKash, BUG-1002), so sending it again could refund twice. It becomes a pending MANUAL
+// refund, its claim ended — never re-sent (the reconcile job skips manual refunds), shown with Confirm / Cancel. The
+// merchant checks the refund in the provider's merchant panel and confirms it with the provider's reference
+// (ConfirmManualRefund: payments.payment.refunded follows) or cancels it when the provider shows none. Audited as
+// payments.refund.manual_required with why as its reason. Review 2026-12-03.
+func (s *service) refundToMerchant(ctx context.Context, tenantID uuid.UUID, a Attempt, r Refund, why string) (Refund, error) {
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		cur, err := getRefund(ctx, tx, r.ID, true)
 		if err != nil {
@@ -1105,16 +1394,16 @@ func (s *service) refundToMerchant(ctx context.Context, tenantID uuid.UUID, a At
 		if cur.Status != payment.RefundPending || cur.Origin == originManual || cur.ProviderRefundID != "" {
 			return nil // settled, handed over or polled meanwhile
 		}
-		if _, err := tx.Exec(ctx, `UPDATE payments.refunds SET origin = $2, updated_at = $3 WHERE id = $1 AND status = 'pending'`,
-			r.ID, originManual, s.now()); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE payments.refunds SET origin = $2, sending_since = NULL, updated_at = $3
+			WHERE id = $1 AND status = 'pending'`, r.ID, originManual, s.now()); err != nil {
 			return err
 		}
 		inc(s.met.refunds, a.Provider, "manual_required")
-		s.d.Log.Warn("payments: provider accepted a refund without its reference; the merchant confirms it from the provider's panel",
-			"tenant_id", tenantID, "attempt_id", a.ID, "refund_id", r.ID, "provider", a.Provider)
+		s.d.Log.Warn("payments: the provider's answer to a refund was lost; the merchant confirms it from the provider's panel",
+			"tenant_id", tenantID, "attempt_id", a.ID, "refund_id", r.ID, "provider", a.Provider, "reason", why)
 		return s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.refund.manual_required", "payments.attempt", a.ID.String(), nil,
 			map[string]any{"refund_id": r.ID, "amount": r.Amount, "seq": r.Seq, "provider": a.Provider, "origin": originManual,
-				"reason": payment.RefundReferenceLost}))
+				"reason": why}))
 	})
 	if err != nil {
 		return Refund{}, err
@@ -1140,15 +1429,18 @@ func (s *service) pollRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 		return r, nil
 	}
 	pr.ID = ""
-	if err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
+	if _, err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
 		return Refund{}, err
 	}
 	return s.refundByID(ctx, tenantID, r.ID)
 }
 
-// finishRefund records the provider's answer for a refund (a webhook may have settled it already).
-func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID, pr payment.Refund) error {
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+// finishRefund records the provider's answer for a refund (a webhook may have settled it already). settled is true only
+// when this call moved the refund out of pending; a refund settled meanwhile (by a webhook, a pull, or a concurrent
+// manual confirm or cancel) is left as it is (BUG-0547).
+func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID, pr payment.Refund) (settled bool, err error) {
+	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		settled = false
 		r, err := getRefund(ctx, tx, refundID, false)
 		if err != nil {
 			return err
@@ -1161,12 +1453,20 @@ func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID
 			return err
 		}
 		now := s.now()
+		if r.Status != payment.RefundPending { // settled already (a webhook, a pull, a concurrent manual confirm or cancel)
+			// only a reference it lacks is recorded, from an answer that agrees with how it ended. A MANUAL refund never
+			// takes the reference of a confirm that lost the race (to a cancel, another confirm or a provider pull
+			// settling pending refunds): that call changed nothing and is not audited, like a confirm of a refund
+			// already settled when it was read (BUG-0547)
+			if pr.ID == "" || r.ProviderRefundID != "" || r.Origin == originManual ||
+				(pr.Status != r.Status && pr.Status != payment.RefundPending) {
+				return nil
+			}
+			r.ProviderRefundID, r.UpdatedAt = truncate(pr.ID, 200), now
+			return updateRefund(ctx, tx, r)
+		}
 		if pr.ID != "" && r.ProviderRefundID == "" {
 			r.ProviderRefundID = truncate(pr.ID, 200)
-		}
-		if r.Status != payment.RefundPending { // settled by a webhook already
-			r.UpdatedAt = now
-			return updateRefund(ctx, tx, r)
 		}
 		var evs []pendingEvent
 		switch pr.Status {
@@ -1202,16 +1502,24 @@ func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID
 			map[string]any{"refund_id": r.ID, "amount": r.Amount, "status": r.Status, "failure_code": r.FailureCode})); err != nil {
 			return err
 		}
+		settled = r.Status != payment.RefundPending
 		return s.emit(ctx, tx, tenantID, a, evs)
 	})
+	if err != nil {
+		return false, err
+	}
+	return settled, nil
 }
 
-// retryPendingRefunds re-sends stale pending refunds (same idempotency key: never refunds twice).
+// retryPendingRefunds sends stale pending refunds again through sendRefund, with the same idempotency key. Manual
+// refunds and refunds whose provider call is still under way (claimed less than refundInFlight ago, even with cutoff
+// now: the ops action) are left alone. A refund whose call ended without its answer recorded is sent again only to a
+// provider that honours the key; on bKash sendRefund hands it to the merchant instead (BUG-1002).
 func (s *service) retryPendingRefunds(ctx context.Context, tenantID uuid.UUID, cutoff time.Time) (int, error) {
 	var pending []Refund
 	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		pending, err = stalePendingRefunds(ctx, tx, cutoff, 50)
+		pending, err = stalePendingRefunds(ctx, tx, cutoff, s.now().Add(-refundInFlight), 50)
 		return err
 	}); err != nil {
 		return 0, err
@@ -1222,7 +1530,7 @@ func (s *service) retryPendingRefunds(ctx context.Context, tenantID uuid.UUID, c
 		if err != nil {
 			continue
 		}
-		client, err := s.clientFor(ctx, tenantID, a.Provider)
+		client, err := s.clientForAttempt(ctx, tenantID, a)
 		if err != nil {
 			continue
 		}
@@ -1231,6 +1539,16 @@ func (s *service) retryPendingRefunds(ctx context.Context, tenantID uuid.UUID, c
 		}
 	}
 	return n, nil
+}
+
+// mismatchResult is the reconcile result key of an attempt whose provider record disagreed (BUG-1006): needs_review
+// when it is held for review (the record says money was taken), mismatched otherwise (nothing taken, nothing held: the
+// attempt closes at its expiry as usual).
+func mismatchResult(a Attempt) string {
+	if a.held() {
+		return "needs_review"
+	}
+	return "mismatched"
 }
 
 // reconcile pulls stale open attempts of the tenant (provider "" = all) and retries stale refunds.
@@ -1243,10 +1561,14 @@ func (s *service) reconcile(ctx context.Context, tenantID uuid.UUID, provider st
 	}); err != nil {
 		return nil, err
 	}
-	res := map[string]int{"checked": 0, "changed": 0, "errors": 0}
+	res := map[string]int{"checked": 0, "changed": 0, "errors": 0, "needs_review": 0, "mismatched": 0}
 	for _, a := range stale {
 		res["checked"]++
 		out, err := s.syncAttempt(ctx, tenantID, a)
+		if errors.Is(err, contracts.ErrAmountMismatch) {
+			res[mismatchResult(out)]++ // BUG-1006: a held attempt is not pulled by this job again
+			continue
+		}
 		if err != nil {
 			res["errors"]++
 			continue
@@ -1271,10 +1593,14 @@ func (s *service) reconcileProvider(ctx context.Context, tenantID uuid.UUID, pro
 	}); err != nil {
 		return nil, err
 	}
-	res := map[string]int{"checked": 0, "changed": 0, "errors": 0}
+	res := map[string]int{"checked": 0, "changed": 0, "errors": 0, "needs_review": 0, "mismatched": 0}
 	for _, a := range list {
 		res["checked"]++
 		out, err := s.syncAttempt(ctx, tenantID, a)
+		if errors.Is(err, contracts.ErrAmountMismatch) {
+			res[mismatchResult(out)]++ // the provider's record still disagrees (BUG-1006)
+			continue
+		}
 		if err != nil {
 			res["errors"]++
 			continue

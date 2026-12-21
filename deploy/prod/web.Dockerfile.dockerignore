@@ -1,0 +1,20 @@
+# Context of deploy/prod/web.Dockerfile is the repository root: the npm workspace, deploy/web, the edge files and the
+# legal drafts apps/site renders.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!apps/console/
+!apps/ops/
+!apps/checkout/
+!apps/site/
+!packages/ui/
+!packages/sdk/
+!deploy/web/
+!deploy/prod/caddy/Caddyfile
+!kb/legal/drafts/
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.vite
+**/coverage

@@ -16,14 +16,16 @@ import (
 // built DORMANT: nothing changes for anyone until an operator switches them on, and only for Bangladeshi workspaces.
 //
 //	dormant_by_default        every switch is a manifest flag visible in ops with its default (contingencies off, kill
-//	                          flags on); Dhaka Threads sees bKash + Nagad, SSLCommerz listed unavailable (contingency_off)
+//	                          flags on); Dhaka Threads sees bKash, SSLCommerz listed unavailable (contingency_off)
 //	                          and refused (enable, store credentials, checkout); its checkout page offers no card and its
 //	                          billing has no card option
 //	operator_switches         a fresh BD workspace: the operator switches bKash and Nagad OFF on both sides and both
 //	                          contingency switches ON for that workspace only (audited per flag); the panel shows the
 //	                          workspace's effective switches; Dhaka Threads stays dormant
 //	shopper_pays_by_card      the merchant connects its own SSLCommerz store (password masked, base_url operator-only) →
-//	                          checkout offers cash on delivery and card only ("you pay the shop directly") → a forged IPN
+//	                          no card until the shop's pages carry its details, identity number and four reviewed policies
+//	                          (BUG-0600) → checkout offers cash on delivery and card only ("you pay the shop directly"),
+//	                          the shopper ticks the unchecked consent box (refused without it) → a forged IPN
 //	                          changes nothing → the TEST page approves → the browser's form POST return and the IPN are
 //	                          hints, the pull captures → order paid, PREPAID auto-approved → books Dr 1155 / Cr 2310 and
 //	                          SSLCommerz's fee Dr 6310 / Cr 1155 at capture; ledger balanced
@@ -92,7 +94,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		key   string
 		value bool
 	}{
-		{"payments.provider.bkash.enabled", false}, {"payments.provider.nagad.enabled", false}, // shoppers: the wallets reject Owletly
+		{"payments.provider.bkash.enabled", false},                                           // shoppers: the wallet rejects Owletly (Nagad: Owletly's subscriptions only since 2026-12-07)
 		{"billing.provider.bkash.enabled", false}, {"billing.provider.nagad.enabled", false}, // Owletly's own invoices
 		{"billing.suspend_on_nonpayment", false}, // merchants cannot pay by wallet any more (runbook §3.3 step 2)
 		{"payments.bd_card_contingency", true}, {"billing.bd_card_contingency", true},
@@ -109,9 +111,9 @@ func TestBangladeshCardContingency(t *testing.T) {
 
 	t.Run("operator_switches", func(t *testing.T) {
 		provs := e.waitProviders(t, w.Owner, "the wallets killed and SSLCommerz offered for the pilot workspace", func(p map[string]J) bool {
-			return p["bkash"].Get("killed").Bool() && p["nagad"].Get("killed").Bool() && p["sslcommerz"].Get("available").Bool()
+			return p["bkash"].Get("killed").Bool() && p["sslcommerz"].Get("available").Bool()
 		})
-		for _, name := range []string{"bkash", "nagad"} {
+		for _, name := range []string{"bkash"} {
 			p := provs.byName[name]
 			Check(t, provs.res, !p.Get("enabled").Bool() && p.Get("reason").Str() == "provider_killed", "%s after the kill flag: %s", name, p)
 		}
@@ -176,11 +178,19 @@ func TestBangladeshCardContingency(t *testing.T) {
 		Eq(t, pr, "SSLCommerz refunds by API", sc.Get("refund_mode").Str(), "api")
 		Eq(t, pr, "SSLCommerz mode", sc.Get("mode").Str(), "simulator")
 
-		// checkout: cash on delivery and card only (both wallets are off); the card note says who is paid
+		// SSLCommerz's website review binds the page its card is offered on (BUG-0600): no card until the shop's pages
+		// carry its details and policies (the setup checklist says what is missing)
 		pid := w.Product(t, e, 180000, 70000, 10, "")
 		token := w.Link(t, pid, 1)
 		page := e.Public.Get(t, "/public/v1/checkout/links/"+token).Expect(t, 200)
+		Eq(t, page, "no card while the shop's site is incomplete", strings.Join(optionMethods(page), ","), "cod")
+		e.completeShopSite(t, w.Owner)
+
+		// checkout: cash on delivery and card only (both wallets are off); the card note says who is paid
+		page = e.Public.Get(t, "/public/v1/checkout/links/"+token).Expect(t, 200)
 		Eq(t, page, "pay-first options with the wallets off", strings.Join(optionMethods(page), ","), "cod,online:sslcommerz")
+		Eq(t, page, "the shop's legal name in the page's footer", page.J.Get("site.legal_name").Str(), shopLegalName)
+		Eq(t, page, "the policies the shopper agrees to before paying online", page.J.Get("site.consent_policies").String(), `["terms","refund","privacy"]`)
 		Eq(t, page, "cash on delivery stays the default", page.J.Get("payment.default").Str(), "cod")
 		Eq(t, page, "checkout currency", page.J.Get("totals.currency").Str(), "BDT")
 		Eq(t, page, "the seller on the checkout page is the business owner (no store name set: the workspace's)", page.J.Get("merchant.name").Str(), shop)
@@ -196,7 +206,13 @@ func TestBangladeshCardContingency(t *testing.T) {
 			"the card option must say the shopper pays the shop directly, enters card details only on the gateway's page, and never name the vendor (D-587): %q", card.Get("note").Str())
 		e.Public.Post(t, "/public/v1/checkout/links/"+token+"/submit", SubmitBody(NewCustomer("Wallet "+e.RunID, 3), []Line{{pid, 1}}, "online:bkash", "")).Expect(t, 400)
 
-		sub := e.OnlineSubmit(t, token, SubmitBody(NewCustomer("Card "+strings.ToUpper(e.RunID), 3), []Line{{pid, 1}}, "online:sslcommerz", ""))
+		// paying online, the shopper first ticks the unchecked box (the shop's terms, refund and privacy policies)
+		e.Public.Post(t, "/public/v1/checkout/links/"+token+"/submit", SubmitBody(NewCustomer("Card "+strings.ToUpper(e.RunID), 3), []Line{{pid, 1}},
+			"online:sslcommerz", "")).Problem(t, 400, "validation_failed")
+		stale := consented(page, SubmitBody(NewCustomer("Card "+strings.ToUpper(e.RunID), 3), []Line{{pid, 1}}, "online:sslcommerz", ""))
+		stale["accepted_policies"] = []map[string]any{{"kind": "terms", "version": 0}}
+		e.Public.Post(t, "/public/v1/checkout/links/"+token+"/submit", stale).Problem(t, 409, "policies_changed")
+		sub := e.OnlineSubmit(t, token, consented(page, SubmitBody(NewCustomer("Card "+strings.ToUpper(e.RunID), 3), []Line{{pid, 1}}, "online:sslcommerz", "")))
 		total := sub.J.Get("totals.total_minor").Int()
 		Eq(t, sub, "the hosted page is SSLCommerz's", sub.J.Get("next_action.provider").Str(), "sslcommerz")
 		Eq(t, sub, "status page payment method", sub.J.Get("payment.method").Str(), "card")
@@ -243,7 +259,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		// hint — pulled, nothing is captured and the shopper is told the payment failed
 		decRet := dec.J.Get("redirect_url").Str()
 		Check(t, dec, strings.Contains(decRet, "/public/v1/payments/return/"), "declined session without a return redirect: %q", decRet)
-		forged := e.Public.Do(t, http.MethodPost, strings.TrimPrefix(decRet, e.Cfg.BaseURL), []byte("status=VALID&tran_id=forged&val_id=forged&amount="+Decimal(total)),
+		forged := e.Public.Do(t, http.MethodPost, e.Path(t, decRet), []byte("status=VALID&tran_id=forged&val_id=forged&amount="+Decimal(total)),
 			Header("Content-Type", "application/x-www-form-urlencoded"), Header("Accept", "text/html")).Expect(t, 303)
 		Check(t, forged, !strings.Contains(forged.Header.Get("Location"), "status=captured") && strings.Contains(forged.Header.Get("Location"), "status=failed"),
 			"a forged VALID return for a declined card: %s", forged.Header.Get("Location"))
@@ -274,7 +290,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 			Check(t, ar, !wh.Get("verified").Bool(), "an SSLCommerz notification is a hint, never verified: %s", wh)
 		}
 		// SSLCommerz sends the shopper back by form POST: a hint, pulled; it lands on the order page with the result
-		back := e.Public.Do(t, http.MethodPost, strings.TrimPrefix(redirect, e.Cfg.BaseURL), []byte("status=VALID&tran_id=forged&val_id=x&amount=1.00"),
+		back := e.Public.Do(t, http.MethodPost, e.Path(t, redirect), []byte("status=VALID&tran_id=forged&val_id=x&amount=1.00"),
 			Header("Content-Type", "application/x-www-form-urlencoded"), Header("Accept", "text/html")).Expect(t, 303)
 		loc := back.Header.Get("Location")
 		Check(t, back, strings.Contains(loc, "status=captured") && strings.Contains(loc, "payment_attempt="+aid), "return redirect %q", loc)
@@ -331,7 +347,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		cardAttempt, cardOrder, cardTotal = aid, oid, total
 
 		// a shopper is still on the card page when the operator switches the contingency off (restored below)
-		inflight = e.OnlineSubmit(t, w.Link(t, pid, 1), SubmitBody(NewCustomer("Inflight "+strings.ToUpper(e.RunID), 3), []Line{{pid, 1}}, "online:sslcommerz", ""))
+		inflight = e.OnlineSubmit(t, w.Link(t, pid, 1), consented(page, SubmitBody(NewCustomer("Inflight "+strings.ToUpper(e.RunID), 3), []Line{{pid, 1}}, "online:sslcommerz", "")))
 	})
 
 	t.Run("advance_fee_by_card", func(t *testing.T) {
@@ -361,11 +377,23 @@ func TestBangladeshCardContingency(t *testing.T) {
 		Eq(t, pg, "card option label", opt.Get("label").Str(), "Card (Visa / Mastercard)")
 		Eq(t, pg, "card option refunds", opt.Get("refund_mode").Str(), "api")
 		Check(t, pg, strings.Contains(opt.Get("note").Str(), "pay the shop directly"), "the advance page must say the shopper pays the shop directly: %s", opt)
+		// the seller disclosure names the business owner with the registration number the shop's pages carry (DCOG 2021
+		// ৩.১.১২; completeShopSite set it in shopper_pays_by_card, BUG-0600)
 		sd, _ := pg.J.Get("disclosures").Find(func(d J) bool { return d.Get("key").Str() == "seller" })
-		Check(t, pg, strings.Contains(sd.Get("en").Str(), "Seller: "+shop+"."), "the seller disclosure must name the business owner: %q", sd.Get("en").Str())
+		Check(t, pg, strings.Contains(sd.Get("en").Str(), "Seller: "+shop+" (Trade licence "+shopIdentityNumber+")."),
+			"the seller disclosure must name the business owner and its trade licence: %q", sd.Get("en").Str())
+		Check(t, pg, strings.Contains(sd.Get("bn").Str(), "(ট্রেড লাইসেন্স "+shopIdentityNumber+")"),
+			"the Bangla seller disclosure must carry the trade licence: %q", sd.Get("bn").Str())
 		Check(t, pg, len(pg.J.Get("disclosures").Arr()) > 0, "the advance page shows no disclosures before payment")
 		e.Public.Post(t, "/public/v1/shield/advance/"+payToken+"/pay", map[string]any{"provider": "bkash"}).Expect(t, 400, 422, 503)
 
+		// the shop published its policies (shopper_pays_by_card): shield's pay waits for the payer's consent, which the
+		// advance page records with checkout first, naming the versions it shows (BUG-0600)
+		e.Public.Post(t, "/public/v1/shield/advance/"+payToken+"/pay", map[string]any{"provider": "sslcommerz"}).Problem(t, 422, "consent_required")
+		advPage := e.Public.Get(t, "/public/v1/checkout/links/"+payToken).Expect(t, 200)
+		Eq(t, advPage, "the advance page's consent policies", advPage.J.Get("site.consent_policies").String(), `["terms","refund","privacy"]`)
+		rc := e.Public.Post(t, "/public/v1/checkout/links/"+payToken+"/consent", consented(advPage, map[string]any{})).Expect(t, 200)
+		Check(t, rc, rc.J.Get("recorded").Bool(), "the advance page's consent was not recorded: %s", rc.Body)
 		pay := e.Public.Post(t, "/public/v1/shield/advance/"+payToken+"/pay", map[string]any{"provider": "sslcommerz"}).Expect(t, 200)
 		Eq(t, pay, "pay rail", pay.J.Get("rail").Str(), "payments")
 		Eq(t, pay, "pay provider", pay.J.Get("provider").Str(), "sslcommerz")
@@ -516,8 +544,12 @@ func TestBangladeshCardContingency(t *testing.T) {
 		for _, p := range s.J.Get("pay_providers").Arr() {
 			pays = append(pays, p.Get("name").Str())
 			Check(t, s, !p.Get("usable").Bool(), "the killed wallet %s is still usable for Owletly's invoices: %s", p.Get("name").Str(), p)
-			Eq(t, s, "BDT invoices' holder", p.Get("holder").Str(), "patihash")
+			// the internal holder entity is for operators' revenue reports only (B-01, review 2026-12-08): the merchant
+			// sees the public issuer
+			Check(t, s, !p.Get("holder").Exists(), "the merchant is shown the internal holder of %s: %s", p.Get("name").Str(), p)
+			Eq(t, s, "BDT invoices' issuer", p.Get("holder_entity").Str(), bdIssuer)
 		}
+		Check(t, s, !strings.Contains(strings.ToLower(string(s.Body)), "patihash"), "the subscription names patiHash to the merchant")
 		Eq(t, s, "pay buttons of BDT invoices", strings.Join(pays, ","), "bkash,nagad")
 
 		// paying Owletly by wallet is impossible while both wallets are off: refused, no invoice left behind
@@ -581,7 +613,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		// the query is trusted) and the console is told the subscription is active
 		ret := paid.J.Get("redirect_url").Str()
 		Check(t, paid, strings.Contains(ret, "/public/v1/billing/return/"), "the card checkout has no return link: %q", ret)
-		back := e.Public.Get(t, strings.TrimPrefix(ret, e.Cfg.BaseURL)).Expect(t, 303)
+		back := e.Public.Get(t, e.Path(t, ret)).Expect(t, 303)
 		Check(t, back, strings.Contains(back.Header.Get("Location"), "result=active"), "billing return redirect %q", back.Header.Get("Location"))
 
 		list := e.Eventually(t, "the Stripe invoice to be mirrored as paid", func() (*Res, bool) {
@@ -683,8 +715,8 @@ func TestBangladeshCardContingency(t *testing.T) {
 		page := e.Public.Get(t, "/public/v1/checkout/links/"+token).Expect(t, 200)
 		_, ssl := page.J.Get("payment.options").Find(func(o J) bool { return o.Get("provider").Str() == "sslcommerz" })
 		Check(t, page, !ssl, "an AU checkout offers SSLCommerz: %s", page.J.Get("payment.options"))
-		e.Public.Post(t, "/public/v1/checkout/links/"+token+"/submit", SubmitBody(Customer{Name: "Olivia " + e.RunID, Phone: Phone(2),
-			Line1: "1 George Street", Area: "Sydney", District: "Dhaka"}, []Line{{pid, 1}}, "online:sslcommerz", "")).Expect(t, 400)
+		e.Public.Post(t, "/public/v1/checkout/links/"+token+"/submit", SubmitBody(SydneyCustomer("Olivia "+e.RunID), []Line{{pid, 1}},
+			"online:sslcommerz", "")).Expect(t, 400)
 	})
 
 	// --- the operator switches everything back (the cleanups would also do it if a step above failed) -------------
@@ -694,9 +726,9 @@ func TestBangladeshCardContingency(t *testing.T) {
 
 	t.Run("restored", func(t *testing.T) {
 		provs := e.waitProviders(t, w.Owner, "the pilot workspace back to the dormant defaults", func(p map[string]J) bool {
-			return !p["bkash"].Get("killed").Bool() && !p["nagad"].Get("killed").Bool() && !p["sslcommerz"].Get("available").Bool()
+			return !p["bkash"].Get("killed").Bool() && !p["sslcommerz"].Get("available").Bool()
 		})
-		for _, name := range []string{"bkash", "nagad"} {
+		for _, name := range []string{"bkash"} {
 			p := provs.byName[name]
 			Check(t, provs.res, p.Get("available").Bool() && p.Get("enabled").Bool() && p.Get("ready").Bool(), "%s after the restore: %s", name, p)
 		}
@@ -704,7 +736,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		pid := w.Product(t, e, 90000, 40000, 2, "")
 		token := w.Link(t, pid, 1)
 		page := e.Public.Get(t, "/public/v1/checkout/links/"+token).Expect(t, 200)
-		Eq(t, page, "checkout after the restore", strings.Join(optionMethods(page), ","), "cod,online:bkash,online:nagad")
+		Eq(t, page, "checkout after the restore", strings.Join(optionMethods(page), ","), "cod,online:bkash")
 		e.Public.Post(t, "/public/v1/checkout/links/"+token+"/submit", SubmitBody(NewCustomer("Late card "+e.RunID, 3), []Line{{pid, 1}}, "online:sslcommerz", "")).Expect(t, 400)
 		w.Owner.Put(t, "/v1/payments/settings", map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{"store_id": "another01"}}}).
 			Problem(t, 422, "provider_unavailable")
@@ -775,7 +807,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 func (e *Env) verifyContingencySwitchesDeclared(t *testing.T) {
 	t.Helper()
 	want := map[string]bool{"payments.bd_card_contingency": false, "billing.bd_card_contingency": false, "payments.provider.sslcommerz.enabled": true,
-		"payments.provider.bkash.enabled": true, "payments.provider.nagad.enabled": true, "billing.provider.bkash.enabled": true,
+		"payments.provider.bkash.enabled": true, "billing.provider.bkash.enabled": true,
 		"billing.provider.nagad.enabled": true, "payments.live_mode": false, "billing.live_mode": false, "billing.suspend_on_nonpayment": true}
 	for key, def := range want {
 		module := key[:strings.Index(key, ".")]
@@ -787,16 +819,18 @@ func (e *Env) verifyContingencySwitchesDeclared(t *testing.T) {
 	}
 }
 
-// verifyDormantShopperSide: a Bangladeshi workspace with the contingency off sees bKash and Nagad as before, SSLCommerz
-// listed as unavailable (contingency_off) — and cannot set it up.
+// verifyDormantShopperSide: a Bangladeshi workspace with the contingency off sees bKash as before (never Nagad: Owletly's
+// subscription rail only since 2026-12-07), SSLCommerz listed as unavailable (contingency_off) — and cannot set it up.
 func (e *Env) verifyDormantShopperSide(t *testing.T, c *Client, who string) {
 	t.Helper()
 	provs, pr := e.Providers(t, c)
-	for _, name := range []string{"bkash", "nagad"} {
+	for _, name := range []string{"bkash"} {
 		p := provs[name]
 		Check(t, pr, p.Get("available").Bool() && p.Get("enabled").Bool() && p.Get("ready").Bool() && !p.Get("killed").Bool(),
 			"%s: %s is not available, enabled and ready: %s", who, name, p)
 	}
+	_, nagad := provs["nagad"]
+	Check(t, pr, !nagad, "%s: Nagad is listed as a shopper rail", who)
 	sc, ok := provs["sslcommerz"]
 	Check(t, pr, ok, "%s: SSLCommerz is not listed (a Bangladeshi workspace sees it, dormant)", who)
 	Check(t, pr, !sc.Get("available").Bool() && !sc.Get("enabled").Bool() && sc.Get("reason").Str() == "contingency_off",
@@ -814,7 +848,7 @@ func (e *Env) verifyDormantCheckout(t *testing.T) {
 	p := e.NewProduct(t, ProductSpec{Label: "Dormant", ListPrice: 120000, Cost: 50000, Qty: 2})
 	token := e.StaffLink(t, []Line{{p.ID, 1}}, "")
 	page := e.Public.Get(t, "/public/v1/checkout/links/"+token).Expect(t, 200)
-	Eq(t, page, "the demo checkout's methods", strings.Join(optionMethods(page), ","), "cod,online:bkash,online:nagad")
+	Eq(t, page, "the demo checkout's methods", strings.Join(optionMethods(page), ","), "cod,online:bkash")
 	_, card := page.J.Get("payment.options").Find(func(o J) bool {
 		return o.Get("channel").Str() == "card" || o.Get("provider").Str() == "sslcommerz"
 	})
@@ -862,6 +896,47 @@ func (e *Env) waitProviders(t *testing.T, c *Client, what string, pred func(map[
 		return r, r.Status == 200 && pred(m)
 	})
 	return snap
+}
+
+// shopLegalName is the pilot workspace's legal name on its shopper pages (BUG-0600); shopIdentityNumber the trade
+// licence shield's seller disclosure shows next to the owner's name (one number for every shopper page).
+const (
+	shopLegalName      = "E2E BD Card Ltd"
+	shopIdentityNumber = "TRAD/DNCC/0001/2026"
+)
+
+// completeShopSite gives a workspace every item of checkout's shop setup checklist (BUG-0600): its details, shield's
+// business identity number (one number for every shopper page) and the four policies, each reviewed by the merchant.
+func (e *Env) completeShopSite(t *testing.T, c *Client) {
+	t.Helper()
+	v := c.Get(t, "/v1/checkout/shop").Expect(t, 200)
+	Check(t, v, !v.J.Get("complete").Bool() && v.J.Get("card_needs_complete").Bool(), "a fresh workspace's shop checklist: %s", v.J.Get("checklist"))
+	c.Put(t, "/v1/checkout/shop/details", map[string]any{"legal_name": shopLegalName, "address": "House 12, Road 5, Dhanmondi, Dhaka 1205",
+		"phone": "+880 1712-345678", "email": "shop@bdcard.e2e.owletly.test"}).Expect(t, 200)
+	c.Put(t, "/v1/shield/settings", map[string]any{"merchant_identity_type": "trade_licence", "merchant_identity_number": shopIdentityNumber}).Expect(t, 200)
+	c.Put(t, "/v1/checkout/shop/policies/terms", map[string]any{"body": "Terms with [[a blank]] left in them.", "reviewed": true}).Problem(t, 422, "template_blanks_left")
+	c.Put(t, "/v1/checkout/shop/policies/terms", map[string]any{"body": "Terms with [[a blank whose brackets were cut.", "reviewed": true}).Problem(t, 422, "template_blanks_left")
+	for _, k := range []string{"terms", "refund", "privacy", "delivery"} {
+		c.Put(t, "/v1/checkout/shop/policies/"+k, map[string]any{"body": shopLegalName + " " + k + " policy: questions are answered within 72 hours.",
+			"reviewed": true}).Expect(t, 200)
+	}
+	v = c.Get(t, "/v1/checkout/shop").Expect(t, 200)
+	Check(t, v, v.J.Get("complete").Bool(), "the shop checklist after filling it: %s", v.J.Get("checklist"))
+}
+
+// consented ticks the consent box (accept_terms) in a submit or consent body, agreeing to the policy versions the page
+// shows (accepted_policies: a page opened before the shop changed one is refused with 409 policies_changed).
+func consented(page *Res, b map[string]any) map[string]any {
+	var shown []map[string]any
+	for _, p := range page.J.Get("site.policies").Arr() {
+		for _, k := range page.J.Get("site.consent_policies").Arr() {
+			if k.Str() == p.Get("kind").Str() {
+				shown = append(shown, map[string]any{"kind": p.Get("kind").Str(), "version": p.Get("version").Int()})
+			}
+		}
+	}
+	b["accept_terms"], b["accepted_policies"] = true, shown
+	return b
 }
 
 // optionMethods lists a checkout page's payment methods in order.

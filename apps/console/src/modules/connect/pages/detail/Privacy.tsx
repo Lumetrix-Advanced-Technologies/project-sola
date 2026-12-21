@@ -12,7 +12,7 @@ import type { DetailProps } from './types'
 const KIND: Record<PrivacyRequest['kind'], { label: string; text: string }> = {
   customer_data_request: { label: 'Customer data request', text: 'A buyer asked for their data. Download the package and send it to them.' },
   customer_redact: { label: 'Erase a customer', text: 'The buyer’s details are erased from orders and your CRM (orders still in progress are erased when they finish).' },
-  shop_redact: { label: 'Erase the shop’s buyers', text: 'Sent after the store removed owletly: every buyer from this channel is erased.' },
+  shop_redact: { label: 'Erase the shop’s buyers', text: 'Sent after the store removed Owletly: every buyer from this channel is erased.' },
   disconnect_erasure: {
     label: 'Disconnect erasure',
     text: 'You disconnected the channel: buyers who came only from it are erased. Connecting the same account again before it runs cancels it.',
@@ -97,7 +97,7 @@ export default function PrivacyTab({ connection: c }: DetailProps) {
     },
     {
       id: 'what',
-      header: 'What owletly did',
+      header: 'What Owletly did',
       cell: (r) =>
         r.status === 'cancelled' ? (
           <span className="text-xs text-fg-muted">Nothing erased</span>
@@ -126,8 +126,8 @@ export default function PrivacyTab({ connection: c }: DetailProps) {
     <div className="flex flex-col gap-4">
       <Notice icon={<ShieldAlert />} title="Buyers’ privacy">
         {c.platform === 'shopify'
-          ? `${name} asks owletly to hand over or erase a buyer’s data; owletly does it and records it here. Platforms give 30 days. A data export contains the customer’s personal data: only managers can download it, and downloading it marks the request done.`
-          : `When you disconnect ${name}, owletly erases the buyers who came only from it and records that here.`}
+          ? `${name} asks Owletly to hand over or erase a buyer’s data; Owletly does it and records it here. Platforms give 30 days. A data export contains the customer’s personal data: only managers can download it, and downloading it marks the request done.`
+          : `When you disconnect ${name}, Owletly erases the buyers who came only from it and records that here.`}
       </Notice>
       {list.isError ? (
         <ProblemNotice error={list.error} title="Privacy requests could not be loaded" onRetry={() => void list.refetch()} />

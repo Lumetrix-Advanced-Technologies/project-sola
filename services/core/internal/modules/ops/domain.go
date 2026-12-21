@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/incidents"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -91,7 +92,8 @@ const (
 
 // Job kinds.
 const (
-	JobAuditRetention = "ops.audit_retention"
+	JobAuditRetention       = "ops.audit_retention"
+	JobFinishTenantCreation = "ops.finish_tenant_creation" // BUG-0133: finishes or rolls back an interrupted tenant creation
 )
 
 // Events published by ops (kb/architecture/event-catalog.md §3.1).
@@ -337,6 +339,8 @@ type OwnerInput struct {
 	Email    string `json:"email"`
 	Name     string `json:"name"`
 	Password string `json:"password,omitempty"` // optional; identity generates a temporary one otherwise
+
+	roles []string // internal: another role than owner (ops.add_workspace_member)
 }
 
 // OwnerResult is what identity reported for the owner invite.
@@ -346,6 +350,9 @@ type OwnerResult struct {
 	Name              string    `json:"name"`
 	Created           bool      `json:"created"` // false = existing account added as owner
 	TemporaryPassword string    `json:"temporary_password,omitempty"`
+	// InvitationSent: the notifications module emailed the one-time password (contracts.Invitations), so it is not
+	// shown here; the operator tells the person to look in their mailbox (A-27).
+	InvitationSent bool `json:"invitation_sent,omitempty"`
 }
 
 var emailRe = regexp.MustCompile(`^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$`)
@@ -370,7 +377,7 @@ func validTimezone(tz string) bool {
 	return err == nil
 }
 
-var plans = []string{"trial", "demo", "starter", "growth", "scale", "enterprise", "internal"}
+var plans = []string{"trial", "demo", "starter", "growth", "scale", "enterprise", "internal", "alpha"} // alpha: tester workspaces of the internal alpha (A-27)
 
 func (in *CreateTenantInput) validate() error {
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
@@ -392,6 +399,20 @@ func (in *CreateTenantInput) validate() error {
 	}
 	if in.Currency != "" && !currencyRe.MatchString(in.Currency) {
 		fes = append(fes, apperr.Field("currency", "invalid", "ISO 4217, e.g. BDT"))
+	}
+	// a country's workspace takes its currency, time zone and locale unless given, as public sign-up does
+	// (countrypack); without a country tenancy keeps Bangladesh's (2026-12-07: AU workspaces were made in BDT)
+	if in.Country != "" && countryRe.MatchString(in.Country) {
+		pack := countrypack.For(in.Country)
+		if in.Currency == "" {
+			in.Currency = pack.Currency
+		}
+		if in.Timezone == "" {
+			in.Timezone = pack.Timezone
+		}
+		if in.Locale == "" {
+			in.Locale = pack.Locale
+		}
 	}
 	if in.Locale != "" && !localeRe.MatchString(in.Locale) {
 		fes = append(fes, apperr.Field("locale", "invalid", "a BCP 47 tag such as bn-BD"))

@@ -54,6 +54,11 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 	if ret.Code != http.StatusSeeOther || queryParam(t, ret.Header().Get("Location"), "result") != "active" {
 		t.Fatalf("return %d %s", ret.Code, ret.Header().Get("Location"))
 	}
+	// BUG-0462: the view says the card plan exists while the trial runs, and the banner never asks to choose a plan
+	if v := h.view(au); v.Status != StatusTrialing || !v.HasProviderSubscription || v.Banner.State != BannerTrial ||
+		strings.Contains(v.Banner.Message, "Choose a plan") {
+		t.Fatalf("trialing card subscription view %+v", v)
+	}
 
 	// the provider renews: invoice.paid is mirrored as a Owletly invoice on the international sequence
 	stripeSim := h.sim(payment.NameStripe)
@@ -122,19 +127,41 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 		t.Fatalf("stale subscription adopted: %s %v", out, err)
 	}
 
-	// portal, cancel at period end (mirrored), resume through the portal, then the period ends → cancelled
+	// portal (the TEST page's single-segment route, BUG-0492: it only leads back to the console), cancel at period end
+	// (mirrored), resume in place (BUG-0440: no portal), cancel again, then the period ends → cancelled
 	rec = h.do("POST", "/v1/billing/portal", owner, nil)
 	testkit.Status(t, rec, 200)
-	if u := testkit.JSON[map[string]NextAction](t, rec)["next_action"]; !strings.Contains(u.URL, "/portal/") {
+	u := testkit.JSON[map[string]NextAction](t, rec)["next_action"]
+	i := strings.Index(u.URL, payment.SimPagePath)
+	if i < 0 || strings.ContainsAny(u.URL[i+len(payment.SimPagePath):], "/?") {
 		t.Fatalf("portal %+v", u)
+	}
+	ptok := u.URL[i+len(payment.SimPagePath):]
+	if ss, err := stripeSim.Session(ptok); err != nil || ss.Kind != payment.SimKindPortal || ss.RedirectURL != h.cfg().ConsoleBillingURL {
+		t.Fatalf("portal page %+v %v", ss, err)
 	}
 	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
 	if !h.sub(au).CancelAtPeriodEnd {
 		t.Fatal("cancel_at_period_end not mirrored")
 	}
 	rec = h.do("POST", "/v1/billing/subscription/resume", owner, nil)
-	if r := testkit.JSON[CheckoutResult](t, rec); r.NextAction.Type != NextRedirect || !strings.Contains(r.NextAction.URL, "/portal/") {
-		t.Fatalf("resume through the portal %+v", r)
+	testkit.Status(t, rec, 200)
+	if r := testkit.JSON[CheckoutResult](t, rec); r.NextAction.Type != NextNone || r.Subscription.CancelAtPeriodEnd {
+		t.Fatalf("resume %+v", r)
+	}
+	if s := h.sub(au); s.CancelAtPeriodEnd || s.Status != StatusTrialing { // the replacement trials to the paid period's end
+		t.Fatalf("after resume %+v", s)
+	}
+	for _, ps := range stripeSim.Subscriptions() {
+		if ps.ID == cur.ProviderSubscriptionID && ps.CancelAtPeriodEnd {
+			t.Fatal("resume did not reach the provider")
+		}
+	}
+	// a cancellation after a resume takes effect (its idempotency key is not the first cancellation's, which the
+	// provider would replay without applying)
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
+	if !h.sub(au).CancelAtPeriodEnd {
+		t.Fatal("second cancellation not applied")
 	}
 	if _, err := stripeSim.Renew(h.ctx, cur.ProviderSubscriptionID, payment.RenewPaid); err != nil {
 		t.Fatal(err)
@@ -237,6 +264,18 @@ func (f *fakeStripe) find(method, path string) (fakeReq, bool) {
 		}
 	}
 	return fakeReq{}, false
+}
+
+func (f *fakeStripe) all(method, path string) []fakeReq {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []fakeReq
+	for _, r := range f.requests {
+		if r.Method == method && r.Path == path {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func (f *fakeStripe) setSub(mut func(map[string]any)) {
@@ -442,14 +481,32 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 		}
 	}
 
-	// cancel at period end goes to Stripe (POST cancel_at_period_end=true) and is mirrored
+	// cancel at period end goes to Stripe (POST cancel_at_period_end=true, keyed by the row version) and is mirrored
+	v := h.sub(au).Version
 	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
 	if r, ok := fs.find("POST", "/v1/subscriptions/sub_TEST1"); !ok || r.Form.Get("cancel_at_period_end") != "true" ||
-		r.Idem != fmt.Sprintf("owletly:%s:subscription:sub_TEST1:1:cancel", au) {
+		r.Idem != fmt.Sprintf("owletly:%s:subscription:sub_TEST1:%d:cancel", au, v) {
 		t.Fatalf("cancel request %+v", r)
 	}
 	if !h.sub(au).CancelAtPeriodEnd {
 		t.Fatal("cancel not mirrored")
+	}
+	// BUG-0440: resume clears it at Stripe in place (no portal), and a second cancellation carries a key of its own
+	// (Stripe would replay the first one's stored response for 24 h without cancelling)
+	rec = h.do("POST", "/v1/billing/subscription/resume", owner, nil)
+	testkit.Status(t, rec, 200)
+	if r := testkit.JSON[CheckoutResult](t, rec); r.NextAction.Type != NextNone || h.sub(au).CancelAtPeriodEnd {
+		t.Fatalf("resume %+v", r)
+	}
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
+	posts := fs.all("POST", "/v1/subscriptions/sub_TEST1")
+	if len(posts) != 3 || posts[1].Form.Get("cancel_at_period_end") != "false" || len(posts[1].Form) != 1 ||
+		!strings.HasSuffix(posts[1].Idem, ":resume") || posts[1].Version != payment.StripeAPIVersion ||
+		posts[2].Form.Get("cancel_at_period_end") != "true" || posts[2].Idem == posts[0].Idem || !strings.HasSuffix(posts[2].Idem, ":cancel") {
+		t.Fatalf("cancel, resume, cancel requests %+v", posts)
+	}
+	if !h.sub(au).CancelAtPeriodEnd {
+		t.Fatal("second cancel not mirrored")
 	}
 	// the subscription ends: deleted → cancelled on the free plan
 	fs.setSub(func(s map[string]any) { s["status"] = "canceled" })
@@ -490,4 +547,17 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	}
 	_ = uuid.Nil
 	_ = contracts.CollectionProviderManaged
+}
+
+// BUG-0440: provider idempotency keys carry the subscription row version, which must stay a valid key attempt
+// (1..9999) however long the row lives.
+func TestKeyVersionWraps(t *testing.T) {
+	for v, want := range map[int]int{0: 1, 1: 1, 2: 2, 9999: 9999, 10000: 1, 10001: 2, 25000: 25000 - 2*9999} {
+		if got := keyVersion(v); got != want {
+			t.Fatalf("keyVersion(%d) = %d, want %d", v, got, want)
+		}
+		if _, err := payment.IdempotencyKey(uuid.New(), payment.PurposeSubscription, "sub_1", keyVersion(v), "cancel"); err != nil {
+			t.Fatalf("version %d: %v", v, err)
+		}
+	}
 }

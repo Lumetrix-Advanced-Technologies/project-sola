@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -79,6 +80,22 @@ type Settings struct {
 	// BDCardContingencyCurrency is the currency Bangladeshi workspaces are charged in on the card rail (USD, the
 	// research's recommendation, kb/architecture/integrations/stripe-bd-cardholders.md §3; or BDT). Added 2026-12-03.
 	BDCardContingencyCurrency string `json:"bd_card_contingency_currency"`
+	// Catalog is per-module billing: the module catalogue, bundles and pilot terms (catalog.go; P2a, 2026-12-07).
+	Catalog CatalogSettings `json:"catalog"`
+	// Refunds: money Owletly gives back (duplicate payments, captures on closed invoices; refunds.go, P2-09).
+	Refunds RefundSettings `json:"refunds"`
+	// FX: month-end rates fetched from the Reserve Bank of Australia and Bangladesh Bank for a person to approve
+	// (fxfetch.go, P2-08).
+	FX FXSettings `json:"fx"`
+	// Withholding: customers who withhold VAT at source (withholding.go, P2-07): review, certificate deadline, chaser.
+	Withholding WithholdingSettings `json:"withholding"`
+	// Usage: the warn-first limits (usage.go, P2-14): when the owner is told a limit is near; never enforced yet.
+	Usage UsageSettings `json:"usage"`
+	// Pricing: the v2 catalogue of action tokens (pricing.go, ADR-0027): products and tiers, metered actions, packs and
+	// bundles; default kb/product/pricing-v2.json.
+	Pricing PricingSettings `json:"pricing"`
+	// Tokens: how the meter runs (tokens.go): mode, low-balance notices, the kill list, the fail-open cap.
+	Tokens TokenSettings `json:"tokens"`
 }
 
 // ReportingSettings configure the revenue report.
@@ -98,6 +115,17 @@ type Plan struct {
 	Entitlements PlanEntitlements     `json:"entitlements"`
 	// Placeholder marks prices that are not final (international placeholders until pricing is validated).
 	Placeholder bool `json:"placeholder,omitempty"`
+	// AdminOnly plans are assigned by an operator (billing.set_plan, a tester workspace) and never offered to a
+	// workspace: hidden from GET /v1/billing/plans unless current, refused by checkout and change-plan. The free
+	// "alpha" plan of the internal alpha is one (founders' A-27, 2026-12-07). Added 2026-12-07.
+	AdminOnly bool `json:"admin_only,omitempty"`
+	// Modular marks the per-module plan ("modules"): its price and modules come from the subscription's items and the
+	// catalogue (catalog.go), not from Prices and Entitlements (its prices are 0 and only say which currencies sell
+	// it). Added 2026-12-07 (P2a).
+	Modular bool `json:"modular,omitempty"`
+	// Legacy marks the plan ladder replaced by per-module billing (ADR-0026 §5): kept for the workspaces on it, sold only
+	// while catalog.offer_legacy_plans is on, never shown on the configurator. Added 2026-12-07.
+	Legacy bool `json:"legacy,omitempty"`
 }
 
 // PlanPrice is a plan's price in one currency.
@@ -114,10 +142,16 @@ type PlanEntitlements struct {
 	Limits map[string]int64 `json:"limits"`
 }
 
-// Issuer is a legal invoice issuer: the OWLETLY-team entity that holds a rail's settlement account (the holder
+// Issuer is a legal invoice issuer: the Owletly-team entity that holds a rail's settlement account (the holder
 // account of the revenue report) and issues that rail's tax invoices.
 type Issuer struct {
-	Name    string `json:"name"`
+	// Name is the PUBLIC issuer printed on invoices and shown to workspaces: "Lumetrix · Owletly team" on every rail
+	// (founders' B-01 and NEW-4, 2026-12-07: Owletly is Lumetrix's trading name; no other entity name in public).
+	Name string `json:"name"`
+	// Entity is INTERNAL: the legal entity behind the trading name that holds the rail's settlement accounts, for
+	// operators' revenue and tax reports (holder_entity); never printed on an invoice or shown to a workspace. "" =
+	// Name. Added 2026-12-07.
+	Entity  string `json:"entity,omitempty"`
 	Address string `json:"address"`
 	// TaxID is the pre-0.2 name of RegistrationID (read when RegistrationID is empty).
 	TaxID string `json:"tax_id"`
@@ -137,6 +171,20 @@ type Issuer struct {
 	// July); 1 = calendar year.
 	FiscalYearStartMonth int `json:"fiscal_year_start_month"`
 }
+
+// MarshalJSON writes the issuer as workspaces may read it: without Entity (review 2026-12-11, B-01). An Issuer is
+// served to merchants as the subscription's issuer and every invoice's legal_issuer (console, pay pages, the API),
+// and the subscription carried "entity":"patiHash". The settings are only read into this type (never written from
+// it); the invoice snapshot keeps the entity through issuerRecord; the operators' reports take it from the settings.
+func (is Issuer) MarshalJSON() ([]byte, error) {
+	pub := issuerRecord(is)
+	pub.Entity = ""
+	return json.Marshal(pub)
+}
+
+// issuerRecord is an Issuer with every field, Entity included: the invoice's stored snapshot (billing.invoices.
+// legal_issuer), never served.
+type issuerRecord Issuer
 
 // registrationID returns the registration number (falling back to the pre-0.2 tax_id).
 func (is Issuer) registrationID() string {
@@ -181,6 +229,10 @@ type BkashCredentials struct {
 	Username  string `json:"username"`
 	Password  string `json:"password"`
 	BaseURL   string `json:"base_url"`
+	// No api_version (BUG-0501 review): billing speaks bKash v1.2.0-beta only. Billing does not record which API each of
+	// its bKash payments was made on, so a switch would query, execute and refund earlier payments through the other
+	// API; and billing only sells, so v2's holds and void are of no use to it. Moving billing to v2 needs that record
+	// first (payments records it per attempt: provider_api).
 }
 
 // StripeSettings is the team's Stripe account (Flow A).
@@ -422,11 +474,28 @@ func (s Settings) validate() error {
 		bad("issuer_intl.country", "the international rail's issuer cannot be in BD (country lock)")
 	}
 	fes = append(fes, s.Tax.validate()...)
+	fes = append(fes, s.Catalog.validate(s.Plans)...)
+	fes = append(fes, s.FX.validate()...)
 	if c := s.Reporting.Currency; c != "" && !currencyRe.MatchString(c) {
 		bad("reporting.currency", "ISO 4217 code")
 	}
 	if len(fes) > 0 {
 		return apperr.Unavailable("billing_settings_invalid", "billing settings are invalid; fix them in ops").
+			WithMeta("fields", fes)
+	}
+	return nil
+}
+
+// pricingErr validates the v2 catalogue (setting pricing) against the v1 modules it names. It is checked where tokens,
+// packs and tiers are used, never by the v1 paths: a v2 mistake (or a v1 module an operator removed) stops the token
+// features with 503 billing_settings_invalid but never a renewal.
+func (s Settings) pricingErr() error {
+	var modules []string
+	for _, m := range s.Catalog.Modules {
+		modules = append(modules, m.Code)
+	}
+	if fes, _ := s.Pricing.validate(modules); len(fes) > 0 {
+		return apperr.Unavailable("billing_settings_invalid", "the action-token catalogue (setting pricing) is invalid; fix it in ops").
 			WithMeta("fields", fes)
 	}
 	return nil
@@ -451,7 +520,37 @@ func (s *service) settings(ctx context.Context) (Settings, error) {
 	if err := cfg.validate(); err != nil {
 		return Settings{}, err
 	}
+	cfg.PublicAPIBaseURL, cfg.ConsoleBillingURL = s.publicURLs(cfg.PublicAPIBaseURL, cfg.ConsoleBillingURL)
 	return cfg, nil
+}
+
+// publicURLs resolves public_api_base_url and console_billing_url: an operator's value wins; unset, they come from the
+// deployment (BUG-0464: the localhost defaults put the pay links, provider return URLs and bKash callbacks of a
+// production deployment on a dev port). Pay and return links use owletly-core's public API origin (config APIBaseURL:
+// OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL in prod, localhost:<port> in dev and test); payers land on the
+// console's billing page (config ConsoleBaseURL).
+func (s *service) publicURLs(apiBase, consoleBilling string) (string, string) {
+	apiBase = strings.TrimRight(strings.TrimSpace(apiBase), "/")
+	if apiBase == "" {
+		apiBase = strings.TrimRight(s.d.Config.APIBaseURL(), "/")
+	}
+	if consoleBilling = strings.TrimSpace(consoleBilling); consoleBilling == "" {
+		consoleBilling = s.d.Config.ConsoleBaseURL() + "/billing"
+	}
+	return apiBase, consoleBilling
+}
+
+// unreachableURLs names the resolved URLs that point at this machine on a production deployment (config
+// UnreachableURL): an operator's value left from development, which would put pay links, provider returns and bKash
+// callbacks on a dev port (BUG-0464). Health reports them.
+func (s *service) unreachableURLs(cfg Settings) []string {
+	out := []string{}
+	for _, u := range [][2]string{{"public_api_base_url", cfg.PublicAPIBaseURL}, {"console_billing_url", cfg.ConsoleBillingURL}} {
+		if s.d.Config.UnreachableURL(u[1]) {
+			out = append(out, u[0])
+		}
+	}
+	return out
 }
 
 // --- schema and defaults ------------------------------------------------------------------------------------
@@ -472,7 +571,8 @@ func issuerSchema(desc string, countries []any) map[string]any {
 	}
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []any{"name"}, "description": desc,
 		"properties": map[string]any{
-			"name":                    map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "Legal issuer shown on the tax invoice."},
+			"name":                    map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "Public issuer shown on the tax invoice and to workspaces (Lumetrix · Owletly team)."},
+			"entity":                  map[string]any{"type": "string", "maxLength": 200, "description": "Internal: the legal entity holding this rail's accounts, shown in operators' revenue and tax reports only (never on invoices). Empty = the name."},
 			"address":                 map[string]any{"type": "string", "maxLength": 500},
 			"tax_id":                  map[string]any{"type": "string", "maxLength": 60, "description": "Deprecated: use registration_id."},
 			"country":                 country,
@@ -502,6 +602,12 @@ var planSchema = map[string]any{"type": "object", "additionalProperties": false,
 			"additionalProperties": priceSchema, "description": "Price per billing currency (BDT, USD, AUD, ...)."},
 		"trial_days":  intRange(0, 365, "Trial length for this plan (0 = trial_days_default)."),
 		"placeholder": map[string]any{"type": "boolean"},
+		"admin_only": map[string]any{"type": "boolean",
+			"description": "Assigned by an operator only (billing.set_plan); never offered to workspaces. The internal alpha's free plan."},
+		"modular": map[string]any{"type": "boolean",
+			"description": "The per-module plan: price and modules come from the workspace's modules and the catalogue (exactly one plan)."},
+		"legacy": map[string]any{"type": "boolean",
+			"description": "Part of the plan ladder replaced by per-module billing: kept for workspaces on it, sold only while catalog.offer_legacy_plans is on."},
 		"entitlements": map[string]any{"type": "object", "additionalProperties": false, "required": []any{"modules"},
 			"properties": map[string]any{
 				"modules": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 64,
@@ -534,8 +640,8 @@ var settingsSchema = map[string]any{
 			}, "description": "Invoice number prefix per rail; each rail has its own gapless yearly sequence."},
 		"issuer_bd":           issuerSchema("Legal issuer of Bangladesh (bKash rail) invoices; holder of the bKash and Nagad merchant accounts.", []any{"BD"}),
 		"issuer_intl":         issuerSchema("Legal issuer of international (Stripe rail) invoices; holder of the Stripe account.", nil),
-		"public_api_base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Operator only."},
-		"console_billing_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Console billing page payers return to."},
+		"public_api_base_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s?#]+)$", "maxLength": 300, "description": "Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator only."},
+		"console_billing_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s?#]+)$", "maxLength": 300, "description": "Console billing page payers return to. Empty = <console>/billing, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development)."},
 		"credentials": map[string]any{"type": "object", "additionalProperties": false,
 			"description": "The team's PLATFORM payment credentials (write-only; masked in responses).",
 			"properties": map[string]any{
@@ -575,7 +681,23 @@ var settingsSchema = map[string]any{
 			"description": "Counsel cleared the Bangladesh card contingency of Owletly's subscription (Bangladeshi merchants paying Owletly by Visa / Mastercard through Stripe on Lumetrix's account; D-586, legal Q14, decision report P1-16). Required before flag billing.bd_card_contingency can be engaged in live mode. Set it with a reason naming counsel's written advice."},
 		"bd_card_contingency_currency": map[string]any{"type": "string", "enum": []any{"USD", "BDT"},
 			"description": "Currency Bangladeshi workspaces are charged in on the card contingency rail (Stripe, Lumetrix). USD recommended (research §3: Bangladesh Bank card limits are in USD; BDT adds Stripe's conversion)."},
+		"catalog": catalogSchema(),
+		"refunds": refundsSchema(),
+		"fx":      fxSchema(),
+		// customers who withhold VAT at source (withholding.go, P2-07, 2026-12-07)
+		"withholding": withholdingSchema(),
+		// usage of the limits, warned about and never enforced yet (usage.go, P2-14, 2026-12-11)
+		"usage": usageSchema(),
+		// action tokens (ADR-0027, 2026-12-11): the v2 catalogue (global) and the meter (overridable per workspace by ops)
+		"pricing": withGlobalOnly(pricingSchema()),
+		"tokens":  tokensSchema(),
 	},
+}
+
+// withGlobalOnly marks a settings object as platform-wide only (no workspace override).
+func withGlobalOnly(m map[string]any) map[string]any {
+	m["x-global-only"] = true
+	return m
 }
 
 // Default limits per plan (hypotheses from PRD v2 §10; editable in ops).
@@ -622,30 +744,41 @@ func plus(base []string, more ...string) []any {
 func settingsDefaults() map[string]any {
 	return map[string]any{
 		"plans": []any{
-			map[string]any{"code": "free", "name": "owletly free", "name_bn": "owletly ফ্রি",
+			map[string]any{"code": "free", "name": "Owletly free", "name_bn": "Owletly ফ্রি",
 				"description": "1 channel, 50 orders a month, books and stock basics, 100 AI conversations, 50 shield checks.",
 				"prices":      prices(0, 0, 0), "trial_days": 0,
 				"entitlements": map[string]any{"modules": plus(coreModules, closerModules...), "limits": limits(1, 50, 100, 50)}},
-			map[string]any{"code": "closer", "name": "owlKEEPER", "name_bn": "owlKEEPER",
+			map[string]any{"code": "closer", "legacy": true, "name": "owlKEEPER", "name_bn": "owlKEEPER",
 				"description":  "The AI sales inbox and checkout pages at full depth; 3 seats; fair-use AI quota.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, closerModules...), "limits": limits(3, -1, 500, 100)}},
-			map[string]any{"code": "shield", "name": "owlERP Shield", "name_bn": "owlERP শিল্ড",
+			map[string]any{"code": "shield", "legacy": true, "name": "owlERP Shield", "name_bn": "owlERP শিল্ড",
 				"description":  "COD risk scoring, verification and courier dispatch at full depth; 3 seats.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, "shield"), "limits": limits(3, -1, 100, 1_000)}},
-			map[string]any{"code": "books_stock", "name": "owlERP Books + Stock", "name_bn": "owlERP বুকস + স্টক",
+			map[string]any{"code": "books_stock", "legacy": true, "name": "owlERP Books + Stock", "name_bn": "owlERP বুকস + স্টক",
 				"description":  "Accounting and inventory at full depth; 3 seats.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules), "limits": limits(3, -1, 100, 50)}},
-			map[string]any{"code": "growth", "name": "owletly suite: Growth", "name_bn": "owletly স্যুট: গ্রোথ",
+			map[string]any{"code": "growth", "legacy": true, "name": "Owletly suite: Growth", "name_bn": "Owletly স্যুট: গ্রোথ",
 				"description": "Every Genesis product; 5 seats; 1,000 AI conversations; 1,000 shield checks.",
 				"prices":      prices(499_000, 3_900, 5_900), "trial_days": 14,
 				"entitlements": map[string]any{"modules": plus(coreModules, growthModules...), "limits": limits(5, -1, 1_000, 1_000)}},
-			map[string]any{"code": "scale", "name": "owletly suite: Scale", "name_bn": "owletly স্যুট: স্কেল",
+			map[string]any{"code": "scale", "legacy": true, "name": "Owletly suite: Scale", "name_bn": "Owletly স্যুট: স্কেল",
 				"description":  "20 seats, multi-company, API and webhooks, priority support.",
 				"prices":       prices(1_499_000, 11_900, 17_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, growthModules...), "limits": limits(20, -1, 10_000, 10_000)}},
+			// per-module billing (P2a, 2026-12-07): price and modules come from the workspace's modules (catalog.go, items.go)
+			map[string]any{"code": PlanModules, "name": "Owletly — your modules", "name_bn": "Owletly — আপনার মডিউল",
+				"description": "Pick the modules you use and pay only for them; the total includes tax.",
+				"prices":      prices(0, 0, 0), "trial_days": 0, "modular": true,
+				"entitlements": map[string]any{"modules": []any{}, "limits": map[string]any{}}},
+			// the internal alpha (A-27, 2026-12-07): free, assigned by an operator to tester workspaces, every module, no
+			// limits, never invoiced, so no tester workspace is suspended for non-payment
+			map[string]any{"code": PlanAlpha, "name": "Owletly alpha", "name_bn": "Owletly আলফা",
+				"description": "The internal alpha: every module, free, managed by the Owletly team.",
+				"prices":      prices(0, 0, 0), "trial_days": 0, "admin_only": true,
+				"entitlements": map[string]any{"modules": plus(coreModules, append(slices.Clone(growthModules), "connect")...), "limits": map[string]any{}}},
 		},
 		"free_plan":                 "free",
 		"trial_plan":                "growth",
@@ -657,26 +790,36 @@ func settingsDefaults() map[string]any {
 		"payment_terms_days":        0,
 		"checkout_invoice_ttl_days": 7,
 		"invoice_prefixes":          map[string]any{countrypack.RailBkash: "OWL-BD", countrypack.RailStripe: "OWL-INT"},
-		"issuer_bd": map[string]any{"name": "patiHash · Owletly team", "address": "Dhaka, Bangladesh", "tax_id": "",
+		"issuer_bd": map[string]any{"name": "Lumetrix · Owletly team", "entity": "patiHash", "address": "Dhaka, Bangladesh", "tax_id": "",
 			"country": "BD", "registration_id": "", "tax_registered": true, "account_label": "bKash merchant account",
 			"timezone": "Asia/Dhaka", "fiscal_year_start_month": 7},
-		"issuer_intl": map[string]any{"name": "Lumetrix · Owletly team", "address": "Australia", "tax_id": "",
+		"issuer_intl": map[string]any{"name": "Lumetrix · Owletly team", "entity": "Lumetrix", "address": "Australia", "tax_id": "",
 			"country": "AU", "registration_id": "", "tax_registered": true, "account_label": "Stripe account",
 			"timezone": "Australia/Sydney", "fiscal_year_start_month": 1},
-		"public_api_base_url": "http://localhost:8080",
-		"console_billing_url": "http://localhost:5173/billing",
+		"public_api_base_url": "", // derived from the deployment (settings, BUG-0464)
+		"console_billing_url": "",
 		"credentials":         map[string]any{"bkash": map[string]any{}, "nagad": map[string]any{}},
 		"stripe":              map[string]any{"api_version": ""},
 		"mode":                ModeTest,
 		"tax":                 taxDefaults(),
-		"reporting":           map[string]any{"currency": "USD"},
+		"reporting":           map[string]any{"currency": "AUD"}, // P2-08 (D-1095): an AUD total, rates approved by a person
 		"bkash":               bkashRulesDefaults(),
 		"nagad":               nagadRulesDefaults(),
 		// the Bangladesh card contingency (contingency.go): dormant, counsel not cleared, USD
 		"bd_card_contingency_counsel_cleared": false,
 		"bd_card_contingency_currency":        "USD",
+		"catalog":                             catalogDefaults(),
+		"refunds":                             refundsDefaults(),
+		"fx":                                  fxDefaults(),
+		"withholding":                         withholdingDefaults(),
+		"usage":                               usageDefaults(),
+		"pricing":                             pricingDefaults(),
+		"tokens":                              tokensDefaults(),
 	}
 }
+
+// PlanAlpha is the internal alpha's admin-only free plan (A-27).
+const PlanAlpha = "alpha"
 
 // amountOf returns a price as money.
 func (pr PlanPrice) amount(currency string) money.Amount { return money.New(pr.AmountMinor, currency) }

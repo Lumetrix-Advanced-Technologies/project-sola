@@ -37,9 +37,9 @@ function restOfDetail(r: Pick<SyncRun, 'detail'>): Record<string, unknown> | nul
 const TRIGGER: Record<SyncRun['trigger'], string> = {
   schedule: 'On schedule',
   webhook: 'Sent by the platform',
-  event: 'owletly change',
+  event: 'Owletly change',
   manual: 'You (Sync now)',
-  ops: 'owletly team',
+  ops: 'Owletly team',
   connect: 'On connect',
 }
 
@@ -121,7 +121,7 @@ export default function RunsTab({ connection: c, canManage, onTab }: DetailProps
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="max-w-prose text-sm text-fg-muted">
-          Every time owletly talked to {c.platform_name}: what it did, how many items, and what failed. Failed orders, stock, catalog and payout runs can be run again; owletly also retries them on its own.
+          Every time Owletly talked to {c.platform_name}: what it did, how many items, and what failed. Failed orders, stock, catalog and payout runs can be run again; Owletly also retries them on its own.
         </p>
         <div className="flex flex-wrap items-end gap-4">
         <Checkbox label="Only problems" checked={problems} onChange={(e) => setProblems(e.target.checked)} className="pb-2" />
@@ -165,7 +165,7 @@ export default function RunsTab({ connection: c, canManage, onTab }: DetailProps
                 ...(open.error
                   ? [{ label: 'Error', value: open.error }]
                   : open.status === 'failed' || open.status === 'partial'
-                    ? [{ label: 'Error', value: <span className="text-fg-subtle">Not recorded: this run is older than owletly’s error log</span> }]
+                    ? [{ label: 'Error', value: <span className="text-fg-subtle">Not recorded: this run is older than Owletly’s error log</span> }]
                     : []),
                 { label: 'Run id', value: open.id, mono: true, copy: open.id },
               ]}

@@ -160,8 +160,13 @@ export function Component() {
                                   <td className="px-4 py-2.5 text-right tabular-nums">
                                     {rateLabel(t.rate_bps)}
                                     {state === 'drift' ? (
-                                      <span className="block text-xs text-degraded" title="owletly’s operators changed the regime’s rate; this code keeps its own until it is migrated">
+                                      <span className="block text-xs text-degraded" title="Owletly’s operators changed the regime’s rate; this code keeps its own until it is migrated">
                                         regime now {rateLabel(t.regime_rate_bps)}
+                                      </span>
+                                    ) : null}
+                                    {t.scheduled_rate_bps !== undefined && t.scheduled_from ? (
+                                      <span className="block text-xs text-fg-subtle" title="A statutory rate change: Owletly moves this code to the new rate on that date">
+                                        {rateLabel(t.scheduled_rate_bps)} from {t.scheduled_from}
                                       </span>
                                     ) : null}
                                   </td>
@@ -185,7 +190,7 @@ export function Component() {
                         {!(taxes.isPending && regime.isPending) && rows.length === 0 ? (
                           <tr>
                             <td colSpan={6} className="px-4 py-6 text-center text-sm text-fg-muted">
-                              {view && !view.configured ? 'No tax codes: owletly calculates no tax in your country.' : `No ${s.scope} codes.`}
+                              {view && !view.configured ? 'No tax codes: Owletly calculates no tax in your country.' : `No ${s.scope} codes.`}
                             </td>
                           </tr>
                         ) : null}
@@ -236,7 +241,7 @@ function RegimePanel({ view, canEdit, onEditRegistration }: { view: WorkspaceTax
             </p>
           ) : (
             <p className="max-w-[70ch] text-sm leading-6 text-fg-muted">
-              owletly has no tax regime for {countryName(view.country)} yet, so it calculates no tax for this workspace: documents are plain invoices with a note that no tax
+              Owletly has no tax regime for {countryName(view.country)} yet, so it calculates no tax for this workspace: documents are plain invoices with a note that no tax
               was calculated. Another country’s VAT or GST is never applied instead.
             </p>
           )}

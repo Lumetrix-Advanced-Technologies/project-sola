@@ -459,17 +459,18 @@ func (p opsPort) OpsPrivacyReviews(ctx context.Context, ref string, limit int) (
 	}
 	out := []contracts.ConnectPrivacyReview{}
 	err := p.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id, connection_id, platform, status, review_reason, review_ref, review_at
-			FROM connect.review_rows($1, $2)`, strings.ToUpper(strings.TrimSpace(ref)), limit)
+		rows, err := tx.Query(ctx, `SELECT tenant_id, connection_id, platform, status, review_reason, review_ref, review_at,
+			review_due_at, review_disconnected_at FROM connect.review_rows($1, $2)`, strings.ToUpper(strings.TrimSpace(ref)), limit)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var r contracts.ConnectPrivacyReview
-			if err := rows.Scan(&r.TenantID, &r.ConnectionID, &r.Platform, &r.Status, &r.Reason, &r.Ref, &r.At); err != nil {
+			if err := rows.Scan(&r.TenantID, &r.ConnectionID, &r.Platform, &r.Status, &r.Reason, &r.Ref, &r.At, &r.DueAt, &r.DisconnectedAt); err != nil {
 				return err
 			}
+			r.Overdue = r.DueAt != nil && p.s.now().After(*r.DueAt)
 			out = append(out, r)
 		}
 		return rows.Err()

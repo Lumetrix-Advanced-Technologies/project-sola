@@ -402,9 +402,11 @@
           "applies_to": ["GST-free domestic supplies (for example most basic food, some health and education)"],
           "account_code": null,
           "bas_labels": ["G1", "G3"],
-          "source_url": null,
-          "verified_at": null,
-          "confidence": "medium"
+          "source_url": "https://www.legislation.gov.au/C2004A00446/latest/text",
+          "source_ref": "A New Tax System (Goods and Services Tax) Act 1999 (Cth) Division 38 (GST-free supplies)",
+          "verified_at": "2026-12-13",
+          "confidence": "medium",
+          "note": "Which supplies are GST-free is the Division's detail: not mapped item by item."
         },
         {
           "code": "GST_EXPORT",
@@ -428,9 +430,11 @@
           "applies_to": ["financial supplies", "residential rent"],
           "account_code": null,
           "bas_labels": ["G1", "G4"],
-          "source_url": null,
-          "verified_at": null,
-          "confidence": "medium"
+          "source_url": "https://www.legislation.gov.au/C2004A00446/latest/text",
+          "source_ref": "A New Tax System (Goods and Services Tax) Act 1999 (Cth) Division 40 (input taxed supplies; s.40-5 financial supplies)",
+          "verified_at": "2026-12-13",
+          "confidence": "medium",
+          "note": "Residential rent (Division 40) not re-read item by item."
         },
         {
           "code": "GST10P",
@@ -454,9 +458,11 @@
           "applies_to": ["capital acquisitions"],
           "account_code": "1170",
           "bas_labels": ["G10", "1B"],
-          "source_url": null,
-          "verified_at": null,
-          "confidence": "low"
+          "source_url": "https://www.legislation.gov.au/C2004A00446/latest/text",
+          "source_ref": "A New Tax System (Goods and Services Tax) Act 1999 (Cth) s.11-5, s.11-25 (input tax credit = the GST on the acquisition), s.9-70 (10 %)",
+          "verified_at": "2026-12-13",
+          "confidence": "low",
+          "note": "The Act credits capital and other acquisitions alike; the split and BAS label G10 are the ATO's BAS instructions, not re-verified (ATO pages answer HTTP 403)."
         },
         {
           "code": "GST_FREE_P",
@@ -467,8 +473,9 @@
           "applies_to": ["GST-free acquisitions", "purchases from suppliers not registered for GST"],
           "account_code": null,
           "bas_labels": ["G11"],
-          "source_url": null,
-          "verified_at": null,
+          "source_url": "https://www.legislation.gov.au/C2004A00446/latest/text",
+          "source_ref": "A New Tax System (Goods and Services Tax) Act 1999 (Cth) Division 38 (GST-free supplies); s.9-5(d) (no GST on a supply by a supplier neither registered nor required to be)",
+          "verified_at": "2026-12-13",
           "confidence": "low"
         },
         {
@@ -480,8 +487,9 @@
           "applies_to": ["acquisitions used to make input-taxed supplies: GST paid but no credit"],
           "account_code": null,
           "bas_labels": ["G11", "G13"],
-          "source_url": null,
-          "verified_at": null,
+          "source_url": "https://www.legislation.gov.au/C2004A00446/latest/text",
+          "source_ref": "A New Tax System (Goods and Services Tax) Act 1999 (Cth) s.11-15(2)(a) (not a creditable purpose to the extent it relates to making input taxed supplies)",
+          "verified_at": "2026-12-13",
           "confidence": "low",
           "note": "Needs books support for 'GST paid, not creditable' (expense the GST). Leave unseeded until books supports it."
         }

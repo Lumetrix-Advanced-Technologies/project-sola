@@ -5,7 +5,7 @@ import type { MetaAsset } from '@owletly/sdk/modules/connectMeta'
 import { hasPermission } from './access'
 import { canReplay, channelHealth, formatDuration, reconnectWhy, replayStream } from './health'
 import { capabilityWords, gateLine, gateText, infoOf, metaGateLine, moneyLine, remittedTaxNote, shopifyShop, validateShop } from './platforms'
-import { problemMessage } from './problem'
+import { PROBLEM_TEXT, problemMessage } from './problem'
 import { reconnectReturnPath, safeConsentUrl, stripReturn } from './returns'
 import { QUEUE_TTL_MS, clearRtsQueued, markRtsQueued, resetRtsQueueForTests, rtsDone, rtsQueuedAt, rtsState } from './rtsQueue'
 import { parseSignupMessage } from './metaSdk'
@@ -67,14 +67,14 @@ describe('platforms: words and gates', () => {
       'Test mode: a simulated account, nothing real is touched. Live needs no approval; the shop must be served over HTTPS.',
     )
     expect(gateLine(platform({ mode: 'live', available: false, reason: 'live_gate_pending' }))).toBe('Not available yet. Waiting for: Daraz Open Platform ISV app approval.')
-    expect(gateLine(platform({ enabled: false, reason: 'disabled_by_operations' }))).toMatch(/Switched off by the owletly team/)
+    expect(gateLine(platform({ enabled: false, reason: 'disabled_by_operations' }))).toMatch(/Switched off by the Owletly team/)
     expect(gateLine(platform({ mode: 'live', live_available: true }))).toMatch(/^Live: you sign in on the platform itself/)
   })
 
-  it('tells who holds the money (owletly never does)', () => {
-    expect(moneyLine(platform())).toMatch(/channel collects the money; owletly records it/)
-    expect(moneyLine(platform({ kind: 'sourcing' }))).toMatch(/owletly never moves money/)
-    expect(moneyLine(platform({ landing_link: true }))).toMatch(/your own owletly checkout/)
+  it('tells who holds the money (Owletly never does)', () => {
+    expect(moneyLine(platform())).toMatch(/channel collects the money; Owletly records it/)
+    expect(moneyLine(platform({ kind: 'sourcing' }))).toMatch(/Owletly never moves money/)
+    expect(moneyLine(platform({ landing_link: true }))).toMatch(/your own Owletly checkout/)
     expect(moneyLine(platform({ collects_payment: false }))).toMatch(/You collect the money/)
   })
 
@@ -129,10 +129,10 @@ describe('health', () => {
   it('maps the API verdict to the five states', () => {
     expect(channelHealth(conn()).key).toBe('ok')
     expect(channelHealth(conn({ status: 'paused', pause_reason: 'holiday' }))).toMatchObject({ key: 'paused', detail: 'Paused: holiday. Resume it to sync again.' })
-    expect(channelHealth(conn({ ops_killed: true })).label).toBe('Paused by owletly')
+    expect(channelHealth(conn({ ops_killed: true })).label).toBe('Paused by Owletly')
     expect(channelHealth(conn({ status: 'error', last_error_code: 'reconnect_required' })).label).toBe('Reconnect needed')
     expect(channelHealth(conn({ health: { ...conn().health!, status: 'degraded', rate_limited: true } })).key).toBe('rate_limited')
-    expect(channelHealth(conn({ health: { ...conn().health!, status: 'degraded', consecutive_failures: 3 } }))).toMatchObject({ key: 'lagging', detail: 'The last 3 syncs failed. owletly keeps retrying.' })
+    expect(channelHealth(conn({ health: { ...conn().health!, status: 'degraded', consecutive_failures: 3 } }))).toMatchObject({ key: 'lagging', detail: 'The last 3 syncs failed. Owletly keeps retrying.' })
     expect(channelHealth(conn({ health: { ...conn().health!, lag_seconds: 8 * 3600 } }))).toMatchObject({ key: 'lagging', detail: 'No successful sync for 8 h.' })
     // a sourcing-only connection never lags (nothing runs on a schedule)
     const sourcing = conn({ settings: { ...conn().settings, sync: { orders: false, inventory: false, catalog: false, payouts: false, fulfillment: false } }, health: { ...conn().health!, lag_seconds: 99_999 } })
@@ -205,9 +205,15 @@ describe('access and problems', () => {
     expect(problemMessage(new ProblemError({ status: 403, title: 'Forbidden', type: 'x', code: 'forbidden' }))).toMatch(/Your role cannot do this/)
   })
 
+  // BUG-0651: the name is "Owletly" in running text (D-1081); account_already_connected still said "an owletly workspace".
+  it('writes the name as the founders decided in every problem sentence', () => {
+    expect(problemMessage('account_already_connected')).toBe('That account is already connected to an Owletly workspace. Disconnect it there first.')
+    for (const [code, text] of Object.entries(PROBLEM_TEXT)) expect(text, code).not.toMatch(/(^|[^@.\w/-])owletly(?![.\w@-])/)
+  })
+
   it('puts the API’s shop answer under the field', () => {
     const unsafe = new ProblemError({ status: 422, title: 'x', type: 'x', code: 'unsafe_url', detail: 'URLs with credentials are not accepted' })
-    expect(shopApiError(unsafe)).toBe('owletly cannot use that address (URLs with credentials are not accepted). Use your shop’s public https address.')
+    expect(shopApiError(unsafe)).toBe('Owletly cannot use that address (URLs with credentials are not accepted). Use your shop’s public https address.')
     const field = new ProblemError({ status: 400, title: 'x', type: 'x', code: 'validation_failed', errors: [{ field: 'shop_domain', code: 'invalid', message: 'your-shop.myshopify.com' }] })
     expect(shopApiError(field)).toBe('That address is not valid here. For example: your-shop.myshopify.com')
     expect(shopApiError(new ProblemError({ status: 503, title: 'x', type: 'x', code: 'platform_disabled' }))).toBeUndefined()
@@ -265,6 +271,10 @@ describe('platform settings', () => {
       auto_pause: 'default' as const,
       warehouse_id: '',
       location_map: {} as Record<string, string>,
+      default_location_id: '',
+      auto_courier_booking: false,
+      withhold: 'default' as const,
+      auto_order_suppliers: [] as string[],
       platform: { country: 'BD' },
     }
     expect(settingsPatch(c, base, [{ key: 'country' }])).toEqual({ version: 3 })
@@ -286,6 +296,40 @@ describe('platform settings', () => {
     expect(settingsPatch(mapped, { ...base, location_map: {} })).toMatchObject({ location_map: {} })
   })
 
+  it('sends the Phase 2 connection settings only when they change (courier booking, last units, unmapped locations, trusted suppliers)', () => {
+    const c = conn()
+    const base = {
+      version: 3,
+      display_name: c.display_name,
+      catalog_source: 'owletly' as const,
+      create_missing_products: false,
+      sync: { ...c.settings.sync },
+      default_buffer: '0',
+      auto_pause: 'default' as const,
+      warehouse_id: '',
+      location_map: {} as Record<string, string>,
+      default_location_id: '',
+      auto_courier_booking: false,
+      withhold: 'default' as const,
+      auto_order_suppliers: [] as string[],
+      platform: {},
+    }
+    expect(settingsPatch(c, { ...base, auto_courier_booking: true, withhold: 'on', default_location_id: 'loc-9', auto_order_suppliers: [' Shenzhen Co ', 'Shenzhen Co', ''] })).toEqual({
+      version: 3,
+      auto_courier_booking: true,
+      withhold_safety_buffer: true,
+      default_location_id: 'loc-9',
+      auto_order_suppliers: ['Shenzhen Co'],
+    })
+    const set = conn({ settings: { ...c.settings, withhold_safety_buffer: false, default_location_id: 'loc-9', auto_order_suppliers: ['A'] } })
+    expect(settingsPatch(set, { ...base, withhold: 'default', default_location_id: '', auto_order_suppliers: [] })).toEqual({
+      version: set.version,
+      clear_withhold_safety_buffer: true,
+      default_location_id: '',
+      auto_order_suppliers: [],
+    })
+  })
+
   it('maps channel locations honestly: primary by default, only mapped ones once any is mapped', () => {
     expect(cleanLocationMap({ ' x ': 'w', y: '' })).toEqual({ x: 'w' })
     expect(sameMap({ a: '1', b: '2' }, { b: '2', a: '1' })).toBe(true)
@@ -293,10 +337,10 @@ describe('platform settings', () => {
     expect(sameMap({ a: '1' }, { a: '1', b: '2' })).toBe(false)
     const main = { external_id: 'L1', primary: true, active: true }
     const pickup = { external_id: 'L2', primary: false, active: true }
-    expect(locationNote(main, {}, 'every warehouse', 'Shopify')).toBe('owletly sets its stock from every warehouse while no location is mapped.')
-    expect(locationNote(pickup, {}, 'every warehouse', 'Shopify')).toBe('owletly leaves its stock as it is on Shopify.')
-    expect(locationNote(pickup, { L2: 'w1' }, 'every warehouse', 'Shopify')).toBe('owletly sets its stock from this warehouse.')
-    expect(locationNote(main, { L2: 'w1' }, 'every warehouse', 'Shopify')).toBe('owletly leaves its stock as it is on Shopify.')
+    expect(locationNote(main, {}, 'every warehouse', 'Shopify')).toBe('Owletly sets its stock from every warehouse while no location is mapped.')
+    expect(locationNote(pickup, {}, 'every warehouse', 'Shopify')).toBe('Owletly leaves its stock as it is on Shopify.')
+    expect(locationNote(pickup, { L2: 'w1' }, 'every warehouse', 'Shopify')).toBe('Owletly sets its stock from this warehouse.')
+    expect(locationNote(main, { L2: 'w1' }, 'every warehouse', 'Shopify')).toBe('Owletly leaves its stock as it is on Shopify.')
     expect(locationNote({ ...pickup, active: false }, { L2: 'w1' }, 'x', 'Shopify')).toMatch(/inactive on Shopify/)
   })
 })
@@ -346,7 +390,7 @@ describe('listings, alerts, orders, money', () => {
     expect(skipText('history_closed')).toMatch(/Already finished before you connected/)
     expect(skipText('history_too_old')).toMatch(/more than 30 days/)
     expect(skipText('test_order')).toMatch(/A test order .*no stock or money moved/)
-    expect(skipText({ skip_reason: undefined, external_status: 'cancelled' })).toMatch(/Cancelled on the channel before owletly saw it/)
+    expect(skipText({ skip_reason: undefined, external_status: 'cancelled' })).toMatch(/Cancelled on the channel before Owletly saw it/)
     expect(skipText({ skip_reason: '', external_status: 'paid' })).toBe('Not imported.')
     expect(skipText('weird_reason')).toBe('Not imported (weird_reason).')
     expect(importErrorText('unlinked_listing: listings not linked')).toMatch(/Link them under Listings/)
@@ -361,8 +405,8 @@ describe('listings, alerts, orders, money', () => {
 
   it('says who dismissed an import and why', () => {
     expect(skipText({ skip_reason: 'dismissed', dismissed_by: 'user:u1 (Nusrat Jahan)', dismissed_reason: 'A test order.' })).toBe('Dismissed by Nusrat Jahan: “A test order.”')
-    expect(skipText({ skip_reason: 'dismissed', dismissed_by: 'user:u1', dismissed_reason: ' ' })).toBe('Dismissed, so owletly does not import it.')
-    expect(dismissedBy('platform_admin:op1 (Rafi Ops)')).toBe('the owletly team')
+    expect(skipText({ skip_reason: 'dismissed', dismissed_by: 'user:u1', dismissed_reason: ' ' })).toBe('Dismissed, so Owletly does not import it.')
+    expect(dismissedBy('platform_admin:op1 (Rafi Ops)')).toBe('the Owletly team')
     expect(dismissedBy('api_key:k1 (Zapier)')).toBe('the API key “Zapier”')
     expect(dismissedBy('system:retry')).toBeUndefined()
     expect(dismissedBy(undefined)).toBeUndefined()
@@ -455,11 +499,11 @@ describe('listings, alerts, orders, money', () => {
     })
     expect(rtsState({ rts_requested_at: asked, rts_error: 'waiting for the channel: rate_limited: slow down' }, null)).toMatchObject({ kind: 'waiting', reason: 'rate_limited: slow down' })
     expect(rtsFailedText({ error: 'daraz_order_packed: package already packed', gaveUp: false }, 'Daraz')).toBe('Daraz did not take “ready to ship”: daraz_order_packed: package already packed')
-    expect(rtsFailedText({ error: 'channel_unavailable: timeout', gaveUp: true }, 'Daraz')).toBe('Daraz did not answer, so owletly stopped asking: channel_unavailable: timeout. Ask again.')
+    expect(rtsFailedText({ error: 'channel_unavailable: timeout', gaveUp: true }, 'Daraz')).toBe('Daraz did not answer, so Owletly stopped asking: channel_unavailable: timeout. Ask again.')
   })
 
   it('reads a failed run’s item errors in words', () => {
-    const run = { detail: { item_errors: [{ ref: '#DA-1001', code: 'unlinked_listing', message: 'listings not linked to owletly products: v1' }, { code: 'rate_limited' }, null, { ref: 'x' }] } }
+    const run = { detail: { item_errors: [{ ref: '#DA-1001', code: 'unlinked_listing', message: 'listings not linked to Owletly products: v1' }, { code: 'rate_limited' }, null, { ref: 'x' }] } }
     expect(itemErrors(run as never)).toHaveLength(2)
     expect(itemErrorText(itemErrors(run as never)[0]!)).toMatch(/Link them under Listings/)
     expect(itemErrorText({ code: 'reconnect_required' })).toMatch(/Reconnect it/)

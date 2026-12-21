@@ -68,7 +68,7 @@ var settingsDefaults = map[string]any{
 	"require_incident_for_global_kill": false,
 	"kill_switch_protected_modules":    []any{},
 
-	"audit_retention_days":             365,
+	"audit_retention_days":             AuditRetentionFloorDays,
 	"audit_tenant_data_reads":          true,
 	"tenant_read_audit_window_seconds": 300,
 	"secret_mask_visible_chars":        4,
@@ -123,7 +123,8 @@ var settingsSchema = map[string]any{
 			"items":       map[string]any{"type": "string", "pattern": moduleIDPattern},
 			"description": "Extra modules that can never be killed or disabled. identity and ops are always protected (D-064)."},
 
-		"audit_retention_days":    intS(30, 3650, "How long platform.audit_log rows are kept (daily ops.audit_retention job)."),
+		"audit_retention_days": intS(AuditRetentionFloorDays, 3650, "How long platform.audit_log rows are kept (daily ops.audit_retention "+
+			"job). At least 7 years (security.md §6.3): platform.prune_audit_log never deletes younger rows."),
 		"audit_tenant_data_reads": boolS("Audit (ops.tenant_data.viewed) every operator read of one tenant's data through /ops/v1."),
 		"tenant_read_audit_window_seconds": intS(0, 86400,
 			"De-duplicate tenant-data read audits per operator, tenant and resource within this window (0 = audit every read)."),
@@ -190,7 +191,7 @@ func defaultSettings() Settings {
 	return Settings{
 		MaintenanceMessage: settingsDefaults["maintenance_message"].(string), MaintenanceRetryAfterSeconds: 300,
 		MaintenanceExemptModules: []string{"identity"}, MaintenanceAllowPlatformAdmin: true,
-		AutoIncidentOnKillSwitch: true, AutoIncidentSeverity: "sev3", AuditRetentionDays: 365,
+		AutoIncidentOnKillSwitch: true, AutoIncidentSeverity: "sev3", AuditRetentionDays: AuditRetentionFloorDays,
 		AuditTenantDataReads: true, TenantReadAuditWindowSeconds: 300, SecretMaskVisibleChars: 4,
 		OverviewCacheSeconds: 10, HealthTimeoutMillis: 2000, EventsRateWindowMinutes: 5, KBIndexTTLSeconds: 60,
 		KBMaxFileBytes: 2 << 20, KBMaxFiles: 5000, OwnerProvisioningTimeout: 10000,
@@ -215,7 +216,7 @@ func (st Settings) normalized() Settings {
 	if st.OwnerProvisioningTimeout <= 0 {
 		st.OwnerProvisioningTimeout = d.OwnerProvisioningTimeout
 	}
-	if st.AuditRetentionDays <= 0 {
+	if st.AuditRetentionDays < AuditRetentionFloorDays { // a layer stored before the 7-year floor (BUG-0132)
 		st.AuditRetentionDays = d.AuditRetentionDays
 	}
 	if st.AutoIncidentSeverity == "" {

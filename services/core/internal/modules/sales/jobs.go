@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +15,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // The stale-order sweep runs hourly PER TENANT as a self-rescheduling job
@@ -158,19 +161,19 @@ func (s *service) runSweepJob(ctx context.Context, j jobs.Job) error {
 	})
 }
 
-// Stats is the dashboard payload (GET /v1/sales/stats).
+// Stats is the dashboard payload (GET /v1/sales/stats). Its windows are the workspace's business days and its money
+// the workspace's operating currency (BUG-1025): orders in another currency (a USD marketplace order in an AUD shop)
+// are listed per currency in Window.OtherCurrencies, never added to the workspace's figures.
 type Stats struct {
-	Today          Window        `json:"today"`
-	Last7Days      Window        `json:"last_7_days"`
-	Last30Days     Window        `json:"last_30_days"`
-	OpenByStatus   []StatusCount `json:"open_by_status"`
-	Currency       string        `json:"currency"`
-	GeneratedAt    time.Time     `json:"generated_at"`
-	BusinessDate   string        `json:"business_date"` // Asia/Dhaka
-	DeliveryCharge struct {
-		InsideDhakaMinor  int64 `json:"inside_dhaka_minor"`
-		OutsideDhakaMinor int64 `json:"outside_dhaka_minor"`
-	} `json:"delivery_charge"`
+	Today          Window         `json:"today"`
+	Last7Days      Window         `json:"last_7_days"`
+	Last30Days     Window         `json:"last_30_days"`
+	OpenByStatus   []StatusCount  `json:"open_by_status"`
+	Currency       string         `json:"currency"` // the workspace's operating currency: every window figure is in it
+	GeneratedAt    time.Time      `json:"generated_at"`
+	Timezone       string         `json:"timezone"`        // IANA zone the business days are counted in (the workspace's)
+	BusinessDate   string         `json:"business_date"`   // today in Timezone, YYYY-MM-DD
+	DeliveryCharge DeliveryCharge `json:"delivery_charge"` // by the workspace's model (shipping.go, BUG-0490)
 }
 
 func (s *service) stats(ctx context.Context, tenantID uuid.UUID) (Stats, error) {
@@ -178,21 +181,22 @@ func (s *service) stats(ctx context.Context, tenantID uuid.UUID) (Stats, error) 
 	if err != nil {
 		return Stats{}, err
 	}
+	cur, zone, loc := s.statsFrame(ctx, tenantID)
 	now := s.now()
-	today := clock.StartOfDayDhaka(now)
-	tomorrow := today.AddDate(0, 0, 1)
-	st := Stats{Currency: "BDT", GeneratedAt: now, BusinessDate: clock.DhakaDate(now)}
-	st.DeliveryCharge.InsideDhakaMinor = cfg.DeliveryChargeInsideDhakaMinor
-	st.DeliveryCharge.OutsideDhakaMinor = cfg.DeliveryChargeOutsideDhakaMinor
+	local := now.In(loc)
+	today := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+	tomorrow := today.AddDate(0, 0, 1) // AddDate keeps local midnight across a daylight-saving change
+	st := Stats{Currency: cur, GeneratedAt: now, Timezone: zone, BusinessDate: local.Format("2006-01-02")}
+	st.DeliveryCharge = deliveryChargeOf(cfg)
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		if st.Today, err = s.st.window(ctx, tx, today, tomorrow); err != nil {
+		if st.Today, err = s.st.window(ctx, tx, today, tomorrow, cur); err != nil {
 			return err
 		}
-		if st.Last7Days, err = s.st.window(ctx, tx, today.AddDate(0, 0, -6), tomorrow); err != nil {
+		if st.Last7Days, err = s.st.window(ctx, tx, today.AddDate(0, 0, -6), tomorrow, cur); err != nil {
 			return err
 		}
-		if st.Last30Days, err = s.st.window(ctx, tx, today.AddDate(0, 0, -29), tomorrow); err != nil {
+		if st.Last30Days, err = s.st.window(ctx, tx, today.AddDate(0, 0, -29), tomorrow, cur); err != nil {
 			return err
 		}
 		st.OpenByStatus, err = s.st.openByStatus(ctx, tx)
@@ -200,3 +204,36 @@ func (s *service) stats(ctx context.Context, tenantID uuid.UUID) (Stats, error) 
 	})
 	return st, err
 }
+
+// statsFrame is the dashboard's currency and business-day zone: the workspace's own (contracts.Workspace profile;
+// BUG-1025, the stats were BDT and Dhaka days for every workspace). BDT and Asia/Dhaka where no module provides the
+// port or the profile names none. While the profile cannot be read the dashboard still answers (as its delivery note
+// does, BUG-0490) in BDT and Dhaka days, and says so in currency and timezone: its figures stay in one currency, the
+// workspace's own orders listed apart as other currencies, rather than guessed.
+func (s *service) statsFrame(ctx context.Context, tenantID uuid.UUID) (currency, zone string, loc *time.Location) {
+	currency, zone, loc = money.DefaultCurrency, dhakaZone, clock.Dhaka
+	ws, err := ports.Get[contracts.Workspace](s.d.Ports)
+	if err != nil {
+		return currency, zone, loc
+	}
+	p, err := ws.Profile(ctx, tenantID)
+	if err != nil {
+		s.d.Log.Warn("sales: workspace profile unavailable; stats in BDT and Dhaka days", "tenant_id", tenantID, "err", err)
+		return currency, zone, loc
+	}
+	if c := strings.ToUpper(strings.TrimSpace(p.Currency)); len(c) == 3 && strings.Trim(c, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
+		currency = c
+	}
+	if tz := strings.TrimSpace(p.Timezone); tz != "" && tz != dhakaZone {
+		l, err := time.LoadLocation(tz)
+		if err != nil {
+			s.d.Log.Warn("sales: workspace timezone unknown; stats in Dhaka days", "tenant_id", tenantID, "timezone", tz, "err", err)
+			return currency, zone, loc
+		}
+		zone, loc = tz, l
+	}
+	return currency, zone, loc
+}
+
+// dhakaZone is clock.Dhaka's IANA name (clock.Dhaka may be a fixed +06:00 zone named "BST" without the tz database).
+const dhakaZone = "Asia/Dhaka"

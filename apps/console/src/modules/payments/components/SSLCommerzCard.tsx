@@ -6,6 +6,7 @@ import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, typ
 import { Badge, Button, Dialog, Field, Input, Select, Skeleton, Tooltip, useToast } from '@owletly/ui'
 import { Mono } from './bits'
 import { Capabilities, EnableRow, ProviderShell, credentialSummary } from './ProviderCards'
+import { ShopSetupNotice } from '../../checkout/components/ShopSetupNotice'
 import { NO_PERMISSION } from '../lib/access'
 import { CHANNEL_TEXT, SSLCOMMERZ_FIELDS, sslcommerzPatch, sslcommerzRows, storedSSLCommerz, type SSLCommerzChannels } from '../lib/credentials'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -31,7 +32,7 @@ export function SSLCommerzCard({ p, settings, canManage, showDefault }: { p: Pay
       blurb={
         <>
           Shoppers pay you by Visa or Mastercard on SSLCommerz&rsquo;s secure page, into your own SSLCommerz store. SSLCommerz settles the money to your bank account under
-          your agreement with them; owletly opens the page, checks every payment with SSLCommerz and keeps your records, and never holds the money.
+          your agreement with them; Owletly opens the page, checks every payment with SSLCommerz and keeps your records, and never holds the money.
           <span lang="bn" className="mt-1.5 block font-bengali text-[15px] leading-[1.6] text-fg-muted">
             শপাররা SSLCommerz-এর নিরাপদ পেজে ভিসা বা মাস্টারকার্ডে সরাসরি আপনাকে পেমেন্ট করবেন; টাকা যায় আপনার নিজের SSLCommerz স্টোরে।
           </span>
@@ -84,9 +85,12 @@ export function SSLCommerzCard({ p, settings, canManage, showDefault }: { p: Pay
         )}
         {simulated ? (
           <p className="mt-3 rounded-md bg-sunken px-3 py-2 text-sm text-fg-muted">
-            Payments run on the owletly simulator right now, so SSLCommerz works without a store and no money moves. Connect your store before going live.
+            Payments run on the Owletly simulator right now, so SSLCommerz works without a store and no money moves. Connect your store before going live.
           </p>
         ) : null}
+        {/* SSLCommerz's website review: the card is offered on the checkout pages only once they carry the shop's details
+            and policies (BUG-0600) */}
+        <ShopSetupNotice className="mt-3" />
         <details className="mt-3 text-sm text-fg-muted">
           <summary className="cursor-pointer rounded-sm text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus">Getting your own SSLCommerz store</summary>
           <ul className="mt-2 flex list-disc flex-col gap-1 pl-5">
@@ -167,7 +171,7 @@ function SSLCommerzDialog({ settings, onClose }: { settings: PaymentSettings; on
             </Field>
           )
         })}
-        <Field label="SSLCommerz environment" help="Use sandbox details with Test. Live payments are switched on by owletly after the go-live checks.">
+        <Field label="SSLCommerz environment" help="Use sandbox details with Test. Live payments are switched on by Owletly after the go-live checks.">
           <Select
             value={mode}
             onChange={(e) => setMode(e.target.value as 'test' | 'live')}

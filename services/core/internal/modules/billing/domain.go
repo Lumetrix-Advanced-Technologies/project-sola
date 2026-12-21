@@ -14,9 +14,9 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
-// Permissions. billing.read is meant for owner, admin and accountant and billing.manage for the owner only;
-// the platform RBAC map grants every *.read key to every role and every key to admin, so the HTTP layer also
-// gates on roles (readRoles / manageRoles) until rbac can express it (reported as a platform request).
+// Permissions. billing.read is for owner, admin and accountant and billing.manage for the owner only; the platform
+// RBAC map expresses both (rbac.ReadExempt, Grants[accountant], Denies[admin]; BUG-0439) and the HTTP layer still
+// gates on roles (readRoles / manageRoles) as defence in depth (rbac_roles_test.go keeps the two in step).
 const (
 	PermRead   = "billing.read"
 	PermManage = "billing.manage"
@@ -99,6 +99,12 @@ const (
 	KindSubscribe = "subscribe" // a plan purchase (checkout): paid → the plan starts; unpaid → voided, no dunning
 	KindRenewal   = "renewal"   // the next period of a owletly_managed subscription: dunning applies
 	KindProvider  = "provider"  // mirror of a provider-managed invoice (Stripe)
+	// KindUpgrade: the prorated charge for modules added during a paid period (P2-09 "like Claude's"): the modules
+	// start when it is paid; unpaid ones are voided after checkout_invoice_ttl_days, without dunning. Added 2026-12-07.
+	KindUpgrade = "upgrade"
+	// KindTokens is a token pack (ADR-0027): paid → a pack bucket of action tokens; unpaid → voided after
+	// checkout_invoice_ttl_days, without dunning.
+	KindTokens = "tokens"
 )
 
 // Dunning event kinds.
@@ -169,10 +175,22 @@ type Subscription struct {
 	// Contingency is "bd_card" for a Bangladeshi workspace whose subscription moved to the card rail (Stripe Billing on
 	// the team's Stripe account, issuer and holder Lumetrix) through the Bangladesh card contingency (D-586,
 	// contingency.go); "" otherwise. Added 2026-12-03.
-	Contingency string    `json:"contingency,omitempty"`
-	Version     int       `json:"version"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Contingency string `json:"contingency,omitempty"`
+	// OptedOut lists the free catalogue modules the owner switched off (comma-separated, sorted; owlEDU is free and
+	// optional, B-10). Added 2026-12-07.
+	OptedOut string `json:"opted_out,omitempty"`
+	// PilotUntil: the workspace is in the real-merchant pilot (Q-7) and periods starting before this time get the
+	// pilot terms (catalog.pilot). Added 2026-12-07.
+	PilotUntil *time.Time `json:"pilot_until,omitempty"`
+	// The open provider checkout (Stripe Checkout Session) reused while valid for the same plan and amount, so a second
+	// click never opens a second paid subscription (BUG-0571). Added 2026-12-07.
+	CheckoutSessionID   string     `json:"-"`
+	CheckoutURL         string     `json:"-"`
+	CheckoutExpiresAt   *time.Time `json:"-"`
+	CheckoutAmountMinor int64      `json:"-"`
+	Version             int        `json:"version"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 // Amount is the price per interval.
@@ -190,6 +208,36 @@ func (s Subscription) owletlyCollected() bool {
 	return !s.providerManaged() || s.ProviderSubscriptionID == ""
 }
 
+// hasProviderSubscription reports a live provider subscription (a card plan bought, Stripe Billing renews it): during
+// the trial it means the card plan starts when the trial ends, so nobody should be asked to choose a plan (BUG-0462).
+func (s Subscription) hasProviderSubscription() bool {
+	return s.providerManaged() && s.ProviderSubscriptionID != "" && s.Status != StatusCancelled
+}
+
+// checkoutPending reports whether a card subscription checkout is remembered (its session id, so sync can pull it) and
+// no card subscription was adopted from it yet: adoption moves a Bangladeshi workspace to the card rail and stores the
+// provider subscription (BUG-0991). With a card subscription stored, a remembered checkout may be the adopted one, so
+// it does not count (that workspace is on the card rail, where the sync is offered anyway).
+func (s Subscription) checkoutPending() bool {
+	return s.CheckoutRef != "" && s.CheckoutSessionID != "" && (!s.providerManaged() || s.ProviderSubscriptionID == "")
+}
+
+// modular reports whether the subscription is on the per-module plan.
+func (s Subscription) modular() bool { return s.PlanCode == PlanModules }
+
+// pilotAt reports whether a period starting at t gets the pilot terms.
+func (s Subscription) pilotAt(t time.Time) bool {
+	return s.PilotUntil != nil && t.Before(*s.PilotUntil)
+}
+
+// optedOut lists the free modules switched off.
+func (s Subscription) optedOut() []string {
+	if s.OptedOut == "" {
+		return nil
+	}
+	return strings.Split(s.OptedOut, ",")
+}
+
 // unpaid reports a dunning state.
 func (s Subscription) unpaid() bool {
 	return s.Status == StatusPastDue || s.Status == StatusGrace || s.Status == StatusSuspended
@@ -199,6 +247,10 @@ func (s Subscription) unpaid() bool {
 // when the invoice's tax snapshot says inclusive, net otherwise); NetMinor + TaxMinor = GrossMinor is the line
 // after tax (legacy invoices: zero tax fields, the amount is the total).
 type InvoiceLine struct {
+	// Code is the catalogue module the line bills (per-module invoices; "" on plan invoices). ListAmountMinor is its
+	// list price before the bundle and pilot discounts (AmountMinor is what it costs). Added 2026-12-07.
+	Code            string `json:"code,omitempty"`
+	ListAmountMinor int64  `json:"list_amount_minor,omitempty"`
 	Description     string `json:"description"`
 	Quantity        int64  `json:"quantity"`
 	UnitAmountMinor int64  `json:"unit_amount_minor"`
@@ -208,6 +260,10 @@ type InvoiceLine struct {
 	NetMinor        int64  `json:"net_minor,omitempty"`
 	TaxMinor        int64  `json:"tax_minor,omitempty"`
 	GrossMinor      int64  `json:"gross_minor,omitempty"`
+	// Tokens are the action tokens a token-pack line buys (invoice kind tokens, ADR-0027). Added 2026-12-11.
+	Tokens int64 `json:"tokens,omitempty"`
+	// Units of an add-on tier bought in a number (extra seats, POS outlets; tiers_sale.go). Added 2026-12-11.
+	Units int `json:"units,omitempty"`
 }
 
 // Invoice is a platform invoice (Owletly → merchant).
@@ -505,9 +561,27 @@ func bannerFor(sub Subscription, open *Invoice, cfg Settings, now time.Time) Ban
 		}
 	case StatusTrialing:
 		b.State, b.Severity, b.TrialEnd = BannerTrial, SeverityInfo, sub.TrialEnd
-		if sub.TrialEnd != nil {
+		if sub.CancelAtPeriodEnd {
+			// BUG-0495: the owner ended the trial at its end date (or cancelled the card plan bought during it): the
+			// trial does not continue, so the banner says so like any scheduled cancellation, never "choose a plan"
+			b.State = BannerCancelScheduled
+			switch {
+			case sub.TrialEnd == nil:
+				b.Message = "Your trial will not continue; the workspace then moves to the free plan."
+			case sub.hasProviderSubscription():
+				b.Message = fmt.Sprintf("Your trial runs until %s; your card plan is cancelled, so the workspace then moves to the free plan.",
+					sub.TrialEnd.Format("2 Jan 2006"))
+			default:
+				b.Message = fmt.Sprintf("Your %s trial ends on %s and will not continue; the workspace then moves to the free plan.",
+					sub.PlanCode, sub.TrialEnd.Format("2 Jan 2006"))
+			}
+		} else if sub.TrialEnd != nil {
 			b.Message = fmt.Sprintf("You are trying %s until %s.", sub.PlanCode, sub.TrialEnd.Format("2 Jan 2006"))
-			if cfg.TrialReminderDays > 0 && !now.Before(sub.TrialEnd.Add(-time.Duration(cfg.TrialReminderDays)*24*time.Hour)) {
+			switch {
+			case sub.hasProviderSubscription():
+				// the plan is bought (BUG-0462): the card is charged when the trial ends, never "choose a plan"
+				b.Message = fmt.Sprintf("Your trial runs until %s; your card plan starts then.", sub.TrialEnd.Format("2 Jan 2006"))
+			case cfg.TrialReminderDays > 0 && !now.Before(sub.TrialEnd.Add(-time.Duration(cfg.TrialReminderDays)*24*time.Hour)):
 				b.State, b.Severity = BannerTrialEnding, SeverityWarning
 				b.Message = fmt.Sprintf("Your trial ends on %s. Choose a plan to keep every feature.", sub.TrialEnd.Format("2 Jan 2006"))
 			}

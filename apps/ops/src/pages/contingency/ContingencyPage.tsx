@@ -70,7 +70,7 @@ export function ContingencyPage() {
       <PageHeader
         crumbs={<span>Payments</span>}
         title="Bangladesh contingency"
-        description="If bKash or Nagad rejects owletly, switch it off here and open card payments instead, for shoppers and for owletly’s own subscriptions. Everything is dormant until an operator switches it on."
+        description="If bKash or Nagad rejects Owletly, switch it off here and open card payments instead, for shoppers and for Owletly’s own subscriptions. Everything is dormant until an operator switches it on."
         actions={
           <div className="flex items-center gap-2">
             {q.data ? (
@@ -189,7 +189,7 @@ function Body({
           <Tooltip content={!canWrite ? NO_PERMISSION : undefined}>
             <span tabIndex={!canWrite ? 0 : undefined} className="inline-flex">
               <Button variant="danger" icon={<ShieldOff />} disabled={!canWrite || Boolean(notBangladesh)} onClick={() => onProcedure('rejection')}>
-                A wallet rejected owletly
+                A wallet rejected Owletly
               </Button>
             </span>
           </Tooltip>
@@ -209,8 +209,8 @@ function Body({
           subtitle="Flow B, payments. Each payment goes straight into the business owner’s own provider account, under the owner’s own agreement with that provider."
           from="Shopper"
           to="Business owner’s own account"
-          toNote="The business owner is the seller. owletly never receives, holds or forwards this money and takes no cut."
-          aside="owletly’s part: the pages, the verification with the provider and the records. Never the account."
+          toNote="The business owner is the seller. Owletly never receives, holds or forwards this money and takes no cut."
+          aside="Owletly’s part: the pages, the verification with the provider and the records. Never the account."
           rails={pick(SHOPPER_RAILS)}
           guards={pick(SHOPPER_GUARDS)}
           atTenant={atTenant}
@@ -219,11 +219,11 @@ function Body({
           railNote={(sw) => (t?.bangladesh ? shopperReadiness(t, SHOPPER_PROVIDER[sw.key]) : null)}
         />
         <Lane
-          title="Business owners pay owletly"
-          subtitle="Flow A, billing. The business owners’ subscriptions are owletly’s only revenue."
+          title="Business owners pay Owletly"
+          subtitle="Flow A, billing. The business owners’ subscriptions are Owletly’s only revenue."
           from="Business owner"
-          to="owletly"
-          toNote={`bKash and Nagad: patiHash · Owletly team, in BDT. Card: ${bill?.issuer ?? 'Lumetrix · Owletly team'}, in ${bill?.currency ?? 'USD'}.`}
+          to="Owletly"
+          toNote={`Invoices read “Lumetrix · Owletly team” on every rail (B-01). bKash and Nagad: in BDT, collected by patiHash’s merchant accounts. Card: ${bill?.issuer ?? 'Lumetrix · Owletly team'}, in ${bill?.currency ?? 'USD'}.`}
           rails={pick(SUBSCRIPTION_RAILS)}
           guards={pick(SUBSCRIPTION_GUARDS)}
           atTenant={atTenant}
@@ -270,7 +270,7 @@ function Body({
 
         <section aria-labelledby="cg-billing" className="rounded-lg border border-line bg-surface p-5">
           <h2 id="cg-billing" className="mb-3 font-display text-lg font-medium text-fg">
-            owletly’s accounts
+            Owletly’s accounts
           </h2>
           {bill ? (
             <div className="flex flex-col gap-4 text-sm">
@@ -281,7 +281,7 @@ function Body({
                 <Fact label="On the card rail" value={`${bill.cardRailWorkspaces} ${bill.cardRailWorkspaces === 1 ? 'workspace' : 'workspaces'}`} />
               </dl>
               <div>
-                <p className="mb-1.5 text-xs text-fg-subtle">The team’s own accounts (business owners pay owletly into these)</p>
+                <p className="mb-1.5 text-xs text-fg-subtle">The team’s own accounts (business owners pay Owletly into these)</p>
                 <ul className="flex flex-wrap gap-1.5">
                   {bill.platform.map((p) => (
                     <li key={p.name}>
@@ -539,7 +539,7 @@ function WorkspaceSide({ t }: { t: ContingencyTenant }) {
       {!t.bangladesh ? <p className="mb-4 text-sm text-fg-muted">Country {t.country}: the Bangladesh contingency never applies to this workspace.</p> : null}
       <div className="grid gap-6 lg:grid-cols-2">
         <div>
-          <h3 className="mb-2 text-sm font-medium text-fg">Its owletly subscription</h3>
+          <h3 className="mb-2 text-sm font-medium text-fg">Its Owletly subscription</h3>
           {s ? (
             <dl className="grid grid-cols-2 gap-2 text-sm">
               <Fact label="Plan" value={`${s.plan}, ${st?.label.toLowerCase() ?? s.status}`} />
@@ -565,7 +565,7 @@ function WorkspaceSide({ t }: { t: ContingencyTenant }) {
               )
             })}
           </ul>
-          <p className="mt-2 text-xs text-fg-subtle">Readiness of the business owner’s own credentials. Values never leave the owletly API (owletly-core).</p>
+          <p className="mt-2 text-xs text-fg-subtle">Readiness of the business owner’s own credentials. Values never leave the Owletly API (owletly-core).</p>
         </div>
       </div>
     </section>

@@ -41,7 +41,7 @@ const orderCols = `o.id, o.number, o.status, o.status_reason, o.channel, o.conta
 	o.shipping_address, o.delivery_zone, o.payment_method, o.payment_provider, o.currency, o.vat_inclusive,
 	o.items_total_minor, o.subtotal_minor, o.discount_minor, o.manual_discount_minor, o.voucher_discount_minor,
 	o.delivery_charge_minor, o.delivery_charge_override_minor, o.tax_minor, o.total_minor, o.advance_paid_minor,
-	o.paid_minor, o.cod_collected_minor, o.risk_score, o.risk_decision, o.risk_assessment_id, o.risk_assessed_at, o.courier, o.tracking_id,
+	o.paid_minor, o.held_minor, o.cod_collected_minor, o.risk_score, o.risk_decision, o.risk_assessment_id, o.risk_assessed_at, o.courier, o.tracking_id,
 	o.reservation_ref, o.reservation_status, o.source, o.voucher_code, o.voucher_redeemed, o.voucher_free_delivery, o.gift_product_id,
 	o.invoice_id, o.invoice_number, o.notes, o.has_pre_order, o.cancel_reason, o.seeded, o.idempotency_key,
 	o.pii_erasure_requested_at, o.pii_erased_at, o.confirmed_at, o.ready_at, o.dispatched_at, o.delivered_at, o.refused_at, o.returned_at, o.cancelled_at,
@@ -56,7 +56,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 		&o.Customer.Email, &addr, &o.DeliveryZone, &o.PaymentMethod, &o.PaymentProvider, &o.Currency, &o.VATInclusive,
 		&o.ItemsTotalMinor, &o.SubtotalMinor, &o.DiscountMinor, &o.ManualDiscountMinor, &o.VoucherDiscountMinor,
 		&o.DeliveryChargeMinor, &o.DeliveryChargeOverrideMinor, &o.TaxMinor, &o.TotalMinor, &o.AdvancePaidMinor,
-		&o.PaidMinor, &o.CODCollectedMinor, &o.RiskScore, &o.RiskDecision, &o.RiskAssessmentID, &o.riskAssessedAt, &o.Courier, &o.TrackingID,
+		&o.PaidMinor, &o.HeldMinor, &o.CODCollectedMinor, &o.RiskScore, &o.RiskDecision, &o.RiskAssessmentID, &o.riskAssessedAt, &o.Courier, &o.TrackingID,
 		&o.ReservationRef, &o.ReservationStatus, &src, &o.VoucherCode, &o.VoucherRedeemed, &o.voucherFreeDelivery, &o.GiftProductID,
 		&o.InvoiceID, &o.InvoiceNumber, &o.Notes, &o.HasPreOrder, &o.CancelReason, &o.Seeded, &idem,
 		&o.erasureRequestedAt, &o.PIIErasedAt, &o.ConfirmedAt, &o.ReadyAt, &o.DispatchedAt, &o.DeliveredAt, &o.RefusedAt, &o.ReturnedAt, &o.CancelledAt,
@@ -107,7 +107,7 @@ func orderValues(o *Order) ([]any, error) {
 		o.Customer.Email, addr, o.DeliveryZone, o.PaymentMethod, o.PaymentProvider, o.Currency, o.VATInclusive,
 		o.ItemsTotalMinor, o.SubtotalMinor, o.DiscountMinor, o.ManualDiscountMinor, o.VoucherDiscountMinor,
 		o.DeliveryChargeMinor, o.DeliveryChargeOverrideMinor, o.TaxMinor, o.TotalMinor, o.AdvancePaidMinor,
-		o.PaidMinor, o.CODCollectedMinor, o.RiskScore, o.RiskDecision, o.RiskAssessmentID, o.riskAssessedAt, o.Courier, o.TrackingID,
+		o.PaidMinor, o.HeldMinor, o.CODCollectedMinor, o.RiskScore, o.RiskDecision, o.RiskAssessmentID, o.riskAssessedAt, o.Courier, o.TrackingID,
 		o.ReservationRef, o.ReservationStatus, src, o.VoucherCode, o.VoucherRedeemed, o.voucherFreeDelivery, o.GiftProductID,
 		o.InvoiceID, o.InvoiceNumber, o.Notes, o.HasPreOrder, o.CancelReason, o.Seeded,
 		o.erasureRequestedAt, o.PIIErasedAt, o.ConfirmedAt, o.ReadyAt, o.DispatchedAt, o.DeliveredAt, o.RefusedAt, o.ReturnedAt, o.CancelledAt,
@@ -118,7 +118,7 @@ const orderMutableCols = `status, status_reason, channel, contact_id, customer_n
 	shipping_address, delivery_zone, payment_method, payment_provider, currency, vat_inclusive,
 	items_total_minor, subtotal_minor, discount_minor, manual_discount_minor, voucher_discount_minor,
 	delivery_charge_minor, delivery_charge_override_minor, tax_minor, total_minor, advance_paid_minor,
-	paid_minor, cod_collected_minor, risk_score, risk_decision, risk_assessment_id, risk_assessed_at, courier, tracking_id,
+	paid_minor, held_minor, cod_collected_minor, risk_score, risk_decision, risk_assessment_id, risk_assessed_at, courier, tracking_id,
 	reservation_ref, reservation_status, source, voucher_code, voucher_redeemed, voucher_free_delivery, gift_product_id,
 	invoice_id, invoice_number, notes, has_pre_order, cancel_reason, seeded,
 	pii_erasure_requested_at, pii_erased_at, confirmed_at, ready_at, dispatched_at, delivered_at, refused_at, returned_at, cancelled_at, updated_at`
@@ -239,6 +239,9 @@ type orderFilter struct {
 	Q            string     // number / phone / customer name
 	After        *orderCursor
 	Limit        int
+	// QPhone is Q read as a phone in the workspace's model (E.164, service.list); "" = Q as a Bangladeshi mobile, as
+	// before. Outside Bangladesh "0412 345 678" finds +61412345678 (BUG-0490).
+	QPhone string
 }
 
 type orderCursor struct {
@@ -290,8 +293,14 @@ func (store) listOrders(ctx context.Context, tx pgx.Tx, f orderFilter) ([]Order,
 		args = append(args, like)
 		n := len(args)
 		c := fmt.Sprintf(cond, n, n)
-		if p, err := contracts.NormalizePhone(q); err == nil {
-			args = append(args, p)
+		phone := f.QPhone
+		if phone == "" {
+			if p, err := contracts.NormalizePhone(q); err == nil {
+				phone = p
+			}
+		}
+		if phone != "" {
+			args = append(args, phone)
 			c += fmt.Sprintf(" OR o.phone_e164 = $%d", len(args))
 		}
 		where = append(where, c+")")
@@ -453,37 +462,63 @@ type paymentRow struct {
 	Currency      string
 	SourceEventID *uuid.UUID
 	ReceivedAt    time.Time
+	HoldRef       string // the shield hold this money belongs to (holdRefAttempt / holdRefAdvance), "" for other money
 }
 
 // insertPayment records a payment once per dedupe key; it reports whether it
 // changed anything. A wallet payment first seen as a plain books payment and
 // then as shield's advance fee (same "<method>:<trx>" key; delivery order is
-// not guaranteed) is upgraded to kind advance.
+// not guaranteed) is upgraded to kind advance (and takes the advance's hold).
 func (store) insertPayment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p paymentRow, now time.Time) (bool, error) {
 	tag, err := tx.Exec(ctx, `INSERT INTO sales.order_payments (id, tenant_id, order_id, kind, dedupe_key, method, reference,
-		amount_minor, currency, source_event_id, received_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-		ON CONFLICT (tenant_id, dedupe_key) DO UPDATE SET kind = EXCLUDED.kind
+		amount_minor, currency, source_event_id, received_at, created_at, hold_ref)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+		ON CONFLICT (tenant_id, dedupe_key) DO UPDATE SET kind = EXCLUDED.kind,
+		  hold_ref = CASE WHEN sales.order_payments.hold_ref = '' THEN EXCLUDED.hold_ref ELSE sales.order_payments.hold_ref END
 		WHERE sales.order_payments.kind = 'payment' AND EXCLUDED.kind = 'advance'
 		  AND sales.order_payments.order_id = EXCLUDED.order_id`,
 		ids.New(), tenantID, p.OrderID, p.Kind, p.DedupeKey, p.Method, p.Reference, p.AmountMinor, p.Currency,
-		p.SourceEventID, p.ReceivedAt, now)
+		p.SourceEventID, p.ReceivedAt, now, p.HoldRef)
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
 }
 
+// heldPayment is the SQL condition "the order_payments row p belongs to an advance shield holds to refund".
+const heldPayment = `EXISTS (SELECT 1 FROM sales.payment_holds h WHERE h.tenant_id = p.tenant_id AND h.ref = p.hold_ref AND h.held)`
+
 // paymentTotals returns the money currently held for an order: paid = Σ
 // received − Σ refunded (never below zero) and advance = Σ prepaid+advance,
-// capped at paid (a refunded advance is no longer held).
-func (store) paymentTotals(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (paid, advance int64, err error) {
+// capped at paid (a refunded advance is no longer held). Money of an advance
+// shield holds to refund (late, duplicate, mismatching) is owed back to the
+// shopper, not a payment of the order: it is left out of both and returned as
+// held, net of its own refunds (BUG-1009).
+func (store) paymentTotals(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (paid, advance, held int64, err error) {
 	err = tx.QueryRow(ctx, `SELECT
-		coalesce(sum(amount_minor) FILTER (WHERE kind <> 'refund'), 0)::bigint - coalesce(sum(amount_minor) FILTER (WHERE kind = 'refund'), 0)::bigint,
-		coalesce(sum(amount_minor) FILTER (WHERE kind IN ('prepaid','advance')), 0)::bigint
-		FROM sales.order_payments WHERE order_id = $1`, orderID).Scan(&paid, &advance)
+		coalesce(sum(CASE WHEN kind = 'refund' THEN -amount_minor ELSE amount_minor END) FILTER (WHERE NOT held), 0)::bigint,
+		coalesce(sum(amount_minor) FILTER (WHERE kind IN ('prepaid','advance') AND NOT held), 0)::bigint,
+		coalesce(sum(CASE WHEN kind = 'refund' THEN -amount_minor ELSE amount_minor END) FILTER (WHERE held), 0)::bigint
+		FROM (SELECT p.kind, p.amount_minor, `+heldPayment+` AS held FROM sales.order_payments p WHERE p.order_id = $1) x`,
+		orderID).Scan(&paid, &advance, &held)
 	paid = max(paid, 0)
-	return paid, min(advance, paid), err
+	return paid, min(advance, paid), max(held, 0), err
+}
+
+// setHold records that shield holds (held) or reinstated (!held) the advance money of ref. A released hold is final:
+// a release seen before its hold (events of two consumers) wins. It reports whether the hold changed.
+func (store) setHold(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid.UUID, ref string, held bool, now time.Time) (bool, error) {
+	q := `INSERT INTO sales.payment_holds (tenant_id, ref, order_id, held, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$5)
+		ON CONFLICT (tenant_id, ref) DO NOTHING`
+	if !held {
+		q = `INSERT INTO sales.payment_holds (tenant_id, ref, order_id, held, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$5)
+		ON CONFLICT (tenant_id, ref) DO UPDATE SET held = false, updated_at = EXCLUDED.updated_at WHERE sales.payment_holds.held`
+	}
+	tag, err := tx.Exec(ctx, q, tenantID, ref, orderID, held, now)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 // --- returns -----------------------------------------------------------------------------
@@ -794,7 +829,8 @@ type StatusCount struct {
 	Count  int64                 `json:"count"`
 }
 
-// Window summarises orders created in [From, To).
+// Window summarises orders created in [From, To) in one currency (the workspace's, Stats.Currency); orders in other
+// currencies are counted and summed per currency in OtherCurrencies (BUG-1025: totals of every currency were added up).
 type Window struct {
 	From          time.Time     `json:"from"`
 	To            time.Time     `json:"to"`
@@ -810,6 +846,19 @@ type Window struct {
 	ByChannel     []ChannelGMV  `json:"by_channel"`
 	DeliveredGMV  int64         `json:"delivered_gmv_minor"`
 	PendingAction int64         `json:"pending_action"` // pending_verification + voice + advance + ready_for_dispatch
+	// OtherCurrencies are the window's orders in currencies other than Stats.Currency, most orders first; empty in a
+	// single-currency workspace.
+	OtherCurrencies []CurrencyGMV `json:"other_currencies"`
+}
+
+// CurrencyGMV is a window's volume in one other currency: Orders counted as Window.Orders (drafts and cancelled
+// included), GMVMinor as Window.GMVMinor and ByChannel as Window.ByChannel, in that currency's minor units. ByChannel
+// lets a page count the channels of every order (the home page's channel mix) without adding currencies together.
+type CurrencyGMV struct {
+	Currency  string       `json:"currency"`
+	Orders    int64        `json:"orders"`
+	GMVMinor  int64        `json:"gmv_minor"`
+	ByChannel []ChannelGMV `json:"by_channel"`
 }
 
 // ChannelGMV is per-channel volume.
@@ -819,10 +868,10 @@ type ChannelGMV struct {
 	GMVMinor int64             `json:"gmv_minor"`
 }
 
-func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time) (Window, error) {
-	w := Window{From: from, To: to, ByStatus: []StatusCount{}, ByChannel: []ChannelGMV{}}
+func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time, currency string) (Window, error) {
+	w := Window{From: from, To: to, ByStatus: []StatusCount{}, ByChannel: []ChannelGMV{}, OtherCurrencies: []CurrencyGMV{}}
 	rows, err := tx.Query(ctx, `SELECT status, count(*), coalesce(sum(total_minor), 0)::bigint FROM sales.orders
-		WHERE created_at >= $1 AND created_at < $2 GROUP BY status ORDER BY status`, from, to)
+		WHERE created_at >= $1 AND created_at < $2 AND currency = $3 GROUP BY status ORDER BY status`, from, to, currency)
 	if err != nil {
 		return w, err
 	}
@@ -874,20 +923,63 @@ func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time) (Window,
 		w.DeliveryRate = &r
 	}
 	rows, err = tx.Query(ctx, `SELECT channel, count(*), coalesce(sum(total_minor), 0)::bigint FROM sales.orders
-		WHERE created_at >= $1 AND created_at < $2 AND status NOT IN ('draft','cancelled')
-		GROUP BY channel ORDER BY 3 DESC, channel`, from, to)
+		WHERE created_at >= $1 AND created_at < $2 AND currency = $3 AND status NOT IN ('draft','cancelled')
+		GROUP BY channel ORDER BY 3 DESC, channel`, from, to, currency)
+	if err != nil {
+		return w, err
+	}
+	for rows.Next() {
+		var c ChannelGMV
+		var ch string
+		if err := rows.Scan(&ch, &c.Orders, &c.GMVMinor); err != nil {
+			rows.Close()
+			return w, err
+		}
+		c.Channel = contracts.Channel(ch)
+		w.ByChannel = append(w.ByChannel, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return w, err
+	}
+	rows, err = tx.Query(ctx, `SELECT currency, count(*),
+		coalesce(sum(total_minor) FILTER (WHERE status NOT IN ('draft','cancelled')), 0)::bigint FROM sales.orders
+		WHERE created_at >= $1 AND created_at < $2 AND currency <> $3
+		GROUP BY currency ORDER BY 2 DESC, currency`, from, to, currency)
+	if err != nil {
+		return w, err
+	}
+	at := map[string]int{}
+	for rows.Next() {
+		c := CurrencyGMV{ByChannel: []ChannelGMV{}}
+		if err := rows.Scan(&c.Currency, &c.Orders, &c.GMVMinor); err != nil {
+			rows.Close()
+			return w, err
+		}
+		at[c.Currency] = len(w.OtherCurrencies)
+		w.OtherCurrencies = append(w.OtherCurrencies, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(w.OtherCurrencies) == 0 {
+		return w, err
+	}
+	rows, err = tx.Query(ctx, `SELECT currency, channel, count(*), coalesce(sum(total_minor), 0)::bigint FROM sales.orders
+		WHERE created_at >= $1 AND created_at < $2 AND currency <> $3 AND status NOT IN ('draft','cancelled')
+		GROUP BY currency, channel ORDER BY currency, 4 DESC, channel`, from, to, currency)
 	if err != nil {
 		return w, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var c ChannelGMV
-		var ch string
-		if err := rows.Scan(&ch, &c.Orders, &c.GMVMinor); err != nil {
+		var cur, ch string
+		if err := rows.Scan(&cur, &ch, &c.Orders, &c.GMVMinor); err != nil {
 			return w, err
 		}
 		c.Channel = contracts.Channel(ch)
-		w.ByChannel = append(w.ByChannel, c)
+		if i, ok := at[cur]; ok {
+			w.OtherCurrencies[i].ByChannel = append(w.OtherCurrencies[i].ByChannel, c)
+		}
 	}
 	return w, rows.Err()
 }

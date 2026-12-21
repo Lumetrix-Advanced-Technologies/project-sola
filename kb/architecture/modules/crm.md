@@ -1,4 +1,4 @@
-# crm — owletly closer · CRM module
+# crm — owlKEEPER · CRM module
 
 > Status: Living · Owner: crm team · Created 2026-11-18 · Last reviewed 2026-11-19
 > Manifest: `services/core/internal/modules/crm/module.go` · Version: 0.2.0 · Tier: core
@@ -18,7 +18,7 @@ sending (closer / play). crm only *reads* those through events and ports.
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `crm` / `closer` / `owletly crm` |
+| ID / Product / Name | `crm` / `keeper` / `owlKEEPER · CRM` |
 | Colour | `#F26B0F` |
 | DependsOn | `identity` (tenants exist; users own deals/tasks). Other modules are reached lazily (`contracts.Orders` for the assessment fallback) or through events. |
 | Permissions | `crm.read` (every role incl. viewer) · `crm.contact.manage` · `crm.deal.manage` · `crm.activity.manage` · `crm.segment.manage` (sales, admin, owner — rbac grants `crm.*` to sales) |
@@ -82,7 +82,7 @@ active pipeline per tenant. The default pipeline (New 10 % → Qualified 30 % �
 Won 100 % / Lost 0 %) is provisioned lazily on first use, on tenant creation and by `crm.ensure_default_pipeline`.
 
 **Segments.** `SegmentRules` (all present rules AND; list rules OR, except `tags_all`): `tags_any`, `tags_all`,
-`tags_none`, `lifecycle`, `kinds`, `districts`, `source_channels`, `last_order_before|after` (Asia/Dhaka dates),
+`tags_none`, `lifecycle`, `kinds`, `districts`, `source_channels`, `last_order_before|after` (dates of the workspace's zone, BUG-1043),
 `last_order_before_days|after_days` (relative to now — "Lapsed 90d" never goes stale), `min_ltv_minor`, `min_orders`,
 `opt_in_only`. Merged, archived and erased contacts never match; blocked contacts only when `lifecycle` lists
 `blocked`. `compileRules` emits SQL from constants only, every value is a `$N` parameter; `matchRules` implements the
@@ -145,7 +145,7 @@ All routes are under `/v1/crm` (tenant from the credential). Creating POSTs hono
 | `GET /deals` · `POST` · `GET/PATCH/DELETE /deals/{id}` | read / `crm.deal.manage` | deal CRUD; filters `pipeline_id`, `stage_id`, `contact_id`, `owner_id`, `status`, `q` |
 | `POST /deals/{id}/move` | `crm.deal.manage` | `{stage_id, lost_reason?, version?}` (kanban drag) |
 | `GET /activities` · `POST` · `GET/PATCH/DELETE /activities/{id}` | read / `crm.activity.manage` | activities; `user_id` absent = caller, `null` = team queue; `PATCH {done}` completes/reopens |
-| `GET /tasks/mine?scope=&include_unassigned=` | `crm.read` | the caller's tasks (`open`, `overdue`, `today`, `upcoming`, `done`, `all`); 403 `user_required` for API keys |
+| `GET /tasks/mine?scope=&include_unassigned=` | `crm.read` | the caller's tasks (`open`, `overdue`, `today`, `upcoming`, `done`, `all`; "today" ends at the workspace's midnight, BUG-1043); 403 `user_required` for API keys |
 | `GET /segments?counts=` · `POST` · `GET/PATCH/DELETE /segments/{id}` | read / `crm.segment.manage` | saved segments with live counts |
 | `POST /segments/preview` | `crm.read` | count + 10-row sample for unsaved rules |
 | `GET /segments/{id}/members` | `crm.read` | members, cursor paged |
@@ -304,4 +304,4 @@ Coordination keys for other seeders (`seed.go`):
 | 2026-11-18 | Module implemented: contacts, identities, dedupe/merge/erasure, order-fact stats, timeline, pipelines/deals/kanban, activities/tasks, stale-deal automation, segments, seeder | — |
 | 2026-11-19 | Fix: explicit `user_id: null` keeps a task unassigned; erased contacts are never re-linked by `phone_hmac`; module doc and TS client | — |
 | 2026-12-01 | UI review: returns on timeline and LTV, segment capabilities on the port, timeline wording, D-064 | §12.1 |
-| 2026-12-04 | Port `contracts.ChannelContactErasure` (`EraseChannelContacts`): owletly connect erases the contacts that came only from a disconnected channel (or a Shopify redact request): every order in the set, source `marketplace`, no identity, deal, activity or notes; erasure is `Anonymize` | [connect.md](connect.md), ADR-0025 |
+| 2026-12-04 | Port `contracts.ChannelContactErasure` (`EraseChannelContacts`): Owletly connect erases the contacts that came only from a disconnected channel (or a Shopify redact request): every order in the set, source `marketplace`, no identity, deal, activity or notes; erasure is `Anonymize` | [connect.md](connect.md), ADR-0025 |

@@ -1,4 +1,4 @@
-# owletly motion
+# Owletly motion
 
 > **Status:** Accepted · **Owner:** Brand with the frontend lead · **Date:** 2026-12-03 · **Decision:** D-661 ("cute and nice
 > loading animations and interactions in the entire system")
@@ -24,8 +24,8 @@ Five rules, enforced by tests and review:
    once every few seconds.
 2. **GPU-friendly.** Only `transform` (including the `translate` and `scale` properties) and `opacity` animate. Never
    `width`, `height`, `top`, `left`, `margin` or `padding`; nothing shifts layout. (`tokens.test.ts` greps the keyframes.)
-3. **Reduced motion is respected everywhere.** Under `prefers-reduced-motion: reduce` every owl is still (`OwlMark` renders
-   its `static` state and CSS stops every loop), particles and page slides are gone, and only opacity feedback survives
+3. **Reduced motion is respected everywhere.** Under `prefers-reduced-motion: reduce` every owl is still (`OwlMark`, `Wordmark` and
+   `OwlDot` render the `static` state, the last two since 2026-12-13 (BUG-0619), and CSS stops every loop), particles and page slides are gone, and only opacity feedback survives
    (the button spinner dims instead of circling; pages cross-fade in 120 ms).
 4. **Accessible.** Loaders are `role="status"` with `aria-busy` and a label in words; success bursts announce a sentence;
    the owl is decorative (`aria-hidden`) unless titled. No meaning is carried by motion or by the owl's mood alone.
@@ -85,7 +85,7 @@ passes it directly).
 | `Card interactive` | Lifts 1 px on hover (fine pointers only), dips to 0.995 on press. | — |
 | `PageTransition` | Keyed wrapper: the new page fades up 4 px in 200 ms (ease-out, `fill-mode: backwards` so nothing stays transformed). No exit: the old page never lingers. | Reduced motion: 120 ms cross-fade. |
 | `startViewTransition(fn)` | Uses the browser's View Transitions API where supported (cross-fade 200 ms); otherwise just runs the update. | Skipped under reduced motion. |
-| `SidebarBrand` | The wordmark's owl blinks; it winks on hover; in the collapsed rail the owl head alone. | A link named "owletly home". |
+| `SidebarBrand` | The wordmark's owl blinks; it winks on hover; in the collapsed rail the owl head alone. | A link named "Owletly home". |
 | `AuthLayout` | A 148 px owl on a branch follows the pointer and goes `shy` while a password field has focus. | The owl is `aria-hidden`. |
 | `usePrefersReducedMotion()` / `prefersReducedMotion()` | — | Live hook (and a plain function) for JS-driven motion. |
 

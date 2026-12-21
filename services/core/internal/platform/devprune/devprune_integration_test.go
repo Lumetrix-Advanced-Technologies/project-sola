@@ -2,18 +2,34 @@ package devprune_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/modules/books"
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/devprune"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
+
+// ownerPool opens the owner connection (no SET ROLE) to database: what OWLETLY_MIGRATE_DATABASE_URL gives the CLI.
+func ownerPool(t *testing.T, database *db.DB) *db.DB {
+	t.Helper()
+	owner, err := db.Open(context.Background(), testkit.URL(database), db.Options{Admin: true, MaxConns: 2, AppName: "devprune-test-owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.Close)
+	return owner
+}
 
 // prune-e2e deletes only old workspaces that match the E2E pattern, every row of them, and only in dev.
 func TestPruneE2EWorkspaces(t *testing.T) {
@@ -52,6 +68,10 @@ func TestPruneE2EWorkspaces(t *testing.T) {
 	if _, err := devprune.Prune(ctx, database, devprune.Options{Env: config.EnvProd, OlderThan: 7}); err != devprune.ErrNotDev {
 		t.Fatalf("prod: %v", err)
 	}
+	// a disposable copy of the production stack (the rehearsal / E2E copy on a reserved test domain) may prune too
+	if _, err := devprune.Prune(ctx, database, devprune.Options{Env: config.EnvProd, Disposable: true, OlderThan: 7, DryRun: true}); err != nil {
+		t.Fatalf("prune on a disposable production copy: %v", err)
+	}
 	if _, err := devprune.Prune(ctx, database, devprune.Options{Env: config.EnvDev, OlderThan: 0}); err == nil {
 		t.Fatal("0 days accepted")
 	}
@@ -59,7 +79,12 @@ func TestPruneE2EWorkspaces(t *testing.T) {
 	if err != nil || len(dry.Workspaces) != 1 || dry.Workspaces[0].ID != gone || dry.Deleted != 0 {
 		t.Fatalf("dry run %+v %v", dry, err)
 	}
-	res, err := devprune.Prune(ctx, database, devprune.Options{Env: config.EnvDev, OlderThan: 7})
+	// the purge runs as the owner (review 2026-12-08: books' ledger is immutable for the runtime role)
+	if _, err := devprune.Prune(ctx, database, devprune.Options{Env: config.EnvDev, OlderThan: 7}); !errors.Is(err, devprune.ErrNotOwner) {
+		t.Fatalf("a purge on the runtime pool: %v", err)
+	}
+	owner := ownerPool(t, database)
+	res, err := devprune.Prune(ctx, owner, devprune.Options{Env: config.EnvDev, OlderThan: 7})
 	if err != nil || res.Deleted != 1 || res.Failed != 0 || res.Workspaces[0].Rows < 3 || res.UsersDeleted != 1 {
 		t.Fatalf("prune %+v %v", res, err)
 	}
@@ -77,5 +102,77 @@ func TestPruneE2EWorkspaces(t *testing.T) {
 	}
 	if !devprune.Matches("e2e-bd-k3x9a1-abc", "E2E BD Card k3x9a1") || devprune.Matches("dhaka-threads", "E2E X abcd") {
 		t.Fatal("pattern")
+	}
+}
+
+// Review 2026-12-08: an E2E workspace (or an alpha one) that ever posted an entry holds books' posted journal lines and
+// issued invoices, immutable by trigger (BK002, BK005); the purge stopped on them, every time. The owner, inside the
+// marked purge transaction of that one workspace, deletes them with the rest; the runtime role still cannot, setting
+// or not.
+func TestPruneDeletesThePostedLedger(t *testing.T) {
+	ctx := context.Background()
+	env := testkit.New(t, books.New())
+	tok := env.Token(t, "accountant")
+	rec := env.Do(t, "POST", "/v1/books/invoices", tok, map[string]any{"kind": "out_invoice", "partner_name": "Rangdhonu Boutique",
+		"issue_date": "2026-11-10", "post": true,
+		"lines": []map[string]any{{"description": "Panjabi", "qty": "2", "unit_price_minor": 150000, "tax_code": "VAT15"}}})
+	testkit.Status(t, rec, http.StatusCreated)
+	rec = env.Do(t, "POST", "/v1/books/entries", tok, map[string]any{"journal_code": "MISC", "date": "2026-11-12", "memo": "petty cash top-up",
+		"lines": []map[string]any{{"account_code": "1102", "debit_minor": 50000}, {"account_code": "1101", "credit_minor": 50000}}})
+	testkit.Status(t, rec, http.StatusCreated)
+	count := func(q string) (n int) {
+		if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q, env.Tenant).Scan(&n) }); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+	lines, posted := count(`SELECT count(*) FROM books.journal_lines WHERE tenant_id=$1`), count(`SELECT count(*) FROM books.invoices WHERE tenant_id=$1 AND state <> 'draft'`)
+	if lines == 0 || posted == 0 {
+		t.Fatalf("fixture: %d journal lines, %d issued invoices", lines, posted)
+	}
+	// make it an old E2E workspace
+	if err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE platform.tenants SET slug = 'e2e-bd-ledger1-abc', name = 'E2E Ledger ledger1', created_at = now() - interval '10 days'
+			WHERE id = $1`, env.Tenant)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// the runtime role cannot delete the posted ledger, even with the purge setting set by hand
+	err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config($1, $2, true)`, devprune.PurgeSetting, env.Tenant.String()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM books.journal_lines WHERE tenant_id = $1`, env.Tenant)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("the runtime role deleted posted journal lines: %v", err)
+	}
+	// nor can the owner outside a purge of that very workspace
+	owner := ownerPool(t, env.DB)
+	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT set_config($1, $2, true)`, devprune.PurgeSetting, uuid.New().String()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM books.journal_lines WHERE tenant_id = $1`, env.Tenant)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "immutable") {
+		t.Fatalf("the owner deleted posted journal lines outside the workspace's purge: %v", err)
+	}
+	if _, err := devprune.Prune(ctx, env.DB, devprune.Options{Env: config.EnvDev, OlderThan: 7}); !errors.Is(err, devprune.ErrNotOwner) {
+		t.Fatalf("a purge on the runtime pool: %v", err)
+	}
+
+	res, err := devprune.Prune(ctx, owner, devprune.Options{Env: config.EnvDev, OlderThan: 7})
+	if err != nil || res.Deleted != 1 || res.Failed != 0 {
+		t.Fatalf("prune %+v %v", res, err)
+	}
+	if n := count(`SELECT count(*) FROM books.journal_lines WHERE tenant_id=$1`) + count(`SELECT count(*) FROM books.journal_entries WHERE tenant_id=$1`) +
+		count(`SELECT count(*) FROM books.invoices WHERE tenant_id=$1`) + count(`SELECT count(*) FROM books.invoice_lines WHERE tenant_id=$1`) +
+		count(`SELECT count(*) FROM platform.tenants WHERE id=$1`); n != 0 {
+		t.Fatalf("%d rows of the pruned workspace's books left", n)
 	}
 }

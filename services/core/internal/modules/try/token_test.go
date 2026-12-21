@@ -128,9 +128,33 @@ func TestTokenWrongSecretAndDomain(t *testing.T) {
 		m.Write([]byte(label))
 		return m.Sum(nil)
 	}
-	foreign := &signer{macKey: derive("owletly/checkout/link/mac/v1"), maskKey: derive("owletly/checkout/link/tenant-mask/v1")}
+	foreign := &signer{keys: []linkKeys{{macKey: derive("owletly/checkout/link/mac/v1"), maskKey: derive("owletly/checkout/link/tenant-mask/v1")}}}
 	if _, err := a.Verify(foreign.Token(link, tenant, exp), time.Now()); err != errBadToken {
 		t.Fatalf("a token from another module's key domain opened a try page: %v", err)
+	}
+}
+
+// BUG-1001: a share link issued before OWLETLY_LINK_SECRET was rotated verifies while the old secret is listed in
+// OWLETLY_LINK_SECRET_PREVIOUS (and only then); new links are signed with the new secret; Derives recognises the
+// link re-derived under any listed secret for the same id, tenant and expiry.
+func TestTokenVerifiesWithPreviousSecret(t *testing.T) {
+	link, tenant := uuid.New(), uuid.New()
+	exp := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	newSecret := testSecret + "-after-the-rotation"
+	old := newSigner(testSecret).Token(link, tenant, exp)
+	rotated := newSigner(newSecret, testSecret)
+	if p, err := rotated.Verify(old, exp.Add(-time.Hour)); err != nil || p.LinkID != link || p.TenantID != tenant {
+		t.Fatalf("an old link after the rotation: %+v %v", p, err)
+	}
+	cur := rotated.Token(link, tenant, exp)
+	if cur != newSigner(newSecret).Token(link, tenant, exp) {
+		t.Fatal("new links must be signed with the current secret")
+	}
+	if _, err := newSigner(newSecret).Verify(old, exp.Add(-time.Hour)); err != errBadToken {
+		t.Fatalf("the old secret dropped: %v", err)
+	}
+	if !rotated.Derives(old, link, tenant, exp) || !rotated.Derives(cur, link, tenant, exp) || rotated.Derives(cur, link, tenant, exp.Add(time.Hour)) {
+		t.Fatal("Derives must accept the link under each listed secret, for its own expiry only")
 	}
 }
 

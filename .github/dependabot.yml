@@ -1,0 +1,11 @@
+# Keeps the GitHub Actions pinned by commit SHA up to date (.github/scripts/check-pinned-actions.sh): Dependabot opens
+# a pull request with the new SHA and its release comment; CI then runs on it like on any change.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

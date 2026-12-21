@@ -24,8 +24,9 @@ export const PAYMENTS_PERM = {
 } as const
 
 /**
- * billing narrows the RBAC map with a role gate of its own (kb/architecture/modules/billing.md §10): reading
- * needs the owner, admin or accountant role; every change needs the OWNER.
+ * Defence in depth that mirrors the RBAC map (services/core/internal/platform/rbac/rbac.go, since BUG-0439; billing.md
+ * §10): billing.read is granted to the owner, admin and accountant roles, billing.manage to the OWNER only. The role
+ * check repeats it so a stale permission list never shows billing to another role.
  */
 export const BILLING_READ_ROLES = ['owner', 'admin', 'accountant'] as const
 

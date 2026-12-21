@@ -47,7 +47,7 @@ func fromContract(in contracts.CreateOrderInput, opts contracts.CreateOrderOptio
 	ci := createInput{IdempotencyKey: in.IdempotencyKey, Channel: in.Channel, ContactID: in.ContactID, Customer: in.Customer,
 		ShippingAddress: in.ShippingAddress, Currency: cur, ManualDiscount: in.Discount.Minor, PaymentMethod: in.PaymentMethod,
 		PrepaidMinor: in.PrepaidAmount.Minor, Notes: in.Notes, Source: sourceFromContract(in.Source), VoucherCode: opts.VoucherCode,
-		ReservationRef: opts.ReservationRef, Submit: in.Submit}
+		ReservationRef: opts.ReservationRef, Submit: in.Submit, DeliveryMethod: in.DeliveryMethod}
 	ci.Source.CampaignID = cleanText(opts.CampaignID, 120)
 	if in.DeliveryFee.Minor > 0 { // contract: DeliveryFee > 0 overrides the computed charge
 		v := in.DeliveryFee.Minor
@@ -140,6 +140,20 @@ func (p ordersPort) Transition(ctx context.Context, tenantID, orderID uuid.UUID,
 		return contracts.OrderSnapshot{}, err
 	}
 	o, err := p.s.transition(ctx, tenantID, orderID, to, reason, transitionOpts{})
+	if err != nil {
+		return contracts.OrderSnapshot{}, err
+	}
+	return toSnapshot(&o, false, 0), nil
+}
+
+var _ contracts.OrderDelivery = ordersPort{}
+
+// MarkDelivered implements contracts.OrderDelivery (shield, BUG-1010): → delivered with what the courier collected.
+func (p ordersPort) MarkDelivered(ctx context.Context, tenantID, orderID uuid.UUID, codCollectedMinor *int64, reason string) (contracts.OrderSnapshot, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return contracts.OrderSnapshot{}, err
+	}
+	o, err := p.s.transition(ctx, tenantID, orderID, contracts.StatusDelivered, reason, transitionOpts{CODCollected: codCollectedMinor})
 	if err != nil {
 		return contracts.OrderSnapshot{}, err
 	}

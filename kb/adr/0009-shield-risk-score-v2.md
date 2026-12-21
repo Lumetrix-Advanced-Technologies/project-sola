@@ -13,7 +13,7 @@ tags: [shield, fraud, scoring, ml]
 ## Context and Problem Statement
 
 Cash-on-delivery refusals are the single largest controllable loss for Bangladeshi social-commerce
-merchants: every refused parcel costs a two-way courier fee and ties up stock. owletly shield gates each
+merchants: every refused parcel costs a two-way courier fee and ties up stock. Owletly shield gates each
 COD order into *auto-approve*, *voice confirmation* or *advance delivery fee*. PRD v1 defines
 
 `S = w1·(1 − D_success/(D_total + ε))·100 + w2·min(100, R_count·25) + w3·B_flag`,
@@ -133,3 +133,10 @@ this into §7 at the next contract revision.
   spec review: BUG-0011 (monotonicity), BUG-0012 (no auto-cancel by default — PRD v2 §5.5).
 * Related: ADR-0010 (phone HMAC + min-merchant thresholds), ADR-0012 (courier/telephony/wallet simulators).
 * Decision log: D-010, D-041 … D-044.
+* Amendment 2026-12-12 (BUG-0198; the spec header records it): fraud-scoring.md §11 also caps the advance fee at the
+  order's amount still due, and an order with nothing left to pay is asked no advance (manual review). The
+  `model_version` stays `srs-2`: it versions the scoring model (probability, score, decision, reasons, test vectors),
+  which is unchanged; the cap only lowers the fee to what is owed, under the existing "never more than the order
+  total" rule, and each assessment stores the amount due it used next to the fee, so stored fees stay reproducible.
+  Same treatment as `advance_fee_cap_minor` in the 2026-11-18 revision. For the architecture owners to ratify at the
+  next spec review; not a founders' decision.

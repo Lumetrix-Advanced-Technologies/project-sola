@@ -10,6 +10,7 @@ import { ContactName } from '../../closer/components/ContactName'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 import { PERM, usePermissions } from '../../closer/lib/permissions'
 import { STATE, channelLabel, creatorLabel, paymentLabel, purposeLabel, rejectLabel } from '../lib/labels'
+import { POLICY_LABEL } from '../lib/shop'
 
 function CartLines({ link }: { link: CheckoutLink }) {
   const client = useOwletlyClient()
@@ -207,6 +208,23 @@ export function LinkDrawer({ id, onClose }: { id: string | null; onClose: () => 
               </ul>
             )}
           </section>
+          {link.consents?.length ? (
+            // the shopper's agreement to the shop's policies before paying online: the dispute record (BUG-0600)
+            <section aria-label="Agreed to your policies" className="flex flex-col gap-2">
+              <h3 className="text-sm font-medium text-fg">Agreed to your policies</h3>
+              <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
+                {link.consents.map((c) => (
+                  <li key={c.id} className="px-3 py-2.5 text-sm">
+                    <p className="text-fg">{c.policies.map((p) => `${POLICY_LABEL[p.kind] ?? p.kind} (version ${p.version})`).join(', ')}</p>
+                    <p className="text-xs text-fg-subtle">
+                      <DateTime value={c.created_at} />
+                      {c.context === 'advance_pay' ? ', before paying the advance' : c.payment_method ? `, ${paymentLabel(c.payment_method)}` : ''}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           {revoke.error ? <ProblemNotice error={revoke.error} /> : null}
         </div>
       ) : null}

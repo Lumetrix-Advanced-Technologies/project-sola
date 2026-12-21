@@ -5,7 +5,12 @@
 // is append-only by design and keeps its rows (they name the workspace id only).
 //
 // Refusals (nothing is deleted): OWLETLY_ENV other than dev; a candidate whose name or slug does not match the E2E
-// pattern (never the demo tenant); fewer than 1 day.
+// pattern (never the demo tenant); fewer than 1 day; a connection that is not the database owner (CheckOwner).
+//
+// A purge runs as the database OWNER (OWLETLY_MIGRATE_DATABASE_URL; in dev the compose superuser) and marks its
+// transaction with owletly.purge_tenant = <the workspace>: books' posted journal lines and entries and its issued
+// invoices are immutable (BK002, BK005) for everyone else, the runtime role included (books migration 0042, review
+// 2026-12-08: graduation and prune-e2e stopped on every workspace that had ever posted an entry).
 package devprune
 
 import (
@@ -34,10 +39,13 @@ var (
 
 // Options of a prune.
 type Options struct {
-	Env       string    // config.Config.Env: only "dev" is allowed
-	OlderThan int       // days (>= 1)
-	DryRun    bool      // list only
-	Now       time.Time // zero = time.Now()
+	Env string // config.Config.Env: "dev" is allowed
+	// Disposable is config.Config.Disposable(): a disposable copy of the production stack (the rehearsal or the E2E
+	// copy on a reserved test domain, never the alpha, never live) is allowed too (2026-12-07).
+	Disposable bool
+	OlderThan  int       // days (>= 1)
+	DryRun     bool      // list only
+	Now        time.Time // zero = time.Now()
 }
 
 // Workspace is one pruned (or, dry run, prunable) workspace.
@@ -62,16 +70,67 @@ type Result struct {
 }
 
 // ErrNotDev refuses a prune outside the dev environment.
-var ErrNotDev = errors.New("dev prune-e2e: refusing to delete workspaces unless OWLETLY_ENV=dev")
+var ErrNotDev = errors.New("dev prune-e2e: refusing to delete workspaces unless OWLETLY_ENV=dev or the stack is a disposable copy of the production stack (simulator mode on a reserved test domain such as owletly.test)")
 
 // Matches reports whether a workspace looks like one `make e2e` created.
 func Matches(slug, name string) bool {
 	return SlugPattern.MatchString(slug) && NamePattern.MatchString(name)
 }
 
-// Prune deletes the E2E workspaces created before now − OlderThan days.
+// ErrNotOwner refuses a purge on a connection that cannot act as the owner of every workspace table.
+var ErrNotOwner = errors.New("workspace purge: the connection is not the database owner")
+
+// PurgeSetting is the transaction-local setting a workspace purge sets to the workspace's id; books' immutability
+// guards let the owner delete that workspace's ledger only inside such a transaction (books migration 0042).
+const PurgeSetting = "owletly.purge_tenant"
+
+// CheckOwner verifies, before anything is deleted, that database's connections run as a role that can act as the
+// owner of every table with a tenant_id column: the runtime role (owletly_app) is refused, because books' posted
+// ledger and issued invoices are immutable for it and the purge would stop on the first workspace that ever posted.
+func CheckOwner(ctx context.Context, database *db.DB) error {
+	var who string
+	var notOwned []string
+	err := database.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT current_user::text`).Scan(&who); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT DISTINCT n.nspname || '.' || c.relname FROM pg_class c
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
+			WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+			  AND NOT pg_has_role(current_user, c.relowner, 'USAGE')
+			ORDER BY 1 LIMIT 4`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return err
+			}
+			notOwned = append(notOwned, s)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return fmt.Errorf("workspace purge: owner check: %w", err)
+	}
+	if len(notOwned) > 0 {
+		more := ""
+		if len(notOwned) > 3 {
+			notOwned, more = notOwned[:3], ", …"
+		}
+		return fmt.Errorf("%w: it runs as %q, which does not own %s%s; run it with the owner URL in OWLETLY_MIGRATE_DATABASE_URL "+
+			"(books' posted ledger and issued invoices are immutable for the runtime role)", ErrNotOwner, who, strings.Join(notOwned, ", "), more)
+	}
+	return nil
+}
+
+// Prune deletes the E2E workspaces created before now − OlderThan days. database must be the owner connection
+// (CheckOwner) unless it is a dry run.
 func Prune(ctx context.Context, database *db.DB, o Options) (Result, error) {
-	if o.Env != config.EnvDev {
+	if o.Env != config.EnvDev && !o.Disposable {
 		return Result{}, ErrNotDev
 	}
 	if o.OlderThan < 1 {
@@ -106,6 +165,9 @@ func Prune(ctx context.Context, database *db.DB, o Options) (Result, error) {
 	if o.DryRun || len(cands) == 0 {
 		res.Workspaces = append(res.Workspaces, cands...)
 		return res, nil
+	}
+	if err := CheckOwner(ctx, database); err != nil {
+		return res, err
 	}
 	tables, err := tenantTables(ctx, database)
 	if err != nil {
@@ -147,6 +209,18 @@ func deleteOrphanE2EUsers(ctx context.Context, database *db.DB) int64 {
 	return n
 }
 
+// DeleteWorkspace deletes every row of one workspace in every schema (tables with a tenant_id column, children
+// before parents) and then the tenant, in one transaction; the append-only audit log keeps its rows. database must be
+// the owner connection (CheckOwner: books' ledger). It does not check the environment: callers decide (Prune: dev
+// only; `owletly alpha graduate`: flagged alpha workspaces only).
+func DeleteWorkspace(ctx context.Context, database *db.DB, id uuid.UUID) (int64, error) {
+	tables, err := tenantTables(ctx, database)
+	if err != nil {
+		return 0, err
+	}
+	return deleteWorkspace(ctx, database, id, tables)
+}
+
 // tenantTables lists every table with a tenant_id column (schema-qualified), except the append-only audit log and
 // the tenants table itself.
 func tenantTables(ctx context.Context, database *db.DB) ([]string, error) {
@@ -179,6 +253,10 @@ func deleteWorkspace(ctx context.Context, database *db.DB, id uuid.UUID, tables 
 	var total int64
 	err := database.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		total = 0
+		// the deliberate whole-workspace purge books' immutability guards let the owner through (migration 0042)
+		if _, err := tx.Exec(ctx, `SELECT set_config($1, $2, true)`, PurgeSetting, id.String()); err != nil {
+			return fmt.Errorf("mark the purge: %w", err)
+		}
 		pending := append([]string(nil), tables...)
 		for len(pending) > 0 {
 			var next []string

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, type ReactNode } from 'react'
+import type { PublicSite } from '@owletly/sdk/modules/checkout'
 import { cn } from '@owletly/ui'
 import { labelOn } from '../lib/contrast'
 import { SHARED } from '../lib/copy'
@@ -6,6 +7,10 @@ import { langIntent, type Lang } from '../lib/lang'
 import { applyMerchantFavicon, initialsOf, merchantFavicon, merchantVars } from '../lib/merchant'
 
 const FooterBits = lazy(() => import('./FooterBits'))
+const ShopFooter = lazy(() => import('./ShopFooter'))
+
+/** The shop's own content for the footer (BUG-0600) with the link token its policies are read with. */
+export type ShopSite = PublicSite & { token: string }
 
 export interface Merchant {
   name: string
@@ -19,6 +24,11 @@ export interface Merchant {
    * owletly name, logo, colour and owl on the page; undefined (a payload that does not carry the setting) hides it too.
    */
   poweredBy?: boolean
+  /**
+   * The shop's details and published policies (checkout pages: `site` of the link, BUG-0600). Shown at the foot of the
+   * page; absent on pages whose payload does not carry them (try, play).
+   */
+  site?: ShopSite
 }
 
 interface ShellProps {
@@ -39,7 +49,8 @@ interface ShellProps {
 
 /**
  * The frame every public page shares (D-587: the business owner is the seller): the shop's name and colour on top,
- * the language switch, and a quiet footer with the theme switch and, only when the shop allows it, "Powered by owletly".
+ * the language switch, and a quiet footer with the shop's own policies and details when it published them (BUG-0600),
+ * the theme switch and, only when the shop allows it, "Powered by owletly".
  */
 export function Shell({ merchant, lang, onLang, pending, accent, wide, barSpace, children }: ShellProps) {
   const t = SHARED[lang]
@@ -56,10 +67,17 @@ export function Shell({ merchant, lang, onLang, pending, accent, wide, barSpace,
       </header>
       {/* owl-page: each screen (form, status, payment) fades up 4 px as it arrives; a cross-fade under reduced motion */}
       <main className={cn('owl-page mx-auto w-full px-4', wide ? 'max-w-[1040px] lg:px-8' : 'max-w-[520px]')}>{children}</main>
-      <footer className={cn('mx-auto flex w-full items-center gap-2 px-4 pt-6 text-xs text-fg-subtle', wide ? 'max-w-[1040px] lg:px-8' : 'max-w-[520px]', barSpace ? 'pb-36 lg:pb-10' : 'pb-10')}>
-        <Suspense fallback={<span className="h-11" />}>
-          <FooterBits lang={lang} poweredBy={Boolean(merchant?.name && merchant.poweredBy)} />
-        </Suspense>
+      <footer className={cn('mx-auto w-full px-4 pt-6 text-xs text-fg-subtle', wide ? 'max-w-[1040px] lg:px-8' : 'max-w-[520px]', barSpace ? 'pb-36 lg:pb-10' : 'pb-10')}>
+        {merchant?.site ? (
+          <Suspense fallback={null}>
+            <ShopFooter site={merchant.site} lang={lang} />
+          </Suspense>
+        ) : null}
+        <div className="flex items-center gap-2">
+          <Suspense fallback={<span className="h-11" />}>
+            <FooterBits lang={lang} poweredBy={Boolean(merchant?.name && merchant.poweredBy)} />
+          </Suspense>
+        </div>
       </footer>
     </div>
   )

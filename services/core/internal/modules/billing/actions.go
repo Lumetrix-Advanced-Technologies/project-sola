@@ -25,6 +25,10 @@ func objectSchema(required []any, props map[string]any) map[string]any {
 var uuidProp = map[string]any{"type": "string", "format": "uuid"}
 
 func actionSpecs() []module.ActionSpec {
+	return append(append(append(baseActionSpecs(), moduleActionSpecs()...), withholdingActionSpecs()...), tokenActionSpecs()...)
+}
+
+func baseActionSpecs() []module.ActionSpec {
 	return []module.ActionSpec{
 		{Key: ActionSetPlan, Title: "Set plan", Scope: module.ScopeTenant,
 			Description: "Puts the workspace on a plan now, without payment (comp, migration, support). A new period starts today; a running trial ends. Refused while an invoice is unpaid (settle it first) and for a card subscription managed by Stripe (change it there, then sync).",
@@ -53,13 +57,13 @@ func actionSpecs() []module.ActionSpec {
 				"reason":     map[string]any{"type": "string", "minLength": 3, "maxLength": 300},
 			})},
 		{Key: ActionRunDunning, Title: "Run billing sweep now", Scope: module.ScopeGlobal,
-			Description: "Runs the trial / renewal / dunning / suspension sweep now for every workspace that needs it (it also runs hourly), or only for tenant_id. as_of simulates another time and is refused in production.",
+			Description: "Runs the trial / renewal / dunning / suspension sweep now for every workspace that needs it (it also runs hourly), or only for tenant_id. as_of simulates another time: refused in production except on a disposable copy of the production stack (a rehearsal on a reserved test domain, never the alpha, never live).",
 			InputSchema: objectSchema(nil, map[string]any{
 				"as_of":     map[string]any{"type": "string", "format": "date-time", "description": "Dev/test only."},
 				"tenant_id": map[string]any{"type": "string", "format": "uuid", "description": "Only this workspace (default: every workspace that needs a step)."},
 			})},
 		{Key: ActionSyncFromStripe, Title: "Sync from Stripe", Scope: module.ScopeTenant,
-			Description: "Pulls the workspace's Stripe subscription and mirrors it (after a missed webhook or a change made in the Stripe dashboard).",
+			Description: "Pulls the workspace's Stripe subscription and mirrors it (after a missed webhook or a change made in the Stripe dashboard). The latest card checkout, paid but never adopted (every webhook lost, the return link never opened), is pulled by its session first and adopted: a first card plan, a Bangladesh card contingency checkout, a new plan after a cancelled one, or a plan change (the replaced subscription is cancelled). Outcomes: mirrored | unchanged | active | pending | failed | ignored | duplicate | nothing_to_sync.",
 			InputSchema: objectSchema(nil, map[string]any{})},
 		{Key: ActionReactivate, Title: "Reactivate workspace", Scope: module.ScopeTenant,
 			Description: "Lifts a billing suspension without payment: the workspace is active again and gets grace_days more before the sweep could suspend it again. The invoice stays open.",
@@ -115,6 +119,15 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 	if call.Actor.Type != "" {
 		ctx = audit.WithActor(ctx, call.Actor)
 	}
+	if out, ok, err := s.runModuleAction(ctx, call); ok {
+		return out, err
+	}
+	if out, ok, err := s.runWithholdingAction(ctx, call); ok { // withholding.go (P2-07)
+		return out, err
+	}
+	if out, ok, err := s.runTokenAction(ctx, call); ok { // tokens_actions.go (ADR-0027)
+		return out, err
+	}
 	if call.Key == ActionRunDunning {
 		var in struct {
 			AsOf     *time.Time `json:"as_of"`
@@ -127,7 +140,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			ctx = withOnlyTenant(ctx, *in.TenantID)
 		}
 		if in.AsOf != nil {
-			if s.d.Config.IsProd() {
+			if !s.d.Config.Disposable() { // dev, test, or a disposable copy of the production stack (never the alpha, never live)
 				return nil, apperr.BadRequest("as_of_not_allowed", "as_of is for development and tests only")
 			}
 			ctx = withAsOf(ctx, in.AsOf.UTC())
@@ -204,7 +217,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			return nil, apperr.Invalid("invalid account", apperr.Field("account", "invalid",
 				"invoice "+inv.Number+" is collected into "+strings.Join(railProviders(inv.Rail), " or ")))
 		}
-		if err := s.applyInvoicePaid(ctx, cfg, tid, inv.ID, "manual:"+strings.TrimSpace(in.Reference), "manual", orStr(account, accountOf(inv))); err != nil {
+		if err := s.applyInvoicePaid(ctx, cfg, tid, inv.ID, "manual:"+strings.TrimSpace(in.Reference), "", "manual", orStr(account, accountOf(inv))); err != nil {
 			return nil, err
 		}
 		return s.readInvoice(ctx, tid, inv.ID)
@@ -267,6 +280,9 @@ func (s *service) setPlan(ctx context.Context, cfg Settings, tid uuid.UUID, code
 	if !ok {
 		return Subscription{}, apperr.Invalid("unknown plan", apperr.Field("plan_code", "unknown", "no plan "+code))
 	}
+	if plan.Modular {
+		return Subscription{}, apperr.Unprocessable("choose_modules", "put a workspace on modules with billing.set_modules")
+	}
 	price, ok := plan.price(sub.Currency)
 	if !ok {
 		return Subscription{}, apperr.Unprocessable("plan_not_available", "plan "+code+" is not sold in "+sub.Currency)
@@ -282,6 +298,9 @@ func (s *service) setPlan(ctx context.Context, cfg Settings, tid uuid.UUID, code
 	err = s.transition(ctx, tid, cfg, func(t *txn) error {
 		prev, err := t.sub()
 		if err != nil {
+			return err
+		}
+		if _, err := s.st.deleteAllItems(t.ctx, t.tx, t.tid); err != nil { // a plan, not modules, from now on
 			return err
 		}
 		next := prev

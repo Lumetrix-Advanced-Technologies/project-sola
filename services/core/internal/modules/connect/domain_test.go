@@ -21,7 +21,7 @@ func TestManifestIsValid(t *testing.T) {
 	if err := module.ValidateManifest(m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Product != "owletly" || m.Name != "owletly connect" || !strings.Contains(m.Tagline, "Apps & channels") {
+	if m.Product != "owletly" || m.Name != "Owletly connect" || !strings.Contains(m.Tagline, "Apps & channels") {
 		t.Fatalf("brand %+v", m)
 	}
 	flags := map[string]bool{}

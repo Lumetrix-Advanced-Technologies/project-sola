@@ -135,8 +135,8 @@ var bdTime = time.FixedZone("BST", 6*3600)
 
 func sslcommerzCapabilities() Capabilities {
 	return Capabilities{AuthCapture: false, ConfirmRequired: false, Void: false, Recurring: false, ThreeDS: true,
-		RefundPartial: true, ManualRefunds: false, Settlements: false, SignedWebhooks: false, Connect: false, HostedCheckout: true,
-		Methods: []string{"card"}, Currencies: []string{"BDT"}}
+		RefundPartial: true, ManualRefunds: false, RefundIdempotent: true, Settlements: false, SignedWebhooks: false, Connect: false,
+		HostedCheckout: true, Methods: []string{"card"}, Currencies: []string{"BDT"}}
 }
 
 func init() { Register(NameSSLCommerz, newSSLCommerz) }

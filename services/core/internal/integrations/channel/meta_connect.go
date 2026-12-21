@@ -219,7 +219,7 @@ type metaGraphLive struct {
 // NewMetaGraph builds the live onboarding adapter. cfg.BaseURL overrides the Graph base (tests).
 func NewMetaGraph(app MetaApp, cfg ikit.Config) (MetaGraph, error) {
 	if !app.Ready() {
-		return nil, apperr.Unprocessable(CodeMetaNotConfigured, "owletly's Meta app is not configured (closer settings meta_app_id and meta_app_secret)")
+		return nil, apperr.Unprocessable(CodeMetaNotConfigured, "Owletly's Meta app is not configured (closer settings meta_app_id and meta_app_secret)")
 	}
 	g := &metaGraphLive{app: app, base: strings.TrimRight(strings.TrimSpace(app.GraphBase), "/"), ver: strings.TrimSpace(app.GraphVersion),
 		http: cfg.HTTP, clk: cfg.Clock}

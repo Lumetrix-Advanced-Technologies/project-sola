@@ -75,7 +75,7 @@ function InboxAtAGlance() {
                   : agent.brain_degraded
                     ? 'The language service is degraded, so replies use safe templates.'
                     : brain === 'owletly-brain'
-                      ? 'Understanding and replies come from the owletly AI, with catalog prices only.'
+                      ? 'Understanding and replies come from the Owletly AI, with catalog prices only.'
                       : 'Using the built-in fallback for understanding and replies.'}
               </p>
             </div>

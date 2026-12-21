@@ -1,10 +1,11 @@
-# Runbook — Hosting the web apps (console, ops, checkout)
+# Runbook — Hosting the web apps (console, ops, checkout) and owletly.com
 
 > Status: **Living** · Owner: Platform / Frontend · Created 2026-12-05 · Design: [ADR-0016](../adr/0016-frontend-react-vite-three-apps.md)
 > (three static SPAs), [ADR-0018](../adr/0018-edge-and-ingress.md) (thin edge: TLS, routing, HSTS) ·
 > Policy and threat model: [`security.md`](../architecture/security.md) §2.1.1 · Code: `deploy/web/`
 
-The three apps are static Vite builds (`apps/<app>/dist`). What a host must add is a set of **response headers**:
+The three apps are static Vite builds (`apps/<app>/dist`); so is the owletly.com site (`apps/site`, §1.1, added
+2026-12-07). What a host must add is a set of **response headers**:
 the CSP (with `frame-ancestors`, which a meta tag cannot carry), the opener policy, nosniff, referrer and
 permissions policies and HSTS. The production host is **not chosen yet** (founders' question), so the headers are
 host-agnostic: one source of truth, rendered for each kind of host.
@@ -18,7 +19,7 @@ configs) · 4 Verify a deploy · 5 Change a policy · 6 Limitations
 
 | | console (`app.owletly.com`) | ops (`ops.owletly.com`) | checkout (`pay.owletly.com`, shopper pages) |
 |---|---|---|---|
-| CSP | `apps/console/src/csp.ts` (Meta's JS SDK for live Meta connect) | same-origin, Google Fonts | merchant images and 3D assets over https, `'wasm-unsafe-eval'` + blob: workers (model-viewer) |
+| CSP | `apps/console/src/csp.ts` (Meta's JS SDK for live Meta connect; images from Meta's media CDN for customer photos in the inbox) | same-origin, Google Fonts | merchant images and 3D assets over https, `'wasm-unsafe-eval'` + blob: workers (model-viewer) |
 | `frame-ancestors` / `X-Frame-Options` | `'none'` / `DENY` | `'none'` / `DENY` | `'none'` / `DENY`: opened from chats as top-level pages, never embedded; a framed "Confirm order" is a clickjacking target |
 | `Cross-Origin-Opener-Policy` | **`same-origin-allow-popups`**: Facebook Login for Business and WhatsApp Embedded Signup open Meta's dialog in a popup that must keep its opener. **Never `same-origin`.** | `same-origin` | `same-origin` (payments leave by top-level redirect, never a popup) |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | `same-origin` | `no-referrer` (the link token is in the path) |
@@ -33,6 +34,82 @@ Netlify and Cloudflare Pages join the values of every `_headers` rule that match
 (nginx, Caddy), a missing hashed file is a plain 404: never index.html, and the 404 is not cached.
 
 The API (`api.owletly.com`, owletly-core) sets its own headers; this runbook is only the static apps.
+
+### 1.1 The owletly.com site (`apps/site`)
+
+Founders' NEW-2 puts the public site on the apex (`owletly.com`, `www.` redirects to it): a short landing page and the
+legal pages at `/legal/<page>/`, rendered **at build time** from `kb/legal/drafts/*.md` (terms, privacy, acceptable use,
+data deletion; the alpha tester agreement too, unlisted and `noindex`). Every legal page shows a "Draft for review" note
+and carries `noindex` while its draft's status line says Draft. Drafting notes (`<!-- NOTE … -->`) never reach a page;
+`**[A] (publish once …)**` paragraphs are left out and `**[B] (publish until …)**` ones published (`apps/site/src/markdown.ts`).
+
+| | site (`owletly.com`) |
+|---|---|
+| CSP | `default-src 'none'`; its own stylesheet, self-hosted Poppins (`font-src 'self'`) and images (`img-src 'self' data:`); **no script at all**, no `connect-src`, `form-action 'none'` (the waitlist is an email to support@), `base-uri 'none'` |
+| `frame-ancestors` / `X-Frame-Options` | `'none'` / `DENY` |
+| `Cross-Origin-Opener-Policy` | `same-origin` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | every powerful feature off |
+| also | nosniff; HSTS (production); **indexed** (no `X-Robots-Tag`); `robots.txt` blocks nothing: the unlisted tester agreement, the legal drafts and a proposed pricing page stay out of search through their `noindex` meta, which a crawler reads only if it may fetch the page (a `Disallow` would hide the `noindex` and let the bare URL be indexed from outside links) |
+| serving | **static pages, not a single-page app** (`SERVING` in `deploy/web/hosts.ts`): a path is a file or a directory with an `index.html`; anything else is `404.html` with status **404**, never the landing page with 200. `/legal/terms` redirects to `/legal/terms/` |
+
+Build: `OWLETLY_EDGE_DOMAIN=owletly.com OWLETLY_EDGE_OUT=/tmp/edge npm run build -w @owletly/site` (the domain sets the
+canonical links and the console link `https://app.<domain>/`). The entry script only carries the CSS through Vite (hashed,
+with the fonts); the plugin (`apps/site/prerender/plugin.ts`) drops the JS chunk and writes every page. `npm run dev -w
+@owletly/site` (port 5176) renders the same pages per request, so an edit to a legal draft shows on reload.
+
+**The pricing page** (`/pricing/`, alpha-plan P2b; founders P2-05, P2-14, B-10) is built from owletly-core's public
+catalogue, `GET /public/v1/billing/catalog?currency=BDT|USD|AUD`, read **once per build**: from the API named by
+`OWLETLY_PRICING_API` when it is set (a local preview; a failed read stops the build), otherwise from the committed
+snapshot `apps/site/src/pricing/catalog.snapshot.json`. **The release builds from the committed snapshot**
+(`deploy/prod/web.Dockerfile` sets no `OWLETLY_PRICING_API`), and ops → Pricing compares its catalogue with that same
+snapshot (it is built into the same image from the same commit). Visitors fetch nothing. Since
+2026-12-11 the page shows **pricing v2** (ADR-0027, founders D-1121 and D-1124; the v1 module prices the endpoint still
+carries are not read): for each product a table like the founder's owlKEEPER table (Free start, Pay as you go, the
+monthly plans: price and what each includes: tokens and what they buy, seats, limits, what it adds), what each metered
+action costs in tokens and money per market (coming-soon actions marked), the token packs with their price per 1,000,
+the bundles of plans, what never uses tokens and what happens at zero, and the token rules (a prepayment for Owletly's
+own services: not money, not transferable, no cash value; tax charged when tokens are bought; how long packs last, the
+refund window of an untouched pack and the plan-token rollover, all three from the catalogue: `packs[].expiry_days`,
+`token.pack_refund_business_days`, `token.plan_rollover`, N-11). On a narrow screen each table becomes cards, each cell
+named by its column, below the width where it fits beside the page's gutters, so nothing scrolls sideways (N-01): the
+product tables up to 40rem, the packs up to 34rem, the actions up to 50rem (their names do not wrap; the "Coming soon"
+badge sits under the name, BUG-0984, so the table needs its 40rem, 642px measured; up to 50rem the cards are no taller
+than the table would be; `npm run demo:smoke` checks 375, 545, 720 and 801px, and a longer action name means measuring
+again, `page.test.ts`). The founder's equivalents
+("1,000 AI chats and 50 confirmation calls …") are shown in taka; other currencies get a plain count of AI chats. The
+page is HTML and CSS only (the policy allows no script): the currency is a radio group and a generated stylesheet
+(`assets/pricing-<hash>.css`) shows the chosen currency's prices using `:has()` (a browser without it sees taka); the
+console's plan picker quotes a selection live. owlEDU is listed as free and optional. While the catalogue's
+`pricing_status` is `proposal` the page says "Proposed prices" and carries `noindex`,
+like the legal drafts; the page loses the note and is indexed only from the release whose snapshot carries the
+founders' approval. The per-market tax note comes from each catalogue's own label: "includes VAT 5%" / "includes GST
+10%" where the price carries the tax (P2-05), and for the international (USD) view a GST-free export to a business,
+which accounts for its own country's VAT or GST itself (reverse charge, founders P1-07, terms of service 5.2); the page
+never claims a customer's own country tax is included. `robots.txt` blocks nothing, so crawlers can read each page's
+`noindex`.
+
+**Pricing snapshot refresh** (review 2: the public page used to fall behind the catalogue invisibly). A price change or
+the founders' approval recorded in ops → Pricing changes what the console quotes at once, but owletly.com/pricing only
+with a site release. Ops → Pricing shows a card "owletly.com/pricing" with the date and status of the snapshot this
+release was built from, "Matches these prices" or "Behind these prices", and what differs. To publish:
+
+1. `OWLETLY_PRICING_API=https://api.owletly.com npm run pricing:snapshot -w @owletly/site` (the answer is parsed with the
+   page's own rules before anything is written, so a broken answer never replaces a good snapshot; the snapshot's
+   `source` is the endpoint's path, never the API origin, since ops and the demo bundle the file: N-07);
+2. review the diff of `catalog.snapshot.json`, commit, and release (`owletly-web`);
+3. `OWLETLY_PRICING_API=https://api.owletly.com npm run pricing:check -w @owletly/site` lists what the committed
+   snapshot shows differently from production and exits 1 while anything does. **The release runs it** (2026-12-08):
+   `.github/workflows/release.yml` job `pricing` compares the snapshot with the API named by the repository variable
+   `OWLETLY_PRICING_API`, and the image builds (`images`) need it, so a release whose public pricing page would differ
+   from production's catalogue stops before any image is built or signed. Until that variable is set (once production
+   answers) the job is skipped with a notice. `deploy/prod/web.Dockerfile` clears `OWLETLY_PRICING_API` for the site
+   build and refuses an image without `/pricing/`, so the page is always the reviewed, committed snapshot.
+
+The single-server edge (`deploy/prod/caddy/Caddyfile`) serves the apex from `/srv/owletly/site` with
+`import /etc/caddy/apps/site/site.caddy`: `deploy/prod/web.Dockerfile` builds `@owletly/site` with `kb/legal/drafts/` in its
+build context (since 2026-12-07; the hand-written placeholder `deploy/prod/site/` is gone). `deploy/prod/smoke.sh` checks
+the landing, the alpha tester agreement and a real 404.
 
 ## 2. Where the headers come from
 
@@ -95,7 +172,10 @@ Caddy 2.11.9, Envoy 1.40.2), with no warning. After the caching fix the same day
 Caddy reference configs of all three apps were also served from those images over a throwaway dist: `/`, a deep link
 and `/index.html` sent `no-cache`, a hashed file `public, max-age=31536000, immutable`, a missing hashed file and
 `/_headers` a 404 with no Cache-Control, and every response the full §1 header set (by hand; validate.sh does not
-serve, §6).
+serve, §6). On 2026-12-07, with the site added, all 16 checks passed (`site/` included), and the site's Caddy
+config served a built `apps/site/dist` from `caddy:2.11-alpine`: `/` and `/legal/terms/` 200 with `no-cache`, `/legal/terms`
+308 to `/legal/terms/`, `/nope` 404 with the site's 404 page and no Cache-Control, a hashed CSS year-long, `/assets/missing.css`
+and `/_headers` 404, every response with the §1.1 header set.
 
 ## 4. Verify a deploy
 

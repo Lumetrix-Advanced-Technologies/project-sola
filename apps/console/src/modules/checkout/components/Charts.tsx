@@ -3,7 +3,7 @@ import type { CheckoutStats, FunnelRow } from '@owletly/sdk/modules/checkout'
 import { cn } from '@owletly/ui'
 import { pct } from '../lib/labels'
 
-/** "2026-11-27" (a Dhaka date) → "27 Nov". */
+/** "2026-11-27" (a day of the workspace's zone, `timezone`; a date-only key, so the zone it is shown in does not matter) → "27 Nov". */
 export function shortDay(key: string): string {
   const d = new Date(`${key}T12:00:00+06:00`)
   return Number.isNaN(d.getTime()) ? key : new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Dhaka' }).format(d)
@@ -50,7 +50,7 @@ const SERIES = [
 ] as const
 
 /**
- * Per Dhaka day: orders placed next to links sent (grouped columns, 2 px gap, 4 px rounded tops, square at
+ * Per workspace day: orders placed next to links sent (grouped columns, 2 px gap, 4 px rounded tops, square at
  * the baseline). Hover or focus a day for every count; a table view carries the same numbers.
  */
 export function DailyChart({ rows }: { rows: FunnelRow[] }) {

@@ -97,6 +97,25 @@ func (e *Env) Receive(t *testing.T, p Product, qty int) {
 		"lines": []map[string]any{{"product_id": p.ID, "qty": fmt.Sprint(qty), "warehouse_id": e.Warehouse, "unit_cost_minor": p.Cost}}}).Expect(t, 201)
 }
 
+// DefaultWarehouse returns the id of the default warehouse of c's workspace. stock provisions it from the workspace's
+// tenant-created event, so right after a sign-up (and while owletly-core's consumers start) the list can still be
+// empty: a fresh workspace's warehouse is always awaited, never read once (BUG-0965).
+func (e *Env) DefaultWarehouse(t *testing.T, c *Client) string {
+	t.Helper()
+	var id string
+	e.Eventually(t, "the workspace's default warehouse (provisioned by stock after sign-up)", func() (*Res, bool) {
+		r := c.Get(t, "/v1/stock/warehouses").Expect(t, 200)
+		ws := r.J.Get("data")
+		if w, ok := ws.Find(func(w J) bool { return w.Get("is_default").Bool() }); ok {
+			id = w.Get("id").Str()
+		} else if all := ws.Arr(); len(all) == 1 {
+			id = all[0].Get("id").Str()
+		}
+		return r, id != ""
+	})
+	return id
+}
+
 // StockLevel is a product's position in the default warehouse.
 type StockLevel struct{ OnHand, Reserved, Available int64 }
 
@@ -147,18 +166,31 @@ func (e *Env) NewPriceEvent(t *testing.T, productID string, percentOffBPS int) *
 // Checkout (customer side)
 // ---------------------------------------------------------------------------------------------------------
 
-// Customer is who fills in the public checkout page.
+// Customer is who fills in the public checkout page. A Bangladeshi page asks for Line1, Area and District and a
+// mobile; a page outside Bangladesh (BUG-0490) for the international address (Country, Line1, Line2, City, Region,
+// PostCode) and an optional phone in any form.
 type Customer struct {
 	Name     string
-	Phone    string // local 01XXXXXXXXX
+	Phone    string // local 01XXXXXXXXX in Bangladesh; "" = none (optional outside Bangladesh)
 	Line1    string
 	Area     string
 	District string
+	// international address (outside Bangladesh)
+	Country  string
+	Line2    string
+	City     string
+	Region   string
+	PostCode string
 }
 
 // NewCustomer returns a Dhaka customer with a fresh phone ending in lastDigit.
 func NewCustomer(name string, lastDigit int) Customer {
 	return Customer{Name: name, Phone: Phone(lastDigit), Line1: "House 12, Road 5", Area: "Dhanmondi", District: "Dhaka"}
+}
+
+// SydneyCustomer returns an Australian shopper (an international address in New South Wales) without a phone.
+func SydneyCustomer(name string) Customer {
+	return Customer{Name: name, Line1: "1 George Street", Line2: "Level 3", City: "Sydney", Region: "NSW", PostCode: "2000"}
 }
 
 // Line is a cart line.
@@ -173,8 +205,14 @@ func SubmitBody(c Customer, lines []Line, payment, voucher string) map[string]an
 	for i, l := range lines {
 		ls[i] = map[string]any{"product_id": l.ProductID, "qty": fmt.Sprint(l.Qty)}
 	}
-	b := map[string]any{"name": c.Name, "phone": c.Phone, "address": map[string]any{"line1": c.Line1, "area": c.Area, "district": c.District},
-		"lines": ls, "payment_method": payment, "note": "e2e"}
+	addr := map[string]any{"line1": c.Line1, "area": c.Area, "district": c.District}
+	if c.City != "" { // the international address
+		addr = map[string]any{"country": c.Country, "line1": c.Line1, "line2": c.Line2, "city": c.City, "region": c.Region, "post_code": c.PostCode}
+	}
+	b := map[string]any{"name": c.Name, "address": addr, "lines": ls, "payment_method": payment, "note": "e2e"}
+	if c.Phone != "" {
+		b["phone"] = c.Phone
+	}
 	if voucher != "" {
 		b["voucher_code"] = voucher
 	}
@@ -359,6 +397,31 @@ func (e *Env) OpsTenantSettings(t *testing.T, module, tenantID string, values ma
 // Second tenant (public sign-up), shared by the operator and isolation scenarios
 // ---------------------------------------------------------------------------------------------------------
 
+// SignUp creates a fresh workspace and signs its owner in, as POST /public/v1/identity/auth/signup does (body: tenant_name,
+// slug, email, password, name, optional country). Where sign-up is closed — the alpha's invite-only console
+// (OWLETLY_ALPHA=1, 403 signup_disabled), so a disposable copy of the production stack — the operator creates it the
+// way the alpha does (POST /ops/v1/tenants with the owner and the password, the owner on the console access list) and
+// the owner signs in. The answer is the session either way (tenant, access_token, roles).
+func (e *Env) SignUp(t *testing.T, body map[string]any) *Res {
+	t.Helper()
+	r := e.Public.Post(t, "/public/v1/identity/auth/signup", body)
+	if r.Status != 403 || r.J.Get("code").Str() != "signup_disabled" {
+		return r.Expect(t, 201)
+	}
+	in := map[string]any{"slug": body["slug"], "name": body["tenant_name"], "reason": "E2E workspace (sign-up is closed on this stack) " + e.RunID,
+		"owner": map[string]any{"email": body["email"], "name": body["name"], "password": body["password"]}}
+	if c, _ := body["country"].(string); c != "" {
+		in["country"] = c
+	}
+	e.Ops.Post(t, "/ops/v1/tenants", in).Expect(t, 201)
+	email, _ := body["email"].(string)
+	e.OpsAction(t, "identity", "identity.access_allowlist_add", "", map[string]any{"emails": []string{email}, "note": "e2e run " + e.RunID})
+	pw, _ := body["password"].(string)
+	r = e.signIn(map[string]any{"email": email, "password": pw})
+	recordTrail(t, r)
+	return r.Expect(t, 200)
+}
+
 // TenantB is a workspace created through public sign-up for this run.
 type TenantB struct {
 	ID     string
@@ -366,10 +429,11 @@ type TenantB struct {
 	Owner  *Client
 	Signup *Res
 
-	productID string // a stocked product (TenantB.product)
+	productID      string // the workspace's product (TenantB.product), kept as soon as it exists
+	productStocked bool   // its stock has been received
 }
 
-// TenantB signs up (once per run) a fresh workspace through POST /public/v1/identity/auth/signup.
+// TenantB signs up (once per run) a fresh workspace through POST /public/v1/identity/auth/signup (e.SignUp).
 func (e *Env) TenantB(t *testing.T) *TenantB {
 	t.Helper()
 	e.mu.Lock()
@@ -378,10 +442,10 @@ func (e *Env) TenantB(t *testing.T) *TenantB {
 		return e.tenantB
 	}
 	slug := strings.ToLower(strings.ReplaceAll(e.Uniq("e2e"), "_", "-"))
-	r := e.Public.Post(t, "/public/v1/identity/auth/signup", map[string]any{
+	r := e.SignUp(t, map[string]any{
 		"tenant_name": "E2E Workspace " + e.RunID, "slug": slug, "email": slug + "@e2e.owletly.test",
 		"password": "e2e-only-" + slug, "name": "E2E Owner " + e.RunID,
-	}).Expect(t, 201)
+	})
 	tb := &TenantB{ID: r.J.Get("tenant.id").Str(), Slug: slug, Owner: e.As("tenantB-owner", r.J.Get("access_token").Str()), Signup: r}
 	Check(t, r, tb.ID != "" && tb.ID != e.TenantID && tb.Owner.Token != "", "sign-up did not return a new tenant and token")
 	e.tenantB = tb

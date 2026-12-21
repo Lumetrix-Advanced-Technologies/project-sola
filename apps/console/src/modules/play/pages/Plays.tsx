@@ -125,7 +125,7 @@ function PlayDrawer({ p, onClose, campaignName, customer }: { p: Play | null; on
               <span className="block text-fg-muted">
                 {p.audit_replay_ok
                   ? `Roll ${p.audit.roll} of ${p.audit.total_weight} falls in the drawn prize's range, so the stored record re-derives this result.`
-                  : 'The stored roll does not lead to the recorded prize. Report this play id to the owletly team.'}
+                  : 'The stored roll does not lead to the recorded prize. Report this play id to the Owletly team.'}
               </span>
             </span>
           </div>

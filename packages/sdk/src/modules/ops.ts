@@ -250,6 +250,46 @@ export interface OpsConnectConnectionRow {
   failed_imports: number
 }
 
+/**
+ * A settlement reconciliation item across workspaces (action connect.list_reconciliation_items {status?}, open by
+ * default; 2026-12-08): ids, reason, amounts (minor units), times; never the report's text.
+ */
+export interface OpsReconciliationRow {
+  id: ID
+  tenant_id: ID
+  connection_id: ID
+  platform: string
+  import_id: ID
+  external_order_id?: string
+  reason: 'no_order' | 'amount_mismatch' | 'already_settled' | 'currency_mismatch' | 'refund_unrecorded' | 'not_collected' | 'unknown_line'
+  gross_minor: number
+  fee_minor: number
+  refund_minor: number
+  expected_minor?: number
+  currency: string
+  status: 'open' | 'accepted' | 'ignored' | 'resolved'
+  attempts: number
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/**
+ * An owner's open request to dismiss a failed import the channel may have paid out (NEW-33), across workspaces
+ * (action connect.list_dismiss_requests; decide with connect.dismiss_import; 2026-12-08).
+ */
+export interface OpsDismissRequest {
+  link_id: ID
+  tenant_id: ID
+  connection_id: ID
+  platform: string
+  external_order_id: string
+  external_number?: string
+  platform_collected: boolean
+  requested_at: Timestamp
+  requested_by: string
+  reason: string
+}
+
 /** An order link as ops sees it (never buyer data); the connect module's OrderLink. */
 export interface OpsConnectOrderLink {
   id: ID
@@ -551,7 +591,13 @@ export interface JobKindStats {
 export interface JobStats {
   by_status: Record<string, number>
   by_kind: JobKindStats[]
+  /** How long the oldest due job (pending or failed, its time passed) of any kind has waited, in seconds. */
   oldest_due_seconds: number
+  /**
+   * The same for the kinds this owletly-core's workers run (`registered_kinds`): a row of a kind no worker runs is never
+   * claimed and does not count. 0 when none is due. Added 2026-12-18 (BUG-1041); older servers omit it.
+   */
+  oldest_due_registered_seconds?: number
   registered_kinds: JobKind[]
 }
 
@@ -882,9 +928,51 @@ export interface TenantBilling {
     cancel_at_period_end: boolean
     past_due_since?: Timestamp
     legal_issuer: string
+    /**
+     * A card subscription checkout billing opened is remembered and no card subscription was adopted from it yet (a
+     * Bangladeshi workspace still on its wallet rail with a card contingency checkout, or a card-rail workspace without
+     * a card subscription): `billing.sync_from_stripe` adopts it if it was paid and every webhook was lost (BUG-0572).
+     * Added 2026-12-19 (BUG-0991); older servers omit it.
+     */
+    checkout_pending?: boolean
   }
   entitlements: { plan: string; status: string; modules: string[]; limits: Record<string, number> }
   in_good_standing: boolean
+  /**
+   * The workspace's latest 25 invoices from billing, newest first, with the ids billing's invoice actions take
+   * (BUG-0453, 2026-12-12). null when billing cannot list them: fold billing's invoice events instead (about 7 days).
+   */
+  invoices?: TenantInvoice[] | null
+  /** Older invoices exist beyond `invoices`. */
+  invoices_more?: boolean
+}
+
+/** One of a workspace's Owletly invoices in GET /ops/v1/tenants/{id}/billing (contracts.InvoiceSummary). */
+export interface TenantInvoice {
+  id: ID
+  number: string
+  /** subscribe | renewal | upgrade | provider | tokens … */
+  kind: string
+  plan: string
+  rail: string
+  /** open | paid | void (a mirrored card invoice may be uncollectible) */
+  status: string
+  currency: string
+  amount_minor: number
+  /** amount_minor less VAT withheld at source */
+  amount_due_minor: number
+  /** settlement account: bkash | nagad | stripe */
+  account: string
+  period_start: Timestamp
+  period_end: Timestamp
+  due_at: Timestamp
+  paid_at?: Timestamp
+  payment_ref?: string
+  voided_at?: Timestamp
+  /** why it was voided */
+  reason?: string
+  issued_at: Timestamp
+  updated_at: Timestamp
 }
 
 // ── Owletly's own revenue and the tax on it (permission ops.billing.read; contracts.Billing) ────────────────────────
@@ -914,8 +1002,15 @@ export function isRevenueHolder(h: string): h is RevenueHolder {
 /** The accounts of each holder (fixed display order). */
 export const HOLDER_ACCOUNTS: Record<RevenueHolder, SettlementAccount[]> = { patihash: ['bkash', 'nagad'], lumetrix: ['stripe'] }
 
-/** Period: `from` / `to` as YYYY-MM-DD (UTC) or RFC 3339; `to` exclusive. Default: the current calendar month (UTC). */
+/**
+ * Period: `from` / `to` as YYYY-MM-DD (each holder's own days) or RFC 3339; `to` exclusive. Default: the current calendar
+ * month (the month of now in UTC), as dates.
+ */
 export interface RevenueParams {
+  /**
+   * YYYY-MM-DD: calendar days in each holder entity's time zone (patiHash: Bangladesh, Lumetrix: Australia; the zone
+   * its months are counted in, BUG-0548); an RFC 3339 time: the same instant for every holder. `to` is exclusive.
+   */
   from?: string
   to?: string
   /** Currency of the converted total (default: billing setting reporting.currency, USD). */
@@ -929,9 +1024,18 @@ export interface RevenueParams {
 
 /** Money figures of one group in its currency (minor units). collected + vat_withheld = paid invoice totals. */
 export interface RevenueFigures {
+  /**
+   * Invoices issued in the period. One voided in its own month never counts; one voided in a later month counts here
+   * and is reversed in its void month (`voided_*`), so a closed month never changes (P2-08). A period ending inside a
+   * month is reported as at its end: an invoice voided after it counts here and is reversed where the void falls (BUG-0548).
+   */
   invoiced_minor: number
   invoiced_net_minor: number
   invoiced_tax_minor: number
+  /** Invoices of earlier months (or periods) voided in the period (the reversal); invoiced − voided = the period's net invoicing. */
+  voided_minor?: number
+  voided_net_minor?: number
+  voided_tax_minor?: number
   collected_minor: number
   /** VAT withheld at source by Bangladeshi customers (Mushak-6.6): paid VAT, never a receivable. */
   vat_withheld_minor: number
@@ -944,6 +1048,8 @@ export interface RevenueFigures {
   invoices: number
   paid_invoices: number
   refunds: number
+  /** Reversals counted in voided_* (servers before 2026-12-08 omit them). */
+  voids?: number
 }
 
 /**
@@ -953,7 +1059,7 @@ export interface RevenueFigures {
 export interface RevenueRow extends RevenueFigures {
   /** The holder ENTITY (since 2026-12-02; it was the account id before). */
   holder: ReportHolder | ''
-  /** "patiHash · OWLETLY team" */
+  /** The holder's internal legal entity (billing issuer setting `entity`); never shown to workspaces. */
   holder_entity: string
   holder_country: string
   /** Detail and account rows only. */
@@ -1047,6 +1153,9 @@ export interface RevenueReconciliation {
 export interface RevenueReport {
   from: Timestamp
   to: Timestamp
+  /** A calendar-date period (each holder's own days; `from` / `to` then carry the dates at 00:00 UTC). From 2026-12-12. */
+  from_date?: string
+  to_date?: string
   reporting_currency: string
   generated_at: Timestamp
   /** Settlement account × currency (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix). From 2026-12-02. */
@@ -1065,6 +1174,7 @@ export interface RevenueReport {
 }
 
 export interface TaxSummaryParams {
+  /** As RevenueParams: YYYY-MM-DD is a calendar day in each issuing entity's time zone (BUG-0548); RFC 3339 an instant. */
   from?: string
   to?: string
   /** One holder entity (a legacy account id is read as its holder). */
@@ -1092,6 +1202,14 @@ export interface TaxSummaryRow {
   certificates_pending: number
   credit_notes: number
   credit_note_tax_minor: number
+  /**
+   * Voids in the period of invoices counted in an earlier one: a decreasing adjustment, like the revenue report's
+   * voided figures (an invoice voided after its month stays in that month; BUG-0990, 2026-12-18). Older servers omit them.
+   */
+  voids?: number
+  voided_taxable_minor?: number
+  voided_tax_minor?: number
+  /** tax_minor − credit_note_tax_minor − voided_tax_minor. */
   net_tax_minor: number
   verified_by_adviser: boolean
 }
@@ -1100,6 +1218,9 @@ export interface TaxSummaryRow {
 export interface TaxSummary {
   from: Timestamp
   to: Timestamp
+  /** A calendar-date period (each issuing entity's own days). From 2026-12-12. */
+  from_date?: string
+  to_date?: string
   generated_at: Timestamp
   rows: TaxSummaryRow[]
   legacy_invoices: number
@@ -1224,7 +1345,31 @@ export interface IntegrationsView extends IntegrationModes {
   next_cursor?: string | null
   /** With tenant_id: the tenant's payment providers. */
   payment_providers?: OpsPaymentProvider[]
+  /** With tenant_id: the operator's override of those providers (absent without the payments module). From 2026-12-18. */
+  payment_provider_override?: OpsPaymentProviderOverride
 }
+
+/**
+ * An operator's override of a tenant's payment providers (ADR-0021 §3; founders' default of 2026-12-18, BUG-0481). It
+ * only ever narrows the country pack: `allowed` are the providers an override may keep now (the pack's own, a dormant
+ * contingency's only while its switch is on); `providers` are the ones it keeps, `withheld` the pack's providers it
+ * takes away now (reason `operator_override`). Set it with `PAYMENT_OVERRIDE_ACTIONS.set` (input `{ providers, reason }`)
+ * and clear it with `PAYMENT_OVERRIDE_ACTIONS.clear` (input `{ reason }`); both are audited and the reason is shown to
+ * the workspace's owners.
+ */
+export interface OpsPaymentProviderOverride {
+  allowed: string[]
+  active: boolean
+  providers: string[]
+  withheld: string[]
+  reason?: string
+  /** The operator (audit actor) who set it; never shown to the merchant. */
+  set_by?: string
+  set_at?: Timestamp
+}
+
+/** payments' ops actions for the provider override (tenant-scoped; a reason of 3 to 500 characters each). */
+export const PAYMENT_OVERRIDE_ACTIONS = { set: 'payments.set_provider_override', clear: 'payments.clear_provider_override' } as const
 
 export interface OpsMe {
   user_id: ID

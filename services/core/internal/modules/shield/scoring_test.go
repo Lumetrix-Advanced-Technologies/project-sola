@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -340,34 +341,118 @@ func TestReasonDetailsAndOrder(t *testing.T) {
 		t.Fatalf("reason order %v want %v", codes, want)
 	}
 	if got.Reasons[2].Detail != "new customer; ৳6,000.00 due > ৳5,000.00" || got.Reasons[5].Detail != "pathao: timeout" ||
-		got.Reasons[3].Detail != "address quality 0.40 < 0.50" {
+		got.Reasons[3].Detail != "address looks incomplete (district, area or road missing)" || got.Reasons[4].Detail != "no delivery history yet" {
 		t.Fatalf("details: %+v", got.Reasons)
 	}
 }
 
-// TestAdvanceFeeTable reproduces fraud-scoring.md §11.
+// BUG-1020: the order's risk card and the assessments list show reason details to merchants next to the summary, but
+// NEW_CUSTOMER read "D+R = 0.7929 < 2" and POOR_ADDRESS "address quality 0.43 < 0.50": the scoring's weighted internals
+// with up to four decimals. They are plain words now, in whole parcels as the summary counts them; the raw D, R and q
+// stay in the inputs for ops.
+func TestReasonDetailsArePlainWords(t *testing.T) {
+	cfg := defaultSettings(t)
+	cfg.NewCustomerEvidence = 2
+	formula := regexp.MustCompile(`D\+R|<|>|=|[0-9]\.[0-9]{3,}|quality`)
+	for _, c := range []struct {
+		name      string
+		in        ScoreInputs
+		newDetail string
+	}{
+		{"no history at all", base(func(i *ScoreInputs) { i.Q = 0.43 }), "no delivery history yet"},
+		{"a trace of old network history", base(func(i *ScoreInputs) { i.Q, i.DnetW = 0.43, 0.25 }), "no delivery history yet"},
+		{"under one weighted parcel", base(func(i *ScoreInputs) { i.Q, i.DnetW = 0.43, 0.7929 }), "little delivery history (about 1 parcel delivered or refused)"},
+		{"one courier parcel", base(func(i *ScoreInputs) { i.Q, i.Dc = 0.43, 1 }), "little delivery history (1 parcel delivered or refused)"},
+		{"weighted, nearly two", base(func(i *ScoreInputs) { i.Q, i.DnetW, i.RnetW = 0.43, 1.2, 0.5 }), "little delivery history (about 2 parcels delivered or refused)"},
+	} {
+		got := Score(c.in, cfg)
+		details := map[string]string{}
+		for _, r := range got.Reasons {
+			details[r.Code] = r.Detail
+			if formula.MatchString(r.Detail) && r.Code != contracts.ReasonHighValueNew {
+				t.Errorf("%s: %s detail %q is a formula", c.name, r.Code, r.Detail)
+			}
+		}
+		if !got.NewCustomer || details[contracts.ReasonNewCustomer] != c.newDetail ||
+			details[contracts.ReasonPoorAddress] != "address looks incomplete (district, area or road missing)" {
+			t.Errorf("%s: details %v, want new customer %q", c.name, details, c.newDetail)
+		}
+	}
+}
+
+// BUG-1020: an assessment stored before the rewording keeps its row, but its API answer (the order's risk card, the
+// assessments list) words the old formula details the same way, from its inputs; other details are left alone.
+func TestStoredFormulaDetailsAreShownInPlainWords(t *testing.T) {
+	a := Assessment{DecisionBasis: BasisScore, Probability: 0.2,
+		Inputs: json.RawMessage(`{"derived":{"D":0.7929,"R":0}}`),
+		Reasons: []contracts.Reason{
+			{Code: contracts.ReasonPoorAddress, Points: 8, Detail: "address quality 0.43 < 0.50"},
+			{Code: contracts.ReasonNewCustomer, Points: 0, Detail: "D+R = 0.7929 < 2"},
+			{Code: contracts.ReasonTelemetryDegraded, Points: 0, Detail: "pathao: timeout"},
+		}}
+	b, err := json.Marshal(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Reasons []contracts.Reason `json:"reasons"`
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := []contracts.Reason{
+		{Code: contracts.ReasonPoorAddress, Points: 8, Detail: "address looks incomplete (district, area or road missing)"},
+		{Code: contracts.ReasonNewCustomer, Points: 0, Detail: "little delivery history (about 1 parcel delivered or refused)"},
+		{Code: contracts.ReasonTelemetryDegraded, Points: 0, Detail: "pathao: timeout"},
+	}
+	if !slices.Equal(out.Reasons, want) {
+		t.Fatalf("reasons %+v, want %+v", out.Reasons, want)
+	}
+	if got := a.Contract().Reasons; !slices.Equal(got, want) { // the port (contracts.Risk) words them the same way
+		t.Fatalf("port reasons %+v, want %+v", got, want)
+	}
+	if a.Reasons[1].Detail != "D+R = 0.7929 < 2" { // the stored assessment itself is not changed
+		t.Fatalf("stored reasons changed: %+v", a.Reasons)
+	}
+}
+
+// TestAdvanceFeeTable reproduces fraud-scoring.md §11. due DueUnknown = a what-if without an amount due (no due cap).
 func TestAdvanceFeeTable(t *testing.T) {
+	const unknown = DueUnknown
 	for _, c := range []struct {
 		mode            string
 		percent         int64
 		delivery, total int64
+		due             int64
 		cap             int64
 		want            int64
 	}{
-		{FeeModeDeliveryCharge, 10, 12000, 150000, 0, 12000},
-		{FeeModeDeliveryCharge, 10, 12500, 150000, 0, 13000},
-		{FeeModeDeliveryCharge, 10, 0, 150000, 0, 12000},
-		{FeeModePercent, 10, 0, 235000, 0, 24000},
-		{FeeModePercent, 10, 0, 199900, 0, 20000},
-		{FeeModePercent, 15, 0, 600000, 0, 90000},
-		{FeeModeDeliveryCharge, 10, 12000, 8000, 0, 8000}, // never more than the order total
-		{FeeModePercent, 15, 0, 600000, 50500, 50500},     // cap wins (not a multiple of the step)
-		{FeeModeDeliveryCharge, 10, 12000, 150000, 10000, 10000},
+		{FeeModeDeliveryCharge, 10, 12000, 150000, unknown, 0, 12000},
+		{FeeModeDeliveryCharge, 10, 12500, 150000, unknown, 0, 13000},
+		{FeeModeDeliveryCharge, 10, 0, 150000, unknown, 0, 12000},
+		{FeeModePercent, 10, 0, 235000, unknown, 0, 24000},
+		{FeeModePercent, 10, 0, 199900, unknown, 0, 20000},
+		{FeeModePercent, 15, 0, 600000, unknown, 0, 90000},
+		{FeeModeDeliveryCharge, 10, 12000, 8000, unknown, 0, 8000}, // never more than the order total
+		{FeeModePercent, 15, 0, 600000, unknown, 50500, 50500},     // cap wins (not a multiple of the step)
+		{FeeModeDeliveryCharge, 10, 12000, 150000, unknown, 10000, 10000},
+		// BUG-0198: never more than the amount still due (a partially prepaid order)
+		{FeeModeDeliveryCharge, 10, 12000, 150000, 5000, 0, 5000},
+		{FeeModePercent, 10, 0, 600000, 30000, 0, 30000}, // the percent base stays the order total
+		{FeeModeDeliveryCharge, 10, 12000, 150000, 140000, 0, 12000},
+		{FeeModeDeliveryCharge, 10, 12000, 150000, 150000, 0, 12000},
+		{FeeModePercent, 15, 0, 600000, 40000, 50500, 40000}, // the smaller of due and cap
+		{FeeModeDeliveryCharge, 10, 12000, 150000, 0, 0, 0},  // paid in full: a known 0 due asks nothing
+		{FeeModePercent, 10, 0, 600000, 0, 50500, 0},
 	} {
 		cfg := defaultSettings(t)
 		cfg.AdvanceFeeMode, cfg.AdvanceFeePercent, cfg.AdvanceFeeCapMinor = c.mode, c.percent, c.cap
-		if got := AdvanceFeeMinor(cfg, c.delivery, c.total); got != c.want {
-			t.Errorf("%s %d%% delivery %d total %d cap %d: fee %d want %d", c.mode, c.percent, c.delivery, c.total, c.cap, got, c.want)
+		if got := AdvanceFeeMinor(cfg, c.delivery, c.total, c.due); got != c.want {
+			t.Errorf("%s %d%% delivery %d total %d due %d cap %d: fee %d want %d", c.mode, c.percent, c.delivery, c.total, c.due, c.cap, got, c.want)
 		}
+	}
+	// an input that may leave the amount due out (a what-if, an assess call, the seed) reads 0 as not given
+	if dueOrUnknown(0) != DueUnknown || dueOrUnknown(-5) != DueUnknown || dueOrUnknown(5000) != 5000 {
+		t.Error("dueOrUnknown")
 	}
 }

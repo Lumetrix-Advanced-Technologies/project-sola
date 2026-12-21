@@ -28,9 +28,10 @@ export function CardNotice({ c, className }: { c: Pick<CardContingency, 'notice'
 }
 
 /**
- * Plan & billing → "Pay owletly by card" (Bangladesh card contingency). Shown only when billing sends `card_contingency`:
- * while owletly's operators offer the card, or while the subscription is already on the card rail. It says who bills
- * (the international issuer instead of patiHash) and in which currency BEFORE the owner leaves for Stripe.
+ * Plan & billing → "Pay by card" ("Paid by card" once the subscription is on the card rail; Bangladesh card contingency).
+ * Shown only when billing sends `card_contingency`: while Owletly's operators offer the card, or while the subscription is
+ * already on the card rail. It says who bills (the card rail's issuer) and in which currency BEFORE the owner leaves for
+ * Stripe.
  */
 export function CardPaySection({ sub, plans, owner, walletIssuer }: { sub: Subscription; plans: Plan[] | undefined; owner: boolean; walletIssuer?: string }) {
   const c = sub.card_contingency
@@ -45,7 +46,7 @@ export function CardPaySection({ sub, plans, owner, walletIssuer }: { sub: Subsc
     <section aria-labelledby="card-pay-title" className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex flex-wrap items-start justify-between gap-4 px-5 pb-4 pt-5 sm:px-6">
         <div className="min-w-0 max-w-2xl">
-          <p className="text-sm text-fg-muted">{c.active ? 'How you pay owletly' : 'Another way to pay owletly'}</p>
+          <p className="text-sm text-fg-muted">{c.active ? 'How you pay Owletly' : 'Another way to pay Owletly'}</p>
           <h2 id="card-pay-title" className="mt-0.5 flex items-center gap-2 font-display text-xl font-semibold text-fg">
             <CreditCard className="size-5 text-fg-subtle" aria-hidden="true" />
             {c.active ? 'Paid by card' : 'Pay by card'}

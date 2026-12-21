@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { edu, eduKeys, eduOps, pick, unanswered } from './edu'
-import type { QuizQuestion } from './edu'
+import { EDU_QUIZ_REQUIRED, edu, eduKeys, eduOps, pick, unanswered } from './edu'
+import type { Course, QuizQuestion } from './edu'
 
 type Call = { url: string; init: RequestInit }
 
@@ -73,11 +73,51 @@ describe('edu helpers', () => {
     expect(pick({ title_en: 'Hello', title_bn: 'হ্যালো' }, 'title', 'bn')).toBe('হ্যালো')
   })
 
+  // BUG-0617: pick() required an index signature, so the SDK's own interfaces did not typecheck (tsc covers this file)
+  it('picks from the SDK’s own interfaces', () => {
+    const q: QuizQuestion = { id: 'q1', prompt_en: 'Why?', prompt_bn: '', options: [] }
+    expect(pick(q, 'prompt', 'bn')).toBe('Why?')
+    const course: Course = {
+      id: 'c1',
+      slug: 'orders',
+      product: 'keeper',
+      difficulty: 'beginner',
+      title_en: 'Orders',
+      title_bn: 'অর্ডার',
+      summary_en: '',
+      summary_bn: '',
+      position: 1,
+      lessons: 0,
+      minutes: 0,
+      completed: 0,
+      started: 0,
+      percent: 0,
+      status: 'not_started',
+      completed_at: null,
+    }
+    expect(pick(course, 'title', 'bn')).toBe('অর্ডার')
+    expect(pick(course, 'missing', 'en')).toBe('')
+  })
+
   it('lists unanswered questions', () => {
     const quiz: QuizQuestion[] = [
       { id: 'q1', prompt_en: '', prompt_bn: '', options: [] },
       { id: 'q2', prompt_en: '', prompt_bn: '', options: [] },
     ]
     expect(unanswered(quiz, { q1: 'a' })).toEqual(['q2'])
+  })
+})
+
+describe('owlEDU rules (B-10, 2026-12-07)', () => {
+  it('reads the team progress and surfaces quiz_required', async () => {
+    const m = mockFetch(() => json({ members: [], published_lessons: 3, published_courses: 1, quiz_required: true }))
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    const team = await edu.team(c)
+    expect(m.calls[0]!.url).toBe('https://api.test/v1/edu/team')
+    expect(team.quiz_required).toBe(true)
+    expect(eduKeys.team()).toEqual(['edu', 'team'])
+    const refused = mockFetch(() => json({ code: EDU_QUIZ_REQUIRED, status: 409, title: 'Conflict' }, 409))
+    const c2 = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: refused.fetch })
+    await expect(edu.completeLesson(c2, 'owletly-tour')).rejects.toMatchObject({ code: EDU_QUIZ_REQUIRED, status: 409 })
   })
 })

@@ -126,15 +126,16 @@ func TestBuildProductVariantInheritance(t *testing.T) {
 	off := int64(99000)
 	parent, fes := buildProduct(ProductInput{SKU: "dt-hood-001", Name: "Fleece Hoodie", NameBN: ptr("ফ্লিস হুডি"),
 		ListPriceMinor: ptr(int64(185000)), CostMinor: ptr(int64(105000)), ActiveMonths: []int{12, 11, 1, 2},
-		OffSeasonBehavior: ptr("show_off_price"), OffSeasonPriceMinor: &off, Codes: []string{"a2"}}, nil, now)
+		OffSeasonBehavior: ptr("show_off_price"), OffSeasonPriceMinor: &off, Codes: []string{"a2"}}, nil, "AUD", now)
 	if len(fes) != 0 {
 		t.Fatal(fes)
 	}
 	if parent.SKU != "DT-HOOD-001" || !parent.IsSeasonal || parent.OffSeasonBehavior != contracts.OffSeasonPrice ||
-		!slices.Equal(parent.ActiveMonths, []int{1, 2, 11, 12}) || !slices.Equal(parent.Codes, []string{"A2"}) {
+		!slices.Equal(parent.ActiveMonths, []int{1, 2, 11, 12}) || !slices.Equal(parent.Codes, []string{"A2"}) || parent.Currency != "AUD" {
 		t.Fatalf("template = %+v", parent)
 	}
-	v, fes := buildProduct(ProductInput{Attributes: map[string]string{"Color": "Black", "size": "M"}}, &parent, now)
+	// BUG-0490: a variant takes its template's currency, not the default it is handed
+	v, fes := buildProduct(ProductInput{Attributes: map[string]string{"Color": "Black", "size": "M"}}, &parent, "BDT", now)
 	if len(fes) != 0 {
 		t.Fatal(fes)
 	}
@@ -142,16 +143,16 @@ func TestBuildProductVariantInheritance(t *testing.T) {
 		t.Fatalf("variant naming: %q %q %q", v.SKU, v.Name, v.NameBN)
 	}
 	if v.ListPriceMinor != 185000 || v.CostMinor != 105000 || !v.IsSeasonal || *v.OffSeasonPriceMinor != off ||
-		v.ParentID == nil || *v.ParentID != parent.ID || len(v.Codes) != 0 {
+		v.ParentID == nil || *v.ParentID != parent.ID || len(v.Codes) != 0 || v.Currency != "AUD" {
 		t.Fatalf("variant did not inherit: %+v", v)
 	}
 	// explicit id (seeder) is honoured
 	id := uuid.New()
-	p, _ := buildProduct(ProductInput{id: id, SKU: "X-1", Name: "x", ListPriceMinor: ptr(int64(1))}, nil, now)
+	p, _ := buildProduct(ProductInput{id: id, SKU: "X-1", Name: "x", ListPriceMinor: ptr(int64(1))}, nil, "BDT", now)
 	if p.ID != id {
 		t.Fatal("explicit id ignored")
 	}
-	if _, fes := buildProduct(ProductInput{SKU: "X-2", Name: "x"}, nil, now); len(fes) == 0 {
+	if _, fes := buildProduct(ProductInput{SKU: "X-2", Name: "x"}, nil, "BDT", now); len(fes) == 0 {
 		t.Fatal("missing list price accepted")
 	}
 }
@@ -348,7 +349,7 @@ func TestSeedCatalogInvariants(t *testing.T) {
 	seasonal, hide, preorder := 0, 0, 0
 	for _, sp := range seedProducts {
 		in := sp.input(tenant, map[string]uuid.UUID{}, &n)
-		p, fes := buildProduct(in, nil, time.Now())
+		p, fes := buildProduct(in, nil, "BDT", time.Now())
 		if fes = append(fes, validateProduct(p, "")...); len(fes) > 0 {
 			t.Errorf("%s: %v", sp.sku, fes)
 		}
@@ -389,7 +390,7 @@ func TestSeedCatalogInvariants(t *testing.T) {
 		}
 		check(p.SKU, sp.code, in.Barcode)
 		for _, v := range in.Variants {
-			vp, fes := buildProduct(v, &p, time.Now())
+			vp, fes := buildProduct(v, &p, "BDT", time.Now())
 			if fes = append(fes, validateProduct(vp, "")...); len(fes) > 0 {
 				t.Errorf("%s: %v", v.SKU, fes)
 			}

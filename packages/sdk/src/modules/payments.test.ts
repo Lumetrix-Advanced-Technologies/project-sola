@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
 import { BD_CARD_CONTINGENCY_FLAG, payments } from './payments'
-import type { AnyProviderName, ConnectReason, ConnectResult, PaymentProvider, PaymentSettingsPatch } from './payments'
+import type { AnyProviderName, ConnectReason, ConnectResult, OverrideReason, PaymentProvider, PaymentSettings, PaymentSettingsPatch } from './payments'
 import { shield } from './shield'
 import type { AdvanceProviderOption } from './shield'
 
@@ -78,5 +78,31 @@ describe('Stripe Connect: the merchant\'s own full Stripe account, no cut (D-587
     const reason: ConnectReason = 'reconnect_required'
     const p = { name: 'stripe', available: true, ready: false, reason } as unknown as PaymentProvider
     expect(p.reason).toBe('reconnect_required')
+  })
+})
+
+// BUG-0481: an operator override of the workspace's providers arrives in the settings, its providers with a reason
+describe('the operator provider override (2026-12-18)', () => {
+  it('reads the override from the settings and types the withheld reason', async () => {
+    const override = { active: true, providers: [], withheld: ['bkash'], reason: 'bKash account under review', set_at: '2026-12-18T09:00:00Z' }
+    const m = mockFetch({ providers_enabled: ['bkash'], override })
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    const got: PaymentSettings = await payments.getSettings(c)
+    expect(m.calls[0]!.url).toBe('https://api.test/v1/payments/settings')
+    expect(got.override?.withheld).toEqual(['bkash'])
+    const reason: OverrideReason = 'operator_override'
+    const p = { name: 'bkash', available: false, reason } as unknown as PaymentProvider
+    expect(p.reason).toBe('operator_override')
+  })
+})
+
+describe('linking an existing Stripe account (C-15, 2026-12-07)', () => {
+  it('starts the Stripe Connect OAuth link', async () => {
+    const m = mockFetch({ authorize_url: 'https://connect.stripe.com/oauth/authorize?x=1', expires_at: '', test: true })
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    const res = await payments.linkStripe(c)
+    expect(m.calls[0]!.url).toBe('https://api.test/v1/payments/providers/stripe/link')
+    expect(m.calls[0]!.init.method).toBe('POST')
+    expect(res.authorize_url).toContain('oauth/authorize')
   })
 })

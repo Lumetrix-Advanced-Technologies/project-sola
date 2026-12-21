@@ -7,8 +7,8 @@
  *    `pulse.settings.manage` (owner, admin, marketer).
  *  - Money is `<name>_minor` (integer paisa) + `currency` (the reporting currency, BDT). Rates are basis points
  *    (`*_bp`, 10000 = 100 %); ROAS is a plain ratio (5.5 = ৳5.50 back per ৳1 spent, 0 when nothing was spent).
- *  - Ranges are inclusive Asia/Dhaka calendar days (`?from=YYYY-MM-DD&to=YYYY-MM-DD`, default the last 30 days,
- *    at most 366). `overview` is by event day (revenue on the delivery day, courier fees on the dispatch day,
+ *  - Ranges are inclusive calendar days of the workspace's zone (`range.timezone`; Asia/Dhaka in Bangladesh;
+ *    `?from=YYYY-MM-DD&to=YYYY-MM-DD`, default the last 30 days, at most 366). `overview` is by event day (revenue on the delivery day, courier fees on the dispatch day,
  *    ad spend on the day Meta billed it); `campaigns`, `channels` and `funnel` are by order cohort, so their
  *    delivered / refused figures keep filling in as parcels arrive (`in_flight` counts orders without an outcome).
  *  - With the `pulse.profit_dashboard` flag off every `profit` field is omitted and `orders`, `orders/{id}/economics`
@@ -32,11 +32,11 @@ const API = '/v1/pulse'
 
 // ── shared ───────────────────────────────────────────────────────────────────────────────────
 
-/** Inclusive Dhaka-day range; a type literal so it is assignable to the client's Query. */
+/** Inclusive range of the workspace's days (its own time zone); a type literal so it is assignable to the client's Query. */
 export type RangeParams = {
   /** YYYY-MM-DD (default: 29 days before `to`). */
   from?: string
-  /** YYYY-MM-DD (default: today in Dhaka). */
+  /** YYYY-MM-DD (default: today in the workspace's zone). */
   to?: string
 }
 
@@ -44,6 +44,8 @@ export interface RangeView {
   from: string
   to: string
   days: number
+  /** IANA zone the range's days are counted in: the workspace's (Asia/Dhaka in Bangladesh; BUG-1043). */
+  timezone?: string
 }
 
 export type AdAccountStatus = 'active' | 'paused' | 'error'
@@ -393,7 +395,7 @@ export interface AdAccount {
   currency: Currency
   status: AdAccountStatus
   last_synced_at: Timestamp | null
-  /** Last Dhaka day fully ingested. */
+  /** Last day (of the workspace's zone) fully ingested. */
   synced_through: string | null
   last_error: string | null
   created_at: Timestamp

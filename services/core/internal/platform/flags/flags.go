@@ -21,7 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
-// DefaultTTL bounds cross-process staleness.
+// DefaultTTL bounds cross-process staleness when a change is not announced (platform/cachesync announces them).
 const DefaultTTL = 10 * time.Second
 
 // Def is a declared flag.
@@ -53,6 +53,8 @@ type Store struct {
 	// gen counts invalidations: a read that began before an invalidation must not store what it read (it may be
 	// the value the write just replaced), or the stale value would be served until the TTL ran out.
 	gen uint64
+	// onWrite is told about every change this process made (platform/cachesync tells the other processes).
+	onWrite func(scope uuid.UUID, all bool)
 }
 
 // testHookLoaded, when set (tests only), runs after a scope was read from the database and before it is cached.
@@ -230,21 +232,51 @@ func (s *Store) Clear(ctx context.Context, tenantID *uuid.UUID, key string) erro
 }
 
 func (s *Store) invalidate(tenantID *uuid.UUID) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.gen++
-	if tenantID == nil {
-		delete(s.cache, uuid.Nil)
-		return
+	scope := uuid.Nil
+	if tenantID != nil {
+		scope = *tenantID
 	}
-	delete(s.cache, *tenantID)
+	s.ForgetCached(scope)
+	s.told(scope, false)
 }
 
 // Invalidate drops all cached overrides.
 func (s *Store) Invalidate() {
+	s.ForgetAll()
+	s.told(uuid.Nil, true)
+}
+
+func (s *Store) told(scope uuid.UUID, all bool) {
+	s.mu.RLock()
+	fn := s.onWrite
+	s.mu.RUnlock()
+	if fn != nil {
+		fn(scope, all)
+	}
+}
+
+// ForgetCached drops the cached overrides of one scope (uuid.Nil = global) without telling anyone: another process
+// wrote them (platform/cachesync).
+func (s *Store) ForgetCached(scope uuid.UUID) {
+	s.mu.Lock()
+	s.gen++
+	delete(s.cache, scope)
+	s.mu.Unlock()
+}
+
+// ForgetAll drops every cached override without telling anyone (platform/cachesync).
+func (s *Store) ForgetAll() {
 	s.mu.Lock()
 	s.gen++
 	s.cache = map[uuid.UUID]scopeEntry{}
+	s.mu.Unlock()
+}
+
+// OnWrite registers fn, called after this process changed overrides (scope uuid.Nil = global; all = every scope):
+// platform/cachesync passes it on to the other processes.
+func (s *Store) OnWrite(fn func(scope uuid.UUID, all bool)) {
+	s.mu.Lock()
+	s.onWrite = fn
 	s.mu.Unlock()
 }
 

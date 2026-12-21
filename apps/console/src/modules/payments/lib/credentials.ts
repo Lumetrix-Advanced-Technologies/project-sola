@@ -1,4 +1,5 @@
 import type { PaymentSettings, PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
+import { formatDateTime } from '@owletly/ui'
 
 export interface BkashDraft {
   app_key: string
@@ -99,6 +100,85 @@ export function walletPatch(provider: WalletProvider, draft: Record<string, stri
   return Object.keys(body).length ? ({ credentials: { [provider]: body } } as PaymentSettingsPatch) : null
 }
 
+// ── bKash API and Instant Payment Notification (BUG-0501, from 2026-12-18) ─────────────────────────
+
+/** AWS SNS topic ARNs, as the server accepts them (credentials.bkash.ipn_topic_arn). */
+export const SNS_TOPIC_RE = /^arn:aws(-cn)?:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]{1,256}$/
+
+/** What the card says about the bKash API in use (an operator setting the merchant cannot change). */
+export function bkashAPIText(stored: PaymentSettings['credentials']['bkash'] | undefined): { label: string; note: string | null } {
+  const v = stored?.api_version ?? 'v1.2.0-beta'
+  if (v === 'v2') {
+    return {
+      label: 'bKash API v2',
+      note: stored?.api_validated ? null : 'Preview: Owletly has not yet run API v2 against bKash’s sandbox. Test payments before you take real ones.',
+    }
+  }
+  return { label: 'bKash API v1.2.0-beta', note: null }
+}
+
+/**
+ * Adds the IPN topic to a bKash credentials patch when it changed: trimmed, and null (IPN off) when the box was
+ * emptied. An unchanged topic is sent too while a subscription confirmation for it waits to be confirmed (held, or
+ * failed): saving is what confirms it. Returns the patch unchanged otherwise (null stays null when nothing else changed
+ * either).
+ */
+export function withIPNTopic(patch: PaymentSettingsPatch | null, topic: string, stored: PaymentSettings['credentials']['bkash'] | undefined): PaymentSettingsPatch | null {
+  const next = topic.trim()
+  const sub = stored?.ipn_subscription
+  const waiting = !!next && sub?.topic_arn === next && (sub.status === 'held' || sub.status === 'failed')
+  if (next === (stored?.ipn_topic_arn ?? '') && !waiting) return patch
+  const bkash = { ...(patch?.credentials?.bkash ?? {}), ipn_topic_arn: next || null }
+  return { ...(patch ?? {}), credentials: { ...(patch?.credentials ?? {}), bkash } }
+}
+
+/**
+ * What the dialog says about the IPN subscription (review of BUG-0501): null when there is nothing to say (IPN off, or
+ * simulator mode). `warn` asks the merchant to act: save the topic, check it, or ask bKash to send the confirmation again.
+ */
+export function ipnStatusText(stored: PaymentSettings['credentials']['bkash'] | undefined): { tone: 'ok' | 'info' | 'warn'; text: string } | null {
+  const sub = stored?.ipn_subscription
+  const when = (v: string | undefined) => (v ? formatDateTime(v, 'datetime') : '')
+  switch (sub?.status) {
+    case 'held':
+      return sub.topic_arn && sub.topic_arn === stored?.ipn_topic_arn
+        ? { tone: 'warn', text: `bKash’s IPN subscription confirmation for this topic is waiting: save to confirm it (before ${when(sub.expires_at)}).` }
+        : {
+            tone: 'warn',
+            text: `bKash’s IPN subscription confirmation arrived on ${when(sub.received_at)} for topic ${sub.topic_arn ?? ''}. Enter the topic bKash gave you and save before ${when(sub.expires_at)} to confirm it; only use this one if it is the same.`,
+          }
+    case 'other_topic':
+      return {
+        tone: 'warn',
+        text: `The IPN subscription confirmation that arrived is for another topic (${sub.topic_arn ?? ''}). Check the topic bKash gave you.`,
+      }
+    case 'awaiting_confirmation':
+      return {
+        tone: 'info',
+        text: 'Waiting for bKash’s IPN subscription confirmation. If bKash has already set IPN up for this listener URL, ask bKash’s support to send the confirmation again.',
+      }
+    case 'confirmed':
+      return { tone: 'ok', text: `IPN subscription confirmed on ${when(sub.confirmed_at)}.` }
+    case 'failed':
+      return {
+        tone: 'warn',
+        text: `Confirming the IPN subscription failed${sub.error ? ` (${sub.error})` : ''}. Save again to retry, or ask bKash’s support to send the confirmation again.`,
+      }
+    case 'expired':
+      return {
+        tone: 'warn',
+        text: 'bKash’s IPN subscription confirmation is more than two days old and can no longer be confirmed. Ask bKash’s support to send it again.',
+      }
+  }
+  return null
+}
+
+/** A problem with the typed IPN topic, or null (empty is fine: IPN off). */
+export function ipnTopicError(topic: string): string | null {
+  const t = topic.trim()
+  return !t || SNS_TOPIC_RE.test(t) ? null : 'An AWS SNS topic ARN, like arn:aws:sns:ap-southeast-1:123456789012:bpt_01…'
+}
+
 // ── SSLCommerz (the Bangladesh card contingency, D-585 / D-586, from 2026-12-03) ──────────────────
 
 /** The SSLCommerz store's channels on its page: `auto` = cards only while bKash or Nagad direct still works. */
@@ -112,7 +192,7 @@ export const SSLCOMMERZ_FIELDS: CredentialField[] = [
 export const CHANNEL_TEXT: Record<SSLCommerzChannels, { label: string; help: string }> = {
   auto: {
     label: 'Automatic',
-    help: 'Cards only while owletly’s own bKash or Nagad checkout works; every channel of your store (cards and the wallets SSLCommerz carries) once both are off.',
+    help: 'Cards only while Owletly’s own bKash or Nagad checkout works; every channel of your store (cards and the wallets SSLCommerz carries) once both are off.',
   },
   cards: { label: 'Cards only', help: 'Visa and Mastercard. Shoppers who want a wallet choose bKash or Nagad at checkout.' },
   all: { label: 'Everything your store takes', help: 'Cards and every wallet or bank channel SSLCommerz carries for your store.' },

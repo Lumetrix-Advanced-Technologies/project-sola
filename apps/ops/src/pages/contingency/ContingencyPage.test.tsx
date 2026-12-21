@@ -9,7 +9,7 @@ import { ToastProvider } from '@owletly/ui'
 import { ContingencyPage } from './ContingencyPage'
 
 const TID = '01a21b99-f650-7e9f-bb2e-963f84cd79f2'
-const WARNING = 'Counsel gate (D-586): Bangladeshi workspaces paying their owletly subscription by Visa / Mastercard through Stripe on Lumetrix’s account is not cleared by counsel.'
+const WARNING = 'Counsel gate (D-586): Bangladeshi workspaces paying their Owletly subscription by Visa / Mastercard through Stripe on Lumetrix’s account is not cleared by counsel.'
 
 const sw = (key: string, kind: ContingencySwitch['kind'], def: boolean, provider?: ContingencySwitch['provider']): ContingencySwitch => ({
   key,
@@ -122,13 +122,13 @@ function renderPage(api: ReturnType<typeof fakeApi>, path = `/payments/contingen
 const flagWrites = (api: ReturnType<typeof fakeApi>) => api.calls.filter((c) => c.path === '/ops/v1/flags' && c.method === 'PUT').map((c) => c.body as { key: string; value: boolean; tenant_id: string; reason: string })
 
 describe('<ContingencyPage>', () => {
-  it('shows who pays whom: shoppers pay the business owner’s own account, business owners pay owletly', async () => {
+  it('shows who pays whom: shoppers pay the business owner’s own account, business owners pay Owletly', async () => {
     renderPage(fakeApi())
     expect(await screen.findByText(/Dormant\. bKash and Nagad are the Bangladesh rails/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Shoppers pay business owners' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Business owners pay owletly' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Business owners pay Owletly' })).toBeInTheDocument()
     expect(screen.getByText('Into: Business owner’s own account')).toBeInTheDocument()
-    expect(screen.getByText(/owletly never receives, holds or forwards this money/)).toBeInTheDocument()
+    expect(screen.getByText(/Owletly never receives, holds or forwards this money/)).toBeInTheDocument()
     expect(screen.getByText('Card through SSLCommerz')).toBeInTheDocument()
     expect(screen.getByText('Card through Stripe')).toBeInTheDocument()
     // the readiness of the workspace's own SSLCommerz store, the counsel warning
@@ -136,13 +136,13 @@ describe('<ContingencyPage>', () => {
     expect(screen.getAllByText(WARNING).length).toBeGreaterThan(0)
   })
 
-  it('runs "a wallet rejected owletly" for one workspace: kills first, then both card contingencies, with reason and typed scope', async () => {
+  it('runs "a wallet rejected Owletly" for one workspace: kills first, then both card contingencies, with reason and typed scope', async () => {
     const user = userEvent.setup()
     const api = fakeApi()
     renderPage(api)
-    await user.click(await screen.findByRole('button', { name: 'A wallet rejected owletly' }))
-    const dialog = await screen.findByRole('dialog', { name: 'A wallet rejected owletly' })
-    expect(within(dialog).getByRole('checkbox', { name: /bKash rejected owletly/ })).toBeChecked()
+    await user.click(await screen.findByRole('button', { name: 'A wallet rejected Owletly' }))
+    const dialog = await screen.findByRole('dialog', { name: 'A wallet rejected Owletly' })
+    expect(within(dialog).getByRole('checkbox', { name: /bKash rejected Owletly/ })).toBeChecked()
     // the workspace's name ends in a full stop: no "Ltd.." anywhere
     expect(within(dialog).queryAllByText(/Ltd\.\./)).toHaveLength(0)
     expect(within(dialog).getByText(/for Dhaka Threads Ltd\. Each step is an audited flag write\./)).toBeInTheDocument()
@@ -150,7 +150,7 @@ describe('<ContingencyPage>', () => {
 
     const apply = within(dialog).getByRole('button', { name: 'Apply 4 switches' })
     expect(apply).toBeDisabled()
-    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined owletly (INC-0012)')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined Owletly (INC-0012)')
     await user.type(within(dialog).getByLabelText(/to confirm the scope/), 'global')
     expect(apply).toBeDisabled()
     await user.clear(within(dialog).getByLabelText(/to confirm the scope/))
@@ -164,7 +164,7 @@ describe('<ContingencyPage>', () => {
       ['payments.bd_card_contingency', true],
       ['billing.bd_card_contingency', true],
     ])
-    expect(flagWrites(api).every((w) => w.tenant_id === TID && w.reason === 'bKash declined owletly (INC-0012)')).toBe(true)
+    expect(flagWrites(api).every((w) => w.tenant_id === TID && w.reason === 'bKash declined Owletly (INC-0012)')).toBe(true)
     expect(await within(dialog).findByRole('button', { name: 'Done' })).toBeEnabled()
     // the panel was read again, but the review keeps showing what was sent, not the new state as "already set"
     await waitFor(() => expect(api.calls.filter((c) => c.path.startsWith('/ops/v1/payments/contingency')).length).toBeGreaterThan(1))
@@ -172,17 +172,17 @@ describe('<ContingencyPage>', () => {
     expect(within(dialog).queryByText('Already set')).toBeNull()
     // the page names what now holds for the workspace, the killed wallet first
     await user.click(within(dialog).getByRole('button', { name: 'Done' }))
-    expect(await screen.findByText(/Dhaka Threads Ltd\.: bKash is switched off on both sides; shoppers may pay by card here; the card is offered for its owletly subscription\./)).toBeInTheDocument()
+    expect(await screen.findByText(/Dhaka Threads Ltd\.: bKash is switched off on both sides; shoppers may pay by card here; the card is offered for its Owletly subscription\./)).toBeInTheDocument()
   })
 
   it('stops at the first refusal and says which switches were not sent', async () => {
     const user = userEvent.setup()
     const api = fakeApi({ refuseKey: 'payments.bd_card_contingency' })
     renderPage(api)
-    await user.click(await screen.findByRole('button', { name: 'A wallet rejected owletly' }))
-    const dialog = await screen.findByRole('dialog', { name: 'A wallet rejected owletly' })
+    await user.click(await screen.findByRole('button', { name: 'A wallet rejected Owletly' }))
+    const dialog = await screen.findByRole('dialog', { name: 'A wallet rejected Owletly' })
     await user.click(within(dialog).getByRole('button', { name: 'Review the switches' }))
-    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined owletly')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined Owletly')
     await user.type(within(dialog).getByLabelText(/to confirm the scope/), 'dhaka-threads')
     await user.click(within(dialog).getByRole('button', { name: 'Apply 4 switches' }))
 
@@ -199,7 +199,7 @@ describe('<ContingencyPage>', () => {
     await user.click(await screen.findByRole('button', { name: 'Change Card through Stripe (billing.bd_card_contingency)' }))
     const dialog = await screen.findByRole('dialog', { name: /Card through Stripe/ })
     expect(within(dialog).getByText('Refused in live mode: counsel has not cleared this')).toBeInTheDocument()
-    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined owletly')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined Owletly')
     await user.type(within(dialog).getByLabelText(/to confirm the scope/), 'dhaka-threads')
     expect(within(dialog).getByRole('button', { name: 'Set on' })).toBeDisabled()
     expect(flagWrites(api)).toHaveLength(0)
@@ -207,7 +207,7 @@ describe('<ContingencyPage>', () => {
 
   it('keeps every switch read-only for an operator without ops.flag.write', async () => {
     renderPage(fakeApi({ perms: ['ops.flag.read'] }), '/payments/contingency')
-    expect(await screen.findByRole('button', { name: 'A wallet rejected owletly' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'A wallet rejected Owletly' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Change bKash (payments.provider.bkash.enabled)' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Record counsel’s clearance' })).toBeDisabled()
   })

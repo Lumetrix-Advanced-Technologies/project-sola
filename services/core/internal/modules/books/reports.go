@@ -590,8 +590,13 @@ func (s *service) Aged(ctx context.Context, tid uuid.UUID, kind string, asOf Dat
 	err = s.readTx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
 		// What was open AS OF the date: documents issued by then, less the settlements effective by then (an
 		// allocation counts from the accounting date of the entry that moved AR/AP — its transfer entry, the
-		// payment or the credit note — until the date its reversal took effect). Paid documents are included so a
-		// past date shows them as open.
+		// payment or the credit note — until the date its reversal took effect). A payment's allocation never
+		// counts before the end of one the payment had un-applied before it was made: a refund un-applies a
+		// payment on the document's own receivable (no transfer entry) and applies the rest again, and both
+		// counted from the payment's date settled the document twice (BUG-0449). An un-apply takes effect on its
+		// business date (reversed_on: the refund's date for an allocation without entries, not the day it was
+		// recorded; BUG-1017); reversed_at's Dhaka day only dates allocations un-applied before it was stored. Paid
+		// documents are included so a past date shows them as open.
 		rows, err := tx.Query(ctx, `SELECT i.id, coalesce(i.number, ''), i.kind, coalesce(i.contact_id, i.supplier_id), i.partner_name,
 			i.order_number, i.issue_date, i.due_date,
 			-- base currency: amounts × the posting rate
@@ -606,12 +611,18 @@ func (s *service) Aged(ctx context.Context, tid uuid.UUID, kind string, asOf Dat
 				  LEFT JOIN books.journal_entries pe ON pe.id = p.entry_id
 				  LEFT JOIN books.journal_entries pr ON pr.id = pe.reversed_by
 				  LEFT JOIN books.invoices cn ON cn.id = a.credit_note_id
+				  LEFT JOIN LATERAL (
+					SELECT max(coalesce(a2.reversed_on, ar2.entry_date, (a2.reversed_at AT TIME ZONE 'Asia/Dhaka')::date)) AS freed
+					  FROM books.payment_allocations a2
+					  LEFT JOIN books.journal_entries ar2 ON ar2.id = a2.reversal_entry_id
+					 WHERE a2.payment_id = a.payment_id AND a2.id <> a.id AND a2.reversed_at <= a.allocated_at
+				  ) fr ON true
 				 WHERE CASE WHEN i.kind IN ('out_refund', 'in_refund')
 				            THEN a.credit_note_id = i.id OR (a.invoice_id = i.id AND a.payment_id IS NOT NULL)
 				            ELSE a.invoice_id = i.id END
-				   AND coalesce(ae.entry_date, pe.entry_date, cn.issue_date) <= $3
+				   AND greatest(coalesce(ae.entry_date, pe.entry_date, cn.issue_date), fr.freed) <= $3
 				   AND (a.reversed_at IS NULL
-				        OR coalesce(ar.entry_date, pr.entry_date, (a.reversed_at AT TIME ZONE 'Asia/Dhaka')::date) > $3)
+				        OR coalesce(a.reversed_on, ar.entry_date, pr.entry_date, (a.reversed_at AT TIME ZONE 'Asia/Dhaka')::date) > $3)
 			) st ON true
 			WHERE i.company_id = $1 AND i.kind = ANY($2) AND i.state IN ('posted','partial','paid','credited') AND i.issue_date <= $3
 			ORDER BY i.due_date, i.number`, c.ID, kinds, asOf)

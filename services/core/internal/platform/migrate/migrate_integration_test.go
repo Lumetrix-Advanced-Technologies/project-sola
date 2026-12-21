@@ -33,16 +33,18 @@ func TestMigrationsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Up: %v", err)
 	}
-	// platform 0001 + 0002 (coalesced job re-runs) + 0003 (idempotency secret purge), identity 0001 + 0002 (API-key
-	// scopes) + 0003 (keys created by keys), testmod 0001
-	if len(res.Applied) != 0 || res.Skipped != 7 {
-		t.Fatalf("second Up applied %d skipped %d; want 0 and 7", len(res.Applied), res.Skipped)
+	// platform 0001 + 0002 (coalesced job re-runs) + 0003 (idempotency secret purge) + 0004 (audit prune, BUG-0132),
+	// identity 0001 + 0002 (API-key scopes) + 0003 (keys created by keys) + 0004 (two-step login, access list) + 0005
+	// (OAuth, key policy) + 0006 (wrong two-step codes and the lock, 2026-12-08), testmod 0001
+	const want = 11
+	if len(res.Applied) != 0 || res.Skipped != want {
+		t.Fatalf("second Up applied %d skipped %d; want 0 and %d", len(res.Applied), res.Skipped, want)
 	}
 	st, err := r.Status(ctx, srcs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if migrate.Pending(st) != 0 || len(st) != 7 {
+	if migrate.Pending(st) != 0 || len(st) != want {
 		t.Fatalf("status = %+v", st)
 	}
 	for _, s := range st {
@@ -136,5 +138,80 @@ func TestUnknownMigrationsMeanANewerRelease(t *testing.T) {
 	if got, _ := migrate.Unknown(ctx, owner.Pool(), append(srcs, extra, migrate.Source{Module: "future", FS: fstest.MapFS{
 		"0001_init.sql": {Data: []byte(`SELECT 1`)}}}, migrate.Source{Module: "identity2"})); strings.Join(got, ",") != "identity 0099_next_release" {
 		t.Fatalf("pending migrations reported as ahead: %v", got)
+	}
+}
+
+// BUG-0094: an applied migration edited afterwards (someone's `migrate up` ran it mid-edit) never re-runs, and Up only
+// logged a warning, so the database silently kept the old schema. Status reports it, Drifted lists it (`owletly migrate
+// verify` fails on it) and a strict Up refuses before applying anything.
+func TestChecksumDriftIsReportedAndFailsInStrictMode(t *testing.T) {
+	ctx := context.Background()
+	mods := []module.Module{testmod.New()}
+	database := testkit.NewDB(t, mods...)
+	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	srcs := migrate.Sources(testkit.Registry(t, mods...).Modules())
+	r := migrate.New(owner.Pool(), testkit.Logger())
+	st, err := r.Status(ctx, srcs)
+	if err != nil || len(migrate.Drifted(st)) != 0 {
+		t.Fatalf("fresh database drifted: %v %v", migrate.Drifted(st), err)
+	}
+	if _, err := r.Strict(true).Up(ctx, srcs); err != nil {
+		t.Fatalf("strict Up without drift: %v", err)
+	}
+
+	// platform 0001 "changed on disk" (the recorded checksum no longer matches the embedded file)
+	if _, err := owner.Pool().Exec(ctx, `UPDATE platform.schema_migrations SET checksum = 'deadbeef' WHERE module = 'platform' AND version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	// a pending file in another source must not be applied by a refused strict run
+	extra := migrate.Source{Module: "extra", FS: fstest.MapFS{"0001_init.sql": {Data: []byte(`CREATE SCHEMA extra; CREATE TABLE extra.t (id int);`)}}}
+	srcs = append(srcs, extra)
+
+	st, err = r.Status(ctx, srcs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drifted := migrate.Drifted(st)
+	if len(drifted) != 1 || drifted[0].Module != "platform" || drifted[0].Version != 1 || drifted[0].State != "modified" {
+		t.Fatalf("drifted = %+v", drifted)
+	}
+	_, err = migrate.New(owner.Pool(), testkit.Logger()).Strict(true).Up(ctx, srcs)
+	if err == nil || !strings.Contains(err.Error(), "platform/0001_platform.sql") || !strings.Contains(err.Error(), "checksum drift") {
+		t.Fatalf("strict Up over drift: %v", err)
+	}
+	var hasExtra bool
+	if err := owner.Pool().QueryRow(ctx, `SELECT to_regnamespace('extra') IS NOT NULL`).Scan(&hasExtra); err != nil || hasExtra {
+		t.Fatalf("a refused strict Up applied a pending migration (err %v)", err)
+	}
+	// the default stays forward-only: warn, apply what is pending, never re-run the changed file
+	res, err := migrate.New(owner.Pool(), testkit.Logger()).Up(ctx, srcs)
+	if err != nil || len(res.Applied) != 1 || res.Applied[0].Module != "extra" {
+		t.Fatalf("non-strict Up over drift: %+v %v", res, err)
+	}
+
+	// restored, platform 0001 is fine again; an applied migration whose file is gone (deleted, or an older build) is
+	// drift as well
+	platformFiles, err := migrate.Load(srcs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Pool().Exec(ctx, `UPDATE platform.schema_migrations SET checksum = $1 WHERE module = 'platform' AND version = 1`,
+		platformFiles[0].Checksum); err != nil {
+		t.Fatal(err)
+	}
+	// (two of them, listed in version order whatever the map order: verify's output is stable)
+	if _, err := owner.Pool().Exec(ctx, `INSERT INTO platform.schema_migrations (module, version, name, checksum) VALUES ('extra', 2, 'more', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		st, err = r.Status(ctx, append(srcs[:len(srcs)-1:len(srcs)-1], migrate.Source{Module: "extra"}))
+		d := migrate.Drifted(st)
+		if err != nil || len(d) != 2 || d[0].Module != "extra" || d[0].State != "missing" || d[0].Version != 1 || d[1].Version != 2 {
+			t.Fatalf("drift with missing files = %+v %v", d, err)
+		}
 	}
 }

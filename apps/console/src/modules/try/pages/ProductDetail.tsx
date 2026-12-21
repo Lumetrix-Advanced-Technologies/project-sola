@@ -15,7 +15,7 @@ import { IssueLinkDialog, LinksTable, RevokeLinkDialog } from '../components/Lin
 import { bpPct, count } from '../../pulse/lib/labels'
 import { PERM, usePermissions } from '../../pulse/lib/permissions'
 import { ProblemNotice } from '../../pulse/lib/problem'
-import { presetRange } from '../../pulse/lib/range'
+import { presetRange, useWorkspaceToday } from '../../pulse/lib/range'
 import { DEVICE, KIND, OS, anchorLabel, bytes, duration, isOverlay, statusReason } from '../lib/labels'
 import { useAnalytics, useAssets, useInvalidateTry, useProduct, useShareLinks, useTryMeta, useVisits } from '../lib/queries'
 
@@ -271,7 +271,8 @@ function AssetCard({
 
 /** The product's last 30 days on try-on pages. */
 function ProductNumbers({ productId }: { productId: string }) {
-  const r = useMemo(() => presetRange(30), [])
+  const today = useWorkspaceToday() // the workspace's days (BUG-1043)
+  const r = useMemo(() => presetRange(30, today), [today])
   const q = useAnalytics(r, productId, 1)
   const t = q.data?.totals
   return (

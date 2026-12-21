@@ -242,6 +242,8 @@ export interface LiveOverview {
   conversion_rate: number
   revenue_minor: number
   currency: Currency
+  /** IANA zone the `from`/`to` dates were read in: the workspace's (Asia/Dhaka in Bangladesh; BUG-1043). Absent from older servers. */
+  timezone?: string
 }
 
 export interface LiveProcessResult {
@@ -354,7 +356,7 @@ export type LiveClaimListParams = {
 }
 
 export type LiveOverviewParams = {
-  /** RFC 3339 or YYYY-MM-DD (Dhaka business date); default: last 30 days. */
+  /** RFC 3339 or YYYY-MM-DD (a business date in the workspace's zone, `timezone` of the answer); default: last 30 days. */
   from?: string
   to?: string
 }

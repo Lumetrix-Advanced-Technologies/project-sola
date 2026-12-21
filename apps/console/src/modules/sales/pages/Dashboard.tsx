@@ -23,13 +23,14 @@ import {
   type Column,
 } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
-import type { Order } from '@owletly/sdk/modules/sales'
+import type { Order, SalesDeliveryCharge } from '@owletly/sdk/modules/sales'
 import { PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice } from '../../crm/shared/problem'
 import { Bn, ChannelName } from '../../crm/shared/ui'
 import { formatPhone, fractionPercent, shortDay } from '../../crm/shared/format'
 import { BarList } from '../components/Bars'
 import { OrderCell } from '../components/orderColumns'
+import { OtherCurrencies } from '../components/OtherCurrencies'
 import { SalesNav } from '../components/SalesNav'
 import { ALL_STATUSES, NEEDS_ACTION } from '../lib/labels'
 import { useSalesStats } from '../lib/queries'
@@ -97,7 +98,7 @@ export function Component() {
       <PageContainer>
         <PageHeader
           title="Sales"
-          description={stats.data ? `Business day ${shortDay(stats.data.business_date)}, Dhaka time. Figures refresh every minute.` : 'Orders from every channel, from chat to doorstep.'}
+          description={stats.data ? `Business day ${shortDay(stats.data.business_date)}, ${zoneCity(stats.data.timezone)} time. Figures refresh every minute.` : 'Orders from every channel, from chat to doorstep.'}
           actions={
             perms.can(PERM.orderManage) ? (
               <Link to="/sales/orders/new" className={buttonClass({ variant: 'primary' })}>
@@ -163,6 +164,7 @@ export function Component() {
         <p className="mt-2 text-xs text-fg-subtle">
           Order value counts confirmed orders placed in the period (drafts and cancellations excluded). Average order{' '}
           {w ? <Money fraction="auto" minor={w.aov_minor} currency={cur} className="text-fg-muted" /> : '—'}.
+          {w?.other_currencies?.length ? <OtherCurrencies rows={w.other_currencies} currency={cur} /> : null}
         </p>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -247,14 +249,61 @@ export function Component() {
           )}
         </section>
 
-        {stats.data ? (
-          <p className="mt-6 text-xs text-fg-subtle">
-            Delivery charge: <Money fraction="auto" minor={stats.data.delivery_charge.inside_dhaka_minor} currency={cur} /> inside Dhaka,{' '}
-            <Money fraction="auto" minor={stats.data.delivery_charge.outside_dhaka_minor} currency={cur} /> outside. Change it in workspace settings.
-          </p>
-        ) : null}
+        {stats.data ? <DeliveryNote charge={stats.data.delivery_charge} currency={cur} /> : null}
       </PageContainer>
     </div>
+  )
+}
+
+/**
+ * The city of the zone the server counts business days in (BUG-1025: the workspace's; a server before 2026-12-19
+ * sends none and counts Dhaka days).
+ */
+function zoneCity(timeZone: string | undefined): string {
+  const tz = timeZone || 'Asia/Dhaka'
+  return (tz.split('/').pop() ?? tz).replace(/_/g, ' ')
+}
+
+/**
+ * What the workspace charges for delivery, by its model (BUG-0490): Bangladesh's inside / outside Dhaka charges, or,
+ * outside Bangladesh, the shop's own shipping, which the merchant sets on the Checkout links page. Nothing while the
+ * workspace's model cannot be read.
+ */
+export function DeliveryNote({ charge, currency }: { charge: SalesDeliveryCharge; currency: string }) {
+  const cur = charge.currency || currency
+  if (charge.model === 'merchant_shipping') {
+    const flat = charge.shipping_flat_rate_minor ?? 0
+    const freeOver = charge.free_delivery_over_minor ?? 0
+    return (
+      <p className="mt-6 text-xs text-fg-subtle">
+        Shipping:{' '}
+        {flat === 0 ? (
+          'free'
+        ) : (
+          <>
+            <Money fraction="auto" minor={flat} currency={cur} /> per order
+          </>
+        )}
+        {flat > 0 && freeOver > 0 ? (
+          <>
+            , free over <Money fraction="auto" minor={freeOver} currency={cur} />
+          </>
+        ) : null}
+        {charge.pickup_enabled ? ', pickup offered' : ''}. Change it on the{' '}
+        <Link to="/checkout" className="underline decoration-line-strong underline-offset-4 hover:text-fg">
+          Checkout links
+        </Link>{' '}
+        page.
+      </p>
+    )
+  }
+  // Bangladesh's zones (a server before 2026-12-18 sends them without a model); nothing when the model is unknown
+  if (charge.model === '' || charge.inside_dhaka_minor === undefined || charge.outside_dhaka_minor === undefined) return null
+  return (
+    <p className="mt-6 text-xs text-fg-subtle">
+      Delivery charge: <Money fraction="auto" minor={charge.inside_dhaka_minor} currency={cur} /> inside Dhaka,{' '}
+      <Money fraction="auto" minor={charge.outside_dhaka_minor} currency={cur} /> outside. Change it in workspace settings.
+    </p>
   )
 }
 

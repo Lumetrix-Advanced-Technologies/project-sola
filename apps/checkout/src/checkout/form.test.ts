@@ -10,11 +10,16 @@ import {
   localDelivery,
   localItems,
   normalizeBdMobile,
+  preQuoteTotal,
   quoteRequest,
   requestLines,
+  shopperOptions,
   submitRequest,
+  taxShown,
   validate,
 } from './form'
+import copyEn from './copy.en'
+import copyBn from './copy.bn'
 import { paymentReturn, pollDelay, progressOf } from './status'
 import { serverErrors, serverFieldKey } from './submitErrors'
 
@@ -72,6 +77,24 @@ describe('districts', () => {
     expect(localDelivery(link, 'dhaka')).toBe(7000)
     expect(localDelivery(link, 'sylhet')).toBe(13000)
     expect(localDelivery(link, '')).toBeNull()
+  })
+})
+
+describe('payment choices for shoppers (founders 2026-12-07: Nagad pays Owletly’s own subscriptions only)', () => {
+  const nagad = { method: 'online:nagad', kind: 'online', label: 'Nagad', label_bn: 'নগদ', provider: 'nagad', channel: 'nagad' } as never
+  const bkash = { method: 'online:bkash', kind: 'online', label: 'bKash', label_bn: 'বিকাশ', provider: 'bkash', channel: 'bkash' } as never
+  const cod = { method: 'cod', kind: 'cod', label: 'Cash on delivery', label_bn: 'ক্যাশ অন ডেলিভারি' } as never
+
+  it('never shows Nagad, even when a stale setting or an old server offers it', () => {
+    expect(shopperOptions([cod, nagad, bkash])).toEqual([cod, bkash])
+    expect(shopperOptions([{ method: 'nagad', kind: 'advance', label: 'x', label_bn: 'x' } as never])).toEqual([])
+    expect(shopperOptions(undefined)).toEqual([])
+  })
+
+  it('never preselects a choice the shopper cannot see', () => {
+    expect(initialState(cartLink({ payment: { default: 'online:nagad' as never, options: [nagad, bkash, cod] } })).payment).toBe('online:bkash')
+    expect(initialState(cartLink({ payment: { default: 'cod', options: [nagad, cod] } })).payment).toBe('cod')
+    expect(initialState(cartLink({ payment: { default: 'online:nagad' as never, options: [nagad] } })).payment).toBe('cod')
   })
 })
 
@@ -218,5 +241,51 @@ describe('the line under a payment choice', () => {
     expect(choiceLine({ kind: 'online', channel: 'qr' }, 'en', text)).toBe('Other text')
     expect(choiceLine({ kind: 'cod' }, 'en', text)).toBe('COD text')
     expect(choiceLine({ kind: 'advance', channel: 'bkash' }, 'en', text)).toBe('Advance text')
+  })
+})
+
+// BUG-0549: the page printed a fixed "Prices include VAT." (an Australian shopper saw VAT, a shopper in a country with no
+// regime saw a tax line although none was computed); the line now follows the server's totals.tax_label
+describe('the tax line', () => {
+  const totals = { tax_minor: 16957, tax_included: true, tax_label: 'GST' }
+  it('names the tax the server sends, in English and Bengali', () => {
+    const gst = taxShown(totals)!
+    expect(gst).toEqual({ label: 'GST', minor: 16957, included: true })
+    expect(copyEn.taxIncluded(gst.label)).toBe('Prices include GST.')
+    expect(copyBn.taxIncluded('VAT')).toBe('দামের মধ্যে ভ্যাট ধরা আছে।')
+    expect(copyBn.taxIncluded('GST')).toBe('দামের মধ্যে জিএসটি ধরা আছে।')
+    expect(copyEn.taxIncluded('VAT')).not.toBe(copyEn.taxIncluded('GST'))
+  })
+  it('says nothing where no tax is computed or the tax has no name', () => {
+    expect(taxShown({ ...totals, tax_label: '' })).toBeNull()
+    expect(taxShown({ ...totals, tax_label: '  ' })).toBeNull()
+    expect(taxShown({ ...totals, tax_minor: 0 })).toBeNull() // e.g. a Bangladeshi seller not registered for VAT
+    expect(taxShown({ tax_minor: 500 })).toBeNull() // totals from a server that predates the label
+    expect(taxShown(undefined)).toBeNull()
+  })
+  it('gives a tax added on top of the prices its own line, so the total adds up', () => {
+    expect(taxShown({ tax_minor: 1500, tax_included: false, tax_label: 'VAT' })).toEqual({ label: 'VAT', minor: 1500, included: false })
+    expect(copyEn.taxLine('VAT')).toBe('VAT')
+    expect(copyBn.taxLine('VAT')).toBe('ভ্যাট')
+    const unnamed = taxShown({ tax_minor: 1500, tax_included: false, tax_label: '' })!
+    expect(copyEn.taxLine(unnamed.label)).toBe('Tax')
+    expect(copyBn.taxLine(unnamed.label)).toBe('কর')
+  })
+})
+
+// BUG-1054: before the first quote (or with quoting off) the summary called the page's own items − discount + delivery
+// the "Total", leaving out a tax added on top of the prices; only the server's quote knows the tax
+describe('the total before a server quote', () => {
+  it('shows the server total once quoted, a dash while the first quote loads, and a labelled subtotal without one', () => {
+    expect(preQuoteTotal(true, false)).toBe('quoted')
+    expect(preQuoteTotal(true, true)).toBe('quoted') // a later failure keeps the last quote on screen
+    expect(preQuoteTotal(false, false)).toBe('pending')
+    expect(preQuoteTotal(false, true)).toBe('partial') // link.quote_error, or the quote failed
+  })
+  it('never calls the page’s own sum the total, in English or Bengali', () => {
+    expect(copyEn.totalBeforeTax).toBe('Subtotal, before any added tax')
+    expect(copyEn.totalBeforeTax).not.toBe(copyEn.total)
+    expect(copyBn.totalBeforeTax).toMatch(/কর/)
+    expect(copyBn.totalBeforeTax).not.toBe(copyBn.total)
   })
 })

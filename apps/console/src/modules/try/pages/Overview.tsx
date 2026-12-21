@@ -10,7 +10,7 @@ import { IssueLinkDialog } from '../components/Links'
 import { bpPct, count } from '../../pulse/lib/labels'
 import { PERM, usePermissions } from '../../pulse/lib/permissions'
 import { ProblemNotice } from '../../pulse/lib/problem'
-import { presetRange } from '../../pulse/lib/range'
+import { presetRange, useWorkspaceToday } from '../../pulse/lib/range'
 import { KIND, KIND_ORDER, statusReason } from '../lib/labels'
 import { useAnalytics, useAssets, useCatalog, useTryMeta } from '../lib/queries'
 
@@ -19,7 +19,8 @@ export function Component() {
   const meta = useTryMeta()
   const assets = useAssets()
   const { catalog, isPending: catalogPending } = useCatalog()
-  const last30 = useMemo(() => presetRange(30), [])
+  const today = useWorkspaceToday() // the workspace's days, as the server counts them (BUG-1043)
+  const last30 = useMemo(() => presetRange(30, today), [today])
   const analytics = useAnalytics(last30)
   const navigate = useNavigate()
   const [picking, setPicking] = useState(false)
@@ -65,7 +66,7 @@ export function Component() {
     >
       {meta.data && flags['try.viewer_3d'] === false ? (
         <Notice tone="degraded">
-          The 3D viewer is switched off for this workspace by the owletly operations team, so customers see only photos and the order button. Your assets are kept.
+          The 3D viewer is switched off for this workspace by the Owletly operations team, so customers see only photos and the order button. Your assets are kept.
         </Notice>
       ) : null}
 

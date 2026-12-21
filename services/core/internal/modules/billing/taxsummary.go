@@ -14,10 +14,16 @@ import (
 // The tax summary supports filing (BD Mushak-9.1, AU BAS) for Owletly's own subscription invoices: per holder entity
 // (the issuing entity: patiHash for bKash and Nagad, Lumetrix for Stripe — tax is never split by account), regime country, regime, rate code and rate, currency and month in the issuer's time zone. It
 // is never netted across regimes (C-REV-2). Invoice basis (output tax on invoices issued in the month), payment
-// basis (tax on invoices paid in the month, VAT withheld at source and certificates still pending), and credit
-// notes (decreasing adjustments). It is support for the adviser, not a return.
+// basis (tax on invoices paid in the month, VAT withheld at source and certificates still pending), credit notes and
+// voids (decreasing adjustments). Voids follow the revenue report's rule (P2-08, D-1442; BUG-0990): an invoice voided
+// in a later month, or after the period ends, stays in its issue period and is reversed in the period of the void, so
+// a filed month never changes; one voided in its own month counts in neither. It is support for the adviser, not a
+// return.
 
 func normaliseTaxQuery(q contracts.TaxSummaryQuery) (contracts.TaxSummaryQuery, error) {
+	if fes := periodDates(&q.FromDate, &q.ToDate, &q.From, &q.To); len(fes) > 0 {
+		return q, apperr.Invalid("invalid tax summary query", fes...)
+	}
 	var fes []apperr.FieldError
 	if q.From.IsZero() || q.To.IsZero() || !q.To.After(q.From) {
 		fes = append(fes, apperr.Field("to", "invalid", "from and to are required and to must be after from"))
@@ -45,13 +51,16 @@ func normaliseTaxQuery(q contracts.TaxSummaryQuery) (contracts.TaxSummaryQuery, 
 // buildTaxSummary aggregates facts (pure).
 func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now time.Time) contracts.TaxSummary {
 	hs := holders(cfg)
+	local := q.FromDate != ""
+	period := func(rail string) reportSpan { return hs.span(rail, q.From, q.To, local) } // each holder's own days (BUG-0548)
 	type key struct {
 		holder, country, regime, code string
 		rate                          int
 		cur, period                   string
 	}
 	rows := map[key]*contracts.TaxSummaryRow{}
-	out := contracts.TaxSummary{From: q.From, To: q.To, GeneratedAt: now.UTC(), Rows: []contracts.TaxSummaryRow{}}
+	out := contracts.TaxSummary{From: q.From, To: q.To, FromDate: q.FromDate, ToDate: q.ToDate, GeneratedAt: now.UTC(),
+		Rows: []contracts.TaxSummaryRow{}}
 	keep := func(rail, country string) bool {
 		return (q.Holder == "" || q.Holder == holderOf(rail)) && (q.Country == "" || q.Country == country)
 	}
@@ -67,16 +76,26 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 		r.VerifiedByAdviser = r.VerifiedByAdviser && verified
 		return r
 	}
-	notTaxed := 0
+	notTaxed, voids := 0, false
 	for _, inv := range f.Invoices {
+		p := period(inv.Rail)
+		// voids reverse in the period voided, as in buildRevenue (P2-08, D-1442; BUG-0990): an invoice voided in a later
+		// month or after the period ends still counts where it was issued (a filed month never changes) and is reversed
+		// where the void falls; voided in its own month inside the period, it counts in neither
+		loc := hs.get(inv.Rail).Loc
+		voided := inv.Status == InvoiceVoid && inv.Voided != nil
+		sameMonth := voided && monthOf(*inv.Voided, loc) == monthOf(inv.Issued, loc)
+		voidedLater := voided && (!sameMonth || !inv.Voided.Before(p.to))
+		reversed := voided && p.has(*inv.Voided) && (!sameMonth || inv.Issued.Before(p.from))
+		issued := p.has(inv.Issued) && (inv.Status != InvoiceVoid || voidedLater)
 		if inv.TaxStatus == TaxLegacy {
-			if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid && keep(inv.Rail, q.Country) {
+			if issued && keep(inv.Rail, q.Country) {
 				out.LegacyInvoices++
 			}
 			continue
 		}
 		if inv.TaxStatus != TaxComputed && inv.TaxStatus != TaxProvider {
-			if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid {
+			if issued {
 				notTaxed++
 			}
 			continue
@@ -84,13 +103,21 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 		if !keep(inv.Rail, inv.Country) {
 			continue
 		}
-		if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid && inv.Status != InvoiceDraft {
+		if issued && inv.Status != InvoiceDraft {
 			r := row(inv.Rail, inv.Country, inv.Regime, inv.Code, inv.RateBps, inv.Currency, inv.Issued, inv.Verified)
 			r.Invoices++
 			r.TaxableMinor += inv.Net
 			r.TaxMinor += inv.Tax
+			voids = voids || voided
 		}
-		if inv.Paid != nil && within(*inv.Paid, q.From, q.To) {
+		if reversed {
+			r := row(inv.Rail, inv.Country, inv.Regime, inv.Code, inv.RateBps, inv.Currency, *inv.Voided, inv.Verified)
+			r.Voids++
+			r.VoidedTaxableMinor += inv.Net
+			r.VoidedTaxMinor += inv.Tax
+			voids = true
+		}
+		if inv.Paid != nil && p.has(*inv.Paid) {
 			r := row(inv.Rail, inv.Country, inv.Regime, inv.Code, inv.RateBps, inv.Currency, *inv.Paid, inv.Verified)
 			r.TaxPaidMinor += inv.Tax
 			r.VATWithheldMinor += inv.VDS
@@ -100,7 +127,7 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 		}
 	}
 	for _, cn := range f.Credits {
-		if cn.Regime == "" || !keep(cn.Rail, cn.Country) || !within(cn.At, q.From, q.To) {
+		if cn.Regime == "" || !keep(cn.Rail, cn.Country) || !period(cn.Rail).has(cn.At) {
 			continue
 		}
 		r := row(cn.Rail, cn.Country, cn.Regime, cn.Code, cn.RateBps, cn.Currency, cn.At, cn.Verified)
@@ -108,7 +135,7 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 		r.CreditNoteTaxMinor += cn.Tax
 	}
 	for _, r := range rows {
-		r.NetTaxMinor = r.TaxMinor - r.CreditNoteTaxMinor
+		r.NetTaxMinor = r.TaxMinor - r.CreditNoteTaxMinor - r.VoidedTaxMinor
 		out.Rows = append(out.Rows, *r)
 	}
 	slices.SortFunc(out.Rows, func(a, b contracts.TaxSummaryRow) int {
@@ -120,8 +147,14 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 		"Invoice basis: output tax on invoices issued in the month. Payment basis: tax on invoices paid in the month; VAT withheld at source is settled by the customer's Mushak-6.6 certificate.",
 		"Never netted across regimes or holders; months are in the issuing entity's time zone.",
 	}
+	if local {
+		out.Notes = append(out.Notes, "The period is calendar days in each issuing entity's time zone, the zone its months are counted in.")
+	}
 	if out.LegacyInvoices > 0 {
 		out.Notes = append(out.Notes, "Invoices issued before tax was computed (legacy) are counted in legacy_invoices and carry no tax.")
+	}
+	if voids {
+		out.Notes = append(out.Notes, "An invoice voided after its month stays in that month and is reversed in the month of the void (voids, a decreasing adjustment); one voided in its own month counts in neither.")
 	}
 	if notTaxed > 0 {
 		out.Notes = append(out.Notes, "Some invoices were issued without tax because the issuer is not registered or the regime is not configured (tax_status not_registered / unconfigured).")
@@ -138,7 +171,8 @@ func (s *service) taxSummary(ctx context.Context, q contracts.TaxSummaryQuery) (
 	if q, err = normaliseTaxQuery(q); err != nil {
 		return contracts.TaxSummary{}, err
 	}
-	f, err := s.revenueFacts(ctx, q.From, q.To)
+	env := holders(cfg).envelope(q.From, q.To, q.FromDate != "")
+	f, err := s.revenueFacts(ctx, env.from, env.to, q.To)
 	if err != nil {
 		return contracts.TaxSummary{}, err
 	}

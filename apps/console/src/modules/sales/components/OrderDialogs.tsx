@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
-import { sales, type Order } from '@owletly/sdk/modules/sales'
+import { sales, type Order, type OrderDeliveryMethod } from '@owletly/sdk/modules/sales'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { Button, Checkbox, Dialog, Field, Input, Money, Select, Textarea, useToast } from '@owletly/ui'
 import { AddressFields, cleanAddress, type AddressValue } from '../../crm/shared/AddressFields'
-import { minorToTaka, takaToMinor } from '../../crm/shared/format'
 import { ProblemNotice, fieldError } from '../../crm/shared/problem'
 import { COURIERS } from '../lib/labels'
+import { IntlAddressFields, isInternational } from './IntlAddressFields'
 import { useOrderWritten, useSalesMeta } from '../lib/queries'
+import { amountExample, amountText, currencyMark, parseAmount } from '../../../lib/money'
 
 /** Courier + tracking id for a ready or dispatched order (POST /tracking). */
 export function TrackingDialog({ order, open, onClose }: { order: Order; open: boolean; onClose: () => void }) {
@@ -78,16 +79,22 @@ function EditDeliveryBody({ order, onClose, onConflict }: { order: Order; onClos
   const [address, setAddress] = useState<AddressValue>({ ...order.shipping_address })
   const [notes, setNotes] = useState(order.notes)
   const [override, setOverride] = useState(order.delivery_charge_override_minor !== null)
-  const [charge, setCharge] = useState(minorToTaka(order.delivery_charge_override_minor ?? order.delivery_charge_minor))
+  // typed in the order's currency (BUG-1024: always taka before)
+  const [charge, setCharge] = useState(amountText(order.delivery_charge_override_minor ?? order.delivery_charge_minor, order.currency))
   const [reason, setReason] = useState('')
-  const chargeMinor = takaToMinor(charge)
+  const chargeMinor = parseAmount(charge, order.currency)
   const s = meta.data?.settings
+  // outside Bangladesh: the international address, an optional phone, shipping or pickup (BUG-0490)
+  const intl = isInternational(s)
+  const [delivery, setDelivery] = useState<OrderDeliveryMethod>(order.delivery_zone === 'pickup' ? 'pickup' : 'ship')
+  const pickup = intl && delivery === 'pickup'
 
   const save = useOwletlyMutation(
     (c) =>
       sales.updateOrder(c, order.id, {
         customer: { name: name.trim(), phone: phone.trim(), ...(order.customer.email ? { email: order.customer.email } : {}) },
-        shipping_address: cleanAddress(address),
+        ...(pickup ? {} : { shipping_address: cleanAddress(address) }),
+        ...(intl && delivery !== (order.delivery_zone === 'pickup' ? 'pickup' : 'ship') ? { delivery_method: delivery } : {}),
         notes: notes.trim(),
         ...(override && chargeMinor !== null ? { delivery_charge_override_minor: chargeMinor } : {}),
         ...(!override && order.delivery_charge_override_minor !== null ? { clear_delivery_override: true } : {}),
@@ -109,7 +116,11 @@ function EditDeliveryBody({ order, onClose, onConflict }: { order: Order; onClos
       size="lg"
       onClose={() => !save.isPending && onClose()}
       title="Edit customer and delivery"
-      description="Changes before dispatch are saved to the order history. A new district re-prices the delivery charge."
+      description={
+        intl
+          ? 'Changes before dispatch are saved to the order history. Shipping or pickup re-prices the delivery charge.'
+          : 'Changes before dispatch are saved to the order history. A new district re-prices the delivery charge.'
+      }
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
@@ -133,17 +144,33 @@ function EditDeliveryBody({ order, onClose, onConflict }: { order: Order; onClos
           <Field label="Customer name" error={fieldError(save.error, 'customer.name')}>
             <Input value={name} onChange={(e) => setName(e.target.value)} lang="bn" autoComplete="name" />
           </Field>
-          <Field label="Mobile number" error={fieldError(save.error, 'customer.phone')}>
+          <Field label={intl ? 'Phone (optional)' : 'Mobile number'} error={fieldError(save.error, 'customer.phone')}>
             <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" className="tabular-nums" autoComplete="tel" />
           </Field>
         </div>
-        <AddressFields
-          value={address}
-          onChange={setAddress}
-          error={save.error}
-          errorPrefix="shipping_address"
-          rates={s ? { insideDistricts: s.inside_dhaka_districts, insideMinor: s.delivery_charge_inside_dhaka_minor, outsideMinor: s.delivery_charge_outside_dhaka_minor, currency: order.currency } : undefined}
-        />
+        {intl && (s?.pickup_enabled || order.delivery_zone === 'pickup') ? (
+          <Field label="How it reaches the customer" error={fieldError(save.error, 'delivery_method')} className="max-w-sm">
+            <Select
+              value={delivery}
+              onChange={(e) => setDelivery(e.target.value as OrderDeliveryMethod)}
+              options={[
+                { value: 'ship', label: 'Ship to the address' },
+                { value: 'pickup', label: 'Customer picks it up (free)' },
+              ]}
+            />
+          </Field>
+        ) : null}
+        {pickup ? null : intl ? (
+          <IntlAddressFields value={address} onChange={setAddress} settings={s} error={save.error} errorPrefix="shipping_address" />
+        ) : (
+          <AddressFields
+            value={address}
+            onChange={setAddress}
+            error={save.error}
+            errorPrefix="shipping_address"
+            rates={s ? { insideDistricts: s.inside_dhaka_districts, insideMinor: s.delivery_charge_inside_dhaka_minor, outsideMinor: s.delivery_charge_outside_dhaka_minor, currency: order.currency } : undefined}
+          />
+        )}
         <div className="flex flex-col gap-2">
           <Checkbox
             checked={override}
@@ -151,12 +178,16 @@ function EditDeliveryBody({ order, onClose, onConflict }: { order: Order; onClos
             label="Set the delivery charge by hand"
             description={
               <span>
-                Otherwise the zone charge applies (now <Money fraction="auto" minor={order.delivery_charge_minor} currency={order.currency} />).
+                Otherwise {intl ? 'your shipping rate' : 'the zone charge'} applies (now <Money fraction="auto" minor={order.delivery_charge_minor} currency={order.currency} />).
               </span>
             }
           />
           {override ? (
-            <Field label="Delivery charge (৳)" error={fieldError(save.error, 'delivery_charge_override_minor') ?? (chargeMinor === null ? 'Enter an amount in taka, e.g. 70' : undefined)} className="max-w-48">
+            <Field
+              label={`Delivery charge (${currencyMark(order.currency)})`}
+              error={fieldError(save.error, 'delivery_charge_override_minor') ?? (chargeMinor === null ? `Enter an amount, ${amountExample(order.currency, 70)}` : undefined)}
+              className="max-w-48"
+            >
               <Input value={charge} onChange={(e) => setCharge(e.target.value)} inputMode="decimal" className="tabular-nums" />
             </Field>
           ) : null}

@@ -45,7 +45,7 @@ import { infoOf } from '../../connect/lib/platforms'
 import { EditDeliveryDialog, TrackingDialog } from '../components/OrderDialogs'
 import { CreateReturnDialog, ReturnDrawer, ReturnStatePill } from '../components/ReturnParts'
 import { TransitionDialog } from '../components/TransitionDialog'
-import { FINAL_STATUSES, TRANSITION_VERB, courierLabel, paymentLabel, priceRuleLabel, statusLabel } from '../lib/labels'
+import { FINAL_STATUSES, TRANSITION_VERB, courierLabel, paymentLabel, priceRuleLabel, statusLabel, zoneLabel } from '../lib/labels'
 import { useOrder, useOrderWritten, useSalesMeta } from '../lib/queries'
 
 /** Forward moves get the primary button, in this order of preference. */
@@ -422,7 +422,7 @@ function LinesCard({ order: o }: { order: Order }) {
           ) : null}
           <Row
             label="Delivery"
-            note={mp ? `as ${channelName} charged it` : o.delivery_charge_override_minor !== null ? 'set by hand' : o.delivery_zone === 'inside_dhaka' ? 'inside Dhaka' : 'outside Dhaka'}
+            note={mp ? `as ${channelName} charged it` : o.delivery_charge_override_minor !== null ? 'set by hand' : zoneLabel(o.delivery_zone).toLowerCase()}
           >
             {o.delivery_charge_minor === 0 ? 'Free' : <Money fraction="auto" minor={o.delivery_charge_minor} currency={cur} />}
           </Row>
@@ -518,7 +518,7 @@ function ChannelCollectsRows({ coll, dueMinor, closed, currency }: { coll: Chann
           : coll.paidOutAt
             ? `${coll.channel} paid this order out to you.`
             : `${coll.channel} pays it out to you in a settlement.`}{' '}
-        owletly records it and never holds the money.
+        Owletly records it and never holds the money.
       </p>
     </>
   )
@@ -533,7 +533,7 @@ function actorLabel(h: StatusChange): string {
     if (h.actor_id.startsWith('sales.seed')) return 'Demo seed'
     const mod = /^(?:[a-z]+:)?([a-z]+)(?:__|\.)/.exec(h.actor_id)?.[1]
     if (mod && MODULE_PRODUCT[mod] && mod !== 'sales') return productOf(mod).name
-    return 'owletly'
+    return 'Owletly'
   }
   if (h.actor_type === 'api_key') return h.actor_name || 'API key'
   return h.actor_name || 'A teammate'
@@ -641,11 +641,11 @@ function DeliveryCard({ order: o, canEditTracking, trackedBy, onTracking }: { or
   return (
     <Card>
       <CardBody className="flex flex-col gap-3">
-        <SectionTitle aside={<Badge>{o.delivery_zone === 'inside_dhaka' ? 'Inside Dhaka' : 'Outside Dhaka'}</Badge>}>Delivery</SectionTitle>
+        <SectionTitle aside={<Badge>{zoneLabel(o.delivery_zone)}</Badge>}>Delivery</SectionTitle>
         <div className="flex gap-2 text-sm">
           <MapPin className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
           <div className="min-w-0">
-            <Bn as="p" className="text-fg">{line || 'No address yet'}</Bn>
+            <Bn as="p" className="text-fg">{o.delivery_zone === 'pickup' ? 'The customer picks it up' : line || 'No address yet'}</Bn>
             {a.division ? <p className="text-xs text-fg-subtle">{a.division} division</p> : null}
           </div>
         </div>
@@ -762,6 +762,8 @@ function RiskCard({ order: o }: { order: Order }) {
     staleTime: 5 * 60_000,
   })
   const reasons = a.data?.reasons ?? []
+  // reasons list only the adjustments; the summary says what drove the score (BUG-0299)
+  const summary = a.data?.summary?.trim()
   return (
     <Card>
       <CardBody className="flex flex-col gap-2">
@@ -784,6 +786,7 @@ function RiskCard({ order: o }: { order: Order }) {
               <span className="text-sm text-fg-muted">{riskDecisionLabel(o.risk_decision)}</span>
             </div>
             <RiskMeter score={o.risk_score} />
+            {summary ? <p className="text-sm text-fg-muted">{summary}</p> : null}
             {reasons.length ? (
               <ul className="flex flex-col gap-1 text-sm">
                 {reasons.map((r) => (
@@ -793,7 +796,7 @@ function RiskCard({ order: o }: { order: Order }) {
                   </li>
                 ))}
               </ul>
-            ) : a.data ? (
+            ) : a.data && !summary ? (
               <p className="text-xs text-fg-subtle">No individual reasons were recorded for this score.</p>
             ) : null}
             {canShield ? (

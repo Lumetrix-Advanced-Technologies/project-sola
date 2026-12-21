@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // Permissions declared by identity (role grants follow rbac naming rules:
@@ -48,6 +49,11 @@ type Settings struct {
 	AllowSelfSignup   bool `json:"allow_self_signup"`
 	SessionTTLHours   int  `json:"session_ttl_hours"`
 	PasswordMinLength int  `json:"password_min_length"`
+	// AccessAllowlist: only emails on the access allow-list (and platform operators) get a console session, and
+	// sign-up is closed (A-14). Always on while OWLETLY_ALPHA=1, whatever this says.
+	AccessAllowlist bool `json:"access_allowlist"`
+	// OAuth configures AI-assistant sign-in (oauth.go; global only).
+	OAuth OAuthSettings `json:"oauth"`
 }
 
 // userRow is identity.users (never serialised: it holds the hash).
@@ -60,6 +66,11 @@ type userRow struct {
 	CreatedAt       time.Time
 	LastLoginAt     *time.Time
 	DisabledAt      *time.Time
+	// TOTPEnabledAt is set while two-step login is on.
+	TOTPEnabledAt *time.Time
+	// PasswordChangeRequired marks a one-time password (CLI, operator reset, tester workspace): the console asks the
+	// person to choose their own.
+	PasswordChangeRequired bool
 }
 
 // UserView is a user as returned by the API.
@@ -70,10 +81,15 @@ type UserView struct {
 	IsPlatformAdmin bool       `json:"is_platform_admin"`
 	CreatedAt       time.Time  `json:"created_at"`
 	LastLoginAt     *time.Time `json:"last_login_at"`
+	// TwoStepEnabled: two-step login (TOTP) is on for this account (added 2026-12-07).
+	TwoStepEnabled bool `json:"two_step_enabled"`
+	// PasswordChangeRequired: the account signed in with a one-time password; ask for a new one (added 2026-12-07).
+	PasswordChangeRequired bool `json:"password_change_required"`
 }
 
 func (u userRow) view() UserView {
-	return UserView{ID: u.ID, Email: u.Email, Name: u.Name, IsPlatformAdmin: u.IsPlatformAdmin, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt}
+	return UserView{ID: u.ID, Email: u.Email, Name: u.Name, IsPlatformAdmin: u.IsPlatformAdmin, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt,
+		TwoStepEnabled: u.TOTPEnabledAt != nil, PasswordChangeRequired: u.PasswordChangeRequired}
 }
 
 // tenantMembership is a membership joined with its tenant.
@@ -88,6 +104,28 @@ type tenantMembership struct {
 }
 
 func (m tenantMembership) usable() bool { return m.TenantStatus == "active" && m.DisabledAt == nil }
+
+// ownedSuspended: the person owns this workspace and it is suspended. No session reaches it, but the owner is told why
+// and where to pay (BUG-0438): such workspaces are listed apart (suspended_workspaces), and entering one answers 403
+// tenant_suspended with the pay link.
+func (m tenantMembership) ownedSuspended() bool {
+	return m.TenantStatus == tenancy.StatusSuspended && m.DisabledAt == nil && slices.Contains(m.Roles, rbac.Owner)
+}
+
+// workspacesOf splits the memberships into the workspaces the person can switch to and the suspended ones they own.
+// Neither is nil.
+func workspacesOf(mems []tenantMembership) (usable, suspended []TenantView) {
+	usable, suspended = []TenantView{}, []TenantView{}
+	for _, m := range mems {
+		v := TenantView{ID: m.TenantID, Slug: m.Slug, Name: m.Name, Roles: m.Roles}
+		if m.usable() {
+			usable = append(usable, v)
+		} else if m.ownedSuspended() {
+			suspended = append(suspended, v)
+		}
+	}
+	return usable, suspended
+}
 
 // TenantView is a workspace the caller can switch to.
 type TenantView struct {
@@ -106,6 +144,20 @@ type Session struct {
 	Tenant      *TenantView  `json:"tenant"`
 	Roles       []string     `json:"roles"`
 	Tenants     []TenantView `json:"tenants"`
+	// SuspendedWorkspaces are the suspended workspaces the person owns, which no session reaches: the console lists them
+	// apart, and entering one (switch-tenant) answers 403 tenant_suspended with where to pay (BUG-0438, added 2026-12-12).
+	SuspendedWorkspaces []TenantView `json:"suspended_workspaces"`
+	// MFA reports that this session passed two-step login (added 2026-12-07).
+	MFA bool `json:"mfa"`
+}
+
+// MFAChallenge is the login response for an account with two-step login: no session yet, a short-lived challenge
+// token to send with a TOTP code or a recovery code to POST /public/v1/identity/auth/mfa (added 2026-12-07).
+type MFAChallenge struct {
+	MFARequired bool      `json:"mfa_required"`
+	MFAToken    string    `json:"mfa_token"`
+	Methods     []string  `json:"mfa_methods"` // totp, recovery_code
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 // Member is a workspace member (GET /v1/identity/users). On the wire it
@@ -132,13 +184,17 @@ func (m Member) MarshalJSON() ([]byte, error) {
 
 // Company is the legal entity of a workspace.
 type Company struct {
-	ID                   *uuid.UUID        `json:"id"` // null until the company is saved
-	TenantID             uuid.UUID         `json:"tenant_id"`
-	Name                 string            `json:"name"`
-	LegalName            string            `json:"legal_name"`
-	Country              string            `json:"country"`
-	Currency             string            `json:"currency"`
+	ID        *uuid.UUID `json:"id"` // null until the company is saved
+	TenantID  uuid.UUID  `json:"tenant_id"`
+	Name      string     `json:"name"`
+	LegalName string     `json:"legal_name"`
+	Country   string     `json:"country"`
+	Currency  string     `json:"currency"`
+	// BINVATRegNo is the company's BIN / VAT (or ABN) registration: ONE field, kept by books (books.companies, PATCH
+	// /v1/books/company; founders' P3-13 clean-up 3, D-1098). identity shows the books value when books is loaded
+	// (BINSource "books") and refuses to change it here.
 	BINVATRegNo          string            `json:"bin_vat_reg_no"`
+	BINSource            string            `json:"bin_source,omitempty"`
 	Address              contracts.Address `json:"address"`
 	FiscalYearStartMonth int               `json:"fiscal_year_start_month"`
 	Timezone             string            `json:"timezone"`
@@ -218,6 +274,33 @@ type APIKeyView struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	LastUsedAt   *time.Time `json:"last_used_at"`
 	RevokedAt    *time.Time `json:"revoked_at"`
+	// Kind is "api_key" (a secret was shown once) or "oauth" (an AI assistant connected through the consent screen:
+	// no secret exists; revoking it ends the connection). 2026-12-07, NEW-27.
+	Kind string `json:"kind"`
+	// OAuthClientID / OAuthClientName name the connected assistant of an "oauth" grant.
+	OAuthClientID   *string `json:"oauth_client_id,omitempty"`
+	OAuthClientName string  `json:"oauth_client_name,omitempty"`
+	// FullAccess marks a key to re-issue (NEW-18): every scope at once, or an assistant key with the owner role.
+	FullAccess       bool   `json:"full_access"`
+	FullAccessReason string `json:"full_access_reason,omitempty"`
+}
+
+// Key kinds (APIKeyView.Kind).
+const (
+	KeyKindAPIKey = "api_key"
+	KeyKindOAuth  = "oauth"
+)
+
+// decorate fills the derived fields.
+func (k *APIKeyView) decorate() {
+	k.Kind = KeyKindAPIKey
+	if k.OAuthClientID != nil {
+		k.Kind = KeyKindOAuth
+	}
+	if k.Kind == KeyKindAPIKey {
+		k.FullAccessReason = FullAccessReason(k.Roles, k.Scopes)
+		k.FullAccess = k.FullAccessReason != ""
+	}
 }
 
 // RoleView is GET /v1/identity/roles.

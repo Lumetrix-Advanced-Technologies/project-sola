@@ -68,7 +68,12 @@ export type WalletProvider = 'bkash' | 'nagad'
 /** `payments`: collected through online payments (since 2026-12-02); `wallet`: the deprecated wallet kind (in flight). */
 export type AdvanceRail = 'payments' | 'wallet'
 export type AdvanceStatus = 'initiated' | 'paid' | 'failed' | 'expired' | 'cancelled' | 'refunded'
-export type AdvanceMode = 'delivery_charge' | 'percent' | 'manual'
+/**
+ * What an advance asks for: the delivery charge, a share of the order, an amount a teammate set (override), or
+ * `prepayment` — the whole amount due of an order the customer chose to prepay by wallet (legacy `collect_prepayment`,
+ * off by default since ADR-0021; shield migration 0005).
+ */
+export type AdvanceMode = 'delivery_charge' | 'percent' | 'manual' | 'prepayment'
 export type CourierProvider = 'steadfast' | 'pathao' | 'redx'
 export type ShipmentStatus = 'booked' | 'in_transit' | 'delivered' | 'returned' | 'cancelled'
 export type BlacklistReasonCode = 'refused_delivery' | 'fake_order' | 'repeated_returns' | 'abusive' | 'payment_fraud' | 'other'
@@ -95,7 +100,14 @@ export interface Assessment {
   decision_basis: DecisionBasis
   probability: number
   confidence: number
+  /** The SRS-2 adjustments only (fraud-scoring §5): empty when delivery history alone drove the score; read `summary`. */
   reasons: Reason[]
+  /**
+   * One or two merchant sentences explaining the decision (English): the delivery history behind the score in whole
+   * parcels, the estimated refusal risk and any adjustment or policy. Always set by owletly-core ≥ 0.7; optional for
+   * older servers.
+   */
+  summary?: string
   advance_fee_minor: number | null
   amount_minor: number
   currency: string
@@ -297,8 +309,12 @@ export interface AdvancePayment {
   attempt: number
   /** Added 2026-12-02. */
   rail?: AdvanceRail
-  /** The payments provider the shopper chose (payments rail: '' until then) or the wallet (legacy). */
-  provider: WalletProvider
+  /**
+   * The payments provider the shopper chose, or the wallet (legacy rail). '' on the payments rail until the shopper
+   * chooses; `sslcommerz` for the Bangladesh card contingency (BUG-1052: typed as a wallet, although shield migration
+   * 0006 stores any payments provider name on that rail).
+   */
+  provider: AdvanceProvider | ''
   /** The payments attempt holding (or last trying to collect) the money (payments rail). Added 2026-12-02. */
   payment_attempt_id?: ID | null
   /**
@@ -331,7 +347,20 @@ export interface AdvancePayment {
   reminded_at: Timestamp | null
   created_at: Timestamp
   updated_at: Timestamp
+  /**
+   * Why the money still held can only go back to the shopper outside Owletly: refund it from the provider's merchant
+   * panel, then record it (`recordAdvanceRefund`) and in Books. Absent when Owletly refunds it (`refundAdvance`) or
+   * nothing is held. Response-only; added 2026-12-18 (BUG-1021).
+   */
+  refund_outside?: AdvanceRefundOutside
 }
+
+/**
+ * `no_online_payment`: paid without an Owletly payment (the demo seed's history); `refund_window_closed`: bKash
+ * refunds a payment only within 60 days (on both rails); `wallet_rest`: what a partial refund left on the deprecated
+ * wallet rail; `no_refund_api`: the deprecated wallet rail's provider has no refund call (Nagad; added 2026-12-19).
+ */
+export type AdvanceRefundOutside = 'no_online_payment' | 'refund_window_closed' | 'wallet_rest' | 'no_refund_api'
 
 export interface OverrideInput {
   decision: OverrideDecision
@@ -344,12 +373,31 @@ export interface OverrideInput {
 /**
  * Refunds go back to the original payment only (never store credit). Errors: 409 `refund_in_progress`,
  * 422 `refund_window_closed` (bKash refunds only within 60 days of the payment: refund outside Owletly),
- * 422 `refund_outside_owletly` (Nagad has no refund API), 422 `refund_failed` (e.g. bKash collection balance too low).
+ * 422 `refund_outside_owletly` (Nagad has no refund API, or the advance has no online payment behind it: the demo seed's
+ * history, since 2026-12-12; on the deprecated wallet rail also Nagad and the rest after a partial refund, since
+ * 2026-12-19; refund it outside Owletly, then `recordAdvanceRefund`), 422 `insufficient_provider_balance` (the bKash merchant
+ * account's collection balance is too low: add funds, then refund again; since 2026-12-12), 422 `refund_failed`.
  */
 export interface RefundInput {
   reason: string
   /** Default: everything still held. */
   amount_minor?: number
+}
+
+/**
+ * Records a refund the merchant made outside Owletly, of an advance Owletly cannot refund (`refund_outside` set). The
+ * advance's refunded amount grows; once nothing is held its refund clock and overdue alert stop. Books does not see the
+ * money move: record the refund there too. Errors: 409 `refund_through_owletly` (Owletly refunds this advance: use
+ * `refundAdvance`), 409 `not_refundable` (nothing held), 409 `refund_in_progress`, 400 for the fields. Added 2026-12-18
+ * (BUG-1021).
+ */
+export interface RecordRefundInput {
+  /** Default: everything still held. */
+  amount_minor?: number
+  /** The refund's transaction id at the provider (3–100 characters). */
+  reference: string
+  /** 3–500 characters; stored in the audit log. */
+  reason: string
 }
 
 // ── dispatch ─────────────────────────────────────────────────────────────────────────────────
@@ -472,6 +520,7 @@ export interface OrderView {
 export interface Stats {
   from: Timestamp
   to: Timestamp
+  /** The workspace's currency: the money figures below (`return_cost_minor`, `savings_estimate_minor`) are in it (BUG-1048). */
   currency: string
   assessed: number
   decisions: Record<Decision, number>
@@ -628,9 +677,14 @@ export interface AdvanceView {
   amount_minor: number
   currency: string
   status: 'awaiting_payment' | 'paid' | 'expired' | 'closed'
-  /** Payments rail: the workspace's usable payments providers, default first (Bangladesh: bkash). */
-  providers: WalletProvider[]
-  provider: WalletProvider
+  /**
+   * Payments rail: the workspace's usable payments providers, default first (Bangladesh: bkash; plus `sslcommerz` while
+   * the card contingency is on and the shop's details and policies are complete, BUG-0600, see `provider_options`;
+   * elsewhere e.g. `stripe`). Typed as wallets until BUG-0590.
+   */
+  providers: AdvanceProvider[]
+  /** The provider the page preselects (the chosen one once paid); '' when the workspace has no usable provider. */
+  provider: AdvanceProvider | ''
   expires_at: Timestamp
   merchant: string
   message: string
@@ -653,12 +707,17 @@ export interface AdvanceView {
   provider_options?: AdvanceProviderOption[]
 }
 
-/** The provider of an advance payment: a wallet, or the card contingency's SSLCommerz store (from 2026-12-03). */
-export type AdvanceProvider = WalletProvider | 'sslcommerz'
+/**
+ * The provider of an advance payment: any usable payments provider of the workspace. Bangladesh: a wallet, or the card
+ * contingency's SSLCommerz store (from 2026-12-03); elsewhere e.g. `stripe` (shield lists every usable provider of the
+ * workspace, with no country filter; BUG-1053). Open-ended so a new payments provider type-checks; label it from
+ * `AdvanceView.provider_options`.
+ */
+export type AdvanceProvider = WalletProvider | 'sslcommerz' | 'stripe' | (string & {})
 
 /** One pay button of the advance page. */
 export interface AdvanceProviderOption {
-  name: AdvanceProvider | string
+  name: AdvanceProvider
   label: string
   label_bn: string
   /** `api` (Owletly sends the refund) or `manual` (Nagad: the shop refunds in its Nagad merchant panel). */
@@ -669,7 +728,8 @@ export interface AdvanceProviderOption {
 }
 
 export interface PayStart {
-  provider: WalletProvider
+  /** The provider the attempt was opened on (`sslcommerz` for the card contingency, `stripe` outside Bangladesh). */
+  provider: AdvanceProvider
   /** Send the customer here (the provider's page, or the simulator's TEST page). */
   redirect_url: string
   /** The payments attempt id (payments rail) or the wallet payment id (legacy). */
@@ -748,6 +808,8 @@ export const shield = {
   getAdvancePayment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<AdvancePayment>(`${API}/advance-payments/${enc(id)}`, opts),
   refundAdvance: (c: OwletlyClient, id: ID, input: RefundInput, opts?: Opts) =>
     c.post<AdvancePayment>(`${API}/advance-payments/${enc(id)}/refund`, input, { idempotencyKey: true, ...opts }),
+  recordAdvanceRefund: (c: OwletlyClient, id: ID, input: RecordRefundInput, opts?: Opts) =>
+    c.post<AdvancePayment>(`${API}/advance-payments/${enc(id)}/record-refund`, input, { idempotencyKey: true, ...opts }),
 
   // dispatch
   listShipments: (c: OwletlyClient, params?: ShipmentListParams, opts?: Opts) => c.page<Shipment>(`${API}/shipments`, params, opts),
@@ -774,7 +836,16 @@ export const shield = {
 
   // public payment page (no credentials)
   getAdvance: (c: OwletlyClient, token: string, opts?: PublicOpts) => c.get<AdvanceView>(`${PUB}/advance/${enc(token)}`, { ...opts, auth: false }),
-  /** Opens (or resumes) the payment; `provider` defaults to the workspace's default (Bangladesh: bkash). */
+  /**
+   * Opens (or resumes) the payment; `provider` defaults to the workspace's default (Bangladesh: bkash). 409
+   * `advance_amount_changed` {amount_minor, currency, payment_url?}: the order owes less than this advance asked (a
+   * payment was recorded since the link was sent), so shield replaced it with an advance for what is due, whose link is
+   * `payment_url`: open that link. With checkout it superseded the link `token` came from, which now answers 404
+   * `link_revoked`; only shield's own `sa1.` tokens follow the order's latest advance. 409 `payment_closed`: nothing is
+   * left to pay in advance, or it was paid or closed meanwhile (BUG-1011, 2026-12-18). 422 `consent_required`: the shop
+   * publishes terms, refund or privacy policies and the payer has not agreed to the versions published now: record it
+   * first with checkout's `consent` (BUG-0600).
+   */
   payAdvance: (c: OwletlyClient, token: string, input: { provider?: AdvanceProvider; return_url?: string }, opts?: PublicOpts) =>
     c.post<PayStart>(`${PUB}/advance/${enc(token)}/pay`, input, { idempotencyKey: true, ...opts, auth: false }),
 }

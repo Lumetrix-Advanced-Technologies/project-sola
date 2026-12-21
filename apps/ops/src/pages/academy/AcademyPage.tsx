@@ -28,10 +28,19 @@ export function AcademyPage() {
     onSuccess: (r, overwrite) => {
       refresh()
       const made = r.courses_created + r.lessons_created
+      const updated = r.courses_updated + r.lessons_updated
+      // without overwrite, rows are updated only by an upgrade: the ones nobody edited here get the new starter text
+      const refreshed = !overwrite && updated > 0
+      const kept = r.courses_kept + r.lessons_kept
       toast({
         tone: 'ok',
-        title: overwrite ? 'Starter text restored' : made ? 'Starter academy installed' : 'The starter academy was already here',
-        description: `${plural(r.courses_created, 'course')} and ${plural(r.lessons_created, 'lesson')} created, ${plural(r.courses_updated + r.lessons_updated, 'row')} restored. Courses you wrote here were not touched.`,
+        title: overwrite ? 'Starter text restored' : made ? 'Starter academy installed' : refreshed ? 'Starter academy updated' : 'The starter academy was already here',
+        description:
+          `${plural(r.courses_created, 'course')} and ${plural(r.lessons_created, 'lesson')} created, ` +
+          (refreshed
+            ? `${plural(updated, 'row')} given the new starter text${kept ? `, ${plural(kept, 'row')} edited here kept` : ''}.`
+            : `${plural(updated, 'row')} restored.`) +
+          ' Courses you wrote here were not touched.',
       })
     },
     onError: (e) => toast({ tone: 'down', title: 'The starter academy was not installed', description: e.detail || e.title }),

@@ -235,6 +235,11 @@ func (s *service) recordRefund(ctx context.Context, cfg Settings, tenantID uuid.
 			return err
 		}
 		out = cn
+		if inv.Kind == KindTokens { // a refunded token pack loses its remaining tokens; its deferred revenue is reversed
+			if err := t.refundPack(inv, cn); err != nil {
+				return err
+			}
+		}
 		if err := t.event(EventCreditNoteIssued, cn.ID.String(), CreditNoteEvent{CreditNoteID: cn.ID, InvoiceID: inv.ID, Number: cn.Number,
 			InvoiceNumber: inv.Number, Rail: cn.Rail, Currency: cn.Currency, AmountMinor: cn.AmountMinor, TaxMinor: cn.TaxMinor,
 			OffPlatform: in.OffPlatform}); err != nil {

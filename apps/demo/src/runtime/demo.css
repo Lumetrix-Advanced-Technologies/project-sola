@@ -1,0 +1,192 @@
+/*
+ * The demo's chrome (apps/demo, kb/runbooks/demo.md): the persistent top banner (with "Reset demo" in the apps) and
+ * the toasts of the mock layer.
+ * Loaded with the demo module only, so no other build carries it. The banner takes the top of the viewport and the
+ * app's full-height shell is moved under it (AppShell's sticky sidebar and top bar, min-h-dvh pages); dialogs keep
+ * the whole screen.
+ */
+:root {
+  --owl-demo-bar: 32px;
+}
+
+html.owl-demo body {
+  padding-top: var(--owl-demo-bar);
+}
+html.owl-demo #root .sticky.top-0,
+html.owl-demo #root .fixed.top-0:not(dialog) {
+  top: var(--owl-demo-bar);
+}
+html.owl-demo #root .h-dvh:not(dialog) {
+  height: calc(100dvh - var(--owl-demo-bar));
+}
+html.owl-demo #root .min-h-dvh:not(dialog) {
+  min-height: calc(100dvh - var(--owl-demo-bar));
+}
+/* the console's full-height work areas under its top bar (the inbox's conversation and its composer) */
+html.owl-demo #root .h-\[calc\(100dvh-var\(--topbar-h\)\)\] {
+  height: calc(100dvh - var(--topbar-h) - var(--owl-demo-bar));
+}
+
+.owl-demo-bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 2147483000;
+  height: var(--owl-demo-bar);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 16px;
+  background: #0e2e32;
+  color: #f3f8f7;
+  font: 500 13px/1.2 Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.01em;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 1px 3px rgba(14, 46, 50, 0.25);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.owl-demo-bar__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #fcbf5a;
+}
+.owl-demo-bar__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.owl-demo-bar__short {
+  display: none;
+}
+/* Reset demo: quiet until the tab holds changes of its own, then outlined in the banner's amber */
+.owl-demo-bar__reset {
+  flex: none;
+  appearance: none;
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: transparent;
+  color: #bfe3dd;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.owl-demo-bar__reset[data-changed] {
+  border-color: #fcbf5a;
+  color: #ffffff;
+}
+.owl-demo-bar__reset:hover,
+.owl-demo-bar__reset:focus-visible {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+.owl-demo-bar__reset:focus-visible {
+  box-shadow: 0 0 0 2px rgba(252, 191, 90, 0.6);
+}
+.owl-demo-bar__nav {
+  display: flex;
+  gap: 2px;
+  margin-left: 6px;
+}
+.owl-demo-bar__nav a {
+  color: #bfe3dd;
+  text-decoration: none;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.owl-demo-bar__nav a:hover,
+.owl-demo-bar__nav a:focus-visible {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+.owl-demo-bar__nav a[aria-current='page'] {
+  color: #ffffff;
+  background: rgba(35, 149, 136, 0.45);
+}
+@media (max-width: 720px) {
+  .owl-demo-bar__nav {
+    display: none;
+  }
+  .owl-demo-bar {
+    justify-content: flex-start;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .owl-demo-bar__reset {
+    margin-left: auto;
+  }
+  .owl-demo-bar__long {
+    display: none;
+  }
+  .owl-demo-bar__short {
+    display: inline;
+  }
+}
+
+.owl-demo-toasts {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 2147483001;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  width: min(460px, calc(100vw - 32px));
+}
+.owl-demo-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #0e2e32;
+  color: #f3f8f7;
+  font: 400 13px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  box-shadow: 0 8px 24px rgba(14, 46, 50, 0.28);
+  animation: owl-demo-toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.owl-demo-toast strong {
+  font-weight: 600;
+}
+.owl-demo-toast__dot {
+  flex: none;
+  margin-top: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #fcbf5a;
+}
+.owl-demo-toast[data-tone='info'] .owl-demo-toast__dot {
+  background: #5fd0c0;
+}
+.owl-demo-toast[data-leaving] {
+  opacity: 0;
+  transform: translateY(4px);
+  transition:
+    opacity 160ms ease-in,
+    transform 160ms ease-in;
+}
+@keyframes owl-demo-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .owl-demo-toast {
+    animation: none;
+  }
+  .owl-demo-toast[data-leaving] {
+    transition: none;
+  }
+}

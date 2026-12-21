@@ -3,7 +3,9 @@ import { Plus, X } from 'lucide-react'
 import { crm, crmKeys, type Channel, type ContactKind, type Lifecycle, type SegmentRules } from '@owletly/sdk/modules/crm'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { IconButton, Input, Menu, Select, Switch, cn, formatMoney, type MenuEntry } from '@owletly/ui'
-import { BD_DISTRICTS, dhakaToday, minorToTaka, normTag, takaToMinor } from '../shared/format'
+import { BD_DISTRICTS, minorToTaka, normTag, takaToMinor } from '../shared/format'
+import { useWorkspaceToday } from '../../pulse/lib/range'
+import { useWorkspaceZone, zonePlace } from '../../../lib/zone'
 import { CHANNELS, LIFECYCLE, channelLabel } from '../shared/labels'
 import { TagChip } from '../shared/ui'
 
@@ -161,6 +163,9 @@ function TagPicker({ value, onChange, label }: { value: string[] | undefined; on
  * value matches (except "all of these tags"). Conditions are added from a menu and removed with ×.
  */
 export function RuleBuilder({ rules, onChange, disabled }: { rules: SegmentRules; onChange: (r: SegmentRules) => void; disabled?: boolean }) {
+  // a date rule starts at the workspace's today, the day the server reads its dates in (BUG-1043)
+  const today = useWorkspaceToday()
+  const place = zonePlace(useWorkspaceZone())
   const set = (patch: Partial<SegmentRules>) => onChange({ ...rules, ...patch })
   const remove = (k: Key) => {
     if (k === 'last_order') return onChange(clearLast(rules))
@@ -245,7 +250,7 @@ export function RuleBuilder({ rules, onChange, disabled }: { rules: SegmentRules
               onChange={(e) => {
                 const nm = e.target.value as LastMode
                 const days = nm === 'after_days' || nm === 'before_days'
-                onChange({ ...clearLast(rules), [LAST_KEYS[nm]]: days ? (typeof val === 'number' ? val : 90) : dhakaToday() })
+                onChange({ ...clearLast(rules), [LAST_KEYS[nm]]: days ? (typeof val === 'number' ? val : 90) : today })
               }}
               className="w-52"
               options={[
@@ -270,7 +275,7 @@ export function RuleBuilder({ rules, onChange, disabled }: { rules: SegmentRules
                 <span>days</span>
               </>
             ) : (
-              <Input aria-label="Date (Dhaka)" size="sm" type="date" value={typeof val === 'string' ? val : ''} onChange={(e) => onChange({ ...clearLast(rules), [LAST_KEYS[m]]: e.target.value })} className="w-40" />
+              <Input aria-label={`Date (${place})`} size="sm" type="date" value={typeof val === 'string' ? val : ''} onChange={(e) => onChange({ ...clearLast(rules), [LAST_KEYS[m]]: e.target.value })} className="w-40" />
             )}
           </div>
         )

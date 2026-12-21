@@ -24,6 +24,8 @@ export const PERM = {
   linkManage: 'checkout.link.manage',
   /** The checkout settings a workspace owns: the "Powered by owletly" line (D-587). */
   checkoutSettings: 'checkout.settings.manage',
+  /** The shop's own shipping outside Bangladesh (flat rate, free-over threshold, pickup; BUG-0490). */
+  salesSettings: 'sales.settings.manage',
 } as const
 
 export interface Permissions {

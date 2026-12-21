@@ -13,8 +13,26 @@
  */
 import { ASSET_CACHE, ASSET_PATH, HTML_CACHE, PAGES_DEFAULT_CACHE, securityHeaders, type HeaderOptions, type WebApp } from './headers.js'
 
-/** The production hosts (ADR-0018: app. for the console, ops., pay. for the shopper pages; the API on api.). */
-export const PRODUCTION_DOMAINS: Record<WebApp, string> = { console: 'app.owletly.com', ops: 'ops.owletly.com', checkout: 'pay.owletly.com' }
+/**
+ * The production hosts (ADR-0018: app. for the console, ops., pay. for the shopper pages; the API on api.; founders'
+ * NEW-2: the owletly.com site on the apex).
+ */
+export const PRODUCTION_DOMAINS: Record<WebApp, string> = {
+  console: 'app.owletly.com',
+  ops: 'ops.owletly.com',
+  checkout: 'pay.owletly.com',
+  site: 'owletly.com',
+}
+
+/**
+ * How an app's files are served. `spa`: a single-page app; any path that is not a file gets index.html (deep links).
+ * `static`: pre-rendered pages (apps/site): a path is a file or a directory with an index.html, anything else is the
+ * site's 404.html with status 404 (never the landing page with 200).
+ */
+export type Serving = 'spa' | 'static'
+export const SERVING: Record<WebApp, Serving> = { console: 'spa', ops: 'spa', checkout: 'spa', site: 'static' }
+/** A static app's not-found page (apps/site writes it into dist/). */
+export const NOT_FOUND_PAGE = '/404.html'
 export const PRODUCTION_API = 'https://api.owletly.com'
 
 export interface HostTarget {
@@ -35,7 +53,7 @@ export function hostTarget(app: WebApp, opts: Omit<HeaderOptions, 'stage'> & { d
     domain: opts.domain || PRODUCTION_DOMAINS[app],
     root: `/srv/owletly/${app}`,
     cluster: `owletly-${app}-static`,
-    headers: securityHeaders(app, { apiOrigin: opts.apiOrigin, stage: 'production' }),
+    headers: securityHeaders(app, { apiOrigin: opts.apiOrigin, meta: opts.meta, stage: 'production' }),
   }
 }
 
@@ -111,11 +129,28 @@ ${t.headers.map(([n, v]) => `    add_header ${pad(n)}"${v}" always;`).join('\n')
         return 404;
     }
 
-    # the single-page app: unknown paths get index.html, which always revalidates (Cache-Control: ${HTML_CACHE})
+${SERVING[t.app] === 'static' ? nginxStaticPages() : nginxSpa()}}
+`
+}
+
+function nginxSpa(): string {
+  return `    # the single-page app: unknown paths get index.html, which always revalidates (Cache-Control: ${HTML_CACHE})
     location / {
         try_files $uri $uri/ /index.html;
     }
+`
 }
+
+function nginxStaticPages(): string {
+  return `    # pre-rendered pages: a file, or a directory's index.html (revalidates, Cache-Control: ${HTML_CACHE}); anything else
+    # is ${NOT_FOUND_PAGE} with status 404 (not cached: the Cache-Control add_header has no \`always\`)
+    error_page 404 ${NOT_FOUND_PAGE};
+    location = ${NOT_FOUND_PAGE} {
+        internal;
+    }
+    location / {
+        try_files $uri $uri/ =404;
+    }
 `
 }
 
@@ -130,7 +165,26 @@ export function renderCaddy(t: HostTarget): string {
   return `# owletly ${t.app} (${t.domain}): a Caddy site serving apps/${t.app}/dist with its security headers.
 # ${GENERATED}
 ${t.domain} {
-	# the contents of apps/${t.app}/dist (npm run build -w @owletly/${t.app})
+${caddySiteBody(t)}}
+`
+}
+
+/**
+ * The inside of renderCaddy's site block, as a file a Caddy site imports (`import /etc/caddy/apps/<app>/site.caddy`):
+ * the production edge of the single server (deploy/prod/caddy/Caddyfile) wraps it with its own address, sign-in gate
+ * and API routes, and still sends exactly the headers and caching of the reference config. A `handle` the importing
+ * site adds for a more specific path (/ops/*, /v1/*) wins over this file's catch-all `handle` (Caddy sorts `handle`
+ * blocks by path specificity), and this file's `header` block applies to those responses too.
+ */
+export function renderCaddySite(t: HostTarget): string {
+  checkValues(t)
+  return `# owletly ${t.app}: the static app and its security headers, imported inside a Caddy site block.
+# ${GENERATED}
+${caddySiteBody(t)}`
+}
+
+function caddySiteBody(t: HostTarget): string {
+  return `	# the contents of apps/${t.app}/dist (npm run build -w @owletly/${t.app})
 	root * ${t.root}
 	encode zstd gzip
 
@@ -153,13 +207,40 @@ ${t.headers.map(([n, v]) => `		${n} "${v}"`).join('\n')}
 		file_server
 	}
 
-	# the single-page app: unknown paths get index.html, which always revalidates
+${SERVING[t.app] === 'static' ? caddyStaticPages() : caddySpa()}`
+}
+
+function caddySpa(): string {
+  return `	# the single-page app: unknown paths get index.html, which always revalidates
 	handle {
 		header Cache-Control "${HTML_CACHE}"
 		try_files {path} /index.html
 		file_server
 	}
+`
 }
+
+/**
+ * Pre-rendered pages: a missing page is answered by its own `handle` (a named matcher: after the path-matched blocks
+ * above, before the bare one), rewritten to the 404 page and served with status 404 as a normal response, so the
+ * security headers apply and nothing is cached. A directory without its trailing slash (/legal/terms) is not missing:
+ * file_server redirects it to /legal/terms/.
+ */
+function caddyStaticPages(): string {
+  return `	# pre-rendered pages: anything that is neither a file nor a directory with an index.html is the 404 page (not cached)
+	@nopage not file {path} {path}/index.html
+	handle @nopage {
+		rewrite * ${NOT_FOUND_PAGE}
+		file_server {
+			status 404
+		}
+	}
+
+	# every page revalidates
+	handle {
+		header Cache-Control "${HTML_CACHE}"
+		file_server
+	}
 `
 }
 
@@ -178,7 +259,7 @@ export function renderEnvoy(t: HostTarget): string {
   return `# owletly ${t.app} (${t.domain}): an Envoy virtual host adding the app's security headers to every response.
 # ${GENERATED}
 # Paste the list item under route_config.virtual_hosts. Define the cluster ${t.cluster}: it serves apps/${t.app}/dist
-# (object storage, a CDN or nginx) and answers unknown paths with /index.html, but a missing file under ${ASSET_PATH} is
+# (object storage, a CDN or nginx) and ${SERVING[t.app] === 'static' ? `answers a path that is not a page with ${NOT_FOUND_PAGE} and status 404` : 'answers unknown paths with /index.html'}, but a missing file under ${ASSET_PATH} is
 # a 404: this virtual host adds the assets' year-long Cache-Control to whatever that route answers.
 - name: ${q(`owletly-${t.app}`)}
   domains: [${q(t.domain)}]

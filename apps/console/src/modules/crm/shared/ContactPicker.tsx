@@ -144,7 +144,7 @@ export function ContactPicker({ value, onChange, onCreate, exclude, placeholder,
           onKeyDown={onKeyDown}
           className={cn(
             'h-10 w-full rounded-md border border-line-strong bg-surface pl-9 pr-9 text-sm text-fg shadow-xs outline-none placeholder:text-fg-faint',
-            'focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 aria-invalid:border-down disabled:opacity-60',
+            'focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 aria-invalid:border-down aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down disabled:opacity-60',
           )}
         />
         {results.isFetching ? <Spinner className="absolute right-3 size-4 text-fg-subtle" /> : null}

@@ -3,6 +3,7 @@ import { ArrowRight, KeyRound, Landmark, Users, type LucideIcon } from 'lucide-r
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
+import { TwoStepCard } from './settings/TwoStepCard'
 
 interface Area {
   icon: LucideIcon
@@ -48,6 +49,7 @@ export function Component() {
           )}
         </CardBody>
       </Card>
+      <TwoStepCard />
       <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
         {AREAS.map(({ icon: Icon, title, text, to, linkLabel }) => (
           <li key={title} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-5 py-4">

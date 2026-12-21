@@ -9,7 +9,7 @@ const fmt = (iso: string) => iso.slice(0, 10)
 const sub = (over: Partial<Subscription> = {}): Subscription => ({
   id: 's1',
   plan: 'growth',
-  plan_name: 'owletly suite: Growth',
+  plan_name: 'Owletly suite: Growth',
   plan_name_bn: 'ওলেটলি স্যুট: গ্রোথ',
   status: 'active',
   rail: 'bkash',
@@ -20,8 +20,8 @@ const sub = (over: Partial<Subscription> = {}): Subscription => ({
   current_period_start: '2026-11-20T18:00:00Z',
   current_period_end: '2026-12-20T18:00:00Z',
   cancel_at_period_end: false,
-  legal_issuer: 'patiHash · OWLETLY team',
-  issuer: { name: 'patiHash · OWLETLY team' },
+  legal_issuer: 'Lumetrix · Owletly team',
+  issuer: { name: 'Lumetrix · Owletly team' },
   banner: { state: 'none' },
   entitlements: { plan: 'growth', status: 'active', modules: [], limits: {} },
   notifications: [],
@@ -32,7 +32,7 @@ const sub = (over: Partial<Subscription> = {}): Subscription => ({
 
 const plan = (code: string, minor: number, over: Partial<Plan> = {}): Plan => ({
   code,
-  name: code === 'free' ? 'owletly free' : `owletly ${code}`,
+  name: code === 'free' ? 'Owletly free' : `Owletly ${code}`,
   amount: { minor, currency: 'BDT' },
   interval: 'month',
   trial_days: 0,
@@ -49,13 +49,13 @@ describe('planEffect (mirrors billing.md §3.2 and §6.2)', () => {
   })
   it('knows the current plan, and that choosing it again drops a scheduled change or cancellation', () => {
     expect(planEffect(sub(), plan('growth', 499000), fmt).kind).toBe('current')
-    expect(planEffect(sub({ pending_plan: 'closer' }), plan('growth', 499000), fmt)).toMatchObject({ kind: 'keep', action: 'Keep owletly growth' })
+    expect(planEffect(sub({ pending_plan: 'closer' }), plan('growth', 499000), fmt)).toMatchObject({ kind: 'keep', action: 'Keep Owletly growth' })
     expect(planEffect(sub({ cancel_at_period_end: true }), plan('growth', 499000), fmt).text).toMatch(/cancellation is dropped/)
   })
   it('bKash: a paying workspace switches at the next cycle without paying now', () => {
     const e = planEffect(sub(), plan('scale', 1499000), fmt)
     expect(e).toMatchObject({ kind: 'scheduled', redirects: false })
-    expect(e.text).toBe('Your plan changes to owletly scale on 2026-12-20. Nothing is charged now; the next invoice is ৳14,990.')
+    expect(e.text).toBe('Your plan changes to Owletly scale on 2026-12-20. Nothing is charged now; the next invoice is ৳14,990.')
   })
   it('bKash: a trial, free or cancelled workspace pays an invoice now on the bKash page', () => {
     for (const s of [sub({ status: 'trialing' }), sub({ status: 'cancelled' }), sub({ plan: 'free', amount: { minor: 0, currency: 'BDT' } })]) {
@@ -78,13 +78,19 @@ describe('planEffect (mirrors billing.md §3.2 and §6.2)', () => {
     expect(planEffect(sub({ rail: 'stripe', status: 'trialing', next_invoice: undefined }), aud('growth', 5900), fmt).kind).toBe('stripe')
     expect(isCardSubscribed(subscribed)).toBe(true)
     expect(isCardSubscribed({ ...subscribed, rail: 'bkash' })).toBe(false)
+    // BUG-0462: the server's flag wins over the next charge (a card trial whose plan is cancelled has none, yet keeping
+    // the plan only drops the cancellation)
+    const cancelled = { ...subscribed, next_invoice: undefined, cancel_at_period_end: true, has_provider_subscription: true }
+    expect(isCardSubscribed(cancelled)).toBe(true)
+    expect(planEffect(cancelled, aud('growth', 5900), fmt).kind).toBe('keep')
+    expect(isCardSubscribed({ ...subscribed, has_provider_subscription: false })).toBe(false)
   })
   it('says what happened after a change that stayed in the console', () => {
     const r = (s: Partial<Subscription>, scheduled = false): CheckoutResult => ({ subscription: sub(s), next_action: { type: 'none' }, scheduled })
-    const names = (c: string) => (c === 'scale' ? 'owletly scale' : c)
-    expect(resultMessage(r({ pending_plan: 'scale' }, true), names, fmt)).toBe('owletly scale starts on 2026-12-20.')
+    const names = (c: string) => (c === 'scale' ? 'Owletly scale' : c)
+    expect(resultMessage(r({ pending_plan: 'scale' }, true), names, fmt)).toBe('Owletly scale starts on 2026-12-20.')
     expect(resultMessage(r({ cancel_at_period_end: true }), names, fmt)).toBe('Your plan ends on 2026-12-20.')
-    expect(resultMessage(r({}), names, fmt)).toBe('You are on owletly suite: Growth.')
+    expect(resultMessage(r({}), names, fmt)).toBe('You are on Owletly suite: Growth.')
   })
 })
 
@@ -168,8 +174,8 @@ describe('labels', () => {
     expect(limitRows({ seats: 1, ai_conversations: 100 }).map((r) => r.unit)).toEqual(['team seat', 'orders a month', 'AI conversations a month', 'order risk checks a month'])
   })
   it('prints the legal issuer line from the setting, and the interval', () => {
-    expect(billedBy('patiHash · OWLETLY team')).toBe('Billed by patiHash · OWLETLY team')
-    expect(billedBy('Lumetrix · OWLETLY team')).toBe('Billed by Lumetrix · OWLETLY team')
+    expect(billedBy('Lumetrix · Owletly team')).toBe('Billed by Lumetrix · Owletly team')
+    expect(billedBy('Lumetrix · Owletly team')).toBe('Billed by Lumetrix · Owletly team')
     expect(billedBy('  ')).toBeUndefined()
     expect(intervalText('month')).toBe('a month')
     expect(intervalText('year', 2)).toBe('every 2 years')

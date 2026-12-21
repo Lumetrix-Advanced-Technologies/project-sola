@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"strconv"
@@ -35,20 +36,32 @@ const (
 	DevPIIPepper    = "dev-only-insecure-pii-pepper-change-me-0000"
 	DevLinkSecret   = "dev-only-insecure-link-secret-change-me-000"
 	DevSeedPassword = "owletly-dev-password"
+	// DevDatabaseURL is the docker-compose owner connection (user and password "owletly"). Refused in prod: the
+	// runtime logs in as a non-owner role there (BUG-0015, security.md §3.4).
+	DevDatabaseURL = "postgres://owletly:owletly@localhost:55432/owletly?sslmode=disable"
+)
+
+// Two-step login (TOTP) for platform operators (OWLETLY_OPERATOR_MFA, A-13 / security.md §3.1).
+const (
+	OperatorMFARequired = "required" // the ops console and support access need a session that passed two-step login
+	OperatorMFAOptional = "optional" // dev / test default; in prod only with an ops network allow-list (interim)
 )
 
 // Config is the fully parsed configuration.
 type Config struct {
-	Env               string        // OWLETLY_ENV: dev | test | prod
-	HTTPAddr          string        // OWLETLY_HTTP_ADDR (default :8080)
-	DatabaseURL       string        // OWLETLY_DATABASE_URL (connects as owner; runtime does SET ROLE owletly_app)
-	TestDatabaseURL   string        // OWLETLY_TEST_DATABASE_URL (admin URL for throw-away test DBs)
-	NATSURL           string        // OWLETLY_NATS_URL (empty = in-process event bus)
-	RedisURL          string        // OWLETLY_REDIS_URL (empty = in-memory cache)
-	JWTSecret         string        // OWLETLY_JWT_SECRET (HS256)
-	PIIPepper         string        // OWLETLY_PII_PEPPER (HMAC key for phone hashing)
-	LinkSecret        string        // OWLETLY_LINK_SECRET (signed public links)
-	BrainURL          string        // OWLETLY_BRAIN_URL (empty = local heuristic brain)
+	Env             string // OWLETLY_ENV: dev | test | prod
+	HTTPAddr        string // OWLETLY_HTTP_ADDR (default :8080)
+	DatabaseURL     string // OWLETLY_DATABASE_URL (connects as owner; runtime does SET ROLE owletly_app)
+	TestDatabaseURL string // OWLETLY_TEST_DATABASE_URL (admin URL for throw-away test DBs)
+	NATSURL         string // OWLETLY_NATS_URL (empty = in-process event bus)
+	RedisURL        string // OWLETLY_REDIS_URL (empty = in-memory cache)
+	JWTSecret       string // OWLETLY_JWT_SECRET (HS256)
+	PIIPepper       string // OWLETLY_PII_PEPPER (HMAC key for phone hashing)
+	LinkSecret      string // OWLETLY_LINK_SECRET (signed public links)
+	BrainURL        string // OWLETLY_BRAIN_URL (empty = local heuristic brain)
+	// BrainAPIKey is OWLETLY_BRAIN_API_KEY: the shared secret sent to owletly-brain as "Authorization: Bearer <key>"
+	// (the brain enforces it when it has the same key; accounts-and-secrets.md §7 G1). "" = no header.
+	BrainAPIKey       string
 	KBDir             string        // OWLETLY_KB_DIR (kb/ served read-only to ops)
 	PublicBaseURL     string        // OWLETLY_PUBLIC_BASE_URL (used to build public links)
 	IntegrationsMode  string        // OWLETLY_INTEGRATIONS_MODE: simulator | live
@@ -64,19 +77,51 @@ type Config struct {
 	// VaultOldKeys is OWLETLY_VAULT_OLD_KEYS (comma separated, same format): previous keys, decrypt only (rotation).
 	VaultOldKeys []string
 	Version      string // set at build time (-ldflags), not from env
+	// LinkSecretPrevious is OWLETLY_LINK_SECRET_PREVIOUS (comma separated): earlier link secrets, verify only, so a
+	// rotation of OWLETLY_LINK_SECRET keeps the links signed before it working until they expire (BUG-0479). New links
+	// are always signed with LinkSecret. Honoured by payments (return links, the Stripe link state), billing (invoice
+	// pay and return links) and, since BUG-1001, checkout, shield advance, notify unsubscribe and play / try links; only
+	// the simulators' session tokens and closer's simulated Meta secret die at a rotation (kb/runbooks/payments.md §6).
+	// "" = none.
+	LinkSecretPrevious []string
 	// PublicAPIURL is OWLETLY_PUBLIC_API_URL: the public origin of owletly-core's own API (e.g. https://api.owletly.com),
 	// announced to external clients such as AI assistants (the MCP endpoint <PublicAPIURL>/mcp). "" = derived:
 	// dev/test → http://localhost:<OWLETLY_HTTP_ADDR port>, prod → OWLETLY_PUBLIC_BASE_URL (APIBaseURL).
 	PublicAPIURL string
 	// SimStateDir is OWLETLY_SIM_STATE_DIR: where the commerce simulator keeps its simulated channels (orders,
-	// listings with prices, payouts) across restarts — simulator mode and dev/test only, never live. "" = in memory
-	// only; default in dev with the simulator: tmp/commerce-sim (relative to the working directory).
+	// listings with prices, payouts) and the payment simulators their sessions, refunds and subscriptions (<dir>/payment,
+	// BUG-0861) across restarts — simulator mode only (dev/test, and the alpha's explicit setting), never live. "" = in
+	// memory only; default in dev with the simulator: tmp/commerce-sim (relative to the working directory).
 	SimStateDir string
 	// CORSCredentialOrigins is OWLETLY_CORS_CREDENTIAL_ORIGINS (comma separated, exact origins; never "*"): the
 	// console's origins. Only these get credentialed CORS (Access-Control-Allow-Credentials: true), so a console served
 	// from another origin than the API (VITE_OWLETLY_API_URL) can receive connect's consent-binding cookie on Start
 	// (connect.md §10, security.md §3.7). They are allowed CORS origins too. Default: the dev console.
 	CORSCredentialOrigins []string
+	// Alpha is OWLETLY_ALPHA (1 | true | yes): the explicit acknowledgement that this OWLETLY_ENV=prod deployment
+	// runs the integration SIMULATORS (the internal alpha on the future production system, founders' A-01 option 2,
+	// 2026-12-07). Without it prod refuses simulator mode; with it live mode is refused (graduate first:
+	// `owletly alpha graduate`, kb/runbooks/alpha.md). While it is set the console sign-in allow-list is always on
+	// (A-14) and the simulator TEST tools stay available (NEW-21, D-851).
+	Alpha bool
+	// MigrateDatabaseURL is OWLETLY_MIGRATE_DATABASE_URL: the OWNER connection migrations run with (`owletly migrate`,
+	// `owletly-core --migrate`). "" = OWLETLY_DATABASE_URL (dev: the compose owner). In prod the runtime URL logs in as
+	// a non-owner role (owletly_app_login, BUG-0015), so migrations need this separate owner URL.
+	MigrateDatabaseURL string
+	// MigrateStrict is OWLETLY_MIGRATE_STRICT (1 | true | yes): `owletly migrate up` and `owletly-core --migrate` refuse
+	// to run when an applied migration file changed on disk (checksum drift) instead of only logging it (BUG-0094).
+	// Default off (forward-only). `owletly migrate verify` checks the same without applying anything.
+	MigrateStrict bool
+	// OperatorMFA is OWLETLY_OPERATOR_MFA: required | optional. Required (the default in prod): platform operators
+	// reach /ops/v1 and enter other workspaces only with a session that passed two-step login (TOTP or a recovery
+	// code). Optional is refused in prod unless OWLETLY_OPS_ALLOWED_CIDRS restricts the ops console's network.
+	OperatorMFA string
+	// OpsAllowedCIDRs is OWLETLY_OPS_ALLOWED_CIDRS (comma separated CIDRs or addresses): when set, /ops/v1 answers
+	// only clients from these networks (the client address as httpx.RealIP resolves it behind the reverse proxy).
+	OpsAllowedCIDRs []netip.Prefix
+	// OpsMaxAdmins is OWLETLY_OPS_MAX_ADMINS: how many enabled platform operators `owletly admin create` allows
+	// (A-13: at most 3 named admins). Default 3.
+	OpsMaxAdmins int
 }
 
 // Default returns the development defaults (what you get with no env set).
@@ -104,6 +149,8 @@ func Default() Config {
 		Version:           "dev",
 		// the dev console (apps/console :5173); ops and checkout never need cookies on the API
 		CORSCredentialOrigins: []string{"http://localhost:5173"},
+		OperatorMFA:           OperatorMFAOptional,
+		OpsMaxAdmins:          3,
 	}
 }
 
@@ -128,6 +175,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	str("OWLETLY_PII_PEPPER", &c.PIIPepper)
 	str("OWLETLY_LINK_SECRET", &c.LinkSecret)
 	str("OWLETLY_BRAIN_URL", &c.BrainURL)
+	str("OWLETLY_BRAIN_API_KEY", &c.BrainAPIKey)
 	str("OWLETLY_KB_DIR", &c.KBDir)
 	str("OWLETLY_PUBLIC_BASE_URL", &c.PublicBaseURL)
 	str("OWLETLY_PUBLIC_API_URL", &c.PublicAPIURL)
@@ -136,12 +184,23 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		c.SimStateDir, simDirSet = strings.TrimSpace(v), true
 	}
 	str("OWLETLY_INTEGRATIONS_MODE", &c.IntegrationsMode)
-	str("OWLETLY_SEED_PASSWORD", &c.SeedPassword)
+	seedSet := false
+	if v, ok := lookup("OWLETLY_SEED_PASSWORD"); ok {
+		c.SeedPassword, seedSet = strings.TrimSpace(v), true
+	}
+	str("OWLETLY_MIGRATE_DATABASE_URL", &c.MigrateDatabaseURL)
+	mfaSet := false
+	if v, ok := lookup("OWLETLY_OPERATOR_MFA"); ok && strings.TrimSpace(v) != "" {
+		c.OperatorMFA, mfaSet = strings.ToLower(strings.TrimSpace(v)), true
+	}
 	str("OWLETLY_LOG_LEVEL", &c.LogLevel)
 	str("OWLETLY_LOG_FORMAT", &c.LogFormat)
 	str("OWLETLY_VAULT_KEY", &c.VaultKey)
 	if v, ok := lookup("OWLETLY_VAULT_OLD_KEYS"); ok {
 		c.VaultOldKeys = splitList(v)
+	}
+	if v, ok := lookup("OWLETLY_LINK_SECRET_PREVIOUS"); ok {
+		c.LinkSecretPrevious = splitList(v)
 	}
 	if v, ok := lookup("OWLETLY_CORS_ORIGINS"); ok {
 		c.CORSOrigins = splitList(v)
@@ -154,6 +213,38 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	var errs []error
+	if v, ok := lookup("OWLETLY_ALPHA"); ok && strings.TrimSpace(v) != "" {
+		b, err := parseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("OWLETLY_ALPHA: %w", err))
+		}
+		c.Alpha = b
+	}
+	if v, ok := lookup("OWLETLY_MIGRATE_STRICT"); ok && strings.TrimSpace(v) != "" {
+		b, err := parseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("OWLETLY_MIGRATE_STRICT: %w", err))
+		}
+		c.MigrateStrict = b
+	}
+	if v, ok := lookup("OWLETLY_OPS_ALLOWED_CIDRS"); ok {
+		for _, p := range splitList(v) {
+			pfx, err := parsePrefix(p)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("OWLETLY_OPS_ALLOWED_CIDRS: %q is not a CIDR or address", p))
+				continue
+			}
+			c.OpsAllowedCIDRs = append(c.OpsAllowedCIDRs, pfx)
+		}
+	}
+	if v, ok := lookup("OWLETLY_OPS_MAX_ADMINS"); ok && strings.TrimSpace(v) != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			errs = append(errs, fmt.Errorf("OWLETLY_OPS_MAX_ADMINS: %w", err))
+		} else {
+			c.OpsMaxAdmins = n
+		}
+	}
 	if v, ok := lookup("OWLETLY_WORKER_CONCURRENCY"); ok && strings.TrimSpace(v) != "" {
 		n, err := strconv.Atoi(strings.TrimSpace(v))
 		if err != nil {
@@ -178,16 +269,47 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if !simDirSet && c.Env == EnvDev && c.IntegrationsMode == ModeSimulator {
 		c.SimStateDir = DefaultSimStateDir
 	}
-	if c.IntegrationsMode == ModeLive || c.Env == EnvProd {
-		c.SimStateDir = "" // never outside dev/test simulator mode
+	if c.IntegrationsMode == ModeLive || (c.Env == EnvProd && !(c.Alpha && simDirSet)) {
+		// never in live mode; in prod only the alpha's explicit OWLETLY_SIM_STATE_DIR (purged by `owletly alpha graduate`)
+		c.SimStateDir = ""
 	}
 	if !credSet && c.Env == EnvProd {
 		c.CORSCredentialOrigins = nil // the dev console default never applies in prod: name the console's origin
+	}
+	if c.Env == EnvProd {
+		if !seedSet {
+			c.SeedPassword = "" // the dev demo password never applies in prod (the demo seed refuses prod anyway)
+		}
+		if !mfaSet {
+			c.OperatorMFA = OperatorMFARequired
+		}
 	}
 	if err := c.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 	return c, errors.Join(errs...)
+}
+
+func parseBool(v string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true, nil
+	case "0", "false", "no", "off", "":
+		return false, nil
+	}
+	return false, fmt.Errorf("want 1 | 0 (true | false), got %q", v)
+}
+
+func parsePrefix(s string) (netip.Prefix, error) {
+	if strings.Contains(s, "/") {
+		p, err := netip.ParsePrefix(s)
+		return p.Masked(), err
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, err
+	}
+	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
 func splitList(v string) []string {
@@ -243,24 +365,154 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%s must be at least 32 characters", name))
 		}
 	}
+	for i, v := range c.LinkSecretPrevious { // never echo a secret: only its position
+		if len(v) < 32 {
+			errs = append(errs, fmt.Errorf("OWLETLY_LINK_SECRET_PREVIOUS: entry %d must be at least 32 characters", i+1))
+		}
+		if v == c.LinkSecret {
+			errs = append(errs, fmt.Errorf("OWLETLY_LINK_SECRET_PREVIOUS: entry %d is the current OWLETLY_LINK_SECRET (list only earlier secrets)", i+1))
+		}
+	}
 	if _, err := vault.New(c.VaultKey, c.VaultOldKeys...); err != nil {
 		// never echo the key: only the parse problem
 		errs = append(errs, fmt.Errorf("OWLETLY_VAULT_KEY / OWLETLY_VAULT_OLD_KEYS: %w", err))
 	}
+	switch c.OperatorMFA {
+	case OperatorMFARequired, OperatorMFAOptional:
+	default:
+		errs = append(errs, fmt.Errorf("OWLETLY_OPERATOR_MFA must be required|optional, got %q", c.OperatorMFA))
+	}
+	if c.OpsMaxAdmins < 1 || c.OpsMaxAdmins > 20 {
+		errs = append(errs, fmt.Errorf("OWLETLY_OPS_MAX_ADMINS must be 1..20, got %d", c.OpsMaxAdmins))
+	}
+	if c.Alpha && c.IntegrationsMode == ModeLive {
+		errs = append(errs, errors.New("OWLETLY_ALPHA=1 is for simulator mode only: run `owletly alpha graduate --confirm`, "+
+			"then unset OWLETLY_ALPHA before switching to OWLETLY_INTEGRATIONS_MODE=live (kb/runbooks/alpha.md)"))
+	}
 	if c.Env == EnvProd {
+		if c.IntegrationsMode == ModeSimulator && !c.Alpha {
+			errs = append(errs, errors.New("OWLETLY_ENV=prod with OWLETLY_INTEGRATIONS_MODE=simulator needs the explicit "+
+				"acknowledgement OWLETLY_ALPHA=1 (the internal alpha on the production system, kb/runbooks/alpha.md); "+
+				"a real launch sets OWLETLY_INTEGRATIONS_MODE=live"))
+		}
 		if strings.TrimSpace(c.VaultKey) == "" || vault.IsDevKey(c.VaultKey) {
 			errs = append(errs, errors.New("refusing a missing or dev OWLETLY_VAULT_KEY with OWLETLY_ENV=prod"))
 		}
-		if c.JWTSecret == DevJWTSecret || c.PIIPepper == DevPIIPepper || c.LinkSecret == DevLinkSecret {
-			errs = append(errs, errors.New("refusing dev secrets with OWLETLY_ENV=prod"))
+		for name, v := range map[string]string{"OWLETLY_JWT_SECRET": c.JWTSecret, "OWLETLY_PII_PEPPER": c.PIIPepper,
+			"OWLETLY_LINK_SECRET": c.LinkSecret} {
+			if v == DevJWTSecret || v == DevPIIPepper || v == DevLinkSecret || strings.HasPrefix(strings.ToLower(v), "dev-only") {
+				errs = append(errs, fmt.Errorf("refusing dev secrets with OWLETLY_ENV=prod (%s)", name))
+			}
+		}
+		if c.JWTSecret == c.PIIPepper || c.JWTSecret == c.LinkSecret || c.PIIPepper == c.LinkSecret {
+			errs = append(errs, errors.New("OWLETLY_JWT_SECRET, OWLETLY_PII_PEPPER and OWLETLY_LINK_SECRET must be three different secrets in prod"))
+		}
+		for i, v := range c.LinkSecretPrevious { // a previous secret still verifies links: the same bar as the current one
+			if v == DevLinkSecret || strings.HasPrefix(strings.ToLower(v), "dev-only") || v == c.JWTSecret || v == c.PIIPepper {
+				errs = append(errs, fmt.Errorf("OWLETLY_LINK_SECRET_PREVIOUS: entry %d is a dev secret or another owletly secret; refused with OWLETLY_ENV=prod", i+1))
+			}
+		}
+		if c.SeedPassword == DevSeedPassword {
+			errs = append(errs, errors.New("refusing the dev OWLETLY_SEED_PASSWORD with OWLETLY_ENV=prod (leave it unset)"))
+		}
+		for name, u := range map[string]string{"OWLETLY_DATABASE_URL": c.DatabaseURL, "OWLETLY_MIGRATE_DATABASE_URL": c.MigrateDatabaseURL} {
+			if devCredentials(u) {
+				errs = append(errs, fmt.Errorf("refusing the dev compose credentials (owletly:owletly) in %s with OWLETLY_ENV=prod", name))
+			}
+		}
+		if u, err := url.Parse(c.PublicBaseURL); err != nil || u.Scheme != "https" || isLocalHost(u.Hostname()) {
+			errs = append(errs, fmt.Errorf("OWLETLY_PUBLIC_BASE_URL must be a public https origin with OWLETLY_ENV=prod (such as https://pay.owletly.com), got %q", c.PublicBaseURL))
 		}
 		for _, o := range c.CORSOrigins {
 			if o == "*" {
 				errs = append(errs, errors.New("OWLETLY_CORS_ORIGINS=* is not allowed in prod"))
+			} else if u, err := url.Parse(o); err == nil && isLocalHost(u.Hostname()) {
+				errs = append(errs, fmt.Errorf("OWLETLY_CORS_ORIGINS: the dev origin %q is not allowed in prod", o))
 			}
+		}
+		if c.OperatorMFA == OperatorMFAOptional && len(c.OpsAllowedCIDRs) == 0 {
+			errs = append(errs, errors.New("OWLETLY_OPERATOR_MFA=optional with OWLETLY_ENV=prod needs OWLETLY_OPS_ALLOWED_CIDRS "+
+				"(an ops network allow-list); otherwise leave it required (A-13, security.md §3.5)"))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// devCredentials reports whether a database URL logs in with the compose dev user and password (owletly:owletly).
+func devCredentials(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.User == nil {
+		return false
+	}
+	pw, _ := u.User.Password()
+	return u.User.Username() == "owletly" && pw == "owletly"
+}
+
+func isLocalHost(h string) bool {
+	h = strings.ToLower(strings.Trim(h, "[]"))
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	a, err := netip.ParseAddr(h)
+	return err == nil && (a.IsLoopback() || a.IsUnspecified())
+}
+
+// MigrateURL is the owner connection migrations use: OWLETLY_MIGRATE_DATABASE_URL, else OWLETLY_DATABASE_URL.
+func (c Config) MigrateURL() string {
+	if strings.TrimSpace(c.MigrateDatabaseURL) != "" {
+		return c.MigrateDatabaseURL
+	}
+	return c.DatabaseURL
+}
+
+// LinkSecrets is OWLETLY_LINK_SECRET followed by OWLETLY_LINK_SECRET_PREVIOUS: the secrets a signed link is verified
+// with, current first (BUG-0479). Links are signed with LinkSecret only.
+func (c Config) LinkSecrets() []string {
+	return append([]string{c.LinkSecret}, c.LinkSecretPrevious...)
+}
+
+// OperatorMFARequiredNow reports whether platform operators need a two-step session (OWLETLY_OPERATOR_MFA=required).
+func (c Config) OperatorMFARequiredNow() bool { return c.OperatorMFA == OperatorMFARequired }
+
+// AlphaSimulator reports the internal alpha on the production system: OWLETLY_ENV=prod, simulator mode, OWLETLY_ALPHA=1.
+func (c Config) AlphaSimulator() bool { return c.Env == EnvProd && c.Simulated() && c.Alpha }
+
+// Disposable reports a deployment that can never be the internet-facing one, where the development and test levers
+// may run: the ops actions' as_of time travel (payments.expire_attempts, shield.expire_advances, billing.run_dunning),
+// `owletly dev prune-e2e`, and the E2E suite (which refuses any other OWLETLY_ENV=prod stack). It is OWLETLY_ENV dev
+// or test, or a production configuration in simulator mode whose public origins (OWLETLY_PUBLIC_BASE_URL and, when
+// set, OWLETLY_PUBLIC_API_URL) are all on a reserved test domain (RFC 6761 .test, RFC 2606 .example / .invalid): the
+// workstation rehearsal and the E2E copy of the production stack (owletly.test, kb/runbooks/deploy.md §7). Such a
+// domain never resolves on the internet, so the alpha on owletly.com — and anything in live mode — is never
+// disposable (added 2026-12-07).
+func (c Config) Disposable() bool {
+	if c.Env == EnvDev || c.Env == EnvTest {
+		return true
+	}
+	if !c.Simulated() {
+		return false
+	}
+	for i, raw := range []string{c.PublicBaseURL, c.PublicAPIURL} {
+		if raw == "" && i > 0 {
+			continue // the API origin defaults to the public base URL in prod
+		}
+		u, err := url.Parse(raw)
+		if err != nil || !reservedTestDomain(u.Hostname()) {
+			return false
+		}
+	}
+	return true
+}
+
+// reservedTestDomain reports a host under a top-level domain reserved for testing, which never resolves publicly.
+func reservedTestDomain(host string) bool {
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
+	for _, tld := range []string{".test", ".example", ".invalid"} {
+		if strings.HasSuffix(h, tld) {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultSimStateDir is where the dev simulator keeps its state when OWLETLY_SIM_STATE_DIR is not set.
@@ -278,6 +530,41 @@ func (c Config) APIBaseURL() string {
 		}
 	}
 	return c.PublicBaseURL
+}
+
+// DevConsoleURL is the merchant console's origin in development (apps/console's Vite dev server).
+const DevConsoleURL = "http://localhost:5173"
+
+// ConsoleBaseURL is the public origin of the merchant console (no trailing slash), for links that send a merchant back
+// into it: app.<domain> derived from OWLETLY_PUBLIC_BASE_URL (https://pay.<domain> → https://app.<domain>, the port
+// kept), else the dev console when that base is local (localhost, a loopback address or a host without a dot). Modules
+// whose settings leave a console URL unset use it (payments connect_return_url, billing console_billing_url; BUG-0464).
+func (c Config) ConsoleBaseURL() string {
+	u, err := url.Parse(strings.TrimSpace(c.PublicBaseURL))
+	if err != nil || u.Host == "" || isLocalHost(u.Hostname()) || !strings.Contains(u.Hostname(), ".") {
+		return DevConsoleURL
+	}
+	host := u.Hostname()
+	if first, rest, ok := strings.Cut(host, "."); ok && (first == "pay" || first == "api" || first == "app" || first == "ops") {
+		host = rest
+	}
+	host = "app." + host
+	if p := u.Port(); p != "" {
+		host = net.JoinHostPort(host, p)
+	}
+	return u.Scheme + "://" + host
+}
+
+// UnreachableURL reports whether a public link built on raw reaches no one: a production deployment (OWLETLY_ENV=prod,
+// not Disposable) whose raw names this machine (localhost, a loopback address). Only an operator's explicit setting can
+// do that since the modules derive unset URLs from the deployment (APIBaseURL, ConsoleBaseURL; BUG-0464), so the
+// payments and billing health report such a setting.
+func (c Config) UnreachableURL(raw string) bool {
+	if !c.IsProd() || c.Disposable() {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && u.Host != "" && isLocalHost(u.Hostname())
 }
 
 // IsProd reports OWLETLY_ENV=prod.

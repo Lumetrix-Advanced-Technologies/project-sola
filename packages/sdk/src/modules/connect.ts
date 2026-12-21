@@ -167,6 +167,14 @@ export interface ConnectionSettings {
   create_missing_products: boolean
   /** Platform settings (keys of `PlatformView.settings`), passed to the adapter on every call. */
   platform?: Record<string, string>
+  /** NEW-20 (P2j): book the default courier automatically for this connection's merchant-shipped orders. Off by default. */
+  auto_courier_booking?: boolean
+  /** NEW-37 (P2n): the one channel location not in `location_map` that still gets stock (what no mapped location shows). */
+  default_location_id?: string
+  /** NEW-10 (P2g): withhold products' safety buffers from this connection (absent = the platform's default: marketplaces). */
+  withhold_safety_buffer?: boolean
+  /** NEW-32 (P2m, sourcing connections): suppliers whose orders are placed automatically on the owner's own account. */
+  auto_order_suppliers?: string[]
 }
 
 export interface SettingsPatch {
@@ -182,6 +190,12 @@ export interface SettingsPatch {
   create_missing_products?: boolean
   /** Set platform settings (`""` removes one; unknown keys are refused). */
   platform?: Record<string, string>
+  auto_courier_booking?: boolean
+  /** `""` clears it. One quantity is never shown at two locations (400 duplicate_warehouse / mapped). */
+  default_location_id?: string
+  withhold_safety_buffer?: boolean
+  clear_withhold_safety_buffer?: boolean
+  auto_order_suppliers?: string[]
   /** Optimistic locking (409 version_conflict). */
   version?: number
 }
@@ -267,6 +281,10 @@ export interface Connection {
   health?: Health
   /** The last in-place reconnect (`reconnect`): same connection, renewed credentials. */
   reconnected_at?: Timestamp
+  /** NEW-35 (P2n): an operator allowed the next reconnect to sign in to another account until then. */
+  account_move_until?: Timestamp
+  /** The account this connection had before an operator-approved move. */
+  moved_from_account?: string
   /** Set while an operator reviews the connection for a privacy request (a Meta data deletion request of the
    * Facebook user who connected this Meta catalog). The catalog keeps working until ops decides. */
   privacy_review?: PrivacyReview
@@ -277,6 +295,12 @@ export interface PrivacyReview {
   /** The request's confirmation code. */
   ref: string
   at?: Timestamp
+  /** NEW-16 (P2i): the operator's review deadline. */
+  due_at?: Timestamp
+  /** The deadline has passed and no operator has decided yet (servers before 2026-12-08 omit it). */
+  overdue?: boolean
+  /** NEW-16 (P2i): the catalog was disconnected automatically; connecting the same catalog again brings it back. */
+  disconnected_at?: Timestamp
 }
 
 /** Connect a platform with a pasted account API key (`PlatformView.api_key_paste`). The key is sealed, never shown. */
@@ -325,6 +349,20 @@ export interface PendingConsent {
   reconnect: boolean
   started_at: Timestamp
   expires_at: Timestamp
+  /** NEW-22 (P2k): WooCommerce — the starter types the code Owletly placed in the shop (never the code itself). */
+  verification?: PendingVerification
+}
+
+/** The shop verification of a WooCommerce connect request (`PendingConsent.verification`). */
+export interface PendingVerification {
+  required: boolean
+  /** false: the code could not be placed in the shop — offer "Assist me" (`requestAssist`). */
+  placed: boolean
+  /** Where the shop's administrator reads the code. */
+  where?: string
+  error?: string
+  /** Wrong codes left before the request is cancelled. */
+  attempts_left: number
 }
 
 /** The answer of `confirmConsent`. */
@@ -345,6 +383,8 @@ export interface ConsentResult {
 export interface ReconnectInput {
   return_path?: string
   api_key?: string
+  /** NEW-35: the other shop of an account move an operator allowed (Shopify, WooCommerce); 409 account_move_not_allowed otherwise. */
+  shop_domain?: string
 }
 
 /** A stock location of the merchant on the channel (Shopify; the simulator plays two for Shopify). */
@@ -401,6 +441,11 @@ export interface Link {
   push_failures: number
   /** The channel holds this listing's stock (Amazon FBA, Daraz FBD): owletly never pushes to it. */
   channel_held: boolean
+  /** NEW-23 (P2l): owletly's separate count of the stock the channel holds (decimal string); its source and time. */
+  channel_qty?: string
+  channel_qty_at?: Timestamp
+  channel_qty_source?: '' | 'channel' | 'order' | 'owner'
+
   /** The channel's review findings (Google / Meta disapprovals) from the last publish or catalog pull. */
   issues: ListingIssue[]
   issues_at?: Timestamp
@@ -513,6 +558,10 @@ export interface OrderLink {
   dismissed_by?: string
   dismissed_reason?: string
   dismissed_at?: Timestamp
+  /** NEW-33 (P2n): the owner asked to dismiss an import the channel may have paid out; Owletly's team decides. */
+  dismiss_requested_at?: Timestamp
+  dismiss_requested_by?: string
+  dismiss_request_reason?: string
   /**
    * What the channel took off the order after import (items it cancelled, partial refunds) that owletly applied: the
    * order (before dispatch) or its invoice (a credit note) lowered and the channel's money refunded by it. The channel
@@ -730,6 +779,161 @@ export interface SourcingOrder {
   created_at: Timestamp
   updated_at: Timestamp
   version: number
+  /** The offer's supplier (product attribute `supplier`). */
+  supplier?: string
+  /** NEW-32 (P2m): confirmed automatically for a trusted supplier; placed on the owner's own account, paid by the owner. */
+  auto?: boolean
+}
+
+// ── alpha Phase 2 (2026-12-07) ───────────────────────────────────────────────────────────────
+
+/** NEW-10 (P2g): two channels sold the last unit — who kept it, why, and the losing order's fate. */
+export interface LastUnitDecision {
+  id: ID
+  product_id: ID
+  winner_order_id: ID
+  loser_order_id: ID
+  loser_link_id: ID
+  loser_connection_id: ID
+  loser_platform: Platform
+  loser_external_order_id: string
+  /** The losing order's number on its channel ("" when the channel has none; servers before 2026-12-08 omit it). */
+  loser_order_number?: string
+  /** The order that kept the unit, as its channel names it ("" when owletly has no channel link for it). */
+  winner_platform?: Platform | ''
+  winner_external_order_id?: string
+  winner_order_number?: string
+  /** arrival: reached Owletly first · channel_time: placed first on its channel · channel_order: the fixed order. */
+  rule: 'arrival' | 'channel_time' | 'channel_order'
+  /**
+   * auto_cancel on the stores whose adapter cancels AND refunds (Shopify, WooCommerce by default); owner_approval on
+   * Daraz, Amazon and Whop.
+   */
+  action: 'auto_cancel' | 'owner_approval'
+  /**
+   * failed: Owletly could not cancel it on the channel (refused, no cancel API, no API refund): NOTHING was cancelled,
+   * not even in Owletly — the owner cancels and refunds it on the channel, then may approve it here (recorded by_hand).
+   */
+  status: 'pending_approval' | 'cancelling' | 'cancelled' | 'kept' | 'failed'
+  /** done: cancelled on the channel · by_hand: the owner approved; the channel has no cancel API, cancel it there. */
+  cancel_on_channel?: '' | 'done' | 'by_hand' | 'failed'
+  error?: string
+  decided_by?: string
+  decided_at?: Timestamp
+  note?: string
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/** NEW-10 (P2g): units of a product withheld from slower channels. */
+export interface SafetyBuffer {
+  product_id: ID
+  safety_qty: number
+  updated_by?: string
+  updated_at?: Timestamp
+}
+
+/** NEW-12 (P2h): one imported gateway settlement report. */
+export interface SettlementImport {
+  id: ID
+  connection_id: ID
+  source: 'api' | 'csv'
+  external_id: string
+  currency: string
+  settled_at: Timestamp
+  lines: number
+  gross_minor: number
+  fees_minor: number
+  refunds_minor: number
+  net_minor: number
+  matched: number
+  queued: number
+  booked_minor: number
+  status: 'booked' | 'partial' | 'queued'
+  created_by?: string
+  created_at: Timestamp
+}
+
+/** NEW-12 (P2h): a settlement line Owletly could not book by itself (human in the loop). */
+export interface ReconciliationItem {
+  id: ID
+  connection_id: ID
+  import_id: ID
+  external_order_id?: string
+  reason: 'no_order' | 'amount_mismatch' | 'already_settled' | 'currency_mismatch' | 'refund_unrecorded' | 'not_collected' | 'unknown_line'
+  detail?: string
+  gross_minor: number
+  fee_minor: number
+  refund_minor: number
+  expected_minor?: number
+  currency: string
+  status: 'open' | 'accepted' | 'ignored' | 'resolved'
+  resolution?: string
+  decided_by?: string
+  decided_at?: Timestamp
+  journal_entry_id?: ID
+  attempts: number
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/** NEW-22 (P2k): a merchant's request for help connecting a shop. */
+export interface AssistRequest {
+  id: ID
+  platform: Platform
+  shop?: string
+  message?: string
+  requested_by: string
+  status: 'open' | 'in_progress' | 'done' | 'cancelled'
+  /** What Owletly's team did or asks the merchant to do. */
+  ops_note?: string
+  handled_by?: string
+  connection_id?: ID
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/** NEW-23 (P2l): a connection's channel-held stock, presented as a stock location ("Amazon fulfilment (FBA)"). */
+export interface ChannelHeldLocation {
+  connection_id: ID
+  platform: Platform
+  name: string
+  lines: ChannelStockLine[]
+}
+
+export interface ChannelStockLine {
+  link_id: ID
+  product_id?: ID
+  external_variant_id: string
+  external_sku?: string
+  title?: string
+  /** Decimal string; absent = not known yet. */
+  qty?: string
+  source?: '' | 'channel' | 'order' | 'owner'
+  updated_at?: Timestamp
+}
+
+export interface ChannelStockCorrection {
+  id: ID
+  link_id: ID
+  before_qty?: string
+  after_qty: string
+  reason: string
+  actor: string
+  created_at: Timestamp
+}
+
+/** NEW-33: the owner's dismissal of an import the channel may have paid out goes to Owletly's team (202). */
+export interface DismissalRequested {
+  requested: true
+  order_link: OrderLink
+  message: string
+}
+
+export type DismissResult = OrderLink | DismissalRequested
+
+export function isDismissalRequested(r: DismissResult): r is DismissalRequested {
+  return (r as DismissalRequested).requested === true
 }
 
 export interface WebhookRow {
@@ -773,6 +977,10 @@ export type SimulateInput =
         district?: string
         /** History before a connection (the history policy imports open ones only). */
         placed_days_ago?: number
+        /** The channel's own order time, this many seconds earlier still (the last-unit tie-break, P2g). */
+        placed_seconds_ago?: number
+        /** The order's channel id (default generated). */
+        external_id?: string
         status?: 'pending' | 'paid' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'returned' | 'refunded'
         /** Tax added on top of the line prices (tax-exclusive channels). */
         tax_minor?: number
@@ -817,6 +1025,12 @@ export type SimulateInput =
       external_variant_ids: string[]
     }
   | { action: 'auto_orders'; every_minutes: number }
+  | {
+      /** P2h: the simulated payment gateway settles orders (pulled with the next orders poll). Amounts signed. */
+      action: 'settlement'
+      settlement_id?: string
+      lines: { external_order_id?: string; type: 'sale' | 'refund' | 'fee' | 'adjustment'; amount: MoneyValue; description?: string }[]
+    }
 
 // ── client ───────────────────────────────────────────────────────────────────────────────────
 
@@ -847,8 +1061,13 @@ export const connect = {
    * answered or of another workspace; 403 `not_the_starter`; 409 `consent_expired` / `consent_answered`.
    */
   pendingConsent: (c: OwletlyClient, confirm: string, opts?: Opts) => c.post<PendingConsent>(`${API}/consent/pending`, { confirm }, opts),
-  /** The starter confirms: the connection is created (or renewed). Same errors as `pendingConsent`. */
-  confirmConsent: (c: OwletlyClient, confirm: string, opts?: Opts) => c.post<ConsentResult>(`${API}/consent/confirm`, { confirm }, opts),
+  /**
+   * The starter confirms: the connection is created (or renewed). Same errors as `pendingConsent`. WooCommerce
+   * (`PendingConsent.verification`) also needs the 8-digit `code` shown in the shop: 422 shop_code_required /
+   * shop_code_invalid, 409 shop_code_failed (five wrong codes: start again) / shop_code_unavailable.
+   */
+  confirmConsent: (c: OwletlyClient, confirm: string, code?: string, opts?: Opts) =>
+    c.post<ConsentResult>(`${API}/consent/confirm`, code ? { confirm, code } : { confirm }, opts),
   /** The starter declines: the waiting grant is dropped, nothing is connected (204). */
   declineConsent: (c: OwletlyClient, confirm: string, opts?: Opts) => c.post<void>(`${API}/consent/decline`, { confirm }, opts),
   /** The channel's stock locations and their warehouse mapping (`location_map`). */
@@ -879,9 +1098,13 @@ export const connect = {
     filter?: { connection_id?: ID; state?: OrderLinkState; order_id?: ID; limit?: number; cursor?: string },
     opts?: Opts,
   ) => c.get<OrderLinkPage>(`${API}/orders`, { ...opts, query: { ...filter } }),
-  /** Give up on a failed import (reason required, audited): skipped / dismissed, never imported later. 409 not_failed. */
+  /**
+   * Give up on a failed import (reason required, audited): skipped / dismissed, never imported later. 409 not_failed.
+   * NEW-33: when the channel may already have paid the order out the answer is a `DismissalRequested` (202):
+   * Owletly's team decides (`isDismissalRequested`).
+   */
   dismissImport: (c: OwletlyClient, orderLinkId: ID, reason: string, opts?: Opts) =>
-    c.post<OrderLink>(`${API}/order-links/${enc(orderLinkId)}/dismiss`, { reason }, opts),
+    c.post<DismissResult>(`${API}/order-links/${enc(orderLinkId)}/dismiss`, { reason }, opts),
   listPayouts: (c: OwletlyClient, filter?: { connection_id?: ID }, opts?: Opts) =>
     c.get<{ data: Payout[] }>(`${API}/payouts`, { ...opts, query: { ...filter } }),
   /** A payout with its settlement lines. */
@@ -942,6 +1165,54 @@ export const connect = {
   /** The owner's go: placed with the supplier by a job; the owner pays in the supplier's own checkout. */
   confirmSourcingOrder: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<SourcingOrder>(`${API}/sourcing/orders/${enc(id)}/confirm`, undefined, opts),
   cancelSourcingOrder: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<SourcingOrder>(`${API}/sourcing/orders/${enc(id)}/cancel`, undefined, opts),
+
+  // ── alpha Phase 2 ──
+  /** NEW-10: last-unit decisions, newest first (`pending_approval` = waiting for the owner). */
+  listLastUnit: (c: OwletlyClient, status?: LastUnitDecision['status'], opts?: Opts) =>
+    c.get<{ data: LastUnitDecision[] }>(`${API}/last-unit`, { ...opts, query: status ? { status } : undefined }),
+  /** Cancel the losing order (on the channel and in Owletly); 409 decision_closed. */
+  approveLastUnit: (c: OwletlyClient, id: ID, note?: string, opts?: Opts) =>
+    c.post<LastUnitDecision>(`${API}/last-unit/${enc(id)}/approve`, note ? { note } : {}, opts),
+  /** Keep both orders (a note on how both are fulfilled is required). */
+  keepLastUnit: (c: OwletlyClient, id: ID, note: string, opts?: Opts) => c.post<LastUnitDecision>(`${API}/last-unit/${enc(id)}/keep`, { note }, opts),
+  getSafetyBuffer: (c: OwletlyClient, productId: ID, opts?: Opts) => c.get<SafetyBuffer>(`${API}/products/${enc(productId)}/safety-buffer`, opts),
+  /** 0 removes it; re-pushes the product to every channel at once. */
+  setSafetyBuffer: (c: OwletlyClient, productId: ID, safetyQty: number, opts?: Opts) =>
+    c.put<SafetyBuffer>(`${API}/products/${enc(productId)}/safety-buffer`, { safety_qty: safetyQty }, opts),
+  /**
+   * NEW-12: import a gateway settlement CSV (header `settlement_id,external_order_id,type,amount,currency,settled_at,description`;
+   * type sale | refund | fee | adjustment; amount in major units). Idempotent per settlement id.
+   */
+  importSettlementCsv: (c: OwletlyClient, connectionId: ID, csv: string, opts?: Opts) =>
+    c.post<{ data: SettlementImport[] }>(`${conn(connectionId)}/settlements/import`, { csv }, opts),
+  listSettlements: (c: OwletlyClient, connectionId: ID, opts?: Opts) => c.get<{ data: SettlementImport[] }>(`${conn(connectionId)}/settlements`, opts),
+  /** Recovery: match an import's open items again (after their cause was fixed). */
+  rerunSettlement: (c: OwletlyClient, importId: ID, opts?: Opts) => c.post<{ resolved: number }>(`${API}/settlements/${enc(importId)}/rerun`, undefined, opts),
+  listReconciliation: (c: OwletlyClient, filter?: { connection_id?: ID; status?: ReconciliationItem['status'] }, opts?: Opts) =>
+    c.get<{ data: ReconciliationItem[] }>(`${API}/reconciliation`, { ...opts, query: { ...filter } }),
+  /** Book the item as reported (note required; the difference goes to other income / misc expense). */
+  acceptReconciliation: (c: OwletlyClient, id: ID, note: string, opts?: Opts) =>
+    c.post<ReconciliationItem>(`${API}/reconciliation/${enc(id)}/accept`, { note }, opts),
+  /** Book nothing (note required). */
+  ignoreReconciliation: (c: OwletlyClient, id: ID, note: string, opts?: Opts) =>
+    c.post<ReconciliationItem>(`${API}/reconciliation/${enc(id)}/ignore`, { note }, opts),
+  /** Match it again: `resolved` when its cause was fixed, still `open` otherwise. */
+  retryReconciliation: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<ReconciliationItem>(`${API}/reconciliation/${enc(id)}/retry`, {}, opts),
+  /** NEW-22 "Assist me": ask Owletly's team to help connect a shop (one open request per platform). */
+  requestAssist: (c: OwletlyClient, input: { platform: Platform; shop?: string; message?: string }, opts?: Opts) =>
+    c.post<AssistRequest>(`${API}/assist-requests`, input, opts),
+  listAssist: (c: OwletlyClient, opts?: Opts) => c.get<{ data: AssistRequest[] }>(`${API}/assist-requests`, opts),
+  cancelAssist: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<AssistRequest>(`${API}/assist-requests/${enc(id)}/cancel`, undefined, opts),
+  /** NEW-23: the connection's channel-held stock (FBA / FBD) as a location. */
+  channelStock: (c: OwletlyClient, connectionId: ID, opts?: Opts) => c.get<ChannelHeldLocation>(`${conn(connectionId)}/channel-stock`, opts),
+  /** Read the channel's own counts now. */
+  refreshChannelStock: (c: OwletlyClient, connectionId: ID, opts?: Opts) =>
+    c.post<ChannelHeldLocation>(`${conn(connectionId)}/channel-stock/refresh`, undefined, opts),
+  /** Correct a channel-held count by hand (reason required, audited). 409 not_channel_held. */
+  correctChannelStock: (c: OwletlyClient, linkId: ID, qty: number, reason: string, opts?: Opts) =>
+    c.put<Link>(`${API}/links/${enc(linkId)}/channel-stock`, { qty, reason }, opts),
+  channelStockHistory: (c: OwletlyClient, linkId: ID, opts?: Opts) =>
+    c.get<{ data: ChannelStockCorrection[] }>(`${API}/links/${enc(linkId)}/channel-stock/history`, opts),
 }
 
 /** TanStack Query keys. */
@@ -961,6 +1232,12 @@ export const connectKeys = {
   channelListing: (connectionId: ID, productId: ID) => ['connect', 'channel-listing', connectionId, productId] as const,
   privacy: (filter?: { connection_id?: ID; status?: PrivacyRequest['status'] }) => ['connect', 'privacy', filter ?? {}] as const,
   sourcingOrders: (filter?: { order_id?: ID; connection_id?: ID }) => ['connect', 'sourcing-orders', filter ?? {}] as const,
+  lastUnit: (status?: string) => ['connect', 'last-unit', status ?? ''] as const,
+  safetyBuffer: (productId: ID) => ['connect', 'safety-buffer', productId] as const,
+  settlements: (connectionId: ID) => ['connect', 'settlements', connectionId] as const,
+  reconciliation: (filter?: { connection_id?: ID; status?: string }) => ['connect', 'reconciliation', filter ?? {}] as const,
+  assist: () => ['connect', 'assist'] as const,
+  channelStock: (connectionId: ID) => ['connect', 'channel-stock', connectionId] as const,
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────────────────────
@@ -1006,6 +1283,8 @@ export interface ConsentConfirmReturn {
   platform: string
   confirm: string
   connectionId?: ID
+  /** NEW-22: a WooCommerce request — ask for the code shown in the shop (`PendingConsent.verification`). */
+  verify?: boolean
 }
 
 export function parseConsentConfirm(search: string): ConsentConfirmReturn | null {
@@ -1014,7 +1293,9 @@ export function parseConsentConfirm(search: string): ConsentConfirmReturn | null
   if (q.get('connect') !== 'confirm' || !tok) return null
   const id = q.get('connection')
   const platform = q.get('platform') ?? ''
-  return id ? { platform, confirm: tok, connectionId: id } : { platform, confirm: tok }
+  const out: ConsentConfirmReturn = id ? { platform, confirm: tok, connectionId: id } : { platform, confirm: tok }
+  if (q.get('verify') === '1') out.verify = true
+  return out
 }
 
 /** The quantity a link shows on the channel: available − buffer, capped by max, never negative, 0 while paused. */

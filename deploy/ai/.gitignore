@@ -1,0 +1,6 @@
+# model files are fetched on the server (fetch-model.sh), never committed
+*.gguf
+*.gguf.partial
+*.gguf.partial.bad
+*.safetensors
+models/

@@ -102,6 +102,36 @@ func TestAdvanceFeeEvents(t *testing.T) {
 	}
 }
 
+// Partial refunds of one advance add up: shield.advance_fee.refunded carries this refund (amount_minor) and everything
+// refunded so far (refunded_total_minor). Keeping the last amount_minor made a second partial refund (payments, or one
+// the merchant recorded after refunding outside Owletly, BUG-1021) replace the first, so the order kept a prepaid
+// advance (and its gateway fee) that had gone back to the customer. Events arriving out of order never lower it.
+func TestPartialAdvanceRefundsAddUp(t *testing.T) {
+	h := newHarness(t)
+	o := newOrder(h.at(5, 0), 100000, 0, 30000)
+	h.place(o)
+	adv := uuid.New()
+	h.emit("shield.advance_fee.paid", o.ID.String(), map[string]any{"advance_fee_id": adv, "order_id": o.ID, "amount_minor": 20000, "currency": "BDT"}, h.at(5, 10))
+	h.deliver(o, 6000)
+	refunded := func(amount, total int64, at time.Time) {
+		h.emit("shield.advance_fee.refunded", o.ID.String(), map[string]any{"advance_fee_id": adv, "order_id": o.ID, "amount_minor": amount,
+			"refunded_total_minor": total, "recorded_outside": true}, at)
+	}
+	refunded(5000, 5000, h.at(4, 0))
+	if e := h.econ(o); e.GatewayFeeMinor != 225 { // 150 bps of the 15000 still held
+		t.Fatalf("after the first partial refund: %+v", e)
+	}
+	refunded(15000, 20000, h.at(3, 0))
+	if e := h.econ(o); e.GatewayFeeMinor != 0 {
+		t.Fatalf("refunded in full in two parts: %+v", e)
+	}
+	// the first refund redelivered late changes nothing
+	refunded(5000, 5000, h.at(4, 0))
+	if e := h.econ(o); e.GatewayFeeMinor != 0 {
+		t.Fatalf("a late earlier refund lowered the total: %+v", e)
+	}
+}
+
 // A settlement is the courier's final invoice: it replaces estimates and earlier reports and sets the COD fee.
 func TestSettlementWins(t *testing.T) {
 	h := newHarness(t)

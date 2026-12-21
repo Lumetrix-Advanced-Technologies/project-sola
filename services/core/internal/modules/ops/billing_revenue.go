@@ -28,37 +28,59 @@ import (
 // PermBillingRead lets an operator read Owletly's own revenue and tax reports (read-only operators hold it too).
 const PermBillingRead = "ops.billing.read"
 
-// reportPeriod parses from / to (YYYY-MM-DD dates in UTC, or RFC 3339 instants; to is exclusive). Defaults: the
-// current calendar month (UTC) up to now's month end.
-func reportPeriod(r *http.Request, now time.Time) (time.Time, time.Time, error) {
-	parse := func(field, v string) (time.Time, error) {
+// period is a report period: calendar dates, or instants.
+type period struct {
+	from, to time.Time // to exclusive; dates at 00:00 UTC
+	// dates: from / to are calendar days, counted in each holder entity's time zone (the zone its month rows are in;
+	// BUG-0548), not UTC instants
+	dates bool
+}
+
+// reportPeriod parses from / to (to is exclusive): YYYY-MM-DD dates are calendar days in each holder entity's time zone
+// (Asia/Dhaka for patiHash, Australia for Lumetrix: the zone its months are counted in, so every invoiced, collected,
+// refunded or voided figure falls in a month inside the period; BUG-0548; an outstanding balance stays under its
+// invoice's month of issue, which can be earlier, BUG-0992); an RFC 3339 instant on either side makes the period those
+// instants for every holder. Default:
+// the current calendar month (the month of now in UTC) as dates; a lone from runs one month.
+func reportPeriod(r *http.Request, now time.Time) (period, error) {
+	parse := func(field, v string) (time.Time, bool, error) {
 		if t, err := time.Parse(time.DateOnly, v); err == nil {
-			return t.UTC(), nil
+			return t.UTC(), true, nil
 		}
 		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			return t.UTC(), nil
+			return t.UTC(), false, nil
 		}
-		return time.Time{}, apperr.Invalid("invalid period", apperr.Field(field, "invalid", "a date YYYY-MM-DD or an RFC 3339 time"))
+		return time.Time{}, false, apperr.Invalid("invalid period", apperr.Field(field, "invalid", "a date YYYY-MM-DD or an RFC 3339 time"))
 	}
 	q := r.URL.Query()
 	n := now.UTC()
-	from := time.Date(n.Year(), n.Month(), 1, 0, 0, 0, 0, time.UTC)
-	to := from.AddDate(0, 1, 0)
-	var err error
+	p := period{from: time.Date(n.Year(), n.Month(), 1, 0, 0, 0, 0, time.UTC), dates: true}
+	p.to = p.from.AddDate(0, 1, 0)
 	if v := strings.TrimSpace(q.Get("from")); v != "" {
-		if from, err = parse("from", v); err != nil {
-			return time.Time{}, time.Time{}, err
+		from, date, err := parse("from", v)
+		if err != nil {
+			return period{}, err
 		}
-		if strings.TrimSpace(q.Get("to")) == "" {
-			to = from.AddDate(0, 1, 0)
-		}
+		p.from, p.to, p.dates = from, from.AddDate(0, 1, 0), date
 	}
 	if v := strings.TrimSpace(q.Get("to")); v != "" {
-		if to, err = parse("to", v); err != nil {
-			return time.Time{}, time.Time{}, err
+		to, date, err := parse("to", v)
+		if err != nil {
+			return period{}, err
 		}
+		p.to, p.dates = to, p.dates && date
 	}
-	return from, to, nil
+	return p, nil
+}
+
+// revenueQuery is the billing query of a period: calendar dates as FromDate / ToDate (From / To carry the same dates at
+// 00:00 UTC), instants as From / To.
+func (p period) revenueQuery() contracts.RevenueQuery {
+	q := contracts.RevenueQuery{From: p.from, To: p.to}
+	if p.dates {
+		q.FromDate, q.ToDate = p.from.Format(time.DateOnly), p.to.Format(time.DateOnly)
+	}
+	return q
 }
 
 func (m *Module) billingPort() (contracts.Billing, error) {
@@ -86,7 +108,7 @@ func (m *Module) billingRevenue(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	from, to, err := reportPeriod(r, m.svc.now())
+	p, err := reportPeriod(r, m.svc.now())
 	if err != nil {
 		return err
 	}
@@ -95,8 +117,9 @@ func (m *Module) billingRevenue(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	q := r.URL.Query()
-	rep, err := b.Revenue(r.Context(), contracts.RevenueQuery{From: from, To: to, ReportingCurrency: q.Get("reporting_currency"),
-		Holder: q.Get("holder"), Account: q.Get("account"), Currency: q.Get("currency")})
+	rq := p.revenueQuery()
+	rq.ReportingCurrency, rq.Holder, rq.Account, rq.Currency = q.Get("reporting_currency"), q.Get("holder"), q.Get("account"), q.Get("currency")
+	rep, err := b.Revenue(r.Context(), rq)
 	if err != nil {
 		return err
 	}
@@ -107,7 +130,7 @@ func (m *Module) billingRevenue(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return writeCSV(w, fmt.Sprintf("owletly-revenue-%s-%s.csv", from.Format("20060102"), to.Format("20060102")), body)
+	return writeCSV(w, fmt.Sprintf("owletly-revenue-%s-%s.csv", p.from.Format("20060102"), p.to.Format("20060102")), body)
 }
 
 // billingTaxSummary is GET /ops/v1/billing/tax-summary.
@@ -116,7 +139,7 @@ func (m *Module) billingTaxSummary(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	from, to, err := reportPeriod(r, m.svc.now())
+	p, err := reportPeriod(r, m.svc.now())
 	if err != nil {
 		return err
 	}
@@ -125,7 +148,9 @@ func (m *Module) billingTaxSummary(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	q := r.URL.Query()
-	sum, err := b.TaxSummary(r.Context(), contracts.TaxSummaryQuery{From: from, To: to, Holder: q.Get("holder"), Country: q.Get("country")})
+	pq := p.revenueQuery()
+	sum, err := b.TaxSummary(r.Context(), contracts.TaxSummaryQuery{From: pq.From, To: pq.To, FromDate: pq.FromDate, ToDate: pq.ToDate,
+		Holder: q.Get("holder"), Country: q.Get("country")})
 	if err != nil {
 		return err
 	}
@@ -136,7 +161,7 @@ func (m *Module) billingTaxSummary(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	return writeCSV(w, fmt.Sprintf("owletly-tax-summary-%s-%s.csv", from.Format("20060102"), to.Format("20060102")), body)
+	return writeCSV(w, fmt.Sprintf("owletly-tax-summary-%s-%s.csv", p.from.Format("20060102"), p.to.Format("20060102")), body)
 }
 
 func writeCSV(w http.ResponseWriter, filename string, body []byte) error {
@@ -263,8 +288,8 @@ func revenueCSV(rep contracts.RevenueReport) ([]byte, error) {
 }
 
 var taxSummaryHeader = []string{"holder", "holder_entity", "country", "regime", "tax_name", "code", "rate_bps", "currency", "period",
-	"invoices", "taxable", "tax", "tax_paid", "vat_withheld", "certificates_pending", "credit_notes", "credit_note_tax", "net_tax",
-	"verified_by_adviser"}
+	"invoices", "taxable", "tax", "tax_paid", "vat_withheld", "certificates_pending", "credit_notes", "credit_note_tax", "voids",
+	"voided_taxable", "voided_tax", "net_tax", "verified_by_adviser"}
 
 func taxSummaryCSV(sum contracts.TaxSummary) ([]byte, error) {
 	var buf bytes.Buffer
@@ -276,8 +301,8 @@ func taxSummaryCSV(sum contracts.TaxSummary) ([]byte, error) {
 		d := func(v int64) string { return decimal(v, x.Currency) }
 		if err := cw.Write([]string{x.Holder, cell(x.HolderEntity), x.Country, x.Regime, x.TaxName, x.Code, strconv.Itoa(x.RateBps), x.Currency,
 			x.Period, strconv.Itoa(x.Invoices), d(x.TaxableMinor), d(x.TaxMinor), d(x.TaxPaidMinor), d(x.VATWithheldMinor),
-			strconv.Itoa(x.CertificatesPending), strconv.Itoa(x.CreditNotes), d(x.CreditNoteTaxMinor), d(x.NetTaxMinor),
-			strconv.FormatBool(x.VerifiedByAdviser)}); err != nil {
+			strconv.Itoa(x.CertificatesPending), strconv.Itoa(x.CreditNotes), d(x.CreditNoteTaxMinor), strconv.Itoa(x.Voids),
+			d(x.VoidedTaxableMinor), d(x.VoidedTaxMinor), d(x.NetTaxMinor), strconv.FormatBool(x.VerifiedByAdviser)}); err != nil {
 			return nil, err
 		}
 	}

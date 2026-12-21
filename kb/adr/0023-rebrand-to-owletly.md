@@ -17,6 +17,13 @@ tags: [brand, naming, design-system, motion, owlEDU, product-family, shopper-pag
 > start of a sentence ([brand guidelines §3.2](../brand/brand-guidelines.md)). The decision-log rows D-661 to D-664 and the
 > founders' brief capitalise it ("Owletly"); it is the same name. "Sola" below is the former code name.
 
+> **Note (2026-12-19, BUG-0651).** The founders answered the open item "the written form of the name in running prose"
+> on 2026-12-07 (B-01, [D-1081](../decisions/decision-log.md)): the name is written **Owletly** in text everywhere (the
+> product, invoices, legal pages and the documents), and the public issuer is "Lumetrix · Owletly team". That supersedes
+> this record's lower-case rule for text ("Name" in the Decision Outcome and the naming note above); brand guidelines §3.2
+> and the KB follow it, applied by the pass in [name-casing-inventory](../product/name-casing-inventory.md). The logo stays
+> the lower-case wordmark `owletly` until the founders answer CF-16. This record is otherwise kept as written.
+
 ## Context and Problem Statement
 
 The product was built under the code name **Sola**, with a flat `s●la` identity ([ADR-0017](0017-brand-system-flat-family.md),

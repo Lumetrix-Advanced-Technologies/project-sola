@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, Ellipsis, Pause, Play, PlugZap, RefreshCw, ShieldAlert, Unplug, X } from 'lucide-react'
+import { ArrowLeft, ArrowRightLeft, Ellipsis, Pause, Play, PlugZap, RefreshCw, ShieldAlert, Unplug, X } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { can, connect, parseConnectReturn, parseConsentConfirm, type Connection, type ConnectReturn, type PlatformView } from '@owletly/sdk/modules/connect'
 import { Button, EmptyState, IconButton, Menu, OwlLoader, Skeleton, SuccessBurst, TabList, TabPanel, Tabs, buttonClass, formatDateTime, useToast, type MenuEntry } from '@owletly/ui'
@@ -12,7 +12,7 @@ import { useAlerts, useConnection, usePlatforms, usePutConnection } from '../lib
 import { stripReturn } from '../lib/returns'
 import { ConnectPage, HealthPill, ModeBadge, Notice, PlatformTile } from '../components/bits'
 import { DisconnectDialog } from '../components/DisconnectDialog'
-import { accountLabel, ReconnectDialog } from '../components/ReconnectDialog'
+import { accountLabel, accountMoveOpen, ReconnectDialog } from '../components/ReconnectDialog'
 import { ConsentConfirmDialog, confirmedReturn } from '../components/ConsentConfirmDialog'
 import { OverviewTab } from './detail/Overview'
 import type { DetailProps } from './detail/types'
@@ -25,8 +25,12 @@ const MoneyTab = lazy(() => import('./detail/Money'))
 const PrivacyTab = lazy(() => import('./detail/Privacy'))
 const SourcingTab = lazy(() => import('./detail/Sourcing'))
 const SettingsTab = lazy(() => import('./detail/Settings'))
+const ChannelStockTab = lazy(() => import('./detail/ChannelStock'))
 
-export type TabId = 'overview' | 'listings' | 'orders' | 'alerts' | 'runs' | 'money' | 'privacy' | 'sourcing' | 'settings'
+export type TabId = 'overview' | 'listings' | 'orders' | 'alerts' | 'runs' | 'money' | 'privacy' | 'sourcing' | 'settings' | 'channel_stock'
+
+/** Marketplaces that can hold the merchant's stock in their own warehouses (Amazon FBA, Daraz FBD; NEW-23). */
+export const CHANNEL_HELD_PLATFORMS = new Set(['amazon', 'daraz'])
 
 /** Which tabs a connection has: by what its platform can do, and what the role may see. Exported for tests. */
 export function tabsFor(c: Pick<Connection, 'capabilities' | 'platform'>, p: Pick<PlatformView, 'collects_payment'> | undefined, canManage: boolean): TabId[] {
@@ -34,6 +38,7 @@ export function tabsFor(c: Pick<Connection, 'capabilities' | 'platform'>, p: Pic
   if (can(c, 'catalog.read') || can(c, 'catalog.write') || can(c, 'inventory.write')) tabs.push('listings')
   if (can(c, 'orders.read')) tabs.push('orders')
   if (can(c, 'inventory.write')) tabs.push('alerts')
+  if (CHANNEL_HELD_PLATFORMS.has(c.platform)) tabs.push('channel_stock')
   if (can(c, 'sourcing')) tabs.push('sourcing')
   if (can(c, 'payouts.read') || p?.collects_payment) tabs.push('money')
   tabs.push('runs')
@@ -53,6 +58,7 @@ const TAB_LABEL: Record<TabId, string> = {
   privacy: 'Privacy requests',
   sourcing: 'Supplier orders',
   settings: 'Settings',
+  channel_stock: 'Channel-held stock',
 }
 
 /** One connected channel: health, listings, orders, alerts, runs, money, privacy, sourcing and settings. */
@@ -86,7 +92,9 @@ export function Component() {
   const c = q.data
   const platform = platforms.data?.data.find((p) => p.platform === c?.platform)
   const gone = c?.status === 'disconnected'
-  const tabs = c ? tabsFor(c, platform, access.canManage).filter((t) => !gone || (t !== 'settings' && t !== 'listings' && t !== 'alerts' && t !== 'sourcing')) : (['overview'] as TabId[])
+  const tabs = c
+    ? tabsFor(c, platform, access.canManage).filter((t) => !gone || (t !== 'settings' && t !== 'listings' && t !== 'alerts' && t !== 'sourcing' && t !== 'channel_stock'))
+    : (['overview'] as TabId[])
   const requested = (params.get('tab') ?? 'overview') as TabId
   const tab = tabs.includes(requested) ? requested : 'overview'
   const setTab = (t: string) =>
@@ -152,7 +160,7 @@ export function Component() {
     {
       id: 'reconnect',
       label: reconnect ? 'Reconnect' : 'Renew access (reconnect)',
-      description: reconnect ? undefined : 'Approve owletly again; nothing changes',
+      description: reconnect ? undefined : 'Approve Owletly again; nothing changes',
       icon: <PlugZap />,
       disabled: !manage || c.ops_killed,
       onSelect: () => setDialog('reconnect'),
@@ -228,13 +236,52 @@ export function Component() {
         ) : null}
         {ret ? <ReconnectReturn ret={ret} connection={c} canManage={manage} onRetry={() => setDialog('reconnect')} onDismiss={() => setRet(null)} /> : null}
         {!access.loading && !manage && !gone ? <Notice title="View only">{READ_ONLY_NOTE}</Notice> : null}
-        {c.privacy_review && !gone ? (
+        {c.privacy_review?.disconnected_at ? (
+          // NEW-16 (P2i): disconnected automatically at once; the owner restores it in one click (same catalog = same channel)
+          <Notice
+            icon={<ShieldAlert />}
+            tone="warn"
+            title="Disconnected after a Meta data-deletion request"
+            action={
+              manage ? (
+                <Link to="/apps?connect=meta_catalog" className={buttonClass({ variant: 'primary', size: 'sm' })}>
+                  <PlugZap aria-hidden="true" />
+                  Reconnect the catalog
+                </Link>
+              ) : undefined
+            }
+          >
+            The person who connected this catalog asked Meta to delete their data (request {c.privacy_review.ref}), so Owletly erased it and disconnected the catalog on{' '}
+            {formatDateTime(c.privacy_review.disconnected_at, 'date')}. Your listings, orders and history are kept: connect the same catalog with an account that manages it
+            now and this channel comes back as it was.
+            {c.privacy_review.due_at ? ` Owletly’s team also reviews it by ${formatDateTime(c.privacy_review.due_at, 'date')}.` : ''}
+          </Notice>
+        ) : c.privacy_review && !gone ? (
           <Notice icon={<ShieldAlert />} tone="warn" title="Under a privacy review">
-            The Facebook user who connected this catalog asked Meta to delete their data (request {c.privacy_review.ref}). An owletly operator decides whether this
-            connection stays or is disconnected; until then it keeps syncing. Nothing is needed from you.
+            The Facebook user who connected this catalog asked Meta to delete their data (request {c.privacy_review.ref}). An Owletly operator decides
+            {c.privacy_review.due_at ? ` by ${formatDateTime(c.privacy_review.due_at, 'date')}` : ''} whether this connection stays or is disconnected; until then it keeps
+            syncing. Nothing is needed from you.
           </Notice>
         ) : null}
-        {gone ? (
+        {accountMoveOpen(c) && !gone ? (
+          <Notice
+            icon={<ArrowRightLeft />}
+            title="You may move this channel to another account"
+            action={
+              manage ? (
+                <Button size="sm" variant="primary" icon={<PlugZap />} onClick={() => setDialog('reconnect')}>
+                  Reconnect
+                </Button>
+              ) : undefined
+            }
+          >
+            Owletly’s team allowed it until {formatDateTime(c.account_move_until!, 'datetime')}. Reconnect and sign in to the new {infoOf(c.platform).short} account; orders,
+            money and history stay with this channel.
+          </Notice>
+        ) : c.moved_from_account ? (
+          <p className="text-xs text-fg-subtle">Moved from the account {c.moved_from_account} with Owletly’s help.</p>
+        ) : null}
+        {gone && !c.privacy_review?.disconnected_at ? (
           <Notice title="Disconnected">
             Disconnected{c.disconnected_at ? ` on ${formatDateTime(c.disconnected_at, 'date')}` : ''}. Its orders, payouts and books entries stay here. To sell on it again, connect it from Apps & channels.
           </Notice>
@@ -255,6 +302,7 @@ export function Component() {
             {tab === 'privacy' ? <PrivacyTab {...props} /> : null}
             {tab === 'sourcing' ? <SourcingTab {...props} /> : null}
             {tab === 'settings' ? <SettingsTab {...props} /> : null}
+            {tab === 'channel_stock' ? <ChannelStockTab {...props} /> : null}
           </Suspense>
         </TabPanel>
         <DisconnectDialog connection={c} open={dialog === 'disconnect'} onClose={() => setDialog(null)} />
@@ -302,7 +350,7 @@ function ReconnectReturn({
         <SuccessBurst size={48} label={`${connectionName(c)} is reconnected.`} />
         <div className="min-w-0 flex-1 basis-60 text-sm">
           <p className="font-medium text-fg">{connectionName(c)} is reconnected</p>
-          <p className="text-fg-muted">owletly has fresh access to {accountLabel(c)}. Listings, settings, orders and customers are as they were; it is catching up on {name} now.</p>
+          <p className="text-fg-muted">Owletly has fresh access to {accountLabel(c)}. Listings, settings, orders and customers are as they were; it is catching up on {name} now.</p>
         </div>
         <IconButton aria-label="Dismiss" size="sm" variant="ghost" onClick={onDismiss}>
           <X />

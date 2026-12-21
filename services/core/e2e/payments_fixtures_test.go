@@ -239,14 +239,14 @@ type Workspace struct {
 }
 
 // NewWorkspace signs up a fresh workspace in country (ISO 3166-1 alpha-2; its country pack selects the payment
-// rails) through POST /public/v1/identity/auth/signup.
+// rails) through POST /public/v1/identity/auth/signup (e.SignUp: the operator creates it where sign-up is closed).
 func (e *Env) NewWorkspace(t *testing.T, country, label string) *Workspace {
 	t.Helper()
 	slug := strings.ToLower(strings.ReplaceAll(e.Uniq("e2e-"+strings.ToLower(country)), "_", "-"))
-	r := e.Public.Post(t, "/public/v1/identity/auth/signup", map[string]any{
+	r := e.SignUp(t, map[string]any{
 		"tenant_name": "E2E " + label + " " + e.RunID, "slug": slug, "email": slug + "@e2e.owletly.test",
 		"password": "e2e-only-" + slug, "name": "E2E Owner " + e.RunID, "country": country,
-	}).Expect(t, 201)
+	})
 	w := &Workspace{ID: r.J.Get("tenant.id").Str(), Slug: slug, Country: country, Email: slug + "@e2e.owletly.test",
 		Owner: e.As("ws-"+strings.ToLower(country)+"-owner", r.J.Get("access_token").Str()), Signup: r}
 	Check(t, r, w.ID != "" && w.ID != e.TenantID && w.Owner.Token != "", "sign-up did not return a new tenant and token")
@@ -256,6 +256,9 @@ func (e *Env) NewWorkspace(t *testing.T, country, label string) *Workspace {
 // Product creates a stocked product in the workspace (currency: the workspace's, or "" for the stock default).
 func (w *Workspace) Product(t *testing.T, e *Env, price, cost int64, qty int, currency string) string {
 	t.Helper()
+	if w.whID == "" {
+		w.whID = e.DefaultWarehouse(t, w.Owner) // provisioned asynchronously after the sign-up (BUG-0965)
+	}
 	body := map[string]any{"sku": "E2E-" + strings.ToUpper(e.Uniq("W")), "name": "E2E item " + e.RunID, "list_price_minor": price,
 		"cost_minor": cost}
 	if currency != "" {
@@ -263,9 +266,6 @@ func (w *Workspace) Product(t *testing.T, e *Env, price, cost int64, qty int, cu
 	}
 	r := w.Owner.Post(t, "/v1/stock/products", body).Expect(t, 201)
 	id := r.J.Get("id").Str()
-	if w.whID == "" {
-		w.whID = w.Owner.Get(t, "/v1/stock/warehouses").Expect(t, 200).J.Get("data.0.id").Str()
-	}
 	w.Owner.Post(t, "/v1/stock/moves", map[string]any{"kind": "receipt", "lines": []map[string]any{{"product_id": id,
 		"qty": strconv.Itoa(qty), "warehouse_id": w.whID, "unit_cost_minor": cost}}}).Expect(t, 201)
 	return id

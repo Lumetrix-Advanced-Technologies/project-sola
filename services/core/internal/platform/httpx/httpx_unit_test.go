@@ -1,13 +1,17 @@
 package httpx
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
@@ -153,9 +157,158 @@ func TestRedactPath(t *testing.T) {
 		"/v1/sales/orders/f08f0c47-1d58-59c3-9562-9c8fa64b1cf7":               "/v1/sales/orders/f08f0c47-1d58-59c3-9562-9c8fa64b1cf7",
 		"/v1/stock/products/by-sku/DT-HOOD-001-L-BLACK":                       "/v1/stock/products/by-sku/DT-HOOD-001-L-BLACK",
 		"/healthz": "/healthz",
+		// BUG-0443: card-like numbers (13–19 Luhn-valid digits, unbroken or grouped) in any module's path, short paths too
+		"/v1/x/4111111111111111":                       "/v1/x/{card}",
+		"/v1/x/4111-1111-1111-1111":                    "/v1/x/{card}",
+		"/v1/x/4111 1111 1111 1111/notes":              "/v1/x/{card}/notes",
+		"/v1/sales/orders/by-ref/ORD-5555555555554444": "/v1/sales/orders/by-ref/ORD-{card}",
+		"/v1/x/4111111111111112":                       "/v1/x/4111111111111112",     // fails the Luhn check
+		"/v1/x/41111111111111111111":                   "/v1/x/41111111111111111111", // 20 digits: an id, not a card
+		"/v1/crm/contacts/by-phone/8801712345678":      "/v1/crm/contacts/by-phone/8801712345678",
+		// a UUID whose digit groups would read as a Luhn-valid 4111 1111 1111 1111 stays an id
+		"/v1/sales/orders/abcd4111-1111-1111-1111-abcdefabcdef": "/v1/sales/orders/abcd4111-1111-1111-1111-abcdefabcdef",
+		// a token that contains a card-like run is masked whole, never partly
+		"/public/v1/checkout/links/abcdefghij4111111111111111abcdefghijklmn": "/public/v1/checkout/links/{token}",
 	} {
 		if got := RedactPath(in); got != want {
 			t.Errorf("RedactPath(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// BUG-0443 (ADR-0021 Confirmation): a card number in the URL of any module, routed or not, never reaches the access
+// log, a problem's "instance" or its detail.
+func TestAccessLogNeverRecordsCardNumbers(t *testing.T) {
+	var logs bytes.Buffer
+	h := NewRouter(RouterConfig{Log: slog.New(slog.NewJSONHandler(&logs, nil)), Root: func(r chi.Router) {
+		r.Get("/v1/probe/cards/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	}})
+	for _, c := range []struct {
+		method, path string
+		status       int
+	}{
+		{"GET", "/v1/probe/cards/4111111111111111", http.StatusNoContent},
+		{"GET", "/v1/probe/cards/4111%201111%201111%201111", http.StatusNoContent},
+		{"GET", "/v1/unknown/4111-1111-1111-1111", http.StatusNotFound},
+		{"POST", "/v1/probe/cards/5555555555554444", http.StatusMethodNotAllowed},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(c.method, c.path, nil))
+		if rec.Code != c.status {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+		if body := rec.Body.String(); leaksCard(body) || (c.status >= 400 && !strings.Contains(body, "{card}")) {
+			t.Errorf("%s %s: problem %s", c.method, c.path, body)
+		}
+	}
+	out := logs.String()
+	if strings.Count(out, `"msg":"http request"`) != 4 || strings.Count(out, "{card}") < 4 {
+		t.Fatalf("access log: %s", out)
+	}
+	if leaksCard(out) {
+		t.Fatalf("a card number reached the access log: %s", out)
+	}
+}
+
+func leaksCard(s string) bool {
+	for _, pan := range []string{"4111111111111111", "4111-1111", "4111 1111", "5555555555554444"} {
+		if strings.Contains(s, pan) {
+			return true
+		}
+	}
+	return false
+}
+
+// A-13 (founders, 2026-12-07): an operator without two-step login is told so (mfa_required), not "platform admins
+// only"; an API key never reaches ops.
+func TestRequirePlatformAdminAndMFA(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	do := func(p Principal) (int, string) {
+		r := httptest.NewRequest("GET", "/ops/v1/modules", nil)
+		r = r.WithContext(WithPrincipal(r.Context(), p))
+		rec := httptest.NewRecorder()
+		RequirePlatformAdmin(next).ServeHTTP(rec, r)
+		var pr struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &pr)
+		return rec.Code, pr.Code
+	}
+	key := uuid.New()
+	for _, c := range []struct {
+		p    Principal
+		code int
+		want string
+	}{
+		{Principal{UserID: uuid.New(), PlatformAdmin: true, MFA: true}, 204, ""},
+		{Principal{UserID: uuid.New(), PlatformAdmin: true}, 204, ""}, // MFA optional: the authenticator decides
+		{Principal{UserID: uuid.New(), AdminMFARequired: true}, 403, "mfa_required"},
+		{Principal{UserID: uuid.New()}, 403, "platform_admin_required"},
+		{Principal{APIKeyID: &key, PlatformAdmin: true}, 403, "platform_admin_required"},
+		{Principal{APIKeyID: &key, AdminMFARequired: true}, 403, "platform_admin_required"},
+	} {
+		if code, got := do(c.p); code != c.code || got != c.want {
+			t.Errorf("%+v: %d %q, want %d %q", c.p, code, got, c.code, c.want)
+		}
+	}
+}
+
+// OWLETLY_OPS_ALLOWED_CIDRS: only clients from the listed networks reach /ops/v1 (the address RealIP resolved).
+func TestRequireNetwork(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	allowed := []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8::/32")}
+	do := func(nets []netip.Prefix, remote, xff string) int {
+		r := httptest.NewRequest("GET", "/ops/v1/system", nil)
+		r.RemoteAddr = remote
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		rec := httptest.NewRecorder()
+		RealIP(RequireNetwork(nets)(next)).ServeHTTP(rec, r)
+		return rec.Code
+	}
+	if do(nil, "198.51.100.1:1", "") != 204 {
+		t.Fatal("an empty allow-list must allow everyone")
+	}
+	if do(allowed, "203.0.113.50:1", "") != 204 || do(allowed, "[2001:db8::7]:1", "") != 204 {
+		t.Fatal("an allowed client was refused")
+	}
+	if do(allowed, "198.51.100.1:1", "") != 403 {
+		t.Fatal("a client outside the allow-list was let in")
+	}
+	// behind the reverse proxy (loopback peer) the forwarded address decides; a public peer cannot spoof it
+	if do(allowed, "127.0.0.1:1", "203.0.113.9") != 204 || do(allowed, "127.0.0.1:1", "198.51.100.1") != 403 {
+		t.Fatal("forwarded address behind the proxy")
+	}
+	if do(allowed, "198.51.100.1:1", "203.0.113.9") != 403 {
+		t.Fatal("a public client spoofed X-Forwarded-For")
+	}
+}
+
+// A session on a one-time password reaches only /me, change-password and logout (phase-1 review gap, 2026-12-07);
+// API keys never carry the flag.
+func TestRequireAuthOneTimePassword(t *testing.T) {
+	h := RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	do := func(p Principal, method, path string) int {
+		r := httptest.NewRequest(method, path, nil)
+		r = r.WithContext(WithPrincipal(r.Context(), p))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	must := Principal{UserID: uuid.New(), PasswordChangeRequired: true}
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/v1/identity/me", 204}, {"POST", "/v1/identity/auth/change-password", 204}, {"POST", "/v1/identity/auth/logout/", 204},
+		{"POST", "/v1/identity/me", 403}, {"GET", "/v1/sales/orders", 403}, {"GET", "/ops/v1/tenants", 403}, {"POST", "/v1/identity/mfa/totp/setup", 403},
+	} {
+		if got := do(must, c.method, c.path); got != c.want {
+			t.Errorf("%s %s = %d, want %d", c.method, c.path, got, c.want)
+		}
+	}
+	if got := do(Principal{UserID: uuid.New()}, "GET", "/v1/sales/orders"); got != 204 {
+		t.Errorf("ordinary session %d", got)
 	}
 }

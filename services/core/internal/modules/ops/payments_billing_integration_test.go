@@ -2,10 +2,12 @@ package ops_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -49,7 +51,7 @@ func (statsBilling) Stats(context.Context) (map[string]int, map[string]int64, er
 
 func sub(status, cur string, amount int64, interval string) contracts.SubscriptionSummary {
 	return contracts.SubscriptionSummary{Plan: "growth", Status: status, Rail: "bkash", Collection: contracts.CollectionOwletlyManaged, Currency: cur,
-		Amount: money.New(amount, cur), Interval: interval, LegalIssuer: "patiHash · Owletly team"}
+		Amount: money.New(amount, cur), Interval: interval, LegalIssuer: "Lumetrix · Owletly team"}
 }
 
 // GET /ops/v1/tenants/{tid}/billing reads contracts.Billing (503 without it); the overview counts subscriptions and
@@ -186,7 +188,58 @@ func TestOpsIntegrationsShowPaymentProviders(t *testing.T) {
 	}
 }
 
-// billingPayModule declares the payment integrations with the OWLETLY team's platform credentials (like billing).
+// fakeOverrides adds the optional contracts.PaymentProviderOverrides extension: bKash withheld by an operator.
+type fakeOverrides struct{ fakeProviders }
+
+func (fakeOverrides) ListProviders(context.Context, uuid.UUID) ([]contracts.PaymentProviderStatus, error) {
+	return []contracts.PaymentProviderStatus{{Name: "bkash", Mode: contracts.PaymentModeSimulator, Methods: []string{"bkash"},
+		Reason: contracts.PaymentReasonOperatorOverride}}, nil
+}
+
+func (fakeOverrides) ProviderOverride(context.Context, uuid.UUID) (contracts.PaymentProviderOverride, error) {
+	at := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	return contracts.PaymentProviderOverride{Allowed: []string{"bkash"}, Active: true, Providers: []string{}, Withheld: []string{"bkash"},
+		Reason: "bKash account under review", SetBy: "user:op (Ops)", SetAt: &at}, nil
+}
+
+// BUG-0481: the ops tenant page shows the operator's override of the tenant's payment providers (with its reason, who
+// and when, and what an override may keep), when payments offers the extension; never without it.
+func TestOpsIntegrationsShowThePaymentProviderOverride(t *testing.T) {
+	env := testkit.New(t, &fakeIdentity{}, ops.New(), payModule{})
+	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@owletly.local"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tid := env.Tenant
+	ports.Replace[contracts.Payments](env.Deps.Ports, fakeProviders{})
+	if v := testkit.JSON[ops.IntegrationsView](t, env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil)); v.PaymentProviderOverride != nil {
+		t.Fatalf("an override without the extension: %+v", v.PaymentProviderOverride)
+	}
+	ports.Replace[contracts.Payments](env.Deps.Ports, fakeOverrides{})
+	rec := env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil)
+	testkit.Status(t, rec, 200)
+	v := testkit.JSON[ops.IntegrationsView](t, rec)
+	ov := v.PaymentProviderOverride
+	if ov == nil || !ov.Active || ov.Reason != "bKash account under review" || len(ov.Withheld) != 1 || ov.Withheld[0] != "bkash" ||
+		len(ov.Allowed) != 1 || ov.SetAt == nil || ov.SetBy == "" {
+		t.Fatalf("override = %+v", ov)
+	}
+	if len(v.PaymentProviders) != 1 || v.PaymentProviders[0].Reason != contracts.PaymentReasonOperatorOverride {
+		t.Fatalf("providers = %+v", v.PaymentProviders)
+	}
+	// the global matrix names the reason per tenant
+	g := testkit.JSON[ops.IntegrationsView](t, env.Do(t, "GET", "/ops/v1/integrations", tok, nil))
+	for _, row := range g.Tenants {
+		if row.TenantID == tid && row.Payments["bkash"] != contracts.PaymentReasonOperatorOverride {
+			t.Fatalf("tenant payments = %v", row.Payments)
+		}
+	}
+	if g.PaymentProviderOverride != nil {
+		t.Fatal("the global view carries no tenant's override")
+	}
+}
+
+// billingPayModule declares the payment integrations with the Owletly team's platform credentials (like billing).
 type billingPayModule struct{}
 
 func (billingPayModule) Manifest() module.Manifest {
@@ -258,5 +311,58 @@ func TestOpsPaymentProvidersShowOnlyTheMerchantsCredentials(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("billing's configured platform bKash is not listed under billing: %+v", v.Modules)
+	}
+}
+
+// invoicesBilling adds billing's optional invoice list (contracts.BillingInvoices).
+type invoicesBilling struct {
+	*fakeBilling
+	err    error
+	limits []int
+}
+
+func (f *invoicesBilling) RecentInvoices(_ context.Context, tenantID uuid.UUID, limit int) ([]contracts.InvoiceSummary, bool, error) {
+	f.limits = append(f.limits, limit)
+	if f.err != nil {
+		return nil, false, f.err
+	}
+	paid := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	return []contracts.InvoiceSummary{
+		{ID: ids.New(), Number: "OWL-BD-2026-000042", Kind: "renewal", Plan: "growth", Rail: "bkash", Status: "open", Currency: "BDT",
+			AmountMinor: 499000, AmountDueMinor: 499000, Account: "bkash", PeriodStart: paid.AddDate(0, 1, 0), PeriodEnd: paid.AddDate(0, 2, 0)},
+		{ID: ids.New(), Number: "OWL-BD-2026-000007", Kind: "subscribe", Plan: "growth", Rail: "bkash", Status: "paid", Currency: "BDT",
+			AmountMinor: 499000, AmountDueMinor: 499000, Account: "nagad", PaidAt: &paid, PeriodStart: paid, PeriodEnd: paid.AddDate(0, 1, 0)},
+	}, true, nil
+}
+
+// BUG-0453: GET /ops/v1/tenants/{tid}/billing lists the workspace's latest invoices from billing (with the ids
+// mark_invoice_paid and void_invoice take), not only what ~7 days of invoice events show. Without billing's extension,
+// or when it fails, invoices is null and the rest of the view still answers.
+func TestOpsTenantBillingListsInvoices(t *testing.T) {
+	h := newHarness(t)
+	path := "/ops/v1/tenants/" + h.Tenant.String() + "/billing"
+	b := &fakeBilling{subs: map[uuid.UUID]contracts.SubscriptionSummary{h.Tenant: sub(contracts.SubscriptionPastDue, "BDT", 499000, contracts.BillingMonthly)}}
+
+	ports.Replace[contracts.Billing](h.Deps.Ports, b)
+	raw := decode[map[string]any](t, h.do(t, "GET", path, h.admin, nil, 200))
+	if v, ok := raw["invoices"]; !ok || v != nil {
+		t.Fatalf("without the extension invoices must be null: %v", raw)
+	}
+
+	ib := &invoicesBilling{fakeBilling: b}
+	ports.Replace[contracts.Billing](h.Deps.Ports, ib)
+	got := decode[ops.TenantBilling](t, h.do(t, "GET", path, h.admin, nil, 200))
+	if len(got.Invoices) != 2 || got.Invoices[0].Number != "OWL-BD-2026-000042" || got.Invoices[0].Status != "open" ||
+		got.Invoices[1].PaidAt == nil || got.Invoices[1].Account != "nagad" || !got.InvoicesMore || got.Subscription.Status != "past_due" {
+		t.Fatalf("tenant billing = %+v", got)
+	}
+	if len(ib.limits) != 1 || ib.limits[0] != 25 {
+		t.Fatalf("limits asked %v", ib.limits)
+	}
+
+	ib.err = errors.New("billing database down")
+	got = decode[ops.TenantBilling](t, h.do(t, "GET", path, h.admin, nil, 200))
+	if got.Invoices != nil || got.InvoicesMore || got.Subscription.Status != "past_due" {
+		t.Fatalf("with a failing invoice read = %+v", got)
 	}
 }

@@ -81,26 +81,26 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
   })
   const actionsQ = useOwletlyQuery(opsKeys.actions('billing'), (c, { signal }) => ops.listActions(c, 'billing', { signal }), { staleTime: 60_000, retry: false })
   const [since] = useState(() => new Date(Date.now() - INVOICE_LOOKBACK_DAYS * 86_400_000).toISOString())
+  // billing lists the invoices itself (BUG-0453); billing's invoice events (about 7 days) only stand in when it cannot
+  const served: InvoiceRow[] | undefined = q.data?.invoices ?? undefined
   const eventsQ = useAuditedQuery(
     [...billingKey(t.id), 'invoice-events', reason],
     (c) => ops.moduleEvents(c, 'billing', { kind: 'published', type: 'billing.invoice.', tenant_id: t.id, since, limit: 200, reason: reason || undefined }),
-    { enabled: q.isSuccess, retry: false },
+    { enabled: q.isSuccess && !served, retry: false },
   )
-  // shown once billing has been read, so the invoice events read is enabled too
-  const refresh = () => Promise.all([q.refetch(), eventsQ.refetch()])
+  // shown once billing has been read: the invoice events are read again only when billing served no invoices
+  const refresh = () => Promise.all([q.refetch(), served ? null : eventsQ.refetch()])
   const [pending, setPending] = useState<Pending>(null)
 
   const actions = useMemo(() => new Map((actionsQ.data?.data ?? []).map((a) => [a.key, a] as const)), [actionsQ.data])
   const b = q.data
-  // Forward-compatible: a billing read that carries invoices itself wins over the events fold.
-  const served = (b as (TenantBilling & { invoices?: InvoiceRow[] }) | undefined)?.invoices
   const invoices = useMemo(() => served ?? foldInvoiceEvents((eventsQ.data?.data ?? []) as EventRecord[]), [served, eventsQ.data])
   const open = invoices.filter((i) => i.status === 'open')
 
   const header = (
     <SectionTitle
       id="billing-h"
-      description="What this workspace pays owletly. Every button runs one of billing’s own actions: validated, confirmed and audited by the platform."
+      description="What this workspace pays Owletly. Every button runs one of billing’s own actions: validated, confirmed and audited by the platform."
       aside={
         <>
           {q.isSuccess ? <RefreshRead label="Refresh billing" onRefresh={refresh} refreshing={q.isFetching || eventsQ.isFetching} readAt={q.dataUpdatedAt} /> : null}
@@ -166,6 +166,7 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
     ...(s.trial_end ? [{ label: 'Trial ends', value: <DateTime value={s.trial_end} format="datetime" /> }] : []),
     ...(s.current_period_end ? [{ label: 'Period ends', value: <DateTime value={s.current_period_end} format="datetime" /> }] : []),
     { label: 'In good standing', value: b.in_good_standing ? 'Yes' : 'No' },
+    ...(s.checkout_pending ? [{ label: 'Card checkout', value: 'Opened, not adopted yet' }] : []),
   ]
 
   const invoiceColumns: Column<InvoiceRow>[] = [
@@ -255,7 +256,9 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
             {s.status === 'trialing' ? button(BILLING_ACTION.extendTrial, 'Extend trial', <CalendarPlus />, () => setPending({ kind: 'extend_trial' })) : null}
             {open.length || isUnpaid(s.status) ? button(BILLING_ACTION.markPaid, 'Mark invoice paid', <BadgeCheck />, () => setPending({ kind: 'mark_paid', invoice: open[0] }), 'danger') : null}
             {s.status === 'suspended' || s.status === 'grace' ? button(BILLING_ACTION.reactivate, 'Lift billing suspension', <LifeBuoy />, () => setPending({ kind: 'reactivate' }), 'primary') : null}
-            {s.rail === 'stripe' ? button(BILLING_ACTION.sync, 'Sync from Stripe', <RefreshCw />, () => setPending({ kind: 'sync' })) : null}
+            {/* BUG-0991: a Bangladeshi workspace stays on its wallet rail until its card contingency checkout is adopted, so
+                billing's checkout_pending also offers the sync that adopts one whose webhooks were lost (BUG-0572) */}
+            {s.rail === 'stripe' || s.checkout_pending ? button(BILLING_ACTION.sync, 'Sync from Stripe', <RefreshCw />, () => setPending({ kind: 'sync' })) : null}
           </div>
 
           <KeyValue items={facts} />
@@ -278,7 +281,13 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
           <div>
             <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-sm font-medium text-fg">Invoices</p>
-              <p className="text-xs text-fg-subtle">{served ? 'From billing.' : 'Folded from billing’s invoice events; the event log keeps about 7 days.'}</p>
+              <p className="text-xs text-fg-subtle">
+                {served
+                  ? b.invoices_more
+                    ? `The latest ${served.length} from billing; older ones are in billing’s records.`
+                    : 'From billing.'
+                  : 'Folded from billing’s invoice events; the event log keeps about 7 days.'}
+              </p>
             </div>
             {eventsQ.isError && !served ? <ProblemNotice error={eventsQ.error} compact className="mb-2" /> : null}
             <div className="overflow-hidden rounded-lg border border-line">
@@ -289,7 +298,7 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
                 loading={eventsQ.isPending && !served}
                 density="compact"
                 caption="Invoices of this workspace"
-                empty="No invoice events in the log. Older invoices are in the console’s billing page."
+                empty={served ? 'No invoices yet.' : 'No invoice events in the log. Older invoices are in the console’s billing page.'}
               />
             </div>
           </div>
@@ -523,7 +532,15 @@ function BillingActionDialogs({
           await run(BILLING_ACTION.sync, {}, `${tenant.name} synced from Stripe`)
         }}
       >
-        {reasonField(false)}
+        <div className="flex flex-col gap-4">
+          {s.checkout_pending && s.rail !== 'stripe' ? (
+            <p className="text-sm text-fg-muted">
+              This workspace still pays on its own rail, but a card checkout it opened has not been adopted. If the merchant paid it and Stripe’s
+              webhooks were lost, the sync adopts it and moves the workspace to the card; an unpaid checkout changes nothing.
+            </p>
+          ) : null}
+          {reasonField(false)}
+        </div>
       </ConfirmDialog>
     </>
   )

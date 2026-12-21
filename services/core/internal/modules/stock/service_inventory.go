@@ -1687,6 +1687,23 @@ func (s *service) allocate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c
 
 // Release frees an active reservation. Released/expired → no-op; committed → 409; unknown → 404.
 func (s *service) Release(ctx context.Context, tenantID uuid.UUID, ref, reason string) (Reservation, error) {
+	if reason == "" {
+		reason = "released"
+	}
+	return s.endActive(ctx, tenantID, ref, contracts.ReservationReleased, reason)
+}
+
+// ExpireReservation ends an active reservation as expired (reason ttl_elapsed) for the owner of its lifetime, as
+// expireOne does at the TTL, but without waiting for stock's own clock (contracts.ReservationExpirer): live expires a
+// lock's reservation when the lock's time is up, and both jobs are due at the same moment (BUG-0561: the end state
+// used to depend on which ran first). Released/expired → no-op; committed → 409; unknown → 404.
+func (s *service) ExpireReservation(ctx context.Context, tenantID uuid.UUID, ref string) (Reservation, error) {
+	return s.endActive(ctx, tenantID, ref, contracts.ReservationExpired, "ttl_elapsed")
+}
+
+// endActive ends the active reservation ref in state (released | expired) with reason. Released/expired → no-op
+// (returned as they are); committed → 409 reservation_not_active; unknown → 404.
+func (s *service) endActive(ctx context.Context, tenantID uuid.UUID, ref, state, reason string) (Reservation, error) {
 	var out Reservation
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		r, found, err := s.st.reservationByRef(ctx, tx, strings.TrimSpace(ref), true)
@@ -1703,10 +1720,7 @@ func (s *service) Release(ctx context.Context, tenantID uuid.UUID, ref, reason s
 		case contracts.ReservationCommitted:
 			return contracts.ErrReservationNotActive.WithMessage("reservation %q is committed (dispatched)", ref)
 		}
-		if reason == "" {
-			reason = "released"
-		}
-		out, err = s.endReservation(ctx, tx, tenantID, r, contracts.ReservationReleased, reason)
+		out, err = s.endReservation(ctx, tx, tenantID, r, state, reason)
 		return err
 	})
 	return out, err

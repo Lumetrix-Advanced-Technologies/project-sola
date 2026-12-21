@@ -48,14 +48,14 @@ export function Component() {
           {endpoints.data && !endpoints.data.enabled ? (
             <div role="status" className="rounded-lg border border-degraded/30 bg-degraded/8 px-4 py-3 text-sm">
               <p className="font-medium text-fg">Webhooks are paused for this workspace</p>
-              <p className="mt-0.5 text-fg-muted">The owletly team switched them off for now. Nothing is lost: events wait and are sent once webhooks are back on.</p>
+              <p className="mt-0.5 text-fg-muted">The Owletly team switched them off for now. Nothing is lost: events wait and are sent once webhooks are back on.</p>
             </div>
           ) : null}
           {mode === 'simulator' ? (
             <p className="flex items-start gap-2 text-sm text-fg-muted">
               <FlaskConical className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />
               <span>
-                <span className="font-medium text-fg">Test mode.</span> owletly also accepts http and local addresses here, so a receiver on your own computer works. In live mode only
+                <span className="font-medium text-fg">Test mode.</span> Owletly also accepts http and local addresses here, so a receiver on your own computer works. In live mode only
                 public https addresses do.
               </span>
             </p>
@@ -67,7 +67,7 @@ export function Component() {
                 Endpoints
               </h2>
               <p className="text-sm text-fg-muted">
-                When something happens in your shop, owletly sends it to these addresses: Zapier, Make, n8n or your own code. Failed deliveries are retried for about a day.
+                When something happens in your shop, Owletly sends it to these addresses: Zapier, Make, n8n or your own code. Failed deliveries are retried for about a day.
               </p>
             </div>
             {endpoints.isError ? (
@@ -105,7 +105,7 @@ export function Component() {
               title={
                 <span className="flex items-center gap-2">
                   <ShieldCheck className="size-4 text-fg-subtle" aria-hidden="true" />
-                  Check that a delivery came from owletly
+                  Check that a delivery came from Owletly
                 </span>
               }
               description={

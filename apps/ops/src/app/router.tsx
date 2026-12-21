@@ -10,7 +10,7 @@ import { RequireAdmin } from './RequireAdmin'
 
 /** First load of a deep link: the owl looks around over its shadow (it appears only after 150 ms, so fast loads never flash). */
 function BootFallback() {
-  return <OwlLoader variant="page" label="Opening owletly ops…" />
+  return <OwlLoader variant="page" label="Opening Owletly ops…" />
 }
 
 /** Each control-plane section loads as its own chunk (SchemaForm, Markdown and mermaid stay out of the entry). */
@@ -30,6 +30,8 @@ const routes: RouteObject[] = [
       { index: true, element: <OverviewPage /> },
       { path: 'modules', element: <ModulesPage /> },
       { path: 'modules/:id', lazy: () => import('../pages/module/ModuleDetailPage').then((m) => ({ Component: m.ModuleDetailPage })) },
+      { path: 'alpha', lazy: () => import('../pages/alpha/AlphaPage').then((m) => ({ Component: m.AlphaPage })) },
+      { path: 'feedback', lazy: () => import('../pages/feedback/FeedbackPage').then((m) => ({ Component: m.FeedbackPage })) },
       { path: 'tenants', lazy: () => import('../pages/TenantsPage').then((m) => ({ Component: m.TenantsPage })) },
       { path: 'tenants/:tid', lazy: () => import('../pages/TenantDetailPage').then((m) => ({ Component: m.TenantDetailPage })) },
       { path: 'connect', lazy: () => import('../pages/connect/ConnectPage').then((m) => ({ Component: m.ConnectPage })) },
@@ -38,6 +40,8 @@ const routes: RouteObject[] = [
       { path: 'academy/lessons/:lid', lazy: () => import('../pages/academy/LessonEditorPage').then((m) => ({ Component: m.LessonEditorPage })) },
       { path: 'payments', element: <Navigate to="/payments/contingency" replace /> },
       { path: 'payments/contingency', lazy: () => import('../pages/contingency/ContingencyPage').then((m) => ({ Component: m.ContingencyPage })) },
+      { path: 'pricing', lazy: () => import('../pages/pricing/PricingPage').then((m) => ({ Component: m.PricingPage })) },
+      { path: 'billing', lazy: () => import('../pages/billing/BillingDeskPage').then((m) => ({ Component: m.BillingDeskPage })) },
       { path: 'revenue', lazy: () => import('../pages/RevenuePage').then((m) => ({ Component: m.RevenuePage })) },
       { path: 'tax', lazy: () => import('../pages/TaxPage').then((m) => ({ Component: m.TaxPage })) },
       { path: 'jobs', lazy: () => import('../pages/JobsPage').then((m) => ({ Component: m.JobsPage })) },

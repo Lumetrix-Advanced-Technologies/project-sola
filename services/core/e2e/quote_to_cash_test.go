@@ -200,7 +200,10 @@ func (e *Env) chatToCheckout(t *testing.T, p Product, price int64, c Customer, q
 	Check(t, r, ok, "the agent did not find product %s by its code", p.Code)
 	Eq(t, r, "price the agent offers == stock quote for today", cand.Get("price_minor").Int(), price)
 	Check(t, r, MentionsAmount(replyText(r), price), "the agent's reply should quote %s: %q", Taka(price), replyText(r))
-	Check(t, r, !MentionsAmount(replyText(r), p.ListPrice), "the agent quoted the list price instead of today's price: %q", replyText(r))
+	// the list price may follow as the regular ("was") price (the core heuristic fallback says so when owletly-brain is
+	// down), but today's price is the one quoted first
+	Check(t, r, !MentionsAmount(replyText(r), p.ListPrice) || amountAt(replyText(r), price) < amountAt(replyText(r), p.ListPrice),
+		"the agent quoted the list price instead of today's price: %q", replyText(r))
 	conv := conversation{id: r.J.Get("conversation.id").Str(), contactID: r.J.Get("conversation.contact_id").Str()}
 	Check(t, r, conv.id != "" && conv.contactID != "", "conversation/contact ids missing")
 

@@ -99,6 +99,53 @@ func TestBkashAdapter(t *testing.T) {
 	}
 }
 
+// BUG-0505: bKash answers a refusal of a refund with HTTP 200 and an error code (statusCode, or errorCode on older
+// gateways). The two the operator can act on are distinct states: 2071 (past the 60-day refund window: refund outside
+// Owletly) and 2023 (the merchant's collection balance is too low: add funds, refund again); any other code is a
+// rejection with bKash's message. None is retried by itself; a completed refund is unchanged.
+func TestBkashRefundErrorCodes(t *testing.T) {
+	var answer string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tokenized/checkout/token/grant":
+			_, _ = w.Write([]byte(`{"id_token":"IDT-0505","expires_in":3600,"statusCode":"0000"}`))
+		case "/tokenized/checkout/payment/status":
+			_, _ = w.Write([]byte(`{"paymentID":"TR0505","trxID":"BFK0505","transactionStatus":"Completed","amount":"500.00","currency":"BDT","statusCode":"0000"}`))
+		case "/tokenized/checkout/payment/refund":
+			_, _ = w.Write([]byte(answer))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	p := build(t, "bkash", map[string]string{"app_key": "ak-0505", "app_secret": "as", "username": "u", "password": "p", "base_url": srv.URL})
+	ctx := context.Background()
+	for _, c := range []struct{ answer, code string }{
+		{`{"statusCode":"2071","statusMessage":"Refund after 60 days not allowed"}`, "refund_window_closed"},
+		{`{"errorCode":"2071","errorMessage":"Refund after 60 days not allowed"}`, "refund_window_closed"},
+		{`{"statusCode":"2023","statusMessage":"Insufficient Balance"}`, "insufficient_provider_balance"},
+		{`{"errorCode":"2023","errorMessage":"Insufficient Balance"}`, "insufficient_provider_balance"},
+		{`{"statusCode":"2029","statusMessage":"Duplicate for All Transactions"}`, "wallet_rejected"},
+	} {
+		answer = c.answer
+		rf, err := p.Refund(ctx, RefundRequest{PaymentID: "TR0505", AmountMinor: 50000, Reason: "order cancelled"})
+		if !apperr.HasCode(err, c.code) || apperr.From(err).Kind != apperr.KindUnprocessable || rf.ID != "" {
+			t.Fatalf("%s: refund %+v, err %v; want %s", c.answer, rf, err, c.code)
+		}
+		if c.code == "wallet_rejected" && !strings.Contains(err.Error(), "Duplicate for All Transactions") {
+			t.Fatalf("bKash's message lost: %v", err)
+		}
+	}
+	answer = `{"refundTrxID":"RFD0505","transactionStatus":"Completed","statusCode":"0000","statusMessage":"Successful"}`
+	if rf, err := p.Refund(ctx, RefundRequest{PaymentID: "TR0505", AmountMinor: 50000}); err != nil || rf.Status != StatusCompleted || rf.ID != "RFD0505" {
+		t.Fatalf("completed refund %+v %v", rf, err)
+	}
+	answer = `{"refundTrxID":"RFD0506","transactionStatus":"Failed","statusCode":"0000"}` // no reason stated: a failed refund, as before
+	if rf, err := p.Refund(ctx, RefundRequest{PaymentID: "TR0505", AmountMinor: 50000}); err != nil || rf.Status != StatusFailed {
+		t.Fatalf("failed refund %+v %v", rf, err)
+	}
+}
+
 // fakeNagad plays Nagad: decrypts with the PG private key, answers encrypted with the merchant public key.
 func TestNagadAdapter(t *testing.T) {
 	pgKey, _ := rsa.GenerateKey(rand.Reader, 2048)

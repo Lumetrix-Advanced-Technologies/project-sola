@@ -32,7 +32,7 @@ export function railLabel(rail: string): string {
 }
 
 export function collectionLabel(c: string): string {
-  if (c === 'owletly_managed') return 'owletly invoices with a pay link, owletly runs reminders'
+  if (c === 'owletly_managed') return 'Owletly invoices with a pay link, Owletly runs reminders'
   if (c === 'provider_managed') return 'Stripe Billing renews and retries'
   return c || '—'
 }
@@ -86,7 +86,10 @@ export function billingTiles(b: BillingOverview): BillingTiles {
 
 // ── invoices from billing's events ───────────────────────────────────────────────────────────
 
-/** An invoice as the control plane can see it: folded from billing.invoice.{issued,paid,voided} events. */
+/**
+ * An invoice as the control plane can see it: served by billing in the tenant billing read (`invoices`, BUG-0453), or,
+ * when billing cannot list them, folded from billing.invoice.{issued,paid,voided} events (about 7 days).
+ */
 export interface InvoiceRow {
   id: string
   number: string
@@ -205,6 +208,8 @@ const REASON: Record<string, string> = {
   // is not the merchant's own full account (D-587)
   contingency_off: 'Contingency dormant',
   reconnect_required: 'Reconnect required',
+  // 2026-12-18 (BUG-0481): the pack offers it, an operator's provider override withholds it for this tenant
+  operator_override: 'Withheld by an operator override',
 }
 
 export function providerReasonLabel(reason: string | undefined): string {
@@ -229,6 +234,26 @@ export function paymentCell(v: string | undefined): { label: string; tone: Tone 
   const m = /^ready \((.+)\)$/.exec(v)
   if (m) return { label: `Ready, ${m[1]}`, tone: m[1] === 'live' ? 'ok' : 'info' }
   return { label: providerReasonLabel(v), tone: v === 'not_in_country_pack' || v === 'disabled_for_tenant' ? 'neutral' : 'degraded' }
+}
+
+/** Provider names in words ("bKash and SSLCommerz"), or `none` for an empty list. */
+export function providerList(names: readonly string[] | undefined, none: string): string {
+  const labels = (names ?? []).map(railLabel)
+  if (!labels.length) return none
+  return labels.length === 1 ? labels[0]! : `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
+}
+
+/**
+ * The providers an operator override keeps (BUG-0481): the chosen ones in the pack's order, and only ones the pack
+ * allows now (an override narrows the country pack, never adds to it; the server refuses anything else too).
+ */
+export function overrideProviders(allowed: readonly string[], chosen: ReadonlySet<string>): string[] {
+  return allowed.filter((p) => chosen.has(p))
+}
+
+/** What the override would withhold from the pack's providers (shown before the operator confirms). */
+export function overrideWithheld(allowed: readonly string[], chosen: ReadonlySet<string>): string[] {
+  return allowed.filter((p) => !chosen.has(p))
 }
 
 /**

@@ -163,6 +163,23 @@ func (w *fakeWorkspace) Profile(_ context.Context, tenantID uuid.UUID) (contract
 		Status: contracts.WorkspaceActive}, nil
 }
 
+// --- shipping (sales' contracts.Shipping) -----------------------------------------------------------------------
+
+type fakeShipping struct {
+	mu  sync.Mutex
+	pol contracts.ShippingPolicy
+	err error // sales cannot say (e.g. 503 workspace_unavailable)
+}
+
+func (f *fakeShipping) ShippingPolicy(_ context.Context, _ uuid.UUID) (contracts.ShippingPolicy, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return contracts.ShippingPolicy{}, f.err
+	}
+	return f.pol, nil
+}
+
 // --- payments ----------------------------------------------------------------------------------------------------
 
 type fakePayments struct {
@@ -174,6 +191,7 @@ type fakePayments struct {
 	requests  []contracts.PaymentRequest
 	cancels   []uuid.UUID
 	failNext  error // returned by the next CreatePayment
+	down      error // returned by GetAttempt and CancelAttempt while set (payments not answering)
 }
 
 func newFakePayments(providers ...contracts.PaymentProviderStatus) *fakePayments {
@@ -236,6 +254,9 @@ func (f *fakePayments) CreatePayment(_ context.Context, _ uuid.UUID, in contract
 func (f *fakePayments) GetAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.PaymentAttempt, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down != nil {
+		return contracts.PaymentAttempt{}, f.down
+	}
 	a, ok := f.attempts[id]
 	if !ok {
 		return contracts.PaymentAttempt{}, contracts.ErrPaymentAttemptNotFound
@@ -246,6 +267,9 @@ func (f *fakePayments) GetAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID) 
 func (f *fakePayments) CancelAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID, _ string) (contracts.PaymentAttempt, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down != nil {
+		return contracts.PaymentAttempt{}, f.down
+	}
 	a, ok := f.attempts[id]
 	if !ok {
 		return contracts.PaymentAttempt{}, contracts.ErrPaymentAttemptNotFound

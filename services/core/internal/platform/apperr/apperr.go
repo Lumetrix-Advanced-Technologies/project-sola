@@ -164,6 +164,11 @@ func Unauthorized(message string) *Error {
 	return &Error{Kind: KindUnauthorized, Code: "unauthorized", Message: orDefault(message, "authentication required")}
 }
 
+// UnauthorizedCode: 401 with a specific code (two-step login: invalid_code, mfa_challenge_expired).
+func UnauthorizedCode(code, message string) *Error {
+	return &Error{Kind: KindUnauthorized, Code: orDefault(code, "unauthorized"), Message: orDefault(message, "authentication required")}
+}
+
 // Unprocessable: 422 business-rule violation with a specific code.
 func Unprocessable(code, message string) *Error {
 	return &Error{Kind: KindUnprocessable, Code: orDefault(code, "unprocessable"), Message: message}

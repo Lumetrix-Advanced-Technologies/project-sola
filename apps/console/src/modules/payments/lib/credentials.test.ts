@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { WALLET_FIELDS, sslcommerzPatch, sslcommerzRows, walletPatch, walletRows } from './credentials'
+import { WALLET_FIELDS, bkashAPIText, ipnStatusText, ipnTopicError, sslcommerzPatch, sslcommerzRows, walletPatch, walletRows, withIPNTopic } from './credentials'
 import { credentialSummary, providerReasonText } from '../components/ProviderCards'
 import { providerLabel, reasonText } from './labels'
 
@@ -71,5 +71,60 @@ describe('SSLCommerz store (Bangladesh card contingency)', () => {
     expect(providerReasonText({ name: 'nagad' as never, reason: 'credentials_missing' })).toBe('Add your Nagad merchant credentials to take payments.')
     expect(providerReasonText({ name: 'sslcommerz' as never, reason: 'credentials_missing' })).toMatch(/SSLCommerz store ID and password/)
     expect(reasonText('contingency_off')).toMatch(/Not offered right now/)
+  })
+})
+
+// BUG-0501: the bKash API is an operator setting the card only reports (v2 is a preview until it has been run against
+// bKash's sandbox); the IPN topic is the merchant's and is sent only when it changed (emptied = IPN off).
+describe('bKash API and IPN topic', () => {
+  const stored = { app_key: '', app_secret: '', username: '', password: '', base_url: '', mode: 'test' as const, complete: true }
+  const topic = 'arn:aws:sns:ap-southeast-1:354285753755:bpt_01823072645'
+
+  it('says which API is in use and flags an unvalidated one', () => {
+    expect(bkashAPIText(undefined)).toEqual({ label: 'bKash API v1.2.0-beta', note: null })
+    expect(bkashAPIText({ ...stored, api_version: 'v1.2.0-beta', api_validated: true }).note).toBeNull()
+    expect(bkashAPIText({ ...stored, api_version: 'v2', api_validated: false }).note).toMatch(/not yet run API v2 against bKash/)
+  })
+
+  it('adds the topic to the patch only when it changed', () => {
+    expect(withIPNTopic(null, '', stored)).toBeNull()
+    expect(withIPNTopic(null, ` ${topic} `, stored)).toEqual({ credentials: { bkash: { ipn_topic_arn: topic } } })
+    expect(withIPNTopic(null, topic, { ...stored, ipn_topic_arn: topic })).toBeNull()
+    expect(withIPNTopic(null, '', { ...stored, ipn_topic_arn: topic })).toEqual({ credentials: { bkash: { ipn_topic_arn: null } } })
+    expect(withIPNTopic({ credentials: { bkash: { app_key: 'k' } } }, topic, stored)).toEqual({ credentials: { bkash: { app_key: 'k', ipn_topic_arn: topic } } })
+  })
+
+  // review of BUG-0501: bKash's IPN subscription confirmation can come before the topic is saved; it is held, and saving
+  // the topic confirms it
+  it('sends an unchanged topic while its held confirmation waits, and nothing otherwise', () => {
+    const held = { ...stored, ipn_topic_arn: topic, ipn_subscription: { status: 'held' as const, topic_arn: topic } }
+    expect(withIPNTopic(null, topic, held)).toEqual({ credentials: { bkash: { ipn_topic_arn: topic } } })
+    const failed = { ...held, ipn_subscription: { status: 'failed' as const, topic_arn: topic, error: 'HTTP 403' } }
+    expect(withIPNTopic(null, topic, failed)).toEqual({ credentials: { bkash: { ipn_topic_arn: topic } } })
+    const confirmed = { ...held, ipn_subscription: { status: 'confirmed' as const, topic_arn: topic } }
+    expect(withIPNTopic(null, topic, confirmed)).toBeNull()
+  })
+
+  it('says where the IPN subscription stands', () => {
+    expect(ipnStatusText(undefined)).toBeNull()
+    expect(ipnStatusText({ ...stored, ipn_subscription: { status: 'off' } })).toBeNull()
+    expect(ipnStatusText({ ...stored, ipn_subscription: { status: 'simulator' } })).toBeNull()
+    const held = ipnStatusText({ ...stored, ipn_subscription: { status: 'held', topic_arn: topic, received_at: '2026-12-19T04:00:00Z', expires_at: '2026-12-21T04:00:00Z' } })
+    expect(held?.tone).toBe('warn')
+    expect(held?.text).toContain(topic)
+    expect(held?.text).toMatch(/Enter the topic bKash gave you/)
+    expect(ipnStatusText({ ...stored, ipn_topic_arn: topic, ipn_subscription: { status: 'held', topic_arn: topic } })?.text).toMatch(/save to confirm/)
+    expect(ipnStatusText({ ...stored, ipn_subscription: { status: 'other_topic', topic_arn: topic } })?.text).toMatch(/another topic/)
+    expect(ipnStatusText({ ...stored, ipn_subscription: { status: 'awaiting_confirmation' } })?.text).toMatch(/send the confirmation again/)
+    expect(ipnStatusText({ ...stored, ipn_subscription: { status: 'confirmed', confirmed_at: '2026-12-19T04:00:00Z' } })?.tone).toBe('ok')
+    expect(ipnStatusText({ ...stored, ipn_subscription: { status: 'failed', error: 'HTTP 403' } })?.text).toMatch(/HTTP 403.*Save again/)
+    expect(ipnStatusText({ ...stored, ipn_subscription: { status: 'expired' } })?.text).toMatch(/two days old/)
+  })
+
+  it('accepts only an SNS topic ARN (or nothing)', () => {
+    expect(ipnTopicError('')).toBeNull()
+    expect(ipnTopicError(topic)).toBeNull()
+    expect(ipnTopicError('https://example.com/ipn')).toMatch(/SNS topic ARN/)
+    expect(ipnTopicError('arn:aws:sqs:ap-southeast-1:354285753755:q')).toMatch(/SNS topic ARN/)
   })
 })

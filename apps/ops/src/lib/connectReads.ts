@@ -330,6 +330,15 @@ export interface PrivacyReviewFlag {
   /** The request's confirmation code. */
   ref: string
   at: string | null
+  /** The operator decides by then (P2i: meta_deletion_review_days after the request). */
+  due_at: string | null
+  /** The catalog was disconnected automatically (P2i, NEW-16); the owner may reconnect it in one click. */
+  disconnected_at: string | null
+}
+
+/** True when the operator's deadline for a privacy review has passed (no deadline: never overdue). */
+export function privacyReviewOverdue(f: Pick<PrivacyReviewFlag, 'due_at'>, now: number = Date.now()): boolean {
+  return Boolean(f.due_at && Date.parse(f.due_at) < now)
 }
 
 /** A connection as connect's API views it (never a token: hints only). */
@@ -367,6 +376,10 @@ export interface OpsConnection {
   credentials: CredentialHint | null
   health: ConnectionHealthView | null
   privacy_review: PrivacyReviewFlag | null
+  /** NEW-35 (D-1117): an operator's account-move window is open until then (the owner's reconnect may sign in elsewhere). */
+  account_move_until: string | null
+  /** The platform account the connection had before its last move. */
+  moved_from_account: string | null
 }
 
 function healthView(o: unknown): ConnectionHealthView | null {
@@ -389,7 +402,7 @@ function healthView(o: unknown): ConnectionHealthView | null {
 
 function privacyReviewFlag(o: unknown): PrivacyReviewFlag | null {
   if (!isObj(o)) return null
-  return { reason: str(o.reason), ref: str(o.ref), at: optStr(o.at) }
+  return { reason: str(o.reason), ref: str(o.ref), at: optStr(o.at), due_at: optStr(o.due_at), disconnected_at: optStr(o.disconnected_at) }
 }
 
 export function parseConnection(o: Obj, tenantId: string): OpsConnection {
@@ -433,6 +446,8 @@ export function parseConnection(o: Obj, tenantId: string): OpsConnection {
       : null,
     health: healthView(o.health),
     privacy_review: privacyReviewFlag(o.privacy_review),
+    account_move_until: optStr(o.account_move_until),
+    moved_from_account: optStr(o.moved_from_account),
   }
 }
 
@@ -654,7 +669,7 @@ export const WEBHOOK_TOPICS = [
 ] as const
 
 const REPLAY_BLOCKED_TEXT: Record<string, string> = {
-  connection_disconnected: 'Its connection is disconnected: owletly has no access left to pull the object again.',
+  connection_disconnected: 'Its connection is disconnected: Owletly has no access left to pull the object again.',
   pending: 'Not processed yet: a job is on it. Replay once it has finished.',
   privacy_body_gone: 'A privacy webhook whose body is gone (retention window). Ask the platform to send it again.',
   uninstall_is_final: 'An uninstall is final: the owner reconnects instead.',
@@ -709,6 +724,12 @@ export interface OrderLinkView {
   rts_error: string | null
   created_at: string
   last_synced_at: string | null
+  /** NEW-33 (D-1115): the channel collected the buyer's money, so it may already have paid the order out. */
+  platform_collected: boolean
+  /** The owner asked to dismiss a failed import the channel may have paid out: ops decides. */
+  dismiss_requested_at: string | null
+  dismiss_requested_by: string | null
+  dismiss_request_reason: string | null
 }
 
 export function parseOrderLinks(raw: unknown): Page<OrderLinkView> {
@@ -731,6 +752,10 @@ export function parseOrderLinks(raw: unknown): Page<OrderLinkView> {
       rts_error: optStr(o.rts_error),
       created_at: str(o.created_at),
       last_synced_at: optStr(o.last_synced_at),
+      platform_collected: bool(o.platform_collected),
+      dismiss_requested_at: optStr(o.dismiss_requested_at),
+      dismiss_requested_by: optStr(o.dismiss_requested_by),
+      dismiss_request_reason: optStr(o.dismiss_request_reason),
     }))
     .filter((l) => l.id !== '')
   return { data, next_cursor: nextCursor(raw) }
@@ -756,7 +781,7 @@ export function skipSentence(l: Pick<OrderLinkView, 'skip_reason' | 'dismissed_b
       const named = actorName(raw)
       const name = named && named !== raw ? named : null // actorName passes an unknown shape through as it is
       const who = raw.startsWith('platform_admin:')
-        ? `${name ?? 'an operator'} (owletly operations)`
+        ? `${name ?? 'an operator'} (Owletly operations)`
         : raw.startsWith('api_key:')
           ? name
             ? `the API key “${name}”`
@@ -766,14 +791,14 @@ export function skipSentence(l: Pick<OrderLinkView, 'skip_reason' | 'dismissed_b
       return `Dismissed by ${who}${why ? `: “${why}”` : ''}. It is never imported, even if the channel sends it again.`
     }
     case 'history_closed':
-      return 'Already finished before the connection: left out by the history policy (its stock and money moved outside owletly).'
+      return 'Already finished before the connection: left out by the history policy (its stock and money moved outside Owletly).'
     case 'history_too_old':
       return 'Placed more than 30 days before the connection: left out by the history policy.'
     case 'test_order':
       return 'A test order (the channel’s test mode or test gateway): never imported.'
     case null:
     case '':
-      return l.external_status === 'cancelled' || l.external_status === 'refunded' ? 'Cancelled on the channel before owletly saw it: nothing to reserve or book.' : 'Not imported.'
+      return l.external_status === 'cancelled' || l.external_status === 'refunded' ? 'Cancelled on the channel before Owletly saw it: nothing to reserve or book.' : 'Not imported.'
     default:
       return `Not imported (${l.skip_reason}).`
   }
@@ -973,7 +998,7 @@ export function metaAssetProblems(a: MetaAssetView, now: number): string[] {
 }
 
 export const META_APP_SOURCE_LABEL: Record<string, string> = {
-  connect_app_credentials: 'owletly’s Meta app (App credentials)',
+  connect_app_credentials: 'Owletly’s Meta app (App credentials)',
   closer_settings: 'closer’s development settings (fallback)',
 }
 
@@ -987,16 +1012,34 @@ export interface PrivacyReviewRow {
   reason: string
   ref: string
   at: string | null
+  /** P2i (NEW-16, 2026-12-07): the operator decides by then (meta_deletion_review_days after the request). */
+  due_at: string | null
+  overdue: boolean
+  /** When connect disconnected the catalog automatically (null: still connected, the automatic disconnect is off). */
+  disconnected_at: string | null
 }
 
 function privacyReviewRow(o: Obj): PrivacyReviewRow {
-  return { tenant_id: str(o.tenant_id), connection_id: str(o.connection_id), platform: str(o.platform), status: str(o.status), reason: str(o.reason), ref: str(o.ref), at: optStr(o.at) }
+  return {
+    tenant_id: str(o.tenant_id),
+    connection_id: str(o.connection_id),
+    platform: str(o.platform),
+    status: str(o.status),
+    reason: str(o.reason),
+    ref: str(o.ref),
+    at: optStr(o.at),
+    due_at: optStr(o.due_at),
+    overdue: o.overdue === true,
+    disconnected_at: optStr(o.disconnected_at),
+  }
 }
 
+/** Flagged connections, the overdue ones first, then by deadline (none last). */
 export function parsePrivacyReviews(raw: unknown): PrivacyReviewRow[] {
   return dataOf(raw)
     .map(privacyReviewRow)
     .filter((r) => r.connection_id !== '')
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || (a.due_at ?? '\uffff').localeCompare(b.due_at ?? '\uffff'))
 }
 
 export interface MetaDeletionView {

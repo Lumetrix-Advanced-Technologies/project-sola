@@ -43,7 +43,7 @@ export function AppCredentialsTab({ ctx }: { ctx: ConnectCtx }) {
           id="cx-apps"
           description="One app per platform, shared by every workspace. A secret is never typed here: you name the environment variable on owletly-core that holds it, and the vault seals it. Needed for live mode together with the platform’s gate and its flag."
         >
-          owletly’s app at each platform
+          Owletly’s app at each platform
         </SectionTitle>
         <div className="mb-3">
           <Provenance>
@@ -102,7 +102,7 @@ function CallbackCard({ origin, live }: { origin: string; live: boolean }) {
             ) : null}
           </>
         ) : (
-          <p className="text-sm text-degraded">callback_base_url is not set: OAuth consent and platform webhooks cannot reach owletly.</p>
+          <p className="text-sm text-degraded">callback_base_url is not set: OAuth consent and platform webhooks cannot reach Owletly.</p>
         )}
       </CardBody>
     </Card>
@@ -261,7 +261,7 @@ function CredentialCard({
             ) : (
               'Never set'
             )}
-            {v?.meta_app ? ' · owletly’s one Meta app: catalog, one-click Meta connect, webhooks, Conversions API, data deletion' : ''}
+            {v?.meta_app ? ' · Owletly’s one Meta app: catalog, one-click Meta connect, webhooks, Conversions API, data deletion' : ''}
           </p>
         </div>
         {loading ? null : set ? (
@@ -310,7 +310,7 @@ function CredentialCard({
           </dl>
         ) : (
           <p className="text-sm text-fg-muted">
-            {live ? 'Live connections to this platform cannot start until owletly’s app is set here.' : 'Not needed while connections run on the simulator. Set it when the platform’s gate is cleared.'}
+            {live ? 'Live connections to this platform cannot start until Owletly’s app is set here.' : 'Not needed while connections run on the simulator. Set it when the platform’s gate is cleared.'}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
@@ -387,7 +387,7 @@ function SetCredentialsDialog({ platform, name, previous, onClose }: { platform:
         open={review === null}
         onClose={onClose}
         size="lg"
-        title={`owletly’s ${name} app`}
+        title={`Owletly’s ${name} app`}
         description="Name the OWLETLY_CONNECT_* environment variables on owletly-core that hold the secrets. Leave a secret empty to keep the one stored. Nothing typed here is a secret."
         footer={
           <>
@@ -520,7 +520,7 @@ function SetCredentialsDialog({ platform, name, previous, onClose }: { platform:
         open={review !== null}
         onClose={() => setReview(null)}
         tone="danger"
-        title={`Store owletly’s ${name} app?`}
+        title={`Store Owletly’s ${name} app?`}
         description={`Every workspace’s ${name} connections use it from now on (live mode). The variables are read on owletly-core and sealed; the audit log keeps only their names and the masked hints.`}
         requireText={platform}
         reasonRequired

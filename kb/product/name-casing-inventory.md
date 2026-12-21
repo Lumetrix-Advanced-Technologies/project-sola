@@ -1,20 +1,33 @@
 # How the name is written: inventory for founders' question B-01
 
 > **Status:** Living (a snapshot plus the tool that refreshes it) · **Owner:** Product strategy · **Created:** 2026-12-05 (BUG-0651)
-> **Question:** B-01 in the decision report = [Q76](founder-questions-v0.3.md) · **Still open:** nothing in code changes casing until the founders answer.
+> **Question:** B-01 in the decision report = [Q76](founder-questions-v0.3.md) · **Answered** 2026-12-07 by the founders ([D-1081](../decisions/decision-log.md)):
+> answer **C**, "Owletly" everywhere. The code took it in the alpha work of 2026-12-07 (D-1218, D-1230); the KB and the READMEs were changed by
+> `--apply C` on **2026-12-19** (BUG-0651). Still open: the logo wordmark (CF-16).
 > **Related:** [brand guidelines §3.2](../brand/brand-guidelines.md) · [ADR-0023](../adr/0023-rebrand-to-owletly.md) · [ADR-0024](../adr/0024-full-rename-to-owletly.md) ·
 > [founders' questions Q76, Q77, Q84](founder-questions-v0.3.md) · bugs BUG-0651, BUG-0618, BUG-0626 ([logbook](../logbook/bugs.md))
 > **Tool:** `kb/product/tools/name_casing_scan.py` (standard library only) counts every spelling, sorts it into the groups below, shows what
-> each answer would change (`--plan A|B|R`) and makes that change (`--apply A|B|R`). The counts here are its output on 2026-12-05,
-> refreshed at the end of that day's minor-fixes pass.
+> each answer would change (`--plan A|B|R|C`) and makes that change (`--apply A|B|R|C`, `--under <path>` to limit it). The table in §4 is
+> its output on 2026-12-19 after the pass; §4.1 to §4.10 describe the 2026-12-05 snapshot the founders decided on.
 
 This document is about the name, so it spells it in every form on purpose. The tool skips this file and itself.
 
+> **Founders' answer, 2026-12-07 (B-01, [D-1081](../decisions/decision-log.md)):** "Owletly everywhere and it will be Lumetrix .
+> Owletly team. No patiHash nowhere." This is none of the three answers below: call it answer **C**, "Owletly" (capitalised) in
+> the product, invoices, legal documents and documentation alike, with the issuer "Lumetrix · Owletly team" and no "patiHash"
+> anywhere public. What it changed: the product strings, the issuer defaults (both "Lumetrix · Owletly team", D-1218,
+> `billing/settings.go`), the manifests ("Owletly ops", "Owletly connect") and the tests were written "Owletly" in the alpha work;
+> on 2026-12-19 the tool gained the `C` plan (§5.1) and `--apply C --under kb/ --under README.md` (then `brand/README.md`) wrote
+> "Owletly" for 932 words in 63 documents, the "OWLETLY team" / "OWLETLY total" spellings among them; identifiers in §3 never
+> change. Still open with the founders: whether the logo wordmark also becomes "Owletly" (brand guidelines §3.2 rule 2 keeps the
+> lower-case wordmark until then), and which company issues Bangladeshi invoices. Both are in [alpha-plan §11](alpha-plan.md)
+> (CF-16, CF-01).
+
 ---
 
-## 1. The question and the three answers
+## 1. The question and the answers
 
-The brand guidelines (§3.2 rule 2) say the company and the parent mark are always **owletly**, lower-case, also at the start of a sentence,
+Until D-1081 the brand guidelines (§3.2 rule 2) said the company and the parent mark are always **owletly**, lower-case, also at the start of a sentence,
 "never Owletly"; the only exception is a legal entity name, which follows its registration. The founders' brief, the decision log and
 part of the product capitalise it. The decision report (B-01) asks which way the product, the invoices and the documents should go:
 
@@ -23,10 +36,11 @@ part of the product capitalise it. The decision report (B-01) asks which way the
 | **A** Always lower-case (brand §3.2, ADR-0023, D-727) | owletly | owletly | owletly |
 | **B** Lower-case in the logo and app, "Owletly" in running text, legal documents and invoices | owletly | Owletly | Owletly |
 | **R** The report's recommendation: lower-case in the logo and app, "Owletly" in legal documents, contracts and invoices (already so on invoices, D-735); the KB stays lower-case as written | owletly | Owletly | owletly |
+| **C** The founders' answer, 2026-12-07 (D-1081): "Owletly" everywhere; the logo wordmark stays lower-case until CF-16 | Owletly | Owletly | Owletly |
 
 Under every answer the logo is the lower-case wordmark, the product names stay owlERP, owlKEEPER, owlLIVE, owlEDU and owlXR, and no
-identifier changes (§3). So **the product text becomes lower-case whichever answer is given** (§5.1); the answers differ only on
-invoices and legal documents, and on the documentation.
+identifier changes (§3). So **the product text becomes lower-case whichever of A, B and R is given** (§5.1); they differ only on
+invoices and legal documents, and on the documentation. The founders chose none of them (answer C, below the table).
 
 ## 2. Snapshot
 
@@ -58,6 +72,33 @@ Append-only records (the decision log, the logbook, the changelog, the PRD v1 mi
 never edited either: the decision is recorded as a new row.
 
 ## 4. Where the name is written today
+
+On 2026-12-19, after the answer-C pass (2,769 files; other engineers were editing in the same tree, so a later run differs by a few hits):
+
+| Group | What | "Owletly" | "owletly" | "OWLETLY" | Files |
+|---|---|---:|---:|---:|---:|
+| S1 | Invoice and tax-document strings | 5 | 0 | 0 | 3 |
+| S2 | Other product text (core, the apps, the seeds `tax-regimes.proposed.json` and `pricing-v2.json`) | 3180 | 0 | 0 | 316 |
+| S3 | owlEDU starter lessons | 46 | 0 | 0 | 1 |
+| S4 | Operator-facing text | 146 | 0 | 0 | 52 |
+| S5 | AI service | 6 | 0 | 0 | 4 |
+| S6 | Developer metadata | 12 | 0 | 0 | 8 |
+| S7 | Demo data | 1 | 0 | 0 | 1 |
+| T-issuer | Tests pinning the invoice issuer | 120 | 0 | 0 | 40 |
+| T-other | Test messages and fixtures | 389 | 123 | 2 | 159 |
+| C | Code comments | 653 | 786 | 0 | 605 |
+| ART | "OWLETLY team" / "OWLETLY total" (rename artefact) | 0 | 0 | 4 | 1 |
+| D | Living documentation prose | 1973 | 31 | 0 | 106 |
+| D-k | Documentation code spans and diagrams | 38 | 220 | 0 | 66 |
+| R | Append-only records and applied migrations (never edited) | 372 | 442 | 17 | 105 |
+| low | Product strings still lower-case | 0 | 385 | 0 | 147 |
+
+What is left lower-case is deliberate: the "owletly" in documentation prose are lines about the name (§5.1, listed by `--plan C`; ten hyphenated compounds — "owletly-hosted", "owletly-run", "owletly-wide" — had been read as identifiers like `owletly-core` and were brought to "Owletly-…" on 2026-12-20, when the tool and the KB guard learnt to tell the name joined to an English word from an identifier):
+the logo wordmark and the lockups ("by owletly"), the quoted spelling ("owletly" or "Owletly"), trademark clearance for the word mark.
+The 220 in code spans and fences are identifiers and commands (`owletly seed`, the database `owletly`). The 4 ART hits are the KB test
+(`kb_docs_test.go`) quoting the spelling it forbids. The 385 "low" strings are mostly identifiers inside strings that the lexer cannot tell from text
+(database URLs, file names, hash domains such as `owletly:connect:state:`, the drawn wordmark in the SVGs, names other platforms match on,
+§4.6); the console's last two lower-case labels were fixed by hand on 2026-12-19. The 2026-12-05 snapshot, before any pass:
 
 | Group | What | "Owletly" | "owletly" | "OWLETLY" | Files |
 |---|---|---:|---:|---:|---:|
@@ -137,7 +178,7 @@ platform admin **"Owletly Ops"**, the actor name in audit entries and ops lists)
 
 ### 4.6 Names other platforms show (lower-case today)
 
-They follow the logo under every answer: the WooCommerce key-grant `app_name` default and webhook names `owletly <topic>`
+They follow the logo under every answer (under C too, until CF-16 decides the wordmark; the data-deletion page now says "Owletly"): the WooCommerce key-grant `app_name` default and webhook names `owletly <topic>`
 (`integrations/commerce/woocommerce.go`), the Meta catalog name and the Google Merchant data source `owletly` (`meta_catalog.go`,
 `google.go`), the MCP server title `owletly` (`modules/connect/mcp.go`), the Meta data-deletion status page "Your data deletion request to
 owletly" (`modules/closer/meta_data_deletion.go`) and the simulators' TEST consent pages. The live app listings (Shopify App Store, Meta
@@ -213,29 +254,49 @@ follow the invoice rule (S1).
 
 ### 5.1 The rule the tool applies
 
-| Group | A | B | R |
-|---|---|---|---|
-| S2 to S7 (the product, operators, AI, metadata, demo data) | owletly | owletly | owletly |
-| S1, T-issuer and every quoted issuer (`<entity> · … team`) | owletly | Owletly | Owletly |
-| ART that is not the issuer | owletly | Owletly in documents, owletly in code | owletly |
-| C (comments) | owletly | unchanged | owletly |
-| D, D-k diagram labels (documentation prose) | owletly | Owletly | owletly |
-| "Powered by owletly" (the footer mark) | owletly | owletly | owletly |
-| T-other, plan names, identifiers, records | unchanged | unchanged | unchanged |
-| Lines about the spelling itself (27 lines, below) | by hand | by hand | by hand |
+| Group | A | B | R | C (D-1081) |
+|---|---|---|---|---|
+| S2 to S7 (the product, operators, AI, metadata, demo data) | owletly | owletly | owletly | Owletly |
+| S1, T-issuer and every quoted issuer (`<entity> · … team`) | owletly | Owletly | Owletly | Owletly |
+| ART that is not the issuer | owletly | Owletly in documents, owletly in code | owletly | Owletly |
+| C (comments) | owletly | unchanged | owletly | unchanged |
+| D, D-k diagram labels (documentation prose) | owletly | Owletly | owletly | Owletly |
+| D-k code spans and fences | Owletly → owletly | unchanged | Owletly → owletly | unchanged (they quote code) |
+| "Powered by owletly" (the footer mark) | owletly | owletly | owletly | Owletly in text (brand §3.2 rule 2); the drawn wordmark waits on CF-16 |
+| "low" product strings | unchanged | unchanged | unchanged | counted, by hand (mostly identifiers inside strings) |
+| T-other, plan names, identifiers, records | unchanged | unchanged | unchanged | unchanged |
+| Lines about the spelling itself (27 lines on 2026-12-05, 69 on 2026-12-20) | by hand | by hand | by hand | by hand |
 
 The "Owletly Ops" admin name becomes "owletly ops" (the surface's name), not "owletly Ops". Lines about the spelling itself are never
 changed by the tool and are listed by `--plan`: the brand rule that forbids "Owletly" (`brand-guidelines.md` §3.2), Q76 and Q77,
 `security.md`'s vendor-name rows, `apps/ops/src/lib/kbPaths.ts`, the `brand_test.go` comments, and every quoted spelling in the
-documentation ("owletly", "Powered by owletly").
+documentation ("owletly", "Powered by owletly"). Since 2026-12-19 also the text that names the drawn wordmark or a lockup's letters
+("the lower-case wordmark **owletly**", "by owletly" in the owlKEEPER lockup, the marks table of `brand/README.md`), the e2e
+runbook's "never say owletly or Owletly" and the KB test's comments that quote the spellings it forbids. The tool also tells more
+identifiers apart since then: `#owletly`, `owletly:…` hash domains, `owletly.<type>` and `owletly.>` subjects, the product id in a
+module table's product cell, Mermaid node ids (only the labels are prose), and a code span that runs over a line break.
 
 ### 5.2 The pass
 
 ```bash
-python3 kb/product/tools/name_casing_scan.py --plan R     # A, B or R: the founders' answer
-python3 kb/product/tools/name_casing_scan.py --apply R    # edits the working tree; review `git diff`
-python3 kb/product/tools/name_casing_scan.py --plan R     # must now say "0 changes"
+python3 kb/product/tools/name_casing_scan.py --plan C --under kb/ --under README.md    # C: the founders' answer (D-1081)
+python3 kb/product/tools/name_casing_scan.py --apply C --under kb/ --under README.md   # edits the working tree; review `git diff`
+python3 kb/product/tools/name_casing_scan.py --plan C                                  # must now say "0 changes"
 ```
+
+**Answer C, 2026-12-19 (BUG-0651).** The code had taken D-1081 on 2026-12-07 (D-1218, D-1230), so the pass ran on the documents:
+`--apply C --under kb/ --under README.md` changed 929 words in 62 files (898 in prose, 16 Mermaid labels, 15 "OWLETLY team" /
+"OWLETLY total"), and `--under brand/README.md` 3 more. By hand: "a Owletly" became "an Owletly" (8 files), the contract's quote of
+the ops manifest name (`Owletly ops`), security.md's "no Owletly mascot", the KB index (B-01 is answered), the PRD generator's document
+text (footer, caption, author, keywords; the file name `owletly PRD v2.docx` is an identifier), ADR-0023's dated note, and the
+console's last two lower-case labels ("an Owletly workspace" in connect's problem text, the "Owletly" order source in crm). A second
+`--plan C` of the whole repository reports 0 changes. `TestLivingDocsWriteTheNameAsDecided` (`services/core/internal/modules/all`)
+keeps the KB and the READMEs that way, Mermaid labels included (node ids are identifiers): run `--apply C --under kb/ --under
+README.md` when it fails. A review of the pass then found pages that still described the old rule or the open question, which
+no word-level check can see; they were corrected by hand: Q76 ticked with its answer (and Q77, Q85 brought up to date), a dated
+note in ADR-0024, the glossary's "Owletly" entry and the brand guidelines' case rule (they still said "always lowercase" for the
+name), the onboarding start page and first tasks (they still waited for this pass), and alpha-plan §4.12, whose "77 OWLETLY
+team" the tool had changed inside a sentence about fixing that spelling.
 
 At the end of 2026-12-05 the plans were: **A** 989 changes in 207 files, **B** 1,115 changes in 136 files (about 860 of them
 documentation prose becoming "Owletly"), **R** 922 changes in 193 files. Each was applied to its own copy of the repository (every
@@ -246,6 +307,11 @@ file `git ls-files` lists): a second plan found nothing to change; `gofmt -l` wa
 the copies: run them on the real pass (§5.4).
 
 ### 5.3 By hand, per answer
+
+**C, the founders' answer (D-1081): done 2026-12-19** (Q76 ticked, the ADR-0023 and ADR-0024 notes written) except three items:
+the logo wordmark (CF-16, open with the founders; the SVGs, `<Wordmark/>`, the wordmark in the checkout's footer line and the names
+other platforms show in §4.6 follow it), the Word edition of the PRD (regenerate it with `kb/product/tools/prd_docx.py`, which needs
+python-docx), and the decision-log row and the logbook closure of BUG-0651, which the fix round's orchestrator writes.
 
 **Every answer**
 
@@ -282,7 +348,7 @@ the copies: run them on the real pass (§5.4).
 
 ### 5.4 Checks after the pass
 
-* `python3 kb/product/tools/name_casing_scan.py --plan <answer>` reports 0 changes, and `--list ART` is empty.
+* `python3 kb/product/tools/name_casing_scan.py --plan <answer>` reports 0 changes, and `--list ART` lists only the KB guard's own quoted spellings (`services/core/internal/modules/all/kb_docs_test.go`, which forbids them).
 * Go: `gofmt -l`, `go vet ./...`, `make test`, then `make e2e` (in particular `TestOwletlyBrand`, `TestOwlEDU`, `TestBilling*`,
   `TestTaxRevenue`, `TestCardContingency`, `TestPaymentsOps`).
 * Web: `npm run typecheck`, `npm test`, `npm run lint` (console billing tests carry the ART fixtures; ops tests pin the issuer).
@@ -299,9 +365,9 @@ These are not casing questions: the full rename (D-738) also rewrote sentences a
 | `kb/product/evaluation-v1.md` title and E-VIS-04 | "Project OWLETLY Draft", "Project OWLETLY" | The founders' document is "Project SOLA Draft" | **Restored** 2026-12-05 |
 | `kb/README.md` (review line, start-here line, evaluation row), `kb/product/roadmap.md` §3.7 | dated records keep "Owletly"; written under the name Owletly | they keep the former name Sola | **Fixed** 2026-12-05 |
 | The Word edition of PRD v2, `README.md`'s file map, roadmap §3.7, ADR-0024 | `Project SOLA PRD v2.docx`, a hand-made copy that said Sola | `owletly PRD v2.docx`, generated from `prd-v2.md` (`tools/prd_docx.py`) | **Fixed** 2026-12-05 (BUG-0650) |
-| `README.md` §"owletly rebrand" | "The code name stays in internal identifiers on purpose … `OWLETLY_*`"; "issued `OWLETLY-…` numbers never change" | ADR-0024 renamed every identifier; the issued numbers are `SOLA-BD-…` / `SOLA-INT-…` (ADR-0023) | Open (root README owner) |
-| `README.md` file map | `packages/ui`: "the npm names keep the code name"; `services/core`: "the 16 modules" | the npm names are `@owletly/*` (ADR-0024); 17 modules since owletly connect | Open (root README owner) |
-| `kb/runbooks/local-dev.md` | `cd "/path/to/Project OWLETLY"` | the checkout folder is still `Project SOLA` (ADR-0024) | Open (runbook owner) |
-| `kb/architecture/security.md` vendor-name row | "(owletly, the owl products, Owletly)" | the former name was the third item; today: "(owletly, Owletly, the owl products)" | Open (security owner) |
-| `services/core/e2e/brand_test.go` comments | "neither Owletly nor Owletly", "as Owletly or Owletly" | "neither owletly nor Owletly", one spelling each | Open (Go owner) |
-| Console billing tests (§4.9) | fixture `patiHash · OWLETLY team` | the issuer owletly-core sends | Open: fixed by the pass under every answer |
+| `README.md` §"owletly rebrand" | "The code name stays in internal identifiers on purpose … `OWLETLY_*`"; "issued `OWLETLY-…` numbers never change" | ADR-0024 renamed every identifier; the issued numbers are `SOLA-BD-…` / `SOLA-INT-…` (ADR-0023) | **Fixed** (checked 2026-12-11: the sentence is gone) |
+| `README.md` file map | `packages/ui`: "the npm names keep the code name"; `services/core`: "the 16 modules" | the npm names are `@owletly/*` (ADR-0024); 17 modules since owletly connect | **Fixed** (checked 2026-12-11) |
+| `kb/runbooks/local-dev.md` | `cd "/path/to/Project OWLETLY"` | the checkout folder is still `Project SOLA` (ADR-0024) | **Fixed** (checked 2026-12-11) |
+| `kb/architecture/security.md` vendor-name row | "(owletly, the owl products, Owletly)" | the former name was the third item; today: "(owletly, Owletly, the owl products)" | **Fixed** (checked 2026-12-11: the row names "owletly, an owl product or the former name Sola") |
+| `services/core/e2e/brand_test.go` comments | "neither Owletly nor Owletly", "as Owletly or Owletly" | "neither owletly nor Owletly", one spelling each | **Fixed** 2026-12-11 |
+| Console billing tests (§4.9) | fixture `patiHash · OWLETLY team` | the issuer owletly-core sends | **Fixed** (checked 2026-12-19: the fixtures say "Lumetrix · Owletly team"; no "OWLETLY team" is left outside the KB test that forbids it) |

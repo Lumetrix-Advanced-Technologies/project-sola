@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { CourseDetail, Lesson, LessonSummary, QuizResult, Summary } from '@owletly/sdk/modules/edu'
-import { fakeApi, renderAt, type Handler } from '../../payments/test/harness'
+import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
 import { Component as LessonPage } from './Lesson'
 import { Component as AcademyPage } from './Academy'
 import { LearnTip } from '../components/LearnTip'
+import { teamRows } from '../components/TeamProgress'
 
 const summary = (id: string, position: number, over: Partial<LessonSummary> = {}): LessonSummary => ({
   id,
@@ -221,6 +222,95 @@ describe('owlEDU academy home', () => {
     expect(screen.getByText('days in a row')).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: /Getting started/ })).toHaveAttribute('href', '/edu/courses/getting-started')
     expect(screen.getByRole('img', { name: 'Not started, 0%' })).toBeInTheDocument()
+  })
+})
+
+describe('owlEDU team progress (B-10, P2s)', () => {
+  const team = {
+    published_lessons: 4,
+    published_courses: 1,
+    quiz_required: true,
+    members: [
+      { user_id: 'u2', lessons_started: 3, lessons_completed: 2, quizzes_passed: 1, quiz_attempts: 3, courses_completed: 0, last_activity_day: '2026-12-06', learning_days: 2 },
+      { user_id: 'gone', lessons_started: 1, lessons_completed: 1, quizzes_passed: 0, quiz_attempts: 0, courses_completed: 0, learning_days: 1 },
+    ],
+  }
+  const member = (id: string, name: string, disabled = false) => ({
+    id,
+    user_id: id,
+    email: `${id}@shop.test`,
+    name,
+    roles: ['sales' as const],
+    created_at: '',
+    last_login_at: null,
+    disabled_at: disabled ? '2026-12-01' : null,
+  })
+
+  it('joins progress with names, lists who has not started, and leaves out disabled members', () => {
+    const rows = teamRows(team, [member('u2', 'Rina'), member('u3', 'Karim'), member('u4', 'Old', true)])
+    expect(rows.map((r) => [r.name, r.lessons_completed, r.percent])).toEqual([
+      ['Rina', 2, 50],
+      ['Former member gone', 1, 25],
+      ['Karim', 0, 0],
+    ])
+  })
+
+  it('owners see each person’s lessons, quizzes and last day of learning', async () => {
+    const { client } = api([
+      ({ path }) => (path === '/v1/identity/me' ? { body: me({ roles: ['owner'], permissions: ['*'], pack: 'BD' }) } : undefined),
+      ({ path }) => (path === '/v1/edu/team' ? { body: team } : undefined),
+      ({ path }) => (path === '/v1/identity/users' ? { body: { data: [member('u2', 'Rina'), member('u3', 'Karim')], next_cursor: null } } : undefined),
+      ({ path }) => (path === '/v1/edu/progress' ? { status: 404, body: { type: 'x', title: 'x', status: 404, code: 'nope' } } : undefined),
+    ])
+    renderAt(<AcademyPage />, { path: '/edu', client, roles: ['owner'] })
+    const list = await screen.findByRole('list', { name: 'Team members’ progress' })
+    expect(within(list).getByText('Rina')).toBeInTheDocument()
+    expect(within(list).getByText(/2 of 4 lessons · 1 quiz passed \(3 tries\)/)).toBeInTheDocument()
+    expect(within(list).getByText('Not started yet')).toBeInTheDocument()
+    expect(screen.getByText(/A lesson with a quiz counts as done only when its quiz is passed/)).toBeInTheDocument()
+  })
+
+  // Review 2 (S4): a failed members list (a 5xx, or a custom admin role without users.read) left the skeleton forever.
+  it('when the members list fails, still shows the progress (without names) and says why, with a retry', async () => {
+    const user = userEvent.setup()
+    let usersOk = false
+    const { client, calls } = api([
+      ({ path }) => (path === '/v1/identity/me' ? { body: me({ roles: ['owner'], permissions: ['*'], pack: 'BD' }) } : undefined),
+      ({ path }) => (path === '/v1/edu/team' ? { body: team } : undefined),
+      ({ path }) =>
+        path === '/v1/identity/users'
+          ? usersOk
+            ? { body: { data: [member('u2', 'Rina'), member('u3', 'Karim')], next_cursor: null } }
+            : { status: 403, body: { type: 'about:blank', title: 'Forbidden', status: 403, code: 'forbidden', detail: 'missing permission users.read' } }
+          : undefined,
+      ({ path }) => (path === '/v1/edu/progress' ? { status: 404, body: { type: 'x', title: 'x', status: 404, code: 'nope' } } : undefined),
+    ])
+    renderAt(<AcademyPage />, { path: '/edu', client, roles: ['owner'] })
+    const list = await screen.findByRole('list', { name: 'Team members’ progress' })
+    expect(within(list).getByText('Member u2')).toBeInTheDocument()
+    expect(within(list).getByText(/2 of 4 lessons/)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(/Names could not be loaded. Your role cannot read the members list/)
+    usersOk = true
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await within(list).findByText('Rina')).toBeInTheDocument()
+    expect(calls.filter((c) => c.path.startsWith('/v1/identity/users')).length).toBeGreaterThan(1)
+  })
+
+  it('when the team progress fails, says why with a retry instead of loading forever', async () => {
+    const user = userEvent.setup()
+    let teamOk = false
+    const { client } = api([
+      ({ path }) => (path === '/v1/identity/me' ? { body: me({ roles: ['owner'], permissions: ['*'], pack: 'BD' }) } : undefined),
+      ({ path }) => (path === '/v1/edu/team' ? (teamOk ? { body: team } : { status: 502, body: { type: 'x', title: 'Bad gateway', status: 502, code: 'upstream' } }) : undefined),
+      ({ path }) => (path === '/v1/identity/users' ? { body: { data: [member('u2', 'Rina')], next_cursor: null } } : undefined),
+      ({ path }) => (path === '/v1/edu/progress' ? { status: 404, body: { type: 'x', title: 'x', status: 404, code: 'nope' } } : undefined),
+    ])
+    renderAt(<AcademyPage />, { path: '/edu', client, roles: ['owner'] })
+    const section = (await screen.findByRole('heading', { name: /Your team’s learning/ })).closest('section')!
+    expect(await within(section).findByRole('alert')).toHaveTextContent(/not answering/)
+    teamOk = true
+    await user.click(within(section).getByRole('button', { name: 'Try again' }))
+    expect(await within(section).findByText('Rina')).toBeInTheDocument()
   })
 })
 

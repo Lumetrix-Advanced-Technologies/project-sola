@@ -84,7 +84,7 @@ func (s *service) candidates(ctx context.Context, cfg Settings, now time.Time) (
 			   OR (s.status = 'active' AND (s.collection = 'owletly_managed' OR s.provider_subscription_id IS NULL)
 			       AND s.current_period_end <= $1)
 			   OR EXISTS (SELECT 1 FROM billing.invoices i WHERE i.tenant_id = s.tenant_id AND i.status = 'open'
-			              AND ((i.kind = 'renewal' AND i.due_at <= $1) OR (i.kind = 'subscribe' AND i.issued_at <= $3)))
+			              AND ((i.kind = 'renewal' AND i.due_at <= $1) OR (i.kind IN ('subscribe', 'upgrade', 'tokens') AND i.issued_at <= $3)))
 			ORDER BY s.tenant_id LIMIT 10000`, now, now.Add(reminder), now.Add(-ttl))
 		if err != nil {
 			return err
@@ -205,6 +205,10 @@ func (s *service) processTenant(ctx context.Context, tenantID uuid.UUID) ([]stri
 
 // --- 1. trial ----------------------------------------------------------------------------------------------------------
 
+// noticeTrialEnding is the kind of the trial reminder notice ("your trial ends soon, choose a plan"); txn.save
+// dismisses it once the trial ends, is bought or moves its end date (trialNoticeOutdated, BUG-0989).
+const noticeTrialEnding = "trial_ending"
+
 func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
 	sub, err := s.read(ctx, tenantID)
 	if err != nil {
@@ -237,9 +241,13 @@ func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UU
 				return err
 			}
 			did = true
-			return t.notify("trial_ending", SeverityWarning, "Your trial ends soon",
-				fmt.Sprintf("Your %s trial ends on %s. Choose a plan on the billing page to keep every feature.",
-					prev.PlanCode, end.Format("2 Jan 2006")), nil, "trial_ending:"+key)
+			sev, body := SeverityWarning, fmt.Sprintf("Your %s trial ends on %s. Choose a plan on the billing page to keep every feature.",
+				prev.PlanCode, end.Format("2 Jan 2006"))
+			if prev.CancelAtPeriodEnd { // BUG-0495: the owner ended the trial at its end date; say so, not "choose a plan"
+				sev, body = SeverityInfo, fmt.Sprintf("Your %s trial ends on %s and, as you asked, will not continue: the workspace then moves to the free plan.",
+					prev.PlanCode, end.Format("2 Jan 2006"))
+			}
+			return t.notify(noticeTrialEnding, sev, "Your trial ends soon", body, nil, "trial_ending:"+key)
 		}
 		did = true
 		if _, err := t.dunning(prev, nil, DunTrialEnded, 0, nil, "trial_ended:"+key); err != nil {
@@ -267,6 +275,9 @@ func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UU
 
 // renewInto starts the period [start, start+interval) on plan and issues its renewal invoice.
 func (t *txn) renewInto(prev Subscription, plan Plan, price PlanPrice, start time.Time, reason string) error {
+	if _, err := t.s.st.deleteAllItems(t.ctx, t.tx, t.tid); err != nil { // a plan, not modules, from now on
+		return err
+	}
 	end := addInterval(start, price.Interval)
 	if !end.After(t.now) { // the sweep ran very late: bill a full period from now
 		start, end = t.now, addInterval(t.now, price.Interval)
@@ -337,6 +348,9 @@ func (s *service) sweepRenewal(ctx context.Context, cfg Settings, tenantID uuid.
 			if plan, ok = cfg.plan(prev.PlanCode); !ok {
 				plan = free
 			}
+		}
+		if plan.Modular { // per-module billing (items.go): removals end, scheduled modules start, priced per module
+			return t.renewModules(prev, prev.CurrentPeriodEnd, "renewed")
 		}
 		price, ok := plan.price(prev.Currency)
 		if !ok {
@@ -449,7 +463,8 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 			reactivate = "Confirming the card payment reactivates the workspace at once: " + act.ActionURL
 		case inv == nil:
 			hint = "Update your card in the billing portal (Billing page)."
-			reactivate = "Paying it reactivates the workspace at once: update your card in the billing portal (Billing page)."
+			// the Billing page is closed to a suspended workspace: the owner's sign-in links the portal instead (BUG-0438)
+			reactivate = "Paying it reactivates the workspace at once: sign in to Owletly and choose Update your card to open the billing portal."
 		}
 		next := prev
 		if st.PastDue {
@@ -562,11 +577,16 @@ func (s *service) sweepExpired(ctx context.Context, cfg Settings, tenantID uuid.
 	ttl := time.Duration(cfg.CheckoutInvoiceTTLDays) * 24 * time.Hour
 	expired := false
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		open, err := s.st.openInvoices(ctx, tx, tenantID, KindSubscribe)
-		for _, inv := range open {
-			expired = expired || !now.Before(inv.IssuedAt.Add(ttl))
+		for _, kind := range []string{KindSubscribe, KindUpgrade, KindTokens} {
+			open, err := s.st.openInvoices(ctx, tx, tenantID, kind)
+			if err != nil {
+				return err
+			}
+			for _, inv := range open {
+				expired = expired || !now.Before(inv.IssuedAt.Add(ttl))
+			}
 		}
-		return err
+		return nil
 	})
 	if err != nil || !expired {
 		return false, err
@@ -577,6 +597,16 @@ func (s *service) sweepExpired(ctx context.Context, cfg Settings, tenantID uuid.
 		if err != nil {
 			return err
 		}
+		ups, err := s.st.openInvoices(t.ctx, t.tx, tenantID, KindUpgrade)
+		if err != nil {
+			return err
+		}
+		open = append(open, ups...)
+		packs, err := s.st.openInvoices(t.ctx, t.tx, tenantID, KindTokens) // unpaid token packs (ADR-0027)
+		if err != nil {
+			return err
+		}
+		open = append(open, packs...)
 		open = slices.DeleteFunc(open, func(i Invoice) bool { return now.Before(i.IssuedAt.Add(ttl)) })
 		for _, inv := range open {
 			if err := t.voidInvoice(inv, "expired"); err != nil {

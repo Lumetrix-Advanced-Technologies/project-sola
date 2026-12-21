@@ -39,6 +39,9 @@ import {
   cn,
   useToast,
 } from "@owletly/ui";
+import { MonthEndPanel } from "../components/MonthEndPanel";
+import { TokenRevenueSection } from "../components/TokenRevenueSection";
+import { tokenRevenueOf } from "../lib/tokens";
 import { FxRatesPanel } from "../components/FxRatesPanel";
 import { MonthlyColumns } from "../components/MonthlyColumns";
 import {
@@ -120,7 +123,8 @@ function useRevenueParams() {
       return customPeriod(customFrom, customTo) ?? presetPeriod("ytd");
     return presetPeriod(preset);
   }, [preset, customFrom, customTo]);
-  const reporting = (params.get("currency") ?? "USD").toUpperCase();
+  // founders P2-08 (D-1095): an AUD total by default
+  const reporting = (params.get("currency") ?? "AUD").toUpperCase();
   const measure = (
     MEASURES.some((m) => m.value === params.get("measure"))
       ? params.get("measure")
@@ -287,6 +291,8 @@ export function RevenuePage() {
             }
           />
           <TaxByRegime rows={q.data.tax_by_regime} />
+          <TokenRevenueSection tokens={tokenRevenueOf(q.data)} />
+          <MonthEndPanel />
           <FxRatesPanel
             reportingCurrency={q.data.reporting_currency}
             missing={q.data.total.missing_currencies}
@@ -365,14 +371,14 @@ function Filters({
           value={reporting}
           onChange={(e) =>
             update({
-              currency: e.target.value === "USD" ? null : e.target.value,
+              currency: e.target.value === "AUD" ? null : e.target.value,
             })
           }
           options={REPORTING_CURRENCIES.map((c) => ({ value: c, label: c }))}
         />
       </Field>
       <p className="pb-1.5 text-xs text-fg-subtle tabular-nums">
-        {period.from} to {inclusiveEnd(period.to)} (UTC)
+        {period.from} to {inclusiveEnd(period.to)} (each holder’s own days)
       </p>
     </div>
   );
@@ -1319,9 +1325,9 @@ function TaxByRegime({ rows }: { rows: RevenueTaxRow[] }) {
     <section aria-labelledby="tax-h">
       <SectionTitle
         id="tax-h"
-        description="Output tax on owletly’s invoices, per holder entity and regime, whichever of its accounts collected the money. Never netted across regimes: each entity owes its own."
+        description="Output tax on Owletly’s invoices, per holder entity and regime, whichever of its accounts collected the money. Never netted across regimes: each entity owes its own."
       >
-        Tax on owletly’s invoices
+        Tax on Owletly’s invoices
       </SectionTitle>
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="w-full min-w-[560px] text-sm">

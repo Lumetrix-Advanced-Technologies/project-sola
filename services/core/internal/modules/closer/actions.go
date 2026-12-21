@@ -253,6 +253,7 @@ func (s *service) health(ctx context.Context) module.Health {
 		}
 	}
 	details["sandbox_provider"] = ikit.SimulatorName
+	s.channelHealth(ctx, details)
 	if s.metaHealth(ctx, details) && status == module.HealthOK {
 		status = module.HealthDegraded
 	}
@@ -260,4 +261,69 @@ func (s *service) health(ctx context.Context) module.Health {
 		status = module.HealthDegraded
 	}
 	return module.Health{Status: status, Details: details}
+}
+
+// Row caps of the cross-workspace health lists, mirroring the LIMITs of closer.channel_health() (workspace × channel
+// rows, migration 0011) and closer.meta_health() (workspaces, migration 0004). A list that reaches its cap says
+// "truncated": true, and ops treats a workspace missing from it as unread, never as "none connected" (BUG-1028).
+// Variables so tests can lower them.
+var (
+	channelHealthCap = 1500
+	metaHealthCap    = 500
+)
+
+// channelHealth adds the inbox channels connected per workspace (closer.channel_accounts, not disconnected): every
+// channel the console inbox lists, connected one-click, with a pasted token, by the demo seed or in the simulator.
+// meta_connect counts the one-click assets only (N-08). Ids and counters only (D-932); it never degrades the module.
+// The list stops at channelHealthCap rows (ordered by workspace); when it does, the last workspace's counts may be
+// partial, so that workspace is dropped and the list is marked truncated (BUG-1028).
+func (s *service) channelHealth(ctx context.Context, details map[string]any) {
+	type row struct {
+		TenantID       uuid.UUID `json:"tenant_id"`
+		Messenger      int64     `json:"messenger"`
+		Instagram      int64     `json:"instagram"`
+		WhatsApp       int64     `json:"whatsapp"`
+		NeedsAttention int64     `json:"needs_attention"`
+	}
+	rows := []*row{}
+	read := 0
+	err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
+		rs, err := tx.Query(ctx, `SELECT tenant_id, channel, accounts, needs_attention FROM closer.channel_health()`)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for read < channelHealthCap && rs.Next() {
+			read++
+			var tid uuid.UUID
+			var ch string
+			var n, attention int64
+			if err := rs.Scan(&tid, &ch, &n, &attention); err != nil {
+				return err
+			}
+			if len(rows) == 0 || rows[len(rows)-1].TenantID != tid { // ordered by tenant
+				rows = append(rows, &row{TenantID: tid})
+			}
+			r := rows[len(rows)-1]
+			switch contracts.Channel(ch) {
+			case contracts.ChannelMessenger:
+				r.Messenger = n
+			case contracts.ChannelInstagram:
+				r.Instagram = n
+			case contracts.ChannelWhatsApp:
+				r.WhatsApp = n
+			}
+			r.NeedsAttention += attention
+		}
+		return rs.Err()
+	})
+	if err != nil {
+		details["channels"] = map[string]any{"error": apperr.From(err).Code}
+		return
+	}
+	truncated := read >= channelHealthCap
+	if truncated && len(rows) > 0 {
+		rows = rows[:len(rows)-1] // the cap may have cut the last workspace's channels: leave it out, never under-count it
+	}
+	details["channels"] = map[string]any{"workspaces": rows, "truncated": truncated}
 }

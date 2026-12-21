@@ -20,6 +20,11 @@ export function channelLabel(c: string | null | undefined): string {
   return CHANNEL_LABEL[c as AnyChannel] ?? c.replace(/_/g, ' ')
 }
 
+/** Where a contact's order came from: imported history, or taken in Owletly (BUG-0651: the name as D-1081 writes it). */
+export function orderSourceLabel(source: 'sales' | 'import'): string {
+  return source === 'import' ? 'Imported' : 'Owletly'
+}
+
 export type LifecycleId = 'lead' | 'customer' | 'vendor' | 'blocked'
 
 export const LIFECYCLE: Record<LifecycleId, { label: string; tone: Tone; hint: string }> = {

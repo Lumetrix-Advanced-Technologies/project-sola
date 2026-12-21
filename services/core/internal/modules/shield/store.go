@@ -409,6 +409,26 @@ func (store) paidAdvance(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (*Ad
 	return &p, err
 }
 
+// heldAdvances is what the order's unallocated (late / duplicate / mismatching) advances still hold, net of
+// refunds: money owed back to the shopper (or applied on reinstatement), not a payment of the order (BUG-0199).
+func (store) heldAdvances(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (int64, error) {
+	rows, err := tx.Query(ctx, `SELECT `+advanceCols+` FROM shield.advance_payments WHERE order_id=$1
+		AND status IN ('paid','refunded') AND unallocated`, orderID)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var held int64
+	for rows.Next() {
+		p, err := scanAdvance(rows)
+		if err != nil {
+			return 0, err
+		}
+		held += p.NetPaid()
+	}
+	return held, rows.Err()
+}
+
 // latestUnallocatedAdvance returns (and locks) the order's most recent unallocated paid advance
 // that was not refunded (a late payment), nil when there is none.
 func (store) latestUnallocatedAdvance(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (*AdvancePayment, error) {

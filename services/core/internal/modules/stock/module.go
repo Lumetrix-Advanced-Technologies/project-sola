@@ -169,6 +169,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobEmbedProduct, m.svc.jobEmbedProduct, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	ports.ProvideAs[contracts.Catalog](d.Ports, ModuleID, catalogPort{s: m.svc})
 	ports.ProvideAs[contracts.Inventory](d.Ports, ModuleID, inventoryPort{s: m.svc})
+	ports.ProvideAs[contracts.ProductTaxRates](d.Ports, ModuleID, taxRatePort{s: m.svc}) // books' tax-rate switch (P2-11)
 	return nil
 }
 

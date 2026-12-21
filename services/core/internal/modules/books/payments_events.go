@@ -170,6 +170,14 @@ func (s *service) paymentCaptured(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	if p.RefType == "sales.order" && p.RefID != uuid.Nil {
 		id := p.RefID
 		in.OrderID = &id
+		// an advance shield holds to refund stays a customer advance (holds.go, BUG-1009); under the order's lock, so a
+		// hold processed at the same time either is seen here or finds this payment booked
+		if err := lockOrder(ctx, tx, id); err != nil {
+			return err
+		}
+		if in.heldForRefund, err = isHeld(ctx, tx, holdRefAttempt(p.AttemptID)); err != nil {
+			return err
+		}
 	}
 	// a foreign-currency capture keeps its presentment currency at the provider's settlement rate (ADR-0021 §9, D-106)
 	if !strings.EqualFold(amt.Currency, c.BaseCurrency) && p.Settlement != nil && strings.EqualFold(p.Settlement.Gross.Currency, c.BaseCurrency) {
@@ -242,7 +250,7 @@ func (s *service) paymentRefunded(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	}
 	amount := p.Refund.Amount.Minor
 	ref := "refund-" + p.Refund.ID.String()[:8]
-	if orig.OrderID != nil {
+	if orig.OrderID != nil && !orig.HeldForRefund { // a held advance never settled the order: its refund pays no credit note
 		if cn, ok, err := openOrderCreditNote(ctx, tx, *orig.OrderID, true); err != nil {
 			return err
 		} else if ok {
@@ -267,12 +275,13 @@ func (s *service) paymentRefunded(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	return s.reapply(ctx, tx, tid, orig.ID)
 }
 
-// reapply allocates what is left of an order payment to the order's open invoice again: a refund un-applies whole
-// allocations (refundTx), so a partial refund of an applied prepayment would otherwise leave the rest sitting in
-// customer advances while the invoice shows the whole total due.
+// reapply allocates what is left of an order payment to the order's open invoice. refundTx re-applies what it
+// un-applied beyond the refund itself (BUG-0449); this settles the order's invoice with whatever else is unapplied
+// (money the refund un-applied from a document that could not take it back), dated no earlier than the payment's
+// last un-apply like every allocation (allocatePaymentTx).
 func (s *service) reapply(ctx context.Context, tx pgx.Tx, tid, paymentID uuid.UUID) error {
 	p, err := paymentByID(ctx, tx, paymentID, true)
-	if err != nil || p.OrderID == nil || p.unapplied() <= 0 {
+	if err != nil || p.OrderID == nil || p.unapplied() <= 0 || p.HeldForRefund { // a held advance is the shopper's (BUG-1009)
 		return err
 	}
 	inv, ok, err := orderInvoice(ctx, tx, *p.OrderID, true)
@@ -345,7 +354,12 @@ func (s *service) disputeChanged(ctx context.Context, tx pgx.Tx, tid uuid.UUID, 
 	}
 	if d.Outcome != "lost" {
 		if !wasOpened {
-			return nil // nothing was held
+			// the closing arrived before the opening (a redelivery after a failed attempt reorders them): book the hold
+			// and its release together, so the late opening finds the dispute settled. Returning here without a trace
+			// let that opening hold the money for good (found by the BUG-0480 property test).
+			if err := post(base+":opened", providerLabel(d.Provider)+" chargeback opened ("+orDefault(d.Reason, "dispute")+")", held, clearing); err != nil {
+				return err
+			}
 		}
 		return post(base+":won", providerLabel(d.Provider)+" chargeback "+orDefault(d.Outcome, "closed")+": funds released", clearing, held)
 	}

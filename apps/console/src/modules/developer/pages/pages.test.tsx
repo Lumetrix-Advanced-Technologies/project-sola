@@ -193,7 +193,7 @@ describe('Developer: webhooks', () => {
     await user.type(within(dialog).getByRole('textbox', { name: /Endpoint address/ }), 'http://127.0.0.1:5190/hook')
     await user.click(within(dialog).getByRole('button', { name: 'Add endpoint' }))
     // live mode: no http, and at least one event
-    expect(within(dialog).getByText('owletly sends events to https addresses only.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Owletly sends events to https addresses only.')).toBeInTheDocument()
     expect(within(dialog).getByText('Choose at least one event.')).toBeInTheDocument()
 
     await user.clear(within(dialog).getByRole('textbox', { name: /Endpoint address/ }))
@@ -231,14 +231,14 @@ describe('Developer: webhooks', () => {
 
   it('explains an endpoint stopped after failures and switches it back on', async () => {
     const user = userEvent.setup()
-    const off = endpoint({ status: 'disabled', disabled_reason: 'failures', consecutive_failures: 15, notice: 'owletly stopped sending after 15 failed deliveries in 72 hours.' })
+    const off = endpoint({ status: 'disabled', disabled_reason: 'failures', consecutive_failures: 15, notice: 'Owletly stopped sending after 15 failed deliveries in 72 hours.' })
     const { client, calls } = api(OWNER, [
       ({ path, method }) => (path === '/v1/connect/webhook-endpoints/e1' && method === 'GET' ? { body: off } : undefined),
       ({ path, method }) => (path === '/v1/connect/webhook-endpoints/e1' && method === 'PATCH' ? { body: endpoint({ version: 5 }) } : undefined),
       ({ path }) => (path === '/v1/connect/webhook-endpoints/e1/deliveries' ? { body: { data: [delivery()], next_cursor: null } } : undefined),
     ])
     renderAt(<EndpointDetail />, { path: '/developer/webhooks/e1', route: '/developer/webhooks/:endpointId', client, roles: OWNER.roles })
-    expect(await screen.findByText('owletly stopped sending after 15 failed deliveries in 72 hours.')).toBeInTheDocument()
+    expect(await screen.findByText('Owletly stopped sending after 15 failed deliveries in 72 hours.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Send test event/ })).toBeDisabled()
     expect(await screen.findByText('Failed')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Switch it on again' }))
@@ -290,7 +290,7 @@ describe('Developer: MCP', () => {
     expect(within(screen.getByRole('combobox', { name: 'Key' })).getAllByRole('option')).toHaveLength(1)
     expect(screen.getByText('Look only')).toBeInTheDocument()
     expect(screen.getByText(/this updates when your assistant first connects/)).toBeInTheDocument()
-    expect(document.body.textContent).toContain('claude mcp add --transport http owletly http://core.test/mcp')
+    expect(document.body.textContent).toContain('claude mcp add --transport http Owletly http://core.test/mcp')
     expect(document.body.textContent).toContain('starting owletly_sk_Look55')
     expect(await screen.findByText('Lists orders newest first.')).toBeInTheDocument()
     expect(screen.getByText('The chosen key is look-only: these are refused for it.')).toBeInTheDocument()
@@ -303,5 +303,91 @@ describe('Developer: MCP', () => {
     ])
     renderAt(<Mcp />, { path: '/developer/mcp', client, roles: OWNER.roles })
     expect(await screen.findByRole('button', { name: 'Create an assistant key' })).toBeEnabled()
+  })
+})
+
+describe('Developer: the key policy (NEW-18, P2p)', () => {
+  it('a new key acts as Sales by default; an assistant can never act as the owner', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = api(OWNER, [
+      ({ path, method }) => (path === '/v1/identity/api-keys' && method === 'GET' ? { body: { data: [] } } : undefined),
+      ({ path, method }) =>
+        path === '/v1/identity/api-keys' && method === 'POST'
+          ? { status: 201, body: { api_key: key({ id: 'k7', name: 'Site', roles: ['sales'], scopes: ['read', 'write'] }), secret: 'owletly_sk_x' } }
+          : undefined,
+    ])
+    renderAt(<Keys />, { path: '/developer', client, roles: OWNER.roles })
+    await user.click((await screen.findAllByRole('button', { name: 'Create key' }))[0]!)
+    const dialog = await screen.findByRole('dialog', { name: 'Create an API key' })
+    const actsAs = within(dialog).getByRole('combobox', { name: 'Acts as' })
+    expect(actsAs).toHaveValue('sales')
+    // the owner may make an owner REST key, but an assistant key never offers the owner role
+    expect(within(actsAs).getAllByRole('option').map((o) => o.textContent)).toContain('Owner')
+    await user.click(within(dialog).getByRole('radio', { name: /AI assistant: look and act/ }))
+    expect(actsAs).toHaveValue('sales')
+    expect(within(actsAs).getAllByRole('option').map((o) => o.textContent)).not.toContain('Owner')
+    await user.selectOptions(actsAs, 'admin')
+    expect(within(dialog).getByText(/Admin is needed only to publish listings/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('radio', { name: /^Read and write/ }))
+    await user.type(within(dialog).getByRole('textbox', { name: /Name/ }), 'Site')
+    await user.selectOptions(actsAs, 'sales')
+    await user.click(within(dialog).getByRole('button', { name: 'Create key' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ name: 'Site', roles: ['sales'], scopes: ['read', 'write'] }))
+  })
+
+  it('flags keys to re-issue and lists connected assistants with Disconnect, not a secret', async () => {
+    const user = userEvent.setup()
+    const oldKey = key({ id: 'k1', name: 'Dev everything', roles: ['owner'], scopes: ['read', 'write', 'webhooks:manage', 'mcp:write'], full_access: true, full_access_reason: 'all_scopes' })
+    const claude = key({ id: 'k2', name: 'Claude', prefix: 'owletly_oauth', roles: ['sales'], scopes: ['mcp:read', 'mcp:write'], kind: 'oauth', oauth_client_name: 'Claude' })
+    const { client, calls } = api(OWNER, [
+      ({ path, method }) => (path === '/v1/identity/api-keys' && method === 'GET' ? { body: { data: [oldKey, claude] } } : undefined),
+      ({ path, method }) => (path === '/v1/identity/api-keys/k2' && method === 'DELETE' ? { status: 204, body: null } : undefined),
+    ])
+    renderAt(<Keys />, { path: '/developer', client, roles: OWNER.roles })
+    expect(await screen.findByText('One key needs to be re-issued')).toBeInTheDocument()
+    expect(screen.getByText(/This key holds every kind of access at once/)).toBeInTheDocument()
+    expect(screen.getByText('Connected assistant: Claude · no secret')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Disconnect Claude' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Disconnect Claude?' })
+    await user.click(within(confirm).getByRole('button', { name: 'Disconnect' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/identity/api-keys/k2')).toBe(true))
+  })
+
+  it('shows assistant orders above the confirmation amount; a person confirms or rejects them', async () => {
+    const user = userEvent.setup()
+    const pending = {
+      id: 'mc1',
+      api_key_id: 'k2',
+      key_name: 'Claude',
+      tool: 'create_manual_order' as const,
+      order_id: 'o1',
+      order_number: 'SO-1042',
+      total_minor: 2500000,
+      currency: 'BDT',
+      threshold_minor: 2000000,
+      status: 'pending' as const,
+      created_at: '2026-12-07T08:00:00Z',
+      expires_at: '2026-12-08T08:00:00Z',
+    }
+    let decided = false
+    const { client, calls } = api(OWNER, [
+      ({ path }) => (path === '/v1/identity/api-keys' ? { body: { data: [] } } : undefined),
+      ({ path }) => (path === '/v1/connect/mcp/tools' ? { body: { data: [], protocol_versions: ['2026-07-28'], endpoint: '/mcp' } } : undefined),
+      ({ path }) => (path === '/v1/connect/mcp/confirmations' ? { body: { data: decided ? [] : [pending] } } : undefined),
+      ({ path, method }) => {
+        if (path !== '/v1/connect/mcp/confirmations/mc1/reject' || method !== 'POST') return undefined
+        decided = true
+        return { body: { ...pending, status: 'rejected' } }
+      },
+    ])
+    renderAt(<Mcp />, { path: '/developer/mcp', client, roles: OWNER.roles })
+    expect(await screen.findByText('Assistant orders waiting for you')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Order SO-1042' })).toHaveAttribute('href', '/sales/orders/o1')
+    await user.click(screen.getByRole('button', { name: 'Reject' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Reject order SO-1042?' })
+    await user.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'not asked for')
+    await user.click(within(dialog).getByRole('button', { name: 'Reject and cancel' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/connect/mcp/confirmations/mc1/reject')?.body).toEqual({ reason: 'not asked for' }))
+    await waitFor(() => expect(screen.queryByText('Assistant orders waiting for you')).toBeNull())
   })
 })

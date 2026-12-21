@@ -1,0 +1,9 @@
+# Server-only files: secrets, the gate's accounts, rehearsal state. Never commit them (kb/runbooks/deploy.md §1).
+.env
+.env.*
+gate/accounts/
+rehearsal/
+*.bak
+.deploy-history
+# the guided installer's answers and finished steps (setup.sh)
+.setup/

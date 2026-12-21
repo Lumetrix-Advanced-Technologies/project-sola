@@ -6,8 +6,8 @@ import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type AttemptDetail } from '@owletly/sdk/modules/payments'
 import { salesKeys } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type AdvancePayment, type Shipment, type VoiceCall } from '@owletly/sdk/modules/shield'
-import { Button, CopyButton, DateTime, Dialog, Field, Input, Money, Textarea, cn, formatMoney, parseMoneyInput, useToast } from '@owletly/ui'
-import { ADVANCE_STATUS, CALL_STATUS, SHIPMENT_STATUS, VOICE_OUTCOME, WALLET, courierLabel, courierStatusLabel } from '../lib/labels'
+import { Button, CopyButton, DateTime, Dialog, Field, Input, Money, Textarea, cn, currencySymbol, formatMoney, parseMoneyInput, useToast } from '@owletly/ui'
+import { ADVANCE_PROVIDER, ADVANCE_STATUS, CALL_STATUS, SHIPMENT_STATUS, VOICE_OUTCOME, courierLabel, courierStatusLabel, refundOutsideText } from '../lib/labels'
 import { duration } from '../lib/format'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { useNow } from '../lib/time'
@@ -103,9 +103,47 @@ export function CallAttempt({ call, max }: { call: VoiceCall; max?: number }) {
 }
 
 /** An advance-fee attempt: amount, wallet, status, the customer link and (when paid) the refund. */
-/** The advance's wallet: "bKash", "Nagad", or that the shopper has not chosen yet (payments rail). */
+/**
+ * The advance's wallet or card: "bKash", "Card (SSLCommerz)", or that the shopper has not chosen yet (payments rail:
+ * provider ''). Any other payments provider shows its own name (BUG-1052).
+ */
 export function advanceWallet(p: Pick<AdvancePayment, 'provider'>): string {
-  return (p.provider && WALLET[p.provider]) || (p.provider ? String(p.provider) : 'Wallet not chosen yet')
+  if (!p.provider) return 'Wallet not chosen yet'
+  // own keys only: the server accepts any lower-case name, `constructor` included
+  return (Object.hasOwn(ADVANCE_PROVIDER, p.provider) && ADVANCE_PROVIDER[p.provider]) || p.provider
+}
+
+type HeldFields = Pick<AdvancePayment, 'refund_due_at' | 'paid_amount_minor' | 'refunded_amount_minor' | 'status'>
+type Held = Omit<HeldFields, 'refund_due_at'>
+
+/** What the customer still has on the advance: paid − refunded, 0 once refunded in full (shield's NetPaid). */
+export function advanceHeld(p: Omit<HeldFields, 'refund_due_at'>): number {
+  if (p.paid_amount_minor == null) return 0
+  if (p.refunded_amount_minor != null) return Math.max(p.paid_amount_minor - p.refunded_amount_minor, 0)
+  return p.status === 'refunded' ? 0 : p.paid_amount_minor
+}
+
+/**
+ * A refund still owed by a deadline: refund_due_at with money still held. The money decides, not the date alone: a
+ * legacy wallet refund made before 2026-12-12 left refund_due_at on an advance refunded in full (BUG-0503).
+ */
+export function refundOwed(p: HeldFields): boolean {
+  return Boolean(p.refund_due_at) && advanceHeld(p) > 0
+}
+
+/**
+ * What one refund gave back, for its toast: what it took off the money held, at most what was asked (`asked`). The
+ * answer's refunded_amount_minor is the advance's running total, so after a partial refund it also counts the earlier
+ * one (BUG-1015). Nothing taken off means the provider has not settled it yet (`settled` false): the amount asked.
+ */
+export function refundedNow(before: Held, after: Held, asked: number): { minor: number; settled: boolean } {
+  const taken = advanceHeld(before) - advanceHeld(after)
+  return taken > 0 ? { minor: Math.min(taken, asked), settled: true } : { minor: asked, settled: false }
+}
+
+/** The refund deadline passed with the money still held. */
+export function refundOverdue(p: HeldFields, now: number): boolean {
+  return refundOwed(p) && new Date(p.refund_due_at!).getTime() < now
 }
 
 /** Nagad has no refund API: its refunds are recorded in owletly and made in the Nagad merchant panel. */
@@ -116,6 +154,7 @@ export function advanceRefundsManually(p: AdvancePayment): boolean {
 
 export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; canRefund: boolean }) {
   const [refund, setRefund] = useState(false)
+  const [record, setRecord] = useState(false)
   const st = ADVANCE_STATUS[payment.status]
   const now = useNow()
   const open = payment.status === 'initiated'
@@ -123,6 +162,21 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
   const link = open ? (payment.link_url ?? payment.payment_url) : null
   const expired = open && new Date(payment.expires_at).getTime() < now
   const viaPayments = payment.rail === 'payments'
+  // paid without a payments attempt (the demo seed's history, BUG-0523): no payment Owletly can refund, so shield
+  // answers refund_outside_owletly; say so instead of offering a refund that fails
+  const outside = viaPayments && !payment.payment_attempt_id && (payment.status === 'paid' || payment.status === 'refunded')
+  // a partial refund leaves the advance 'refunded' with money still held: payments refunds the rest (shield's
+  // refundViaPayments takes it while NetPaid > 0); the legacy wallet rail refunds a 'paid' advance only (BUG-1015: the
+  // card said "Refund overdue … Refund it now" with no button)
+  // shield also says when the money can only go back outside Owletly (refund_outside: past bKash's 60-day refund
+  // window too), and the merchant records such a refund here once made (BUG-1021: nothing could, so the refund clock
+  // and its overdue alert ran on)
+  const refundable =
+    !outside && !payment.refund_outside && (payment.status === 'paid' || (viaPayments && payment.status === 'refunded' && advanceHeld(payment) > 0))
+  // what is still held can only be refunded outside Owletly, from the wallet's merchant panel
+  const restOutside = outside || (!viaPayments && payment.status === 'refunded') || Boolean(payment.refund_outside)
+  const recordable = restOutside && advanceHeld(payment) > 0
+  const overdue = refundOverdue(payment, now)
   const attempt = useOwletlyQuery(
     paymentsKeys.attempt(payment.payment_attempt_id ?? ''),
     (c, { signal }) => payments.getAttempt(c, payment.payment_attempt_id!, { signal }),
@@ -152,15 +206,33 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
         </span>
       </div>
       <p className="mt-1 text-xs text-fg-subtle">
-        {viaPayments ? 'Collected through Payments, into your own wallet account.' : 'Collected by the earlier wallet connection (requested before 2 Dec 2026).'}
+        {outside
+          ? `Recorded without an online payment in Owletly: refund the customer from your ${advanceWallet(payment)} merchant panel, then record the refund here.`
+          : viaPayments
+            ? 'Collected through Payments, into your own wallet account.'
+            : 'Collected by the earlier wallet connection (requested before 2 Dec 2026).'}
       </p>
-      {payment.refund_due_at ? (
-        <p className="mt-2 flex items-start gap-1.5 rounded-sm bg-degraded/8 px-2 py-1.5 text-xs text-fg">
-          <Clock className="mt-px size-3.5 shrink-0 text-degraded" aria-hidden="true" />
-          <span>
-            Refund due by <DateTime value={payment.refund_due_at} />
-            {payment.refund_due_reason ? `: ${refundDueText(payment.refund_due_reason)}` : ''}. The money goes back to the customer&rsquo;s{' '}
-            {advanceWallet(payment)} account.
+      {/* why Owletly cannot refund what is still held: Nagad on the earlier wallet connection, bKash past 60 days (BUG-1021) */}
+      {!outside && payment.refund_outside && advanceHeld(payment) > 0 ? (
+        <p className="mt-1 text-xs text-fg-muted">{refundOutsideText(payment.refund_outside, advanceWallet(payment))}</p>
+      ) : null}
+      {refundOwed(payment) ? (
+        <p className={cn('mt-2 flex items-start gap-1.5 rounded-sm px-2 py-1.5 text-xs text-fg', overdue ? 'bg-down/6' : 'bg-degraded/8')}>
+          <Clock className={cn('mt-px size-3.5 shrink-0', overdue ? 'text-down' : 'text-degraded')} aria-hidden="true" />
+          <span className={overdue ? 'font-medium' : undefined}>
+            {overdue ? 'Refund overdue since ' : 'Refund due by '}
+            <DateTime value={payment.refund_due_at} />
+            {payment.refund_due_reason ? `: ${refundDueText(payment.refund_due_reason)}` : ''}.{' '}
+            {restOutside ? (
+              <>
+                {overdue ? 'Refund it now' : 'Refund it'} from your {advanceWallet(payment)} merchant panel to the customer&rsquo;s same account (Owletly
+                cannot refund it), then record the refund here.
+              </>
+            ) : (
+              <>
+                {overdue ? 'Refund it now: the' : 'The'} money goes back to the customer&rsquo;s {advanceWallet(payment)} account.
+              </>
+            )}
           </span>
         </p>
       ) : null}
@@ -197,14 +269,22 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
         </div>
       ) : null}
       {viaPayments && payment.payment_attempt_id ? <AdvanceAttempt attemptId={payment.payment_attempt_id} q={attempt} /> : null}
-      {payment.status === 'paid' && canRefund && !refundPending ? (
-        <div className="mt-2.5 flex justify-end border-t border-line pt-2.5">
-          <Button size="sm" variant="secondary" onClick={() => setRefund(true)}>
-            Refund to the customer
-          </Button>
+      {canRefund && ((refundable && !refundPending) || recordable) ? (
+        <div className="mt-2.5 flex justify-end gap-2 border-t border-line pt-2.5">
+          {recordable ? (
+            <Button size="sm" variant="secondary" onClick={() => setRecord(true)}>
+              Record refund made outside Owletly
+            </Button>
+          ) : null}
+          {refundable && !refundPending ? (
+            <Button size="sm" variant="secondary" onClick={() => setRefund(true)}>
+              Refund to the customer
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {refund ? <RefundDialog payment={payment} onClose={() => setRefund(false)} /> : null}
+      {record ? <RecordRefundDialog payment={payment} onClose={() => setRecord(false)} /> : null}
     </div>
   )
 }
@@ -253,7 +333,16 @@ function AdvanceAttempt({ attemptId, q }: { attemptId: string; q: { data?: Attem
               <RefundStatusPill status={r.status} />
               <Money minor={r.amount.minor} currency={r.amount.currency} fraction="auto" className="text-fg" />
               {r.origin === 'manual' && r.status === 'pending' ? (
-                <span>waiting for you: refund it in the {providerLabel(a.provider)} merchant panel, then confirm it in Payments</span>
+                a.refund_mode === 'api' ? (
+                  // BUG-1002: a provider with a refund API hands a refund over only when Owletly lost its answer: it may
+                  // be made already, and "refund it in the panel" would refund the customer twice
+                  <span>
+                    waiting for you: Owletly asked {providerLabel(a.provider)} for this refund but lost its answer, so it may already be made. Look for it in
+                    the {providerLabel(a.provider)} merchant panel before refunding, then confirm it in Payments
+                  </span>
+                ) : (
+                  <span>waiting for you: refund it in the {providerLabel(a.provider)} merchant panel, then confirm it in Payments</span>
+                )
               ) : manualRef(r) ? (
                 <span>
                   {providerLabel(a.provider)} reference <span className="font-mono">{manualRef(r)}</span>
@@ -279,18 +368,37 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
   const amountBad = amount.trim() !== '' && (minor === null || minor <= 0n || Number(minor) > left)
   const reasonBad = reason.trim().length < 3
   const manual = advanceRefundsManually(payment)
+  const money = (m: number) => formatMoney(m, { currency: payment.currency, fraction: 'auto' })
+  // after a partial refund: what went back already and what is still held (BUG-1015)
+  const paidLine = `The customer paid ${money(paid)} by ${advanceWallet(payment)}${
+    payment.refunded_amount_minor ? `; ${money(payment.refunded_amount_minor)} was refunded, ${money(left)} is still held.` : '.'
+  }`
   const refund = useOwletlyMutation((c, v: { reason: string; amount_minor?: number }) => shield.refundAdvance(c, payment.id, v), {
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       void qc.invalidateQueries({ queryKey: salesKeys.all })
       void qc.invalidateQueries({ queryKey: paymentsKeys.all })
-      toast({
-        tone: 'ok',
-        title: manual ? 'Refund recorded' : 'Refund sent',
-        description: manual
-          ? `Recorded. Refund it in your ${advanceWallet(payment)} merchant panel, then confirm it in Payments with the ${advanceWallet(payment)} reference.`
-          : `${formatMoney(res.refunded_amount_minor ?? minor ?? left, { currency: payment.currency, fraction: 'auto' })} back to the customer's ${advanceWallet(payment)}.`,
-      })
+      // BUG-1002: payments handed the refund to the merchant although the provider has a refund API (the answer names
+      // the waiting manual refund): Owletly asked and lost the answer, so it may be made already — neither "Refund
+      // sent" nor "refund it in the panel" outright, which could refund the customer twice
+      const lost = !manual && Boolean((res as AdvancePayment & { manual_refund_id?: string | null }).manual_refund_id)
+      // this refund's amount, not the running total: after a partial refund that also counts the earlier one (BUG-1015)
+      const sent = refundedNow(payment, res, minor ? Number(minor) : left)
+      toast(
+        lost
+          ? {
+              tone: 'degraded',
+              title: 'Refund waiting for you',
+              description: `Owletly asked ${providerLabel(payment.provider)} for the refund but lost its answer, so it may already be made. Look for it in your ${providerLabel(payment.provider)} merchant panel before refunding, then confirm it in Payments.`,
+            }
+          : {
+              tone: 'ok',
+              title: manual ? 'Refund recorded' : 'Refund sent',
+              description: manual
+                ? `Recorded. Refund it in your ${advanceWallet(payment)} merchant panel, then confirm it in Payments with the ${advanceWallet(payment)} reference.`
+                : `${money(sent.minor)} ${sent.settled ? 'back' : 'on its way back'} to the customer's ${advanceWallet(payment)}.`,
+            },
+      )
       onClose()
     },
   })
@@ -306,8 +414,8 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
       title="Refund the advance"
       description={
         manual
-          ? `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. ${advanceWallet(payment)} has no refund API: owletly records the refund, you make it in your ${advanceWallet(payment)} merchant panel to the same account, then confirm it in Payments.`
-          : `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. Refunds go back to the same wallet and cannot be undone.`
+          ? `${paidLine} ${advanceWallet(payment)} has no refund API: Owletly records the refund, you make it in your ${advanceWallet(payment)} merchant panel to the same account, then confirm it in Payments.`
+          : `${paidLine} Refunds go back to the same wallet and cannot be undone.`
       }
       size="sm"
       footer={
@@ -347,6 +455,104 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
           <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: out of stock, cannot ship" />
         </Field>
         {refund.error ? <ProblemNotice error={refund.error} compact handledFields={['reason', 'amount_minor']} /> : null}
+      </form>
+    </Dialog>
+  )
+}
+
+/**
+ * Records a refund the merchant made outside Owletly, from the provider's merchant panel, of an advance Owletly cannot
+ * refund (BUG-1021). No money moves: shield stops the refund clock once nothing is held. Books does not see the refund.
+ */
+function RecordRefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: () => void }) {
+  const left = advanceHeld(payment)
+  const [reference, setReference] = useState('')
+  const [reason, setReason] = useState('')
+  const [amount, setAmount] = useState('')
+  const [touched, setTouched] = useState(false)
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const wallet = advanceWallet(payment)
+  const money = (m: number | bigint) => formatMoney(m, { currency: payment.currency, fraction: 'auto' })
+  const minor = amount.trim() ? parseMoneyInput(amount, payment.currency) : null
+  const amountBad = amount.trim() !== '' && (minor === null || minor <= 0n || Number(minor) > left)
+  const referenceBad = reference.trim().length < 3 || reference.trim().length > 100
+  const reasonBad = reason.trim().length < 3
+  const recordRefund = useOwletlyMutation(
+    (c, v: { reference: string; reason: string; amount_minor?: number }) => shield.recordAdvanceRefund(c, payment.id, v),
+    {
+      onSuccess: (res) => {
+        void qc.invalidateQueries({ queryKey: shieldKeys.all })
+        void qc.invalidateQueries({ queryKey: salesKeys.all })
+        const held = advanceHeld(res)
+        toast({
+          tone: 'ok',
+          title: 'Refund recorded',
+          description: `${held > 0 ? `${money(held)} is still held. ` : 'Nothing is held any more. '}Record the refund in Books too.`,
+        })
+        onClose()
+      },
+    },
+  )
+  const submit = () => {
+    setTouched(true)
+    if (referenceBad || reasonBad || amountBad) return
+    recordRefund.mutate({ reference: reference.trim(), reason: reason.trim(), ...(minor ? { amount_minor: Number(minor) } : {}) })
+  }
+  return (
+    <Dialog
+      open
+      onClose={() => !recordRefund.isPending && onClose()}
+      title="Record a refund made outside Owletly"
+      description={`Owletly cannot refund this advance: refund the customer from your ${wallet} merchant panel to the same account first, then record it here. ${money(left)} is still held. Owletly moves no money, and Books does not see this refund: record it there too.`}
+      size="sm"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={recordRefund.isPending}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={submit} loading={recordRefund.isPending}>
+            Record refund of {money(minor && !amountBad ? minor : left)}
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="flex flex-col gap-4 pb-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <Field
+          label="Amount refunded"
+          help={`Leave empty if you refunded everything left (${money(left)}).`}
+          error={fieldError(recordRefund.error, 'amount_minor') ?? (touched && amountBad ? `Enter up to ${money(left)}.` : undefined)}
+        >
+          <Input
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            leading={<span className="text-fg-subtle">{currencySymbol(payment.currency).trim()}</span>}
+          />
+        </Field>
+        <Field
+          label={`${wallet} refund transaction ID`}
+          required
+          error={fieldError(recordRefund.error, 'reference') ?? (touched && referenceBad ? 'Enter the refund’s transaction ID (3–100 characters).' : undefined)}
+          help={`As your ${wallet} merchant panel shows it.`}
+        >
+          <Input value={reference} onChange={(e) => setReference(e.target.value)} maxLength={100} />
+        </Field>
+        <Field
+          label="Why"
+          required
+          error={fieldError(recordRefund.error, 'reason') ?? (touched && reasonBad ? 'Write at least 3 characters.' : undefined)}
+          help="Saved in the audit log."
+        >
+          <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: order cancelled, refunded from the merchant panel" />
+        </Field>
+        {recordRefund.error ? <ProblemNotice error={recordRefund.error} compact handledFields={['reference', 'reason', 'amount_minor']} /> : null}
       </form>
     </Dialog>
   )

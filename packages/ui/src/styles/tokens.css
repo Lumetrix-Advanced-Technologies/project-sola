@@ -51,7 +51,7 @@
   --color-p-keeper: #239588;
   --color-p-live: #2450d3;
   --color-p-edu: #1d85c4;
-  --color-p-xr: #5048e0;
+  --color-p-xr: #7a3edb;
   --color-p-ops: #239588;
 
   /* Themeable: the owl face, product marks (owl face + wordmark suffix) and text-safe product colours */
@@ -60,13 +60,13 @@
   --color-p-keeper-mark: #239588;
   --color-p-live-mark: #2450d3;
   --color-p-edu-mark: #1d85c4;
-  --color-p-xr-mark: #5048e0;
+  --color-p-xr-mark: #7a3edb;
   --color-p-platform-text: #19756b;
   --color-p-erp-text: #1f783d;
   --color-p-keeper-text: #19756b;
   --color-p-live-text: #2450d3;
   --color-p-edu-text: #166ea4;
-  --color-p-xr-text: #5048e0;
+  --color-p-xr-text: #7a3edb;
   --color-p-ops-text: #19756b;
 
   /* Themeable surfaces — light values; dark overrides below */
@@ -207,13 +207,13 @@
   --color-p-keeper-mark: #4bb5a7;
   --color-p-live-mark: #79a2ff;
   --color-p-edu-mark: #4daced;
-  --color-p-xr-mark: #929dfe;
+  --color-p-xr-mark: #b193fe;
   --color-p-platform-text: #4bb5a7;
   --color-p-erp-text: #5eb774;
   --color-p-keeper-text: #4bb5a7;
   --color-p-live-text: #79a2ff;
   --color-p-edu-text: #4daced;
-  --color-p-xr-text: #929dfe;
+  --color-p-xr-text: #b193fe;
   --color-p-ops-text: #4bb5a7;
 
   --color-ok: #5cc08a;

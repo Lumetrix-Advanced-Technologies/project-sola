@@ -1,0 +1,11 @@
+# Context of services/core/Dockerfile is the repository root: only Go sources and kb/ are needed.
+*
+!services/core/go.mod
+!services/core/go.sum
+!services/core/cmd/
+!services/core/internal/
+!kb/
+services/core/**/*_test.go
+services/core/**/testdata/
+kb/**/*.docx
+**/.DS_Store

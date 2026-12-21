@@ -106,6 +106,8 @@ func TestCredentialsNeverPrintSecrets(t *testing.T) {
 
 func TestCapabilities(t *testing.T) {
 	b, s := bkashCapabilities(), stripeCapabilities()
+	// bKash is not recurring: an agreement still needs the payer's PIN on every payment, and auto-debit (Subscription
+	// Payment / Direct Charge) is not enabled, so billing sends a pay link per cycle (BUG-0500)
 	if !b.SupportsCurrency("bdt") || b.SupportsCurrency("USD") || b.SupportsCurrency("") || b.AuthCapture || b.Recurring || b.SignedWebhooks || !b.ConfirmRequired {
 		t.Fatalf("bkash caps %+v", b)
 	}

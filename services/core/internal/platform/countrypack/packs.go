@@ -7,7 +7,7 @@ import (
 )
 
 // version is bumped whenever pack data changes (ops shows it next to each pack).
-const version = "2026.12.3.2"
+const version = "2026.12.18.1"
 
 // packs holds the dedicated country packs, keyed by ISO 3166-1 alpha-2 code.
 var packs = map[string]Pack{
@@ -18,20 +18,21 @@ var packs = map[string]Pack{
 		Currency: "BDT",
 		Timezone: "Asia/Dhaka",
 		Locale:   "bn-BD",
-		// Flow B: the merchant's own bKash and Nagad merchant accounts — both first-class, both enabled by default
-		// (founders' decision 2026-12-02; bKash stays the default provider); cash on delivery stays the default
-		// method and there are no card payments for Bangladeshi shoppers at launch (ADR-0021 §7).
-		CheckoutPaymentProviders:  []string{ProviderBkash, ProviderNagad},
-		CheckoutMethods:           []string{MethodCOD, MethodBkash, MethodNagad},
-		ProvidersEnabledByDefault: []string{ProviderBkash, ProviderNagad},
+		// Flow B: the merchant's own bKash merchant account (bKash is the default provider); cash on delivery stays the
+		// default method and there are no card payments for Bangladeshi shoppers at launch (ADR-0021 §7). Nagad is NOT
+		// a shopper rail: founders, 2026-12-07 — "Nagad only for our subscriptions" (it collects Owletly's own
+		// invoices, BillingProviders below; superseding the 2026-12-02 "first-class next to bKash" for checkout).
+		CheckoutPaymentProviders:  []string{ProviderBkash},
+		CheckoutMethods:           []string{MethodCOD, MethodBkash},
+		ProvidersEnabledByDefault: []string{ProviderBkash},
 		// The card contingency (D-585 / D-586, founders 2026-12-03), DORMANT: Visa / Mastercard through SSLCommerz on
 		// the merchant's own store, offered only while payments' operator switch payments.bd_card_contingency is on
 		// (WithCheckoutContingency). Stripe cannot onboard Bangladesh-registered merchants, hence a local gateway.
 		CheckoutPaymentProvidersGated: []string{ProviderSSLCommerz},
 		CheckoutMethodsGated:          []string{MethodCard},
 		// Flow A: a BDT invoice the merchant pays by bKash or Nagad (its choice at pay time) into the team's bKash or
-		// Nagad merchant account, both held by patiHash (ADR-0021 §6; founders confirmed patiHash's Nagad merchant
-		// account on 2026-12-02). The rail id stays "bkash" (the Bangladesh rail: issuer, invoice sequence, tax); the
+		// Nagad merchant account (ADR-0021 §6; the team's Nagad merchant account, founders 2026-12-02). Nagad is
+		// Owletly's own subscription rail only (founders, 2026-12-07). The rail id stays "bkash" (the Bangladesh rail: issuer, invoice sequence, tax); the
 		// provider that collected an invoice is its settlement account. Each provider is ready only once its platform
 		// credentials are configured in billing's global settings (or in simulator mode); kill flags
 		// billing.provider.<name>.enabled.
@@ -44,6 +45,10 @@ var packs = map[string]Pack{
 		// the Bangladesh rail: the subscription MOVES to the card rail (issuer and holder Lumetrix, USD) — see billing's
 		// contingency.go.
 		BillingProvidersGated: []string{ProviderStripe},
+		// Checkout asks for one of the 64 districts and a Bangladeshi mobile; delivery is priced by the inside / outside
+		// Dhaka courier zones (unchanged by BUG-0490).
+		AddressModel:  AddressBDDistrict,
+		DeliveryModel: DeliveryBDZones,
 	},
 }
 
@@ -66,6 +71,10 @@ var intl = Pack{
 	BillingCurrency:       "USD",
 	BillingProviders:      []string{ProviderStripe},
 	BillingProvidersGated: []string{},
+	// International checkout (founders' default of 2026-12-18, BUG-0490): an international address validated per
+	// country where the platform knows the rules, and the merchant's own shipping instead of Bangladesh's courier zones.
+	AddressModel:  AddressInternational,
+	DeliveryModel: DeliveryMerchantShipping,
 }
 
 // countryDefaults are a country's usual currency, time zone and locale under INTL. Countries not listed get the

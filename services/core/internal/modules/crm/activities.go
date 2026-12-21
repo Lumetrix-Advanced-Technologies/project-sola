@@ -306,7 +306,7 @@ type TaskScope string
 const (
 	TasksOpen     TaskScope = "open"     // every open task (default)
 	TasksOverdue  TaskScope = "overdue"  // open, due before now
-	TasksToday    TaskScope = "today"    // open, due before the end of today (Asia/Dhaka), including overdue
+	TasksToday    TaskScope = "today"    // open, due before the end of today (the workspace's zone), including overdue
 	TasksUpcoming TaskScope = "upcoming" // open, due after today or without a due date
 	TasksDone     TaskScope = "done"     // completed
 	TasksAll      TaskScope = "all"
@@ -321,8 +321,9 @@ func (t TaskScope) Valid() bool {
 	return false
 }
 
-// taskFilter maps a scope to an activity filter for userID at now.
-func taskFilter(scope TaskScope, userID uuid.UUID, unassigned bool, now time.Time) (activityFilter, func(Activity) bool) {
+// taskFilter maps a scope to an activity filter for userID at now; "today" ends at the next midnight of loc, the
+// workspace's zone (BUG-1043; 23 or 25 hours away on a daylight-saving change).
+func taskFilter(scope TaskScope, userID uuid.UUID, unassigned bool, now time.Time, loc *time.Location) (activityFilter, func(Activity) bool) {
 	f := activityFilter{UserID: &userID, OrUnassigned: unassigned, Type: ActivityTask}
 	open, done := true, false
 	keep := func(Activity) bool { return true }
@@ -334,11 +335,11 @@ func taskFilter(scope TaskScope, userID uuid.UUID, unassigned bool, now time.Tim
 		f.DueBefore = &now
 	case TasksToday:
 		f.Open = &open
-		eod := clock.StartOfDayDhaka(now).Add(24 * time.Hour)
+		eod := clock.StartOfDayIn(now, loc).AddDate(0, 0, 1)
 		f.DueBefore = &eod
 	case TasksUpcoming:
 		f.Open = &open
-		eod := clock.StartOfDayDhaka(now).Add(24 * time.Hour)
+		eod := clock.StartOfDayIn(now, loc).AddDate(0, 0, 1)
 		keep = func(x Activity) bool { return x.DueAt == nil || !x.DueAt.Before(eod) }
 	case TasksDone:
 		f.Open = &done
@@ -350,7 +351,7 @@ func taskFilter(scope TaskScope, userID uuid.UUID, unassigned bool, now time.Tim
 // unassigned, tasks nobody owns (the team queue) are included.
 func (s *service) MyTasks(ctx context.Context, tenantID, userID uuid.UUID, scope TaskScope, unassigned bool, after *taskCursor, limit int) ([]Activity, error) {
 	now := s.now()
-	f, keep := taskFilter(scope, userID, unassigned, now)
+	f, keep := taskFilter(scope, userID, unassigned, now, s.dayZone(ctx, tenantID))
 	var out []Activity
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		cur := after

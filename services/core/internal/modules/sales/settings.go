@@ -33,15 +33,27 @@ type Settings struct {
 	// collected nor fulfilled by the channel, e.g. a WooCommerce COD order) waits in pending_verification for
 	// shield's COD checks like any COD order; channel-prepaid and channel-fulfilled orders skip them. Added 2026-12-04.
 	MarketplaceCODVerification bool `json:"marketplace_cod_verification"`
+	// Merchant shipping: how a workspace outside Bangladesh charges delivery (countrypack.DeliveryMerchantShipping,
+	// founders' default of 2026-12-18, BUG-0490): a flat rate per order, free once free_delivery_over_minor is reached,
+	// optional pickup, to the countries in ship_to_countries (empty = the workspace's own country). The merchant sets
+	// them (PUT /v1/sales/settings/shipping, shipping.go); a Bangladeshi workspace ignores them and keeps its courier
+	// zones above.
+	ShippingFlatRateMinor int64    `json:"shipping_flat_rate_minor"`
+	PickupEnabled         bool     `json:"pickup_enabled"`
+	PickupInstructions    string   `json:"pickup_instructions"`
+	ShipToCountries       []string `json:"ship_to_countries"`
 
 	// tax is the workspace's country-locked tax position (tax.go; not a setting).
 	tax salesTax
+	// delivery is the workspace's country-pack address and delivery model (shipping.go; not a setting).
+	delivery deliveryModel
 }
 
 func (s Settings) pricing() pricingSettings {
 	return pricingSettings{VATInclusive: s.VATInclusive, InsideDhakaMinor: s.DeliveryChargeInsideDhakaMinor,
 		OutsideDhakaMinor: s.DeliveryChargeOutsideDhakaMinor, InsideDhakaDistricts: s.InsideDhakaDistricts,
-		FreeDeliveryOverMinor: s.FreeDeliveryOverMinor, RoundingMode: s.tax.roundingMode(), RateCode: s.tax.rateCode}
+		FreeDeliveryOverMinor: s.FreeDeliveryOverMinor, RoundingMode: s.tax.roundingMode(), RateCode: s.tax.rateCode,
+		MerchantShipping: s.delivery.merchantShipping(), FlatRateMinor: s.ShippingFlatRateMinor}
 }
 
 func (s Settings) reservationTTL() time.Duration {
@@ -71,6 +83,10 @@ func settingsDefaults() map[string]any {
 		"max_line_qty":                        1000,
 		"allow_manual_discounts":              true,
 		"restock_courier_returns":             true,
+		"shipping_flat_rate_minor":            0,
+		"pickup_enabled":                      false,
+		"pickup_instructions":                 "",
+		"ship_to_countries":                   []any{},
 	}
 }
 
@@ -95,7 +111,7 @@ var settingsSchema = map[string]any{
 			"items":       map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
 			"description": "Districts charged the inside-Dhaka rate (case-insensitive; ' district'/' city' suffixes ignored)."},
 		"free_delivery_over_minor": intProp(0, 1_000_000_000,
-			"Free delivery when items total after discounts reaches this amount (paisa); 0 = off."),
+			"Free delivery when items total after discounts reaches this amount (minor units: paisa in Bangladesh); 0 = off. Outside Bangladesh it is the merchant's free-shipping threshold (PUT /v1/sales/settings/shipping)."),
 		"vat_inclusive": map[string]any{"type": "boolean",
 			"description": "Catalog prices include VAT (true) or VAT is added on top (false)."},
 		"default_tax_bps": intProp(0, 10000,
@@ -120,6 +136,15 @@ var settingsSchema = map[string]any{
 			"description": "Allow staff/API to set line and order discounts (vouchers are always allowed when enabled)."},
 		"restock_courier_returns": map[string]any{"type": "boolean",
 			"description": "Courier returns (order → returned) are recorded as restockable returns."},
+		"shipping_flat_rate_minor": intProp(0, 10_000_000,
+			"Outside Bangladesh: shipping charged per order, in the workspace currency's minor unit (1000 = 10.00); 0 = free shipping. Free once free_delivery_over_minor is reached. Bangladeshi workspaces use the inside / outside Dhaka charges instead."),
+		"pickup_enabled": map[string]any{"type": "boolean",
+			"description": "Outside Bangladesh: customers may collect their order instead of having it shipped (no charge)."},
+		"pickup_instructions": map[string]any{"type": "string", "maxLength": 300,
+			"description": "Outside Bangladesh: where and when customers collect a pickup order (shown at checkout)."},
+		"ship_to_countries": map[string]any{"type": "array", "maxItems": 60, "uniqueItems": true,
+			"items":       map[string]any{"type": "string", "pattern": "^[A-Z]{2}$"},
+			"description": "Outside Bangladesh: the countries the shop ships to (ISO 3166-1 alpha-2). Empty = the workspace's own country only."},
 	},
 }
 
@@ -148,5 +173,6 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 		cfg.VerificationMode = VerifyShield
 	}
 	s.applyTax(ctx, tenantID, &cfg)
+	s.applyDelivery(ctx, tenantID, &cfg)
 	return cfg, nil
 }

@@ -15,7 +15,7 @@ export function RouteError() {
       <EmptyState
         size="lg"
         mood="static"
-        title={chunk ? 'owletly was updated' : 'This page failed to load'}
+        title={chunk ? 'Owletly was updated' : 'This page failed to load'}
         description={chunk ? 'Reload to get the latest version. Your data is safe.' : 'Reload to try again. If it keeps happening, send the details below to support.'}
         action={
           <>

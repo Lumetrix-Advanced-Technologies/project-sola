@@ -1,10 +1,13 @@
+import { conversationLabel, type ConversationBilledType } from '@owletly/sdk/modules/billing'
 import type {
   BroadcastStatus,
   CloserChannel,
+  Conversation,
   ConversationOutcome,
   ConversationStage,
   HandoffReason,
   Intent,
+  Message,
   MessageFlag,
   RecipientStatus,
 } from '@owletly/sdk/modules/closer'
@@ -108,10 +111,53 @@ const FLAG_LABEL: Record<string, string> = {
   outside_business_hours: 'Outside business hours',
   reprocessed: 'Reprocessed',
   erased: 'Erased',
+  auto_reply: 'Auto-reply conversation',
+  ai_chat: 'AI chat conversation',
+  ai_chat_upgrade: 'Upgraded to AI chat',
+  tokens_exhausted: 'Holding reply: no tokens left',
 }
 
 export function flagLabel(flag: MessageFlag): string {
   return FLAG_LABEL[flag] ?? humanize(flag)
+}
+
+// ── what a customer conversation was charged as (founders, 2026-12-12) ────────────────────────────────────────────────
+//
+// A customer conversation is one customer, up to 24 hours or 20 replies. It is charged as an AUTO-REPLY when only rules
+// and templates answered it and as an AI CHAT as soon as an AI model wrote a reply: the highest type used, never both.
+// The inbox labels each conversation "Auto-reply" or "AI chat" (the SDK's labels, the same as the billing statement), so
+// the seller sees what they paid for. No price here: the inbox is read by roles without billing.
+
+/** The flags billing sets on the agent's replies: the reply that opened a conversation, an upgrade, a holding reply. */
+export const BILLING_FLAGS: readonly string[] = ['auto_reply', 'ai_chat', 'ai_chat_upgrade', 'tokens_exhausted']
+
+/** "Auto-reply" or "AI chat" for a conversation charged as one, else undefined (never metered). */
+export function billedTypeLabel(c: Pick<Conversation, 'billed_type'>): string | undefined {
+  return conversationLabel(c.billed_type)
+}
+
+/** Why a conversation carries its label, in a sentence (tooltips and screen readers). */
+export function billedTypeHint(type: ConversationBilledType): string {
+  return type === 'ai_chat'
+    ? 'Charged as an AI chat: the AI wrote at least one reply in this customer conversation (one customer, up to 24 hours or 20 replies).'
+    : 'Charged as an auto-reply: only rules and templates answered this customer conversation (one customer, up to 24 hours or 20 replies), no AI model.'
+}
+
+/** The billing flags of one of the agent's replies, in the order they are shown. */
+export function billingFlags(m: Pick<Message, 'direction' | 'flags'>): MessageFlag[] {
+  if (m.direction !== 'out') return []
+  return (m.flags ?? []).filter((f) => BILLING_FLAGS.includes(f))
+}
+
+const BILLING_FLAG_HINT: Record<string, string> = {
+  auto_reply: 'This reply opened a customer conversation answered by rules and templates: it is charged as an auto-reply.',
+  ai_chat: 'This reply opened a customer conversation the AI answered: it is charged as an AI chat.',
+  ai_chat_upgrade: 'The AI replied in a conversation that began as an auto-reply: it is now an AI chat, and only the difference is charged.',
+  tokens_exhausted: 'Your action tokens ran out: the customer got a short holding reply and the chat waits for your team. Nothing was charged.',
+}
+
+export function billingFlagHint(flag: MessageFlag): string {
+  return BILLING_FLAG_HINT[flag] ?? flagLabel(flag)
 }
 
 /** Why the agent did not answer a sandbox turn (TurnResult.skipped). */

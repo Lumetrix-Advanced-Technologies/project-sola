@@ -169,6 +169,7 @@ func TestCardContingencyIsDormantByDefault(t *testing.T) {
 // running subscription; when it ends the workspace returns to bKash / Nagad.
 func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	bd := h.env.Tenant
 	other := h.tenant("BD", "BDT")
 	h.setFlag(&bd, FlagBDCardContingency, true)
@@ -179,7 +180,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	cc := v.CardContingency
 	if cc == nil || !cc.Offered || cc.Active || cc.Provider != "stripe" || cc.Currency != "USD" || cc.Issuer != "Lumetrix · Owletly team" ||
 		cc.Holder != contracts.HolderLumetrix || !cc.Ready || cc.Mode != payment.ModeSimulator || cc.Reason != "" ||
-		!strings.Contains(cc.Notice, "Lumetrix · Owletly team") || !strings.Contains(cc.Notice, "patiHash · Owletly team") || cc.NoticeBN == "" {
+		!strings.Contains(cc.Notice, "issued by Lumetrix · Owletly team.") || cc.NoticeBN == "" {
 		t.Fatalf("card view %+v", cc)
 	}
 	// the card is not a way to pay a BDT invoice: the pay buttons stay the wallets
@@ -337,7 +338,14 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 		s.Status != StatusCancelled || s.PlanCode != "free" || s.ProviderSubscriptionID != "" || s.ProviderCustomerID == "" {
 		t.Fatalf("back on the Bangladesh rail %+v", s)
 	}
-	if v := h.view(bd); v.CardContingency != nil || !slices.Equal(payNames(v.PayProviders), []string{"bkash", "nagad"}) || v.LegalIssuer != "patiHash · Owletly team" {
+	// BUG-0572: the ended card checkout is forgotten, so the ops sync has nothing left to pull
+	if s.CheckoutRef != "" || s.CheckoutSessionID != "" || s.CheckoutExpiresAt != nil {
+		t.Fatalf("card checkout still remembered %+v", s)
+	}
+	if out, err := h.mod.RunAction(h.ctx, actionCall(ActionSyncFromStripe, &bd, `{}`)); err != nil || out.(map[string]any)["outcome"] != "nothing_to_sync" {
+		t.Fatalf("sync after the return: %+v %v", out, err)
+	}
+	if v := h.view(bd); v.CardContingency != nil || !slices.Equal(payNames(v.PayProviders), []string{"bkash", "nagad"}) || v.LegalIssuer != "Lumetrix · Owletly team" {
 		t.Fatalf("view back on the Bangladesh rail %+v", v)
 	}
 	if h.auditCount("billing.card_contingency.ended") != 1 {
@@ -346,7 +354,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	// and the next purchase is a patiHash BDT invoice on the Bangladesh sequence again
 	res = testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer"}))
 	if res.Invoice == nil || !strings.HasPrefix(res.Invoice.Number, "OWL-BD-") || res.Invoice.Currency != "BDT" ||
-		res.Invoice.LegalIssuer.Name != "patiHash · Owletly team" || res.Invoice.Tax.Code != "VAT15" {
+		res.Invoice.LegalIssuer.Name != "Lumetrix · Owletly team" || res.Invoice.Tax.Code != "VAT15" {
 		t.Fatalf("bKash purchase after the card %+v", res.Invoice)
 	}
 }
@@ -418,6 +426,14 @@ func TestCardContingencySupersedesAnOverdueBDTInvoice(t *testing.T) {
 	}
 	if ev := h.events(bd); count(ev, EventInvoiceVoided) != 1 {
 		t.Fatalf("events %v", ev)
+	}
+	// BUG-0478: the payload is binding (D-054): the voided BDT invoice, as the event catalog says (reason superseded_by_card)
+	if p := h.eventPayloads(bd, EventInvoiceVoided)[0]; p["invoice_id"] != voided.ID.String() || p["number"] != voided.Number ||
+		p["status"] != InvoiceVoid || p["reason"] != "superseded_by_card" || p["rail"] != "bkash" || p["currency"] != "BDT" ||
+		p["amount_minor"] != float64(voided.AmountMinor) || p["kind"] != KindRenewal {
+		t.Fatalf("invoice.voided %v", p)
+	} else {
+		noPII(t, "invoice.voided", p)
 	}
 	rep := h.revenueBetween(began.Add(-time.Hour), h.env.Clock.Now().Add(time.Hour))
 	if p := holderRow(rep, contracts.HolderPatiHash, "BDT"); p.CollectedMinor != 499_000 {
@@ -593,11 +609,224 @@ func TestCardContingencyFirstInvoiceBeforeSubscriptionEvents(t *testing.T) {
 	}
 }
 
+// syncFromStripe runs the ops action billing.sync_from_stripe for a workspace: its outcome and the subscription after it.
+func (h *harness) syncFromStripe(tid uuid.UUID) (string, Subscription) {
+	h.t.Helper()
+	out, err := h.mod.RunAction(h.ctx, actionCall(ActionSyncFromStripe, &tid, `{}`))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	m := out.(map[string]any)
+	return m["outcome"].(string), m["subscription"].(Subscription)
+}
+
+// withoutWebhooks runs fn with every payment webhook delivery lost.
+func (h *harness) withoutWebhooks(fn func()) {
+	h.env.Deps.Integr.SetPaymentDeliverer(func(context.Context, string, []byte, http.Header) error { return nil })
+	defer h.env.Deps.Integr.SetPaymentDeliverer(h.deliver)
+	fn()
+}
+
+// providerStatus is a provider subscription's status in the simulator ("" when it has none of that id).
+func providerStatus(sim *payment.Simulator, id string) string {
+	for _, ps := range sim.Subscriptions() {
+		if ps.ID == id {
+			return ps.Status
+		}
+	}
+	return ""
+}
+
+// BUG-0572: every webhook of a card checkout is lost and the merchant never opens the return link. The ops sync action
+// pulls the remembered checkout session and adopts its subscription (it used to answer nothing_to_sync, since no
+// provider subscription id is stored before adoption): a Bangladesh card contingency checkout, then a plan change
+// through a new card checkout of the same workspace, and a first card checkout.
+func TestSyncFromStripeAdoptsAnUnadoptedContingencyCheckout(t *testing.T) {
+	h := newHarness(t)
+	syncNow := h.syncFromStripe
+
+	bd := h.env.Tenant
+	h.bdBusiness(bd)
+	h.setFlag(&bd, FlagBDCardContingency, true)
+	trialEnd := *h.view(bd).TrialEnd
+	if h.summary(bd).CheckoutPending {
+		t.Fatal("checkout pending before any checkout")
+	}
+	rec := h.cardCheckout(bd, "growth")
+	testkit.Status(t, rec, 200)
+	// the session is remembered for the sync, never as a reusable plan checkout (no URL, no amount)
+	if s := h.sub(bd); s.CheckoutSessionID == "" || s.CheckoutURL != "" || s.CheckoutAmountMinor != 0 || s.Rail != countrypack.RailBkash {
+		t.Fatalf("contingency checkout %+v", s)
+	}
+	// BUG-0991: the summary ops reads (GET /ops/v1/tenants/{id}/billing) says a card checkout waits to be adopted, so the
+	// tenant panel offers "Sync from Stripe" although the workspace is still on its wallet rail
+	if sum := h.summary(bd); !sum.CheckoutPending || sum.Rail != countrypack.RailBkash {
+		t.Fatalf("summary of the open contingency checkout %+v", sum)
+	}
+	// not paid yet: pending, nothing adopted
+	if out, s := syncNow(bd); out != resultPending || s.Rail != countrypack.RailBkash || s.ProviderSubscriptionID != "" {
+		t.Fatalf("sync before payment: %s %+v", out, s)
+	}
+	h.withoutWebhooks(func() {
+		h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	})
+	if s := h.sub(bd); s.Rail != countrypack.RailBkash || s.ProviderSubscriptionID != "" {
+		t.Fatalf("adopted without a webhook: %+v", s)
+	}
+	out, s := syncNow(bd)
+	if out != "active" || s.Rail != countrypack.RailStripe || s.Collection != contracts.CollectionProviderManaged ||
+		s.Contingency != ContingencyBDCard || s.ProviderSubscriptionID == "" || s.PlanCode != "growth" || s.Status != StatusTrialing ||
+		s.TrialEnd == nil || !s.TrialEnd.Equal(trialEnd) {
+		t.Fatalf("sync after the lost webhooks: %s %+v", out, s)
+	}
+	if h.auditCount("billing.card_contingency.adopted") != 1 {
+		t.Fatal("adoption not audited")
+	}
+	if sum := h.summary(bd); sum.CheckoutPending || sum.Rail != countrypack.RailStripe { // BUG-0991: adopted, nothing pending
+		t.Fatalf("summary after adoption %+v", sum)
+	}
+	// adopted: the sync now mirrors the subscription itself
+	if out, again := syncNow(bd); (out != "unchanged" && out != "mirrored") || again.ProviderSubscriptionID != s.ProviderSubscriptionID ||
+		again.Rail != countrypack.RailStripe {
+		t.Fatalf("second sync: %s %+v", out, again)
+	}
+
+	// a plan change on the card rail is a new checkout replacing the running subscription. Unpaid, the sync mirrors the
+	// stored subscription; paid with every webhook lost, the sync adopts the replacement and cancels the old one (it used
+	// to mirror the old one only, so the replacement was never adopted and the card was billed for both)
+	rec = h.do("POST", "/v1/billing/subscription/change-plan", h.token(bd), map[string]any{"plan_code": "scale"})
+	testkit.Status(t, rec, 200)
+	if out, s2 := syncNow(bd); out == "active" || s2.ProviderSubscriptionID != s.ProviderSubscriptionID || s2.PlanCode != "growth" {
+		t.Fatalf("sync before the plan change is paid: %s %+v", out, s2)
+	}
+	h.withoutWebhooks(func() {
+		h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	})
+	if s2 := h.sub(bd); s2.ProviderSubscriptionID != s.ProviderSubscriptionID || s2.PlanCode != "growth" {
+		t.Fatalf("plan change adopted without a webhook: %+v", s2)
+	}
+	out, changed := syncNow(bd)
+	if out != "active" || changed.ProviderSubscriptionID == s.ProviderSubscriptionID || changed.PlanCode != "scale" ||
+		changed.Rail != countrypack.RailStripe || changed.Contingency != ContingencyBDCard {
+		t.Fatalf("sync after the plan change's lost webhooks: %s %+v", out, changed)
+	}
+	if st := providerStatus(h.sim(payment.NameStripe), s.ProviderSubscriptionID); st != payment.SubscriptionCanceled {
+		t.Fatalf("the replaced card subscription is still %q", st)
+	}
+	if out, again := syncNow(bd); out == "active" || again.ProviderSubscriptionID != changed.ProviderSubscriptionID || again.PlanCode != "scale" {
+		t.Fatalf("sync after the plan change: %s %+v", out, again)
+	}
+
+	// a first card checkout on the Stripe rail is recovered the same way
+	au := h.tenant("AU", "AUD")
+	rec = h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"})
+	testkit.Status(t, rec, 200)
+	h.withoutWebhooks(func() {
+		h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	})
+	if h.sub(au).ProviderSubscriptionID != "" {
+		t.Fatal("adopted without a webhook")
+	}
+	if !h.summary(au).CheckoutPending {
+		t.Fatal("BUG-0991: the unadopted first card checkout is not pending")
+	}
+	if out, s := syncNow(au); out != "active" || s.ProviderSubscriptionID == "" || s.PlanCode != "growth" || s.Rail != countrypack.RailStripe {
+		t.Fatalf("Stripe-rail sync after the lost webhooks: %s %+v", out, s)
+	}
+	if h.summary(au).CheckoutPending {
+		t.Fatal("BUG-0991: still pending after adoption")
+	}
+}
+
+// summary is the subscription summary other modules and ops read (contracts.Billing).
+func (h *harness) summary(tid uuid.UUID) contracts.SubscriptionSummary {
+	h.t.Helper()
+	b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	sum, err := b.Subscription(h.ctx, tid)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return sum
+}
+
+// BUG-0572 (review): the sync pulled the latest checkout only while no provider subscription was stored, so a workspace
+// still storing an older one never had its paid checkout adopted. On the Stripe rail, with every webhook lost: a plan
+// change through a new checkout (its old subscription stayed billed), and a new card plan after a cancelled one (the
+// sync mirrored the cancelled one). A checkout whose subscription was adopted and has since been cancelled is never
+// reported or adopted again.
+func TestSyncFromStripeAdoptsTheLatestCheckoutOverAStoredSubscription(t *testing.T) {
+	h := newHarness(t)
+	stripeSim := h.sim(payment.NameStripe)
+	au := h.tenant("AU", "AUD")
+	pay := func(rec *httptest.ResponseRecorder) {
+		t.Helper()
+		testkit.Status(t, rec, 200)
+		h.withoutWebhooks(func() {
+			h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+		})
+	}
+	rec := h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"})
+	testkit.Status(t, rec, 200)
+	h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove) // adopted by its webhook
+	first := h.sub(au)
+	if first.ProviderSubscriptionID == "" || first.CheckoutSessionID == "" || first.PlanCode != "growth" {
+		t.Fatalf("first card plan %+v", first)
+	}
+	if out, s := h.syncFromStripe(au); out == "active" || s.ProviderSubscriptionID != first.ProviderSubscriptionID {
+		t.Fatalf("sync of an adopted checkout: %s %+v", out, s)
+	}
+
+	// a plan change through a new checkout, paid with every webhook lost
+	pay(h.do("POST", "/v1/billing/subscription/change-plan", h.token(au), map[string]any{"plan_code": "scale"}))
+	if s := h.sub(au); s.ProviderSubscriptionID != first.ProviderSubscriptionID || s.PlanCode != "growth" {
+		t.Fatalf("plan change adopted without a webhook: %+v", s)
+	}
+	out, changed := h.syncFromStripe(au)
+	if out != "active" || changed.ProviderSubscriptionID == first.ProviderSubscriptionID || changed.PlanCode != "scale" ||
+		changed.AmountMinor != 17_900 {
+		t.Fatalf("sync after the plan change's lost webhooks: %s %+v", out, changed)
+	}
+	if st := providerStatus(stripeSim, first.ProviderSubscriptionID); st != payment.SubscriptionCanceled {
+		t.Fatalf("the replaced subscription is still %q", st)
+	}
+
+	// cancelled at the period end: the remembered checkout's subscription is the stored, cancelled one
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", h.token(au), nil), 200)
+	if _, err := stripeSim.Renew(h.ctx, changed.ProviderSubscriptionID, payment.RenewPaid); err != nil {
+		t.Fatal(err)
+	}
+	ended := h.sub(au)
+	if ended.Status != StatusCancelled || ended.ProviderSubscriptionID != changed.ProviderSubscriptionID || ended.CheckoutSessionID == "" {
+		t.Fatalf("after the cancellation %+v", ended)
+	}
+	if out, s := h.syncFromStripe(au); out == "active" || s.Status != StatusCancelled || s.ProviderSubscriptionID != changed.ProviderSubscriptionID {
+		t.Fatalf("sync of a cancelled card plan: %s %+v", out, s)
+	}
+
+	// a new card plan after the cancelled one, paid with every webhook lost
+	pay(h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"}))
+	if s := h.sub(au); s.Status != StatusCancelled || s.ProviderSubscriptionID != changed.ProviderSubscriptionID {
+		t.Fatalf("new card plan adopted without a webhook: %+v", s)
+	}
+	out, again := h.syncFromStripe(au)
+	if out != "active" || again.ProviderSubscriptionID == changed.ProviderSubscriptionID || again.PlanCode != "growth" ||
+		again.Status != StatusActive || h.tenantRow(au).Plan != "growth" {
+		t.Fatalf("sync after the new plan's lost webhooks: %s %+v", out, again)
+	}
+	if out, s := h.syncFromStripe(au); out == "active" || s.ProviderSubscriptionID != again.ProviderSubscriptionID {
+		t.Fatalf("second sync: %s %+v", out, s)
+	}
+}
+
 // The real Stripe adapter against a fake Stripe: the contingency checkout is a subscription Checkout Session on the
 // TEAM's account (no Stripe-Account header), in USD, collecting the billing address, marked as the contingency, with
 // the 0 % export tax rate; card data never appears in a request.
 func TestCardContingencyStripeRequestShapes(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	fs := newFakeStripe(t)
 	bd := h.env.Tenant
 	hub := h.s.resolve

@@ -13,10 +13,10 @@ export const LISTING_PLATFORMS: ReadonlySet<string> = new Set(['shopify', 'wooco
 /** A connection the product could be published to now, or the reason it cannot (in the owner's words). */
 export function publishBlock(c: Pick<Connection, 'status' | 'capabilities' | 'settings' | 'ops_killed'>): string | null {
   if (c.status === 'disconnected') return 'Disconnected.'
-  if (!c.capabilities.includes('catalog.write')) return 'This channel cannot take products from owletly.'
-  if (c.ops_killed) return 'Switched off by the owletly team for now.'
+  if (!c.capabilities.includes('catalog.write')) return 'This channel cannot take products from Owletly.'
+  if (c.ops_killed) return 'Switched off by the Owletly team for now.'
   if (c.status === 'paused') return 'The channel is paused. Resume it to publish.'
-  if (c.settings.catalog_source === 'channel') return 'This channel leads its own catalog. Switch it to owletly in its settings to publish from here.'
+  if (c.settings.catalog_source === 'channel') return 'This channel leads its own catalog. Switch it to Owletly in its settings to publish from here.'
   if (!c.settings.sync.catalog) return 'Catalog sync is off for this channel.'
   return null
 }
@@ -39,7 +39,7 @@ export const LINK_STATUS: Record<Link['status'], { label: string; tone: Tone }> 
 
 /** "available − 2, at most 10" for one listing (the stock owletly pushes there). */
 export function stockLine(l: Pick<Link, 'buffer_qty' | 'max_qty' | 'paused' | 'channel_held' | 'last_pushed_qty'>, defaultBuffer: number): string {
-  if (l.channel_held) return 'The channel holds this stock; owletly never pushes it.'
+  if (l.channel_held) return 'The channel holds this stock; Owletly never pushes it.'
   if (l.paused) return 'Paused: the channel shows 0.'
   const buf = Number(l.buffer_qty ?? defaultBuffer) || 0
   const rule = buf > 0 ? `Available − ${buf}` : 'Available stock'
@@ -125,8 +125,8 @@ export function approvedDrafts(drafts: readonly ListingDraft[], connectionId: st
 /** Who wrote the draft, honestly: an AI model or owletly's template writer (which only arranges the facts). */
 export function providerLabel(provider: string, model?: string): string {
   if (provider === 'anthropic' || provider === 'llm') return model ? `AI model (${model})` : 'AI model'
-  if (provider === 'core-template') return 'owletly template writer (no AI, offline copy)'
-  if (provider === 'template') return 'owletly template writer (no AI)'
+  if (provider === 'core-template') return 'Owletly template writer (no AI, offline copy)'
+  if (provider === 'template') return 'Owletly template writer (no AI)'
   return provider
 }
 
@@ -136,7 +136,7 @@ export function fallbackText(reason: string | undefined): string | null {
   if (reason === 'guardrail') return 'The AI draft mentioned something that is not in your product’s facts, so the template writer’s draft is shown instead.'
   if (reason.startsWith('llm_')) return 'The AI model did not answer, so the template writer arranged your product’s facts instead.'
   if (reason === 'brain_unavailable' || reason === 'brain_not_configured' || reason === 'brain_client_without_listing_writer')
-    return 'owletly’s AI service was not reachable, so the template writer arranged your product’s facts.'
+    return 'Owletly’s AI service was not reachable, so the template writer arranged your product’s facts.'
   return null
 }
 

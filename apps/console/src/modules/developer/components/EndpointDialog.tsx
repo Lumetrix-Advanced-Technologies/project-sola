@@ -82,7 +82,7 @@ function EndpointBody({ onClose, endpoint, types, mode }: EndpointDialogProps) {
         lockedReason={stored ? undefined : SECRET_LOCK_REASON}
         dismissible={false}
         title="Endpoint added"
-        description="owletly signs every delivery with this secret, so your receiver can check that it really came from owletly."
+        description="Owletly signs every delivery with this secret, so your receiver can check that it really came from Owletly."
         footer={
           <>
             <Button variant="secondary" icon={<Send />} disabled={!stored} loading={test.isPending} onClick={() => test.mutate(id)}>
@@ -121,7 +121,7 @@ function EndpointBody({ onClose, endpoint, types, mode }: EndpointDialogProps) {
       onClose={() => !save.isPending && onClose()}
       size="lg"
       title={endpoint ? 'Edit endpoint' : 'Add a webhook endpoint'}
-      description="owletly sends a signed POST to this address whenever one of the chosen events happens, and retries for about a day if your receiver does not answer."
+      description="Owletly sends a signed POST to this address whenever one of the chosen events happens, and retries for about a day if your receiver does not answer."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={save.isPending}>

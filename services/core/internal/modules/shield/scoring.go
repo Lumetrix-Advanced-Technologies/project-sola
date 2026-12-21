@@ -3,7 +3,6 @@ package shield
 import (
 	"fmt"
 	"math"
-	"strings"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -124,16 +123,14 @@ func Score(in ScoreInputs, cfg Settings) ScoreResult {
 			Detail: fmt.Sprintf("new customer; %s due > %s", money.New(in.AmountMinor, cur).Format(), money.New(cfg.HighValueThresholdMinor, cur).Format())})
 	}
 	if in.Q < cfg.PoorAddressThreshold {
-		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonPoorAddress, Points: cfg.PoorAddressPoints,
-			Detail: fmt.Sprintf("address quality %.2f < %.2f", in.Q, cfg.PoorAddressThreshold)})
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonPoorAddress, Points: cfg.PoorAddressPoints, Detail: poorAddressDetail})
 	}
 	if in.Dl >= cfg.LoyalMinDelivered && in.Rl == 0 {
 		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonLoyalCustomer, Points: cfg.LoyalPoints,
 			Detail: fmt.Sprintf("%d delivered, 0 refused with you", in.Dl)})
 	}
 	if isNew {
-		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonNewCustomer, Points: 0,
-			Detail: fmt.Sprintf("D+R = %s < %s", trimFloat(D+R), trimFloat(cfg.NewCustomerEvidence))})
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonNewCustomer, Points: 0, Detail: newCustomerDetail(D + R)})
 	}
 	for _, dp := range in.Degraded {
 		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonTelemetryDegraded, Points: 0,
@@ -182,9 +179,25 @@ func Score(in ScoreInputs, cfg Settings) ScoreResult {
 	return res
 }
 
+// DueUnknown is the amount due of an input that does not know it (a what-if or an assess call without an amount,
+// the seed's rebuilt history): AdvanceFeeMinor then applies no amount-due cap. An order snapshot's Totals.Due is
+// always known: 0 there means nothing is left to collect (BUG-0198).
+const DueUnknown int64 = -1
+
+// dueOrUnknown reads an amount due given by such an input: 0 or less means "not given".
+func dueOrUnknown(m int64) int64 {
+	if m > 0 {
+		return m
+	}
+	return DueUnknown
+}
+
 // AdvanceFeeMinor computes the advance fee of fraud-scoring §11 in integer
-// arithmetic. deliveryChargeMinor and totalMinor are the order's.
-func AdvanceFeeMinor(cfg Settings, deliveryChargeMinor, totalMinor int64) int64 {
+// arithmetic. deliveryChargeMinor and totalMinor are the order's; dueMinor is what the customer still owes
+// (Totals.Due) and caps the fee, since a partially prepaid order was asked for more than it owed (BUG-0198): 0
+// gives no fee, DueUnknown no due cap. The base is not reduced by earlier payments (in delivery_charge mode a
+// delivery charge paid upfront is still asked again): that is a product policy, not changed here.
+func AdvanceFeeMinor(cfg Settings, deliveryChargeMinor, totalMinor, dueMinor int64) int64 {
 	step := cfg.AdvanceFeeRoundToMinor
 	if step < 1 {
 		step = 1
@@ -201,6 +214,9 @@ func AdvanceFeeMinor(cfg Settings, deliveryChargeMinor, totalMinor int64) int64 
 	}
 	if totalMinor > 0 {
 		fee = min(fee, totalMinor)
+	}
+	if dueMinor >= 0 {
+		fee = min(fee, dueMinor)
 	}
 	if cfg.AdvanceFeeCapMinor > 0 {
 		fee = min(fee, cfg.AdvanceFeeCapMinor)
@@ -223,11 +239,21 @@ func plural(n int) string {
 	return "s"
 }
 
-func trimFloat(f float64) string {
-	s := fmt.Sprintf("%.4f", f)
-	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
-	if s == "" || s == "-" {
-		return "0"
+// Reason details are shown to merchants next to the summary (the order's risk card, the assessments list), so they are
+// plain words, never the scoring's internals (BUG-1020: "D+R = 0.7929 < 2", "address quality 0.43 < 0.50"). The
+// weighted evidence D, R and the address quality q stay in the assessment's inputs for ops (derived.D / derived.R,
+// order.address_quality).
+
+// poorAddressDetail is POOR_ADDRESS's detail: q below the threshold means the district, the upazila / thana or the
+// street-level detail was not found (bd-v1, fraud-scoring §3.6).
+const poorAddressDetail = "address looks incomplete (district, area or road missing)"
+
+// newCustomerDetail is NEW_CUSTOMER's detail for the evidence D+R, in whole parcels and with the threshold of the
+// summary (Assessment.Summary: under half a weighted parcel is no history).
+func newCustomerDetail(dr float64) string {
+	if dr < 0.5 {
+		return "no delivery history yet"
 	}
-	return s
+	total, n := wholeParcels(dr)
+	return fmt.Sprintf("little delivery history (%s parcel%s delivered or refused)", total, plural(n))
 }

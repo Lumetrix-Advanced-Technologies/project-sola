@@ -63,6 +63,25 @@ export type ContingencyReason = 'contingency_off'
  */
 export type ConnectReason = 'reconnect_required'
 /**
+ * The country pack offers the provider, but Owletly's operations team has withheld it for this workspace (a provider
+ * override, `PaymentSettings.override`). From 2026-12-18 (BUG-0481; typed apart from `ProviderReason`).
+ */
+export type OverrideReason = 'operator_override'
+/**
+ * An operator's override of the workspace's payment providers (ADR-0021 §3; founders' default of 2026-12-18, BUG-0481).
+ * It only ever narrows what the country pack offers: `providers` are the ones the workspace keeps, `withheld` the pack's
+ * providers it takes away now (listed with reason `operator_override`). Payments already started still finish. The
+ * operator is never named to the merchant. Inactive (`active: false`): none, the country pack decides.
+ */
+export interface ProviderOverride {
+  active: boolean
+  providers: AnyProviderName[]
+  withheld: AnyProviderName[]
+  /** Why, as the operator wrote it for the workspace's owners. */
+  reason?: string
+  set_at?: Timestamp
+}
+/**
  * Owletly's role on a rail, for the merchant (founders' rule D-587, 2026-12-03): the business owner holds its own provider
  * account, is the seller and merchant of record and receives every shopper's payment directly; Owletly provides the
  * software only and takes no cut. Show `notice` as is.
@@ -118,6 +137,30 @@ export type DisputeStatus = 'open' | 'won' | 'lost' | 'closed'
 export type WebhookStatus = 'received' | 'processed' | 'ignored' | 'failed'
 /** Checkout methods (country pack): cash on delivery needs no provider. */
 export type CheckoutMethod = 'cod' | 'bkash' | 'nagad' | 'card'
+
+/** bKash tokenized checkout APIs (credentials.bkash.api_version; BUG-0501). */
+export type BkashAPIVersion = 'v1.2.0-beta' | 'v2'
+
+/**
+ * Where the workspace's bKash IPN subscription stands (from 2026-12-19, review of BUG-0501). bKash's setup sends AWS SNS's
+ * one-time subscription confirmation, often before the merchant has the topic: Owletly holds it (`held`) and confirms
+ * it when the merchant saves that topic, within two days of `received_at` (`expires_at`; later it is `expired` and bKash
+ * has to send it again). `other_topic`: the confirmation names another topic than the saved one. `awaiting_confirmation`:
+ * a topic is saved and no confirmation has come. `failed`: confirming it failed (`error`; saving again retries).
+ * `simulator`: no IPN in simulator mode.
+ */
+export type BkashIPNStatus = 'off' | 'held' | 'other_topic' | 'awaiting_confirmation' | 'confirmed' | 'failed' | 'expired' | 'simulator'
+
+export interface BkashIPNSubscription {
+  status: BkashIPNStatus
+  /** The topic the confirmation was for (held, other_topic, confirmed, failed, expired). */
+  topic_arn?: string
+  received_at?: Timestamp
+  confirmed_at?: Timestamp
+  /** Until when a held confirmation can still be confirmed. */
+  expires_at?: Timestamp
+  error?: string
+}
 
 export const PAID_STATUSES: readonly PaymentStatus[] = ['captured', 'partially_refunded', 'disputed']
 export const OPEN_STATUSES: readonly PaymentStatus[] = ['created', 'requires_action', 'authorised']
@@ -276,7 +319,10 @@ export interface PaymentRefund {
    * refund API (Nagad) — `pending` until the merchant confirms it with the provider's reference (`external_ref`).
    */
   origin: 'owletly' | 'provider' | 'manual'
-  /** The provider's reference of a confirmed manual refund (e.g. the Nagad transaction id). */
+  /**
+   * The provider's reference of a confirmed manual refund (e.g. the Nagad transaction id). Sent by the API since
+   * 2026-12-12 (before, only as `provider_refund_id`, which manual refunds still carry too).
+   */
   external_ref?: string
   reason: string
   failure_code?: string
@@ -384,7 +430,11 @@ export interface PaymentStats {
 
 /** Secrets come back masked; send a masked value back unchanged to keep it. */
 export interface PaymentSettings {
-  /** Effective: the country pack's defaults while unset (Bangladesh: bkash and nagad). May contain `nagad`. */
+  /**
+   * The merchant's own choice: the stored list, or the country pack's defaults while unset (Bangladesh: bkash). May
+   * contain `nagad`. An operator `override` does not change it: a withheld provider listed here is not usable until the
+   * override is cleared (since 2026-12-18, BUG-0481).
+   */
   providers_enabled: PaymentProviderName[]
   /** True while no layer sets providers_enabled (the pack's defaults apply). From 2026-12-02. */
   providers_enabled_default?: boolean
@@ -406,6 +456,18 @@ export interface PaymentSettings {
       base_url: string
       mode: 'test' | 'live'
       complete: boolean
+      /**
+       * The bKash API Owletly speaks for the workspace (an operator-only platform setting; BUG-0501): `v1.2.0-beta`
+       * (default) or `v2`. `api_validated` is false while the API has not been run against bKash's sandbox (v2 today).
+       */
+      api_version?: BkashAPIVersion
+      api_validated?: boolean
+      /** The AWS SNS topic bKash's Instant Payment Notification comes from (the merchant's); '' = IPN off. */
+      ipn_topic_arn?: string
+      /** The workspace's IPN listener URL to give bKash ('' without a public base URL). */
+      ipn_url?: string
+      /** Whether bKash's IPN subscription confirmation came and was confirmed (from 2026-12-19). */
+      ipn_subscription?: BkashIPNSubscription
     }
     /** Added 2026-12-02 (Nagad, first-class, enabled by default). `merchant_private_key` comes back masked. */
     nagad?: {
@@ -449,6 +511,8 @@ export interface PaymentSettings {
     /** The contingency switch is on: the gated providers are also in `providers` (and `card` in `methods`). */
     contingency?: boolean
   }
+  /** The operator's provider override (`pack` above is already narrowed by it). From 2026-12-18 (BUG-0481). */
+  override?: ProviderOverride
 }
 
 /** What a merchant may write (partial; null removes a workspace override). */
@@ -457,7 +521,11 @@ export interface PaymentSettingsPatch {
   attempt_ttl_minutes?: number | null
   statement_descriptor?: string | null
   credentials?: {
-    bkash?: Partial<Record<'app_key' | 'app_secret' | 'username' | 'password', string | null>> & { mode?: 'test' | 'live' | null }
+    bkash?: Partial<Record<'app_key' | 'app_secret' | 'username' | 'password', string | null>> & {
+      mode?: 'test' | 'live' | null
+      /** An AWS SNS topic ARN (arn:aws:sns:…); null removes it (IPN off). From 2026-12-18 (BUG-0501). */
+      ipn_topic_arn?: string | null
+    }
     nagad?: Partial<Record<'merchant_id' | 'merchant_number' | 'merchant_private_key' | 'pg_public_key', string | null>> & {
       mode?: 'test' | 'live' | null
     }
@@ -477,9 +545,33 @@ export interface ConnectResult {
   test: boolean
   /** The merchant's own full Stripe account; the merchant is the seller; Owletly takes no cut (D-587). From 2026-12-03. */
   relationship?: Relationship
-  /** The refused (not merchant-owned) account this connect replaced. From 2026-12-03. */
+  /**
+   * The account this connect replaced: a refused (not merchant-owned) one (from 2026-12-03), or one recorded in the other
+   * environment, a Stripe account while payments are simulated or a simulated one with Stripe (from 2026-12-13).
+   */
   replaced_account_id?: string
 }
+
+/**
+ * POST /v1/payments/providers/stripe/link (founders' C-15 option 2, from 2026-12-07): link the merchant's EXISTING Stripe
+ * account instead of creating a new one. Send the browser to `authorize_url` (Stripe's Connect page; in simulator mode it
+ * returns at once). Stripe sends the merchant back through Owletly to the console's connect page with
+ * `?stripe=link&result=linked|not_merchant_owned|declined|failed|disabled|unavailable`. Only the merchant's own Standard
+ * account is kept (D-587); refetch the providers afterwards.
+ */
+export interface LinkResult {
+  authorize_url: string
+  expires_at: Timestamp
+  test: boolean
+  relationship?: Relationship
+}
+
+/**
+ * `?result=` on the console's connect page after linking an existing Stripe account. `unavailable` (from 2026-12-18,
+ * BUG-0481): Stripe stopped being offered to the workspace while the merchant was on Stripe (an operator override
+ * withholds it), so nothing was linked.
+ */
+export type StripeLinkResult = 'linked' | 'not_merchant_owned' | 'declined' | 'failed' | 'disabled' | 'unavailable'
 
 export interface AttemptFilter extends PageParams {
   /** Comma-separated statuses. */
@@ -521,8 +613,11 @@ export interface PublicPaymentStatus {
 /** The simulator TEST page (apps/checkout `/pay/sim/:token`), shared by payments and billing sessions. */
 export interface SimPage {
   token: string
-  /** `invoice` (from 2026-12-03): a billing renewal waiting for the customer's 3-D Secure confirmation. */
-  kind: 'payment' | 'subscription' | 'onboarding' | 'invoice'
+  /**
+   * `invoice` (from 2026-12-03): a billing renewal waiting for the customer's 3-D Secure confirmation. `portal` (from
+   * 2026-12-12): the billing portal's stand-in, with no outcomes; `redirect_url` is the way back.
+   */
+  kind: 'payment' | 'subscription' | 'onboarding' | 'invoice' | 'portal'
   provider: string
   owner: 'payments' | 'billing'
   status: string
@@ -532,7 +627,10 @@ export interface SimPage {
   trial_days?: number
   methods: CheckoutMethod[]
   merchant?: string
-  /** Where to send the payer once finished ("" while open). */
+  /**
+   * Where to send the payer once finished ("" while open). Always the way back on a `portal` page; on an `onboarding`
+   * link past its expiry (`status: 'expired'`, from 2026-12-18), the refresh URL that leads to a new link.
+   */
   redirect_url?: string
   expires_at: Timestamp
   outcomes: SimOutcome[]
@@ -559,7 +657,12 @@ export const payments = {
    * Stripe-hosted onboarding link (send the browser there). A refused account (`reconnect_required`) is replaced.
    */
   connectStripe: (c: OwletlyClient, opts?: Opts) => c.post<ConnectResult>(`${API}/providers/stripe/connect`, undefined, opts),
-  /** Refresh the connected account from Stripe (after onboarding returns). */
+  /** Link the merchant's existing Stripe account (Stripe Connect OAuth; see `LinkResult`). 503 `stripe_link_disabled` when switched off. */
+  linkStripe: (c: OwletlyClient, opts?: Opts) => c.post<LinkResult>(`${API}/providers/stripe/link`, undefined, opts),
+  /**
+   * Refresh the connected account from Stripe (after onboarding returns). 409 `account_other_environment` when the
+   * account was recorded in the other environment (simulated vs Stripe): connect Stripe again to replace it.
+   */
   stripeStatus: (c: OwletlyClient, opts?: Opts) => c.get<ProviderAccount>(`${API}/providers/stripe/status`, opts),
   disconnectStripe: (c: OwletlyClient, opts?: Opts) => c.delete<ProviderAccount>(`${API}/providers/stripe/connect`, opts),
 
@@ -578,18 +681,27 @@ export const payments = {
   syncAttempt: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<AttemptDetail>(`${API}/attempts/${enc(id)}/sync`, undefined, opts),
   /**
    * Refund (amount omitted = everything still refundable). 201 succeeded, 202 pending at the provider;
-   * 422 refund_exceeds_captured / payment_not_refundable, 409 refund_in_progress, 503 refunds_disabled.
+   * 422 refund_exceeds_captured / payment_not_refundable, 409 refund_in_progress, 503 refunds_disabled. bKash's own
+   * refusals (since 2026-12-12; also the refund's failure_code): 422 refund_window_closed (past bKash's 60-day refund
+   * window: refund outside Owletly), insufficient_provider_balance (the merchant's bKash collection balance is too low:
+   * add funds, then refund again), payment_rejected (another refusal, with bKash's message).
    */
   refund: (c: OwletlyClient, id: ID, input: { amount?: MoneyValue; reason?: string } = {}, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/attempts/${enc(id)}/refund`, input, { idempotencyKey: true, ...opts }),
   /**
    * A pending MANUAL refund (Nagad) was made in the provider's merchant panel: record it with the provider's
-   * reference (payments.payment.refunded follows: books, sales and shield apply it). Idempotent. 409
-   * `refund_not_manual_pending` for any other refund. From 2026-12-02.
+   * reference (payments.payment.refunded follows: books, sales and shield apply it). Idempotent: a refund already
+   * succeeded (a double submit, or a provider pull settled it first) is returned as it is, without this reference. 409
+   * `refund_not_manual_pending` for any other refund, also when a cancel settled it first (since 2026-12-12).
+   * From 2026-12-02.
    */
   confirmManualRefund: (c: OwletlyClient, refundId: ID, input: { external_ref: string; note?: string }, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/refunds/${enc(refundId)}/confirm`, input, { idempotencyKey: true, ...opts }),
-  /** A pending manual refund will not be made (the payment stays refundable). From 2026-12-02. */
+  /**
+   * A pending manual refund will not be made (the payment stays refundable). Idempotent. 409
+   * `refund_not_manual_pending` for any other refund, also when a confirm settled it first (since 2026-12-12).
+   * From 2026-12-02.
+   */
   cancelManualRefund: (c: OwletlyClient, refundId: ID, input: { reason: string }, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/refunds/${enc(refundId)}/cancel`, input, { idempotencyKey: true, ...opts }),
 

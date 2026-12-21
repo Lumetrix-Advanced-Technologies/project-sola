@@ -40,6 +40,7 @@ func (m *Module) PublicRoutes(r chi.Router) {
 	r.Get("/return/{token}/status", httpx.H(m.publicStatus))
 	r.Get("/sim/{token}", httpx.H(m.simSession))
 	r.Post("/sim/{token}/complete", httpx.H(m.simComplete))
+	r.Get("/stripe/oauth", httpx.H(m.publicStripeOAuth)) // Stripe Connect OAuth return (connect_link.go)
 }
 
 func (m *Module) returnAttempt(ctx context.Context, token string) (uuid.UUID, Attempt, error) {
@@ -65,10 +66,13 @@ func (s *service) onReturn(ctx context.Context, tenantID uuid.UUID, a Attempt, q
 	}
 	var out Attempt
 	var err error
+	// bKash documents ?paymentID= for v1.2.0-beta and v2 alike, while v2's answers spell it paymentId: both are read,
+	// like the callback hook does (bkashRefs), or a v2 approval would never be executed here and lapse (BUG-0501)
+	pid := orDefault(q.Get("paymentID"), q.Get("paymentId"))
 	switch {
 	case q.Get("cancelled") == "1":
 		out, err = s.closeOpen(ctx, tenantID, a, stCancelled, "the payer cancelled on the provider page")
-	case q.Get("paymentID") != "" && q.Get("paymentID") == a.ProviderRef && strings.EqualFold(q.Get("status"), "success"):
+	case pid != "" && pid == a.ProviderRef && strings.EqualFold(q.Get("status"), "success"):
 		out, err = s.captureApproved(ctx, tenantID, a) // bKash: execute promptly after approval (pulled result)
 	default:
 		out, err = s.syncAttempt(ctx, tenantID, a)
@@ -140,7 +144,7 @@ func (m *Module) publicStatus(w http.ResponseWriter, r *http.Request) error {
 // SimPage is the TEST page's view of a simulator session (clearly a test: no money moves).
 type SimPage struct {
 	Token        string         `json:"token"`
-	Kind         string         `json:"kind"` // payment | subscription | onboarding
+	Kind         string         `json:"kind"` // payment | subscription | onboarding | invoice | portal
 	Provider     string         `json:"provider"`
 	Owner        string         `json:"owner"`
 	Status       string         `json:"status"`
@@ -197,16 +201,45 @@ func (m *Module) simView(ctx context.Context, sim *payment.Simulator, info payme
 	case payment.SimKindOnboarding:
 		page.Outcomes = []string{payment.OutcomeApprove, payment.OutcomeCancel}
 		page.Finished = v.Status == "enabled"
+		if v.Status == payment.StatusExpired { // an expired link: nothing to choose, only the way to a new one (BUG-0999)
+			page.Outcomes = []string{}
+		}
 	case payment.SimKindInvoice: // a renewal waiting for the customer's 3-D Secure confirmation (billing, 2026-12-03)
 		page.Outcomes = []string{payment.OutcomeApprove, payment.OutcomeCancel}
 		page.Finished = v.Status == "paid"
+	case payment.SimKindPortal: // the customer portal (billing, BUG-0492): nothing to choose, only the way back (redirect_url)
+		page.Outcomes = []string{}
 	default:
 		page.Finished = v.RedirectURL != ""
 	}
-	if prof, err := m.svc.profile(ctx, info.TenantID); err == nil {
-		page.Merchant = prof.Name
+	var prof *contracts.WorkspaceProfile
+	if info.TenantID != uuid.Nil { // a portal of a customer without a subscription has no workspace
+		if p, err := m.svc.profile(ctx, info.TenantID); err == nil {
+			prof, page.Merchant = &p, p.Name
+		}
+	}
+	if page.Amount.Currency == "" { // no amount in the session (onboarding, the portal, an invoice without its amount)
+		page.Amount = money.New(page.Amount.Minor, simCurrency(prof, v.Owner))
 	}
 	return page
+}
+
+// noCurrency is ISO 4217's code for "no currency is involved".
+const noCurrency = "XXX"
+
+// simCurrency is the currency of a TEST page whose session carries no amount, instead of money's BDT default
+// (BUG-0463): billing's pages are in what owletly bills the workspace in (its pack's billing currency, USD by
+// default like billing's railFor), the merchant's pages in the workspace's currency, and noCurrency when the
+// workspace is unknown (no tenant, or its profile cannot be read) or names no currency at all.
+func simCurrency(prof *contracts.WorkspaceProfile, owner string) string {
+	switch {
+	case prof == nil:
+		return noCurrency
+	case owner == payment.OwnerBilling:
+		return orDefault(prof.Pack.BillingCurrency, "USD")
+	default:
+		return orDefault(orDefault(prof.Currency, prof.Pack.Currency), noCurrency)
+	}
 }
 
 func (m *Module) simSession(w http.ResponseWriter, r *http.Request) error {

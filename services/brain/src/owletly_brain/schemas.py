@@ -3,7 +3,7 @@
 Fields beyond the contract are *additive* (clients that only know the contract ignore them):
 ``/v1/understand`` adds ``sentiment_score``, ``language_confidence``, ``alternatives`` and
 ``entities.division``; ``/v1/reply`` adds ``language``, ``model``, ``fallback_reason``,
-``guardrail_violations`` and accepts optional ``message`` / ``mode``; ``/v1/embed`` accepts
+``guardrail_violations`` and accepts optional ``message`` / ``mode`` / ``workspace_id``; ``/v1/embed`` accepts
 ``input_type``; ``/v1/voice/script`` adds ``language`` and ``xml_lang``.
 """
 
@@ -93,6 +93,12 @@ class ReplyRequest(_In):
         None, description="The customer's message being answered (optional, untrusted)"
     )
     mode: Literal["auto", "template", "llm"] = "auto"
+    workspace_id: str | None = Field(
+        None,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9._:-]+$",
+        description="The workspace (tenant) the reply is for: keys its daily LLM budget (opaque id, no PII)",
+    )
 
 
 class ReplyResponse(BaseModel):
@@ -217,6 +223,7 @@ class ListingWriteRequest(_In):
     languages: list[ListingLanguage] = Field(default_factory=lambda: ["en"], min_length=1, max_length=2)
     mode: Literal["auto", "template", "llm"] = "auto"
     tone: Literal["neutral", "friendly", "premium"] | None = None
+    workspace_id: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9._:-]+$")
 
 
 class ListingDraftOut(BaseModel):

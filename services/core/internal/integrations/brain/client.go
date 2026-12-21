@@ -117,6 +117,9 @@ type ReplyRequest struct {
 	Persona  map[string]any `json:"persona,omitempty"`
 	Message  string         `json:"message,omitempty"` // the customer's message, for tone
 	Mode     string         `json:"mode,omitempty"`    // auto (default) | template | llm
+	// WorkspaceID keys owletly-brain's per-workspace daily LLM budget (an opaque tenant id, never PII).
+	// Empty: the call counts toward a shared "unknown workspace" budget.
+	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 
 // Reply is the /v1/reply response.
@@ -237,12 +240,45 @@ type Client interface {
 // ErrNotConfigured is returned by Health when OWLETLY_BRAIN_URL is empty.
 var ErrNotConfigured = errors.New("brain: OWLETLY_BRAIN_URL not configured (local heuristics only)")
 
+// DefaultReplyTimeout bounds POST /v1/reply. owletly-brain may phrase a reply with a CPU-served model or a chain of
+// APIs and always answers within its own OWLETLY_BRAIN_LLM_DEADLINE_S (default 12 s), falling back to its template;
+// this timeout must stay longer than that deadline, or core would drop brain's template for its own heuristic.
+// The other calls (understand, embed, voice script) are deterministic and keep the short timeout.
+const DefaultReplyTimeout = 15 * time.Second
+
+// Option configures an HTTPClient.
+type Option func(*HTTPClient)
+
+// WithAPIKey sends the shared secret OWLETLY_BRAIN_API_KEY as "Authorization: Bearer <key>" on every call
+// (owletly-brain requires it on /v1/* when it is set there; security.md §2.6). Empty = no header.
+func WithAPIKey(key string) Option { return func(c *HTTPClient) { c.apiKey = strings.TrimSpace(key) } }
+
+// LiveDataHeader marks a request as carrying real customer data (value "live").
+const LiveDataHeader = "X-Owletly-Data"
+
+// WithLiveData marks every request as real customer data (owletly-core runs OWLETLY_INTEGRATIONS_MODE=live; review
+// 2026-12-08): owletly-brain then never hands it to an AI backend whose terms let it train on prompts (D-746), even
+// when OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN was left on from the alpha.
+func WithLiveData(live bool) Option { return func(c *HTTPClient) { c.liveData = live } }
+
+// WithReplyTimeout overrides DefaultReplyTimeout for POST /v1/reply (<= 0 keeps the default).
+func WithReplyTimeout(d time.Duration) Option {
+	return func(c *HTTPClient) {
+		if d > 0 {
+			c.replyHTTP = &http.Client{Timeout: d}
+		}
+	}
+}
+
 // HTTPClient calls owletly-brain and falls back to heuristics on any error.
 type HTTPClient struct {
-	baseURL string
-	http    *http.Client
-	log     *slog.Logger
-	local   *Heuristic
+	baseURL   string
+	apiKey    string
+	liveData  bool // WithLiveData
+	http      *http.Client
+	replyHTTP *http.Client // longer timeout: replies may be phrased by an LLM
+	log       *slog.Logger
+	local     *Heuristic
 
 	llmMu sync.Mutex // ListingLLM's cached answer
 	llmAt time.Time
@@ -250,15 +286,84 @@ type HTTPClient struct {
 }
 
 // New returns a client for baseURL ("" = heuristics only). timeout bounds
-// every call (default 4s).
-func New(baseURL string, timeout time.Duration, log *slog.Logger) *HTTPClient {
+// every call except POST /v1/reply (default 4s); replies use DefaultReplyTimeout
+// (or WithReplyTimeout), never less than timeout.
+func New(baseURL string, timeout time.Duration, log *slog.Logger, opts ...Option) *HTTPClient {
 	if timeout <= 0 {
 		timeout = 4 * time.Second
 	}
 	if log == nil {
 		log = slog.Default()
 	}
-	return &HTTPClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: timeout}, log: log, local: NewHeuristic()}
+	c := &HTTPClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: timeout}, log: log, local: NewHeuristic()}
+	c.replyHTTP = &http.Client{Timeout: max(timeout, DefaultReplyTimeout)}
+	for _, o := range opts {
+		o(c)
+	}
+	return c
+}
+
+// authorize adds the shared secret, when one is configured, and the live-data mark (WithLiveData).
+func (c *HTTPClient) authorize(req *http.Request) {
+	if c.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+	if c.liveData {
+		req.Header.Set(LiveDataHeader, "live")
+	}
+}
+
+// DataPolicy is owletly-brain's report of the AI backends it may call whose terms let them train on prompts
+// (GET /v1/info, data_policy; added 2026-12-08). Graduation reads it (platform/alpha BrainGate).
+type DataPolicy struct {
+	// AllowMayTrain: OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN is on (meant for the alpha's made-up data only).
+	AllowMayTrain bool `json:"allow_may_train"`
+	// MayTrainBackends are the configured backends with data_policy may_train (free tiers, some providers' terms).
+	MayTrainBackends []string `json:"may_train_backends"`
+	// LiveDataGuard: brain skips those backends for requests marked LiveDataHeader.
+	LiveDataGuard bool `json:"live_data_guard"`
+}
+
+// DataPolicyReporter is implemented by HTTPClient (an optional capability: test doubles of Client need not).
+type DataPolicyReporter interface {
+	DataPolicy(ctx context.Context) (DataPolicy, error)
+}
+
+// ErrNoDataPolicy: owletly-brain answered GET /v1/info without a data policy (a version older than 2026-12-08).
+var ErrNoDataPolicy = errors.New("brain: /v1/info has no data_policy (owletly-brain older than 2026-12-08)")
+
+// DataPolicy implements DataPolicyReporter (GET /v1/info with the shared secret).
+func (c *HTTPClient) DataPolicy(ctx context.Context) (DataPolicy, error) {
+	if c.baseURL == "" {
+		return DataPolicy{}, ErrNotConfigured
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
+	if err != nil {
+		return DataPolicy{}, err
+	}
+	c.authorize(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return DataPolicy{}, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return DataPolicy{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return DataPolicy{}, &httpStatusError{path: "/v1/info", status: resp.StatusCode, body: truncate(string(body), 200)}
+	}
+	var info struct {
+		DataPolicy *DataPolicy `json:"data_policy"`
+	}
+	if err := json.Unmarshal(body, &info); err != nil {
+		return DataPolicy{}, fmt.Errorf("brain /v1/info: %w", err)
+	}
+	if info.DataPolicy == nil {
+		return DataPolicy{}, ErrNoDataPolicy
+	}
+	return *info.DataPolicy, nil
 }
 
 // httpStatusError is a non-2xx answer from owletly-brain.
@@ -285,7 +390,12 @@ func (c *HTTPClient) post(ctx context.Context, path string, in, out any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
+	c.authorize(req)
+	client := c.http
+	if path == "/v1/reply" {
+		client = c.replyHTTP
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

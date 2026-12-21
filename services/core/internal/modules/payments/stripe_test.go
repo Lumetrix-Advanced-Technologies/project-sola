@@ -43,10 +43,43 @@ type fakeStripe struct {
 	charges  map[string]map[string]any // by PaymentIntent id
 	seq      int
 	now      func() time.Time
+
+	// modes: the key mode (test | live) of each account created through POST /v1/accounts, which exists only there;
+	// an account without one (OAuth-linked) exists in both. A request with the other mode's key gets otherMode:
+	// 404 resource_missing (0), or 403 account_invalid (BUG-1005).
+	modes     map[string]string
+	otherMode int
 }
 
 func newFakeStripe(now func() time.Time) *fakeStripe {
-	return &fakeStripe{accounts: map[string]map[string]any{}, sessions: map[string]map[string]any{}, charges: map[string]map[string]any{}, now: now}
+	return &fakeStripe{accounts: map[string]map[string]any{}, sessions: map[string]map[string]any{}, charges: map[string]map[string]any{}, now: now,
+		modes: map[string]string{}}
+}
+
+// keyMode is the Stripe mode of a request's secret key.
+func keyMode(r *http.Request) string {
+	if strings.HasPrefix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "sk_live_") {
+		return "live"
+	}
+	return "test"
+}
+
+// unknownInMode answers a request for an account the key's mode does not know (true when it answered).
+func (f *fakeStripe) unknownInMode(w http.ResponseWriter, r *http.Request, id string) bool {
+	if m, ok := f.modes[id]; !ok || m == keyMode(r) {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if f.otherMode == http.StatusForbidden {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "account_invalid",
+			"message": "The provided key does not have access to account '" + id + "' (or that account does not exist)."}})
+		return true
+	}
+	w.WriteHeader(http.StatusNotFound)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "resource_missing",
+		"message": "No such account: '" + id + "'"}})
+	return true
 }
 
 func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -85,10 +118,36 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.accounts[id] = map[string]any{"id": id, "object": "account", "type": typ, "controller": ctl, "country": form.Get("country"), "email": form.Get("email"),
 			"default_currency": "aud", "charges_enabled": false, "payouts_enabled": false, "details_submitted": false,
 			"requirements": map[string]any{"currently_due": []string{"external_account"}}}
+		f.modes[id] = keyMode(r)
 		reply(200, f.accounts[id])
+	case r.Method == http.MethodPost && p == "/oauth/token": // Connect OAuth: link an existing account (C-15)
+		user, _, _ := r.BasicAuth()
+		switch code := form.Get("code"); {
+		case user != "sk_test_platform_0123456789abcdef" || form.Get("grant_type") != "authorization_code":
+			reply(401, map[string]any{"error": "invalid_client"})
+		case code == "ac_standard" || code == "ac_express":
+			f.acctSeq++
+			id := "acct_linked" + strconv.Itoa(f.acctSeq)
+			typ, ctl := "standard", map[string]any{"type": "account", "is_controller": false}
+			if code == "ac_express" {
+				typ, ctl = "express", expressController()
+			}
+			f.accounts[id] = map[string]any{"id": id, "object": "account", "type": typ, "controller": ctl, "country": "AU", "default_currency": "aud",
+				"charges_enabled": true, "payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}}}
+			reply(200, map[string]any{"stripe_user_id": id, "livemode": false, "scope": "read_write", "token_type": "bearer",
+				"access_token": "sk_test_deprecated_never_stored", "refresh_token": "rt_never_stored"})
+		default:
+			reply(400, map[string]any{"error": "invalid_grant", "error_description": "this authorization code has already been used"})
+		}
 	case r.Method == http.MethodPost && p == "/v1/account_links":
+		if f.unknownInMode(w, r, form.Get("account")) {
+			return
+		}
 		reply(200, map[string]any{"object": "account_link", "url": "https://connect.stripe.test/setup/" + form.Get("account"), "expires_at": now + 300})
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/v1/accounts/"):
+		if f.unknownInMode(w, r, strings.TrimPrefix(p, "/v1/accounts/")) {
+			return
+		}
 		a, ok := f.accounts[strings.TrimPrefix(p, "/v1/accounts/")]
 		if !ok {
 			reply(404, map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "resource_missing", "message": "no such account"}})
@@ -448,6 +507,100 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	}
 	// across the whole flow — account, link, checkout, pull, refund — no request carried a fee (D-587)
 	fake.noApplicationFee(t)
+}
+
+// BUG-0442: Stripe's amount_refunded never includes a lost dispute, so after a partial chargeback a refund made in the
+// Stripe dashboard is still recorded by a pull (it used to be offset by the lost amount and missed).
+func TestStripeRefundAfterPartialLostDispute(t *testing.T) {
+	h, fake := newLiveHarness(t)
+	au := h.tenant(t, "AU")
+	tok := h.owner(t, au)
+	now := h.env.Clock.Now()
+	h.enable(t, au, "stripe")
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
+	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
+		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
+		"type": "standard", "controller": standardController()}
+	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = stripeEvent(t, "evt_cs_1", "checkout.session.completed", "acct_test1", fake.pay("cs_test_1"), now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+
+	// a chargeback of 2000 of the 5000, lost
+	dp := map[string]any{"id": "dp_1", "object": "dispute", "amount": 2000, "currency": "aud", "charge": "ch_test_1", "payment_intent": "pi_test_1",
+		"status": "needs_response", "reason": "fraudulent"}
+	body = stripeEvent(t, "evt_dp_1", "charge.dispute.created", "acct_test1", dp, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	dp["status"] = "lost"
+	body = stripeEvent(t, "evt_dp_2", "charge.dispute.closed", "acct_test1", dp, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	if d := h.attempt(t, au, a.ID); d.AmountDisputeLost.Minor != 2000 || d.AmountRefunded.Minor != 0 || d.Status != contracts.PaymentCaptured {
+		t.Fatalf("after the loss %+v", d.Attempt)
+	}
+
+	// the merchant refunds 1000 in the Stripe dashboard: the charge says amount_refunded 1000 (and stays disputed)
+	fake.mu.Lock()
+	fake.charges["pi_test_1"]["amount_refunded"], fake.charges["pi_test_1"]["disputed"] = int64(1000), true
+	fake.mu.Unlock()
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 200)
+	d := h.attempt(t, au, a.ID)
+	if d.Status != contracts.PaymentPartiallyRefunded || d.AmountRefunded.Minor != 1000 || d.AmountDisputeLost.Minor != 2000 ||
+		d.AmountRefundable.Minor != 2000 || len(d.Refunds) != 1 || d.Refunds[0].Amount.Minor != 1000 {
+		t.Fatalf("dashboard refund after a lost dispute %+v refunds %+v", d.Attempt, d.Refunds)
+	}
+	if evs := h.events(t, au, contracts.EventPaymentRefunded); len(evs) != 1 {
+		t.Fatalf("refund events %d", len(evs))
+	}
+	// pulled again: nothing more
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 200)
+	if d := h.attempt(t, au, a.ID); d.AmountRefunded.Minor != 1000 || len(d.Refunds) != 1 {
+		t.Fatalf("second pull %+v", d.Attempt)
+	}
+}
+
+// BUG-0473: a Checkout Session that completes with nothing paid (payment_status no_payment_required, amount_total 0,
+// no PaymentIntent) is no capture: a pull answers amount_mismatch, the webhook is recorded as failed, and the attempt
+// stays open with nothing captured (it used to be recorded as a capture of the full attempt amount).
+func TestStripePaidSessionWithoutAmountIsNotACapture(t *testing.T) {
+	h, fake := newLiveHarness(t)
+	au := h.tenant(t, "AU")
+	tok := h.owner(t, au)
+	now := h.env.Clock.Now()
+	h.enable(t, au, "stripe")
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
+	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
+		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
+		"type": "standard", "controller": standardController()}
+	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := h.attempt(t, au, a.ID).ProviderRef
+	fake.mu.Lock()
+	cs := fake.sessions[ref]
+	cs["status"], cs["payment_status"], cs["amount_total"] = "complete", "no_payment_required", int64(0)
+	free := fake.expanded(cs)
+	fake.mu.Unlock()
+
+	problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+	body = stripeEvent(t, "evt_cs_free", "checkout.session.completed", "acct_test1", free, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	got, err := h.port.GetAttempt(h.ctx, au, a.ID)
+	if err != nil || got.Status != contracts.PaymentRequiresAction || got.AmountCaptured.Minor != 0 {
+		t.Fatalf("a session with nothing paid recorded as %+v %v", got, err)
+	}
+	if n := len(h.events(t, au, contracts.EventPaymentCaptured)); n != 0 {
+		t.Fatalf("captured events %d", n)
+	}
+	if n := h.count(t, au, `SELECT count(*) FROM payments.webhook_events WHERE event_id = 'evt_cs_free' AND status = 'failed' AND error = 'amount_mismatch'`); n != 1 {
+		t.Fatalf("webhook row of the free session: %d", n)
+	}
 }
 
 // baseURLForTest returns the fake's URL as stored in the global settings.

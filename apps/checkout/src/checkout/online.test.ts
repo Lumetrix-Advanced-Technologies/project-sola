@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest'
 import type { NextAction, PublicOnlinePayment } from '@owletly/sdk/modules/checkout'
 import { parseRoute, appPathOf } from '../lib/route'
 import { SIM_COPY, outcomeOfStatus, providerName, safeReturnUrl } from '../sim/copy'
-import { failureKeyOf, isOnlineChoice, isTestMode, methodOfProvider, onlineViewOf, payPageKey, paymentReturnOf, withoutPaymentReturn } from './online'
+import {
+  failureKeyOf,
+  isOnlineChoice,
+  isTestMode,
+  methodOfProvider,
+  onlineChoicesOf,
+  onlineViewOf,
+  payPageKey,
+  paymentReturnOf,
+  withoutPaymentReturn,
+} from './online'
 import { STATUS_COPY } from './statusCopy'
 
 const pay = (over: Partial<PublicOnlinePayment> = {}): PublicOnlinePayment => ({
@@ -88,6 +98,52 @@ describe('what the status page shows for a pay-first order', () => {
   })
 })
 
+// BUG-0456: the cash-on-delivery button showed only after a failure, although the server offers the fallback (and
+// POST …/cod cancels the open attempt) while the shopper is still on the pay view. OnlinePay renders exactly these
+// buttons (OnlinePay.test.ts renders the component itself).
+describe('the buttons each view renders', () => {
+  const url = 'http://x/pay/sim/sim_1.2'
+  it('offers cash on delivery beside the pay button while an attempt is open', () => {
+    const a = act('pay_online', { payment_url: url, cod_available: true })
+    const p = pay({ cod_available: true })
+    expect(onlineViewOf({ next_action: a, payment: p }, a, null, false)).toBe('pay')
+    expect(onlineChoicesOf('pay', a, p)).toEqual({ panel: 'pay', retry: false, cod: true })
+  })
+  it('hides it where the shop does not take cash on delivery (the false flag is omitted from next_action)', () => {
+    const open = act('pay_online', { payment_url: url })
+    expect(onlineChoicesOf('pay', open, pay())).toEqual({ panel: 'pay', retry: false, cod: false })
+    expect(onlineChoicesOf('pay', open, undefined)).toEqual({ panel: 'pay', retry: false, cod: false })
+  })
+  it('renders no button while checking, once paid or under review, whatever the flags say', () => {
+    const a = act('pay_online', { payment_url: url, cod_available: true, can_retry: true })
+    const p = pay({ cod_available: true, can_retry: true })
+    for (const view of ['checking', 'paid', 'review', null] as const) {
+      expect(onlineChoicesOf(view, a, p)).toEqual({ panel: null, retry: false, cod: false })
+    }
+  })
+  it('offers a retry and cash on delivery after a failure, each as the server says', () => {
+    const failed = act('payment_failed', { can_retry: true, cod_available: true })
+    expect(onlineChoicesOf('failed', failed, pay({ state: 'failed', can_retry: true, cod_available: true }))).toEqual({
+      panel: 'failed',
+      retry: true,
+      cod: true,
+    })
+    expect(onlineChoicesOf('failed', act('payment_failed', { can_retry: true }), pay({ state: 'failed', can_retry: true }))).toEqual({
+      panel: 'failed',
+      retry: true,
+      cod: false,
+    })
+    expect(onlineChoicesOf('failed', act('payment_failed'), pay({ state: 'failed' }))).toEqual({ panel: 'failed', retry: false, cod: false })
+  })
+  it('gives a pay view without a link the failure’s ways forward', () => {
+    expect(onlineChoicesOf('pay', act('pay_online', { cod_available: true }), pay({ cod_available: true }))).toEqual({
+      panel: 'failed',
+      retry: false,
+      cod: true,
+    })
+  })
+})
+
 describe('failure codes', () => {
   it('maps provider and checkout codes to one sentence each', () => {
     expect(failureKeyOf('card_declined')).toBe('declined')
@@ -139,11 +195,11 @@ describe('the Bangladesh card contingency (SSLCommerz, the shop’s own store)',
     expect(methodOfProvider('sslcommerz')).toBe('card')
     expect(methodOfProvider('sslcommerz', 'card')).toBe('card')
   })
-  it('says on the pay button that the shop is paid directly, naming neither Owletly nor owletly (D-587)', () => {
+  it('says on the pay button that the shop is paid directly, naming neither Owletly nor Owletly (D-587)', () => {
     expect(payPageKey('sslcommerz', 'card')).toBe('sslcommerz')
     expect(payPageKey('stripe', 'card')).toBe('card')
     expect(payPageKey('bkash', undefined)).toBe('bkash')
-    expect(payPageKey('nagad', 'nagad')).toBe('nagad')
+    expect(payPageKey('nagad', 'nagad')).toBe('other') // never a shopper's wallet (founders 2026-12-07)
     expect(payPageKey('somethingnew', undefined)).toBe('other')
     for (const t of Object.values(STATUS_COPY)) {
       expect(t.online.leaving.sslcommerz).toMatch(/SSLCommerz/)

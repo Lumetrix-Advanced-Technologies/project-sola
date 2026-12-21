@@ -7,7 +7,8 @@
 // override removes the key (falls back to the layer below). Every write is
 // validated against the module's manifest JSON Schema (on the merged result).
 // Reads are served from a small TTL cache that is invalidated on write in
-// this process (other processes converge within the TTL).
+// this process; other processes hear of the write through platform/cachesync
+// (NATS) and otherwise converge within the TTL.
 package settings
 
 import (
@@ -155,6 +156,8 @@ type Store struct {
 	// gen counts invalidations: a read that began before an invalidation must not store what it read (it may be
 	// the layer the write just replaced), or the stale layer would be served until the TTL ran out.
 	gen uint64
+	// onWrite is told about every layer this process wrote (platform/cachesync tells the other processes).
+	onWrite func(moduleID string, tenant uuid.UUID)
 }
 
 // testHookLoaded, when set (tests only), runs after a layer was read from the database and before it is cached.
@@ -527,9 +530,29 @@ func (s *Store) Invalidate(moduleID string) {
 }
 
 func (s *Store) invalidate(moduleID string, tenant uuid.UUID) {
+	s.ForgetCached(moduleID, tenant)
+	s.mu.RLock()
+	fn := s.onWrite
+	s.mu.RUnlock()
+	if fn != nil {
+		fn(moduleID, tenant)
+	}
+}
+
+// ForgetCached drops the cached layer of one scope (uuid.Nil = global) without telling anyone: another process wrote
+// it (platform/cachesync).
+func (s *Store) ForgetCached(moduleID string, tenant uuid.UUID) {
 	s.mu.Lock()
 	s.gen++
 	delete(s.cache, cacheKey{moduleID, tenant})
+	s.mu.Unlock()
+}
+
+// OnWrite registers fn, called after this process wrote (and forgot) a layer: platform/cachesync passes it on to the
+// other processes (the api and the worker run apart in production).
+func (s *Store) OnWrite(fn func(moduleID string, tenant uuid.UUID)) {
+	s.mu.Lock()
+	s.onWrite = fn
 	s.mu.Unlock()
 }
 

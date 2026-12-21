@@ -43,6 +43,28 @@ export const SCOPE_PRESETS: Record<'rest' | 'readonly' | 'zapier' | 'assistant_r
   assistant: ['mcp:write'],
 }
 
+/**
+ * The role each preset starts with (NEW-18, D-1080): least privilege, Sales for an assistant that acts, Viewer for one
+ * that only looks; Admin (needed to publish listings) only when the owner picks it; never Owner for an assistant.
+ */
+export const PRESET_DEFAULT_ROLE: Record<keyof typeof SCOPE_PRESETS, Role> = {
+  rest: 'sales',
+  readonly: 'viewer',
+  zapier: 'sales',
+  assistant_read: 'viewer',
+  assistant: 'sales',
+}
+
+/** NEW-18: a key may not hold every scope at once, and an assistant (MCP) key may not have the owner role. */
+export function keyPolicyProblem(roles: Role[], scopes: ApiKeyScope[]): 'full_access_key_refused' | 'assistant_key_owner_refused' | null {
+  const all: ApiKeyScope[] = ['read', 'write', 'mcp:read', 'mcp:write', 'webhooks:manage']
+  const has = (sc: ApiKeyScope) =>
+    scopes.includes(sc) || (sc === 'read' && scopes.includes('write')) || (sc === 'mcp:read' && scopes.includes('mcp:write'))
+  if (all.every(has)) return 'full_access_key_refused'
+  if ((has('mcp:read') || has('mcp:write')) && roles.includes('owner')) return 'assistant_key_owner_refused'
+  return null
+}
+
 export interface ScopedApiKey {
   id: ID
   name: string
@@ -55,11 +77,19 @@ export interface ScopedApiKey {
   created_at: Timestamp
   last_used_at: Timestamp | null
   revoked_at: Timestamp | null
+  /** "oauth" = an AI assistant connected through the consent screen (no secret; revoke = disconnect). */
+  kind?: 'api_key' | 'oauth'
+  oauth_client_id?: string
+  oauth_client_name?: string
+  /** NEW-18: re-issue this key (every scope at once, or an assistant with the owner role). */
+  full_access?: boolean
+  full_access_reason?: 'all_scopes' | 'assistant_owner'
 }
 
 export interface CreateScopedKey {
   name: string
-  roles: Role[]
+  /** Omitted = Sales (NEW-18). */
+  roles?: Role[]
   /** Empty = read + write. `write` implies `read`, `mcp:write` implies `mcp:read`. */
   scopes?: ApiKeyScope[]
 }
@@ -160,6 +190,39 @@ export interface McpTool {
   inputSchema: Record<string, unknown>
   annotations: { title: string; readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean }
   scope: 'mcp:read' | 'mcp:write'
+}
+
+/**
+ * An order an AI assistant created above the workspace's confirmation amount (`open_platform.mcp_confirm_above`, per
+ * currency; NEW-18): it is a draft until a signed-in person approves it (confirmed in their name) or rejects it
+ * (cancelled); unanswered ones are cancelled after `mcp_confirm_hours`. `failed`: the order changed meanwhile.
+ */
+export interface McpConfirmation {
+  id: ID
+  api_key_id: ID
+  key_name: string
+  tool: 'create_manual_order'
+  order_id: ID
+  order_number: string
+  total_minor: number
+  currency: string
+  threshold_minor: number
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'failed'
+  created_at: Timestamp
+  expires_at: Timestamp
+  decided_at?: Timestamp
+  decided_by?: string
+  reason?: string
+  error?: string
+}
+
+/** The MCP server's OAuth discovery (RFC 9728): what Claude.ai / ChatGPT connectors read first. */
+export interface ProtectedResourceMetadata {
+  resource: string
+  authorization_servers: string[]
+  scopes_supported: string[]
+  bearer_methods_supported: string[]
+  resource_name?: string
 }
 
 // ── AI listing writer ───────────────────────────────────────────────────────────────────────
@@ -312,6 +375,18 @@ export const developer = {
       /** The path on owletly-core ("/mcp"). */
       endpoint_path?: string
     }>(`${API}/mcp/tools`, opts),
+  /** Assistant orders waiting for a person (default `pending`; `all` for the history). Needs sales.read. */
+  listMcpConfirmations: (c: OwletlyClient, status: McpConfirmation['status'] | 'all' = 'pending', opts?: Opts) =>
+    c.get<{ data: McpConfirmation[] }>(`${API}/mcp/confirmations`, { ...opts, query: { status } }),
+  /** Confirms the draft order in the signed-in person's name (409 confirmation_decided, 422 confirmation_failed). */
+  approveMcpConfirmation: (c: OwletlyClient, id: ID, opts?: Opts) =>
+    c.post<McpConfirmation>(`${API}/mcp/confirmations/${enc(id)}/approve`, undefined, opts),
+  /** Cancels the draft order. */
+  rejectMcpConfirmation: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
+    c.post<McpConfirmation>(`${API}/mcp/confirmations/${enc(id)}/reject`, reason ? { reason } : undefined, opts),
+  /** RFC 9728 metadata of the MCP server (public; no token). */
+  mcpResourceMetadata: (c: OwletlyClient, opts?: Opts) =>
+    c.get<ProtectedResourceMetadata>('/.well-known/oauth-protected-resource/mcp', { ...opts, auth: false }),
 
   // listing writer
   listDrafts: (c: OwletlyClient, filter?: { product_id?: ID; connection_id?: ID; status?: DraftStatus }, opts?: Opts) =>
@@ -345,6 +420,7 @@ export const developerKeys = {
   listingJobs: (filter?: object) => ['developer', 'listing-jobs', filter ?? {}] as const,
   listingJob: (id: ID) => ['developer', 'listing-jobs', id] as const,
   tools: () => ['developer', 'mcp-tools'] as const,
+  confirmations: (status?: string) => ['developer', 'mcp-confirmations', status ?? 'pending'] as const,
 }
 
 // ── helpers ─────────────────────────────────────────────────────────────────────────────────

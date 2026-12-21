@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
@@ -23,6 +25,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
@@ -33,6 +36,8 @@ type service struct {
 	st     store
 	rbac   *rbac.Map
 	logins *prometheus.CounterVec
+	// cimdHTTP fetches OAuth client metadata documents (nil = the SSRF-guarded client; tests replace it)
+	cimdHTTP *http.Client
 }
 
 // loginRate limits login attempts per email address (on top of the per-IP
@@ -70,17 +75,45 @@ type LoginInput struct {
 	Email      string `json:"email"`
 	Password   string `json:"password"`
 	TenantSlug string `json:"tenant_slug,omitempty"`
+
+	verified userRow // set by passwordStep
+	newHash  string  // a rehash of the password (stored at the end of the sign-in)
 }
 
-func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
+// LoginStep is POST /public/v1/identity/auth/login: the password, then either a session or — for an account with
+// two-step login — an MFAChallenge (no session yet; POST /public/v1/identity/auth/mfa completes the sign-in).
+func (s *service) LoginStep(ctx context.Context, in LoginInput) (Session, *MFAChallenge, error) {
+	if err := s.passwordStep(ctx, &in); err != nil {
+		return Session{}, nil, err
+	}
+	u := in.verified
+	if u.TOTPEnabledAt != nil {
+		// too many wrong codes (review 2026-12-08): no new challenge while two-step sign-in is locked
+		if err := s.refuseIfTwoStepLocked(ctx, u.ID); err != nil {
+			return Session{}, nil, err
+		}
+		ch, err := s.newChallenge(ctx, u, in.TenantSlug)
+		if err != nil {
+			return Session{}, nil, err
+		}
+		s.logins.WithLabelValues("mfa_challenge").Inc()
+		return Session{}, &ch, nil
+	}
+	sess, err := s.finishLogin(ctx, u, in.TenantSlug, in.newHash, false)
+	return sess, nil, err
+}
+
+// passwordStep verifies email and password (rate limited, constant-ish timing), the account state and the access
+// allow-list, and leaves the user in in.verified.
+func (s *service) passwordStep(ctx context.Context, in *LoginInput) error {
 	email := normEmail(in.Email)
 	if email == "" || in.Password == "" {
-		return Session{}, apperr.Invalid("email and password are required",
+		return apperr.Invalid("email and password are required",
 			apperr.Field("email", "required", "required"), apperr.Field("password", "required", "required"))
 	}
 	if d, err := cache.RateLimit(ctx, s.d.Cache, "identity:login:"+email, loginRate); err == nil && !d.Allowed {
 		s.logins.WithLabelValues("rate_limited").Inc()
-		return Session{}, apperr.RateLimited("too many login attempts; try again shortly").
+		return apperr.RateLimited("too many login attempts; try again shortly").
 			WithMeta("retry_after", int(d.RetryAfter.Seconds())+1)
 	}
 	var u userRow
@@ -92,26 +125,35 @@ func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	if apperr.IsNotFound(err) {
 		auth.VerifyDummy(in.Password) // equalise timing
 		s.logins.WithLabelValues("invalid").Inc()
-		return Session{}, invalidCredentials()
+		return invalidCredentials()
 	}
 	if err != nil {
-		return Session{}, err
+		return err
 	}
 	if err := auth.VerifyPassword(in.Password, u.PasswordHash); err != nil {
 		s.logins.WithLabelValues("invalid").Inc()
-		return Session{}, invalidCredentials()
+		return invalidCredentials()
 	}
 	if u.DisabledAt != nil {
 		s.logins.WithLabelValues("disabled").Inc()
-		return Session{}, apperr.Forbidden("account_disabled", "this account is disabled")
+		return apperr.Forbidden("account_disabled", "this account is disabled")
 	}
-	newHash := ""
+	if err := s.checkAllowlisted(ctx, u); err != nil {
+		s.logins.WithLabelValues("not_allowlisted").Inc()
+		return err
+	}
 	if auth.NeedsRehash(u.PasswordHash) {
-		newHash, _ = auth.HashPassword(in.Password)
+		in.newHash, _ = auth.HashPassword(in.Password)
 	}
+	in.verified = u
+	return nil
+}
+
+// finishLogin records the sign-in and issues the session (mfa: the second step passed).
+func (s *service) finishLogin(ctx context.Context, u userRow, tenantSlug, newHash string, mfa bool) (Session, error) {
 	var mems []tenantMembership
 	now := s.d.Clock.Now()
-	err = s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		if err := s.st.touchLogin(ctx, tx, u.ID, now, newHash); err != nil {
 			return err
 		}
@@ -123,9 +165,13 @@ func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
 		return Session{}, err
 	}
 	u.LastLoginAt = &now
-	sess, err := s.session(ctx, u, mems, uuid.Nil, strings.ToLower(strings.TrimSpace(in.TenantSlug)))
+	sess, err := s.session(ctx, u, mems, uuid.Nil, strings.ToLower(strings.TrimSpace(tenantSlug)), mfa)
 	if err != nil {
-		s.logins.WithLabelValues("no_workspace").Inc()
+		result := "no_workspace"
+		if apperr.HasCode(err, codeTenantSuspended) {
+			result = codeTenantSuspended
+		}
+		s.logins.WithLabelValues(result).Inc()
 		return Session{}, err
 	}
 	s.logins.WithLabelValues("ok").Inc()
@@ -134,13 +180,8 @@ func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
 
 // session picks the workspace (by id or slug, else the oldest usable
 // membership; platform admins may have none) and issues a token.
-func (s *service) session(ctx context.Context, u userRow, mems []tenantMembership, wantID uuid.UUID, wantSlug string) (Session, error) {
-	var usable []TenantView
-	for _, m := range mems {
-		if m.usable() {
-			usable = append(usable, TenantView{ID: m.TenantID, Slug: m.Slug, Name: m.Name, Roles: m.Roles})
-		}
-	}
+func (s *service) session(ctx context.Context, u userRow, mems []tenantMembership, wantID uuid.UUID, wantSlug string, mfa bool) (Session, error) {
+	usable, suspended := workspacesOf(mems)
 	var chosen *TenantView
 	switch {
 	case wantID != uuid.Nil || wantSlug != "":
@@ -151,8 +192,14 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 			}
 		}
 		if chosen == nil {
+			if err := s.suspendedOwner(ctx, mems, wantID, wantSlug); err != nil {
+				return Session{}, err
+			}
 			if !u.IsPlatformAdmin {
 				return Session{}, apperr.Forbidden("not_a_member", "you are not a member of that workspace")
+			}
+			if !mfa && s.d.Config.OperatorMFARequiredNow() {
+				return Session{}, apperr.Forbidden("mfa_required", "entering another workspace as an operator needs a session that passed two-step login")
 			}
 			// Platform admins may enter any active workspace (support access) as admin.
 			t, err := s.findTenant(ctx, wantID, wantSlug)
@@ -164,6 +211,9 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 	case len(usable) > 0:
 		chosen = &usable[0]
 	case !u.IsPlatformAdmin:
+		if err := s.suspendedOwner(ctx, mems, uuid.Nil, ""); err != nil {
+			return Session{}, err
+		}
 		return Session{}, apperr.Forbidden("no_workspace", "this account is not a member of any active workspace")
 	}
 	tenantID := uuid.Nil
@@ -173,17 +223,93 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 	}
 	st := s.settings(ctx, tenantID)
 	tok, exp, err := s.d.Platform.Tokens.Issue(auth.TokenInput{UserID: u.ID, TenantID: tenantID, Roles: roles,
-		PlatformAdmin: u.IsPlatformAdmin, Name: u.Name, TTL: time.Duration(st.SessionTTLHours) * time.Hour})
+		PlatformAdmin: u.IsPlatformAdmin, Name: u.Name, TTL: time.Duration(st.SessionTTLHours) * time.Hour, MFA: mfa})
 	if err != nil {
 		return Session{}, err
-	}
-	if usable == nil {
-		usable = []TenantView{}
 	}
 	if roles == nil {
 		roles = []string{}
 	}
-	return Session{AccessToken: tok, TokenType: "Bearer", ExpiresAt: exp, User: u.view(), Tenant: chosen, Roles: roles, Tenants: usable}, nil
+	return Session{AccessToken: tok, TokenType: "Bearer", ExpiresAt: exp, User: u.view(), Tenant: chosen, Roles: roles, Tenants: usable,
+		SuspendedWorkspaces: suspended, MFA: mfa}, nil
+}
+
+// codeTenantSuspended is the platform guard's problem code for a suspended workspace (tenancy.Check).
+const codeTenantSuspended = "tenant_" + tenancy.StatusSuspended
+
+// suspendedOwner answers the owner of a suspended workspace, who gets no session for it (the platform guard refuses
+// every /v1 route of a suspended workspace, billing's included), with 403 tenant_suspended naming the workspace and,
+// when billing suspended it for non-payment, where to pay (BUG-0438): the link of billing's suspension notice
+// (contracts.SuspendedPayLink) in pay_url, never a token. Only the owner pays Owletly (billing.manage), so other members
+// keep no_workspace / not_a_member. nil when the person owns no suspended workspace matching wantID / wantSlug (none
+// given: any). An owner who also has an active workspace signs in to that one; the session and GET /me list the
+// suspended ones (suspended_workspaces), and the console's switch to one of them lands here.
+//
+// With none given (a sign-in without tenant_slug, by an owner whose workspaces are all suspended) it names the oldest
+// one billing can link a payment for, else the oldest (BUG-0987: an operator's suspension of the oldest hid a newer
+// one's pay link). Every refusal also lists all the owner's suspended workspaces (suspended_workspaces, as the session
+// and GET /me list them), so a sign-in by tenant_slug can reach each of them.
+func (s *service) suspendedOwner(ctx context.Context, mems []tenantMembership, wantID uuid.UUID, wantSlug string) error {
+	var owned []tenantMembership
+	_, all := workspacesOf(mems)
+	for _, m := range mems {
+		if !m.ownedSuspended() {
+			continue
+		}
+		if (wantID != uuid.Nil || wantSlug != "") && m.TenantID != wantID && (wantSlug == "" || m.Slug != wantSlug) {
+			continue
+		}
+		owned = append(owned, m)
+	}
+	if len(owned) == 0 {
+		return nil
+	}
+	if wantID != uuid.Nil || wantSlug != "" {
+		owned = owned[:1]
+	}
+	for _, m := range owned {
+		if pay, ok := s.suspendedPayment(ctx, m.TenantID); ok {
+			return suspendedErr(m, &pay, all)
+		}
+	}
+	return suspendedErr(owned[0], nil, all)
+}
+
+// suspendedErr is the 403 tenant_suspended for the owner of m: where to pay when billing linked a payment (pay), else
+// "contact Owletly support"; all are the owner's suspended workspaces.
+func suspendedErr(m tenantMembership, pay *contracts.SuspendedPayment, all []TenantView) error {
+	e := apperr.Forbidden(codeTenantSuspended, fmt.Sprintf("workspace %s is suspended; contact Owletly support", m.Name)).
+		WithMeta("workspace", m.Slug).WithMeta("suspended_workspaces", all)
+	if pay == nil {
+		return e
+	}
+	e = e.WithMessage("workspace %s is suspended for an unpaid Owletly invoice; paying it reactivates the workspace", m.Name).
+		WithMeta("pay_url", pay.URL).WithMeta("pay_via", pay.Via)
+	if pay.InvoiceNumber != "" {
+		e = e.WithMeta("invoice_number", pay.InvoiceNumber)
+	}
+	if pay.Amount != nil {
+		e = e.WithMeta("amount", *pay.Amount)
+	}
+	return e
+}
+
+// suspendedPayment asks billing (optional, resolved lazily) how the owner pays what a billing suspension is for.
+func (s *service) suspendedPayment(ctx context.Context, tenantID uuid.UUID) (contracts.SuspendedPayment, bool) {
+	b, err := ports.Get[contracts.Billing](s.d.Ports)
+	if err != nil {
+		return contracts.SuspendedPayment{}, false
+	}
+	pl, ok := b.(contracts.SuspendedPayLink)
+	if !ok {
+		return contracts.SuspendedPayment{}, false
+	}
+	pay, ok, err := pl.SuspendedPayment(ctx, tenantID)
+	if err != nil {
+		s.d.Log.Warn("identity: how to pay for a suspended workspace is unavailable", "tenant", tenantID, "err", err)
+		return contracts.SuspendedPayment{}, false
+	}
+	return pay, ok && pay.URL != ""
 }
 
 func (s *service) findTenant(ctx context.Context, id uuid.UUID, slug string) (tenancy.Tenant, error) {
@@ -198,7 +324,9 @@ func (s *service) findTenant(ctx context.Context, id uuid.UUID, slug string) (te
 		return t, err
 	}
 	if t.Status != tenancy.StatusActive {
-		return t, apperr.Forbidden("tenant_"+t.Status, "workspace is "+t.Status)
+		// named, as suspendedOwner's refusals are: only the platform guard (tenancy.Check) refuses without a workspace,
+		// which the console reads as "this session's own workspace was suspended" (BUG-0988)
+		return t, apperr.Forbidden("tenant_"+t.Status, "workspace is "+t.Status).WithMeta("workspace", t.Slug)
 	}
 	return t, nil
 }
@@ -237,7 +365,10 @@ func (s *service) SwitchTenant(ctx context.Context, p httpx.Principal, in Switch
 	if u.DisabledAt != nil {
 		return Session{}, apperr.Forbidden("account_disabled", "this account is disabled")
 	}
-	return s.session(ctx, u, mems, want, slug)
+	if err := s.checkAllowlisted(ctx, u); err != nil {
+		return Session{}, err
+	}
+	return s.session(ctx, u, mems, want, slug, p.MFA) // the new token keeps the two-step state of the current one
 }
 
 // SignupInput is POST /public/v1/identity/auth/signup.
@@ -254,6 +385,10 @@ type SignupInput struct {
 
 func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 	st := s.settings(ctx, uuid.Nil)
+	if s.allowlistOn(ctx) {
+		return Session{}, apperr.Forbidden("signup_disabled",
+			"sign-up is closed while Owletly is invite-only; ask the Owletly team for an invitation")
+	}
 	if !st.AllowSelfSignup {
 		return Session{}, apperr.Forbidden("signup_disabled", "self sign-up is disabled; ask Owletly to create your workspace")
 	}
@@ -322,7 +457,7 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 		}
 		return s.publishAll(ctx, tx,
 			mustEvent(t.ID, EventTenantCreated, t.ID.String(), tenantCreatedData(t)),
-			mustEvent(t.ID, EventUserCreated, u.ID.String(), map[string]any{"user_id": u.ID, "email": u.Email, "name": u.Name}),
+			mustEvent(t.ID, EventUserCreated, u.ID.String(), userCreatedData(u)),
 			mustEvent(t.ID, EventMembershipCreated, u.ID.String(), map[string]any{"user_id": u.ID, "roles": []string{rbac.Owner}}),
 		)
 	})
@@ -330,13 +465,17 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 		return Session{}, err
 	}
 	mems := []tenantMembership{{TenantID: t.ID, Slug: t.Slug, Name: t.Name, TenantStatus: t.Status, Roles: []string{rbac.Owner}, CreatedAt: now}}
-	return s.session(ctx, u, mems, t.ID, "")
+	return s.session(ctx, u, mems, t.ID, "", false)
 }
 
 func tenantCreatedData(t tenancy.Tenant) map[string]any {
 	return map[string]any{"tenant_id": t.ID, "slug": t.Slug, "name": t.Name, "country": t.Country,
 		"currency": t.Currency, "timezone": t.Timezone}
 }
+
+// userCreatedData is the identity.user.created payload: the id only (event-catalog §2 rule 5, D-063: no PII in events;
+// BUG-0422). A consumer that needs the person's email or name reads them through a port.
+func userCreatedData(u userRow) map[string]any { return map[string]any{"user_id": u.ID} }
 
 func mustEvent(tenantID uuid.UUID, typ, subject string, data any) events.Event {
 	return events.MustNew(tenantID, typ, subject, data)
@@ -391,13 +530,19 @@ type PackSummary struct {
 	CardsAtCheckout          bool     `json:"cards_at_checkout"` // shoppers can pay by card (never in Bangladesh at launch)
 	BillingRail              string   `json:"billing_rail"`      // bkash | stripe: how the workspace pays Owletly (Flow A)
 	BillingCurrency          string   `json:"billing_currency"`
+	// AddressModel / DeliveryModel: Bangladesh's district address and courier zones (bd_district, bd_zones) or the
+	// international address and the merchant's own shipping (international, merchant_shipping). Added 2026-12-18
+	// (BUG-0490).
+	AddressModel  string `json:"address_model"`
+	DeliveryModel string `json:"delivery_model"`
 }
 
 func packSummary(p countrypack.Pack) PackSummary {
 	return PackSummary{Code: p.Code, Name: p.Name, Version: p.Version, CheckoutMethods: p.CheckoutMethods,
 		DefaultCheckoutMethod: p.DefaultCheckoutMethod(), CheckoutPaymentProviders: p.CheckoutPaymentProviders,
 		DefaultCheckoutProvider: p.DefaultCheckoutProvider(), CashOnDelivery: p.OffersMethod(countrypack.MethodCOD),
-		CardsAtCheckout: p.OffersMethod(countrypack.MethodCard), BillingRail: p.BillingRail, BillingCurrency: p.BillingCurrency}
+		CardsAtCheckout: p.OffersMethod(countrypack.MethodCard), BillingRail: p.BillingRail, BillingCurrency: p.BillingCurrency,
+		AddressModel: p.AddressModel, DeliveryModel: p.DeliveryModel}
 }
 
 // Me is GET /v1/identity/me.
@@ -409,11 +554,19 @@ type Me struct {
 	Permissions   []string     `json:"permissions"`
 	PlatformAdmin bool         `json:"platform_admin"`
 	Tenants       []TenantView `json:"tenants"`
-	Modules       []ModuleView `json:"modules"`
+	// SuspendedWorkspaces: the suspended workspaces the person owns (Session.SuspendedWorkspaces; added 2026-12-12).
+	SuspendedWorkspaces []TenantView `json:"suspended_workspaces"`
+	Modules             []ModuleView `json:"modules"`
+	// SessionMFA: this session passed two-step login (added 2026-12-07).
+	SessionMFA bool `json:"session_mfa"`
+	// OperatorMFARequired: the account is a platform operator but this session has no two-step login while it is
+	// required, so platform_admin is false until the person sets it up and signs in again (A-13, added 2026-12-07).
+	OperatorMFARequired bool `json:"operator_mfa_required"`
 }
 
 func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
-	out := Me{Roles: p.Roles, PlatformAdmin: p.PlatformAdmin, Permissions: p.Permissions.Keys(), Tenants: []TenantView{}, Modules: []ModuleView{}}
+	out := Me{Roles: p.Roles, PlatformAdmin: p.PlatformAdmin, Permissions: p.Permissions.Keys(), Tenants: []TenantView{},
+		SuspendedWorkspaces: []TenantView{}, Modules: []ModuleView{}, SessionMFA: p.MFA, OperatorMFARequired: p.AdminMFARequired}
 	if out.Roles == nil {
 		out.Roles = []string{}
 	}
@@ -442,11 +595,7 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 			if err != nil {
 				return err
 			}
-			for _, m := range mems {
-				if m.usable() {
-					out.Tenants = append(out.Tenants, TenantView{ID: m.TenantID, Slug: m.Slug, Name: m.Name, Roles: m.Roles})
-				}
-			}
+			out.Tenants, out.SuspendedWorkspaces = workspacesOf(mems)
 			return nil
 		})
 		if err != nil {
@@ -494,6 +643,9 @@ type InviteResult struct {
 	Member            Member `json:"member"`
 	Created           bool   `json:"created"`
 	TemporaryPassword string `json:"temporary_password,omitempty"`
+	// InvitationSent: a notifications module delivered the one-time password (contracts.Invitations); it is then
+	// not in this response (added 2026-12-07).
+	InvitationSent bool `json:"invitation_sent"`
 }
 
 func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput) (InviteResult, error) {
@@ -542,13 +694,12 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 			if name == "" {
 				name = in.Email[:strings.IndexByte(in.Email, '@')]
 			}
-			u = userRow{ID: ids.New(), Email: in.Email, Name: name, PasswordHash: hash, CreatedAt: now}
+			u = userRow{ID: ids.New(), Email: in.Email, Name: name, PasswordHash: hash, CreatedAt: now, PasswordChangeRequired: temp != ""}
 			if err := s.st.insertUser(ctx, tx, u); err != nil {
 				return err
 			}
 			res.Created = true
-			if err := s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventUserCreated, u.ID.String(),
-				map[string]any{"user_id": u.ID, "email": u.Email, "name": u.Name})); err != nil {
+			if err := s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventUserCreated, u.ID.String(), userCreatedData(u))); err != nil {
 				return err
 			}
 		case err != nil:
@@ -574,8 +725,17 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 	if err != nil {
 		return InviteResult{}, err
 	}
-	if res.Created {
-		res.TemporaryPassword = temp
+	if res.Created && temp != "" {
+		ws := ""
+		if t, err := s.d.Platform.Tenancy.GetTenant(ctx, tid); err == nil {
+			ws = t.Name
+		}
+		if s.deliverInvitation(ctx, tid, contracts.Invitation{Kind: contracts.InvitationWorkspaceUser, Email: res.Member.Email,
+			Name: res.Member.Name, WorkspaceName: ws, TemporaryPassword: temp}) {
+			res.InvitationSent = true
+		} else {
+			res.TemporaryPassword = temp
+		}
 	}
 	return res, nil
 }
@@ -660,7 +820,8 @@ func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uu
 
 // CreateKeyInput is POST /v1/identity/api-keys.
 type CreateKeyInput struct {
-	Name  string   `json:"name"`
+	Name string `json:"name"`
+	// Roles: empty = Sales (NEW-18: Admin and Owner are always an explicit choice; keypolicy.go).
 	Roles []string `json:"roles"`
 	// Scopes narrow where the key works (scopes.go); empty = read + write (the REST API).
 	Scopes []string `json:"scopes"`
@@ -681,6 +842,9 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 	if in.Name == "" || len(in.Name) > 100 {
 		return CreatedKey{}, apperr.Invalid("name required", apperr.Field("name", "required", "1-100 characters"))
 	}
+	if len(in.Roles) == 0 {
+		in.Roles = []string{DefaultKeyRole}
+	}
 	roles, err := validateRoles("roles", in.Roles)
 	if err != nil {
 		return CreatedKey{}, err
@@ -692,11 +856,14 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 	if err != nil {
 		return CreatedKey{}, err
 	}
+	if err := checkKeyPolicy(roles, scopes); err != nil { // NEW-18: no full-access keys
+		return CreatedKey{}, err
+	}
 	gen, err := auth.GenerateAPIKey()
 	if err != nil {
 		return CreatedKey{}, err
 	}
-	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, Scopes: scopes, CreatedAt: s.d.Clock.Now()}
+	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, Scopes: scopes, CreatedAt: s.d.Clock.Now(), Kind: KeyKindAPIKey}
 	if p.UserID != uuid.Nil {
 		uid := p.UserID
 		k.CreatedBy = &uid
@@ -818,15 +985,31 @@ func (s *service) Company(ctx context.Context) (Company, error) {
 	}); err != nil {
 		return Company{}, err
 	}
-	if c != nil {
-		return *c, nil
+	if c == nil {
+		t, err := s.d.Platform.Tenancy.GetTenant(ctx, tid)
+		if err != nil {
+			return Company{}, err
+		}
+		c = &Company{TenantID: tid, Name: t.Name, LegalName: t.Name, Country: t.Country, Currency: t.Currency,
+			FiscalYearStartMonth: 7, Timezone: t.Timezone}
 	}
-	t, err := s.d.Platform.Tenancy.GetTenant(ctx, tid)
+	s.booksBIN(ctx, c)
+	return *c, nil
+}
+
+// booksBIN replaces the company's BIN with the books company's (the single source, P3-13 clean-up 3) when books is
+// loaded. Without books (tests, a reduced build) identity's own column stays.
+func (s *service) booksBIN(ctx context.Context, c *Company) {
+	tr, err := ports.Get[contracts.TaxRegimes](s.d.Ports)
 	if err != nil {
-		return Company{}, err
+		return
 	}
-	return Company{TenantID: tid, Name: t.Name, LegalName: t.Name, Country: t.Country, Currency: t.Currency,
-		FiscalYearStartMonth: 7, Timezone: t.Timezone}, nil
+	ws, err := tr.Workspace(ctx, c.TenantID)
+	if err != nil {
+		s.d.Log.Warn("identity: books BIN unavailable", "err", err)
+		return
+	}
+	c.BINVATRegNo, c.BINSource = ws.RegistrationID, "books"
 }
 
 func (s *service) UpdateCompany(ctx context.Context, patch CompanyPatch) (Company, error) {
@@ -837,6 +1020,10 @@ func (s *service) UpdateCompany(ctx context.Context, patch CompanyPatch) (Compan
 	next := cur
 	if err := patch.apply(&next); err != nil {
 		return Company{}, err
+	}
+	if cur.BINSource == "books" && next.BINVATRegNo != cur.BINVATRegNo { // one BIN field: books keeps it (P3-13)
+		return Company{}, apperr.Unprocessable("bin_managed_in_books",
+			"the BIN / VAT registration is kept in Books → Company (PATCH /v1/books/company), where invoices read it")
 	}
 	id := ids.New()
 	if cur.ID != nil {
@@ -857,6 +1044,7 @@ func (s *service) UpdateCompany(ctx context.Context, patch CompanyPatch) (Compan
 	if err != nil {
 		return Company{}, err
 	}
+	s.booksBIN(ctx, out)
 	return *out, nil
 }
 

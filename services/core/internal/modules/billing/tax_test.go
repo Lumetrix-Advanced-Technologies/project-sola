@@ -23,7 +23,7 @@ func decide(t *testing.T, cfg Settings, rail, country, currency string, p TaxPro
 	return decideTax(cfg, taxpack.Builtin(), taxInput{Rail: rail, CustomerCountry: country, CustomerName: "Shop", Currency: currency, Profile: p, On: taxDay})
 }
 
-// The rule per (issuer, customer) pair: patiHash (BD) → BD customers: VAT15; Lumetrix (AU) → AU customers: GST10;
+// The rule per (issuer, customer) pair: patiHash (BD) → BD customers: VAT5 (P1-03, D-1049); Lumetrix (AU) → AU customers: GST10;
 // Lumetrix → customers abroad: GST-free export only with the evidence, else GST10; every other pair is locked.
 func TestTaxDecisionPerIssuerCustomerPair(t *testing.T) {
 	cfg := decodeDefaults(t)
@@ -36,23 +36,33 @@ func TestTaxDecisionPerIssuerCustomerPair(t *testing.T) {
 		inclusive, hold, withhold     bool
 		locked                        bool
 	}{
-		{name: "BD issuer → BD customer", rail: countrypack.RailBkash, country: "BD", currency: "BDT", code: "VAT15", rule: ruleDomestic,
-			title: "Tax Invoice", rate: 1500, inclusive: true},
-		{name: "BD withholding entity", rail: countrypack.RailBkash, country: "BD", currency: "BDT", profile: TaxProfile{WithholdingEntity: true},
-			code: "VAT15", rule: ruleDomestic, title: "Tax Invoice", rate: 1500, inclusive: true, withhold: true},
+		{name: "BD issuer → BD customer", rail: countrypack.RailBkash, country: "BD", currency: "BDT", code: "VAT5", rule: ruleDomestic,
+			title: "Tax Invoice", rate: 500, inclusive: true},
+		{name: "BD withholding entity, reviewed", rail: countrypack.RailBkash, country: "BD", currency: "BDT",
+			profile: TaxProfile{WithholdingEntity: true, TaxID: "000123456-0101", WithholdingReview: WithholdingApproved},
+			code:    "VAT5", rule: ruleDomestic, title: "Tax Invoice", rate: 500, inclusive: true, withhold: true},
+		// P2-07: a declaration alone no longer lowers the invoice (an operator reviews the BIN first)
+		{name: "BD withholding entity, not reviewed", rail: countrypack.RailBkash, country: "BD", currency: "BDT",
+			profile: TaxProfile{WithholdingEntity: true, TaxID: "000123456-0101"},
+			code:    "VAT5", rule: ruleDomestic, title: "Tax Invoice", rate: 500, inclusive: true},
+		{name: "BD withholding entity, rejected", rail: countrypack.RailBkash, country: "BD", currency: "BDT",
+			profile: TaxProfile{WithholdingEntity: true, TaxID: "000123456-0101", WithholdingReview: WithholdingRejected},
+			code:    "VAT5", rule: ruleDomestic, title: "Tax Invoice", rate: 500, inclusive: true},
 		{name: "AU issuer → AU customer", rail: countrypack.RailStripe, country: "AU", currency: "AUD", code: "GST10", rule: ruleDomestic,
 			title: "Tax invoice", rate: 1000, inclusive: true},
 		{name: "AU issuer → US business, no AU establishment: export", rail: countrypack.RailStripe, country: "US", currency: "USD",
-			profile: TaxProfile{BusinessStatus: StatusBusiness, TaxID: "EIN 12-3456789"}, code: "GST_EXPORT", rule: ruleForeign, title: "Tax invoice"},
+			profile: TaxProfile{BusinessStatus: StatusBusiness, TaxID: "EIN 12-3456789"}, code: "GST_EXPORT", rule: ruleForeign, title: "Tax invoice", inclusive: true},
 		{name: "AU issuer → US, status unknown: fallback", rail: countrypack.RailStripe, country: "US", currency: "USD",
-			code: "GST10", rule: ruleForeignFallback, title: "Tax invoice", rate: 1000},
+			code: "GST10", rule: ruleForeignFallback, title: "Tax invoice", rate: 1000, inclusive: true},
 		{name: "AU issuer → US business with an AU establishment: fallback", rail: countrypack.RailStripe, country: "US", currency: "USD",
 			profile: TaxProfile{BusinessStatus: StatusBusiness, AustralianEstablishment: true}, code: "GST10", rule: ruleForeignFallback,
-			title: "Tax invoice", rate: 1000},
+			title: "Tax invoice", rate: 1000, inclusive: true},
 		{name: "AU issuer → foreign consumer: held, fallback", rail: countrypack.RailStripe, country: "GB", currency: "USD",
-			profile: TaxProfile{BusinessStatus: StatusConsumer}, code: "GST10", rule: ruleForeignFallback, title: "Tax invoice", rate: 1000, hold: true},
+			profile: TaxProfile{BusinessStatus: StatusConsumer}, code: "GST10", rule: ruleForeignFallback, title: "Tax invoice", rate: 1000, hold: true,
+			inclusive: true},
 		{name: "AU issuer → reviewed foreign consumer: export", rail: countrypack.RailStripe, country: "GB", currency: "USD",
-			profile: TaxProfile{BusinessStatus: StatusConsumer, OperatorReviewedAt: &reviewed}, code: "GST_EXPORT", rule: ruleForeign, title: "Tax invoice"},
+			profile: TaxProfile{BusinessStatus: StatusConsumer, OperatorReviewedAt: &reviewed}, code: "GST_EXPORT", rule: ruleForeign, title: "Tax invoice",
+			inclusive: true},
 		{name: "AU issuer → BD customer: locked", rail: countrypack.RailStripe, country: "BD", currency: "USD", locked: true},
 		{name: "BD issuer → AU customer: locked", rail: countrypack.RailBkash, country: "AU", currency: "BDT", locked: true},
 		{name: "BD issuer → US customer: locked", rail: countrypack.RailBkash, country: "US", currency: "BDT", locked: true},
@@ -171,6 +181,9 @@ func fmtFields(err error) string {
 // Inclusive / exclusive prices and rounding (half up; BD per line, AU per document — the ATO total invoice rule).
 func TestTaxedLinesInclusiveExclusiveRounding(t *testing.T) {
 	cfg := decodeDefaults(t)
+	rule := cfg.Tax.Rules["BD"] // the arithmetic at 15 % (the default is VAT5 since P1-03; ops may choose VAT15)
+	rule.DomesticCode = "VAT15"
+	cfg.Tax.Rules["BD"] = rule
 	bd, _ := decide(t, cfg, countrypack.RailBkash, "BD", "BDT", TaxProfile{})
 	// Tk 4,990 VAT-inclusive at 15 %: 4,990 × 15 / 115 = 650.869… → Tk 650.87
 	lines, net, tax, err := taxedLines(bd, []InvoiceLine{{AmountMinor: 499_000}})
@@ -238,6 +251,27 @@ func TestBuyerDetailsThresholds(t *testing.T) {
 	held, _ := decide(t, cfg, countrypack.RailStripe, "GB", "USD", TaxProfile{BusinessStatus: StatusConsumer})
 	if err := strictCheckout(&held, 3900, "USD"); apperr.From(err).Code != "tax_review_required" {
 		t.Fatalf("foreign consumer: %v", err)
+	}
+}
+
+// BUG-0538: a Bangladeshi withholding entity pays Owletly's invoices net of VAT by either wallet (Nagad is a
+// subscription rail since D-1120 and nets the withheld VAT like bKash), so the tax-details note names both.
+// BUG-0993: it names only the wallets that are usable, like the collection notice (an ops kill flag removes one).
+func TestBDTaxProfileNoteNamesBothWallets(t *testing.T) {
+	notes := strings.Join(profileView(TaxProfile{}, countrypack.CodeBD, []string{"bkash", "nagad"}).Notes, " ")
+	if !strings.Contains(notes, "net of VAT by bKash or Nagad") || strings.Contains(notes, "by bKash and") {
+		t.Fatalf("withholding note: %s", notes)
+	}
+	notes = strings.Join(profileView(TaxProfile{}, countrypack.CodeBD, []string{"nagad"}).Notes, " ")
+	if !strings.Contains(notes, "net of VAT by Nagad and record") || strings.Contains(notes, "bKash") {
+		t.Fatalf("Nagad only: %s", notes)
+	}
+	notes = strings.Join(profileView(TaxProfile{}, countrypack.CodeBD, []string{"bkash"}).Notes, " ")
+	if !strings.Contains(notes, "net of VAT by bKash and record") || strings.Contains(notes, "Nagad") {
+		t.Fatalf("bKash only: %s", notes)
+	}
+	if notes = strings.Join(profileView(TaxProfile{}, countrypack.CodeBD, nil).Notes, " "); !strings.Contains(notes, "net of VAT by bKash and record") {
+		t.Fatalf("no list: %s", notes)
 	}
 }
 
@@ -389,6 +423,7 @@ func TestBuildRevenue(t *testing.T) {
 		{FromCurrency: "BDT", ToCurrency: "USD", Rate: "0.00817", AsOf: "2026-11-30", Source: "Bangladesh Bank", rate: bdtUSD, asOf: at(29)},
 		{FromCurrency: "AUD", ToCurrency: "USD", Rate: "0.65", AsOf: "2026-11-30", Source: "RBA", rate: audUSD, asOf: at(29)},
 	}
+	cfg.Reporting.Currency = "USD" // these rates convert to USD (the default is AUD since P2-08)
 	q, err := normaliseRevenueQuery(contracts.RevenueQuery{From: from, To: to}, cfg)
 	if err != nil || q.ReportingCurrency != "USD" {
 		t.Fatalf("query %+v %v", q, err)
@@ -403,7 +438,7 @@ func TestBuildRevenue(t *testing.T) {
 	}
 	// the bKash account (patiHash)
 	bd := byAccount["bkash/BDT"]
-	if bd.Holder != contracts.HolderPatiHash || bd.HolderEntity != "patiHash · Owletly team" || bd.HolderCountry != "BD" ||
+	if bd.Holder != contracts.HolderPatiHash || bd.HolderEntity != "patiHash" || bd.HolderCountry != "BD" ||
 		bd.AccountLabel != "bKash merchant account" {
 		t.Fatalf("bKash account %+v", bd)
 	}
@@ -437,11 +472,11 @@ func TestBuildRevenue(t *testing.T) {
 	var pati contracts.RevenueFigures
 	addFigures(&pati, bd.RevenueFigures)
 	addFigures(&pati, ng.RevenueFigures)
-	if ph := byHolder["patihash/BDT"]; ph.RevenueFigures != pati || ph.Account != "" || ph.HolderEntity != "patiHash · Owletly team" {
+	if ph := byHolder["patihash/BDT"]; ph.RevenueFigures != pati || ph.Account != "" || ph.HolderEntity != "patiHash" {
 		t.Fatalf("patiHash %+v ≠ bKash + Nagad %+v", ph, pati)
 	}
 	usd := byHolder["lumetrix/USD"]
-	if usd.InvoicedMinor != 15_800 || usd.CollectedMinor != 3900 || usd.OutstandingMinor != 11_900 || usd.HolderEntity != "Lumetrix · Owletly team" ||
+	if usd.InvoicedMinor != 15_800 || usd.CollectedMinor != 3900 || usd.OutstandingMinor != 11_900 || usd.HolderEntity != "Lumetrix" ||
 		usd.RevenueFigures != byAccount["stripe/USD"].RevenueFigures || byAccount["stripe/USD"].Holder != contracts.HolderLumetrix {
 		t.Fatalf("Lumetrix USD %+v", usd)
 	}
@@ -569,7 +604,7 @@ func TestBuildRevenue(t *testing.T) {
 	// bKash and Nagad invoices together: the VAT is patiHash's whichever account collected it
 	if vat15 == nil || vat15.Invoices != 4 || vat15.TaxMinor != 149_609+19_435 || vat15.TaxableMinor != 997_391+129_565 ||
 		vat15.TaxPaidMinor != 130_174+19_435 || vat15.VATWithheldMinor != 65_087 || vat15.CertificatesPending != 1 || vat15.CreditNotes != 2 ||
-		vat15.NetTaxMinor != 149_609+19_435-13_043-6_391 || vat15.TaxName != "VAT" || vat15.Regime != "BD_VAT" || vat15.HolderEntity != "patiHash · Owletly team" {
+		vat15.NetTaxMinor != 149_609+19_435-13_043-6_391 || vat15.TaxName != "VAT" || vat15.Regime != "BD_VAT" || vat15.HolderEntity != "patiHash" {
 		t.Fatalf("VAT15 row %+v (rows %+v)", vat15, sum2.Rows)
 	}
 	if _, err := normaliseTaxQuery(contracts.TaxSummaryQuery{From: from, To: to, Holder: "paypal"}); apperr.From(err).Kind != apperr.KindInvalid {

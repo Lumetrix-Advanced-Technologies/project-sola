@@ -12,6 +12,7 @@ import (
 // PublicRoutes is mounted at /public/v1/identity (no auth, per-IP rate limit).
 func (m *Module) PublicRoutes(r chi.Router) {
 	r.Post("/auth/login", httpx.H(m.login))
+	r.Post("/auth/mfa", httpx.H(m.loginMFA))
 	r.Post("/auth/signup", httpx.H(m.signup))
 }
 
@@ -22,6 +23,13 @@ func (m *Module) Routes(r chi.Router) {
 	r.Get("/roles", httpx.H(m.roles))
 	r.Post("/auth/switch-tenant", httpx.H(m.switchTenant))
 	r.Post("/auth/logout", httpx.H(m.logout))
+	r.Post("/auth/change-password", httpx.H(m.changePassword))
+	// two-step login (TOTP + recovery codes), self-service (mfa.go)
+	r.Get("/mfa", httpx.H(m.mfaStatus))
+	r.Post("/mfa/totp/setup", httpx.H(m.totpSetup))
+	r.Post("/mfa/totp/enable", httpx.H(m.totpEnable))
+	r.Post("/mfa/totp/disable", httpx.H(m.totpDisable))
+	r.Post("/mfa/recovery-codes", httpx.H(m.recoveryCodes))
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.RequireTenant)
 		r.With(httpx.Require(PermUserRead)).Get("/users", httpx.H(m.listUsers))
@@ -32,6 +40,8 @@ func (m *Module) Routes(r chi.Router) {
 		r.With(httpx.Require(PermAPIKeyManage)).Delete("/api-keys/{id}", httpx.H(m.revokeKey))
 		r.With(httpx.Require(PermCompanyRead)).Get("/company", httpx.H(m.getCompany))
 		r.With(httpx.Require(PermCompanyManage)).Patch("/company", httpx.H(m.updateCompany))
+		// the console's consent screen for AI-assistant sign-in (oauth_authorize.go)
+		m.consentRoutes(r)
 	})
 }
 
@@ -40,12 +50,101 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	s, err := m.svc.Login(r.Context(), in)
+	s, ch, err := m.svc.LoginStep(r.Context(), in)
 	if err != nil {
 		return err
 	}
-	httpx.NoReplay(w, r) // a session token: never kept for an idempotent replay
+	httpx.NoReplay(w, r) // a session token or a challenge token: never kept for an idempotent replay
+	if ch != nil {
+		return httpx.OK(w, ch) // two-step login: POST /auth/mfa next
+	}
 	return httpx.OK(w, s)
+}
+
+func (m *Module) loginMFA(w http.ResponseWriter, r *http.Request) error {
+	var in MFAInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	s, err := m.svc.CompleteMFA(r.Context(), in)
+	if err != nil {
+		return err
+	}
+	httpx.NoReplay(w, r)
+	return httpx.OK(w, s)
+}
+
+func (m *Module) changePassword(w http.ResponseWriter, r *http.Request) error {
+	var in ChangePasswordInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := m.svc.ChangePassword(r.Context(), httpx.MustPrincipal(r.Context()), in); err != nil {
+		return err
+	}
+	return httpx.NoContent(w)
+}
+
+func (m *Module) mfaStatus(w http.ResponseWriter, r *http.Request) error {
+	out, err := m.svc.MFAStatusOf(r.Context(), httpx.MustPrincipal(r.Context()))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
+}
+
+func (m *Module) totpSetup(w http.ResponseWriter, r *http.Request) error {
+	var in MFAPasswordInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	out, err := m.svc.SetupTOTP(r.Context(), httpx.MustPrincipal(r.Context()), in)
+	if err != nil {
+		return err
+	}
+	httpx.NoReplay(w, r) // the secret is shown once
+	return httpx.OK(w, out)
+}
+
+func (m *Module) totpEnable(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	out, err := m.svc.EnableTOTP(r.Context(), httpx.MustPrincipal(r.Context()), in.Code)
+	if err != nil {
+		return err
+	}
+	httpx.NoReplay(w, r) // recovery codes and a session token, shown once
+	return httpx.OK(w, out)
+}
+
+func (m *Module) totpDisable(w http.ResponseWriter, r *http.Request) error {
+	var in MFAPasswordInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := m.svc.DisableTOTP(r.Context(), httpx.MustPrincipal(r.Context()), in); err != nil {
+		return err
+	}
+	return httpx.NoContent(w)
+}
+
+func (m *Module) recoveryCodes(w http.ResponseWriter, r *http.Request) error {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	codes, err := m.svc.RegenerateRecoveryCodes(r.Context(), httpx.MustPrincipal(r.Context()), in.Code)
+	if err != nil {
+		return err
+	}
+	httpx.NoReplay(w, r) // shown once
+	return httpx.OK(w, map[string]any{"recovery_codes": codes})
 }
 
 func (m *Module) signup(w http.ResponseWriter, r *http.Request) error {

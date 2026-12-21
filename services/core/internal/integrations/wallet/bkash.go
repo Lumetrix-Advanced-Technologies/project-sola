@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -39,6 +40,14 @@ type bkashToken struct {
 
 func init() {
 	Register("bkash", func(cfg ikit.Config) (Provider, error) {
+		// the credential api_version picks the API: v1.2.0-beta (this file, the default) or v2 (bkash_v2.go, BUG-0501)
+		switch v := strings.TrimSpace(cfg.Credentials["api_version"]); v {
+		case "", BkashAPIV1:
+		case BkashAPIV2:
+			return newBkashV2(cfg)
+		default:
+			return nil, ikit.NotConfigured("bkash", "api_version must be "+BkashAPIV1+" or "+BkashAPIV2+", not "+v)
+		}
 		for _, k := range []string{"app_key", "app_secret", "username", "password"} {
 			if _, err := cfg.Cred(k); err != nil {
 				return nil, err
@@ -207,17 +216,47 @@ func (b *bkash) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
 	var out struct {
 		RefundTrxID       string `json:"refundTrxID"`
 		TransactionStatus string `json:"transactionStatus"`
+		StatusCode        string `json:"statusCode"`
 		StatusMessage     string `json:"statusMessage"`
+		ErrorCode         string `json:"errorCode"` // older gateways answer errors as errorCode / errorMessage
+		ErrorMessage      string `json:"errorMessage"`
 	}
 	in := map[string]string{"paymentID": req.PaymentID, "trxID": p.TrxID, "amount": amountString(req.AmountMinor), "sku": orDefault(req.SKU, "advance"), "reason": req.Reason}
 	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/payment/refund", hdr, in, &out); err != nil {
+		if maybeSent(err) {
+			// bKash may have executed it, and its refund call takes no idempotency key (it allows up to 10 partial
+			// refunds per payment): never retryable, or a retry could refund twice (BUG-1002). The cause is kept as text
+			// only, so the chain no longer says ikit.ErrUnavailable.
+			return Refund{}, ErrRefundOutcomeUnknown.Wrap(errors.New(err.Error()))
+		}
 		return Refund{}, err
 	}
 	st := StatusFailed
 	if strings.EqualFold(out.TransactionStatus, "Completed") {
 		st = StatusCompleted
+	} else if err := bkashRefundErr(orDefault(out.StatusCode, out.ErrorCode), orDefault(out.StatusMessage, out.ErrorMessage)); err != nil {
+		return Refund{}, err
 	}
 	return Refund{ID: out.RefundTrxID, PaymentID: req.PaymentID, AmountMinor: req.AmountMinor, Status: st, At: b.clk.Now()}, nil
+}
+
+// bkashRefundErr turns the error code bKash answers a refund with (HTTP 200; research bangladesh-payments-and-bkash.md
+// §3.6) into a state the operator can act on (BUG-0505: before, every refusal was a bare failed refund, refund_failed,
+// with no next step). Refunds only: on an execute, 2023 is the payer's balance. Both are final (Unprocessable, never
+// retried by itself): the operator acts, then refunds again or records an off-platform refund. nil: no error code (a
+// refund bKash did not complete for no stated reason stays a failed Refund).
+func bkashRefundErr(code, msg string) error {
+	switch code = strings.TrimSpace(code); code {
+	case "", "0000":
+		return nil
+	case "2071": // "Refund after %s days not allowed": the same rule as shield's own check (shield compliance.go)
+		return apperr.Unprocessable("refund_window_closed", "bkash: the payment is past bKash's 60-day refund window; refund the shopper "+
+			"outside Owletly and record it (kb/runbooks/payments.md, advance fee refunds)").WithMeta("provider_code", code)
+	case "2023": // "Insufficient Balance": bKash pays refunds from the merchant's collection balance
+		return apperr.Unprocessable("insufficient_provider_balance", "bkash: the merchant's bKash collection balance is too low for this "+
+			"refund; add funds to the bKash merchant account, then refund again").WithMeta("provider_code", code)
+	}
+	return apperr.Unprocessable("wallet_rejected", "bkash: "+orDefault(msg, "the refund was refused")+" (code "+code+")").WithMeta("provider_code", code)
 }
 
 // ParseWebhook parses a bKash notification. bKash tokenized checkout callbacks are not signed:

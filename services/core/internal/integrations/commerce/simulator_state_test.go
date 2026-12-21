@@ -5,7 +5,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
@@ -200,6 +203,95 @@ func TestSimulatorProcessesShareState(t *testing.T) {
 	tp, _ := third.Provider(PlatformShopify, Config{Grant: g})
 	if _, err := tp.GetOrder(ctx, o.ExternalID); err != nil {
 		t.Fatalf("restart lost the CLI's order: %v", err)
+	}
+}
+
+// BUG-0997: alpha graduation empties the state directory (platform/alpha clearDir) while owletly-core runs. A process
+// started afterwards made a new <dir>/.lock while the running one kept locking the deleted file, so their writes of
+// the same account overwrote each other, and the running one wrote its old copy back. Now both lock the file at the
+// path, the purged account starts again from its seeded catalog, and a cursor issued before the purge still sees every
+// order made after it (the epoch the new process started is followed).
+func TestSimulatorProcessesAfterAPurge(t *testing.T) {
+	dir := t.TempDir()
+	clk := clock.NewFixed(epoch)
+	cfg := ikit.Config{Clock: clk, WebhookSecret: "test-link-secret-0123456789abcdef"}
+	server := NewSimulator(cfg, SimOptions{StateDir: dir})
+	defer server.Close()
+	g, sp := connectSim(t, server, PlatformShopify)
+	ctx := context.Background()
+	ll, err := sp.ListListings(ctx, ListingQuery{})
+	if err != nil || len(ll.Items) == 0 {
+		t.Fatalf("seeded listings %v", err)
+	}
+	vid := ll.Items[0].Variants[0].ExternalID
+	line := SimOrderSpec{Lines: []SimOrderLine{{ExternalVariantID: vid, Quantity: 1}}}
+	old, err := AsSimControlMust(t, sp).SimulateOrder(ctx, line)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := sp.ListOrders(ctx, OrderQuery{})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("orders before the purge %d %v", len(page.Items), err)
+	}
+	cursor := page.Next
+
+	entries, err := os.ReadDir(dir) // the purge: everything inside the directory, the lock file and the epoch too
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clk.Advance(time.Minute)
+	// the running process takes it as a purge: the account starts afresh from its seeded catalog, and its old copy (the
+	// order) is not written back
+	if _, err := sp.GetOrder(ctx, old.ExternalID); err == nil {
+		t.Fatal("the running process kept the purged order")
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, PlatformShopify, g.AccountID+".json")); err != nil || strings.Contains(string(b), old.ExternalID) {
+		t.Fatalf("the purged account written back: %v", err)
+	}
+	cli := NewSimulator(cfg, SimOptions{StateDir: dir}) // started after the purge
+	defer cli.Close()
+	cp, err := cli.Provider(PlatformShopify, Config{Grant: g})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const each = 15
+	var wg sync.WaitGroup
+	for range each {
+		for _, p := range []Provider{sp, cp} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := AsSimControlMust(t, p).SimulateOrder(ctx, line); err != nil {
+					t.Error(err)
+				}
+			}()
+		}
+	}
+	wg.Wait()
+
+	third := NewSimulator(cfg, SimOptions{StateDir: dir}) // what a restart reads
+	defer third.Close()
+	tp, _ := third.Provider(PlatformShopify, Config{Grant: g})
+	for name, p := range map[string]Provider{"server": sp, "cli": cp, "restart": tp} {
+		all, err := p.ListOrders(ctx, OrderQuery{Limit: 100})
+		if err != nil || len(all.Items) != 2*each {
+			t.Fatalf("%s: %d orders after the purge, want %d (a write was lost, or the purged order written back): %v", name, len(all.Items), 2*each, err)
+		}
+		if _, err := p.GetOrder(ctx, old.ExternalID); err == nil {
+			t.Fatalf("%s still has the purged order", name)
+		}
+	}
+	// the server's cursor from before the purge does not skip the new orders
+	if again, err := sp.ListOrders(ctx, OrderQuery{Cursor: cursor, Limit: 100}); err != nil || len(again.Items) != 2*each {
+		t.Fatalf("the old cursor after the purge: %d orders %v", len(again.Items), err)
+	}
+	if server.epoch != cli.epoch {
+		t.Fatalf("the processes left on different epochs: %s %s", server.epoch, cli.epoch)
 	}
 }
 

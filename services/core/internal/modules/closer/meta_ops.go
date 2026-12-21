@@ -256,7 +256,7 @@ func (s *service) checkLogin(ctx context.Context, tid uuid.UUID, cfg Settings, g
 			}
 			p, ok := byID[page]
 			if !ok {
-				a.TokenValid, a.Status, a.LastError = false, MetaReauthRequired, "the page is no longer granted to owletly; connect again"
+				a.TokenValid, a.Status, a.LastError = false, MetaReauthRequired, "the page is no longer granted to Owletly; connect again"
 				a.TokenCheckedAt = &now
 				s.flagAccountAttention(ctx, tid, a.Channel, a.AccountID, a.LastError)
 				warnings = append(warnings, a.Name+": "+a.LastError)
@@ -308,8 +308,12 @@ func (s *service) refreshAssetToken(ctx context.Context, tid uuid.UUID, a *metaA
 			if err != nil || !ok || acct.Status != AccountNeedsAttention {
 				return err
 			}
-			_, err = s.st.setAccountStatus(ctx, tx, tid, acct.ID, AccountConnected, "")
-			return err
+			if acct, err = s.st.setAccountStatus(ctx, tx, tid, acct.ID, AccountConnected, ""); err != nil {
+				return err
+			}
+			// announced like the needs_attention it ends, so whoever acts on that learns it is over (BUG-0424)
+			return s.publish(ctx, tx, tid, EvAccountConnected, acct.ID.String(), map[string]any{"channel_account_id": acct.ID,
+				"channel": acct.Channel, "status": acct.Status, "detail": "recovered"})
 		})
 	}
 	return nil
@@ -457,7 +461,7 @@ func (s *service) disconnectMeta(ctx context.Context, tid uuid.UUID, in contract
 					}
 				}
 				if uerr != nil && !apperr.HasCode(uerr, channel.CodeAuthFailed) {
-					warnings = append(warnings, a.Name+": removing the webhook subscription failed ("+apperr.From(uerr).Message+"); remove owletly in Meta Business Settings")
+					warnings = append(warnings, a.Name+": removing the webhook subscription failed ("+apperr.From(uerr).Message+"); remove Owletly in Meta Business Settings")
 				}
 			}
 		}
@@ -648,7 +652,7 @@ func (s *service) runMetaCheck(ctx context.Context, j jobs.Job) error {
 func metaActionSpecs() []module.ActionSpec {
 	return []module.ActionSpec{
 		{Key: ActionMetaResubscribe, Title: "Re-subscribe Meta webhooks", Scope: module.ScopeTenant,
-			Description: "Subscribes owletly's Meta app again to the connected pages (messages, postbacks, referrals, deliveries, reads, feed) " +
+			Description: "Subscribes Owletly's Meta app again to the connected pages (messages, postbacks, referrals, deliveries, reads, feed) " +
 				"and WhatsApp Business accounts: one channel account, or all of the workspace's.",
 			InputSchema: objectSchema(nil, map[string]any{"channel_account_id": map[string]any{"type": "string", "format": "uuid"}})},
 		{Key: ActionMetaRefresh, Title: "Check and refresh Meta tokens", Scope: module.ScopeTenant,
@@ -735,7 +739,8 @@ func (s *service) runMetaAction(ctx context.Context, tid uuid.UUID, call module.
 	return out, true, err
 }
 
-// metaHealth adds Meta connect and CAPI health across workspaces (ids and counters only).
+// metaHealth adds Meta connect and CAPI health across workspaces (ids and counters only). The list stops at
+// metaHealthCap workspaces (ordered by id) and then says "truncated": true; the counts cover the listed ones (BUG-1028).
 func (s *service) metaHealth(ctx context.Context, details map[string]any) (degraded bool) {
 	type row struct {
 		TenantID             uuid.UUID `json:"tenant_id"`
@@ -755,7 +760,7 @@ func (s *service) metaHealth(ctx context.Context, details map[string]any) (degra
 			return err
 		}
 		defer rs.Close()
-		for rs.Next() {
+		for len(rows) < metaHealthCap && rs.Next() {
 			var r row
 			if err := rs.Scan(&r.TenantID, &r.Assets, &r.InvalidTokens, &r.Expiring7d, &r.SubscriptionProblems, &r.RegistrationPending,
 				&r.RegistrationOverdue, &r.CAPIFailed24h, &r.CAPISent24h); err != nil {
@@ -780,6 +785,7 @@ func (s *service) metaHealth(ctx context.Context, details map[string]any) (degra
 		rows = []row{}
 	}
 	details["meta_connect"] = map[string]any{"graph_version": channel.MetaGraphVersion, "marketing_version": metaapi.MarketingPin, "mode": s.metaMode(), "workspaces": rows,
+		"truncated": len(rows) >= metaHealthCap,
 		"counts": map[string]any{"invalid_tokens": invalid, "subscription_problems": problems, "registration_overdue": overdue,
 			"capi_failed_24h": capiFailed}}
 	return invalid > 0 || problems > 0 || overdue > 0

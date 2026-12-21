@@ -1,0 +1,20 @@
+# MTA-STS policy for Owletly's mail (RFC 8461; kb/runbooks/email-and-sms.md §3). Since 2026-12-11 the production
+# Caddyfile (deploy/prod/caddy/Caddyfile) serves this same site itself and deploy/prod/dns.sh lists the `mta-sts` A
+# record; this copy stays for other Caddy set-ups. Start in `testing` mode; switch to `enforce` (and bump the _mta-sts
+# TXT id) after two clean weeks of TLS-RPT reports.
+mta-sts.{$OWLETLY_DOMAIN} {
+	header -Server
+	header Cache-Control "public, max-age=3600"
+	handle /.well-known/mta-sts.txt {
+		header Content-Type "text/plain; charset=utf-8"
+		respond <<POLICY
+			version: STSv1
+			mode: {$OWLETLY_MTA_STS_MODE:testing}
+			mx: mail.{$OWLETLY_DOMAIN}
+			max_age: 86400
+			POLICY 200
+	}
+	handle {
+		respond 404
+	}
+}

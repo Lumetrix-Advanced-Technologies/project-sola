@@ -30,6 +30,7 @@ func (m *Module) subscriptions() []events.Subscription {
 		{Name: "goods_received", Types: []string{EvPurchaseReceived}, Handler: s.onPurchaseReceived},
 		{Name: "advance_received", Types: []string{EvAdvancePaid}, Handler: s.onAdvancePaid},
 		{Name: "advance_refunded", Types: []string{EvAdvanceRefunded}, Handler: s.onAdvanceRefunded},
+		{Name: "advance_allocated", Types: []string{EvAdvanceAllocated}, Handler: s.onAdvanceAllocated},
 		{Name: "return_fee", Types: []string{EvParcelReturned}, Handler: s.onParcelReturned},
 		{Name: "settle_parcel", Types: []string{EvParcelSettled}, Handler: s.onParcelSettled},
 		{Name: "seed_chart_of_accounts", Types: []string{EvCompanyCreated}, Handler: s.onCompanyCreated},
@@ -333,6 +334,10 @@ type advancePaid struct {
 	RefundRef        string     `json:"refund_ref"`
 	Rail             string     `json:"rail"`
 	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id"`
+	Unallocated      bool       `json:"unallocated"` // paid: a late, duplicate or mismatching advance shield holds to refund
+	// refunded: a refund the merchant made outside Owletly and recorded in shield (BUG-1021): no money moved through
+	// Owletly, the merchant records it in Books
+	RecordedOutside bool `json:"recorded_outside"`
 }
 
 func refAdvance(id uuid.UUID) string { return "advance:" + id.String() }
@@ -349,14 +354,21 @@ func refAdvance(id uuid.UUID) string { return "advance:" + id.String() }
 func (p advancePaid) viaPayments() bool { return p.Rail == "payments" || p.PaymentAttemptID != nil }
 
 // onAdvancePaid books a paid advance fee: Dr wallet / Cr customer advances (or AR when the order is invoiced).
-// Deprecated wallet-kind advances only (see viaPayments).
+// Deprecated wallet-kind advances only (see viaPayments). An unallocated one (late, duplicate, mismatching) is held
+// to refund on either rail: it stays a customer advance (holds.go, BUG-1009).
 func (s *service) onAdvancePaid(ctx context.Context, e events.Event) error {
 	var p advancePaid
 	if err := decode(e, &p); err != nil {
 		return err
 	}
 	if p.viaPayments() {
-		return nil // posted from payments.payment.captured (exactly once)
+		if !p.Unallocated || p.OrderID == nil || p.PaymentAttemptID == nil {
+			return nil // posted from payments.payment.captured (exactly once)
+		}
+		ref := p.holdRef() // the capture, booked from payments.payment.captured before or after, is held
+		return s.handle(ctx, e, "hold:"+ref, func(ctx context.Context, tx pgx.Tx) error {
+			return s.holdTx(ctx, tx, e.TenantID, ref, p.OrderID, DateOf(e.OccurredAt))
+		})
 	}
 	if p.AdvanceFeeID == uuid.Nil || p.AmountMinor <= 0 {
 		return events.Permanent(fmt.Errorf("books: %s without advance_fee_id or amount", e.Type))
@@ -370,9 +382,18 @@ func (s *service) onAdvancePaid(ctx context.Context, e events.Event) error {
 		method = MethodBkash
 	}
 	return s.handle(ctx, e, refAdvance(p.AdvanceFeeID), func(ctx context.Context, tx pgx.Tx) error {
-		_, _, err := s.recordPaymentTx(ctx, tx, e.TenantID, PaymentInput{Method: method, AmountMinor: p.AmountMinor, Currency: p.Currency,
+		if p.Unallocated {
+			if err := s.holdTx(ctx, tx, e.TenantID, p.holdRef(), p.OrderID, date); err != nil {
+				return err
+			}
+		}
+		held, err := isHeld(ctx, tx, p.holdRef()) // false once released (a reinstatement seen first)
+		if err != nil {
+			return err
+		}
+		_, _, err = s.recordPaymentTx(ctx, tx, e.TenantID, PaymentInput{Method: method, AmountMinor: p.AmountMinor, Currency: p.Currency,
 			Date: date, OrderID: p.OrderID, Ref: p.TrxID, Memo: "Advance fee " + p.TrxID, sourceModule: "shield",
-			sourceRef: refAdvance(p.AdvanceFeeID), automated: true})
+			sourceRef: refAdvance(p.AdvanceFeeID), automated: true, heldForRefund: held})
 		return err
 	})
 }
@@ -387,6 +408,11 @@ func (s *service) onAdvanceRefunded(ctx context.Context, e events.Event) error {
 	}
 	if p.viaPayments() {
 		return nil // posted from payments.payment.refunded (exactly once)
+	}
+	if p.RecordedOutside {
+		// refunded from the merchant's own wallet account (what the wallet rail left after its one refund): recorded
+		// in Books by the merchant, as shield tells them; booking it here too would pay it back twice (BUG-1021)
+		return nil
 	}
 	if p.AdvanceFeeID == uuid.Nil || p.AmountMinor <= 0 {
 		return events.Permanent(fmt.Errorf("books: %s without advance_fee_id or amount", e.Type))

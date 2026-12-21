@@ -70,7 +70,7 @@ describe('academy helpers', () => {
     expect(parseContexts('  ')).toEqual([])
   })
 
-  it('maps product tags to brand marks (payments and the dashboard are the owletly parent)', () => {
+  it('maps product tags to brand marks (payments and the dashboard are the Owletly parent)', () => {
     expect(brandOf('payments')).toBe('platform')
     expect(brandOf('owletly')).toBe('platform')
     expect(brandOf('keeper')).toBe('keeper')

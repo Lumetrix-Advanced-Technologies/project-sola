@@ -54,6 +54,15 @@ func (p paymentsPort) Refund(ctx context.Context, tenantID, attemptID uuid.UUID,
 	return r.toContract(), nil
 }
 
+// GetRefund implements contracts.Payments (shield follows a refund answered as pending; BUG-0503).
+func (p paymentsPort) GetRefund(ctx context.Context, tenantID, refundID uuid.UUID) (contracts.PaymentRefund, error) {
+	r, err := p.s.refundByID(ctx, tenantID, refundID)
+	if err != nil {
+		return contracts.PaymentRefund{}, err
+	}
+	return r.toContract(), nil
+}
+
 // AttemptsFor implements contracts.Payments.
 func (p paymentsPort) AttemptsFor(ctx context.Context, tenantID uuid.UUID, refType string, refID uuid.UUID) ([]contracts.PaymentAttempt, error) {
 	list, err := p.s.AttemptsFor(ctx, tenantID, refType, refID)
@@ -77,4 +86,11 @@ func (p paymentsPort) CancelAttempt(ctx context.Context, tenantID, attemptID uui
 		return contracts.PaymentAttempt{}, err
 	}
 	return a.toContract(), nil
+}
+
+var _ contracts.PaymentProviderOverrides = paymentsPort{}
+
+// ProviderOverride implements contracts.PaymentProviderOverrides (the ops tenant page, BUG-0481).
+func (p paymentsPort) ProviderOverride(ctx context.Context, tenantID uuid.UUID) (contracts.PaymentProviderOverride, error) {
+	return p.s.ProviderOverride(ctx, tenantID)
 }

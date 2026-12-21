@@ -1,15 +1,15 @@
-# owletly: the AI-native business operating system
+# Owletly: the AI-native business operating system
 
 ## Product Requirements Document, v2
 
-> **Renamed to owletly (2026-12-03, D-661 to D-664, [ADR-0023](../adr/0023-rebrand-to-owletly.md); internal identifiers 2026-12-04, [ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738).**
+> **Renamed to Owletly (2026-12-03, D-661 to D-664, [ADR-0023](../adr/0023-rebrand-to-owletly.md); internal identifiers 2026-12-04, [ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738).**
 > This PRD was written in November 2026 under the former code name Sola. Product names, colours and diagrams below now describe the current family:
-> **owletly** (parent), **owlERP**, **owlKEEPER**, **owlLIVE**, **owlEDU** (new, §5.11) and **owlXR**. Requirements, personas, the Genesis scope and the
-> figures are unchanged and keep their original dates; owletly connect (§5.12) was added on 2026-12-05.
+> **Owletly** (parent), **owlERP**, **owlKEEPER**, **owlLIVE**, **owlEDU** (new, §5.11) and **owlXR**. Requirements, personas, the Genesis scope and the
+> figures are unchanged and keep their original dates; Owletly connect (§5.12) was added on 2026-12-05.
 > The Word edition at the repository root, `owletly PRD v2.docx`, is generated from this file by `kb/product/tools/prd_docx.py` (last run 2026-12-05).
 > Edit this Markdown, never the Word file, and run the generator again after every change.
 
-> **Status:** Accepted for Genesis v0.1 · **Owner:** Product strategy · **Date:** 2026-11-17 · **Revised:** 2026-12-05 (owletly connect, §5.12); 2026-12-04 (rebrand)
+> **Status:** Accepted for Genesis v0.1 · **Owner:** Product strategy · **Date:** 2026-11-17 · **Revised:** 2026-12-05 (Owletly connect, §5.12); 2026-12-04 (rebrand)
 > **Supersedes:** [`prd-v1-original.md`](prd-v1-original.md) ("Project SOLA Draft", the PRD under the former name). The reasons for every change are in [`evaluation-v1.md`](evaluation-v1.md).
 > **Binding technical companion:** [`../architecture/00-architecture-contract.md`](../architecture/00-architecture-contract.md). Where this PRD and
 > the contract disagree on a technical point, the contract wins until it is changed by ADR.
@@ -22,10 +22,10 @@
 
 ### 1.1 Vision
 
-> **owletly runs a business from the first chat message to the last ledger entry, in the language its customers speak and
+> **Owletly runs a business from the first chat message to the last ledger entry, in the language its customers speak and
 > the way they actually pay.**
 
-owletly is one system for the whole loop:
+Owletly is one system for the whole loop:
 
 - **Sell** in conversations: chat, comments and live video.
 - **Protect** every cash-on-delivery order before it leaves the shelf.
@@ -83,10 +83,10 @@ event spine gives us an unfair advantage (see [competitive analysis](competitive
 
 > **For** growing social-commerce brands and SMEs in cash-on-delivery markets,
 > **who** sell through chats, comments and live video but run the back office on spreadsheets, courier panels and memory,
-> **owletly** is an AI-native business operating system
+> **Owletly** is an AI-native business operating system
 > **that** turns conversations into protected, delivered and fully-accounted orders automatically.
 > **Unlike** Odoo, Zoho or ERPNext, which start at the form and the invoice,
-> **owletly** starts at the customer's message. It knows the risk of a cash order before it ships, and it closes the books from the same events.
+> **Owletly** starts at the customer's message. It knows the risk of a cash order before it ships, and it closes the books from the same events.
 
 **Tagline candidates:** "Sell in the chat. Sleep at night." · "From hello to ledger." · Bengali: "চ্যাট থেকে হিসাব—এক জায়গায়।"
 ("From chat to accounts, in one place.")
@@ -107,7 +107,7 @@ event spine gives us an unfair advantage (see [competitive analysis](competitive
 
 Names are illustrative.
 
-| Persona | Goals | Pains today | owletly surfaces | Success signal |
+| Persona | Goals | Pains today | Owletly surfaces | Success signal |
 |---|---|---|---|---|
 | **Owner / CEO**, Rahim, 34, runs a 12-person clothing page | Grow profitably; know what actually made money | Revenue looks great but cash doesn't arrive; RTO and ad spend are invisible | pulse dashboard, shield summary, closer conversion, mobile digest | Sees *delivered* profit per campaign weekly; RTO trending down |
 | **Accountant**, Nasrin, part-time, serves 4 businesses | Close the month; correct VAT | Re-typing courier remittances; mismatched COD; Mushak by hand | books journals, remittance matching, VAT reports, audit trail | Month closed in ≤3 days; zero unexplained differences |
@@ -115,7 +115,7 @@ Names are illustrative.
 | **Sales / inbox agent**, Mitu, one of four agents on shifts | Answer fast; close orders | 400 chats a day; repeated questions; typing addresses | closer inbox with AI drafts, handoff queue, order builder | AI handles routine chats; she handles the hard 30% |
 | **Live seller**, Tania | Sell 200 pieces in 90 minutes | Can't read comments fast enough; buyers vanish after "booking" | live console: comment codes → holds → private links | Comment-to-paid conversion visible; holds auto-release |
 | **Marketer**, Arif | Spend ad money where it returns cash | Meta reports *messages*, not delivered orders | pulse attribution (ad → chat → order → delivered) | Optimises to delivered ROAS |
-| **Platform operator** (owletly staff) | Keep every tenant healthy | Opaque failures; risky manual fixes | owletly ops: modules, flags, kill switches, jobs, outbox, incidents, KB, owlEDU authoring | Every intervention audited; MTTR in minutes |
+| **Platform operator** (Owletly staff) | Keep every tenant healthy | Opaque failures; risky manual fixes | Owletly ops: modules, flags, kill switches, jobs, outbox, incidents, KB, owlEDU authoring | Every intervention audited; MTTR in minutes |
 | **End consumer**, Shila, Rangpur, shops by voice note | Get the right item, pay on delivery, not be cheated | Slow replies; unclear delivery fees; fake pages | chat (bn, en, banglish), checkout page, voice call, try-on | Fast, respectful answers; clear total; on-time delivery |
 
 ## 4. Product principles
@@ -127,7 +127,7 @@ Names are illustrative.
 | **Real-time** | Every state change is an event: stock, risk and profit update in seconds, and the console streams changes. | Nightly batch jobs for things merchants act on in minutes. |
 | **Emerging-market-native** | COD, MFS, courier networks, Bengali, Banglish and voice, lakh/crore formatting, flaky networks, Android-first. Localisation comes from **country packs**. | Card-first, desktop-first, English-only assumptions. |
 | **Open and extensible** | Documented API, events, an SDK, importers in and exporters out. Customers own their data. | Lock-in through proprietary formats or pricing that punishes exports. |
-| **Operable** | Every module is controllable from **owletly ops**: enable, configure, flag, kill-switch, replay, audit. | Hidden constants; hot-fixing production databases by hand. |
+| **Operable** | Every module is controllable from **Owletly ops**: enable, configure, flag, kill-switch, replay, audit. | Hidden constants; hot-fixing production databases by hand. |
 | **Trustworthy by design** | Privacy by default (tenant isolation, HMAC pseudonyms). **Shield never refuses to sell. It asks for a confirmation or an advance, and explains why.** | Opaque blacklists that punish shoppers with no recourse. |
 
 ## 5. The product family
@@ -136,8 +136,8 @@ The family maps exactly to contract §1. Brand rules are in the [brand guideline
 
 | Product | Colour | Module id(s) | One-liner | Primary persona |
 |---|---|---|---|---|
-| **owletly** (parent) | ink `#0E2E32`, owl teal `#239588` | `identity`, `payments`, `billing`, `connect` | The business dashboard for shop owners: workspaces, users, roles, API keys, online payments straight to the merchant, subscriptions, and owletly connect, every store, marketplace and catalog in one place (§5.12) | Owner |
-| **owletly ops** (platform surface) | ink, owl teal | `ops` | Module-by-module operations control plane | Platform operator |
+| **Owletly** (parent) | ink `#0E2E32`, owl teal `#239588` | `identity`, `payments`, `billing`, `connect` | The business dashboard for shop owners: workspaces, users, roles, API keys, online payments straight to the merchant, subscriptions, and Owletly connect, every store, marketplace and catalog in one place (§5.12) | Owner |
+| **Owletly ops** (platform surface) | ink, owl teal | `ops` | Module-by-module operations control plane | Platform operator |
 | **owlERP** · business, stock and accounts | green `#228041` | `books`, `stock`, `shield`, `pulse` | Double-entry accounts that keep themselves; catalog, seasonal pricing, warehouses and purchasing; delivery and COD safety (risk score, voice confirmation, advance fee, dispatch); ad attribution and net realised profit | Accountant, ops lead, owner, marketer |
 | **owlKEEPER** · AI sales agent | owl teal `#239588` | `crm`, `sales`, `closer`, `checkout`, `play` | "Your AI shopkeeper that never sleeps." Omnichannel inbox and AI agent, pipeline, checkout, in-chat games and vouchers | Inbox agent, owner, marketer |
 | **owlLIVE** · live selling | blue `#2450D3` | `live` | Live-stream selling with comment codes and timed holds | Live seller |
@@ -166,9 +166,9 @@ flowchart LR
   subgraph Insight["Insight layer"]
     PU[owlERP profit<br/>pulse]
   end
-  subgraph Platform["owletly parent · identity · payments · billing · connect · ops"]
-    O[owletly ops<br/>ops]
-    CN[owletly connect<br/>connect]
+  subgraph Platform["Owletly parent · identity · payments · billing · connect · ops"]
+    O[Owletly ops<br/>ops]
+    CN[Owletly connect<br/>connect]
   end
   subgraph Learn["Learning layer"]
     E[owlEDU<br/>edu]
@@ -279,7 +279,7 @@ sequenceDiagram
   - the guardrail that the **LLM never states a price or stock level not given in `facts`**
   - human handoff
   - mobile checkout pages via signed, expiring links
-- **Speaks as the shop (D-587).** The agent introduces itself as the shop's assistant in the merchant's voice, never as owletly or owlKEEPER; a guardrail rejects any reply that names the vendor.
+- **Speaks as the shop (D-587).** The agent introduces itself as the shop's assistant in the merchant's voice, never as Owletly or owlKEEPER; a guardrail rejects any reply that names the vendor.
 - **Horizons.** H1: voice-note understanding (Bengali speech-to-text), Click-to-WhatsApp and Click-to-Messenger ad entry
   points, saved replies, agent performance. H2: image ("photo of the dress") search, proactive policy-compliant
   re-engagement, and a **Desk** helpdesk (§7) built on the same inbox.
@@ -371,15 +371,15 @@ sequenceDiagram
 - **Horizons.** H1: festival campaign templates (Eid, Boishakh, 11.11). H2: loyalty tiers and referral games.
 - **KPIs** *(hyp.)*: redemption rate; incremental repeat orders measured against a holdout; zero budget overruns (an invariant).
 
-### 5.10 owletly (parent) and owletly ops: the operations control plane
+### 5.10 Owletly (parent) and Owletly ops: the operations control plane
 
 - **Platform (`identity`):** tenants → companies → users; roles `owner`, `admin`, `accountant`, `sales`, `warehouse`,
   `marketer` and `viewer`; API keys; per-tenant module enablement; settings and feature flags; audit.
-- **owletly ops (`ops`, `apps/ops`):** a **manifest-driven** console that renders every module generically. It covers health, settings
+- **Owletly ops (`ops`, `apps/ops`):** a **manifest-driven** console that renders every module generically. It covers health, settings
   (JSON-Schema validated and audited), flags, actions (dangerous ones need confirmation), **kill switches**, tenants and their
   modules, jobs (retry), outbox (lag, replay), recent events, audit, **incidents**, a read-only **knowledge base**, system
   status and metrics ([ADR-0014](../adr/0014-manifest-driven-ops-control-plane.md), contract §11).
-- **owlEDU authoring** lives here too: the owletly team writes the academy's global Bangla and English lessons in ops (§5.11).
+- **owlEDU authoring** lives here too: the Owletly team writes the academy's global Bangla and English lessons in ops (§5.11).
 - **KPIs** *(hyp.)*: 100% of operator actions audited; time to isolate a misbehaving module under 1 minute (kill switch); MTTR
   under 60 minutes for S1 incidents by H1.
 
@@ -387,12 +387,12 @@ sequenceDiagram
 
 New with the rebrand (D-663, [ADR-0023](../adr/0023-rebrand-to-owletly.md) §3; module document [`modules/edu.md`](../architecture/modules/edu.md)).
 
-- **Who and why.** Business owners and their staff who run their shop on owletly. Many have never used an ERP; a lesson of three to seven
+- **Who and why.** Business owners and their staff who run their shop on Owletly. Many have never used an ERP; a lesson of three to seven
   minutes next to the screen where they work lowers support load and makes the product's depth usable.
 - **Capabilities (v0.5).** Courses and lessons in **Bangla and English** (every lesson has both), contextual **tips** on the screens where people
   work (the inbox, orders, products, live sessions, payments, books), short **quizzes graded on the server** (answer keys never reach the browser),
   per-person **progress and streaks** inside the workspace, and a starter academy that ships with the product.
-- **Content is global.** Written once by the owletly team in ops (draft, publish, reorder, preview as a merchant) and visible to every workspace,
+- **Content is global.** Written once by the Owletly team in ops (draft, publish, reorder, preview as a merchant) and visible to every workspace,
   free plan included. Merchants do not author content.
 - **Requirements.** Every role can learn; progress is personal and is never an audit event; deleting content with progress is refused (unpublish
   instead); tips can be switched off per workspace; reduced motion is respected in every animation.
@@ -400,21 +400,21 @@ New with the rebrand (D-663, [ADR-0023](../adr/0023-rebrand-to-owletly.md) §3; 
   versus non-learners; support tickets per workspace on topics a lesson covers.
 - **Not in v0.5.** An owner's view of staff learning progress, images and video in lessons (lessons are markdown), merchant-authored lessons, shopper-facing learning, third-party courses or a marketplace, certificates.
 
-### 5.12 owletly connect (`connect`): every store, marketplace and catalog in one place
+### 5.12 Owletly connect (`connect`): every store, marketplace and catalog in one place
 
 Added 2026-12-05. The founders asked on 2026-12-04 for integration with "any business platform" (D-739, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md);
-module document [`modules/connect.md`](../architecture/modules/connect.md)). It belongs to the owletly parent and is shown in the console as *Apps & channels*.
+module document [`modules/connect.md`](../architecture/modules/connect.md)). It belongs to the Owletly parent and is shown in the console as *Apps & channels*.
 
 - **Problem.** An owner who also sells on a website or a marketplace types stock and orders in twice, oversells when two channels sell the
   last unit, and cannot tell what each marketplace still owes after its fees and refunds.
 - **Capabilities (v0.6, simulator mode).** Connect Shopify, WooCommerce, Daraz, Amazon, Whop, the Meta catalog and Google Merchant Center,
-  and AliExpress for dropship sourcing, through official APIs only. owletly leads the catalog by default and **always leads stock**: one stock
+  and AliExpress for dropship sourcing, through official APIs only. Owletly leads the catalog by default and **always leads stock**: one stock
   pool is pushed to every channel (available minus a buffer), and the **oversell guard** pauses a product on every channel when one sells
   stock that is gone. Channel orders are imported once into sales with the channel's prices, tax and fees. Stock the channel holds (Amazon FBA,
   Daraz FBD) is never pushed, and orders the channel ships itself are never handed to a courier. **Money a channel collects is recorded,
   never held** (D-587): payouts, fees, refunds and reductions reach books through a clearing account per connection, with a view of what each
   channel still owes. Meta one-click connect replaces pasted page tokens for the inbox (pasting stays as a developer fallback).
-- **owletly as a platform.** Scoped API keys, signed outbound webhooks and an **MCP server** let the owner's own tools and AI assistant
+- **Owletly as a platform.** Scoped API keys, signed outbound webhooks and an **MCP server** let the owner's own tools and AI assistant
   (Claude, ChatGPT and others) read and act on the shop within every module's rules ([open-platform.md](../architecture/open-platform.md)).
   An AI listing writer drafts each channel's title, bullets and description in English and Bangla from facts only; the owner reviews them
   before anything is published.
@@ -442,7 +442,7 @@ module document [`modules/connect.md`](../architecture/modules/connect.md)). It 
 | Offline tolerance | Idempotent writes; retry-safe clients; checkout works on slow 3G | POS and warehouse offline queues with conflict resolution (H2) |
 | i18n and country packs | bn and en; Asia/Dhaka; BDT; lakh/crore formatting | Packs: tax, CoA, couriers, wallets, language, residency, regulatory timers ([ADR-0019](../adr/0019-country-packs.md)) |
 | Importers and exporters | CSV/XLSX for contacts and products | Odoo, Shopify, WooCommerce and Excel importers (H1); full export (H1) |
-| Commerce channels, **owletly connect** (§5.12) | — | Built in simulator mode in v0.6 (2026-12-05): stores, marketplaces and catalogs, one stock pool, channel orders and payouts into sales and books, scoped API keys, outbound webhooks and MCP; live per platform once its gate clears (H1) |
+| Commerce channels, **Owletly connect** (§5.12) | — | Built in simulator mode in v0.6 (2026-12-05): stores, marketplaces and catalogs, one stock pool, channel orders and payouts into sales and books, scoped API keys, outbound webhooks and MCP; live per platform once its gate clears (H1) |
 | AI service | `owletly-brain`: understand, reply, embed, voice script; offline deterministic fallback ([ADR-0011](../adr/0011-owletly-brain-ai-service.md)) | Speech-to-text and text-to-speech providers (H1), image embeddings (H2), fine-tuned Bengali models (H2+) |
 
 ## 7. Future suite (Horizons)
@@ -450,7 +450,7 @@ module document [`modules/connect.md`](../architecture/modules/connect.md)). It 
 Each future product enters development only when its **entry criteria** are met. This guards against Odoo-style breadth before depth.
 Names and colours are assigned when a product enters build, through the brand process ([brand guidelines §3.2](../brand/brand-guidelines.md), [ADR-0023](../adr/0023-rebrand-to-owletly.md)): until then each is written by its feature name, and whether it becomes a new `owl` + SUFFIX product or a feature inside an existing one is a founders' decision.
 
-| Product | Scope | Why it fits owletly | Entry criteria | Horizon |
+| Product | Scope | Why it fits Owletly | Entry criteria | Horizon |
 |---|---|---|---|---|
 | **Procure** | RFQs, vendor quotes, vendor bills, three-way match, landed cost, supplier scorecards | Stock reorder rules and books AP already exist | ≥30% of ICP-2 tenants raising POs in stock | H2 |
 | **POS** | Offline-tolerant point of sale for showrooms and pop-ups; shared stock and books; bKash and Nagad QR | Omnichannel ICP-2 | ≥100 ICP-2 tenants with a physical outlet | H2 |
@@ -502,23 +502,23 @@ Targets apply from Horizon 1 general availability. Genesis measures but does not
 
 ### 8.4 Privacy and compliance (Bangladesh first)
 
-| Regime | What it means for owletly | Owner |
+| Regime | What it means for Owletly | Owner |
 |---|---|---|
-| **Personal Data Protection Ordinance 2025.** Gazetted 2025-11-06, amended February 2026, and reportedly enacted by Parliament in April 2026 (*confirm*). 18-month transition to about **May 2027**. Fines of 1–5% of turnover ([BD-SCL](https://bd-scl.com/insights/personal-data-protection-ordinance-2025-compliance.html); [Digital Policy Alert](https://digitalpolicyalert.org/event/38601-president-implemented-personal-data-protection-amendment-ordinance-2026-ordinance-no-23-of-2026)). | owletly is a *processor* for merchant data and a *fiduciary* for the shield network ledger. Required: consent and notice at checkout; purpose limitation; retention schedules; data-subject access, correction and erasure flows; a processor agreement with merchants; breach response; records of processing. Finish **before the transition ends**. | Product, legal, platform |
+| **Personal Data Protection Ordinance 2025.** Gazetted 2025-11-06, amended February 2026, and reportedly enacted by Parliament in April 2026 (*confirm*). 18-month transition to about **May 2027**. Fines of 1–5% of turnover ([BD-SCL](https://bd-scl.com/insights/personal-data-protection-ordinance-2025-compliance.html); [Digital Policy Alert](https://digitalpolicyalert.org/event/38601-president-implemented-personal-data-protection-amendment-ordinance-2026-ordinance-no-23-of-2026)). | Owletly is a *processor* for merchant data and a *fiduciary* for the shield network ledger. Required: consent and notice at checkout; purpose limitation; retention schedules; data-subject access, correction and erasure flows; a processor agreement with merchants; breach response; records of processing. Finish **before the transition ends**. | Product, legal, platform |
 | **Cyber Security Ordinance 2025.** Replaced the Cyber Security Act 2023, which had replaced the Digital Security Act 2018 ([Prothom Alo](https://en.prothomalo.com/bangladesh/government/5gj5obvmuw)). | Security baseline, incident handling, and cooperation procedures for lawful requests (documented in a runbook). | Platform |
 | **VAT & SD Act 2012 and Rules 2016.** Mushak 6.3 tax invoice with seller and buyer BIN; standard VAT 15% ([Rakib Hassan, Mushak 6.3](https://rakibhassan.eu/mushak-6-3-vat-invoice-bangladesh/); [PwC Tax Summaries](https://taxsummaries.pwc.com/bangladesh/corporate/other-taxes)). | books tax codes and invoice fields (H1); statutory record retention via the country pack. | Books |
 | **Digital Commerce Operation Guidelines 2021** (applies to social-media sellers). | Advance limits and dispatch, delivery and refund timers in shield and sales; display of trade licence and DBID/UBID on checkout pages. | Shield, checkout |
 | **Meta Platform Terms, WhatsApp Business Policy, Messenger Platform Policy.** | Official APIs only; 24-hour window; template rules; private-reply limits; business-specific AI only ([ADR-0013](../adr/0013-official-meta-cloud-apis-only.md)). | Closer, live |
 | **MFS merchant terms** (bKash, Nagad) and **Bangladesh Bank** rules | Tokenised checkout; server-side verification; refunds through the same channel. | Shield, books |
 | **Telecom rules for automated calls** (via a licensed telephony partner) | Disclosure, calling hours, opt-out; confirmed with the partner. | Shield |
-| **Card data** | Out of scope. No PANs ever touch owletly (wallet and gateway redirects only), so we avoid PCI DSS scope. | Platform |
+| **Card data** | Out of scope. No PANs ever touch Owletly (wallet and gateway redirects only), so we avoid PCI DSS scope. | Platform |
 | **Accessibility** | WCAG 2.2 AA for the console, ops and checkout ([brand guidelines](../brand/brand-guidelines.md) §4). | Frontend |
 
 ### 8.5 Data residency
 
 The country pack defines residency. For Bangladesh, the February 2026 amendment narrowed in-country copy requirements to
 *restricted* personal data and Critical Information Infrastructure ([TechWorldBD, 2026-01-10](https://en.techworldbd.com/news/325)).
-owletly keeps a single logical region per tenant, offers a **Bangladesh-hosted deployment option in H1**, and never moves
+Owletly keeps a single logical region per tenant, offers a **Bangladesh-hosted deployment option in H1**, and never moves
 network-ledger pseudonyms across a pack's borders without that pack's consent rules.
 
 ### 8.6 Experience
@@ -530,7 +530,7 @@ network-ledger pseudonyms across a pack's borders without that pack's consent ru
 
 ## 9. Success metrics
 
-**North Star: Delivered GMV through owletly (DGMV).** This is the value of orders that were *delivered and collected*, net of
+**North Star: Delivered GMV through Owletly (DGMV).** This is the value of orders that were *delivered and collected*, net of
 refusals and returns. It rewards conversion (closer, live, play), protection (shield) and fulfilment (stock) together,
 and it cannot be gamed by placed-but-refused orders.
 
@@ -564,10 +564,10 @@ and it cannot be gamed by placed-but-refused orders.
 
 | Plan | Price / month *(hyp.)* | Includes |
 |---|---|---|
-| **owletly free** | Tk 0 | 1 channel; 50 orders a month; books and stock basics; 100 AI conversations; 50 shield checks |
+| **Owletly free** | Tk 0 | 1 channel; 50 orders a month; books and stock basics; 100 AI conversations; 50 shield checks |
 | **Product plans** (one product of the family, for example owlKEEPER or owlERP) | Tk 1,490 each | One product at full depth; 3 seats; fair-use AI quota |
-| **owletly suite: Growth** | Tk 4,990 | All Genesis products; 5 seats (+Tk 290 per extra seat); 1,000 AI conversations; 1,000 shield checks |
-| **owletly suite: Scale** | Tk 14,990 | 20 seats; multi-company; API and webhooks; priority support; Bangladesh-hosted option |
+| **Owletly suite: Growth** | Tk 4,990 | All Genesis products; 5 seats (+Tk 290 per extra seat); 1,000 AI conversations; 1,000 shield checks |
+| **Owletly suite: Scale** | Tk 14,990 | 20 seats; multi-company; API and webhooks; priority support; Bangladesh-hosted option |
 | **Outcome plan** (alternative to the suites) | Tk 3 per delivered order *(hyp.)* | All products; pay only for DGMV orders |
 
 **Usage meters** *(hyp.)*: Tk 1.5 per shield check beyond quota; Tk 6 per voice confirmation (telephony pass-through plus margin);
@@ -575,7 +575,7 @@ Tk 0.75 per AI-resolved conversation beyond quota; wallet fees passed through at
 
 **Benchmark.** In India, Odoo Standard is ₹580 per user per month (about Tk 810) and Custom ₹1,080 (about Tk 1,510), before
 implementation ([Deccan Chronicle](https://www.deccanchronicle.com/business/in-other-news/odoo-20-strengthens-business-operations-with-deeper-india-specific-compliance-features-1999331)).
-A 10-seat Odoo Custom team is about Tk 15,100 a month in licences alone, while owletly Growth with 10 seats would be about Tk 6,440.
+A 10-seat Odoo Custom team is about Tk 15,100 a month in licences alone, while Owletly Growth with 10 seats would be about Tk 6,440.
 
 ## 11. Go-to-market
 
@@ -619,7 +619,7 @@ A pack is "ready" when it includes tax and chart of accounts, at least 2 courier
 | # | Risk | Likelihood | Impact | Mitigation |
 |---|---|:-:|:-:|---|
 | R1 | Meta policy or API changes (messaging windows, AI policy, app review delays) | High | High | Official APIs only; business-specific AI; policy watch; channel-agnostic core; simulators; multi-channel (WhatsApp, Messenger, IG, web checkout, SMS fallback) |
-| R2 | Courier customer-history data unavailable or restricted | Medium | High | owletly's own consented network ledger; multiple couriers; outcome capture through tracking webhooks; priors that still work with no telemetry |
+| R2 | Courier customer-history data unavailable or restricted | Medium | High | Owletly's own consented network ledger; multiple couriers; outcome capture through tracking webhooks; priors that still work with no telemetry |
 | R3 | Bengali and Banglish LLM quality or cost | Medium | High | Deterministic fast path; closed intents; guardrails; caching; evaluation set per release; provider abstraction; fine-tuning later |
 | R4 | Privacy or regulatory action over cross-merchant data | Medium | High | HMAC pseudonyms; k-thresholds; opt-in give-to-get; processor agreement; DPIA; counsel review before the network goes live |
 | R5 | Fairness harm (false positives burden honest shoppers) | Medium | Medium | Shield never refuses to sell; reason codes; contest flow; holdout measurement of false positives; respectful copy |
@@ -657,11 +657,11 @@ A pack is "ready" when it includes tax and chart of accounts, at least 2 courier
 | Phases 1–4 | Genesis v0.1 → H1 → H2 → H3 ([roadmap](roadmap.md)) |
 | Personas (4) | 8 personas plus 5 ICP tiers (§3) |
 | Out of scope | §13 (revised) |
-| *New in v2* | owletly ops control plane; country packs; NFRs and SLOs; compliance; pricing; GTM; risks; future suite |
+| *New in v2* | Owletly ops control plane; country packs; NFRs and SLOs; compliance; pricing; GTM; risks; future suite |
 
 ## 15. Open questions
 
-1. Confirm the PDPO's current legal status (Act or Ordinance) and its regulator. Is owletly a *significant data fiduciary* for the network ledger?
+1. Confirm the PDPO's current legal status (Act or Ordinance) and its regulator. Is Owletly a *significant data fiduciary* for the network ledger?
 2. Courier contracts: which couriers will grant customer-outcome data, on what terms, and with what consent wording?
 3. Telephony partner: per-minute cost, Bengali TTS quality bar, and rules for automated calls.
 4. Do the advance limits in the Digital Commerce Operation Guidelines count a pure delivery-charge prepayment as an "advance"? (Counsel.)

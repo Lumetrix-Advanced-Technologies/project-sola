@@ -39,7 +39,8 @@ var actionSpecs = []module.ActionSpec{
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
 	{Key: ActionAuditRetention, Title: "Enforce audit retention",
 		Description: "Removes platform.audit_log rows older than audit_retention_days through platform.prune_audit_log " +
-			"(when Platform has installed it; audit_log is append-only otherwise). dry_run only counts.",
+			"(audit_log is append-only otherwise). Rows younger than 7 years are always kept; a run that deletes rows audits it " +
+			"(ops.audit_log.pruned). dry_run only counts.",
 		Dangerous: true, Scope: module.ScopeGlobal,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 			"dry_run": map[string]any{"type": "boolean"},
@@ -49,6 +50,8 @@ var actionSpecs = []module.ActionSpec{
 		Scope:       module.ScopeGlobal,
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
 }
+
+func init() { actionSpecs = append(actionSpecs, alphaActionSpecs...) }
 
 // RunAction implements module.ActionRunner.
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
@@ -93,6 +96,18 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 	case ActionInvalidateCaches:
 		s.invalidateCaches()
 		return map[string]any{"invalidated": []string{"settings", "flags", "tenancy", "overview", "kb", "guard"}}, nil
+	case ActionCreateTesterWorkspace:
+		var in TesterWorkspaceInput
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return s.createTesterWorkspace(ctx, in)
+	case ActionAddWorkspaceMember:
+		var in AddMemberInput
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return s.addWorkspaceMember(ctx, *call.TenantID, in)
 	}
 	return nil, apperr.NotFound("action", call.Key)
 }
@@ -162,19 +177,33 @@ func (s *service) reindexKB(ctx context.Context) (map[string]any, error) {
 		"took_ms": time.Since(start).Milliseconds()}, nil
 }
 
-// auditRetention counts (and, when Platform provides the function, prunes)
-// audit rows older than audit_retention_days.
+// AuditRetentionFloorDays is the shortest audit retention, 7 years (security.md §6.3; BUG-0132). The database enforces
+// the same floor (platform.prune_audit_log and the audit_log trigger never delete rows younger than now() - 7 years).
+const AuditRetentionFloorDays = 7 * 365
+
+// auditLogPruned is the audit action of a retention run that deleted audit rows (how many, the cutoff).
+const auditLogPruned = "ops.audit_log.pruned"
+
+// auditRetention counts and prunes (platform.prune_audit_log, platform migration 0004) audit rows older than
+// audit_retention_days, never younger than 7 years.
 func (s *service) auditRetention(ctx context.Context, dryRun bool) (map[string]any, error) {
 	st := s.settings(ctx)
-	cut := s.now().AddDate(0, 0, -st.AuditRetentionDays)
+	now := s.now()
+	cut := now.AddDate(0, 0, -st.AuditRetentionDays)
+	if floor := now.AddDate(-7, 0, 0); floor.Before(cut) {
+		cut = floor // what the database deletes at most, so the dry run counts the same rows
+	}
 	out := map[string]any{"dry_run": dryRun, "retention_days": st.AuditRetentionDays, "cutoff": cut}
+	var counted bool
+	var past, pruned int64
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		counted, pruned = false, 0
 		n, err := s.st.auditOlderThan(ctx, tx, cut)
 		if err != nil {
 			return err
 		}
 		out["past_retention"] = n
-		s.auditPastRetention.WithLabelValues().Set(float64(n))
+		past, counted = n, true
 		has, err := s.st.auditPruneFunction(ctx, tx)
 		if err != nil {
 			return err
@@ -186,7 +215,7 @@ func (s *service) auditRetention(ctx context.Context, dryRun bool) (map[string]a
 		}
 		if !has {
 			out["deleted"] = int64(0)
-			out["note"] = "platform.audit_log is append-only for owletly_app; Platform must install platform.prune_audit_log(timestamptz)"
+			out["note"] = "platform.prune_audit_log(timestamptz) is missing: run the platform migrations (0004_audit_prune)"
 			return nil
 		}
 		deleted, err := s.st.pruneAudit(ctx, tx, cut)
@@ -194,8 +223,23 @@ func (s *service) auditRetention(ctx context.Context, dryRun bool) (map[string]a
 			return err
 		}
 		out["deleted"] = deleted
+		if deleted > 0 { // deleting audit rows leaves its own trace, committed with the delete (the daily job included)
+			if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: auditLogPruned, Resource: "platform.audit_log",
+				After: map[string]any{"deleted": deleted, "cutoff": cut, "retention_days": st.AuditRetentionDays}}); err != nil {
+				return err
+			}
+		}
+		pruned = deleted
 		return nil
 	})
+	// The gauge reports what is committed (BUG-0132 review): set inside the transaction, a prune that then rolled back
+	// (its audit row failing) showed its rows as gone until the next run. A rolled-back prune deleted nothing.
+	if counted {
+		if err != nil {
+			pruned = 0
+		}
+		s.auditPastRetention.WithLabelValues().Set(float64(past - pruned))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +266,7 @@ func (s *service) runAuditRetentionJob(ctx context.Context, _ jobs.Job) error {
 	}
 	if n, _ := res["past_retention"].(int64); n > 0 {
 		if has, _ := res["prune_function"].(bool); !has {
-			s.d.Log.Warn("ops: audit rows past retention cannot be pruned (append-only audit_log)",
+			s.d.Log.Warn("ops: audit rows past retention cannot be pruned: platform.prune_audit_log is missing (run the platform migrations)",
 				"rows", n, "retention_days", res["retention_days"])
 			return nil
 		}

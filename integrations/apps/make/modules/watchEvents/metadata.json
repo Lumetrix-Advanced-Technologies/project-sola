@@ -1,0 +1,1 @@
+{ "name": "watchEvents", "label": "Watch Events", "description": "Triggers when an order is created, dispatched or delivered, an order is imported from a sales channel, or stock runs low.", "type": "instant_trigger", "webhook": "owletly-events", "connection": "owletly-api-key" }

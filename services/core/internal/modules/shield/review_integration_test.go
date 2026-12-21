@@ -118,12 +118,12 @@ func TestReviewAnswerOfInFlightCallSurvivesRetry(t *testing.T) {
 func TestReviewConcurrentRefundsReachTheWalletOnce(t *testing.T) {
 	h := newHarness(t)
 	o, token := h.advanceOrder(t, "+8801711000203", 250000, 12500)
-	start := h.payWithNagad(t, token)
+	start := h.payWithBkash(t, token) // Nagad's wallet connection has no refund call (BUG-1021)
 	adv := h.view(t, o.ID).Advances[0]
 	if adv.Status != shield.PayPaid {
 		t.Fatalf("setup: advance %s", adv.Status)
 	}
-	sim := h.walletSim(t, "nagad")
+	sim := h.walletSim(t, "bkash")
 	sim.SetLatency("refund", 300*time.Millisecond)
 	defer sim.SetLatency("refund", 0)
 	var wg sync.WaitGroup
@@ -275,7 +275,7 @@ func TestReviewCourierWebhookReachesTheOwningTenant(t *testing.T) {
 func TestReviewRefundedAdvanceIsCollectedOnDelivery(t *testing.T) {
 	h := newHarness(t)
 	o, token := h.advanceOrder(t, "+8801711000206", 250000, 12500)
-	h.payWithNagad(t, token)
+	h.payWithBkash(t, token) // Nagad's wallet connection has no refund call (BUG-1021)
 	adv := h.view(t, o.ID).Advances[0]
 	testkit.Status(t, h.do(t, "POST", "/v1/shield/advance-payments/"+adv.ID.String()+"/refund", map[string]any{"reason": "refunded on request"}), 200)
 	// sales has seen the refund: nothing is prepaid any more

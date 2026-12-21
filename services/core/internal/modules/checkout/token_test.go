@@ -163,6 +163,45 @@ func TestTokenMatchesFingerprint(t *testing.T) {
 	}
 }
 
+// BUG-1001: after OWLETLY_LINK_SECRET is rotated with the old secret in OWLETLY_LINK_SECRET_PREVIOUS, a token signed
+// before the rotation still verifies (tenant unmasked with the old secret), new tokens are signed with the new
+// secret, and a secret that is not listed verifies nothing. Derives recognises the same link re-derived under any
+// listed secret, never another expiry or tenant.
+func TestTokenVerifiesWithPreviousSecret(t *testing.T) {
+	link, tenant := uuid.New(), uuid.New()
+	exp := t0.Add(time.Hour)
+	old := newSigner(secretA).Token(link, tenant, exp)
+
+	rotated := newSigner(secretB, secretA, "", secretB) // empty and repeated entries are ignored
+	if len(rotated.keys) != 2 {
+		t.Fatalf("keys = %d, want 2", len(rotated.keys))
+	}
+	p, err := rotated.Verify(old, t0)
+	if err != nil || p.LinkID != link || p.TenantID != tenant || !p.ExpiresAt.Equal(exp) {
+		t.Fatalf("old token after the rotation: %+v %v", p, err)
+	}
+	if _, err := rotated.Verify(old, exp.Add(time.Second)); !errors.Is(err, errTokenExpired) {
+		t.Fatalf("expired old token: %v", err)
+	}
+	cur := rotated.Token(link, tenant, exp)
+	if cur == old || cur != newSigner(secretB).Token(link, tenant, exp) {
+		t.Fatal("new tokens must be signed with the current secret")
+	}
+	if _, err := newSigner(secretA).Verify(cur, t0); !errors.Is(err, errBadToken) {
+		t.Fatalf("a new token verified with the old secret alone: %v", err)
+	}
+	if _, err := newSigner(secretB).Verify(old, t0); !errors.Is(err, errBadToken) {
+		t.Fatalf("the old secret dropped: %v", err)
+	}
+	if !rotated.Derives(old, link, tenant, exp) || !rotated.Derives(cur, link, tenant, exp) {
+		t.Fatal("Derives must accept the link under each listed secret")
+	}
+	if rotated.Derives(old, link, tenant, exp.Add(time.Hour)) || rotated.Derives(cur, link, uuid.New(), exp) ||
+		rotated.Derives(cur, uuid.New(), tenant, exp) || newSigner(secretB).Derives(old, link, tenant, exp) {
+		t.Fatal("Derives must bind the link id, tenant, expiry and a listed secret")
+	}
+}
+
 func FuzzTokenVerify(f *testing.F) {
 	s := newSigner(secretA)
 	f.Add(s.Token(uuid.New(), uuid.New(), t0.Add(time.Hour)))

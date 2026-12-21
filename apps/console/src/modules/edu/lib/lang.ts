@@ -92,12 +92,7 @@ export const EDU_COPY = {
 
 /**
  * The text of a bilingual field pair (`title_en` / `title_bn`) in a language, falling back to the other language
- * when it is empty. Same rule as `pick` in @owletly/sdk/modules/edu, typed for the SDK's interfaces (the SDK's
- * signature wants an index signature, which interfaces do not have).
+ * when it is empty: the SDK's `pick`, which takes the SDK's interfaces since BUG-0617 (this module kept its own copy
+ * until then).
  */
-export function pick(obj: object, field: string, lang: EduLanguage): string {
-  const rec = obj as Record<string, unknown>
-  const want = rec[`${field}_${lang}`]
-  const other = rec[`${field}_${lang === 'bn' ? 'en' : 'bn'}`]
-  return typeof want === 'string' && want !== '' ? want : typeof other === 'string' ? other : ''
-}
+export { pick } from '@owletly/sdk/modules/edu'

@@ -10,7 +10,7 @@ import (
 )
 
 // Nagad collection of Owletly's own Bangladeshi invoices (founders confirmed patiHash's Nagad merchant account on
-// 2026-12-02). Nagad is the second provider of the Bangladesh rail next to bKash: same issuer (patiHash · OWLETLY team),
+// 2026-12-02). Nagad is the second provider of the Bangladesh rail next to bKash: same issuer (Lumetrix · Owletly team),
 // same invoice sequence and BD VAT rules — only the settlement account differs. NOT legal advice: Nagad's merchant
 // terms, fees, limits and refund rules were NOT researched yet (kb/legal/bangladesh-payments-and-bkash.md §10); every
 // value below is configuration with its source and verified_by_adviser false until counsel signs it off.

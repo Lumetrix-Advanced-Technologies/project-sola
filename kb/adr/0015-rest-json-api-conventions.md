@@ -106,3 +106,12 @@ Conventions (contract §10 is binding; this ADR explains them):
 
 * RFC 9457 "Problem Details for HTTP APIs" (obsoletes RFC 7807). Contract §10.
 * Decision log: D-016, D-023, D-031, D-032.
+* Request bodies (`httpx.Decode`): a value its own type refuses (an empty or malformed id, a time that is not
+  RFC 3339) is a `validation_failed` whose `errors` name the field by its JSON path, e.g. `lines[0].warehouse_id`
+  with code `required` or `invalid_id`, not a body-level `invalid_json` (BUG-1040, 2026-12-19). The fields are
+  listed in the order sent, at most 20. Finding them reads the body once (linear in its size) and looks at most 32
+  containers (objects, arrays) deep: a refused value nested deeper gets a `$`-level answer (`invalid_id` for an id).
+  A value of the wrong JSON type (`invalid_type`) names its field the same way, with bracketed indexes as module
+  validators write them (`lines[1].qty`; before 2026-12-19 `lines.1.qty`). A body that ends before its JSON value
+  does (cut short in transit, or fewer bytes than its `Content-Length`) stays a body-level `invalid_json`
+  ("request body is incomplete…"), whatever values came before the cut: it names no field.

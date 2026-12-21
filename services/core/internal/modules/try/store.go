@@ -525,11 +525,11 @@ type dayCounts struct {
 	Counts
 }
 
-// byDay groups by the Asia/Dhaka calendar day (D-024).
-func (store) byDay(ctx context.Context, tx pgx.Tx, from, to time.Time, productID *uuid.UUID) ([]dayCounts, error) {
-	rows, err := tx.Query(ctx, `SELECT (started_at AT TIME ZONE 'Asia/Dhaka')::date, `+countsSQL+` FROM try.sessions
+// byDay groups by the calendar day of zone, the workspace's (D-024, BUG-1043).
+func (store) byDay(ctx context.Context, tx pgx.Tx, from, to time.Time, productID *uuid.UUID, zone string) ([]dayCounts, error) {
+	rows, err := tx.Query(ctx, `SELECT (started_at AT TIME ZONE $4::text)::date, `+countsSQL+` FROM try.sessions
 		WHERE started_at >= $1 AND started_at < $2 AND ($3::uuid IS NULL OR product_id = $3)
-		GROUP BY 1 ORDER BY 1`, from, to, productID)
+		GROUP BY 1 ORDER BY 1`, from, to, productID, zone)
 	if err != nil {
 		return nil, err
 	}

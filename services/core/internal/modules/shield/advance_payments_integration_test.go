@@ -1,8 +1,8 @@
 package shield_test
 
 // The advance fee through the payments integration (ADR-0021 step 4, 2026-12-02): shield + the REAL payments
-// module with its simulator (bKash and Nagad, both first-class in Bangladesh since the founders' decision of
-// 2026-12-02), fake sales/closer/crm/identity. The shopper pays
+// module with its simulator (bKash; Nagad was a Bangladeshi shopper rail from 2026-12-02 until the founders made it
+// Owletly's subscription rail only on 2026-12-07), fake sales/closer/crm/identity. The shopper pays
 // on the simulator's TEST page; payments verifies and publishes; shield follows payments.payment.* only.
 
 import (
@@ -23,11 +23,14 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/modules/notify"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -57,8 +60,9 @@ func (f *fakeWorkspace) Profile(_ context.Context, tenantID uuid.UUID) (contract
 		Currency: p.Currency, Timezone: p.Timezone, Locale: p.Locale, Plan: "trial", Status: contracts.WorkspaceActive, Pack: p}, nil
 }
 
-func (f *fakeWorkspace) Owners(context.Context, uuid.UUID) ([]contracts.WorkspaceUser, error) {
-	return []contracts.WorkspaceUser{{ID: uuid.New(), Name: "Owner", Email: "owner@shop.test"}}, nil
+// Owners is one owner per workspace, the same person on every call (notify's de-duplication is per recipient).
+func (f *fakeWorkspace) Owners(_ context.Context, tenantID uuid.UUID) ([]contracts.WorkspaceUser, error) {
+	return []contracts.WorkspaceUser{{ID: uuid.NewSHA1(uuid.NameSpaceOID, tenantID[:]), Name: "Owner", Email: "owner@shop.test"}}, nil
 }
 
 type payHarness struct {
@@ -68,10 +72,10 @@ type payHarness struct {
 }
 
 // newPayHarness is shield with the real payments module (simulator mode): bKash enabled for the tenant (the
-// demo default), simulator webhooks dispatched into the router in-process.
-func newPayHarness(t *testing.T) *payHarness {
+// demo default), simulator webhooks dispatched into the router in-process. extra adds more real modules (notify).
+func newPayHarness(t *testing.T, extra ...module.Module) *payHarness {
 	t.Helper()
-	env := testkit.New(t, shield.New(), payments.New())
+	env := testkit.New(t, append([]module.Module{shield.New(), payments.New()}, extra...)...)
 	h := &harness{env: env, orders: newFakeOrders(), msgr: &fakeMessenger{}, contacts: &fakeContacts{byID: map[uuid.UUID]contracts.Contact{}},
 		ctx: context.Background()}
 	ws := &fakeWorkspace{country: map[uuid.UUID]string{}}
@@ -233,11 +237,11 @@ func TestAdvanceFeeThroughPaymentsDecisionPaths(t *testing.T) {
 		t.Fatalf("voice exhausted → advance: %s %s %+v", h.orders.status(vo.ID), vv.Verification.State, vv.Advances)
 	}
 
-	// 3. advance fee: the page offers the workspace's payments providers (BD → bKash, the default, and Nagad) with the
-	// Bangla disclosures
+	// 3. advance fee: the page offers the workspace's payments providers (BD → bKash; Nagad is Owletly's own
+	// subscription rail only since 2026-12-07) with the Bangla disclosures
 	o, token := h.advanceOrder(t, "+8801711000403", 250000, 12500)
 	pv := h.publicView(t, token)
-	if pv.Rail != shield.RailPayments || pv.AmountMinor != 13000 || pv.Status != "awaiting_payment" || strings.Join(pv.Providers, ",") != "bkash,nagad" ||
+	if pv.Rail != shield.RailPayments || pv.AmountMinor != 13000 || pv.Status != "awaiting_payment" || strings.Join(pv.Providers, ",") != "bkash" ||
 		pv.Provider != "bkash" || pv.Country != "BD" || pv.NextAction != nil || len(pv.Disclosures) < 5 {
 		t.Fatalf("public view %+v", pv)
 	}
@@ -249,8 +253,7 @@ func TestAdvanceFeeThroughPaymentsDecisionPaths(t *testing.T) {
 		!keys["refusal"].NeedsCounsel {
 		t.Fatalf("disclosures %+v", pv.Disclosures)
 	}
-	if len(pv.ProviderOptions) != 2 || pv.ProviderOptions[1].Name != "nagad" || pv.ProviderOptions[1].RefundMode != contracts.PaymentRefundModeManual ||
-		pv.ProviderOptions[0].RefundMode != contracts.PaymentRefundModeAPI {
+	if len(pv.ProviderOptions) != 1 || pv.ProviderOptions[0].Name != "bkash" || pv.ProviderOptions[0].RefundMode != contracts.PaymentRefundModeAPI {
 		t.Fatalf("provider options %+v", pv.ProviderOptions)
 	}
 	// a provider the workspace cannot use (cards are not offered in Bangladesh) is refused
@@ -379,9 +382,8 @@ func TestAdvanceThroughPaymentsDeclineRetryAndExpiry(t *testing.T) {
 		t.Fatalf("expired (cancel): order is %s", st)
 	}
 
-	// no provider ready (bKash and Nagad disabled for the workspace): the advance goes to manual review, never a dead link
+	// no provider ready (bKash disabled for the workspace): the advance goes to manual review, never a dead link
 	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/bkash/disable", h.env.Token(t), nil), 200)
-	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/nagad/disable", h.env.Token(t), nil), 200)
 	h.setSettings(t, h.env.Tenant, map[string]any{"advance_fee_expired_action": "manual_review"})
 	h.courierSim(t, "steadfast").SetHistory("+8801711000443", courier.History{Delivered: 0, Returned: 20})
 	nop := h.newOrder(t, "+8801711000443", 150000, 12000)
@@ -469,41 +471,124 @@ func TestAdvanceRefundsOnCancellation(t *testing.T) {
 	}
 }
 
-// TestAdvanceSecondPaymentIsKeptAndOwedBack: Nagad is a first-class Bangladesh provider (founders' decision
-// 2026-12-02): offered next to bKash by default, removed from the page by its own kill switch only. A shopper who
-// pays twice (Nagad left open, then bKash) keeps both payments recorded — the late one as an unallocated advance
-// owed back (refund clock, review); Nagad has no refund API, so its refund is a pending MANUAL refund the merchant
-// makes in the Nagad merchant panel and confirms under Payments.
+// notices are the messages notify queued for the tenant from one template, oldest first.
+func (h *payHarness) notices(t *testing.T, template string) []notify.Message {
+	t.Helper()
+	var out []notify.Message
+	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(h.ctx, `SELECT channel, recipient, subject, body_text, coalesce(dedupe_key,'') FROM notify.messages
+			WHERE tenant_id=$1 AND template=$2 ORDER BY created_at, id`, h.env.Tenant, template)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			m := notify.Message{Template: template}
+			if err := rows.Scan(&m.Channel, &m.Recipient, &m.Subject, &m.BodyText, &m.DedupeKey); err != nil {
+				return err
+			}
+			out = append(out, m)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestAdvanceRefundAlertsReachTheOwners (BUG-0503): money owed back to a shopper reaches the workspace's owners through
+// the real notify module — a refund to make by hand (automatic refunds off, or the automatic refund refused for good)
+// and, urgently, a deadline passed with the money still held — once each, however often the events are delivered.
+func TestAdvanceRefundAlertsReachTheOwners(t *testing.T) {
+	h := newPayHarness(t, notify.NewWithConfig(messaging.Config{}))
+	h.setSettings(t, h.env.Tenant, map[string]any{"advance_refund_on_cancel": false})
+	o, tok := h.advanceOrder(t, "+8801711000843", 150000, 12000)
+	h.complete(t, h.payWith(t, tok, ""), payment.OutcomeApprove)
+	h.orders.setStatus(o.ID, contracts.StatusCancelled)
+	cancel := func(o contracts.OrderSnapshot) {
+		h.orderEvent(t, o, contracts.StatusCancelled, map[string]any{"cancel_reason": "customer changed their mind"})
+		h.settle(t)
+	}
+	cancel(o)
+	if due := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefundDue); len(due) != 1 || due[0]["order_number"] != o.Number || due[0]["automatic"] != false {
+		t.Fatalf("refund_due %+v", due)
+	}
+	due := h.notices(t, notify.TplAdvanceRefundDue)
+	if len(due) != 1 || due[0].Recipient != "owner@shop.test" || !strings.Contains(due[0].Subject, "BDT 120.00") ||
+		!strings.Contains(due[0].BodyText, o.Number) || !strings.Contains(due[0].BodyText, "customer changed their mind") ||
+		!strings.Contains(due[0].BodyText, "/shield/orders/"+o.ID.String()) {
+		t.Fatalf("refund due notice %+v", due)
+	}
+	// the cancellation delivered again (refund_due may be published again, BUG-0546): nothing new reaches the owner
+	cancel(o)
+	if n := len(h.notices(t, notify.TplAdvanceRefundDue)); n != 1 {
+		t.Fatalf("refund due notices after a redelivery: %d", n)
+	}
+	// the deadline passes with the money still held: one urgent alert, however often it is delivered
+	h.advance(t, 4*24*time.Hour)
+	if od := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefundOverdue); len(od) != 1 || od[0]["order_number"] != o.Number {
+		t.Fatalf("refund_overdue %+v", od)
+	}
+	republish(t, h.env, h.env.Tenant, shield.EvAdvanceRefundOverdue, nil)
+	h.settle(t)
+	od := h.notices(t, notify.TplAdvanceRefundOverdue)
+	if len(od) != 1 || !strings.Contains(od[0].Subject, "BDT 120.00") || !strings.Contains(od[0].BodyText, o.Number) { // Bangla: a BD workspace
+		t.Fatalf("overdue notices %+v", od)
+	}
+
+	// automatic refunds on, but bKash refunds a payment only within 60 days: refused for good, the owner is told at
+	// once (not only at the deadline) and why
+	h.setSettings(t, h.env.Tenant, map[string]any{"advance_refund_on_cancel": true})
+	o2, tok2 := h.advanceOrder(t, "+8801711000853", 150000, 12000)
+	h.complete(t, h.payWith(t, tok2, ""), payment.OutcomeApprove)
+	h.env.Clock.Advance(61 * 24 * time.Hour)
+	h.orders.setStatus(o2.ID, contracts.StatusCancelled)
+	cancel(o2)
+	var refused []map[string]any
+	for _, e := range h.outbox(t, h.env.Tenant, shield.EvAdvanceRefundDue) {
+		if e["order_id"] == o2.ID.String() {
+			refused = append(refused, e)
+		}
+	}
+	if len(refused) != 2 || refused[0]["automatic"] != true || refused[1]["automatic"] != false || refused[1]["failure_code"] != "refund_window_closed" {
+		t.Fatalf("refund_due of the refused refund %+v", refused)
+	}
+	if a2 := h.view(t, o2.ID).Advances[0]; a2.Status != shield.PayPaid || a2.NetPaid() != 12000 {
+		t.Fatalf("refused refund kept the money %+v", a2)
+	}
+	due = h.notices(t, notify.TplAdvanceRefundDue)
+	if len(due) != 2 || !strings.Contains(due[1].BodyText, o2.Number) || !strings.Contains(due[1].BodyText, "refund window closed") {
+		t.Fatalf("refused refund notice %+v", due)
+	}
+}
+
+// TestAdvanceSecondPaymentIsKeptAndOwedBack: a shopper who pays twice (a card attempt through the Bangladesh card
+// contingency left open, then bKash) keeps both payments recorded — the late one as an unallocated advance owed back
+// (refund clock, review) and refunded through the provider. Until 2026-12-07 this ran with Nagad as the second
+// wallet; Nagad is Owletly's own subscription rail only since (founders), so the advance page never offers it.
 func TestAdvanceSecondPaymentIsKeptAndOwedBack(t *testing.T) {
 	h := newPayHarness(t)
 	_, token := h.advanceOrder(t, "+8801711000483", 150000, 12000)
-	if pv := h.publicView(t, token); strings.Join(pv.Providers, ",") != "bkash,nagad" || pv.Provider != "bkash" {
+	if pv := h.publicView(t, token); strings.Join(pv.Providers, ",") != "bkash" || pv.Provider != "bkash" {
 		t.Fatalf("providers by default %v (%s)", pv.Providers, pv.Provider)
 	}
-	// Nagad's own kill switch takes it off the page (bKash stays); back on, it is offered again
-	h.setFlag(t, h.env.Tenant, "payments.provider.nagad.enabled", false)
-	if pv := h.publicView(t, token); strings.Join(pv.Providers, ",") != "bkash" {
-		t.Fatalf("providers with nagad switched off %v", pv.Providers)
-	}
 	if rec := h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "nagad"}); rec.Code != 400 {
-		t.Fatalf("killed nagad accepted: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("nagad accepted on the advance page: %d %s", rec.Code, rec.Body.String())
 	}
-	h.setFlag(t, h.env.Tenant, "payments.provider.nagad.enabled", true)
-	if pv := h.publicView(t, token); strings.Join(pv.Providers, ",") != "bkash,nagad" {
-		t.Fatalf("providers with nagad on %v", pv.Providers)
-	}
+	h.setFlag(t, h.env.Tenant, "payments.bd_card_contingency", true)
+	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.env.Token(t), nil), 200)
 	o, token := h.advanceOrder(t, "+8801711000493", 150000, 12000)
-	sN := h.payWith(t, token, "nagad")
-	sB := h.payWith(t, token, "bkash") // switching closes the Nagad attempt at payments
-	if a, _ := h.pay.GetAttempt(h.ctx, h.env.Tenant, *sN.AttemptID); a.Status != contracts.PaymentCancelled || sN.Provider != "nagad" {
+	sC := h.payWith(t, token, "sslcommerz")
+	sB := h.payWith(t, token, "bkash") // switching closes the card attempt at payments
+	if a, _ := h.pay.GetAttempt(h.ctx, h.env.Tenant, *sC.AttemptID); a.Status != contracts.PaymentCancelled || sC.Provider != "sslcommerz" {
 		t.Fatalf("switched-away attempt %s", a.Status)
 	}
 	h.complete(t, sB, payment.OutcomeApprove)
 	if st := h.orders.status(o.ID); st != contracts.StatusReadyForDispatch {
 		t.Fatalf("paid with bKash: %s", st)
 	}
-	// the shopper still completes the Nagad page: payments records a late capture, shield keeps it, owed back
-	h.complete(t, sN, payment.OutcomeApprove)
+	// the shopper still completes the card page: payments records a late capture, shield keeps it, owed back
+	h.complete(t, sC, payment.OutcomeApprove)
 	v := h.view(t, o.ID)
 	var dup *shield.AdvancePayment
 	for i := range v.Advances {
@@ -511,42 +596,21 @@ func TestAdvanceSecondPaymentIsKeptAndOwedBack(t *testing.T) {
 			dup = &v.Advances[i]
 		}
 	}
-	if len(v.Advances) != 2 || dup == nil || dup.Provider != "nagad" || dup.Status != shield.PayPaid || dup.RefundDueAt == nil ||
-		*dup.PaymentAttemptID != *sN.AttemptID {
+	if len(v.Advances) != 2 || dup == nil || dup.Provider != "sslcommerz" || dup.Status != shield.PayPaid || dup.RefundDueAt == nil ||
+		*dup.PaymentAttemptID != *sC.AttemptID {
 		t.Fatalf("second payment %+v", v.Advances)
 	}
 	if due := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefundDue); len(due) != 1 || due[0]["advance_fee_id"] != dup.ID.String() || due[0]["automatic"] != false {
 		t.Fatalf("refund_due %+v", due)
 	}
 	paid := h.outbox(t, h.env.Tenant, shield.EvAdvancePaid)
-	if len(paid) != 2 || paid[1]["unallocated"] != true || paid[1]["provider"] != "nagad" {
+	if len(paid) != 2 || paid[1]["unallocated"] != true || paid[1]["provider"] != "sslcommerz" {
 		t.Fatalf("paid events %+v", paid)
 	}
-	// Nagad has no refund API: the refund is a PENDING manual refund at payments (made in the Nagad merchant panel)
+	// the merchant refunds it: through the provider's API (pending until it reports done), then recorded once
 	rec := h.do(t, "POST", "/v1/shield/advance-payments/"+dup.ID.String()+"/refund", map[string]any{"reason": "paid twice"})
 	testkit.Status(t, rec, 200)
-	mr := testkit.JSON[shield.AdvancePayment](t, rec)
-	if mr.Status != shield.PayPaid || mr.RefundMode != contracts.PaymentRefundModeManual || mr.ManualRefundID == nil {
-		t.Fatalf("nagad manual refund %+v", mr)
-	}
-	if a, _ := h.pay.GetAttempt(h.ctx, h.env.Tenant, *sN.AttemptID); a.AmountRefunded.Minor != 0 {
-		t.Fatalf("a pending manual refund moved money: %+v", a)
-	}
-	// asking again while it is pending: 409 (the merchant must confirm it under Payments first)
-	if rec := h.do(t, "POST", "/v1/shield/advance-payments/"+dup.ID.String()+"/refund", map[string]any{"reason": "again"}); rec.Code != 409 ||
-		testkit.ProblemCode(rec) != "refund_in_progress" {
-		t.Fatalf("second refund while the manual one is pending: %d %s", rec.Code, rec.Body.String())
-	}
-	// the Bangladeshi refund deadline keeps running while the merchant has not refunded
-	h.advance(t, 4*24*time.Hour)
-	if od := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefundOverdue); len(od) != 1 || od[0]["advance_fee_id"] != dup.ID.String() {
-		t.Fatalf("overdue %+v", od)
-	}
-	// the merchant refunded from the Nagad merchant panel and confirms it with Nagad's reference: payments publishes
-	// payments.payment.refunded and shield marks the advance refunded
-	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/refunds/"+mr.ManualRefundID.String()+"/confirm", h.env.Token(t),
-		map[string]any{"external_ref": "NGD-RF-77", "note": "refunded from the Nagad merchant panel"}), 200)
-	h.settle(t)
+	h.advance(t, 10*time.Minute) // payments' reconcile job asks the provider for the refund's status
 	var after shield.AdvancePayment
 	for _, a := range h.view(t, o.ID).Advances {
 		if a.ID == dup.ID {
@@ -554,21 +618,21 @@ func TestAdvanceSecondPaymentIsKeptAndOwedBack(t *testing.T) {
 		}
 	}
 	if after.Status != shield.PayRefunded || after.RefundedAmountMinor == nil || *after.RefundedAmountMinor != 12000 || after.RefundDueAt != nil {
-		t.Fatalf("after the confirmed manual refund %+v", after)
+		t.Fatalf("after the refund %+v", after)
 	}
-	if rf := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefunded); len(rf) != 1 || rf[0]["provider"] != "nagad" {
+	if rf := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefunded); len(rf) != 1 || rf[0]["provider"] != "sslcommerz" {
 		t.Fatalf("refunded events %+v", rf)
 	}
 
 	// a capture of the attempt the shopper switched away from still pays an advance that is open (like a
 	// switched-away wallet payment); the advance's other open attempt is then closed at payments
 	o2, tok2 := h.advanceOrder(t, "+8801711000593", 150000, 12000)
-	sN2 := h.payWith(t, tok2, "nagad")
+	sC2 := h.payWith(t, tok2, "sslcommerz")
 	sB2 := h.payWith(t, tok2, "bkash")
-	h.complete(t, sN2, payment.OutcomeApprove)
+	h.complete(t, sC2, payment.OutcomeApprove)
 	a2 := h.view(t, o2.ID).Advances
-	if st := h.orders.status(o2.ID); st != contracts.StatusReadyForDispatch || len(a2) != 1 || a2[0].Unallocated || a2[0].Provider != "nagad" ||
-		*a2[0].PaymentAttemptID != *sN2.AttemptID {
+	if st := h.orders.status(o2.ID); st != contracts.StatusReadyForDispatch || len(a2) != 1 || a2[0].Unallocated || a2[0].Provider != "sslcommerz" ||
+		*a2[0].PaymentAttemptID != *sC2.AttemptID {
 		t.Fatalf("switched-away capture: %s %+v", st, a2)
 	}
 	if a, _ := h.pay.GetAttempt(h.ctx, h.env.Tenant, *sB2.AttemptID); a.Status != contracts.PaymentCancelled {
@@ -689,6 +753,43 @@ func TestCollectPrepaymentThroughPayments(t *testing.T) {
 	}
 }
 
+// TestAdvanceIsCappedForPreOrders (BUG-0502): the ready-to-ship check is per order. While the workspace attests
+// ready goods (the default), an order holding a pre-order line still counts as not ready to ship: its advance is at
+// most 10 % of the goods value (DCOG ৩.২.১০) and a prepayment of it goes to manual review; an order without one keeps
+// the full advance.
+func TestAdvanceIsCappedForPreOrders(t *testing.T) {
+	h := newPayHarness(t)
+	preOrder := func(phone, method string) contracts.OrderSnapshot {
+		t.Helper()
+		h.courierSim(t, "steadfast").SetHistory(phone, courier.History{Delivered: 0, Returned: 20})
+		o := h.newOrder(t, phone, 100000, 12000)
+		o.HasPreOrder, o.PaymentMethod = true, method
+		h.orders.put(o)
+		h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
+		h.settle(t)
+		return o
+	}
+	// the delivery-charge advance (৳120) is more than 10 % of the ৳880 of goods: capped at ৳88
+	o := preOrder("+8801711000813", "cod")
+	if v := h.view(t, o.ID); v.Verification == nil || v.Verification.State != shield.StAwaitingPayment || len(v.Advances) != 1 ||
+		v.Advances[0].AmountMinor != 8800 {
+		t.Fatalf("pre-order advance %+v %+v", v.Verification, v.Advances)
+	}
+	// the same order without a pre-order line: ready to ship, the full advance
+	full, _ := h.advanceOrder(t, "+8801711000823", 100000, 12000)
+	if a := h.view(t, full.ID).Advances[0]; a.AmountMinor != 12000 {
+		t.Fatalf("ready-to-ship advance %d", a.AmountMinor)
+	}
+	// a prepayment cannot be capped: manual review, naming the pre-order
+	h.setSettings(t, h.env.Tenant, map[string]any{"collect_prepayment": true})
+	p := preOrder("+8801711000833", shield.PaymentMethodPrepaid)
+	pv := h.view(t, p.ID)
+	if pv.Verification.State != shield.StManualReview || pv.Verification.ReviewReason == nil || len(pv.Advances) != 0 ||
+		!strings.Contains(*pv.Verification.ReviewReason, "pre-order") || !strings.Contains(*pv.Verification.ReviewReason, "৩.২.১০") {
+		t.Fatalf("pre-order prepayment %+v (%d advances)", pv.Verification, len(pv.Advances))
+	}
+}
+
 // TestAdvanceFeeRulesAreCountryLocked: Bangladesh's bounds are validated on write (refund ≤ 10 days, force majeure
 // ≤ 72 h, ≤ 10 % for goods not ready to ship), the 10 % cap applies to the fee, overrides never exceed the order
 // total, and none of it applies to a workspace outside Bangladesh.
@@ -752,5 +853,73 @@ func TestAdvanceFeeRulesAreCountryLocked(t *testing.T) {
 	acv := testkit.JSON[shield.ComplianceView](t, h.env.Do(t, "GET", "/v1/shield/compliance", tok, nil))
 	if acv.Country != "AU" || acv.Applies || len(acv.Rules) != 0 {
 		t.Fatalf("AU compliance %+v", acv)
+	}
+}
+
+// TestRefundStatementNamesOnlyUsableProviders (BUG-0589, also BUG-0537): the advance page's refund statement names
+// the provider the money goes back to — the one paid with, or the only one the page offers — and otherwise says "the
+// same account you paid from". It used to name the provider stored when the advance was requested (bKash), even after
+// the merchant switched bKash off and the shopper could only pay by card; the page also preselected bKash and hung
+// its open attempt on the card button.
+func TestRefundStatementNamesOnlyUsableProviders(t *testing.T) {
+	h := newPayHarness(t)
+	refund := func(v shield.AdvanceView) shield.Disclosure {
+		t.Helper()
+		for _, d := range v.Disclosures {
+			if d.Key == "refund" {
+				return d
+			}
+		}
+		t.Fatalf("no refund statement: %+v", v.Disclosures)
+		return shield.Disclosure{}
+	}
+	names := func(d shield.Disclosure, en, bn string) bool {
+		return strings.Contains(d.EN, en) || strings.Contains(d.BN, bn)
+	}
+	o, token := h.advanceOrder(t, "+8801711001013", 150000, 12000)
+	if a := h.view(t, o.ID).Advances[0]; a.Provider != "bkash" {
+		t.Fatalf("requested with bKash, the default: %+v", a)
+	}
+	// bKash alone: it is the account the advance goes back to
+	v := h.publicView(t, token)
+	if r := refund(v); v.Provider != "bkash" || !strings.Contains(r.EN, "to the same bKash account") || !strings.Contains(r.BN, "একই বিকাশ অ্যাকাউন্টে") {
+		t.Fatalf("bKash only: provider %q, %+v", v.Provider, r)
+	}
+	h.payWith(t, token, "") // the shopper opens bKash's page and leaves it open
+	if v := h.publicView(t, token); v.NextAction == nil || v.Provider != "bkash" {
+		t.Fatalf("open bKash attempt: %+v", v)
+	}
+
+	// the card contingency as well: the shopper chooses, so no provider is named
+	h.setFlag(t, h.env.Tenant, "payments.bd_card_contingency", true)
+	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.env.Token(t), nil), 200)
+	v = h.publicView(t, token)
+	r := refund(v)
+	if len(v.Providers) != 2 || names(r, "bKash", "বিকাশ") || names(r, "card", "কার্ড") || strings.Contains(r.EN, "the same the same") ||
+		!strings.Contains(r.EN, "to the same account you paid from") || !strings.Contains(r.BN, "যে অ্যাকাউন্ট থেকে পেমেন্ট করেছেন") {
+		t.Fatalf("two providers: %v, %+v", v.Providers, r)
+	}
+	if v.Provider != "bkash" || v.NextAction == nil {
+		t.Fatalf("the open bKash attempt stays resumable while bKash is offered: %q %+v", v.Provider, v.NextAction)
+	}
+
+	// bKash switched off: card only — the statement says card, the page preselects card, and the open bKash attempt is
+	// not offered on the card button
+	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/bkash/disable", h.env.Token(t), nil), 200)
+	v = h.publicView(t, token)
+	r = refund(v)
+	if len(v.Providers) != 1 || v.Providers[0] != "sslcommerz" || v.Provider != "sslcommerz" || v.NextAction != nil {
+		t.Fatalf("card only: providers %v, provider %q, next action %+v", v.Providers, v.Provider, v.NextAction)
+	}
+	if names(r, "bKash", "বিকাশ") || !strings.Contains(r.EN, "to the same card account") || !strings.Contains(r.BN, "একই কার্ড অ্যাকাউন্টে") {
+		t.Fatalf("card only refund statement %+v", r)
+	}
+
+	// paid by card: the card it was paid with, whatever the page offers afterwards
+	h.complete(t, h.payWith(t, token, "sslcommerz"), payment.OutcomeApprove)
+	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/bkash/enable", h.env.Token(t), nil), 200)
+	v = h.publicView(t, token)
+	if r := refund(v); v.Status != "paid" || v.Provider != "sslcommerz" || names(r, "bKash", "বিকাশ") || !strings.Contains(r.EN, "to the same card account") {
+		t.Fatalf("paid by card: status %s provider %q, %+v", v.Status, v.Provider, r)
 	}
 }

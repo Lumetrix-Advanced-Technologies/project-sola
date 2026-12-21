@@ -229,6 +229,10 @@ type Conversation struct {
 	LastMessage *MessagePreview `json:"last_message,omitempty"`
 	// WindowOpen reports Meta's 24-hour customer-service window (computed).
 	WindowOpen bool `json:"window_open"`
+	// BilledType is what the thread's latest metered customer conversation is billed as (founders, 2026-12-12; usage.go):
+	// "auto_reply" (rules and templates, no AI model) or "ai_chat" (an AI model replied); absent when none was metered.
+	// Set on the inbox list and the conversation read (computed).
+	BilledType string `json:"billed_type,omitempty"`
 }
 
 // MessagePreview is the inbox list snippet.

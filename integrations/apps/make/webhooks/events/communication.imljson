@@ -1,0 +1,5 @@
+{
+  "comment": "Each delivery is the envelope {id, type, created_at, data}. verifyOwletlySignature (functions/) checks X-Owletly-Signature against the secret kept at attach; custom IML functions need Make's approval of the app (README).",
+  "condition": "{{verifyOwletlySignature(webhook.secret, headers['x-owletly-signature'], rawBody)}}",
+  "output": "{{body}}"
+}

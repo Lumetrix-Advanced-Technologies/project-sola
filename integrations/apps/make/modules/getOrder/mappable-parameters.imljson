@@ -1,0 +1,1 @@
+[ { "name": "number", "label": "Order number", "type": "text", "required": true } ]

@@ -1,7 +1,7 @@
-# Daraz — live adapter for owletly connect (integration research and adapter notes)
+# Daraz — live adapter for Owletly connect (integration research and adapter notes)
 
 > Status: **Living** · Owner: `connect` module team · Written 2026-12-04 with the adapter · **Research, not legal advice**
-> Decisions: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) (D-739..D-746), D-587 (owletly never holds buyer money), D-743 (official APIs only)
+> Decisions: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) (D-739..D-746), D-587 (Owletly never holds buyer money), D-743 (official APIs only)
 > Code: `services/core/internal/integrations/commerce/daraz.go` (+ shared helpers in `shopify_common.go`) · Contract tests: `daraz_test.go`, fixtures `testdata/daraz/`
 > Module: [`modules/connect.md`](../modules/connect.md) · Founders' gate: **F-4** (Daraz Open Platform ISV app approval)
 >
@@ -20,7 +20,7 @@ Contents: 1 Summary · 2 Ventures and endpoints · 3 Connect flow · 4 Request s
 2. **Auth:** seller OAuth "code for token" per venture; tokens expire and refresh [P: D2].
 3. **Every call is signed** with HMAC-SHA256 over the API path and the sorted parameters (uppercase hex) [P: D3, D4].
 4. **Daraz collects every buyer payment** (prepaid and cash on delivery) and settles the seller through statements: every Daraz order is `platform_collected`
-   (recorded by owletly, never held, D-587). Standard orders ship with **Daraz logistics** (`fulfilled_by_channel`): owletly books no courier for them.
+   (recorded by Owletly, never held, D-587). Standard orders ship with **Daraz logistics** (`fulfilled_by_channel`): Owletly books no courier for them.
 5. **Masked data:** Daraz masks prices, order details, buyer contact and statements until the app passes the **DataMoat sensitive-data review** [P: D7]. The adapter
    refuses masked amounts (`daraz_data_masked`) instead of importing zeros, and treats masked phones (`017****001`) as a masked buyer.
 
@@ -34,7 +34,7 @@ Contents: 1 Summary · 2 Ventures and endpoints · 3 Connect flow · 4 Request s
 | Nepal (NP) | `https://api.daraz.com.np/oauth/authorize` | `https://api.daraz.com.np/rest` | NPR | UTC+05:45 |
 
 Token creation and refresh run on `https://api.daraz.com/rest` (the documentation's SDK sample) [P: D2]. Myanmar (`api.shop.com.mm`) is listed by Daraz but not
-supported by owletly (not in the profile's regions). API version: the profile pins `open-platform-2024`; the Open Platform has no version parameter, the APIs used
+supported by Owletly (not in the profile's regions). API version: the profile pins `open-platform-2024`; the Open Platform has no version parameter, the APIs used
 here were last modified 2023-07 (the `/order/fulfill/pack` and `/order/package/rts` pair 2024-05) [P].
 
 ## 3. Connect flow
@@ -76,11 +76,11 @@ form-encoded body (the official SDK's shape); the signature covers both. The acc
 | Fulfillment | → | own courier: `POST /order/rts` (`delivery_type=dropship`, `order_item_ids=[…]`, `shipment_provider`, `tracking_number`); Daraz logistics: `POST /order/fulfill/pack` (`packReq` JSON, `shipping_allocate_type=TFS`) then `POST /order/package/rts` (`readyToShipReq`) | idempotent: items already packed / ready to ship return their package |
 | Statements | ← | `GET /finance/payout/status/get` (`created_after` = date in the venture's time zone) | paid statements only (§7) |
 
-## 6. Status mapping (Daraz → owletly)
+## 6. Status mapping (Daraz → Owletly)
 
 Order-item statuses [P: D6 status filter values; others U]:
 
-| Daraz item status | owletly |
+| Daraz item status | Owletly |
 |---|---|
 | `unpaid` | `pending` |
 | `pending`, `topack` | `paid` (confirmed, to pack) |
@@ -130,7 +130,7 @@ Configured in the App Console (Message Service: callback URL, verify, subscribe 
 
 - **Signature:** header `Authorization` = hex(HMAC-SHA256(key = app secret, message = app key + raw body)) [P: D8]; the documentation's worked example
   (`f3d2ca94…` for app key `123456`) is a known-answer test. Verified in constant time before the body is parsed.
-- **The app key.** Since 2026-12-04 (run 2) connect passes the app client id with the webhook (`WebhookRequest.ClientID` = owletly's Daraz **App Key**); the
+- **The app key.** Since 2026-12-04 (run 2) connect passes the app client id with the webhook (`WebhookRequest.ClientID` = Owletly's Daraz **App Key**); the
   process registry and the App-Key-in-the-webhook-secret-slot workaround are removed. Operators set `client_id` = App Key and `client_secret_env` = App Secret.
 - **Body:** `{"seller_id", "message_type", "data": {"trade_order_id", "status", …}, "timestamp", "site": "daraz_bd"}`; account = `bd:<seller_id>`. A message with a
   `trade_order_id` (trade and reverse order messages, fulfilment updates) → `order.updated` (the order is pulled again); with an `item_id` → `listing.updated`; others
@@ -148,7 +148,7 @@ Configured in the App Console (Message Service: callback URL, verify, subscribe 
 | `IllegalAccessToken` and other `*AccessToken*`, `IllegalRefreshToken` | `channel_unauthorized` (reconnect) |
 | `6`, `15`, `1000`, type `ISP`, `ServiceTimeout`, HTTP 5xx | retryable outage |
 | `16` / `207` / `208` / `E0002` (invalid order id, SKU or item does not exist) | not found |
-| `IncompleteSignature`, `MissingParameter`, `InvalidApiPath`, `InvalidAppKey` | internal (owletly's bug or configuration) |
+| `IncompleteSignature`, `MissingParameter`, `InvalidApiPath`, `InvalidAppKey` | internal (Owletly's bug or configuration) |
 | any other code (`E073` item status, …) | `daraz_error` (422) with the code and message |
 | masked amount (`1***`) in an order or statement | `daraz_data_masked` |
 
@@ -177,7 +177,7 @@ day; low success rates can lead to limited calls (1,000 per day) or no new selle
   on Daraz is created: https images are migrated first (`/image/migrate`, at most 8), then `/product/create` with the Lazada-family CreateProduct XML payload
   (PrimaryCategory, Images, Attributes, Skus). The payload shape is the Lazada Open Platform's published example [U: confirm in the Daraz console at F-4]. Without a
   category it still answers `daraz_category_required`; new variations of an existing product still `daraz_variation_missing`.
-- **Ready to ship from owletly (run 2).** The owner marks a channel-fulfilled order packed (`POST /v1/connect/orders/{order_id}/ready-to-ship`): connect calls
+- **Ready to ship from Owletly (run 2).** The owner marks a channel-fulfilled order packed (`POST /v1/connect/orders/{order_id}/ready-to-ship`): connect calls
   `CreateFulfillment` without a tracking number (pack with TFS, then RTS) and stores the carrier, tracking and package id Daraz allocated.
 - The venture comes from the connection's platform setting `country` first, then the grant.
 - Seller-own-fleet delivery confirmations (`/order/sof/*`), returns and reverse-order APIs, invoices and shipping labels (`/order/document/get`) are not built.

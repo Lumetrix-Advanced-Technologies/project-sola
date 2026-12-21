@@ -122,7 +122,7 @@ export function OverviewTab({ ctx }: { ctx: ConnectCtx }) {
           id="cx-platforms"
           description={
             live
-              ? 'Each flag opens the real platform API for every workspace. Switch one on only after its gate is cleared and owletly’s app credentials are set.'
+              ? 'Each flag opens the real platform API for every workspace. Switch one on only after its gate is cleared and Owletly’s app credentials are set.'
               : 'Each flag is that platform’s kill switch: off refuses new connections and pauses every sync of its connections (cursors are kept, nothing is lost).'
           }
           aside={
@@ -243,9 +243,9 @@ function flagChangeText(p: NonNullable<Pending>, live: boolean, s: PlatformSumma
   }
   if (!p.to)
     return n
-      ? `New ${name} connections are refused and every sync of its ${plural(n, 'connection')} pauses. Cursors are kept and nothing is lost; owners see the connection as paused by owletly. Workspaces with their own override are not affected.`
+      ? `New ${name} connections are refused and every sync of its ${plural(n, 'connection')} pauses. Cursors are kept and nothing is lost; owners see the connection as paused by Owletly. Workspaces with their own override are not affected.`
       : `New ${name} connections are refused (no workspace has one yet). Workspaces with their own override are not affected.`
-  if (live) return `This opens the real ${name} API for every workspace without its own override. Only do it once the platform’s gate is cleared and owletly’s app credentials are set.`
+  if (live) return `This opens the real ${name} API for every workspace without its own override. Only do it once the platform’s gate is cleared and Owletly’s app credentials are set.`
   return `${name} connections sync again on the simulator, and owners can connect new ones.`
 }
 
@@ -263,7 +263,7 @@ function ModeNotice({ mode }: { mode: string }) {
   if (mode === 'live') {
     return (
       <p role="note" className="rounded-lg border border-accent/40 bg-accent-soft px-4 py-3 text-sm text-fg">
-        <span className="font-medium">Live mode.</span> Platform flags open the real platform APIs. A platform should be on only after its gate is cleared and owletly’s app credentials
+        <span className="font-medium">Live mode.</span> Platform flags open the real platform APIs. A platform should be on only after its gate is cleared and Owletly’s app credentials
         are set (App credentials tab).
       </p>
     )
@@ -271,7 +271,7 @@ function ModeNotice({ mode }: { mode: string }) {
   if (mode !== 'simulator') return null
   return (
     <p role="note" className="rounded-lg border border-dashed border-line-strong bg-surface px-4 py-3 text-sm text-fg-muted">
-      <span className="font-medium text-fg">Simulator mode.</span> Every connection talks to owletly’s commerce simulator; nothing reaches Shopify, Daraz or any real platform, and no
+      <span className="font-medium text-fg">Simulator mode.</span> Every connection talks to Owletly’s commerce simulator; nothing reaches Shopify, Daraz or any real platform, and no
       platform credentials exist yet. The switches below still decide what owners can connect and whether their connections sync, so they are safe to drill with.
     </p>
   )
@@ -444,7 +444,7 @@ function PlatformCard({
             }
           />
           <Fact
-            label="owletly’s app"
+            label="Owletly’s app"
             className="col-span-2 sm:col-span-3"
             value={
               credsLoading ? (

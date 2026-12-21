@@ -96,12 +96,12 @@ func (r *Registry) Invoke(ctx context.Context, call ActionCall, al *audit.Logger
 	}
 	res, runErr := runner.RunAction(audit.WithActor(ctx, call.Actor), call)
 	if al != nil {
-		var input any = json.RawMessage(call.Input)
+		input := RedactShownOnce(json.RawMessage(call.Input))
 		after := map[string]any{"ok": runErr == nil}
 		if runErr != nil {
 			after["error"] = apperr.From(runErr).Message
 		} else if res != nil {
-			after["result"] = res
+			after["result"] = RedactShownOnce(res)
 		}
 		if err := al.RecordStandalone(ctx, audit.Entry{TenantID: call.TenantID, Actor: call.Actor, Action: spec.Key,
 			Resource: "action", ResourceID: spec.Key, Before: input, After: after}); err != nil {
@@ -109,4 +109,42 @@ func (r *Registry) Invoke(ctx context.Context, call ActionCall, al *audit.Logger
 		}
 	}
 	return res, runErr
+}
+
+// shownOnceKeys are fields of action inputs and results that carry a secret shown once (identity's one-time
+// passwords, recovery codes, API-key secrets, tokens): never written to the audit log.
+var shownOnceKeys = map[string]bool{"temporary_password": true, "password": true, "secret": true, "access_token": true,
+	"recovery_codes": true, "mfa_token": true}
+
+// RedactShownOnce returns v as JSON-shaped data with every shown-once field replaced by "[redacted]" (2026-12-07: the
+// audit of Registry.Invoke wrote the raw result, so a caller passing an audit logger — the CLI — would have stored
+// identity.create_platform_admin's one-time password; ops audits with its own redaction and passed nil).
+func RedactShownOnce(v any) any {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var x any
+	if json.Unmarshal(b, &x) != nil {
+		return nil
+	}
+	var walk func(any) any
+	walk = func(v any) any {
+		switch t := v.(type) {
+		case map[string]any:
+			for k, val := range t {
+				if shownOnceKeys[k] {
+					t[k] = "[redacted]"
+				} else {
+					t[k] = walk(val)
+				}
+			}
+		case []any:
+			for i := range t {
+				t[i] = walk(t[i])
+			}
+		}
+		return v
+	}
+	return walk(x)
 }

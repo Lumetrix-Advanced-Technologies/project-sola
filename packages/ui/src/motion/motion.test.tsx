@@ -293,7 +293,7 @@ describe('updated components keep their APIs', () => {
     expect(big()).toHaveAttribute('data-owl', 'shy')
     await user.click(screen.getByLabelText('Email'))
     expect(big()).toHaveAttribute('data-owl', 'follow-pointer')
-    expect(screen.getByRole('list', { name: 'owletly products' }).children).toHaveLength(5)
+    expect(screen.getByRole('list', { name: 'Owletly products' }).children).toHaveLength(5)
   })
 
   it('SidebarBrand: the blinking wordmark, the owl head alone in the collapsed rail', () => {
@@ -304,14 +304,14 @@ describe('updated components keep their APIs', () => {
     )
     window.localStorage.setItem('brand-test.sidebar', 'expanded')
     const { unmount } = render(<AppShell sidebar={sidebar} storageKey="brand-test.sidebar">page</AppShell>)
-    const link = screen.getByRole('link', { name: 'owletly home' })
+    const link = screen.getByRole('link', { name: 'Owletly home' })
     expect(link).toHaveClass('owl-hover-wink')
     expect(link.querySelector('svg.owl')).toHaveAttribute('data-owl', 'idle-blink')
     expect(link.querySelector('.owl-ear')).toBeNull() // the wordmark's owl has no ear tufts
     unmount()
     window.localStorage.setItem('brand-test.sidebar', 'collapsed')
     render(<AppShell sidebar={sidebar} storageKey="brand-test.sidebar">page</AppShell>)
-    const rail = screen.getByRole('link', { name: 'owletly home' })
+    const rail = screen.getByRole('link', { name: 'Owletly home' })
     expect(rail.querySelectorAll('.owl-ear')).toHaveLength(2) // the owl head
     window.localStorage.removeItem('brand-test.sidebar')
   })

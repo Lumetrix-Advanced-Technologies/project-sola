@@ -586,6 +586,11 @@ var missingText = map[string]map[string]string{
 	LangBanglish: {"name": "naam", "phone": "mobile number", "address": "full address (basha, road, area, district)", "size": "size", "color": "color", "quantity": "koyta lagbe"},
 }
 
+// confirmedStatus are the statuses at which an order is confirmed (D-796: confirmed = ready_for_dispatch). Before it the
+// customer's "yes" is received, not a confirmation: shield may still cancel the order or require an advance (BUG-0821;
+// the brain's reply.py template says the same).
+var confirmedStatus = map[string]bool{"ready_for_dispatch": true, "dispatched": true, "shipped": true, "in_transit": true, "delivered": true}
+
 var statusText = map[string]map[string]string{
 	LangEnglish: {"draft": "is being prepared", "pending_verification": "is being verified", "voice_confirming": "is waiting for your confirmation call",
 		"advance_required": "needs an advance payment before dispatch", "ready_for_dispatch": "is packed and ready for dispatch",
@@ -817,14 +822,30 @@ func (h *Heuristic) Reply(_ context.Context, req ReplyRequest) (Reply, error) {
 		}
 		text = strings.Join(parts, " ")
 	case IntentConfirmOrder:
-		if num != "" && status != "" && status != "draft" && status != "cancelled" {
+		if num != "" && status != "" && status != "draft" && status != "cancelled" && status != "canceled" {
 			tot := ""
 			if t, ok := factMinor(fv.order, "total_minor"); ok {
 				tot = pick(lang, ", মোট "+formatTaka(t), ", total "+formatTaka(t), ", total "+formatTaka(t))
 			}
-			text = pick(lang, "আপনার অর্ডার"+num+" কনফার্ম হয়েছে"+tot+"। পাঠানোর সাথে সাথে জানিয়ে দেব। ধন্যবাদ!",
-				"Apnar order"+num+" confirm hoyeche"+tot+". Pathanor sathe sathe janiye dibo. Dhonnobad!",
-				"Your order"+num+" is confirmed"+tot+". We'll let you know as soon as it ships. Thank you!")
+			st, known := statusText[lang][status]
+			switch {
+			case confirmedStatus[status]:
+				text = pick(lang, "আপনার অর্ডার"+num+" কনফার্ম হয়েছে"+tot+"। পাঠানোর সাথে সাথে জানিয়ে দেব। ধন্যবাদ!",
+					"Apnar order"+num+" confirm hoyeche"+tot+". Pathanor sathe sathe janiye dibo. Dhonnobad!",
+					"Your order"+num+" is confirmed"+tot+". We'll let you know as soon as it ships. Thank you!")
+			case status == "pending_verification": // not confirmed yet (BUG-0821): received, confirmed after the check
+				text = pick(lang, "আপনার অর্ডার"+num+" পেয়েছি"+tot+"। ছোট একটি যাচাইয়ের পর কনফার্ম করে জানিয়ে দেব। ধন্যবাদ!",
+					"Apnar order"+num+" peyechi"+tot+". Chhoto ekta check er por confirm kore janiye dibo. Dhonnobad!",
+					"We've received your order"+num+tot+". We'll confirm it after a quick check and let you know. Thank you!")
+			case known: // received, and what happens before it is confirmed (a call, an advance) or what happened
+				text = pick(lang, "আপনার অর্ডার"+num+" পেয়েছি"+tot+"; অর্ডারটি "+st+"। ধন্যবাদ!",
+					"Apnar order"+num+" peyechi"+tot+"; order ta "+st+". Dhonnobad!",
+					"We've received your order"+num+tot+"; it "+st+". Thank you!")
+			default:
+				text = pick(lang, "আপনার অর্ডার"+num+" পেয়েছি"+tot+"। কনফার্ম হলেই জানিয়ে দেব। ধন্যবাদ!",
+					"Apnar order"+num+" peyechi"+tot+". Confirm hole janiye dibo. Dhonnobad!",
+					"We've received your order"+num+tot+". We'll let you know once we confirm it. Thank you!")
+			}
 		} else {
 			text = pick(lang, "কনফার্ম করার জন্য ধন্যবাদ! অর্ডারটি প্রসেস করা হচ্ছে।", "Confirm korar jonno dhonnobad! Order ta process kora hocche.",
 				"Thank you for confirming! We're processing your order.")

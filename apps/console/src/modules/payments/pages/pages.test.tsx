@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AttemptDetail, PaymentProvider, PaymentSettings } from '@owletly/sdk/modules/payments'
 import { fakeApi, me, renderAt, type Handler } from '../test/harness'
+import { Component as Overview } from './Overview'
 import { Component as Providers } from './Providers'
 import { Component as TransactionDetail } from './TransactionDetail'
 
@@ -106,12 +107,12 @@ describe('Providers: the Bangladesh card contingency (SSLCommerz)', () => {
   })
 })
 
-describe('Providers: a wallet paused by owletly’s operators (the Bangladesh contingency)', () => {
-  it('says owletly paused it, not the shop, and keeps the shop’s own switch out of reach', async () => {
+describe('Providers: a wallet paused by Owletly’s operators (the Bangladesh contingency)', () => {
+  it('says Owletly paused it, not the shop, and keeps the shop’s own switch out of reach', async () => {
     const killed: PaymentProvider = { ...bkash, enabled: false, killed: true, reason: 'provider_killed' as never }
     const { client } = api({ who: OWNER, pack: 'BD', providers: [killed], settings: settings() })
     renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
-    expect(await screen.findByText(/Paused by the owletly operations team/)).toBeInTheDocument()
+    expect(await screen.findByText(/Paused by the Owletly operations team/)).toBeInTheDocument()
     expect(screen.queryByText(/Switched off: shoppers do not see it/)).toBeNull()
     expect(screen.getByRole('switch', { name: /Take bKash payments at checkout/ })).toBeDisabled()
   })
@@ -143,6 +144,46 @@ describe('Providers', () => {
     await user.click(await screen.findByRole('switch', { name: /Take bKash payments/ }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/payments/providers/bkash/disable')).toBe(true))
     expect(await screen.findByText(/Switched off: shoppers do not see it/)).toBeInTheDocument()
+  })
+
+  // BUG-0481: an operator override withholds bKash for this shop: the page says so, why and since when, and never
+  // claims the country offers nothing
+  it('says which providers Owletly paused for the shop, why and since when (an operator override)', async () => {
+    const withheld = { ...bkash, available: false, default: false, reason: 'operator_override' } as unknown as PaymentProvider
+    const overridden = settings({
+      pack: { code: 'BD', country: 'BD', providers: [], default_provider: '' as never, methods: ['cod'] },
+      override: { active: true, providers: [], withheld: ['bkash'], reason: 'Your bKash merchant account is under review by bKash', set_at: '2026-12-18T09:00:00Z' },
+    })
+    const { client } = api({ who: OWNER, pack: 'BD', providers: [withheld, stripeOff], settings: overridden })
+    renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+    const notice = await screen.findByRole('heading', { name: 'bKash is paused for your shop' })
+    const box = notice.closest('[role="status"]') as HTMLElement
+    expect(within(box).getByText('Reason: Your bKash merchant account is under review by bKash')).toBeInTheDocument()
+    expect(within(box).getByText(/Payments already started still finish/)).toBeInTheDocument()
+    expect(within(box).getByText(/2026|Dec/)).toBeInTheDocument()
+    expect(screen.getByText(/No online payment provider is open to your shop right now/)).toBeInTheDocument()
+    expect(screen.queryByText(/No online payment provider is offered in your country yet/)).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'bKash' })).toBeNull()
+  })
+
+  it('the payments overview names a provider the operator override paused (BUG-0481)', async () => {
+    const withheld = { ...bkash, available: false, enabled: false, default: false, reason: 'operator_override' } as unknown as PaymentProvider
+    const { client } = api({
+      who: OWNER,
+      pack: 'BD',
+      providers: [withheld],
+      extra: [({ path }) => (path === '/v1/payments/stats' ? { body: { from: '', to: '', attempts: 0, by_status: {}, by_provider: [], open_disputes: 0, settlements: [] } } : undefined)],
+    })
+    renderAt(<Overview />, { path: '/payments', client, roles: OWNER.roles })
+    expect(await screen.findByText(/bKash: Paused for your shop by the Owletly operations team\./)).toBeInTheDocument()
+    expect(screen.queryByText(/bKash: switched off/)).toBeNull()
+  })
+
+  it('shows no override notice while none is in force', async () => {
+    const { client } = api({ who: OWNER, pack: 'BD', providers: [bkash], settings: settings({ override: { active: false, providers: [], withheld: [] } }) })
+    renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+    expect(await screen.findByRole('heading', { name: 'bKash' })).toBeInTheDocument()
+    expect(screen.queryByText(/paused for your shop/)).toBeNull()
   })
 
   it('a viewer sees the providers but cannot change them', async () => {
@@ -225,6 +266,187 @@ describe('Providers', () => {
     expect(screen.getByRole('button', { name: 'Update details in Stripe' })).toBeInTheDocument()
   })
 
+  // BUG-1003: an account recorded in the other environment (BUG-0493) showed 'account_other_environment' in red
+  it('says why the Stripe account cannot be used in words, not with its last_error code', async () => {
+    const account = {
+      id: 'pa1',
+      provider: 'stripe' as const,
+      mode: 'test' as const,
+      status: 'restricted' as const,
+      external_account_id: 'acct_1Other',
+      charges_enabled: false,
+      payouts_enabled: false,
+      details_submitted: true,
+      capabilities: {},
+      requirements: [],
+      last_error: 'account_other_environment',
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+      version: 1,
+    }
+    const stripe: PaymentProvider = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'simulator', methods: ['card'], killed: false, test: true, account }
+    const { client } = api({ who: OWNER, pack: 'INTL', providers: [stripe] })
+    renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+    expect(await screen.findByText('acct_1Other')).toBeInTheDocument()
+    expect(screen.getByText(/connected in another Owletly environment .* Connect Stripe again/)).toBeInTheDocument()
+    expect(screen.queryByText(/account_other_environment/)).toBeNull()
+  })
+
+  // BUG-1003 (review): last_error not_found read "Connect Stripe again", but the card had no such button, and its "Continue
+  // Stripe setup" reused the account Stripe no longer finds, so the onboarding link failed with not_found again
+  const GONE = 'Stripe no longer finds this account, so Owletly cannot take card payments on it. Contact Owletly support to set up a new one.'
+  const goneAccount = (over: Record<string, unknown> = {}) => ({
+    id: 'pa1',
+    provider: 'stripe' as const,
+    mode: 'test' as const,
+    status: 'pending' as const,
+    external_account_id: 'acct_1Gone',
+    charges_enabled: false,
+    payouts_enabled: false,
+    details_submitted: false,
+    capabilities: {},
+    requirements: ['external_account'],
+    last_error: 'not_found',
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    version: 1,
+    ...over,
+  })
+  const notFound = { status: 404, body: { type: 'urn:Owletly:problem:not_found', title: 'Not Found', status: 404, code: 'not_found', detail: 'stripe: No such account' } }
+
+  it('sends an account Stripe no longer finds to support and offers no setup button that would fail', async () => {
+    const user = userEvent.setup()
+    const stripe = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'test', methods: ['card'], killed: false, test: true, reason: 'onboarding_incomplete', account: goneAccount() } as unknown as PaymentProvider
+    const { client, calls } = api({
+      who: OWNER,
+      pack: 'INTL',
+      providers: [stripe],
+      extra: [({ method, path }) => (method === 'GET' && path === '/v1/payments/providers/stripe/status' ? notFound : undefined)],
+    })
+    renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+    expect(await screen.findByText('acct_1Gone')).toBeInTheDocument()
+    expect(screen.getByText(GONE)).toBeInTheDocument()
+    expect(screen.queryByText(/not_found/)).toBeNull()
+    for (const name of ['Connect Stripe again', 'Continue Stripe setup', 'Update details in Stripe', 'Connect Stripe']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeEnabled()
+
+    // Refresh status: Stripe still does not find it; the toast says what the card says and the card is reloaded
+    const listed = calls.filter((c) => c.method === 'GET' && c.path === '/v1/payments/providers').length
+    await user.click(screen.getByRole('button', { name: 'Refresh status' }))
+    expect(await screen.findByText('This Stripe account cannot be used here')).toBeInTheDocument()
+    expect(screen.getAllByText(GONE)).toHaveLength(2)
+    expect(screen.queryByText('Could not reach Stripe')).toBeNull()
+    await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/v1/payments/providers').length).toBeGreaterThan(listed))
+  })
+
+  it('after Disconnect, Connect Stripe on an account Stripe no longer finds says to contact support, not "record does not exist"', async () => {
+    const user = userEvent.setup()
+    const assign = vi.fn()
+    const loc = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...loc, assign } })
+    try {
+      const account = goneAccount({ status: 'disabled', disconnected_at: '2026-12-02T00:00:00Z' })
+      const stripe = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'test', methods: ['card'], killed: false, test: true, reason: 'disconnected', account } as unknown as PaymentProvider
+      const providers = [stripe]
+      const { client, calls } = api({
+        who: OWNER,
+        pack: 'INTL',
+        providers,
+        extra: [
+          ({ method, path }) => {
+            if (method !== 'POST' || path !== '/v1/payments/providers/stripe/connect') return undefined
+            // the server records the account as connecting again (connect.go upserts it) before Stripe refuses the link
+            providers[0] = { ...stripe, reason: 'onboarding_incomplete', account: goneAccount() } as unknown as PaymentProvider
+            return notFound
+          },
+        ],
+      })
+      renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+      expect(await screen.findByText('Not connected yet.')).toBeInTheDocument()
+      // linking another Stripe account the merchant owns stays open
+      expect(screen.getByRole('button', { name: 'Link an existing account' })).toBeEnabled()
+      const listed = calls.filter((c) => c.method === 'GET' && c.path === '/v1/payments/providers').length
+      await user.click(screen.getByRole('button', { name: 'Connect Stripe' }))
+      expect(await screen.findByText('Could not open Stripe')).toBeInTheDocument()
+      expect(screen.getAllByText(GONE).length).toBeGreaterThan(0)
+      expect(screen.queryByText('This record does not exist in this workspace.')).toBeNull()
+      expect(assign).not.toHaveBeenCalled()
+      // the card is reloaded: it shows the account as the server now has it, with the same words and no setup button
+      await waitFor(() => expect(calls.filter((c) => c.method === 'GET' && c.path === '/v1/payments/providers').length).toBeGreaterThan(listed))
+      expect(await screen.findByText('acct_1Gone')).toBeInTheDocument()
+      expect(screen.getAllByText(GONE)).toHaveLength(2)
+      for (const name of ['Connect Stripe again', 'Continue Stripe setup', 'Update details in Stripe', 'Connect Stripe']) {
+        expect(screen.queryByRole('button', { name })).toBeNull()
+      }
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: loc })
+    }
+  })
+
+  // BUG-1004: an active, charges-enabled account recorded in the other environment is never charged on (reason
+  // reconnect_required), but the card offered only Disconnect and Refresh status
+  it('offers "Connect Stripe again" for an active account Owletly cannot charge on here (reconnect_required)', async () => {
+    const user = userEvent.setup()
+    const assign = vi.fn()
+    const loc = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...loc, assign } })
+    try {
+      const account = {
+        id: 'pa1',
+        provider: 'stripe' as const,
+        mode: 'test' as const,
+        status: 'active' as const,
+        external_account_id: 'acct_1Other',
+        charges_enabled: true,
+        payouts_enabled: true,
+        details_submitted: true,
+        capabilities: {},
+        requirements: [],
+        last_error: 'account_other_environment',
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+        version: 1,
+      }
+      const stripe = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'simulator', methods: ['card'], killed: false, test: true, reason: 'reconnect_required', account } as unknown as PaymentProvider
+      const { client, calls } = api({
+        who: OWNER,
+        pack: 'INTL',
+        providers: [stripe],
+        extra: [
+          ({ method, path }) =>
+            method === 'GET' && path === '/v1/payments/providers/stripe/status'
+              ? { status: 409, body: { type: 'urn:Owletly:problem:account_other_environment', title: 'Conflict', status: 409, code: 'account_other_environment', detail: 'connect Stripe again' } }
+              : undefined,
+          ({ method, path }) =>
+            method === 'POST' && path === '/v1/payments/providers/stripe/connect'
+              ? { body: { account: { ...account, id: 'pa2', mode: 'simulator', external_account_id: 'acct_sim_new', last_error: undefined }, onboarding_url: 'https://connect.stripe.test/setup/x', expires_at: '2026-12-18T01:00:00Z', test: true } }
+              : undefined,
+        ],
+      })
+      renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+      expect(await screen.findByText('acct_1Other')).toBeInTheDocument()
+      expect(screen.getByText('Charges: yes')).toBeInTheDocument()
+      expect(screen.getByText('This Stripe account cannot be used for card payments here. Connect Stripe again to replace it.')).toBeInTheDocument()
+      expect(screen.queryByText('Reconnect required')).toBeNull()
+      expect(screen.queryByText(/account_other_environment/)).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Update details in Stripe' })).toBeNull()
+
+      // Refresh status is refused (409): the toast names the way out instead of "Could not reach Stripe"
+      await user.click(screen.getByRole('button', { name: 'Refresh status' }))
+      expect(await screen.findByText('This Stripe account cannot be used here')).toBeInTheDocument()
+      expect(screen.queryByText('Could not reach Stripe')).toBeNull()
+
+      await user.click(screen.getByRole('button', { name: /Connect Stripe again/ }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://connect.stripe.test/setup/x'))
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/payments/providers/stripe/connect')).toBe(true)
+      expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: loc })
+    }
+  })
+
   it('refreshes the Stripe account once when coming back from onboarding', async () => {
     const stripe: PaymentProvider = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'test', methods: ['card'], killed: false, test: true }
     const { client, calls } = api({
@@ -236,6 +458,49 @@ describe('Providers', () => {
     renderAt(<Providers />, { path: '/payments/providers?stripe=return', client, roles: OWNER.roles })
     expect(await screen.findByText('Back from Stripe')).toBeInTheDocument()
     expect(calls.filter((c) => c.path === '/v1/payments/providers/stripe/status')).toHaveLength(1)
+  })
+
+  it('links an existing Stripe account (C-15): the owner goes to Stripe’s page; the return says what happened', async () => {
+    const user = userEvent.setup()
+    const assign = vi.fn()
+    const loc = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...loc, assign } })
+    try {
+      const stripe: PaymentProvider = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'test', methods: ['card'], killed: false, test: true }
+      const { client, calls } = api({
+        who: OWNER,
+        pack: 'INTL',
+        providers: [stripe],
+        extra: [
+          ({ method, path }) =>
+            method === 'POST' && path === '/v1/payments/providers/stripe/link'
+              ? { body: { authorize_url: 'https://connect.stripe.test/oauth/authorize?x=1', expires_at: '2026-12-07T01:00:00Z', test: true } }
+              : undefined,
+        ],
+      })
+      renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+      await user.click(await screen.findByRole('button', { name: 'Link an existing account' }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://connect.stripe.test/oauth/authorize?x=1'))
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/payments/providers/stripe/link')).toBe(true)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: loc })
+    }
+  })
+
+  it('explains a refused link: only the merchant’s own Standard account is kept', async () => {
+    const stripe: PaymentProvider = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'test', methods: ['card'], killed: false, test: true }
+    const { client } = api({ who: OWNER, pack: 'INTL', providers: [stripe] })
+    renderAt(<Providers />, { path: '/payments/providers?stripe=link&result=not_merchant_owned', client, roles: OWNER.roles })
+    expect(await screen.findByText('That account cannot be linked')).toBeInTheDocument()
+    expect(screen.getByText(/Only your own full \(Standard\) Stripe account can be linked/)).toBeInTheDocument()
+  })
+
+  it('explains a link that came back after Stripe was withheld for the shop (BUG-0481)', async () => {
+    const stripe = { name: 'stripe', available: false, enabled: true, ready: false, default: false, mode: 'test', methods: ['card'], killed: false, test: true, reason: 'operator_override' } as unknown as PaymentProvider
+    const { client } = api({ who: OWNER, pack: 'INTL', providers: [stripe] })
+    renderAt(<Providers />, { path: '/payments/providers?stripe=link&result=unavailable', client, roles: OWNER.roles })
+    expect(await screen.findByText('Stripe is not open to your shop right now')).toBeInTheDocument()
+    expect(screen.getByText(/paused Stripe for this shop, so nothing was linked/)).toBeInTheDocument()
   })
 })
 
@@ -324,5 +589,26 @@ describe('Transaction detail and refunds', () => {
     expect(await screen.findByText('Order SO-2026-000159')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refund' })).toBeDisabled())
     expect(screen.getByRole('button', { name: 'Check status' })).toBeDisabled()
+  })
+
+  // BUG-1002: a bKash refund whose answer was lost is handed to the merchant as a manual refund. bKash may already have
+  // made it, so the card must say to look in the bKash panel first, never to make the refund there (a second refund).
+  it('a manual refund whose answer was lost says to look before refunding', async () => {
+    const manual = { id: 'r1', attempt_id: 'a1', seq: 1, amount: { minor: 10000, currency: 'BDT' }, status: 'pending', origin: 'manual', reason: 'Size exchange', created_at: '2026-12-02T10:00:00Z', updated_at: '2026-12-02T10:00:00Z' }
+    const lost: AttemptDetail = { ...attempt, refund_mode: 'api', refunds: [manual] } as AttemptDetail
+    const { client } = api({ who: OWNER, pack: 'BD', providers: [bkash], extra: [({ path }) => (path === '/v1/payments/attempts/a1' ? { body: lost } : undefined)] })
+    renderAt(<TransactionDetail />, { path: '/payments/transactions/a1', route: '/payments/transactions/:attemptId', client, roles: OWNER.roles })
+    expect(await screen.findByText(/lost its answer, so it may already be made/)).toBeInTheDocument()
+    expect(screen.getByText(/Look for it in your bKash merchant panel before refunding/)).toBeInTheDocument()
+    expect(screen.queryByText(/in your bKash merchant panel, then/)).toBeNull()
+  })
+
+  it('a manual refund on a provider without a refund API says to make it in the panel', async () => {
+    const manual = { id: 'r1', attempt_id: 'a1', seq: 1, amount: { minor: 10000, currency: 'BDT' }, status: 'pending', origin: 'manual', reason: 'Size exchange', created_at: '2026-12-02T10:00:00Z', updated_at: '2026-12-02T10:00:00Z' }
+    const nagadAttempt = { ...attempt, provider: 'nagad', refund_mode: 'manual', refunds: [manual] } as unknown as AttemptDetail
+    const { client } = api({ who: OWNER, pack: 'BD', providers: [bkash], extra: [({ path }) => (path === '/v1/payments/attempts/a1' ? { body: nagadAttempt } : undefined)] })
+    renderAt(<TransactionDetail />, { path: '/payments/transactions/a1', route: '/payments/transactions/:attemptId', client, roles: OWNER.roles })
+    expect(await screen.findByText(/in your Nagad merchant panel, then/)).toBeInTheDocument()
+    expect(screen.queryByText(/lost its answer/)).toBeNull()
   })
 })

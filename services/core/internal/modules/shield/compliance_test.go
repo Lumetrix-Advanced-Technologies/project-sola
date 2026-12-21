@@ -57,6 +57,18 @@ func TestAdvanceRulesAreCountryLocked(t *testing.T) {
 	if got := rulesForCountry("AU", nr).capFee(50000, o); got != 50000 {
 		t.Fatalf("not ready outside BD: %d", got)
 	}
+	// BUG-0502: an order with a pre-order line is not ready to ship whatever the workspace attestation says
+	pre := o
+	pre.HasPreOrder = true
+	if got := bd.capFee(50000, pre); !bd.GoodsReadyToShip || got != 10000 {
+		t.Fatalf("pre-order with the attestation on: %d", got)
+	}
+	if got := rulesForCountry("AU", cfg).capFee(50000, pre); got != 50000 {
+		t.Fatalf("pre-order outside BD: %d", got)
+	}
+	if !strings.Contains(notReadyReason(pre), "pre-order") || strings.Contains(notReadyReason(o), "pre-order") {
+		t.Fatalf("not-ready reasons %q / %q", notReadyReason(pre), notReadyReason(o))
+	}
 
 	// A10: bKash refunds within 60 days of the payment only
 	paid := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
@@ -93,6 +105,31 @@ func TestAdvanceRulesAreCountryLocked(t *testing.T) {
 	}
 	if r := keys["refund"]; !strings.Contains(r.BN, "৩ দিনের") || !strings.Contains(r.BN, "বিকাশ") {
 		t.Fatalf("refund disclosure %+v", r)
+	}
+	// BUG-0589: the refund statement names a provider only when it is known; otherwise the account the shopper paid
+	// from, never bKash by default and never "the same the same payment method"
+	refundOf := func(provider string) Disclosure {
+		for _, d := range disclosuresFor(bd, cfg, money.BDT(12000), provider) {
+			if d.Key == "refund" {
+				return d
+			}
+		}
+		t.Fatalf("no refund disclosure for %q", provider)
+		return Disclosure{}
+	}
+	for _, p := range []string{"", "unknown_wallet"} {
+		r := refundOf(p)
+		if strings.Contains(r.EN, "bKash") || strings.Contains(r.BN, "বিকাশ") || strings.Contains(r.EN, "the same the same") ||
+			!strings.Contains(r.EN, "to the same account you paid from within 3 days") || !strings.Contains(r.BN, "যে অ্যাকাউন্ট থেকে পেমেন্ট করেছেন") ||
+			!strings.Contains(r.BN, "৩ দিনের") {
+			t.Errorf("generic refund statement for %q: %+v", p, r)
+		}
+	}
+	if r := refundOf(countrypack.ProviderSSLCommerz); !strings.Contains(r.EN, "to the same card account") || !strings.Contains(r.BN, "একই কার্ড অ্যাকাউন্টে") {
+		t.Errorf("card refund statement (D-606): %+v", r)
+	}
+	if r := refundOf(countrypack.ProviderNagad); !strings.Contains(r.EN, "to the same Nagad account") || strings.Contains(r.EN, "bKash") {
+		t.Errorf("Nagad refund statement: %+v", r)
 	}
 	if _, ok := keys["complaints"]; ok {
 		t.Fatal("complaints disclosure without a complaint contact")

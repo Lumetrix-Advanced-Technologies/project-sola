@@ -338,6 +338,10 @@ func TestRejectsUnavailableAndFlagsPreOrder(t *testing.T) {
 	if !o.HasPreOrder || !o.Lines[0].PreOrder || o.Lines[0].PriceRule != contracts.RulePreOrder {
 		t.Fatalf("pre-order not flagged: %+v", o.Lines[0])
 	}
+	// BUG-0502: other modules see it (shield caps the advance of goods not ready to ship)
+	if snap, err := ports.MustGet[contracts.Orders](h.env.Deps.Ports).GetOrder(context.Background(), h.env.Tenant, o.ID); err != nil || !snap.HasPreOrder {
+		t.Fatalf("snapshot has_pre_order: %v %v", snap.HasPreOrder, err)
+	}
 	o = testkit.JSON[sales.Order](t, h.do(t, "POST", "/orders/"+o.ID.String()+"/confirm", "sales", nil))
 	h.inv.mu.Lock()
 	lines := h.inv.res["order:"+o.ID.String()].lines

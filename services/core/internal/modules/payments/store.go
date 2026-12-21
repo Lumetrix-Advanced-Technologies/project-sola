@@ -54,11 +54,11 @@ const attemptCols = `id, number, purpose, ref_type, ref_id, provider, mode, prov
   status, amount_minor, currency, captured_minor, refunded_minor, dispute_lost_minor, fee_minor, application_fee_minor,
   settlement, next_action, payment_method, description, return_url, cancel_url, idempotency_key, request_hash,
   provider_idem_key, failure_code, failure_message, expires_at, authorised_at, captured_at, finished_at, last_synced_at,
-  sync_failures, late_capture, created_by, created_at, updated_at, version`
+  sync_failures, late_capture, created_by, created_at, updated_at, version, provider_api`
 
 func scanAttempt(row pgx.Row) (Attempt, error) {
 	var a Attempt
-	var provRef, provPay, provCharge, cancelURL, failCode, failMsg *string
+	var provRef, provPay, provCharge, cancelURL, failCode, failMsg, provAPI *string
 	var amount, captured, refunded, lost, appFee int64
 	var fee *int64
 	var cur string
@@ -67,11 +67,11 @@ func scanAttempt(row pgx.Row) (Attempt, error) {
 		&a.Status, &amount, &cur, &captured, &refunded, &lost, &fee, &appFee,
 		&settlement, &next, &method, &a.Description, &a.ReturnURL, &cancelURL, &a.idemKey, &a.requestHash,
 		&a.providerIdemKey, &failCode, &failMsg, &a.ExpiresAt, &a.AuthorisedAt, &a.CapturedAt, &a.FinishedAt, &a.LastSyncedAt,
-		&a.syncFailures, &a.LateCapture, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.Version)
+		&a.syncFailures, &a.LateCapture, &a.CreatedBy, &a.CreatedAt, &a.UpdatedAt, &a.Version, &provAPI)
 	if err != nil {
 		return Attempt{}, err
 	}
-	a.ProviderRef, a.ProviderPaymentID, a.ProviderChargeID = deref(provRef), deref(provPay), deref(provCharge)
+	a.ProviderRef, a.ProviderPaymentID, a.ProviderChargeID, a.providerAPI = deref(provRef), deref(provPay), deref(provCharge), deref(provAPI)
 	a.CancelURL, a.FailureCode, a.FailureMessage = deref(cancelURL), deref(failCode), deref(failMsg)
 	a.Amount, a.AmountCaptured = money.New(amount, cur), money.New(captured, cur)
 	a.AmountRefunded, a.AmountDisputeLost, a.ApplicationFee = money.New(refunded, cur), money.New(lost, cur), money.New(appFee, cur)
@@ -102,11 +102,11 @@ func scanAttempt(row pgx.Row) (Attempt, error) {
 func insertAttempt(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Attempt) error {
 	_, err := tx.Exec(ctx, `INSERT INTO payments.attempts (id, tenant_id, number, purpose, ref_type, ref_id, provider, mode,
 		status, amount_minor, currency, application_fee_minor, next_action, description, return_url, cancel_url,
-		idempotency_key, request_hash, provider_idem_key, expires_at, created_by, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$22)`,
+		idempotency_key, request_hash, provider_idem_key, expires_at, created_by, created_at, updated_at, provider_api)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$22,$23)`,
 		a.ID, tenantID, a.Number, a.Purpose, a.RefType, a.RefID, a.Provider, a.Mode, a.Status, a.Amount.Minor, a.Amount.Currency,
 		a.ApplicationFee.Minor, jsonOrNil(a.NextAction), a.Description, a.ReturnURL, nullStr(a.CancelURL), a.idemKey, a.requestHash,
-		a.providerIdemKey, a.ExpiresAt, a.CreatedBy, a.CreatedAt)
+		a.providerIdemKey, a.ExpiresAt, a.CreatedBy, a.CreatedAt, nullStr(a.providerAPI))
 	return err
 }
 
@@ -291,15 +291,21 @@ func attemptsForRef(ctx context.Context, tx pgx.Tx, refType string, refID uuid.U
 		ORDER BY created_at DESC, id DESC LIMIT 200`, refType, refID)
 }
 
+// dueOpenAttempts lists open attempts past their expiry, except those held for review (failure_code amount_mismatch:
+// the provider's record disagrees, BUG-1006; payments.due_tenants excludes them the same way).
 func dueOpenAttempts(ctx context.Context, tx pgx.Tx, now time.Time, limit int) ([]Attempt, error) {
 	return queryAttempts(ctx, tx, `SELECT `+attemptCols+` FROM payments.attempts
-		WHERE status IN ('created','requires_action','authorised') AND expires_at <= $1 ORDER BY expires_at LIMIT $2`, now, limit)
+		WHERE status IN ('created','requires_action','authorised') AND expires_at <= $1
+		  AND coalesce(failure_code, '') <> '`+failureAmountMismatch+`'
+		ORDER BY expires_at LIMIT $2`, now, limit)
 }
 
+// staleOpenAttempts lists open attempts not pulled since cutoff, except those held for review (BUG-1006).
 func staleOpenAttempts(ctx context.Context, tx pgx.Tx, provider string, cutoff, since time.Time, limit int) ([]Attempt, error) {
 	return queryAttempts(ctx, tx, `SELECT `+attemptCols+` FROM payments.attempts
 		WHERE status IN ('created','requires_action','authorised') AND ($1 = '' OR provider = $1)
 		  AND created_at >= $3 AND coalesce(last_synced_at, created_at) <= $2
+		  AND coalesce(failure_code, '') <> '`+failureAmountMismatch+`'
 		ORDER BY coalesce(last_synced_at, created_at) LIMIT $4`, provider, cutoff, since, limit)
 }
 
@@ -325,6 +331,7 @@ func scanRefund(row pgx.Row) (Refund, error) {
 		return Refund{}, err
 	}
 	r.ProviderRefundID, r.FailureCode, r.Amount = deref(provID), deref(fail), money.New(amt, cur)
+	r.ExternalRef = r.externalRef()
 	return r, nil
 }
 
@@ -337,9 +344,12 @@ func insertRefund(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, r Refund) 
 	return err
 }
 
+// updateRefund records an answer for a refund (the provider's, a pull's, the merchant's): it ends any claim on it
+// (sending_since, BUG-1002).
 func updateRefund(ctx context.Context, tx pgx.Tx, r Refund) error {
 	_, err := tx.Exec(ctx, `UPDATE payments.refunds SET provider_refund_id=$2, status=$3, failure_code=$4, updated_at=$5,
-		completed_at=$6 WHERE id=$1`, r.ID, nullStr(r.ProviderRefundID), r.Status, nullStr(r.FailureCode), r.UpdatedAt, r.CompletedAt)
+		completed_at=$6, sending_since=NULL WHERE id=$1`, r.ID, nullStr(r.ProviderRefundID), r.Status, nullStr(r.FailureCode), r.UpdatedAt,
+		r.CompletedAt)
 	return err
 }
 
@@ -364,10 +374,12 @@ func pendingRefundsOf(ctx context.Context, tx pgx.Tx, attemptID uuid.UUID) ([]Re
 		ORDER BY seq FOR UPDATE`, attemptID)
 }
 
-func stalePendingRefunds(ctx context.Context, tx pgx.Tx, cutoff time.Time, limit int) ([]Refund, error) {
+// stalePendingRefunds lists pending refunds not touched since cutoff whose provider call, if one was claimed, began
+// before inFlightBefore (an older claim is a call that ended without its answer recorded; BUG-1002).
+func stalePendingRefunds(ctx context.Context, tx pgx.Tx, cutoff, inFlightBefore time.Time, limit int) ([]Refund, error) {
 	// manual refunds wait for the merchant (made in the provider's panel): never re-sent to the provider
 	return queryRefunds(ctx, tx, `SELECT `+refundCols+` FROM payments.refunds WHERE status='pending' AND origin <> 'manual'
-		AND updated_at <= $1 ORDER BY updated_at LIMIT $2`, cutoff, limit)
+		AND updated_at <= $1 AND (sending_since IS NULL OR sending_since <= $2) ORDER BY updated_at LIMIT $3`, cutoff, inFlightBefore, limit)
 }
 
 func queryRefunds(ctx context.Context, tx pgx.Tx, q string, args ...any) ([]Refund, error) {
@@ -771,18 +783,24 @@ func (s *service) dueTenants(ctx context.Context, kind string, now, cutoff time.
 }
 
 type healthCounts struct {
-	OpenAttempts    int64 `json:"open_attempts"`
+	OpenAttempts int64 `json:"open_attempts"`
+	// OverdueAttempts: open attempts more than 15 minutes past their expiry that the expire job still closes (not those
+	// held for review).
 	OverdueAttempts int64 `json:"overdue_attempts"`
-	PendingRefunds  int64 `json:"pending_refunds"`
-	FailedWebhooks  int64 `json:"failed_webhooks"`
-	OpenDisputes    int64 `json:"open_disputes"`
+	// ReviewAttempts: open attempts held for review because the provider's record disagrees (failure_code
+	// amount_mismatch, BUG-1006); the jobs leave them to an operator.
+	ReviewAttempts int64 `json:"review_attempts"`
+	PendingRefunds int64 `json:"pending_refunds"`
+	FailedWebhooks int64 `json:"failed_webhooks"`
+	OpenDisputes   int64 `json:"open_disputes"`
 }
 
 func (s *service) healthCounts(ctx context.Context) (healthCounts, error) {
 	var h healthCounts
 	err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT open_attempts, overdue_attempts, pending_refunds, failed_webhooks, open_disputes
-			FROM payments.health_counts($1)`, s.now()).Scan(&h.OpenAttempts, &h.OverdueAttempts, &h.PendingRefunds, &h.FailedWebhooks, &h.OpenDisputes)
+		return tx.QueryRow(ctx, `SELECT open_attempts, overdue_attempts, review_attempts, pending_refunds, failed_webhooks, open_disputes
+			FROM payments.health_counts($1)`, s.now()).Scan(&h.OpenAttempts, &h.OverdueAttempts, &h.ReviewAttempts, &h.PendingRefunds,
+			&h.FailedWebhooks, &h.OpenDisputes)
 	})
 	return h, err
 }

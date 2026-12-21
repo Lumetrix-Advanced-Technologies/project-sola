@@ -5,11 +5,11 @@ import { Empty } from '../components/Empty'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { arAssetFor, arPlatform, canOrder, createVisitTracker, discountPercent, tryKeys, tryOn, type Experience, type ViewerMode } from '@owletly/sdk/modules/try'
 import { Amount } from '../components/Amount'
+import { themedMerchant } from '../checkout/merchantOf'
 import { Shell } from '../components/Shell'
 import { ShopperFace } from '../components/ShopperFace'
 import { DeadLink, LoadError, isDeadLink } from '../components/States'
 import { Thumb } from '../components/Thumb'
-import { accessibleFill } from '../lib/contrast'
 import { useDocTitle } from '../lib/hooks'
 import { fmtFor, type Lang } from '../lib/lang'
 import { openIssuedLink } from '../lib/navigate'
@@ -115,11 +115,12 @@ function Experiencer({ token, exp, lang, onLang }: { token: string; exp: Experie
     }
   }
 
-  const merchant = { name: theme.brand_name || '', logoUrl: theme.logo_url?.startsWith('https://') ? theme.logo_url : undefined, color: accessibleFill(theme.primary) ? theme.primary : undefined }
+  // The shop as its checkout shows it (footer choice included, BUG-0625), the viewer theme's name / logo / colour on top.
+  const merchant = themedMerchant(exp.merchant, theme)
 
   if (exp.state === 'unavailable' || !product || !product.active) {
     return (
-      <Shell merchant={merchant.name ? merchant : null} lang={lang} onLang={onLang} accent={accent}>
+      <Shell merchant={merchant} lang={lang} onLang={onLang} accent={accent}>
         <Empty title={t.unavailableTitle} description={t.unavailableText} />
       </Shell>
     )
@@ -130,7 +131,7 @@ function Experiencer({ token, exp, lang, onLang }: { token: string; exp: Experie
   const ctaLabel = f.pick(exp.checkout.label || t.order, exp.checkout.label_bn || (lang === 'bn' ? t.order : undefined))
 
   return (
-    <Shell merchant={merchant.name ? merchant : null} lang={lang} onLang={onLang} accent={accent} wide barSpace>
+    <Shell merchant={merchant} lang={lang} onLang={onLang} accent={accent} wide barSpace>
       <div className="lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-12">
         {/* The stage: full-bleed on phones, a framed square on desktop. */}
         <div className="-mx-4 lg:sticky lg:top-6 lg:mx-0">
@@ -231,9 +232,13 @@ function Experiencer({ token, exp, lang, onLang }: { token: string; exp: Experie
           ) : null}
 
           {orderable ? (
-            <Button variant="primary" size="xl" fullWidth className="mt-7 hidden bg-product! text-white! hover:bg-product! hover:brightness-110 lg:flex" icon={<ShoppingBag />} loading={ordering} onClick={order}>
-              {ordering ? t.ordering : ctaLabel}
-            </Button>
+            // Desktop only (phones get the bottom bar): the wrapper hides it, as `hidden` on the inline-flex Button lost and
+            // phones showed two order buttons (BUG-0270).
+            <div className="mt-7 hidden lg:block">
+              <Button variant="primary" size="xl" fullWidth className="bg-product! text-white! hover:bg-product! hover:brightness-110" icon={<ShoppingBag />} loading={ordering} onClick={order}>
+                {ordering ? t.ordering : ctaLabel}
+              </Button>
+            </div>
           ) : null}
         </div>
       </div>

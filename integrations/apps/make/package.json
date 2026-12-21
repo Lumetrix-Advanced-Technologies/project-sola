@@ -1,0 +1,8 @@
+{
+  "name": "owletly-make-app",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "The Owletly custom app for Make (scaffold; not submitted).",
+  "scripts": { "test": "node --test" }
+}

@@ -38,40 +38,41 @@ func TestRailsFollowTheCountryPack(t *testing.T) {
 	h := newHarness(t)
 	bd, au := h.tenant(t, "BD"), h.tenant(t, "AU")
 
-	// BD: bKash (default) and Nagad offered AND enabled by default (founders' decision 2026-12-02), ready in simulator
-	// mode; Stripe not offered
+	// BD: bKash (default) offered and enabled by default, ready in simulator mode; Nagad is not a shopper rail since
+	// 2026-12-07 (founders: "Nagad only for our subscriptions"); Stripe not offered
 	rec := h.do(t, "GET", "/v1/payments/providers", h.owner(t, bd, "viewer"), nil)
 	testkit.Status(t, rec, 200)
 	list := testkit.JSON[providersResp](t, rec)
-	if !list.Simulated || list.Data[0].Name != countrypack.ProviderBkash || list.Data[1].Name != countrypack.ProviderNagad {
-		t.Fatalf("pack default first, then nagad: %+v", list)
+	if !list.Simulated || list.Data[0].Name != countrypack.ProviderBkash {
+		t.Fatalf("pack default first: %+v", list)
 	}
-	bk, ng, st := providerOf(t, list.Data, "bkash"), providerOf(t, list.Data, "nagad"), providerOf(t, list.Data, "stripe")
+	for _, p := range list.Data {
+		if p.Name == countrypack.ProviderNagad {
+			t.Fatalf("nagad is listed to a Bangladeshi workspace: %+v", p)
+		}
+	}
+	bk, st := providerOf(t, list.Data, "bkash"), providerOf(t, list.Data, "stripe")
 	if !bk.Available || !bk.Default || !bk.Enabled || !bk.Ready || bk.Reason != "" || bk.Mode != "simulator" || !bk.Test ||
 		bk.RefundMode != contracts.PaymentRefundModeAPI {
 		t.Fatalf("bkash by default: %+v", bk)
-	}
-	if !ng.Available || ng.Default || !ng.Enabled || !ng.Ready || ng.Reason != "" || ng.RefundMode != contracts.PaymentRefundModeManual ||
-		ng.Capabilities == nil || !ng.Capabilities.ManualRefunds {
-		t.Fatalf("nagad by default: %+v", ng)
 	}
 	if st.Available || st.Reason != contracts.PaymentReasonNotInPack {
 		t.Fatalf("stripe in BD: %+v", st)
 	}
 	sv := testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", h.owner(t, bd), nil))
-	if strings.Join(sv.ProvidersEnabled, ",") != "bkash,nagad" || !sv.ProvidersEnabledDefault || strings.Join(sv.Pack.EnabledByDefault, ",") != "bkash,nagad" ||
-		strings.Join(sv.Pack.Methods, ",") != "cod,bkash,nagad" {
+	if strings.Join(sv.ProvidersEnabled, ",") != "bkash" || !sv.ProvidersEnabledDefault || strings.Join(sv.Pack.EnabledByDefault, ",") != "bkash" ||
+		strings.Join(sv.Pack.Methods, ",") != "cod,bkash" {
 		t.Fatalf("settings view by default: %+v", sv)
 	}
-	// the merchant disables bKash: a payment by the default provider → 503 provider_disabled (ADR-0021 §10); Nagad
-	// stays enabled and the list becomes explicit
+	// the merchant disables bKash: a payment by the default provider → 503 provider_disabled (ADR-0021 §10); the list
+	// becomes explicit (and empty)
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/bkash/disable", h.owner(t, bd), nil), 200)
 	if _, err := h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", "")); !errors.Is(err, contracts.ErrProviderDisabled) ||
 		apperr.From(err).Meta["reason"] != contracts.PaymentReasonDisabled {
 		t.Fatalf("disabled provider: %v", err)
 	}
 	sv = testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", h.owner(t, bd), nil))
-	if strings.Join(sv.ProvidersEnabled, ",") != "nagad" || sv.ProvidersEnabledDefault {
+	if len(sv.ProvidersEnabled) != 0 || sv.ProvidersEnabledDefault {
 		t.Fatalf("settings view after disabling bkash: %+v", sv)
 	}
 	// viewers cannot enable; owners can; Stripe cannot be enabled in BD (no cards for BD shoppers at launch)
@@ -79,6 +80,9 @@ func TestRailsFollowTheCountryPack(t *testing.T) {
 	h.enable(t, bd, "bkash")
 	problem(t, h.do(t, "POST", "/v1/payments/providers/stripe/enable", h.owner(t, bd), nil), 422, "provider_unavailable")
 	problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"providers_enabled": []string{"bkash", "stripe"}}), 422, "provider_unavailable")
+	// nor Nagad: Owletly's own subscription rail only (founders, 2026-12-07)
+	problem(t, h.do(t, "POST", "/v1/payments/providers/nagad/enable", h.owner(t, bd), nil), 404, "not_found")
+	problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"providers_enabled": []string{"bkash", "nagad"}}), 422, "provider_unavailable")
 	list = testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", h.owner(t, bd), nil))
 	if bk := providerOf(t, list.Data, "bkash"); !bk.Enabled || !bk.Ready || bk.Reason != "" || bk.Account == nil || bk.Account.Status != "active" {
 		t.Fatalf("bkash enabled: %+v", bk)
@@ -87,7 +91,7 @@ func TestRailsFollowTheCountryPack(t *testing.T) {
 	for _, ev := range h.events(t, bd, contracts.EventProviderConnected) {
 		connected[ev["provider"].(string)]++
 	}
-	if len(connected) != 2 || connected["bkash"] != 1 || connected["nagad"] != 1 {
+	if len(connected) != 1 || connected["bkash"] != 1 {
 		t.Fatalf("connected events: %+v", connected)
 	}
 	// a provider the pack does not offer is refused with a reason

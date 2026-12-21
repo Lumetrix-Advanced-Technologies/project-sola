@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MODULES } from '../modules'
-import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
+import { activeOf, allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 
 describe('console module registry', () => {
   // connect lives at /apps: the path the API sends the owner back to after a platform's consent (connect's
@@ -19,7 +19,7 @@ describe('console module registry', () => {
 
   // owletly product map (D-662), from @owletly/ui MODULE_PRODUCT / PRODUCT_ORDER. Order inside a product follows the
   // modules' `order` field.
-  it('groups nav by owletly product in family order, owlKEEPER opening on the inbox', () => {
+  it('groups nav by Owletly product in family order, owlKEEPER opening on the inbox', () => {
     const groups = buildNavGroups(MODULES)
     expect(groups.map((g) => g.product)).toEqual(['erp', 'keeper', 'live', 'edu', 'xr'])
     const erp = groups.find((g) => g.product === 'erp')
@@ -36,7 +36,7 @@ describe('console module registry', () => {
     expect(groups.find((g) => g.product === 'xr')?.items.map((i) => i.moduleId)).toEqual(['try'])
   })
 
-  it('lists the owletly parent (apps & channels, payments, plan & billing, developer) after the products', () => {
+  it('lists the Owletly parent (apps & channels, payments, plan & billing, developer) after the products', () => {
     expect(platformNavEntries(MODULES).map((e) => [e.moduleId, e.to])).toEqual([
       ['connect', '/apps'],
       ['payments', '/payments'],
@@ -45,7 +45,7 @@ describe('console module registry', () => {
     ])
     expect(buildNavGroups(MODULES).flatMap((g) => g.items.map((i) => i.moduleId))).not.toContain('payments')
     const palette = allNavEntries(MODULES).map((e) => e.to)
-    expect(palette).toEqual(expect.arrayContaining(['/billing', '/billing/plans', '/payments/providers', '/payments/transactions', '/edu', '/apps', '/apps/meta', '/developer']))
+    expect(palette).toEqual(expect.arrayContaining(['/billing', '/billing/tokens', '/billing/products', '/billing/plans', '/payments/providers', '/payments/transactions', '/edu', '/apps', '/apps/meta', '/developer']))
   })
 
   it('never shows the retired name in a nav label', () => {
@@ -54,6 +54,14 @@ describe('console module registry', () => {
 
   it('lists every nav entry for the palette', () => {
     expect(allNavEntries(MODULES)).toHaveLength(MODULES.reduce((n, m) => n + m.nav.length, 0))
+  })
+})
+
+describe('activeOf', () => {
+  it('marks only the most specific entry that matches', () => {
+    expect(activeOf('/billing/tokens', ['/payments', '/billing', '/billing/tokens'])).toBe('/billing/tokens')
+    expect(activeOf('/billing/invoices/1', ['/billing', '/billing/tokens'])).toBe('/billing')
+    expect(activeOf('/settings', ['/billing'])).toBeNull()
   })
 })
 

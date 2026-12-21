@@ -212,6 +212,7 @@ type options struct {
 	cfg     func(*config.Config)
 	cache   cache.Cache
 	modules []module.Module
+	mode    string // integrations hub mode ("" = simulator)
 }
 
 // Option customises NewDeps / New.
@@ -222,6 +223,10 @@ func WithClock(c *clock.Fixed) Option { return func(o *options) { o.clk = c } }
 
 // WithConfig mutates the test config (e.g. SeedPassword, CORSOrigins).
 func WithConfig(fn func(*config.Config)) Option { return func(o *options) { o.cfg = fn } }
+
+// WithIntegrationsMode builds the integrations hub in mode (config.ModeSimulator by default; config.ModeLive for
+// tests of live-only refusals such as the TEST tools answering 404, D-851). The config's IntegrationsMode follows.
+func WithIntegrationsMode(mode string) Option { return func(o *options) { o.mode = mode } }
 
 // WithCache replaces the memory cache.
 func WithCache(c cache.Cache) Option { return func(o *options) { o.cache = c } }
@@ -260,7 +265,11 @@ func NewDeps(t testing.TB, database *db.DB, opts ...Option) *module.Deps {
 		o.cfg(&cfg)
 	}
 	log := Logger()
-	hub := integrations.NewHub(integrations.Options{Mode: config.ModeSimulator, WebhookSecret: cfg.LinkSecret, Clock: o.clk, Log: log})
+	mode := config.ModeSimulator
+	if o.mode != "" {
+		mode, cfg.IntegrationsMode = o.mode, o.mode
+	}
+	hub := integrations.NewHub(integrations.Options{Mode: mode, WebhookSecret: cfg.LinkSecret, Clock: o.clk, Log: log})
 	d, err := app.BuildDeps(app.DepsOptions{
 		Config: cfg, DB: database, Registry: o.reg, Clock: o.clk, Log: log, Cache: o.cache, Hub: hub,
 		SettingsTTL: time.Millisecond, FlagsTTL: time.Millisecond, TenancyTTL: time.Millisecond, StoreClock: clock.Real{},

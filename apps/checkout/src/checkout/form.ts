@@ -1,4 +1,16 @@
-import type { District, PaymentChoice, PaymentOption, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@owletly/sdk/modules/checkout'
+import type {
+  DeliveryMethod,
+  District,
+  PaymentChoice,
+  PaymentOption,
+  PublicLink,
+  PublicOrderTotals,
+  QuoteRequest,
+  RequestLine,
+  SubmitRequest,
+} from '@owletly/sdk/modules/checkout'
+import { consentVersions, needsConsent } from './consent'
+import { intlDelivery, intlInitial, intlQuoteRequest, intlSubmitAddress, isInternational, validateIntl } from './intl'
 
 /**
  * The checkout form as plain data: what the customer has typed and chosen, how it is checked before it goes to
@@ -32,9 +44,41 @@ export interface FormState {
   payment: PaymentChoice
   /** The applied voucher code ('' = none). */
   voucher: string
+  /**
+   * The international address (outside Bangladesh, `address_form.model: 'international'`; BUG-0490): line1 above is
+   * the street address; country is an ISO code of `address_form.countries`; region a state code (AU) or free text.
+   */
+  country: string
+  line2: string
+  city: string
+  region: string
+  postcode: string
+  /** Outside Bangladesh: shipped, or collected from the shop (`shipping.pickup`). */
+  delivery: DeliveryMethod
+  /**
+   * The shopper ticked the box agreeing to the shop's published terms, refund and privacy policies (BUG-0600). It
+   * starts unticked and is asked for only before paying online (`consentAsked`).
+   */
+  consent: boolean
 }
 
-export type FieldKey = 'name' | 'phone' | 'line1' | 'district' | 'area' | 'payment' | 'voucher' | 'lines' | `variant:${string}`
+export type FieldKey =
+  | 'name'
+  | 'phone'
+  | 'line1'
+  | 'district'
+  | 'area'
+  | 'payment'
+  | 'voucher'
+  | 'lines'
+  | 'country'
+  | 'line2'
+  | 'city'
+  | 'region'
+  | 'post_code'
+  | 'delivery'
+  | 'accept_terms'
+  | `variant:${string}`
 
 export interface FieldIssue {
   /** Stable kind used to pick bilingual copy ('required', 'invalid', a server code…). */
@@ -46,7 +90,7 @@ export interface FieldIssue {
 export type FormErrors = Partial<Record<FieldKey, FieldIssue>>
 
 /** Order in which errors are announced and focused. */
-export const FIELD_ORDER: FieldKey[] = ['lines', 'name', 'phone', 'district', 'area', 'line1', 'payment', 'voucher']
+export const FIELD_ORDER: FieldKey[] = ['lines', 'delivery', 'name', 'phone', 'district', 'area', 'country', 'line1', 'line2', 'city', 'region', 'post_code', 'payment', 'accept_terms', 'voucher']
 
 // ── parsing ─────────────────────────────────────────────────────────────────────────────────
 
@@ -92,9 +136,17 @@ export function initialState(link: PublicLink): FormState {
     area: pre?.has_address ? (pre.address?.area ?? '') : '',
     line1: '',
     note: '',
-    payment: link.payment?.default ?? 'cod',
+    // never a default the shopper cannot see (Nagad is Owletly's own subscription rail only)
+    payment: shopperOptions(link.payment?.options).some((o) => o.method === link.payment?.default) ? (link.payment?.default ?? 'cod') : (shopperOptions(link.payment?.options)[0]?.method ?? 'cod'),
     voucher: '',
+    ...intlInitial(link),
+    consent: false, // never pre-ticked (SSLCommerz: "an unchecked checkbox before placing the order")
   }
+}
+
+/** The consent box is shown (and required) now: the shopper is about to pay online and the shop published policies. */
+export function consentAsked(s: Pick<FormState, 'payment'>, link: Pick<PublicLink, 'site' | 'payment'>): boolean {
+  return Boolean(link.payment) && needsConsent(link.site, isOnlineChoice(s.payment))
 }
 
 /** Lines can be edited (quantity, removal) only when the link allows it. */
@@ -136,28 +188,36 @@ export function requestLines(s: FormState, link: PublicLink): RequestLine[] | un
 
 export function quoteRequest(s: FormState, link: PublicLink): QuoteRequest {
   const district = effectiveDistrict(s, link)
-  return {
+  const req: QuoteRequest = {
     lines: requestLines(s, link),
     address: district ? { district } : undefined,
     payment_method: link.payment ? s.payment : undefined,
     voucher_code: s.voucher || undefined,
   }
+  return isInternational(link) ? intlQuoteRequest(s, req) : req
 }
 
 export function submitRequest(s: FormState, link: PublicLink): SubmitRequest {
+  const intl = isInternational(link)
   const area = s.area.trim()
   let address: SubmitRequest['address']
-  if (s.addressMode === 'new') address = { line1: s.line1.trim(), area: area || undefined, district: s.district }
+  if (intl) address = intlSubmitAddress(s)
+  else if (s.addressMode === 'new') address = { line1: s.line1.trim(), area: area || undefined, district: s.district }
   else if (area && area !== (link.prefill?.address?.area ?? '')) address = { area }
   const phone = s.phone.trim()
   return {
     name: s.name.trim() || undefined,
-    phone: phone ? (normalizeBdMobile(phone) ?? phone) : undefined,
+    // outside Bangladesh the number goes as typed: the server reads it in the address's country (BUG-0490)
+    phone: phone ? (intl ? phone : (normalizeBdMobile(phone) ?? phone)) : undefined,
+    ...(intl ? { delivery_method: s.delivery } : {}),
     address,
     lines: requestLines(s, link),
     payment_method: link.payment ? s.payment : undefined,
     voucher_code: s.voucher || undefined,
     note: s.note.trim() || undefined,
+    // only the box the shopper saw: one ticked before switching to cash on delivery is not sent (BUG-0600), with the
+    // policy versions this page shows (refused with 409 policies_changed when the shop has changed one since)
+    ...(s.consent && consentAsked(s, link) ? { accept_terms: true, accepted_policies: consentVersions(link.site) } : {}),
   }
 }
 
@@ -169,11 +229,15 @@ export function validate(s: FormState, link: PublicLink): FormErrors {
   const pre = link.prefill
   if (s.name.trim().length < (rules?.min_name_length || 2)) e.name = { kind: 'required' }
   const phone = s.phone.trim()
-  if (phone) {
+  const intl = isInternational(link)
+  if (intl) validateIntl(s, link, e) // optional phone, international address (BUG-0490)
+  else if (phone) {
     if (!normalizeBdMobile(phone)) e.phone = { kind: 'invalid' }
   } else if (!pre?.has_phone) e.phone = { kind: 'required' }
   const needArea = Boolean(rules?.require_address_area)
-  if (s.addressMode === 'new') {
+  if (intl) {
+    // the international fields were checked above
+  } else if (s.addressMode === 'new') {
     if (s.line1.trim().length < (rules?.min_address_length || 5)) e.line1 = { kind: 'required' }
     if (!s.district) e.district = { kind: 'required' }
     if (needArea && !s.area.trim()) e.area = { kind: 'required' }
@@ -183,6 +247,7 @@ export function validate(s: FormState, link: PublicLink): FormErrors {
     if (!ls.removed && l?.variant_required && !ls.variantId) e[`variant:${ls.key}`] = { kind: 'required' }
   }
   if (s.lines.length && s.lines.every((l) => l.removed)) e.lines = { kind: 'required' }
+  if (consentAsked(s, link) && !s.consent) e.accept_terms = { kind: 'required' }
   return e
 }
 
@@ -207,10 +272,51 @@ export function localItems(s: FormState, link: PublicLink): { itemsMinor: number
   return { itemsMinor, itemCount }
 }
 
-/** Delivery for a district from the zone prices on the page (Dhaka district = inside Dhaka). */
-export function localDelivery(link: PublicLink, districtId: string): number | null {
+/**
+ * Delivery for a district from the zone prices on the page (Dhaka district = inside Dhaka); outside Bangladesh the
+ * shop's shipping for the chosen method (the flat rate, or nothing for pickup; BUG-0490).
+ */
+export function localDelivery(link: PublicLink, districtId: string, delivery: DeliveryMethod = 'ship'): number | null {
+  if (isInternational(link)) return intlDelivery(link, delivery)
   if (!districtId || !link.delivery) return null
   return districtId === 'dhaka' ? link.delivery.inside_dhaka_minor : link.delivery.outside_dhaka_minor
+}
+
+/** The tax the server's totals carry, as the summary shows it (the page never computes tax). */
+export interface TaxShown {
+  /** The workspace country's tax name ("VAT" in Bangladesh, "GST" in Australia); '' when the server names none. */
+  label: string
+  minor: number
+  /** true: the prices already include it (a note under the total); false: it is added (a line of its own). */
+  included: boolean
+}
+
+/**
+ * BUG-0549: the tax line follows `totals.tax_label`, never a fixed "VAT". Nothing when no tax is computed (a country
+ * without a regime, a seller who charges none) or the totals predate the label; prices that include an unnamed tax
+ * say nothing either. An added tax always gets its line, or the total would not add up.
+ */
+export function taxShown(totals: Partial<Pick<PublicOrderTotals, 'tax_minor' | 'tax_included' | 'tax_label'>> | undefined): TaxShown | null {
+  const minor = totals?.tax_minor ?? 0
+  if (minor <= 0) return null
+  const label = (totals?.tax_label ?? '').trim()
+  const included = totals?.tax_included !== false
+  if (included && !label) return null
+  return { label, minor, included }
+}
+
+/**
+ * What the summary's last row shows (BUG-1054). Only a server quote knows the tax, so an amount the page adds up itself
+ * (items − discount + delivery) leaves out a tax added on top of the prices and would jump once the quote lands.
+ * 'quoted': the server's total. 'pending': the first quote is on its way, so the total reads as a dash, never a local
+ * amount. 'partial': no quote will come (the link's quote_error, or the quote failed): the page's own amount, labelled
+ * as before any added tax, never as the total.
+ */
+export type TotalShown = 'quoted' | 'pending' | 'partial'
+
+export function preQuoteTotal(hasQuote: boolean, quoteFailed: boolean): TotalShown {
+  if (hasQuote) return 'quoted'
+  return quoteFailed ? 'partial' : 'pending'
 }
 
 /** Group a voucher code for display the way play shows it ("K7M2-9QXT"). */
@@ -231,6 +337,14 @@ export function isOnlineChoice(choice: PaymentChoice | string | undefined): bool
  * shop's comes with the server's note saying who is paid (SSLCommerz, the Bangladesh card contingency: "You pay the shop
  * directly…", founders 2026-12-03); the note replaces the method's generic line. Otherwise the method's own line.
  */
+/**
+ * The payment choices a shopper sees: the server's, without Nagad (founders, 2026-12-07: Nagad pays Owletly's own
+ * subscriptions only), even if an old server or a stale store setting still offers it.
+ */
+export function shopperOptions<T extends Pick<PaymentOption, 'method' | 'provider' | 'channel'>>(options: readonly T[] | undefined): T[] {
+  return (options ?? []).filter((o) => o.method !== 'nagad' && o.provider !== 'nagad' && o.channel !== 'nagad')
+}
+
 export function choiceLine(
   option: Pick<PaymentOption, 'kind' | 'channel' | 'note' | 'note_bn'>,
   lang: 'en' | 'bn',

@@ -10,31 +10,31 @@
 
 > "We can integrate this with the seller's Facebook page and the seller can control chat interactions of Meta platforms via our system, right?"
 
-**Yes.** The seller clicks **Connect Facebook & Instagram** (Facebook Login for Business) or **Connect WhatsApp** (WhatsApp Embedded Signup v4, owletly as Tech Provider) in owletly connect → *Apps & channels*. owletly stores the tokens sealed, subscribes its Meta app to the webhooks and creates owlKEEPER's channel accounts, so the inbox, the AI agent with human takeover, comment → private reply and broadcasts work **without pasting a token**. The same login can put the shop's products into its Meta catalog (Facebook & Instagram Shops, offsite checkout to the shop's owletly checkout link) and owletly reports sales that came from Meta through the **Conversions API**. Everything runs today on the simulator; live needs Meta's App Review, Business Verification and Tech Provider enrolment (§12, founders' question F-2).
+**Yes.** The seller clicks **Connect Facebook & Instagram** (Facebook Login for Business) or **Connect WhatsApp** (WhatsApp Embedded Signup v4, Owletly as Tech Provider) in Owletly connect → *Apps & channels*. Owletly stores the tokens sealed, subscribes its Meta app to the webhooks and creates owlKEEPER's channel accounts, so the inbox, the AI agent with human takeover, comment → private reply and broadcasts work **without pasting a token**. The same login can put the shop's products into its Meta catalog (Facebook & Instagram Shops, offsite checkout to the shop's Owletly checkout link) and Owletly reports sales that came from Meta through the **Conversions API**. Everything runs today on the simulator; live needs Meta's App Review, Business Verification and Tech Provider enrolment (§12, founders' question F-2).
 
 | What | How | Where |
 |---|---|---|
 | Pages + Messenger | Facebook Login for Business → page tokens (sealed per page) → `POST /{page-id}/subscribed_apps` → closer channel account `messenger/<page id>` | closer `meta_connect.go` |
 | Instagram DMs + comments | the professional account linked to a granted page (`instagram_business_account`), messaged with the page token (Instagram API with Facebook Login) → channel account `instagram/<ig id>` | same |
 | WhatsApp | Embedded Signup v4 → business token → `POST /{waba-id}/subscribed_apps`, `POST /{phone-number-id}/register` (PIN, within 14 days) → channel account `whatsapp/<phone number id>`; the shop's own WABA pays for its conversations | same |
-| Catalog | commerce platform `meta_catalog`: Catalog Batch API items with variants (item groups), stock, price, images, `link` = owletly checkout link; product sets | `commerce/meta_catalog.go` via connect's generic engine |
+| Catalog | commerce platform `meta_catalog`: Catalog Batch API items with variants (item groups), stock, price, images, `link` = Owletly checkout link; product sets | `commerce/meta_catalog.go` via connect's generic engine |
 | Conversions API | Purchase / InitiateCheckout / LeadSubmitted for orders and chats that came from Meta, hashed customer data, `event_id` dedup | closer `capi.go` + `ads/capi.go` |
 
 ## 2. Version pin and the version guard
 
 Graph API **v26.0** everywhere (D-793; `metaapi.Pinned`, used by `channel.MetaGraphVersion`, `ads.DefaultGraphVersion`
 and the commerce profile `meta_catalog`). v26.0 was released 2026-07-29; v27.0 (2026-11-04) is the newest. Nothing
-owletly calls changed between v26.0 and v27.0 for these endpoints [U].
+Owletly calls changed between v26.0 and v27.0 for these endpoints [U].
 
 **Two lifetimes behind one version string.** Meta numbers the Graph API and the Marketing API together, but they live
 differently:
 
-| Family | Calls owletly makes with it | Lifetime | Setting (2026-12-05) |
+| Family | Calls Owletly makes with it | Lifetime | Setting (2026-12-05) |
 |---|---|---|---|
 | Graph API | messaging and onboarding: Send API, `subscribed_apps`, `debug_token`, `/me/accounts`, WhatsApp register, the Facebook Login dialog and code exchange | "at least 2 years"; in practice until two years after the **next** version's release | closer `graph_api_version` |
 | **Marketing API** | the **Conversions API** (`/{dataset}/events`, closer `capi.go` → `ads.SendEvents`), the **catalog** `items_batch` / product sets (`commerce/meta_catalog.go`), pulse **ads insights** and campaigns (`ads/meta.go`) | about **12-13 months**; 90 days of grace after a new version, then the old one stops (or, since May 2024, unaffected endpoints are moved up a version) | closer `marketing_api_version` (CAPI), pulse `meta_graph_api_version` (insights) |
 
-The catalog's login (Graph) and its `items_batch` (Marketing) share the `api_version` of owletly's Meta app
+The catalog's login (Graph) and its `items_batch` (Marketing) share the `api_version` of Owletly's Meta app
 (`connect.set_app_credentials`), so that one setting is checked against both families.
 
 **Version table** (code: `services/core/internal/integrations/metaapi/versions.go`, sources in its package comment;
@@ -54,7 +54,7 @@ read from Meta's pages on 2026-12-05):
 Sources: Graph API changelog https://developers.facebook.com/docs/graph-api/changelog · Graph API versioning
 https://developers.facebook.com/docs/graph-api/guides/versioning · Marketing API changelog
 https://developers.facebook.com/docs/marketing-api/marketing-api-changelog · Marketing API versioning
-https://developers.facebook.com/docs/marketing-api/overview/versioning. Where Meta's table says TBD owletly uses a
+https://developers.facebook.com/docs/marketing-api/overview/versioning. Where Meta's table says TBD Owletly uses a
 conservative estimate (Graph: release + 2 years, the policy's floor; Marketing: release + 12 months, the shortest
 lifetime seen) so the warnings come early, never late; an estimate is labelled "estimated" everywhere it is shown.
 
@@ -63,8 +63,8 @@ lifetime seen) so the warnings come early, never late; an estimate is labelled "
 * **Settings validation** (`settings` "x-check", `metaapi/settings_check.go`): closer `graph_api_version` (Graph),
   closer `marketing_api_version` (Marketing; new, default the pin — CAPI used the Graph setting before), pulse
   `meta_graph_api_version` (Marketing) and the Meta app's `api_version` in `connect.set_app_credentials` (both
-  families) refuse a version that is not in the table ("v99.0 is not a Meta API version owletly knows (…); add a newer
-  version to owletly's version table first") and one whose **announced** expiry has passed for a family it serves
+  families) refuse a version that is not in the table ("v99.0 is not a Meta API version Owletly knows (…); add a newer
+  version to Owletly's version table first") and one whose **announced** expiry has passed for a family it serves
   ("Meta's Marketing API … v24.0 expired on 2026-11-10 …; move to v27.0"), with a 400 field error. The check runs on
   a write that sets or changes the value: a stored value that expires later never blocks an unrelated edit of the same
   layer (ops PATCH merges the layer) — the daily check and health report it instead. A version whose *estimated*
@@ -89,7 +89,7 @@ overrides. Workspace overrides are reported by the daily check.
 **Embedded Signup sample uses v27.0 (assessed 2026-12-05).** Meta's WhatsApp Embedded Signup implementation page
 (M9) sets the JavaScript SDK's `FB.init({version})` to "the latest API version: v27.0". The page names no minimum
 version, and the Embedded Signup flow version (v4, the `extras` of `FB.login`) is independent of the Graph API
-version. owletly's console initialises the SDK with the `graph_version` that `POST /v1/connect/meta/start` returns
+version. Owletly's console initialises the SDK with the `graph_version` that `POST /v1/connect/meta/start` returns
 (closer `graph_api_version`, v26.0), a supported Graph version (expiry TBD, estimated 2028). **Outcome: keep v26.0;
 no change needed.** The token exchange, `subscribed_apps` and `register` calls work the same on both versions [U: not
 yet run against Meta]. Move Embedded Signup with the pin at the next yearly move (to v27.0 or newer), not separately.
@@ -114,7 +114,7 @@ ADR-0025 §1 makes connect the owner of connections and sealed credentials, and 
 5. Per page: `POST /{page-id}/subscribed_apps?subscribed_fields=messages,messaging_postbacks,messaging_referrals,message_deliveries,message_reads,feed` with the page token [P: M4, M5]; the asset records the fields and the state (`subscribed` | `partial` | `failed` | `unsubscribed`).
 6. closer's channel account (`messenger/<page id>`, `instagram/<ig id>`) is created or reconnected in the same transaction as the asset; the webhook route is claimed (a page another workspace holds is refused with a warning, the rest still connects).
 
-Instagram: one app uses one login type; owletly uses **Instagram API with Facebook Login** (the IG professional account linked to a Page, messaged with that Page's token) [P: M7, M8]. Instagram DMs ride on the Page subscription; Instagram **comments** need the app-level `instagram` webhook object with `comments` (and Advanced Access) [P: M7] — an App Dashboard step (§12). The IG asset stores the page token sealed under its own purpose.
+Instagram: one app uses one login type; Owletly uses **Instagram API with Facebook Login** (the IG professional account linked to a Page, messaged with that Page's token) [P: M7, M8]. Instagram DMs ride on the Page subscription; Instagram **comments** need the app-level `instagram` webhook object with `comments` (and Advanced Access) [P: M7] — an App Dashboard step (§12). The IG asset stores the page token sealed under its own purpose.
 
 **Simulator**: `start` returns `consent_url` = `<callback_base_url>/public/v1/closer/meta/consent?state=…` (closer setting `meta_public_base_url` overrides). The **TEST consent page** lists the workspace's simulated world — two Pages (one with a linked Instagram account) and a WhatsApp Business account with two numbers, ids deterministic from the tenant id (`channel.SimulatedMetaWorld`) — and answers with a 303 to the console: `?meta=facebook&state=…&code=SIMCODE.…` (or `?meta=…&error=access_denied`). The code encodes what was picked; closer stores its hash with the session and refuses any other code (a forged grant does not work). The simulator's tokens encode the same grant, so every step is stateless across processes. Strict headers: `Content-Security-Policy: default-src 'none'; …; frame-ancestors 'none'`, `no-store`, `no-referrer`; it never asks for a password and says TEST on every line. Simulated webhooks are signed with `channel.SimulatorAppSecret` when no `meta_app_secret` is configured (simulator mode with `OWLETLY_ENV` dev / test only; a simulator-mode staging deployment, `OWLETLY_ENV=prod`, derives its own secret from `OWLETLY_LINK_SECRET` because the simulator secret is in the public source — 2026-12-05 review).
 
@@ -126,8 +126,8 @@ Instagram: one app uses one login type; owletly uses **Instagram API with Facebo
 2. `POST /v1/connect/meta/whatsapp/complete {state, code, waba_id, phone_number_id, business_id?, pin?}`.
 3. Code → business token (`GET /oauth/access_token`). `debug_token` must show `whatsapp_business_management` and `whatsapp_business_messaging`; when granular target ids are reported the WABA must be among them (**the browser's ids are not trusted**: `GET /{waba-id}/phone_numbers` must contain the number, too).
 4. `POST /{waba-id}/subscribed_apps` (webhooks for the shop's WABA).
-5. `POST /{phone-number-id}/register {messaging_product: "whatsapp", pin}` — "a phone number must be registered up to 14 days after going through the Embedded Signup flow" [P: M11]. The PIN is the number's two-step verification PIN: the owner may give one; otherwise owletly generates 6 random digits and keeps it sealed (`closer:meta_asset:<id>:pin`; the owner can reset it in WhatsApp Manager). A failed registration is retried by every check inside the window (`register_by` = signup + 14 days is shown); after it the state is `expired` (re-run the signup).
-6. Billing: the number lives in **the shop's own WABA**; the shop adds its payment method in WhatsApp Manager and Meta bills the shop for its conversations [P: M10 step 6]. owletly never pays for or holds any of it (D-587).
+5. `POST /{phone-number-id}/register {messaging_product: "whatsapp", pin}` — "a phone number must be registered up to 14 days after going through the Embedded Signup flow" [P: M11]. The PIN is the number's two-step verification PIN: the owner may give one; otherwise Owletly generates 6 random digits and keeps it sealed (`closer:meta_asset:<id>:pin`; the owner can reset it in WhatsApp Manager). A failed registration is retried by every check inside the window (`register_by` = signup + 14 days is shown); after it the state is `expired` (re-run the signup).
+6. Billing: the number lives in **the shop's own WABA**; the shop adds its payment method in WhatsApp Manager and Meta bills the shop for its conversations [P: M10 step 6]. Owletly never pays for or holds any of it (D-587).
 
 Embedded Signup v2 is deprecated on 2026-10-15 [P: search result of M11]; only v4 is implemented.
 
@@ -135,7 +135,7 @@ Embedded Signup v2 is deprecated on 2026-10-15 [P: search result of M11]; only v
 
 * **Check** (`POST /meta/check`, action `closer.meta_refresh_tokens`, hourly sweep `closer.meta_sweep` → per-workspace `closer.meta_check` every `meta_check_interval_hours`, default 6): `debug_token` per login; invalid or past `expires_at` → login and its assets `reauth_required`, closer channel accounts `needs_attention` (the console asks the owner to connect again). Valid → re-seal with the current vault key (this is also the vault rotation path for Meta tokens), re-derive page tokens from `/me/accounts` (a page no longer granted → `reauth_required`), read `GET /{page-id}/subscribed_apps` / `GET /{waba-id}/subscribed_apps` and **repair** a missing subscription, refresh the number's quality rating, retry a pending registration. A recovered asset brings its channel account back to `connected`.
 * **Re-subscribe** (`POST /meta/resubscribe {asset_id?}`, action `closer.meta_resubscribe {channel_account_id?}`).
-* **Disconnect** (`POST /meta/disconnect {asset_id | login_id | all}`, dangerous action `closer.meta_disconnect`): `DELETE /{page-id}/subscribed_apps` / `DELETE /{waba-id}/subscribed_apps` (a WABA only when none of its numbers stays connected), sealed tokens and PIN deleted, channel accounts disconnected (webhook routes released: later webhooks for that page are acknowledged and dropped). A page takes its Instagram account along. Conversations, messages and orders stay. owletly does **not** call `DELETE /me/permissions`: it would also cut the same person's Meta catalog connection (same app); the owner can remove owletly in Meta Business Integrations.
+* **Disconnect** (`POST /meta/disconnect {asset_id | login_id | all}`, dangerous action `closer.meta_disconnect`): `DELETE /{page-id}/subscribed_apps` / `DELETE /{waba-id}/subscribed_apps` (a WABA only when none of its numbers stays connected), sealed tokens and PIN deleted, channel accounts disconnected (webhook routes released: later webhooks for that page are acknowledged and dropped). A page takes its Instagram account along. Conversations, messages and orders stay. Owletly does **not** call `DELETE /me/permissions`: it would also cut the same person's Meta catalog connection (same app); the owner can remove Owletly in Meta Business Integrations.
 * **Pasted tokens** (`meta_page_access_token`, `whatsapp_access_token`, `whatsapp_phone_number_id`) remain as the developer fallback; a send uses the one-click asset's token when the conversation's account is a one-click asset, else the pasted settings. A thread without a page id (comment replies started by another module) uses the channel's only active asset; with several it falls back to the settings.
 
 ## 7. The Meta catalog (platform `meta_catalog`)
@@ -144,7 +144,7 @@ Embedded Signup v2 is deprecated on 2026-10-15 [P: search result of M11]; only v
 
 * **Connect**: connect's standard flow (`POST /v1/connect/connections {"platform": "meta_catalog"}`) with the Facebook Login for Business dialog `https://www.facebook.com/v26.0/dialog/oauth` (`config_id` + `response_type=code` + `override_default_response_type=true` when the app credentials carry a configuration id; otherwise `scope=catalog_management,business_management`). Code exchange as in §4, short-lived user tokens made long-lived; no refresh token (`Refresh` → `ErrUnsupported`; an expired login errors the connection with `reconnect_required`).
 * **Catalog select / create**: `GET /me/businesses` → first business; `GET /{business-id}/owned_product_catalogs` → a commerce catalog named `owletly`, else the first commerce catalog, else `POST /{business-id}/owned_product_catalogs {name: owletly, vertical: commerce}`. The connection's account id is the catalog id.
-* **Items**: `POST /{catalog-id}/items_batch {item_type: PRODUCT_ITEM, allow_upsert, requests: [{method: UPDATE, data}]}`, one item per owletly variant: `id` = SKU (the retailer id, ≤ 100), `title` (≤ 200; "Title - Variant"), `description` (plain text ≤ 9,999; HTML stripped), `availability` in stock / out of stock, `condition` new, `price` "1850.00 BDT" (`sale_price` when a compare-at price is higher; exact from minor units), `link` = **the variant's owletly landing link** `<callback_base_url>/public/v1/connect/l/<slug>?v=<variant>` (since 2026-12-04: a stable, non-expiring URL that gives each visitor their own fresh checkout link for that variant; before, one single-use checkout link was published, which broke after the first order and after 90 days — [connect.md](../modules/connect.md) §2) (Shops checkout on Facebook/Instagram ended 2025-09-04; buyers check out on the seller's own pages [S: S1]), `image_link` + `additional_image_link` [U: comma-separated as in feeds], `brand` (variant option or the business name), `item_group_id` = owletly template id when there are variants, `quantity_to_sell_on_facebook`, `color`, `size`, `gtin` (8-14 digits), `status` active / archived. Partial updates (stock, pause) use `allow_upsert: false` so an unknown item is never created with stock fields only.
+* **Items**: `POST /{catalog-id}/items_batch {item_type: PRODUCT_ITEM, allow_upsert, requests: [{method: UPDATE, data}]}`, one item per Owletly variant: `id` = SKU (the retailer id, ≤ 100), `title` (≤ 200; "Title - Variant"), `description` (plain text ≤ 9,999; HTML stripped), `availability` in stock / out of stock, `condition` new, `price` "1850.00 BDT" (`sale_price` when a compare-at price is higher; exact from minor units), `link` = **the variant's Owletly landing link** `<callback_base_url>/public/v1/connect/l/<slug>?v=<variant>` (since 2026-12-04: a stable, non-expiring URL that gives each visitor their own fresh checkout link for that variant; before, one single-use checkout link was published, which broke after the first order and after 90 days — [connect.md](../modules/connect.md) §2) (Shops checkout on Facebook/Instagram ended 2025-09-04; buyers check out on the seller's own pages [S: S1]), `image_link` + `additional_image_link` [U: comma-separated as in feeds], `brand` (variant option or the business name), `item_group_id` = Owletly template id when there are variants, `quantity_to_sell_on_facebook`, `color`, `size`, `gtin` (8-14 digits), `status` active / archived. Partial updates (stock, pause) use `allow_upsert: false` so an unknown item is never created with stock fields only.
 * **Batch status / issues**: one `GET /{catalog-id}/check_batch_request_status?handle=` right after the upsert; `validation_status` and processing errors per retailer id become `MetaItemIssue`s: all variants refused → 422 `meta_catalog_rejected` with Meta's messages; some refused → the listing without them; still processing → `draft`. `BatchStatus(ctx, handle)` is callable through a type assertion (the commerce `Listing` has no issues field yet: §15).
 * **Stock**: `SetInventory` → `quantity_to_sell_on_facebook` + `availability` per item, 1,000 per call (Meta allows 5,000, recommends < 3,000); an unknown item is a permanent failure (connect's oversell guard counts it). Pause / resume → `status: archived / active`.
 * **Read**: `GET /{catalog-id}/products` (fields incl. `retailer_product_group_id`, formatted `price` parsed exactly), grouped into listings; paging by `after`.
@@ -157,8 +157,8 @@ Embedded Signup v2 is deprecated on 2026-10-15 [P: search result of M11]; only v
 [P: M20, M21, M22, M23]
 
 * **Events**: `Purchase` when an order from Meta is confirmed (`sales.order.ready_for_dispatch`; setting `capi_purchase_on: placed` uses `pending_verification`), `InitiateCheckout` when the agent sends a checkout link in a Meta conversation (cart value when quoted), `LeadSubmitted` when a click-to-message ad starts a conversation.
-* **Consent per workspace** (setting `capi_mode`): `off`; `meta_sources` (**default**: only orders whose source is a Meta ad or post — `source.ad_id` / `post_id` — or a Meta conversation, and leads/checkouts in Meta conversations); `all_orders` (every owletly order). Orders imported from another marketplace are **never** sent (another platform's buyers are not shared with Meta). Ops flag `closer.capi` switches it off platform-wide or per workspace.
-* **action_source** (documented values): Messenger / Instagram / WhatsApp conversations → `business_messaging` with `messaging_channel` and the documented ids (`page_id` + `page_scoped_user_id`; `instagram_business_account_id` + `ig_sid`; `whatsapp_business_account_id` + `ctwa_clid` — WhatsApp only when the chat came from a click-to-WhatsApp ad, which carries `ctwa_clid`); other Meta-sourced orders → `system_generated`. `website` would need `event_source_url` and `client_user_agent`, which owletly does not hold for an order [P: M21].
+* **Consent per workspace** (setting `capi_mode`): `off`; `meta_sources` (**default**: only orders whose source is a Meta ad or post — `source.ad_id` / `post_id` — or a Meta conversation, and leads/checkouts in Meta conversations); `all_orders` (every Owletly order). Orders imported from another marketplace are **never** sent (another platform's buyers are not shared with Meta). Ops flag `closer.capi` switches it off platform-wide or per workspace.
+* **action_source** (documented values): Messenger / Instagram / WhatsApp conversations → `business_messaging` with `messaging_channel` and the documented ids (`page_id` + `page_scoped_user_id`; `instagram_business_account_id` + `ig_sid`; `whatsapp_business_account_id` + `ctwa_clid` — WhatsApp only when the chat came from a click-to-WhatsApp ad, which carries `ctwa_clid`); other Meta-sourced orders → `system_generated`. `website` would need `event_source_url` and `client_user_agent`, which Owletly does not hold for an order [P: M21].
 * **Customer data**: normalised then SHA-256 (lowercase hex) at send time and never stored: `ph` (digits, leading zeros dropped, country code added — `capi_default_country_code` 880 for national numbers), `em` (trimmed, lowercase), `fn`/`ln` (lowercase, no punctuation, UTF-8), `ct` (district), `zp`, `country` (lowercase ISO 3166), `external_id` (the crm contact id) [P: M22]. `ads.ValidateEvent` refuses any customer-information value that is not a SHA-256 digest, so raw PII cannot leave even by mistake; ids Meta wants unhashed (page id, PSID, IGSID, ctwa_clid) stay as they are.
 * **Dedup and retries**: `event_id` = `owletly.purchase.<order id>` / `owletly.checkout.<conversation>.<cart digest>` / `owletly.lead.<conversation>.<ad id>`; one row per event in `closer.capi_events` (no customer data); Meta counts an `event_name` + `event_id` once, so `closer.capi_resend {order_id? | since_hours ≤ 168, failed_only?}` is always safe. Job `closer.capi_send`: 8 attempts with backoff for outages and throttling; 4xx → `failed` with Meta's message; older than 7 days → `skipped` (Meta rejects the whole request) [P: M20].
 * **Dataset and token**: a messaging event goes to its page's (or WABA's) dataset — `POST /{page-id}/dataset` returns the existing dataset or creates one [P: M23] (`/{waba-id}/dataset` [U]) — cached in the asset; other events to `capi_dataset_id` or the first connected page's dataset. Sent with that asset's sealed token (needs `page_events`, `instagram_manage_events`, `whatsapp_business_manage_events`), `partner_agent: owletly`, `appsecret_proof`. `test_event_code`: setting `capi_test_event_code` (dev); in simulator mode always `TEST_OWLETLY_SIM`.
@@ -169,7 +169,7 @@ Embedded Signup v2 is deprecated on 2026-10-15 [P: search result of M11]; only v
 |---|---|
 | 24-hour customer-service window: free-form replies only while it is open | `OutboundRule` (closer `domain.go`), `messaging_window_hours` (24) |
 | Outside the window on Messenger / Instagram: **only a person's reply** with the `HUMAN_AGENT` tag, within **7 days** of the customer's last message [P: M14, M25]; marketing never | `OutboundRule` (`OutboundHuman`): a staff member typing in the inbox. An API key (automations, an AI assistant over MCP), the AI agent and other modules' notices are **automated**: refused (`outside_messaging_window`, with what to do instead). A person after 7 days: refused ("ask the customer to message the page again") |
-| `POST_PURCHASE_UPDATE` (and `ACCOUNT_UPDATE`, `CONFIRMED_EVENT_UPDATE`): **retired by Meta on 27 April 2026** — "all API requests containing the Message Tags … will receive error code 100" [P: M25]. Their replacement, Messenger utility messages, is not offered in Bangladesh | `OutboundRule` (`OutboundOrderUpdate`): an order update generated from an order event used the tag on Messenger only before `PostPurchaseTagRetiredAt`; since then order updates outside 24 h are refused and not retried (`notifyErr`); Instagram never had it. owletly never sends the tag on anything else (before 2026-12-04 every late transactional message — vouchers, other modules' notices, late AI replies — was tagged `POST_PURCHASE_UPDATE`, a policy risk) |
+| `POST_PURCHASE_UPDATE` (and `ACCOUNT_UPDATE`, `CONFIRMED_EVENT_UPDATE`): **retired by Meta on 27 April 2026** — "all API requests containing the Message Tags … will receive error code 100" [P: M25]. Their replacement, Messenger utility messages, is not offered in Bangladesh | `OutboundRule` (`OutboundOrderUpdate`): an order update generated from an order event used the tag on Messenger only before `PostPurchaseTagRetiredAt`; since then order updates outside 24 h are refused and not retried (`notifyErr`); Instagram never had it. Owletly never sends the tag on anything else (before 2026-12-04 every late transactional message — vouchers, other modules' notices, late AI replies — was tagged `POST_PURCHASE_UPDATE`, a policy risk) |
 | WhatsApp outside the window: approved templates only | `OutboundRule` → `ModeTemplate`; broadcasts and order updates use `season_broadcast_template` / `order_update_template` |
 | **One private reply per comment, within 7 days of the comment** [P: M13] | `PrivateReplyRule` in closer's delivery (new 2026-12-04): a second private reply → 422 `private_reply_used`; after 7 days → 422 `private_reply_window_closed`; the agent job does not retry these |
 | Marketing needs opt-in | broadcasts / `contracts.Messenger` (crm consent) |
@@ -181,7 +181,7 @@ Embedded Signup v2 is deprecated on 2026-10-15 [P: search result of M11]; only v
 | flag | `closer.meta_connect` | on | one-click connect available; off → `start` / `complete` refuse (503 `meta_connect_disabled`); connected accounts keep working |
 | flag | `connect.meta_catalog.enabled` (connect) | on in simulator; off in live until F-2 | catalog sync of Meta (connect's per-platform flag) |
 | flag | `closer.capi` | on | Conversions API events (each workspace's `capi_mode` still applies) |
-| app credentials | **`connect.set_app_credentials {platform: "meta_catalog", client_id: <app id>, client_secret_env: OWLETLY_CONNECT_META_APP_SECRET, extra: {config_id, whatsapp_config_id}, extra_secret_env: {verify_token: OWLETLY_CONNECT_META_VERIFY_TOKEN}}`** | — | **owletly's one Meta app** (2026-12-04): the catalog login, one-click Pages / Instagram / WhatsApp connect, webhook signatures and handshake, the Conversions API and the data deletion callback all read it (`contracts.MetaApp`, provided by connect, cached 30 s); the ops health / `GET /v1/connect/meta` shows `app_source` |
+| app credentials | **`connect.set_app_credentials {platform: "meta_catalog", client_id: <app id>, client_secret_env: OWLETLY_CONNECT_META_APP_SECRET, extra: {config_id, whatsapp_config_id}, extra_secret_env: {verify_token: OWLETLY_CONNECT_META_VERIFY_TOKEN}}`** | — | **Owletly's one Meta app** (2026-12-04): the catalog login, one-click Pages / Instagram / WhatsApp connect, webhook signatures and handshake, the Conversions API and the data deletion callback all read it (`contracts.MetaApp`, provided by connect, cached 30 s); the ops health / `GET /v1/connect/meta` shows `app_source` |
 | setting | `meta_app_id`, `meta_app_secret` (writeOnly), `meta_login_config_id`, `whatsapp_signup_config_id`, `meta_verify_token`, `meta_public_base_url`, `meta_check_interval_hours` (6), `graph_api_version` (v26.0), `graph_api_base_url` | — | closer's own copy of the app: **the development fallback**, used only while no app is set in connect (`app_source: closer_settings`); `meta_public_base_url`, the check interval and the Graph version/base stay closer settings |
 | setting | `capi_mode` (meta_sources), `capi_purchase_on` (confirmed), `capi_dataset_id`, `capi_test_event_code`, `capi_default_country_code` (880) | — | Conversions API (per workspace) |
 | action | `closer.meta_resubscribe {channel_account_id?}` | — | subscribe the webhooks again |
@@ -198,12 +198,12 @@ All tenant tables with **forced RLS** (`TestMetaConnectRLSIsolation`): `closer.m
 
 ## 12. App Review checklist and go-live (founders' question F-2)
 
-Every permission needs **Advanced Access** through App Review (screencast + use-case text per permission) after **Business Verification** of owletly's business portfolio [P: M12].
+Every permission needs **Advanced Access** through App Review (screencast + use-case text per permission) after **Business Verification** of Owletly's business portfolio [P: M12].
 
 | Permission | Feature that uses it |
 |---|---|
 | `pages_show_list` | list the Pages the seller granted (`/me/accounts`) |
-| `pages_manage_metadata` | subscribe / read / remove owletly's webhooks on a Page (`/{page-id}/subscribed_apps`); create the page's CAPI dataset |
+| `pages_manage_metadata` | subscribe / read / remove Owletly's webhooks on a Page (`/{page-id}/subscribed_apps`); create the page's CAPI dataset |
 | `pages_messaging` | Messenger inbox: Send API replies, the AI agent, broadcasts within policy, Private Replies to comments |
 | `pages_read_engagement` | Page feed webhooks (comments → private replies) and post context in the inbox |
 | `instagram_basic` | read the Instagram professional account linked to a Page (id, username) |
@@ -222,8 +222,8 @@ Every permission needs **Advanced Access** through App Review (screencast + use-
 
 **Go-live steps** (in order; each is an operator / founder action, not code):
 
-1. **Business Verification** of owletly's business portfolio (2-5 business days) [P/S: M12].
-2. Create owletly's Meta app (Business type); set its **privacy policy URL**, terms URL, app icon, and the two callbacks of §12.1 (**Data Deletion Request URL** — Facebook Login requirement for App Review — and **Deauthorize Callback URL**).
+1. **Business Verification** of Owletly's business portfolio (2-5 business days) [P/S: M12].
+2. Create Owletly's Meta app (Business type); set its **privacy policy URL**, terms URL, app icon, and the two callbacks of §12.1 (**Data Deletion Request URL** — Facebook Login requirement for App Review — and **Deauthorize Callback URL**).
 3. **Facebook Login for Business configurations**: (a) "Pages + Instagram" with the messaging, Instagram and catalog permissions above, token type *system-user access token* (never expires) or user token; (b) "WhatsApp Embedded Signup" (v4). Configure the app **once**, in connect: put the secrets in the environment of owletly-core (`OWLETLY_CONNECT_META_APP_SECRET`, `OWLETLY_CONNECT_META_VERIFY_TOKEN`), then run `connect.set_app_credentials {"platform": "meta_catalog", "client_id": "<app id>", "client_secret_env": "OWLETLY_CONNECT_META_APP_SECRET", "api_version": "v26.0", "extra": {"config_id": "<configuration (a) id>", "whatsapp_config_id": "<configuration (b) id>"}, "extra_secret_env": {"verify_token": "OWLETLY_CONNECT_META_VERIFY_TOKEN"}}`. closer and the catalog both read it (the catalog login uses `config_id`); `GET /v1/connect/meta` must show `app_source: connect_app_credentials`. closer's `meta_*` settings are the development fallback only.
 4. **Webhooks** in the App Dashboard: object `page` (messages, messaging_postbacks, messaging_referrals, message_deliveries, message_reads, feed) and `instagram` (messages, messaging_postbacks, comments, …) → `https://<api origin>/hooks/closer/meta`; object `whatsapp_business_account` (messages) → `https://<api origin>/hooks/closer/whatsapp`; verify token = the app's `verify_token` extra (§12 step 3).
 5. **App Review** with Advanced Access for the table above (+ Human Agent feature).
@@ -240,11 +240,11 @@ Dashboard:
 |---|---|
 | App settings → Basic → **Data deletion** → "Data deletion callback URL" (Facebook Login → Settings shows the same field as **Data Deletion Request URL**) | `https://<api origin>/public/v1/closer/meta/data-deletion` |
 | Facebook Login (for Business) → Settings → **Deauthorize callback URL** | `https://<api origin>/public/v1/closer/meta/deauthorize` |
-| App settings → Basic → Privacy policy URL | owletly's privacy policy (it must describe the deletion below) |
+| App settings → Basic → Privacy policy URL | Owletly's privacy policy (it must describe the deletion below) |
 
-* **Request** [P: M26]: Meta POSTs the form field `signed_request` = `<base64url HMAC-SHA256 signature>.<base64url JSON payload>`, payload `{"algorithm": "HMAC-SHA256", "user_id": "<app-scoped user id>", "issued_at": …, "expires": …}`. owletly verifies the HMAC of the encoded payload with **owletly's Meta app secret** (connect's app credentials; closer's `meta_app_secret` as the fallback; the simulated app's secret only in simulator mode with none configured and `OWLETLY_ENV` dev / test — staging derives its own) in constant time, checks the algorithm, and refuses anything else with 400 `invalid_signed_request` (no detail). Pre-authentication limit: 30 requests per minute per address. Live without an app secret: 503 `meta_app_not_configured`.
+* **Request** [P: M26]: Meta POSTs the form field `signed_request` = `<base64url HMAC-SHA256 signature>.<base64url JSON payload>`, payload `{"algorithm": "HMAC-SHA256", "user_id": "<app-scoped user id>", "issued_at": …, "expires": …}`. Owletly verifies the HMAC of the encoded payload with **Owletly's Meta app secret** (connect's app credentials; closer's `meta_app_secret` as the fallback; the simulated app's secret only in simulator mode with none configured and `OWLETLY_ENV` dev / test — staging derives its own) in constant time, checks the algorithm, and refuses anything else with 400 `invalid_signed_request` (no detail). Pre-authentication limit: 30 requests per minute per address. Live without an app secret: 503 `meta_app_not_configured`.
 * **Answer** (data deletion): `200 {"url": "<public origin>/public/v1/closer/meta/data-deletion/<code>", "confirmation_code": "<20 characters A-Z2-7>"}`. The deauthorize callback answers `200 {"status": "ok"}`. The public origin is closer's `meta_public_base_url`, else connect's `callback_base_url`.
-* **What is erased** — in every workspace where that Facebook user connected owletly (Facebook Login logins, looked up when the request arrives), by the job `closer.meta_data_deletion` (8 attempts): the login's sealed token; the Pages / Instagram accounts / WhatsApp numbers connected with it are **disconnected** (sealed tokens and PINs deleted, webhook subscriptions removed where Meta still allows, closer channel accounts disconnected); the login's **name and Facebook id are replaced** (`erased:<login id>`). An erasure is not postponed by a kill switch. **What stays**: conversations customers had with the shop and the shop's orders — that business's records (the status page says so and how to ask the shop).
+* **What is erased** — in every workspace where that Facebook user connected Owletly (Facebook Login logins, looked up when the request arrives), by the job `closer.meta_data_deletion` (8 attempts): the login's sealed token; the Pages / Instagram accounts / WhatsApp numbers connected with it are **disconnected** (sealed tokens and PINs deleted, webhook subscriptions removed where Meta still allows, closer channel accounts disconnected); the login's **name and Facebook id are replaced** (`erased:<login id>`). An erasure is not postponed by a kill switch. **What stays**: conversations customers had with the shop and the shop's orders — that business's records (the status page says so and how to ask the shop).
 * **Idempotent and private**: the request row (`closer.meta_data_deletions`, global, no RLS) holds an HMAC of the user id, the confirmation code (derived from the request, so Meta's retry of the same signed request gets the same code), the workspace / login ids and counters — never the user id. Each erased login is audited (`closer.meta_login.erased` with the code and counts). Since 2026-12-04 the audit log never records a person's Facebook id or name for Meta logins (`loginAuditView`).
 * **Status page** `GET /public/v1/closer/meta/data-deletion/{code}`: HTML in plain English (received / completed / needs attention, what was deleted, what stays and why) with strict headers (CSP `default-src 'none'`, `no-store`, `no-referrer`); JSON with `Accept: application/json` (SDK `metaDataDeletionStatus`). Unknown code: 404.
 * **The Meta catalog of the same person** (2026-12-05, run 4): a `meta_catalog` connection keeps the HMAC of the Facebook
@@ -253,10 +253,13 @@ Dashboard:
   the server-side pepper of ADR-0010 that also keys the phone hashes, never stored in the database; the catalog adapter
   reads the app-scoped id from `GET /me?fields=id` at the code exchange and never stores it). The erasure job calls `contracts.MetaCatalogReview.FlagMetaCatalogUser(hash, code)`:
   each live catalog connection of that person is **flagged for an operator's review** (`privacy_review {reason
-  meta_data_deletion, ref <confirmation code>}`, audited in its workspace; the request counts them in `catalog_flagged`
-  and the status page says the shop's catalog is being reviewed). The catalog belongs to the shop, so it is not cut
-  automatically: the operator reads `GET /ops/v1/connect/meta/data-deletions` (each request with its `catalog_reviews`)
-  and decides in **one action**, `connect.resolve_privacy_review {connection_id, decision: disconnect | keep, reason}`
+  meta_data_deletion, ref <confirmation code>}`, audited in its workspace; the request counts them in `catalog_flagged`).
+  **Since P2i (NEW-16, 2026-12-07)** connect also **disconnects the catalog at once** (setting
+  `meta_deletion_auto_disconnect`, on by default; the owners are told and reconnect in one click) with the operator's
+  review due within `meta_deletion_review_days` (7); the status page says the access was disconnected straight away and
+  the shop can reconnect through another administrator (review 2026-12-08: it still said "our team reviews it", and the
+  public data-deletion page described a 30-day review — both corrected). The operator reads
+  `GET /ops/v1/connect/meta/data-deletions` (each request with its `catalog_reviews`) and decides in **one action**, `connect.resolve_privacy_review {connection_id, decision: disconnect | keep, reason}`
   (disconnect = the usual disconnect: `catalog_management` revoked, credentials deleted, the hash cleared; keep = the
   flag cleared, e.g. the shop reconnected the catalog with another admin). **Rotating the Meta app secret no longer
   changes the hash** (2026-12-05 minor fixes; before, it was keyed with the app secret and every catalog connected
@@ -272,8 +275,8 @@ Dashboard:
 * Tokens, PINs and the app secret never leave sealed form except inside the Graph call: not in API answers (`TestMetaConnectFacebookSimulator` asserts it), events, audit entries (`assertAuditClean` checks the audit log and the outbox), logs or errors (Graph errors are redacted; transport errors drop the URL). Hints (`••••abcd`) and expiries only.
 * Consent sessions: 256-bit state, stored as SHA-256 only, single use, 15 minutes, bound to the workspace (another workspace cannot complete it) and the kind; simulator codes bound by hash; the TEST page refuses decided, expired and unknown states; return URLs are console paths only (connect's `returnURL`: no other origin).
 * The browser-reported WABA and number are verified against the token's grant and the WABA's numbers. Pages without the messaging task are refused.
-* Webhooks: X-Hub-Signature-256 over the raw body with owletly's app secret (`meta_app_secret`), constant time, before parsing (unchanged closer path); the simulator secret applies only in simulator mode with no secret configured and `OWLETLY_ENV` dev / test (staging derives a per-deployment secret).
-* Graph base URL: https only (http only for a loopback mock, settings pattern + adapter check); every call carries `appsecret_proof`. No merchant-supplied URL is fetched (the catalog's links and images are owletly's own URLs passed to Meta).
+* Webhooks: X-Hub-Signature-256 over the raw body with Owletly's app secret (`meta_app_secret`), constant time, before parsing (unchanged closer path); the simulator secret applies only in simulator mode with no secret configured and `OWLETLY_ENV` dev / test (staging derives a per-deployment secret).
+* Graph base URL: https only (http only for a loopback mock, settings pattern + adapter check); every call carries `appsecret_proof`. No merchant-supplied URL is fetched (the catalog's links and images are Owletly's own URLs passed to Meta).
 * RLS forced on every new table; cross-tenant reads see nothing and writes fail (`TestMetaConnectRLSIsolation`); authz on every route (`TestConnectMetaRoutes`).
 
 ### 12.2 What ops sees (2026-12-05)
@@ -283,9 +286,15 @@ state: logins (kind, token hint, expiry, status, last error — **no name, a mas
 validity, subscribed fields, subscription state, WhatsApp registration state and deadline), CAPI counters, the app
 source, and its `meta_catalog` connections (with any privacy review). `GET /ops/v1/connect/meta/data-deletions` lists
 the deletion requests (ids, counters, workspace ids, `catalog_flagged`, the flagged connections). `GET
-/ops/v1/connect/app-credentials` shows owletly's Meta app (`meta_catalog`, `meta_app: true`): app id, masked secret and
+/ops/v1/connect/app-credentials` shows Owletly's Meta app (`meta_catalog`, `meta_app: true`): app id, masked secret and
 verify-token hints, the `OWLETLY_CONNECT_*` variable each came from and whether it still holds that value. The ops
 console no longer rebuilds these from audit entries ([connect.md](../modules/connect.md) §7.1).
+
+Since 2026-12-12 (N-08) the ops Meta tab's workspaces table and the tenant page's Meta card list every channel connected
+to the inbox (closer `Health().details.channels`, from `closer.channel_accounts`: one-click, pasted token, demo seed or
+simulator) next to the one-click counters of `details.meta_connect`, which count `closer.meta_assets` only. Either list
+that closer could not read (its `{error}`, a timed-out health check, or an owletly-core without closer migration 0011)
+is shown as "could not be read", never as "none connected".
 
 ## 14. API (`/v1/connect/meta`, tenant from the credential)
 
@@ -311,7 +320,7 @@ SDK: `@owletly/sdk/modules/connectMeta` (`connectMeta.*`, `metaLoginOptions`, `p
 * ~~`connect.rewrap_secrets` does not cover closer's Meta tables~~ — resolved 2026-12-04: it re-wraps every sealed value of every module (closer's login / asset tokens and PINs through `contracts.MetaSealedSecrets`, payments' credentials through `contracts.PaymentsSealedSecrets`).
 * ~~One Meta app is configured twice~~ — resolved 2026-12-04: one app in connect's app credentials (§10, §12 step 3); closer's settings are the development fallback.
 * `InitiateCheckout` value comes from the link turn's quote; checkout links sent by humans are not reported.
-* Instagram comments need the app-level `instagram` webhook object (App Dashboard); owletly cannot subscribe it per page [U].
+* Instagram comments need the app-level `instagram` webhook object (App Dashboard); Owletly cannot subscribe it per page [U].
 * Unconfirmed shapes [U]: `additional_image_link` as a comma-separated string in items_batch; `GET /{waba-id}/subscribed_apps` → `whatsapp_business_api_data.id`; `POST /{waba-id}/dataset`; `DELETE /me/permissions/catalog_management`.
 
 ## 16. Sources (developers.facebook.com unless noted; read 2026-12-04)

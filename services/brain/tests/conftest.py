@@ -74,3 +74,39 @@ def make_client():
     yield _make
     for c in clients:
         c.__exit__(None, None, None)
+
+
+# ------------------------------------------------------------------ fake OpenAI-compatible server -----
+@pytest.fixture
+def fake_llm_server() -> Iterator[tuple[str, Any]]:
+    """A real HTTP server (uvicorn in a thread) running :mod:`owletly_brain.fakellm`: ``(base_url, app)``.
+
+    The provider under test goes through real sockets, timeouts and JSON, not a mocked transport.
+    """
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    from owletly_brain.fakellm import FakeConfig, create_fake_app
+
+    app = create_fake_app(FakeConfig())
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error", lifespan="off")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        if time.monotonic() > deadline:
+            raise RuntimeError("fake LLM server did not start")
+        time.sleep(0.02)
+    try:
+        yield f"http://127.0.0.1:{port}/v1", app
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)

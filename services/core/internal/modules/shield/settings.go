@@ -28,6 +28,9 @@ type Settings struct {
 	NetworkMaxAgeDays    int     `json:"network_max_age_days"`
 	MinMerchants         int     `json:"min_merchants"`
 	NetworkParticipation bool    `json:"network_participation"`
+	// NetworkShareWooCommerce: the merchant shows the Owletly network notice on its own WooCommerce shop, so that
+	// shop's orders may reach the network (P2v; every other platform channel stays merchant-local, D-746).
+	NetworkShareWooCommerce bool `json:"network_share_woocommerce"`
 	// --- adjustments
 	BlacklistPointsPerReport    int     `json:"blacklist_points_per_report"`
 	BlacklistPointsCap          int     `json:"blacklist_points_cap"`
@@ -151,7 +154,11 @@ const (
 
 // Known providers (settings enums).
 var (
-	courierProviders   = []string{"steadfast", "pathao", "redx"}
+	courierProviders = []string{"steadfast", "pathao", "redx"}
+	// walletProviders are the DEPRECATED wallet kind's providers (advance fees requested before 2026-12-02 finish on
+	// it). New advance fees go through payments, whose country pack offers no Nagad since 2026-12-07 (founders: "Nagad
+	// only for our subscriptions"); the default offer below is bKash only and migration 0007 removed Nagad from stored
+	// offers, so "nagad" here only lets an old advance that was started with Nagad finish.
 	walletProviders    = []string{"bkash", "nagad"}
 	telephonyProviders = []string{"gateway"}
 )
@@ -174,6 +181,7 @@ func settingsDefaults() map[string]any {
 		"network_max_age_days":           730,
 		"min_merchants":                  2,
 		"network_participation":          true,
+		"network_share_woocommerce":      false,
 		"blacklist_points_per_report":    20,
 		"blacklist_points_cap":           40,
 		"blacklist_hard_rule_reports":    2,
@@ -204,7 +212,7 @@ func settingsDefaults() map[string]any {
 		"advance_fee_expired_action":    ActionManualReview,
 		"dispatch_sla_hours":            48,
 		"wallet_provider":               "bkash",
-		"wallet_providers_offered":      []any{"bkash", "nagad"},
+		"wallet_providers_offered":      []any{"bkash"},
 		"advance_message":               "",
 		"send_advance_link":             true,
 		"collect_prepayment":            false, // ADR-0021: payments owns online prepayment (pay-first checkout); legacy wallet path opt-in
@@ -281,11 +289,12 @@ var settingsSchema = map[string]any{
 			"description": "SRS-2 μ0: market prior refusal rate for customers without evidence (0 < μ0 < 1)."},
 		"prior_strength": map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 1000,
 			"description": "SRS-2 k: pseudo-observations behind the prior (base rate and confidence)."},
-		"local_weight":          numP(1, 10, "Weight of the merchant's own delivered/refused orders (≥ 1)."),
-		"half_life_days":        map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 3650, "description": "Network evidence half-life (days)."},
-		"network_max_age_days":  intP(30, 3650, "Network outcomes older than this are ignored and purged."),
-		"min_merchants":         intP(2, 100, "k-threshold: other merchants' data counts only from ≥ this many distinct other merchants (privacy)."),
-		"network_participation": map[string]any{"type": "boolean", "description": "Give-to-get: contribute outcomes to and receive signals from the Owletly network."},
+		"local_weight":              numP(1, 10, "Weight of the merchant's own delivered/refused orders (≥ 1)."),
+		"half_life_days":            map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 3650, "description": "Network evidence half-life (days)."},
+		"network_max_age_days":      intP(30, 3650, "Network outcomes older than this are ignored and purged."),
+		"min_merchants":             intP(2, 100, "k-threshold: other merchants' data counts only from ≥ this many distinct other merchants (privacy)."),
+		"network_participation":     map[string]any{"type": "boolean", "description": "Give-to-get: contribute outcomes to and receive signals from the Owletly network."},
+		"network_share_woocommerce": map[string]any{"type": "boolean", "description": "Your own WooCommerce shop shows the Owletly network notice to buyers, so its cash-on-delivery outcomes may be shared with the network. Orders from Shopify, Daraz, Amazon, the Meta catalog, Whop, Google and other platforms are never shared (their terms); they count in your own history only."},
 
 		"blacklist_points_per_report":    intP(0, 100, "BLACKLISTED points per verified reporting merchant."),
 		"blacklist_points_cap":           intP(0, 100, "BLACKLISTED cap."),
@@ -332,8 +341,8 @@ var settingsSchema = map[string]any{
 		"advance_refund_force_majeure_hours": intP(1, 240, "Hours within which the advance is refunded when the order is cancelled for force majeure or out of stock. Bangladesh: at most 72 (DCOG ৩.৪.৪)."),
 		"advance_refund_window_days":         intP(1, 365, "bKash refunds a payment only within this many days of it (bKash refund documentation: 60). Older advances are refunded outside Owletly (runbook)."),
 		"advance_fee_goods_ready_to_ship": map[string]any{"type": "boolean",
-			"description": "The goods you sell are in Bangladesh and ready to hand to a courier within 48 hours. Off: advances are capped at advance_fee_cap_percent_not_ready % of the goods value (DCOG ৩.২.১০)."},
-		"advance_fee_cap_percent_not_ready": intP(0, 100, "Maximum advance, in % of the goods value, for goods not ready to ship (advance_fee_goods_ready_to_ship off). Bangladesh: at most 10 (DCOG ৩.২.১০)."),
+			"description": "The goods you sell are in Bangladesh and ready to hand to a courier within 48 hours. Off: advances are capped at advance_fee_cap_percent_not_ready % of the goods value (DCOG ৩.২.১০) and checkout no longer offers paying in full online first. An order with a pre-order line is always capped and never paid first."},
+		"advance_fee_cap_percent_not_ready": intP(0, 100, "Maximum advance, in % of the goods value, for goods not ready to ship (advance_fee_goods_ready_to_ship off, or a pre-order line). Bangladesh: at most 10 (DCOG ৩.২.১০)."),
 		"merchant_identity_type": map[string]any{"type": "string", "enum": []any{"", "trade_licence", "tin", "bin", "vat_enlistment", "ubid", "dbid", "pra"},
 			"description": "Kind of the business identity number shown to shoppers on the advance-fee page (Bangladesh: DCOG ৩.১.১২ requires one)."},
 		"merchant_identity_number": map[string]any{"type": "string", "maxLength": 40, "description": "The business identity number shown to shoppers (trade licence, TIN, BIN, UBID, DBID or PRA)."},
@@ -376,7 +385,7 @@ var settingsSchema = map[string]any{
 		"courier_return_status": map[string]any{"type": "string", "enum": []any{"refused", "returned"},
 			"description": "Order status for a courier return without a reason (refused at the door is the usual COD case)."},
 
-		"savings_return_cost_minor": intP(0, 10_000_000, "Average cost of one refused parcel (two-way delivery + handling) for the savings estimate (paisa)."),
+		"savings_return_cost_minor": intP(0, 10_000_000, "Average cost of one refused parcel (two-way delivery + handling) for the savings estimate, in minor units of the workspace currency (paisa for BDT, cents for AUD)."),
 
 		"webhook_base_url": map[string]any{"type": "string", "pattern": "^https?://", "maxLength": 300,
 			"description": "Public base URL of owletly-core for provider callbacks (/hooks/shield/...)."},

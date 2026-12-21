@@ -12,6 +12,8 @@ export const DEV_PERM = {
   hookRead: 'connect.webhook.read',
   hookManage: 'connect.webhook.manage',
   connectRead: 'connect.read',
+  salesRead: 'sales.read',
+  orderManage: 'sales.order.manage',
 } as const
 
 export interface DeveloperAccess {
@@ -26,6 +28,9 @@ export interface DeveloperAccess {
   canManageHooks: boolean
   /** The MCP tool list (connect.read). */
   canReadTools: boolean
+  /** Assistant orders waiting for a person (NEW-18): read with sales.read, decided with sales.order.manage. */
+  canReadConfirmations: boolean
+  canDecideConfirmations: boolean
 }
 
 export function useDeveloperAccess(): DeveloperAccess {
@@ -43,6 +48,8 @@ export function useDeveloperAccess(): DeveloperAccess {
     canReadHooks: hasPermission(perms, DEV_PERM.hookRead),
     canManageHooks: hasPermission(perms, DEV_PERM.hookManage),
     canReadTools: hasPermission(perms, DEV_PERM.connectRead),
+    canReadConfirmations: hasPermission(perms, DEV_PERM.salesRead),
+    canDecideConfirmations: hasPermission(perms, DEV_PERM.orderManage),
   }
 }
 

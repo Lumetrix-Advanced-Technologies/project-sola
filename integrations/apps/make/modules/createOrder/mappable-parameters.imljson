@@ -1,0 +1,15 @@
+[
+  { "name": "customerName", "label": "Customer name", "type": "text", "required": true },
+  { "name": "customerPhone", "label": "Customer mobile number", "type": "text", "required": true, "help": "e.g. 01712345678 or +8801712345678" },
+  { "name": "addressLine1", "label": "Address", "type": "text", "required": true },
+  { "name": "district", "label": "District", "type": "text", "required": true },
+  { "name": "lines", "label": "Items", "type": "array", "required": true, "spec": [
+    { "name": "sku", "label": "SKU", "type": "text", "required": true },
+    { "name": "qty", "label": "Quantity", "type": "number", "required": true }
+  ] },
+  { "name": "paymentMethod", "label": "Payment method", "type": "select", "default": "cod", "options": [
+    { "label": "Cash on delivery", "value": "cod" }, { "label": "Prepaid", "value": "prepaid" }, { "label": "bKash", "value": "bkash" },
+    { "label": "Card", "value": "card" }, { "label": "Bank transfer", "value": "bank" }
+  ] },
+  { "name": "idempotencyKey", "label": "Unique reference", "type": "text", "required": true, "help": "A value unique per order (e.g. the row id): a repeated run never creates the order twice." }
+]

@@ -51,21 +51,18 @@ func NoContent(w http.ResponseWriter) error {
 
 // Decode reads a JSON body into dst: unknown fields are rejected, the body
 // is capped at 1 MiB and must contain exactly one JSON value. Errors are
-// apperr 400s (invalid_json / unknown_field / body_too_large).
+// apperr 400s (invalid_json / unknown_field / body_too_large, or
+// validation_failed naming the field whose value its type refused).
 func Decode(r *http.Request, dst any) error {
 	if r.Body == nil {
 		return apperr.BadRequest("invalid_json", "request body is required")
 	}
-	body := http.MaxBytesReader(nil, r.Body, MaxBodyBytes)
-	dec := json.NewDecoder(body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return decodeErr(err)
+	// read whole (bounded) so a refused value can be traced to its field (decodeErr)
+	b, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, MaxBodyBytes))
+	if err != nil {
+		return decodeErr(err, nil, nil)
 	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return apperr.BadRequest("invalid_json", "request body must contain a single JSON value")
-	}
-	return nil
+	return DecodeBytes(b, dst)
 }
 
 // DecodeBytes is Decode for an already-read body.
@@ -76,7 +73,7 @@ func DecodeBytes(b []byte, dst any) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		return decodeErr(err)
+		return decodeErr(err, b, dst)
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return apperr.BadRequest("invalid_json", "request body must contain a single JSON value")
@@ -84,7 +81,8 @@ func DecodeBytes(b []byte, dst any) error {
 	return nil
 }
 
-func decodeErr(err error) error {
+// decodeErr turns a decoding error of body into dst into a problem.
+func decodeErr(err error, body []byte, dst any) error {
 	var mbe *http.MaxBytesError
 	var se *json.SyntaxError
 	var te *json.UnmarshalTypeError
@@ -93,10 +91,14 @@ func decodeErr(err error) error {
 		return apperr.BadRequest("body_too_large", fmt.Sprintf("request body exceeds %d bytes", MaxBodyBytes))
 	case errors.Is(err, io.EOF):
 		return apperr.BadRequest("invalid_json", "request body is required")
+	case errors.Is(err, io.ErrUnexpectedEOF) && endsEarly(body):
+		// cut short (in transit, a client bug): the body is incomplete, whatever the values before the cut say, so no
+		// field is named for it (BUG-1040 review)
+		return apperr.BadRequest("invalid_json", "request body is incomplete: it ends before its JSON value does")
 	case errors.As(err, &se):
 		return apperr.BadRequest("invalid_json", fmt.Sprintf("malformed JSON at offset %d", se.Offset))
 	case errors.As(err, &te):
-		field := te.Field
+		field := indexPath(te.Field)
 		if field == "" {
 			field = "$"
 		}
@@ -108,6 +110,14 @@ func decodeErr(err error) error {
 	var ae *apperr.Error
 	if errors.As(err, &ae) {
 		return ae
+	}
+	// a type that decodes itself (uuid.UUID, time.Time, qty.Qty…) refused its value: encoding/json hands back that
+	// type's own error without the field ("invalid UUID length: 0"), so find the field (BUG-1040)
+	if fes := valueErrors(body, dst); len(fes) > 0 {
+		return apperr.Invalid("invalid field", fes...)
+	}
+	if uuid.IsInvalidLengthError(err) || strings.HasPrefix(err.Error(), "invalid UUID") {
+		return apperr.Invalid("invalid field", apperr.Field("$", "invalid_id", "a value that must be an id (a UUID) is not one: "+err.Error()))
 	}
 	return apperr.BadRequest("invalid_json", err.Error())
 }
@@ -223,18 +233,24 @@ func WithLog(ctx context.Context, l *slog.Logger) context.Context {
 }
 
 // RedactPath replaces bearer-token path segments (signed checkout / advance / try / play links) with
-// "{token}" so secrets never reach the access log, problem+json "instance" or platform.idempotency_keys
-// (security §8). A token segment is ≥ 32 characters of the URL-safe token alphabet that is not a UUID;
-// ids, numbers, slugs and codes are kept.
+// "{token}" and card-like numbers with "{card}" so secrets and card data never reach the access log,
+// problem+json "instance" or platform.idempotency_keys (security §8; ADR-0021 Confirmation, BUG-0443). A token
+// segment is ≥ 32 characters of the URL-safe token alphabet that is not a UUID; a card-like number is 13–19
+// Luhn-valid digits, unbroken or in groups (cardsafe.go). Other ids, numbers, slugs and codes are kept.
 func RedactPath(p string) string {
-	if len(p) < 32 {
+	if len(p) < 32 && countDigits(p) < cardDigitsMin {
 		return p
 	}
 	segs := strings.Split(p, "/")
 	changed := false
 	for i, s := range segs {
-		if looksLikeToken(s) {
+		switch {
+		case looksLikeToken(s): // first: a token keeps no part of itself
 			segs[i], changed = "{token}", true
+		case !isUUID(s): // a UUID is an id, kept whole
+			if m := maskCards(s); m != s {
+				segs[i], changed = m, true
+			}
 		}
 	}
 	if !changed {
@@ -243,11 +259,17 @@ func RedactPath(p string) string {
 	return strings.Join(segs, "/")
 }
 
-func looksLikeToken(s string) bool {
-	if len(s) < 32 {
+// isUUID reports a canonical 36-character UUID (an id: never a token, and its digit groups are no card number).
+func isUUID(s string) bool {
+	if len(s) != 36 {
 		return false
 	}
-	if _, err := uuid.Parse(s); err == nil && len(s) == 36 {
+	_, err := uuid.Parse(s)
+	return err == nil
+}
+
+func looksLikeToken(s string) bool {
+	if len(s) < 32 || isUUID(s) {
 		return false
 	}
 	for _, r := range s {

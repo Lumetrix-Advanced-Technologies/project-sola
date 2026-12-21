@@ -1,0 +1,72 @@
+# Rehearsal-only additions to the production stack (deploy/prod/rehearse.sh merges this file through compose.sh's
+# OWLETLY_COMPOSE_EXTRA; NEVER on a server — tests/run.sh checks the server model without it). kb/runbooks/deploy.md §7.
+#
+#   mailcatcher   Mailpit in place of the mail server: owletly-core and Alertmanager send exactly as in production (SMTP
+#                 with STARTTLS, a real certificate check) to mail.<domain>, whose certificate Caddy's local CA issued;
+#                 every message lands in the catcher's inbox (http://127.0.0.1:18025), none leaves the machine. Like the
+#                 mail slot it sits on `backend` (core) and `mail` (Alertmanager, the gate)
+#   core-api      also on 127.0.0.1:18081: the E2E suite drives owletly-core directly (its ops API sits behind the gate
+#                 on ops.<domain>); loopback only, like Caddy's rehearsal ports
+#   caddy-ca      copies Caddy's local root certificate (readable by root only) for core-*, cli (ca_file= in
+#                 OWLETLY_SMTP_URL) and Alertmanager (OWLETLY_ALERT_SMTP_CA_FILE)
+services:
+  mailcatcher:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: 1000
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_TLS_CERT: /certs/caddy/certificates/local/mail.${OWLETLY_DOMAIN}/mail.${OWLETLY_DOMAIN}.crt
+      MP_SMTP_TLS_KEY: /certs/caddy/certificates/local/mail.${OWLETLY_DOMAIN}/mail.${OWLETLY_DOMAIN}.key
+    volumes:
+      - caddy_data:/certs:ro
+    ports:
+      - "127.0.0.1:${OWLETLY_REHEARSAL_MAIL_UI:-18025}:8025"
+    networks:
+      backend:
+        aliases:
+          - mail.${OWLETLY_DOMAIN}
+      mail:
+        aliases:
+          - mail.${OWLETLY_DOMAIN}
+    depends_on:
+      caddy: { condition: service_started }
+    deploy: { resources: { limits: { memory: 64m } } }
+
+  # a one-shot that hands Caddy's local root certificate (root-only in caddy_data) to the services that verify the
+  # catcher's STARTTLS: core runs as uid 10001 (ca_file= in OWLETLY_SMTP_URL)
+  caddy-ca:
+    image: alpine:3.24
+    restart: "no"
+    network_mode: none
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        for i in $$(seq 60); do [ -f /data/caddy/pki/authorities/local/root.crt ] && break; sleep 1; done
+        install -m 0644 /data/caddy/pki/authorities/local/root.crt /ca/root.crt
+    volumes:
+      - caddy_data:/data:ro
+      - rehearsal_ca:/ca
+    depends_on:
+      caddy: { condition: service_started }
+
+  core-api:
+    ports:
+      - "127.0.0.1:${OWLETLY_REHEARSAL_CORE_PORT:-18081}:8080"
+    volumes: &caddy-ca
+      - rehearsal_ca:/srv/caddy-ca:ro
+    depends_on: &caddy-ca-ready
+      caddy-ca: { condition: service_completed_successfully }
+  core-worker:
+    volumes: *caddy-ca
+    depends_on: *caddy-ca-ready
+  cli:
+    volumes: *caddy-ca
+    depends_on: *caddy-ca-ready
+  alertmanager:
+    volumes: *caddy-ca
+    depends_on: *caddy-ca-ready
+
+volumes:
+  rehearsal_ca:

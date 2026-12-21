@@ -8,6 +8,7 @@ import { DailyChart, InlineBar } from '../../pulse/components/charts'
 import { bpPct, count } from '../../pulse/lib/labels'
 import { ProblemNotice } from '../../pulse/lib/problem'
 import { rangeLabel, shortDay, useRange } from '../../pulse/lib/range'
+import { validZone, zonePlace } from '../../../lib/zone'
 import { DEVICE, OS, duration } from '../lib/labels'
 import { useAnalytics, useCatalog } from '../lib/queries'
 import { ProductThumb } from '../components/bits'
@@ -52,7 +53,7 @@ function AnalyticsBody({ data, dim, label }: { data: TryAnalytics; dim: boolean;
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <Section id="daily-h" title="Visits by day" description={`${label}, Dhaka days. The line is visits that opened AR.`}>
+        <Section id="daily-h" title="Visits by day" description={`${label}, ${zonePlace(validZone(data.timezone))} days. The line is visits that opened AR.`}>
           <DailyChart
             days={days}
             caption="Try-on visits and AR visits per day"

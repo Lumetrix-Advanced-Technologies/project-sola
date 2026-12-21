@@ -4,7 +4,7 @@
 //   - Flow B (module payments): a shopper pays the MERCHANT through the merchant's own account (bKash merchant
 //     account in Bangladesh; Stripe Connect connected account elsewhere). The merchant is the merchant of
 //     record; Owletly never holds the money.
-//   - Flow A (module billing): a merchant pays OWLETLY its subscription through the team's platform accounts
+//   - Flow A (module billing): a merchant pays Owletly its subscription through the team's platform accounts
 //     (bKash pay link per cycle in Bangladesh; Stripe Billing elsewhere).
 //
 // Owned by module payments (billing is the second consumer). Consumers must not edit; request changes from the
@@ -18,6 +18,9 @@
 //     delivered as signed webhooks to POST /hooks/<owner>/simulator.
 //   - bkash: tokenized checkout, wrapping the wallet kind's client (no HTTP code is duplicated). Callbacks are
 //     unsigned: ParseWebhook returns a hint and the owner pulls (Capture = bKash execute, Retrieve = query; D-057).
+//     The credential api_version picks bKash's API: v1.2.0-beta (default) or v2 (Auth & Capture, Void, Refund Status;
+//     BUG-0501, not yet run against bKash's sandbox). bKash's IPN (AWS SNS, signed) is verified when ipn_topic_arn is
+//     set, and still pulled.
 //   - stripe: raw HTTPS against Stripe's API (form encoding, Bearer secret key, Idempotency-Key, Stripe-Account
 //     for Connect direct charges, pinned Stripe-Version), hosted Checkout only (SAQ A: Owletly never sees card data),
 //     Stripe-Signature webhook verification before anything is parsed.
@@ -159,11 +162,17 @@ type Capabilities struct {
 	// ManualRefunds: the provider has no refund API in this adapter — refunds are made by the merchant in the
 	// provider's own merchant panel and recorded in Owletly (payments' manual refund record), never sent through Refund
 	// (which answers ErrNotSupported). Nagad (2026-12-02). Zero value = refunds through the API.
-	ManualRefunds  bool `json:"manual_refunds"`
-	Settlements    bool `json:"settlements"`        // ListSettlements returns payout reports with fees
-	SignedWebhooks bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
-	Connect        bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
-	HostedCheckout bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
+	ManualRefunds bool `json:"manual_refunds"`
+	// RefundIdempotent: a refund sent again with the same RefundRequest.IdempotencyKey never refunds twice (Stripe's
+	// Idempotency-Key, SSLCommerz's refund_trans_id, the simulator's keys), so a refund call whose answer was never
+	// recorded (a crash, a failed write) may simply be sent again. Zero value = not idempotent (bKash takes no key and
+	// allows up to 10 partial refunds per payment): such a refund goes to a person, who looks in the provider's panel,
+	// instead of being sent again (payments and billing, BUG-1002).
+	RefundIdempotent bool `json:"refund_idempotent"`
+	Settlements      bool `json:"settlements"`        // ListSettlements returns payout reports with fees
+	SignedWebhooks   bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
+	Connect          bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
+	HostedCheckout   bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
 	// Methods are the payer methods the provider serves (countrypack.MethodCard, MethodBkash).
 	Methods []string `json:"methods"`
 	// Currencies the provider accepts (ISO 4217); empty = any.
@@ -256,6 +265,8 @@ type PaymentMethod struct {
 }
 
 // Attempt is the provider's view of one payment attempt (a hosted session and the payment behind it).
+// AmountRefunded counts refunds made through the provider only, like Stripe's charge.amount_refunded: money lost to a
+// chargeback is reported by the dispute events (dispute.closed "lost"), never as a refund (BUG-0442).
 type Attempt struct {
 	Provider string `json:"provider"`
 	Mode     string `json:"mode"`
@@ -266,9 +277,9 @@ type Attempt struct {
 	ChargeID       string            `json:"charge_id,omitempty"`  // Stripe charge (ch_...), bKash trxID
 	Reference      string            `json:"reference,omitempty"`
 	Status         string            `json:"status"`
-	Amount         money.Amount      `json:"amount"`          // requested
-	AmountCaptured money.Amount      `json:"amount_captured"` // 0 until captured
-	AmountRefunded money.Amount      `json:"amount_refunded"`
+	Amount         money.Amount      `json:"amount"`               // requested
+	AmountCaptured money.Amount      `json:"amount_captured"`      // 0 until captured
+	AmountRefunded money.Amount      `json:"amount_refunded"`      // refunds only, never lost disputes (BUG-0442)
 	Fee            *money.Amount     `json:"fee,omitempty"`        // provider fee when known
 	Settlement     *SettlementInfo   `json:"settlement,omitempty"` // settlement-currency view of the capture (FX)
 	NextAction     NextAction        `json:"next_action"`
@@ -281,6 +292,11 @@ type Attempt struct {
 	CreatedAt      time.Time         `json:"created_at"`
 	ExpiresAt      *time.Time        `json:"expires_at,omitempty"`
 	CapturedAt     *time.Time        `json:"captured_at,omitempty"`
+	// NothingCharged: the provider says the payment completed with nothing to charge (a Stripe Checkout Session with
+	// payment_status no_payment_required, amount_total 0). A paid record with no amount that does not say so (a wallet
+	// query answering Completed without a usable amount) may have taken money: owners never close over it (payments
+	// holds such an attempt for review, BUG-1006). Added 2026-12-19.
+	NothingCharged bool `json:"nothing_charged,omitempty"`
 }
 
 // SettlementInfo is the provider's settlement-currency view of a capture (ADR-0021 §9: a foreign-currency
@@ -297,6 +313,12 @@ type CaptureRequest struct {
 	ID             string        `json:"id"`
 	Amount         *money.Amount `json:"amount,omitempty"` // nil = full; partial needs AuthCapture
 	IdempotencyKey string        `json:"idempotency_key"`
+	// ConfirmOnly completes the payer's approval and stops there (ConfirmRequired providers: bKash execute): a sale is
+	// captured by it, an authorisation (CaptureManual) only becomes a hold, and a hold that already exists is returned
+	// as it is, NEVER captured. Owners set it on the approval path (a callback hint, the payer's return) so a repeated
+	// or concurrent approval cannot take money the merchant has not released (bKash v2 Auth & Capture, where the same
+	// Capture call both executes an approved authorisation and captures a hold). Added 2026-12-18 (BUG-0501).
+	ConfirmOnly bool `json:"confirm_only,omitempty"`
 }
 
 // VoidRequest cancels an authorisation or an open hosted session.
@@ -484,6 +506,10 @@ const (
 	EventSubscriptionDeleted   = "subscription.deleted"
 	EventPayoutPaid            = "payout.paid"
 	EventIgnored               = "ignored" // verified but not mapped: acknowledge and drop
+	// EventWebhookSubscription: a verified request to confirm a notification subscription (bKash's IPN is delivered by
+	// AWS SNS, whose first message asks the listener to confirm): HostedURL is the confirmation URL; the owner passes the
+	// event to the adapter's WebhookSubscriber. Added 2026-12-18 (BUG-0501).
+	EventWebhookSubscription = "webhook.subscription"
 )
 
 // Event is a parsed, verified (or explicitly unverified) provider webhook.
@@ -518,6 +544,7 @@ type Event struct {
 	PeriodEnd    *time.Time        `json:"period_end,omitempty"`  // invoices: the period paid for
 	InvoiceTax   *InvoiceTax       `json:"invoice_tax,omitempty"` // invoices: the tax the provider charged (nil = none reported)
 	HostedURL    string            `json:"hosted_url,omitempty"`  // invoices: the provider's hosted invoice page (pay / confirm)
+	PriceCodes   []string          `json:"price_codes,omitempty"` // invoices: the codes of the prices charged (Price.Code), the period's own first
 	Subscription *Subscription     `json:"subscription,omitempty"`
 	AccountState *Account          `json:"account_state,omitempty"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
@@ -663,6 +690,32 @@ type InvoiceRetriever interface {
 func AsInvoiceRetriever(p Provider) (InvoiceRetriever, bool) {
 	r, ok := p.(InvoiceRetriever)
 	return r, ok && p.Capabilities().Recurring
+}
+
+// WebhookSubscriber is implemented by providers whose notifications must be subscribed to once (bKash's IPN over AWS
+// SNS): ConfirmWebhookSubscription confirms the subscription an EventWebhookSubscription event (from this provider's
+// ParseWebhook, so verified) asks for. Added 2026-12-18 (BUG-0501).
+type WebhookSubscriber interface {
+	ConfirmWebhookSubscription(ctx context.Context, ev Event) error
+}
+
+// HeldSubscription is a signed subscription confirmation for a topic the owner does not trust yet (bKash's IPN: bKash's
+// support sets IPN up, which sends the confirmation, often before the merchant has the topic ARN to enter). The owner
+// keeps it and confirms it (ConfirmWebhookSubscription with ConfirmURL) once the merchant saves that topic, within
+// SNSConfirmTTL of SentAt. Added 2026-12-19 (BUG-0501).
+type HeldSubscription struct {
+	Topic      string    // the topic it subscribes the listener to
+	ConfirmURL string    // the provider's confirmation URL (checked: an SNS host, for Topic)
+	MessageID  string    // the provider's message id
+	SentAt     time.Time // the provider's timestamp
+}
+
+// SubscriptionHolder is implemented by WebhookSubscribers whose subscription confirmation can be verified before its
+// topic is trusted (bKash). HoldSubscription checks its signature, age and confirmation URL WITHOUT the topic pin and
+// returns it; it confirms nothing and trusts nothing else. Anything but a subscription confirmation is
+// ErrInvalidSignature. Added 2026-12-19 (BUG-0501).
+type SubscriptionHolder interface {
+	HoldSubscription(ctx context.Context, in WebhookInput) (HeldSubscription, error)
 }
 
 // AsAccounts returns p's connected-account operations when it has them.

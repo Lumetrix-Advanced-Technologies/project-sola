@@ -21,6 +21,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,6 +30,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
@@ -59,15 +61,23 @@ var settingsSchema = map[string]any{
 			"description": "Access-token lifetime in hours."},
 		"password_min_length": map[string]any{"type": "integer", "minimum": 8, "maximum": 128,
 			"description": "Minimum password length for sign-up, invites and resets."},
+		"access_allowlist": map[string]any{"type": "boolean",
+			"description": "Only emails on the access list (and platform operators) may sign in to the console, and sign-up is closed. Always on while OWLETLY_ALPHA=1 (the internal alpha). Manage the list with the identity.access_allowlist_* actions. While it is on, an API key or a connected AI assistant stops working when the person who created it is taken off the list."},
+		"oauth": oauthSettingsSchema,
 	},
 }
+
+var emailsSchema = map[string]any{"type": "array", "minItems": 1, "maxItems": 200,
+	"items": map[string]any{"type": "string", "minLength": 3, "maxLength": 254}}
+
+var noInput = map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}
 
 // Manifest implements module.Module.
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
 		Product:   "owletly",
-		Name:      "owletly · Identity",
+		Name:      "Owletly · Identity",
 		Tagline:   "Workspaces, people, roles and API keys",
 		Color:     "#0E2E32",
 		Version:   "0.1.0",
@@ -85,11 +95,13 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermOwnerManage, Description: "Grant or revoke the owner role (owners only)"},
 		},
 		Settings: module.SettingsSpec{
-			Schema:   settingsSchema,
-			Defaults: map[string]any{"allow_self_signup": true, "session_ttl_hours": 12, "password_min_length": 10},
+			Schema: settingsSchema,
+			Defaults: map[string]any{"allow_self_signup": true, "session_ttl_hours": 12, "password_min_length": 10, "access_allowlist": false,
+				"oauth": oauthSettingsDefaults},
 		},
 		Flags: []module.FlagSpec{
-			{Key: FlagAPIKeys, Description: "Accept API key authentication for this workspace", Default: true},
+			{Key: FlagAPIKeys, Description: "Accept API key authentication for this workspace (also its connected AI assistants)", Default: true},
+			{Key: FlagOAuth, Default: true, Description: "AI-assistant sign-in (OAuth 2.1 for the MCP server): off globally = no registration, no new connection, every assistant token refused; off for a workspace = its assistants' tokens are refused and no new one can be connected. API keys are not affected."},
 		},
 		Actions: []module.ActionSpec{
 			{Key: "identity.revoke_all_api_keys", Title: "Revoke all API keys",
@@ -105,13 +117,63 @@ func (m *Module) Manifest() module.Manifest {
 						"disabled": map[string]any{"type": "boolean", "default": true},
 					}}},
 			{Key: "identity.reset_password", Title: "Reset a user's password",
-				Description: "Sets a new password (or generates a temporary one, returned once).",
+				Description: "Sets a new password (or generates a temporary one, returned once). The person is asked to choose their own at the next sign-in.",
 				Dangerous:   true, Scope: module.ScopeGlobal,
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"email"},
 					"properties": map[string]any{
 						"email":    map[string]any{"type": "string", "minLength": 3},
-						"password": map[string]any{"type": "string", "minLength": 8},
+						"password": map[string]any{"type": "string", "minLength": 8, "writeOnly": true},
 					}}},
+			{Key: ActionAllowlistAdd, Title: "Access list: add emails",
+				Description: "Lets these people sign in to the console while the access list is on (always during the alpha).",
+				Scope:       module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"emails"},
+					"properties": map[string]any{"emails": emailsSchema, "note": map[string]any{"type": "string", "maxLength": 200}}}},
+			{Key: ActionAllowlistRemove, Title: "Access list: remove emails",
+				Description: "Takes people off the access list; their console sessions end within a minute (operators are never blocked).",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"emails"},
+					"properties": map[string]any{"emails": emailsSchema}}},
+			{Key: ActionAllowlistList, Title: "Access list: show",
+				Description: "Lists the emails allowed to sign in while the access list is on, and whether it is on.",
+				Scope:       module.ScopeGlobal, InputSchema: noInput},
+			{Key: ActionCreatePlatformAdmin, Title: "Create a platform operator",
+				Description: "Creates (or promotes) a named platform operator with a one-time password shown once. At most OWLETLY_OPS_MAX_ADMINS (3) operators; each must set up two-step login before using ops.",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"email", "name"},
+					"properties": map[string]any{
+						"email":            map[string]any{"type": "string", "minLength": 3, "maxLength": 254},
+						"name":             map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
+						"allow_over_limit": map[string]any{"type": "boolean"},
+						"reset_password":   map[string]any{"type": "boolean"},
+					}}},
+			{Key: ActionListPlatformAdmins, Title: "List platform operators",
+				Description: "Every platform operator with their two-step login state.",
+				Scope:       module.ScopeGlobal, InputSchema: noInput},
+			{Key: ActionReissueFullAccessKeys, Title: "Re-issue full-access API keys (NEW-18)",
+				Description: "Lists (dry run, the default) or revokes every active full-access key: one holding every scope at once, or an AI-assistant key with the owner role. Keys they created are revoked with them; owners create narrower keys afterwards. A go-live checklist step.",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+					"dry_run":   map[string]any{"type": "boolean", "default": true},
+					"tenant_id": map[string]any{"type": "string", "format": "uuid"},
+				}}},
+			{Key: ActionOAuthClients, Title: "AI-assistant sign-in: registered applications",
+				Description: "Every application registered for AI-assistant sign-in (dynamically or by its metadata document), its return addresses and how many workspaces have it connected.",
+				Scope:       module.ScopeGlobal, InputSchema: noInput},
+			{Key: ActionOAuthBlockClient, Title: "AI-assistant sign-in: block an application",
+				Description: "Blocks (or unblocks) a registered application: no new connections, and its tokens stop working at once. Connections are kept, so unblocking restores them.",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"client_id"},
+					"properties": map[string]any{
+						"client_id": map[string]any{"type": "string", "minLength": 8, "maxLength": 512},
+						"blocked":   map[string]any{"type": "boolean", "default": true},
+						"reason":    map[string]any{"type": "string", "maxLength": 200},
+					}}},
+			{Key: ActionResetTwoStep, Title: "Reset a person's two-step login",
+				Description: "Clears the authenticator app and recovery codes of an account (lost phone); the person signs in with their password and sets it up again, and is emailed a security notice (notice_sent says whether it left).",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"email"},
+					"properties": map[string]any{"email": map[string]any{"type": "string", "minLength": 3}}}},
 		},
 		Publishes: []string{EventTenantCreated, EventUserCreated, EventMembershipCreated, EventMembershipUpdated,
 			EventAPIKeyCreated, EventAPIKeyRevoked},
@@ -140,7 +202,30 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	// API-key scopes for surfaces outside the REST router (connect's MCP server): a port of its own, because other
 	// modules decorate the httpx.Authenticator port (ops' maintenance guard) and hide its extra methods
 	ports.ProvideAs[APIKeyScopesFunc](d.Ports, ModuleID, authenticator{s: m.svc}.AuthenticateAPIKeyScopes)
+	ports.ProvideAs[contracts.IdentitySealedSecrets](d.Ports, ModuleID, sealedSecrets{s: m.svc})
+	if d.Jobs != nil {
+		d.Jobs.Register(JobOAuthPrune, m.svc.runOAuthPrune, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
+		d.Jobs.Every(JobOAuthPrune, time.Hour)
+	}
 	return nil
+}
+
+// Action keys (access allow-list, platform operators, two-step login; 2026-12-07).
+const (
+	ActionAllowlistAdd        = "identity.access_allowlist_add"
+	ActionAllowlistRemove     = "identity.access_allowlist_remove"
+	ActionAllowlistList       = "identity.access_allowlist_list"
+	ActionCreatePlatformAdmin = "identity.create_platform_admin"
+	ActionListPlatformAdmins  = "identity.list_platform_admins"
+	ActionResetTwoStep        = "identity.reset_two_step"
+)
+
+// sealedSecrets implements contracts.IdentitySealedSecrets (two-step secrets, re-sealed by connect.rewrap_secrets).
+type sealedSecrets struct{ s *service }
+
+func (x sealedSecrets) RewrapSealed(ctx context.Context) (contracts.SealedRewrap, error) {
+	n, err := x.s.RewrapSealed(ctx)
+	return contracts.SealedRewrap{Module: ModuleID, Rewrapped: n}, err
 }
 
 // RunAction implements module.ActionRunner.
@@ -196,14 +281,94 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			return nil, err
 		}
 		now := m.deps.Clock.Now()
-		if err := m.deps.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return m.svc.st.setPassword(ctx, tx, u.ID, hash, now) }); err != nil {
+		// an operator chose or generated it: either way the person is asked to replace it at their next sign-in
+		if err := m.deps.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return m.svc.st.setPassword(ctx, tx, u.ID, hash, now, true) }); err != nil {
 			return nil, err
 		}
-		out := map[string]any{"user_id": u.ID, "email": u.Email}
+		m.forgetUser(ctx, u.ID)
+		out := map[string]any{"user_id": u.ID, "email": u.Email, "password_change_required": true}
 		if temp != "" {
-			out["temporary_password"] = temp
+			if m.svc.deliverInvitation(ctx, uuid.Nil, contracts.Invitation{Kind: contracts.InvitationPasswordReset, Email: u.Email,
+				Name: u.Name, TemporaryPassword: temp}) {
+				out["invitation_sent"] = true
+			} else {
+				out["temporary_password"] = temp
+			}
 		}
 		return out, nil
+	case ActionAllowlistAdd:
+		in := struct {
+			Emails []string `json:"emails"`
+			Note   string   `json:"note"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		entries, added, err := m.svc.AllowlistAdd(ctx, in.Emails, in.Note)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"added": added, "entries": entries, "enabled": m.svc.allowlistOn(ctx)}, nil
+	case ActionAllowlistRemove:
+		in := struct {
+			Emails []string `json:"emails"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		n, err := m.svc.AllowlistRemove(ctx, in.Emails)
+		return map[string]any{"removed": n}, err
+	case ActionAllowlistList:
+		entries, err := m.svc.AllowlistList(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"enabled": m.svc.allowlistOn(ctx), "forced_by_alpha": m.deps.Config.Alpha, "entries": entries}, nil
+	case ActionCreatePlatformAdmin:
+		var in AdminInput
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return m.svc.CreatePlatformAdmin(ctx, in)
+	case ActionListPlatformAdmins:
+		admins, err := m.svc.ListPlatformAdmins(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"operators": admins, "max": m.deps.Config.OpsMaxAdmins, "two_step_required": m.deps.Config.OperatorMFARequiredNow()}, nil
+	case ActionReissueFullAccessKeys:
+		in := struct {
+			DryRun   *bool      `json:"dry_run"`
+			TenantID *uuid.UUID `json:"tenant_id"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		if in.TenantID == nil {
+			in.TenantID = call.TenantID
+		}
+		return m.svc.ReissueFullAccessKeys(ctx, in.TenantID, in.DryRun == nil || *in.DryRun)
+	case ActionOAuthClients:
+		clients, err := m.svc.OAuthClients(ctx)
+		return map[string]any{"clients": clients}, err
+	case ActionOAuthBlockClient:
+		in := struct {
+			ClientID string `json:"client_id"`
+			Blocked  *bool  `json:"blocked"`
+			Reason   string `json:"reason"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return m.svc.BlockOAuthClient(ctx, in.ClientID, in.Reason, in.Blocked == nil || *in.Blocked)
+	case ActionResetTwoStep:
+		in := struct {
+			Email string `json:"email"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return m.svc.ResetTwoStep(ctx, in.Email)
 	}
 	return nil, apperr.NotFound("action", call.Key)
 }

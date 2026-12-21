@@ -123,12 +123,15 @@ type CheckoutCTA struct {
 
 // Experience is GET /public/v1/try/experiences/{token}.
 type Experience struct {
-	State    string         `json:"state"`
-	Link     ExperienceLink `json:"link"`
-	Product  *PublicProduct `json:"product"`
-	Assets   []PublicAsset  `json:"assets"`
-	Viewer   Viewer         `json:"viewer"`
-	Checkout CheckoutCTA    `json:"checkout"`
+	State string         `json:"state"`
+	Link  ExperienceLink `json:"link"`
+	// Merchant is the seller header, the same one the shop's checkout pages show (name, colour and the "Powered by
+	// owletly" footer choice, BUG-0625); viewer.theme's brand_name, logo_url and primary override it on this page.
+	Merchant contracts.PublicMerchant `json:"merchant"`
+	Product  *PublicProduct           `json:"product"`
+	Assets   []PublicAsset            `json:"assets"`
+	Viewer   Viewer                   `json:"viewer"`
+	Checkout CheckoutCTA              `json:"checkout"`
 }
 
 // EventResult is the answer to a recorded event.
@@ -186,7 +189,8 @@ func (s *service) loadActiveLink(ctx context.Context, tx pgx.Tx, tp parsedToken,
 		}
 		return ShareLink{}, err
 	}
-	if !tokenMatches(token, l.TokenHash) {
+	// the token issued, or the same link re-derived under a listed secret (shown again after a rotation, BUG-1001)
+	if !tokenMatches(token, l.TokenHash) && !s.sign.Derives(token, l.ID, tp.TenantID, l.ExpiresAt.Truncate(time.Second)) {
 		return ShareLink{}, errLinkNotFound
 	}
 	switch {
@@ -335,8 +339,8 @@ func (s *service) Experience(ctx context.Context, token string) (Experience, err
 	if err != nil {
 		return Experience{}, err
 	}
-	exp := Experience{Link: ExperienceLink{ID: link.ID, ExpiresAt: link.ExpiresAt}, Product: product, Assets: []PublicAsset{},
-		Checkout: CheckoutCTA{URL: nil}}
+	exp := Experience{Link: ExperienceLink{ID: link.ID, ExpiresAt: link.ExpiresAt}, Merchant: s.merchant(ctx, tp.TenantID), Product: product,
+		Assets: []PublicAsset{}, Checkout: CheckoutCTA{URL: nil}}
 	if product == nil || !product.Active {
 		exp.State = StateUnavailable
 		exp.Viewer = viewerFor(cfg.ViewerTheme, nil)
@@ -353,6 +357,28 @@ func (s *service) Experience(ctx context.Context, token string) (Experience, err
 	exp.Checkout = s.checkoutCTA(ctx, tp.TenantID, link, product, cfg)
 	s.experiences.WithLabelValues(exp.State).Inc()
 	return exp, nil
+}
+
+// merchant is the seller header of the page (BUG-0625): checkout's, so the try-on page shows the same shop and the
+// same "Powered by owletly" choice as the checkout the order button leads to. Without checkout (or when it fails) the
+// workspace's name with the footer shown: only a paid plan's explicit choice hides it (B-08), never a missing answer.
+func (s *service) merchant(ctx context.Context, tenantID uuid.UUID) contracts.PublicMerchant {
+	if lp, err := ports.Get[contracts.Links](s.d.Ports); err == nil {
+		if mb, ok := lp.(contracts.MerchantBrand); ok {
+			m, err := mb.PublicMerchant(ctx, tenantID)
+			if err == nil {
+				return m
+			}
+			s.d.Log.Warn("try: checkout's merchant header unavailable; using the workspace name", "err", err)
+		}
+	}
+	name := ""
+	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
+		if p, err := ws.Profile(ctx, tenantID); err == nil {
+			name = p.Name
+		}
+	}
+	return contracts.FallbackMerchant(name)
 }
 
 // checkoutCTA decides whether the order button works and, with cta_prefetch, issues its cart link.

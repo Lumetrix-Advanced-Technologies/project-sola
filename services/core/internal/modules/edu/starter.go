@@ -9,12 +9,22 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // StarterVersion is the version of the built-in starter academy (starter_content.go). Bump it when courses or
-// lessons are added or rewritten: workers with auto_install_starter on then add the new ones at start.
-const StarterVersion = 1
+// lessons are added or rewritten: the next install (a worker with auto_install_starter on at start, the seed, or the
+// reseed action) adds the new ones and gives the starter rows nobody edited the new text (BUG-0626); rows an operator
+// changed are kept until a reseed with overwrite.
+//
+//	1  the first academy (2026-11)
+//	2  Bangla numbered lists use "1." markers, which markdown renders as lists (BUG-0626)
+const StarterVersion = 2
+
+// starterActor is updated_by of every row the installer writes: the text is the starter's, whoever ran the install
+// (the audit entry names them). A starter row still carrying it is untouched, so an upgrade may refresh it.
+var starterActor = audit.System(ModuleID).String()
 
 // starterCourse is one built-in course.
 type starterCourse struct {
@@ -64,13 +74,21 @@ func (sl starterLesson) input(c starterCourse) contracts.AcademyLessonInput {
 }
 
 // installStarter installs the starter academy (see contracts.Academy.InstallStarter). New courses and lessons are
-// published; existing starter rows are refreshed only with overwrite (their status and order stay the operator's);
+// published; existing starter rows are refreshed with overwrite, and on an upgrade (the installed version is older)
+// when nobody edited them since the starter wrote them (BUG-0626). A refresh keeps the operator's status and order;
 // authored rows sharing a slug are never touched.
 func (s *service) installStarter(ctx context.Context, overwrite bool) (contracts.AcademyStarterResult, error) {
 	res := contracts.AcademyStarterResult{Version: StarterVersion}
 	err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		res = contracts.AcademyStarterResult{Version: StarterVersion}
-		now, who := s.now(), actor(ctx)
+		now, who := s.now(), starterActor
+		installed, _, err := s.st.starterState(ctx, tx)
+		if err != nil {
+			return err
+		}
+		refresh := func(source, updatedBy string) bool {
+			return source == contracts.AcademySourceStarter && (overwrite || installed < StarterVersion && updatedBy == starterActor)
+		}
 		for ci, sc := range starterCourses() {
 			existing, err := s.st.course(ctx, tx, sc.Slug)
 			var courseID uuid.UUID
@@ -91,7 +109,7 @@ func (s *service) installStarter(ctx context.Context, overwrite bool) (contracts
 				return err
 			default:
 				courseID = existing.ID
-				if overwrite && existing.Source == contracts.AcademySourceStarter {
+				if refresh(existing.Source, existing.UpdatedBy) {
 					c := existing
 					in := sc.input()
 					in.Status = nil // keep the operator's status
@@ -124,7 +142,7 @@ func (s *service) installStarter(ctx context.Context, overwrite bool) (contracts
 				case err != nil:
 					return err
 				default:
-					if overwrite && existing.Source == contracts.AcademySourceStarter {
+					if refresh(existing.Source, existing.UpdatedBy) {
 						l := existing
 						in := sl.input(sc)
 						in.Status = nil
@@ -150,7 +168,7 @@ func (s *service) installStarter(ctx context.Context, overwrite bool) (contracts
 			return err
 		}
 		return s.d.Audit.Record(ctx, tx, auditEntry(nil, "edu.starter.installed", "edu.content", "starter",
-			map[string]any{"overwrite": overwrite}, res))
+			map[string]any{"overwrite": overwrite, "installed_version": installed}, res))
 	})
 	return res, err
 }
@@ -173,8 +191,8 @@ func (s *service) ensureStarter(ctx context.Context) (bool, error) {
 	}
 	res, err := s.installStarter(ctx, false)
 	if err == nil {
-		s.d.Log.Info("edu: starter academy installed", "version", res.Version, "courses_created", res.CoursesCreated,
-			"lessons_created", res.LessonsCreated)
+		s.d.Log.Info("edu: starter academy installed", "version", res.Version, "from_version", installed, "courses_created", res.CoursesCreated,
+			"lessons_created", res.LessonsCreated, "lessons_updated", res.LessonsUpdated)
 	}
 	return err == nil, err
 }

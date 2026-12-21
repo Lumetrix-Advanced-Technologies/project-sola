@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Owletly frontend workspace: design system, SDK, merchant console, ops control plane and public checkout.",
+  "description": "Owletly frontend workspace: design system, SDK, merchant console, ops control plane, public checkout and the owletly.com site.",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -15,7 +15,12 @@
     "dev:console": "npm run dev -w @owletly/console",
     "dev:ops": "npm run dev -w @owletly/ops",
     "dev:checkout": "npm run dev -w @owletly/checkout",
-    "build": "npm run build -w @owletly/console && npm run build -w @owletly/ops && npm run build -w @owletly/checkout",
+    "dev:site": "npm run dev -w @owletly/site",
+    "build": "npm run build -w @owletly/console && npm run build -w @owletly/ops && npm run build -w @owletly/checkout && npm run build -w @owletly/site",
+    "demo:build": "npm run build -w @owletly/demo",
+    "demo:record": "npm run record -w @owletly/demo --",
+    "demo:serve": "npm run serve -w @owletly/demo",
+    "demo:smoke": "npm run smoke -w @owletly/demo --",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "lint": "eslint --max-warnings=0 packages apps",

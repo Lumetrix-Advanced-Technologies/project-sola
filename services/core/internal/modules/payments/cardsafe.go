@@ -6,35 +6,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // Card-data hygiene (ADR-0021 §8 and Confirmation; SAQ A): Owletly never receives card numbers, but a shopper or a
 // merchant can still type one into a free-text field (refund reason, description, a URL). Everything payments
 // logs passes through redactingHandler, free text it stores or forwards passes through redactCards, and its
 // routes refuse card-like path segments before the platform access log records them.
-
-// cardDigitsMin / cardDigitsMax bound a PAN (ISO/IEC 7812: 13–19 digits).
-const (
-	cardDigitsMin = 13
-	cardDigitsMax = 19
-)
-
-// luhnValid reports whether digits (ASCII 0–9 only) pass the Luhn check.
-func luhnValid(digits []byte) bool {
-	sum, double := 0, false
-	for i := len(digits) - 1; i >= 0; i-- {
-		d := int(digits[i] - '0')
-		if double {
-			d *= 2
-			if d > 9 {
-				d -= 9
-			}
-		}
-		sum += d
-		double = !double
-	}
-	return sum%10 == 0
-}
 
 // cardSpans finds card-like numbers, returning [start, end) byte offsets: 13–19 digits passing the Luhn check,
 // written either as one unbroken digit run, or as groups of 1–6 digits separated by single spaces or dashes (the
@@ -45,73 +24,22 @@ func cardSpans(s string) [][2]int { return cardSpansMode(s, false) }
 // cardSpansMode is cardSpans; strict skips numbers glued to a letter (provider ids such as bKash's
 // "TR0011ON1565154754797" or base64 tokens), for refusing requests where a false positive would break a
 // legitimate callback. Redaction uses the loose mode: over-masking a log line is harmless.
+//
+// The search is the platform's linear one (httpx.CardSpans, BUG-0443): refuseCardPaths runs it on every payments
+// request before authentication, and the redacting logger on every string payments logs, so its cost must stay
+// linear in the input. The first version here tried every span from each digit group to the end of the run, cubic
+// in the number of groups: a 4 KiB query of "1+1+1…" cost seconds of CPU (BUG-1035).
 func cardSpansMode(s string, strict bool) [][2]int {
-	type group struct{ from, to int }
+	spans := httpx.CardSpans(s)
+	if !strict {
+		return spans
+	}
 	isLetter := func(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' }
-	isDigit := func(c byte) bool { return c >= '0' && c <= '9' }
 	var out [][2]int
-	n := len(s)
-	for i := 0; i < n; {
-		if !isDigit(s[i]) {
-			i++
-			continue
+	for _, sp := range spans { // the longest span from each group, as before: a glued one is skipped, not shortened
+		if (sp[0] == 0 || !isLetter(s[sp[0]-1])) && (sp[1] >= len(s) || !isLetter(s[sp[1]])) {
+			out = append(out, sp)
 		}
-		var groups []group
-		j := i
-		for j < n {
-			k := j
-			for k < n && isDigit(s[k]) {
-				k++
-			}
-			groups = append(groups, group{j, k})
-			if k+1 < n && (s[k] == ' ' || s[k] == '-') && isDigit(s[k+1]) {
-				j = k + 1
-				continue
-			}
-			j = k
-			break
-		}
-		digitsOf := func(a, b int) []byte {
-			var d []byte
-			for g := a; g <= b; g++ {
-				d = append(d, s[groups[g].from:groups[g].to]...)
-			}
-			return d
-		}
-		for a := 0; a < len(groups); {
-			matched := -1
-			for b := len(groups) - 1; b >= a; b-- {
-				d := digitsOf(a, b)
-				if len(d) < cardDigitsMin || len(d) > cardDigitsMax {
-					continue
-				}
-				if b > a { // grouped: every group 1–6 digits
-					okGroups := true
-					for g := a; g <= b; g++ {
-						if groups[g].to-groups[g].from > 6 {
-							okGroups = false
-						}
-					}
-					if !okGroups {
-						continue
-					}
-				}
-				if luhnValid(d) {
-					matched = b
-					break
-				}
-			}
-			if matched >= 0 {
-				from, to := groups[a].from, groups[matched].to
-				if !strict || ((from == 0 || !isLetter(s[from-1])) && (to >= n || !isLetter(s[to]))) {
-					out = append(out, [2]int{from, to})
-				}
-				a = matched + 1
-				continue
-			}
-			a++
-		}
-		i = j
 	}
 	return out
 }

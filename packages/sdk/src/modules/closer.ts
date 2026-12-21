@@ -75,6 +75,14 @@ export type MessageFlag =
   | 'outside_business_hours'
   | 'reprocessed'
   | 'erased'
+  /** The reply that opened a customer conversation charged as an AI chat (an AI model wrote it; 2026-12-12). */
+  | 'ai_chat'
+  /** The reply that opened a customer conversation charged as an auto-reply (rules and templates, no AI model). */
+  | 'auto_reply'
+  /** The AI model's reply that upgraded an auto-reply conversation to an AI chat (charged the difference). */
+  | 'ai_chat_upgrade'
+  /** The holding reply sent at a zero balance (enforce) instead of the agent's. */
+  | 'tokens_exhausted'
   | (string & {})
 export type BroadcastStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed'
 export type AudienceKind = 'past_buyers' | 'contacts' | 'conversations' | 'segment'
@@ -206,6 +214,12 @@ export interface Conversation {
   last_message?: MessagePreview
   /** Meta 24-hour customer-service window (WhatsApp outside it: templates only). */
   window_open: boolean
+  /**
+   * What the thread's latest metered customer conversation is billed as (2026-12-12): `auto_reply` (rules and templates,
+   * no AI model, 3 tokens) or `ai_chat` (an AI model replied, 15 tokens); absent when none was metered. Set on the inbox list
+   * and the conversation read. Label: "Auto-reply" / "AI chat".
+   */
+  billed_type?: 'auto_reply' | 'ai_chat'
 }
 
 export interface Attachment {
@@ -513,6 +527,18 @@ export const closer = {
   close: (c: OwletlyClient, id: ID, outcome?: ConversationOutcome, opts?: Opts) =>
     c.post<Conversation>(`${conv(id)}/close`, outcome ? { outcome } : undefined, opts),
   reopen: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Conversation>(`${conv(id)}/reopen`, undefined, opts),
+  /**
+   * A message's photo the browser cannot load from the channel itself (a WhatsApp photo carries a media id only;
+   * BUG-1044): its `n`-th attachment (0-based) as an image Blob, fetched by Owletly from the channel. Only WhatsApp
+   * media ids and Meta's media CDN are fetched: 404 `media_unavailable` for anything else (not a photo, another host,
+   * gone at the channel), 503 `channel_unavailable` while the channel does not answer. Show it with URL.createObjectURL.
+   */
+  attachmentImage: (c: OwletlyClient, messageId: ID, n: number, opts?: Opts) =>
+    c.get<Blob>(`${base}/messages/${enc(messageId)}/attachments/${n}`, {
+      ...opts,
+      headers: { Accept: 'image/*, application/problem+json', ...opts?.headers },
+      responseType: 'blob',
+    }),
 
   // ── quick replies ──
   listQuickReplies: (c: OwletlyClient, q?: string, opts?: Opts) =>
@@ -568,6 +594,7 @@ export const closerKeys = {
   conversations: (params?: ConversationListParams) => ['closer', 'conversations', params ?? {}] as const,
   conversation: (id: ID) => ['closer', 'conversation', id] as const,
   messages: (id: ID) => ['closer', 'conversation', id, 'messages'] as const,
+  attachmentImage: (messageId: ID, n: number) => ['closer', 'message', messageId, 'attachment', n] as const,
   quickReplies: (q?: string) => ['closer', 'quick-replies', q ?? ''] as const,
   broadcasts: (params?: object) => ['closer', 'broadcasts', params ?? {}] as const,
   broadcast: (id: ID) => ['closer', 'broadcast', id] as const,

@@ -12,7 +12,7 @@ export default function PoweredBy({ lang }: { lang: Lang }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-fg-subtle">
       {t.poweredBefore ? <span>{t.poweredBefore}</span> : null}
-      <Wordmark size={11} title="owletly" className="shrink-0 opacity-80" />
+      <Wordmark size={11} title="Owletly" className="shrink-0 opacity-80" />
       {t.poweredAfter ? <span>{t.poweredAfter}</span> : null}
     </span>
   )

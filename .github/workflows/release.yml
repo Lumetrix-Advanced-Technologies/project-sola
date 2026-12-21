@@ -1,0 +1,118 @@
+# Release: on a version tag (v1.2.3), run CI, then build the four images and push them to GHCR, with an SBOM, build
+# provenance and a keyless cosign signature (security.md §11). kb/runbooks/deploy.md §8.
+#
+#   ghcr.io/<owner>/owletly-core:<tag>    core API + worker + the owletly CLI
+#   ghcr.io/<owner>/owletly-brain:<tag>
+#   ghcr.io/<owner>/owletly-web:<tag>     Caddy with the console, ops and checkout built for owletly.com, Meta's script
+#                                         left out (the alpha, NEW-15; set the repository variable OWLETLY_WEB_META=on
+#                                         once live Meta connect is approved, F-2)
+#   ghcr.io/<owner>/owletly-backup:<tag>
+# Deploying is a separate, manual workflow (deploy-alpha.yml).
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # owletly.com/pricing is built from the committed snapshot of billing's public catalogue (apps/site, reproducible: the
+  # image build reads no API). A price change or the founders' approval recorded in ops changes what the console quotes
+  # at once, so before a release the snapshot is compared with production's catalogue and the release stops while the
+  # public page would show something else (kb/runbooks/web-hosting.md, "pricing snapshot refresh"; review 2026-12-08).
+  # Set the repository variable OWLETLY_PRICING_API (https://api.owletly.com) once production answers; until then the
+  # check is skipped with a notice.
+  pricing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: skip without OWLETLY_PRICING_API
+        if: vars.OWLETLY_PRICING_API == ''
+        # a block scalar: the message's ": " would end a plain YAML scalar (the file did not parse before 2026-12-11)
+        run: |
+          echo "::notice::OWLETLY_PRICING_API is not set: the pricing snapshot was not compared with production"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: vars.OWLETLY_PRICING_API != ''
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: vars.OWLETLY_PRICING_API != ''
+        with:
+          node-version: 24
+          cache: npm
+      - name: the snapshot matches production's catalogue
+        if: vars.OWLETLY_PRICING_API != ''
+        env:
+          OWLETLY_PRICING_API: ${{ vars.OWLETLY_PRICING_API }}
+        run: |
+          npm ci --no-audit --no-fund
+          npm run pricing:check -w @owletly/site
+
+  images:
+    needs: [ci, pricing]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless cosign signatures
+      attestations: write
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        include:
+          - image: owletly-core
+            context: .
+            file: services/core/Dockerfile
+          - image: owletly-brain
+            context: services/brain
+            file: services/brain/Dockerfile
+          - image: owletly-web
+            context: .
+            file: deploy/prod/web.Dockerfile
+          - image: owletly-backup
+            context: deploy/prod/backup
+            file: deploy/prod/backup/Dockerfile
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: image name (GHCR wants lowercase)
+        id: name
+        run: echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        id: meta
+        with:
+          images: ${{ steps.name.outputs.ref }}
+          tags: |
+            type=semver,pattern={{version}},prefix=v
+            type=sha,prefix=sha-
+          labels: |
+            org.opencontainers.image.vendor=Lumetrix · Owletly team
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        id: build
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            OWLETLY_DOMAIN=${{ vars.OWLETLY_DOMAIN || 'owletly.com' }}
+            OWLETLY_WEB_META=${{ vars.OWLETLY_WEB_META || 'off' }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+      - name: sign (keyless, GitHub OIDC)
+        run: cosign sign --yes "${{ steps.name.outputs.ref }}@${{ steps.build.outputs.digest }}"

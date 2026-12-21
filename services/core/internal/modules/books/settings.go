@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/platform/settings"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
@@ -214,6 +215,12 @@ func codeMapSchema(desc string) map[string]any {
 		"additionalProperties": strProp("account code", codePattern)}
 }
 
+// The date of a statutory rate change (tax_rate_overrides, BUG-0555) is a settings check on each taxable code, not
+// JSON Schema: settings validate the whole merged document on every write, so a schema rule let one undated override
+// stored before the rule refuse every books settings write; a check runs only on the codes a write sets or changes
+// (BUG-1022).
+func init() { settings.RegisterCheck(taxpack.CheckRateDated, taxpack.RateDated) }
+
 // settingsSchema is the manifest JSON Schema (draft 2020-12); settingsDefaults must satisfy it.
 var settingsSchema = map[string]any{
 	"type": "object", "additionalProperties": false,
@@ -260,6 +267,9 @@ var settingsSchema = map[string]any{
 		"auto_provision_chart":            boolProp("Create the books company, chart of accounts, taxes and journals on first use."),
 		"integrity_check_hour":            intProp("Asia/Dhaka hour of the nightly ledger integrity check.", 0, 23),
 		taxpack.SettingKey:                taxpack.OverridesSchema(),
+		// P2-11 (taxrate_switch.go): owners hear of a scheduled statutory rate change this many days before it applies
+		"tax_rate_change_notice_days": map[string]any{"type": "integer", "minimum": 1, "maximum": 180, "x-global-only": true,
+			"description": "Owners are told this many days before a scheduled statutory rate change (tax_rate_overrides with effective_from) moves their tax codes and products (founders: automatic, with advance notice)."},
 	},
 }
 
@@ -291,6 +301,7 @@ func settingsDefaults() map[string]any {
 		"return_fee_credit": ReturnFeeCourierReceivable, "cod_receivable_timing": CODOnDelivery,
 		"bank_match_window_days": 5, "bank_match_tolerance_minor": 0, "bank_auto_match_min_score": 80,
 		"report_cache_ttl_seconds": 60, "auto_provision_chart": true, "integrity_check_hour": 2,
-		taxpack.SettingKey: map[string]any{},
+		taxpack.SettingKey:            map[string]any{},
+		"tax_rate_change_notice_days": defaultNoticeDays,
 	}
 }

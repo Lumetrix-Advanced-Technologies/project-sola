@@ -1,4 +1,4 @@
-# AliExpress (Open Platform, dropshipping) — live sourcing connector for owletly connect
+# AliExpress (Open Platform, dropshipping) — live sourcing connector for Owletly connect
 
 > Status: **Built, dormant** (live gate: AliExpress Open Platform app approval) · Owner: `connect` module team · Written 2026-12-04 by engineering (integration research + adapter) · Updated 2026-12-05 (§5 placement caught up)
 > Decisions: [D-739 to D-746](../../decisions/decision-log.md) (D-743: Alibaba.com B2B deferred) · Design: [ADR-0025](../../adr/0025-owletly-connect-commerce-platforms.md) §3 · Module: [`modules/connect.md`](../modules/connect.md)
@@ -8,7 +8,7 @@
 
 ## 1. What it does (capability `sourcing`)
 
-A one-person shop finds a supplier product on AliExpress, imports it into owletly as a **draft product with its supplier cost**, sells it on any channel, and places the **dropship order** with the buyer's address when a sale comes in; tracking flows back.
+A one-person shop finds a supplier product on AliExpress, imports it into Owletly as a **draft product with its supplier cost**, sells it on any channel, and places the **dropship order** with the buyer's address when a sale comes in; tracking flows back.
 
 | Step | API (protocol) |
 |---|---|
@@ -39,7 +39,7 @@ A one-person shop finds a supplier product on AliExpress, imports it into owletl
 - **Search** `aliexpress.ds.text.search {keyWord, local: en_US, countryCode: <ship-to, BD>, currency: USD, pageSize, pageIndex}` → `data{totalCount, products[itemId, title, itemMainPic, itemUrl, targetSalePrice(+Currency) | salePrice(+Currency)]}`; cursor = page index [P: X8].
 - **Offer** `aliexpress.ds.product.get {product_id, ship_to_country, target_currency, target_language}` → base info (subject, HTML detail → plain text), SKUs (`sku_attr`, `sku_id`, `offer_sale_price` / `sku_price`, `sku_available_stock`, EAN, properties → variant options), images (`image_urls` separated by `;`), store (supplier name, ship-from country), `delivery_time` [P: X9]. The supplier cost is the cheapest SKU.
 - **Freight** (best effort) `aliexpress.ds.freight.query {queryDeliveryReq: {quantity: 1, shipToCountry, productId, selectedSkuId, currency, language, locale}}` → cheapest `delivery_options` (`shipping_fee_cent`, free shipping, `max_delivery_days`) as the offer's shipping cost and delivery days [P: X10]. A caller error there does not fail the import; throttling or an invalid token does.
-- **Order** `aliexpress.ds.order.create {param_place_order_request4_open_api_d_t_o: {out_order_id: <owletly ref>, logistics_address{address, address2, city, province, country, zip, full_name, contact_person, mobile_no, phone_country, locale}, product_items[{product_id, product_count, sku_attr, order_memo}]}, ds_extend_request: {payment: {pay_currency: USD}}}` → `result{is_success, order_list, error_code, error_msg}` [P: X11]. `out_order_id` makes it idempotent (`REPEATED_ORDER_ERROR` → `aliexpress_duplicate_order`); address errors (`B_DROPSHIPPER_DELIVERY_ADDRESS_VALIDATE_FAIL`, …) reach the owner. **owletly does not set `try_to_pay`**: the order is placed and the owner pays the supplier in AliExpress (owletly moves no money, D-587).
+- **Order** `aliexpress.ds.order.create {param_place_order_request4_open_api_d_t_o: {out_order_id: <owletly ref>, logistics_address{address, address2, city, province, country, zip, full_name, contact_person, mobile_no, phone_country, locale}, product_items[{product_id, product_count, sku_attr, order_memo}]}, ds_extend_request: {payment: {pay_currency: USD}}}` → `result{is_success, order_list, error_code, error_msg}` [P: X11]. `out_order_id` makes it idempotent (`REPEATED_ORDER_ERROR` → `aliexpress_duplicate_order`); address errors (`B_DROPSHIPPER_DELIVERY_ADDRESS_VALIDATE_FAIL`, …) reach the owner. **Owletly does not set `try_to_pay`**: the order is placed and the owner pays the supplier in AliExpress (Owletly moves no money, D-587).
 - **Status** `aliexpress.trade.ds.order.get {single_order_query: {order_id}}` (status, amount, logistics numbers) and **tracking** `aliexpress.ds.order.tracking.get {ae_order_id, language}` (`mail_no`, `carrier_name`, events) [P: X12, X13].
 
 ### Status mapping (official FAQ "订单状态", docId 712 [P: X14])
@@ -53,6 +53,15 @@ A one-person shop finds a supplier product on AliExpress, imports it into owletl
 | `IN_CANCEL` | `cancelled` |
 | `FINISH`, `ARCHIVE` | `delivered`; `cancelled` when a child order has an end reason and nothing shipped |
 
+### 4.1 Trusted suppliers (2026-12-07; NEW-32, D-1114)
+
+The owner may list trusted suppliers on the AliExpress connection (`auto_order_suppliers`, the supplier as recorded on
+the imported product). For an Owletly order ready for dispatch, the trusted suppliers' lines are drafted, confirmed
+automatically and placed with `aliexpress.ds.order.create` on the **merchant's own account**, where the merchant pays.
+Owletly never pays a supplier on a merchant's behalf (D-587): no payment API is called; the order stays `placed`
+until AliExpress reports it paid. Other suppliers wait for the owner's confirmation. Kill switch
+`connect.sourcing_auto_order` ([connect.md](../modules/connect.md) §15.7).
+
 ## 5. Errors and limits
 
 - Error shapes: TOP `{"error_response":{code, msg, sub_code, sub_msg}}`, GOP `{"type":"ISV|ISP","code","message"}`; a TOP envelope `{"<method>_response": …}` and wrapped lists (`{"x_d_t_o": [...]}`) are unwrapped when present.
@@ -64,12 +73,12 @@ A one-person shop finds a supplier product on AliExpress, imports it into owletl
 
 1. Open Platform developer account (Dropshipping developer type, individual or corporation) at openservice.aliexpress.com; create the app; read the **Open Platform Developer Residency Rules** [P: X7].
 2. Request the dropshipping API permissions; set the callback URL `<callback_base_url>/public/v1/connect/oauth/callback`.
-3. App approval / going online (lifts the pre-launch call limits). If owletly is a commercial ISV for many merchants, the authorisation is tied to an **AliExpress service-market** listing that merchants order; as a self-developed tool, authorisation is limited to accounts with a business relationship [P: X7] — founders' question (see report).
+3. App approval / going online (lifts the pre-launch call limits). If Owletly is a commercial ISV for many merchants, the authorisation is tied to an **AliExpress service-market** listing that merchants order; as a self-developed tool, authorisation is limited to accounts with a business relationship [P: X7] — founders' question (see report).
 4. `connect.set_app_credentials` (platform `aliexpress`): `client_id` = app key, `client_secret` = app secret. Switch `connect.aliexpress.enabled` on.
 
 ## 7. Known limits and gaps
 
-- **Closed 2026-12-04 (run 2):** connect drafts supplier orders from owletly orders (`POST /v1/connect/sourcing/orders`), places them only after the owner confirms (job, ref `owletly:<sourcing order id>` = `out_order_id`), never pays (D-587), and polls tracking back onto the owletly order every 2 hours.
+- **Closed 2026-12-04 (run 2):** connect drafts supplier orders from Owletly orders (`POST /v1/connect/sourcing/orders`), places them only after the owner confirms (job, ref `owletly:<sourcing order id>` = `out_order_id`), never pays (D-587), and polls tracking back onto the Owletly order every 2 hours.
 - Ship-to country and currency: the connection's platform settings `ship_to` / `currency` (`Config.Settings`), then the grant's extras, then the region; defaults BD / USD.
 - The freight query is for one unit to the country (no province / city codes).
 - Buyer phone numbers are split for a short list of country prefixes (BD +880, IN, PK, LK, NP, US, GB, AE, SA, MY, SG); others go unsplit.

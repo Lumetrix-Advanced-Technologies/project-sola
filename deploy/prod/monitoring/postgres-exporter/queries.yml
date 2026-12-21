@@ -1,0 +1,41 @@
+# The worker's health from the database it works on (the worker role has no /metrics; monitoring.md §2). Reads only the
+# columns deploy/prod/postgres/grants.sh grants to owletly_monitor: no payload, error text or tenant id.
+owletly_outbox:
+  query: |
+    SELECT count(*) FILTER (WHERE published_at IS NULL) AS pending,
+           coalesce(extract(epoch FROM now() - min(created_at) FILTER (WHERE published_at IS NULL)), 0) AS oldest_pending_seconds,
+           count(*) FILTER (WHERE published_at IS NULL AND attempts >= 5) AS retrying
+    FROM platform.outbox
+  metrics:
+    - pending: { usage: GAUGE, description: "Outbox rows not yet published to NATS" }
+    - oldest_pending_seconds: { usage: GAUGE, description: "Age of the oldest unpublished outbox row" }
+    - retrying: { usage: GAUGE, description: "Unpublished outbox rows that failed at least 5 times" }
+
+owletly_jobs:
+  query: |
+    SELECT s.status,
+           count(j.status) AS count,
+           coalesce(extract(epoch FROM now() - min(j.run_at) FILTER (WHERE j.status = 'pending' AND j.run_at < now())), 0) AS oldest_due_seconds
+    FROM (VALUES ('pending'), ('running'), ('failed'), ('dead')) AS s(status)
+    LEFT JOIN platform.jobs j ON j.status = s.status AND (j.status <> 'dead' OR j.updated_at > now() - interval '1 day')
+    GROUP BY s.status
+  metrics:
+    - status: { usage: LABEL, description: "Job status" }
+    - count: { usage: GAUGE, description: "Jobs by status (dead: those that died in the last day)" }
+    - oldest_due_seconds: { usage: GAUGE, description: "How long the oldest due pending job has waited" }
+
+owletly_db_size:
+  query: "SELECT pg_database_size(current_database()) AS bytes"
+  metrics:
+    - bytes: { usage: GAUGE, description: "Size of the owletly database" }
+
+# notify's delivery outcomes (review 2026-12-08): failed, bounced and complained messages of the last hour and messages
+# stuck in the queue, by channel — aggregate counts from a SECURITY DEFINER function (notify migration 0042), so the
+# monitoring role reads no message, recipient or workspace. Process-independent: the sending worker of the live split
+# serves no /metrics, and bounces arrive later through the bounce reader.
+owletly_notify:
+  query: "SELECT channel, status, messages FROM notify.delivery_outcomes('1 hour')"
+  metrics:
+    - channel: { usage: LABEL, description: "email or sms" }
+    - status: { usage: LABEL, description: "failed, bounced, complained or stuck" }
+    - messages: { usage: GAUGE, description: "notify messages with that outcome in the last hour (stuck: queued 15+ minutes past due)" }

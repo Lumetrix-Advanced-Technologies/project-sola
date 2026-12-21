@@ -13,7 +13,7 @@ import type { DetailProps } from './types'
 
 const SYNC_ROWS: { key: keyof SyncToggles; label: string; help: string; cap: string[] }[] = [
   { key: 'orders', label: 'Import orders', help: 'New and changed orders come into Sales, with the channel’s prices and tax.', cap: ['orders.read'] },
-  { key: 'inventory', label: 'Push stock', help: 'owletly sets the quantity on every linked listing: available minus the buffer.', cap: ['inventory.write'] },
+  { key: 'inventory', label: 'Push stock', help: 'Owletly sets the quantity on every linked listing: available minus the buffer.', cap: ['inventory.write'] },
   { key: 'catalog', label: 'Sync the catalog', help: 'Read listings to link them, and publish your products.', cap: ['catalog.read', 'catalog.write'] },
   { key: 'payouts', label: 'Read payouts', help: 'Payouts are recorded and booked to your bank once the channel marks them paid.', cap: ['payouts.read'] },
   { key: 'fulfillment', label: 'Send tracking back', help: 'When your courier ships an order, its carrier and tracking number go to the channel.', cap: ['fulfillment.write'] },
@@ -30,6 +30,14 @@ interface FormState {
   warehouse_id: string
   /** Channel location id → owletly warehouse id ("" or absent = not mapped). */
   location_map: Record<string, string>
+  /** NEW-37: the one unmapped location that gets the stock no mapped location shows ("" = none). */
+  default_location_id: string
+  /** NEW-20: book the default courier for merchant-shipped, already-paid orders (off by default). */
+  auto_courier_booking: boolean
+  /** NEW-10: withhold products' safety buffers from this channel ("default" = marketplaces on, own stores off). */
+  withhold: 'default' | 'on' | 'off'
+  /** NEW-32 (sourcing): suppliers whose orders are placed automatically on the owner's own account. */
+  auto_order_suppliers: string[]
   platform: Record<string, string>
 }
 
@@ -45,9 +53,16 @@ function fromConnection(c: Connection): FormState {
     auto_pause: s.auto_pause_on_oversell === undefined ? 'default' : s.auto_pause_on_oversell ? 'on' : 'off',
     warehouse_id: s.warehouse_id ?? '',
     location_map: { ...(s.location_map ?? {}) },
+    default_location_id: s.default_location_id ?? '',
+    auto_courier_booking: Boolean(s.auto_courier_booking),
+    withhold: s.withhold_safety_buffer === undefined ? 'default' : s.withhold_safety_buffer ? 'on' : 'off',
+    auto_order_suppliers: [...(s.auto_order_suppliers ?? [])],
     platform: { ...(s.platform ?? {}) },
   }
 }
+
+/** Marketplaces (Daraz, Amazon) withhold safety buffers by default: they are slower and cancelling there costs ratings. */
+export const WITHHOLD_DEFAULT_PLATFORMS = new Set(['daraz', 'amazon'])
 
 /** The location map the API takes: trimmed ids, mapped rows only (it replaces the whole map). */
 export function cleanLocationMap(m: Record<string, string>): Record<string, string> {
@@ -72,9 +87,9 @@ export function sameMap(a: Record<string, string>, b: Record<string, string>): b
 export function locationNote(loc: Pick<ChannelLocation, 'external_id' | 'primary' | 'active'>, map: Record<string, string>, stockFrom: string, channel: string): string {
   const mapped = Boolean(map[loc.external_id])
   const anyMapped = Object.values(map).some(Boolean)
-  if (mapped) return loc.active ? 'owletly sets its stock from this warehouse.' : `owletly sets its stock from this warehouse, but the location is inactive on ${channel}.`
-  if (!anyMapped && loc.primary) return `owletly sets its stock from ${stockFrom} while no location is mapped.`
-  return `owletly leaves its stock as it is on ${channel}.`
+  if (mapped) return loc.active ? 'Owletly sets its stock from this warehouse.' : `Owletly sets its stock from this warehouse, but the location is inactive on ${channel}.`
+  if (!anyMapped && loc.primary) return `Owletly sets its stock from ${stockFrom} while no location is mapped.`
+  return `Owletly leaves its stock as it is on ${channel}.`
 }
 
 /** The PATCH body: only what changed (exported for tests). */
@@ -98,6 +113,16 @@ export function settingsPatch(c: Connection, f: FormState, specs: { key: string;
   }
   const map = cleanLocationMap(f.location_map)
   if (!sameMap(map, s.location_map ?? {})) p.location_map = map
+  if (f.default_location_id !== (s.default_location_id ?? '')) p.default_location_id = f.default_location_id // "" clears it
+  if (f.auto_courier_booking !== Boolean(s.auto_courier_booking)) p.auto_courier_booking = f.auto_courier_booking
+  const withheld = s.withhold_safety_buffer === undefined ? 'default' : s.withhold_safety_buffer ? 'on' : 'off'
+  if (f.withhold !== withheld) {
+    if (f.withhold === 'default') p.clear_withhold_safety_buffer = true
+    else p.withhold_safety_buffer = f.withhold === 'on'
+  }
+  const suppliers = [...new Set(f.auto_order_suppliers.map((x) => x.trim()).filter(Boolean))]
+  const before = s.auto_order_suppliers ?? []
+  if (suppliers.length !== before.length || suppliers.some((x, i) => x !== before[i])) p.auto_order_suppliers = suppliers
   const plat: Record<string, string> = {}
   for (const spec of specs) {
     const before = s.platform?.[spec.key] ?? ''
@@ -152,7 +177,7 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
         <Card>
           <CardHeader title="Name" />
           <CardBody>
-            <Field label="Name in owletly" required error={!form.display_name.trim() ? 'Give the channel a name.' : fieldError(save.error, 'display_name')} className="max-w-md">
+            <Field label="Name in Owletly" required error={!form.display_name.trim() ? 'Give the channel a name.' : fieldError(save.error, 'display_name')} className="max-w-md">
               <Input value={form.display_name} onChange={(e) => set('display_name', e.target.value)} maxLength={80} />
             </Field>
           </CardBody>
@@ -185,6 +210,34 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
           </Card>
         ) : null}
 
+        {can(c, 'orders.read') ? (
+          <Card>
+            <CardHeader title="Orders" />
+            <CardBody>
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-fg">Book the courier automatically</p>
+                  <p id="auto-courier-h" className="text-sm text-fg-muted">
+                    When a paid {name} order that you ship yourself arrives, Owletly books your default courier for it. Off by default, so no courier is booked, or
+                    charged, without you. Orders {name} ships itself are never booked.
+                  </p>
+                </div>
+                <Switch
+                  checked={form.auto_courier_booking}
+                  onCheckedChange={(v) => set('auto_courier_booking', v)}
+                  aria-label="Book the courier automatically"
+                  aria-describedby="auto-courier-h"
+                  disabled={ro}
+                />
+              </div>
+            </CardBody>
+          </Card>
+        ) : null}
+
+        {can(c, 'sourcing') ? (
+          <TrustedSuppliers value={form.auto_order_suppliers} onChange={(v) => set('auto_order_suppliers', v)} readOnly={ro} error={fieldError(save.error, 'auto_order_suppliers')} />
+        ) : null}
+
         {catalogCaps ? (
           <Card>
             <CardHeader title="Catalog" description="Who decides what is listed, at what price and with which photos." />
@@ -193,8 +246,8 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
                 <legend className="sr-only">Catalog led by</legend>
                 {(
                   [
-                    { id: 'owletly', title: 'owletly leads (recommended)', text: `You publish products from owletly; edits in owletly update ${name}.` },
-                    { id: 'channel', title: `${name} leads`, text: `owletly reads ${name}’s listings and links them to your products. Publishing from owletly is off.` },
+                    { id: 'owletly', title: 'Owletly leads (recommended)', text: `You publish products from Owletly; edits in Owletly update ${name}.` },
+                    { id: 'channel', title: `${name} leads`, text: `Owletly reads ${name}’s listings and links them to your products. Publishing from Owletly is off.` },
                   ] as const
                 ).map((o) => (
                   <label
@@ -215,20 +268,20 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
               </fieldset>
               {form.catalog_source === 'channel' ? (
                 <Checkbox
-                  label={`Create owletly products for ${name} listings that match nothing`}
+                  label={`Create Owletly products for ${name} listings that match nothing`}
                   description="Otherwise unmatched listings wait for you under Listings."
                   checked={form.create_missing_products}
                   onChange={(e) => set('create_missing_products', e.target.checked)}
                 />
               ) : null}
-              <p className="text-xs text-fg-subtle">Stock is always led by owletly: one pool, pushed to every channel.</p>
+              <p className="text-xs text-fg-subtle">Stock is always led by Owletly: one pool, pushed to every channel.</p>
             </CardBody>
           </Card>
         ) : null}
 
         {can(c, 'inventory.write') ? (
           <Card>
-            <CardHeader title="Stock" description="What owletly shows on this channel: available stock minus the buffer, never below zero." />
+            <CardHeader title="Stock" description="What Owletly shows on this channel: available stock minus the buffer, never below zero." />
             <CardBody className="grid gap-4 md:grid-cols-2">
               <Field label="Units held back from every listing" help="A listing’s own buffer overrides this." error={bufErr ?? fieldError(save.error, 'default_buffer')}>
                 <Input value={form.default_buffer} onChange={(e) => set('default_buffer', e.target.value)} inputMode="numeric" className="max-w-32" />
@@ -247,6 +300,21 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
               <Field label="Stock from" help="The warehouse whose stock this channel sells." error={fieldError(save.error, 'warehouse_id')}>
                 <Select value={form.warehouse_id} onChange={(e) => set('warehouse_id', e.target.value)} options={[{ value: '', label: 'Every warehouse' }, ...whOptions]} />
               </Field>
+              <Field
+                label="Last units"
+                help="A product’s safety buffer holds its last units back from slower channels, so two channels never sell the same last unit. Set the buffer on each product’s Channels panel."
+                error={fieldError(save.error, 'withhold_safety_buffer')}
+              >
+                <Select
+                  value={form.withhold}
+                  onChange={(e) => set('withhold', e.target.value as FormState['withhold'])}
+                  options={[
+                    { value: 'default', label: `Default (${WITHHOLD_DEFAULT_PLATFORMS.has(c.platform) ? 'held back on marketplaces' : 'shown on your own store'})` },
+                    { value: 'on', label: 'Hold the last units back here' },
+                    { value: 'off', label: 'Show the last units here' },
+                  ]}
+                />
+              </Field>
             </CardBody>
             <LocationMapping
               connection={c}
@@ -256,6 +324,9 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
               stockFrom={stockFrom}
               readOnly={ro}
               error={fieldError(save.error, 'location_map')}
+              defaultLocation={form.default_location_id}
+              onDefaultLocation={(v) => set('default_location_id', v)}
+              defaultError={fieldError(save.error, 'default_location_id')}
             />
           </Card>
         ) : null}
@@ -309,6 +380,9 @@ function LocationMapping({
   stockFrom,
   readOnly,
   error,
+  defaultLocation,
+  onDefaultLocation,
+  defaultError,
 }: {
   connection: Connection
   map: Record<string, string>
@@ -317,6 +391,9 @@ function LocationMapping({
   stockFrom: string
   readOnly: boolean
   error?: string
+  defaultLocation: string
+  onDefaultLocation: (id: string) => void
+  defaultError?: string
 }) {
   const name = infoOf(c.platform).short
   const q = useOwletlyQuery(['connect', 'locations', c.id], (cl, { signal }) => connect.locations(cl, c.id, { signal }), {
@@ -350,8 +427,9 @@ function LocationMapping({
           {q.data && !q.data.supported
             ? `${name} keeps no stock per location, so these saved mappings are not used. Remove them.`
             : anyMapped
-              ? `owletly sets stock only at the locations you map, each from its own warehouse. Unmapped locations are left as they are on ${name}.`
-              : `Right now owletly sets stock only at ${name}’s primary location, from ${stockFrom}. Map a location to a warehouse to sell each location’s own stock.`}
+              ? `Owletly sets stock at the locations you map, each from its own warehouse.${defaultLocation ? '' : ` Unmapped locations are left as they are on ${name}.`}`
+              : `Right now Owletly sets stock only at ${name}’s primary location, from ${stockFrom}. Map a location to a warehouse to sell each location’s own stock.`}
+          {anyMapped && defaultLocation ? ' One unmapped location sells the rest (below).' : ''}
         </p>
       </div>
       {q.isPending ? (
@@ -390,6 +468,25 @@ function LocationMapping({
           })}
         </ul>
       ) : null}
+      {q.data?.supported && anyMapped && q.data.data.some((l) => !map[l.external_id]) ? (
+        <Field
+          label="Unmapped locations"
+          help={`One unmapped location can sell the stock no mapped location shows. Owletly never puts the same quantity at two locations, because ${name} would add them up and oversell.`}
+          error={defaultError}
+          className="max-w-md"
+        >
+          <Select
+            value={defaultLocation}
+            onChange={(e) => onDefaultLocation(e.target.value)}
+            disabled={readOnly}
+            options={[
+              { value: '', label: `Leave them as they are on ${name}` },
+              ...q.data.data.filter((l) => !map[l.external_id]).map((l) => ({ value: l.external_id, label: `${l.name} gets the rest` })),
+              ...(defaultLocation && map[defaultLocation] ? [{ value: defaultLocation, label: 'A location that is now mapped' }] : []),
+            ]}
+          />
+        </Field>
+      ) : null}
       {orphans.length ? (
         <div className="flex flex-col gap-1.5">
           <p className="text-xs text-fg-subtle">
@@ -416,5 +513,62 @@ function LocationMapping({
         </p>
       ) : null}
     </CardBody>
+  )
+}
+
+/**
+ * NEW-32 (P2m): suppliers the owner trusts enough to order from automatically. The order is placed on the owner's own
+ * AliExpress account and paid there by the owner: Owletly never pays a supplier (D-587).
+ */
+function TrustedSuppliers({ value, onChange, readOnly, error }: { value: string[]; onChange: (v: string[]) => void; readOnly: boolean; error?: string }) {
+  const [draft, setDraft] = useState('')
+  const add = () => {
+    const v = draft.trim()
+    if (!v || value.includes(v)) return setDraft('')
+    onChange([...value, v])
+    setDraft('')
+  }
+  return (
+    <Card>
+      <CardHeader
+        title="Trusted suppliers"
+        description="Orders for these suppliers are placed without asking you first, on your own AliExpress account. You still pay them there yourself: Owletly never pays a supplier for you."
+      />
+      <CardBody className="flex flex-col gap-3">
+        {value.length ? (
+          <ul className="flex flex-wrap gap-2" aria-label="Trusted suppliers">
+            {value.map((s) => (
+              <li key={s} className="flex items-center gap-1 rounded-full border border-line bg-surface-2 py-0.5 pl-3 pr-1 text-sm text-fg">
+                {s}
+                <IconButton aria-label={`Stop ordering from ${s} automatically`} size="sm" variant="ghost" disabled={readOnly} onClick={() => onChange(value.filter((x) => x !== s))}>
+                  <Trash2 />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-fg-muted">None yet: every supplier order waits for your go under Supplier orders.</p>
+        )}
+        <div className="flex max-w-md items-end gap-2">
+          <Field label="Add a supplier" help="As it appears on the product’s supplier attribute." error={error} className="flex-1">
+            <Input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  add()
+                }
+              }}
+              maxLength={120}
+              disabled={readOnly}
+            />
+          </Field>
+          <Button variant="secondary" onClick={add} disabled={readOnly || !draft.trim()}>
+            Add
+          </Button>
+        </div>
+      </CardBody>
+    </Card>
   )
 }

@@ -1,0 +1,113 @@
+# Owletly CI (kb/runbooks/deploy.md §8): Go with Postgres + pgvector, Redis and NATS JetStream; the brain; the web
+# workspace; the deploy configs. Every job runs on pull requests and pushes; release.yml calls this workflow first.
+name: ci
+
+on:
+  push:
+    branches: [master, main, "feat/**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: Go (core)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      OWLETLY_TEST_DATABASE_URL: postgres://owletly:owletly@localhost:55432/postgres?sslmode=disable
+      OWLETLY_TEST_NATS_URL: nats://localhost:54222
+    defaults:
+      run:
+        working-directory: services/core
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # the dev infrastructure itself (docker-compose.yml): pgvector, the extensions in template1, max_connections for
+      # the parallel throw-away test databases, NATS with JetStream (a service container cannot pass -js)
+      - name: Postgres, Redis and NATS (docker-compose.yml)
+        working-directory: .
+        run: docker compose up -d --wait
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: services/core/go.mod
+          cache-dependency-path: services/core/go.sum
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test (unit and integration)
+        run: go test -p 2 -timeout 30m ./...
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  brain:
+    name: Python (brain)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/brain
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/brain/pyproject.toml
+      - name: ruff and pytest
+        run: make test PY=python
+
+  web:
+    name: TypeScript (console, ops, checkout, ui, sdk, deploy/web)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - name: lint deploy/ (not a workspace)
+        run: npx eslint --max-warnings=0 deploy
+      - name: official app scaffolds (Zapier, Make, n8n; integrations/apps, not workspaces)
+        run: node --test 'integrations/apps/*/test/*.test.*'
+      - run: npm test
+        env:
+          CI: "true"
+      - run: npm run build
+      - name: the alpha build leaves Meta's script out of the console's policy (NEW-15)
+        run: |
+          OWLETLY_WEB_META=off VITE_OWLETLY_API_URL=https://api.owletly.com npm run build -w @owletly/console
+          if grep -q facebook apps/console/dist/index.html; then echo "Meta origins in the alpha console policy"; exit 1; fi
+
+  deploy:
+    name: Deploy configs (compose, Caddy, gate, monitoring, scripts)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: services/core/go.mod
+          cache-dependency-path: services/core/go.sum
+      - name: deploy/prod tests (the scripts, every config with its own tool, core accepts the generated secrets)
+        run: deploy/prod/tests/run.sh
+        env:
+          OWLETLY_TEST_CORE_CONFIG: "1"
+      - name: deploy/web host configs (nginx, Caddy, Envoy)
+        run: deploy/web/validate.sh
+      - name: workflow lint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -color
+      - name: every action is pinned by commit SHA (supply chain)
+        run: .github/scripts/check-pinned-actions.sh

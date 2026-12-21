@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { BILLING_CARD_CONTINGENCY_FLAG, billing, cardOffered, confirmationLink, usablePayProviders } from './billing'
-import type { CardContingency, PayProvider, Plan } from './billing'
+import { BILLING_CARD_CONTINGENCY_FLAG, aiChatsFor, billing, billingKeys, cardOffered, confirmationLink, conversationLabel, currentModules, currentTiers, isModular, packRefundable, tierOfItem, tokenState, usablePayProviders } from './billing'
+import type { CardContingency, PayProvider, Plan, TokenLedgerRow } from './billing'
 import { HOLDER_ACCOUNTS, isRevenueHolder, ops } from './ops'
 import type { ContingencyPanel } from './ops'
 
@@ -42,7 +42,7 @@ describe('billing: the payer chooses bKash or Nagad (2026-12-02)', () => {
 
   it('shows a pay button per usable provider, default first', () => {
     const p = (name: PayProvider['name'], usable: boolean, def = false): PayProvider => ({
-      name, label: name, label_bn: name, account_label: name, holder: 'patihash', holder_entity: 'patiHash · OWLETLY team',
+      name, label: name, label_bn: name, account_label: name, holder: 'patihash', holder_entity: 'Lumetrix · Owletly team',
       default: def, enabled: usable, ready: true, usable, mode: 'simulator',
     })
     expect(usablePayProviders({ pay_providers: [p('nagad', true), p('bkash', true, true)] }).map((x) => x.name)).toEqual(['bkash', 'nagad'])
@@ -79,14 +79,14 @@ describe('the Bangladesh card contingency, subscription side (dormant; 2026-12-0
   it('offers the card only while the server says so', () => {
     const cc: CardContingency = {
       offered: true, active: false, provider: 'stripe', label: 'Card (Visa / Mastercard)', label_bn: 'কার্ড', currency: 'USD',
-      issuer: 'Lumetrix · OWLETLY team', holder: 'lumetrix', ready: true, mode: 'simulator', notice: 'n', notice_bn: 'n',
+      issuer: 'Lumetrix · Owletly team', holder: 'lumetrix', ready: true, mode: 'simulator', notice: 'n', notice_bn: 'n',
     }
     expect(cardOffered({ card_contingency: cc })).toBe(true)
     expect(cardOffered({ card_contingency: { ...cc, ready: false, reason: 'credentials_missing' } })).toBe(false)
     expect(cardOffered({ card_contingency: { ...cc, offered: false, active: true, reason: 'contingency_off' } })).toBe(false)
     expect(cardOffered({})).toBe(false) // dormant: the field is absent
     const plan = { code: 'growth', card: { provider: 'stripe', amount: { minor: 3900, currency: 'USD' }, interval: 'month', placeholder: true,
-      tax_inclusive: false, issuer: 'Lumetrix · OWLETLY team', tax_review_required: true } } as unknown as Plan
+      tax_inclusive: false, issuer: 'Lumetrix · Owletly team', tax_review_required: true } } as unknown as Plan
     expect(plan.card?.amount.currency).toBe('USD')
   })
 
@@ -109,5 +109,142 @@ describe('renewals waiting for 3-D Secure (BUG-0567; 2026-12-03)', () => {
     expect(confirmationLink({ status: 'paid', action_required: true, action_url: link })).toBeUndefined()
     expect(confirmationLink({ status: 'open', action_required: false })).toBeUndefined()
     expect(confirmationLink({ status: 'open' })).toBeUndefined()
+  })
+})
+
+describe('per-module billing (2026-12-07: B-10, NEW-7, P2-05, P2-09)', () => {
+  it('chooses modules, quotes and reads the catalogue', async () => {
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.setModules(c, { modules: ['closer', 'shield'], switch_off: ['edu'], provider: 'nagad' })
+    await billing.quote(c, { modules: ['closer'], interval: 'year' })
+    await billing.getCatalog(c)
+    await billing.listRefunds(c).catch(() => undefined)
+    const [set, quote, cat, refunds] = m.calls
+    expect(set!.url).toBe('https://api.test/v1/billing/subscription/modules')
+    expect(set!.init.method).toBe('POST')
+    expect(bodyOf(set!)).toEqual({ modules: ['closer', 'shield'], switch_off: ['edu'], provider: 'nagad' })
+    expect((set!.init.headers as Record<string, string>)['Idempotency-Key']).toBeTruthy()
+    expect(quote!.url).toBe('https://api.test/v1/billing/quote')
+    expect(bodyOf(quote!)).toEqual({ modules: ['closer'], interval: 'year' })
+    expect(cat!.url).toBe('https://api.test/v1/billing/catalog')
+    expect(refunds!.url).toBe('https://api.test/v1/billing/refunds')
+  })
+
+  it('quotes and buys modules by card and reads the usage (2026-12-11)', async () => {
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.quote(c, { modules: ['shield'], provider: 'stripe' })
+    await billing.setModules(c, { modules: ['shield'], provider: 'stripe' })
+    await billing.getUsage(c)
+    const [quote, set, usage] = m.calls
+    expect(bodyOf(quote!)).toEqual({ modules: ['shield'], provider: 'stripe' })
+    expect(bodyOf(set!)).toEqual({ modules: ['shield'], provider: 'stripe' })
+    expect(usage!.url).toBe('https://api.test/v1/billing/usage')
+    expect(usage!.init.method ?? 'GET').toBe('GET')
+    expect(billingKeys.usage()).toEqual(['billing', 'usage'])
+  })
+
+  it('reads the public pricing page without credentials', async () => {
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.publicCatalog(c, { country: 'AU' })
+    await billing.publicQuote(c, { modules: ['shield'], country: 'BD' })
+    const [cat, quote] = m.calls
+    expect(cat!.url).toBe('https://api.test/public/v1/billing/catalog?country=AU')
+    expect((cat!.init.headers as Record<string, string>).Authorization).toBeUndefined()
+    expect(quote!.url).toBe('https://api.test/public/v1/billing/quote')
+    expect(bodyOf(quote!)).toEqual({ modules: ['shield'], country: 'BD' })
+    expect((quote!.init.headers as Record<string, string>).Authorization).toBeUndefined()
+  })
+
+  it('reads the modules of a subscription', () => {
+    const items = [
+      { code: 'base', status: 'active', unit_amount_minor: 149000, currency: 'BDT', source: 'checkout', added_at: '' },
+      { code: 'shield', status: 'removing', unit_amount_minor: 199000, currency: 'BDT', source: 'checkout', added_at: '', remove_at: '' },
+      { code: 'connect', status: 'scheduled', unit_amount_minor: 249000, currency: 'BDT', source: 'migration', added_at: '' },
+    ] as const
+    expect(currentModules({ items: [...items] })).toEqual(['base', 'shield'])
+    expect(isModular({ plan: 'modules' })).toBe(true)
+    expect(isModular({ plan: 'growth' })).toBe(false)
+  })
+})
+
+describe('billing: a customer conversation is an auto-reply or an AI chat (founders, 2026-12-12)', () => {
+  it('labels each conversation by what it is billed as, never by a per-reply price', () => {
+    expect(conversationLabel('auto_reply')).toBe('Auto-reply')
+    expect(conversationLabel('ai_chat')).toBe('AI chat')
+    expect(conversationLabel('sms')).toBeUndefined()
+    expect(conversationLabel(undefined)).toBeUndefined()
+    // an upgraded conversation: both rows say it is an AI chat; the difference's row is marked
+    const rows: TokenLedgerRow[] = [
+      { id: '1', at: '2026-12-12T10:00:00Z', kind: 'settle', action: 'auto_reply', action_id: 'msg:x', tokens: -3, value_minor: 0, actor: 'system', billed: 'ai_chat' },
+      { id: '2', at: '2026-12-12T10:05:00Z', kind: 'settle', action: 'ai_chat', action_id: 'msg:x', tokens: -12, value_minor: 0, actor: 'system', billed: 'ai_chat', upgrade: true, reason: 'upgrade from auto_reply' },
+    ]
+    expect(rows.map((r) => conversationLabel(r.billed))).toEqual(['AI chat', 'AI chat'])
+    expect(-rows.reduce((n, r) => n + r.tokens, 0)).toBe(15)
+  })
+})
+
+describe('billing: action tokens (ADR-0027, 2026-12-11)', () => {
+  it('calls the token endpoints and buys a pack with the payer\'s choice', async () => {
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.getTokens(c)
+    await billing.getTokenUsage(c, { from: '2026-12-01', to: '2026-12-11' })
+    await billing.getTokenStatement(c, { limit: 50 })
+    await billing.buyTokenPack(c, 'pack_5k', { provider: 'nagad' })
+    await billing.buyTokenPack(c, 'pack_1k')
+    await billing.quote(c, { modules: [], tiers: ['keeper', 'erp'] })
+    const [view, usage, statement, buy, buyDefault, quote] = m.calls
+    expect(view!.url).toBe('https://api.test/v1/billing/tokens')
+    expect(usage!.url).toBe('https://api.test/v1/billing/tokens/usage?from=2026-12-01&to=2026-12-11')
+    expect(statement!.url).toBe('https://api.test/v1/billing/tokens/statement?limit=50')
+    expect(buy!.url).toBe('https://api.test/v1/billing/tokens/packs/pack_5k/checkout')
+    expect(buy!.init.method).toBe('POST')
+    expect(bodyOf(buy!)).toEqual({ provider: 'nagad' })
+    expect(bodyOf(buyDefault!)).toBeUndefined()
+    expect(bodyOf(quote!)).toEqual({ modules: [], tiers: ['keeper', 'erp'] })
+    expect(billingKeys.tokens()).toEqual(['billing', 'tokens'])
+  })
+
+  it('buys product tiers and refunds an untouched pack (founders\' answers, 2026-12-11)', async () => {
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.setModules(c, { modules: [], tiers: ['keeper', 'connect_payg'], extra_seats: 2 })
+    await billing.requestPackRefund(c, 'b-1', 'bought by mistake')
+    await billing.requestPackRefund(c, 'b/2')
+    const [buy, refund, bare] = m.calls
+    expect(buy!.url).toBe('https://api.test/v1/billing/subscription/modules')
+    expect(bodyOf(buy!)).toEqual({ modules: [], tiers: ['keeper', 'connect_payg'], extra_seats: 2 })
+    expect(refund!.url).toBe('https://api.test/v1/billing/tokens/buckets/b-1/refund')
+    expect(refund!.init.method).toBe('POST')
+    expect(bodyOf(refund!)).toEqual({ reason: 'bought by mistake' })
+    expect(bare!.url).toBe('https://api.test/v1/billing/tokens/buckets/b%2F2/refund')
+    expect(bodyOf(bare!)).toBeUndefined()
+  })
+
+  it('reads tier items and refundable packs', () => {
+    expect(tierOfItem('tier_keeper_pro')).toBe('keeper_pro')
+    expect(tierOfItem('closer')).toBeUndefined()
+    const items = [
+      { code: 'tier_keeper', status: 'active' as const, unit_amount_minor: 129_000, currency: 'BDT' as const, source: 'checkout' as const, added_at: '' },
+      { code: 'tier_extra_seat', status: 'removing' as const, unit_amount_minor: 38_000, currency: 'BDT' as const, source: 'checkout' as const, added_at: '', quantity: 2 },
+      { code: 'tier_erp', status: 'scheduled' as const, unit_amount_minor: 99_000, currency: 'BDT' as const, source: 'checkout' as const, added_at: '' },
+    ]
+    expect(currentTiers({ items })).toEqual(['keeper', 'extra_seat'])
+    const now = new Date('2026-12-14T00:00:00Z')
+    expect(packRefundable({ source: 'pack', state: 'open', refundable_until: '2026-12-15T18:00:00Z' }, now)).toBe(true)
+    expect(packRefundable({ source: 'pack', state: 'open', refundable_until: '2026-12-13T18:00:00Z' }, now)).toBe(false)
+    expect(packRefundable({ source: 'pack', state: 'refunded', refundable_until: '2026-12-15T18:00:00Z' }, now)).toBe(false)
+    expect(packRefundable({ source: 'plan', state: 'open' }, now)).toBe(false)
+  })
+
+  it('reads a balance as AI chats and a state', () => {
+    expect(aiChatsFor(1_500)).toBe(100)
+    expect(aiChatsFor(-5)).toBe(0)
+    expect(tokenState({ low: true, empty: true })).toBe('empty')
+    expect(tokenState({ low: true, empty: false })).toBe('low')
+    expect(tokenState({ low: false, empty: false })).toBe('ok')
   })
 })

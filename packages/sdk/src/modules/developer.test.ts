@@ -1,7 +1,17 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { developer, developerKeys, draftRoom, listingJobFinished, mcpConfig, SCOPE_PRESETS, verifyWebhookSignature } from './developer'
+import {
+  developer,
+  developerKeys,
+  draftRoom,
+  keyPolicyProblem,
+  listingJobFinished,
+  mcpConfig,
+  PRESET_DEFAULT_ROLE,
+  SCOPE_PRESETS,
+  verifyWebhookSignature,
+} from './developer'
 
 function mockFetch(body: unknown = { data: [] }) {
   const calls: { url: string; init: RequestInit }[] = []
@@ -107,5 +117,39 @@ describe('listing jobs', () => {
     expect(listingJobFinished({ status: 'succeeded' })).toBe(true)
     expect(listingJobFinished({ status: 'partial' })).toBe(true)
     expect(listingJobFinished({ status: 'failed' })).toBe(true)
+  })
+})
+
+// NEW-18 (D-1080): Sales by default, no full-access keys; assistant orders above the amount wait for a person.
+describe('developer NEW-18 key policy and confirmations', () => {
+  it('starts every preset with a least-privilege role, never owner', () => {
+    expect(PRESET_DEFAULT_ROLE.assistant).toBe('sales')
+    expect(PRESET_DEFAULT_ROLE.assistant_read).toBe('viewer')
+    for (const r of Object.values(PRESET_DEFAULT_ROLE)) expect(r).not.toBe('owner')
+  })
+
+  it('mirrors the server refusals', () => {
+    expect(keyPolicyProblem(['viewer'], ['write', 'mcp:write', 'webhooks:manage'])).toBe('full_access_key_refused')
+    expect(keyPolicyProblem(['owner'], SCOPE_PRESETS.assistant)).toBe('assistant_key_owner_refused')
+    expect(keyPolicyProblem(['owner'], SCOPE_PRESETS.rest)).toBeNull()
+    expect(keyPolicyProblem(['admin'], SCOPE_PRESETS.assistant)).toBeNull()
+  })
+
+  it('lists, approves and rejects assistant orders; reads the MCP OAuth metadata without a token', async () => {
+    const m = mockFetch()
+    const c = createClient({ baseUrl: '', getToken: () => 'tok', fetch: m.fetch })
+    await developer.listMcpConfirmations(c)
+    await developer.approveMcpConfirmation(c, 'c 1')
+    await developer.rejectMcpConfirmation(c, 'c2', 'wrong address')
+    await developer.mcpResourceMetadata(c)
+    expect(m.calls.map((x) => `${x.init.method} ${x.url}`)).toEqual([
+      'GET /v1/connect/mcp/confirmations?status=pending',
+      'POST /v1/connect/mcp/confirmations/c%201/approve',
+      'POST /v1/connect/mcp/confirmations/c2/reject',
+      'GET /.well-known/oauth-protected-resource/mcp',
+    ])
+    expect(JSON.parse(String(m.calls[2]!.init.body))).toEqual({ reason: 'wrong address' })
+    expect((m.calls[3]!.init.headers as Record<string, string>).Authorization).toBeUndefined()
+    expect(developerKeys.confirmations()).toEqual(['developer', 'mcp-confirmations', 'pending'])
   })
 })

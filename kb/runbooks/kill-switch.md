@@ -28,7 +28,7 @@ Contents: 1 When to use it · 2 What it does and does not do · 3 Engage · 4 Ve
 Rule of thumb: the narrowest tool that stops the harm — flag → tenant switch → global switch. Global kill switches
 outside an active incident need a second person's approval (security.md §3.5).
 
-Payment providers have their own narrow switches, **per-provider kill flags** (`payments.provider.<name>.enabled`, `billing.provider.<name>.enabled`; [`payments.md`](payments.md) §8). When bKash or Nagad rejects owletly, killing that wallet is paired with the dormant Bangladesh card contingency switches: the one-page panel and the procedure are [`payments.md`](payments.md) §3.3.
+Payment providers have their own narrow switches, **per-provider kill flags** (`payments.provider.<name>.enabled`, `billing.provider.<name>.enabled`; [`payments.md`](payments.md) §8). When bKash or Nagad rejects Owletly, killing that wallet is paired with the dormant Bangladesh card contingency switches: the one-page panel and the procedure are [`payments.md`](payments.md) §3.3.
 
 ## 2. What it does and does not do
 
@@ -130,7 +130,7 @@ problem).
 | Item | Status |
 |---|---|
 | **Cross-module port calls.** Other modules call a killed module's ports in-process (`contracts.*`); the contract says the guard blocks HTTP, consumers and jobs but is silent on ports. Recommendation: mutating port methods of a killed module return `module_killed`, read methods keep working | Open — Platform to decide and document in ADR-0014's next revision |
-| Guard cache TTL is not stated in the contract; propagation is "seconds" | Verify per environment and write the number here |
+| Guard cache TTL is not stated in the contract; propagation is "seconds" | Since 2026-12-07 every owletly-core process announces kill switches, module enablement, flags and settings to the others over NATS (`internal/platform/cachesync`): the api and the worker drop their cached copy at once. Without NATS (or a lost announcement) the TTLs bound it: guard 5 s, flags and settings 10 s |
 | Webhook persistence during a switch assumes the module's `Hooks` handler stays mounted | Module teams must test it (module doc §9) |
 | Tenant-scoped switch on a module that has global cross-tenant tables (shield network ledger) stops the tenant's contributions and reads only | Document in `shield.md` |
 | Break-glass SQL bypasses application validation | Keep it to the two statements above |

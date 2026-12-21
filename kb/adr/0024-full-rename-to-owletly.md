@@ -9,7 +9,7 @@ amends: ["ADR-0023 §6"]
 tags: [naming, rename, identifiers, developer-experience]
 ---
 
-# ADR-0024: Full rename: every internal identifier carries the owletly name
+# ADR-0024: Full rename: every internal identifier carries the Owletly name
 
 ## Context and Problem Statement
 
@@ -94,3 +94,10 @@ D-738 (founders' answers to report items B-02 to B-05).
 the founders' original input, stays unchanged as a record, like the repository and the checkout folder. How the name
 is capitalised is still open (founders' question B-01); [`name-casing-inventory.md`](../product/name-casing-inventory.md)
 counts every spelling and lists the change each answer needs.
+
+**Note (2026-12-19, BUG-0651).** The founders answered B-01 on 2026-12-07 ([D-1081](../decisions/decision-log.md)): the
+name is written **Owletly** in text everywhere, and the public issuer is "Lumetrix · Owletly team". The product strings
+took it the same day (D-1218), and the KB and the READMEs on 2026-12-19 (`name_casing_scan.py --apply C`,
+[name-casing inventory](../product/name-casing-inventory.md) §5). It changes text only: every identifier this record
+renamed keeps its lower-case spelling (`owletly-core`, `OWLETLY_*`, `@owletly/*`, the module path, event subjects, the
+file name `owletly PRD v2.docx`), and the logo wordmark waits on the founders' CF-16.

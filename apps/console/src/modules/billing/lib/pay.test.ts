@@ -8,7 +8,7 @@ const wallet = (name: 'bkash' | 'nagad', over: Partial<PayProvider> = {}): PayPr
   label_bn: '',
   account_label: '',
   holder: 'patihash',
-  holder_entity: 'patiHash · OWLETLY team',
+  holder_entity: 'Lumetrix · Owletly team',
   default: name === 'bkash',
   enabled: true,
   ready: true,

@@ -86,13 +86,13 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActionRebuildEconomics, Title: "Rebuild order economics", Scope: module.ScopeTenant,
 				Description: "Re-derive the economics of every order created in the range from its stored facts and the current settings (cost model, attribution), re-split ad cost, and recompute the KPIs. Use after changing cod_fee_bps, packaging, shipping estimates or the attribution model.",
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-					"from": dateProp("first Dhaka day (default: 90 days ago)"),
-					"to":   dateProp("last Dhaka day (default: today)")}}},
+					"from": dateProp("first day, in the workspace's time zone (default: 90 days ago)"),
+					"to":   dateProp("last day, in the workspace's time zone (default: today)")}}},
 			{Key: ActionRecomputeKPIs, Title: "Recompute KPIs", Scope: module.ScopeTenant,
 				Description: "Rebuild the daily KPI rows of the range from the order economics, carts, conversations and ad spend, and re-evaluate the alerts.",
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
-					"from": dateProp("first Dhaka day (default: 90 days ago)"),
-					"to":   dateProp("last Dhaka day (default: today)")}}},
+					"from": dateProp("first day, in the workspace's time zone (default: 90 days ago)"),
+					"to":   dateProp("last day, in the workspace's time zone (default: today)")}}},
 		},
 		Publishes:    publishedEvents(),
 		Consumes:     consumedEvents(),
@@ -111,6 +111,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.svc = newService(d)
 	d.Jobs.Register(JobAdsSync, m.svc.runAdsSync, jobs.WithMaxAttempts(4), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobKPIFlush, m.svc.runKPIFlush, jobs.WithMaxAttempts(6), jobs.WithTimeout(2*time.Minute))
+	d.Jobs.Register(JobRezone, m.svc.runRezone, jobs.WithMaxAttempts(8), jobs.WithTimeout(30*time.Minute)) // BUG-1043
 	return nil
 }
 

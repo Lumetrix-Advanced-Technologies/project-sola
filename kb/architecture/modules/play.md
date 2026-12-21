@@ -1,4 +1,4 @@
-# play — owletly play · Play module
+# play — owlKEEPER · Vouchers & games module
 
 > Status: Living · Owner: play team · Created 2026-11-20 · Last reviewed 2026-11-20
 > Manifest: `services/core/internal/modules/play/module.go` · Version: 0.2.0 · Tier: extension
@@ -20,7 +20,7 @@ loyalty points, referral rewards.
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `play` / `play` / `owletly play` |
+| ID / Product / Name | `play` / `keeper` / `owlKEEPER · Vouchers & games` |
 | Colour | `#CA8A04` |
 | DependsOn | `crm` (D-027: a link is issued to a contact and eligibility reads the contact). `sales`, `stock` and `closer` are never imported: sales calls play through `contracts.Vouchers`; stock's `Catalog` (gift products) and sales' `Orders` (seed only) are resolved lazily and are optional |
 | Permissions | `play.read` (every role incl. viewer; voucher codes are **masked**) · `play.campaign.manage` (marketer, admin, owner: every change, issuing links, seeing full voucher codes) |
@@ -96,7 +96,7 @@ sequenceDiagram
     S->>S: verify token, module enabled, attempts throttle
     S->>DB: read link and campaign (read-only)
     S->>S: flag, eligibility via contacts port (before the write tx)
-    S->>DB: BEGIN; lock campaign, link, daily budget, prizes
+    S->>DB: BEGIN, then lock campaign, link, daily budget, prizes
     S->>DB: limits, candidates, draw, stock, spend, voucher, play, events
     DB-->>S: COMMIT
     S-->>P: prize, segment_index, voucher_code
@@ -147,7 +147,9 @@ order commits.
 A link is a row in `play_links`; its token follows the checkout scheme (D-056): 71 base64url characters,
 `HMAC-SHA256(OWLETLY_LINK_SECRET)` with its own key domain (`owletly/play/link/…`, so a checkout token never opens a
 game), tenant id masked by a per-link keystream, expiry inside the MAC. The token is a pure function of
-(link id, tenant, expiry): never stored (only its sha256), re-derivable, no PII. `link_not_found` /
+(link id, tenant, expiry): never stored (only its sha256), re-derivable, no PII. It is verified with
+`OWLETLY_LINK_SECRET`, then each `OWLETLY_LINK_SECRET_PREVIOUS`, and a link re-derived with a new secret is accepted for
+its own id, tenant and expiry, so a rotation keeps live links working (BUG-1001). `link_not_found` /
 `link_expired` / `link_revoked` are 404 with the same shape, so a caller cannot probe which part was wrong.
 Issuing is idempotent per (campaign, contact): a live link is returned again (HTTP 200, `reused: true`).
 A link is **not** capped by the campaign window: after the campaign ends it still opens and shows the customer's
@@ -169,7 +171,7 @@ fingerprint, vouchers are bearer vouchers, and turning the setting off stops pla
 |---|---|
 | A prize's stock is never over-awarded, whatever the interleaving | `TestStockIsNeverOverAwardedUnderConcurrency` |
 | One link plays at most `max_plays_per_contact` times even when hammered | `TestOneLinkPlaysOnceEvenWhenHammered`, `TestSeveralPlaysPerContact` |
-| Campaign budget and daily budget are never exceeded; daily cap is exact across campaigns and resets at Dhaka midnight | `TestCampaignBudgetGatesExpensivePrizes`, `TestDailyBudgetIsSharedAcrossCampaignsAndResetsAtDhakaMidnight` |
+| Campaign budget and daily budget are never exceeded; daily cap is exact across campaigns and resets at the workspace's midnight (Dhaka in Bangladesh) | `TestCampaignBudgetGatesExpensivePrizes`, `TestDailyBudgetIsSharedAcrossCampaignsAndResetsAtDhakaMidnight`, `TestDailyBudgetFollowsTheWorkspaceDay` |
 | The roll alone decides the prize (cumulative weights, display order); every play replays from its audit | `TestPlayMapsRollsToPrizesInDisplayOrder`, `TestAuditTrailReplaysEveryPlay`, `TestAuditReplayReproducesEveryOutcome` |
 | The distribution matches the weights; a biased generator is detected | `TestDrawPrizeMatchesWeightsStatistically`, `TestSimulationMatchesConfiguredWeights`, `TestSimulationDetectsABiasedGenerator` |
 | A failed play leaves no trace (no play, counters, voucher or event) | `TestFailedPlayLeavesNoTrace` |
@@ -223,7 +225,7 @@ tenant comes from the token; `Cache-Control: no-store`, `Referrer-Policy: no-ref
 
 | Method and path | Purpose |
 |---|---|
-| `GET /games/{token}` | page config: campaign header and theme, **segments** (labels, type, value, min order, validity, colour, `index`; no weights, stock or costs), `state`, `can_play`, `plays_remaining`, and `result` (the customer's last prize and voucher) when there is one. States: `ready`, `already_played`, `not_started`, `ended`, `inactive`, `exhausted`, `game_disabled` |
+| `GET /games/{token}` | page config: `merchant {name, initials, logo_color, show_powered_by}` (the seller header the shop's checkout pages show, via `contracts.MerchantBrand` on the Links port; without checkout the workspace's name with `show_powered_by` true; the theme's `brand_name`, `logo_url` and `primary` override it on the page, BUG-0625), campaign header and theme, **segments** (labels, type, value, min order, validity, colour, `index`; no weights, stock or costs), `state`, `can_play`, `plays_remaining`, and `result` (the customer's last prize and voucher) when there is one. States: `ready`, `already_played`, `not_started`, `ended`, `inactive`, `exhausted`, `game_disabled` |
 | `POST /games/{token}/play` | play once: `{play_id, outcome, prize, segment_index, voucher_code?, expires_at?, voucher?, plays_remaining}`. `Idempotency-Key` makes a retried tap replay the stored answer |
 
 Error codes (problem+json `code`): public 404 `link_not_found` · `link_expired` · `link_revoked`; 409 `already_played` ·
@@ -240,7 +242,7 @@ Error codes (problem+json `code`): public 404 `link_not_found` · `link_expired`
 |---|---|---|
 | `contracts.Vouchers` | **provides** | `Validate`, `Redeem`, `Release` (sales) plus additive `GetVoucher`, `ContactVouchers`, `IssueGameLink`, `ActiveCampaigns` (closer: deliver the code after `play.voucher.issued`, send a game link, list what is playable) |
 | `contracts.Contacts` | consumes (lazy) | `GetContact` when issuing a link and when eligibility needs the contact; `FindByPhone` in the seeder. Missing → 503 `crm_unavailable` (link issuing) |
-| `contracts.Catalog` | consumes (lazy, optional) | `GetProduct` validates `gift_product_id`; skipped when owletly stock is not installed |
+| `contracts.Catalog` | consumes (lazy, optional) | `GetProduct` validates `gift_product_id`; skipped when the stock module (owlERP) is not installed |
 | `contracts.Orders` | consumes (lazy, optional) | `ListOrdersByContact` in the seeder only, so redeemed demo vouchers point at real orders |
 
 ## 7. Events
@@ -270,7 +272,7 @@ assumption beyond "the order was redeemed before its event".
 |---|---|---|---|---|
 | `default_voucher_validity_days` | setting | 14 | voucher lifetime when the prize has no `validity_days` | 1–365 |
 | `voucher_code_length` | setting | 8 | symbols per new code | 6–16; shorter = easier to guess |
-| `max_daily_budget_minor` | setting | 0 | cap on the expected cost awarded per Dhaka day across all campaigns (0 = none) | ≥ 0; lowering it mid-day stops awards at once |
+| `max_daily_budget_minor` | setting | 0 | cap on the expected cost awarded per day of the workspace's zone (Asia/Dhaka in Bangladesh; BUG-1043) across all campaigns (0 = none) | ≥ 0; lowering it mid-day stops awards at once |
 | `allow_anonymous_play` | setting | false | shareable links; bearer vouchers | turn on only for campaigns you can afford to be farmed |
 | `link_ttl_hours` | setting | 72 | default lifetime of an issued link | 1–720 |
 | `max_plays_per_device_per_day` | setting | 20 | per device fingerprint and 24 h; 0 = off | shared Wi-Fi + same phone model share a fingerprint: do not set it to 1 |
@@ -317,7 +319,7 @@ SDK: `packages/sdk/src/modules/play.test.ts`. Run: `cd services/core && OWLETLY_
 |---|---|---|---|
 | The public game page (`/play/<token>`) does not exist: apps/checkout (or a new app) must add the route and animate to `segment_index` | links 404 in a browser until built; the API is complete | frontend | SDK `play.getGame` / `playGame` |
 | ~~`contracts.Contacts` has no segment membership~~ **Resolved 2026-12-01**: crm implements the optional `InSegment`, so `eligibility.segment_id` is enforced | a segment-targeted campaign is not restricted yet (tags and new-customers rules are) | crm | request to add the method to the port |
-| Event catalog needs: `play.voucher.released` (new); `play.voucher.issued` / `redeemed` / `campaign.*` / `game.played` payload additions (§7); play as consumer of `sales.order.cancelled`, `sales.order.pending_verification`, `sales.order.amended`, `crm.contact.merged`, `crm.contact.archived`; `kind` vocabulary (`spin`/`scratch` in events vs `spin_wheel`/`scratch_card` in the API) | KB lint (D-067) flags the unknown event until the catalog is updated | architecture | consolidation by the orchestrator |
+| ~~Event catalog needs: `play.voucher.released` (new); `play.voucher.issued` / `redeemed` / `campaign.*` / `game.played` payload additions (§7); play as consumer of `sales.order.cancelled`, `sales.order.pending_verification`, `sales.order.amended`, `crm.contact.merged`, `crm.contact.archived`; `kind` vocabulary (`spin`/`scratch` in events vs `spin_wheel`/`scratch_card` in the API)~~ **Resolved** (checked 2026-12-12, BUG-0482): [event catalog](../event-catalog.md) §3.13 lists every play event with the additions (`play.campaign.*` carry `kind` and `game_kind`) and §4 lists play's five subscriptions | none | architecture | consolidated by the orchestrator |
 | `play.voucher.redeemed.discount_minor` is the last quote (cached 7 days) or the amount_off value; the exact discount arrives later via the sales order events and is stored on the voucher | pulse should prefer `voucher_discount_minor` on `sales.order.*` for promotion cost | pulse | §7 |
 | Business modules cannot enumerate tenants, so the tick is a per-tenant self-rescheduling chain; if the job table is wiped it restarts at the next activation or voucher issue | expiry announcements may be late, never wrong | platform | same note as sales' stale sweep |
 | D-064: a killed module's ports still answer | vouchers keep working during a play kill switch (intended here), mutating calls are not refused | ops / platform | D-064 |

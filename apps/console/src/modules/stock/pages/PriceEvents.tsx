@@ -20,6 +20,7 @@ import {
   Select,
   Skeleton,
   formatDateTime,
+  formatMoney,
   formatRelative,
   useToast,
   type Column,
@@ -34,6 +35,9 @@ import { PERM, usePermissions } from '../lib/permissions'
 import { useCatalogIndex, useCategories, categoryPath } from '../lib/queries'
 import { EVENT_KIND, EVENT_SCOPE } from '../lib/labels'
 import { fromDhakaInput, monthStart, toDhakaInput, dhakaDayStart } from '../lib/dates'
+import { MoneyInput } from '../../../lib/MoneyInput'
+import { amountExample, amountText, parseAmount } from '../../../lib/money'
+import { useMoneyCurrency } from '../../../lib/useCurrency'
 
 function eventStatus(e: PriceEvent, now: number): { label: string; tone: 'ok' | 'info' | 'neutral'; icon: typeof Clock } {
   const s = new Date(e.starts_at).getTime()
@@ -102,7 +106,7 @@ function draftFrom(e?: PriceEvent): EventDraft {
     ends: toDhakaInput(e.ends_at),
     mode: e.price_minor !== null ? 'price' : 'percent',
     percent: e.percent_off_bps !== null ? String(e.percent_off_bps / 100) : '',
-    price: e.price_minor !== null ? String(e.price_minor / 100) : '',
+    price: e.price_minor !== null ? amountText(e.price_minor, e.currency) : '',
     priority: String(e.priority),
   }
 }
@@ -111,9 +115,14 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
   const toast = useToast()
   const qc = useQueryClient()
   const categories = useCategories()
+  const { index } = useCatalogIndex()
   const [d, setD] = useState<EventDraft>(() => draftFrom(event))
   const [local, setLocal] = useState<Record<string, string>>({})
   const set = (p: Partial<EventDraft>) => setD((x) => ({ ...x, ...p }))
+  // the event's own currency; a new one takes its product's, else the workspace's, as the server sets it (BUG-0490),
+  // so a fixed price is typed in that currency (BUG-1024: always taka before)
+  const picked = d.scope === 'product' && d.product_id ? index.byId.get(d.product_id) : undefined
+  const currency = useMoneyCurrency(event?.currency ?? picked?.currency)
 
   function build(): PriceEventInput | PriceEventPatch | null {
     const errs: Record<string, string> = {}
@@ -130,9 +139,9 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
       if (!Number.isFinite(n) || n <= 0 || n >= 100) errs.percent_off_bps = 'Enter a discount between 0 and 100%.'
       else percent_off_bps = Math.round(n * 100)
     } else {
-      const n = Number(d.price.replace(/[,৳\s]/g, ''))
-      if (!Number.isFinite(n) || n <= 0) errs.price_minor = 'Enter the event price in taka.'
-      else price_minor = Math.round(n * 100)
+      const v = parseAmount(d.price, currency)
+      if (v === null || v <= 0) errs.price_minor = `Enter the event price, ${amountExample(currency)}.`
+      else price_minor = v
     }
     if (!event) {
       if (!d.code.trim()) errs.code = 'Give the event a short code.'
@@ -154,7 +163,7 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
       ends_at: ends!,
       percent_off_bps,
       price_minor,
-      currency: 'BDT',
+      // no currency: the server uses the product's, else the workspace's (BUG-0490)
       scope: d.scope,
       product_id: d.scope === 'product' ? (d.product_id ?? undefined) : undefined,
       category_id: d.scope === 'category' ? d.category_id : undefined,
@@ -290,12 +299,12 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
             ]}
           />
           {d.mode === 'percent' ? (
-            <Field label="Discount" error={err('percent_off_bps')} help="Rounded to whole taka (stock setting).">
+            <Field label="Discount" error={err('percent_off_bps')} help={`Rounded to the nearest ${formatMoney(100, { currency, fraction: 'auto' })} by default (stock setting).`}>
               <Input inputMode="decimal" value={d.percent} onChange={(e) => set({ percent: e.target.value })} trailing="% off" className="max-w-40" />
             </Field>
           ) : (
             <Field label="Event price" error={err('price_minor')}>
-              <Input inputMode="decimal" leading={<span className="font-medium">৳</span>} value={d.price} onChange={(e) => set({ price: e.target.value })} className="max-w-48" />
+              <MoneyInput currency={currency} value={d.price} onChange={(e) => set({ price: e.target.value })} className="max-w-48" />
             </Field>
           )}
         </div>

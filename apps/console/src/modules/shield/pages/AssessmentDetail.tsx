@@ -5,7 +5,7 @@ import { ChevronRight, PenLine, PhoneCall, RefreshCw, ShieldAlert, Truck } from 
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { salesKeys } from '@owletly/sdk/modules/sales'
-import { VERIFICATION_STATUSES, shield, shieldKeys, type Assessment, type OrderView } from '@owletly/sdk/modules/shield'
+import { VERIFICATION_STATUSES, shield, shieldKeys, type AdvancePayment, type Assessment, type OrderView } from '@owletly/sdk/modules/shield'
 import {
   Button,
   Card,
@@ -27,14 +27,108 @@ import { ShieldPage } from '../components/ShieldPage'
 import { Bn, DecisionBadge, Gate, LabelPill, Phone } from '../components/bits'
 import { EvidenceTable, OrderInputs, ScoreLedger, ScoreRuler } from '../components/ScoreExplain'
 import { OverrideDialog, allowedOverrides } from '../components/OverrideDialog'
-import { AdvanceCard, CallAttempt, ShipmentSummary } from '../components/Panels'
+import { AdvanceCard, CallAttempt, ShipmentSummary, advanceHeld } from '../components/Panels'
 import { ReportDialog } from '../components/ReportDialog'
 import { ProblemNotice, problemMessage } from '../lib/problem'
-import { BASIS_LONG, DECISION, OVERRIDE, VERIFICATION_STATE, channelLabel } from '../lib/labels'
+import { ADVANCE_STATUS, BASIS_LONG, DECISION, OVERRIDE, VERIFICATION_STATE, channelLabel } from '../lib/labels'
 import { pct, shortId } from '../lib/format'
 import { confidenceWord } from '../lib/score'
 import { actorLabel, useOrder, useShieldSettings, useTeamNames, useThresholds } from '../lib/queries'
 import { NO_PERMISSION, PERM, usePermissions } from '../lib/permissions'
+
+/**
+ * The advance actually asked of the customer now: the order's newest attempt, unless it was cancelled (superseded or
+ * aborted, nothing is asked any more). It can differ from the assessment's policy fee (BUG-1013).
+ */
+function advanceAsked(list: readonly AdvancePayment[] | undefined): AdvancePayment | undefined {
+  const newest = [...(list ?? [])].sort((a, b) => b.attempt - a.attempt)[0]
+  return newest && newest.status !== 'cancelled' ? newest : undefined
+}
+
+/**
+ * The assessment the order's advance `asked` was asked from (BUG-1013 review): the one its verification rests on (the
+ * first assessment, or a re-score that turned a pending call into an advance), or a later one a teammate overrode to an
+ * advance (shield's override takes that assessment's fee and marks it, but leaves the verification's assessment_id; an
+ * advance older than the assessment is not the override's), whichever is newer. Any other re-score is not: shield
+ * stores it and leaves an open advance alone, only ever lowering it (to what is due, or the not-ready cap) from the
+ * amount it asked.
+ */
+function advanceSourceId(v: OrderView | undefined, asked: AdvancePayment | undefined): string | undefined {
+  const rests = v?.verification?.assessment_id
+  if (!v || !rests) return undefined
+  const from = v.assessments
+    .filter((a) => a.id === rests || (a.override_decision === 'advance_fee' && (!asked || Date.parse(asked.created_at) >= Date.parse(a.created_at))))
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0]
+  return from?.id ?? rests
+}
+
+/**
+ * Money the customer paid that is owed back to them, not taken off the cash at the door: paid late, twice or short
+ * (unallocated), or for an order since cancelled (a refund reason or clock), while anything is still held. Shield's
+ * owedBack; reinstating a late payment clears all three (BUG-1013 review).
+ */
+function owedBack(p: AdvancePayment): boolean {
+  return advanceHeld(p) > 0 && (p.unallocated || Boolean(p.refund_due_at) || Boolean(p.refund_due_reason))
+}
+
+/** What becomes of the advance asked, as the end of the advance line: only one waiting or paid to the order comes off the cash at the door. */
+function askedOutcome(p: AdvancePayment): string {
+  switch (p.status) {
+    case 'initiated':
+      return ', deducted from what the customer pays at the door.'
+    case 'paid':
+      return owedBack(p)
+        ? '. Paid, but owed back to the customer, so nothing is deducted at the door: see the advance below.'
+        : ', deducted from what the customer pays at the door.'
+    case 'refunded':
+      return advanceHeld(p) > 0 ? '. Partly refunded since: see the advance below.' : '. Refunded since: see the advance below.'
+    default:
+      return `. ${ADVANCE_STATUS[p.status].label}: nothing is deducted at the door.`
+  }
+}
+
+/**
+ * The advance line under the score (BUG-1013). The assessment stores the policy's fee before shield caps it for the
+ * order (never more than is due; goods not ready to ship: at most the compliance cap, or manual review instead) and
+ * before a teammate sets an amount, so "asked" is the advance payment's own amount; the policy's fee is shown beside it
+ * when they differ. `own`: the advance was asked from this assessment, so a smaller amount is its fee capped; on a
+ * later re-score it was set under an earlier one and is only compared. No advance asked (an earlier assessment, or the
+ * order went to review): the policy's fee, named so.
+ */
+function AdvanceLine({ fee, currency, asked, own, inReview }: { fee: number; currency: string; asked?: AdvancePayment; own: boolean; inReview: boolean }) {
+  const money = (minor: number, cur = currency, strong = true) => (
+    <Money minor={minor} currency={cur} fraction="auto" className={strong ? 'font-medium text-fg' : undefined} />
+  )
+  if (!asked) {
+    return (
+      <p className="text-sm text-fg-muted">
+        Advance by policy: {money(fee)}.{inReview ? ' Nothing is asked now: see “Review because”.' : null}
+      </p>
+    )
+  }
+  if (asked.mode === 'prepayment') {
+    return (
+      <p className="text-sm text-fg-muted">
+        Payment asked before delivery: {money(asked.amount_minor, asked.currency)}, the whole amount due (the customer chose to pay first; the policy&rsquo;s advance is{' '}
+        {money(fee, currency, false)}).
+      </p>
+    )
+  }
+  const policy = own ? <>the policy&rsquo;s {money(fee, currency, false)}</> : <>this assessment&rsquo;s policy fee is {money(fee, currency, false)}</>
+  return (
+    <p className="text-sm text-fg-muted">
+      Advance asked: {money(asked.amount_minor, asked.currency)}
+      {asked.amount_minor === fee ? null : asked.mode === 'manual' ? (
+        <> (set by a teammate; {policy})</>
+      ) : !own ? (
+        <> (set under an earlier assessment; {policy})</>
+      ) : asked.amount_minor < fee ? (
+        <> ({policy}, capped for this order)</>
+      ) : null}
+      {askedOutcome(asked)}
+    </p>
+  )
+}
 
 const TRIGGER: Record<string, string> = {
   order: 'Order confirmed',
@@ -101,6 +195,10 @@ export function Component() {
   const overrides = allowedOverrides(o?.status)
   const isLatest = selected && latest ? selected.id === latest.id : true
   const verification = v?.verification
+  // the assessment the order's advance was asked from: its line says what was asked; a later re-score only compares
+  const asked = advanceAsked(v?.advance_payments)
+  const advanceFrom = advanceSourceId(v, asked)
+  const ownsAdvance = selected ? (advanceFrom ? selected.id === advanceFrom : isLatest) : false
   const loadError = one.error ?? view.error
   const notFound = loadError instanceof ProblemError && loadError.status === 404
 
@@ -218,6 +316,8 @@ export function Component() {
                           {DECISION[selected.decision].label}
                         </p>
                         <p className="max-w-md text-sm text-fg-muted">{BASIS_LONG[selected.decision_basis]}</p>
+                        {/* what drove the score (delivery history, adjustments): reasons alone are empty for a history-driven score (BUG-0299) */}
+                        {selected.summary ? <p className="max-w-md text-sm text-fg">{selected.summary}</p> : null}
                       </div>
                       <div className="flex gap-6">
                         <div>
@@ -249,11 +349,15 @@ export function Component() {
                       low={low}
                       high={high}
                     />
-                    {selected.advance_fee_minor ? (
-                      <p className="text-sm text-fg-muted">
-                        Advance asked: <Money minor={selected.advance_fee_minor} currency={selected.currency} fraction="auto" className="font-medium text-fg" />
-                        , deducted from what the customer pays at the door.
-                      </p>
+                    {/* once the order's advances are known: never the policy's fee first, then what was asked */}
+                    {selected.advance_fee_minor && !view.isPending ? (
+                      <AdvanceLine
+                        fee={selected.advance_fee_minor}
+                        currency={selected.currency}
+                        asked={isLatest || ownsAdvance ? asked : undefined}
+                        own={ownsAdvance}
+                        inReview={(isLatest || ownsAdvance) && verification?.state === 'manual_review'}
+                      />
                     ) : null}
                   </>
                 )}

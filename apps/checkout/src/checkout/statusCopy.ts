@@ -29,7 +29,11 @@ const en = {
   payBy: (when: string) => `Pay by ${when}`,
   payStarting: 'Opening the payment page',
   payFailed: 'The payment page could not be opened. Try again, or choose another way to pay.',
+  /** `advance_expired`: every advance link lapsed unpaid; the shop reviews the order. */
+  payExpiredTitle: 'The advance was not paid in time',
   payExpired: 'The payment request for this order has expired. Message the shop for a new payment link.',
+  /** `pay_advance` before shield has issued the link (BUG-0563): the page polls until it is there. */
+  payPreparing: 'Preparing your payment link. This page updates by itself.',
   openPayPage: 'Open the payment page',
   autoUpdate: 'This page updates by itself',
   updatedAt: (when: string) => `Updated ${when}`,
@@ -41,7 +45,7 @@ const en = {
   due: 'To pay on delivery',
   dueNow: 'Left to pay',
   paidInFull: 'Paid in full',
-  wallet: { bkash: 'bKash', nagad: 'Nagad', card: 'Card', cod: 'Cash on delivery', prepaid: 'Advance payment' } as Record<string, string>,
+  wallet: { bkash: 'bKash', card: 'Card', cod: 'Cash on delivery', prepaid: 'Advance payment' } as Record<string, string>,
   paymentMethod: 'Payment',
 
   // advance link
@@ -55,6 +59,8 @@ const en = {
     pending: 'We are checking your payment. This page updates by itself.',
     failed: 'The payment did not go through. You can try again.',
     unallocated: 'We received a payment that could not be matched to this order. The shop will contact you.',
+    /** Moved here from the old link: shield replaced the advance after a payment was recorded (BUG-1011). */
+    changed: 'The advance for this order changed, because a payment was recorded or the order changed. This is the new amount to pay.',
   } as Record<string, string>,
   advClosed: 'This payment request is closed. Message the shop if you have questions.',
   /** Advance fees through owletly payments (2026-12-02): the shopper chooses the wallet. */
@@ -62,6 +68,14 @@ const en = {
   advContinue: (w: string) => `Continue paying with ${w}`,
   advStarted: (w: string) => `You started paying with ${w}. Continue there, or choose another way to pay.`,
   advLastFailed: 'The last try did not go through. No money was taken. Try again, or choose another way to pay.',
+  /**
+   * A payment was recorded (or the order changed) since the link was sent and shield replaced the advance, but gave no
+   * link this page can open: the new amount when the server said it (BUG-1011).
+   */
+  advAmountChanged: (amount: string | null) =>
+    amount
+      ? `The advance for this order is now ${amount}, because a payment was recorded or the order changed. Check the amount and pay again.`
+      : 'The advance for this order changed, because a payment was recorded or the order changed. Check the new amount and pay again.',
   /**
    * The Bangladesh card contingency (D-585 / D-586, from 2026-12-03): the shop's own SSLCommerz store takes Visa and
    * Mastercard. The note says who is paid (the shop, directly); the server sends its own, this is the fallback.
@@ -80,14 +94,12 @@ const en = {
     amount: 'To pay now',
     payWith: {
       bkash: (a: string) => `Pay ${a} with bKash`,
-      nagad: (a: string) => `Pay ${a} with Nagad`,
       card: (a: string) => `Pay ${a} by card`,
       sslcommerz: (a: string) => `Pay ${a} by card`,
       other: (a: string) => `Pay ${a}`,
     } as Record<string, (a: string) => string>,
     leaving: {
       bkash: 'You will pay on bKash and come back here.',
-      nagad: 'You will pay on Nagad and come back here.',
       card: 'You will pay on a secure card page and come back here.',
       /** SSLCommerz carries its own brand, so the line says who is paid (D-587). */
       sslcommerz: 'You pay the shop directly on SSLCommerz’s secure page, then come back here. Your card details never pass through this page.',
@@ -117,10 +129,9 @@ const en = {
     reviewTitle: 'Payment received',
     reviewText: 'We received your payment, but the shop needs to check this order. They will contact you. Your money is safe.',
     test: 'Test payment: no real money moves.',
-    paidOnline: { bkash: 'Paid with bKash', nagad: 'Paid with Nagad', card: 'Paid by card', other: 'Paid online' } as Record<string, string>,
+    paidOnline: { bkash: 'Paid with bKash', card: 'Paid by card', other: 'Paid online' } as Record<string, string>,
     payingOnline: {
       bkash: 'bKash, paid online before delivery',
-      nagad: 'Nagad, paid online before delivery',
       card: 'Card, paid online before delivery',
       other: 'Paid online before delivery',
     } as Record<string, string>,
@@ -161,7 +172,9 @@ const bn: StatusCopy = {
   payBy: (when) => `${when}-এর মধ্যে দিন`,
   payStarting: 'পেমেন্ট পেজ খোলা হচ্ছে',
   payFailed: 'পেমেন্ট পেজ খোলা যায়নি। আবার চেষ্টা করুন, অথবা অন্যভাবে পেমেন্ট করুন।',
+  payExpiredTitle: 'সময়মতো অগ্রিম দেওয়া হয়নি',
   payExpired: 'এই অর্ডারের পেমেন্টের অনুরোধের মেয়াদ শেষ। নতুন পেমেন্ট লিংকের জন্য দোকানকে মেসেজ করুন।',
+  payPreparing: 'আপনার পেমেন্ট লিংক তৈরি হচ্ছে। পেজটি নিজে থেকেই আপডেট হবে।',
   openPayPage: 'পেমেন্ট পেজ খুলুন',
   autoUpdate: 'এই পেজ নিজে থেকেই আপডেট হয়',
   updatedAt: (when) => `আপডেট ${when}`,
@@ -173,7 +186,7 @@ const bn: StatusCopy = {
   due: 'ডেলিভারির সময় দেবেন',
   dueNow: 'বাকি',
   paidInFull: 'সম্পূর্ণ পরিশোধ',
-  wallet: { bkash: 'বিকাশ', nagad: 'নগদ', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি', prepaid: 'অগ্রিম পেমেন্ট' },
+  wallet: { bkash: 'বিকাশ', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি', prepaid: 'অগ্রিম পেমেন্ট' },
   paymentMethod: 'পেমেন্ট',
 
   advTitle: 'অগ্রিম ডেলিভারি চার্জ দিন',
@@ -186,12 +199,17 @@ const bn: StatusCopy = {
     pending: 'আপনার পেমেন্ট যাচাই হচ্ছে। এই পেজ নিজে থেকেই আপডেট হবে।',
     failed: 'পেমেন্ট সম্পন্ন হয়নি। আবার চেষ্টা করতে পারেন।',
     unallocated: 'একটি পেমেন্ট পেয়েছি, কিন্তু এই অর্ডারের সাথে মেলানো যায়নি। দোকান আপনার সাথে যোগাযোগ করবে।',
+    changed: 'এই অর্ডারের অগ্রিমের পরিমাণ বদলেছে, কারণ একটি পেমেন্ট রেকর্ড হয়েছে বা অর্ডারটি বদলেছে। এটিই এখন পরিশোধের নতুন পরিমাণ।',
   },
   advClosed: 'এই পেমেন্টের অনুরোধ বন্ধ হয়ে গেছে। কিছু জানার থাকলে দোকানকে মেসেজ করুন।',
   advChoose: 'কীভাবে পেমেন্ট করবেন বেছে নিন',
   advContinue: (w) => `${w}-এ পেমেন্ট চালিয়ে যান`,
   advStarted: (w) => `আপনি ${w}-এ পেমেন্ট শুরু করেছিলেন। সেখানে চালিয়ে যান, অথবা অন্যভাবে পেমেন্ট করুন।`,
   advLastFailed: 'আগের চেষ্টাটি সম্পন্ন হয়নি। কোনো টাকা কাটা হয়নি। আবার চেষ্টা করুন, অথবা অন্যভাবে পেমেন্ট করুন।',
+  advAmountChanged: (amount) =>
+    amount
+      ? `এই অর্ডারের অগ্রিম এখন ${amount}, কারণ একটি পেমেন্ট রেকর্ড হয়েছে বা অর্ডারটি বদলেছে। পরিমাণ দেখে আবার পেমেন্ট করুন।`
+      : 'এই অর্ডারের অগ্রিমের পরিমাণ বদলেছে, কারণ একটি পেমেন্ট রেকর্ড হয়েছে বা অর্ডারটি বদলেছে। নতুন পরিমাণ দেখে আবার পেমেন্ট করুন।',
   advCard: 'কার্ডে পেমেন্ট (ভিসা / মাস্টারকার্ড)',
   advCardContinue: 'কার্ডে পেমেন্ট চালিয়ে যান',
   advCardStarted: 'আপনি কার্ডে পেমেন্ট শুরু করেছিলেন। সেখানে চালিয়ে যান, অথবা অন্যভাবে পেমেন্ট করুন।',
@@ -205,14 +223,12 @@ const bn: StatusCopy = {
     amount: 'এখন দেবেন',
     payWith: {
       bkash: (a) => `বিকাশে ${a} পেমেন্ট করুন`,
-      nagad: (a) => `নগদে ${a} পেমেন্ট করুন`,
       card: (a) => `কার্ডে ${a} পেমেন্ট করুন`,
       sslcommerz: (a) => `কার্ডে ${a} পেমেন্ট করুন`,
       other: (a) => `${a} পেমেন্ট করুন`,
     },
     leaving: {
       bkash: 'বিকাশে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
-      nagad: 'নগদে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
       card: 'নিরাপদ কার্ড পেজে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
       sslcommerz: 'SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন। আপনার কার্ডের তথ্য কখনো এই পেজের মধ্য দিয়ে যায় না।',
       other: 'পেমেন্ট পেজে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
@@ -241,8 +257,8 @@ const bn: StatusCopy = {
     reviewTitle: 'পেমেন্ট পেয়েছি',
     reviewText: 'আপনার পেমেন্ট পেয়েছি, তবে দোকানকে অর্ডারটি একবার দেখে নিতে হবে। তারা আপনার সাথে যোগাযোগ করবে। আপনার টাকা নিরাপদ আছে।',
     test: 'টেস্ট পেমেন্ট: আসল টাকা কাটা হবে না।',
-    paidOnline: { bkash: 'বিকাশে পরিশোধ', nagad: 'নগদে পরিশোধ', card: 'কার্ডে পরিশোধ', other: 'অনলাইনে পরিশোধ' },
-    payingOnline: { bkash: 'বিকাশ, ডেলিভারির আগে অনলাইনে', nagad: 'নগদ, ডেলিভারির আগে অনলাইনে', card: 'কার্ড, ডেলিভারির আগে অনলাইনে', other: 'ডেলিভারির আগে অনলাইনে' },
+    paidOnline: { bkash: 'বিকাশে পরিশোধ', card: 'কার্ডে পরিশোধ', other: 'অনলাইনে পরিশোধ' },
+    payingOnline: { bkash: 'বিকাশ, ডেলিভারির আগে অনলাইনে', card: 'কার্ড, ডেলিভারির আগে অনলাইনে', other: 'ডেলিভারির আগে অনলাইনে' },
     actionErr: {
       insufficient_stock: 'এর মধ্যে কিছু পণ্য স্টক শেষ হয়ে গেছে। এই অর্ডার নিয়ে দোকানকে মেসেজ করুন।',
       cod_not_available: 'এই অর্ডারে দোকান ক্যাশ অন ডেলিভারি নিচ্ছে না।',

@@ -77,10 +77,10 @@ func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:      ModuleID,
 		Product: "owletly",
-		Name:    "owletly connect",
+		Name:    "Owletly connect",
 		Tagline: "Apps & channels: every store, marketplace and catalog you sell on, run from one place",
 		Color:   "#0E2E32", // the owletly product's colour, like identity, ops, payments and billing (D-662)
-		Version: "0.5.0",
+		Version: "0.6.0",
 		Tier:    module.TierSuite,
 		// stock, sales and books first: their ports are resolved lazily, but the demo seed needs their data
 		DependsOn: []string{"identity", "stock", "sales", "books"},
@@ -89,10 +89,10 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermManage, Description: "Connect and disconnect channels, change their settings, link and publish listings, sync now, source products"},
 		}, m.openPlatformPermissions()...),
 		Settings:     openPlatformSettings(module.SettingsSpec{Schema: settingsSchema(), Defaults: settingsDefaults()}),
-		Flags:        append(platformFlags(true), openPlatformFlags()...),
-		Actions:      append(actionSpecs(), openPlatformActions()...),
+		Flags:        append(append(platformFlags(true), openPlatformFlags()...), phase2Flags()...),
+		Actions:      append(append(actionSpecs(), openPlatformActions()...), phase2ActionSpecs()...),
 		Publishes:    append(publishedEvents(), openPlatformEvents()...),
-		Consumes:     uniqueStrings(append(consumedEvents(), openPlatformConsumes()...)),
+		Consumes:     uniqueStrings(append(append(consumedEvents(), openPlatformConsumes()...), EvOrderReadyForDispatch)),
 		Integrations: integrations,
 		Metrics:      []string{},
 	}
@@ -113,6 +113,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.MetaApp](d.Ports, ModuleID, metaAppPort{s: m.svc})
 	ports.ProvideAs[contracts.MetaCatalogReview](d.Ports, ModuleID, metaCatalogReviewPort{s: m.svc})
 	ports.ProvideAs[contracts.ConnectOps](d.Ports, ModuleID, opsPort{s: m.svc})
+	ports.ProvideAs[contracts.ConnectPolicies](d.Ports, ModuleID, policiesPort{s: m.svc})
 	m.svc.registerJobs()
 	m.openPlatformInit(d)
 	return nil
@@ -120,7 +121,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 
 // Subscriptions implements module.Subscriber.
 func (m *Module) Subscriptions() []events.Subscription {
-	return append(m.subscriptions(), m.openPlatformSubscriptions()...)
+	return append(append(m.subscriptions(), m.openPlatformSubscriptions()...), m.phase2Subscriptions()...)
 }
 
 // Start implements module.Starter (the open platform's loops, when it has any).

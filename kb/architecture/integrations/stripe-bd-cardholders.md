@@ -1,6 +1,6 @@
 # Stripe and Bangladeshi cardholders (Flow A contingency) — and Stripe Connect account types and liability
 
-> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
+> **Naming note (2026-12-04).** Written before the product was named Owletly ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "Owletly books" or "Owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
 > Status: **Living** · Owner: `billing` module team (sections 2–7) and `payments` module team (section 8) · Drafted by engineering (integration research) 2026-12-03 ·
 > **Research, not legal or tax advice**
@@ -25,7 +25,7 @@ Contents: 1 Summary · 2 Can the team's Australian Stripe account charge Banglad
    cardholder's bank's matter (section 6) [I, W].
 2. **BDT is a supported presentment currency** for an Australian Stripe account (two-decimal, not excluded for Amex) [P: ST3]. **Recommendation: charge Bangladeshi workspaces in
    USD**, not BDT (section 3): the payment is cross-border whatever the currency, Bangladesh Bank limits are expressed in USD, BDT would add Stripe's 2 % conversion on top of
-   the international-card rate, and USD is already a Owletly billing currency.
+   the international-card rate, and USD is already an Owletly billing currency.
 3. **No Stripe restriction on Bangladesh as a customer country** was found beyond the general prohibited-jurisdiction and sanctions rules [P: ST2]. Stripe still does **not**
    onboard Bangladesh-registered businesses (no "BD" in the Express / Custom country lists; Bangladesh absent from stripe.com/global) [P: ST6, ST11] — irrelevant to Flow A,
    where the seller is Lumetrix.

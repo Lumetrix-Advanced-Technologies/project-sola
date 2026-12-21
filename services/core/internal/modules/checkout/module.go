@@ -5,6 +5,7 @@
 // Layout: module.go (manifest, init, actions, health) · domain.go (types, pure rules, validation) ·
 // districts.go (the 64 districts) · token.go (signed tokens) · settings.go (manifest settings) ·
 // store.go (SQL) · service.go (links, expiry, revocation, stats) · public.go (the public checkout API) ·
+// shop.go + shop_templates.go (the shop's details, policies and shoppers' consent on its pages, BUG-0600) ·
 // http.go (/v1/checkout, /public/v1/checkout) · port.go (contracts.Links) · events.go · seed.go.
 // Module doc: kb/architecture/modules/checkout.md.
 package checkout
@@ -59,7 +60,7 @@ func (m *Module) Manifest() module.Manifest {
 		Permissions: []module.Permission{
 			{Key: PermRead, Description: "View checkout links, submissions and the checkout conversion funnel"},
 			{Key: PermLinkManage, Description: "Create and revoke checkout links (a link is a bearer secret: whoever holds it can place the order)"},
-			{Key: PermSettings, Description: "Change how your checkout pages present your shop (the small \"Powered by owletly\" line)"},
+			{Key: PermSettings, Description: "Change how your checkout pages present your shop: the small \"Powered by Owletly\" line, your shop's details and its terms, refund, privacy and delivery policies"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{

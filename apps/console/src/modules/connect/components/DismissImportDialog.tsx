@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Ban } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { connect, type OrderLink } from '@owletly/sdk/modules/connect'
+import { connect, isDismissalRequested, type OrderLink } from '@owletly/sdk/modules/connect'
 import { Button, Dialog, Field, Textarea, cn, useToast } from '@owletly/ui'
 import { infoOf } from '../lib/platforms'
 import { fieldError, ProblemNotice } from '../lib/problem'
@@ -21,7 +21,12 @@ export function dismissReasonError(raw: string): string | null {
 
 /** Quick reasons the owner picks most (they can edit the text after). */
 export function reasonPresets(platformName: string): string[] {
-  return ['A test order', 'Handled outside owletly', `Cancelled on ${platformName}`]
+  return ['A test order', 'Handled outside Owletly', `Cancelled on ${platformName}`]
+}
+
+/** What happens after a dismissal that went to Owletly's team (202, NEW-33). Exported for tests. */
+export function dismissalRequestedText(platformName: string): string {
+  return `${platformName} may already have paid this order out, so Owletly’s team checks the payout before it is dismissed. Until then it stays under Not imported yet.`
 }
 
 /**
@@ -41,8 +46,13 @@ function Body({ order: o, platform, onClose }: { order: OrderLink; platform: str
   const [reason, setReason] = useState('')
   const [touched, setTouched] = useState(false)
   const dismiss = useOwletlyMutation((cl, r: string) => connect.dismissImport(cl, o.id, r), {
-    onSuccess: () => {
-      toast({ tone: 'neutral', title: `${number} dismissed`, description: 'It is listed under Skipped with your reason, and owletly stops importing it.' })
+    onSuccess: (r) => {
+      // NEW-33 (P2n): the channel may have paid this order out, so Owletly's team decides (202), not the owner
+      toast(
+        isDismissalRequested(r)
+          ? { tone: 'info', title: `${number}: sent to Owletly’s team`, description: dismissalRequestedText(name) }
+          : { tone: 'neutral', title: `${number} dismissed`, description: 'It is listed under Skipped with your reason, and Owletly stops importing it.' },
+      )
       void refresh()
       onClose()
     },
@@ -67,7 +77,7 @@ function Body({ order: o, platform, onClose }: { order: OrderLink; platform: str
       onClose={() => !dismiss.isPending && onClose()}
       size="md"
       title={`Stop importing ${number}?`}
-      description={`owletly stops retrying this ${name} order and never imports it later, even if ${name} sends it again.`}
+      description={`Owletly stops retrying this ${name} order and never imports it later, even if ${name} sends it again.`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={dismiss.isPending}>

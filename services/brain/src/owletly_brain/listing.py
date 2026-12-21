@@ -415,7 +415,7 @@ async def write_listings(
         fallback = "guardrail"
     elif len(chosen) < len(templates):
         fallback = "llm_incomplete"
-    provider = llm.name if chosen else "template"
+    provider = (result.provider or llm.name) if chosen else "template"
     return ListingResult(
         drafts=drafts,
         provider=provider,

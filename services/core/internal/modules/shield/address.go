@@ -186,9 +186,10 @@ func AssessAddress(a contracts.Address, deliveryNote, brainDistrict string) Addr
 	return aq
 }
 
-// needsBrain reports whether the local gazetteer could not resolve the district.
+// needsBrain reports whether the local gazetteer could not resolve the district. Only a Bangladeshi address has one:
+// an international address (outside Bangladesh, BUG-0490) is never sent to the brain to guess a district.
 func needsBrain(a contracts.Address) bool {
-	if a.IsZero() {
+	if a.IsZero() || !a.IsBangladeshi() {
 		return false
 	}
 	if _, ok := resolveDistrict(a.District); ok {

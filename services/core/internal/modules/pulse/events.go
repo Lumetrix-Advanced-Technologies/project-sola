@@ -511,6 +511,9 @@ type advanceEvent struct {
 	AdvanceFeeID uuid.UUID `json:"advance_fee_id"`
 	OrderID      uuid.UUID `json:"order_id"`
 	AmountMinor  int64     `json:"amount_minor"`
+	// RefundedTotalMinor (refunded only): everything refunded of the advance so far. amount_minor is this refund alone,
+	// so a second partial refund (payments, or one recorded outside Owletly) must not replace the first.
+	RefundedTotalMinor int64 `json:"refunded_total_minor"`
 }
 
 func (s *service) onAdvance(ctx context.Context, e events.Event) error {
@@ -526,7 +529,7 @@ func (s *service) onAdvance(ctx context.Context, e events.Event) error {
 	case EvAdvancePaid:
 		upd.AdvancePaid = map[string]int64{p.AdvanceFeeID.String(): p.AmountMinor}
 	case EvAdvanceRefunded:
-		upd.AdvanceRefunded = map[string]int64{p.AdvanceFeeID.String(): p.AmountMinor}
+		upd.AdvanceRefunded = map[string]int64{p.AdvanceFeeID.String(): max(p.AmountMinor, p.RefundedTotalMinor)}
 	}
 	return s.applyCostUpdate(ctx, e.TenantID, p.OrderID, upd, e.OccurredAt)
 }
@@ -637,8 +640,8 @@ func deref(p *string) string {
 	return strings.TrimSpace(*p)
 }
 
-// dayOf renders the Dhaka calendar day of t (YYYY-MM-DD).
-func dayOf(t time.Time) string { return clock.DhakaDate(t) }
+// dayOf renders the calendar day of t in loc, the workspace's zone (YYYY-MM-DD).
+func dayOf(t time.Time, loc *time.Location) string { return clock.DateIn(t, loc) }
 
 // parseQty parses a decimal quantity string ("2", "1.5").
 func parseQty(s string) (qty.Qty, error) { return qty.Parse(s) }

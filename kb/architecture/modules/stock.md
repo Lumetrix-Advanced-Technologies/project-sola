@@ -1,4 +1,4 @@
-# stock — owletly stock module
+# stock — owlERP · Stock module
 
 > Status: Living · Owner: stock team · Created 2026-11-18 · Last reviewed 2026-11-21 (adversarial review)
 > Manifest: `services/core/internal/modules/stock/module.go` · Version: 0.1.0 · Tier: core
@@ -18,9 +18,9 @@ stock events), supplier master data (suppliers are crm contacts referenced by id
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `stock` / `stock` / `owletly stock` |
+| ID / Product / Name | `stock` / `erp` / `owlERP · Stock` |
 | Colour | `#4D7C0F` |
-| DependsOn | `identity` (tenants exist). Everything else is reached through events; stock calls no other port. |
+| DependsOn | `identity` (tenants exist; `contracts.Workspace` gives the default currency, §3). Everything else is reached through events; stock calls no other port. |
 | Permissions | `stock.read` (every role incl. viewer) · `stock.product.manage` · `stock.pricing.manage` · `stock.move.manage` · `stock.purchase.manage` (warehouse role holds `stock.*`; admin, owner) |
 | Settings | `default_warehouse_code` "MAIN" · `reservation_ttl_minutes` 30 · `allow_negative_stock` false · `low_stock_threshold` 5 · `season_alert_days_before` 14 · `pricing_timezone` "Asia/Dhaka" · `search_vector_weight` 0.5 · `search_min_similarity` 0.15 · `search_vector_min_similarity` 0.3 · `event_price_rounding_minor` 100 · `tick_interval_minutes` 60 · `auto_return_on_refusal` true · `restock_customer_returns` true (§8) |
 | Flags | `stock.lots_serials` (off) · `stock.purchase_orders` (on) · `stock.vector_search` (on) |
@@ -43,6 +43,18 @@ reservations (`product_has_stock`). Every update path (PATCH, bulk import with `
 `updateProductTx` (guard, variant propagation, season events, embeddings, audit). Codes are upper-case with Bangla
 digits mapped to ASCII ("A১২" = `A12`), unique per tenant among live products (`stock.product_codes`, maintained by
 a trigger; archiving frees them).
+
+**Currency.** A product, bulk-import row, channel-imported product (`Catalog.CreateProduct`), price event or
+purchase order that names no currency takes the **workspace's operating currency** (`contracts.Workspace` →
+`Profile.Currency`, the country pack's; resolved before the transaction opens) — an Australian workspace's products,
+and the orders and card payments priced from them, are AUD (BUG-0490). Variants keep their template's currency; a
+product-scoped price event without one takes its product's (a fixed price in another currency never applies). BDT
+only when no module provides `contracts.Workspace` (a build without identity has no country pack); when the profile
+cannot be read the request is refused with 503 `workspace_unavailable`, never stored in a guessed currency. An
+explicit currency always wins. Callers that know no currency pass none (connect's channel and supplier imports, the
+console's product, price-event and purchase-order forms) so this default applies. The console types and shows those
+forms' amounts in the same currency: the record's own, else the workspace's (`/me` `tenant.currency`), with its sign
+(৳, A$) and its decimals (none for JPY), never a fixed ৳ (BUG-1024; `apps/console/src/lib/money.ts`).
 
 **Pricing** (`pricing.go`, pure, table-tested). `QuotePrice(product, at)`:
 
@@ -124,6 +136,7 @@ receive exactly one unit per serial, and a serial already on hand cannot be rece
 | Season months evaluated in the tenant zone; wrap-around works | `evalSeason` | `TestSeasonWrapAround`, `TestSeasonalQuotesInTenantTimezone` |
 | Return on refusal happens once per reservation | `returned_operation_id` | `TestOrderEventsReleaseAndReturn` |
 | An operation is valued in one currency | `currency_mismatch` (422) | `TestReviewOperationsNeverMixCurrencies` |
+| New products, price events and POs without a currency are in the workspace's (variants: the template's) | `workspaceCurrency`, `buildProduct` | `TestNewRecordsTakeTheWorkspaceCurrency`, `TestBuildProductVariantInheritance` |
 | Seeder is idempotent | natural keys per step | `TestSeedDemoTenant` (runs twice) |
 | An interrupted seed resumes every step (opening stock per warehouse) | per-warehouse ref check | `TestReviewSeedResumesOpeningStockPerWarehouse` |
 | Type/tracking never change under stock, through a template or an import | `updateProductTx` guard over variants | `TestReview2TemplateTypeChangeIsBlockedWhileVariantsHoldStock`, `TestReview2ImportUpdateFollowsTheProductRules` |
@@ -225,7 +238,7 @@ SDK: `packages/sdk/src/modules/stock.ts` (`stock`, `stockKeys`).
 | Port / integration | Direction | Notes |
 |---|---|---|
 | `contracts.Catalog` | provides | `GetProduct`, `GetProductBySKU`, `GetProductByCode` (code or barcode), `ListVariants`, `SearchProducts` (empty `q` = browse sellable leaves), `QuotePrice`, `UnitCost` (moving average) |
-| `contracts.Inventory` | provides | `Reserve` (`TTL: ReserveDefaultTTL` = setting, 0 = none), `Release`, `Commit`, `Available`, `GetReservation`; sentinels `ErrInsufficientStock`, `ErrVariantRequired`, `ErrReservationNotActive`, `ErrReservationExpired` |
+| `contracts.Inventory` | provides | `Reserve` (`TTL: ReserveDefaultTTL` = setting, 0 = none), `Release`, `Commit`, `Available`, `GetReservation`; sentinels `ErrInsufficientStock`, `ErrVariantRequired`, `ErrReservationNotActive`, `ErrReservationExpired`. Also `contracts.ReservationExpirer.ExpireReservation` (optional, type-asserted): ends an active reservation as `expired` / `ttl_elapsed` for the owner of its lifetime (live's lock expiry), like the TTL job (BUG-0561) |
 | `brain.embed` | consumes | 384-d vectors per template (name, Bangla name, description, category, attributes, codes); content-hashed; failures degrade search to trigram, never fail it |
 
 ## 7. Events
@@ -287,7 +300,7 @@ Ordering: none assumed (a refusal before the commit is ignored; the commit path 
 | Search ignores meaning | `stock_searches_total{mode="trigram"}` rising = brain down or flag off; run `stock.reindex_embeddings` after a model change (D-038). |
 | What does the kill switch do here? | `/v1/stock` returns 503 `module_killed`; consumers and jobs pause (D-059). Ports keep working (open question D-064) — sales can still reserve. Events published before the kill are delivered on release. |
 | How do I replay or repair? | Re-deliver consumer events with the relay's replay (handlers are idempotent); all actions are idempotent. |
-| Which jobs run? | `stock.expire_reservation` (one per TTL'd hold, at `expires_at`, 20 attempts) · `stock.tenant_tick` (per tenant, every `tick_interval_minutes`: expiry sweep, reorder rules, season alerts; self-rescheduling, restarted when stale) · `stock.reorder_check` (debounced 1 min after stock decreases) · `stock.embed_product` (per changed template). See [jobs runbook](../../runbooks/jobs.md). |
+| Which jobs run? | `stock.expire_reservation` (one per TTL'd hold, at `expires_at`, 20 attempts) · `stock.tenant_tick` (per tenant, every `tick_interval_minutes`: expiry sweep, reorder rules, season alerts; self-rescheduling, restarted when stale) · `stock.reorder_check` (debounced 1 min after stock decreases) · `stock.embed_product` (per changed template, coalesced: an edit made while it runs gets exactly one follow-up run that embeds the new text, BUG-0120). See [jobs runbook](../../runbooks/jobs.md). |
 | What can wake someone up? | Dead `stock.expire_reservation` jobs during a live sale (stock locked); `stock_reservations_total{result="error"}` > 1 % — both SEV-2. |
 
 ## 10. Security and privacy
@@ -342,7 +355,7 @@ limits; long transactions on hot rows are avoided by locking only the needed qua
   at the next boundary that matters (a targeted event or the season start).
 - **Demo seed** no longer stores `/demo/stock/<sku>.jpg` images (nothing serves them); fresh seeds have no images
   and the apps show their monograms.
-- **D-064**: `Inventory.Reserve`, `Release` and `Commit` refuse with `module_killed` while stock is killed (row
+- **D-064**: `Inventory.Reserve`, `Release`, `Commit` and `ExpireReservation` refuse with `module_killed` while stock is killed (row
   below resolved); `Available`, `GetReservation` and the Catalog keep working.
 
 ## 13. Change history
@@ -353,3 +366,6 @@ limits; long transactions on hot rows are avoided by locking only the needed qua
 | 2026-11-21 | Adversarial review, pass 2: template type/tracking guard covers variants; bulk import updates go through the same update path (guard, propagation, season events); `decodeOptional` for optional bodies (chunked partial PO receipts were booked in full); draft reorder POs keyed by vendor name when there is no crm contact (and by currency); serial numbers single-unit on PO receipts and never received twice; Bangla digits in live codes; character-based limits with field errors (price event `name_bn`, PO vendor/note on create and edit, reorder rule vendor, operation note); seeder opening stock resumes per warehouse; cached time-zone lookups | — |
 | 2026-11-21 | Adversarial review: product lock `FOR NO KEY UPDATE`; same-ref concurrent Reserve replays; nil-warehouse lines fall back beyond the default warehouse; single-pass quant locking (operations, release); one valued move per multi-warehouse commit/return; signed per-direction adjustment events; rune-safe reason truncation and the courier `reason`; reorder claim pattern; `sales.return.received` restock consumer + setting `restock_customer_returns`; single-currency operations; RLS test over every table; tick retries no longer fork the per-tenant chain; variant season changes announced; manual reservations cannot use `order:`/`live:` refs | — |
 | 2026-12-01 | UI review: low-stock endpoint, valid_until for hidden products, seed images removed, D-064 | §12.1 |
+| 2026-12-07 | Port `contracts.ProductTaxRates.ReplaceTaxRate` (books' scheduled statutory rate switch, P2-11): moves the workspace's products from the old numeric rate to the new one, prices unchanged, audited `stock.product.tax_rate_switched`; `TestReplaceProductTaxRate` | P2-11, D-1096, [books.md](books.md) |
+| 2026-12-12 | BUG-0490: products (create, variants, import, `Catalog.CreateProduct`), price events and purchase orders without a currency take the workspace's operating currency instead of BDT; product-scoped price events take their product's; an unreadable workspace profile is 503 `workspace_unavailable` instead of a BDT guess | §3 |
+| 2026-12-12 | BUG-0120: `stock.embed_product` is coalesced per product (an edit made while it runs gets exactly one follow-up run). BUG-0561: `contracts.ReservationExpirer.ExpireReservation` on the Inventory port (state `expired`, reason `ttl_elapsed`, kill switch like `Release`); `TestEmbedJobRerunsForAnEditMadeWhileItRuns`, `TestExpireReservationEndsAsExpired` | BUG-0120, BUG-0561 |

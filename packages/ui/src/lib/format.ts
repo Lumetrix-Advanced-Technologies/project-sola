@@ -30,6 +30,11 @@ const SYMBOL: Record<string, string> = {
   EUR: '€',
   GBP: '£',
   JPY: '¥',
+  // The other dollars carry their country, as CLDR writes them, so they never read as US$ (BUG-0466: billing sells in AUD).
+  AUD: 'A$',
+  NZD: 'NZ$',
+  CAD: 'CA$',
+  SGD: 'S$',
 }
 
 const BENGALI_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'] as const
@@ -193,8 +198,25 @@ export function toDate(value: Date | string | number): Date {
 }
 
 /**
+ * Bengali names the time of day, never AM/PM (BUG-0458): Intl's day periods for `bn`, which are CLDR's (ভোর 04–06,
+ * সকাল 06–12, দুপুর 12–16, বিকাল 16–18, সন্ধ্যা 18–20, রাত্রি 20–04), in the everyday চলিত spelling the brand writes
+ * (brand guidelines §8.3, §8.4). So 3:04 pm is "৩:০৪ দুপুর" and 5:04 pm "৫:০৪ বিকেল".
+ */
+const BN_DAY_PERIOD: Record<string, string> = { বিকাল: 'বিকেল', রাত্রি: 'রাত' }
+
+/** A 12-hour clock: "3:04 pm" in English, "৩:০৪ দুপুর" in Bengali. */
+function clock(locale: string, options: Intl.DateTimeFormatOptions, d: Date): string {
+  if (!/^bn(-|$)/i.test(locale)) return dtf(locale, { ...options, hour12: true }).format(d)
+  return dtf(locale, { ...options, hour12: true, dayPeriod: 'short' })
+    .formatToParts(d)
+    .map((p) => (p.type === 'dayPeriod' ? (BN_DAY_PERIOD[p.value] ?? p.value) : p.value))
+    .join('')
+}
+
+/**
  * Format a timestamp in Asia/Dhaka (UTC+6, no DST).
  * 'date' → 17 Nov 2026 · 'datetime' → 17 Nov 2026, 3:04 pm · 'time' → 3:04 pm
+ * Bengali (`bn-BD`): '৩:০৪ দুপুর', '৫:০৪ বিকেল', with Bengali digits and the time of day in words (BN_DAY_PERIOD).
  */
 export function formatDateTime(
   value: Date | string | number,
@@ -226,16 +248,8 @@ export function formatDateTime(
   }
   const base: Intl.DateTimeFormatOptions = { timeZone }
   if (style === 'date') return dtf(locale, { ...base, day: 'numeric', month: 'short', year: 'numeric' }).format(d)
-  if (style === 'time') return dtf(locale, { ...base, hour: 'numeric', minute: '2-digit', hour12: true }).format(d)
-  return dtf(locale, {
-    ...base,
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(d)
+  if (style === 'time') return clock(locale, { ...base, hour: 'numeric', minute: '2-digit' }, d)
+  return clock(locale, { ...base, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }, d)
 }
 
 /** "just now", "5 min ago", "in 2 h", "3 days ago" — falls back to a date past 30 days. */

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -236,6 +238,57 @@ func TestHubPaymentSimulatorWithoutSelfURLRecordsOnly(t *testing.T) {
 	}
 	if !strings.HasPrefix(a.NextAction.URL, config.Default().PublicBaseURL+payment.SimPagePath) {
 		t.Fatalf("default TEST page base: %s", a.NextAction.URL)
+	}
+}
+
+// BUG-0861: a restart (every deploy) lost the payment simulators' state, so payments could not refund a TEST payment
+// captured before it (not_found: "refund it by hand"). In simulator mode they keep it in the hub's SimStateDir;
+// live mode never writes there.
+func TestHubPaymentSimulatorStateAcrossRestarts(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	h1 := NewHub(Options{Mode: config.ModeSimulator, WebhookSecret: hubSecret, SimStateDir: dir})
+	p1, _ := h1.Payment(payment.NameStripe, nil)
+	sim, _ := payment.AsSimulator(p1)
+	a, err := p1.CreatePayment(ctx, hubPayReq(t, "hub-restart", "USD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok := a.NextAction.URL[strings.Index(a.NextAction.URL, payment.SimPagePath)+len(payment.SimPagePath):]
+	if v, err := sim.Complete(ctx, tok, payment.OutcomeApprove); err != nil || v.Status != payment.StatusCaptured {
+		t.Fatalf("approve %+v %v", v, err)
+	}
+	if sim.StateFile() != filepath.Join(dir, "payment", payment.NameStripe+".json") {
+		t.Fatalf("state file %q", sim.StateFile())
+	}
+	if err := h1.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	h2 := NewHub(Options{Mode: config.ModeSimulator, WebhookSecret: hubSecret, SimStateDir: dir})
+	t.Cleanup(func() { _ = h2.Close() })
+	p2, _ := h2.Payment(payment.NameStripe, nil)
+	if got, err := p2.Retrieve(ctx, a.ID); err != nil || got.Status != payment.StatusCaptured {
+		t.Fatalf("captured attempt after the restart %+v %v", got, err)
+	}
+	rk, err := payment.IdempotencyKey(hubTenant, payment.PurposeOrderPrepayment, "hub-restart", 1, "refund-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := p2.Refund(ctx, payment.RefundRequest{PaymentID: a.ID, Amount: money.New(50000, "USD"), IdempotencyKey: rk}); err != nil || r.Status != payment.RefundSucceeded {
+		t.Fatalf("refund after the restart %+v %v", r, err)
+	}
+
+	liveDir := t.TempDir()
+	live := NewHub(Options{Mode: config.ModeLive, SimStateDir: liveDir})
+	if _, err := live.Payment(spyName, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := live.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(liveDir); len(entries) != 0 {
+		t.Fatalf("live mode wrote simulator state: %v", entries)
 	}
 }
 

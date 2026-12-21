@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -33,6 +34,14 @@ import (
 //     the lock, so the next process to take the lock sees them;
 //   - Flush / Close (owletly-core and the CLI close the hub on exit) write whatever is left; the 2-second loop
 //     (simPersistEvery) is a safety net only.
+//
+// Emptying the directory under a running process (alpha graduation, platform/alpha clearDir; a developer's reset) is a
+// purge (BUG-0997, 2026-12-18): the lock file goes with it, so every critical section first checks that its lock is
+// still the file at <dir>/.lock and locks that file instead when it is not (processes on either side of the purge
+// exclude each other again; before, the running one kept locking the deleted file and their writes overwrote each
+// other) and follows the epoch file, starting a new epoch when none is left, like a restart on an empty directory; an
+// account whose file is gone after this process read or wrote it starts again from its seeded catalog instead of
+// being written back.
 
 const simPersistEvery = 2 * time.Second
 
@@ -216,16 +225,76 @@ func (s *Simulator) touch(k string) {
 	}
 }
 
-// acquire takes the state directory's cross-process lock for the current critical section (once).
+// acquire takes the state directory's cross-process lock for the current critical section (once). The lock must be
+// the file now at <dir>/.lock: when the directory was emptied or the lock file replaced (another process made a new one
+// after a purge), the old one excludes nobody, so the file at the path is opened and locked instead, and the epoch is
+// followed (BUG-0997).
 func (s *Simulator) acquire() {
 	if s.stateDir == "" || s.lockFile == nil || s.locked {
 		return
 	}
-	if err := lockStateFile(s.lockFile); err != nil {
-		s.log().Warn("commerce simulator: state directory lock unavailable", "err", err)
-		return
+	path, replaced := filepath.Join(s.stateDir, ".lock"), false
+	for try := 0; ; try++ {
+		if err := lockStateFile(s.lockFile); err != nil {
+			s.log().Warn("commerce simulator: state directory lock unavailable", "err", err)
+			return
+		}
+		if try == 3 || sameFile(s.lockFile, path) {
+			break // (three replacements in a row: a directory being emptied again and again; go on with this one)
+		}
+		lf, err := reopenLockFile(path)
+		if err != nil {
+			s.log().Warn("commerce simulator: state directory lock path unusable; keeping the old lock", "err", err)
+			break
+		}
+		_ = unlockStateFile(s.lockFile)
+		_ = s.lockFile.Close()
+		s.lockFile, replaced = lf, true
 	}
 	s.locked = true
+	if replaced {
+		s.followEpoch()
+	}
+}
+
+// sameFile reports whether f is still the file at path (false when the path is gone or names another file).
+func sameFile(f *os.File, path string) bool {
+	a, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	b, err := os.Stat(path)
+	return err == nil && os.SameFile(a, b)
+}
+
+// reopenLockFile opens (creating it and its directory again after a purge) the lock file at path.
+func reopenLockFile(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+}
+
+// validEpoch reports whether b is an epoch file's content.
+func validEpoch(b []byte) bool {
+	return len(b) >= 8 && len(b) <= 32 && simSafeName.Match(b)
+}
+
+// followEpoch adopts the epoch file after the state directory was emptied: another process may already have started a
+// new epoch there; else this one starts one and writes it, like a restart on an empty directory, so a cursor issued
+// before the purge restarts from the beginning of the new epoch (caller holds s.mu and the lock).
+func (s *Simulator) followEpoch() {
+	p := filepath.Join(s.stateDir, "epoch")
+	if b, err := os.ReadFile(p); err == nil && validEpoch(b) {
+		s.epoch = string(b)
+		return
+	}
+	e := make([]byte, 4)
+	_, _ = rand.Read(e)
+	s.epoch = hex.EncodeToString(e)
+	if err := writeAtomic(p, []byte(s.epoch)); err != nil {
+		s.log().Warn("commerce simulator: epoch not saved", "err", err)
+	}
 }
 
 func (s *Simulator) release() {
@@ -254,8 +323,10 @@ func (s *Simulator) syncAccount(k, platform, id string) {
 		return
 	}
 	st := stampOf(p)
-	if st == (fileStamp{}) { // the file is gone (state directory wiped): this copy is written again
-		delete(s.saved, k)
+	if st == (fileStamp{}) {
+		if s.stamps[k] != (fileStamp{}) { // the file is gone after this process read or wrote it: a purge
+			s.purgedAccount(k, cur)
+		}
 		return
 	}
 	if st == s.stamps[k] && time.Since(st.MTime) > 2*time.Second { // a recent mtime may be too coarse to tell writes apart
@@ -276,6 +347,21 @@ func (s *Simulator) syncAccount(k, platform, id string) {
 	}
 	a.throttle, a.throttleFor, a.failNext, a.inventoryCalls = cur.throttle, cur.throttleFor, cur.failNext, cur.inventoryCalls
 	s.accounts[k] = a
+}
+
+// purgedAccount takes an account file that disappeared after this process read or wrote it as a purge (alpha graduation
+// empties the state directory; a developer deletes it to reset the simulated channels): the account starts again from
+// its seeded catalog, like after a restart on an empty directory, instead of the old copy being written back (BUG-0997).
+// Its order and payout counters continue, so a cursor of the current epoch still sees the orders made after the purge;
+// the in-memory test controls stay (caller holds s.mu).
+func (s *Simulator) purgedAccount(k string, cur *simAccount) {
+	s.log().Warn("commerce simulator: an account's state file was removed (state directory emptied); it starts afresh", "platform", cur.platform)
+	a := s.newAccount(cur.platform, cur.id, cur.name, cur.shop)
+	a.rev, a.seq = cur.rev, cur.seq
+	a.throttle, a.throttleFor, a.failNext, a.inventoryCalls = cur.throttle, cur.throttleFor, cur.failNext, cur.inventoryCalls
+	s.accounts[k] = a
+	delete(s.saved, k)
+	delete(s.stamps, k)
 }
 
 // commitLocked writes the accounts the current critical section touched and releases the cross-process lock
@@ -338,7 +424,7 @@ func (s *Simulator) initState() error {
 	}
 	s.lockFile = lf
 	p := filepath.Join(s.stateDir, "epoch")
-	if b, err := os.ReadFile(p); err == nil && len(b) >= 8 && len(b) <= 32 && simSafeName.MatchString(string(b)) {
+	if b, err := os.ReadFile(p); err == nil && validEpoch(b) {
 		s.epoch = string(b)
 		return nil
 	}

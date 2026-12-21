@@ -53,7 +53,7 @@ export function secretPlaceholder(key?: { name: string; prefix: string }): strin
 
 /** Claude Code: one command (https://code.claude.com/docs/en/mcp). The secret comes from $OWLETLY_API_KEY. */
 export function claudeCodeCommand(url: string): string {
-  return `claude mcp add --transport http owletly ${url} --header "Authorization: Bearer $${KEY_ENV}"`
+  return `claude mcp add --transport http Owletly ${url} --header "Authorization: Bearer $${KEY_ENV}"`
 }
 
 /** Claude Code project file `.mcp.json` (same shape as the SDK's mcpConfig). */

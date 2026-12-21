@@ -65,7 +65,8 @@ var mcpTools = []*mcpTool{
 	{Name: "sales_summary", Title: "Sales summary",
 		Description: "Sales totals for a period: number of orders, GMV (gross merchandise value of confirmed, not cancelled orders), " +
 			"average order value, delivered / refused / returned / cancelled counts, delivery rate and a split by sales channel. " +
-			"period: today | last_7_days | last_30_days (Asia/Dhaka business days) or custom with from and to (YYYY-MM-DD, inclusive; " +
+			"period: today | last_7_days | last_30_days (the workspace's business days, in its timezone; figures in its currency, orders in " +
+			"other currencies listed apart in other_currencies) or custom with from and to (YYYY-MM-DD, inclusive; " +
 			"custom ranges add up at most 1000 orders and say so with truncated=true). Money in minor units (100 = 1.00).",
 		Idempotent: true, run: toolSalesSummary,
 		Input: obj([]any{"period"}, map[string]any{"period": map[string]any{"type": "string", "enum": []any{"today", "last_7_days", "last_30_days", "custom"}},
@@ -116,10 +117,10 @@ var mcpTools = []*mcpTool{
 			"Optionally for one connection_id. Money in minor units.",
 		Idempotent: true, run: toolPayouts, Input: obj(nil, map[string]any{"connection_id": uuidArg("Only this connection")})},
 	{Name: "list_product_listings", Title: "Where a product is listed",
-		Description: "The channel listings linked to one owletly product: platform, connection, listing ids, paused, the quantity last " +
+		Description: "The channel listings linked to one Owletly product: platform, connection, listing ids, paused, the quantity last " +
 			"pushed, channel_held (stock held by the channel, e.g. Amazon FBA: never pushed) and disapproved. The link_id is what " +
 			"set_listing_paused needs.",
-		Idempotent: true, run: toolProductListings, Input: obj([]any{"product_id"}, map[string]any{"product_id": uuidArg("owletly product (or variant) id")})},
+		Idempotent: true, run: toolProductListings, Input: obj([]any{"product_id"}, map[string]any{"product_id": uuidArg("Owletly product (or variant) id")})},
 	{Name: "adjust_stock", Title: "Adjust stock (with a reason)", Write: true,
 		Description: "Corrects the stock of one product (the variant_id for products with variants) in one warehouse after a count, damage or loss: either delta (signed change, e.g. " +
 			"\"-2\") or counted_qty (set on hand IN THAT WAREHOUSE to this count; search_products' available is the total of all " +
@@ -151,7 +152,7 @@ var mcpTools = []*mcpTool{
 	{Name: "reply_to_conversation", Title: "Reply in an inbox conversation", Write: true,
 		Description: "Sends a text reply to the customer in one inbox conversation, through owlKEEPER's rules: Meta's 24-hour window " +
 			"(outside it a free-text reply is refused), the channel account must be connected, and the reply is logged as a human " +
-			"takeover (the AI agent stops unless keep_autopilot=true). Never send prices or stock you did not read from owletly. " +
+			"takeover (the AI agent stops unless keep_autopilot=true). Never send prices or stock you did not read from Owletly. " +
 			"Confirm the wording with the user first.",
 		run: toolReply,
 		Input: obj([]any{"conversation_id", "text"}, map[string]any{"conversation_id": uuidArg("Conversation id"),
@@ -319,7 +320,8 @@ func toolSalesSummary(c *mcpCall, args map[string]any) (any, string, error) {
 			return nil, "", err
 		}
 		w, _ := st[a.Period].(map[string]any)
-		out := map[string]any{"period": a.Period, "currency": st["currency"], "business_date": st["business_date"], "open_by_status": st["open_by_status"]}
+		out := map[string]any{"period": a.Period, "currency": st["currency"], "timezone": st["timezone"], "business_date": st["business_date"],
+			"open_by_status": st["open_by_status"]}
 		for k, v := range w {
 			out[k] = v
 		}
@@ -862,15 +864,42 @@ func toolCreateOrder(c *mcpCall, args map[string]any) (any, string, error) {
 	if pm == "" {
 		pm = "cod"
 	}
+	// NEW-18: the order is created as a draft first; above the workspace's confirmation amount it stays one until a
+	// person confirms it in the console (mcp_confirm.go), below it the assistant's submit confirms it at once
 	body := map[string]any{"channel": "manual", "customer": map[string]any{"name": a.Customer.Name, "phone": a.Customer.Phone},
 		"shipping_address": map[string]any{"line1": a.Address.Line1, "area": a.Address.Area, "upazila": a.Address.Upazila,
 			"district": a.Address.District, "post_code": a.Address.PostCode},
-		"lines": lines, "payment_method": pm, "notes": a.Notes, "submit": submit, "idempotency_key": "mcp:" + a.Idem}
+		"lines": lines, "payment_method": pm, "notes": a.Notes, "submit": false, "idempotency_key": "mcp:" + a.Idem}
 	if a.Delivery != nil {
 		body["delivery_charge_override_minor"] = *a.Delivery
 	}
 	var o orderRow
 	if err := c.rest(http.MethodPost, "/v1/sales/orders", body, &o); err != nil {
+		return nil, "", err
+	}
+	if !submit {
+		return o.detail(), fmt.Sprintf("Draft order %s saved, total %d %s.", o.Number, o.TotalMinor, o.Currency), nil
+	}
+	if wait, limit := c.sess.cfg.needsConfirmation(o.TotalMinor, o.Currency); wait {
+		cf, err := c.holdForConfirmation(o, limit)
+		if err != nil {
+			return nil, "", err
+		}
+		out := o.detail()
+		out["awaiting_owner_confirmation"] = true
+		out["confirmation_id"] = cf.ID
+		out["confirmation_threshold_minor"] = limit
+		out["confirmation_expires_at"] = cf.ExpiresAt
+		out["next_step"] = "Tell the user the order is saved as a draft and waits for a person to confirm it in the Owletly console " +
+			"(Developer → AI assistants → Waiting for you). Do not create it again; get_order shows when it is confirmed."
+		return out, fmt.Sprintf("Order %s saved as a draft: its total %d %s is above the amount the owner set for AI assistants, "+
+			"so a person must confirm it in the Owletly console.", o.Number, o.TotalMinor, o.Currency), nil
+	}
+	key := c.idemKey
+	c.idemKey = key + ":confirm" // its own idempotency key: a retry replays the confirmation instead of failing on a non-draft
+	err := c.rest(http.MethodPost, "/v1/sales/orders/"+o.ID.String()+"/confirm", nil, &o)
+	c.idemKey = key
+	if err != nil {
 		return nil, "", err
 	}
 	return o.detail(), fmt.Sprintf("Order %s created (%s), total %d %s.", o.Number, o.Status, o.TotalMinor, o.Currency), nil

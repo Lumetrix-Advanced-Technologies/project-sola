@@ -1,6 +1,7 @@
 package billing
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func TestBuildPayProvidersReadinessAndKillFlags(t *testing.T) {
 	// simulator mode: both wallets ready without credentials
 	ps := buildPayProviders(cfg, countrypack.RailBkash, true, payment.ModeSimulator, on)
 	if len(ps) != 2 || ps[0].Name != "bkash" || !ps[0].Default || ps[1].Name != "nagad" || ps[1].Default || !ps[1].Usable ||
-		ps[1].Holder != contracts.HolderPatiHash || ps[1].HolderEntity != "patiHash · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
+		ps[1].Holder != contracts.HolderPatiHash || ps[1].HolderEntity != "Lumetrix · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
 		ps[1].LabelBN != "নগদ" || ps[1].Mode != payment.ModeSimulator {
 		t.Fatalf("simulator providers %+v", ps)
 	}
@@ -89,6 +90,29 @@ func TestBuildPayProvidersReadinessAndKillFlags(t *testing.T) {
 	}
 	if FlagProviderBkash != "billing.provider.bkash.enabled" || FlagProviderNagad != "billing.provider.nagad.enabled" {
 		t.Fatal("flag keys")
+	}
+}
+
+// Review 2026-12-08 (B-01): the pay providers are served to the merchant console (GET /v1/billing/subscription), so
+// their JSON never names the internal holder entity; the holder stays an internal field (revenue reports are ops-only).
+func TestPayProvidersJSONNeverNamesTheInternalHolder(t *testing.T) {
+	cfg := decodeDefaults(t)
+	on := func(string) bool { return true }
+	for _, rail := range []string{countrypack.RailBkash, countrypack.RailStripe} {
+		ps := buildPayProviders(cfg, rail, true, payment.ModeSimulator, on)
+		if ps[0].Holder == "" {
+			t.Fatalf("%s: the internal holder is still known in Go", rail)
+		}
+		raw, err := json.Marshal(ps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.ToLower(string(raw)), "patihash") || strings.Contains(string(raw), `"holder"`) {
+			t.Fatalf("%s: merchant-facing pay providers carry the holder: %s", rail, raw)
+		}
+		if !strings.Contains(string(raw), `"holder_entity":"Lumetrix · Owletly team"`) {
+			t.Fatalf("%s: the public issuer is missing: %s", rail, raw)
+		}
 	}
 }
 

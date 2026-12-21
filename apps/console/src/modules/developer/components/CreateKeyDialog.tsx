@@ -7,7 +7,7 @@ import { useOwletlyMutation } from '@owletly/sdk/react'
 import { developer, developerKeys, type ScopedApiKey } from '@owletly/sdk/modules/developer'
 import { Button, Dialog, Field, Input, Select, buttonClass, cn } from '@owletly/ui'
 import { fieldError, ProblemNotice } from '../lib/problem'
-import { PRESETS, ROLE_CHOICES, isMcpKey, keyNameError, presetById, type PresetId } from '../lib/scopes'
+import { PRESETS, isMcpKey, keyNameError, newKeyProblem, presetById, rolesFor, type PresetId } from '../lib/scopes'
 import { SECRET_LOCK_REASON, SecretReveal } from './SecretReveal'
 
 export interface CreateKeyDialogProps {
@@ -53,7 +53,9 @@ function CreateKeyBody({ onClose, initialPreset = 'rest', isOwner, onCreated }: 
   )
 
   const nameErr = (showErrors ? keyNameError(name) : null) ?? fieldError(create.error, 'name') ?? null
-  const roles = ROLE_CHOICES.filter((r) => isOwner || r.value !== 'owner')
+  const roles = rolesFor(preset, isOwner)
+  // NEW-18: no key holds every scope at once, and an assistant never acts as the owner (the server refuses both too)
+  const policy = newKeyProblem(role, preset)
 
   function submit(e: FormEvent) {
     e.preventDefault()
@@ -62,6 +64,7 @@ function CreateKeyBody({ onClose, initialPreset = 'rest', isOwner, onCreated }: 
       nameRef.current?.focus()
       return
     }
+    if (policy) return
     create.mutate()
   }
 
@@ -118,13 +121,13 @@ function CreateKeyBody({ onClose, initialPreset = 'rest', isOwner, onCreated }: 
       onClose={() => !create.isPending && onClose()}
       size="lg"
       title="Create an API key"
-      description="A key lets one tool work with your owletly data. Give each tool its own key, so you can revoke one without touching the others."
+      description="A key lets one tool work with your Owletly data. Give each tool its own key, so you can revoke one without touching the others."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={create.isPending}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="create-key-form" icon={<KeyRound />} loading={create.isPending}>
+          <Button variant="primary" type="submit" form="create-key-form" icon={<KeyRound />} loading={create.isPending} disabled={Boolean(policy)}>
             Create key
           </Button>
         </>
@@ -156,7 +159,8 @@ function CreateKeyBody({ onClose, initialPreset = 'rest', isOwner, onCreated }: 
                     checked={checked}
                     onChange={() => {
                       setPreset(p.id)
-                      if (!roleTouched) setRole(p.defaultRole)
+                      // an assistant never acts as the owner: fall back to the preset's role
+                      if (!roleTouched || !rolesFor(p.id, isOwner).some((r) => r.value === role)) setRole(p.defaultRole)
                     }}
                     className="mt-1 size-4 shrink-0 accent-[var(--color-product)]"
                   />
@@ -173,8 +177,10 @@ function CreateKeyBody({ onClose, initialPreset = 'rest', isOwner, onCreated }: 
 
         <Field
           label="Acts as"
-          help={`${roles.find((r) => r.value === role)?.help ?? ''} The key can never do more than this role, nor more than you can do yourself. Pick the smallest role that does the job.`}
-          error={fieldError(create.error, 'roles')}
+          help={`${roles.find((r) => r.value === role)?.help ?? ''} The key can never do more than this role, nor more than you can do yourself. Pick the smallest role that does the job.${
+            role === 'admin' ? ' Admin is needed only to publish listings to your channels.' : ''
+          }`}
+          error={policy ?? fieldError(create.error, 'roles')}
         >
           <Select
             value={role}

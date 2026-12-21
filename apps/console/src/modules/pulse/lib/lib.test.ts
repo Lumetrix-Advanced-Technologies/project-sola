@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { FunnelStep, ProfitTiles } from '@owletly/sdk/modules/pulse'
 import { biggestDrop, bpPct, buildBridge, change, channelLabel, ratio } from './labels'
-import { addDays, dhakaToday, isDay, parseRange, presetRange, rangeDays, rangeLabel, rangeSearch } from './range'
+import { addDays, isDay, parseRange, presetRange, rangeDays, rangeLabel, rangeSearch } from './range'
+import { zoneToday } from '../../../lib/zone'
 import { hasPermission as hasPermissionForTest } from './permissions'
 import { fieldLabel } from './problem'
 
 describe('range', () => {
-  it('uses the Dhaka calendar day (UTC+6)', () => {
-    expect(dhakaToday(new Date('2026-11-30T18:30:00Z'))).toBe('2026-12-01')
-    expect(dhakaToday(new Date('2026-11-30T17:59:00Z'))).toBe('2026-11-30')
+  // BUG-1043: presets end on the workspace's today, not a fixed UTC+6 one
+  it("ends presets on the workspace's day", () => {
+    const at = new Date('2026-12-12T13:30:00Z') // 00:30 Sunday in Sydney, 19:30 Saturday in Dhaka
+    expect(presetRange(7, zoneToday('Australia/Sydney', at))).toEqual({ from: '2026-12-07', to: '2026-12-13' })
+    expect(presetRange(7, zoneToday('Asia/Dhaka', at))).toEqual({ from: '2026-12-06', to: '2026-12-12' })
+    // a Sydney link to "the last 7 days" ending Sunday is the 7-day preset there, a future range in Dhaka
+    expect(parseRange(new URLSearchParams('from=2026-12-07&to=2026-12-13'), zoneToday('Australia/Sydney', at)).preset).toBe('7d')
+    expect(parseRange(new URLSearchParams('from=2026-12-07&to=2026-12-13'), zoneToday('Asia/Dhaka', at)).preset).toBe('30d')
   })
   it('validates days', () => {
     expect(isDay('2026-02-29')).toBe(false)

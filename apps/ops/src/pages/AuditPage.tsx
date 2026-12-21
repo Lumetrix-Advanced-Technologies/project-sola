@@ -97,7 +97,7 @@ export function AuditPage() {
 
   return (
     <PageContainer width="wide">
-      <PageHeader title="Audit log" description="Every change on owletly, with before and after. Newest first; times in Asia/Dhaka." />
+      <PageHeader title="Audit log" description="Every change on Owletly, with before and after. Newest first; times in Asia/Dhaka." />
       <div className="mb-4 grid gap-3 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Module">
           <Select

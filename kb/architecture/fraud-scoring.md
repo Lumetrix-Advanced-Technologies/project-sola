@@ -1,6 +1,6 @@
 # Shield Risk Score v2 (SRS-2) — binding specification
 
-> Status: **Binding** (ADR-0009) · Owner: Architecture (spec) / Shield team (implementation) · Created 2026-11-17 · Revised 2026-11-18 (pre-merge review, see below)
+> Status: **Binding** (ADR-0009) · Owner: Architecture (spec) / Shield team (implementation) · Created 2026-11-17 · Revised 2026-11-18 (pre-merge review, see below) · Amended 2026-12-12 (§11 amount-due cap, BUG-0198)
 > Model version string: **`srs-2`**. Any change to formulas, default values, reason codes, precedence or
 > rounding requires a new ADR and a new `model_version` (`srs-2.1`, `srs-3`, …). Detail strings and UI copy are not binding.
 >
@@ -10,6 +10,14 @@
 > `advance_fee_expired_action` (default `manual_review`), plus `dispatch_sla_hours` and `advance_fee_cap_minor`
 > per PRD v2 §5.5 (BUG-0012); 730-day weight corrected to 0.0601 (BUG-0013); sections reordered to
 > 9 Calibration · 10 State machine · 11 Advance fee so existing references resolve (BUG-0014).
+>
+> **Amendment 2026-12-12 (§11 only; scoring unchanged, `model_version` stays `srs-2`).** The advance fee is also
+> capped at the order's amount still due, and an order with nothing left to pay is asked no advance (BUG-0198: a
+> partially prepaid order was asked for more than it owed). Recorded in ADR-0009 "More information". `model_version`
+> versions the scoring model (§5–§7: probability, score, decision, reasons, test vectors), none of which changes; the
+> cap only ever lowers the fee to what is owed, under the existing "never more than the order total" rule, and every
+> assessment stores the amount due it used (`inputs.order.amount_minor`) next to the fee, so each stored fee stays
+> reproducible. Precedent: the 2026-11-18 revision added `advance_fee_cap_minor` to §11 under `srs-2` the same way.
 
 This document specifies exactly how owlERP's order-risk module (`shield`) turns what we know about a cash-on-delivery (COD) order
 into a refusal probability, a 0–100 risk score, a decision (`auto_approve` | `voice_confirm` |
@@ -123,7 +131,7 @@ never reads the `sales` schema (contract §4 rule 2).
 
 * A report is `verified` when it cites an order of the reporting merchant to this `phone_hmac` whose
   outcome `refused`/`returned` exists in the network ledger and occurred within
-  `blacklist_evidence_window_days` (default 90) of the report — or when owletly trust & safety verifies it
+  `blacklist_evidence_window_days` (default 90) of the report — or when Owletly trust & safety verifies it
   manually (ops action). Unverified reports never count.
 * Reports expire after `blacklist_report_ttl_days` (default 365) and can be withdrawn by the reporter.
 * Blacklisting is an explicit, consented sharing act, so `b` is **not** subject to the min-merchants
@@ -303,8 +311,14 @@ Reason codes (binding): `BLACKLISTED`, `VELOCITY`, `HIGH_VALUE_NEW`, `POOR_ADDRE
 `LOYAL_CUSTOMER`, `NEW_CUSTOMER`, `TELEMETRY_DEGRADED`, `PREPAID`. Points are integers; detail strings are
 English templates (not binding), localised by the UI by `code`. Example details:
 `"verified reports from 1 merchant"`, `"5 orders across the network in 24 h (2 free)"`,
-`"new customer; ৳6,000.00 due > ৳5,000.00"`, `"address quality 0.40 < 0.50"`,
-`"3 delivered, 0 refused with you"`, `"D+R = 0.50 < 1"`, `"pathao: timeout"`, `"fully prepaid"`.
+`"new customer; ৳6,000.00 due > ৳5,000.00"`, `"address looks incomplete (district, area or road missing)"`,
+`"3 delivered, 0 refused with you"`, `"no delivery history yet"`,
+`"little delivery history (about 1 parcel delivered or refused)"`, `"pathao: timeout"`, `"fully prepaid"`.
+Details are shown to merchants (the order's risk card, the assessments list), so they are plain words, never the
+scoring's internals: `D`, `R` and `q` stay in the assessment's `inputs` for ops. `NEW_CUSTOMER` counts `D + R` in whole
+parcels as the summary does ("no delivery history yet" under half a weighted parcel, "about N" where rounded). An
+assessment stored before 2026-12-19 keeps its row (`"D+R = 0.50 < 1"`, `"address quality 0.40 < 0.50"`), and the API
+words those two details the same way when it answers (BUG-1020).
 
 ---
 
@@ -612,6 +626,8 @@ else:  # "percent"
 
 fee_minor = ceil(base_minor / advance_fee_round_to_minor) · advance_fee_round_to_minor   # round UP to ৳10
 fee_minor = min(fee_minor, order.total_minor)
+if order.amount_due_minor is known:                        # total − paid; an order's is always known
+    fee_minor = min(fee_minor, order.amount_due_minor)     # never more than is still owed (2026-12-12); 0 → no fee
 if advance_fee_cap_minor > 0:
     fee_minor = min(fee_minor, advance_fee_cap_minor)      # country-pack / tenant cap (PRD v2 §5.5)
 ```
@@ -623,6 +639,18 @@ the advance protects the merchant's return cost. The cap is applied after roundi
 multiple of the step yields an unrounded fee (the cap is a legal/policy maximum and wins). With the
 default `advance_fee_cap_minor = 0` no cap applies; the BD country pack value is to be confirmed with counsel.
 
+The amount-due cap (added 2026-12-12, BUG-0198) keeps a partially prepaid order from being asked more than it still
+owes; the base (percent of the total, or the delivery charge) is unchanged, so a delivery charge paid upfront is still
+asked again in `delivery_charge` mode when more than that is due (reducing the base by earlier payments is a product
+policy, not decided). The cap is applied again when an attempt is requested (the assessment's fee may predate a
+payment, and sales does not tell shield about payments), and an open attempt is re-checked when the shopper pays, when
+its link is sent and before its reminder: one asking more than is still due is replaced by one for the amount due
+(BUG-1011, 2026-12-18). An order's amount due is always known, so `0` means paid in
+full: no advance is asked and the verification goes to manual review ("nothing is left to collect"), and a merchant
+override amount above the amount due, ৳0 included, is refused (`exceeds_due`). The amount due is unknown only for
+inputs that do not carry one (a what-if simulation or an assess call with `amount_minor` 0, the seed's rebuilt
+history): no due cap then. The score is unchanged, so `model_version` stays `srs-2` (header, amendment 2026-12-12).
+
 | Mode | Order | Computation | Fee |
 |---|---|---|---|
 | delivery_charge | delivery charge ৳120.00 | 12000 → already a multiple of 1000 | **৳120** (`12000`) |
@@ -631,6 +659,9 @@ default `advance_fee_cap_minor = 0` no cap applies; the BD country pack value is
 | percent 10 % | total ৳2,350.00 (`235000`) | 235000·10/100 = 23500 → ceil(23.5)·1000 | **৳240** (`24000`) |
 | percent 10 % | total ৳1,999.00 (`199900`) | 19990 → ceil(19.99)·1000 | **৳200** (`20000`) |
 | percent 15 % | total ৳6,000.00 (`600000`) | 90000 | **৳900** (`90000`) |
+| delivery_charge | delivery charge ৳120.00, total ৳1,500.00, ৳50.00 still due | min(12000, 150000, 5000) | **৳50** (`5000`) |
+| percent 10 % | total ৳6,000.00, ৳300.00 still due | min(60000, 30000) | **৳300** (`30000`) |
+| delivery_charge | delivery charge ৳120.00, total ৳1,500.00, paid in full (৳0 due) | min(12000, 150000, 0) | **none** (`0`: manual review) |
 
 Accounting: a paid advance is a **customer advance (liability)** until the invoice is issued, then applied
 against the receivable; if the order is later refused, the merchant's policy decides whether the advance
@@ -648,7 +679,7 @@ is retained (other income offsetting the return fee) or refunded (books, overvie
   quarterly; a material disparity triggers review of the adjustment causing it.
 * **Recourse.** The advance fee is part payment applied to the order, not a penalty; customers can reach
   the merchant from the checkout page. Blacklist reports require evidence, expire, can be withdrawn and
-  can be disputed via owletly support (ops action to reject a report).
+  can be disputed via Owletly support (ops action to reject a report).
 * **Transparency.** Merchants see the score, decision and reason codes; customers see only a neutral
   message ("a small advance is needed to confirm this cash-on-delivery order"), never network details.
 * **Data minimisation.** Network tables hold `phone_hmac`, outcome, timestamps and contributor id only;

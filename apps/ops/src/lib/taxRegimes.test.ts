@@ -95,7 +95,7 @@ describe('regimes from the books setting schema', () => {
   })
 })
 
-describe("owletly's issuing entities", () => {
+describe("Owletly's issuing entities", () => {
   it('reads both issuers with their country rule', () => {
     const i = issuersFromBilling({
       issuer_bd: { name: 'patiHash · Owletly team', country: 'BD', registration_id: '', tax_id: '000123', tax_registered: true, account_label: 'bKash merchant account' },
@@ -159,5 +159,19 @@ describe('tax collected per country and period', () => {
       ['AU', 'AUD', 536],
       ['AU', 'USD', 0],
     ])
+  })
+
+  // BUG-0990: a void of an invoice counted in an earlier month is a decreasing adjustment of the month it falls in
+  it('carries voids as a decreasing adjustment, and reads an older server without them as none', () => {
+    const rows = taxByCountryPeriod([
+      r({ period: '2026-12', invoices: 0, taxable_minor: 0, tax_minor: 0, tax_paid_minor: 0, voids: 1, voided_taxable_minor: 129565, voided_tax_minor: 19435, net_tax_minor: -19435 }),
+      r({ period: '2026-12', code: 'VAT5', rate_bps: 500, voids: 2, voided_tax_minor: 100, net_tax_minor: 65087 - 100 }),
+      r({ period: '2026-11' }), // an older server: no void fields
+    ])
+    expect(rows.map((x) => [x.period, x.voids, x.voided_tax_minor, x.net_tax_minor])).toEqual([
+      ['2026-12', 3, 19535, -19435 + 65087 - 100],
+      ['2026-11', 0, 0, 65087],
+    ])
+    expect(taxTotals(rows)[0]).toMatchObject({ tax_minor: 65087 + 65087, net_tax_minor: -19435 + 65087 - 100 + 65087 })
   })
 })

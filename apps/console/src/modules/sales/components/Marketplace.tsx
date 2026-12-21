@@ -60,7 +60,7 @@ export function ChannelCollectsBadge({ order }: { order: Order }) {
     <Badge
       tone={coll.paidOutAt ? 'ok' : coll.collecting ? 'info' : 'neutral'}
       icon={<HandCoins />}
-      title={`Nothing is due from the buyer to you: ${coll.channel} ${coll.collecting ? 'collects it' : 'has it'} and pays you out. owletly records it and never holds the money.`}
+      title={`Nothing is due from the buyer to you: ${coll.channel} ${coll.collecting ? 'collects it' : 'has it'} and pays you out. Owletly records it and never holds the money.`}
     >
       {coll.headline}
     </Badge>
@@ -102,7 +102,7 @@ function MarketplaceBody({ order, mp }: { order: Order; mp: MarketplaceRef }) {
       const l = readyToShipLink(r)
       if (queued) markRtsQueued(order.id)
       const msg = queued
-        ? `${name} did not answer just now. owletly asks again in about a minute and shows the tracking here once ${name} confirms; nothing else to do.`
+        ? `${name} did not answer just now. Owletly asks again in about a minute and shows the tracking here once ${name} confirms; nothing else to do.`
         : l.channel_tracking
           ? `${name} will collect it. Tracking ${l.channel_tracking}${l.channel_carrier ? ` with ${l.channel_carrier}` : ''}.`
           : `${name} will collect it from you.`
@@ -184,7 +184,7 @@ function MarketplaceBody({ order, mp }: { order: Order; mp: MarketplaceRef }) {
                 −<Money fraction="auto" minor={link.reduced_minor} currency={link.currency ?? order.currency} />
               </dd>
               <dd className="col-span-2 text-xs text-fg-subtle">
-                Items {name} cancelled or refunded after the order came in. owletly {orderLowered(order, link) ? 'lowered this order' : 'credited its invoice'}
+                Items {name} cancelled or refunded after the order came in. Owletly {orderLowered(order, link) ? 'lowered this order' : 'credited its invoice'}
                 {link.payment_recorded ? ` and refunded ${name}’s payment by it` : ''}.
               </dd>
             </div>
@@ -255,7 +255,7 @@ function MarketplaceBody({ order, mp }: { order: Order; mp: MarketplaceRef }) {
               Waiting for {name} to confirm
             </p>
             <p className="text-fg-muted">
-              You marked it packed <DateTime value={new Date(rtsNow.since).toISOString()} format="relative" />. {name} did not answer then, so owletly asks again by
+              You marked it packed <DateTime value={new Date(rtsNow.since).toISOString()} format="relative" />. {name} did not answer then, so Owletly asks again by
               itself; the carrier and tracking show here once {name} confirms.
             </p>
             {rtsNow.reason ? <p className="break-words text-xs text-fg-subtle">Last answer from {name}: {rtsNow.reason}</p> : null}
@@ -267,7 +267,7 @@ function MarketplaceBody({ order, mp }: { order: Order; mp: MarketplaceRef }) {
 
         {rtsNow.kind === 'failed' && !rts.isPending && !rts.error ? (
           <div role="alert" className="flex flex-col gap-1 rounded-md bg-down/6 px-3 py-2 text-sm">
-            <p className="font-medium text-down">{rtsNow.gaveUp ? `${name} did not answer, so owletly stopped asking` : `${name} did not take “Packed, ready to ship”`}</p>
+            <p className="font-medium text-down">{rtsNow.gaveUp ? `${name} did not answer, so Owletly stopped asking` : `${name} did not take “Packed, ready to ship”`}</p>
             <p className="break-words text-fg-muted">
               {rtsNow.gaveUp ? 'Last answer' : 'Reason'}: <span className="text-fg">{rtsNow.error}</span>. Check the order on {name}, then ask again.
             </p>
@@ -361,7 +361,7 @@ export function SourcingCard({ order }: { order: Order }) {
           Supplier orders
         </SectionTitle>
         <p className="text-xs text-fg-subtle">
-          For items you import from AliExpress. Nothing is ordered until you place it, and you pay the supplier in your own AliExpress account: owletly never pays or holds money.
+          For items you import from AliExpress. Nothing is ordered until you place it, and you pay the supplier in your own AliExpress account: Owletly never pays or holds money.
         </p>
         {draft.error ? (
           <p role="alert" className="rounded-md bg-down/6 px-3 py-2 text-sm text-down">
@@ -420,7 +420,7 @@ export function SourcingCard({ order }: { order: Order }) {
         open={Boolean(confirming)}
         onClose={() => setConfirming(null)}
         title="Place this supplier order?"
-        description={`owletly places offer ${confirming?.offer_id ?? ''} × ${confirming?.quantity ?? ''} with the supplier, shipped to this order’s customer. You then pay for it in your own AliExpress account; owletly never pays the supplier.`}
+        description={`Owletly places offer ${confirming?.offer_id ?? ''} × ${confirming?.quantity ?? ''} with the supplier, shipped to this order’s customer. You then pay for it in your own AliExpress account; Owletly never pays the supplier.`}
         confirmLabel="Place supplier order"
         onConfirm={async () => {
           if (!confirming) return

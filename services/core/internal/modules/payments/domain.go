@@ -41,6 +41,13 @@ const (
 	ActionSyncConnect     = "payments.sync_connect_account"
 	ActionSyncSettlements = "payments.sync_settlements"
 	ActionSealCredentials = "payments.seal_credentials"
+	// ActionSetProviderOverride / ActionClearProviderOverride: an operator's per-workspace override of the country
+	// pack's payment providers, within what the pack offers (ADR-0021 §3, BUG-0481; override.go). Added 2026-12-18.
+	ActionSetProviderOverride   = "payments.set_provider_override"
+	ActionClearProviderOverride = "payments.clear_provider_override"
+	// ActionResolveReview closes an attempt held for review (failure_code amount_mismatch) once an operator has settled
+	// the other amount with the merchant (resolveReview, review.go; BUG-1006 review). Added 2026-12-19.
+	ActionResolveReview = "payments.resolve_review"
 )
 
 // Jobs.
@@ -68,6 +75,13 @@ const (
 	stCancelled         = contracts.PaymentCancelled
 )
 
+// failureAmountMismatch is the failure_code of an open attempt held for review because the provider's record of it says
+// money was taken for another amount or currency, or without its amount (holdForReview, BUG-1006: the expire and
+// reconcile jobs skip it). The attempt stays open until a record that agrees ends the hold, the provider refunds the
+// money in full or no longer reports it taken, or an operator closes it (payments.resolve_review). A closed attempt
+// keeps the code when the review closed it (failed: refunded in full, or closed by the operator).
+const failureAmountMismatch = "amount_mismatch"
+
 // Provider account statuses.
 const (
 	acctPending    = "pending"
@@ -86,7 +100,8 @@ const (
 	reasonLiveGated    = contracts.PaymentReasonLiveGated
 	reasonPlatformMiss = "platform_not_configured" // the team's platform Stripe account has no keys yet
 	reasonDisconnected = "disconnected"
-	reasonContingency  = contracts.PaymentReasonContingencyOff // a gated provider while its contingency switch is off
+	reasonContingency  = contracts.PaymentReasonContingencyOff   // a gated provider while its contingency switch is off
+	reasonOverride     = contracts.PaymentReasonOperatorOverride // offered by the pack, withheld by an operator override (BUG-0481)
 	// reasonReconnect: the Stripe connected account is not the merchant's own full Stripe account (a legacy Express
 	// test account, whose losses the platform would carry): Owletly never charges on it; connecting again creates the
 	// merchant's own account (D-587, BUG-0565). Added 2026-12-03.
@@ -149,6 +164,9 @@ type Attempt struct {
 	requestHash     string
 	providerIdemKey string
 	syncFailures    int
+	// providerAPI is the provider API the attempt was created on (bKash: payment.BkashAPIV1 | BkashAPIV2; "" = the
+	// provider's only or default API). Owners build its client with it, never with today's setting (BUG-0501 review).
+	providerAPI string
 }
 
 func (a *Attempt) recompute() {
@@ -183,6 +201,7 @@ type Refund struct {
 	AttemptID        uuid.UUID    `json:"attempt_id"`
 	Seq              int          `json:"seq"`
 	ProviderRefundID string       `json:"provider_refund_id,omitempty"`
+	ExternalRef      string       `json:"external_ref,omitempty"` // manual only: the provider's reference (externalRef, BUG-0539)
 	Amount           money.Amount `json:"amount"`
 	Status           string       `json:"status"`
 	Origin           string       `json:"origin"` // owletly | provider (made in the provider's dashboard) | manual (no refund API)
@@ -203,11 +222,19 @@ const (
 
 func (r Refund) toContract() contracts.PaymentRefund {
 	c := contracts.PaymentRefund{ID: r.ID, AttemptID: r.AttemptID, Amount: r.Amount, Status: r.Status, Reason: r.Reason, CreatedAt: r.CreatedAt,
-		Origin: r.Origin}
-	if r.Origin == originManual {
-		c.ExternalRef = r.ProviderRefundID
-	}
+		Origin: r.Origin, FailureCode: r.FailureCode, ExternalRef: r.externalRef()}
 	return c
+}
+
+// externalRef is the provider's reference of a confirmed manual refund, as the SDK documents it (external_ref) and
+// payments.payment.refunded carries it: the refund's ProviderRefundID when its origin is manual, else "". Never stored
+// apart: scanRefund fills Refund.ExternalRef from it, and toContract derives it from the current ProviderRefundID
+// (finishRefund has just set it); provider_refund_id stays in the API for compatibility (BUG-0539).
+func (r Refund) externalRef() string {
+	if r.Origin == originManual {
+		return r.ProviderRefundID
+	}
+	return ""
 }
 
 // refundModeOf is how a provider's payments are refunded (contracts.PaymentRefundMode*).

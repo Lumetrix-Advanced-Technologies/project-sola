@@ -153,11 +153,11 @@ func toSnapshot(o *Order, redact bool, maxLines int) contracts.OrderSnapshot {
 	amt := func(v int64) money.Amount { return money.New(v, cur) }
 	snap := contracts.OrderSnapshot{ID: o.ID, Number: o.Number, Status: o.Status, Channel: o.Channel, ContactID: o.ContactID,
 		Customer: o.Customer, ShippingAddress: o.ShippingAddress, Currency: cur, PaymentMethod: o.PaymentMethod,
-		Source: o.Source.contract(), ReservationRef: o.ReservationRef, Courier: o.Courier, TrackingID: o.TrackingID,
-		Notes: o.Notes, ConfirmedAt: o.ConfirmedAt, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, Version: o.Version,
+		Source: o.Source.contract(), ReservationRef: o.ReservationRef, HasPreOrder: o.HasPreOrder, Courier: o.Courier, TrackingID: o.TrackingID,
+		Notes: o.Notes, ConfirmedAt: o.ConfirmedAt, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, Version: o.Version, DeliveryMethod: deliveryMethodOf(o),
 		Totals: contracts.OrderTotals{Subtotal: amt(o.SubtotalMinor), Discount: amt(o.DiscountMinor), Tax: amt(o.TaxMinor),
 			Delivery: amt(o.DeliveryChargeMinor), Total: amt(o.TotalMinor), Paid: amt(o.PaidMinor),
-			Due: amt(o.buyerDue())}}
+			Due: amt(o.buyerDue()), Held: amt(o.HeldMinor)}}
 	if redact {
 		snap.Customer = contracts.Customer{}
 		snap.ShippingAddress = redactedAddress(o.ShippingAddress)
@@ -318,6 +318,7 @@ func (m *Module) subscriptions() []events.Subscription {
 	return []events.Subscription{
 		{Name: "attach_invoice", Types: []string{EvBooksInvoiceIssued}, Handler: m.svc.onInvoiceIssued},
 		{Name: "apply_payment", Types: []string{EvBooksPaymentRecorded, EvShieldAdvancePaid}, Handler: m.svc.onPayment},
+		{Name: "release_advance_hold", Types: []string{EvShieldAdvanceAllocate}, Handler: m.svc.onAdvanceAllocated},
 		{Name: "apply_online_payment", Types: paymentEvents, Handler: m.svc.onOnlinePayment},
 		{Name: "advance_fee_expired", Types: []string{EvShieldAdvanceExpired}, Handler: m.svc.onAdvanceExpired},
 		{Name: "parcel_cancelled", Types: []string{EvShieldParcelStatus}, Handler: m.svc.onParcelCancelled},
@@ -396,20 +397,36 @@ func (s *service) onPayment(ctx context.Context, e events.Event) error {
 		// shield: rail "payments" (with payment_attempt_id) = collected through the payments integration
 		Rail             string     `json:"rail"`
 		PaymentAttemptID *uuid.UUID `json:"payment_attempt_id"`
+		// shield: a late, duplicate or mismatching advance, owed back to the shopper until reinstated (BUG-1009)
+		Unallocated bool `json:"unallocated"`
+		// books: the key of the posting ("advance:<id>" for a wallet advance, "advance:<id>:refund" for its refund)
+		SourceRef string `json:"source_ref"`
 	}
 	if err := decodeOrPermanent(e, &p); err != nil || p.OrderID == nil || p.AmountMinor <= 0 {
 		return err
 	}
-	if e.Type == EvShieldAdvancePaid && (p.Rail == "payments" || p.PaymentAttemptID != nil) {
-		// an advance fee shield collected through payments (ADR-0021 step 4): sales records it once, from
-		// payments.payment.captured ("payments:<attempt>", payments.go) — never also from shield's event
-		return nil
+	var hold string // the shield hold this money belongs to
+	switch e.Type {
+	case EvShieldAdvancePaid:
+		hold = advanceHoldRef(p.PaymentAttemptID, p.AdvanceFeeID)
+		if p.Rail == "payments" || p.PaymentAttemptID != nil {
+			// an advance fee shield collected through payments (ADR-0021 step 4): sales records it once, from
+			// payments.payment.captured ("payments:<attempt>", payments.go) — never also from shield's event; a held
+			// one is only marked held here, whichever of the two arrives first
+			if !p.Unallocated {
+				return nil
+			}
+			return s.setHold(ctx, e, *p.OrderID, hold, true)
+		}
+	case EvBooksPaymentRecorded:
+		hold = holdRefOfBooks(p.SourceRef)
 	}
 	if e.Type == EvBooksPaymentRecorded && strings.EqualFold(p.SourceModule, srcPayments) {
 		// books' echo of an online payment (or its refund) that sales records from payments.* itself
 		return nil
 	}
-	row := paymentRow{OrderID: *p.OrderID, AmountMinor: p.AmountMinor, Currency: strings.ToUpper(p.Currency), ReceivedAt: e.OccurredAt}
+	row := paymentRow{OrderID: *p.OrderID, AmountMinor: p.AmountMinor, Currency: strings.ToUpper(p.Currency), ReceivedAt: e.OccurredAt,
+		HoldRef: hold}
 	evID := e.ID
 	row.SourceEventID = &evID
 	if p.PaidAt != nil {
@@ -425,6 +442,9 @@ func (s *service) onPayment(ctx context.Context, e events.Event) error {
 	case e.Type == EvShieldAdvancePaid:
 		row.Kind, row.Method, row.Reference = "advance", method, ref
 		row.DedupeKey = "advance:" + p.AdvanceFeeID.String()
+	case hold != "": // books' echo of shield's wallet advance: without a trx id it is the same money as "advance:<id>"
+		row.Kind, row.Method, row.Reference = "payment", method, ref
+		row.DedupeKey = hold
 	default:
 		row.Kind, row.Method, row.Reference = "payment", method, ref
 		row.DedupeKey = "books:" + p.PaymentID.String()
@@ -443,6 +463,14 @@ func (s *service) onPayment(ctx context.Context, e events.Event) error {
 			s.d.Log.Warn("sales: payment currency differs from order; ignored", "order", o.ID, "event", e.ID)
 			return false, nil
 		}
+		if e.Type == EvShieldAdvancePaid && p.Unallocated { // a held wallet advance: held before its money is counted
+			held, err := s.holdTx(tctx, tx, e.TenantID, o, hold, true)
+			if err != nil {
+				return false, err
+			}
+			applied, err := s.applyPayment(tctx, tx, e.TenantID, o, row, audit.System("sales"))
+			return held || applied, err
+		}
 		return s.applyPayment(tctx, tx, e.TenantID, o, row, audit.System("sales"))
 	})
 }
@@ -454,21 +482,114 @@ func (s *service) applyPayment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 	if err != nil || !isNew {
 		return false, err
 	}
-	paid, adv, err := s.st.paymentTotals(ctx, tx, o.ID)
+	if _, err := s.refreshPaid(ctx, tx, o); err != nil {
+		return false, err
+	}
+	after := map[string]any{"kind": row.Kind, "amount_minor": row.AmountMinor, "paid_minor": o.PaidMinor, "dedupe_key": row.DedupeKey}
+	if row.SourceEventID != nil {
+		after["event_id"] = *row.SourceEventID
+	}
+	if row.HoldRef != "" && o.HeldMinor > 0 {
+		after["held_minor"] = o.HeldMinor
+	}
+	return true, s.d.Audit.Record(ctx, tx, audit.Entry{Action: "sales.order.payment_applied", Resource: "sales.order",
+		ResourceID: o.ID.String(), After: after, Actor: actor})
+}
+
+// refreshPaid re-derives paid, advance and held money and the payment method of a locked order from its payment rows
+// and holds; it reports whether any of them changed.
+func (s *service) refreshPaid(ctx context.Context, tx pgx.Tx, o *Order) (bool, error) {
+	paid, adv, held, err := s.st.paymentTotals(ctx, tx, o.ID)
 	if err != nil {
 		return false, err
 	}
-	o.PaidMinor, o.AdvancePaidMinor = paid, adv
+	before := [4]any{o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor, o.PaymentMethod}
+	o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor = paid, adv, held
 	if o.Status.PreDispatch() {
 		o.PaymentMethod = derivePaymentMethod(o.PaymentMethod, o.PaidMinor, o.TotalMinor)
 	}
 	o.finalize()
-	after := map[string]any{"kind": row.Kind, "amount_minor": row.AmountMinor, "paid_minor": paid, "dedupe_key": row.DedupeKey}
-	if row.SourceEventID != nil {
-		after["event_id"] = *row.SourceEventID
+	return before != [4]any{o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor, o.PaymentMethod}, nil
+}
+
+// --- advance holds (BUG-1009) ----------------------------------------------------------------------------------
+//
+// A late, duplicate or mismatching advance payment (shield.advance_fee.paid with unallocated) is money shield holds
+// to refund, not a payment of the order: its rows (the capture or wallet payment, its refunds, a lost chargeback) are
+// recorded as usual but left out of paid_minor and due_minor, and shown as held_minor, until shield reinstates the
+// advance (shield.advance_fee.allocated). The hold and the money arrive on different events in any order, so the hold
+// is keyed by what links them (sales.payment_holds) and a release is final.
+
+// holdRefAttempt is the hold of money collected through payments: every row of the attempt carries it.
+func holdRefAttempt(attemptID uuid.UUID) string { return "attempt:" + attemptID.String() }
+
+// holdRefAdvance is the hold of a deprecated wallet-rail advance (shield's row, books' echoes of it and its refunds).
+func holdRefAdvance(advanceID uuid.UUID) string { return "advance:" + advanceID.String() }
+
+// advanceHoldRef is the hold of the advance a shield.advance_fee.* event names: its payments attempt (rail payments),
+// else the advance itself (rail wallet, whose events carry no attempt).
+func advanceHoldRef(attemptID *uuid.UUID, advanceID uuid.UUID) string {
+	if attemptID != nil && *attemptID != uuid.Nil {
+		return holdRefAttempt(*attemptID)
 	}
-	return true, s.d.Audit.Record(ctx, tx, audit.Entry{Action: "sales.order.payment_applied", Resource: "sales.order",
-		ResourceID: o.ID.String(), After: after, Actor: actor})
+	return holdRefAdvance(advanceID)
+}
+
+// holdRefOfBooks is the hold of a books payment echoed to sales: books keys a wallet advance "advance:<id>" and its
+// refund "advance:<id>:refund" (source_ref); any other money belongs to no hold.
+func holdRefOfBooks(sourceRef string) string {
+	rest, ok := strings.CutPrefix(sourceRef, "advance:")
+	if !ok {
+		return ""
+	}
+	id, err := uuid.Parse(strings.TrimSuffix(rest, ":refund"))
+	if err != nil {
+		return ""
+	}
+	return holdRefAdvance(id)
+}
+
+// holdTx holds (or releases) the advance money of ref on a locked order and re-derives its totals; it reports
+// whether the order changed.
+func (s *service) holdTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, o *Order, ref string, held bool) (bool, error) {
+	changed, err := s.st.setHold(ctx, tx, tenantID, o.ID, ref, held, s.now())
+	if err != nil || !changed {
+		return false, err
+	}
+	moved, err := s.refreshPaid(ctx, tx, o)
+	if err != nil {
+		return false, err
+	}
+	action := "sales.order.payment_held"
+	if !held {
+		action = "sales.order.payment_released"
+	}
+	return moved, s.d.Audit.Record(ctx, tx, audit.Entry{Action: action, Resource: "sales.order", ResourceID: o.ID.String(),
+		After: map[string]any{"hold": ref, "paid_minor": o.PaidMinor, "held_minor": o.HeldMinor}, Actor: audit.System("sales")})
+}
+
+// setHold is holdTx for an event: the order is locked in its own transaction (unknown orders are ignored).
+func (s *service) setHold(ctx context.Context, e events.Event, orderID uuid.UUID, ref string, held bool) error {
+	return s.withOrder(ctx, e.TenantID, orderID, func(tctx context.Context, tx pgx.Tx, o *Order) (bool, error) {
+		return s.holdTx(tctx, tx, e.TenantID, o, ref, held)
+	})
+}
+
+// onAdvanceAllocated releases the hold of an advance shield reinstated (shield.advance_fee.allocated): the merchant
+// applied the late payment to the order, so it counts as paid from now on.
+func (s *service) onAdvanceAllocated(ctx context.Context, e events.Event) error {
+	var p struct {
+		AdvanceFeeID     uuid.UUID  `json:"advance_fee_id"`
+		OrderID          uuid.UUID  `json:"order_id"`
+		PaymentAttemptID *uuid.UUID `json:"payment_attempt_id"`
+	}
+	if err := decodeOrPermanent(e, &p); err != nil {
+		return err
+	}
+	if p.OrderID == uuid.Nil || (p.AdvanceFeeID == uuid.Nil && p.PaymentAttemptID == nil) {
+		return events.Permanent(fmt.Errorf("sales: %s without order_id or advance", e.Type))
+	}
+	return s.setHold(ctx, e, p.OrderID, advanceHoldRef(p.PaymentAttemptID, p.AdvanceFeeID), false)
 }
 
 // onParcelCancelled clears the tracking of a courier booking that was cancelled before pickup

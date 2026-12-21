@@ -1,0 +1,16 @@
+{
+  "name": "owletly-zapier",
+  "version": "0.1.0",
+  "description": "Owletly is an online shop back office for Bangladeshi and Australian merchants: orders, stock, customers and sales channels in one place. This Zapier integration starts Zaps from Owletly orders and stock alerts and creates orders and stock adjustments in Owletly.",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "index.js",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "zapier-platform-core": "17.9.0"
+  },
+  "comment": "Not published. `npm install && zapier validate && zapier push` once Lumetrix owns the Zapier developer account (integrations/apps/README.md). The unit tests run without zapier-platform-core."
+}

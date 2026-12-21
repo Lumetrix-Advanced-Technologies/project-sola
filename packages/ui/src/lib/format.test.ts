@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
+  currencySymbol,
   formatCompactNumber,
   formatDateTime,
   formatMoney,
@@ -11,6 +15,9 @@ import {
   toBengaliDigits,
   toMinorBigInt,
 } from './format'
+
+// the repository root (packages/ui/src/lib → four levels up), for the brand guidelines
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
 
 describe('groupDigits', () => {
   it('groups lakh/crore style (3 then 2s)', () => {
@@ -60,6 +67,18 @@ describe('formatMoney (minor units)', () => {
     expect(formatMoney(1234567, { currency: 'KWD' })).toBe('KWD 1,234.567')
     expect(formatMoney(12345678, { currency: 'inr' })).toBe('₹1,23,456.78')
     expect(formatMoney(12345678, { grouping: 'international' })).toBe('৳123,456.78')
+  })
+
+  // BUG-0466: billing sells in AUD, which showed as "AUD 59" next to "$12"
+  it('the other dollars carry their country symbol', () => {
+    expect(formatMoney(5900, { currency: 'AUD', fraction: 'auto' })).toBe('A$59')
+    expect(formatMoney(2950, { currency: 'AUD' })).toBe('A$29.50')
+    expect(currencySymbol('aud')).toBe('A$')
+    expect(currencySymbol('NZD')).toBe('NZ$')
+    expect(currencySymbol('CAD')).toBe('CA$')
+    expect(currencySymbol('SGD')).toBe('S$')
+    expect(formatMoney(1200, { currency: 'USD', fraction: 'auto' })).toBe('$12')
+    expect(currencySymbol('CHF')).toBe('CHF ') // unknown: the code
   })
 
   it('Bengali numerals', () => {
@@ -115,6 +134,45 @@ describe('dates in Asia/Dhaka', () => {
   })
   it('handles invalid input', () => {
     expect(formatDateTime('not a date')).toBe('—')
+  })
+  // BUG-0458: bn-BD printed "৮:০৮ PM"; Bengali copy names the time of day (brand guidelines §8.3, §8.4)
+  it('Bengali times say সকাল / দুপুর / বিকেল / সন্ধ্যা / রাত, never AM/PM', () => {
+    const bn = { locale: 'bn-BD' }
+    expect(formatDateTime('2026-12-02T14:08:00Z', 'time', bn)).toBe('৮:০৮ রাত') // 20:08 in Dhaka
+    expect(formatDateTime('2026-12-02T00:08:00Z', 'time', bn)).toBe('৬:০৮ সকাল')
+    expect(formatDateTime('2026-12-02T07:08:00Z', 'time', bn)).toBe('১:০৮ দুপুর')
+    expect(formatDateTime('2026-12-02T10:08:00Z', 'time', bn)).toBe('৪:০৮ বিকেল')
+    expect(formatDateTime('2026-12-02T12:30:00Z', 'time', bn)).toBe('৬:৩০ সন্ধ্যা')
+    const dt = formatDateTime('2026-12-02T14:08:00Z', 'datetime', bn)
+    expect(dt).toContain('২০২৬')
+    expect(dt).toMatch(/৮:০৮ রাত$/)
+    for (const s of [dt, formatDateTime('2026-12-02T03:00:00Z', 'time', { locale: 'bn' })]) expect(s).not.toMatch(/AM|PM|[0-9]/i)
+    // English keeps its am/pm
+    expect(formatDateTime('2026-12-02T14:08:00Z', 'time', { locale: 'en-GB' })).toBe('8:08 pm')
+  })
+  // BUG-0458 (review): the guidelines and JSDoc said "৩:০৪ বিকেল", which formatDateTime never prints (CLDR calls 12–16
+  // দুপুর). Copywriters follow brand guidelines §8.4, so its examples and hours are checked against the code here.
+  it('Bengali times match the examples and hours of brand guidelines §8.4', () => {
+    const at = (h: number, m: number) => new Date(Date.UTC(2026, 11, 2, h - 6, m)) // h:m in Dhaka
+    const bn = (h: number, m: number) => formatDateTime(at(h, m), 'time', { locale: 'bn-BD' })
+    const doc = readFileSync(resolve(ROOT, 'kb/brand/brand-guidelines.md'), 'utf8')
+    const start = doc.indexOf('### 8.4')
+    const section = doc.slice(start, doc.indexOf('\n#', start + 1))
+    const examples = [...section.matchAll(/`(\d{1,2}):(\d\d) (am|pm)` \/ `([^`]+)`/g)]
+    expect(examples.length).toBeGreaterThanOrEqual(2)
+    for (const [, hh, mm, ap, bangla] of examples) {
+      const h = (Number(hh) % 12) + (ap === 'pm' ? 12 : 0)
+      expect(formatDateTime(at(h, Number(mm)), 'time', { locale: 'en-GB' })).toBe(`${hh}:${mm} ${ap}`)
+      expect(bn(h, Number(mm))).toBe(bangla)
+    }
+    const hours = [...section.matchAll(/([\p{L}\p{M}]+) (\d\d):00–(\d\d):00/gu)]
+    expect(hours.map(([, word]) => word)).toEqual(['ভোর', 'সকাল', 'দুপুর', 'বিকেল', 'সন্ধ্যা', 'রাত'])
+    for (const [, word, from, to] of hours) {
+      for (let h = Number(from); h !== Number(to); h = (h + 1) % 24) {
+        expect(bn(h, 0)).toMatch(new RegExp(` ${word}$`))
+        expect(bn(h, 59)).toMatch(new RegExp(` ${word}$`))
+      }
+    }
   })
   it('relative times', () => {
     const now = new Date('2026-11-17T12:00:00Z')

@@ -45,6 +45,16 @@ type Principal struct {
 	Email         string     `json:"email,omitempty"`
 	// Permissions is the resolved permission set for Roles (identity fills it).
 	Permissions rbac.Set `json:"-"`
+	// MFA reports a session that passed two-step login (token claim "mfa").
+	MFA bool `json:"mfa,omitempty"`
+	// AdminMFARequired is set by the authenticator when the user IS a platform operator but this session has no
+	// two-step login while OWLETLY_OPERATOR_MFA=required: PlatformAdmin is then false (no ops, no support access) and
+	// RequirePlatformAdmin answers 403 mfa_required instead of platform_admin_required.
+	AdminMFARequired bool `json:"admin_mfa_required,omitempty"`
+	// PasswordChangeRequired is set by the authenticator for a person who signed in with a one-time password (an
+	// operator's reset, an invitation, a tester workspace) and has not chosen their own yet: RequireAuth then refuses
+	// every route except the few that let them change it (403 password_change_required; security.md §3.1).
+	PasswordChangeRequired bool `json:"password_change_required,omitempty"`
 }
 
 // HasRole reports whether the principal has role.
@@ -161,7 +171,7 @@ func PrincipalFromToken(tokens *auth.Tokens, m *rbac.Map, token string) (Princip
 		return Principal{}, apperr.Unauthorized("")
 	}
 	uid, _ := c.UserID()
-	p := Principal{UserID: uid, TenantID: c.Tenant(), Roles: c.Roles, PlatformAdmin: c.PlatformAdmin, Name: c.Name}
+	p := Principal{UserID: uid, TenantID: c.Tenant(), Roles: c.Roles, PlatformAdmin: c.PlatformAdmin, Name: c.Name, MFA: c.MFA}
 	if m != nil {
 		p.Permissions = m.ForRoles(c.Roles)
 	}

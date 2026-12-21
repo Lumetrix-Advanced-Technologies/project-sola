@@ -86,7 +86,7 @@ export function engagedSummary(p: Pick<ContingencyPanel, 'engaged'>): { tone: To
   const parts: string[] = []
   if (walletsOff.length) parts.push(`${walletsOff.join(' and ')} switched off for everyone`)
   if (e.shopper) parts.push('card payments for shoppers are open in Bangladesh')
-  if (e.subscription) parts.push('business owners may pay owletly by card')
+  if (e.subscription) parts.push('business owners may pay Owletly by card')
   if (pilots) parts.push(pilots === 1 ? '1 workspace override engages a contingency' : `${pilots} workspace overrides engage a contingency`)
   if (!parts.length) {
     return { tone: 'neutral', dormant: true, text: 'Dormant. bKash and Nagad are the Bangladesh rails on both sides; no card contingency is engaged anywhere.' }
@@ -110,10 +110,10 @@ export function tenantSummary(p: Pick<ContingencyPanel, 'switches'>, t: { bangla
     const subscription = at(FLAG.subscriptionKill(w)) === false
     if (shopper && subscription) parts.push(`${WALLET_NAME[w]} is switched off on both sides`)
     else if (shopper) parts.push(`${WALLET_NAME[w]} is switched off for its shoppers`)
-    else if (subscription) parts.push(`${WALLET_NAME[w]} is switched off for its owletly invoices`)
+    else if (subscription) parts.push(`${WALLET_NAME[w]} is switched off for its Owletly invoices`)
   }
   parts.push(at(FLAG.shopperCard) ? 'shoppers may pay by card here' : 'no card payments for shoppers here')
-  parts.push(at(FLAG.subscriptionCard) ? 'the card is offered for its owletly subscription' : 'its owletly subscription is paid by wallet')
+  parts.push(at(FLAG.subscriptionCard) ? 'the card is offered for its Owletly subscription' : 'its Owletly subscription is paid by wallet')
   if (t.on_card_rail) parts.push('its subscription is on the card rail')
   return `${parts.join('; ')}.`
 }
@@ -163,8 +163,8 @@ export function rejectionPlan(panel: Pick<ContingencyPanel, 'switches' | 'counse
   const out: PlannedWrite[] = []
   for (const w of WALLETS) {
     if (!input.rejected.includes(w)) continue
-    out.push(write(panel, tenant, FLAG.shopperKill(w), false, `${WALLET_NAME[w]} rejected owletly: shoppers stop paying business owners by ${WALLET_NAME[w]}.`))
-    out.push(write(panel, tenant, FLAG.subscriptionKill(w), false, `Business owners stop paying owletly’s invoices by ${WALLET_NAME[w]}.`))
+    out.push(write(panel, tenant, FLAG.shopperKill(w), false, `${WALLET_NAME[w]} rejected Owletly: shoppers stop paying business owners by ${WALLET_NAME[w]}.`))
+    out.push(write(panel, tenant, FLAG.subscriptionKill(w), false, `Business owners stop paying Owletly’s invoices by ${WALLET_NAME[w]}.`))
   }
   const walletsLeft = WALLETS.filter((w) => {
     if (input.rejected.includes(w)) return false
@@ -172,13 +172,13 @@ export function rejectionPlan(panel: Pick<ContingencyPanel, 'switches' | 'counse
     return sw ? effectiveAt(sw, tenant) : true
   })
   if (input.rejected.length && walletsLeft.length === 0) {
-    out.push(write(panel, tenant, FLAG.suspend, false, 'No wallet is left to pay owletly’s invoices: dunning stops at grace instead of suspending workspaces.'))
+    out.push(write(panel, tenant, FLAG.suspend, false, 'No wallet is left to pay Owletly’s invoices: dunning stops at grace instead of suspending workspaces.'))
   }
   if (input.shopperCard) {
     out.push(write(panel, tenant, FLAG.shopperCard, true, 'Business owners may connect their own SSLCommerz store; shoppers then pay them by Visa or Mastercard.'))
   }
   if (input.subscriptionCard) {
-    const w = write(panel, tenant, FLAG.subscriptionCard, true, 'Business owners may pay their owletly subscription by card through Stripe (issuer Lumetrix, USD).')
+    const w = write(panel, tenant, FLAG.subscriptionCard, true, 'Business owners may pay their Owletly subscription by card through Stripe (issuer Lumetrix, USD).')
     if (panel.counsel.blocked && !w.already) w.blocked = 'Refused in live mode until counsel’s clearance is recorded.'
     out.push(w)
   }

@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { ExternalLink, KeyRound, LogIn, ShieldCheck } from 'lucide-react'
+import { ExternalLink, KeyRound, LifeBuoy, LogIn, ShieldCheck } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
+import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { connect, type ConnectApiKey, type PlatformSettingSpec, type PlatformView, type SettingsPatch, type StartConnect } from '@owletly/sdk/modules/connect'
-import { Button, Dialog, Field, Input, Select, SuccessBurst, cn } from '@owletly/ui'
+import { connect, connectKeys, type ConnectApiKey, type PlatformSettingSpec, type PlatformView, type SettingsPatch, type StartConnect } from '@owletly/sdk/modules/connect'
+import { Button, Dialog, Field, Input, Select, SuccessBurst, cn, useToast } from '@owletly/ui'
 import { capabilityWords, gateLine, infoOf, moneyLine, shopifyShop, shopPrompt, validateShop } from '../lib/platforms'
 import { browser, RETURN_PATH, safeConsentUrl } from '../lib/returns'
 import { fieldError, problemMessage, ProblemNotice } from '../lib/problem'
@@ -43,7 +44,7 @@ export function shopApiError(error: unknown): string | undefined {
   if (!(error instanceof ProblemError)) return undefined
   const field = error.fieldErrors()['shop_domain']
   if (field) return /\s/.test(field.trim()) ? field.charAt(0).toUpperCase() + field.slice(1) : `That address is not valid here. For example: ${field}`
-  if (error.code === 'unsafe_url') return `owletly cannot use that address${error.detail ? ` (${error.detail})` : ''}. Use your shop’s public https address.`
+  if (error.code === 'unsafe_url') return `Owletly cannot use that address${error.detail ? ` (${error.detail})` : ''}. Use your shop’s public https address.`
   if (error.code === 'invalid_shop' || error.code === 'shopify_shop_invalid') return problemMessage(error)
   return undefined
 }
@@ -89,6 +90,19 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
       browser.go(url)
     },
   })
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const assist = useOwletlyMutation(
+    (c) => connect.requestAssist(c, { platform: p.platform, shop: prompt && shop.trim() ? shop.trim() : undefined, message: 'Asked from the connect dialog.' }),
+    {
+      onSuccess: () => {
+        void qc.invalidateQueries({ queryKey: connectKeys.assist() })
+        toast({ tone: 'ok', title: 'Owletly’s team will help you connect', description: `Your request for ${info.short} is listed on Apps & channels. The team gets in touch with you.` })
+        onClose()
+      },
+      onError: (e) => toast({ tone: 'down', title: 'The request was not sent', description: problemMessage(e) }),
+    },
+  )
   const paste = useOwletlyMutation((c, input: ConnectApiKey) => connect.connectApiKey(c, input), {
     onSuccess: (conn) => {
       setDone(conn.id)
@@ -99,7 +113,7 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
   const shopErr = prompt && touched ? validateShop(p.platform, shop) : null
   // a Shopify store typed as its name or admin link: say which store that is (the API keeps <name>.myshopify.com)
   const shopifyStore = p.platform === 'shopify' ? shopifyShop(shop) : null
-  const shopHelp = shopifyStore && shopifyStore !== shop.trim().toLowerCase() ? `owletly connects ${shopifyStore}.` : prompt?.help
+  const shopHelp = shopifyStore && shopifyStore !== shop.trim().toLowerCase() ? `Owletly connects ${shopifyStore}.` : prompt?.help
   const shopApiErr = shopApiError(start.error)
   const settingErrs = Object.fromEntries((p.settings ?? []).map((s) => [s.key, settingError(s, values[s.key] ?? '')]))
   const anySettingErr = Object.values(settingErrs).some(Boolean)
@@ -137,7 +151,7 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
       <Dialog open onClose={onClose} title={`${info.short} is connected`} size="sm" footer={<Button variant="primary" onClick={() => (onConnected ? onConnected(done) : onClose())}>Open the channel</Button>}>
         <div className="flex flex-col items-center gap-3 py-4 text-center">
           <SuccessBurst size={72} label={`${info.short} is connected.`} />
-          <p className="text-sm text-fg-muted">owletly checked the key with {info.short}, sealed it, and starts syncing now. The key is never shown again.</p>
+          <p className="text-sm text-fg-muted">Owletly checked the key with {info.short}, sealed it, and starts syncing now. The key is never shown again.</p>
         </div>
       </Dialog>
     )
@@ -159,6 +173,10 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
       description={info.pitch}
       footer={
         <>
+          {/* NEW-22: self-serve first, with Owletly's team one click away (human in the loop) */}
+          <Button variant="ghost" icon={<LifeBuoy />} className="sm:mr-auto" onClick={() => assist.mutate()} loading={assist.isPending} disabled={busy}>
+            Assist me
+          </Button>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
@@ -191,7 +209,7 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
             <div className="grid gap-2 sm:grid-cols-2">
               {(
                 [
-                  { id: 'oauth', icon: LogIn, title: `Sign in with ${info.short}`, text: 'Approve owletly on the platform’s own page. Best for most businesses.' },
+                  { id: 'oauth', icon: LogIn, title: `Sign in with ${info.short}`, text: 'Approve Owletly on the platform’s own page. Best for most businesses.' },
                   { id: 'api_key', icon: KeyRound, title: 'Paste an account API key', text: 'For a single business: create a key in your dashboard and paste it here.' },
                 ] as const
               ).map((o) => (
@@ -236,7 +254,7 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
             </Field>
             <Field
               label="Account API key"
-              help="owletly checks it with Whop, seals it and never shows it again. To stop access later, delete the key in Whop."
+              help="Owletly checks it with Whop, seals it and never shows it again. To stop access later, delete the key in Whop."
               required
               error={keyErr && accountId.trim() ? keyErr : fieldError(paste.error, 'api_key')}
             >
@@ -273,7 +291,7 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
           </details>
         ) : null}
 
-        <Field label="Name in owletly" help="Optional. How this channel is named in your lists, for example “Dhaka Threads on Daraz”.">
+        <Field label="Name in Owletly" help="Optional. How this channel is named in your lists, for example “Dhaka Threads on Daraz”.">
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
         </Field>
 
@@ -284,7 +302,7 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
             <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
             {p.mode === 'simulator'
               ? 'Next you see a TEST consent page that plays the platform. It never asks for a password. Approve it and you come straight back here.'
-              : `Next you sign in on ${info.short} itself and approve what owletly may do. owletly never sees your password, and the access is sealed.`}
+              : `Next you sign in on ${info.short} itself and approve what Owletly may do. Owletly never sees your password, and the access is sealed.`}
           </p>
         ) : null}
         {leaving ? (

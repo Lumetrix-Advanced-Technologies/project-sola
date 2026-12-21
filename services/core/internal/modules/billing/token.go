@@ -21,6 +21,10 @@ import (
 // open, the subscription must still have that checkout). Tokens are pure functions of their claims, so the
 // same link can be re-derived (invoice pay_url) without being stored.
 //
+// Rotation (BUG-0479): links are signed with OWLETLY_LINK_SECRET and verified with it, then with each
+// OWLETLY_LINK_SECRET_PREVIOUS (config.LinkSecrets), so an e-mailed pay link or a provider return link issued before a
+// rotation keeps working while the old secret is listed.
+//
 //	kind pay     GET /public/v1/billing/pay/{token}      invoice → a fresh (or still-open) provider attempt
 //	kind return  GET /public/v1/billing/return/{token}   the provider sends the payer back → pull, then console
 const (
@@ -60,8 +64,9 @@ func signLink(secret string, c linkClaims) string {
 	return base64.RawURLEncoding.EncodeToString(body) + "." + base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:16])
 }
 
-// parseLink verifies a token; every failure (malformed, forged, wrong kind, expired) is the same 404.
-func parseLink(secret, token, kind string, now time.Time) (linkClaims, error) {
+// parseLink verifies a token signed with one of secrets (current first); every failure (malformed, forged, wrong kind,
+// expired) is the same 404.
+func parseLink(secrets []string, token, kind string, now time.Time) (linkClaims, error) {
 	if len(token) > 1024 {
 		return linkClaims{}, errBadLink
 	}
@@ -77,9 +82,16 @@ func parseLink(secret, token, kind string, now time.Time) (linkClaims, error) {
 	if err != nil {
 		return linkClaims{}, errBadLink
 	}
-	m := hmac.New(sha256.New, linkKey(secret))
-	m.Write(body)
-	if !hmac.Equal(got, m.Sum(nil)[:16]) {
+	signed := false
+	for _, secret := range secrets {
+		m := hmac.New(sha256.New, linkKey(secret))
+		m.Write(body)
+		if hmac.Equal(got, m.Sum(nil)[:16]) {
+			signed = true
+			break
+		}
+	}
+	if !signed {
 		return linkClaims{}, errBadLink
 	}
 	var c linkClaims

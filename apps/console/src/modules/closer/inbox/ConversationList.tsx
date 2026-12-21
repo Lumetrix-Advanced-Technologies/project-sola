@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { Megaphone, Search, UserRound, X } from 'lucide-react'
+import { Bot, Megaphone, MessageSquareReply, Search, UserRound, X } from 'lucide-react'
 import type { CloserChannel, Conversation, ConversationListParams } from '@owletly/sdk/modules/closer'
 import { Avatar, Button, EmptyState, IconButton, Input, Select, Skeleton, OwlDot, Tooltip, cn, formatRelative } from '@owletly/ui'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { ProblemNotice } from '../components/ProblemNotice'
-import { CHANNEL_LABEL, STAGE_LABEL } from '../lib/labels'
+import { CHANNEL_LABEL, STAGE_LABEL, billedTypeHint, billedTypeLabel } from '../lib/labels'
 import { langOf } from '../lib/text'
 import { useConversations, useOverview } from './hooks'
 
@@ -100,6 +100,7 @@ function Row({ c, selected, teamName, myId, search }: { c: Conversation; selecte
               </span>
             )}
             {assignee ? <span className="truncate">{assignee}</span> : null}
+            <BilledType c={c} />
             {c.ad_referral ? (
               <span className="inline-flex items-center gap-1">
                 <Megaphone className="size-3" aria-hidden="true" />
@@ -110,6 +111,26 @@ function Row({ c, selected, teamName, myId, search }: { c: Conversation; selecte
         </span>
       </Link>
     </li>
+  )
+}
+
+/**
+ * What the thread's customer conversation was charged as: "Auto-reply" (rules and templates only) or "AI chat" (the AI
+ * replied); nothing when no conversation was metered (founders, 2026-12-12: sellers see what they paid for).
+ */
+export function BilledType({ c, className }: { c: Pick<Conversation, 'billed_type'>; className?: string }) {
+  const label = billedTypeLabel(c)
+  if (!label || !c.billed_type) return null
+  const ai = c.billed_type === 'ai_chat'
+  return (
+    <span
+      title={billedTypeHint(c.billed_type)}
+      className={cn('inline-flex items-center gap-1 rounded-sm px-1 font-medium', ai ? 'bg-accent-soft text-accent-strong' : 'bg-surface-2 text-fg-muted', className)}
+    >
+      {ai ? <Bot className="size-3" aria-hidden="true" /> : <MessageSquareReply className="size-3" aria-hidden="true" />}
+      <span className="sr-only">Charged as </span>
+      {label}
+    </span>
   )
 }
 

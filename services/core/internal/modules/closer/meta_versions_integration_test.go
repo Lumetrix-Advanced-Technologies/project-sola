@@ -30,7 +30,7 @@ func TestMetaAPIVersionGuard(t *testing.T) {
 	// the testkit clock starts 2026-11-18: Marketing v24.0 expired 2026-11-10, Graph v20.0 on 2026-09-24
 	refused(map[string]any{"marketing_api_version": "v24.0"}, "marketing_api_version", "expired on 2026-11-10")
 	refused(map[string]any{"graph_api_version": "v20.0"}, "graph_api_version", "expired on 2026-09-24")
-	refused(map[string]any{"graph_api_version": "v99.0"}, "graph_api_version", "not a Meta API version owletly knows")
+	refused(map[string]any{"graph_api_version": "v99.0"}, "graph_api_version", "not a Meta API version Owletly knows")
 	tid := h.env.Tenant
 	if _, err := set.Set(ctx, &tid, "closer", map[string]any{"marketing_api_version": "v21.0"}, "test"); err == nil {
 		t.Fatal("a workspace override with a retired Marketing version was accepted")
@@ -75,7 +75,7 @@ func TestMetaAPIVersionGuard(t *testing.T) {
 		t.Fatalf("v25.0 marketing %+v", e)
 	}
 	pin := find(rep, "v26.0", metaapi.Marketing)
-	if pin.Announced || pin.ExpiresOn != "2027-07-29" || !strings.Contains(strings.Join(pin.Sources, ";"), "owletly pin") {
+	if pin.Announced || pin.ExpiresOn != "2027-07-29" || !strings.Contains(strings.Join(pin.Sources, ";"), "Owletly pin") {
 		t.Fatalf("the pin %+v", pin)
 	}
 

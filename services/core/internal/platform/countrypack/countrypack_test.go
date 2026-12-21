@@ -17,9 +17,9 @@ func TestForTable(t *testing.T) {
 		methods           []string
 		rail, billCur     string
 	}{
-		{"BD", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
-		{"bd", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
-		{"", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
+		{"BD", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
+		{"bd", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
+		{"", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
 		{"AU", "", CodeINTL, "AUD", "Australia/Sydney", []string{"stripe"}, []string{"card"}, "stripe", "AUD"},
 		{"US", "", CodeINTL, "USD", "America/New_York", []string{"stripe"}, []string{"card"}, "stripe", "USD"},
 		{"GB", "", CodeINTL, "GBP", "Europe/London", []string{"stripe"}, []string{"card"}, "stripe", "USD"},
@@ -29,9 +29,9 @@ func TestForTable(t *testing.T) {
 		// the tenant currency wins over the country default, never over the billing currency
 		{"KE", "kes", CodeINTL, "KES", "UTC", []string{"stripe"}, []string{"card"}, "stripe", "USD"},
 		{"AU", "USD", CodeINTL, "USD", "Australia/Sydney", []string{"stripe"}, []string{"card"}, "stripe", "AUD"},
-		{"BD", "USD", CodeBD, "USD", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
+		{"BD", "USD", CodeBD, "USD", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
 		// invalid currency hints are ignored
-		{"BD", "TK", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
+		{"BD", "TK", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
 		// an unknown code still resolves (INTL); input validation is Normalize's job
 		{"XX", "", CodeINTL, "USD", "UTC", []string{"stripe"}, []string{"card"}, "stripe", "USD"},
 	}
@@ -85,12 +85,13 @@ func TestPackRules(t *testing.T) {
 	if !bd.OffersProvider("bKash") || !bd.OffersMethod(" COD ") {
 		t.Fatal("BD offers bkash and cod (case-insensitive)")
 	}
-	// founders' decision 2026-12-02: bKash and Nagad are both first-class Bangladesh providers, enabled by default
-	if !bd.OffersProvider("Nagad") || !bd.OffersMethod("nagad") || !bd.EnabledByDefault("bkash") || !bd.EnabledByDefault(" NAGAD ") ||
-		bd.EnabledByDefault("stripe") || !slices.Equal(bd.ProvidersEnabledByDefault, []string{"bkash", "nagad"}) {
+	// founders, 2026-12-07: "Nagad only for our subscriptions" — bKash is the only Bangladeshi shopper wallet (Nagad
+	// was a first-class checkout provider from 2026-12-02); Nagad stays a Flow A (billing) provider below
+	if bd.OffersProvider("Nagad") || bd.OffersMethod("nagad") || !bd.EnabledByDefault("bkash") || bd.EnabledByDefault(" NAGAD ") ||
+		bd.EnabledByDefault("stripe") || !slices.Equal(bd.ProvidersEnabledByDefault, []string{"bkash"}) {
 		t.Fatalf("BD providers: %+v", bd)
 	}
-	if !slices.Equal(bd.MethodsOf("nagad"), []string{"nagad"}) || !slices.Equal(bd.MethodsOf("bkash"), []string{"bkash"}) ||
+	if len(bd.MethodsOf("nagad")) != 0 || !slices.Equal(bd.MethodsOf("bkash"), []string{"bkash"}) ||
 		len(bd.MethodsOf("stripe")) != 0 || bd.MethodsOf("stripe") == nil {
 		t.Fatalf("BD methods of providers: %v %v %v", bd.MethodsOf("nagad"), bd.MethodsOf("bkash"), bd.MethodsOf("stripe"))
 	}
@@ -129,9 +130,9 @@ func TestPacksAreCopies(t *testing.T) {
 	if q := For("BD"); q.CheckoutPaymentProviders[0] != "bkash" || q.CheckoutMethods[0] != "cod" {
 		t.Fatalf("caller mutated the registry: %+v", q)
 	}
-	p.ProvidersEnabledByDefault[1] = "stripe"
+	p.ProvidersEnabledByDefault[0] = "stripe"
 	p.BillingProviders[1] = "stripe"
-	if q := For("BD"); q.ProvidersEnabledByDefault[1] != "nagad" || q.BillingProviders[1] != "nagad" {
+	if q := For("BD"); q.ProvidersEnabledByDefault[0] != "bkash" || q.BillingProviders[1] != "nagad" {
 		t.Fatalf("caller mutated the registry defaults: %+v", q)
 	}
 	all := All()
@@ -238,8 +239,8 @@ func TestBangladeshCardContingencyIsGated(t *testing.T) {
 	}
 	on := bd.WithCheckoutContingency()
 	if !on.OffersProvider(ProviderSSLCommerz) || !on.OffersMethod(MethodCard) || !on.CheckoutContingency ||
-		!slices.Equal(on.CheckoutPaymentProviders, []string{ProviderBkash, ProviderNagad, ProviderSSLCommerz}) ||
-		!slices.Equal(on.CheckoutMethods, []string{MethodCOD, MethodBkash, MethodNagad, MethodCard}) ||
+		!slices.Equal(on.CheckoutPaymentProviders, []string{ProviderBkash, ProviderSSLCommerz}) ||
+		!slices.Equal(on.CheckoutMethods, []string{MethodCOD, MethodBkash, MethodCard}) ||
 		on.DefaultCheckoutProvider() != ProviderBkash || on.DefaultCheckoutMethod() != MethodCOD ||
 		!slices.Equal(on.ProvidersEnabledByDefault, bd.ProvidersEnabledByDefault) || !slices.Equal(on.MethodsOf(ProviderSSLCommerz), []string{MethodCard}) {
 		t.Fatalf("contingency on: %+v", on)
@@ -269,6 +270,54 @@ func TestBangladeshCardContingencyIsGated(t *testing.T) {
 	}
 }
 
+// TestProviderOverrideOnlyNarrowsThePack (BUG-0481): an operator's per-workspace override keeps only providers the pack
+// offers (in the pack's order) and withholds the rest; it can never add a provider the country does not offer, nor a
+// dormant contingency provider while the contingency is off.
+func TestProviderOverrideOnlyNarrowsThePack(t *testing.T) {
+	bd := For("BD")
+	if bd.ProviderOverride || len(bd.CheckoutPaymentProvidersWithheld) != 0 || bd.WithholdsProvider(ProviderBkash) {
+		t.Fatalf("no override by default: %+v", bd)
+	}
+	// nothing kept: bKash withheld, its method gone, cash on delivery stays, nothing enabled by default
+	none := bd.WithProviderOverride(nil)
+	if !none.ProviderOverride || len(none.CheckoutPaymentProviders) != 0 || !slices.Equal(none.CheckoutPaymentProvidersWithheld, []string{ProviderBkash}) ||
+		!none.WithholdsProvider("BKash") || none.OffersProvider(ProviderBkash) || !slices.Equal(none.CheckoutMethods, []string{MethodCOD}) ||
+		len(none.ProvidersEnabledByDefault) != 0 || none.DefaultCheckoutProvider() != "" || none.DefaultCheckoutMethod() != MethodCOD {
+		t.Fatalf("BD override to none: %+v", none)
+	}
+	// never widened: Stripe, Nagad and SSLCommerz (contingency off) are ignored, bKash is kept
+	wide := bd.WithProviderOverride([]string{ProviderStripe, ProviderNagad, ProviderSSLCommerz, " BKASH "})
+	if !slices.Equal(wide.CheckoutPaymentProviders, []string{ProviderBkash}) || len(wide.CheckoutPaymentProvidersWithheld) != 0 ||
+		wide.OffersProvider(ProviderStripe) || wide.OffersProvider(ProviderSSLCommerz) || wide.OffersMethod(MethodCard) ||
+		!slices.Equal(wide.CheckoutMethods, []string{MethodCOD, MethodBkash}) || !slices.Equal(wide.ProvidersEnabledByDefault, []string{ProviderBkash}) {
+		t.Fatalf("BD override must never add a provider: %+v", wide)
+	}
+	// under the contingency: keeping only SSLCommerz makes it the default and withholds bKash; keeping bKash only takes
+	// this workspace out of the contingency (no card method)
+	on := bd.WithCheckoutContingency()
+	cards := on.WithProviderOverride([]string{ProviderSSLCommerz})
+	if !slices.Equal(cards.CheckoutPaymentProviders, []string{ProviderSSLCommerz}) || cards.DefaultCheckoutProvider() != ProviderSSLCommerz ||
+		!slices.Equal(cards.CheckoutPaymentProvidersWithheld, []string{ProviderBkash}) || !slices.Equal(cards.CheckoutMethods, []string{MethodCOD, MethodCard}) ||
+		len(cards.ProvidersEnabledByDefault) != 0 || !cards.CheckoutContingency {
+		t.Fatalf("contingency, cards only: %+v", cards)
+	}
+	wallet := on.WithProviderOverride([]string{ProviderBkash})
+	if !slices.Equal(wallet.CheckoutPaymentProviders, []string{ProviderBkash}) || !wallet.WithholdsProvider(ProviderSSLCommerz) ||
+		wallet.OffersMethod(MethodCard) || !wallet.GatesProvider(ProviderSSLCommerz) {
+		t.Fatalf("contingency, bKash only: %+v", wallet)
+	}
+	// international: Stripe withheld, bKash never offered
+	au := For("AU").WithProviderOverride([]string{ProviderBkash})
+	if len(au.CheckoutPaymentProviders) != 0 || !au.WithholdsProvider(ProviderStripe) || au.OffersProvider(ProviderBkash) || len(au.CheckoutMethods) != 0 {
+		t.Fatalf("AU override: %+v", au)
+	}
+	// a copy: the registry and the receiver are untouched
+	none.CheckoutPaymentProvidersWithheld[0] = "x"
+	if q := For("BD"); !q.OffersProvider(ProviderBkash) || q.ProviderOverride || len(q.CheckoutPaymentProvidersWithheld) != 0 || !bd.OffersProvider(ProviderBkash) {
+		t.Fatalf("WithProviderOverride must not touch the registry: %+v", q)
+	}
+}
+
 // TestBangladeshSubscriptionCardContingencyIsGated: the subscription side of the card contingency (D-586) is dormant
 // data — Stripe is gated for Bangladesh's Flow A, never one of the Bangladesh rail's providers (so it never settles a
 // patiHash invoice), and no other country gates anything.
@@ -285,6 +334,32 @@ func TestBangladeshSubscriptionCardContingencyIsGated(t *testing.T) {
 	for _, cc := range []string{"AU", "US", "GB", "IN", "NZ"} {
 		if p := For(cc); len(p.BillingProvidersGated) != 0 || p.BillingRail != RailStripe {
 			t.Fatalf("%s gates %v", cc, p.BillingProvidersGated)
+		}
+	}
+}
+
+// BUG-0490: international checkout follows the pack. Bangladesh keeps its district address and courier zones; every
+// other country (the INTL pack, with or without its own defaults) gets the international address and the merchant's
+// own shipping. The contingency and an operator override never change the model.
+func TestAddressAndDeliveryModelFollowThePack(t *testing.T) {
+	for _, cc := range []string{"BD", "bd", ""} {
+		p := For(cc)
+		if p.AddressModel != AddressBDDistrict || p.DeliveryModel != DeliveryBDZones || !p.UsesDistricts() || p.MerchantShipping() {
+			t.Errorf("%q: address %q delivery %q", cc, p.AddressModel, p.DeliveryModel)
+		}
+		if q := p.WithCheckoutContingency().WithProviderOverride([]string{"bkash"}); q.AddressModel != p.AddressModel || q.DeliveryModel != p.DeliveryModel {
+			t.Errorf("%q: contingency / override changed the model: %+v", cc, q)
+		}
+	}
+	for _, cc := range []string{"AU", "US", "GB", "KE", "XX"} {
+		p := ForTenant(cc, "")
+		if p.AddressModel != AddressInternational || p.DeliveryModel != DeliveryMerchantShipping || p.UsesDistricts() || !p.MerchantShipping() {
+			t.Errorf("%s: address %q delivery %q", cc, p.AddressModel, p.DeliveryModel)
+		}
+	}
+	for _, p := range All() {
+		if p.AddressModel == "" || p.DeliveryModel == "" {
+			t.Errorf("All(): %s without an address or delivery model", p.Code)
 		}
 	}
 }

@@ -59,7 +59,7 @@ export function Component() {
       title="Disputes"
       description={
         cardRail
-          ? "When a shopper's bank disputes a card payment, the money is held until the bank decides. Answer it in your Stripe dashboard; owletly follows the outcome."
+          ? "When a shopper's bank disputes a card payment, the money is held until the bank decides. Answer it in your Stripe dashboard; Owletly follows the outcome."
           : 'Chargebacks raised by a shopper’s bank. They only happen on card payments, which are not offered in your country, so this list stays empty.'
       }
     >

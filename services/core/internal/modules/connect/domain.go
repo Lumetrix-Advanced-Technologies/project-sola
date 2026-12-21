@@ -149,6 +149,10 @@ type Connection struct {
 	// PrivacyReview is set while an operator has to review the connection for a privacy request (a Meta data
 	// deletion request of the Facebook user who connected a Meta catalog).
 	PrivacyReview *PrivacyReview `json:"privacy_review,omitempty"`
+	// AccountMoveUntil (P2n, NEW-35): an operator allowed the next reconnect to sign in to another platform account
+	// until then; MovedFromAccount is the account the connection had before the last such move.
+	AccountMoveUntil *time.Time `json:"account_move_until,omitempty"`
+	MovedFromAccount string     `json:"moved_from_account,omitempty"`
 }
 
 // PrivacyReview flags a connection for an operator's privacy review.
@@ -156,6 +160,12 @@ type PrivacyReview struct {
 	Reason string     `json:"reason"` // meta_data_deletion
 	Ref    string     `json:"ref"`    // the request's confirmation code
 	At     *time.Time `json:"at,omitempty"`
+	// DueAt: the operator decides by then (P2i: meta_deletion_review_days after the request); Overdue: DueAt has
+	// passed and no operator has decided yet.
+	DueAt   *time.Time `json:"due_at,omitempty"`
+	Overdue bool       `json:"overdue"`
+	// DisconnectedAt: the catalog was disconnected automatically (P2i, NEW-16); the owner may reconnect it in one click.
+	DisconnectedAt *time.Time `json:"disconnected_at,omitempty"`
 }
 
 // CredentialView is what anyone ever sees of a connection's credentials.
@@ -197,6 +207,23 @@ type ConnSettings struct {
 	// Google feed_label / content_language / country, AliExpress ship_to / currency, Daraz country), passed to the
 	// adapter as Config.Settings (and the Region one as Config.Region) at the callback and on every call.
 	Platform map[string]string `json:"platform,omitempty"`
+	// AutoCourierBooking (P2j, NEW-20, D-1077): the merchant's switch for booking its default courier automatically
+	// for this connection's merchant-shipped orders (shield's auto-dispatch). Off by default: no courier is booked
+	// (or charged) unexpectedly; contracts.ConnectPolicies answers it for shield.
+	AutoCourierBooking bool `json:"auto_courier_booking"`
+	// DefaultLocationID (P2n, NEW-37, CF-19): the one channel location that is not in LocationMap and still gets
+	// stock — the stock of the warehouses no location shows (WarehouseID when set). Never the same quantity twice:
+	// it may not be a mapped location, and the warehouse it shows may not be mapped to another location.
+	DefaultLocationID string `json:"default_location_id,omitempty"`
+	// WithholdSafetyBuffer (P2g, NEW-10): this connection does not get a product's last units — the per-product
+	// safety buffer (PUT /v1/connect/products/{id}/safety-buffer) is withheld from it. nil = the platform's default:
+	// withheld on channels that report orders by polling only (slower to tell owletly a unit sold).
+	WithholdSafetyBuffer *bool `json:"withhold_safety_buffer,omitempty"`
+	// AutoOrderSuppliers (P2m, NEW-32, D-1114): trusted suppliers (the offer's supplier as imported into the product
+	// attribute "supplier") whose supplier orders are confirmed and placed automatically on the merchant's own
+	// AliExpress account when an order is ready for dispatch. The merchant pays the supplier there; owletly never pays
+	// a supplier (D-587). Empty = every supplier order waits for the owner's confirmation (as built).
+	AutoOrderSuppliers []string `json:"auto_order_suppliers,omitempty"`
 }
 
 // region is the value of the profile's Region setting ("" = unset).
@@ -232,7 +259,13 @@ type SettingsPatch struct {
 	CreateMissingProducts *bool                 `json:"create_missing_products,omitempty"`
 	// Platform sets platform settings (Profile.Settings keys; "" removes one).
 	Platform *map[string]string `json:"platform,omitempty"`
-	Version  *int               `json:"version,omitempty"`
+	// P2 (2026-12-07): see ConnSettings.
+	AutoCourierBooking   *bool     `json:"auto_courier_booking,omitempty"`
+	DefaultLocationID    *string   `json:"default_location_id,omitempty"` // "" clears it
+	WithholdSafetyBuffer *bool     `json:"withhold_safety_buffer,omitempty"`
+	ClearWithhold        bool      `json:"clear_withhold_safety_buffer,omitempty"`
+	AutoOrderSuppliers   *[]string `json:"auto_order_suppliers,omitempty"`
+	Version              *int      `json:"version,omitempty"`
 }
 
 // apply returns the patched settings or a validation error.
@@ -331,10 +364,78 @@ func (p SettingsPatch) apply(cur ConnSettings, prof commerce.Profile) (ConnSetti
 			out.Platform = nil
 		}
 	}
+	if p.AutoCourierBooking != nil {
+		out.AutoCourierBooking = *p.AutoCourierBooking
+	}
+	if p.DefaultLocationID != nil {
+		v := strings.TrimSpace(*p.DefaultLocationID)
+		if len(v) > 200 {
+			fes = append(fes, apperr.Field("default_location_id", "invalid", "a channel location id"))
+		}
+		out.DefaultLocationID = v
+	}
+	if p.ClearWithhold {
+		out.WithholdSafetyBuffer = nil
+	} else if p.WithholdSafetyBuffer != nil {
+		v := *p.WithholdSafetyBuffer
+		out.WithholdSafetyBuffer = &v
+	}
+	if p.AutoOrderSuppliers != nil {
+		if !prof.Has(commerce.CapSourcing) {
+			fes = append(fes, apperr.Field("auto_order_suppliers", "unsupported", prof.Name+" has no supplier orders"))
+		}
+		seen := map[string]bool{}
+		var list []string
+		for _, v := range *p.AutoOrderSuppliers {
+			v = cleanText(v, 80)
+			if v == "" || seen[v] {
+				continue
+			}
+			seen[v] = true
+			list = append(list, v)
+		}
+		if len(list) > 50 {
+			fes = append(fes, apperr.Field("auto_order_suppliers", "too_many", "at most 50 trusted suppliers"))
+		}
+		out.AutoOrderSuppliers = list
+	}
+	if p.LocationMap != nil || p.DefaultLocationID != nil || p.WarehouseID != nil || p.ClearWarehouse {
+		fes = append(fes, out.locationConflicts()...)
+	}
 	if len(fes) > 0 {
 		return cur, apperr.Invalid("invalid connection settings", fes...)
 	}
 	return out, nil
+}
+
+// locationConflicts refuses a location set-up that would show one quantity at two channel locations (CF-19: the
+// channel adds them up and oversells): a warehouse mapped to two locations, a default location that is also mapped,
+// or a default location showing a warehouse another location already shows.
+func (c ConnSettings) locationConflicts() []apperr.FieldError {
+	var fes []apperr.FieldError
+	byWarehouse := map[uuid.UUID]string{}
+	for loc, wh := range c.LocationMap {
+		if other, dup := byWarehouse[wh]; dup {
+			a, b := min(loc, other), max(loc, other)
+			fes = append(fes, apperr.Field("location_map", "duplicate_warehouse",
+				"one warehouse is shown at two channel locations ("+a+", "+b+"): the channel would add them up and oversell"))
+			continue
+		}
+		byWarehouse[wh] = loc
+	}
+	if c.DefaultLocationID == "" {
+		return fes
+	}
+	if _, mapped := c.LocationMap[c.DefaultLocationID]; mapped {
+		fes = append(fes, apperr.Field("default_location_id", "mapped", "the default location is already mapped to a warehouse"))
+	}
+	if c.WarehouseID != nil {
+		if loc, shown := byWarehouse[*c.WarehouseID]; shown {
+			fes = append(fes, apperr.Field("default_location_id", "duplicate_warehouse",
+				"the default warehouse is already shown at location "+loc+": the channel would add them up and oversell"))
+		}
+	}
+	return fes
 }
 
 // Health is a connection's sync health (console + ops).
@@ -389,6 +490,12 @@ type Link struct {
 	PushFailures       int        `json:"push_failures"`
 	// ChannelHeld: the channel holds this listing's stock (Amazon FBA, Daraz FBD): owletly never pushes to it.
 	ChannelHeld bool `json:"channel_held"`
+	// ChannelQty (P2l, NEW-23): the stock the channel holds for a channel-held listing — owletly's separate count,
+	// apart from the merchant's own stock (source channel: read from the channel; order: lowered by an imported order;
+	// owner: corrected by hand, audited).
+	ChannelQty       *qty.Qty   `json:"channel_qty,omitempty"`
+	ChannelQtyAt     *time.Time `json:"channel_qty_at,omitempty"`
+	ChannelQtySource string     `json:"channel_qty_source,omitempty"`
 	// Issues are the channel's review findings (Google / Meta disapprovals) from the last publish or catalog pull.
 	Issues    []commerce.ListingIssue `json:"issues"`
 	IssuesAt  *time.Time              `json:"issues_at,omitempty"`
@@ -491,6 +598,11 @@ type OrderLink struct {
 	DismissedBy     string     `json:"dismissed_by,omitempty"`
 	DismissedReason string     `json:"dismissed_reason,omitempty"`
 	DismissedAt     *time.Time `json:"dismissed_at,omitempty"`
+	// DismissRequested (P2n, NEW-33): the owner asked to dismiss an import the channel may already have paid out;
+	// an operator decides (connect.dismiss_import).
+	DismissRequestedAt   *time.Time `json:"dismiss_requested_at,omitempty"`
+	DismissRequestedBy   string     `json:"dismiss_requested_by,omitempty"`
+	DismissRequestReason string     `json:"dismiss_request_reason,omitempty"`
 	// Run 5 (2026-12-05 review): the reference the channel's money is booked under (per connection), when its refund
 	// was booked, the last failed status sync (pulled again until it succeeds), the fulfillment owletly owes the
 	// channel (due until pushed; retried by the tick), when buyer data was removed by the marketplace retention

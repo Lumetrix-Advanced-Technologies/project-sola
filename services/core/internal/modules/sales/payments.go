@@ -64,7 +64,8 @@ func (s *service) onOnlinePayment(ctx context.Context, e events.Event) error {
 			return nil // not an order payment (billing invoices, standalone references)
 		}
 		orderID = p.RefID
-		row = paymentRow{OrderID: p.RefID, Method: strings.ToLower(p.Provider), Reference: p.AttemptID.String(), ReceivedAt: e.OccurredAt}
+		row = paymentRow{OrderID: p.RefID, Method: strings.ToLower(p.Provider), Reference: p.AttemptID.String(), ReceivedAt: e.OccurredAt,
+			HoldRef: holdRefAttempt(p.AttemptID)}
 		if e.Type == contracts.EventPaymentCaptured {
 			switch p.Purpose {
 			case contracts.PaymentPurposeOrderPrepayment:
@@ -97,7 +98,7 @@ func (s *service) onOnlinePayment(ctx context.Context, e events.Event) error {
 		orderID = p.RefID
 		row = paymentRow{OrderID: p.RefID, Kind: contracts.OrderPaymentRefund, DedupeKey: dedupeOnlinePrefix + "dispute:" + p.DisputeID.String(),
 			Method: strings.ToLower(p.Provider), Reference: p.AttemptID.String(), AmountMinor: p.Amount.Minor, Currency: p.Amount.Currency,
-			ReceivedAt: e.OccurredAt}
+			ReceivedAt: e.OccurredAt, HoldRef: holdRefAttempt(p.AttemptID)}
 	default:
 		return nil
 	}
@@ -147,6 +148,9 @@ func (s *service) recordPayment(ctx context.Context, tenantID, orderID uuid.UUID
 	}
 	row := paymentRow{OrderID: orderID, Kind: in.Kind, DedupeKey: key, Method: strings.ToLower(cleanText(in.Method, 40)),
 		Reference: cleanText(in.Reference, 200), AmountMinor: in.Amount.Minor, Currency: strings.ToUpper(in.Amount.Currency), ReceivedAt: at}
+	if id, err := uuid.Parse(strings.TrimPrefix(key, dedupeOnlinePrefix)); err == nil && strings.HasPrefix(key, dedupeOnlinePrefix) {
+		row.HoldRef = holdRefAttempt(id) // a capture recorded before payments.payment.captured (checkout's pay-first)
+	}
 	var o Order
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		tctx := db.WithTx(ctx, tx)
@@ -269,6 +273,7 @@ func (s *service) refundReturnOnline(ctx context.Context, tenantID, returnID uui
 	var r Return
 	var cur string
 	var rows []onlineRefundRow
+	var held map[uuid.UUID]bool
 	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		if r, err = s.st.getReturn(ctx, tx, returnID, false); err != nil {
@@ -279,6 +284,9 @@ func (s *service) refundReturnOnline(ctx context.Context, tenantID, returnID uui
 			return err
 		}
 		cur = o.Currency
+		if held, err = s.st.heldAttempts(ctx, tx, r.OrderID); err != nil {
+			return err
+		}
 		rows, err = s.st.onlineRefundsOf(ctx, tx, returnID)
 		return err
 	}); err != nil {
@@ -337,8 +345,8 @@ func (s *service) refundReturnOnline(ctx context.Context, tenantID, returnID uui
 		if remaining <= 0 {
 			break
 		}
-		if done[a.ID] || !contracts.PaymentStatusPaid(a.Status) || !strings.EqualFold(a.Amount.Currency, cur) {
-			continue
+		if done[a.ID] || held[a.ID] || !contracts.PaymentStatusPaid(a.Status) || !strings.EqualFold(a.Amount.Currency, cur) {
+			continue // a held advance is the shopper's money shield refunds itself, never the return's (BUG-1009)
 		}
 		refundable := a.AmountCaptured.Minor - a.AmountRefunded.Minor
 		if a.AmountCaptured.Minor == 0 {
@@ -417,13 +425,34 @@ func truncate(s string, n int) string {
 
 // --- store ----------------------------------------------------------------------------------------------------
 
-// onlineHeld is the money an order holds from online payments (captures − online refunds − lost chargebacks).
+// onlineHeld is the money an order holds from online payments (captures − online refunds − lost chargebacks). An
+// advance shield holds to refund is not the order's money: shield pays it back itself (BUG-1009).
 func (store) onlineHeld(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (int64, error) {
 	var n int64
 	err := tx.QueryRow(ctx, `SELECT
 		coalesce(sum(amount_minor) FILTER (WHERE kind <> 'refund'), 0)::bigint - coalesce(sum(amount_minor) FILTER (WHERE kind = 'refund'), 0)::bigint
-		FROM sales.order_payments WHERE order_id = $1 AND dedupe_key LIKE 'payments:%'`, orderID).Scan(&n)
+		FROM sales.order_payments p WHERE p.order_id = $1 AND p.dedupe_key LIKE 'payments:%' AND NOT `+heldPayment, orderID).Scan(&n)
 	return n, err
+}
+
+// heldAttempts are the payments attempts of an order whose money shield holds to refund (BUG-1009).
+func (store) heldAttempts(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (map[uuid.UUID]bool, error) {
+	rows, err := tx.Query(ctx, `SELECT ref FROM sales.payment_holds WHERE order_id = $1 AND held AND ref LIKE 'attempt:%'`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		if id, err := uuid.Parse(strings.TrimPrefix(ref, "attempt:")); err == nil {
+			out[id] = true
+		}
+	}
+	return out, rows.Err()
 }
 
 func (store) onlineRefundsOf(ctx context.Context, tx pgx.Tx, returnID uuid.UUID) ([]onlineRefundRow, error) {

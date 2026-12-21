@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { merchantOf } from '../checkout/merchantOf'
+import { merchantOf, themedMerchant } from '../checkout/merchantOf'
 import { SHARED } from './copy'
 import { initialsOf, merchantAccent, merchantFavicon, merchantVars } from './merchant'
 
@@ -45,7 +45,19 @@ describe('the merchant is the brand (D-587)', () => {
     expect(initialsOf('রিনা ক্লোজেট')).toBe('রক')
   })
 
-  it('shows "Powered by owletly" unless the shop turned it off', () => {
+  // BUG-1050: a private copy split on spaces only and kept punctuation, so the header showed '"T' or '(C'
+  it('takes the shop initials from letters only, as the design system does', () => {
+    expect(initialsOf('"Dhaka" Threads')).toBe('DT')
+    expect(initialsOf('(Rina) Closet')).toBe('C') // a note in parentheses is not part of the name
+    expect(initialsOf("O'Brien Goods")).toBe('OG')
+    expect(initialsOf('dhaka-threads.shop')).toBe('DT')
+    expect(initialsOf('রিনা ক্লোজেট')).toBe('রক')
+    expect(initialsOf('  ')).toBe('•')
+    expect(initialsOf('!!')).toBe('•')
+    expect(decodeURIComponent(merchantFavicon('"Dhaka" Threads', undefined, null))).toContain('>DT</text>')
+  })
+
+  it('shows "Powered by Owletly" unless the shop turned it off', () => {
     const base = { name: 'Dhaka Threads', initials: 'DT', logo_color: '#239588' }
     expect(merchantOf({ ...base, show_powered_by: true }).poweredBy).toBe(true)
     expect(merchantOf({ ...base, show_powered_by: false }).poweredBy).toBe(false)
@@ -53,13 +65,39 @@ describe('the merchant is the brand (D-587)', () => {
     expect(SHARED.en.poweredBefore).toBe('Powered by')
     expect(SHARED.bn.poweredAfter).toBe('দ্বারা চালিত')
   })
+
+  // BUG-0625: try-on and game pages built their seller from the page theme alone, without show_powered_by, so the
+  // footer never showed there. They now take the shop as checkout shows it, the theme's name / logo / colour on top.
+  it('shows the shop and its footer choice on try-on and game pages', () => {
+    const shop = { name: 'Dhaka Threads', initials: 'DT', logo_color: '#0E2E32', show_powered_by: true }
+    // no theme overrides: exactly the checkout header, footer on
+    expect(themedMerchant(shop, {})).toEqual({ name: 'Dhaka Threads', initials: 'DT', color: '#0E2E32', logoUrl: undefined, poweredBy: true })
+    expect(themedMerchant(shop, { brand_name: '', logo_url: '', primary: '' })?.poweredBy).toBe(true)
+    // only the shop's own choice (a paid plan) hides it; a theme never does
+    expect(themedMerchant({ ...shop, show_powered_by: false }, { brand_name: 'DT Winter Spin' })?.poweredBy).toBe(false)
+    // a server without the merchant (before BUG-0625): the theme names the seller and the footer shows
+    expect(themedMerchant(undefined, { brand_name: 'Dhaka Threads' })).toMatchObject({ name: 'Dhaka Threads', poweredBy: true })
+    // the theme's own shop name, https logo and AA-usable colour win on its page; its name gets its own initials
+    expect(themedMerchant(shop, { brand_name: ' Rina’s Closet ', logo_url: 'https://cdn.example.test/logo.png', primary: '#7C3AED' })).toEqual({
+      name: 'Rina’s Closet',
+      initials: undefined,
+      color: '#7C3AED',
+      logoUrl: 'https://cdn.example.test/logo.png',
+      poweredBy: true,
+    })
+    // a theme colour no label reaches AA on leaves the avatar neutral (it is still the page accent); http logos are dropped
+    expect(themedMerchant(shop, { primary: '#E0457B', logo_url: 'http://cdn.example.test/logo.png' })).toMatchObject({ color: undefined, logoUrl: undefined })
+    // nothing names the seller: an empty header corner (Shell shows no footer without a seller)
+    expect(themedMerchant({ ...shop, name: '', initials: '' }, {})).toBeNull()
+    expect(themedMerchant(undefined, {})).toBeNull()
+  })
 })
 
 /**
  * Shopper pages never carry owletly's mascot, burst, loader or colour, and never name the old brand. The only owletly
  * mark allowed is the small wordmark in components/PoweredBy.tsx, rendered when the shop allows it.
  */
-describe('no owletly branding on shopper pages beyond the optional footer', () => {
+describe('no Owletly branding on shopper pages beyond the optional footer', () => {
   const SRC = resolve(__dirname, '..')
   const files: string[] = []
   const walk = (d: string) => {
@@ -82,9 +120,15 @@ describe('no owletly branding on shopper pages beyond the optional footer', () =
     expect(users).toEqual(['components/PoweredBy.tsx'])
   })
 
-  it('uses no owletly product colour as a fallback accent', () => {
+  it('uses no Owletly product colour as a fallback accent', () => {
     const offenders = files.filter((f) => /--color-(?:owl|teal|dot|p-(?:play|try|shield|keeper|xr|erp|platform))\b/.test(read(f))).map((f) => relative(SRC, f))
     expect(offenders).toEqual([])
+  })
+
+  // BUG-0625: a page that builds its seller from its own theme alone drops the shop's show_powered_by (no footer)
+  it('builds the try-on and game sellers from the shop, footer choice included', () => {
+    expect(read(join(SRC, 'try/TryRoute.tsx'))).toMatch(/themedMerchant\(exp\.merchant, /)
+    expect(read(join(SRC, 'play/PlayRoute.tsx'))).toMatch(/themedMerchant\(game\.merchant, /)
   })
 
   it('never says Owletly to a shopper', () => {

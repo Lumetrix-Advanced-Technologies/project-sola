@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { newIdempotencyKey } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { billing, billingKeys, type BillingProvider, type CheckoutResult, type Plan, type Subscription } from '@owletly/sdk/modules/billing'
-import { Badge, Button, Dialog, EmptyState, Money, Skeleton, cn, useToast } from '@owletly/ui'
+import { Badge, Button, Dialog, EmptyState, Money, Skeleton, buttonClass, cn, useToast } from '@owletly/ui'
 import { BillingPage, IncludedProducts, PlanName } from '../components/bits'
 import { OWNER_ONLY, OwnerGate } from '../components/PayButton'
 import { intervalText, limitRows } from '../lib/labels'
@@ -39,7 +39,9 @@ export function Component() {
       Plan &amp; billing
     </Link>
   )
-  const anyPlaceholder = plans.data?.some((p) => p.placeholder)
+  // the per-module plan is chosen in the configurator (the API refuses it here: 422 choose_modules)
+  const ladder = plans.data?.filter((p) => p.code !== 'modules')
+  const anyPlaceholder = ladder?.some((p) => p.placeholder)
   const currency = plans.data?.[0]?.amount.currency ?? sub.data?.currency
 
   return (
@@ -65,6 +67,14 @@ export function Component() {
         </p>
       ) : null}
       {!owner && allowed && !ws.loading ? <p className="text-sm text-fg-muted">{OWNER_ONLY}</p> : null}
+      {allowed ? (
+        <p className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-info/25 bg-info/6 px-4 py-3 text-sm text-fg">
+          <span className="min-w-0 flex-1 basis-64">Owletly now bills each module separately: pick only what you use. These plans stay for workspaces already on them.</span>
+          <Link to="/billing/modules" className={buttonClass({ variant: 'primary', size: 'sm' })}>
+            Choose modules
+          </Link>
+        </p>
+      ) : null}
 
       {plans.isPending || sub.isPending ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -72,9 +82,9 @@ export function Component() {
             <Skeleton key={i} className="h-72 w-full rounded-xl" />
           ))}
         </div>
-      ) : plans.data && sub.data ? (
+      ) : ladder && sub.data ? (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {plans.data.map((p) => (
+          {ladder.map((p) => (
             <PlanTile key={p.code} plan={p} sub={sub.data!} owner={owner} fmt={fmt} card={card} onChoose={() => setPicked(p)} />
           ))}
         </ul>

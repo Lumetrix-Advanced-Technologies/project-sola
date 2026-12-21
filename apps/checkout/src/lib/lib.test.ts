@@ -22,6 +22,20 @@ describe('routes', () => {
     expect(parseRoute('/o/abc/../x')).toEqual({ name: 'none' })
     expect(matchOrderToken('/o/abcd')).toBe('abcd')
   })
+  it('serves every simulator TEST page link, the billing portal included (BUG-0492)', () => {
+    // the shape owletly-core's simulator issues: sim_<base64url claims>.<base64url mac>, one path segment
+    const portal = 'http://localhost:5175/pay/sim/sim_eyJ2IjoxLCJwIjoic3RyaXBlIiwiayI6InBvcnRhbCIsImwiOiJodHRwOi8vbG9jYWxob3N0OjUxNzMvYmlsbGluZyJ9.dytoSy-AoNs0uRhMx62zQA'
+    const token = portal.slice(portal.indexOf('/pay/sim/') + '/pay/sim/'.length)
+    expect(parseRoute(new URL(portal).pathname)).toEqual({ name: 'sim', token })
+    expect(appPathOf(portal)).toBe(`/pay/sim/${token}`)
+    // the old two-segment portal link was never served
+    expect(parseRoute('/pay/sim/portal/simcus_1')).toEqual({ name: 'none' })
+    // the page knows the kind (SimRoute falls back to a payment's title and question otherwise)
+    for (const c of [SIM_COPY.en, SIM_COPY.bn]) {
+      expect(c.title.portal).toBeTruthy()
+      expect(c.question.portal).toBeTruthy()
+    }
+  })
   it('keeps issued links in the app whatever host they were built for', () => {
     expect(appPathOf('http://localhost:5175/o/AS1srHZ5Klvzkm')).toBe('/o/AS1srHZ5Klvzkm')
     expect(appPathOf('https://pay.example.com/try/T0ken')).toBe('/try/T0ken')

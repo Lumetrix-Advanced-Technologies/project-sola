@@ -94,8 +94,9 @@ func (m *Module) routes(r chi.Router) {
 	r.With(req(PermSystemRead)).Get("/metrics/summary", h(m.metricsSummary))
 	r.With(req(PermIntegrationRead)).Get("/integrations", h(m.integrations))
 
-	m.eduRoutes(r)     // owlEDU authoring (edu.go)
-	m.connectRoutes(r) // owletly connect read views (connect_reads.go)
+	m.eduRoutes(r)      // owlEDU authoring (edu.go)
+	m.connectRoutes(r)  // owletly connect read views (connect_reads.go)
+	m.feedbackRoutes(r) // the in-app feedback desk (feedback.go)
 }
 
 // opsPrincipal scopes the (already platform-admin) principal to ops
@@ -322,18 +323,43 @@ func (m *Module) runAction(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, res)
 }
 
-// carriesSecret reports whether an action's result holds a value shown once (never kept for an idempotent replay).
+// carriesSecret reports whether an action's result holds a value shown once (never kept for an idempotent replay),
+// at any depth: ops.create_tester_workspace returns the owner's one-time password as owner.temporary_password
+// (BUG-0844).
 func carriesSecret(v any) bool {
-	m, ok := v.(map[string]any)
-	if !ok { // a struct or raw JSON: look at its JSON object
-		b, err := json.Marshal(v)
-		if err != nil || json.Unmarshal(b, &m) != nil {
-			return false
-		}
+	b, err := json.Marshal(v) // maps may hold structs (OwnerResult): look at the JSON every result is sent as
+	if err != nil {
+		return false
 	}
-	for _, k := range []string{"temporary_password", "secret", "access_token"} {
-		if s, ok := m[k].(string); ok && s != "" {
-			return true
+	var doc any
+	if json.Unmarshal(b, &doc) != nil {
+		return false
+	}
+	return holdsSecret(doc, 0)
+}
+
+// secretKeys are the result fields that hold a value shown once.
+var secretKeys = map[string]bool{"temporary_password": true, "secret": true, "access_token": true}
+
+func holdsSecret(v any, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if s, ok := e.(string); ok && s != "" && secretKeys[k] {
+				return true
+			}
+			if holdsSecret(e, depth+1) {
+				return true
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if holdsSecret(e, depth+1) {
+				return true
+			}
 		}
 	}
 	return false

@@ -3,9 +3,9 @@ import type { CardContingency, Plan, PlanCardPrice, Subscription } from '@owletl
 
 /**
  * Paying owletly by card under the Bangladesh card contingency (D-585 / D-586, dormant until owletly's operators switch it on).
- * A Bangladeshi workspace normally pays patiHash's BDT invoices by bKash or Nagad; while the card is offered it may MOVE
+ * A Bangladeshi workspace normally pays its BDT invoices (issued as Lumetrix · Owletly team, B-01) by bKash or Nagad; while the card is offered it may MOVE
  * its subscription to the card rail instead: Stripe's hosted page, invoices issued by the international issuer (Lumetrix
- * · OWLETLY team) in USD, renewed automatically on the card. It never pays a BDT invoice by card. Pure helpers mirroring
+ * · Owletly team) in USD, renewed automatically on the card. It never pays a BDT invoice by card. Pure helpers mirroring
  * billing's rules (billing.md §3.10) so the page says what happens before anything is charged.
  */
 
@@ -34,8 +34,8 @@ export function cardPriceText(price: Pick<PlanCardPrice, 'amount' | 'interval'>)
 /** Why the card cannot be used for a new purchase, in the owner's words (null when it can). */
 export function cardUnavailableText(c: CardContingency | undefined): string | null {
   if (!c || c.active) return null
-  if (!c.ready || c.reason === 'credentials_missing') return 'Paying owletly by card is not set up yet. Pay with bKash or Nagad for now.'
-  if (c.reason === 'counsel_not_cleared' || c.reason === 'contingency_off' || !c.offered) return 'Paying owletly by card is closed right now. Pay with bKash or Nagad.'
+  if (!c.ready || c.reason === 'credentials_missing') return 'Paying Owletly by card is not set up yet. Pay with bKash or Nagad for now.'
+  if (c.reason === 'counsel_not_cleared' || c.reason === 'contingency_off' || !c.offered) return 'Paying Owletly by card is closed right now. Pay with bKash or Nagad.'
   return null
 }
 
@@ -65,7 +65,7 @@ export function cardFacts(c: Pick<CardContingency, 'issuer' | 'currency'>, walle
     { label: 'Billed by', value: walletIssuer && walletIssuer !== c.issuer ? `${c.issuer}, instead of ${walletIssuer}` : c.issuer },
     { label: 'Currency', value: c.currency },
     { label: 'Renewal', value: 'Automatic, on your card' },
-    { label: 'Card details', value: 'Stay with Stripe, never reach owletly' },
+    { label: 'Card details', value: 'Stay with Stripe, never reach Owletly' },
   ]
 }
 
@@ -77,9 +77,9 @@ export function cardProblemText(code: string | undefined): string | null {
       return 'Add your business details first (Billing → Tax details: business status and BIN), then pay by card.'
     case 'card_contingency_off':
     case 'provider_disabled':
-      return 'Paying owletly by card is closed right now. Pay with bKash or Nagad.'
+      return 'Paying Owletly by card is closed right now. Pay with bKash or Nagad.'
     case 'provider_not_ready':
-      return 'Paying owletly by card is not set up yet. Pay with bKash or Nagad for now.'
+      return 'Paying Owletly by card is not set up yet. Pay with bKash or Nagad for now.'
     default:
       return null
   }

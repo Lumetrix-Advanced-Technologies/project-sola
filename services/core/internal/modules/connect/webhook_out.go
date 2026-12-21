@@ -312,7 +312,7 @@ func scanEndpoint(row pgx.Row) (WebhookEndpoint, error) {
 		case disabledFailures:
 			e.Notice = "Disabled because deliveries kept failing. Fix the receiver, then enable the endpoint again; failed deliveries can be replayed."
 		case disabledOps:
-			e.Notice = "Disabled by owletly support. Contact support or enable it again once the receiver works."
+			e.Notice = "Disabled by Owletly support. Contact support or enable it again once the receiver works."
 		default:
 			e.Notice = "Disabled by you. Enable it to receive events again."
 		}
@@ -714,7 +714,7 @@ func (op *openPlatform) SendTest(ctx context.Context, tid, id uuid.UUID, actor s
 		nd := WebhookDelivery{ID: ids.New(), EndpointID: id, EventID: ids.New(), EventType: webhookTestEventType,
 			OccurredAt: op.s.now(), Trigger: triggerTest, CreatedBy: actor}
 		if _, err := op.insertDelivery(ctx, tx, tid, nd, map[string]any{"endpoint_id": id,
-			"message": "This is a test delivery from owletly. Verify its X-Owletly-Signature with your endpoint secret."}); err != nil {
+			"message": "This is a test delivery from Owletly. Verify its X-Owletly-Signature with your endpoint secret."}); err != nil {
 			return err
 		}
 		out, err = getDelivery(ctx, tx, nd.ID)
@@ -1016,6 +1016,10 @@ func (op *openPlatform) runSweep(ctx context.Context, _ jobs.Job) error {
 		}); err != nil {
 			return err
 		}
+	}
+	// assistant orders nobody confirmed in time (mcp_confirm.go)
+	if err := op.expireConfirmations(ctx, now); err != nil {
+		return err
 	}
 	// retention: at most once an hour per process group
 	if n, err := op.d.Cache.Incr(ctx, "connect:open_platform:prune", time.Hour); err == nil && n == 1 {

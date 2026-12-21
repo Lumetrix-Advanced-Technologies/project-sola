@@ -56,6 +56,7 @@ func (s *service) registerJobs() {
 		return s.EnsureWebhooks(ctx, tid, j.ConnectionID)
 	}), jobs.WithMaxAttempts(5), jobs.WithTimeout(2*time.Minute))
 	q.Register(JobPrivacy, s.runPrivacy, jobs.WithMaxAttempts(10), jobs.WithTimeout(10*time.Minute))
+	s.registerPhase2Jobs() // phase2.go (P2g, P2h, P2m)
 	q.Register(JobReadyToShip, s.runReadyToShip, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	q.Register(JobPlaceSourcing, s.sourcingJob(s.placeSourcing), jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	q.Register(JobTrackSourcing, s.sourcingJob(s.trackSourcing), jobs.WithMaxAttempts(5), jobs.WithTimeout(time.Minute))

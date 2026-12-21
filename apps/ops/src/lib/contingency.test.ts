@@ -71,7 +71,7 @@ describe('switch words', () => {
   })
 })
 
-describe('the "a wallet rejected owletly" procedure', () => {
+describe('the "a wallet rejected Owletly" procedure', () => {
   it('kills the wallet on both sides first, then opens both card contingencies, for one workspace', () => {
     const plan = rejectionPlan(panel(), { rejected: ['bkash'], shopperCard: true, subscriptionCard: true, tenantId: 't1' })
     expect(plan.map((w) => [w.key, w.value])).toEqual([
@@ -83,7 +83,7 @@ describe('the "a wallet rejected owletly" procedure', () => {
     expect(sendable(plan)).toHaveLength(4)
   })
 
-  it('pauses suspensions only when no wallet is left to pay owletly', () => {
+  it('pauses suspensions only when no wallet is left to pay Owletly', () => {
     const both = rejectionPlan(panel(), { rejected: ['bkash', 'nagad'], shopperCard: false, subscriptionCard: false, tenantId: null })
     expect(both.map((w) => w.key)).toContain('billing.suspend_on_nonpayment')
     expect(both.find((w) => w.key === 'billing.suspend_on_nonpayment')?.value).toBe(false)
@@ -160,10 +160,10 @@ describe('one workspace in a sentence', () => {
       'billing.bd_card_contingency': on(true),
     })
     expect(tenantSummary(p, { bangladesh: true, on_card_rail: false })).toBe(
-      'bKash is switched off on both sides; shoppers may pay by card here; the card is offered for its owletly subscription.',
+      'bKash is switched off on both sides; shoppers may pay by card here; the card is offered for its Owletly subscription.',
     )
     expect(tenantSummary(panel({ 'payments.provider.nagad.enabled': on(false) }), { bangladesh: true, on_card_rail: true })).toBe(
-      'Nagad is switched off for its shoppers; no card payments for shoppers here; its owletly subscription is paid by wallet; its subscription is on the card rail.',
+      'Nagad is switched off for its shoppers; no card payments for shoppers here; its Owletly subscription is paid by wallet; its subscription is on the card rail.',
     )
     expect(tenantSummary(panel(), { bangladesh: false, on_card_rail: false })).toMatch(/not a Bangladeshi workspace/)
   })

@@ -1,0 +1,7 @@
+[
+  { "name": "id", "label": "Product ID", "type": "text" },
+  { "name": "sku", "label": "SKU", "type": "text" },
+  { "name": "name", "label": "Name", "type": "text" },
+  { "name": "list_price_minor", "label": "Price (minor units)", "type": "number" },
+  { "name": "currency", "label": "Currency", "type": "text" }
+]

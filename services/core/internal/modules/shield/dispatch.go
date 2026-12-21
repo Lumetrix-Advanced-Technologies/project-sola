@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Courier dispatch: booking (auto on sales.order.ready_for_dispatch when shield.auto_dispatch is on,
@@ -101,14 +102,28 @@ type BookInput struct {
 	Note        string    `json:"note"`
 }
 
-// codDue is what the courier collects: the order's due amount, never more than total − allocated advance
-// net of refunds (sales applies shield.advance_fee.paid asynchronously, so its paid_minor may lag behind).
-func codDue(o contracts.OrderSnapshot, advancePaid int64) int64 {
+// codDue is what the courier collects: total − the allocated advance (net of refunds) − the order's other
+// payments. It starts from sales' due (total − paid) and corrects two things sales may not know yet:
+//
+//   - sales applies the advance asynchronously, so its paid_minor may lag behind it: never more than
+//     total − allocated;
+//   - an unallocated advance (late, duplicate, mismatching) that shield holds to refund is owed back to the shopper, so
+//     the courier must not collect less for it. Sales leaves the held money it knows of out of paid_minor and reports
+//     it as held (BUG-1009); until it has seen the hold (shield.advance_fee.paid), it still counts the capture in paid
+//     (BUG-0199). The part sales has not left out yet (held − Totals.Held) is taken back out of paid, at most what paid
+//     holds beyond the allocated advance (sales may not have counted the capture either). due is re-derived from paid,
+//     as sales' due stops at 0 when the held money pushes paid above the total.
+//
+// Once sales has seen the hold the amount is exact, also with other payments and after shield refunded the held
+// money first. One seconds-long window remains (shield.md §3 "COD amount"): while sales has seen the hold but not yet
+// the capture (or neither), COD can be too high by at most the other payments.
+func codDue(o contracts.OrderSnapshot, allocated, held int64) int64 {
 	due := o.Totals.Due.Minor
-	if advancePaid > o.Totals.Paid.Minor {
-		due = min(due, o.Totals.Total.Minor-advancePaid)
+	if pending := held - o.Totals.Held.Minor; pending > 0 {
+		paid := o.Totals.Paid.Minor - min(pending, max(o.Totals.Paid.Minor-allocated, 0))
+		due = max(due, o.Totals.Total.Minor-paid)
 	}
-	return max(due, 0)
+	return max(min(due, o.Totals.Total.Minor-allocated), 0)
 }
 
 func merchantRef(o contracts.OrderSnapshot, attempt int) string {
@@ -140,7 +155,7 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 		return Shipment{}, err
 	}
 	var existing *Shipment
-	attempt, advPaid := 1, int64(0)
+	attempt, advPaid, advHeld := 1, int64(0), int64(0)
 	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		if existing, err = s.st.activeShipment(ctx, tx, o.ID); err != nil {
@@ -156,7 +171,8 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 		} else if p != nil {
 			advPaid = p.NetPaid() // a refunded advance is collected on delivery again
 		}
-		return nil
+		advHeld, err = s.st.heldAdvances(ctx, tx, o.ID)
+		return err
 	}); err != nil {
 		return Shipment{}, err
 	}
@@ -180,7 +196,7 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 	if err != nil {
 		return Shipment{}, err
 	}
-	cod := codDue(o, advPaid)
+	cod := codDue(o, advPaid, advHeld)
 	desc := make([]string, 0, 3)
 	for i, l := range o.Lines {
 		if i == 3 {
@@ -287,7 +303,7 @@ func (s *service) scheduleTrack(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 }
 
 // errChannelFulfilled refuses a courier booking for a marketplace order the channel ships itself.
-var errChannelFulfilled = apperr.Conflict("channel_fulfilled", "this marketplace order is shipped by the channel's own logistics; mark it ready to ship in owletly connect instead of booking a courier")
+var errChannelFulfilled = apperr.Conflict("channel_fulfilled", "this marketplace order is shipped by the channel's own logistics; mark it ready to ship in Owletly connect instead of booking a courier")
 
 // channelFulfilled reports whether a marketplace channel ships the order itself (contracts.MarketplaceRef).
 func channelFulfilled(o contracts.OrderSnapshot) bool {
@@ -513,6 +529,15 @@ func (s *service) orderFollowsParcel(ctx context.Context, tx pgx.Tx, tenantID uu
 		}
 		if o.Status == to || !contracts.CanTransition(o.Status, to) {
 			return nil // moved elsewhere (manual) — the parcel record still tells the truth
+		}
+		if to == contracts.StatusDelivered {
+			// the order records what the courier collected (BUG-1010): books posts it as the COD collection and
+			// shield.parcel.settled credits the same amount, so the courier receivable nets to zero. Sales' own due could
+			// differ: a held advance it had not left out yet, a partial collection.
+			if od, perr := ports.Get[contracts.OrderDelivery](s.d.Ports); perr == nil {
+				_, err := od.MarkDelivered(tctx, tenantID, sh.OrderID, sh.CODCollectedMinor, reason)
+				return err
+			}
 		}
 		_, err := op.Transition(tctx, tenantID, sh.OrderID, to, reason)
 		return err

@@ -25,7 +25,6 @@ import {
   cn,
   formatDateTime,
   formatMoney,
-  parseMoneyInput,
   useToast,
 } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
@@ -38,6 +37,9 @@ import { useCatalogIndex, useWarehouses } from '../lib/queries'
 import { PO_ORIGIN, PO_STATE } from '../lib/labels'
 import { formatQty, formatUnits, parseQtyInput, qtyNumber, qtyToScaled, scaledToNumber } from '../lib/qty'
 import { dhakaDayStart } from '../lib/dates'
+import { MoneyInput } from '../../../lib/MoneyInput'
+import { amountExample, parseAmount } from '../../../lib/money'
+import { useMoneyCurrency } from '../../../lib/useCurrency'
 
 interface LineDraft {
   key: number
@@ -48,9 +50,9 @@ interface LineDraft {
 
 let seq = 1
 
-function costText(minor: number | null | undefined): string {
+function costText(minor: number | null | undefined, currency: string): string {
   if (!minor) return ''
-  return formatMoney(minor, { fraction: 'auto', symbol: false })
+  return formatMoney(minor, { currency, fraction: 'auto', symbol: false })
 }
 
 /** Draft / new PO editor: supplier, warehouse, expected date, lines. */
@@ -59,19 +61,21 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
   const qc = useQueryClient()
   const warehouses = useWarehouses()
   const { index } = useCatalogIndex()
+  // the order's currency; a new one is in the workspace's, as the server creates it (BUG-0490, BUG-1024)
+  const currency = useMoneyCurrency(po?.currency)
   const [vendor, setVendor] = useState<VendorValue>({ contact_id: po?.vendor_contact_id ?? null, name: po?.vendor_name ?? '' })
   const [warehouseId, setWarehouseId] = useState(po?.warehouse_id ?? '')
   const [expected, setExpected] = useState(po?.expected_on ?? '')
   const [note, setNote] = useState(po?.note ?? '')
   const [lines, setLines] = useState<LineDraft[]>(() =>
-    po?.lines?.length ? po.lines.map((l) => ({ key: seq++, product_id: l.product_id, qty: qtyNumber(l.qty).toString(), cost: costText(l.unit_cost_minor) })) : [{ key: seq++, product_id: null, qty: '', cost: '' }],
+    po?.lines?.length ? po.lines.map((l) => ({ key: seq++, product_id: l.product_id, qty: qtyNumber(l.qty).toString(), cost: costText(l.unit_cost_minor, po.currency) })) : [{ key: seq++, product_id: null, qty: '', cost: '' }],
   )
   const [local, setLocal] = useState<Record<string, string>>({})
 
   const total = lines.reduce((s, l) => {
     const q = qtyNumber(parseQtyInput(l.qty) ?? 0)
     const p = l.product_id ? index.byId.get(l.product_id) : undefined
-    const c = l.cost.trim() ? Number(parseMoneyInput(l.cost) ?? 0n) : (p?.cost_minor ?? 0)
+    const c = l.cost.trim() ? (parseAmount(l.cost, currency) ?? 0) : (p?.cost_minor ?? 0)
     return s + Math.round(q * c)
   }, 0)
 
@@ -94,9 +98,9 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
       if (q === null) errs[`lines.${i}.qty`] = 'Enter a quantity.'
       let cost: number | undefined
       if (l.cost.trim()) {
-        const v = parseMoneyInput(l.cost)
-        if (v === null || v < 0n) errs[`lines.${i}.unit_cost_minor`] = 'Enter the unit cost in taka.'
-        else cost = Number(v)
+        const v = parseAmount(l.cost, currency)
+        if (v === null) errs[`lines.${i}.unit_cost_minor`] = `Enter the unit cost, ${amountExample(currency, 450)}.`
+        else cost = v
       }
       if (l.product_id && q) out.push({ product_id: l.product_id, qty: q, unit_cost_minor: cost })
     })
@@ -105,7 +109,7 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
     setLocal(errs)
     if (Object.keys(errs).length) return
     const common = { vendor_contact_id: vendor.contact_id ?? undefined, vendor_name: vendor.name.trim() || undefined, expected_on: expected || undefined, note: note.trim() || undefined, lines: out }
-    save.mutate(po ? { ...common, version: po.version } : { ...common, warehouse_id: warehouseId || undefined, currency: 'BDT' })
+    save.mutate(po ? { ...common, version: po.version } : { ...common, warehouse_id: warehouseId || undefined }) // currency: the workspace's (BUG-0490)
   }
   const err = (f: string) => local[f] ?? fieldError(save.error, f)
   const conflict = save.error instanceof ProblemError && save.error.is('version_conflict')
@@ -149,7 +153,7 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
             {lines.map((l, i) => {
               const p = l.product_id ? index.byId.get(l.product_id) : undefined
               const q = qtyNumber(parseQtyInput(l.qty) ?? 0)
-              const c = l.cost.trim() ? Number(parseMoneyInput(l.cost) ?? 0n) : (p?.cost_minor ?? 0)
+              const c = l.cost.trim() ? (parseAmount(l.cost, currency) ?? 0) : (p?.cost_minor ?? 0)
               return (
                 <li key={l.key} className="grid gap-3 rounded-lg border border-line bg-surface-2/40 p-3 md:grid-cols-[minmax(0,1fr)_6rem_9rem_8rem_auto] md:items-start">
                   <Field label="Product" error={err(`lines.${i}.product_id`)}>
@@ -159,18 +163,17 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
                     <Input inputMode="decimal" value={l.qty} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, qty: e.target.value } : x)))} className="tabular-nums" />
                   </Field>
                   <Field label="Unit cost" error={err(`lines.${i}.unit_cost_minor`)}>
-                    <Input
-                      inputMode="decimal"
-                      leading={<span className="font-medium">৳</span>}
+                    <MoneyInput
+                      currency={currency}
                       value={l.cost}
-                      placeholder={p ? costText(p.cost_minor) : ''}
+                      placeholder={p ? costText(p.cost_minor, currency) : ''}
                       onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, cost: e.target.value } : x)))}
                     />
                   </Field>
                   <div className="flex flex-col gap-1.5">
                     <span className="text-sm font-medium text-fg">Line total</span>
                     <span className="flex h-8.5 items-center justify-end text-sm md:justify-start">
-                      <Money minor={Math.round(q * c)} fraction="auto" />
+                      <Money minor={Math.round(q * c)} currency={currency} fraction="auto" />
                     </span>
                   </div>
                   {lines.length > 1 ? (
@@ -189,7 +192,7 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
               Add a line
             </Button>
             <span className="text-sm text-fg-muted">
-              Total <Money minor={total} fraction="auto" className="ml-1 text-md font-semibold text-fg" />
+              Total <Money minor={total} currency={currency} fraction="auto" className="ml-1 text-md font-semibold text-fg" />
             </span>
           </div>
         </CardBody>
@@ -481,7 +484,7 @@ function PODetail({ po }: { po: PurchaseOrder }) {
         open={confirm === 'send'}
         onClose={() => setConfirm(null)}
         title={`Send ${po.number} to ${po.vendor_name}?`}
-        description={`The order is locked for editing and its ${formatUnits(scaledToNumber(ordered))} ${scaledToNumber(ordered) === 1 ? 'counts' : 'count'} as incoming stock. Total ${formatMoney(po.total_minor, { fraction: 'auto' })}.`}
+        description={`The order is locked for editing and its ${formatUnits(scaledToNumber(ordered))} ${scaledToNumber(ordered) === 1 ? 'counts' : 'count'} as incoming stock. Total ${formatMoney(po.total_minor, { currency: po.currency, fraction: 'auto' })}.`}
         confirmLabel="Send to supplier"
         onConfirm={async () => {
           await send.mutateAsync()

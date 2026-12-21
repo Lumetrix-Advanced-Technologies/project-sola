@@ -13,8 +13,8 @@ import (
 //	                          owlXR (try), owlEDU (edu) and the owletly parent (identity, ops, payments, billing), in the
 //	                          product's colour; no module carries the retired name
 //	problems_are_owletly      error answers carry urn:owletly:problem:<code> (also checked by every Problem assertion)
-//	shopper_page_names_shop   a shopper's checkout page presents the business owner as the seller and mentions neither
-//	                          Owletly nor Owletly; the "Powered by owletly" footer is on by default and the owner can turn it
+//	shopper_page_names_shop   a shopper's checkout page presents the business owner as the seller and never
+//	                          names owletly, in any casing; the "Powered by Owletly" footer is on by default and the owner of a paid plan can turn it
 //	                          off (a viewer cannot; operator-only keys stay operator-only)
 //	agent_speaks_for_the_shop the AI shopkeeper greets the shopper in the shop's name (no "Ltd.." after a name that
 //	                          ends in a full stop) and never introduces itself as owletly, in any casing
@@ -32,6 +32,7 @@ func TestOwletlyBrand(t *testing.T) {
 			"play": {"keeper", "#239588"}, "live": {"live", "#2450D3"}, "try": {"xr", "#5048E0"}, "edu": {"edu", "#1D85C4"},
 			"identity": {"owletly", "#0E2E32"}, "ops": {"owletly", "#0E2E32"}, "payments": {"owletly", "#0E2E32"}, "billing": {"owletly", "#0E2E32"},
 			"connect": {"owletly", "#0E2E32"}, // owletly connect, Apps & channels (ADR-0025, 2026-12-04)
+			"notify":  {"owletly", "#0E2E32"}, // Owletly's own email, SMS and feedback (P2-12, A-19, 2026-12-07)
 		}
 		me := e.Owner.Get(t, "/v1/identity/me").Expect(t, 200)
 		seen := map[string]bool{}
@@ -46,7 +47,8 @@ func TestOwletlyBrand(t *testing.T) {
 			}
 			SoftEq(t, me, "product of module "+id, m.Get("product").Str(), w.product)
 			SoftEq(t, me, "colour of module "+id, strings.ToUpper(m.Get("color").Str()), w.color)
-			prefix := map[string]string{"erp": "owlERP", "keeper": "owlKEEPER", "live": "owlLIVE", "xr": "owlXR", "edu": "owlEDU", "owletly": "owletly"}[w.product]
+			// B-01 (founders, 2026-12-07): "Owletly" in running text and names; the product families keep their marks
+			prefix := map[string]string{"erp": "owlERP", "keeper": "owlKEEPER", "live": "owlLIVE", "xr": "owlXR", "edu": "owlEDU", "owletly": "Owletly"}[w.product]
 			Soft(t, me, strings.HasPrefix(name, prefix), "module %s is named %q: want the %s family name", id, name, prefix)
 		}
 		for id := range want {
@@ -77,10 +79,10 @@ func TestOwletlyBrand(t *testing.T) {
 		token := w.Link(t, pid, 1)
 		page := e.Public.Get(t, "/public/v1/checkout/links/"+token).Expect(t, 200)
 		Eq(t, page, "the seller on the shopper's page", page.J.Get("merchant.name").Str(), shop)
-		Eq(t, page, "\"Powered by owletly\" on by default", page.J.Get("merchant.show_powered_by").Bool(), true)
+		Eq(t, page, "\"Powered by Owletly\" on by default", page.J.Get("merchant.show_powered_by").Bool(), true)
 		Check(t, page, noVendorName(page.Body), "the shopper's page names the vendor (D-587: the shop is the seller)")
 
-		// a viewer cannot change it; operator-owned keys stay operator-only; the owner turns the footer off
+		// a viewer cannot change it; operator-owned keys stay operator-only; the owner of a paid plan turns the footer off
 		inv := w.Owner.Post(t, "/v1/identity/users", map[string]any{"email": "viewer-" + w.Slug + "@e2e.owletly.test", "roles": []string{"viewer"},
 			"password": "e2e-only-" + w.Slug}).Expect(t, 201)
 		Check(t, inv, inv.J.Get("created").Bool(), "the viewer was not created")
@@ -90,6 +92,9 @@ func TestOwletlyBrand(t *testing.T) {
 		}
 		vc.Put(t, "/v1/checkout/settings", map[string]any{"show_powered_by": false}).Expect(t, 403)
 		w.Owner.Put(t, "/v1/checkout/settings", map[string]any{"merchant_name": "Someone Else"}).Problem(t, 403, "setting_operator_only")
+		// B-08 (founders, 2026-12-07): only a paid plan may hide it — the trial cannot; on a paid plan the owner can
+		w.Owner.Put(t, "/v1/checkout/settings", map[string]any{"show_powered_by": false}).Problem(t, 403, "paid_plan_required")
+		e.OpsAction(t, "billing", "billing.set_plan", w.ID, map[string]any{"plan_code": "growth", "reason": "e2e: a paid plan hides the footer"})
 		off := w.Owner.Put(t, "/v1/checkout/settings", map[string]any{"show_powered_by": false}).Expect(t, 200)
 		Eq(t, off, "the owner's footer setting", off.J.Get("settings.show_powered_by").Bool(), false)
 		page = e.Public.Get(t, "/public/v1/checkout/links/"+token).Expect(t, 200)

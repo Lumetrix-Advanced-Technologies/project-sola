@@ -45,6 +45,9 @@ import { PRODUCT_TYPE } from '../lib/labels'
 import { formatQty } from '../lib/qty'
 import { dhakaDate, monthStart } from '../lib/dates'
 import { draftFromProduct, draftToInput, draftToPatch, emptyDraft, normalizeCode, patchHasChanges, propagatingChange, validateDraft, type ProductDraft } from '../lib/productDraft'
+import { MoneyInput } from '../../../lib/MoneyInput'
+import { amountExample, parseAmount } from '../../../lib/money'
+import { useMoneyCurrency } from '../../../lib/useCurrency'
 
 const SERVER_FIELDS = [
   'name',
@@ -166,16 +169,18 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
   const [sku, setSku] = useState('')
   const [codes, setCodes] = useState<string[]>([])
   const [price, setPrice] = useState('')
+  // a variant is priced in its product's currency (BUG-1024: typed as taka whatever the product's)
+  const priceMinor = parseAmount(price, product.currency)
+  const priceInvalid = price.trim() !== '' && priceMinor === null
   const add = useOwletlyMutation(
     (c) => {
       const attributes: Record<string, string> = {}
       for (const [k, v] of attrs) if (k.trim() && v.trim()) attributes[k.trim().toLowerCase()] = v.trim()
-      const minor = price.trim() ? Math.round(Number(price.replace(/[,৳\s]/g, '')) * 100) : undefined
       return stock.addVariant(c, product.id, {
         attributes,
         sku: sku.trim() || undefined,
         codes: codes.length ? codes : undefined,
-        list_price_minor: Number.isFinite(minor) ? minor : undefined,
+        list_price_minor: priceMinor ?? undefined,
       })
     },
     {
@@ -197,7 +202,7 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" loading={add.isPending} onClick={() => add.mutate()}>
+          <Button variant="primary" loading={add.isPending} disabled={priceInvalid} onClick={() => add.mutate()}>
             Add variant
           </Button>
         </>
@@ -207,10 +212,10 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
         className="flex flex-col gap-4 pb-2"
         onSubmit={(e) => {
           e.preventDefault()
-          add.mutate()
+          if (!priceInvalid) add.mutate()
         }}
       >
-        {add.error ? <ProblemNotice error={add.error} compact handledFields={['attributes', 'sku', 'codes']} /> : null}
+        {add.error ? <ProblemNotice error={add.error} compact handledFields={['attributes', 'sku', 'codes', 'list_price_minor']} /> : null}
         <Field label="Attributes" error={fieldError(add.error, 'attributes')}>
           <AttributeRows value={attrs} onChange={setAttrs} />
         </Field>
@@ -218,8 +223,8 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
           <Field label="SKU" help="Empty: derived from the product." error={fieldError(add.error, 'sku')}>
             <Input value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} className="font-mono" placeholder={`${product.sku}-…`} />
           </Field>
-          <Field label="List price" help="Empty: same as the product.">
-            <Input inputMode="decimal" leading={<span className="font-medium">৳</span>} value={price} onChange={(e) => setPrice(e.target.value)} />
+          <Field label="List price" help="Empty: same as the product." error={(priceInvalid ? `Enter an amount, ${amountExample(product.currency)}.` : undefined) ?? fieldError(add.error, 'list_price_minor')}>
+            <MoneyInput currency={product.currency} value={price} onChange={(e) => setPrice(e.target.value)} />
           </Field>
         </div>
         <Field label="Live codes" error={fieldError(add.error, 'codes')}>
@@ -297,6 +302,8 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
   const perms = usePermissions()
   const canEdit = perms.can(PERM.product)
   const categories = useCategories()
+  // the product's currency; a new product's is the workspace's, the one the server gives it (BUG-0490, BUG-1024)
+  const currency = useMoneyCurrency(product?.currency)
   const initial = useMemo(() => (product ? draftFromProduct(product) : emptyDraft()), [product])
   const [draft, setDraft] = useState<ProductDraft>(initial)
   const [showErrors, setShowErrors] = useState(false)
@@ -319,13 +326,13 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
 
   const patch = product ? draftToPatch(draft, product, applyToVariants) : null
   const dirty = mode === 'create' ? JSON.stringify(draft) !== JSON.stringify(initial) : Boolean(patch && patchHasChanges(patch))
-  const clientErrors = validateDraft(draft)
+  const clientErrors = validateDraft(draft, currency)
   const saveBarShown = canEdit && (dirty || mode === 'create') && !product?.archived_at
   const saveBar = useToastClearance(saveBarShown)
 
   const save = useOwletlyMutation<ProductDetail, void>(
     (c) => {
-      if (mode === 'create') return stock.createProduct(c, draftToInput(draft))
+      if (mode === 'create') return stock.createProduct(c, draftToInput(draft, currency))
       return stock.updateProduct(c, product!.id, draftToPatch(draft, product!, applyToVariants))
     },
     {
@@ -483,7 +490,16 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
                   }}
                 />
               ) : null}
-              <ProductForm draft={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} errors={errs} mode={mode} product={product} categories={categories.list} disabled={!canEdit || Boolean(product?.archived_at)} />
+              <ProductForm
+                draft={draft}
+                onChange={(p) => setDraft((d) => ({ ...d, ...p }))}
+                errors={errs}
+                mode={mode}
+                product={product}
+                categories={categories.list}
+                currency={currency}
+                disabled={!canEdit || Boolean(product?.archived_at)}
+              />
               {template ? <VariantsCard product={template} canEdit={canEdit} permsLoading={perms.loading} /> : null}
             </div>
             <aside className="flex flex-col gap-5 xl:sticky xl:top-[calc(var(--topbar-h)+16px)]">

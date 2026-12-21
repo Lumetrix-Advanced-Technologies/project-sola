@@ -331,7 +331,8 @@ type insightRow struct {
 	} `json:"actions"`
 }
 
-// Spend implements Provider: per-ad daily rows for the Dhaka days in [from, to).
+// Spend implements Provider: per-ad daily rows for the days in [from, to), calendar days in the location from and to
+// carry (the workspace's zone, BUG-1043; Asia/Dhaka for a Bangladeshi workspace).
 func (m *meta) Spend(ctx context.Context, adAccountID string, from, to time.Time) ([]SpendRow, error) {
 	acct, err := m.account(adAccountID)
 	if err != nil {
@@ -340,8 +341,8 @@ func (m *meta) Spend(ctx context.Context, adAccountID string, from, to time.Time
 	if !to.After(from) {
 		return nil, apperr.Invalid("invalid range", apperr.Field("to", "invalid", "to must be after from"))
 	}
-	since := clock.StartOfDayDhaka(from)
-	until := clock.StartOfDayDhaka(to.Add(-time.Nanosecond)) // inclusive last day of the half-open range
+	since := clock.StartOfDayIn(from, from.Location())
+	until := clock.StartOfDayIn(to.Add(-time.Nanosecond), to.Location()) // inclusive last day of the half-open range
 	if days := int(until.Sub(since).Hours()/24) + 1; days > maxSpendDays {
 		return nil, apperr.Invalid("range too long", apperr.Field("to", "too_long", fmt.Sprintf("at most %d days per call", maxSpendDays)))
 	}

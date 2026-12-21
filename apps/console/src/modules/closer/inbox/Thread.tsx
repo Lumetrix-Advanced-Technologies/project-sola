@@ -8,6 +8,7 @@ import { problemMessage } from '../components/ProblemNotice'
 import { STAGE_LABEL, STAGE_TONE } from '../lib/labels'
 import { PERM, type Permissions } from '../lib/permissions'
 import { langOf } from '../lib/text'
+import { BilledType } from './ConversationList'
 import { Composer, windowClosesAt } from './Composer'
 import { useConversationAction } from './hooks'
 import { MessageList } from './MessageList'
@@ -123,6 +124,7 @@ export function Thread({ conversation: c, perms, teamName, onOpenDetails, showDe
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
             <ChannelName channel={c.channel} />
             <WindowState c={c} />
+            <BilledType c={c} />
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">

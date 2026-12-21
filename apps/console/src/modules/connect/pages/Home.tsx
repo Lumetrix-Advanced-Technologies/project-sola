@@ -12,6 +12,7 @@ import { readReturn, stripReturn } from '../lib/returns'
 import { ProblemNotice, problemMessage } from '../lib/problem'
 import { ConnectPage, Notice } from '../components/bits'
 import { ConnectionRow, GalleryCard, PlatformCard } from '../components/Cards'
+import { AssistRequests, DecisionQueues } from '../components/Queues'
 import { ConnectDialog } from '../components/ConnectDialog'
 import { ConsentConfirmDialog, confirmedReturn } from '../components/ConsentConfirmDialog'
 import { MetaOutcome, WhatsAppPinDialog, useMetaConnect, useMetaReturn, type MetaConnectApi } from '../components/MetaFlow'
@@ -56,7 +57,7 @@ export function Component() {
   return (
     <ConnectPage
       title="Apps & channels"
-      description="Every place you sell, run from one place. owletly keeps stock right on every channel; orders and money come back here."
+      description="Every place you sell, run from one place. Owletly keeps stock right on every channel; orders and money come back here."
       meta={
         simulator ? (
           <Badge tone="degraded" icon={<FlaskConical />}>
@@ -89,7 +90,7 @@ export function Component() {
 
       {simulator ? (
         <Notice icon={<FlaskConical />} title="Everything here runs in test mode">
-          Each platform is played by owletly’s simulator: you approve on a TEST page, and orders, payouts and stock move between owletly and
+          Each platform is played by Owletly’s simulator: you approve on a TEST page, and orders, payouts and stock move between Owletly and
           a pretend account. No real store, marketplace or Meta page is touched. A platform goes live once its own approval (shown on its
           card) is done.
         </Notice>
@@ -115,7 +116,7 @@ export function Component() {
           <div className="rounded-xl border border-dashed border-line-strong bg-surface/60">
             <EmptyState
               title="No channels connected yet"
-              description="Connect the first place you sell below. Orders come into owletly and your stock stays right everywhere."
+              description="Connect the first place you sell below. Orders come into Owletly and your stock stays right everywhere."
               size="sm"
             />
           </div>
@@ -141,12 +142,15 @@ export function Component() {
         ) : null}
       </section>
 
+      <DecisionQueues />
+      <AssistRequests canManage={access.canManage} />
+
       <section aria-labelledby="add-h" className="flex flex-col gap-5">
         <div>
           <h2 id="add-h" className="text-lg font-semibold text-fg">
             Add a channel
           </h2>
-          <p className="text-sm text-fg-muted">Official platform connections only: owletly never asks for your passwords and never scrapes a seller centre.</p>
+          <p className="text-sm text-fg-muted">Official platform connections only: Owletly never asks for your passwords and never scrapes a seller centre.</p>
         </div>
         {platforms.isError ? <ProblemNotice error={platforms.error} title="Platforms could not be loaded" onRetry={() => void platforms.refetch()} /> : null}
         {GROUPS.map((g) => {
@@ -206,8 +210,8 @@ function ConnectReturnBanner({
           </p>
           <p className="text-fg-muted">
             {ret.reconnected
-              ? 'owletly has fresh access. Listings, settings, orders and customers are as they were; it is catching up now.'
-              : 'owletly is reading its listings and orders now. Check the listings it matched, then publish the rest.'}
+              ? 'Owletly has fresh access. Listings, settings, orders and customers are as they were; it is catching up now.'
+              : 'Owletly is reading its listings and orders now. Check the listings it matched, then publish the rest.'}
           </p>
         </div>
         <Link

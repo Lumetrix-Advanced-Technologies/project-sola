@@ -44,7 +44,7 @@ export interface ChartSeries {
 }
 
 export interface DailyChartProps {
-  /** Dhaka days, oldest first. */
+  /** Workspace days (the range's `timezone`), oldest first. */
   days: string[]
   series: ChartSeries[]
   /** Full value for tooltips and the table ("৳1,250"). */
@@ -64,7 +64,7 @@ export interface DailyChartProps {
 }
 
 /**
- * Columns per Dhaka day (negatives hang below a zero baseline), with an optional line on the same axis. One
+ * Columns per workspace day (negatives hang below a zero baseline), with an optional line on the same axis. One
  * y-scale only: callers never mix units. Hover or focus a day for every series; arrow keys walk the days; a
  * table view carries the same numbers.
  */

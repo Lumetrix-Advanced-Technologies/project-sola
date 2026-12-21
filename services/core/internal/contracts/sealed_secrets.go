@@ -25,3 +25,6 @@ type MetaSealedSecrets interface{ SealedSecrets }
 
 // PaymentsSealedSecrets is provided by payments: provider credentials stored in its settings layers.
 type PaymentsSealedSecrets interface{ SealedSecrets }
+
+// IdentitySealedSecrets is provided by identity: the two-step login (TOTP) secrets of people (added 2026-12-07).
+type IdentitySealedSecrets interface{ SealedSecrets }

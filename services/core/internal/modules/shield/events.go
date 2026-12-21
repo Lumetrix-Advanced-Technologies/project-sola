@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Event consumers (event-catalog §4: shield__assess_order, shield__book_parcel, shield__record_outcome,
@@ -22,19 +23,22 @@ import (
 
 // salesOrderEvent is the part of sales' order event payload shield reads.
 type salesOrderEvent struct {
-	OrderID       uuid.UUID               `json:"order_id"`
-	ContactID     *uuid.UUID              `json:"contact_id"`
-	Status        contracts.OrderStatus   `json:"status"`
-	PhoneHMAC     *string                 `json:"phone_hmac"`
-	PepperVersion *int                    `json:"pepper_version"`
-	Seeded        bool                    `json:"seeded"`
-	Changed       []string                `json:"changed"`
-	DeliveredAt   *time.Time              `json:"delivered_at"`
-	RefusedAt     *time.Time              `json:"refused_at"`
-	ReturnedAt    *time.Time              `json:"returned_at"`
-	CancelReason  *string                 `json:"cancel_reason"`
-	Reason        *string                 `json:"reason"`
-	Snapshot      contracts.OrderSnapshot `json:"snapshot"`
+	OrderID       uuid.UUID             `json:"order_id"`
+	ContactID     *uuid.UUID            `json:"contact_id"`
+	Status        contracts.OrderStatus `json:"status"`
+	PhoneHMAC     *string               `json:"phone_hmac"`
+	PepperVersion *int                  `json:"pepper_version"`
+	Seeded        bool                  `json:"seeded"`
+	Changed       []string              `json:"changed"`
+	DeliveredAt   *time.Time            `json:"delivered_at"`
+	RefusedAt     *time.Time            `json:"refused_at"`
+	ReturnedAt    *time.Time            `json:"returned_at"`
+	CancelReason  *string               `json:"cancel_reason"`
+	Reason        *string               `json:"reason"`
+	// TotalBeforeMinor / TotalAfterMinor: the order total before and after a sales.order.amended (BUG-1014).
+	TotalBeforeMinor *int64                  `json:"total_before_minor"`
+	TotalAfterMinor  *int64                  `json:"total_after_minor"`
+	Snapshot         contracts.OrderSnapshot `json:"snapshot"`
 }
 
 func decodeOrder(e events.Event) (salesOrderEvent, error) {
@@ -81,19 +85,38 @@ func (s *service) onPendingVerification(ctx context.Context, e events.Event) err
 	return err
 }
 
-// onAmended re-assesses an order still being verified when its amount or address changed.
+// amendedKeys are the sales.order.amended changes that re-assess an open verification: the address, the delivery
+// method (ship or pickup) and anything that re-prices the order. "total" is a channel's total-only reduction of an
+// import (connect) and "recalculated" a re-price under the current settings; neither was read before BUG-1014, so the
+// open advance kept asking more than the lower total allowed.
+var amendedKeys = map[string]bool{"address": true, "lines": true, "discount": true, "delivery": true,
+	"delivery_method": true, "total": true, "recalculated": true}
+
+// amendedRelevant reports whether an amendment re-assesses the order: a relevant change, a total that changed, or no
+// change list at all (an older publisher).
+func amendedRelevant(p salesOrderEvent) bool {
+	if len(p.Changed) == 0 {
+		return true
+	}
+	if p.TotalBeforeMinor != nil && p.TotalAfterMinor != nil && *p.TotalBeforeMinor != *p.TotalAfterMinor {
+		return true
+	}
+	for _, c := range p.Changed {
+		if amendedKeys[c] {
+			return true
+		}
+	}
+	return false
+}
+
+// onAmended re-assesses an order still being verified when its amount, address or delivery method changed; the
+// re-assessment re-checks its open advance (BUG-1014).
 func (s *service) onAmended(ctx context.Context, e events.Event) error {
 	p, err := decodeOrder(e)
 	if err != nil {
 		return err
 	}
-	relevant := len(p.Changed) == 0
-	for _, c := range p.Changed {
-		if c == "address" || c == "lines" || c == "discount" || c == "delivery" {
-			relevant = true
-		}
-	}
-	if !relevant {
+	if !amendedRelevant(p) {
 		return nil
 	}
 	open := false
@@ -129,6 +152,13 @@ func (s *service) onReadyForDispatch(ctx context.Context, e events.Event) error 
 	ctx = sysCtx(ctx)
 	// never book a courier for an order the marketplace ships itself (Daraz logistics, Amazon FBA)
 	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded && !channelFulfilled(p.Snapshot)
+	if auto {
+		// P2j (NEW-20): an imported order is booked automatically only when the merchant switched it on for its
+		// connection (off by default: no courier booked or charged unexpectedly)
+		if auto, err = s.marketplaceAutoBooking(ctx, e.TenantID, p.Snapshot); err != nil {
+			return err
+		}
+	}
 	return s.d.DB.InTenantTx(ctx, e.TenantID, func(tx pgx.Tx) error {
 		v, err := s.st.verification(ctx, tx, p.OrderID, true)
 		switch {
@@ -155,6 +185,22 @@ func (s *service) onReadyForDispatch(ctx context.Context, e events.Event) error 
 			UniqueKey: "shield:book:" + p.OrderID.String()})
 		return err
 	})
+}
+
+// marketplaceAutoBooking reports whether auto-dispatch may book a courier for the order: always for orders taken on
+// Owletly's own surfaces; for an order imported from a channel only when the merchant switched automatic courier
+// booking on for that connection (contracts.ConnectPolicies; without connect, or for a marketplace order without its
+// reference, never).
+func (s *service) marketplaceAutoBooking(ctx context.Context, tenantID uuid.UUID, o contracts.OrderSnapshot) (bool, error) {
+	m := o.Source.Marketplace
+	if m == nil {
+		return o.Channel != contracts.ChannelMarketplace, nil
+	}
+	pol, err := ports.Get[contracts.ConnectPolicies](s.d.Ports)
+	if err != nil {
+		return false, nil
+	}
+	return pol.AutoCourierBooking(ctx, tenantID, m.ConnectionID)
 }
 
 // outcomeOf maps a final order status to a ledger outcome.
@@ -193,19 +239,31 @@ func (s *service) onOutcome(ctx context.Context, e events.Event) error {
 	if err != nil {
 		return err
 	}
+	// P2v: only orders taken on Owletly's own surfaces (and the merchant's noticed WooCommerce shop) reach the
+	// network; a platform channel's order stays merchant-local (D-746).
+	origin, snap, err := s.originOf(ctx, e.TenantID, p)
+	if err != nil {
+		return err
+	}
 	share := s.participation(ctx, e.TenantID, cfg)
-	prepaid := p.Snapshot.ID != uuid.Nil && p.Snapshot.IsPrepaid()
-	return s.recordOutcome(ctx, e.TenantID, cfg, p.OrderID, p.ContactID, phone, outcome, at, "event", share && !prepaid)
+	prepaid := snap.ID != uuid.Nil && snap.IsPrepaid()
+	return s.recordOutcome(ctx, e.TenantID, cfg, p.OrderID, p.ContactID, phone, outcome, at, "event", origin, share && !prepaid)
 }
 
-// recordOutcome writes the local and (optionally) network outcome of one order (idempotent).
+// recordOutcome writes the local and (optionally) network outcome of one order (idempotent). The order's provenance
+// is recorded with it; an order whose provenance may not reach the network (networkEligible) is never shared,
+// whatever share says.
 func (s *service) recordOutcome(ctx context.Context, tenantID uuid.UUID, cfg Settings, orderID uuid.UUID, contactID *uuid.UUID,
-	phoneHMAC, outcome string, at time.Time, source string, share bool) error {
+	phoneHMAC, outcome string, at time.Time, source, origin string, share bool) error {
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if _, err := s.st.insertLocalOutcome(ctx, tx, tenantID, ids.New(), orderID, contactID, phoneHMAC, outcome, at, source, s.now()); err != nil {
 			return err
 		}
-		if share {
+		eligible, err := s.st.putOrigin(ctx, tx, tenantID, orderID, origin, networkEligible(origin, cfg), "event", s.now())
+		if err != nil {
+			return err
+		}
+		if share && eligible {
 			if _, err := s.st.netRecordOutcome(ctx, tx, ids.New(), orderKey(s.d.Config.PIIPepper, orderID), phoneHMAC,
 				contributorKey(s.d.Config.PIIPepper, tenantID), outcome, at); err != nil {
 				return err

@@ -171,7 +171,7 @@ func TestPlatformFeeIsCappedAtZero(t *testing.T) {
 // Every rail tells the merchant the same thing (D-587): its own account, it is the seller, Owletly takes no cut.
 func TestProvidersCarryTheMerchantRelationship(t *testing.T) {
 	h := newHarness(t)
-	for cc, rails := range map[string][]string{"BD": {"bkash", "nagad"}, "AU": {"stripe"}} {
+	for cc, rails := range map[string][]string{"BD": {"bkash"}, "AU": {"stripe"}} { // Nagad: Owletly's subscriptions only
 		tid := h.tenant(t, cc)
 		list := testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", h.owner(t, tid), nil))
 		for _, name := range rails {

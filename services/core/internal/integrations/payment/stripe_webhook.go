@@ -3,6 +3,7 @@ package payment
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,6 +64,10 @@ type stInvoice struct {
 				Start int64 `json:"start"`
 				End   int64 `json:"end"`
 			} `json:"period"`
+			Amount    int64    `json:"amount"`
+			Proration bool     `json:"proration"`
+			Type      string   `json:"type"` // subscription | invoiceitem
+			Price     *stPrice `json:"price"`
 		} `json:"data"`
 	} `json:"lines"`
 	LastFinalizationError *struct {
@@ -79,6 +84,30 @@ type stInvoice struct {
 		TaxableAmount    int64           `json:"taxable_amount"`
 		TaxabilityReason string          `json:"taxability_reason"`
 	} `json:"total_tax_amounts"`
+}
+
+// priceCodes returns the codes of the prices an invoice charges (as Price.Code: the price's owletly_plan metadata, else
+// its lookup key), the subscription's own period lines first, then the other lines that charge (the new price of a
+// plan switched mid-period). A credit for unused time (a negative proration line) is on the price switched away from,
+// so it names nothing. BUG-0474: after a plan switch in the customer portal the subscription metadata the invoice
+// carries still names the old plan; these codes name the plan actually charged.
+func (inv *stInvoice) priceCodes() []string {
+	var own, other, out []string
+	for _, l := range inv.Lines.Data {
+		switch {
+		case l.Price == nil || l.Amount < 0:
+		case l.Type == "subscription" && !l.Proration:
+			own = append(own, l.Price.code())
+		default:
+			other = append(other, l.Price.code())
+		}
+	}
+	for _, c := range append(own, other...) {
+		if c != "" && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // invoiceTax maps the tax Stripe reports on an invoice (nil when it reports none).
@@ -229,6 +258,7 @@ func parseStripeEvent(body []byte) (Event, error) {
 			ev.PeriodEnd = unix(inv.Lines.Data[n-1].Period.End)
 		}
 		ev.InvoiceTax = inv.invoiceTax()
+		ev.PriceCodes = inv.priceCodes()
 		ev.HostedURL = inv.HostedInvoiceURL
 		ev.PaymentID = expandable(inv.PaymentIntent, nil)
 		switch raw.Type {

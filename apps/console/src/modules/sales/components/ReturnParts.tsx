@@ -5,11 +5,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { sales, salesKeys, type Order, type ReturnState, type SalesReturn } from '@owletly/sdk/modules/sales'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, Button, Checkbox, DateTime, Dialog, Drawer, Field, Input, KeyValue, Money, Select, Skeleton, Textarea, useToast } from '@owletly/ui'
-import { formatQty, minorToTaka, takaToMinor } from '../../crm/shared/format'
+import { formatQty } from '../../crm/shared/format'
 import { NO_PERMISSION, PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice, fieldError } from '../../crm/shared/problem'
 import { Bn } from '../../crm/shared/ui'
 import { RETURN_STATE } from '../lib/labels'
+import { amountExample, amountText, currencyMark, parseAmount } from '../../../lib/money'
 
 const STATE_ICON: Record<ReturnState, typeof CircleCheck> = { requested: CircleDashed, received: PackageCheck, refunded: CircleCheck, rejected: CircleX }
 
@@ -65,7 +66,8 @@ function CreateReturnBody({ order, returns, onClose, onCreated }: { order: Order
   const [restock, setRestock] = useState(true)
   const [customRefund, setCustomRefund] = useState(false)
   const [refund, setRefund] = useState('')
-  const refundMinor = takaToMinor(refund)
+  // typed in the order's currency (BUG-1024: always taka before)
+  const refundMinor = parseAmount(refund, order.currency)
   const picked = lines.filter((l) => Number(qty[l.id] || 0) > 0)
   const finalReason = (preset === 'other' ? reason : preset).trim()
 
@@ -176,7 +178,11 @@ function CreateReturnBody({ order, returns, onClose, onCreated }: { order: Order
             description="By default the customer gets back what they paid for these units, never more than the order total."
           />
           {customRefund ? (
-            <Field label="Refund (৳)" error={fieldError(create.error, 'refund_minor') ?? (refund && refundMinor === null ? 'Enter an amount in taka, e.g. 450' : undefined)} className="max-w-48">
+            <Field
+              label={`Refund (${currencyMark(order.currency)})`}
+              error={fieldError(create.error, 'refund_minor') ?? (refund && refundMinor === null ? `Enter an amount, ${amountExample(order.currency, 450)}` : undefined)}
+              className="max-w-48"
+            >
               <Input value={refund} onChange={(e) => setRefund(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="0" />
             </Field>
           ) : null}
@@ -294,9 +300,9 @@ function ReturnActionDialog({ ret, action, onClose }: { ret: SalesReturn; action
   const { toast } = useToast()
   const written = useReturnWritten()
   const [restock, setRestock] = useState(ret.restock)
-  const [amount, setAmount] = useState(minorToTaka(ret.refund_minor))
+  const [amount, setAmount] = useState(amountText(ret.refund_minor, ret.currency))
   const [reason, setReason] = useState('')
-  const amountMinor = takaToMinor(amount)
+  const amountMinor = parseAmount(amount, ret.currency)
   const run = useOwletlyMutation(
     (c) => {
       if (action === 'receive') return sales.receiveReturn(c, ret.id, { restock, version: ret.version })
@@ -341,7 +347,11 @@ function ReturnActionDialog({ ret, action, onClose }: { ret: SalesReturn; action
       >
         {action === 'receive' ? <Checkbox checked={restock} onChange={(e) => setRestock(e.target.checked)} label="Put the units back in stock" description="Untick if they arrived damaged." /> : null}
         {action === 'refund' ? (
-          <Field label="Amount refunded (৳)" help="What you paid back to the customer." error={fieldError(run.error, 'refund_minor') ?? (amountMinor === null ? 'Enter an amount in taka' : undefined)}>
+          <Field
+            label={`Amount refunded (${currencyMark(ret.currency)})`}
+            help="What you paid back to the customer."
+            error={fieldError(run.error, 'refund_minor') ?? (amountMinor === null ? `Enter an amount, ${amountExample(ret.currency, 450)}` : undefined)}
+          >
             <Input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" className="tabular-nums" autoFocus />
           </Field>
         ) : null}

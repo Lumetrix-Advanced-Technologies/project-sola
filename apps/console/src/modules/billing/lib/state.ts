@@ -46,9 +46,9 @@ export function bannerText(b: Banner, fmtDate: (iso: string) => string): string 
     case 'trial_ending':
       return b.trial_end ? `Your free trial ends on ${fmtDate(b.trial_end)}. Choose a plan to keep every product.` : 'Your free trial ends soon. Choose a plan to keep every product.'
     case 'invoice_due':
-      return b.due_at ? `Your owletly invoice is due on ${fmtDate(b.due_at)}.` : 'Your owletly invoice is due.'
+      return b.due_at ? `Your Owletly invoice is due on ${fmtDate(b.due_at)}.` : 'Your Owletly invoice is due.'
     case 'past_due':
-      return 'Your owletly invoice is overdue. Pay it to keep the workspace running.'
+      return 'Your Owletly invoice is overdue. Pay it to keep the workspace running.'
     case 'grace':
       return b.suspend_at
         ? `Final notice: the workspace will be suspended on ${fmtDate(b.suspend_at)} unless the invoice is paid.`

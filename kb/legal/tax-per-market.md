@@ -1,8 +1,8 @@
 # Tax per market — country-locked VAT / GST for Owletly (Bangladesh, Australia, everyone else)
 
-> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
+> **Naming note (2026-12-04).** Written before the product was named Owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "Owletly books" or "Owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
-> Status: **Research, proposed** · Owner: Founders (the OWLETLY team) with tax advisers; research drafted by engineering ·
+> Status: **Research, proposed** · Owner: Founders (the Owletly team) with tax advisers; research drafted by engineering ·
 > Created 2026-12-02 · Last researched 2026-12-02 · Counsel status: **not reviewed** (section 10) ·
 > Machine-readable companion: [`tax-regimes.proposed.json`](tax-regimes.proposed.json) (the build team seeds configuration from it) ·
 > Related: [ADR-0021](../adr/0021-payment-providers.md) counsel item 1, [ADR-0019](../adr/0019-country-packs.md) (tax is pack data),
@@ -335,6 +335,10 @@ buys offshore services not wholly for a creditable purpose pays GST itself under
 Seed for an AU workspace: `GST10` (sales, BAS G1/1A), `GST_FREE` (G1/G3), `GST_EXPORT` (G1/G2), `INPUT_TAXED` (G1/G4),
 `GST10P` (non-capital purchases, G11/1B), `GST10_CAP` (capital purchases, G10/1B), `GST_FREE_P`. `INPUT_TAXED_P` (GST
 paid, no credit) waits until books can expense non-creditable GST. BAS labels are from the researcher's knowledge. **low**
+`GST_FREE`, `INPUT_TAXED`, `GST10_CAP`, `GST_FREE_P` and `INPUT_TAXED_P` had no source in this research; since 2026-12-13
+they cite the GST Act itself on legislation.gov.au (Divisions 38 and 40, s.9-5(d), s.11-5, s.11-15(2)(a), s.11-25,
+s.9-70, opened that day; BUG-0562). The capital / non-capital split (G10) is the ATO's BAS instructions, still not
+re-read (ATO pages answer HTTP 403).
 
 * Default sales code: `registered_gst` → `GST10`; `not_registered` → none, and the invoice is titled "Invoice", not "Tax
   invoice".
@@ -462,6 +466,9 @@ Each constraint is testable, and each traces to a finding above. Numbers are ref
    Constraints C-BD-3/4/6 and C-AU-2/3 are new billing work.
 3. **The books chart template is BD-worded** for tax accounts ("VAT output payable (Mushak)"). AU workspaces would see
    Mushak labels. Country pack data should own account names (ADR-0019 lists the chart template as pack data).
+   *Resolved:* the regime's `TaxAccountNames` name accounts 2210 / 1170 (AU "GST collected" / "GST paid", UNCONFIGURED
+   "Tax collected (output)" / "Tax paid (input)"), and older charts still carrying another regime's names are renamed
+   (BUG-0498, 2026-12-12).
 4. **Tax code regex** (`^[A-Z][A-Z0-9_]{1,19}$`) accepts every proposed code (validated by script on 2026-12-02).
 
 ---
@@ -474,7 +481,7 @@ Each constraint is testable, and each traces to a finding above. Numbers are ref
 | U2 | Is patiHash a registered startup (SRO 147/2026)? | Unknown registration status; SRO seen only through a law-firm briefing | Exempt route not available without it |
 | U3 | Current VDS mandatory list (2025 Guidelines) | Full 2025 list not read; the 2021 list was read via ICAB; 2025 changes via a summary deck | Whether customers withhold 5 % or 15 %, or nothing |
 | U4 | Rule 40 particulars and the Tk 25,000 buyer-detail threshold | ICAB manual covers Finance Act 2023; Rule 40 primary text not obtained; FY27 amended Rule 40 | Missing or extra invoice fields |
-| U5 | Return periodicity | **Sources conflict:** FA 2026 made returns quarterly; the 14 Oct 2026 ordinance restored monthly [BD-DS-MONTHLY]. The sibling doc `bangladesh-payments-and-bkash.md` §1 item 6 still says quarterly | Wrong return calendar in books |
+| U5 | Return periodicity | **Sources conflict:** FA 2026 made returns quarterly; the 14 Oct 2026 ordinance restored monthly [BD-DS-MONTHLY]. The sibling doc `bangladesh-payments-and-bkash.md` §1 item 6 agrees (monthly, the ordinance reversing the FA 2026 rule) since 2026-12 (BUG-0499) | Wrong return calendar in books |
 | U6 | Buyer's credit for VAT charged at a truncated rate (7.5 %, 5 %) | s.46 restricts the supplier; the buyer side was not confirmed | `VAT7_5P` / `VAT5P` may need to be non-creditable |
 | U7 | AU facts from search extracts | ATO and AustLII fetches were blocked (403) | Small wording differences on invoice rules |
 | U8 | s.38-190(3A) enacted wording | Exposure-draft explanatory material read, not the enacted section | Edge cases for customers with Australian staff |

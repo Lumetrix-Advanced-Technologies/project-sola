@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/ops"
 	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
@@ -28,6 +31,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -156,19 +160,40 @@ func (p *probe) Health(context.Context) module.Health {
 }
 
 // fakeIdentity stands in for the identity module's POST /v1/identity/users
-// (owner provisioning goes through identity's public API).
+// (owner provisioning goes through identity's public API) and its
+// contracts.Workspace owners (ops.finish_tenant_creation, BUG-0133).
 type fakeIdentity struct {
 	fail     atomic.Bool
+	emailed  atomic.Bool  // the notifications module emailed the one-time password (invitation_sent, no password)
 	lastBody atomic.Value // map[string]any
 	lastPrin atomic.Value // httpx.Principal
 	onCall   atomic.Value // func(): runs before the handler answers (tests cancel the request there)
+
+	mu     sync.Mutex
+	owners map[uuid.UUID][]contracts.WorkspaceUser // invited with role owner, per tenant
 }
 
 func (f *fakeIdentity) Manifest() module.Manifest {
 	return module.Manifest{ID: "identity", Product: "platform", Name: "fake identity", Version: "0.0.1", Tier: module.TierPlatform}
 }
-func (f *fakeIdentity) Migrations() fs.FS                        { return nil }
-func (f *fakeIdentity) Init(context.Context, *module.Deps) error { return nil }
+func (f *fakeIdentity) Migrations() fs.FS { return nil }
+func (f *fakeIdentity) Init(_ context.Context, d *module.Deps) error {
+	ports.ProvideAs[contracts.Workspace](d.Ports, "identity", f)
+	return nil
+}
+
+// Profile implements contracts.Workspace (unused by ops).
+func (f *fakeIdentity) Profile(_ context.Context, tenantID uuid.UUID) (contracts.WorkspaceProfile, error) {
+	return contracts.WorkspaceProfile{}, apperr.NotFound("tenant", tenantID)
+}
+
+// Owners implements contracts.Workspace: the owners this fake created.
+func (f *fakeIdentity) Owners(_ context.Context, tenantID uuid.UUID) ([]contracts.WorkspaceUser, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.owners[tenantID]), nil
+}
+
 func (f *fakeIdentity) Routes(r chi.Router) {
 	r.Post("/users", httpx.H(func(w http.ResponseWriter, r *http.Request) error {
 		p, _ := httpx.PrincipalFrom(r.Context())
@@ -184,8 +209,21 @@ func (f *fakeIdentity) Routes(r chi.Router) {
 		if f.fail.Load() {
 			return apperr.Invalid("invalid invitation", apperr.Field("email", "invalid_email", "rejected by fake identity"))
 		}
-		return httpx.Created(w, map[string]any{"member": map[string]any{"user_id": ids.New(), "email": in["email"], "name": in["name"]},
-			"created": true, "temporary_password": "Temp-Pass-0001"})
+		uid := ids.New()
+		member := map[string]any{"user_id": uid, "email": in["email"], "name": in["name"]}
+		if roles, _ := in["roles"].([]any); slices.Contains(roles, any("owner")) {
+			email, _ := in["email"].(string)
+			f.mu.Lock()
+			if f.owners == nil {
+				f.owners = map[uuid.UUID][]contracts.WorkspaceUser{}
+			}
+			f.owners[p.TenantID] = append(f.owners[p.TenantID], contracts.WorkspaceUser{ID: uid, Email: email})
+			f.mu.Unlock()
+		}
+		if f.emailed.Load() {
+			return httpx.Created(w, map[string]any{"member": member, "created": true, "invitation_sent": true})
+		}
+		return httpx.Created(w, map[string]any{"member": member, "created": true, "temporary_password": "Temp-Pass-0001"})
 	}))
 }
 

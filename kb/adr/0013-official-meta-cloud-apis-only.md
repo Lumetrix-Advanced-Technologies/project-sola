@@ -11,7 +11,7 @@ tags: [integrations, meta, messaging, security, compliance]
 
 ## Context and Problem Statement
 
-owletly closer (AI sales agent, omnichannel inbox) and owletly live (comment-code parsing, private replies)
+Owletly closer (AI sales agent, omnichannel inbox) and Owletly live (comment-code parsing, private replies)
 depend on Meta messaging. In Bangladesh many F-commerce tools use unofficial methods — WhatsApp Web
 QR-linking, browser automation of Facebook pages, scraped comment feeds — which risk account bans,
 break without notice and expose merchants' sessions. PRD v1 already prefers "Meta's official WhatsApp

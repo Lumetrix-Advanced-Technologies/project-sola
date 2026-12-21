@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // contactsPort implements contracts.Contacts for other modules. Calls join
@@ -169,7 +170,7 @@ func (p contactsPort) InSegment(ctx context.Context, tenantID, contactID, segmen
 			return err
 		}
 		a := &sqlArgs{}
-		where := compileRules(seg.Rules, p.s.now(), a) + " AND c.id = " + a.add(id)
+		where := compileRules(seg.Rules, p.s.now(), p.s.dayZone(db.WithTx(ctx, tx), tenantID), a) + " AND c.id = " + a.add(id)
 		n, err := p.s.st.countContacts(ctx, tx, where, a)
 		in = n > 0
 		return err

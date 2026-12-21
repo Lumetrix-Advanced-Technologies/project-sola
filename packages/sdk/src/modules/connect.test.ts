@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { can, channelRemittedTax, connect, isReadyToShipQueued, parseConnectReturn, parseConsentConfirm, payoutBalances, pushQuantity, readyToShipLink, type OrderLink, type ReadyToShipResult } from './connect'
+import { can, channelRemittedTax, connect, isDismissalRequested, isReadyToShipQueued, parseConnectReturn, parseConsentConfirm, payoutBalances, pushQuantity, readyToShipLink, type OrderLink, type ReadyToShipResult } from './connect'
 
 type Call = { url: string; init: RequestInit }
 
@@ -231,5 +231,47 @@ describe('marketplace-facilitator tax on the order link (2026-12-05)', () => {
     // what the buyer paid the channel: the order total plus the tax the channel remits itself
     expect(page.data[0]!.total_minor + channelRemittedTax(page.data[0]!)).toBe(5413)
     expect(channelRemittedTax({ channel_remitted_tax_minor: -5 })).toBe(0)
+  })
+})
+
+describe('connect alpha Phase 2 (2026-12-07)', () => {
+  it('calls the last-unit, safety-buffer, settlement, reconciliation, assist and channel-stock routes', async () => {
+    const m = mockFetch()
+    const c = createClient({ baseUrl: '', getToken: () => 'tok', fetch: m.fetch })
+    await connect.listLastUnit(c, 'pending_approval')
+    await connect.approveLastUnit(c, 'd1')
+    await connect.keepLastUnit(c, 'd1', 'restocking')
+    await connect.setSafetyBuffer(c, 'p1', 2)
+    await connect.importSettlementCsv(c, 'c1', 'settlement_id,type,amount\nS1,sale,10.00\n')
+    await connect.rerunSettlement(c, 'i1')
+    await connect.listReconciliation(c, { status: 'open' })
+    await connect.ignoreReconciliation(c, 'r1', 'not ours')
+    await connect.requestAssist(c, { platform: 'woocommerce', shop: 'https://shop.example.com' })
+    await connect.correctChannelStock(c, 'l1', 8, 'FBA report')
+    await connect.confirmConsent(c, 'tok1', '12345678')
+    expect(m.calls.map((x) => `${x.init.method} ${x.url}`)).toEqual([
+      'GET /v1/connect/last-unit?status=pending_approval',
+      'POST /v1/connect/last-unit/d1/approve',
+      'POST /v1/connect/last-unit/d1/keep',
+      'PUT /v1/connect/products/p1/safety-buffer',
+      'POST /v1/connect/connections/c1/settlements/import',
+      'POST /v1/connect/settlements/i1/rerun',
+      'GET /v1/connect/reconciliation?status=open',
+      'POST /v1/connect/reconciliation/r1/ignore',
+      'POST /v1/connect/assist-requests',
+      'PUT /v1/connect/links/l1/channel-stock',
+      'POST /v1/connect/consent/confirm',
+    ])
+    expect(JSON.parse(String(m.calls[3]?.init.body))).toEqual({ safety_qty: 2 })
+    expect(JSON.parse(String(m.calls[9]?.init.body))).toEqual({ qty: 8, reason: 'FBA report' })
+    expect(JSON.parse(String(m.calls[10]?.init.body))).toEqual({ confirm: 'tok1', code: '12345678' })
+  })
+
+  it('reads the shop-code confirmation return and a dismissal that went to ops', () => {
+    expect(parseConsentConfirm('?connect=confirm&platform=woocommerce&confirm=t1&verify=1')).toEqual({ platform: 'woocommerce', confirm: 't1', verify: true })
+    expect(parseConsentConfirm('?connect=confirm&platform=shopify&confirm=t2')).toEqual({ platform: 'shopify', confirm: 't2' })
+    const link = { id: 'l1', state: 'failed' } as unknown as OrderLink
+    expect(isDismissalRequested({ requested: true, order_link: link, message: 'ops decides' })).toBe(true)
+    expect(isDismissalRequested(link)).toBe(false)
   })
 })

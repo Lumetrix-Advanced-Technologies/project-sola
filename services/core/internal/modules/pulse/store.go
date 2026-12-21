@@ -4,29 +4,49 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // store holds every SQL statement of pulse. All methods run inside a tenant transaction (RLS scopes the rows);
-// parameters are always bound, never concatenated. Dates are Asia/Dhaka calendar days.
+// parameters are always bound, never concatenated. Dates are calendar days in the workspace's zone (BUG-1043; Asia/Dhaka
+// for a Bangladeshi workspace, pulse.day_zones says which).
 type store struct{}
 
 // --- locks --------------------------------------------------------------------------------------
 
+// The global lock order (deadlock free): a transaction takes at most one order lock, then ad-cost group locks sorted
+// by (day, campaign), then rows, then kpi_dirty days sorted. A transaction never holds the locks of two orders:
+// code that re-derives several orders runs one transaction per order (mutateEach), and code that re-splits many
+// groups (ads sync, rebuild) takes no order lock at all (BUG-0113).
+
+// lockObserver, when set, sees every advisory lock request in the order a transaction makes it (orderID is
+// uuid.Nil for a group lock). Tests only (export_test.go) use it to assert the global lock order; nil in production.
+var lockObserver atomic.Pointer[func(tx pgx.Tx, orderID, campaignID uuid.UUID, day string)]
+
+func observeLock(tx pgx.Tx, orderID, campaignID uuid.UUID, day string) {
+	if f := lockObserver.Load(); f != nil {
+		(*f)(tx, orderID, campaignID, day)
+	}
+}
+
 // lockOrder serialises every mutation of one order's economics (events of different consumers race).
 func (store) lockOrder(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid.UUID) error {
+	observeLock(tx, orderID, uuid.Nil, "")
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "pulse:order:"+tenantID.String()+":"+orderID.String())
 	return err
 }
 
 // lockGroup serialises ad-cost allocation of one (campaign, day).
 func (store) lockGroup(ctx context.Context, tx pgx.Tx, tenantID, campaignID uuid.UUID, day string) error {
+	observeLock(tx, uuid.Nil, campaignID, day)
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "pulse:alloc:"+tenantID.String()+":"+campaignID.String()+":"+day)
 	return err
 }
@@ -293,7 +313,8 @@ type conversation struct {
 }
 
 // upsertConversation merges a conversation: the earliest start wins; a known ad reference is never erased.
-func (store) upsertConversation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c conversation) error {
+// started_on is the start's day in loc, the workspace's zone.
+func (store) upsertConversation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c conversation, loc *time.Location) error {
 	_, err := tx.Exec(ctx, `INSERT INTO pulse.conversations
 		(id, tenant_id, conversation_id, contact_id, channel, source, ad_ref, campaign_ref, started_at, started_on, seeded)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::date,$11)
@@ -304,8 +325,9 @@ func (store) upsertConversation(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 		  ad_ref = CASE WHEN EXCLUDED.ad_ref <> '' THEN EXCLUDED.ad_ref ELSE pulse.conversations.ad_ref END,
 		  campaign_ref = CASE WHEN EXCLUDED.campaign_ref <> '' THEN EXCLUDED.campaign_ref ELSE pulse.conversations.campaign_ref END,
 		  started_at = least(pulse.conversations.started_at, EXCLUDED.started_at),
-		  started_on = (least(pulse.conversations.started_at, EXCLUDED.started_at) AT TIME ZONE 'Asia/Dhaka')::date`,
-		ids.New(), tenantID, c.ConversationID, c.ContactID, c.Channel, c.Source, c.AdRef, c.CampaignRef, c.StartedAt, dayOf(c.StartedAt), c.Seeded)
+		  started_on = (least(pulse.conversations.started_at, EXCLUDED.started_at) AT TIME ZONE $12::text)::date`,
+		ids.New(), tenantID, c.ConversationID, c.ContactID, c.Channel, c.Source, c.AdRef, c.CampaignRef, c.StartedAt, dayOf(c.StartedAt, loc), c.Seeded,
+		clock.ZoneName(loc))
 	return err
 }
 
@@ -379,8 +401,9 @@ type cart struct {
 	Seeded         bool
 }
 
-// upsertCart merges link facts: issued / opened / completed events may arrive in any order.
-func (store) upsertCart(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c cart) error {
+// upsertCart merges link facts: issued / opened / completed events may arrive in any order. issued_on is the day in
+// loc, the workspace's zone.
+func (store) upsertCart(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c cart, loc *time.Location) error {
 	cur := c.Currency
 	if cur == "" {
 		cur = "BDT"
@@ -395,11 +418,11 @@ func (store) upsertCart(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c ca
 		  order_id = coalesce(EXCLUDED.order_id, pulse.carts.order_id),
 		  amount_minor = coalesce(EXCLUDED.amount_minor, pulse.carts.amount_minor),
 		  issued_at = least(pulse.carts.issued_at, EXCLUDED.issued_at),
-		  issued_on = (least(pulse.carts.issued_at, EXCLUDED.issued_at) AT TIME ZONE 'Asia/Dhaka')::date,
+		  issued_on = (least(pulse.carts.issued_at, EXCLUDED.issued_at) AT TIME ZONE $15::text)::date,
 		  opened_at = coalesce(pulse.carts.opened_at, EXCLUDED.opened_at),
 		  completed_at = coalesce(EXCLUDED.completed_at, pulse.carts.completed_at)`,
 		ids.New(), tenantID, c.JTI, c.Channel, c.ConversationID, c.ContactID, c.OrderID, c.AmountMinor, cur, c.IssuedAt,
-		dayOf(c.IssuedAt), c.OpenedAt, c.CompletedAt, c.Seeded)
+		dayOf(c.IssuedAt, loc), c.OpenedAt, c.CompletedAt, c.Seeded, clock.ZoneName(loc))
 	return err
 }
 
@@ -480,9 +503,14 @@ func (store) resolveCampaign(ctx context.Context, tx pgx.Tx, ref string) (*uuid.
 	return &c, nil
 }
 
-// unresolvedAttributions lists attributions whose ad / campaign rows were unknown when recorded.
+// unresolvedAttributions lists attributions whose ad / campaign rows were unknown when recorded and are known now
+// (the ones a re-derivation resolves; references that are still unknown are left for a later sync).
 func (store) unresolvedAttributions(ctx context.Context, tx pgx.Tx, limit int) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT order_id FROM pulse.attributions WHERE campaign_id IS NULL ORDER BY created_at LIMIT $1`, limit)
+	rows, err := tx.Query(ctx, `SELECT a.order_id FROM pulse.attributions a
+		WHERE a.campaign_id IS NULL
+		  AND ((a.ad_ref <> '' AND EXISTS (SELECT 1 FROM pulse.ads x WHERE x.external_id = a.ad_ref))
+		    OR (a.campaign_ref <> '' AND EXISTS (SELECT 1 FROM pulse.campaigns c WHERE c.external_id = a.campaign_ref)))
+		ORDER BY a.created_at, a.order_id LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -864,9 +892,13 @@ func (store) saveKPI(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, day str
 	return err
 }
 
+// markDirty queues KPI days. Days are inserted once each in ascending order: a concurrent insert of the same new
+// kpi_dirty row waits for the first transaction, so two transactions inserting [D1, D2] and [D2, D1] deadlocked.
 func (store) markDirty(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, days []string, at time.Time) error {
-	for _, d := range days {
-		if d == "" {
+	days = append([]string(nil), days...)
+	sortStrings(days)
+	for i, d := range days {
+		if d == "" || (i > 0 && d == days[i-1]) {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO pulse.kpi_dirty (tenant_id, date, marked_at) VALUES ($1, $2::date, $3)

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 import { CalendarDays, Info } from 'lucide-react'
-import { Card, DateTime, Input, Skeleton, cn, formatDateTime } from '@owletly/ui'
+import { Card, DateTime, Input, Skeleton, cn, formatDateTime, formatMoney } from '@owletly/ui'
 import type { Category, PriceEvent, ProductDetail } from '@owletly/sdk/modules/stock'
 import { useQuote } from '../lib/hooks'
 import { ProblemNotice } from '../lib/problem'
@@ -30,9 +30,10 @@ export function eventsForProduct(events: PriceEvent[], p: Pick<ProductDetail, 'i
   )
 }
 
+/** "10% off" / "fixed ৳1,290" (a fixed price in the event's own currency: "fixed A$45" for AUD, BUG-1024). */
 export function eventDiscount(e: PriceEvent): string {
   if (e.percent_off_bps !== null && e.percent_off_bps !== undefined) return `${(e.percent_off_bps / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}% off`
-  if (e.price_minor !== null && e.price_minor !== undefined) return `fixed ৳${(e.price_minor / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+  if (e.price_minor !== null && e.price_minor !== undefined) return `fixed ${formatMoney(e.price_minor, { currency: e.currency, fraction: 'auto' })}`
   return ''
 }
 

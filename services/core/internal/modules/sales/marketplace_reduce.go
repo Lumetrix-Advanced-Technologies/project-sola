@@ -151,6 +151,7 @@ func (s *service) reduceImported(ctx context.Context, tenantID, id uuid.UUID, in
 					case rerr == nil:
 						o.ReservationRef, o.ReservationStatus = ref, ResActive
 					case apperr.HasCode(rerr, contracts.ErrInsufficientStock.Code):
+						// left without stock: mutate marks it awaiting its stock (HasPreOrder, BUG-1014)
 						s.d.Log.Warn("sales: reduced marketplace order could not be reserved again", "order", o.Number)
 					default:
 						return nil, rerr

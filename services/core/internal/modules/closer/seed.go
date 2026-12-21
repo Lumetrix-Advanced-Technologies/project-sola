@@ -121,7 +121,8 @@ func seedConversations() []seedConv {
 				{from: "c", text: "Yes please, same address as last time.", intent: brain.IntentOrderIntent, conf: 0.9, min: 4},
 				{from: "a", text: "Here's your order summary:\n• {item} × {qty}\nTotal (incl. delivery): {total}, cash on delivery.\nShall I confirm?", quick: true, min: 5},
 				{from: "c", text: "Confirm ✓", payload: PayloadConfirmOrder, intent: brain.IntentConfirmOrder, conf: 0.99, min: 7},
-				{from: "a", text: "Done! Your order {order} is confirmed ✅ We'll message you as soon as it's dispatched. Thank you, Nadia!", min: 7, orderOnly: true},
+				// "confirmed" only at ready_for_dispatch (D-796, BUG-0821): the customer's yes is received (BUG-1037)
+				{from: "a", text: "Thank you, Nadia! We've received your order {order} ✅ We'll confirm it after a quick check and message you as soon as it's dispatched.", min: 7, orderOnly: true},
 				{from: "a", text: "Thank you! Our team will confirm your order shortly.", min: 7, noOrder: true},
 				{from: "c", text: "Thank you so much! 💐", intent: brain.IntentSmalltalk, conf: 0.93, min: 9},
 				{from: "a", text: "You're welcome! Enjoy the wedding 💛", min: 9},
@@ -181,7 +182,7 @@ func seedConversations() []seedConv {
 				{from: "c", text: "জি, আগের ঠিকানাতেই দিন।", intent: brain.IntentOrderIntent, conf: 0.9, min: 4},
 				{from: "a", text: "অর্ডার সামারি:\n• {item} × {qty}\nমোট (ডেলিভারি সহ): {total}, ক্যাশ অন ডেলিভারি।\nকনফার্ম করবো?", quick: true, min: 5},
 				{from: "c", text: "কনফার্ম ✓", payload: PayloadConfirmOrder, intent: brain.IntentConfirmOrder, conf: 0.99, min: 6},
-				{from: "a", text: "আপনার অর্ডার {order} কনফার্ম হয়েছে ✅ পাঠানোর সময় জানিয়ে দিব। ধন্যবাদ!", min: 6, orderOnly: true},
+				{from: "a", text: "আপনার অর্ডার {order} পেয়েছি ✅ ছোট একটি যাচাইয়ের পর কনফার্ম করে জানিয়ে দেব। ধন্যবাদ!", min: 6, orderOnly: true},
 				{from: "a", text: "ধন্যবাদ! আমাদের টিম শীঘ্রই অর্ডারটি কনফার্ম করবে।", min: 6, noOrder: true},
 			}},
 		{key: "c09-zahid", n: 20, name: "Zahid Hasan", channel: wa, lang: en, agoMin: 30 * 60, status: StatusClosed, stage: StageQuoting,
@@ -301,10 +302,17 @@ func optionsText(lang string, variants []contracts.Product) string {
 	return strings.Join(parts, "; ")
 }
 
+// readableStatus is a linked order's status as the agent says it ("apnar order {order} {status}"). An order is
+// confirmed only at ready_for_dispatch (D-796, BUG-0821): before that it is received, in the brain's words for each
+// status (reply.py _STATUS_TEXT; BUG-1037).
 func readableStatus(lang string, st contracts.OrderStatus) string {
 	switch st {
-	case contracts.StatusPendingVerification, contracts.StatusVoiceConfirming, contracts.StatusAdvanceRequired:
-		return phrase(lang, "কনফার্ম হয়েছে, যাচাই চলছে", "confirm hoyeche, verify kora hocche", "confirmed and being verified")
+	case contracts.StatusPendingVerification:
+		return phrase(lang, "পেয়েছি, যাচাই করা হচ্ছে", "peyechi, verify kora hocche", "received and being verified")
+	case contracts.StatusVoiceConfirming:
+		return phrase(lang, "পেয়েছি, কনফার্মেশন কলের অপেক্ষায় আছে", "peyechi, confirmation call er opekkhay ache", "received and waiting for your confirmation call")
+	case contracts.StatusAdvanceRequired:
+		return phrase(lang, "পেয়েছি, পাঠানোর আগে অগ্রিম পেমেন্ট প্রয়োজন", "peyechi, pathanor age advance payment lagbe", "received; it needs an advance payment before dispatch")
 	case contracts.StatusReadyForDispatch:
 		return phrase(lang, "প্যাক করা হয়েছে, শীঘ্রই পাঠানো হবে", "pack kora hoyeche, shighroi pathano hobe", "packed and ready for dispatch")
 	case contracts.StatusDispatched:

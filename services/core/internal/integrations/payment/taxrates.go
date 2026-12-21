@@ -183,8 +183,8 @@ func (s *Simulator) EnsureTaxRate(_ context.Context, req TaxRateRequest) (TaxRat
 
 // TaxRates lists the simulator's tax rates (tests).
 func (s *Simulator) TaxRates() []TaxRate {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	out := make([]TaxRate, 0, len(s.taxRates))
 	for _, tr := range s.taxRates {
 		out = append(out, tr.rate)

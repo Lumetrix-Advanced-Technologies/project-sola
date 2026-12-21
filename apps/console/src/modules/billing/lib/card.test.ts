@@ -9,7 +9,7 @@ const base: CardContingency = {
   label: 'Card (Visa / Mastercard)',
   label_bn: 'কার্ড (ভিসা / মাস্টারকার্ড)',
   currency: 'USD',
-  issuer: 'Lumetrix · OWLETLY team',
+  issuer: 'Lumetrix · Owletly team',
   holder: 'lumetrix',
   ready: true,
   mode: 'simulator',
@@ -30,7 +30,7 @@ describe('the card option', () => {
   })
 
   it('prices plans in the card currency and skips free ones', () => {
-    const card = { provider: 'stripe' as const, amount: { minor: 2900, currency: 'USD' }, interval: 'month' as const, placeholder: false, tax_inclusive: false, issuer: 'Lumetrix · OWLETLY team' }
+    const card = { provider: 'stripe' as const, amount: { minor: 2900, currency: 'USD' }, interval: 'month' as const, placeholder: false, tax_inclusive: false, issuer: 'Lumetrix · Owletly team' }
     expect(planCardPrice({ card })).toBe(card)
     expect(planCardPrice({ card: { ...card, amount: { minor: 0, currency: 'USD' } } })).toBeUndefined()
     expect(planCardPrice({})).toBeUndefined()
@@ -45,9 +45,10 @@ describe('the card option', () => {
     expect(cardUnavailableText({ ...base, active: true })).toBeNull()
   })
 
-  it('names who bills instead of patiHash, the currency and the renewal', () => {
-    expect(cardFacts(base, 'patiHash · OWLETLY team')[0]).toEqual({ label: 'Billed by', value: 'Lumetrix · OWLETLY team, instead of patiHash · OWLETLY team' })
-    expect(cardFacts(base).map((f) => f.value)).toEqual(['Lumetrix · OWLETLY team', 'USD', 'Automatic, on your card', 'Stay with Stripe, never reach owletly'])
+  it('names who bills, and the other issuer only when the card rail’s differs (B-01: one public issuer today)', () => {
+    expect(cardFacts(base, 'Lumetrix · Owletly team')[0]).toEqual({ label: 'Billed by', value: 'Lumetrix · Owletly team' })
+    expect(cardFacts(base, 'Owletly Bangladesh licensee')[0]).toEqual({ label: 'Billed by', value: 'Lumetrix · Owletly team, instead of Owletly Bangladesh licensee' })
+    expect(cardFacts(base).map((f) => f.value)).toEqual(['Lumetrix · Owletly team', 'USD', 'Automatic, on your card', 'Stay with Stripe, never reach Owletly'])
   })
 })
 

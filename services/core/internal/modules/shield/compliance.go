@@ -62,6 +62,18 @@ func (s *service) countryOf(ctx context.Context, tenantID uuid.UUID) string {
 	return countrypack.DefaultCountry
 }
 
+// currencyOf is the workspace's operating currency (contracts.Workspace), upper-cased; the Taka when identity is not
+// reachable or names none. Shield's money figures (savings_return_cost_minor and the savings estimate) are in it
+// (BUG-1048).
+func (s *service) currencyOf(ctx context.Context, tenantID uuid.UUID) string {
+	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
+		if p, err := ws.Profile(ctx, tenantID); err == nil && strings.TrimSpace(p.Currency) != "" {
+			return strings.ToUpper(strings.TrimSpace(p.Currency))
+		}
+	}
+	return money.DefaultCurrency
+}
+
 // workspaceName is the business owner's workspace name (contracts.Workspace): the seller on the advance page when the
 // shop set no merchant_name; "" when identity is not reachable.
 func (s *service) workspaceName(ctx context.Context, tenantID uuid.UUID) string {
@@ -94,14 +106,28 @@ func rulesForCountry(country string, cfg Settings) advanceRules {
 	return r
 }
 
-// capFee applies A3: when the merchant says the goods are not ready to ship, the advance is at most
-// CapPercentNotReady % of the goods value (order total without delivery).
+// capFee applies A3: when the goods are not ready to ship, the advance is at most CapPercentNotReady % of the goods
+// value (order total without delivery). They are not ready when the merchant says so (the workspace attestation) or
+// when the order has a pre-order line (no stock to ship yet), whatever the attestation says (BUG-0502).
 func (r advanceRules) capFee(fee int64, o contracts.OrderSnapshot) int64 {
-	if !r.Applies || r.GoodsReadyToShip {
+	if !r.Applies || r.readyToShip(o) {
 		return fee
 	}
 	goods := max(o.Totals.Total.Minor-o.Totals.Delivery.Minor, 0)
 	return min(fee, goods*r.CapPercentNotReady/100)
+}
+
+// readyToShip is A2/A3's ready-to-ship check of one order: the merchant's attestation, unless a line is a pre-order.
+func (r advanceRules) readyToShip(o contracts.OrderSnapshot) bool {
+	return r.GoodsReadyToShip && !o.HasPreOrder
+}
+
+// notReadyReason says why an order's goods count as not ready to ship (review reasons).
+func notReadyReason(o contracts.OrderSnapshot) string {
+	if o.HasPreOrder {
+		return "the order has a pre-order line (no stock to ship yet)"
+	}
+	return "the goods are not ready to ship"
 }
 
 // refundWindowOpen applies A10: bKash refunds a payment only within its refund window (60 days) after it was made.
@@ -113,8 +139,9 @@ func (r advanceRules) refundWindowOpen(adv AdvancePayment, now time.Time) error 
 		return nil
 	}
 	return apperr.Unprocessable("refund_window_closed", fmt.Sprintf("bKash refunds a payment only within %d days; this advance was paid on %s. "+
-		"Refund the shopper outside Owletly and record it (kb/runbooks/payments.md, advance fee refunds)", r.RefundWindowDays,
-		adv.PaidAt.Format("2 Jan 2006")))
+		"Refund the shopper outside Owletly, then record that refund here (Record a refund made outside Owletly: POST "+
+		"/v1/shield/advance-payments/%s/record-refund) and in Books (kb/runbooks/payments.md, advance fee refunds)", r.RefundWindowDays,
+		adv.PaidAt.Format("2 Jan 2006"), adv.ID))
 }
 
 // ValidateForCountry checks the bounds a primary source states for the workspace's country (write time; run time
@@ -206,7 +233,8 @@ func complianceView(r advanceRules, cfg Settings) ComplianceView {
 		"clamp", "C", "৩.২.১০", []string{"advance_fee_goods_ready_to_ship", "advance_fee_cap_percent_not_ready"},
 		map[string]any{"goods_ready_to_ship": r.GoodsReadyToShip, "cap_percent": r.CapPercentNotReady})
 	a3.NeedsCounsel, a3.CounselQuestion = true, "Q8a/Q8b: is a delivery-charge advance on a COD order an advance of the product price; is the threshold 48 or 72 hours?"
-	a3.Note = "Applied only when the merchant says the goods are not ready to ship; the gazette says 48 h, several reports say 72 h (48 h used)."
+	a3.Note = "Applied when the merchant says the goods are not ready to ship, and always to an order with a pre-order line; " +
+		"the gazette says 48 h, several reports say 72 h (48 h used)."
 	a5 := rule("A5", "After full payment, hand the parcel to the courier within 48 hours and tell the buyer.", "note", "P", "৩.৩.১",
 		[]string{"dispatch_sla_hours"}, cfg.DispatchSLAHours)
 	a5.NeedsCounsel, a5.CounselQuestion = true, "Q8c: does the 48-hour hand-over apply when only a partial advance is paid?"
@@ -281,16 +309,27 @@ var identityLabels = map[string][2]string{
 	"pra": {"PRA", "পিআরএ"},
 }
 
+// providerLabels name the providers a shopper recognises (English, Bangla); a card gateway is "card" (D-606).
+var providerLabels = map[string][2]string{
+	countrypack.ProviderBkash: {"bKash", "বিকাশ"}, countrypack.ProviderNagad: {"Nagad", "নগদ"},
+	countrypack.ProviderStripe: {"card", "কার্ড"}, countrypack.ProviderSSLCommerz: {"card", "কার্ড"},
+}
+
 func providerLabel(p string) (string, string) {
-	switch p {
-	case countrypack.ProviderBkash:
-		return "bKash", "বিকাশ"
-	case countrypack.ProviderNagad:
-		return "Nagad", "নগদ"
-	case countrypack.ProviderStripe, countrypack.ProviderSSLCommerz:
-		return "card", "কার্ড"
+	if l, ok := providerLabels[p]; ok {
+		return l[0], l[1]
 	}
 	return "the same payment method", "একই পেমেন্ট মাধ্যম"
+}
+
+// refundTo is where the refund statement sends the advance back: the same account of a known provider (the one paid
+// with, or the only one the page offers), else, without naming one, the account the shopper paid from — never a
+// provider the shopper cannot use (BUG-0589), and never "the same the same payment method".
+func refundTo(provider string) (string, string) {
+	if l, ok := providerLabels[provider]; ok {
+		return "to the same " + l[0] + " account", "একই " + l[1] + " অ্যাকাউন্টে"
+	}
+	return "to the same account you paid from", "যে অ্যাকাউন্ট থেকে পেমেন্ট করেছেন সেই একই অ্যাকাউন্টে"
 }
 
 // providerButton is the pay button of a provider on the advance page (the method the shopper recognises; the card
@@ -311,7 +350,8 @@ var providerNotes = map[string][2]string{
 }
 
 // disclosuresFor builds the Bangla-first disclosure block of the advance page (BD only; nil elsewhere). The
-// merchant cannot remove it; its wording is UI copy, reviewed with counsel before go-live (KB §8 Q8, Q16).
+// merchant cannot remove it; its wording is UI copy, reviewed with counsel before go-live (KB §8 Q8, Q16). provider
+// is the one the refund statement names: "" (or unknown) when the shopper may still choose (refundTo).
 func disclosuresFor(r advanceRules, cfg Settings, amount money.Amount, provider string) []Disclosure {
 	if !r.Applies {
 		return nil
@@ -331,7 +371,7 @@ func disclosuresFor(r advanceRules, cfg Settings, amount money.Amount, provider 
 		idEN, idBN = fmt.Sprintf(" (%s %s)", l[0], n), fmt.Sprintf(" (%s %s)", l[1], n)
 	}
 	amt := amount.Format()
-	provEN, provBN := providerLabel(provider)
+	toEN, toBN := refundTo(provider)
 	days := fmt.Sprint(r.RefundDueDays)
 	out := []Disclosure{
 		{Key: "seller", EN: "Seller: " + shop + idEN + ". The seller receives this payment directly.",
@@ -340,9 +380,9 @@ func disclosuresFor(r advanceRules, cfg Settings, amount money.Amount, provider 
 			BN: bnDigits(amt) + " অগ্রিম অর্ডারের মূল্যের অংশ; ডেলিভারির সময় বাকি টাকা থেকে বাদ যাবে।", Source: src("৩.১.২, ৩.১.১৯")},
 		{Key: "delivery_time", EN: "Delivery within 5 days in the same city and 10 days elsewhere once the order is fully paid.",
 			BN: "পূর্ণ মূল্য পরিশোধের পর একই শহরে ৫ দিনের মধ্যে এবং অন্য শহর বা গ্রামে ১০ দিনের মধ্যে ডেলিভারি।", Source: src("৩.৩.২"), NeedsCounsel: true},
-		{Key: "refund", EN: "If the shop cancels the order or cannot deliver it, the full advance is refunded to the same " + provEN + " account within " + days +
+		{Key: "refund", EN: "If the shop cancels the order or cannot deliver it, the full advance is refunded " + toEN + " within " + days +
 			" days (at most 10), with no charge deducted.",
-			BN: "দোকান অর্ডার বাতিল করলে বা ডেলিভারি দিতে না পারলে সম্পূর্ণ অগ্রিম একই " + provBN + " অ্যাকাউন্টে " + bnDigits(days) +
+			BN: "দোকান অর্ডার বাতিল করলে বা ডেলিভারি দিতে না পারলে সম্পূর্ণ অগ্রিম " + toBN + " " + bnDigits(days) +
 				" দিনের মধ্যে (সর্বোচ্চ ১০ দিন) ফেরত দেওয়া হবে; কোনো চার্জ কাটা হবে না।", Source: src("৩.৫.১, ৩.৪.৪")},
 		{Key: "refusal", EN: "If you refuse a delivery that matches your order, the shop's policy decides whether the advance is kept (never more than the delivery cost).",
 			BN:     "অর্ডারের সাথে মিলে যাওয়া পণ্য গ্রহণ না করলে অগ্রিম রাখা হবে কিনা তা দোকানের নীতি অনুযায়ী ঠিক হবে (ডেলিভারি খরচের বেশি নয়)।",

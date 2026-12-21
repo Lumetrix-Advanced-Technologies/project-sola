@@ -45,7 +45,7 @@ export function ProductChannels({ product }: { product: ProductDetail }) {
     return (
       <EmptyState
         title="No sales channels connected yet"
-        description="Connect your Shopify or WooCommerce shop, Daraz, Amazon, Google or the Meta catalog, and owletly lists this product there and keeps its stock right."
+        description="Connect your Shopify or WooCommerce shop, Daraz, Amazon, Google or the Meta catalog, and Owletly lists this product there and keeps its stock right."
         action={
           <RouterLink to="/apps" className={buttonClass({ variant: 'primary' })}>
             <Store aria-hidden="true" />
@@ -61,7 +61,7 @@ export function ProductChannels({ product }: { product: ProductDetail }) {
       <Card>
         <CardHeader
           title="Where it is listed"
-          description={`${listed.length} of ${catalog.length} ${catalog.length === 1 ? 'channel' : 'channels'}. owletly pushes one stock pool to every listing: available stock minus the buffer, never below 0.`}
+          description={`${listed.length} of ${catalog.length} ${catalog.length === 1 ? 'channel' : 'channels'}. Owletly pushes one stock pool to every listing: available stock minus the buffer, never below 0.`}
           actions={
             <RouterLink to="/apps" className="inline-flex items-center gap-1 text-xs text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg">
               Apps & channels
@@ -129,14 +129,14 @@ function ChannelRow({
   const block = publishBlock(c)
   const publish = useOwletlyMutation((cl) => connect.publish(cl, c.id, [templateId]), {
     onSuccess: (r) => {
-      if (r.published > 0) toast({ tone: 'ok', title: `Published to ${name}`, description: `The listing is linked and shows owletly’s stock. ${name} may take a few minutes to review it.` })
+      if (r.published > 0) toast({ tone: 'ok', title: `Published to ${name}`, description: `The listing is linked and shows Owletly’s stock. ${name} may take a few minutes to review it.` })
       else toast({ tone: 'down', title: `${name} did not take it`, description: 'The “Products published” run under the channel’s Sync runs says why.' })
       void qc.invalidateQueries({ queryKey: connectKeys.links(c.id) })
     },
   })
   const pause = useOwletlyMutation((cl, l: Link) => connect.updateLink(cl, l.id, { paused: !l.paused }), {
     onSuccess: (l) => {
-      toast(l.paused ? { tone: 'neutral', title: `Paused on ${name}`, description: `${name} shows 0 until you resume it.` } : { tone: 'ok', title: `Resumed on ${name}`, description: 'owletly pushes its stock again.' })
+      toast(l.paused ? { tone: 'neutral', title: `Paused on ${name}`, description: `${name} shows 0 until you resume it.` } : { tone: 'ok', title: `Resumed on ${name}`, description: 'Owletly pushes its stock again.' })
       void qc.invalidateQueries({ queryKey: connectKeys.links(c.id) })
     },
     onError: (e) => toast({ tone: 'down', title: 'Not changed', description: problemMessage(e) }),

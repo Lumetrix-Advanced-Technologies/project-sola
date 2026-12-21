@@ -503,8 +503,8 @@ func TestAnalytics(t *testing.T) {
 	if dev["mobile"] != 3 || dev["desktop"] != 1 || os["ios"] != 2 || os["android"] != 1 || os["windows"] != 1 {
 		t.Fatalf("devices = %v os = %v", dev, os)
 	}
-	// 30 Dhaka days, zero-filled, today holds everything
-	if len(an.Daily) != 30 || an.Daily[29].Day != "2026-11-18" || an.Daily[29].Views != 4 || an.Daily[0].Day != "2026-10-20" || an.Daily[0].Views != 0 {
+	// 30 Dhaka days (no workspace port: Asia/Dhaka, BUG-1043), zero-filled, today holds everything
+	if an.Timezone != "Asia/Dhaka" || len(an.Daily) != 30 || an.Daily[29].Day != "2026-11-18" || an.Daily[29].Views != 4 || an.Daily[0].Day != "2026-10-20" || an.Daily[0].Views != 0 {
 		t.Fatalf("daily = first %+v last %+v len %d", an.Daily[0], an.Daily[len(an.Daily)-1], len(an.Daily))
 	}
 

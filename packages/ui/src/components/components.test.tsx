@@ -7,6 +7,8 @@ import { Money } from './Money'
 import { scoreCommand } from './CommandPalette'
 import { StatusPill, OrderStatusPill } from './Badge'
 import { Menu } from './Menu'
+import { Avatar, initials } from './misc'
+import { PageHeader } from './PageHeader'
 
 interface Row {
   id: string
@@ -154,5 +156,59 @@ describe('<Menu>', () => {
     // `absolute!` (important) beats the frame's `.x .owletly-scroll { position: relative }`, which has higher specificity
     expect(screen.getByRole('menu')).toHaveClass('absolute!')
     expect(screen.getByRole('menu')).not.toHaveClass('absolute')
+  })
+})
+
+describe('<PageHeader>', () => {
+  // BUG-0244: a shrink-0 wrapper kept its max-content width, so two long actions pushed a 375 px page sideways
+  it('lets its actions wrap on a narrow screen instead of widening the page', () => {
+    render(
+      <PageHeader
+        title="T"
+        actions={
+          <>
+            <button>One long action</button>
+            <button>Another long action</button>
+          </>
+        }
+      />,
+    )
+    const wrapper = screen.getByRole('button', { name: 'One long action' }).parentElement!
+    expect(wrapper).toHaveClass('flex-wrap', 'min-w-0', 'max-w-full')
+    expect(wrapper).not.toHaveClass('shrink-0')
+    // the row it sits in wraps too, so the actions move under the title when both do not fit on one line
+    expect(wrapper.parentElement).toHaveClass('flex-wrap')
+  })
+})
+
+describe('initials', () => {
+  // BUG-0301: "Shuvo (prank orders)" showed the avatar "S("
+  it('initials ignore punctuation and parentheticals', () => {
+    expect(initials('Shuvo (prank orders)')).toBe('S')
+    expect(initials('Shuvo (prank')).toBe('S')
+    expect(initials('Rahim Uddin')).toBe('RU')
+    expect(initials('  rahim   uddin  ')).toBe('RU')
+    expect(initials('a.b@x.example')).toBe('AB')
+    expect(initials('"Karim" & Sons')).toBe('KS')
+    expect(initials("O'Brien Pat")).toBe('OP')
+    expect(initials('Mary-Jane Watson')).toBe('MJ')
+    // Bengali: the vowel signs and the hasanta are marks inside the word, not separators
+    expect(initials('রহিম উদ্দিন')).toBe('রউ')
+    expect(initials('রিনা’স ক্লোজেট')).toBe('রক')
+    // …and so are the zero-width joiner and non-joiner Bengali spells inside a word (র‍্য is র + ZWJ + ্ + য), the
+    // soft hyphen and the word joiner; splitting on them took a letter from the middle of the first word
+    expect(initials('ব্র\u200D্যাক ব্যাংক')).toBe('বব')
+    expect(initials('র\u200D্যাংগস ইলেকট্রনিক্স')).toBe('রই')
+    expect(initials('র\u200D্যাব')).toBe('র')
+    expect(initials('শ্রী\u200Cকান্ত দাস')).toBe('শদ')
+    expect(initials('Donau\u00ADdampf Shop')).toBe('DS')
+    expect(initials('Nord\u2060Wind Traders')).toBe('NT')
+    expect(initials('Rina\u200BCloset')).toBe('RC') // a zero-width space still separates
+    expect(initials('(x)')).toBe('·')
+    expect(initials('')).toBe('·')
+  })
+  it('the avatar shows them', () => {
+    const { container } = render(<Avatar name="Shuvo (prank orders)" />)
+    expect(container).toHaveTextContent(/^S$/)
   })
 })

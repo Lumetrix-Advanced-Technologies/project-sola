@@ -4,7 +4,9 @@ package contracts
 
 import (
 	"context"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -89,4 +91,62 @@ type Links interface {
 	// optionally narrowed by purpose) and returns how many were revoked. Used when what the link sells is gone
 	// (live lock expired, order cancelled).
 	RevokeLinksFor(ctx context.Context, tenantID uuid.UUID, ref LinkRef, reason string) (int, error)
+}
+
+// PublicMerchant is the seller as every shopper page presents it (D-587: the business owner is the seller): the
+// header of a checkout link, a try-on page and a game page alike, so one shop shows one name, one colour and one
+// footer choice wherever its shoppers land (BUG-0625).
+type PublicMerchant struct {
+	Name      string `json:"name"`
+	Initials  string `json:"initials"`
+	LogoColor string `json:"logo_color"` // the shop's colour, #RRGGBB; "" = a neutral page, never owletly's colours
+	// ShowPoweredBy: render the small "Powered by owletly" footer (checkout setting show_powered_by, default on; only
+	// a paid plan can turn it off, B-08).
+	ShowPoweredBy bool `json:"show_powered_by"`
+}
+
+// MerchantBrand is an optional extension of the Links port (checkout, BUG-0625), asserted at call time (fakes of
+// Links need not implement it): the seller header checkout shows on its own pages, for the other shopper pages
+// (try, play). A consumer without it (or on an error) falls back to FallbackMerchant.
+type MerchantBrand interface {
+	PublicMerchant(ctx context.Context, tenantID uuid.UUID) (PublicMerchant, error)
+}
+
+// ShopSite is an optional extension of the Links port (checkout, BUG-0600), asserted at call time like MerchantBrand:
+// the shop's own content on its shopper pages, for the advance-fee page shield serves on checkout's links. A consumer
+// without it applies neither rule (fakes of Links need not implement it).
+type ShopSite interface {
+	// CardSiteReady reports whether the shop's pages carry everything SSLCommerz's website review lists (its details,
+	// registration number and published terms, refund, privacy and delivery policies): the Bangladesh card
+	// contingency's SSLCommerz card is offered only then. False when it cannot be read.
+	CardSiteReady(ctx context.Context, tenantID uuid.UUID) bool
+	// AdvanceConsent reports whether the payer of an order's advance fee must first agree to the shop's published
+	// terms, refund and privacy policies (required: the shop published any of them), and whether it did, to the
+	// versions published now (given: recorded through POST /public/v1/checkout/links/{token}/consent).
+	AdvanceConsent(ctx context.Context, tenantID, orderID uuid.UUID) (required, given bool, err error)
+}
+
+// FallbackMerchant is the seller header when checkout cannot say: the workspace's name and the "Powered by owletly"
+// footer shown, because only a paid plan's explicit choice may hide it (B-08), never a missing answer.
+func FallbackMerchant(name string) PublicMerchant {
+	name = strings.TrimSpace(name)
+	return PublicMerchant{Name: name, Initials: MerchantInitials(name), ShowPoweredBy: true}
+}
+
+// MerchantInitials are the avatar letters of a seller: the first letter of each of the first two words, upper-cased
+// ("Dhaka Threads" → "DT").
+func MerchantInitials(name string) string {
+	var out []rune
+	for _, w := range strings.Fields(name) {
+		for _, r := range w {
+			if unicode.IsLetter(r) {
+				out = append(out, unicode.ToUpper(r))
+				break
+			}
+		}
+		if len(out) == 2 {
+			break
+		}
+	}
+	return string(out)
 }

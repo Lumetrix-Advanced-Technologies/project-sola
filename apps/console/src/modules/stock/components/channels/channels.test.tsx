@@ -250,7 +250,7 @@ describe('Product → Channels', () => {
   it('says when the writer is switched off', async () => {
     const { client } = api(OWNER, [({ path }) => (path === '/v1/connect/listing-drafts' ? { body: { data: [], enabled: false } } : undefined)])
     renderAt(<ProductChannels product={product} />, { path: '/stock/products/p1', client, roles: OWNER.roles })
-    expect(await screen.findByText(/switched off for this workspace by the owletly team/)).toBeInTheDocument()
+    expect(await screen.findByText(/switched off for this workspace by the Owletly team/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Write drafts' })).toBeNull()
   })
 })

@@ -86,7 +86,7 @@ type PaymentFailedEvent struct {
 func publishedEvents() []string {
 	return []string{EventSubscriptionStarted, EventSubscriptionUpdated, EventSubscriptionPastDue, EventSubscriptionSuspended,
 		EventSubscriptionReactivated, EventSubscriptionCancelled, EventInvoiceIssued, EventInvoicePaid, EventInvoiceVoided,
-		EventPaymentFailed, EventCreditNoteIssued}
+		EventPaymentFailed, EventCreditNoteIssued, EventTokensGranted, EventTokensLow, EventTokensEmpty, EventTokensExpired}
 }
 
 func subEvent(s Subscription, prev *Subscription, reason string) SubscriptionEvent {

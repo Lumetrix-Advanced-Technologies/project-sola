@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Card, CardBody, CardHeader, Field, IconButton, Input, Money, Select, Switch, TagInput, Textarea, Button, cn } from '@owletly/ui'
 import type { Category, OffSeasonBehavior, Product, ProductType, Tracking } from '@owletly/sdk/modules/stock'
@@ -8,6 +8,7 @@ import { normalizeCode, variantMatrix, type ProductDraft } from '../lib/productD
 import { dhakaMonth } from '../lib/dates'
 import { categoryPath } from '../lib/queries'
 import { SeasonRing } from './SeasonRing'
+import { MoneyInput } from '../../../lib/MoneyInput'
 
 export interface ProductFormProps {
   draft: ProductDraft
@@ -17,11 +18,9 @@ export interface ProductFormProps {
   mode: 'create' | 'edit'
   product?: Product
   categories: Category[]
+  /** The product's currency, or the workspace's for a new product (BUG-1024: the inputs said ৳ for every workspace). */
+  currency: string
   disabled?: boolean
-}
-
-function MoneyInput({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void } & Omit<ComponentProps<typeof Input>, 'value' | 'onChange'>) {
-  return <Input inputMode="decimal" leading={<span className="font-medium">৳</span>} value={value} onChange={(e) => onChange(e.target.value)} {...rest} />
 }
 
 function FormCard({ title, description, children, aside }: { title: ReactNode; description?: ReactNode; children: ReactNode; aside?: ReactNode }) {
@@ -33,7 +32,7 @@ function FormCard({ title, description, children, aside }: { title: ReactNode; d
   )
 }
 
-export function ProductForm({ draft, onChange, errors, mode, product, categories, disabled }: ProductFormProps) {
+export function ProductForm({ draft, onChange, errors, mode, product, categories, currency, disabled }: ProductFormProps) {
   const nowMonth = dhakaMonth(new Date())
   const catById = new Map(categories.map((c) => [c.id, c]))
   const months = normalizeMonths(draft.active_months)
@@ -102,14 +101,14 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
       <FormCard title="Price" description="The regular price. Seasons and price events adjust it automatically.">
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="List price" required error={errors.list_price_minor}>
-            <MoneyInput value={draft.list_price} onChange={(v) => onChange({ list_price: v })} placeholder="1,450" />
+            <MoneyInput currency={currency} value={draft.list_price} onChange={(e) => onChange({ list_price: e.target.value })} placeholder="1,450" />
           </Field>
           <Field label="VAT" error={errors.tax_rate_bp} help="Percent, for invoices and Mushak 6.3.">
             <Input inputMode="decimal" value={draft.tax_percent} onChange={(e) => onChange({ tax_percent: e.target.value })} trailing="%" />
           </Field>
           {mode === 'create' ? (
             <Field label="Opening cost" error={errors.cost_minor} help="Purchase receipts keep the average cost up to date afterwards.">
-              <MoneyInput value={draft.cost} onChange={(v) => onChange({ cost: v })} placeholder="900" />
+              <MoneyInput currency={currency} value={draft.cost} onChange={(e) => onChange({ cost: e.target.value })} placeholder="900" />
             </Field>
           ) : product ? (
             <div className="flex flex-col gap-1.5">
@@ -222,7 +221,7 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
               </fieldset>
               {draft.off_season_behavior === 'off_season_price' ? (
                 <Field label="Off-season price" error={errors.off_season_price_minor} help="Leave empty to keep selling at the list price.">
-                  <MoneyInput value={draft.off_season_price} onChange={(v) => onChange({ off_season_price: v })} placeholder="1,290" className="max-w-48" />
+                  <MoneyInput currency={currency} value={draft.off_season_price} onChange={(e) => onChange({ off_season_price: e.target.value })} placeholder="1,290" className="max-w-48" />
                 </Field>
               ) : null}
             </div>

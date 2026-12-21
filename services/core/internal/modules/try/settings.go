@@ -13,7 +13,7 @@ import (
 type ViewerTheme struct {
 	BrandName       string  `json:"brand_name"`
 	LogoURL         string  `json:"logo_url"`
-	Primary         string  `json:"primary"`
+	Primary         string  `json:"primary"` // "" = neutral ink (BUG-0624)
 	Background      string  `json:"background"`
 	Text            string  `json:"text"`
 	CTALabel        string  `json:"cta_label"`
@@ -104,7 +104,7 @@ var settingsSchema = map[string]any{
 			"properties": map[string]any{
 				"brand_name":       map[string]any{"type": "string", "maxLength": 80},
 				"logo_url":         map[string]any{"type": "string", "pattern": "^(https://[^\\s]+)?$", "maxLength": 500, "description": "https image URL or empty."},
-				"primary":          map[string]any{"type": "string", "pattern": colorPattern, "description": "Accent colour, #RRGGBB."},
+				"primary":          map[string]any{"type": "string", "pattern": "^(#[0-9A-Fa-f]{6})?$", "description": "Accent colour, #RRGGBB, or empty for neutral ink (the default)."},
 				"background":       map[string]any{"type": "string", "pattern": colorPattern},
 				"text":             map[string]any{"type": "string", "pattern": colorPattern},
 				"cta_label":        map[string]any{"type": "string", "maxLength": 40, "description": "Order button label (English)."},
@@ -160,7 +160,9 @@ func settingsDefaults() map[string]any {
 		"share_link_ttl_hours":     168,
 		"max_share_link_ttl_hours": 720,
 		"viewer_theme": map[string]any{
-			"brand_name": "", "logo_url": "", "primary": "#5048E0", "background": "#F3F8F7", "text": "#0E2E32",
+			// primary: none, the page stays neutral ink on mist, never owlXR indigo: owletly's colours never reach a
+			// shopper (brand §9, D-587; BUG-0624). background and text are the neutral mist and ink.
+			"brand_name": "", "logo_url": "", "primary": "", "background": "#F3F8F7", "text": "#0E2E32",
 			"cta_label": "Order now", "cta_label_bn": "অর্ডার করুন", "show_price": true, "auto_rotate": true,
 			"shadow_intensity": 1.0, "exposure": 1.0, "environment": "neutral",
 		},

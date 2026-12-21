@@ -82,7 +82,7 @@ func (s *service) recomputeDay(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 		PackagingMinor: k.PackagingMinor, NetProfitMinor: k.NetProfitMinor, Currency: k.Currency, Orders: k.Orders, DeliveredOrders: k.Delivered})
 }
 
-// recomputeKPIs rebuilds the KPI rows of [from, to] (Dhaka days) now, in batches.
+// recomputeKPIs rebuilds the KPI rows of [from, to] (the workspace's days) now, in batches.
 func (s *service) recomputeKPIs(ctx context.Context, tenantID uuid.UUID, r DateRange) (int, error) {
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
@@ -118,7 +118,7 @@ func (s *service) recomputeKPIs(ctx context.Context, tenantID uuid.UUID, r DateR
 //	negative_profit       yesterday's net realised profit is negative
 func (s *service) evaluateAlerts(ctx context.Context, tenantID uuid.UUID, cfg Settings) (int, error) {
 	now := s.now()
-	today := clock.StartOfDayDhaka(now)
+	today := clock.StartOfDayIn(now, cfg.Zone()) // "yesterday" is the workspace's (BUG-1043)
 	raised := 0
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		raise := func(kind string, campaign *uuid.UUID, day string, detail map[string]any) error {

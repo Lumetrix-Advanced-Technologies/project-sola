@@ -22,7 +22,7 @@
  * Assets are URL-based: the file lives on the merchant's CDN (https, public host, port 443). A new asset is
  * `processing` until a background check (HEAD request) passes (`ready`) or fails (`failed` + `status_reason`).
  * Only `ready` assets reach customers. Money is `<name>_minor` (integer paisa) + `currency` (BDT). Rates are
- * basis points of visits (10000 = 100 %); days are Asia/Dhaka calendar days.
+ * basis points of visits (10000 = 100 %); days are calendar days of the workspace's zone (`timezone`; BUG-1043).
  *
  * Problem `code`s worth handling: 400 `validation_failed` (with `errors[]` per field, e.g. `url_scheme`,
  * `url_host`, `url_extension`, `kind_disabled`), 404 `not_found`, 404 `session_not_found`, 409 `asset_exists`,
@@ -31,6 +31,7 @@
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, Page, Timestamp } from '../types'
+import type { PublicMerchant } from './checkout'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 type PublicOpts = Omit<Opts, 'auth'>
@@ -272,7 +273,7 @@ export interface ProductFunnel extends FunnelMetrics {
 }
 
 export interface DayFunnel extends FunnelMetrics {
-  /** Asia/Dhaka calendar day, YYYY-MM-DD; every day of the range is present (zero-filled). */
+  /** Calendar day of the workspace's zone (`TryAnalytics.timezone`), YYYY-MM-DD; every day of the range is present (zero-filled). */
   day: string
 }
 
@@ -289,9 +290,11 @@ export interface TryAnalytics {
   daily: DayFunnel[]
   devices: GroupFunnel[]
   os: GroupFunnel[]
+  /** IANA zone of the days: the workspace's (Asia/Dhaka in Bangladesh; BUG-1043). */
+  timezone?: string
 }
 
-/** `from` / `to`: a Dhaka date (YYYY-MM-DD, `to` inclusive) or an RFC 3339 instant (`to` exclusive); default = the last 30 days. */
+/** `from` / `to`: a date of the workspace's zone (YYYY-MM-DD, `to` inclusive) or an RFC 3339 instant (`to` exclusive); default = the last 30 days. */
 export type AnalyticsParams = {
   from?: string
   to?: string
@@ -305,6 +308,7 @@ export type AnalyticsParams = {
 export interface ViewerTheme {
   brand_name: string
   logo_url: string
+  /** The shop's accent, `#RRGGBB`; empty (the default) = neutral ink, never an owletly colour */
   primary: string
   background: string
   text: string
@@ -428,6 +432,12 @@ export interface CheckoutCta {
 export interface Experience {
   state: ExperienceState
   link: { id: ID; expires_at: Timestamp }
+  /**
+   * The seller, as the shop's checkout pages show it: name, initials, colour and whether "Powered by owletly" shows
+   * (`show_powered_by`: on unless a paid plan turned it off). `viewer.theme`'s `brand_name`, `logo_url` and `primary`
+   * override it on this page. Absent from servers before BUG-0625 (show the footer then).
+   */
+  merchant?: PublicMerchant
   product: PublicProduct | null
   assets: PublicAsset[]
   viewer: ViewerConfig

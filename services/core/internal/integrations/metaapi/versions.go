@@ -235,7 +235,7 @@ func (st Status) Sentence() string {
 	}
 	switch st.Level {
 	case LevelUnknown:
-		return fmt.Sprintf("%s is not a Meta API version owletly knows (known %s to %s)", st.Version, table[0].Version, Newest())
+		return fmt.Sprintf("%s is not a Meta API version Owletly knows (known %s to %s)", st.Version, table[0].Version, Newest())
 	case LevelExpired:
 		return fmt.Sprintf("Meta's %s %s expired on %s: calls fail or are moved to another version; move to %s", name, st.Version, when, Newest())
 	case LevelOK:
@@ -253,7 +253,7 @@ func Check(v string, fams []Family, now time.Time) error {
 		return fmt.Errorf("%q is not a Meta API version such as %s", v, Pinned)
 	}
 	if _, ok := Lookup(v); !ok {
-		return fmt.Errorf("%s is not a Meta API version owletly knows (%s); add a newer version to owletly's version table first (meta.md §2)",
+		return fmt.Errorf("%s is not a Meta API version Owletly knows (%s); add a newer version to Owletly's version table first (meta.md §2)",
 			v, strings.Join(Known(), ", "))
 	}
 	for _, f := range fams {

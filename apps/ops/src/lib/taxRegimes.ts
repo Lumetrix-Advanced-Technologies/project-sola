@@ -231,6 +231,9 @@ export interface TaxPeriodRow {
   certificates_pending: number
   credit_notes: number
   credit_note_tax_minor: number
+  /** Voids of invoices counted in an earlier month (a decreasing adjustment; BUG-0990). */
+  voids: number
+  voided_tax_minor: number
   net_tax_minor: number
   holders: string[]
   codes: string[]
@@ -262,6 +265,8 @@ export function taxByCountryPeriod(rows: readonly TaxSummaryRow[]): TaxPeriodRow
         certificates_pending: 0,
         credit_notes: 0,
         credit_note_tax_minor: 0,
+        voids: 0,
+        voided_tax_minor: 0,
         net_tax_minor: 0,
         holders: [],
         codes: [],
@@ -275,6 +280,9 @@ export function taxByCountryPeriod(rows: readonly TaxSummaryRow[]): TaxPeriodRow
     x.certificates_pending += r.certificates_pending
     x.credit_notes += r.credit_notes
     x.credit_note_tax_minor += r.credit_note_tax_minor
+    // older servers send no voids (they left a later-voided invoice out of its month instead)
+    x.voids += r.voids ?? 0
+    x.voided_tax_minor += r.voided_tax_minor ?? 0
     x.net_tax_minor += r.net_tax_minor
     // holder entity ids since 2026-12-02 (older servers sent the account id: read as its holder)
     const holder = holderOf(r.holder)

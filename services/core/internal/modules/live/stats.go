@@ -185,6 +185,9 @@ type Overview struct {
 	ConversionRate float64   `json:"conversion_rate"`
 	RevenueMinor   int64     `json:"revenue_minor"`
 	Currency       string    `json:"currency"`
+	// Timezone: the IANA zone a `from`/`to` date was read in — the workspace's (D-024, BUG-1043), Asia/Dhaka while it
+	// cannot be read (the handler logs a warning then). Set by the HTTP handler.
+	Timezone string `json:"timezone,omitempty"`
 }
 
 // Overview computes tenant-wide live numbers for sessions created in [from, to).

@@ -185,7 +185,7 @@ func (a *wooAuth) Exchange(ctx context.Context, cb Callback) (Grant, error) {
 		return Grant{}, apperr.BadRequest("invalid_keys", "WooCommerce delivered malformed API keys")
 	}
 	if k.KeyPermissions != "read_write" {
-		return Grant{}, apperr.Unprocessable("insufficient_permissions", "owletly needs read/write access to the shop")
+		return Grant{}, apperr.Unprocessable("insufficient_permissions", "Owletly needs read/write access to the shop")
 	}
 	shop, err := wooShop(ctx, orDefault(a.cfg.ShopDomain, cb.ShopDomain))
 	if err != nil {

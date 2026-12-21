@@ -1,10 +1,10 @@
-# owletly — Architecture Contract (binding)
+# Owletly — Architecture Contract (binding)
 
-> Status: **Accepted** · Owner: Platform · Created 2026-11-17 · Last amended 2026-12-05 (ADR-0025 owletly connect: product map, tiers, the connect ports of §7, the `commerce` kind, official APIs only and the vault in §8, secrets never replayed by `Idempotency-Key` in §10, channel-fulfilled marketplace orders)
+> Status: **Accepted** · Owner: Platform · Created 2026-11-17 · Last amended 2026-12-19 ([ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md): the `notify` module in the §1 product map and the §4 tier table, its three ports in §7; the manifest names quoted in §1 as the manifests write them since D-1081; BUG-1057, BUG-1060) · before that 2026-12-05 (ADR-0025 Owletly connect: product map, tiers, the connect ports of §7, the `commerce` kind, official APIs only and the vault in §8, secrets never replayed by `Idempotency-Key` in §10, channel-fulfilled marketplace orders)
 > This document is the single source of truth every engineer (human or agent) builds against.
 > Changing anything here requires a new ADR in `kb/adr/` and an entry in `kb/decisions/decision-log.md`.
 
-owletly is an **AI-native business operating system**: an ERP + CRM hybrid built for conversation-driven,
+Owletly is an **AI-native business operating system**: an ERP + CRM hybrid built for conversation-driven,
 cash-on-delivery-heavy commerce (Bangladesh first, emerging markets next). It competes with Odoo on
 breadth (finance, inventory, sales, CRM) and beats it on AI, social commerce, risk and operations.
 
@@ -12,23 +12,23 @@ breadth (finance, inventory, sales, CRM) and beats it on AI, social commerce, ri
 
 ## 1. Product family → technical modules
 
-The product is **owletly** ([owletly.com](https://owletly.com); formerly code-named Sola). Brand and product map:
+The product is **Owletly** ([owletly.com](https://owletly.com); formerly code-named Sola). Brand and product map:
 D-661, D-662 (founders, 2026-12-03); [ADR-0023](../adr/0023-rebrand-to-owletly.md) records the rebrand and supersedes ADR-0017's family.
 
 | Brand product | Colour | Technical module id(s) | Manifest `Product` | Scope |
 |---|---|---|---|---|
-| **owletly** (parent / platform) | ink `#0E2E32`, owl teal `#239588` | `identity`, `ops` ("owletly ops"), `payments`, `billing`, `connect` ("owletly connect" → *Apps & channels*) | `owletly` | tenants, companies, users, RBAC, API keys, control plane; shopper → merchant online payments (`payments`, Flow B) and merchant → owletly subscriptions (`billing`, Flow A), [ADR-0021](../adr/0021-payment-providers.md); every store, marketplace and catalog the business sells on (Shopify, WooCommerce, Daraz, Amazon, Whop, Meta catalog, Google Merchant Center, AliExpress sourcing), one stock pool, channel orders and money into sales and books (`connect`, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md)) |
+| **Owletly** (parent / platform) | ink `#0E2E32`, owl teal `#239588` | `identity`, `ops` ("Owletly ops"), `payments`, `billing`, `connect` ("Owletly connect" → *Apps & channels*), `notify` | `owletly` | tenants, companies, users, RBAC, API keys, control plane; shopper → merchant online payments (`payments`, Flow B) and merchant → Owletly subscriptions (`billing`, Flow A), [ADR-0021](../adr/0021-payment-providers.md); every store, marketplace and catalog the business sells on (Shopify, WooCommerce, Daraz, Amazon, Whop, Meta catalog, Google Merchant Center, AliExpress sourcing), one stock pool, channel orders and money into sales and books (`connect`, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md)); Owletly's own email and SMS to the people of a workspace (invitations, the owners' alerts and billing notices) and the in-app feedback with its triage (`notify`, [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md)), never a shop's messages to its customers (closer) |
 | **owlERP** · business, stock and accounts | green `#228041` | `books`, `stock`, `shield`, `pulse` | `erp` | double-entry ledger, chart of accounts, journals, taxes/VAT, invoices, credit notes, payments, FX, reports (`books`); catalog (incl. seasonal/event pricing), warehouses, locations, stock moves, reservations, lots/serials, reorder rules, purchase orders (`stock`); delivery and COD safety: COD fraud scoring, courier telemetry, Bengali voice confirmation, advance-fee gateway, courier booking/dispatch (`shield`); ad attribution (Meta), net realized profit, KPIs (`pulse`) |
 | **owlKEEPER** · AI sales agent ("Your AI shopkeeper that never sleeps.") | owl teal `#239588` | `crm`, `sales`, `closer`, `checkout`, `play` | `keeper` | contacts/pipeline (CRM), quote→order→invoice (sales), AI sales agent + omnichannel inbox (closer), mobile checkout pages (checkout), in-chat games and vouchers (play) |
 | **owlLIVE** · live selling | blue `#2450D3` | `live` | `live` | live-stream sessions, comment code parser, timed stock locks, private checkout links |
-| **owlEDU** · learning | sky `#1D85C4` | `edu` | `edu` | the merchant academy: global bilingual (bn/en) courses and lessons authored by the owletly team in ops, contextual tips, server-graded quizzes, per-user progress and streaks ([modules/edu.md](modules/edu.md), D-663) |
+| **owlEDU** · learning | sky `#1D85C4` | `edu` | `edu` | the merchant academy: global bilingual (bn/en) courses and lessons authored by the Owletly team in ops, contextual tips, server-graded quizzes, per-user progress and streaks ([modules/edu.md](modules/edu.md), D-663) |
 | **owlXR** · AR try-on and 3D | indigo `#5048E0` | `try` | `xr` | WebAR try-on assets, 3D/360 viewers |
 
 Manifest `Name`s read "<product> · <module>", e.g. `owlERP · Books`, `owlKEEPER · Inbox & AI agent`,
-`owlEDU · Academy`, `owletly ops`; every module of a product carries the product's colour. Module ids never change
+`owlEDU · Academy`, `Owletly ops`; every module of a product carries the product's colour. Module ids never change
 with the brand.
 
-**Rename depth (D-664, D-738).** Everything people see says owletly, and since 2026-12-04 so does everything engineers
+**Rename depth (D-664, D-738).** Everything people see says Owletly, and since 2026-12-04 so does everything engineers
 see ([ADR-0024](../adr/0024-full-rename-to-owletly.md)): the Go module path `github.com/patihash/owletly/core`, the
 `OWLETLY_` settings prefix, `owletly-core` / `owletly-brain` service and binary names and the `owletly` CLI, npm packages
 (`@owletly/ui`, `@owletly/sdk`, …), the Docker Compose project, the `owletly` database with roles `owletly` / `owletly_app`
@@ -40,10 +40,10 @@ values such as `owletly_managed`. Module ids and schemas are named by module, ne
 `OWL-INT-…` (D-736). Provider-side identifiers with length limits use `OWL` (Nagad order ids). Append-only records keep
 the old name as written (KB README).
 
-**owletly's role (D-587).** owletly is the business owner's dashboard and never takes buyer payments. Shopper-facing
-pages present the merchant as the seller; owletly appears to shoppers at most as a small "Powered by owletly" footer
+**Owletly's role (D-587).** Owletly is the business owner's dashboard and never takes buyer payments. Shopper-facing
+pages present the merchant as the seller; Owletly appears to shoppers at most as a small "Powered by Owletly" footer
 (checkout setting `show_powered_by`, default on). The AI agent and the voice-confirmation calls speak as the shop's
-assistant, never as owletly (closer `persona_name` empty = "<shop name> assistant"; owletly-brain rejects replies naming
+assistant, never as Owletly (closer `persona_name` empty = "<shop name> assistant"; owletly-brain rejects replies naming
 the vendor).
 
 Payment features are named by function inside the parent family, never as a product (no "owlPAY" or other
@@ -71,7 +71,7 @@ with the owl-face `o` filled in the product colour. App icon: rounded square in 
 │  ├─ cmd/owletly-core/      HTTP API + workers (single binary, role via flags)
 │  ├─ cmd/owletly/           CLI: migrate | seed | modules | outbox | jobs
 │  ├─ internal/platform/  config, db, httpx, auth, tenancy, events, outbox, jobs, settings, flags,
-│  │                      audit, money, ids, clock, telemetry, module (registry), countrypack, taxpack, testkit
+│  │                      audit, money, ids, clock, telemetry, module (registry), countrypack, taxpack, addressform, testkit
 │  ├─ internal/contracts/ cross-module port interfaces + shared DTOs (§7)
 │  ├─ internal/integrations/<kind>/  provider interfaces + adapters + simulators (§8)
 │  └─ internal/modules/<id>/          one directory per module (§4)
@@ -184,11 +184,11 @@ type Deps struct {
 }
 ```
 
-Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16 since ADR-0023, 17 since ADR-0025):
+Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16 since ADR-0023, 17 since ADR-0025, 18 since ADR-0026; `kb_contract_test.go` checks this table and the §1 map against the manifests):
 
 | Tier | Modules |
 |---|---|
-| `platform` (always on, exempt from tenant enablement) | `identity`, `ops`, `billing` |
+| `platform` (always on, exempt from tenant enablement) | `identity`, `ops`, `billing`, `notify` |
 | `core` | `books`, `stock`, `crm`, `sales`, `payments` |
 | `suite` | `closer`, `checkout`, `shield`, `live`, `pulse`, `edu`, `connect` |
 | `extension` | `try`, `play` |
@@ -198,9 +198,12 @@ Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16
 added by [ADR-0021](../adr/0021-payment-providers.md); both depend on `identity` and reach tenant data only through
 `contracts.Workspace`. `edu` (owlEDU, suite) was added by [ADR-0023](../adr/0023-rebrand-to-owletly.md); it depends on `identity`, holds global
 course content next to per-tenant progress ([`modules/edu.md`](modules/edu.md) §4) and is authored from ops through `contracts.Academy`.
-`connect` (owletly connect, suite, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md)) depends on `identity`, `stock`, `sales` and
+`connect` (Owletly connect, suite, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md)) depends on `identity`, `stock`, `sales` and
 `books` (seed order only; every port is resolved lazily) and reaches them, `crm` and `checkout` only through `contracts`
-([`modules/connect.md`](modules/connect.md)).
+([`modules/connect.md`](modules/connect.md)). `notify` (Owletly · Notifications, platform, [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md),
+registered 2026-12-07) depends on `identity` and provides `contracts.Notifier`, `contracts.Invitations` and
+`contracts.FeedbackDesk` (§7); it is the one module that sends email or SMS for Owletly, through its own mail server and
+licensed SMS aggregators, with a simulator for every transport ([`modules/notify.md`](modules/notify.md)).
 
 Rules:
 1. A module **never imports another module's package**. Cross-module calls go through `internal/contracts`
@@ -276,24 +279,29 @@ Interfaces + DTOs (names are binding; methods may be extended, not renamed):
 | `contracts.Messenger` | closer | `SendToContact(contactID, channel, Message)` (for other modules to message customers) |
 | `contracts.Workspace` | identity | `Profile(tenantID) (WorkspaceProfile{TenantID, Name, Slug, Country, Currency, Timezone, Locale, Plan, Status, Pack countrypack.Pack}, error)`, `Owners(tenantID) ([]WorkspaceUser{ID, Name, Email}, error)` — tenant profile and its country pack, so modules never read `platform.tenants` (ADR-0019, ADR-0021) |
 | `contracts.Payments` | payments | `ListProviders(tenantID) ([]PaymentProviderStatus{Name, Available, Enabled, Ready, Default, Mode, Methods, Reason}, error)`, `CreatePayment(tenantID, PaymentRequest{Purpose, RefType, RefID, Amount, Description, Customer, ReturnURL, CancelURL, Provider, IdempotencyKey}) (PaymentAttempt{ID, Status, Provider, NextAction, ExpiresAt, …}, error)`, `GetAttempt(tenantID, attemptID)`, `Refund(tenantID, attemptID, amount, reason) (PaymentRefund, error)`; typed errors `ErrProviderUnavailable`, `ErrProviderDisabled` (503), `ErrAmountMismatch`, … — Flow B (ADR-0021) |
-| `contracts.Billing` | billing | `Subscription(tenantID) (SubscriptionSummary{Plan, Status, Rail, Collection, Currency, Amount, Interval, CurrentPeriodEnd, TrialEnd, PastDueSince, LegalIssuer, …}, error)`, `Entitlements(tenantID) (Entitlements{Plan, Status, Modules, Limits}, error)`; platform-wide, for ops only (callers must authorise; no `tenantID`): `Revenue(RevenueQuery) (RevenueReport, error)` and `TaxSummary(TaxSummaryQuery) (TaxSummary, error)` — owletly's own revenue per settlement account and holder entity and the VAT / GST on its invoices (ADR-0022) — Flow A (ADR-0021) |
+| `contracts.Billing` | billing | `Subscription(tenantID) (SubscriptionSummary{Plan, Status, Rail, Collection, Currency, Amount, Interval, CurrentPeriodEnd, TrialEnd, PastDueSince, LegalIssuer, …}, error)`, `Entitlements(tenantID) (Entitlements{Plan, Status, Modules, Limits}, error)`; platform-wide, for ops only (callers must authorise; no `tenantID`): `Revenue(RevenueQuery) (RevenueReport, error)` and `TaxSummary(TaxSummaryQuery) (TaxSummary, error)` — Owletly's own revenue per settlement account and holder entity and the VAT / GST on its invoices (ADR-0022) — Flow A (ADR-0021) |
+| `contracts.UsageCounter` | identity, sales, shield, closer (optional extension of `Workspace`, `Orders`, `Risk`, `Messenger`) | `CountUsage(tenantID, key, from, to) (n, ok, err)` — each module counts the billing limit it owns the data for (`seats`, `orders_per_month`, `shield_checks`, `ai_conversations`); billing compares with `Entitlements.Limits` and warns, never enforces yet (P2-14; [billing.md](modules/billing.md) §3.11.8, 2026-12-11) |
 | `contracts.TaxRegimes` | books | `Workspace(tenantID) (WorkspaceTax{Country, Regime taxpack.Regime, Configured, RegistrationStatus, RegistrationID, ChargesTax, DefaultSalesCode, DefaultPurchaseCode, PricesInclusive, DocumentTitle, Warnings, …}, error)` — the tenant's country-locked tax regime (operator rate overrides applied) and the registration it declared; `Registry(tenantID or uuid.Nil) (*taxpack.Registry, error)` — the effective registry for platform callers such as billing, which taxes by the issuing entity's country. Callers without the port use `taxpack.Builtin()` (ADR-0022) |
-| ~~`contracts.Connect`~~ | connect | **Removed 2026-12-05** (it had no cross-module caller): owlKEEPER's agent answers from owletly's one stock pool and checkout, never "where else this is listed" (facts-only guardrail; [connect.md](modules/connect.md) §5 Ports). Where a product is listed stays inside connect (console, MCP tool `list_product_listings`). A future caller asks connect for a port shaped to its need (ADR-0025) |
+| ~~`contracts.Connect`~~ | connect | **Removed 2026-12-05** (it had no cross-module caller): owlKEEPER's agent answers from Owletly's one stock pool and checkout, never "where else this is listed" (facts-only guardrail; [connect.md](modules/connect.md) §5 Ports). Where a product is listed stays inside connect (console, MCP tool `list_product_listings`). A future caller asks connect for a port shaped to its need (ADR-0025) |
 | `contracts.Orders.ImportOrder` | sales | `ImportOrder(ImportOrderInput{Source MarketplaceRef, Customer, ShippingAddress, Lines []ImportLine, Currency, DeliveryFee, Discount, Payment, Tax, TaxInclusive}) (ImportOrderResult{Order, Created, Oversold}, error)` — idempotent per (connection, external order id), channel prices and the channel's tax kept as charged (ADR-0025) |
 | `contracts.OrderRedaction` | sales | `RedactOrders(tenantID, orderIDs, reason) (erased, scheduled int, err)` — customer data of specific orders erased (finished at once, in-flight when they finish); separate port (connect privacy requests, 2026-12-04) |
 | `contracts.MarketplaceOrderReducer` | sales | `ReduceImportedOrder(tenantID, orderID, ReduceImportInput{Lines, Total, Reason}) (OrderSnapshot, error)` — a channel lowered an imported order before dispatch: lines down to the channel's live quantities (stock released, reservation without expiry), total down to the channel's (rest as discount); separate port (connect, 2026-12-05) |
+| `contracts.Shipping` | sales | `ShippingPolicy(tenantID) (ShippingPolicy{Model, Country, Currency, FlatRate, FreeOver, Pickup, PickupInstructions, ShipTo}, error)` — how the workspace charges delivery by its country pack's `DeliveryModel`: Bangladesh's inside / outside Dhaka zones, or outside Bangladesh the merchant's own shipping (flat rate per order, free-over threshold, pickup, countries shipped to); 503 `workspace_unavailable` while the workspace's model cannot be read. The charge itself always comes from `QuoteOrder`; separate port (checkout's international page, BUG-0490, 2026-12-18) |
 | `contracts.ChannelContactErasure` | crm | `EraseChannelContacts(tenantID, EraseChannelContactsInput{OrderIDs, Reason}) (EraseChannelContactsResult{Erased, Kept}, error)` — erases the contacts that came only from those channel orders (crm data-subject erasure); separate port (connect disconnect / privacy, 2026-12-04) |
 | `contracts.Ledger.EnsureAccount` | books | `EnsureAccount(tenantID, AccountSpec{Code, Name, Type, Subtype, ParentCode, Reconcilable}) (Account, error)` — per-connection clearing accounts `1158.<n>` (connect, 2026-12-04) |
 | `contracts.ConnectOps` | connect | `OpsPlatforms`, `OpsAppCredentials` (hints only), `OpsConnections(tenantID, includeDisconnected)`, `OpsConnection`, `OpsSyncRuns`, `OpsWebhooks`, `OpsOrderLinks`, `OpsAllConnections(ConnectOpsQuery)`, `OpsPrivacyReviews(ref, limit)` — read-only views for ops, JSON passed through; never a token, a secret or buyer contact details; ops audits every per-workspace read (connect, 2026-12-05) |
-| `contracts.MetaApp` | connect | `MetaAppConfig() (MetaAppConfig, ok, error)` — owletly's one Meta app (from the `meta_catalog` app credentials) and the public origin, for closer (2026-12-04) |
+| `contracts.MetaApp` | connect | `MetaAppConfig() (MetaAppConfig, ok, error)` — Owletly's one Meta app (from the `meta_catalog` app credentials) and the public origin, for closer (2026-12-04) |
 | `contracts.MetaCatalogReview` | connect | `FlagMetaCatalogUser(userHash, ref) ([]ConnectionRef, error)` — flags the Meta catalog connections a Facebook user granted when Meta asks to delete that user's data (closer's HMAC of the user, never the id) |
 | `contracts.MetaChannels` | closer | `MetaStatus`, `StartMetaConnect`, `CompleteFacebook`, `CompleteWhatsApp`, `ResubscribeMeta`, `CheckMetaTokens`, `DisconnectMeta`, `SimulateMetaInbound` — Meta one-click connect behind connect's `/v1/connect/meta/*`; no method returns a token (2026-12-04) |
 | `contracts.MetaPrivacy` | closer | `MetaUserHash(appScopedUserID)`, `MetaDataDeletions(MetaDataDeletionQuery)` — Meta data deletion requests for connect and ops (no tenant argument: platform-wide reads, ids and counters only) |
 | `contracts.MetaSealedSecrets`, `contracts.PaymentsSealedSecrets` | closer, payments | `RewrapSealed() (SealedRewrap, error)` (both are `contracts.SealedSecrets`) — re-seal the module's vault-sealed values under the current key, for `connect.rewrap_secrets` (platform-wide, no tenant argument) |
 | `contracts.APIKeyDirectory` | identity | `WorkspaceAPIKeys(tenantID) ([]APIKeySummary, error)` — name, prefix, scopes, roles, creator, last use, revocation; never the secret (ops, 2026-12-05) |
 | `contracts.Academy` | edu | owlEDU authoring port, used by ops for platform administrators only (the caller authorises; no `tenantID`): `ListCourses`, `GetCourse`, `CreateCourse` / `UpdateCourse` / `DeleteCourse`, `GetLesson`, `CreateLesson` / `UpdateLesson` / `DeleteLesson`, `ReorderCourses`, `ReorderLessons`, `Stats`, `InstallStarter(overwrite)` — global bilingual content; deleting content with progress is refused (`409 has_progress`) (ADR-0023, D-674) |
+| `contracts.Notifier` | notify | `Notify(tenantID, Notice{Template, Audience ("owners" \| "user" \| "email"), UserID, Email, Name, Data, DedupeKey}) (NoticeResult{Queued, Skipped}, error)` — Owletly's own email and, where people opted in, SMS from notify's reviewed bn / en templates, with their preferences, quiet hours, opt-outs and rate limits applied; resolved lazily, and a caller never fails its own work when notify is absent or refuses (ADR-0026, 2026-12-07) |
+| `contracts.Invitations` | notify | `SendInvitation(tenantID or uuid.Nil, Invitation{Kind, Email, Name, WorkspaceName, TemporaryPassword}) (InvitationResult{Sent, Channel}, error)` — identity's sign-in invitations, password and two-step resets; the one-time password is never serialised, and when the answer is `Sent=false` identity shows it once to the person who created the account (A-27) |
+| `contracts.FeedbackDesk` | notify | `ListFeedback(FeedbackQuery)`, `GetFeedback(id)`, `TriageFeedback(id, FeedbackTriage)`, `FeedbackScreenshot(id)` — every workspace's in-app feedback and its triage, for ops (A-19, D-1127) |
 
-All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments. The platform-wide reports `Billing.Revenue` and `Billing.TaxSummary` and the global-content port `Academy` are the exceptions: the reports read every tenant's invoices for platform administrators only (ADR-0022), `Academy` acts on content shared by all workspaces, and in both cases the caller (ops) must authorise.
+All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments. The platform-wide reports `Billing.Revenue` and `Billing.TaxSummary`, the global-content port `Academy` and notify's `FeedbackDesk` are the exceptions: the reports read every tenant's invoices for platform administrators only (ADR-0022), `Academy` acts on content shared by all workspaces, `FeedbackDesk` reads the reports of every workspace, and in each case the caller (ops) must authorise (for `FeedbackDesk` it also audits the read, as for `ConnectOps`).
 `contracts` also hosts shared value types (`OrderStatus`, `Channel`, `Line`, `NormalizePhone`, `Address`).
 
 **Order lifecycle (sales, binding):**

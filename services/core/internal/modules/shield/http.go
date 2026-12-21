@@ -40,6 +40,7 @@ func (m *Module) routes(r chi.Router) {
 
 	r.With(httpx.Require(PermOverride)).Post("/orders/{order_id}/override", httpx.H(m.overrideOrder))
 	r.With(httpx.Require(PermOverride)).Post("/advance-payments/{id}/refund", httpx.H(m.refund))
+	r.With(httpx.Require(PermOverride)).Post("/advance-payments/{id}/record-refund", httpx.H(m.recordRefund))
 	r.With(httpx.Require(PermVerification)).Post("/orders/{order_id}/reassess", httpx.H(m.reassessOrder))
 	r.With(httpx.Require(PermVerification)).Post("/orders/{order_id}/retry-call", httpx.H(m.retryOrderCall))
 	r.With(httpx.Require(PermVerification)).Post("/voice-calls/{id}/retry", httpx.H(m.retryCall))
@@ -465,7 +466,33 @@ func (m *Module) refund(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpx.OK(w, p)
+	// like every advance read: refund_mode, and refund_outside for what a partial refund left (BUG-1021)
+	one := []AdvancePayment{p}
+	m.svc.decorateAdvances(r.Context(), tid, one)
+	return httpx.OK(w, one[0])
+}
+
+// recordRefund records a refund the merchant made outside Owletly of an advance Owletly cannot refund (BUG-1021).
+func (m *Module) recordRefund(w http.ResponseWriter, r *http.Request) error {
+	tid, err := tenantOf(r)
+	if err != nil {
+		return err
+	}
+	id, err := httpx.URLParamUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in RecordRefundInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	p, err := m.svc.recordOutsideRefund(r.Context(), tid, id, in)
+	if err != nil {
+		return err
+	}
+	one := []AdvancePayment{p} // refund_outside while money is still held
+	m.svc.decorateAdvances(r.Context(), tid, one)
+	return httpx.OK(w, one[0])
 }
 
 // --- shipments -------------------------------------------------------------------------------
@@ -769,9 +796,18 @@ func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if err := cfg.ValidateForCountry(m.svc.countryOf(ctx, tid)); err != nil {
 		return err
 	}
+	prev, prevErr := m.svc.settings(ctx, tid)
 	actor := audit.ActorFrom(ctx)
 	if _, err := m.svc.d.Settings.Set(ctx, &tid, ModuleID, next, actor.String()); err != nil {
 		return err
+	}
+	// less may now be taken in advance for goods not ready to ship: the advances already requested are re-checked,
+	// not only those created from now on (BUG-1014); should this fail, the pay page and the request and reminder jobs
+	// still re-check each one before it is paid or sent (BUG-1011)
+	if prevErr != nil || tightensNotReadyCap(prev, cfg) {
+		if err := m.svc.enqueueAdvanceRecheck(ctx, tid); err != nil {
+			m.svc.d.Log.Warn("shield: open advances not re-checked after the cap changed", "tenant", tid, "err", err)
+		}
 	}
 	keys := make([]string, 0, len(patch))
 	for k := range patch {

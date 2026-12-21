@@ -34,7 +34,7 @@ export function TestTools({ connection: c }: { connection: Connection }) {
         title: input.action === 'payout' ? `TEST payout from ${name}` : `TEST order on ${name}`,
         description:
           input.action === 'payout'
-            ? `${ref ? `${ref}: ` : ''}owletly reads it with the next payouts sync and books it once it is paid.`
+            ? `${ref ? `${ref}: ` : ''}Owletly reads it with the next payouts sync and books it once it is paid.`
             : `${ref ? `${ref}: ` : ''}it arrives with the next orders sync. Use “Sync now” to see it at once.`,
       })
       void qc.invalidateQueries({ queryKey: connectKeys.all })
@@ -60,7 +60,7 @@ export function TestTools({ connection: c }: { connection: Connection }) {
             Test tools
           </span>
         }
-        description={`Only in test mode: make the simulated ${name} act, and watch owletly react. Order more than you have in stock to see the oversell guard.`}
+        description={`Only in test mode: make the simulated ${name} act, and watch Owletly react. Order more than you have in stock to see the oversell guard.`}
       />
       <CardBody className="flex flex-col gap-4">
         {can(c, 'orders.read') ? (

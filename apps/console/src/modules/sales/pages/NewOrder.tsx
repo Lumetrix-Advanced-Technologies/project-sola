@@ -4,7 +4,7 @@ import { ArrowLeft, Minus, Plus, Ticket, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { newIdempotencyKey, ProblemError } from '@owletly/sdk'
 import { crm, crmKeys, type Contact } from '@owletly/sdk/modules/crm'
-import { sales, salesKeys, type CreateOrderInput, type Order, type SalesChannel } from '@owletly/sdk/modules/sales'
+import { sales, salesKeys, type CreateOrderInput, type Order, type OrderDeliveryMethod, type SalesChannel } from '@owletly/sdk/modules/sales'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
@@ -25,25 +25,29 @@ import {
   Textarea,
   buttonClass,
   cn,
+  formatMoney,
   useToast,
 } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { AddressFields, EMPTY_ADDRESS, addressLine, cleanAddress, type AddressValue } from '../../crm/shared/AddressFields'
 import { ContactPicker } from '../../crm/shared/ContactPicker'
-import { formatPhone, isInsideDhaka, minorToTaka, takaToMinor } from '../../crm/shared/format'
+import { formatPhone, isInsideDhaka } from '../../crm/shared/format'
 import { useDebounced } from '../../crm/shared/hooks'
 import { CHANNELS, channelLabel } from '../../crm/shared/labels'
 import { NO_PERMISSION, PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice, fieldError, problemMessage } from '../../crm/shared/problem'
 import { Bn } from '../../crm/shared/ui'
+import { IntlAddressFields, isInternational, looksLikeIntlPhone } from '../components/IntlAddressFields'
 import { ProductPicker, type PickedProduct } from '../components/ProductPicker'
-import { VOUCHER_CODES, priceRuleLabel } from '../lib/labels'
+import { VOUCHER_CODES, priceRuleLabel, zoneLabel } from '../lib/labels'
 import { useOrderWritten, useSalesMeta } from '../lib/queries'
+import { amountExample, amountText, currencyMark, parseAmount } from '../../../lib/money'
+import { useMoneyCurrency } from '../../../lib/useCurrency'
 
 interface DraftLine extends PickedProduct {
   key: string
   qty: number
-  /** Taka typed by the person, '' = none. */
+  /** Major units typed by the person, in the order's currency; '' = none. */
   discount: string
 }
 
@@ -83,6 +87,8 @@ export function Component() {
   const qc = useQueryClient()
   const meta = useSalesMeta()
   const s = meta.data?.settings
+  // outside Bangladesh: an international address, an optional phone and the shop's own shipping or pickup (BUG-0490)
+  const intl = isInternational(s)
 
   const [contact, setContact] = useState<Contact | null>(null)
   const [name, setName] = useState('')
@@ -99,7 +105,10 @@ export function Component() {
   const [provider, setProvider] = useState('bkash')
   const [advance, setAdvance] = useState('')
   const [notes, setNotes] = useState('')
+  const [delivery, setDelivery] = useState<OrderDeliveryMethod>('ship')
   const [idem, setIdem] = useState(() => newIdempotencyKey())
+  const pickup = intl && delivery === 'pickup'
+  const phoneOk = (p: string) => (intl ? looksLikeIntlPhone(p) : looksLikePhone(p))
 
   // ?contact=<id> (from the contact page) preloads the customer.
   const preId = search.get('contact')
@@ -120,20 +129,26 @@ export function Component() {
     if (c.source_channel && (CHANNELS as string[]).includes(c.source_channel)) setChannel(c.source_channel as SalesChannel)
   }
 
-  const discountMinor = takaToMinor(discount)
-  const overrideMinor = takaToMinor(overrideCharge)
-  const advanceMinor = takaToMinor(advance)
+  // amounts are typed in the order's currency: its products' (the catalog's), else the workspace's; never a fixed taka
+  // (BUG-1024: an AU workspace's order said "(৳)" and "Enter an amount in taka")
+  const currency = useMoneyCurrency(lines[0]?.currency)
+  const mark = currencyMark(currency)
+  const discountMinor = parseAmount(discount, currency)
+  const overrideMinor = parseAmount(overrideCharge, currency)
+  const advanceMinor = parseAmount(advance, currency)
 
   const input = useMemo<CreateOrderInput>(() => {
-    const cust = { ...(name.trim() ? { name: name.trim() } : {}), ...(looksLikePhone(phone) ? { phone: phone.trim() } : {}) }
+    const phoneValid = intl ? looksLikeIntlPhone(phone) : looksLikePhone(phone)
+    const cust = { ...(name.trim() ? { name: name.trim() } : {}), ...(phoneValid ? { phone: phone.trim() } : {}) }
     const addr = cleanAddress(address)
     return {
       channel,
       ...(contact ? { contact_id: contact.id } : {}),
       ...(Object.keys(cust).length ? { customer: cust } : {}),
-      ...(addr.line1 || addr.district ? { shipping_address: addr } : {}),
+      ...(!pickup && (addr.line1 || addr.district || addr.city) ? { shipping_address: addr } : {}),
+      ...(intl ? { delivery_method: delivery } : {}),
       lines: lines.map((l) => {
-        const d = takaToMinor(l.discount)
+        const d = parseAmount(l.discount, currency)
         return { product_id: l.product_id, qty: String(l.qty), ...(d ? { discount_minor: d } : {}) }
       }),
       ...(discountMinor ? { discount_minor: discountMinor } : {}),
@@ -143,7 +158,7 @@ export function Component() {
       ...(pay === 'advance' && advanceMinor ? { prepaid_minor: advanceMinor } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     }
-  }, [channel, contact, name, phone, address, lines, discountMinor, overrideMinor, overrideCharge, voucher, pay, provider, advanceMinor, notes])
+  }, [channel, contact, name, phone, address, lines, currency, discountMinor, overrideMinor, overrideCharge, voucher, pay, provider, advanceMinor, notes, intl, delivery, pickup])
 
   // Live quote: the same pricing as create, nothing saved. Debounced so typing does not flood it.
   const quoteInput = useDebounced(input, 350)
@@ -205,13 +220,16 @@ export function Component() {
   const err = create.error ?? (quote.error && !VOUCHER_CODES.has(quote.error.code) ? quote.error : null)
   const badLine = lineProblem(err)
   const insideDhaka = s ? isInsideDhaka(address.district, s.inside_dhaka_districts) : false
+  // the charge an order usually carries: the shop's flat rate outside Bangladesh, else the district's zone
+  const usualDelivery = s ? (intl ? (pickup ? 0 : (s.shipping_flat_rate_minor ?? 0)) : insideDhaka ? s.delivery_charge_inside_dhaka_minor : s.delivery_charge_outside_dhaka_minor) : 0
   const quotedLines = q?.lines.filter((l) => l.price_rule !== 'voucher_gift') ?? []
   const gift = q?.lines.find((l) => l.price_rule === 'voucher_gift')
   const canSave = lines.length > 0 && perms.can(PERM.orderManage)
   const missing: string[] = []
-  if (!looksLikePhone(phone)) missing.push('a mobile number')
-  if (!address.line1.trim()) missing.push('a street address')
-  if (!address.district) missing.push('a district')
+  if (!intl && !looksLikePhone(phone)) missing.push('a mobile number')
+  if (!pickup && !address.line1.trim()) missing.push('a street address')
+  if (!intl && !address.district) missing.push('a district')
+  if (intl && !pickup && !address.city?.trim()) missing.push('a city')
   const style = productStyle('keeper')
 
   if (!perms.loading && !perms.can(PERM.orderManage)) {
@@ -270,11 +288,14 @@ export function Component() {
                     <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" lang="bn" placeholder="Farhana Akter" />
                   </Field>
                   <Field
-                    label="Mobile number"
-                    required
-                    error={fieldError(err, 'customer.phone') ?? (phone && !looksLikePhone(phone) ? 'Enter a Bangladesh mobile number like 01712345678' : undefined)}
+                    label={intl ? 'Phone (optional)' : 'Mobile number'}
+                    required={!intl}
+                    error={
+                      fieldError(err, 'customer.phone') ??
+                      (phone && !phoneOk(phone) ? (intl ? 'Enter a phone number, like +61 412 345 678' : 'Enter a Bangladesh mobile number like 01712345678') : undefined)
+                    }
                   >
-                    <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" className="tabular-nums" placeholder="01712-345678" />
+                    <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" className="tabular-nums" placeholder={intl ? '+61 412 345 678' : '01712-345678'} />
                   </Field>
                 </div>
               </CardBody>
@@ -282,16 +303,43 @@ export function Component() {
 
             <Card>
               <CardHeader
-                title="Delivery address"
+                title={intl ? 'Delivery' : 'Delivery address'}
                 description={
-                  s ? (
+                  s && intl ? (
+                    s.shipping_flat_rate_minor ? (
+                      <span>
+                        Your shipping: <Money fraction="auto" minor={s.shipping_flat_rate_minor} currency={currency} /> per order
+                        {s.free_delivery_over_minor ? (
+                          <>
+                            , free over <Money fraction="auto" minor={s.free_delivery_over_minor} currency={currency} />
+                          </>
+                        ) : null}
+                        . Set it under Checkout links.
+                      </span>
+                    ) : (
+                      'Shipping is free. Set a rate under Checkout links.'
+                    )
+                  ) : s ? (
                     <span>
-                      The district sets the charge: <Money fraction="auto" minor={s.delivery_charge_inside_dhaka_minor} /> inside Dhaka, <Money fraction="auto" minor={s.delivery_charge_outside_dhaka_minor} /> outside.
+                      The district sets the charge: <Money fraction="auto" minor={s.delivery_charge_inside_dhaka_minor} currency={currency} /> inside Dhaka,{' '}
+                      <Money fraction="auto" minor={s.delivery_charge_outside_dhaka_minor} currency={currency} /> outside.
                     </span>
                   ) : undefined
                 }
               />
               <CardBody className="flex flex-col gap-4 pt-0">
+                {intl && (s?.pickup_enabled || delivery === 'pickup') ? (
+                  <Field label="How it reaches the customer" error={fieldError(err, 'delivery_method')} className="max-w-sm">
+                    <Select
+                      value={delivery}
+                      onChange={(e) => setDelivery(e.target.value as OrderDeliveryMethod)}
+                      options={[
+                        { value: 'ship', label: 'Ship to the address' },
+                        { value: 'pickup', label: 'Customer picks it up (free)' },
+                      ]}
+                    />
+                  </Field>
+                ) : null}
                 {contact && contact.addresses.length > 1 ? (
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Saved addresses">
                     {contact.addresses.map((a, i) => (
@@ -307,14 +355,18 @@ export function Component() {
                     ))}
                   </div>
                 ) : null}
-                <AddressFields
-                  value={address}
-                  onChange={setAddress}
-                  error={err}
-                  errorPrefix="shipping_address"
-                  required
-                  rates={s ? { insideDistricts: s.inside_dhaka_districts, insideMinor: s.delivery_charge_inside_dhaka_minor, outsideMinor: s.delivery_charge_outside_dhaka_minor } : undefined}
-                />
+                {pickup ? null : intl ? (
+                  <IntlAddressFields value={address} onChange={setAddress} settings={s} error={err} errorPrefix="shipping_address" required />
+                ) : (
+                  <AddressFields
+                    value={address}
+                    onChange={setAddress}
+                    error={err}
+                    errorPrefix="shipping_address"
+                    required
+                    rates={s ? { insideDistricts: s.inside_dhaka_districts, insideMinor: s.delivery_charge_inside_dhaka_minor, outsideMinor: s.delivery_charge_outside_dhaka_minor, currency } : undefined}
+                  />
+                )}
               </CardBody>
             </Card>
 
@@ -371,15 +423,15 @@ export function Component() {
                           </div>
                           {s?.allow_manual_discounts ? (
                             <div className="flex items-center gap-2 pl-0 text-xs text-fg-subtle">
-                              <label htmlFor={`disc-${l.key}`}>Line discount ৳</label>
+                              <label htmlFor={`disc-${l.key}`}>Line discount ({mark})</label>
                               <input
                                 id={`disc-${l.key}`}
                                 inputMode="decimal"
                                 value={l.discount}
                                 onChange={(e) => setLine(l.key, { discount: e.target.value })}
                                 placeholder="0"
-                                aria-invalid={l.discount !== '' && takaToMinor(l.discount) === null ? true : undefined}
-                                className="h-7 w-20 rounded-md border border-line bg-surface px-2 text-right text-sm tabular-nums text-fg outline-none focus-visible:border-accent aria-invalid:border-down"
+                                aria-invalid={l.discount !== '' && parseAmount(l.discount, currency) === null ? true : undefined}
+                                className="h-7 w-20 rounded-md border border-line bg-surface px-2 text-right text-sm tabular-nums text-fg outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 aria-invalid:border-down aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down"
                               />
                             </div>
                           ) : null}
@@ -430,7 +482,11 @@ export function Component() {
                     </Field>
                   ) : null}
                   {pay === 'advance' ? (
-                    <Field label="Advance received (৳)" error={fieldError(err, 'prepaid_minor') ?? (advance && advanceMinor === null ? 'Enter an amount in taka' : undefined)} help={s ? `Usually the delivery charge: ৳${minorToTaka(insideDhaka ? s.delivery_charge_inside_dhaka_minor : s.delivery_charge_outside_dhaka_minor)}.` : undefined}>
+                    <Field
+                      label={`Advance received (${mark})`}
+                      error={fieldError(err, 'prepaid_minor') ?? (advance && advanceMinor === null ? `Enter an amount, ${amountExample(currency, 130)}` : undefined)}
+                      help={s ? `Usually the delivery charge: ${formatMoney(usualDelivery, { currency, fraction: 'auto' })}.` : undefined}
+                    >
                       <Input value={advance} onChange={(e) => setAdvance(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="130" />
                     </Field>
                   ) : null}
@@ -477,16 +533,16 @@ export function Component() {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   {s?.allow_manual_discounts ? (
-                    <Field label="Order discount (৳)" error={fieldError(err, 'discount_minor') ?? (discount && discountMinor === null ? 'Enter an amount in taka' : undefined)}>
+                    <Field label={`Order discount (${mark})`} error={fieldError(err, 'discount_minor') ?? (discount && discountMinor === null ? `Enter an amount, ${amountExample(currency, 100)}` : undefined)}>
                       <Input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder="0" />
                     </Field>
                   ) : null}
                   <Field
-                    label="Delivery charge by hand (৳)"
-                    help="Leave empty for the zone charge."
-                    error={fieldError(err, 'delivery_charge_override_minor') ?? (overrideCharge && overrideMinor === null ? 'Enter an amount in taka' : undefined)}
+                    label={`Delivery charge by hand (${mark})`}
+                    help={intl ? 'Leave empty for your shipping rate.' : 'Leave empty for the zone charge.'}
+                    error={fieldError(err, 'delivery_charge_override_minor') ?? (overrideCharge && overrideMinor === null ? `Enter an amount, ${amountExample(currency, 70)}` : undefined)}
                   >
-                    <Input value={overrideCharge} onChange={(e) => setOverrideCharge(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder={s ? minorToTaka(insideDhaka ? s.delivery_charge_inside_dhaka_minor : s.delivery_charge_outside_dhaka_minor) : ''} />
+                    <Input value={overrideCharge} onChange={(e) => setOverrideCharge(e.target.value)} inputMode="decimal" className="tabular-nums" placeholder={s ? amountText(usualDelivery, currency) : ''} />
                   </Field>
                 </div>
                 <Field label="Order note" help="For your team and the packing slip." error={fieldError(err, 'notes')}>
@@ -528,7 +584,7 @@ export function Component() {
                         −<Money fraction="auto" minor={q.voucher_discount_minor} currency={q.currency} />
                       </SumRow>
                     ) : null}
-                    <SumRow label={<span>Delivery <span className="text-xs text-fg-subtle">{q.delivery_charge_override_minor !== null ? 'by hand' : q.delivery_zone === 'inside_dhaka' ? 'inside Dhaka' : 'outside Dhaka'}</span></span>}>
+                    <SumRow label={<span>Delivery <span className="text-xs text-fg-subtle">{q.delivery_charge_override_minor !== null ? 'by hand' : zoneLabel(q.delivery_zone).toLowerCase()}</span></span>}>
                       {q.delivery_charge_minor === 0 ? 'Free' : <Money fraction="auto" minor={q.delivery_charge_minor} currency={q.currency} />}
                     </SumRow>
                     {q.tax_minor > 0 ? (
@@ -548,7 +604,7 @@ export function Component() {
                     <SumRow label="To collect on delivery" strong>
                       <Money fraction="auto" minor={pay === 'full' ? 0 : q.due_minor} currency={q.currency} />
                     </SumRow>
-                    {!address.district ? <p className="mt-1 text-xs text-fg-subtle">Delivery is priced outside Dhaka until you pick a district.</p> : null}
+                    {!intl && !address.district ? <p className="mt-1 text-xs text-fg-subtle">Delivery is priced outside Dhaka until you pick a district.</p> : null}
                   </div>
                 )}
                 {err ? <ProblemNotice error={err} compact className="mt-3" /> : null}

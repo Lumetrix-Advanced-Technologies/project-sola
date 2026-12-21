@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -128,10 +129,17 @@ func (s *service) process(ctx context.Context, tenantID uuid.UUID, client paymen
 		if ev.Account != "" && !s.accountMatches(ctx, tenantID, a.Provider, ev.Account) {
 			return hookIgnored, nil, nil // a connected account other than the tenant's: never trust it
 		}
+		var out Attempt
 		if ev.NextStep == payment.NextStepCapture {
-			_, err = s.captureApproved(ctx, tenantID, a)
+			out, err = s.captureApproved(ctx, tenantID, a)
 		} else {
-			_, err = s.syncAttemptWith(ctx, tenantID, a, client)
+			out, err = s.syncAttemptWith(ctx, tenantID, a, client)
+		}
+		if errors.Is(err, contracts.ErrAmountMismatch) && out.held() {
+			// the record disagrees and the attempt is held for review (holdForReview, BUG-1006): the hold is what ops
+			// reviews, so the event is processed. Recorded as failed it degraded health for good, past the review that
+			// closed the attempt (a replay pulls the same disagreeing record). A record no attempt holds still fails.
+			err = nil
 		}
 		return hookProcessed, &a.ID, err
 	case payment.EventDisputeOpened, payment.EventDisputeClosed:
@@ -159,9 +167,10 @@ func (s *service) process(ctx context.Context, tenantID uuid.UUID, client paymen
 	return hookIgnored, nil, nil
 }
 
-// syncAttemptWith pulls with a given client (the hook already built it).
+// syncAttemptWith pulls with a given client (the hook already built it from today's settings), unless the attempt was
+// made on another API of the provider (bKash: BUG-0501 review), which syncAttempt's own client speaks.
 func (s *service) syncAttemptWith(ctx context.Context, tenantID uuid.UUID, a Attempt, client payment.Provider) (Attempt, error) {
-	if client == nil || a.ProviderRef == "" {
+	if client == nil || a.ProviderRef == "" || !speaksAPI(client, a) {
 		return s.syncAttempt(ctx, tenantID, a)
 	}
 	remote, err := client.Retrieve(ctx, a.ProviderRef)

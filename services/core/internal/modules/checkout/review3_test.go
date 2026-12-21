@@ -72,8 +72,8 @@ func TestReview3AdvanceFeePageOffersWalletsOnACODOnlyStore(t *testing.T) {
 	fee := money.BDT(10000)
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkAdvanceFee, OrderID: &oid, Amount: &fee})
 	v := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
-	if v.Advance == nil || !slices.Contains(v.Advance.Methods, checkout.PayBkash) || !slices.Contains(v.Advance.Methods, checkout.PayNagad) {
-		t.Errorf("advance page of a COD-only store = %+v, want the bkash and nagad wallets", v.Advance)
+	if v.Advance == nil || !slices.Contains(v.Advance.Methods, checkout.PayBkash) || slices.Contains(v.Advance.Methods, checkout.PayNagad) {
+		t.Errorf("advance page of a COD-only store = %+v, want the bkash wallet (Nagad: subscriptions only)", v.Advance)
 	}
 
 	// the order form of the same store still offers cash on delivery only

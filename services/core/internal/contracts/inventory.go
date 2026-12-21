@@ -91,3 +91,14 @@ type Inventory interface {
 	// unknown products are absent from the map. Added 2026-12-04 by stock for connect's inventory push (additive).
 	AvailableMany(ctx context.Context, tenantID uuid.UUID, productIDs []uuid.UUID, warehouseID *uuid.UUID) (map[uuid.UUID]qty.Qty, error)
 }
+
+// ReservationExpirer is implemented by stock's Inventory (optional: callers type-assert it, so Inventory fakes keep
+// compiling). ExpireReservation ends an ACTIVE reservation as expired (reason ttl_elapsed, event
+// stock.reservation.expired) on behalf of the owner of its lifetime: a live lock whose time ran out ends exactly as
+// stock's own TTL expiry would have ended it, whichever of the two runs first (BUG-0561: live's Release recorded
+// "released" when it won that race). Released/expired → no-op; committed → ErrReservationNotActive; unknown →
+// ErrReservationNotFound. Release stays the call for giving stock back early (staff release, cancellation, a pin's
+// release-and-re-reserve).
+type ReservationExpirer interface {
+	ExpireReservation(ctx context.Context, tenantID uuid.UUID, ref string) error
+}

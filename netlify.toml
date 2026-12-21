@@ -1,0 +1,26 @@
+# The shareable owletly demo on Netlify (kb/runbooks/demo.md): one static site, path based.
+#
+#   /       owletly.com (apps/site): the landing, the pricing page, the draft legal pages
+#   /app/   the merchant console, signed in as the demo shop owner ("Dhaka Threads")
+#   /ops/   the ops console, signed in as the demo platform operator
+#   /pay/   the public checkout: the demo payment link
+#
+# There is no server behind it: each app answers its API from a recording inside the page (apps/demo, msw), so the
+# site holds sample data only, no password, no key and no secret, and nothing anyone does is saved.
+#
+# Connecting this repository in Netlify's UI picks these settings up (Site configuration → Build & deploy shows them
+# as "set by netlify.toml"). The security headers and the routes are generated into the publish directory by the
+# build (apps/demo/dist/_headers and _redirects; scripts/lib/host.ts), so they always match the apps' own policies.
+
+[build]
+  # the repository root: npm workspaces (apps/*, packages/*) install from here
+  base = ""
+  command = "npm run demo:build"
+  publish = "apps/demo/dist"
+
+[build.environment]
+  # the same major as the team's machines; Node runs the demo's build script (TypeScript) as it is
+  NODE_VERSION = "24"
+  # the recorder's browser (Playwright) is never needed to build or serve the demo
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
+  NPM_FLAGS = "--no-audit --no-fund"

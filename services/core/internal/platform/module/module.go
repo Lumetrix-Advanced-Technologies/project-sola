@@ -156,6 +156,32 @@ type Seeder interface {
 	Seed(ctx context.Context, d *Deps, tenantID uuid.UUID) error
 }
 
+// LiveGate is one condition a module needs before a deployment leaves the integration simulators for live mode
+// (`owletly alpha graduate`, kb/runbooks/alpha.md). Gates are evaluated with the configuration graduation runs with
+// (the live one). A failing Blocking gate refuses graduation; a non-blocking one is reported.
+type LiveGate struct {
+	Key      string `json:"key"`
+	Module   string `json:"module"`
+	Title    string `json:"title"`
+	OK       bool   `json:"ok"`
+	Blocking bool   `json:"blocking"`
+	Detail   string `json:"detail,omitempty"`
+}
+
+// LiveGater reports a module's live gates (optional capability, discovered by type assertion).
+type LiveGater interface {
+	LiveGates(ctx context.Context) []LiveGate
+}
+
+// AlphaPurger removes a module's PLATFORM-WIDE simulator-only data once every workspace is gone (optional
+// capability; `owletly alpha graduate`): rows without a tenant that the alpha's made-up data produced, such as the
+// shared fraud network, invoice number sequences or accounts left without a workspace. Tenant rows are deleted with
+// their workspace. PurgeAlpha(ctx, false) is called only after EVERY workspace was deleted (graduation refuses while
+// any workspace would stay); dryRun counts only. It returns counts per kind of row.
+type AlphaPurger interface {
+	PurgeAlpha(ctx context.Context, dryRun bool) (map[string]int64, error)
+}
+
 // ActionCall is one invocation of a manifest action.
 type ActionCall struct {
 	Key      string          `json:"key"`

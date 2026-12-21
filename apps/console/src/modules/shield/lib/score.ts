@@ -130,7 +130,7 @@ export function evidenceOf(inputs: AssessmentInputs | null | undefined): Evidenc
   const failed = providers.filter(([, v]) => v?.error).map(([name]) => name)
   const netNote =
     net?.participation === false
-      ? 'Your workspace does not share with the owletly network, so it receives nothing.'
+      ? 'Your workspace does not share with the Owletly network, so it receives nothing.'
       : net?.suppressed
         ? 'Hidden: fewer shops than the privacy minimum.'
         : kOther > 0
@@ -141,7 +141,7 @@ export function evidenceOf(inputs: AssessmentInputs | null | undefined): Evidenc
     : 'No courier history requested.'
   return {
     rows: [
-      { id: 'network', label: 'owletly network', delivered: dnet, refused: rnet, weight: 1, note: netNote },
+      { id: 'network', label: 'Owletly network', delivered: dnet, refused: rnet, weight: 1, note: netNote },
       { id: 'courier', label: 'Courier history', delivered: dc, refused: rc, weight: 1, note: courNote },
       { id: 'local', label: 'Your shop', delivered: dl, refused: rl, weight, note: `Your own outcomes count ${weight}×` },
     ],

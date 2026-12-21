@@ -2,6 +2,7 @@ package connect
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,7 +16,11 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
-func moneyOf(minor int64, cur string) money.Amount { return money.New(minor, cur) }
+// priceIn is a new product's price in cur. With no currency it stays without one, so the catalog prices the product
+// in the workspace's own currency; money.New would have made it BDT whatever the workspace (BUG-0490).
+func priceIn(minor int64, cur string) money.Amount {
+	return money.Amount{Minor: minor, Currency: strings.ToUpper(strings.TrimSpace(cur))}
+}
 
 // checkLinkable verifies an owletly product can be linked (exists, is a sellable leaf, not a template).
 func (s *service) checkLinkable(ctx context.Context, tid, productID uuid.UUID) error {
@@ -31,7 +36,7 @@ func (s *service) checkLinkable(ctx context.Context, tid, productID uuid.UUID) e
 		return err
 	}
 	if p.VariantCount > 0 {
-		return contracts.ErrVariantRequired.WithMessage("%s has variants: link each channel variant to an owletly variant", p.SKU)
+		return contracts.ErrVariantRequired.WithMessage("%s has variants: link each channel variant to an Owletly variant", p.SKU)
 	}
 	return nil
 }

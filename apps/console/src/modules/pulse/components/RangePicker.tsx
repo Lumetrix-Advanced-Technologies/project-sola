@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { CalendarRange } from 'lucide-react'
 import { Button, Input, cn } from '@owletly/ui'
 import { MAX_RANGE_DAYS, PRESETS, isDay, rangeDays, rangeLabel, type RangeState } from '../lib/range'
+import { zonePlace } from '../../../lib/zone'
 
 /**
  * Date range first, presets before a custom range (one row above everything it scopes). The range lives in the
@@ -85,7 +86,7 @@ export function RangePicker({ state, className }: { state: RangeState; className
       ) : (
         <span className="text-sm text-fg-muted">
           {rangeLabel(state.range)}
-          <span className="text-fg-subtle"> (Dhaka)</span>
+          <span className="text-fg-subtle"> ({zonePlace(state.timeZone)})</span>
         </span>
       )}
     </div>

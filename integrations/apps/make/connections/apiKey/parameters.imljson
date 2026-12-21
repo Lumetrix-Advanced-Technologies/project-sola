@@ -1,0 +1,9 @@
+[
+  {
+    "name": "apiKey",
+    "label": "API key",
+    "type": "password",
+    "required": true,
+    "help": "In Owletly open Developer → Create key and choose \"Automations (Zapier, Make, n8n)\" (scopes read, write, webhooks:manage). The key starts with owletly_sk_."
+  }
+]

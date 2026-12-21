@@ -109,8 +109,11 @@ type PayProvider struct {
 	Label        string `json:"label"`
 	LabelBN      string `json:"label_bn"`
 	AccountLabel string `json:"account_label"` // "Nagad merchant account"
-	Holder       string `json:"holder"`        // contracts.HolderPatiHash | HolderLumetrix
-	HolderEntity string `json:"holder_entity"` // the legal issuer of the rail ("patiHash · OWLETLY team")
+	// Holder is the internal holder entity (contracts.HolderPatiHash | HolderLumetrix). Never serialised (review
+	// 2026-12-08, B-01): these providers are served to merchants, and patiHash appears in no public text; the
+	// holder is reported to operators by the revenue reports only.
+	Holder       string `json:"-"`
+	HolderEntity string `json:"holder_entity"` // the public issuer of the rail ("Lumetrix · Owletly team")
 	Default      bool   `json:"default"`
 	Enabled      bool   `json:"enabled"` // flag billing.provider.<name>.enabled
 	Ready        bool   `json:"ready"`   // platform credentials complete, or simulator mode

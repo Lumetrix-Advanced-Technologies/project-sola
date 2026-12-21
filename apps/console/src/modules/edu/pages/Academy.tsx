@@ -10,26 +10,28 @@ import { EDU_COPY, bnDigits, minutesLabel, useEduLanguage, pick } from '../lib/l
 import { SHELF_TITLE, percentOf, shelves, streakHint } from '../lib/progress'
 import { eduProblem } from '../lib/problem'
 import { useCourses, useEduProgress } from '../lib/queries'
+import { TeamProgress } from '../components/TeamProgress'
+import { useWorkspace } from '../../payments/lib/access'
 
 const PAGE = {
   en: {
     title: 'Academy',
-    description: 'Short lessons for running your shop with owletly, in Bangla and English. A few minutes each, with a quick quiz.',
+    description: 'Short lessons for running your shop with Owletly, in Bangla and English. A few minutes each, with a quick quiz.',
     continueH: 'Continue where you left off',
     startH: 'Start here',
     allDoneH: 'You finished every lesson',
-    allDone: 'New lessons arrive as owletly grows. Revisit any course to refresh what you learned.',
+    allDone: 'New lessons arrive as Owletly grows. Revisit any course to refresh what you learned.',
     continueBtn: 'Continue lesson',
     startBtn: 'Start lesson',
     shelvesH: 'Courses',
   },
   bn: {
     title: 'একাডেমি',
-    description: 'owletly দিয়ে দোকান চালানোর ছোট ছোট পাঠ, বাংলা আর ইংরেজিতে। প্রতিটি কয়েক মিনিটের, সাথে ছোট একটি কুইজ।',
+    description: 'Owletly দিয়ে দোকান চালানোর ছোট ছোট পাঠ, বাংলা আর ইংরেজিতে। প্রতিটি কয়েক মিনিটের, সাথে ছোট একটি কুইজ।',
     continueH: 'যেখানে থেমেছিলেন, সেখান থেকে',
     startH: 'এখান থেকে শুরু করুন',
     allDoneH: 'সব পাঠ শেষ করেছেন',
-    allDone: 'owletly বাড়ার সাথে নতুন পাঠ আসবে। যেকোনো কোর্স আবার দেখে নিতে পারেন।',
+    allDone: 'Owletly বাড়ার সাথে নতুন পাঠ আসবে। যেকোনো কোর্স আবার দেখে নিতে পারেন।',
     continueBtn: 'পাঠ চালিয়ে যান',
     startBtn: 'পাঠ শুরু করুন',
     shelvesH: 'কোর্স',
@@ -43,6 +45,8 @@ export function Component() {
   const fallback: EduLanguage = courses.data?.settings.default_language ?? progress.data?.settings.default_language ?? 'en'
   const [lang, setLang] = useEduLanguage(fallback)
   const t = PAGE[lang]
+  const ws = useWorkspace()
+  const manager = ws.roles.includes('owner') || ws.roles.includes('admin')
 
   return (
     <div style={productStyle('edu')} className="min-h-full">
@@ -58,6 +62,9 @@ export function Component() {
           <ContinueCard summary={progress.data} loading={progress.isPending} lang={lang} />
           <StreakCard summary={progress.data} loading={progress.isPending} lang={lang} />
         </div>
+
+        {/* B-10 (P2s): owners see their staff's progress */}
+        {manager ? <TeamProgress /> : null}
 
         <section aria-labelledby="edu-courses-h" className="mt-10">
           <h2 id="edu-courses-h" className="sr-only">
@@ -77,7 +84,7 @@ export function Component() {
               <EmptyState
                 size="lg"
                 title="The academy is empty for now"
-                description="The owletly team is writing the first lessons. They will appear here, in Bangla and English, as soon as they are published."
+                description="The Owletly team is writing the first lessons. They will appear here, in Bangla and English, as soon as they are published."
               />
             </div>
           ) : (

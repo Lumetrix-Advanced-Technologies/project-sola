@@ -54,7 +54,7 @@ export function AuthLayout({ product = 'platform', statement, showFamily = false
             </div>
             {statement ? <p className="max-w-[26ch] font-display text-[28px] font-medium leading-9 tracking-[-0.015em] text-fg">{statement}</p> : null}
             {showFamily ? (
-              <ul className="flex max-w-md flex-wrap gap-x-5 gap-y-2.5" aria-label="owletly products">
+              <ul className="flex max-w-md flex-wrap gap-x-5 gap-y-2.5" aria-label="Owletly products">
                 {PRODUCT_ORDER.map((id) => (
                   <li key={id}>
                     <Wordmark product={id} size="xs" className="text-fg" />

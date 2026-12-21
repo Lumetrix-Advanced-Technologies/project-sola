@@ -33,7 +33,7 @@ type service struct {
 
 func newService(d *module.Deps) *service {
 	return &service{
-		d: d, sign: newSigner(d.Config.LinkSecret),
+		d: d, sign: newSigner(d.Config.LinkSecret, d.Config.LinkSecretPrevious...),
 		played:   d.Metrics.Counter(ModuleID, "games_played_total", "Games played by kind and outcome", "kind", "outcome"),
 		issued:   d.Metrics.Counter(ModuleID, "vouchers_issued_total", "Vouchers issued by type", "type"),
 		redeemed: d.Metrics.Counter(ModuleID, "vouchers_redeemed_total", "Voucher redemptions by result", "result"),
@@ -71,6 +71,28 @@ func (s *service) contacts() (contracts.Contacts, error) {
 		return nil, errCRMUnavailable
 	}
 	return c, nil
+}
+
+// merchant is the seller header of the game page (BUG-0625): checkout's (contracts.MerchantBrand), so the page shows
+// the same shop and the same "Powered by owletly" choice as the shop's checkout. Without checkout (or when it fails)
+// the workspace's name with the footer shown: only a paid plan's explicit choice hides it (B-08), never a missing answer.
+func (s *service) merchant(ctx context.Context, tenantID uuid.UUID) contracts.PublicMerchant {
+	if lp, err := ports.Get[contracts.Links](s.d.Ports); err == nil {
+		if mb, ok := lp.(contracts.MerchantBrand); ok {
+			m, err := mb.PublicMerchant(ctx, tenantID)
+			if err == nil {
+				return m
+			}
+			s.d.Log.Warn("play: checkout's merchant header unavailable; using the workspace name", "err", err)
+		}
+	}
+	name := ""
+	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
+		if p, err := ws.Profile(ctx, tenantID); err == nil {
+			name = p.Name
+		}
+	}
+	return contracts.FallbackMerchant(name)
 }
 
 // checkGift verifies a gift product exists when owletly stock is installed (the check is skipped without it).
@@ -736,7 +758,8 @@ func (s *service) IssueLink(ctx context.Context, tenantID, campaignID uuid.UUID,
 				return err
 			} else if ok {
 				tok := s.sign.Token(l.ID, tenantID, l.ExpiresAt)
-				if tokenMatches(tok, l.TokenHash) {
+				// the token issued, or the same link re-derived after an OWLETLY_LINK_SECRET rotation (BUG-1001)
+				if tokenMatches(tok, l.TokenHash) || s.sign.Derives(tok, l.ID, tenantID, l.ExpiresAt) {
 					out = IssuedLink{ID: l.ID, CampaignID: campaignID, ContactID: l.ContactID, URL: s.linkURL(cfg, tok), Token: tok,
 						ExpiresAt: l.ExpiresAt, Reused: true}
 					return nil

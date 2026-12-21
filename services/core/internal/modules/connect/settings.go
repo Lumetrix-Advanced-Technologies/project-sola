@@ -25,7 +25,20 @@ type Settings struct {
 	CallbackBaseURL            string `json:"callback_base_url"`
 	ConsoleURL                 string `json:"console_url"`
 	SimulatorAutoOrderMinutes  int    `json:"simulator_auto_order_minutes"`
-	Accounts                   struct {
+	// P2i (NEW-16): a Meta data deletion request disconnects the person's catalog connections at once (nil = on);
+	// off = the operator decides by hand. The operator's review is due this many days after the request.
+	MetaDeletionAutoDisconnect *bool `json:"meta_deletion_auto_disconnect,omitempty"`
+	MetaDeletionReviewDays     int   `json:"meta_deletion_review_days"`
+	// P2k (NEW-22): self-serve WooCommerce connections are confirmed with a one-time code placed in the shop (nil =
+	// on). An operator switches it off for a workspace it assists by hand.
+	WooCommerceShopCode *bool `json:"woocommerce_shop_code,omitempty"`
+	// P2g (NEW-10): the last unit. Imports reaching owletly within the tie window are simultaneous; the channel order
+	// breaks exact ties; the losing order is cancelled automatically on these channels (owner approval elsewhere).
+	LastUnitTieWindowSeconds int      `json:"last_unit_tie_window_seconds"`
+	LastUnitLookbackHours    int      `json:"last_unit_lookback_hours"`
+	LastUnitChannelOrder     []string `json:"last_unit_channel_order"`
+	LastUnitAutoCancel       []string `json:"last_unit_auto_cancel"`
+	Accounts                 struct {
 		Bank     string `json:"bank"`
 		Fees     string `json:"fees"`
 		Shipping string `json:"shipping"`
@@ -53,6 +66,13 @@ func settingsDefaults() map[string]any {
 		"callback_base_url":             "http://localhost:5173",
 		"console_url":                   "http://localhost:5173/apps",
 		"simulator_auto_order_minutes":  0,
+		"meta_deletion_auto_disconnect": true,
+		"meta_deletion_review_days":     7,
+		"woocommerce_shop_code":         true,
+		"last_unit_tie_window_seconds":  120,
+		"last_unit_lookback_hours":      24,
+		"last_unit_channel_order":       []any{"amazon", "daraz", "shopify", "woocommerce", "whop"},
+		"last_unit_auto_cancel":         []any{"shopify", "woocommerce"},
 		"accounts": map[string]any{"bank": "1110", "fees": "6330", "shipping": "6110", "refunds": "2320",
 			"other_income": "4910", "misc_expense": "6900"},
 	}
@@ -94,6 +114,19 @@ func settingsSchema() map[string]any {
 			"console_url": map[string]any{"type": "string", "pattern": `^https?://[^\s]+$`, "maxLength": 300,
 				"description": "Where the owner lands after connecting (the console's Apps & channels page). Operator-only."},
 			"simulator_auto_order_minutes": intProp(0, 1440, "Simulator mode only: a simulated buyer places an order on every simulated connection this often (0 = off)."),
+			"meta_deletion_auto_disconnect": map[string]any{"type": "boolean",
+				"description": "When the person who connected a Meta catalog asks Meta to delete their data, disconnect the catalog at once (the owner reconnects it in one click; ops reviews it). Off: ops decides by hand (NEW-16)."},
+			"meta_deletion_review_days":    intProp(1, 30, "Days an operator has to review a catalog flagged by a Meta data deletion request."),
+			"last_unit_tie_window_seconds": intProp(0, 3600, "Orders for the same last unit that reach Owletly within this many seconds of each other count as simultaneous: the earlier order time on its own channel wins (NEW-10)."),
+			"last_unit_lookback_hours":     intProp(1, 168, "An order that cannot get stock is declined automatically only when another channel's order imported this long before it holds the product (two channels sold the last unit); otherwise the product is paused and the owner decides."),
+			"last_unit_channel_order": map[string]any{"type": "array", "maxItems": 20, "uniqueItems": true,
+				"items":       map[string]any{"type": "string", "pattern": `^[a-z_]{2,40}$`},
+				"description": "Fixed channel order that breaks an exact tie for the last unit (first wins). Marketplaces first by default: cancelling a marketplace order can hurt the seller rating, a store order's cancellation does not."},
+			"last_unit_auto_cancel": map[string]any{"type": "array", "maxItems": 20, "uniqueItems": true,
+				"items":       map[string]any{"type": "string", "pattern": `^[a-z_]{2,40}$`},
+				"description": "Channels where the order that lost the last unit is cancelled (and its buyer refunded) automatically: no seller penalty there, and the adapter can cancel (Shopify, WooCommerce). On every other channel (Daraz, Amazon, Whop) the owner approves the cancellation first (CF-18). A listed channel that cannot be cancelled automatically goes back to the owner; Owletly never cancels a paid order only on its side."},
+			"woocommerce_shop_code": map[string]any{"type": "boolean",
+				"description": "Self-serve WooCommerce connections are confirmed with a one-time code Owletly places in the shop (only its administrators can read it), so nobody can attach someone else's shop. Switch off only for a workspace Owletly's team connects by hand (NEW-22)."},
 			"accounts": map[string]any{"type": "object", "additionalProperties": false,
 				"description": "Books accounts of channel payouts (the clearing account is per connection, 1158.<id>).",
 				"properties": map[string]any{"bank": code("Bank account payouts land in"), "fees": code("Platform fees expense"),
@@ -151,6 +184,41 @@ func (s *service) settings(ctx context.Context, tid uuid.UUID) (Settings, error)
 		cfg.Accounts.Misc = "6900"
 	}
 	return cfg, nil
+}
+
+func (cfg Settings) lastUnitWindowSeconds() int {
+	if cfg.LastUnitTieWindowSeconds < 0 {
+		return 0
+	}
+	return cfg.LastUnitTieWindowSeconds
+}
+
+func (cfg Settings) lastUnitLookbackHours() int {
+	if cfg.LastUnitLookbackHours <= 0 {
+		return 24
+	}
+	return cfg.LastUnitLookbackHours
+}
+
+func (cfg Settings) lastUnitOrder() []string {
+	if cfg.LastUnitChannelOrder == nil {
+		return []string{"amazon", "daraz", "shopify", "woocommerce", "whop"}
+	}
+	return cfg.LastUnitChannelOrder
+}
+
+func (cfg Settings) lastUnitAutoCancel() []string {
+	if cfg.LastUnitAutoCancel == nil {
+		return []string{"shopify", "woocommerce"} // the channels whose adapters cancel AND refund (commerce.OrderCanceller)
+	}
+	return cfg.LastUnitAutoCancel
+}
+
+func (cfg Settings) metaReviewDays() int {
+	if cfg.MetaDeletionReviewDays <= 0 {
+		return 7
+	}
+	return cfg.MetaDeletionReviewDays
 }
 
 func (cfg Settings) replayWindow() time.Duration {

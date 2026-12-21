@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
@@ -524,6 +525,12 @@ type SystemView struct {
 	Consumers        []events.ConsumerInfo `json:"consumers"`
 	Maintenance      MaintenanceView       `json:"maintenance"`
 	KBAvailable      bool                  `json:"kb_available"`
+	// Env is OWLETLY_ENV, Alpha the OWLETLY_ALPHA acknowledgement, and Disposable reports a stack that can never be
+	// the internet-facing one (config.Disposable: dev/test, or a production copy in simulator mode on a reserved test
+	// domain). The E2E suite refuses an OWLETLY_ENV=prod stack that is not disposable (kb/runbooks/e2e.md, 2026-12-07).
+	Env        string `json:"env"`
+	Alpha      bool   `json:"alpha"`
+	Disposable bool   `json:"disposable"`
 }
 
 func (s *service) system(ctx context.Context) SystemView {
@@ -534,7 +541,8 @@ func (s *service) system(ctx context.Context) SystemView {
 	}
 	return SystemView{Report: s.d.Platform.System.Check(ctx), RelayMode: s.d.Platform.Relay.Mode(), IntegrationsMode: s.d.Integr.Mode(),
 		Modules: s.reg.IDs(), Ports: s.d.Ports.List(), JobKinds: s.d.Jobs.Kinds(), Consumers: consumers,
-		Maintenance: s.maintenanceView(s.settings(ctx)), KBAvailable: kbErr == nil}
+		Maintenance: s.maintenanceView(s.settings(ctx)), KBAvailable: kbErr == nil,
+		Env: s.d.Config.Env, Alpha: s.d.Config.Alpha, Disposable: s.d.Config.Disposable()}
 }
 
 // MetricsSummary is GET /ops/v1/metrics/summary.
@@ -678,6 +686,11 @@ type IntegrationsView struct {
 	// PaymentProviders (tenant view only): country-pack availability, enablement, readiness, mode and the masked
 	// presence of the merchant's credentials per payment provider (ADR-0021 §10).
 	PaymentProviders []PaymentProviderView `json:"payment_providers,omitempty"`
+	// PaymentProviderOverride (tenant view only, when payments offers contracts.PaymentProviderOverrides): the
+	// operator's override of the tenant's payment providers and the providers an override may keep (its country
+	// pack's, never others). Set and cleared with payments' actions payments.set_provider_override /
+	// payments.clear_provider_override (a reason each). Added 2026-12-18 (BUG-0481).
+	PaymentProviderOverride *contracts.PaymentProviderOverride `json:"payment_provider_override,omitempty"`
 }
 
 // providerAliases are extra tokens that tie a secret to a provider.
@@ -779,6 +792,7 @@ func (s *service) integrationsView(ctx context.Context, tenantID *uuid.UUID, aft
 	}
 	if tenantID != nil {
 		v.PaymentProviders = s.paymentProviders(ctx, *tenantID, v.Modules)
+		v.PaymentProviderOverride = s.paymentProviderOverride(ctx, *tenantID)
 		return v, s.viewedTenantData(ctx, *tenantID, "integrations", "", reason)
 	}
 	rows, err := s.listTenants(ctx, "", "", after, limit+1)

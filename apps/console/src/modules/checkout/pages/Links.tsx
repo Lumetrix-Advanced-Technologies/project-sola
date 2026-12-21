@@ -25,6 +25,7 @@ import {
   type Column,
 } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
+import { validZone, zonePlace } from '../../../lib/zone'
 import { ContactName } from '../../closer/components/ContactName'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
 import { useMedia } from '../../closer/lib/media'
@@ -33,6 +34,8 @@ import { ChannelTable, DailyChart, FunnelBars, shortDay } from '../components/Ch
 import { CreateLinkDialog } from '../components/CreateLinkDialog'
 import { LinkDrawer } from '../components/LinkDrawer'
 import { PoweredBySetting } from '../components/PoweredBySetting'
+import { ShippingSetting } from '../components/ShippingSetting'
+import { ShopSetupNotice } from '../components/ShopSetupNotice'
 import { LINK_CHANNEL_LABEL, PURPOSE_LABEL, STATE, channelLabel, creatorLabel, pct, purposeLabel, rejectLabel } from '../lib/labels'
 
 const PERIODS = [
@@ -128,7 +131,7 @@ function Overview({ days }: { days: number }) {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="Day by day" description="Dhaka days. Hover or focus a day for its numbers." />
+          <CardHeader title="Day by day" description={`${s ? `${zonePlace(validZone(s.timezone))} days. ` : ''}Hover or focus a day for its numbers.`} />
           <CardBody>{loading || !s ? <Skeleton className="h-48" /> : <DailyChart rows={daily} />}</CardBody>
         </Card>
       </div>
@@ -262,7 +265,7 @@ export function Component() {
       <PageContainer>
         <PageHeader
           title="Checkout links"
-          description="One-tap order pages you send in chat. The customer checks the cart, adds an address and confirms; owletly creates the order."
+          description="One-tap order pages you send in chat. The customer checks the cart, adds an address and confirms; Owletly creates the order."
           actions={
             <>
               <Select aria-label="Period" value={String(days)} onChange={(e) => setParam('days', e.target.value === '30' ? '' : e.target.value)} options={PERIODS} className="w-40" />
@@ -353,10 +356,14 @@ export function Component() {
               Links last {meta.data.settings.link_ttl_hours} hours by default and work once. Customers may change quantities: {meta.data.settings.allow_qty_edit ? `yes, up to ${meta.data.settings.max_qty_per_line} each` : 'no'}. Payment:{' '}
               {meta.data.payment_methods.map((m) => (m === 'cod' ? 'cash on delivery' : m === 'bkash' ? 'bKash' : m === 'nagad' ? 'Nagad' : m === 'card' ? 'card' : m)).join(', ')}. Your
               shop is the seller on every page{meta.data.settings.merchant_name ? ` (${meta.data.settings.merchant_name})` : ''}
-              {meta.data.settings.show_powered_by === false ? '; owletly is not shown to customers.' : '.'}
+              {meta.data.settings.show_powered_by === false ? '; Owletly is not shown to customers.' : '.'}
             </p>
           ) : null}
+          {/* the shop's details and policies on its pages (BUG-0600) */}
+          <ShopSetupNotice />
           {meta.data ? <PoweredBySetting on={meta.data.settings.show_powered_by !== false} canChange={perms.can(PERM.checkoutSettings)} /> : null}
+          {/* outside Bangladesh: the shop's own shipping (renders nothing for a Bangladeshi workspace; BUG-0490) */}
+          <ShippingSetting canChange={perms.can(PERM.salesSettings)} />
         </section>
       </PageContainer>
 

@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -80,17 +81,17 @@ func validateSegment(in SegmentInput) (SegmentInput, error) {
 	return SegmentInput{Name: n, Description: d, Rules: r}, nil
 }
 
-// countAndSample counts the members of rules and returns the newest few.
-func (s *service) countAndSample(ctx context.Context, tx pgx.Tx, rules SegmentRules, sample int) (int, []Contact, error) {
-	now := s.now()
+// countAndSample counts the members of rules and returns the newest few (dates are the workspace's days).
+func (s *service) countAndSample(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, rules SegmentRules, sample int) (int, []Contact, error) {
+	now, loc := s.now(), s.dayZone(db.WithTx(ctx, tx), tenantID)
 	a := &sqlArgs{}
-	where := compileRules(rules, now, a)
+	where := compileRules(rules, now, loc, a)
 	n, err := s.st.countContacts(ctx, tx, where, a)
 	if err != nil || sample <= 0 {
 		return n, nil, err
 	}
 	b := &sqlArgs{}
-	rows, err := s.st.listContacts(ctx, tx, []string{compileRules(rules, now, b)}, b, nil, sample)
+	rows, err := s.st.listContacts(ctx, tx, []string{compileRules(rules, now, loc, b)}, b, nil, sample)
 	return n, rows, err
 }
 
@@ -107,7 +108,7 @@ func (s *service) ListSegments(ctx context.Context, tenantID uuid.UUID, withCoun
 			return err
 		}
 		for i := range out {
-			n, _, err := s.countAndSample(ctx, tx, out[i].Rules, 0)
+			n, _, err := s.countAndSample(ctx, tx, tenantID, out[i].Rules, 0)
 			if err != nil {
 				return err
 			}
@@ -130,7 +131,7 @@ func (s *service) GetSegment(ctx context.Context, tenantID, id uuid.UUID) (Segme
 		if err != nil {
 			return err
 		}
-		n, _, err := s.countAndSample(ctx, tx, out.Rules, 0)
+		n, _, err := s.countAndSample(ctx, tx, tenantID, out.Rules, 0)
 		out.Count = &n
 		return err
 	})
@@ -155,7 +156,7 @@ func (s *service) createSegmentTx(ctx context.Context, tx pgx.Tx, tenantID uuid.
 	if !ok {
 		return Segment{}, apperr.Conflict("segment_exists", "a segment with this name already exists")
 	}
-	n, _, err := s.countAndSample(ctx, tx, seg.Rules, 0)
+	n, _, err := s.countAndSample(ctx, tx, tenantID, seg.Rules, 0)
 	seg.Count = &n
 	return seg, err
 }
@@ -216,7 +217,7 @@ func (s *service) UpdateSegment(ctx context.Context, tenantID, id uuid.UUID, p S
 			return err
 		}
 		cur.UpdatedAt = now
-		n, _, err := s.countAndSample(ctx, tx, cur.Rules, 0)
+		n, _, err := s.countAndSample(ctx, tx, tenantID, cur.Rules, 0)
 		cur.Count = &n
 		out = cur
 		return err
@@ -253,7 +254,7 @@ func (s *service) PreviewSegment(ctx context.Context, tenantID uuid.UUID, rules 
 	}
 	out := SegmentPreview{Rules: r, Sample: []ContactBrief{}}
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		n, rows, err := s.countAndSample(ctx, tx, r, previewSample)
+		n, rows, err := s.countAndSample(ctx, tx, tenantID, r, previewSample)
 		out.Count = n
 		for _, c := range rows {
 			out.Sample = append(out.Sample, briefOf(c))
@@ -275,7 +276,7 @@ func (s *service) SegmentMembers(ctx context.Context, tenantID, id uuid.UUID, af
 			return err
 		}
 		a := &sqlArgs{}
-		where := compileRules(seg.Rules, s.now(), a)
+		where := compileRules(seg.Rules, s.now(), s.dayZone(db.WithTx(ctx, tx), tenantID), a)
 		out, err = s.st.listContacts(ctx, tx, []string{where}, a, after, limit)
 		return err
 	})

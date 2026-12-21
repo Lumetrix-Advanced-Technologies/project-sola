@@ -31,6 +31,8 @@ type Claims struct {
 	Roles         []string `json:"roles,omitempty"`
 	PlatformAdmin bool     `json:"pa,omitempty"`
 	Name          string   `json:"name,omitempty"`
+	// MFA is set on sessions that passed two-step login (a TOTP code or a recovery code after the password).
+	MFA bool `json:"mfa,omitempty"`
 }
 
 // UserID parses sub.
@@ -74,6 +76,7 @@ type TokenInput struct {
 	PlatformAdmin bool
 	Name          string
 	TTL           time.Duration // 0 = service default
+	MFA           bool          // the session passed two-step login
 }
 
 // Issue mints a signed token, returning it and its expiry.
@@ -99,6 +102,7 @@ func (t *Tokens) Issue(in TokenInput) (string, time.Time, error) {
 		Roles:         in.Roles,
 		PlatformAdmin: in.PlatformAdmin,
 		Name:          in.Name,
+		MFA:           in.MFA,
 	}
 	if in.TenantID != uuid.Nil {
 		c.TenantID = in.TenantID.String()

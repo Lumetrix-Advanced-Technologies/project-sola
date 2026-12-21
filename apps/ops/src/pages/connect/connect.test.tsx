@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createClient } from '@owletly/sdk'
 import { OwletlyProvider } from '@owletly/sdk/react'
@@ -52,7 +52,7 @@ const conn = (over: Record<string, unknown>) => ({
 })
 
 const connectModule = {
-  manifest: { id: 'connect', product: 'owletly', name: 'owletly connect', tagline: 'Apps & channels', color: '#0E2E32', version: '0.4.0', tier: 'suite', permissions: [], settings: { schema: { type: 'object', properties: {} }, defaults: {} }, flags: [], actions: [], publishes: [], consumes: [], integrations: [], metrics: [] },
+  manifest: { id: 'connect', product: 'owletly', name: 'Owletly connect', tagline: 'Apps & channels', color: '#0E2E32', version: '0.4.0', tier: 'suite', permissions: [], settings: { schema: { type: 'object', properties: {} }, defaults: {} }, flags: [], actions: [], publishes: [], consumes: [], integrations: [], metrics: [] },
   health: {
     status: 'ok',
     details: {
@@ -97,6 +97,13 @@ const closerModule = {
         graph_version: 'v26.0',
         counts: { invalid_tokens: 1 },
         workspaces: [{ tenant_id: T1, assets: 4, invalid_tokens: 1, tokens_expiring_7d: 0, subscription_problems: 0, registration_pending: 0, registration_overdue: 0, capi_failed_24h: 0, capi_sent_24h: 2 }],
+      },
+      // every connected inbox channel (closer.channel_accounts), one-click or not (N-08)
+      channels: {
+        workspaces: [
+          { tenant_id: T1, messenger: 2, instagram: 1, whatsapp: 1, needs_attention: 0 },
+          { tenant_id: T2, messenger: 1, instagram: 1, whatsapp: 1, needs_attention: 1 },
+        ],
       },
     },
   },
@@ -256,7 +263,7 @@ const META = {
     { id: 'a2', login_id: 'l2', channel_account_id: 'ca-2', channel: 'whatsapp', name: '+880 1811-386254', status: 'active', token_hint: '••••QSJ9', token_valid: true, subscribed_fields: [], subscription_state: 'failed', registration_state: 'registered', reauth_required: false, info: { quality_rating: 'GREEN' } },
   ],
   capi: { enabled: true, mode: 'meta_sources', sent_24h: 2, failed_24h: 0, pending: 0 },
-  catalog_connections: [apiConn(CATALOG, { platform: 'meta_catalog', platform_name: 'Meta catalog', external_account_name: 'Dhaka Threads catalog', privacy_review: { reason: 'meta_data_deletion', ref: CODE, at: NOW } })],
+  catalog_connections: [apiConn(CATALOG, { platform: 'meta_catalog', platform_name: 'Meta catalog', external_account_name: 'Dhaka Threads catalog', privacy_review: { reason: 'meta_data_deletion', ref: CODE, at: NOW, due_at: '2026-12-01T00:00:00Z' } })],
 }
 
 const REVIEWS = { data: [{ tenant_id: T1, connection_id: CATALOG, platform: 'meta_catalog', status: 'active', reason: 'meta_data_deletion', ref: CODE, at: NOW }] }
@@ -286,7 +293,20 @@ const audit = (over: Partial<AuditEntry> & Pick<AuditEntry, 'action'>): AuditEnt
   ...over,
 })
 
-const AUDIT: AuditEntry[] = [audit({ action: 'connect.mcp.tool_called', resource: 'connect.mcp_tool', resource_id: 'adjust_stock', tenant_id: T1, after: { tool: 'adjust_stock', outcome: 'error', error_code: 'insufficient_scope', api_key_id: 'k1' } })]
+const OL_WAITING = '01a24300-0000-7000-8000-0000000000b1'
+const OL_DECIDED = '01a24300-0000-7000-8000-0000000000b2'
+const ASSIST1 = '01a24400-0000-7000-8000-00000000a551'
+const AUDIT: AuditEntry[] = [
+  audit({ action: 'connect.mcp.tool_called', resource: 'connect.mcp_tool', resource_id: 'adjust_stock', tenant_id: T1, after: { tool: 'adjust_stock', outcome: 'error', error_code: 'insufficient_scope', api_key_id: 'k1' } }),
+  // NEW-33: one dismissal request still waiting, one an operator already decided
+  audit({ action: 'connect.order.dismiss_requested', resource: 'connect.order_link', resource_id: OL_WAITING, tenant_id: T1, at: '2026-12-05T09:00:00Z', actor: { type: 'user', id: 'owner', name: 'Rahim' }, after: { connection_id: DARAZ, external_order_id: 'DZ-7781', reason: 'Buyer cancelled by phone' } }),
+  audit({ action: 'connect.order.dismiss_requested', resource: 'connect.order_link', resource_id: OL_DECIDED, tenant_id: T1, at: '2026-12-04T09:00:00Z', after: { connection_id: DARAZ, external_order_id: 'DZ-7700', reason: 'Duplicate' } }),
+  audit({ action: 'connect.order.import_dismissed', resource: 'connect.order_link', resource_id: OL_DECIDED, tenant_id: T1, at: '2026-12-04T11:00:00Z' }),
+  // NEW-35 and P2h
+  audit({ action: 'connect.connection.account_move_allowed', resource: 'connect.connection', resource_id: SHOP, tenant_id: T1, at: '2026-12-06T08:00:00Z', after: { until: '2026-12-09T08:00:00Z', reason: 'Shop sold to a new company', account: 'old-shop.myshopify.com' } }),
+  audit({ action: 'connect.settlement.booked', resource: 'connect.settlement', resource_id: 'st1', tenant_id: T1, at: '2026-12-06T07:00:00Z', after: { settlement_id: 'ST-2026-11', orders: 3, net_minor: 1234500, fees_minor: 4500, fees_kept_on_refunds_minor: 1200 } }),
+  audit({ action: 'connect.reconciliation.accept', resource: 'connect.reconciliation_item', resource_id: 'r1', tenant_id: T1, at: '2026-12-06T07:30:00Z', before: { reason: 'amount_mismatch' }, after: { note: 'Courier fee changed mid-month' } }),
+]
 
 const tenants = [
   { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', status: 'active', country: 'BD', currency: 'BDT', timezone: 'Asia/Dhaka', locale: 'bn-BD', plan: 'growth', created_at: NOW, updated_at: NOW },
@@ -331,9 +351,19 @@ const ACTION_RESULT: Record<string, unknown> = {
   'connect.rewrap_secrets': { rewrapped: 3, key_id: 'ke81a006f', modules: [{ module: 'closer', installed: true, rewrapped: 4 }, { module: 'payments', installed: true, rewrapped: 0 }] },
   'connect.disable_webhook_endpoint': { ok: true },
   'connect.dismiss_import': { order_link: { id: OL1, state: 'skipped', skip_reason: 'dismissed' } },
+  'connect.list_assist_requests': { data: [{ id: ASSIST1, tenant_id: T1, platform: 'woocommerce', status: 'open', created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z' }] },
+  'connect.handle_assist_request': { id: ASSIST1, status: 'in_progress' },
+  'identity.oauth_clients': {
+    clients: [
+      { client_id: 'oc_claude', kind: 'dynamic', client_name: 'Claude Desktop', redirect_uris: ['http://127.0.0.1:33418/callback?state=x', 'https://claude.ai/api/mcp/auth_callback'], token_endpoint_auth_method: 'none', created_at: '2026-12-01T00:00:00Z', last_used_at: NOW, active_grants: 2 },
+      { client_id: 'oc_bad', kind: 'metadata_document', client_name: 'Scraper', redirect_uris: ['https://scrape.example/cb'], token_endpoint_auth_method: 'none', created_at: '2026-12-02T00:00:00Z', blocked_at: '2026-12-03T00:00:00Z', blocked_reason: 'Exfiltrating orders', active_grants: 0 },
+    ],
+  },
+  'identity.oauth_block_client': { client_id: 'oc_claude', blocked: true },
 }
 
-function fakeApi() {
+/** `closerHealth` replaces closer's health in GET /ops/v1/modules/closer (N-08 review: unread channel lists). */
+function fakeApi(over: { closerHealth?: unknown } = {}) {
   const calls: { method: string; path: string; body: unknown }[] = []
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -346,7 +376,7 @@ function fakeApi() {
     if (p === '/ops/v1/me') return json(200, { user_id: 'u', name: 'Ops', email: 'ops@owletly.local', read_only: false, permissions: ['ops.action.run', 'ops.flag.write', 'ops.settings.write', 'ops.job.manage', 'ops.tenant.read', 'ops.integration.read'] })
     if (p === '/ops/v1/tenants') return json(200, { data: tenants, next_cursor: null })
     if (p === '/ops/v1/modules/connect') return json(200, connectModule)
-    if (p === '/ops/v1/modules/closer') return json(200, closerModule)
+    if (p === '/ops/v1/modules/closer') return json(200, over.closerHealth === undefined ? closerModule : { ...closerModule, health: over.closerHealth })
     if (p === '/ops/v1/modules/identity') return json(200, identityModule)
     if (p === '/ops/v1/modules/connect/settings') return json(200, { ...settings, tenant_id: q.get('tenant_id') })
     if (/^\/ops\/v1\/modules\/[a-z]+\/flags$/.test(p)) return json(200, { data: [] })
@@ -386,7 +416,7 @@ function fakeApi() {
     const act = /^\/ops\/v1\/modules\/([a-z]+)\/actions\/([a-z_.]+)$/.exec(p)
     if (act && method === 'POST') {
       if (act[2] === 'connect.set_app_credentials' && body.input.client_secret_env === 'OWLETLY_CONNECT_MISSING') {
-        return json(422, { type: 'urn:owletly:problem:secret_env_missing', title: 'Unprocessable', status: 422, code: 'secret_env_missing', detail: 'the environment variable OWLETLY_CONNECT_MISSING is not set on owletly-core' })
+        return json(422, { type: 'urn:Owletly:problem:secret_env_missing', title: 'Unprocessable', status: 422, code: 'secret_env_missing', detail: 'the environment variable OWLETLY_CONNECT_MISSING is not set on owletly-core' })
       }
       return json(200, { action: act[2], module_id: act[1], ok: true, result: ACTION_RESULT[act[2]!] ?? {}, tenant_id: body.tenant_id ?? null, dangerous: false, duration_ms: 3 })
     }
@@ -395,8 +425,8 @@ function fakeApi() {
   return { calls, client: createClient({ baseUrl: 'http://ops.test', fetch: fetchFn as unknown as typeof fetch, retries: 0 }) }
 }
 
-function renderAt(path: string, ui = <ConnectPage />) {
-  const api = fakeApi()
+function renderAt(path: string, ui = <ConnectPage />, over: { closerHealth?: unknown } = {}) {
+  const api = fakeApi(over)
   render(
     <MemoryRouter initialEntries={[path]}>
       <OwletlyProvider client={api.client}>
@@ -409,7 +439,9 @@ function renderAt(path: string, ui = <ConnectPage />) {
   return api
 }
 
-const posts = (api: ReturnType<typeof fakeApi>) => api.calls.filter((c) => c.method !== 'GET')
+/** Read-type actions a view runs when it opens (audited reads, not changes). */
+const READ_ACTION = /\/actions\/(identity\.oauth_clients|connect\.list_assist_requests)$/
+const posts = (api: ReturnType<typeof fakeApi>) => api.calls.filter((c) => c.method !== 'GET' && !READ_ACTION.test(c.path))
 const reads = (api: ReturnType<typeof fakeApi>, pattern: RegExp) => api.calls.filter((c) => c.method === 'GET' && pattern.test(c.path))
 
 beforeEach(() => window.sessionStorage.setItem('owletly.ops.access-reason', REASON))
@@ -589,6 +621,28 @@ describe('ops → Connect: connections', () => {
     })
   })
 
+  it('allows an account move (NEW-35) for a chosen window, with the workspace slug typed and a reason', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=connections&conn=${SHOP}`)
+    const drawer = await screen.findByRole('dialog', { name: /Shopify · Dhaka Threads Ltd\./ })
+    await user.click(within(drawer).getByRole('button', { name: 'Allow account move…' }))
+    const dlg = await screen.findByRole('dialog', { name: /Allow Dhaka Threads Ltd\. to move Shopify to another account\?/ })
+    await user.selectOptions(within(dlg).getByLabelText('Window'), '48')
+    const confirm = within(dlg).getByRole('button', { name: 'Allow the move' })
+    expect(confirm).toBeDisabled()
+    await user.type(within(dlg).getByLabelText(/Type dhaka-threads to confirm/), 'dhaka-threads')
+    await user.click(confirm)
+    expect(await within(dlg).findByText(/Give a reason/)).toBeInTheDocument()
+    expect(posts(api)).toHaveLength(0)
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'Store sold, ticket 1301')
+    await user.click(confirm)
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.allow_account_move',
+      body: { input: { connection_id: SHOP, reason: 'Store sold, ticket 1301', hours: 48 }, tenant_id: T1, confirm: true, reason: 'Store sold, ticket 1301' },
+    })
+  })
+
   it('lists every workspace’s disconnected connections on request, and each connection’s failed imports', async () => {
     const user = userEvent.setup()
     const api = renderAt('/connect?tab=connections')
@@ -659,7 +713,7 @@ describe('ops → Connect: connections', () => {
 
     // the other states: dismissed (who and why), imported (what is still owed to the channel)
     await user.selectOptions(within(drawer).getByLabelText('State'), 'skipped')
-    expect(await within(drawer).findByText(/Dismissed by Owletly Ops \(owletly operations\): “A test order”/)).toBeInTheDocument()
+    expect(await within(drawer).findByText(/Dismissed by Owletly Ops \(Owletly operations\): “A test order”/)).toBeInTheDocument()
     expect(within(drawer).getByText(/It had failed: unlinked_listing/)).toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /^Dismiss order/ })).toBeNull()
     await user.selectOptions(within(drawer).getByLabelText('State'), '')
@@ -710,7 +764,7 @@ describe('ops → Connect: app credentials', () => {
     const api = renderAt('/connect?tab=apps')
     const daraz = await card('Daraz', 'app-daraz')
     await user.click(await within(daraz).findByRole('button', { name: 'Rotate or change…' }))
-    const dlg = await screen.findByRole('dialog', { name: /owletly’s Daraz app/ })
+    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Daraz app/ })
     expect(within(dlg).getByLabelText(/App key/)).toHaveValue('501234')
     expect(within(dlg).getByText(/Empty keeps the stored secret \(••••a1b2, read from OWLETLY_CONNECT_DARAZ_CLIENT_SECRET\)/)).toBeInTheDocument()
     const secret = within(dlg).getByLabelText('Client secret variable')
@@ -722,7 +776,7 @@ describe('ops → Connect: app credentials', () => {
     await user.clear(secret)
     await user.type(secret, 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET_2')
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    const review = await screen.findByRole('dialog', { name: /Store owletly’s Daraz app/ })
+    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Daraz app/ })
     await user.type(within(review).getByLabelText(/^Reason/), 'Rotation after leak drill')
     await user.type(within(review).getByLabelText(/Type daraz to confirm/), 'daraz')
     await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
@@ -738,14 +792,14 @@ describe('ops → Connect: app credentials', () => {
     const api = renderAt('/connect?tab=apps')
     const meta = await card('Meta catalog (Facebook & Instagram Shops)', 'app-meta_catalog')
     await user.click(await within(meta).findByRole('button', { name: 'Rotate or change…' }))
-    const dlg = await screen.findByRole('dialog', { name: /owletly’s Meta catalog/ })
+    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Meta catalog/ })
     const config = within(dlg).getByLabelText('Facebook Login for Business configuration id')
     expect(config).toHaveValue('')
     expect(config).toHaveAttribute('placeholder', '••••g-01: empty keeps it')
     await user.click(within(dlg).getByRole('button', { name: 'Remove extra config_id' }))
     expect(config).toBeDisabled()
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    const review = await screen.findByRole('dialog', { name: /Store owletly’s Meta catalog/ })
+    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Meta catalog/ })
     await user.type(within(review).getByLabelText(/^Reason/), 'Config replaced')
     await user.type(within(review).getByLabelText(/Type meta_catalog to confirm/), 'meta_catalog')
     await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
@@ -759,11 +813,11 @@ describe('ops → Connect: app credentials', () => {
     renderAt('/connect?tab=apps')
     const whop = await card('Whop', 'app-whop')
     await user.click(await within(whop).findByRole('button', { name: 'Set app credentials…' }))
-    const dlg = await screen.findByRole('dialog', { name: /owletly’s Whop app/ })
+    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Whop app/ })
     await user.type(within(dlg).getByLabelText(/Client id/), 'app_123')
     await user.type(within(dlg).getByLabelText('Client secret variable'), 'OWLETLY_CONNECT_MISSING')
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    const review = await screen.findByRole('dialog', { name: /Store owletly’s Whop app/ })
+    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Whop app/ })
     await user.type(within(review).getByLabelText(/^Reason/), 'F-6 cleared')
     await user.type(within(review).getByLabelText(/Type whop to confirm/), 'whop')
     await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
@@ -794,7 +848,7 @@ describe('ops → Connect: Meta', () => {
     expect(screen.getByText('Dhaka Threads Outlet (TEST)')).toBeInTheDocument()
     expect(screen.queryByText('A Person')).toBeNull()
     expect(screen.getByText('Webhooks failed')).toBeInTheDocument()
-    expect(screen.getByText('owletly’s Meta app (App credentials)')).toBeInTheDocument()
+    expect(screen.getByText('Owletly’s Meta app (App credentials)')).toBeInTheDocument()
     expect(screen.getByText(/Set in connect \(app/)).toBeInTheDocument()
     expect(screen.getByText(/OWLETLY_CONNECT_META_APP_SECRET changed since/)).toBeInTheDocument()
     expect(screen.getByText('login config, webhook verify token')).toBeInTheDocument()
@@ -842,6 +896,9 @@ describe('ops → Connect: Meta', () => {
     const user = userEvent.setup()
     const api = renderAt(`/connect?tab=meta&tenant=${T1}`)
     const section = (await screen.findByRole('heading', { name: 'Meta catalog connections (connect)' })).parentElement as HTMLElement
+    // review 2 gap: the operator's deadline shows with the flag (P2i), overdue in red
+    expect(within(section).getByText('Review overdue')).toBeInTheDocument()
+    expect(within(section).getByText(/decide by/)).toBeInTheDocument()
     await user.click(within(section).getByRole('button', { name: /Keep the Meta catalog connection/ }))
     const dlg = await screen.findByRole('dialog', { name: /Keep the Meta catalog connection of Dhaka Threads Ltd\./ })
     expect(within(dlg).queryByLabelText(/to confirm/)).toBeNull()
@@ -849,6 +906,50 @@ describe('ops → Connect: Meta', () => {
     await user.click(within(dlg).getByRole('button', { name: 'Keep connected' }))
     await waitFor(() => expect(posts(api)).toHaveLength(1))
     expect(posts(api)[0]?.body).toMatchObject({ input: { connection_id: CATALOG, decision: 'keep' }, tenant_id: T1, confirm: true })
+  })
+
+  // N-08 review: the Workspaces table read only the one-click assets (meta_connect) and said "No workspace has connected
+  // Facebook, Instagram or WhatsApp" while every channel of the dev / simulator alpha was seeded or simulated.
+  it('lists every workspace with inbox channels, one-click or not', async () => {
+    renderAt('/connect?tab=meta')
+    const table = await screen.findByRole('table', { name: 'Meta per workspace' })
+    expect(await within(table).findByText('2 Facebook Pages, Instagram and WhatsApp number')).toBeInTheDocument()
+    // the second workspace has seeded / simulated channels only: listed, 0 with one click, its channel needing attention
+    expect(within(table).getByText('Facebook Page, Instagram and WhatsApp number')).toBeInTheDocument()
+    expect(within(table).getByText('1 channel needs attention in the inbox settings')).toBeInTheDocument()
+    expect(within(table).getAllByRole('row')).toHaveLength(3)
+    expect(screen.getByText('1 with one click')).toBeInTheDocument()
+    expect(screen.queryByText(/could not be read/)).toBeNull()
+  })
+
+  it('says the inbox channels could not be read instead of "no workspace connected"', async () => {
+    const health = { status: 'ok', details: { meta_connect: { mode: 'simulator', graph_version: 'v26.0', counts: {}, workspaces: [] }, channels: { error: 'internal' } } }
+    renderAt('/connect?tab=meta', <ConnectPage />, { closerHealth: health })
+    expect(await screen.findByText('The inbox channels could not be read: internal. Only workspaces with one-click assets are listed.')).toBeInTheDocument()
+    expect(screen.getByText('No workspace has connected Facebook, Instagram or WhatsApp with one click.')).toBeInTheDocument()
+    expect(screen.queryByText('No workspace has connected Facebook, Instagram or WhatsApp.')).toBeNull()
+  })
+
+  // BUG-1028: a capped list says so, and a workspace past the cap is not "no Meta channel"
+  it('says when closer’s lists are capped and reads a workspace past the cap from its own audited read', async () => {
+    const other = { tenant_id: T2, messenger: 1, instagram: 0, whatsapp: 0, needs_attention: 0 }
+    const health = {
+      status: 'ok',
+      details: {
+        meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [{ tenant_id: T2, assets: 1 }], truncated: true },
+        channels: { workspaces: [other], truncated: true },
+      },
+    }
+    renderAt(`/connect?tab=meta&tenant=${T1}`, <ConnectPage />, { closerHealth: health })
+    expect(await screen.findByText(/closer’s lists are capped: workspaces past the cap are not listed and not counted/)).toBeInTheDocument()
+    expect(await screen.findByText(/closer’s one-click health does not cover this workspace/)).toBeInTheDocument()
+    expect(screen.queryByText('closer reports no Meta channel for this workspace.')).toBeNull()
+  })
+
+  it('says why when closer’s whole health check could not be read', async () => {
+    renderAt('/connect?tab=meta', <ConnectPage />, { closerHealth: { status: 'degraded', details: { error: 'health check timed out' } } })
+    expect(await screen.findByText('Its health check could not be read: health check timed out.')).toBeInTheDocument()
+    expect(screen.queryByText(/^No workspace has connected/)).toBeNull()
   })
 })
 
@@ -894,6 +995,86 @@ describe('ops → Connect: open platform', () => {
   })
 })
 
+describe('ops → Connect: queues (alpha Phase 2)', () => {
+  it('works an assist me request: the operator takes it with a note the merchant reads', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=queues')
+    const table = await screen.findByRole('table', { name: 'Assist me requests' })
+    expect(await within(table).findByText('Dhaka Threads Ltd.')).toBeInTheDocument()
+    expect(within(table).getByText('Waiting')).toBeInTheDocument()
+    expect(api.calls.find((c) => c.path.endsWith('/actions/connect.list_assist_requests'))?.body).toMatchObject({ input: { status: 'open' } })
+    await user.click(within(table).getByRole('button', { name: 'Take it' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Take this request?' })
+    await user.click(within(dlg).getByRole('button', { name: 'Take it' }))
+    expect(await within(dlg).findByText(/Give a reason/)).toBeInTheDocument()
+    expect(posts(api)).toHaveLength(0)
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'We will call you today at 4 pm')
+    await user.click(within(dlg).getByRole('button', { name: 'Take it' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.handle_assist_request',
+      body: { input: { request_id: ASSIST1, status: 'in_progress', note: 'We will call you today at 4 pm' }, tenant_id: T1 },
+    })
+  })
+
+  it('lists only dismissal requests no operator decided yet (NEW-33) and dismisses one with confirmation', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=queues')
+    const table = await screen.findByRole('table', { name: 'Dismissal requests' })
+    expect(await within(table).findByText('DZ-7781')).toBeInTheDocument()
+    expect(within(table).queryByText('DZ-7700')).toBeNull()
+    expect(within(table).getByText('Buyer cancelled by phone')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: /Dismiss/ }))
+    const dlg = await screen.findByRole('dialog', { name: 'Dismiss order DZ-7781?' })
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'Checked: no payout includes it')
+    await user.click(within(dlg).getByRole('button', { name: 'Dismiss import' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.dismiss_import',
+      body: { input: { order_link_id: OL_WAITING, reason: 'Checked: no payout includes it' }, tenant_id: T1, confirm: true },
+    })
+  })
+
+  it('shows account moves and settlement bookings from the audit log', async () => {
+    renderAt('/connect?tab=queues')
+    const moves = await screen.findByRole('table', { name: 'Account moves' })
+    expect(await within(moves).findByText(/Move allowed until/)).toBeInTheDocument()
+    expect(within(moves).getByText('Shop sold to a new company')).toBeInTheDocument()
+    const settle = await screen.findByRole('table', { name: 'Settlement bookings and reconciliation decisions' })
+    expect(await within(settle).findByText('Settlement ST-2026-11 booked: 3 orders')).toBeInTheDocument()
+    expect(within(settle).getByText('net 12,345.00 · fees 45.00 · fees kept on refunds 12.00 (expense)')).toBeInTheDocument()
+    expect(within(settle).getByText('Reconciliation item accepted as reported (amount mismatch)')).toBeInTheDocument()
+  })
+})
+
+describe('ops → Connect: AI-assistant sign-in (P2q)', () => {
+  it('lists registered applications by host only and blocks one with its name typed and a reason', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=open-platform')
+    const table = await screen.findByRole('table', { name: 'Applications registered for AI-assistant sign-in' })
+    expect(await within(table).findByText('Claude Desktop')).toBeInTheDocument()
+    expect(within(table).getByText('127.0.0.1:33418, claude.ai')).toBeInTheDocument()
+    expect(within(table).queryByText(/state=x/)).toBeNull()
+    // blocked first
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(within(rows[0]!).getByText('Scraper')).toBeInTheDocument()
+    expect(within(rows[0]!).getByText('Exfiltrating orders')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: /Block/ }))
+    const dlg = await screen.findByRole('dialog', { name: 'Block Claude Desktop?' })
+    expect(within(dlg).getByText(/2 workspaces have it connected/)).toBeInTheDocument()
+    const confirm = within(dlg).getByRole('button', { name: 'Block' })
+    expect(confirm).toBeDisabled()
+    await user.type(within(dlg).getByLabelText(/Type Claude Desktop to confirm/), 'Claude Desktop')
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'INC-0050 abuse report')
+    await user.click(confirm)
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/identity/actions/identity.oauth_block_client',
+      body: { input: { client_id: 'oc_claude', blocked: true, reason: 'INC-0050 abuse report' }, tenant_id: null, confirm: true },
+    })
+  })
+})
+
 describe('<ConnectPanel> on the tenant page', () => {
   it('summarises only this workspace’s connections, Meta and open platform', async () => {
     const t = { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', modules: { connect: true } } as unknown as TenantDetail
@@ -927,5 +1108,107 @@ describe('<ConnectPanel> on the tenant page', () => {
     // the decision runs from here too: Keep asks for a reason
     await user.click(screen.getByRole('button', { name: /^Keep the Meta/ }))
     expect(await screen.findByRole('dialog', { name: /Keep the Meta/ })).toBeInTheDocument()
+  })
+
+  // N-08: the demo shop's seeded (simulator) channels have no one-click assets; the card said "No Facebook, Instagram or
+  // WhatsApp connected" while the console inbox listed all three.
+  it('shows channels connected without one-click and says "none" only when there are none', async () => {
+    const shop = { id: T2, slug: 'chittagong-crafts', name: 'Chittagong Crafts', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={shop} />)
+    expect(await screen.findByText('Facebook Page, Instagram and WhatsApp number connected')).toBeInTheDocument()
+    expect(screen.getByText(/Simulator channels \(seeded or test IDs\), not one-click: no token or webhook health to show/)).toBeInTheDocument()
+    expect(screen.getByText('1 channel needs attention in the inbox settings')).toBeInTheDocument()
+    expect(screen.queryByText('No Facebook, Instagram or WhatsApp connected.')).not.toBeInTheDocument()
+  })
+
+  it('lists one-click assets under the connected channels, and "none" for a workspace without any', async () => {
+    const t = { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={t} />)
+    expect(await screen.findByText('2 Facebook Pages, Instagram and WhatsApp number connected')).toBeInTheDocument()
+    expect(screen.getByText('4 Pages, accounts and numbers connected with one click')).toBeInTheDocument()
+    expect(screen.queryByText(/not one-click/)).not.toBeInTheDocument()
+  })
+
+  it('says no Meta channel is connected when closer reports none for the workspace', async () => {
+    const t = { id: '01a24400-0000-7000-8000-0000000000e3', slug: 'empty-shop', name: 'Empty shop', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={t} />)
+    expect(await screen.findByText('No Facebook, Instagram or WhatsApp connected.')).toBeInTheDocument()
+  })
+
+  // N-08 review: "none connected" only when closer's channel list was read. Its query failed ({error}), the health check
+  // timed out (ops replaces every detail with {error}) or an owletly-core older than closer migration 0011 (no key).
+  it.each([
+    ['channel_health() failed', { channels: { error: 'internal' } }, 'The connected channels could not be read: internal.'],
+    ['an older owletly-core', {}, 'The connected channels could not be read: this owletly-core does not report it.'],
+    ['the health check timed out', { error: 'health check timed out' }, 'The connected channels could not be read: health check timed out.'],
+  ])('never says "none connected" when the channels could not be read (%s)', async (_, details, text) => {
+    const shop = { id: T2, slug: 'chittagong-crafts', name: 'Chittagong Crafts', modules: { connect: true } } as unknown as TenantDetail
+    const meta = 'error' in details ? {} : { meta_connect: { mode: 'simulator', graph_version: 'v26.0', counts: {}, workspaces: [] } }
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, { closerHealth: { status: 'ok', details: { ...meta, ...details } } })
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByText('No Facebook, Instagram or WhatsApp connected.')).not.toBeInTheDocument()
+  })
+
+  // BUG-1029: "none" rests on the inbox-channel list (every one-click asset attaches an inbox channel), but an unread
+  // one-click list was not mentioned under it
+  it('says "none connected" from the channel list and notes that the one-click health could not be read', async () => {
+    const shop = { id: T2, slug: 'chittagong-crafts', name: 'Chittagong Crafts', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, { closerHealth: { status: 'degraded', details: { meta_connect: { error: 'query_failed' }, channels: { workspaces: [] } } } })
+    expect(await screen.findByText('No Facebook, Instagram or WhatsApp connected.')).toBeInTheDocument()
+    expect(screen.getByText('The one-click token and webhook health could not be read: query_failed.')).toBeInTheDocument()
+    cleanup()
+    // both lists read and empty: "none" alone
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, {
+      closerHealth: { status: 'ok', details: { meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [] }, channels: { workspaces: [] } } },
+    })
+    expect(await screen.findByText('No Facebook, Instagram or WhatsApp connected.')).toBeInTheDocument()
+    expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument()
+  })
+
+  // BUG-1028: closer caps both health lists (1,500 channel rows, 500 workspaces) and says truncated; a workspace past the
+  // cap is missing from a fully read list, which read as "none connected"
+  it('never says "none connected" for a workspace past the cap of a truncated list', async () => {
+    const shop = { id: T2, slug: 'chittagong-crafts', name: 'Chittagong Crafts', modules: { connect: true } } as unknown as TenantDetail
+    const listed = { tenant_id: T1, messenger: 1, instagram: 0, whatsapp: 0, needs_attention: 0 }
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, {
+      closerHealth: {
+        status: 'ok',
+        details: { meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [], truncated: false }, channels: { workspaces: [listed], truncated: true } },
+      },
+    })
+    expect(await screen.findByText('The connected channels could not be read: closer’s list is capped and stops before this workspace.')).toBeInTheDocument()
+    expect(screen.queryByText('No Facebook, Instagram or WhatsApp connected.')).not.toBeInTheDocument()
+    cleanup()
+    // channels listed, the one-click list capped before it: not "pasted token, no token or webhook health"
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, {
+      closerHealth: {
+        status: 'ok',
+        details: {
+          meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [{ tenant_id: T1, assets: 1 }], truncated: true },
+          channels: { workspaces: [{ ...listed, tenant_id: T2 }], truncated: false },
+        },
+      },
+    })
+    expect(await screen.findByText('Facebook Page connected')).toBeInTheDocument()
+    expect(screen.getByText('The one-click token and webhook health could not be read: closer’s list is capped and stops before this workspace.')).toBeInTheDocument()
+    expect(screen.queryByText(/not one-click/)).not.toBeInTheDocument()
+    cleanup()
+    // a complete list without this workspace still says "none"
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, {
+      closerHealth: { status: 'ok', details: { meta_connect: { mode: 'live', graph_version: 'v26.0', counts: {}, workspaces: [] }, channels: { workspaces: [listed], truncated: false } } },
+    })
+    expect(await screen.findByText('No Facebook, Instagram or WhatsApp connected.')).toBeInTheDocument()
+  })
+
+  it('shows one-click assets when the channel list is unread, and channels when the one-click health is', async () => {
+    const t = { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={t} />, { closerHealth: { status: 'ok', details: { meta_connect: closerModule.health.details.meta_connect, channels: { error: 'internal' } } } })
+    expect(await screen.findByText('4 Pages, accounts and numbers connected with one click')).toBeInTheDocument()
+    expect(screen.getByText('The inbox channels could not be read: internal.')).toBeInTheDocument()
+    cleanup()
+    renderAt('/tenants/x', <ConnectPanel t={t} />, { closerHealth: { status: 'degraded', details: { meta_connect: { error: 'internal' }, channels: closerModule.health.details.channels } } })
+    expect(await screen.findByText('2 Facebook Pages, Instagram and WhatsApp number connected')).toBeInTheDocument()
+    expect(screen.getByText('The one-click token and webhook health could not be read: internal.')).toBeInTheDocument()
+    expect(screen.queryByText(/not one-click/)).not.toBeInTheDocument()
   })
 })

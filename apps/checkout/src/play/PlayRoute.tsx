@@ -6,10 +6,10 @@ import { Empty } from '../components/Empty'
 import { newIdempotencyKey } from '@owletly/sdk'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { canPlay, play, playKeys, wonVoucher, type PublicGame, type PublicPrize, type PublicResult } from '@owletly/sdk/modules/play'
+import { themedMerchant } from '../checkout/merchantOf'
 import { Shell } from '../components/Shell'
 import { ShopperFace } from '../components/ShopperFace'
 import { DeadLink, LoadError, isDeadLink } from '../components/States'
-import { accessibleFill } from '../lib/contrast'
 import { prefersReducedMotion, useDocTitle } from '../lib/hooks'
 import { fmtFor, type Lang } from '../lib/lang'
 import { Confetti } from './Confetti'
@@ -65,9 +65,12 @@ function Game({ token, game, lang, onLang, onDead }: { token: string; game: Publ
   const isWheel = campaign.kind === 'spin_wheel'
 
   // The shop's primary is the page accent (Shell → merchantVars): the button takes it when a label reaches AA on it,
-  // otherwise the button is ink and the colour stays on the wheel and dots. No owletly colour without one (D-587).
-  const accent = theme.primary
-  const shop = theme.brand_name ?? ''
+  // otherwise the button is ink and the colour stays on the wheel and dots. Without one, the shop's own colour (the
+  // merchant's); no owletly colour ever (D-587).
+  const accent = theme.primary || undefined
+  // The shop as its checkout shows it (footer choice included, BUG-0625), the game theme's name / logo / colour on top.
+  const merchant = themedMerchant(game.merchant, theme)
+  const shop = merchant?.name ?? ''
 
   const [phase, setPhase] = useState<Phase>('idle')
   const [result, setResult] = useState<PublicResult & { plays_remaining?: number }>()
@@ -139,7 +142,6 @@ function Game({ token, game, lang, onLang, onDead }: { token: string; game: Publ
   const won = result?.outcome === 'win' ? (result.voucher ?? null) : null
   const confettiOn = phase === 'revealed' && won && theme.confetti !== false && !prefersReducedMotion()
 
-  const merchant = shop ? { name: shop, logoUrl: theme.logo_url?.startsWith('https://') ? theme.logo_url : undefined, color: accessibleFill(theme.primary) ? theme.primary : undefined } : null
   const shell = (children: ReactNode) => (
     <Shell merchant={merchant} lang={lang} onLang={onLang} accent={accent}>
       {children}

@@ -331,7 +331,9 @@ func (m *Module) seedSettings(ctx context.Context, d *module.Deps, tenantID uuid
 	if _, ok := cur["viewer_theme"]; ok {
 		return nil
 	}
-	cur["viewer_theme"] = map[string]any{"brand_name": "Dhaka Threads"}
+	// the shop's own accent, the one its checkout pages use (checkout's seeded logo_color): one shop, one colour
+	// on every shopper page (BUG-0624)
+	cur["viewer_theme"] = map[string]any{"brand_name": "Dhaka Threads", "primary": "#F26B0F"}
 	_, err = d.Settings.Set(ctx, &tenantID, ModuleID, cur, "seed")
 	return err
 }

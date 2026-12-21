@@ -1,6 +1,7 @@
 import type { MoneyValue } from '@owletly/sdk'
 import type { AttemptDetail } from '@owletly/sdk/modules/payments'
 import { DISPUTE_STATUS, humanize, providerLabel } from './labels'
+import { PROBLEM_TEXT } from './problem'
 
 export type TimelineKind = 'created' | 'action' | 'authorised' | 'captured' | 'finished' | 'refund' | 'dispute' | 'webhook' | 'synced'
 
@@ -23,6 +24,15 @@ const FINISH_TITLE: Record<string, { title: string; tone: TimelineEntry['tone'] 
   refunded: { title: 'Fully refunded', tone: 'neutral' },
 }
 
+/**
+ * Refund refusals the merchant can act on: the next step instead of a bare code (BUG-0505; an automatic refund, such
+ * as a cancelled order's, shows its refusal only here).
+ */
+const REFUND_NEXT_STEP: Record<string, string | undefined> = {
+  refund_window_closed: PROBLEM_TEXT.refund_window_closed,
+  insufficient_provider_balance: PROBLEM_TEXT.insufficient_provider_balance,
+}
+
 /** Webhook event types as one line ("payment.succeeded" → "Provider reported: payment succeeded"). */
 function webhookTitle(type: string, provider: string): string {
   return `${providerLabel(provider)} reported: ${humanize(type).toLowerCase()}`
@@ -43,7 +53,7 @@ export function buildTimeline(a: AttemptDetail): TimelineEntry[] {
       at: a.captured_at,
       kind: 'captured',
       title: a.late_capture ? 'Paid after the payment was closed' : 'Paid',
-      detail: a.late_capture ? 'The provider took the money after owletly had closed this payment. Check the order, then refund or keep it.' : undefined,
+      detail: a.late_capture ? 'The provider took the money after Owletly had closed this payment. Check the order, then refund or keep it.' : undefined,
       amount: a.amount_captured,
       tone: a.late_capture ? 'degraded' : 'ok',
     })
@@ -63,7 +73,10 @@ export function buildTimeline(a: AttemptDetail): TimelineEntry[] {
       at: r.completed_at ?? r.created_at,
       kind: 'refund',
       title: `${status}${origin}`,
-      detail: [r.reason, r.failure_code ? `Code ${r.failure_code}` : ''].filter(Boolean).join('. ') || undefined,
+      detail:
+        [r.reason, r.failure_code ? (REFUND_NEXT_STEP[r.failure_code] ?? `Code ${r.failure_code}`) : '']
+          .filter(Boolean)
+          .join('. ') || undefined,
       amount: r.amount,
       tone: r.status === 'failed' ? 'down' : r.status === 'pending' ? 'info' : 'neutral',
     })
@@ -87,7 +100,7 @@ export function buildTimeline(a: AttemptDetail): TimelineEntry[] {
       at: w.received_at,
       kind: 'webhook',
       title: webhookTitle(w.type, w.provider),
-      detail: w.verified ? 'Signed notification, checked by owletly.' : 'Unsigned notice: owletly checked the payment with the provider before using it.',
+      detail: w.verified ? 'Signed notification, checked by Owletly.' : 'Unsigned notice: Owletly checked the payment with the provider before using it.',
       tone: w.status === 'failed' ? 'down' : 'neutral',
     })
   }
@@ -111,7 +124,7 @@ export function createdByText(actor: string): string {
   const named = /\(([^)]+)\)\s*$/.exec(actor)
   if (named) return `By ${named[1]}`
   if (actor.startsWith('system:seed')) return 'Demo data'
-  if (actor.startsWith('system:')) return 'By owletly'
+  if (actor.startsWith('system:')) return 'By Owletly'
   if (actor.startsWith('user:')) return 'By a teammate'
   if (actor.startsWith('apikey:') || actor.startsWith('api_key:')) return 'By an API key'
   return actor

@@ -154,7 +154,7 @@ func (s *Simulator) Approve(d ConsentDecision) (string, error) {
 
 var consentTpl = template.Must(template.New("consent").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><title>TEST · Connect {{.V.Name}} to owletly</title>
+<meta name="robots" content="noindex"><title>TEST · Connect {{.V.Name}} to Owletly</title>
 <style>
 :root{--bg:#F3F8F7;--ink:#0E2E32;--muted:#415F62;--teal:#239588;--beak:#FCBF5A;--card:#fff;--line:#d9e6e4}
 @media (prefers-color-scheme:dark){:root{--bg:#0b1f22;--ink:#e8f3f1;--muted:#a9c3c0;--card:#11292d;--line:#24464b}}
@@ -167,8 +167,8 @@ label{display:block;margin-top:12px;font-weight:600}input[type=text]{width:100%;
 .allow{background:var(--teal);border-color:var(--teal);color:#fff}.deny{background:transparent;color:inherit}
 </style></head><body><main>
 <div class="test">TEST MODE · simulated {{.V.Name}} · no real account, no password</div>
-<div class="card"><h1>Connect {{.V.Name}} to owletly</h1>
-<p>owletly connect is asking for access to a <strong>simulated</strong> {{.V.Name}} {{.V.Kind}}{{if .V.Shop}} (<code>{{.V.Shop}}</code>){{end}}.</p>
+<div class="card"><h1>Connect {{.V.Name}} to Owletly</h1>
+<p>Owletly connect is asking for access to a <strong>simulated</strong> {{.V.Name}} {{.V.Kind}}{{if .V.Shop}} (<code>{{.V.Shop}}</code>){{end}}.</p>
 {{if .V.Scopes}}<p>Requested permissions:</p><ul>{{range .V.Scopes}}<li><code>{{.}}</code></li>{{end}}</ul>{{end}}
 <p>Capabilities: {{range $i, $c := .V.Capabilities}}{{if $i}}, {{end}}{{$c}}{{end}}.</p>
 <p>Before live mode: {{.V.LiveGate}}.</p>
@@ -180,7 +180,7 @@ label{display:block;margin-top:12px;font-weight:600}input[type=text]{width:100%;
 {{if .V.Account}}<input type="hidden" name="account" value="{{.V.Account}}">
 <p>Reconnecting the simulated account <code>{{.V.Account}}</code>.</p>
 <label><input type="radio" name="account_choice" value="same" checked> Sign in to the same account</label>
-<label><input type="radio" name="account_choice" value="other"> Sign in to a different simulated account (owletly refuses it)</label>
+<label><input type="radio" name="account_choice" value="other"> Sign in to a different simulated account (Owletly refuses it)</label>
 {{else}}<label for="shop_name">Simulated shop name</label><input id="shop_name" type="text" name="shop_name" maxlength="120" value="Demo {{.V.Name}} shop">{{end}}
 <div class="row"><button class="deny" type="submit" name="decision" value="deny">Deny</button>
 <button class="allow" type="submit" name="decision" value="allow">Allow (TEST)</button></div>

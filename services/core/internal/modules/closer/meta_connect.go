@@ -288,7 +288,7 @@ func (s *service) StartMetaConnect(ctx context.Context, tid uuid.UUID, in contra
 		}
 		if !app.Ready() || cid == "" {
 			return contracts.MetaStart{}, apperr.Unprocessable(channel.CodeMetaNotConfigured,
-				"owletly's Meta app is not configured yet (closer settings meta_app_id, meta_app_secret and the "+in.Kind+" configuration id)")
+				"Owletly's Meta app is not configured yet (closer settings meta_app_id, meta_app_secret and the "+in.Kind+" configuration id)")
 		}
 	}
 	state, err := randomURLToken(32)
@@ -667,7 +667,7 @@ func (s *service) CompleteWhatsApp(ctx context.Context, tid uuid.UUID, in contra
 	}
 	// the browser reported the WABA and the number: both must be what the token was granted on
 	if t := info.Targets("whatsapp_business_management"); len(t) > 0 && !slices.Contains(t, in.WABAID) {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable(channel.CodeMetaBadAsset, "the WhatsApp Business account was not shared with owletly in the signup")
+		return contracts.MetaConnectStatus{}, apperr.Unprocessable(channel.CodeMetaBadAsset, "the WhatsApp Business account was not shared with Owletly in the signup")
 	}
 	phones, err := g.PhoneNumbers(ctx, in.WABAID, tok.AccessToken)
 	if err != nil {

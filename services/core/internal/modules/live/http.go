@@ -9,8 +9,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // HTTP API (/v1/live). The tenant always comes from the credential. Checkout links are bearer secrets: they
@@ -540,6 +542,12 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	to := m.svc.now()
 	from := to.Add(-30 * 24 * time.Hour)
+	// a business date is a day of the workspace's zone (D-024, BUG-1043; Asia/Dhaka while it cannot be read, and the
+	// answer's timezone says which was used)
+	zone, loc, zerr := contracts.WorkspaceZone(r.Context(), m.deps.Ports, tid)
+	if zerr != nil && ports.Has[contracts.Workspace](m.deps.Ports) {
+		m.deps.Log.Warn("live: workspace time zone unavailable; dates read as Dhaka days", "tenant_id", tid, "err", zerr)
+	}
 	parse := func(name string, dst *time.Time) error {
 		v := strings.TrimSpace(q.Get(name))
 		if v == "" {
@@ -549,7 +557,7 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 			*dst = t
 			return nil
 		}
-		if d, err := time.ParseInLocation("2006-01-02", v, clock.Dhaka); err == nil {
+		if d, err := clock.ParseDateIn(v, loc); err == nil {
 			if name == "to" {
 				d = d.AddDate(0, 0, 1) // inclusive business date
 			}
@@ -571,6 +579,7 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	o.Timezone = zone
 	return httpx.OK(w, o)
 }
 

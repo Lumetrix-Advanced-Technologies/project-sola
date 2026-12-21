@@ -22,7 +22,7 @@ Jobs are rows in `platform.jobs` claimed by workers with `SELECT … FOR UPDATE 
 | Attempts | `max_attempts` default 10 (per kind via `WithMaxAttempts`); after the last failure → `dead` |
 | Timeout | default 5 min per attempt (`WithTimeout`); the handler context is cancelled at the deadline |
 | Lease | A `running` job whose `locked_at` is older than the lease (15 min) is considered orphaned (crashed worker) and returned to `failed` by `ReapStale` |
-| Uniqueness | `unique_key` dedupes while a job with that key is `pending`/`running`/`failed`; enqueue returns the existing id |
+| Uniqueness | `unique_key` dedupes while a job with that key is `pending`/`running`/`failed`; enqueue returns the existing id and **drops the request**, also while that job is `running` (it may already have read its input). With `Coalesce: true` the request is merged instead: a pending/failed job takes the new payload (`MergePayload`: key by key) and the earlier `run_at`; a running job runs exactly once more after it ends (BUG-0120) |
 | Periodic | `Jobs.Every(kind, interval)`: exactly **one** active occurrence per kind across all workers; the next is scheduled when one finishes — even if it died. `EnsureSchedules` (re)creates missing ones at start |
 | Scheduling | `run_at` in the future = delayed job (e.g. `live.lock_expiry` at the lock's expiry) |
 | Concurrency | `OWLETLY_WORKER_CONCURRENCY` (default 8, range 1–256) per worker process |
@@ -84,6 +84,7 @@ Always note retries and cancellations on the incident; ops actions are audited (
 | Thundering herd after provider recovery | thousands of retries due at once | backoff jitter is not guaranteed; throttle in the handler or temporarily lower concurrency |
 | Duplicate periodic occurrences | should not happen (one active per kind) | report as a bug with the rows |
 | `live.lock_expiry` late | worker down at the expiry time; stock stays reserved | restart workers; the job fires when due and releases the reservation; check checkout link `expires_at` (links expire independently) |
+| `pulse.rezone` pending or failed for a workspace | the workspace's zone differs from the one its stored pulse days are counted in (migration 0005 queued it for every workspace outside Asia/Dhaka; ops corrected a zone); a failure is a DB problem or a deadlock with a concurrent order event (retried) | let it retry; it is idempotent (every day is recomputed from the stored timestamps) and runs once more 11 min later as `pulse.rezone:<tenant>:sweep`. Until it finishes that workspace's profit figures mix the old and the new days ([pulse.md](../architecture/modules/pulse.md) §9, BUG-1043) |
 
 ## 5. Scaling
 
@@ -120,7 +121,9 @@ _, err := d.Jobs.EnqueueTx(ctx, tx, jobs.Job{
 ```
 
 Rules: payload = ids and parameters, **no PII and no secrets**; `UniqueKey` whenever the same work could be
-enqueued twice; return `jobs.Permanent(err)` for errors retrying cannot fix (validation, 4xx from a provider);
+enqueued twice, plus `Coalesce: true` when the job reads an entity's current state and is re-enqueued because that
+entity changed (`stock.embed_product`, connect's sync): otherwise a change made while the job runs is lost; return
+`jobs.Permanent(err)` for errors retrying cannot fix (validation, 4xx from a provider);
 return `jobs.RetryAfter(err, d)` for provider rate limits; log with `tenant_id` and `job_id`; test with the
 `RunDue` helper and a duplicate execution.
 

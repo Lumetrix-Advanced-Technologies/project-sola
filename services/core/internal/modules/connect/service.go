@@ -509,7 +509,15 @@ func (s *service) Detail(ctx context.Context, tid, id uuid.UUID) (Connection, er
 		return err
 	})
 	decorate(&c)
+	s.reviewDeadline(&c)
 	return c, err
+}
+
+// reviewDeadline marks a privacy review past its deadline (owletly's clock).
+func (s *service) reviewDeadline(c *Connection) {
+	if c.PrivacyReview != nil {
+		c.PrivacyReview.Overdue = c.PrivacyReview.DueAt != nil && s.now().After(*c.PrivacyReview.DueAt)
+	}
 }
 
 func (s *service) List(ctx context.Context, tid uuid.UUID, all bool) ([]Connection, error) {
@@ -526,6 +534,7 @@ func (s *service) List(ctx context.Context, tid uuid.UUID, all bool) ([]Connecti
 			}
 			out[i].Health = &h
 			decorate(&out[i])
+			s.reviewDeadline(&out[i])
 		}
 		return nil
 	})
@@ -734,10 +743,18 @@ func (s *service) start(ctx context.Context, tid uuid.UUID, in StartInput, actor
 		return StartResult{}, err
 	}
 	var shop string
-	if re != nil {
+	switch {
+	case re != nil && strings.TrimSpace(in.ShopDomain) != "" && re.moveAllowed(s.now()):
+		// an account move an operator allowed (P2n, NEW-35): the owner names the other shop
+		if shop, err = s.normShop(ctx, prof.Platform, in.ShopDomain); err != nil {
+			return StartResult{}, err
+		}
+	case re != nil:
 		shop = re.ShopDomain // already normalised when the connection was made
-	} else if shop, err = s.normShop(ctx, prof.Platform, in.ShopDomain); err != nil {
-		return StartResult{}, err
+	default:
+		if shop, err = s.normShop(ctx, prof.Platform, in.ShopDomain); err != nil {
+			return StartResult{}, err
+		}
 	}
 	ret, err := s.returnURL(cfg, in.ReturnPath)
 	if err != nil {
@@ -956,20 +973,25 @@ func (s *service) Callback(ctx context.Context, q url.Values, body []byte, kind,
 		}
 		return withQuery(back, kv...), nil
 	}
+	prof, err := profileOf(st.Platform)
+	if err != nil {
+		return fail("unknown_platform")
+	}
+	shopCode := needsShopCode(prof, st, cfg) // P2k: a WooCommerce connection is confirmed with the code placed in the shop
 	confirmURL := func(tok string) string {
 		kv := []string{"connect", "confirm", "platform", st.Platform, "confirm", tok}
 		if st.ReconnectID != nil {
 			kv = append(kv, "connection", st.ReconnectID.String())
 		}
+		if shopCode {
+			kv = append(kv, "verify", "1")
+		}
 		return withQuery(back, kv...)
-	}
-	prof, err := profileOf(st.Platform)
-	if err != nil {
-		return fail("unknown_platform")
 	}
 	var g commerce.Grant
 	if returning {
-		if !st.bound(bind) { // another browser than the one that started: the starter confirms in the console
+		if !st.bound(bind) || st.verificationRequired() { // another browser, or the shop code is still owed: the starter confirms in the console
+			shopCode = shopCode || st.verificationRequired()
 			return confirmURL(confirmTok), nil
 		}
 		if g, err = s.openPending(tid, st); err != nil {
@@ -1010,12 +1032,18 @@ func (s *service) Callback(ctx context.Context, q url.Values, body []byte, kind,
 			s.d.Log.Warn("connect: code exchange failed", "platform", prof.Platform, "code", apperr.From(err).Code)
 			return fail(cleanCode(apperr.From(err).Code))
 		}
-		if kind == "key_post" || !st.bound(bind) {
+		if kind == "key_post" || !st.bound(bind) || shopCode {
 			// not the starting browser (or no browser at all): the grant waits sealed for the browser's return
-			// (key_post) or for the starter's confirmation in the console
+			// (key_post) or for the starter's confirmation in the console; a WooCommerce grant always waits for the
+			// starter to type the code owletly places in the shop with the received keys (P2k)
 			tok, err := s.parkForConfirmation(ctx, tid, st, g, kind != "key_post")
 			if err != nil {
 				return fail(cleanCode(apperr.From(err).Code))
+			}
+			if shopCode {
+				if err := s.placeShopCode(ctx, tid, prof, st, g, cfg); err != nil {
+					return fail(cleanCode(apperr.From(err).Code))
+				}
 			}
 			if kind == "key_post" {
 				return "", nil
@@ -1188,6 +1216,11 @@ func (s *service) mutateConn(ctx context.Context, tid, id uuid.UUID, fn func(ctx
 	if err := s.d.RefuseIfKilled(ctx, tid); err != nil {
 		return Connection{}, err
 	}
+	return s.mutateConnAlways(ctx, tid, id, fn)
+}
+
+// mutateConnAlways is mutateConn without the kill-switch refusal (erasures, P2i).
+func (s *service) mutateConnAlways(ctx context.Context, tid, id uuid.UUID, fn func(ctx context.Context, tx pgx.Tx, c *Connection) error) (Connection, error) {
 	var c Connection
 	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		var err error
@@ -1230,7 +1263,8 @@ func (s *service) UpdateSettings(ctx context.Context, tid, id uuid.UUID, p Setti
 			return err
 		}
 		// buffer / warehouse changes move every pushed quantity
-		if before.DefaultBuffer != ns.DefaultBuffer || fmt.Sprint(before.WarehouseID) != fmt.Sprint(ns.WarehouseID) || len(before.LocationMap) != len(ns.LocationMap) {
+		if before.DefaultBuffer != ns.DefaultBuffer || fmt.Sprint(before.WarehouseID) != fmt.Sprint(ns.WarehouseID) || len(before.LocationMap) != len(ns.LocationMap) ||
+			before.DefaultLocationID != ns.DefaultLocationID || c.withholdsSafetyBuffer() != (Connection{Platform: c.Platform, Settings: before}).withholdsSafetyBuffer() {
 			if _, err := markDirtyConnection(ctx, tx, c.ID, s.now()); err != nil {
 				return err
 			}
@@ -1347,6 +1381,12 @@ func (s *service) Disconnect(ctx context.Context, tid, id uuid.UUID, reason stri
 	if err := s.d.RefuseIfKilled(ctx, tid); err != nil {
 		return Connection{}, err
 	}
+	return s.disconnect(ctx, tid, id, reason)
+}
+
+// disconnect is Disconnect without the kill-switch refusal: an erasure (a Meta data deletion request, P2i) is not
+// postponed by an incident.
+func (s *service) disconnect(ctx context.Context, tid, id uuid.UUID, reason string) (Connection, error) {
 	c, err := s.getConnection(ctx, tid, id)
 	if err != nil {
 		return Connection{}, err
@@ -1365,7 +1405,7 @@ func (s *service) Disconnect(ctx context.Context, tid, id uuid.UUID, reason stri
 			s.d.Log.Warn("connect: token revoke failed; credentials deleted anyway", "connection", c.ID, "code", apperr.From(rerr).Code)
 		}
 	}
-	return s.mutateConn(ctx, tid, id, func(ctx context.Context, tx pgx.Tx, c *Connection) error {
+	return s.mutateConnAlways(ctx, tid, id, func(ctx context.Context, tx pgx.Tx, c *Connection) error {
 		now := s.now()
 		if err := deleteCred(ctx, tx, c.ID); err != nil {
 			return err

@@ -1,6 +1,6 @@
 # Competitive analysis: Odoo and the field
 
-> **Renamed to owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This analysis was written in November 2026 under the product's former code name. The product is named **owletly** throughout below and its modules by their current product and feature names (owlERP, owlKEEPER, owlLIVE, owlXR; future modules by feature name); competitor facts, dates and sources are unchanged and were last verified on 2026-11-17.
+> **Renamed to Owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This analysis was written in November 2026 under the product's former code name. The product is named **Owletly** throughout below and its modules by their current product and feature names (owlERP, owlKEEPER, owlLIVE, owlXR; future modules by feature name); competitor facts, dates and sources are unchanged and were last verified on 2026-11-17.
 
 > **Status:** Living document · **Owner:** Product strategy · **Date:** 2026-11-17 · Next review: Q1 2027, or at the next Odoo major release
 > **Related:** [PRD v2](prd-v2.md) · [evaluation](evaluation-v1.md) · [roadmap](roadmap.md)
@@ -55,13 +55,13 @@
 
 Source: [Cybrosys, Odoo 20 Community vs Enterprise](https://www.cybrosys.com/blog/odoo-20-community-vs-enterprise-features-by-department).
 
-## 2. Feature matrix: Odoo vs owletly
+## 2. Feature matrix: Odoo vs Owletly
 
 **Legend:** **Yes** = native · **Partial** = native but limited · **3P** = third-party module or app · **No** = not available ·
 **Sim** = shipped in Genesis against deterministic simulators, with the live adapter certified in H1 · **H1/H2/H3** = planned Horizon ([roadmap](roadmap.md)).
-"owletly horizon" shows where the capability lands if it is not in Genesis.
+"Owletly horizon" shows where the capability lands if it is not in Genesis.
 
-| Domain | Capability | Odoo Community | Odoo Enterprise | owletly Genesis v0.1 | owletly horizon |
+| Domain | Capability | Odoo Community | Odoo Enterprise | Owletly Genesis v0.1 | Owletly horizon |
 |---|---|:-:|:-:|:-:|:-:|
 | **Accounting** | Invoices, bills, payments, credit notes | Yes | Yes | Yes | |
 | | Full double-entry GL, reports (TB, P&L, BS) | No | Yes | Yes (immutable ledger) | Consolidation H2 |
@@ -106,7 +106,7 @@ Source: [Cybrosys, Odoo 20 Community vs Enterprise](https://www.cybrosys.com/blo
 | | Projects and timesheets | Yes | Yes (+Gantt) | No | Projects H3 |
 | **Platform** | No-code customisation | No | Yes (Studio, Custom plan) | Settings and JSON-Schema forms | Studio H3 |
 | | Workflow automation | Yes (automation rules) | Yes | Events and actions | Flow H2 |
-| | **Operator control plane** (per-module enable, flags, kill switches, outbox and job replay, incidents) | Module install per database | Plus Odoo.sh tooling | **Yes (owletly ops)** | |
+| | **Operator control plane** (per-module enable, flags, kill switches, outbox and job replay, incidents) | Module install per database | Plus Odoo.sh tooling | **Yes (Owletly ops)** | |
 | | Tenant isolation model | Database per customer | Database per customer | Shared DB with **forced RLS** | Dedicated tier H3 |
 | | External API | XML-RPC / JSON-RPC | Same (**Custom plan** on Odoo Online) | REST `/v1`, SDK, events | Public webhooks H1 |
 | | App marketplace | 40,000+ apps | Same | No | Preview H2, GA H3 |
@@ -116,15 +116,15 @@ Source: [Cybrosys, Odoo 20 Community vs Enterprise](https://www.cybrosys.com/blo
 
 **Reading the matrix:**
 
-- owletly **already exceeds Odoo** in the conversation-to-cash loop for COD markets: inbox, live, the COD state machine, risk, courier, wallet, RTO accounting and delivered attribution.
-- owletly **matches** Odoo on accounting and inventory fundamentals.
-- owletly **trails badly** on breadth (POS, MRP, HR, helpdesk, website, Studio, marketplace).
+- Owletly **already exceeds Odoo** in the conversation-to-cash loop for COD markets: inbox, live, the COD state machine, risk, courier, wallet, RTO accounting and delivered attribution.
+- Owletly **matches** Odoo on accounting and inventory fundamentals.
+- Owletly **trails badly** on breadth (POS, MRP, HR, helpdesk, website, Studio, marketplace).
 
 This is the intended shape. The roadmap closes the breadth gaps only where the event spine creates an advantage.
 
 ## 3. Other competitors
 
-| Competitor | What it is | Price signal | Strengths | Weaknesses vs owletly | Threat |
+| Competitor | What it is | Price signal | Strengths | Weaknesses vs Owletly | Threat |
 |---|---|---|---|---|:-:|
 | **Pathao Commerce** (launched September 2026) | Courier-owned commerce stack: storefronts, catalog, orders, inventory, payments, delivery dashboard; **unified inbox** for Messenger, IG and WhatsApp; **AI-assisted address entry**; instant checkout links; automatic pickup dispatch; Pathao Pay payouts; a "trust rating"; connects to Daraz, Shopify and WooCommerce. Pathao reports 15 M+ users, 400k riders and 200k merchants. | Not disclosed | Distribution; logistics data; payouts; brand | **Courier-owned**, so merchants using Steadfast or RedX face a neutrality conflict. No double-entry ledger, VAT or ERP depth is evident; risk is limited to Pathao's own network *(unverified)*. | **High** |
 | **Zoho One** | 45–50+ business apps under one licence (counts vary by source) | **$37 per employee per month** (all-employee, annual) or **$90 per user** (flexible) ([Activepieces](https://www.activepieces.com/blog/zoho-one-pricing-2026-plans-per-user-costs-add-ons); [Cloudwards](https://www.cloudwards.net/zoho-one-pricing/)) | Breadth, price, Zoho CRM and Books maturity | No COD, courier or wallet logic for Bangladesh; generic chatbots; no Banglish *(unverified)* | Medium |
@@ -154,13 +154,13 @@ This is the intended shape. The roadmap closes the breadth gaps only where the e
 3. **Expansion: stock and books.** Orders, reservations, courier fees and refusals already post to the ledger. The accountant
    gets a closed month as a by-product, so switching away means losing the books.
 4. **Insight: pulse.** Delivered-ROAS changes how the marketer spends, and it becomes the owner's weekly habit.
-5. **Platform: ops, SDK and country packs.** Agencies and implementers build on owletly, and new markets come through packs, not forks.
+5. **Platform: ops, SDK and country packs.** Agencies and implementers build on Owletly, and new markets come through packs, not forks.
 6. **Breadth on the spine.** procure, pos and desk (H2), then people, make, projects and studio (H3). Each is built only when its
    entry criteria are met ([PRD v2](prd-v2.md) §7), so we never fight Odoo feature for feature.
 
 **Against Odoo specifically.** Don't attack the back office head-on. **Sit in front of it.** The coexistence bridge (§6.3)
-lets an Odoo merchant run owletly's front office and protection while Odoo keeps the books. Once the ledger postings and
-reconciliations happen in owletly anyway, moving the books becomes the easy step.
+lets an Odoo merchant run Owletly's front office and protection while Odoo keeps the books. Once the ledger postings and
+reconciliations happen in Owletly anyway, moving the books becomes the easy step.
 
 ## 6. Migration path from Odoo
 
@@ -170,11 +170,11 @@ reconciliations happen in owletly anyway, moving the books becomes the easy step
 |---|---|---|
 | **API importer** (`owletly import odoo`, an ops action) | Odoo Enterprise on the Custom plan, Odoo.sh, on-premise, or Community | Uses Odoo's external XML-RPC / JSON-RPC API with an API key. **On Odoo Online the external API requires the Custom plan** ([odoo.com/pricing-plan](https://www.odoo.com/pricing-plan)). |
 | **File importer** (CSV or XLSX) | Odoo Online Standard, or any version | Uses Odoo's own export of list views. We ship export templates per object. |
-| **Coexistence bridge** (H1–H2) | Merchants not ready to move their books | owletly runs owlKEEPER, owlLIVE and owlERP's order risk and stock, and posts summarised journals and invoices to Odoo through its API. Customers and products sync both ways. |
+| **Coexistence bridge** (H1–H2) | Merchants not ready to move their books | Owletly runs owlKEEPER, owlLIVE and owlERP's order risk and stock, and posts summarised journals and invoices to Odoo through its API. Customers and products sync both ways. |
 
 ### 6.2 Object mapping
 
-| Odoo model | owletly target | Treatment |
+| Odoo model | Owletly target | Treatment |
 |---|---|---|
 | `res.company`, `res.currency`, `res.currency.rate` | `identity` companies, `books` currencies and FX | Direct |
 | `res.users` | `identity` users | Recreated and invited (no password import); roles mapped |
@@ -182,7 +182,7 @@ reconciliations happen in owletly anyway, moving the books becomes the easy step
 | `product.template`, `product.product`, `product.category` | `stock` products and variants | Prices converted to minor units. Odoo price lists → base or off-season prices. **Seasonal months and event overlays are configured after import** (Odoo has no equivalent). |
 | `stock.warehouse`, `stock.location` | `stock` warehouses and locations | Direct |
 | `stock.quant`, `stock.lot` | Opening stock moves, lots and serials | One opening move per location at cut-over, carrying valuation |
-| `account.account` (+ `l10n_bd` tags), `account.journal`, `account.tax` | `books` accounts, journals, tax codes | Mapped to the owletly BD template; unmapped accounts listed for review |
+| `account.account` (+ `l10n_bd` tags), `account.journal`, `account.tax` | `books` accounts, journals, tax codes | Mapped to the Owletly BD template; unmapped accounts listed for review |
 | `account.move` / `account.move.line` (posted) | `books` opening-balance journal at cut-over, plus open AR/AP items | **Trial balance at cut-over** plus open invoices and bills. Full history optional and read-only. |
 | `sale.order` / `sale.order.line` | `sales` orders (archived, read-only) | Seeds CRM history (RFM). Delivered or returned outcomes, where present, seed **merchant-local** shield history only. |
 | `purchase.order` | `stock` purchase orders (open ones only) | Open POs migrated; closed ones archived |
@@ -193,7 +193,7 @@ reconciliations happen in owletly anyway, moving the books becomes the easy step
 1. **Discover.** The importer runs a dry run and produces a mapping report: counts, unmapped accounts, phone-format errors, duplicates.
 2. **Load masters.** Companies, users, contacts, products, warehouses, chart of accounts, taxes.
 3. **Freeze date (month end).** Load the trial balance, open AR/AP and stock quants with valuation.
-4. **Parallel run for one cycle.** owletly and Odoo both post. A **reconciliation report** compares trial balances and stock values.
+4. **Parallel run for one cycle.** Owletly and Odoo both post. A **reconciliation report** compares trial balances and stock values.
 5. **Switch.** Odoo goes read-only, or the merchant keeps it in bridge mode.
 
 Every import step is an audited ops action and is idempotent (it can be re-run safely).

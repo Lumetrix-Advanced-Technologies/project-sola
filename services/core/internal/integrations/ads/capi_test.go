@@ -71,7 +71,7 @@ func TestCAPIValidateEvent(t *testing.T) {
 	}
 	bad := map[string]func(*ServerEvent){
 		"raw phone":       func(e *ServerEvent) { e.UserData.Ph = []string{"8801711000001"} },
-		"raw email":       func(e *ServerEvent) { e.UserData.Em = []string{"a@b.com"} },
+		"raw email":       func(e *ServerEvent) { e.UserData.Em = []string{"a@b.example"} },
 		"no event id":     func(e *ServerEvent) { e.EventID = "" },
 		"older than 7d":   func(e *ServerEvent) { e.EventTime = capiNow.Add(-8 * 24 * time.Hour).Unix() },
 		"future":          func(e *ServerEvent) { e.EventTime = capiNow.Add(time.Hour).Unix() },

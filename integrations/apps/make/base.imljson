@@ -1,0 +1,16 @@
+{
+  "baseUrl": "https://api.owletly.com",
+  "headers": {
+    "Authorization": "Bearer {{connection.apiKey}}",
+    "Accept": "application/json"
+  },
+  "response": {
+    "error": {
+      "message": "[{{statusCode}}] {{ifempty(body.detail, body.title)}}",
+      "type": "{{if(statusCode = 401, 'InvalidAccessTokenError', if(statusCode = 429, 'RateLimitError', if(statusCode >= 500, 'ConnectionError', 'DataError')))}}"
+    }
+  },
+  "log": {
+    "sanitize": ["request.headers.authorization"]
+  }
+}

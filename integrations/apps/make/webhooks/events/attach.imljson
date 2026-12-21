@@ -1,0 +1,6 @@
+{
+  "url": "/v1/connect/webhook-endpoints",
+  "method": "POST",
+  "body": { "url": "{{webhook.url}}", "event_types": ["{{parameters.eventType}}"], "description": "Make" },
+  "response": { "data": { "externalHookId": "{{body.endpoint.id}}", "secret": "{{body.secret}}" } }
+}

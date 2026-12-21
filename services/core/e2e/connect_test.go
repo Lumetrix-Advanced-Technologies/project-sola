@@ -31,7 +31,9 @@ import (
 //	                            Shopify order paid then cancelled on Shopify: the money leaves the clearing account
 //	                            again (books refund) and nothing is left "to refund" on the order
 //	f_oversell_pauses_everywhere Shopify and Daraz sell the last unit at once: both orders are recorded, the product is
-//	                            paused on every channel (pushed 0) and an alert opens; the owner restocks and resumes
+//	                            paused on every channel (pushed 0) and an alert opens; the Shopify order (earlier on
+//	                            its channel) keeps the unit and the Daraz order waits for the owner's last-unit
+//	                            approval; the owner restocks and resumes
 //	g_payout_reaches_books      a Shopify payout in transit is recorded but not booked; once paid it is booked exactly
 //	                            once (Dr bank / Dr fees / Cr the connection's clearing account) however often it is read
 //	h_cod_and_channel_fulfilled a merchant-shipped COD order goes through shield (auto-approve, auto-dispatch, tracking
@@ -63,11 +65,7 @@ func TestConnect(t *testing.T) {
 	// stock pushes are debounced (inventory_debounce_seconds, 5 s by default): 1 s for this workspace keeps the
 	// scenario quick without changing what is pushed
 	e.OpsTenantSettings(t, "connect", x.w.ID, map[string]any{"inventory_debounce_seconds": 1})
-	e.Eventually(t, "the fresh workspace's default warehouse", func() (*Res, bool) { // provisioned right after sign-up
-		r := x.c.Get(t, "/v1/stock/warehouses").Expect(t, 200)
-		x.wh = r.J.Get("data.0.id").Str()
-		return r, x.wh != ""
-	})
+	x.wh = e.DefaultWarehouse(t, x.c) // provisioned right after sign-up
 
 	steps := []struct {
 		name string
@@ -828,13 +826,20 @@ func (x *connectRun) oversell(t *testing.T) {
 		variants[i] = x.link(t, c.ID, x.pLast.ID).Get("external_variant_id").Str()
 	}
 	answers := make([]*Res, 2)
+	// both orders reach owletly at once; the Shopify buyer ordered 30 s earlier on Shopify, so the last-unit tie-break
+	// (earlier channel time, lastunit.go) is decided by the scenario and not by which request the server ran first by a
+	// millisecond: Shopify keeps the unit and the Daraz order waits for the owner's approval (a marketplace is never
+	// cancelled automatically). Step g relies on the Shopify order staying paid; the automatic cancellation of a losing
+	// Shopify order is covered by connect's TestLastUnitDecisions.
+	placedAgo := []int{30, 0}
 	var wg sync.WaitGroup
 	for i := range conns {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			answers[i] = x.c.call(http.MethodPost, "/v1/connect/connections/"+conns[i].ID+"/simulate", map[string]any{"action": "order",
-				"order": map[string]any{"lines": line(variants[i], 1), "phone": Phone(1), "name": fmt.Sprintf("Last unit buyer %d %s", i, x.e.RunID)}}, nil)
+				"order": map[string]any{"lines": line(variants[i], 1), "phone": Phone(1), "name": fmt.Sprintf("Last unit buyer %d %s", i, x.e.RunID),
+					"placed_seconds_ago": placedAgo[i]}}, nil)
 		}(i)
 	}
 	wg.Wait()
@@ -869,6 +874,17 @@ func (x *connectRun) oversell(t *testing.T) {
 	})
 	x.alertID = alert.Get("id").Str()
 	Eq(t, nil, "listings paused by the guard", alert.Get("links_paused").Int(), int64(2))
+	// the last-unit contest: the Shopify order (earlier on its channel) keeps the unit; the Daraz order waits for the owner
+	var lu J
+	x.e.Eventually(t, "the last-unit decision for the product", func() (*Res, bool) {
+		r := x.c.Get(t, "/v1/connect/last-unit").Expect(t, 200)
+		d, ok := r.J.Get("data").Find(func(d J) bool { return d.Get("product_id").Str() == x.pLast.ID })
+		lu = d
+		return r, ok
+	})
+	Check(t, nil, lu.Get("loser_order_id").Str() == orders[1] && lu.Get("winner_order_id").Str() == orders[0] &&
+		lu.Get("action").Str() == "owner_approval" && lu.Get("status").Str() == "pending_approval",
+		"want the Daraz order waiting for the owner and the Shopify order keeping the unit: %s", lu)
 	Check(t, nil, alert.Get("order_id").Str() == orders[0] || alert.Get("order_id").Str() == orders[1], "the alert names the oversold order: %s", alert)
 	for _, c := range conns {
 		l := x.link(t, c.ID, x.pLast.ID)
@@ -1022,6 +1038,10 @@ func (x *connectRun) codAndChannelFulfilled(t *testing.T) {
 	// channel-fulfilled order is never auto-dispatched; switched on for this fresh workspace and this step only (the
 	// other steps keep their orders ready for dispatch)
 	x.e.OpsTenantFlag(t, "shield.auto_dispatch", x.w.ID, true)
+	// P2j (NEW-20): automatic courier booking of a channel's orders is the merchant's per-connection switch, off by
+	// default; the owner switches it on for the Shopify store
+	sw := x.c.Patch(t, "/v1/connect/connections/"+x.shop.ID, map[string]any{"auto_courier_booking": true}).Expect(t, 200)
+	Eq(t, sw, "auto courier booking", sw.J.Get("settings.auto_courier_booking").Bool(), true)
 	// a COD order on the Shopify store: the merchant ships it, so shield verifies it like any COD order
 	x.hPhone = Phone(1) // no courier history: a new customer, auto-approved by the default policy
 	v := x.link(t, x.shop.ID, x.pSKU.ID).Get("external_variant_id").Str()
@@ -1561,7 +1581,10 @@ func (x *connectRun) fulfillmentCatchUp(t *testing.T) {
 			return r, false
 		}
 		sent = ls[0]
-		return r, sent.Get("fulfillment_pushed_at").Exists() && sent.Get("fulfillment_error").Str() == ""
+		// the store's own status comes back with its order-updated webhook, which may land just after the push was
+		// recorded (2026-12-07: the check right after pushed_at raced it): wait for both
+		return r, sent.Get("fulfillment_pushed_at").Exists() && sent.Get("fulfillment_error").Str() == "" &&
+			sent.Get("external_status").Str() == "shipped"
 	})
 	Check(t, nil, sent.Get("external_status").Str() == "shipped", "the store does not show the order shipped after the catch-up: %s", sent)
 	h = x.c.Get(t, "/v1/connect/connections/"+x.shop2.ID+"/health").Expect(t, 200)

@@ -72,10 +72,16 @@ func (m *Module) connectOps() (contracts.ConnectOps, error) {
 func rawOK(w http.ResponseWriter, raw json.RawMessage) error { return httpx.OK(w, raw) }
 
 // tenantRead resolves {tid}, checks the workspace exists and audits the read (resource, id) with the access reason.
+// The reason is REQUIRED (P2o, NEW-17 interim, CF-14): a connect, Meta or API-key view of one workspace is refused
+// without one (400 reason required), so every such read names why in the audit log.
 func (m *Module) tenantRead(r *http.Request, resource, resourceID string) (uuid.UUID, error) {
 	tid, err := tenantID(r)
 	if err != nil {
 		return uuid.Nil, err
+	}
+	if len([]rune(strings.Join(strings.Fields(readReason(r)), " "))) < 3 {
+		return uuid.Nil, apperr.Invalid("reason required", apperr.Field("reason", "required",
+			"say why you open this workspace's connect, Meta or API-key data (?reason= or X-Ops-Reason, 3-500 characters, ideally the ticket or incident code)"))
 	}
 	if err := m.svc.inReadTx(r.Context(), func(tx pgx.Tx) error { return m.svc.requireTenant(r.Context(), tx, &tid) }); err != nil {
 		return uuid.Nil, err

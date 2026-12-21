@@ -95,9 +95,13 @@ func (b *identityBridge) ProvisionOwner(ctx context.Context, tenantID uuid.UUID,
 	if err != nil {
 		return OwnerResult{}, err
 	}
-	body, _ := json.Marshal(map[string]any{"email": in.Email, "name": in.Name, "roles": []string{rbac.Owner}, "password": in.Password})
+	roles := in.roles
+	if len(roles) == 0 {
+		roles = []string{rbac.Owner}
+	}
+	body, _ := json.Marshal(map[string]any{"email": in.Email, "name": in.Name, "roles": roles, "password": in.Password})
 	if in.Password == "" {
-		body, _ = json.Marshal(map[string]any{"email": in.Email, "name": in.Name, "roles": []string{rbac.Owner}})
+		body, _ = json.Marshal(map[string]any{"email": in.Email, "name": in.Name, "roles": roles})
 	}
 	cctx, cancel := context.WithTimeout(ctx, b.timeout())
 	defer cancel()
@@ -148,10 +152,11 @@ func (b *identityBridge) ProvisionOwner(ctx context.Context, tenantID uuid.UUID,
 		} `json:"member"`
 		Created           bool   `json:"created"`
 		TemporaryPassword string `json:"temporary_password"`
+		InvitationSent    bool   `json:"invitation_sent"`
 	}
 	if err := json.Unmarshal(w.body.Bytes(), &res); err != nil {
 		return OwnerResult{}, apperr.Internal(fmt.Errorf("ops: decode identity invite: %w", err))
 	}
 	return OwnerResult{UserID: res.Member.UserID, Email: res.Member.Email, Name: res.Member.Name,
-		Created: res.Created, TemporaryPassword: res.TemporaryPassword}, nil
+		Created: res.Created, TemporaryPassword: res.TemporaryPassword, InvitationSent: res.InvitationSent}, nil
 }

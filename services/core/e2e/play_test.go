@@ -37,6 +37,9 @@ func TestPlayVoucher(t *testing.T) {
 	Eq(t, game, "game state", game.J.Get("state").Str(), "ready")
 	Eq(t, game, "can play", game.J.Get("can_play").Bool(), true)
 	Check(t, game, game.Header.Get("Cache-Control") == "no-store", "public game page is cacheable")
+	// BUG-0625: the seller header comes from checkout (the real Links port's MerchantBrand), footer on by default
+	Check(t, game, game.J.Get("merchant.name").Str() != "", "the game page does not name the seller")
+	Check(t, game, game.J.Get("merchant.show_powered_by").Bool(), "the game page hides \"Powered by owletly\" by default")
 	key := e.Uniq("spin")
 	play := e.Public.Post(t, "/public/v1/play/games/"+tok+"/play", map[string]any{}, Idem(key)).OK(t)
 	Eq(t, play, "outcome", play.J.Get("outcome").Str(), "win")

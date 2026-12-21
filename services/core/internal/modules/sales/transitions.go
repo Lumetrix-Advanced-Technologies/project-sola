@@ -39,6 +39,9 @@ type transitionOpts struct {
 	// channel-fulfilled marketplace order (Daraz delivery, Amazon FBA) is never handed to a courier by the merchant:
 	// → dispatched is refused with 409 channel_fulfilled (the channel's status sync moves it, through the Orders port).
 	Merchant bool
+	// CODCollected (→ delivered) is what the courier actually collected: shield's parcel (contracts.OrderDelivery,
+	// BUG-1010). nil = the order's own due (total − paid).
+	CODCollected *int64
 }
 
 // errMovedOn reports that an automatic transition no longer applies: the order
@@ -83,6 +86,7 @@ func (s *service) transition(ctx context.Context, tenantID, id uuid.UUID, to con
 		// shield moving a seeded order to advance_required published nothing, so crm's projection went stale)
 		o.seeding = o.Seeded && opts.Seeding
 		o.seedLive, o.seedHold = o.seeding && opts.SeedLive, o.seeding && opts.SeedHold
+		o.courierCOD = opts.CODCollected
 		if o.Status == to {
 			return s.loadDetails(tctx, tx, &o, true) // idempotent no-op
 		}
@@ -191,8 +195,17 @@ func (s *service) enter(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg 
 		extra.DispatchedAt = &now
 	case contracts.StatusDelivered:
 		o.DeliveredAt = &now
-		if due := max(o.TotalMinor-o.PaidMinor, 0); due > 0 && !o.platformCollected() { // a channel collects its own (marketplace.go)
-			o.CODCollectedMinor = due
+		switch {
+		case o.platformCollected(): // a channel collects its own (marketplace.go)
+		case o.courierCOD != nil:
+			// what the courier collected, as shield's parcel says (BUG-1010): books posts it as the COD collection and
+			// shield.parcel.settled credits the same amount, so the courier receivable nets to zero — sales' own due
+			// may differ (a held advance it had not left out yet, a partial collection)
+			o.CODCollectedMinor = min(max(*o.courierCOD, 0), o.TotalMinor)
+		default:
+			if due := max(o.TotalMinor-o.PaidMinor, 0); due > 0 {
+				o.CODCollectedMinor = due
+			}
 		}
 		extra.DeliveredAt = &now
 		extra.CODCollectedMinor = &o.CODCollectedMinor

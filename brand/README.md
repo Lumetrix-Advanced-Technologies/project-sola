@@ -1,6 +1,6 @@
-# owletly brand
+# Owletly brand
 
-The owletly family (D-661): a lowercase wordmark whose "o" is an owl face, and five products that each wear the
+The Owletly family (D-661): a lowercase wordmark whose "o" is an owl face, and five products that each wear the
 owl in their own colour. Guidelines: [kb/brand/brand-guidelines.md](../kb/brand/brand-guidelines.md). Motion:
 [kb/brand/motion.md](../kb/brand/motion.md).
 
@@ -33,7 +33,7 @@ owl in their own colour. Guidelines: [kb/brand/brand-guidelines.md](../kb/brand/
 | owlKEEPER | `#239588` / `#4BB5A7` | `owlKEEPER-light.svg` | `owlKEEPER-dark.svg` |
 | owlLIVE | `#2450D3` / `#79A2FF` | `owlLIVE-light.svg` | `owlLIVE-dark.svg` |
 | owlEDU | `#1D85C4` / `#4DACED` | `owlEDU-light.svg` | `owlEDU-dark.svg` |
-| owlXR | `#5048E0` / `#929DFE` | `owlXR-light.svg` | `owlXR-dark.svg` |
+| owlXR | `#7A3EDB` / `#B193FE` (B-06, 2026-12-07: shifted from indigo `#5048E0` toward violet) | `owlXR-light.svg` | `owlXR-dark.svg` |
 | owlkeeper by owletly (app icon + slogan) | | `owlkeeper-by-owletly-light.svg` | `owlkeeper-by-owletly-dark.svg` |
 
 Owl glyphs: `owl-face.svg` (the wordmark's "o"), `owl-head.svg` (with ear tufts = `favicon.svg`),
@@ -69,7 +69,7 @@ import { Wordmark, OwlMark, OwlDot, ProductMark } from '@owletly/ui'
 <ProductMark product="erp" />             // owlERP's green owl dot
 ```
 
-Sola-era product ids (`books`, `closer`, `shield`, …) still work everywhere and resolve to their owletly product
+Sola-era product ids (`books`, `closer`, `shield`, …) still work everywhere and resolve to their Owletly product
 (D-662). Tokens reach the apps as CSS variables wired into Tailwind v4 `@theme` (`packages/ui/src/styles/tokens.css`);
 `packages/ui/src/tokens.test.ts` fails if `tokens.css` or the generated data drift from `tokens.json`.
 

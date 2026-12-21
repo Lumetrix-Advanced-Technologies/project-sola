@@ -1,0 +1,1 @@
+{ "url": "/v1/sales/orders/by-number/{{encodeURL(parameters.number)}}", "method": "GET", "response": { "output": "{{body}}" } }

@@ -89,7 +89,7 @@ const THEME_VAR: Record<string, string> = {
 }
 
 describe('tokens.css mirrors brand/tokens.json', () => {
-  it('uses the owletly brand hexes (D-661)', () => {
+  it('uses the Owletly brand hexes (D-661)', () => {
     expect(tokens.color.brand.ink!.$value).toBe('#0E2E32')
     expect(tokens.color.brand.mist!.$value).toBe('#F3F8F7')
     expect(tokens.color.brand.teal!.$value).toBe('#239588')
@@ -102,7 +102,8 @@ describe('tokens.css mirrors brand/tokens.json', () => {
   })
 
   it('product colours, text-safe and on-dark variants (tokens = PRODUCTS = generated glyphs = CSS)', () => {
-    const family: Record<string, string> = { erp: '#228041', keeper: '#239588', live: '#2450D3', edu: '#1D85C4', xr: '#5048E0' }
+    // owlXR moved from indigo #5048E0 toward violet (founders B-06, 2026-12-07): it read as owlLIVE's blue
+    const family: Record<string, string> = { erp: '#228041', keeper: '#239588', live: '#2450D3', edu: '#1D85C4', xr: '#7A3EDB' }
     for (const [id, hex] of Object.entries(family)) expect(tokens.color.product[id]!.$value, id).toBe(hex)
     for (const [id, t] of Object.entries(tokens.color.product)) {
       const p = PRODUCTS[id as ProductId]
@@ -128,7 +129,7 @@ describe('tokens.css mirrors brand/tokens.json', () => {
     }
   })
 
-  it('legacy Sola product ids resolve to their owletly family (D-662)', () => {
+  it('legacy Sola product ids resolve to their Owletly family (D-662)', () => {
     expect(LEGACY_PRODUCT).toEqual(Object.fromEntries(Object.entries(tokens.color.legacyProduct).filter(([k]) => !k.startsWith('$'))))
     for (const [legacy, id] of Object.entries(LEGACY_PRODUCT)) {
       expect(PRODUCTS[legacy as keyof typeof LEGACY_PRODUCT]).toBe(PRODUCTS[id])
@@ -221,5 +222,48 @@ describe('tokens.css mirrors brand/tokens.json', () => {
     expect(OWL.glint).toEqual([o.glint.dx, o.glint.dy, o.glint.r])
     expect(OWL.beak).toEqual([o.beak.top, o.beak.halfWidth, o.beak.height])
     expect(OWL.ear).toEqual([o.ear.tip, o.ear.innerBase, o.ear.outerBase])
+  })
+})
+
+/** WCAG 2.x contrast and OKLab ΔE (×100), the maths of brand/scripts/palette.py. */
+const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+const rgbOf = (hex: string) => [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255)) as [number, number, number]
+const luminance = (hex: string) => {
+  const [r, g, b] = rgbOf(hex)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number]
+  return (hi + 0.05) / (lo + 0.05)
+}
+const oklab = (hex: string) => {
+  const [r, g, b] = rgbOf(hex)
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
+}
+const deltaE = (a: string, b: string) => {
+  const [x, y] = [oklab(a), oklab(b)]
+  return 100 * Math.hypot(x[0]! - y[0]!, x[1]! - y[1]!, x[2]! - y[2]!)
+}
+
+describe('owlXR violet (founders B-06): distinct from owlLIVE and still accessible', () => {
+  const xr = tokens.color.product.xr!
+  const live = tokens.color.product.live!
+
+  it('sits clearly apart from owlLIVE blue (it was ΔE 5.3) and from every other master (brand guidelines §4.4: ≥ 8)', () => {
+    expect(deltaE(xr.$value, live.$value)).toBeGreaterThanOrEqual(10)
+    for (const [id, p] of Object.entries(tokens.color.product)) if (id !== 'xr') expect(deltaE(xr.$value, p.$value), id).toBeGreaterThanOrEqual(8)
+  })
+
+  it('text on every light surface, its on-dark variant on every dark surface (≥ 4.6:1), a white label on its fill', () => {
+    for (const bg of Object.values({ bg: tokens.color.theme.light.bg, s: tokens.color.theme.light.surface, s2: tokens.color.theme.light['surface-2'], sunk: tokens.color.theme.light.sunken })) {
+      expect(contrast(xr.text, bg!), bg).toBeGreaterThanOrEqual(4.6)
+    }
+    for (const bg of Object.values({ bg: tokens.color.theme.dark.bg, s: tokens.color.theme.dark.surface, s2: tokens.color.theme.dark['surface-2'], sunk: tokens.color.theme.dark.sunken })) {
+      expect(contrast(xr.onDark, bg!), bg).toBeGreaterThanOrEqual(4.6)
+    }
+    expect(contrast(xr.text, '#FFFFFF')).toBeGreaterThanOrEqual(4.5)
   })
 })

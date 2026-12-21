@@ -1,0 +1,8 @@
+{
+  "url": "{{if(startsWith(parameters.url, '/'), parameters.url, '/' + parameters.url)}}",
+  "method": "{{parameters.method}}",
+  "headers": "{{toCollection(parameters.headers, 'key', 'value')}}",
+  "qs": "{{toCollection(parameters.qs, 'key', 'value')}}",
+  "body": "{{parameters.body}}",
+  "response": { "output": { "body": "{{body}}", "headers": "{{headers}}", "statusCode": "{{statusCode}}" } }
+}

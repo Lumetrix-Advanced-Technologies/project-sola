@@ -41,7 +41,8 @@ type SpendRow struct {
 type Provider interface {
 	Name() string
 	Campaigns(ctx context.Context, adAccountID string) ([]Campaign, error)
-	// Spend returns per-ad daily spend for dates in [from, to) (Dhaka days).
+	// Spend returns per-ad daily spend for dates in [from, to): calendar days in the location from and to carry (the
+	// workspace's zone, BUG-1043).
 	Spend(ctx context.Context, adAccountID string, from, to time.Time) ([]SpendRow, error)
 }
 

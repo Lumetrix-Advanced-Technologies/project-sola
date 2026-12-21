@@ -39,6 +39,12 @@ type stPrice struct {
 	Metadata map[string]string `json:"metadata"`
 }
 
+// code is a price's Owletly plan code (Price.Code): its owletly_plan metadata, else its lookup key. Inline price_data
+// carries neither (Owletly puts owletly_plan on the product and the subscription instead).
+func (p *stPrice) code() string {
+	return orStr(p.Metadata["owletly_plan"], p.LookupKey)
+}
+
 type stSubscription struct {
 	ID                 string            `json:"id"`
 	Customer           json.RawMessage   `json:"customer"`
@@ -80,7 +86,7 @@ func fromStripeSub(ss *stSubscription) Subscription {
 		Metadata: maps.Clone(ss.Metadata)}
 	if len(ss.Items.Data) > 0 {
 		p := ss.Items.Data[0].Price
-		price := Price{Code: orStr(p.Metadata["owletly_plan"], p.LookupKey), Name: p.Nickname,
+		price := Price{Code: p.code(), Name: p.Nickname,
 			Amount: money.New(p.UnitAmount, cur(p.Currency)), ProviderPriceID: p.ID}
 		if p.Recurring != nil {
 			price.Interval, price.IntervalCount = p.Recurring.Interval, p.Recurring.IntervalCount

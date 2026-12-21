@@ -1,0 +1,123 @@
+# The sign-in gate (Authelia 4.39) in front of app., ops. and mon. (A-13, A-14; ADR-0026 §3; kb/runbooks/deploy.md §5).
+# Rendered with Authelia's template filter (X_AUTHELIA_CONFIG_FILTERS=template): every {{ env "…" }} below comes from
+# the container environment (deploy/prod/compose.yml, deploy/prod/.env). No secret is written in this file.
+#
+# Who passes:
+#   ops.<domain>, mon.<domain>   group `admins` (at most 3 named people, A-13), password + TOTP (two_factor), always
+#   app.<domain>                 group `admins` with TOTP; group `testers` (the allow-list, A-14) with
+#                                OWLETLY_GATE_CONSOLE_POLICY (one_factor by default, two_factor once the gate can mail)
+# Everyone else is denied. Accounts live in accounts/users.yml (git-ignored, read-only to the gate; deploy/prod/gate/user.sh
+# adds, resets and removes them).
+# The API (api.), the shopper pages (pay.) and the placeholder site are never gated (A-14).
+theme: auto
+default_2fa_method: totp
+
+server:
+  address: tcp://:9091/
+  endpoints:
+    authz:
+      forward-auth:
+        implementation: ForwardAuth
+
+log:
+  level: info
+  format: json
+
+telemetry:
+  metrics:
+    enabled: true
+    address: tcp://:9959/metrics
+
+totp:
+  issuer: Owletly
+  algorithm: SHA1
+  digits: 6
+  period: 30
+  skew: 1
+
+webauthn:
+  disable: false
+  display_name: Owletly
+
+identity_validation:
+  reset_password:
+    jwt_secret: '{{ env "OWLETLY_GATE_RESET_SECRET" }}'
+
+authentication_backend:
+  password_reset:
+    # the accounts file is read-only to the gate (compose.yml): an admin resets a password with user.sh reset
+    disable: true
+  file:
+    path: /config/accounts/users.yml
+    watch: true
+    search:
+      email: true
+      case_insensitive: true
+    password:
+      algorithm: argon2
+      argon2:
+        variant: argon2id
+        iterations: 3
+        memory: 65536
+        parallelism: 2
+        key_length: 32
+        salt_length: 16
+
+access_control:
+  default_policy: deny
+  rules:
+    - domain: 'auth.{{ env "OWLETLY_DOMAIN" }}'
+      policy: bypass
+    - domain:
+        - 'ops.{{ env "OWLETLY_DOMAIN" }}'
+        - 'mon.{{ env "OWLETLY_DOMAIN" }}'
+      subject: 'group:admins'
+      policy: two_factor
+    - domain: 'app.{{ env "OWLETLY_DOMAIN" }}'
+      subject: 'group:admins'
+      policy: two_factor
+    - domain: 'app.{{ env "OWLETLY_DOMAIN" }}'
+      subject: 'group:testers'
+      policy: '{{ env "OWLETLY_GATE_CONSOLE_POLICY" }}'
+
+session:
+  name: owletly_gate
+  secret: '{{ env "OWLETLY_GATE_SESSION_SECRET" }}'
+  same_site: lax
+  inactivity: 2h
+  expiration: 12h
+  remember_me: 14d
+  cookies:
+    - domain: '{{ env "OWLETLY_DOMAIN" }}'
+      authelia_url: 'https://auth.{{ env "OWLETLY_DOMAIN" }}{{ env "OWLETLY_ORIGIN_PORT" }}'
+      default_redirection_url: 'https://app.{{ env "OWLETLY_DOMAIN" }}{{ env "OWLETLY_ORIGIN_PORT" }}'
+  redis:
+    host: redis
+    port: 6379
+    database_index: 1
+    password: '{{ env "OWLETLY_REDIS_PASSWORD" }}'
+
+regulation:
+  max_retries: 5
+  find_time: 10m
+  ban_time: 30m
+
+storage:
+  encryption_key: '{{ env "OWLETLY_GATE_STORAGE_KEY" }}'
+  local:
+    path: /data/db.sqlite3
+
+notifier:
+  disable_startup_check: true
+{{- if env "OWLETLY_GATE_SMTP_ADDRESS" }}
+  smtp:
+    address: '{{ env "OWLETLY_GATE_SMTP_ADDRESS" }}'
+    username: '{{ env "OWLETLY_GATE_SMTP_USERNAME" }}'
+    password: '{{ env "OWLETLY_GATE_SMTP_PASSWORD" }}'
+    sender: '{{ env "OWLETLY_GATE_SMTP_SENDER" }}'
+    subject: '[Owletly] {title}'
+{{- else }}
+  # no mail yet: one-time codes land in this file on the gate's volume (deploy/prod/gate/user.sh codes)
+  filesystem:
+    filename: /data/notifications.txt
+{{- end }}

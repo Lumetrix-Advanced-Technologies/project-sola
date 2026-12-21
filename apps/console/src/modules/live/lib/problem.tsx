@@ -21,12 +21,12 @@ const LIVE_PROBLEM: Record<string, string> = {
 /** Plain sentence for a problem+json error. Field errors are listed separately by <ProblemNotice>. */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return 'Could not reach owletly. Check the connection, then try again.'
+    if (error.isNetwork) return 'Could not reach Owletly. Check the connection, then try again.'
     if (error.status === 403) return 'Your role cannot do this. Ask the workspace owner for access.'
     if (error.status === 503 && error.code === 'module_killed') return 'owlLIVE is paused by the operations team. Comments are kept and processed when it resumes.'
     if (LIVE_PROBLEM[error.code]) return LIVE_PROBLEM[error.code]!
     if (error.status === 404) return 'This live session does not exist in this workspace.'
-    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'Owletly is not answering right now. Try again in a minute.'
     return error.detail || error.title
   }
   return error instanceof Error ? error.message : String(error)

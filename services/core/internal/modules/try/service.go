@@ -40,7 +40,7 @@ func newService(d *module.Deps, prober Prober) *service {
 		prober = newHTTPProber()
 	}
 	return &service{
-		d: d, sign: newSigner(d.Config.LinkSecret), prober: prober,
+		d: d, sign: newSigner(d.Config.LinkSecret, d.Config.LinkSecretPrevious...), prober: prober,
 		probed:      d.Metrics.Counter(ModuleID, "assets_probed_total", "Asset URL checks by result", "result"),
 		linksMade:   d.Metrics.Counter(ModuleID, "share_links_created_total", "Share links issued (created or reused)", "how"),
 		experiences: d.Metrics.Counter(ModuleID, "experiences_total", "Public try pages served by state", "state"),

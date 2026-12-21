@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,8 +19,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
 
-// Roles allowed on top of the permission check (the RBAC map grants billing.read to every role through the
-// viewer rule and billing.manage to admin; billing narrows both until rbac can express it).
+// Roles allowed on top of the permission check: the RBAC map gives billing.read and billing.manage to exactly these
+// roles (BUG-0439); the role gate stays as defence in depth should the map ever widen again.
 var (
 	readRoles   = []string{rbac.Owner, rbac.Admin, rbac.Accountant}
 	manageRoles = []string{rbac.Owner}
@@ -62,6 +63,76 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/tax-profile", httpx.H(m.getTaxProfile))
 	r.With(manage).Put("/tax-profile", httpx.H(m.putTaxProfile))
 	r.With(manage).Post("/invoices/{id}/vds-certificate", httpx.H(m.postVDSCertificate))
+	// per-module billing (2026-12-07): the catalogue, quotes and the configurator; refunds owed
+	r.With(read).Get("/catalog", httpx.H(m.getCatalog))
+	r.With(read).Post("/quote", httpx.H(m.postQuote))
+	r.With(manage).Post("/subscription/modules", httpx.H(m.postModules))
+	r.With(read).Get("/refunds", httpx.H(m.getRefunds))
+	// usage of the limits (usage.go, P2-14: counted and warned about, never enforced yet)
+	r.With(read).Get("/usage", httpx.H(m.getUsage))
+	// action tokens (tokens_http.go, ADR-0027)
+	m.tokenRoutes(r)
+}
+
+func (m *Module) getCatalog(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.tenantCatalog(r.Context(), tid)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) postQuote(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in ModulesInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	out, err := m.svc.quoteForTenant(r.Context(), tid, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
+}
+
+func (m *Module) postModules(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in ModulesInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if in.TaxProfile != nil && !in.TaxProfile.empty() {
+		if _, err := m.svc.putTaxProfile(r.Context(), tid, *in.TaxProfile); err != nil {
+			return err
+		}
+	}
+	out, err := m.svc.configureModules(r.Context(), tid, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
+}
+
+func (m *Module) getRefunds(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	out, err := m.svc.workspaceRefunds(r.Context(), tid)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, map[string]any{"data": out})
 }
 
 func (m *Module) getTaxProfile(w http.ResponseWriter, r *http.Request) error {
@@ -380,6 +451,51 @@ func (m *Module) listDunning(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) publicRoutes(r chi.Router) {
 	r.Get("/pay/{token}", httpx.H(m.publicPay))
 	r.Get("/return/{token}", httpx.H(m.publicReturn))
+	// the site's pricing page (read-only, rate limited per IP by the platform)
+	r.Get("/catalog", httpx.H(m.publicCatalog))
+	r.Get("/quote", httpx.H(m.publicQuote))
+	r.Post("/quote", httpx.H(m.publicQuote))
+}
+
+func (m *Module) publicCatalog(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	v, err := m.svc.publicCatalog(r.Context(), q.Get("country"), q.Get("currency"))
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	return httpx.OK(w, v)
+}
+
+func (m *Module) publicQuote(w http.ResponseWriter, r *http.Request) error {
+	var in PublicQuoteInput
+	if r.Method == http.MethodPost {
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+	} else {
+		q := r.URL.Query()
+		in = PublicQuoteInput{Modules: splitCodes(q.Get("modules")), SwitchOff: splitCodes(q.Get("switch_off")), Country: q.Get("country"),
+			Currency: q.Get("currency"), Interval: q.Get("interval"), Consumer: q.Get("consumer") == "true", Tiers: splitCodes(q.Get("tiers"))}
+		// extra seats and outlets with tiers (D-1134); a value that is not a number is the quote's 400
+		for key, dst := range map[string]*int{"extra_seats": &in.ExtraSeats, "outlets": &in.Outlets} {
+			if raw := q.Get(key); raw != "" {
+				n, err := strconv.Atoi(raw)
+				if err != nil {
+					return apperr.Invalid("invalid "+key, apperr.Field(key, "invalid", "a whole number"))
+				}
+				*dst = n
+			}
+		}
+	}
+	out, err := m.svc.publicQuote(r.Context(), in)
+	if err != nil {
+		return err
+	}
+	if r.Method == http.MethodGet {
+		w.Header().Set("Cache-Control", "public, max-age=300")
+	}
+	return httpx.OK(w, out)
 }
 
 func (m *Module) publicPay(w http.ResponseWriter, r *http.Request) error {

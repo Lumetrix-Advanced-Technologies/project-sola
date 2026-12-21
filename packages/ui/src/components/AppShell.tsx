@@ -155,7 +155,7 @@ export interface SidebarBrandProps<E extends ElementType = 'a'> {
 export function SidebarBrand<E extends ElementType = 'a'>({
   product = 'platform',
   as,
-  label = 'owletly home',
+  label = 'Owletly home',
   className,
   ...rest
 }: SidebarBrandProps<E> & Omit<ComponentPropsWithoutRef<E>, keyof SidebarBrandProps<E>>) {

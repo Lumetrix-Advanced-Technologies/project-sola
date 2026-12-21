@@ -1,4 +1,4 @@
-# pulse — owletly pulse module (ad attribution and net realised profit)
+# pulse — owlERP · Profit module (ad attribution and net realised profit)
 
 > Status: Living · Owner: pulse team · Created 2026-11-21 · Last reviewed 2026-11-21
 > Manifest: `services/core/internal/modules/pulse/module.go` · Version: 0.2.0 · Tier: suite
@@ -25,7 +25,7 @@ tax reporting.
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `pulse` / `pulse` / `owletly pulse` |
+| ID / Product / Name | `pulse` / `erp` / `owlERP · Profit` |
 | Colour | `#BE185D` |
 | DependsOn | `sales` (orders are what pulse measures), `books` (D-027: initialisation and seed order; pulse reads nothing from it). `closer`, `shield`, `stock`, `checkout`, `crm` are event producers / lazy ports, not dependencies. |
 | Permissions | `pulse.read` (every role, via the viewer rule), `pulse.settings.manage` (owner, admin, marketer) |
@@ -70,7 +70,7 @@ campaign.net_profit      =  Σ live-order.net_profit  −  (campaign spend − �
 | Figure | Best source → fallback | Source label (`*_source`) |
 |---|---|---|
 | Cost of goods | `stock.move.completed` (Σ outgoing − Σ return of the order) → unit costs snapshotted on the sales order lines → `Catalog.UnitCost × qty` (delivered orders only, needs the stock port) | `stock` / `order_lines` / `catalog` / `none` |
-| Courier fee | `shield.parcel.settled` (courier invoice; zero is real) → `parcel.delivered` / `parcel.returned` → `parcel.booked` → zone estimate (`shipping_cost_inside/outside_dhaka_minor`) | `settled` / `delivered` / `booked` / `estimate` |
+| Courier fee | `shield.parcel.settled` (courier invoice; zero is real) → `parcel.delivered` / `parcel.returned` → `parcel.booked` → zone estimate (`shipping_cost_inside/outside_dhaka_minor`; none for a pickup order or the merchant's own shipping outside Bangladesh, sales zones `pickup` / `shipping`, BUG-0490) | `settled` / `delivered` / `booked` / `estimate` |
 | Return fee | `parcel.returned.return_fee_minor` → `return_shipping_ratio_bp` of the forward fee | — |
 | COD fee | courier settlement `cod_fee_minor` → `cod_fee_bps` of (courier-reported collected cash → sales `cod_collected_minor` → total − prepaid) | — |
 | Gateway fee (`gateway_fee_minor`) | the providers' actual fees from `payments.payment.captured` / `.refunded` (`fee`, kept even when the money is refunded) + `gateway_fee_bps` of the paid money no reported fee covers: `max(sales paid_minor, shield net advance, online money still held) − captured money with a known fee` (ADR-0021, 2026-12-01; `order_costs.online`) | — |
@@ -90,9 +90,14 @@ are recomputed from the inputs and the current settings every time, so they are 
   timestamp, whatever the arrival order.
 * **Stage** (`0` cart · `1` placed · `2` verified · `3` dispatched · `4` delivered) only moves forward; `cancelled` keeps
   the stage the order had. Refused and returned orders end at stage 3.
-* **Dhaka days.** Every `*_on` column is the Asia/Dhaka calendar day of the timestamp. A milestone no event reported is
-  estimated from the next known one (placed → created day, dispatched → delivered/failed day) so the order still lands
-  on a sensible day; the `*_at` columns hold only what was reported.
+* **The workspace's days** (D-024, BUG-1043). Every `*_on` column is the calendar day of the timestamp in the
+  workspace's time zone (`tenant.timezone` through `contracts.Workspace`, cached 10 min with the currency; Asia/Dhaka
+  for a Bangladeshi workspace, whose days never moved; a profile that cannot be read retries the event rather than
+  guess Dhaka). A milestone no event reported is estimated from the next known one (placed → created day, dispatched →
+  delivered/failed day) so the order still lands on a sensible day; the `*_at` columns hold only what was reported.
+  `pulse.day_zones` records the zone a workspace's stored days are counted in; when it differs from the workspace's
+  zone (every row before 2026-12-19 was a Dhaka day; ops may correct a zone later) the `pulse.rezone` job recomputes
+  them (§9).
 
 ```mermaid
 stateDiagram-v2
@@ -126,7 +131,7 @@ spend lands. Events race, so a touch arriving *after* its order re-attributes th
 
 ### 3.5 Ad-cost allocation (the documented method)
 
-> The spend of a campaign on a Dhaka day is split **evenly** across the **live** orders attributed to that campaign that
+> The spend of a campaign on a day is split **evenly** across the **live** orders attributed to that campaign that
 > day. Live = placed and not cancelled. The split is exact (largest remainder: the earliest orders carry the extra
 > paisa) and re-done whenever an order joins, leaves, is cancelled, or the spend changes.
 
@@ -142,7 +147,7 @@ spend lands. Events race, so a touch arriving *after* its order re-attributes th
 * **Funnel** (cohort of orders *created* in the range): conversations (closer) → carts (checkout links issued,
   purpose `order`) → orders created → confirmed by the customer → verified for dispatch → dispatched → delivered, plus
   cancelled / refused / in-flight counts.
-* **Daily KPIs** (`daily_kpis`, one row per Dhaka day): event-day aggregation (§3.1). Event handlers only mark days dirty;
+* **Daily KPIs** (`daily_kpis`, one row per day of the workspace's zone): event-day aggregation (§3.1). Event handlers only mark days dirty;
   a debounced job (`pulse.kpi_flush`, one per tenant per 5 s) recomputes them and `GET /overview` flushes before reading,
   so a read always reflects every event delivered so far. `pulse.profit.recomputed` is published only when a day's
   figures changed.
@@ -158,16 +163,26 @@ re-reads the allocation after the locks, recomputes, saves, and re-splits the gr
 in the same order. Test: `TestConcurrentEventsKeepAllocationConsistent` (56 shuffled events + a sync in flight, repeated
 under `-race`).
 
+The global lock order every transaction follows (`store.go`): at most one order lock, then group locks ascending by
+(day, campaign), then rows, then `kpi_dirty` days ascending. A transaction never holds the locks of two orders: code
+that re-derives several orders (a late touch re-attributing a contact's orders, the rebuild, the orders an ads sync
+resolves) runs one transaction per order (`mutateEach`), and the ads sync transaction itself takes group locks only;
+the attributions that waited for the synced ads are re-derived after it commits (a failure there leaves them for the
+next sync). Until BUG-0113 the sync re-resolved pending orders inside its own transaction before locking the window's
+groups, which inverted the order against a concurrent order event. Tests: `TestSpendSyncTakesGroupLocksInGlobalOrder`,
+`TestLateTouchAndRebuildLockOneOrderPerTransaction`, `TestSpendSyncAndOrderEventsDoNotDeadlock` (they record every
+lock request per transaction through the test-only `ObserveLocks` seam and fail on any inversion).
+
 ## 4. Data
 
 Schema `pulse`; every table is tenant-owned (`tenant_id` after `id`, `platform.enable_tenant_rls`). Money is `bigint` minor
-units; `*_on` columns are Dhaka days; there are no cross-schema foreign keys except `platform.tenants`.
+units; `*_on` columns are days of the workspace's zone (`day_zones`); there are no cross-schema foreign keys except `platform.tenants`.
 
 | Table | Purpose | Notes |
 |---|---|---|
 | `ad_accounts` | connected Meta ad accounts | unique `(tenant, external_id)`; `status` active / paused (disconnected) / error; `synced_through` |
 | `campaigns`, `adsets`, `ads` | Meta hierarchy (external ids, names, status, boosted `post_id`) | upserted by external id |
-| `ad_spend_daily` | spend per ad per Dhaka day | unique `(tenant, ad_id, date)`; `spend_minor` in the account currency, `spend_base_minor` in the reporting currency (after `fx_rates`); impressions, clicks, messages |
+| `ad_spend_daily` | spend per ad per day (the ad account's days, as Meta reports them; asked for in the workspace's days) | unique `(tenant, ad_id, date)`; `spend_minor` in the account currency, `spend_base_minor` in the reporting currency (after `fx_rates`); impressions, clicks, messages |
 | `sync_runs` | one row per sync attempt (ok / failed, rows, spend, error) | audit of the Meta sync |
 | `conversations` | every non-sandbox conversation closer started (funnel top) | unique `(tenant, conversation_id)`; `seeded` marks demo rows |
 | `touches` | ad touches that can earn orders | unique `(tenant, conversation, ad_ref, campaign_ref)` |
@@ -176,12 +191,14 @@ units; `*_on` columns are Dhaka days; there are no cross-schema foreign keys exc
 | `order_costs` | shield cost facts per order: courier fees with source rank, return fee, COD fee, advance payments / refunds (keyed by `advance_fee_id`) | kept apart so events commute |
 | `stock_moves` | `stock.move.completed` outgoing / return operations of orders | unique `(tenant, operation_id)` |
 | `order_economics` | the projection: inputs, timeline, derived economics, `ad_cost_allocated_minor`, `net_profit_minor` | unique `(tenant, order_id)`; rebuildable |
-| `daily_kpis` | pre-aggregated KPIs per Dhaka day | unique `(tenant, date)`; rebuildable |
+| `daily_kpis` | pre-aggregated KPIs per day of the workspace's zone | unique `(tenant, date)`; rebuildable |
 | `kpi_dirty` | days awaiting recomputation | primary key `(tenant, date)` |
 | `alerts` | raised alerts | unique `NULLS NOT DISTINCT (tenant, kind, campaign, date)` |
+| `day_zones` | the IANA zone the workspace's stored days are counted in (BUG-1043) | primary key `tenant_id`; written on the first check and by `pulse.rezone` |
 
 Migrations: `0001_schema.sql` (schema), `0002_core.sql` (all tables, RLS, indexes), `0003_cancelled_index.sql`
-(`cancelled_on` index for the KPI aggregation). Conventions: [data-model §3](../data-model.md); the data-model §4.10
+(`cancelled_on` index for the KPI aggregation), `0004_online_payments.sql`, `0005_workspace_days.sql` (`day_zones`; every
+workspace with stored days starts at Asia/Dhaka, and the ones in another zone get `pulse.rezone` queued at deploy). Conventions: [data-model §3](../data-model.md); the data-model §4.10
 sketch names `profit_daily`, implemented as `daily_kpis`.
 Volume: one `order_economics` row per order (+ one attribution, ≤ one costs row), one `ad_spend_daily` row per ad per day,
 one `daily_kpis` row per day. A merchant with 10 k orders/month and 40 live ads stores ≈ 10 k + 1.2 k rows/month; no
@@ -190,8 +207,8 @@ the attribution window plus the longest delivery time if ever needed.
 
 ## 5. API
 
-Base `/v1/pulse`. Ranges are `?from=YYYY-MM-DD&to=YYYY-MM-DD` (inclusive Dhaka days, default last 30, max 366; 400 with
-field errors otherwise).
+Base `/v1/pulse`. Ranges are `?from=YYYY-MM-DD&to=YYYY-MM-DD` (inclusive days of the workspace's zone, default last 30,
+max 366; 400 with field errors otherwise); every `range` echo names its `timezone` (BUG-1043).
 
 | Method and path | Permission | `Idempotency-Key`? | Purpose |
 |---|---|---|---|
@@ -236,7 +253,7 @@ Payloads: [event catalog](../event-catalog.md) §3.3–3.11 (producers' rows) an
 * `pulse.ad_spend.synced` — one per account per successful sync: `{ad_account_id, from, to, spend_minor, currency, spend_base_minor, rows}`.
 * `pulse.attribution.recorded` — when an order is attributed or its attribution changes (not on every order event):
   `{order_id, campaign_id|null, ad_id?, model, weight, campaign_ref?, ad_ref?}`. `campaign_id` is null until the ad is synced.
-* `pulse.profit.recomputed` — a Dhaka day's KPIs changed: `{date, revenue_minor, cogs_minor, delivery_minor, refusal_loss_minor, ad_spend_minor, fees_minor, packaging_minor, net_profit_minor, currency, orders, delivered}`.
+* `pulse.profit.recomputed` — a day's KPIs changed (a day of the workspace's zone): `{date, revenue_minor, cogs_minor, delivery_minor, refusal_loss_minor, ad_spend_minor, fees_minor, packaging_minor, net_profit_minor, currency, orders, delivered}`.
 * `pulse.alert.raised` — `{kind, campaign_id?, date, detail}`.
 
 **Consumed** (durable consumers `pulse__<handler>`)
@@ -272,7 +289,7 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 | `ads_backfill_days` / `ads_lookback_days` | setting | 60 / 3 | history on first sync / days re-read on every sync (Meta restates recent spend) | lookback ≤ backfill |
 | `ad_account_ids` | setting | `[]` | accounts to sync (added by `POST /ad-accounts`) | ≤ 20 |
 | `meta_ads_access_token`, `meta_app_secret` | setting (secret) | `""` | Meta credentials; write-only, masked | never logged |
-| `meta_graph_api_version`, `meta_graph_api_base` | setting | `v26.0` (the pin, D-793), `https://graph.facebook.com` | Marketing API version of ads insights and campaigns (about 12-month lifetimes): since 2026-12-05 a version owletly does not know or one whose Marketing API expiry Meta announced is refused, and closer's daily check warns before it expires ([meta.md](../integrations/meta.md) §2); base is operator-only and must be https (loopback http for tests) | |
+| `meta_graph_api_version`, `meta_graph_api_base` | setting | `v26.0` (the pin, D-793), `https://graph.facebook.com` | Marketing API version of ads insights and campaigns (about 12-month lifetimes): since 2026-12-05 a version Owletly does not know or one whose Marketing API expiry Meta announced is refused, and closer's daily check warns before it expires ([meta.md](../integrations/meta.md) §2); base is operator-only and must be https (loopback http for tests) | |
 | `alert_min_roas`, `alert_spend_spike_ratio`, `alert_negative_profit`, `alert_min_spend_minor` | setting | 1.0, 2.5, true, 50000 | alert thresholds; 0 / false disables | |
 | `pulse.ads_sync` | flag | on | off: scheduled chain ends, manual syncs refused (422) | |
 | `pulse.profit_dashboard` | flag | on | off: every profit field omitted, `/orders*` answers 403 | |
@@ -292,7 +309,8 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 | Numbers marked `estimate` | Courier fee not reported yet (shield `parcel.*` events pending / courier silent) — they improve by themselves when the courier or the settlement reports. |
 | Kill switch | API answers 503 `module_killed`; consumers and jobs pause (D-059); events backlog in the outbox and drain on release (handlers are idempotent). |
 | Replay / repair | Dead-lettered events: replay from ops (`outbox/replay`). Derived data is fully rebuildable: `pulse.rebuild_economics` + `pulse.recompute_kpis`. |
-| Jobs | `pulse.ads_sync` — per tenant, self-rescheduling every `ads_sync_interval_minutes`, enqueues its successor *before* syncing (a failure never ends the chain), 4 attempts, 5 min timeout. `pulse.kpi_flush` — per tenant, ≤ 1 per 5 s, 6 attempts, 2 min timeout. → [jobs runbook](../../runbooks/jobs.md) |
+| Jobs | `pulse.ads_sync` — per tenant, self-rescheduling every `ads_sync_interval_minutes`, enqueues its successor *before* syncing (a failure never ends the chain), 4 attempts, 5 min timeout. `pulse.kpi_flush` — per tenant, ≤ 1 per 5 s, 6 attempts, 2 min timeout. `pulse.rezone` (BUG-1043) — per tenant, unique key `pulse.rezone:<tenant>`, 8 attempts, 30 min timeout: recomputes the stored days in the workspace's zone (conversations and carts in SQL, every order through the normal write path, so its allocation group follows it), re-splits every attributed group, rebuilds the KPI days and records the zone in `day_zones`; then runs once more 11 min later (`…:sweep`) for rows a process with the old zone cached still wrote. Queued by migration 0005 and by any pulse call that finds `day_zones` ≠ the workspace's zone. → [jobs runbook](../../runbooks/jobs.md) |
+| A workspace's zone was corrected (ops) | Nothing to run: within 10 min (the profile cache) the next pulse call queues `pulse.rezone`; the days move and the KPIs follow. Ad spend days and raised alerts are facts and stay. Check with `SELECT timezone FROM pulse.day_zones` (tenant transaction). |
 | What can wake someone up? | Nothing pages: pulse is reporting, not money movement. Persistent `ads_sync` failures for a paying tenant are an ops ticket (SEV4). |
 
 ## 10. Security and privacy
@@ -362,3 +380,5 @@ estimate, and keeps it after a refund. No code change was needed; test `online_p
 | 2026-12-01 | UI review: zero stock cost falls back to line cost, channel ad-spend reconciliation, sandbox links ignored | §12.1 |
 | 2026-12-01 | Online payments (ADR-0021): `payments.*` consumer `online_payment_fees`, the providers' real fees replace the `gateway_fee_bps` estimate in `gateway_fee_minor` and net profit (`order_costs.online`, migration 0004; lost chargebacks counted once) | §3.2 |
 | 2026-12-03 | Card contingency (dormant): SSLCommerz's real fee feeds `gateway_fee_minor` through the existing consumer (test added; no code change) | §12.x, D-585 / D-586 |
+| 2026-12-19 | BUG-1043: days are the workspace's (tenant.timezone) everywhere: `*_on` columns, KPI days, report ranges and "today" (`ParseRange`, the ads sync window, alerts' "yesterday"); every range names its `timezone`; `day_zones` + `pulse.rezone` recompute stored days of a workspace in another zone (migration 0005 queues it at deploy); Dhaka workspaces unchanged (`workspace_days_integration_test.go`) | §3.3, §4, §9 |
+| 2026-12-18 | BUG-0490: the courier-fee estimate is Bangladesh's zones only; a pickup order and an order of the merchant's own shipping outside Bangladesh (sales zones `pickup` / `shipping`) assume no courier fee instead of the outside-Dhaka taka figure (`ShippingEstimate`, `TestShippingEstimateByZone`) | §3 |

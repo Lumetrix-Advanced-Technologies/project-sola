@@ -87,6 +87,10 @@ var (
 	errNotOnline = apperr.Unprocessable("not_an_online_payment", "this order is not paid online")
 	errNoCOD     = apperr.Unprocessable("cod_not_available", "cash on delivery is not available for this store")
 	errPaidOnce  = apperr.Conflict("already_paid", "this order has already been paid")
+	// errCardSiteIncomplete: a new SSLCommerz card attempt while the shop's pages no longer carry what SSLCommerz's
+	// website review lists (BUG-0600); the attempt fails as "unavailable" and the shopper may pay on delivery instead.
+	errCardSiteIncomplete = apperr.Unprocessable("provider_unavailable",
+		"paying by card is not possible right now: the shop's details and policies are incomplete (pay on delivery instead)")
 )
 
 // onlinePayment is a row of checkout.online_payments.
@@ -219,12 +223,15 @@ func (s *service) usableProviders(ctx context.Context, tenantID uuid.UUID) map[s
 }
 
 // paymentChoices are the payment options of a cart link: the country pack's checkout methods (default first)
-// that payment_methods allows — online ones only through a usable payments provider, wallets without one only as
-// the legacy advance choice (legacy_wallet_methods) — and cash on delivery as a last resort when nothing else is
-// left (a store must always be able to take an order).
+// that payment_methods allows — online ones only through a usable payments provider, and not where the merchant's
+// goods are not ready to ship (payFirstNeedsReadyGoods), wallets without one only as the legacy advance choice
+// (legacy_wallet_methods) — and cash on delivery as a last resort when nothing else is left (a store must always be
+// able to take an order).
 func (s *service) paymentChoices(ctx context.Context, tenantID uuid.UUID, cfg Settings) *PublicPayment {
 	pack := s.pack(ctx, tenantID)
 	usable := s.usableProviders(ctx, tenantID)
+	// the merchant says its goods are not ready to ship: nothing is paid in full online first (BUG-1012)
+	notReady := payFirstNeedsReadyGoods(pack) && !s.goodsReadyToShip(ctx, tenantID)
 	p := &PublicPayment{Options: []PaymentOption{}}
 	add := func(o PaymentOption) {
 		if _, dup := p.option(o.Method); !dup {
@@ -234,6 +241,16 @@ func (s *service) paymentChoices(ctx context.Context, tenantID uuid.UUID, cfg Se
 	cod := func() {
 		l, bn := labelFor(PayKindCOD, PayCOD)
 		add(PaymentOption{Method: PayCOD, Kind: PayKindCOD, Label: l, LabelBN: bn})
+	}
+	// SSLCommerz's website review binds the page its payment is offered on: its card only once the shop's pages carry
+	// everything the review lists (BUG-0600; read only when the provider is usable at all)
+	var siteReady *bool
+	cardSiteReady := func() bool {
+		if siteReady == nil {
+			ok := s.cardSiteReady(ctx, tenantID)
+			siteReady = &ok
+		}
+		return *siteReady
 	}
 	legacy := func(m string) {
 		l, bn := labelFor(PayKindAdvance, m)
@@ -253,6 +270,12 @@ func (s *service) paymentChoices(ctx context.Context, tenantID uuid.UUID, cfg Se
 			continue
 		}
 		if prov, ok := usable[m]; ok {
+			if notReady {
+				continue // not the legacy choice instead either: shield sends a prepayment above its cap to review
+			}
+			if prov.Name == countrypack.ProviderSSLCommerz && !cardSiteReady() {
+				continue // the shop's setup checklist (console) says what is missing
+			}
 			l, bn := labelFor(PayKindOnline, m)
 			o := PaymentOption{Method: PayOnlinePrefix + prov.Name, Kind: PayKindOnline, Label: l, LabelBN: bn, Provider: prov.Name,
 				Channel: m, Mode: prov.Mode}
@@ -270,6 +293,8 @@ func (s *service) paymentChoices(ctx context.Context, tenantID uuid.UUID, cfg Se
 	if len(p.Options) == 0 {
 		return p
 	}
+	// a cart with a pre-order line is never paid in full online here (BUG-1012)
+	p.OnlineBlockedForPreOrder = payFirstNeedsReadyGoods(pack) && slices.ContainsFunc(p.Options, func(o PaymentOption) bool { return o.Kind == PayKindOnline })
 	p.Default = p.Options[0].Method
 	if d := pack.DefaultCheckoutMethod(); d == PayCOD && p.offersCOD() {
 		p.Default = PayCOD
@@ -321,6 +346,7 @@ func (s *service) placeOnline(ctx context.Context, orders contracts.Orders, l Li
 		}
 	}
 	in, opts := quoteInput(l, picks, cust.Address.District, salesPaymentMethod(opt), cust.VoucherCode)
+	in.DeliveryMethod = cust.deliveryMethod()
 	opts.ReservationRef = ref
 	in.IdempotencyKey = "checkout:" + l.ID.String()
 	in.ContactID = contactID
@@ -330,6 +356,65 @@ func (s *service) placeOnline(ctx context.Context, orders contracts.Orders, l Li
 	in.Submit = false // a draft until the payment is captured
 	snap, err := orders.CreateOrderWith(ctx, l.TenantID, in, opts)
 	return snap, ref, own, err
+}
+
+// errPrepayPreOrder refuses paying online in full for a cart with a pre-order line where the country forbids it
+// (PublicPayment.OnlineBlockedForPreOrder, BUG-1012).
+var errPrepayPreOrder = apperr.Unprocessable("prepayment_not_for_pre_order",
+	"Pre-order items cannot be paid in full in advance. Choose cash on delivery; the shop may ask a small advance.")
+
+// payFirstNeedsReadyGoods reports whether the workspace's country forbids taking the full price online before
+// delivery for goods not ready to ship: Bangladesh allows at most 10 % of the goods value in advance for them (DCOG
+// 2021 ৩.২.১০; D-541, D-1472). Goods are not ready when the merchant says so (goodsReadyToShip: no online choice at
+// all) or when a line is a pre-order (no stock to ship yet: not for that cart, PublicPayment.OnlineBlockedForPreOrder),
+// the same reading as shield's capped advances (advanceRules.readyToShip, BUG-0502). Pay-first collects the whole
+// price, which cannot be capped, so it is not offered for them (BUG-1012).
+func payFirstNeedsReadyGoods(pack countrypack.Pack) bool {
+	return pack.Code == countrypack.CodeBD
+}
+
+// shieldModuleID owns the merchant's ready-to-ship attestation (read-only here, like payments' attempt TTL).
+const shieldModuleID = "shield"
+
+// goodsReadyToShip is the merchant's attestation that its goods are in the country and ready to hand to a courier
+// (shield's advance_fee_goods_ready_to_ship; on when shield is not installed, as shield's default). Settings that
+// cannot be read count as not ready: the stricter reading only withholds pay-first, cash on delivery still orders.
+func (s *service) goodsReadyToShip(ctx context.Context, tenantID uuid.UUID) bool {
+	var sh struct {
+		Ready *bool `json:"advance_fee_goods_ready_to_ship"`
+	}
+	if err := s.d.Settings.Decode(ctx, tenantID, shieldModuleID, &sh); err != nil {
+		if apperr.IsNotFound(err) {
+			return true
+		}
+		s.d.Log.Warn("checkout: shield settings unavailable; online payment not offered", "err", err)
+		return false
+	}
+	return sh.Ready == nil || *sh.Ready
+}
+
+// hasPreOrder reports whether one of picks is a pre-order (no stock to ship yet), as the catalog quotes it now.
+func (s *service) hasPreOrder(ctx context.Context, tenantID uuid.UUID, picks []pickedLine) (bool, error) {
+	cat, err := s.catalog()
+	if err != nil {
+		return false, err
+	}
+	for _, p := range picks {
+		if p.Qty <= 0 {
+			continue
+		}
+		q, err := cat.QuotePrice(ctx, tenantID, p.ProductID, s.now())
+		if err != nil {
+			if apperr.IsNotFound(err) {
+				continue // a removed product is refused when the order is placed
+			}
+			return false, err
+		}
+		if q.PreOrder {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // holdLines are the lines to hold for picks: pre-order lines hold nothing (sales never reserves them either).
@@ -426,11 +511,18 @@ func (s *service) ensureAttempt(ctx context.Context, tenantID, orderID uuid.UUID
 	if !due.IsPositive() {
 		return row, nil, nil // nothing left to pay (recorded meanwhile)
 	}
-	a, err := pay.CreatePayment(ctx, tenantID, contracts.PaymentRequest{Purpose: contracts.PaymentPurposeOrderPrepayment, RefType: refTypeOrder,
-		RefID: orderID, Amount: due, Description: "Order " + o.Number,
-		Customer:  contracts.PaymentCustomer{Name: o.Customer.Name, Phone: o.Customer.Phone, Email: o.Customer.Email},
-		ReturnURL: row.ReturnURL, CancelURL: row.ReturnURL, Provider: row.Provider,
-		IdempotencyKey: fmt.Sprintf("checkout:%s:%d", orderID, n)})
+	var a contracts.PaymentAttempt
+	if retry && row.Provider == countrypack.ProviderSSLCommerz && !s.cardSiteReady(ctx, tenantID) {
+		// the card is paid again only while the shop's pages still carry what SSLCommerz's review lists, as when it was
+		// offered (BUG-0600): a policy withdrawn or a detail cleared since the order fails the new attempt instead
+		err = errCardSiteIncomplete
+	} else {
+		a, err = pay.CreatePayment(ctx, tenantID, contracts.PaymentRequest{Purpose: contracts.PaymentPurposeOrderPrepayment, RefType: refTypeOrder,
+			RefID: orderID, Amount: due, Description: "Order " + o.Number,
+			Customer:  contracts.PaymentCustomer{Name: o.Customer.Name, Phone: o.Customer.Phone, Email: o.Customer.Email},
+			ReturnURL: row.ReturnURL, CancelURL: row.ReturnURL, Provider: row.Provider,
+			IdempotencyKey: fmt.Sprintf("checkout:%s:%d", orderID, n)})
+	}
 	if err != nil {
 		code := "payment_unavailable"
 		if ae, ok := apperr.As(err); ok {
@@ -727,13 +819,19 @@ func (s *service) fillOnline(ctx context.Context, tenantID uuid.UUID, o contract
 		return
 	}
 	var a *contracts.PaymentAttempt
+	var attemptErr error // why the open attempt could not be read (nil: read, or none on record)
 	if row.State == OnlineAwaiting {
 		if row.AttemptID == nil { // the attempt was never opened (the process stopped after the submit): open it now
-			row, a, _ = s.ensureAttempt(ctx, tenantID, o.ID, cfg, false)
+			// a refusal before the row was read (payments missing) returns no row: keep the one we have
+			if r, got, err := s.ensureAttempt(ctx, tenantID, o.ID, cfg, false); r.ID != uuid.Nil {
+				row, a, attemptErr = r, got, err
+			}
 		} else if p, ok := s.payments(); ok {
-			if got, err := p.GetAttempt(ctx, tenantID, *row.AttemptID); err == nil {
+			got, err := p.GetAttempt(ctx, tenantID, *row.AttemptID)
+			if err == nil {
 				a = &got
 			}
+			attemptErr = err
 		}
 		pub.State, pub.Attempts, pub.FailureCode = row.State, row.AttemptNo, row.FailureCode
 	}
@@ -741,22 +839,32 @@ func (s *service) fillOnline(ctx context.Context, tenantID uuid.UUID, o contract
 		pub.Mode, pub.AmountMinor, pub.Currency = a.Mode, a.Amount.Minor, a.Amount.Currency
 	}
 	retryable := row.State == OnlineFailed || (a != nil && contracts.PaymentStatusFinal(a.Status) && !contracts.PaymentStatusPaid(a.Status))
-	pub.CanRetry, pub.CODAvailable = retryable, retryable && pay.offersCOD()
+	// cash on delivery stays on offer for as long as the order is unpaid, also while an attempt is open: ChooseCOD
+	// cancels that attempt first (BUG-0456: it used to appear only once the attempt had failed or expired, so a
+	// shopper who decided not to pay online waited up to the attempt's TTL for the fallback). Not while payments does
+	// not answer for the attempt on record: ChooseCOD could not cancel it either, so the button would only lead to an
+	// error. An attempt payments no longer knows is closed, so ChooseCOD goes ahead and the button stays.
+	unreadable := row.AttemptID != nil && a == nil && attemptErr != nil && !apperr.IsNotFound(attemptErr)
+	cod := pay.offersCOD() && (row.State == OnlineFailed || (row.State == OnlineAwaiting && !unreadable))
+	pub.CanRetry = retryable
 	na := NextAction{Provider: row.Provider}
 	switch {
 	case row.State == OnlinePaid || row.State == OnlineReview || (a != nil && contracts.PaymentStatusPaid(a.Status)):
 		na.Type = NextPaid
 		st.Stage = StageReceived
 	case retryable || a == nil:
-		na.Type, na.FailureCode, na.CanRetry, na.CODAvailable = NextPaymentFailed, orDefault(row.FailureCode, "payment_"+statusOf(a)), true, pub.CODAvailable
+		pub.CODAvailable = cod
+		na.Type, na.FailureCode, na.CanRetry, na.CODAvailable = NextPaymentFailed, orDefault(row.FailureCode, "payment_"+statusOf(a)), true, cod
 		if na.FailureCode == "payment_" {
 			na.FailureCode = "payment_unavailable"
 		}
 		pub.FailureCode = na.FailureCode
 		st.Stage = StageAwaitingPayment
 	default:
+		pub.CODAvailable = cod
 		amt := a.Amount.Minor
 		na.Type, na.PaymentURL, na.AmountMinor, na.Currency, na.ExpiresAt = NextPayOnline, a.NextAction.URL, &amt, a.Amount.Currency, a.ExpiresAt
+		na.CODAvailable = cod
 		st.Stage = StageAwaitingPayment
 	}
 	st.NextAction = na

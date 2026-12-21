@@ -109,7 +109,7 @@ export function PublishDialog({ connection: c, onClose }: { connection: Connecti
           ) : null}
           <p className="text-sm text-fg-muted">
             {all
-              ? `Their listings are linked and show owletly’s stock. ${name} may take a few minutes to review them.`
+              ? `Their listings are linked and show Owletly’s stock. ${name} may take a few minutes to review them.`
               : result.failed.length
                 ? `${name} refused the rest. Fix what it says and publish them again.`
                 : `The rest were refused by ${name}. The “Products published” run under Sync runs says why; fix it and publish them again.`}
@@ -138,8 +138,8 @@ export function PublishDialog({ connection: c, onClose }: { connection: Connecti
       title={`Publish products to ${name}`}
       description={
         c.mode === 'simulator'
-          ? `Test mode: the products go to the simulated ${name} account. Prices come from owletly (with any running price event); stock is available minus the buffer.`
-          : `Prices come from owletly (with any running price event); stock is available minus the buffer. Variants go along.`
+          ? `Test mode: the products go to the simulated ${name} account. Prices come from Owletly (with any running price event); stock is available minus the buffer.`
+          : `Prices come from Owletly (with any running price event); stock is available minus the buffer. Variants go along.`
       }
       footer={
         step === 'pick' ? (

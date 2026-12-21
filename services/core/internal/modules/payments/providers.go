@@ -17,8 +17,8 @@ import (
 
 // Rails (ADR-0021 §3): the tenant's country pack decides which providers exist for it; a provider can take a
 // new payment only when it is (a) offered by the pack, (b) enabled in the tenant's settings (unset: the pack's
-// ProvidersEnabledByDefault — Bangladesh: bKash and Nagad) and not killed by its own flag, and (c) ready: bKash /
-// Nagad merchant credentials complete / the Stripe connected account can take charges / the merchant's SSLCommerz
+// ProvidersEnabledByDefault — Bangladesh: bKash; Nagad is Owletly's own subscription rail only since 2026-12-07) and
+// not killed by its own flag, and (c) ready: bKash merchant credentials complete / the Stripe connected account can take charges / the merchant's SSLCommerz
 // store saved, or the platform runs in simulator mode. Existing attempts always finish (webhooks, pulls, refunds)
 // whatever the enablement, because the money already moved or may still move.
 //
@@ -26,6 +26,9 @@ import (
 // GATED provider (and card as a gated method); effectivePack offers them only while the operator switch
 // payments.bd_card_contingency is on for the workspace (global or per tenant). While it is off a Bangladeshi
 // workspace sees sslcommerz unavailable with reason contingency_off; a workspace of any other pack never sees it.
+//
+// An operator may narrow what the pack offers in (a) for one workspace, never widen it: the provider override
+// (override.go, BUG-0481) withholds pack providers, which are then unavailable with reason operator_override.
 
 // methodsOf are the checkout methods each provider serves (countrypack.Method*).
 var methodsOf = map[string][]string{
@@ -42,12 +45,28 @@ func (s *service) contingencyOn(ctx context.Context, tenantID uuid.UUID) bool {
 	return s.d.Flags.Enabled(ctx, tenantID, FlagBDCardContingency)
 }
 
-// effectivePack is the tenant's pack with its dormant contingency providers and methods offered while the switch is on.
-func (s *service) effectivePack(ctx context.Context, tenantID uuid.UUID, pack countrypack.Pack) countrypack.Pack {
+// contingencyPack is the tenant's pack with its dormant contingency providers and methods offered while the switch is
+// on: what an operator override may choose from (override.go).
+func (s *service) contingencyPack(ctx context.Context, tenantID uuid.UUID, pack countrypack.Pack) countrypack.Pack {
 	if len(pack.CheckoutPaymentProvidersGated) > 0 && s.contingencyOn(ctx, tenantID) {
 		return pack.WithCheckoutContingency()
 	}
 	return pack
+}
+
+// effectivePack is the tenant's pack as payments applies it: the contingency's providers while its switch is on, then
+// narrowed by the operator's provider override when one is stored (BUG-0481; a read error is returned, never taken as
+// "no override", so a withheld provider is never offered by accident).
+func (s *service) effectivePack(ctx context.Context, tenantID uuid.UUID, pack countrypack.Pack) (countrypack.Pack, error) {
+	pack = s.contingencyPack(ctx, tenantID, pack)
+	o, found, err := s.storedOverride(ctx, tenantID)
+	if err != nil {
+		return pack, err
+	}
+	if found {
+		pack = pack.WithProviderOverride(o.Providers)
+	}
+	return pack, nil
 }
 
 // profile returns the tenant's workspace profile (country pack) through identity's port.
@@ -125,7 +144,9 @@ func (s *service) railStates(ctx context.Context, tenantID uuid.UUID) ([]railSta
 	if err != nil {
 		return nil, prof, err
 	}
-	prof.Pack = s.effectivePack(ctx, tenantID, prof.Pack)
+	if prof.Pack, err = s.effectivePack(ctx, tenantID, prof.Pack); err != nil {
+		return nil, prof, err
+	}
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return nil, prof, err
@@ -139,7 +160,8 @@ func (s *service) railStates(ctx context.Context, tenantID uuid.UUID) ([]railSta
 		return nil, prof, err
 	}
 	names := slices.Clone(prof.Pack.CheckoutPaymentProviders)
-	for _, n := range prof.Pack.CheckoutPaymentProvidersGated { // dormant: listed (contingency_off) for this pack only
+	// withheld by an operator override (operator_override), then dormant (contingency_off): listed for this pack only
+	for _, n := range append(slices.Clone(prof.Pack.CheckoutPaymentProvidersWithheld), prof.Pack.CheckoutPaymentProvidersGated...) {
 		if !slices.Contains(names, n) {
 			names = append(names, n)
 		}
@@ -177,6 +199,8 @@ func (s *service) railState(ctx context.Context, tenantID uuid.UUID, name string
 	r.Enabled = enabled && !r.Killed
 	r.Ready, r.Reason = s.readiness(ctx, tenantID, name, cfg, acct)
 	switch { // the first reason that blocks a new payment
+	case !r.Available && prof.Pack.WithholdsProvider(name):
+		r.Reason = reasonOverride
 	case !r.Available && prof.Pack.GatesProvider(name):
 		r.Reason = reasonContingency
 	case !r.Available:
@@ -196,6 +220,16 @@ func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string
 	}
 	if acct != nil && acct.ExternalAccountID != "" && acct.LastError == errNotMerchantOwned {
 		return false, reasonReconnect // never charge on an account the platform would be liable for (D-587; also in simulator mode)
+	}
+	if acct != nil && acct.ExternalAccountID != "" && otherEnvironment(acct.Mode, s.modeOf(name, cfg)) {
+		// a simulated account does not exist at Stripe, nor a Stripe account in the simulator: connect again, as its
+		// status pull says (409 account_other_environment), in both directions (BUG-0493)
+		return false, reasonReconnect
+	}
+	if acct != nil && acct.ExternalAccountID != "" && acct.LastError == errOtherEnvironment && stripeModeSwitch(acct.Mode, s.modeOf(name, cfg)) {
+		// recorded in Stripe's other mode, and its status pull found Stripe does not know it in this one (BUG-1005): its
+		// row may still say active, but a charge on it would fail at Stripe
+		return false, reasonReconnect
 	}
 	if s.d.Integr.Simulated() {
 		return true, ""
@@ -242,6 +276,10 @@ func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string
 // of record; no application fee, D-587).
 func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, cfg Settings, acct *ProviderAccount) (payment.Provider, error) {
 	if s.d.Integr.Simulated() {
+		if name == countrypack.ProviderBkash && cfg.Credentials.Bkash.bkashAPIVersion() == payment.BkashAPIV2 {
+			// the bKash simulator's v2 view (BUG-0501): the setting selects the v2 path in simulator mode too
+			return s.d.Integr.Payment(name, map[string]string{payment.CredAPIVersion: payment.BkashAPIV2})
+		}
 		return s.d.Integr.Payment(name, nil)
 	}
 	live := s.modeOf(name, cfg) == contracts.PaymentModeLive && s.liveAllowed(ctx, tenantID)
@@ -251,8 +289,14 @@ func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, c
 		b := cfg.Credentials.Bkash
 		creds = map[string]string{payment.CredAppKey: b.AppKey, payment.CredAppSecret: b.AppSecret, payment.CredUsername: b.Username,
 			payment.CredPassword: b.Password, payment.CredMode: orDefault(strings.ToLower(b.Mode), contracts.PaymentModeTest)}
-		if b.BaseURL != "" {
-			creds[payment.CredBaseURL] = b.BaseURL
+		if v := strings.TrimSpace(b.APIVersion); v != "" { // bKash's API (a platform setting, or an attempt's own; BUG-0501)
+			creds[payment.CredAPIVersion] = v
+		}
+		if b.BaseURL != "" { // an override written for one API serves the other's payments too (bKash's own URL layout)
+			creds[payment.CredBaseURL] = payment.BkashBaseURLFor(b.BaseURL, b.bkashAPIVersion())
+		}
+		if t := strings.TrimSpace(b.IPNTopicARN); t != "" { // the IPN's SNS topic (hooks.go bkashIPNHook)
+			creds[payment.CredIPNTopicARN] = t
 		}
 	case countrypack.ProviderNagad:
 		n := cfg.Credentials.Nagad
@@ -300,7 +344,9 @@ func (s *service) sslChannels(ctx context.Context, tenantID uuid.UUID, cfg Setti
 	if err != nil {
 		return payment.SSLCommerzCardsOnly
 	}
-	prof.Pack = s.effectivePack(ctx, tenantID, prof.Pack)
+	if prof.Pack, err = s.effectivePack(ctx, tenantID, prof.Pack); err != nil {
+		return payment.SSLCommerzCardsOnly
+	}
 	cfg.ProvidersEnabled = enabledProviders(cfg.ProvidersEnabled, prof.Pack)
 	for _, w := range []string{countrypack.ProviderBkash, countrypack.ProviderNagad} {
 		if s.railState(ctx, tenantID, w, cfg, prof, nil).usable() {
@@ -337,11 +383,28 @@ func (s *service) platformStripeClient(ctx context.Context, p StripePlatform, li
 	return s.d.Integr.Payment(countrypack.ProviderStripe, creds)
 }
 
-// clientFor builds the adapter for an existing attempt's provider.
+// clientFor builds the adapter for a provider from the tenant's current settings (webhook parsing, settlements). An
+// existing attempt's own operations use clientForAttempt.
 func (s *service) clientFor(ctx context.Context, tenantID uuid.UUID, provider string) (payment.Provider, error) {
+	return s.clientWith(ctx, tenantID, provider, "")
+}
+
+// clientForAttempt builds the adapter for an existing attempt: its provider, on the API the attempt was created on
+// (BUG-0501 review). An operator's switch of credentials.bkash.api_version applies to new payments only: a payment made on
+// v1.2.0-beta is still queried, executed and refunded through v1.2.0-beta after the workspace moved to v2 (and back),
+// since nobody knows yet whether bKash's v2 accepts v1 paymentIDs. Attempts that recorded no API were made on bKash's
+// default (v1.2.0-beta).
+func (s *service) clientForAttempt(ctx context.Context, tenantID uuid.UUID, a Attempt) (payment.Provider, error) {
+	return s.clientWith(ctx, tenantID, a.Provider, a.api())
+}
+
+func (s *service) clientWith(ctx context.Context, tenantID uuid.UUID, provider, api string) (payment.Provider, error) {
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return nil, err
+	}
+	if api != "" && provider == countrypack.ProviderBkash {
+		cfg.Credentials.Bkash.APIVersion = api
 	}
 	var acct *ProviderAccount
 	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -355,6 +418,30 @@ func (s *service) clientFor(ctx context.Context, tenantID uuid.UUID, provider st
 	}
 	return s.client(ctx, tenantID, provider, cfg, acct)
 }
+
+// api is the provider API attempt a was created on, for providers with more than one (bKash: its recorded API, or
+// v1.2.0-beta for an attempt that recorded none); "" otherwise.
+func (a Attempt) api() string {
+	if a.Provider != countrypack.ProviderBkash {
+		return ""
+	}
+	return orDefault(a.providerAPI, payment.BkashAPIV1)
+}
+
+// clientAPI is the API an adapter speaks for the attempt's provider ("" for providers with one API): recorded on a new
+// attempt (CreatePayment), and compared by speaksAPI.
+func clientAPI(provider string, c payment.Provider) string {
+	if provider != countrypack.ProviderBkash {
+		return ""
+	}
+	if v, ok := c.(interface{ APIVersion() string }); ok {
+		return orDefault(v.APIVersion(), payment.BkashAPIV1)
+	}
+	return payment.BkashAPIV1
+}
+
+// speaksAPI reports whether c (a hook's client, built from today's settings) speaks attempt a's API.
+func speaksAPI(c payment.Provider, a Attempt) bool { return clientAPI(a.Provider, c) == a.api() }
 
 // ListProviders implements contracts.Payments.
 func (s *service) ListProviders(ctx context.Context, tenantID uuid.UUID) ([]contracts.PaymentProviderStatus, error) {

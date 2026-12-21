@@ -3,7 +3,6 @@ package billing
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,9 +36,15 @@ type service struct {
 	// integrationsLive reports live integrations (OWLETLY_INTEGRATIONS_MODE=live): one of the three conditions of the
 	// card contingency's counsel gate (contingency.go). Tests replace it to exercise the live-mode refusal.
 	integrationsLive func() bool
+	// fxSrc replaces the month-end rate sources in tests (fxfetch.go); nil = by settings and integration mode.
+	fxSrc fxSource
 
 	sweepMu   sync.Mutex
 	lastSweep sweepReport
+
+	// tiersKnown caches the workspaces whose v2 tiers exist (they are never all removed): the metering path then skips
+	// the check (tokens_tiers.go).
+	tiersKnown sync.Map // uuid.UUID → struct{}
 }
 
 type metrics struct {
@@ -50,6 +55,7 @@ type metrics struct {
 	transitions *prometheus.CounterVec // to
 	subs        *prometheus.GaugeVec   // status
 	mrr         *prometheus.GaugeVec   // currency
+	tokens      *prometheus.CounterVec // action, outcome (action tokens, ADR-0027)
 }
 
 func newService(d *module.Deps) *service {
@@ -67,6 +73,7 @@ func newService(d *module.Deps) *service {
 			transitions: d.Metrics.Counter(ModuleID, "subscription_transitions_total", "Subscription status transitions", "to"),
 			subs:        d.Metrics.Gauge(ModuleID, "subscriptions", "Subscriptions by status (refreshed by health)", "status"),
 			mrr:         d.Metrics.Gauge(ModuleID, "mrr_minor", "Monthly recurring revenue in minor units by currency (refreshed by health)", "currency"),
+			tokens:      d.Metrics.Counter(ModuleID, "tokens_metered_total", "Metered action-token calls by action and outcome", "action", "outcome"),
 		}
 	}
 	return s
@@ -212,7 +219,36 @@ func (t *txn) save(prev, next Subscription) (Subscription, error) {
 	if prev.Status != out.Status {
 		inc(t.s.met.transitions, out.Status)
 	}
+	if trialNoticeOutdated(prev, out) {
+		if err := t.s.st.dismissKind(t.ctx, t.tx, t.tid, noticeTrialEnding, t.now); err != nil {
+			return Subscription{}, err
+		}
+	}
 	return out, nil
+}
+
+// trialNoticeOutdated reports whether a transition from prev to next makes the trial's "your trial ends soon, choose a
+// plan" notice wrong (BUG-0989: notices were dismissed only by the owner, so it stayed after the plan was bought): the
+// trial ended or was bought (a paid plan on a wallet, or a provider subscription adopted from a card checkout), its
+// end date moved (an operator's extension; the reminder of the new date follows from the sweep), or the owner withdrew
+// the cancellation the reminder may have confirmed ("as you asked, will not continue", BUG-0495; the billing page's
+// banner keeps showing the trial's end). Scheduling the cancellation keeps it: choosing a plan still keeps every
+// feature. save dismisses it in the same transaction.
+func trialNoticeOutdated(prev, next Subscription) bool {
+	if prev.Status != StatusTrialing {
+		return false
+	}
+	switch {
+	case next.Status != StatusTrialing:
+		return true
+	case prev.ProviderSubscriptionID == "" && next.ProviderSubscriptionID != "":
+		return true
+	case prev.CancelAtPeriodEnd && !next.CancelAtPeriodEnd:
+		return true
+	case (prev.TrialEnd == nil) != (next.TrialEnd == nil):
+		return true
+	}
+	return prev.TrialEnd != nil && !prev.TrialEnd.Equal(*next.TrialEnd)
 }
 
 // syncTenant maps the subscription onto platform.tenants: the plan label always follows the plan; a billing
@@ -245,43 +281,7 @@ func (t *txn) syncTenant(prev *Subscription, next Subscription) error {
 		}
 	}
 	if t.enforce && (prev == nil || prev.PlanCode != next.PlanCode) {
-		return t.applyEntitlements(next.PlanCode)
-	}
-	return nil
-}
-
-// applyEntitlements makes the plan's modules (and what they depend on) the tenant's enabled modules. It never
-// touches platform-tier modules (identity, ops, billing): they are always on.
-func (t *txn) applyEntitlements(planCode string) error {
-	p, ok := t.cfg.plan(planCode)
-	if !ok || t.s.d.Platform == nil || t.s.d.Platform.Registry == nil || t.s.d.Platform.Tenancy == nil {
-		return nil
-	}
-	reg := t.s.d.Platform.Registry
-	want := map[string]bool{}
-	var add func(id string)
-	add = func(id string) {
-		if want[id] {
-			return
-		}
-		want[id] = true
-		if m, ok := reg.Get(id); ok {
-			for _, dep := range m.Manifest().DependsOn {
-				add(dep)
-			}
-		}
-	}
-	for _, id := range p.Entitlements.Modules {
-		add(id)
-	}
-	for _, m := range reg.Modules() {
-		man := m.Manifest()
-		if man.Tier == module.TierPlatform || slices.Contains(protectedModules, man.ID) {
-			continue
-		}
-		if err := t.s.d.Platform.Tenancy.SetModuleEnabledTx(t.ctx, t.tx, t.tid, man.ID, want[man.ID], "billing:plan:"+planCode); err != nil {
-			return err
-		}
+		return t.applyModules(next)
 	}
 	return nil
 }

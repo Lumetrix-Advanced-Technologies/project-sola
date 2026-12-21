@@ -87,7 +87,7 @@ export function orderColumns(opts: { customer?: boolean; items?: boolean; risk?:
         <div className="flex min-w-0 max-w-[220px] flex-col">
           <Bn className="truncate text-fg">{o.pii_erased_at ? 'Erased customer' : o.customer.name || 'No name'}</Bn>
           <span className="whitespace-nowrap text-xs tabular-nums text-fg-subtle">
-            {[formatPhone(o.customer.phone), o.shipping_address.district].filter(Boolean).join(', ') || '—'}
+            {[formatPhone(o.customer.phone), o.shipping_address.district || o.shipping_address.city].filter(Boolean).join(', ') || '—'}
           </span>
         </div>
       ),

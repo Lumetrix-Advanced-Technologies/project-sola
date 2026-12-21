@@ -24,12 +24,20 @@ import (
 // platform-wide statistics (Complete is false beyond it).
 const billingScanLimit = 2000
 
+// tenantInvoicesLimit is how many of a workspace's latest invoices the tenant billing view lists.
+const tenantInvoicesLimit = 25
+
 // TenantBilling is GET /ops/v1/tenants/{tid}/billing.
 type TenantBilling struct {
 	TenantID       uuid.UUID                     `json:"tenant_id"`
 	Subscription   contracts.SubscriptionSummary `json:"subscription"`
 	Entitlements   contracts.Entitlements        `json:"entitlements"`
 	InGoodStanding bool                          `json:"in_good_standing"`
+	// Invoices are the workspace's latest invoices, newest first, with the ids billing's invoice actions take
+	// (contracts.BillingInvoices, BUG-0453); null when billing cannot list them (the ops app then folds billing's invoice
+	// events). InvoicesMore: older invoices exist beyond these.
+	Invoices     []contracts.InvoiceSummary `json:"invoices"`
+	InvoicesMore bool                       `json:"invoices_more,omitempty"`
 }
 
 // BillingOverview is the overview's billing block: subscriptions by status and monthly recurring revenue per
@@ -75,6 +83,17 @@ func (s *service) tenantBilling(ctx context.Context, tenantID uuid.UUID, reason 
 		ent.Modules = []string{}
 	}
 	out := TenantBilling{TenantID: tenantID, Subscription: sub, Entitlements: ent, InGoodStanding: sub.InGoodStanding()}
+	if bi, ok := b.(contracts.BillingInvoices); ok {
+		invs, more, err := bi.RecentInvoices(ctx, tenantID, tenantInvoicesLimit)
+		if err != nil { // the subscription is still worth showing
+			s.d.Log.Warn("ops: tenant invoices unavailable", "tenant", tenantID, "err", err)
+		} else {
+			if invs == nil {
+				invs = []contracts.InvoiceSummary{}
+			}
+			out.Invoices, out.InvoicesMore = invs, more
+		}
+	}
 	return out, s.viewedTenantData(ctx, tenantID, "billing", "", reason)
 }
 
@@ -149,7 +168,7 @@ func monthlyRevenue(sub contracts.SubscriptionSummary) (int64, string) {
 }
 
 // paymentsModuleID owns Flow B and the merchant's own payment credentials (ADR-0021). billing also declares the
-// payment.* integrations, but with the OWLETLY team's platform accounts: those never belong to a tenant's providers.
+// payment.* integrations, but with the Owletly team's platform accounts: those never belong to a tenant's providers.
 const paymentsModuleID = "payments"
 
 // paymentProviders lists a tenant's payment providers for the integrations view, with the masked presence of the
@@ -189,6 +208,26 @@ func (s *service) paymentProviders(ctx context.Context, tenantID uuid.UUID, mods
 		out = append(out, v)
 	}
 	return out
+}
+
+// paymentProviderOverride is the operator's override of a tenant's payment providers for the integrations view (nil
+// without payments or its optional contracts.PaymentProviderOverrides extension, or when it cannot be read: the
+// providers above still show reason operator_override). BUG-0481.
+func (s *service) paymentProviderOverride(ctx context.Context, tenantID uuid.UUID) *contracts.PaymentProviderOverride {
+	pay, err := ports.Get[contracts.Payments](s.d.Ports)
+	if err != nil {
+		return nil
+	}
+	ext, ok := pay.(contracts.PaymentProviderOverrides)
+	if !ok {
+		return nil
+	}
+	ov, err := ext.ProviderOverride(ctx, tenantID)
+	if err != nil {
+		s.d.Log.Warn("ops: payment provider override unavailable", "tenant", tenantID, "err", err)
+		return nil
+	}
+	return &ov
 }
 
 // paymentStates is the per-tenant matrix cell of the global integrations view: provider → "ready" or the reason it

@@ -7,6 +7,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -70,7 +71,7 @@ func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
 	if cfg.GraceDays != 7 || len(cfg.DunningScheduleDays) != 3 || cfg.DunningScheduleDays[2] != 7 || cfg.TrialPlan != "growth" || cfg.FreePlan != "free" {
 		t.Fatalf("defaults %+v", cfg)
 	}
-	if cfg.IssuerBD.Name != "patiHash · Owletly team" || cfg.IssuerIntl.Name != "Lumetrix · Owletly team" {
+	if cfg.IssuerBD.Name != "Lumetrix · Owletly team" || cfg.IssuerIntl.Name != "Lumetrix · Owletly team" {
 		t.Fatalf("issuers %+v %+v", cfg.IssuerBD, cfg.IssuerIntl)
 	}
 	if cfg.prefix(countrypack.RailBkash) != "OWL-BD" || cfg.prefix(countrypack.RailStripe) != "OWL-INT" {
@@ -151,6 +152,43 @@ func TestSettingsSchemaMarksSecretsAndRejectsTypos(t *testing.T) {
 		if err := sch.Validate(v); err == nil {
 			t.Fatalf("schema accepted %v", v)
 		}
+	}
+}
+
+// BUG-0464: public_api_base_url and console_billing_url left unset come from the deployment (they defaulted to
+// localhost dev ports, so a production deployment's pay links, provider return URLs and bKash callbacks pointed at
+// http://localhost:8080); an operator's value wins.
+func TestPublicURLsFromTheDeployment(t *testing.T) {
+	dev := config.Default()
+	prod := config.Default()
+	prod.Env, prod.PublicBaseURL, prod.PublicAPIURL = config.EnvProd, "https://pay.owletly.com", "https://api.owletly.com"
+	prodNoAPI := prod
+	prodNoAPI.PublicAPIURL = ""
+	for _, c := range []struct {
+		cfg                      config.Config
+		apiBase, console         string
+		wantAPIBase, wantConsole string
+	}{
+		{dev, "", "", "http://localhost:8080", "http://localhost:5173/billing"},
+		{prod, "", "", "https://api.owletly.com", "https://app.owletly.com/billing"},
+		{prodNoAPI, "", " ", "https://pay.owletly.com", "https://app.owletly.com/billing"},
+		{prod, "https://core.example.com/", "https://console.example.com/billing", "https://core.example.com", "https://console.example.com/billing"},
+	} {
+		s := &service{d: &module.Deps{Config: c.cfg}}
+		if a, b := s.publicURLs(c.apiBase, c.console); a != c.wantAPIBase || b != c.wantConsole {
+			t.Errorf("%s %q %q: %q %q", c.cfg.Env, c.apiBase, c.console, a, b)
+		}
+	}
+	if d := settingsDefaults(); d["public_api_base_url"] != "" || d["console_billing_url"] != "" {
+		t.Errorf("defaults %v", d)
+	}
+	// an operator's localhost value left on a production deployment is reported by health; development is exempt
+	left := Settings{PublicAPIBaseURL: "https://api.owletly.com", ConsoleBillingURL: "http://localhost:5173/billing"}
+	if got := (&service{d: &module.Deps{Config: prod}}).unreachableURLs(left); len(got) != 1 || got[0] != "console_billing_url" {
+		t.Errorf("unreachable in prod: %v", got)
+	}
+	if got := (&service{d: &module.Deps{Config: dev}}).unreachableURLs(left); len(got) != 0 {
+		t.Errorf("unreachable in dev: %v", got)
 	}
 }
 

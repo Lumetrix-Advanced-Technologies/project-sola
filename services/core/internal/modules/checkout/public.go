@@ -8,12 +8,12 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/addressform"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/db"
@@ -44,20 +44,28 @@ type reqMeta struct {
 
 // PublicLink is the response of GET /public/v1/checkout/links/{token}.
 type PublicLink struct {
-	Link      PublicLinkMeta  `json:"link"`
-	Merchant  PublicMerchant  `json:"merchant"`
+	Link     PublicLinkMeta `json:"link"`
+	Merchant PublicMerchant `json:"merchant"`
+	// Site is the shop's own content for the page's footer: its legal name, address, contacts, identity number and the
+	// policies it published, and which of them the shopper agrees to before paying online (BUG-0600). Absent when the
+	// shop gave none of it.
+	Site      *PublicSite     `json:"site,omitempty"`
 	Lines     []PublicLine    `json:"lines,omitempty"`
 	Totals    *PublicTotals   `json:"totals,omitempty"`
 	Delivery  *PublicDelivery `json:"delivery,omitempty"`
 	QuoteErr  *PublicProblem  `json:"quote_error,omitempty"`
 	Districts []District      `json:"districts,omitempty"`
 	Divisions []Division      `json:"divisions,omitempty"`
-	Payment   *PublicPayment  `json:"payment,omitempty"`
-	Prefill   *PublicPrefill  `json:"prefill,omitempty"`
-	Rules     *PublicRules    `json:"rules,omitempty"`
-	Submitted *SubmittedInfo  `json:"submitted,omitempty"`
-	Advance   *PublicAdvance  `json:"advance,omitempty"`
-	Status    *PublicStatus   `json:"status,omitempty"`
+	// AddressForm is how the page asks for the address (the workspace's country pack) and Shipping the merchant's
+	// shipping outside Bangladesh (instead of Delivery's Dhaka zones). Added 2026-12-18 (BUG-0490).
+	AddressForm *PublicAddressForm `json:"address_form,omitempty"`
+	Shipping    *PublicShipping    `json:"shipping,omitempty"`
+	Payment     *PublicPayment     `json:"payment,omitempty"`
+	Prefill     *PublicPrefill     `json:"prefill,omitempty"`
+	Rules       *PublicRules       `json:"rules,omitempty"`
+	Submitted   *SubmittedInfo     `json:"submitted,omitempty"`
+	Advance     *PublicAdvance     `json:"advance,omitempty"`
+	Status      *PublicStatus      `json:"status,omitempty"`
 }
 
 // PublicLinkMeta describes the link itself.
@@ -70,14 +78,9 @@ type PublicLinkMeta struct {
 	ExpiresInSeconds int64     `json:"expires_in_seconds"`
 }
 
-// PublicMerchant is the store header of the page.
-type PublicMerchant struct {
-	Name      string `json:"name"`
-	Initials  string `json:"initials"`
-	LogoColor string `json:"logo_color"`
-	// ShowPoweredBy: render the small "Powered by owletly" footer (merchant setting show_powered_by, default on).
-	ShowPoweredBy bool `json:"show_powered_by"`
-}
+// PublicMerchant is the store header of the page: the shared shopper-page header (contracts.PublicMerchant), which
+// try and play pages carry too through the Links port's MerchantBrand extension (BUG-0625).
+type PublicMerchant = contracts.PublicMerchant
 
 // PublicProblem is a non-fatal problem while pricing (the page can still render).
 type PublicProblem struct {
@@ -92,6 +95,7 @@ type PublicVariant struct {
 	Name       string            `json:"name"`
 	Attributes map[string]string `json:"attributes,omitempty"`
 	Available  bool              `json:"available"`
+	PreOrder   bool              `json:"pre_order,omitempty"` // sold ahead of stock (PublicPayment.OnlineBlockedForPreOrder; BUG-1012)
 }
 
 // PublicLine is one cart line with its live quote.
@@ -138,6 +142,30 @@ type PublicDelivery struct {
 	OutsideDhakaMinor int64  `json:"outside_dhaka_minor"`
 }
 
+// PublicAddressForm is how the page asks for the address (founders' default of 2026-12-18 for BUG-0490): Bangladesh's
+// district list (the page's districts / divisions, a Bangladeshi mobile required), or, for a workspace outside
+// Bangladesh, the international address — country, line1, line2, city, region, post_code — validated per country where
+// the platform knows the rules (Countries: one entry per country the merchant ships to, the workspace's first;
+// Australia lists its states and asks for a 4-digit postcode), with an optional phone.
+type PublicAddressForm struct {
+	Model         string              `json:"model"`   // bd_district | international
+	Country       string              `json:"country"` // the default country
+	PhoneRequired bool                `json:"phone_required"`
+	Countries     []addressform.Rules `json:"countries,omitempty"`
+}
+
+// PublicShipping is the merchant's shipping on an international page (BUG-0490): what shipping this cart costs (the
+// merchant's flat rate per order, 0 once FreeOverMinor is reached), and pickup when the shop offers it (free). A
+// draft-order link keeps the method staff chose (Method).
+type PublicShipping struct {
+	Currency           string `json:"currency"`
+	ShipMinor          int64  `json:"ship_minor"`
+	FreeOverMinor      int64  `json:"free_over_minor"` // 0 = no threshold
+	Pickup             bool   `json:"pickup"`
+	PickupInstructions string `json:"pickup_instructions,omitempty"`
+	Method             string `json:"method,omitempty"` // draft-order link: ship | pickup, fixed ("" = the customer chooses)
+}
+
 // PaymentOption is one choice in the payment picker.
 type PaymentOption struct {
 	Method  string `json:"method"` // what the submit body sends: cod | online:<provider> | bkash | nagad (legacy)
@@ -158,6 +186,12 @@ type PaymentOption struct {
 type PublicPayment struct {
 	Default string          `json:"default"`
 	Options []PaymentOption `json:"options"`
+	// OnlineBlockedForPreOrder: the online (pay now) options are not for a cart with a pre-order line (PublicLine /
+	// PublicVariant pre_order): the country allows only a small advance for goods not ready to ship (Bangladesh, DCOG
+	// 2021 ৩.২.১০), so the page offers cash on delivery for such a cart and the submit refuses online with 422
+	// prepayment_not_for_pre_order. Added 2026-12-18 (BUG-1012). A merchant who says its goods are not ready to ship
+	// (shield's advance_fee_goods_ready_to_ship off) is offered no online option at all there, so this is then false.
+	OnlineBlockedForPreOrder bool `json:"online_blocked_for_pre_order,omitempty"`
 }
 
 // option returns the offered choice for method m.
@@ -179,12 +213,15 @@ func (p *PublicPayment) offersCOD() bool {
 	return ok
 }
 
-// PublicAddressHint is the saved address, masked.
+// PublicAddressHint is the saved address, masked (an international one: its city, region and country).
 type PublicAddressHint struct {
 	Line1Hint string `json:"line1_hint,omitempty"`
 	Area      string `json:"area,omitempty"`
 	District  string `json:"district,omitempty"`
 	Division  string `json:"division,omitempty"`
+	City      string `json:"city,omitempty"`
+	Region    string `json:"region,omitempty"`
+	Country   string `json:"country,omitempty"`
 }
 
 // PublicPrefill is what is known about the customer, masked: a forwarded link must not reveal a phone or street.
@@ -226,7 +263,8 @@ type PublicAdvance struct {
 // NextAction tells the customer what to do now.
 type NextAction struct {
 	// Type: none | await_call | pay_advance | advance_expired | pay_online (go to payment_url, the provider's
-	// hosted page) | payment_failed (retry with POST …/pay, or switch to cash on delivery with POST …/cod when
+	// hosted page; or switch to cash on delivery with POST …/cod when cod_available, which cancels the open
+	// attempt) | payment_failed (retry with POST …/pay, or switch to cash on delivery with POST …/cod when
 	// cod_available) | paid (the payment was received; the order is being confirmed — keep polling)
 	Type        string     `json:"type"`
 	PaymentURL  string     `json:"payment_url,omitempty"`
@@ -284,10 +322,16 @@ type PublicStatus struct {
 	Totals           PublicOrderTotals     `json:"totals"`
 	Lines            []PublicOrderLine     `json:"lines"`
 	DeliveryDistrict string                `json:"delivery_district,omitempty"`
-	Tracking         *Tracking             `json:"tracking,omitempty"`
-	Payment          *PublicOnlinePayment  `json:"payment,omitempty"` // the online prepayment of a pay-first order
-	PlacedAt         time.Time             `json:"placed_at"`
-	UpdatedAt        time.Time             `json:"updated_at"`
+	// Outside Bangladesh (BUG-0490): how the order reaches the customer (ship | pickup) and the city / region / country
+	// it ships to (no street).
+	DeliveryMethod  string               `json:"delivery_method,omitempty"`
+	DeliveryCity    string               `json:"delivery_city,omitempty"`
+	DeliveryRegion  string               `json:"delivery_region,omitempty"`
+	DeliveryCountry string               `json:"delivery_country,omitempty"`
+	Tracking        *Tracking            `json:"tracking,omitempty"`
+	Payment         *PublicOnlinePayment `json:"payment,omitempty"` // the online prepayment of a pay-first order
+	PlacedAt        time.Time            `json:"placed_at"`
+	UpdatedAt       time.Time            `json:"updated_at"`
 }
 
 // SubmitRequest is the body of POST /public/v1/checkout/links/{token}/submit.
@@ -299,6 +343,15 @@ type SubmitRequest struct {
 	PaymentMethod string        `json:"payment_method"`
 	VoucherCode   string        `json:"voucher_code"`
 	Note          string        `json:"note"`
+	// DeliveryMethod: ship (default) | pickup — outside Bangladesh, when the shop offers pickup (BUG-0490).
+	DeliveryMethod string `json:"delivery_method"`
+	// AcceptTerms: the shopper ticked the (unchecked) box agreeing to the shop's published terms, refund and privacy
+	// policies (PublicSite.ConsentPolicies). Required to pay online while the shop publishes any of them; recorded with
+	// the order (BUG-0600).
+	AcceptTerms bool `json:"accept_terms"`
+	// AcceptedPolicies are the versions of those policies the page showed (PublicSite.Policies). Paying online they
+	// must be the ones published now (409 policies_changed otherwise): the record names the text the shopper saw.
+	AcceptedPolicies []PolicyVersion `json:"accepted_policies,omitempty"`
 }
 
 // SubmitResult is the response of a successful submit.
@@ -316,8 +369,9 @@ type SubmitResult struct {
 }
 
 // QuoteRequest is the body of POST /public/v1/checkout/links/{token}/quote. It has the shape of the submit
-// body so a page can send the same form state to both; the quote reads only lines, address.district,
-// payment_method and voucher_code, and never stores or validates the personal fields (name, phone, note).
+// body so a page can send the same form state to both; the quote reads only lines, address.district (Bangladesh),
+// delivery_method (elsewhere), payment_method and voucher_code, and never stores or validates the personal fields
+// (name, phone, note, the rest of the address).
 type QuoteRequest = SubmitRequest
 
 // PublicQuote is a priced preview of what the customer is about to order.
@@ -328,6 +382,8 @@ type PublicQuote struct {
 	District       string            `json:"district,omitempty"`
 	VoucherApplied bool              `json:"voucher_applied"`
 	PaymentMethod  string            `json:"payment_method"`
+	// DeliveryMethod outside Bangladesh: ship | pickup (delivery is known without an address: the flat rate). BUG-0490.
+	DeliveryMethod string `json:"delivery_method,omitempty"`
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -398,7 +454,9 @@ func (s *service) resolve(ctx context.Context, token string, o resolveOpts) (res
 		if l, err = s.st.getLink(ctx, tx, tp.LinkID, false); err != nil {
 			return err
 		}
-		if l.TenantID != tp.TenantID || !tokenMatches(token, l.TokenHash) {
+		// the token issued (its stored fingerprint), or the same link re-derived under a listed secret: a link shown
+		// again after an OWLETLY_LINK_SECRET rotation carries the new secret's token (BUG-1001)
+		if l.TenantID != tp.TenantID || !(tokenMatches(token, l.TokenHash) || s.sign.Derives(token, l.ID, l.TenantID, l.ExpiresAt)) {
 			return errLinkNotFound
 		}
 		now := s.now()
@@ -463,21 +521,7 @@ func (s *service) hit(ctx context.Context, what string, l Link, meta reqMeta, li
 // GET link
 // ---------------------------------------------------------------------------------------------------
 
-func initials(name string) string {
-	var out []rune
-	for _, w := range strings.Fields(name) {
-		for _, r := range w {
-			if unicode.IsLetter(r) {
-				out = append(out, unicode.ToUpper(r))
-				break
-			}
-		}
-		if len(out) == 2 {
-			break
-		}
-	}
-	return string(out)
-}
+func initials(name string) string { return contracts.MerchantInitials(name) }
 
 // merchant is the page's store header: the seller is the business owner (D-587, founders 2026-12-03) — the store's own
 // merchant_name, else the workspace's name (contracts.Workspace), so a store that never set a name is still presented
@@ -487,7 +531,7 @@ func (s *service) merchant(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	if name == "" {
 		name = s.workspaceName(ctx, tenantID)
 	}
-	return PublicMerchant{Name: name, Initials: initials(name), LogoColor: cfg.LogoColor, ShowPoweredBy: cfg.ShowPoweredBy}
+	return PublicMerchant{Name: name, Initials: initials(name), LogoColor: cfg.LogoColor, ShowPoweredBy: s.showPoweredBy(ctx, tenantID, cfg)}
 }
 
 // rules are the page's client-side constraints for this link (allow_qty_edit is what applies to this link, not
@@ -509,6 +553,7 @@ func (s *service) PublicView(ctx context.Context, token string, meta reqMeta) (P
 		Link: PublicLinkMeta{Purpose: l.Purpose, Kind: l.Kind, State: l.State(now), Channel: string(l.Channel), ExpiresAt: l.ExpiresAt,
 			ExpiresInSeconds: max64(int64(l.ExpiresAt.Sub(now).Seconds()), 0)},
 		Merchant: s.merchant(ctx, l.TenantID, cfg),
+		Site:     s.publicSite(ctx, l.TenantID), // every shopper page carries the shop's own content (BUG-0600)
 	}
 	switch {
 	case l.Submittable() && out.Link.State == StateSubmitted:
@@ -535,13 +580,17 @@ func (s *service) PublicView(ctx context.Context, token string, meta reqMeta) (P
 			out.Status = &st
 		}
 	default: // a cart or a draft order to confirm
-		out.Districts, out.Divisions = Districts, Divisions
+		f, pol := s.form(ctx, l.TenantID)
+		out.AddressForm = publicForm(f)
+		if !f.International { // outside Bangladesh the page asks for an international address instead (BUG-0490)
+			out.Districts, out.Divisions = Districts, Divisions
+		}
 		if l.Kind == KindCart { // a draft is confirmed with the payment method staff agreed (Orders cannot change it)
 			out.Payment = s.paymentChoices(ctx, l.TenantID, cfg)
 		}
 		out.Rules = s.rules(ctx, l, cfg)
-		out.Prefill = s.prefillFor(ctx, l)
-		if err := s.fillOrderable(ctx, l, cfg, &out); err != nil {
+		out.Prefill = s.prefillFor(ctx, l, f)
+		if err := s.fillOrderable(ctx, l, cfg, f, pol, &out); err != nil {
 			return PublicLink{}, err
 		}
 	}
@@ -564,7 +613,7 @@ func deref64(p *int64) int64 {
 
 // advanceMethods are the providers an advance fee can be paid with: since 2026-12-02 shield collects it through
 // online payments (ADR-0021 step 4), so these are the payments providers the workspace can take a payment with now
-// (its country pack's, enabled and ready; Bangladesh: bKash and Nagad), the pack default first. They do not depend on payment_methods (how the customer may pay the ORDER): a COD-only store still
+// (its country pack's, enabled and ready; Bangladesh: bKash), the pack default first. They do not depend on payment_methods (how the customer may pay the ORDER): a COD-only store still
 // collects shield's advance. shield's payment page (/public/v1/shield/advance/{token}) has the authoritative list.
 // Without online payments (not installed) the legacy wallets are listed: only advances requested before the move
 // (deprecated wallet kind) can still be paid then.
@@ -572,7 +621,7 @@ func (s *service) advanceMethods(ctx context.Context, tenantID uuid.UUID) []stri
 	if _, ok := s.payments(); ok {
 		usable := s.usableProviders(ctx, tenantID)
 		out := []string{}
-		for _, m := range []string{PayBkash, PayNagad, PayCard} { // a provider serves one method; keep a stable order
+		for _, m := range []string{PayBkash, PayCard} { // a provider serves one method; keep a stable order
 			if p, ok := usable[m]; ok && !slices.Contains(out, p.Name) {
 				if p.Default {
 					out = append([]string{p.Name}, out...)
@@ -593,8 +642,11 @@ func (s *service) advanceMethods(ctx context.Context, tenantID uuid.UUID) []stri
 }
 
 // prefillFor returns the masked details known about the customer (link contact, else the draft order).
-func (s *service) prefillFor(ctx context.Context, l Link) *PublicPrefill {
+func (s *service) prefillFor(ctx context.Context, l Link, f addressForm) *PublicPrefill {
 	sv := s.savedDetails(ctx, l)
+	if !f.keeps(sv.Address) { // outside Bangladesh: not a Bangladeshi address, nor one in a country not shipped to (BUG-0490)
+		sv.Address = nil
+	}
 	if sv.Name == "" && sv.Phone == "" && sv.Address == nil {
 		return &PublicPrefill{}
 	}
@@ -604,6 +656,11 @@ func (s *service) prefillFor(ctx context.Context, l Link) *PublicPrefill {
 	}
 	if a := sv.Address; a != nil {
 		hint := &PublicAddressHint{Line1Hint: maskLine1(a.Line1), Area: a.Area}
+		if !a.IsBangladeshi() { // an international address: its city, region and country (BUG-0490)
+			hint.City, hint.Region, hint.Country, hint.District = a.City, a.Region, a.Country, a.District
+			p.Address = hint
+			return p
+		}
 		if d, ok := LookupDistrict(a.District); ok {
 			hint.District, hint.Division = d.Name, DivisionName(d.Division)
 		} else {
@@ -620,7 +677,7 @@ func (s *service) savedDetails(ctx context.Context, l Link) saved {
 	if l.Kind == KindOrder && l.OrderID != nil {
 		if orders, err := s.orders(); err == nil {
 			if o, err := orders.GetOrder(ctx, l.TenantID, *l.OrderID); err == nil {
-				sv.Name, sv.Phone = o.Customer.Name, o.Customer.Phone
+				sv.Name, sv.Phone, sv.DeliveryMethod = o.Customer.Name, o.Customer.Phone, o.DeliveryMethod
 				if !o.ShippingAddress.IsZero() {
 					a := o.ShippingAddress
 					sv.Address = &a
@@ -650,7 +707,7 @@ func (s *service) savedDetails(ctx context.Context, l Link) saved {
 // fillOrderable fills lines, totals and delivery rules for a cart link or a draft-order link. A cart is priced live
 // from the catalog; a draft order shows its own prices, line discounts, order discount and delivery charge, because
 // confirming it keeps them (sales re-prices a draft from its stored lines when the address changes).
-func (s *service) fillOrderable(ctx context.Context, l Link, cfg Settings, out *PublicLink) error {
+func (s *service) fillOrderable(ctx context.Context, l Link, cfg Settings, f addressForm, pol contracts.ShippingPolicy, out *PublicLink) error {
 	rule := lineRuleFor(l, cfg)
 	base, draft, orderErr, err := s.baseLines(ctx, l)
 	if err != nil {
@@ -752,6 +809,11 @@ func (s *service) fillOrderable(ctx context.Context, l Link, cfg Settings, out *
 	if draft != nil {
 		out.Totals.DiscountMinor = draft.Totals.Discount.Minor
 	}
+	if f.International {
+		// the merchant's shipping, not the Dhaka zones (BUG-0490), even before the cart can be priced (a variant still to
+		// pick): the page offers pickup from it and the quote, not this page, prices the cart once it can
+		out.Shipping = policyShipping(pol, draft, items-out.Totals.DiscountMinor)
+	}
 	if orderErr != nil {
 		out.QuoteErr = orderErr
 		return nil
@@ -766,6 +828,12 @@ func (s *service) fillOrderable(ctx context.Context, l Link, cfg Settings, out *
 	orders, err := s.orders()
 	if err != nil {
 		out.QuoteErr = &PublicProblem{Code: "orders_unavailable", Message: "prices are not available right now"}
+		return nil
+	}
+	if f.International { // what this cart costs to ship, as sales prices it
+		if err := s.shippingFor(ctx, orders, l, cfg, base, draft, out.Shipping); err != nil {
+			out.QuoteErr = problemOf(err)
+		}
 		return nil
 	}
 	if draft != nil {
@@ -794,6 +862,43 @@ func (s *service) fillOrderable(ctx context.Context, l Link, cfg Settings, out *
 		return nil
 	}
 	out.Delivery = &PublicDelivery{Currency: inside.Currency, InsideDhakaMinor: inside.Totals.Delivery.Minor, OutsideDhakaMinor: outside.Totals.Delivery.Minor}
+	return nil
+}
+
+// policyShipping is the merchant's shipping on an international page from its policy alone (no quote): the flat rate (0
+// once itemsAfterDiscount reaches the free-over threshold) and pickup when the shop offers it. A draft order shows its
+// own charge and keeps the method staff chose. It is on the page whether or not the cart can be priced yet, so a cart
+// with a variant still to pick is offered pickup too (BUG-0490).
+func policyShipping(pol contracts.ShippingPolicy, draft *contracts.OrderSnapshot, itemsAfterDiscount int64) *PublicShipping {
+	sh := &PublicShipping{Currency: pol.Currency, ShipMinor: pol.FlatRate.Minor, FreeOverMinor: pol.FreeOver.Minor, Pickup: pol.Pickup,
+		PickupInstructions: pol.PickupInstructions}
+	if sh.FreeOverMinor > 0 && itemsAfterDiscount >= sh.FreeOverMinor {
+		sh.ShipMinor = 0
+	}
+	if draft != nil {
+		sh.Currency, sh.Method = draft.Currency, orDefault(draft.DeliveryMethod, contracts.DeliveryShip)
+		sh.Pickup, sh.ShipMinor = sh.Method == contracts.DeliveryPickup, 0
+		if !sh.Pickup {
+			sh.ShipMinor = draft.Totals.Delivery.Minor
+		}
+	}
+	return sh
+}
+
+// shippingFor prices what a cart that can be ordered costs to ship (sales' flat rate, 0 once free, a free-delivery
+// voucher aside) into sh, the page's policyShipping; a draft order already shows its own charge.
+func (s *service) shippingFor(ctx context.Context, orders contracts.Orders, l Link, cfg Settings, base []contracts.CartLine,
+	draft *contracts.OrderSnapshot, sh *PublicShipping) error {
+	if draft != nil {
+		return nil
+	}
+	in, opts := quoteInput(l, pickedFromBase(base), "", cfg.defaultMethod(), "")
+	in.DeliveryMethod = contracts.DeliveryShip
+	q, err := orders.QuoteOrder(ctx, l.TenantID, in, opts)
+	if err != nil {
+		return err
+	}
+	sh.Currency, sh.ShipMinor = q.Currency, q.Totals.Delivery.Minor
 	return nil
 }
 
@@ -867,7 +972,7 @@ func (s *service) variantsOf(ctx context.Context, cat contracts.Catalog, tenantI
 		pv := PublicVariant{ProductID: v.ID, SKU: v.SKU, Name: v.Name, Attributes: v.Attributes, Available: v.Active}
 		if i < maxVariantQuotes {
 			if q, err := cat.QuotePrice(ctx, tenantID, v.ID, at); err == nil {
-				pv.Available = v.Active && (q.Available || q.PreOrder)
+				pv.Available, pv.PreOrder = v.Active && (q.Available || q.PreOrder), q.PreOrder
 			}
 		}
 		out = append(out, pv)
@@ -897,15 +1002,16 @@ func (s *service) baseLines(ctx context.Context, l Link) ([]contracts.CartLine, 
 	if o.Status != contracts.StatusDraft {
 		return base, &o, &PublicProblem{Code: "order_not_draft", Message: "this order has already been confirmed"}, nil
 	}
-	if o.Customer.Phone == "" {
+	if o.Customer.Phone == "" && s.pack(ctx, l.TenantID).UsesDistricts() {
 		return base, &o, &PublicProblem{Code: errOrderPhoneMissing.Code, Message: errOrderPhoneMissing.Message}, nil
 	}
 	return base, &o, nil, nil
 }
 
 // errOrderPhoneMissing: a draft-order link can change the shipping address (Orders.UpdateShippingAddress) but
-// not the customer (contracts.Orders has no customer update), and sales confirms no order without a phone. So a
-// draft without a phone cannot be confirmed through its link; staff must add the phone first.
+// not the customer (contracts.Orders has no customer update), and sales confirms no Bangladeshi order without a
+// phone. So a Bangladeshi draft without a phone cannot be confirmed through its link; staff must add the phone first.
+// Outside Bangladesh the phone is optional (BUG-0490): sales confirms such a draft without one.
 var errOrderPhoneMissing = &apperr.Error{Kind: apperr.KindUnprocessable, Code: "order_phone_missing",
 	Message: "this order has no phone number yet; the seller has to add it before it can be confirmed here"}
 
@@ -1031,15 +1137,34 @@ func (s *service) Quote(ctx context.Context, token string, req QuoteRequest, met
 		}
 		voucher = strings.ReplaceAll(voucher, " ", "")
 	}
+	f, _ := s.form(ctx, l.TenantID)
+	method, err := quoteMethod(f, req.DeliveryMethod, draft)
+	if err != nil {
+		return PublicQuote{}, err
+	}
+	orders, err := s.orders()
+	if err != nil {
+		return PublicQuote{}, err
+	}
+	if f.International { // the merchant's shipping is known without an address: no district, no zone (BUG-0490)
+		if draft != nil {
+			return PublicQuote{Lines: orderLines(*draft), Totals: s.totals(ctx, l.TenantID, *draft), DeliveryKnown: true, PaymentMethod: pm,
+				DeliveryMethod: method}, nil
+		}
+		in, opts := quoteInput(l, picks, "", salesMethod, voucher)
+		in.DeliveryMethod = method
+		snap, err := orders.QuoteOrder(ctx, l.TenantID, in, opts)
+		if err != nil {
+			return PublicQuote{}, err
+		}
+		return PublicQuote{Lines: orderLines(snap), Totals: s.totals(ctx, l.TenantID, snap), DeliveryKnown: true, VoucherApplied: voucher != "",
+			PaymentMethod: pm, DeliveryMethod: method}, nil
+	}
 	district := ""
 	if d, ok := LookupDistrict(req.Address.District); ok {
 		district = d.Name
 	} else if strings.TrimSpace(req.Address.District) != "" {
 		return PublicQuote{}, apperr.Invalid("invalid district", apperr.Field("address.district", "unknown_district", "choose your district"))
-	}
-	orders, err := s.orders()
-	if err != nil {
-		return PublicQuote{}, err
 	}
 	if draft != nil { // the draft as staff typed it (its lines are fixed), shipped to the chosen district
 		t, err := s.draftTotals(ctx, orders, l, *draft, district)
@@ -1068,6 +1193,24 @@ func (s *service) Quote(ctx context.Context, token string, req QuoteRequest, met
 	}
 	return PublicQuote{Lines: orderLines(snap), Totals: t, DeliveryKnown: district != "", District: district,
 		VoucherApplied: voucher != "", PaymentMethod: pm}, nil
+}
+
+// quoteMethod is the delivery method a quote prices: outside Bangladesh ship or pickup (when the shop offers it; a draft
+// keeps its own), in Bangladesh always the courier (delivery_method must be empty or ship).
+func quoteMethod(f addressForm, requested string, draft *contracts.OrderSnapshot) (string, error) {
+	m := strings.ToLower(strings.TrimSpace(requested))
+	switch {
+	case f.International && draft != nil:
+		return orDefault(draft.DeliveryMethod, contracts.DeliveryShip), nil
+	case m == "" || m == contracts.DeliveryShip:
+		if f.International {
+			return contracts.DeliveryShip, nil
+		}
+		return "", nil
+	case m == contracts.DeliveryPickup && f.International && f.Pickup:
+		return contracts.DeliveryPickup, nil
+	}
+	return "", apperr.Invalid("invalid delivery method", apperr.Field("delivery_method", "not_available", "this delivery method is not available"))
 }
 
 // withoutDelivery takes delivery out of quote totals while no district is chosen (delivery_known false): sales
@@ -1107,8 +1250,14 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 	} else {
 		offered = s.paymentChoices(ctx, tenantID, cfg)
 	}
+	f, _ := s.form(ctx, tenantID)
+	method := req.DeliveryMethod
+	if l.Kind == KindOrder && f.International { // a draft keeps the delivery method staff chose, like its payment method
+		method = orDefault(sv.DeliveryMethod, contracts.DeliveryShip)
+		f.Pickup = method == contracts.DeliveryPickup
+	}
 	cust, err := normalizeCustomer(customerInput{Name: req.Name, Phone: req.Phone, Address: req.Address, Note: req.Note,
-		PaymentMethod: pmIn, VoucherCode: req.VoucherCode, Offered: offered}, cfg, vouchersOn, sv)
+		PaymentMethod: pmIn, VoucherCode: req.VoucherCode, Offered: offered, Form: f, DeliveryMethod: method}, cfg, vouchersOn, sv)
 	if err != nil {
 		return SubmitResult{}, err // field errors: the customer fixes them and retries; not a recorded rejection
 	}
@@ -1118,10 +1267,33 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 	if online {
 		hold = s.holdTTL(ctx, tenantID, cfg)
 	}
-	phoneHMAC := contracts.PhoneHMAC(s.d.Config.PIIPepper, cust.Phone)
+	// optional outside Bangladesh: a phone-less submission is replayed to whoever holds the link, which then also sees
+	// the order on GET (the used link's status block, module doc §12)
+	phoneHMAC := s.phoneFingerprint(cust.Phone)
 
 	if l.State(s.now()) == StateSubmitted {
 		return s.replay(ctx, l, cfg, phoneHMAC)
+	}
+	// paying online, the shopper first agrees to the shop's published terms, refund and privacy policies (the unchecked
+	// box, BUG-0600): the versions the page showed, which must be the ones published now, are recorded with the order
+	var agreed []PolicyVersion
+	if online || req.AcceptTerms {
+		site, err := s.loadSite(ctx, tenantID)
+		if err != nil {
+			return SubmitResult{}, err
+		}
+		switch now := site.consent(); {
+		case len(now) == 0: // nothing to agree to
+		case !req.AcceptTerms:
+			if online {
+				return SubmitResult{}, errConsentRequired()
+			}
+		case sameConsent(req.AcceptedPolicies, now):
+			agreed = now
+		case online:
+			return SubmitResult{}, errPoliciesChanged(now)
+		default: // cash on delivery, ticked anyway but naming other versions: the order goes ahead without a consent
+		}
 	}
 
 	orders, err := s.orders()
@@ -1147,6 +1319,15 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 	}
 	if err := s.checkExpectedPrices(ctx, tenantID, picks, draft); err != nil {
 		return s.reject(ctx, l, cust, meta, err)
+	}
+	if online && offered.OnlineBlockedForPreOrder {
+		// the whole price online for goods not ready to ship: not where the country caps the advance (BUG-1012); refused
+		// before anything is held or created
+		if pre, err := s.hasPreOrder(ctx, tenantID, picks); err != nil {
+			return SubmitResult{}, err
+		} else if pre {
+			return s.reject(ctx, l, cust, meta, errPrepayPreOrder.WithMeta("cod_available", offered.offersCOD()))
+		}
 	}
 	contactID := s.resolveContact(ctx, l, cust)
 
@@ -1194,6 +1375,12 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 			Payload: shownPayload(snap, cust, meta, cur), SubmittedAt: now}
 		if err := s.st.insertSubmission(tctx, tx, tenantID, sub); err != nil {
 			return err
+		}
+		if len(agreed) > 0 { // the consent belongs to the order: it exists iff the order does
+			if err := s.st.insertConsent(tctx, tx, tenantID, Consent{ID: ids.New(), LinkID: cur.ID, SubmissionID: &sub.ID, OrderID: &snap.ID,
+				Context: ConsentCheckout, PaymentMethod: cust.PaymentMethod, Policies: agreed, IP: meta.IP, UserAgent: sub.UserAgent, CreatedAt: now}); err != nil {
+				return err
+			}
 		}
 		if err := s.st.completeLink(tctx, tx, cur.ID, &snap.ID, now); err != nil {
 			return err
@@ -1274,11 +1461,13 @@ func (s *service) place(ctx context.Context, orders contracts.Orders, l Link, pi
 		if o.Status != contracts.StatusDraft {
 			return o, "", apperr.Unprocessable("order_not_draft", "this order has already been confirmed")
 		}
-		if o.Customer.Phone == "" {
+		if o.Customer.Phone == "" && !cust.International { // optional outside Bangladesh (BUG-0490)
 			return o, "", errOrderPhoneMissing
 		}
-		if o, err = orders.UpdateShippingAddress(ctx, l.TenantID, o.ID, cust.Address, "customer confirmed the address on the checkout page"); err != nil {
-			return o, "", err
+		if !cust.Pickup { // a pickup draft is collected: no address to confirm
+			if o, err = orders.UpdateShippingAddress(ctx, l.TenantID, o.ID, cust.Address, "customer confirmed the address on the checkout page"); err != nil {
+				return o, "", err
+			}
 		}
 		o, err = orders.Transition(ctx, l.TenantID, o.ID, contracts.StatusPendingVerification, "customer confirmed via checkout link")
 		return o, OutcomeUpdated, err
@@ -1288,6 +1477,7 @@ func (s *service) place(ctx context.Context, orders contracts.Orders, l Link, pi
 		method = salesPaymentMethod(choice)
 	}
 	in, opts := quoteInput(l, picks, cust.Address.District, method, cust.VoucherCode)
+	in.DeliveryMethod = cust.deliveryMethod()
 	opts.ReservationRef = l.ReservationRef // a live link adopts its stock lock instead of reserving twice
 	in.IdempotencyKey = "checkout:" + l.ID.String()
 	in.ContactID = contactID
@@ -1344,7 +1534,9 @@ func (s *service) checkExpectedPrices(ctx context.Context, tenantID uuid.UUID, p
 // none), else the contact for the phone. crm problems never block an order.
 func (s *service) resolveContact(ctx context.Context, l Link, c customerDetails) *uuid.UUID {
 	crm, ok := s.contacts()
-	if !ok {
+	if !ok || !strings.HasPrefix(c.Phone, "+880") {
+		// no phone (optional outside Bangladesh) or an international one: crm keys contacts by a Bangladeshi mobile
+		// (contracts.NormalizePhone), so the order keeps the customer snapshot and the link's own contact (BUG-0490)
 		return l.ContactID
 	}
 	if l.ContactID != nil {
@@ -1381,6 +1573,7 @@ func (s *service) resolveContact(ctx context.Context, l Link, c customerDetails)
 func shownPayload(snap contracts.OrderSnapshot, cust customerDetails, meta reqMeta, l Link) json.RawMessage {
 	b, _ := json.Marshal(map[string]any{
 		"lines": orderLines(snap), "totals": totalsOf(snap), "district": cust.Address.District, "payment_method": cust.PaymentMethod,
+		"delivery_method": cust.deliveryMethod(), "city": cust.Address.City, "region": cust.Address.Region, "country": cust.Address.Country,
 		"voucher_used": cust.VoucherCode != "", "note_present": cust.Note != "", "client": clientClass(meta.UserAgent),
 		"link_purpose": l.Purpose, "order_status": snap.Status,
 	})
@@ -1395,10 +1588,11 @@ func (s *service) reject(ctx context.Context, l Link, cust customerDetails, meta
 	}
 	now := s.now()
 	payload, _ := json.Marshal(map[string]any{"district": cust.Address.District, "payment_method": cust.PaymentMethod, "voucher_used": cust.VoucherCode != "",
+		"delivery_method": cust.deliveryMethod(), "city": cust.Address.City, "region": cust.Address.Region, "country": cust.Address.Country,
 		"client": clientClass(meta.UserAgent), "link_purpose": l.Purpose, "message": rejectMessage(err)})
 	sub := Submission{ID: ids.New(), LinkID: l.ID, Outcome: OutcomeRejected, RejectCode: code, PaymentMethod: cust.PaymentMethod, IP: meta.IP,
 		UserAgent: truncateRunes(meta.UserAgent, maxUserAgent), Payload: payload, SubmittedAt: now,
-		PhoneHMAC: contracts.PhoneHMAC(s.d.Config.PIIPepper, cust.Phone)}
+		PhoneHMAC: s.phoneFingerprint(cust.Phone)}
 	rerr := s.d.DB.InTenantTx(ctx, l.TenantID, func(tx pgx.Tx) error {
 		if err := s.st.insertSubmission(ctx, tx, l.TenantID, sub); err != nil {
 			return err
@@ -1421,8 +1615,18 @@ func rejectMessage(err error) string {
 	return ""
 }
 
+// phoneFingerprint is the submission's phone_hmac: "" when the customer gave no phone (optional outside Bangladesh,
+// BUG-0490), never the fingerprint of an empty number (which every phone-less submission would share).
+func (s *service) phoneFingerprint(e164 string) string {
+	if e164 == "" {
+		return ""
+	}
+	return contracts.PhoneHMAC(s.d.Config.PIIPepper, e164)
+}
+
 // replay answers a submit on a link that already produced an order: the same customer (same phone) gets
-// the same answer (flaky networks, double taps); anyone else gets 409 link_used.
+// the same answer (flaky networks, double taps); anyone else gets 409 link_used. An order placed without a phone
+// (outside Bangladesh, BUG-0490) has no fingerprint to compare, so whoever holds the link gets its answer.
 func (s *service) replay(ctx context.Context, l Link, cfg Settings, phoneHMAC string) (SubmitResult, error) {
 	var sub Submission
 	var statusLink Link
@@ -1527,6 +1731,9 @@ func (s *service) statusFor(ctx context.Context, tenantID, orderID uuid.UUID, cf
 	st := PublicStatus{OrderNumber: o.Number, Status: o.Status, Stage: customerStage(o.Status), PollAfterSeconds: pollAfter(o.Status, cfg.StatusPollSeconds),
 		PaymentMethod: o.PaymentMethod, Totals: s.totals(ctx, tenantID, o), Lines: orderLines(o), DeliveryDistrict: o.ShippingAddress.District,
 		PlacedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, NextAction: NextAction{Type: nextActionType(o.Status)}}
+	if a := o.ShippingAddress; !a.IsBangladeshi() || o.DeliveryMethod == contracts.DeliveryPickup {
+		st.DeliveryMethod, st.DeliveryCity, st.DeliveryRegion, st.DeliveryCountry = o.DeliveryMethod, a.City, a.Region, a.Country
+	}
 	if o.ConfirmedAt != nil {
 		st.PlacedAt = *o.ConfirmedAt
 	}

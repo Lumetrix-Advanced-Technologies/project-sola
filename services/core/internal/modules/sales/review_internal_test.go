@@ -57,3 +57,20 @@ func TestOrderEventFitsSizeLimit(t *testing.T) {
 		t.Fatalf("3-line order: truncated=%v lines=%d snapshot=%d", ev.LinesTruncated, len(ev.Lines), len(ev.Snapshot.Lines))
 	}
 }
+
+// BUG-0502: the contract snapshot (GetOrder and the events' snapshot) says when an order has a pre-order line, so
+// shield caps the advance of goods not ready to ship (DCOG 2021 ৩.২.১০).
+func TestSnapshotCarriesPreOrder(t *testing.T) {
+	o := bigOrder(2, "Eid Lehenga")
+	if toSnapshot(o, false, 0).HasPreOrder {
+		t.Fatal("no pre-order line, yet has_pre_order")
+	}
+	o.Lines[1].PreOrder, o.HasPreOrder = true, true
+	if !toSnapshot(o, false, 0).HasPreOrder || !toSnapshot(o, true, maxEventLines).HasPreOrder {
+		t.Fatal("pre-order line not in the snapshot")
+	}
+	s := &service{d: &module.Deps{Config: config.Config{PIIPepper: "x"}}}
+	if ev := s.buildOrderEvent(o, nil, "x", audit.System("t"), nil); !ev.Snapshot.HasPreOrder {
+		t.Fatal("pre-order line not in the event's snapshot")
+	}
+}

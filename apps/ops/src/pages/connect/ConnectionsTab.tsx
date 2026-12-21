@@ -4,7 +4,7 @@ import { Search, X } from 'lucide-react'
 import { Badge, Button, DataTable, DateTime, Input, Select, type Column } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { STATUS_LABEL, connectionVerdict, filterConnections, platformLook, type ConnLevel } from '../../lib/connect'
-import { connectionAsRow, globalAsRow } from '../../lib/connectReads'
+import { connectionAsRow, globalAsRow, privacyReviewOverdue } from '../../lib/connectReads'
 import { count, plural, seconds } from '../../lib/format'
 import { TenantRef, useTenantLookup } from '../../lib/tenants'
 import { ConnectionDrawer, type ConnEntry } from './ConnectionDrawer'
@@ -113,7 +113,13 @@ export function ConnectionsTab({ ctx }: { ctx: ConnectCtx }) {
         <span className="flex flex-wrap gap-1">
           <Badge tone={row.status === 'active' ? 'ok' : row.status === 'error' ? 'down' : 'neutral'}>{STATUS_LABEL[row.status] ?? row.status}</Badge>
           {row.ops_killed ? <Badge tone="down">Stopped by ops</Badge> : null}
-          {conn?.privacy_review ? <Badge tone="degraded">Privacy review</Badge> : null}
+          {conn?.privacy_review ? (
+            privacyReviewOverdue(conn.privacy_review) ? (
+              <Badge tone="down">Privacy review overdue</Badge>
+            ) : (
+              <Badge tone="degraded">Privacy review</Badge>
+            )
+          ) : null}
           {row.mode === 'simulator' ? <Badge tone="info">Simulator</Badge> : null}
         </span>
       ),

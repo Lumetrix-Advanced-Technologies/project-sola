@@ -28,17 +28,20 @@ const (
 	ActionDismissImport = "connect.dismiss_import"
 )
 
-// DismissImport marks a failed import skipped (dismissed).
-func (s *service) DismissImport(ctx context.Context, tid, linkID uuid.UUID, reason, actor string) (OrderLink, error) {
-	if err := s.d.RefuseIfKilled(ctx, tid); err != nil {
-		return OrderLink{}, err
+// DismissImport marks a failed import skipped (dismissed). byOps: an operator's decision. The owner's dismissal of an
+// import the channel may already have paid out becomes a request for ops instead (P2n, NEW-33): requested is true and
+// nothing else changes.
+func (s *service) DismissImport(ctx context.Context, tid, linkID uuid.UUID, reason, actor string, byOps bool) (out OrderLink, requested bool, err error) {
+	if !byOps {
+		if err := s.d.RefuseIfKilled(ctx, tid); err != nil {
+			return OrderLink{}, false, err
+		}
 	}
 	reason = cleanText(reason, 300)
 	if len([]rune(reason)) < 3 {
-		return OrderLink{}, apperr.Invalid("reason required", apperr.Field("reason", "required", "say why this order will not be imported"))
+		return OrderLink{}, false, apperr.Invalid("reason required", apperr.Field("reason", "required", "say why this order will not be imported"))
 	}
-	var out OrderLink
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		l, err := getOrderLink(ctx, tx, linkID, true)
 		if err != nil {
 			return err
@@ -47,6 +50,20 @@ func (s *service) DismissImport(ctx context.Context, tid, linkID uuid.UUID, reas
 			return apperr.Conflict("not_failed", "only a failed import can be dismissed (this one is "+l.State+")")
 		}
 		now := s.now()
+		if !byOps {
+			paid, err := mayBePaidOut(ctx, tx, l)
+			if err != nil {
+				return err
+			}
+			if paid { // the channel may have paid it out: ops decides (NEW-33)
+				requested = true
+				if err := s.requestOpsDismissal(ctx, tx, l, actor, reason, now); err != nil {
+					return err
+				}
+				out, err = getOrderLink(ctx, tx, l.ID, false)
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE connect.order_links SET state='skipped', skip_reason=$2, dismissed_by=left($3,200),
 			dismissed_reason=$4, dismissed_at=$5, updated_at=$5 WHERE id=$1`, l.ID, SkipDismissed, actor, reason, now); err != nil {
 			return err
@@ -60,7 +77,7 @@ func (s *service) DismissImport(ctx context.Context, tid, linkID uuid.UUID, reas
 		out, err = getOrderLink(ctx, tx, l.ID, false)
 		return err
 	})
-	return out, err
+	return out, requested, err
 }
 
 func (m *Module) dismissImport(w http.ResponseWriter, r *http.Request) error {
@@ -78,9 +95,13 @@ func (m *Module) dismissImport(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	l, err := m.svc.DismissImport(r.Context(), tid, id, strings.TrimSpace(in.Reason), audit.ActorFrom(r.Context()).String())
+	l, requested, err := m.svc.DismissImport(r.Context(), tid, id, strings.TrimSpace(in.Reason), audit.ActorFrom(r.Context()).String(), false)
 	if err != nil {
 		return err
+	}
+	if requested { // NEW-33: the channel may have paid it out — Owletly's team decides
+		return httpx.JSON(w, http.StatusAccepted, map[string]any{"requested": true, "order_link": l,
+			"message": "The channel may already have paid this order out, so Owletly's team decides. Your request and reason were sent to them."})
 	}
 	return httpx.OK(w, l)
 }

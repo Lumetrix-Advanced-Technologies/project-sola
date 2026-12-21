@@ -171,23 +171,30 @@ func TestOperatorControl(t *testing.T) {
 	})
 }
 
-// product creates (once) a stocked product in the second workspace and returns its id.
+// product creates (once) a stocked product in the second workspace and returns its id. Its id is kept as soon as
+// the product exists, so a scenario that fails before the receipt leaves the next one to receive the stock instead of
+// creating the same SKU again (409 sku_taken, BUG-0965).
 func (b *TenantB) product(t *testing.T, e *Env) string {
 	t.Helper()
 	e.mu.Lock()
-	id := b.productID
+	id, stocked := b.productID, b.productStocked
 	e.mu.Unlock()
-	if id != "" {
+	if stocked {
 		return id
 	}
-	r := b.Owner.Post(t, "/v1/stock/products", map[string]any{"sku": "E2E-B-" + e.RunID, "name": "E2E workspace product " + e.RunID,
-		"list_price_minor": 99000, "cost_minor": 50000}).Expect(t, 201)
-	id = r.J.Get("id").Str()
-	wh := b.Owner.Get(t, "/v1/stock/warehouses").Expect(t, 200).J.Get("data.0.id").Str()
+	wh := e.DefaultWarehouse(t, b.Owner) // provisioned asynchronously after the sign-up
+	if id == "" {
+		r := b.Owner.Post(t, "/v1/stock/products", map[string]any{"sku": "E2E-B-" + e.RunID, "name": "E2E workspace product " + e.RunID,
+			"list_price_minor": 99000, "cost_minor": 50000}).Expect(t, 201)
+		id = r.J.Get("id").Str()
+		e.mu.Lock()
+		b.productID = id
+		e.mu.Unlock()
+	}
 	b.Owner.Post(t, "/v1/stock/moves", map[string]any{"kind": "receipt", "lines": []map[string]any{{"product_id": id, "qty": "5",
 		"warehouse_id": wh, "unit_cost_minor": 50000}}}).Expect(t, 201)
 	e.mu.Lock()
-	b.productID = id
+	b.productStocked = true
 	e.mu.Unlock()
 	return id
 }

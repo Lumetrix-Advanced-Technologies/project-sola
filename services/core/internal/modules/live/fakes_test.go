@@ -196,6 +196,25 @@ func (fi fakeInventory) Release(_ context.Context, _ uuid.UUID, ref string) erro
 	return nil
 }
 
+// ExpireReservation implements contracts.ReservationExpirer as stock does: an active reservation ends expired.
+func (fi fakeInventory) ExpireReservation(_ context.Context, _ uuid.UUID, ref string) error {
+	f := fi.s
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "expire:"+ref)
+	r, ok := f.res[ref]
+	if !ok {
+		return contracts.ErrReservationNotFound
+	}
+	switch r.r.Status {
+	case contracts.ReservationCommitted:
+		return contracts.ErrReservationNotActive
+	case contracts.ReservationActive:
+		r.r.Status = contracts.ReservationExpired
+	}
+	return nil
+}
+
 func (fi fakeInventory) Commit(_ context.Context, _ uuid.UUID, ref string) error {
 	f := fi.s
 	f.mu.Lock()
@@ -235,6 +254,19 @@ func (f *fakeStock) reservation(ref string) (contracts.Reservation, bool) {
 		return contracts.Reservation{}, false
 	}
 	return r.r, true
+}
+
+// callsFor returns the inventory calls made for ref ("reserve:", "release:", "expire:"), oldest first.
+func (f *fakeStock) callsFor(ref string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, c := range f.calls {
+		if strings.HasSuffix(c, ":"+ref) {
+			out = append(out, strings.TrimSuffix(c, ":"+ref))
+		}
+	}
+	return out
 }
 
 func (f *fakeStock) available(id uuid.UUID) int64 {

@@ -187,24 +187,40 @@ func (l Line) Tax() (money.Amount, error) {
 	return sub.Percent(l.TaxRateBP)
 }
 
-// Address is a Bangladesh-first postal address.
+// Address is a Bangladesh-first postal address. A Bangladeshi address uses Line1, Area, Upazila, District and Division;
+// an address in any other country (the international address of the country packs, BUG-0490) uses Line1, Line2, City,
+// Region and PostCode. Line2, City and Region are additive (2026-12-18): empty on every Bangladeshi address.
 type Address struct {
-	Line1    string `json:"line1"`              // house, road, building
+	Line1    string `json:"line1"`              // house, road, building / street address
+	Line2    string `json:"line2,omitempty"`    // international: apartment, suite, unit
 	Area     string `json:"area,omitempty"`     // area / union / ward
 	Upazila  string `json:"upazila,omitempty"`  // upazila / thana
 	District string `json:"district,omitempty"` // one of the 64 districts
 	Division string `json:"division,omitempty"`
+	City     string `json:"city,omitempty"`   // international: city / suburb / town
+	Region   string `json:"region,omitempty"` // international: state / province / region (AU: the state code, "NSW")
 	PostCode string `json:"post_code,omitempty"`
 	Country  string `json:"country,omitempty"` // ISO 3166-1 alpha-2, default "BD"
+}
+
+// IsBangladeshi reports whether the address is in Bangladesh (Country "BD", or none given: Bangladesh first).
+func (a Address) IsBangladeshi() bool {
+	c := strings.ToUpper(strings.TrimSpace(a.Country))
+	return c == "" || c == "BD"
 }
 
 // IsZero reports an empty address.
 func (a Address) IsZero() bool { return a == Address{} }
 
-// String renders a single-line address (courier labels).
+// String renders a single-line address (courier labels). A Bangladeshi address reads as before; an international one
+// adds its second line, city and region (a non-Bangladeshi country is named last).
 func (a Address) String() string {
 	var parts []string
-	for _, p := range []string{a.Line1, a.Area, a.Upazila, a.District, a.PostCode} {
+	fields := []string{a.Line1, a.Area, a.Upazila, a.District, a.PostCode}
+	if !a.IsBangladeshi() {
+		fields = []string{a.Line1, a.Line2, a.Area, a.City, a.Region, a.District, a.PostCode, strings.ToUpper(strings.TrimSpace(a.Country))}
+	}
+	for _, p := range fields {
 		if p = strings.TrimSpace(p); p != "" {
 			parts = append(parts, p)
 		}
@@ -212,7 +228,8 @@ func (a Address) String() string {
 	return strings.Join(parts, ", ")
 }
 
-// Validate requires Line1 and District (the minimum couriers accept).
+// Validate requires Line1 and, in Bangladesh, District (the minimum couriers accept); an address in another country
+// needs a city (a District given instead is accepted: an address typed before the international form existed).
 func (a Address) Validate(field string) error {
 	if field == "" {
 		field = "address"
@@ -221,8 +238,13 @@ func (a Address) Validate(field string) error {
 	if strings.TrimSpace(a.Line1) == "" {
 		fes = append(fes, apperr.Field(field+".line1", "required", "address line is required"))
 	}
-	if strings.TrimSpace(a.District) == "" {
-		fes = append(fes, apperr.Field(field+".district", "required", "district is required"))
+	switch {
+	case a.IsBangladeshi():
+		if strings.TrimSpace(a.District) == "" {
+			fes = append(fes, apperr.Field(field+".district", "required", "district is required"))
+		}
+	case strings.TrimSpace(a.City) == "" && strings.TrimSpace(a.District) == "":
+		fes = append(fes, apperr.Field(field+".city", "required", "city is required"))
 	}
 	if a.Country != "" && len(a.Country) != 2 {
 		fes = append(fes, apperr.Field(field+".country", "invalid", "use an ISO 3166-1 alpha-2 code"))

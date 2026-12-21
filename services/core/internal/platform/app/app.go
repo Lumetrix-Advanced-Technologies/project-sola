@@ -100,6 +100,9 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 		return nil, err
 	}
 	a.closers = append(a.closers, a.DB.Close)
+	if err := CheckDatabaseRole(ctx, cfg, a.DB, a.Log); err != nil {
+		return nil, err
+	}
 
 	if cfg.NATSURL != "" && opts.Role != RoleCLI {
 		nc, err := nats.Connect(cfg.NATSURL, nats.Name("owletly-core:"+opts.Role), nats.MaxReconnects(-1),
@@ -139,6 +142,24 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	a.addProbes()
 	ok = true
 	return a, nil
+}
+
+// CheckDatabaseRole enforces the production role model (BUG-0015): with OWLETLY_ENV=prod the runtime pool must log in
+// as a dedicated non-owner role (db.CheckRuntimeRole), or the process refuses to start. Dev and test keep the compose
+// superuser with SET ROLE owletly_app (RLS still applies) and only log what the check would say at debug level.
+func CheckDatabaseRole(ctx context.Context, cfg config.Config, d *db.DB, log *slog.Logger) error {
+	rep, err := d.CheckRuntimeRole(ctx)
+	if !cfg.IsProd() {
+		if err != nil {
+			log.Debug("database role check (enforced only with OWLETLY_ENV=prod)", "problems", rep.Problems)
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("refusing to start with OWLETLY_ENV=prod: %w", err)
+	}
+	log.Info("database role check passed", "session_user", rep.SessionUser, "current_user", rep.CurrentUser)
+	return nil
 }
 
 func (a *App) addProbes() {
@@ -264,6 +285,7 @@ func NewHandler(d *module.Deps, root func(chi.Router)) http.Handler {
 		CORSOrigins: d.Config.CORSOrigins,
 		// the console's origins only: connect's consent-binding cookie on a cross-origin Start (connect.md §10)
 		CORSCredentialOrigins: d.Config.CORSCredentialOrigins,
+		OpsAllowedNets:        d.Config.OpsAllowedCIDRs,
 		Root: func(r chi.Router) {
 			if root != nil {
 				root(r)

@@ -1,0 +1,21 @@
+# Local mail catcher for development (kb/runbooks/email-and-sms.md §7): nothing leaves the machine.
+#
+#   docker compose -f deploy/mail/compose.dev.yml up -d
+#   OWLETLY_SMTP_URL=smtp://localhost:51025?tls=none   (in .env, then restart owletly-core)
+#   open http://localhost:58025                        (every email owletly-core "sent")
+#
+# Without OWLETLY_SMTP_URL owletly-core uses its in-memory simulator instead (the default; invitations then keep
+# showing one-time passwords). Mailpit uses about 20 MB of RAM.
+name: owletly-mail-dev
+services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:51025:1025"
+      - "127.0.0.1:58025:8025"
+    environment:
+      MP_MAX_MESSAGES: 2000
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    deploy: { resources: { limits: { memory: 64m } } }

@@ -42,6 +42,7 @@ import { NO_PERMISSION, useAccessReason, useCan } from '../lib/access'
 import { count } from '../lib/format'
 import { TenantStatusBadge, jobStatusLabel } from '../lib/status'
 import { BillingPanel } from './tenant/BillingPanel'
+import { TokensPanel } from './tenant/TokensPanel'
 import { ConnectPanel } from './tenant/ConnectPanel'
 import { PaymentProvidersCard } from './tenant/PaymentProvidersCard'
 
@@ -240,6 +241,8 @@ function TenantBody({ t, refresh }: { t: TenantDetail; refresh: ReactNode }) {
 
           <BillingPanel t={t} />
 
+          <TokensPanel t={t} />
+
           <ConnectPanel t={t} />
 
           <section aria-labelledby="act-h" className="grid gap-4 md:grid-cols-2">
@@ -348,7 +351,7 @@ function TenantBody({ t, refresh }: { t: TenantDetail; refresh: ReactNode }) {
             ? 'Every person and API key of this tenant gets 403 on every request until it is reactivated. Shoppers’ checkout links stop working. Data is kept.'
             : change?.to === 'archived'
               ? 'The tenant is closed. It stays readable here, but nobody can use it.'
-              : 'Its team and integrations can use owletly again immediately.'
+              : 'Its team and integrations can use Owletly again immediately.'
         }
         requireText={change?.to === 'active' ? undefined : t.slug}
         confirmLabel={change?.to === 'suspended' ? 'Suspend tenant' : change?.to === 'archived' ? 'Archive tenant' : 'Reactivate tenant'}

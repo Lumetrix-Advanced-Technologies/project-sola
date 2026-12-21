@@ -42,7 +42,7 @@ func (p *portImpl) EnsureAccount(ctx context.Context, tid uuid.UUID, spec contra
 			return err
 		}
 		in := AccountInput{Code: code, Name: spec.Name, Type: spec.Type, Subtype: spec.Subtype, Reconcilable: spec.Reconcilable,
-			Description: "Created by owletly connect"}
+			Description: "Created by Owletly connect"}
 		if pc := strings.TrimSpace(spec.ParentCode); pc != "" {
 			parent, err := portAccount(ctx, tx, c.ID, pc)
 			if err != nil {

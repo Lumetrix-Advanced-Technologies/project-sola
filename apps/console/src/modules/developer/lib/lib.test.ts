@@ -81,7 +81,7 @@ describe('MCP setups', () => {
   it('never holds a secret: snippets read it from the environment or show where to paste it', () => {
     const key = { name: 'Claude', prefix: 'owletly_sk_AbC123' }
     const url = 'https://api.owletly.com/mcp'
-    expect(claudeCodeCommand(url)).toBe('claude mcp add --transport http owletly https://api.owletly.com/mcp --header "Authorization: Bearer $OWLETLY_API_KEY"')
+    expect(claudeCodeCommand(url)).toBe('claude mcp add --transport http Owletly https://api.owletly.com/mcp --header "Authorization: Bearer $OWLETLY_API_KEY"')
     expect(JSON.parse(claudeCodeJson(url))).toEqual({ mcpServers: { owletly: { type: 'http', url, headers: { Authorization: 'Bearer ${OWLETLY_API_KEY}' } } } })
     const desktop = JSON.parse(claudeDesktopJson(url, key))
     expect(desktop.mcpServers.owletly.args).toEqual(['-y', 'mcp-remote', url, '--header', 'Authorization:${OWLETLY_AUTH}'])
@@ -143,7 +143,7 @@ describe('webhook helpers', () => {
     expect(auto.detail).toMatch(/switch the endpoint on again/)
     expect(endpointState({ ...base, status: 'disabled', disabled_reason: 'failures', notice: 'Server notice' }).detail).toBe('Server notice')
     expect(endpointState({ ...base, status: 'disabled', disabled_reason: 'owner' }).label).toBe('Off')
-    expect(endpointState({ ...base, status: 'disabled', disabled_reason: 'ops' }).label).toBe('Stopped by owletly')
+    expect(endpointState({ ...base, status: 'disabled', disabled_reason: 'ops' }).label).toBe('Stopped by Owletly')
   })
 
   it('accepts http and local receivers in test mode only', () => {

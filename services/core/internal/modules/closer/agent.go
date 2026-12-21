@@ -104,6 +104,7 @@ type turn struct {
 	checkout   string
 	inFlags    []string
 	outFlags   []string
+	meter      convMeter // the customer conversation this turn is charged to and its hold (usage.go)
 	events     []pendingEvent
 	linkIssued string // cart key of a checkout link issued in this turn (Conversions API InitiateCheckout)
 }
@@ -178,6 +179,8 @@ func (s *service) RunTurn(ctx context.Context, tenantID, convID, msgID uuid.UUID
 		return res, nil
 	}
 	if prior != nil {
+		// a turn that stored its reply but stopped before charging it: charge it now (idempotent)
+		t.settleStoredReply(ctx, *prior)
 		res.Replies = append(res.Replies, *prior)
 		res.Skipped = "already_answered"
 		if prior.Status == MsgQueued || prior.Status == MsgFailed { // crashed between queue and send: resend
@@ -204,8 +207,15 @@ func (s *service) RunTurn(ctx context.Context, tenantID, convID, msgID uuid.UUID
 		return res, err
 	}
 
-	t.decide(ctx)
+	if t.meterConversation(ctx) { // action tokens (usage.go, ADR-0027): at zero in enforce mode the AI hands over
+		t.decide(ctx)
+	} else {
+		t.tokensHandoff()
+	}
 	reply, err := t.send(ctx)
+	// the conversation is charged once the reply is stored (sent, or queued to be resent) as the type the reply was (an
+	// AI model's or templates'); a pre-empted turn stored none and its hold is freed
+	t.settleConversation(ctx, reply.ID != uuid.Nil && !errors.Is(err, errPreempted))
 	if errors.Is(err, errPreempted) {
 		res.Skipped = "preempted"
 		s.observe(start, "preempted", t.u.Intent)
@@ -1498,8 +1508,14 @@ func (t *turn) compose(ctx context.Context) (text, provider string) {
 	if t.intent == "" {
 		return t.closerText, "closer"
 	}
+	// WorkspaceID keys owletly-brain's per-workspace daily LLM budget (review 2026-12-11: without it every
+	// workspace shared one "unknown workspace" budget, and one busy shop sent every other shop to templates)
+	mode := t.cfg.ReplyMode()
+	if t.meter.templatesOnly { // the balance cannot pay an AI chat (enforce): auto-replies only, no model is called
+		mode = "template"
+	}
 	req := brain.ReplyRequest{Intent: t.intent, Language: t.lang, Facts: t.facts, Persona: t.persona(ctx), Message: t.text,
-		Mode: t.cfg.ReplyMode()}
+		Mode: mode, WorkspaceID: t.tid.String()}
 	var r brain.Reply
 	var err error
 	if t.s.d.Integr != nil {
@@ -1533,6 +1549,7 @@ func (t *turn) compose(ctx context.Context) (text, provider string) {
 
 func (t *turn) send(ctx context.Context) (Message, error) {
 	text, provider := t.compose(ctx)
+	t.conversationFlags(provider) // what the customer conversation is charged as (usage.go)
 	if t.extra != "" {
 		text = strings.TrimSpace(text + "\n" + t.extra)
 	}

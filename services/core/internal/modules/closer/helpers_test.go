@@ -436,10 +436,10 @@ type harness struct {
 	ctx      context.Context
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, opts ...testkit.Option) *harness {
 	t.Helper()
 	mod := closer.New()
-	env := testkit.New(t, mod)
+	env := testkit.NewWith(t, []module.Module{mod}, opts)
 	cat := newFakeCatalog()
 	h := &harness{env: env, mod: mod, cat: cat, inv: &fakeInventory{out: map[uuid.UUID]bool{}}, contacts: newFakeContacts(),
 		orders: newFakeOrders(cat), links: &fakeLinks{}, ctx: context.Background()}

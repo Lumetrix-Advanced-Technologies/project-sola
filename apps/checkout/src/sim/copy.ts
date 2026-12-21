@@ -3,19 +3,25 @@ import type { Lang } from '../lib/lang'
 /**
  * Copy of the payment simulator's TEST page (`/pay/sim/<token>`). The page exists only in simulator mode: it stands
  * in for a provider's hosted page (bKash, Nagad, SSLCommerz's card page, a Stripe card page, Stripe onboarding, a
- * renewal's card confirmation) so the whole flow can be walked
+ * renewal's card confirmation, Stripe's billing portal) so the whole flow can be walked
  * without money. Every sentence says so; nothing on it may look like a real bank, wallet or card page.
  */
 const en = {
   tape: 'TEST PAYMENT SIMULATOR',
   tapeShort: 'TEST',
   docTitle: 'Test payment (simulator)',
-  title: { payment: 'Test payment', subscription: 'Test subscription', onboarding: 'Test payout account', invoice: 'Test card confirmation' } as Record<string, string>,
-  lede: 'This page stands in for a payment provider while owletly runs in simulator mode. No money moves, and no card or wallet details are asked for.',
+  title: {
+    payment: 'Test payment',
+    subscription: 'Test subscription',
+    onboarding: 'Test payout account',
+    invoice: 'Test card confirmation',
+    portal: 'Test billing portal',
+  } as Record<string, string>,
+  lede: 'This page stands in for a payment provider while Owletly runs in simulator mode. No money moves, and no card or wallet details are asked for.',
   payee: 'Paid to',
-  platform: 'owletly (subscription)',
+  platform: 'Owletly (subscription)',
   workspace: 'Workspace',
-  header: 'owletly simulator',
+  header: 'Owletly simulator',
   testChip: 'TEST',
   amount: 'Amount',
   currency: 'Currency',
@@ -33,7 +39,10 @@ const en = {
     subscription: 'What should this test subscription do?',
     onboarding: 'What should this test account setup do?',
     invoice: 'What should this test card confirmation do?',
+    portal: 'Nothing to manage here',
   } as Record<string, string>,
+  portalText: 'In simulator mode there is no card or invoice to manage at the provider. Change, cancel or resume your plan on the billing page in Owletly.',
+  portalBack: 'Back to Owletly',
   outcome: { approve: 'Approve', decline: 'Decline', cancel: 'Cancel' } as Record<string, string>,
   outcomeHint: {
     approve: 'The provider reports the payment as successful.',
@@ -58,10 +67,13 @@ const en = {
   finishedTitle: 'This test session is finished',
   reference: 'Session',
   notFoundTitle: 'No test payment here',
-  notFoundText: 'This test link does not exist, has expired, or owletly is not running in simulator mode. Real payments never use this page.',
-  errorText: 'The simulator did not answer. Check that the owletly API (owletly-core) is running, then try again.',
+  notFoundText: 'This test link does not exist, has expired, or Owletly is not running in simulator mode. Real payments never use this page.',
+  errorText: 'The simulator did not answer. Check that the Owletly API (owletly-core) is running, then try again.',
   retry: 'Try again',
   expired: 'This test session has expired. Start the payment again from the shop or the console.',
+  expiredPortal: 'This test billing portal link has expired. Go back to Owletly and open the billing portal again if you need it.',
+  expiredOnboarding: 'This test setup link has expired. Get a new one from Owletly to finish setting up the payout account.',
+  newLink: 'Get a new link',
 }
 
 export type SimCopy = typeof en
@@ -70,12 +82,18 @@ const bn: SimCopy = {
   tape: 'টেস্ট পেমেন্ট সিমুলেটর',
   tapeShort: 'টেস্ট',
   docTitle: 'টেস্ট পেমেন্ট (সিমুলেটর)',
-  title: { payment: 'টেস্ট পেমেন্ট', subscription: 'টেস্ট সাবস্ক্রিপশন', onboarding: 'টেস্ট পেআউট অ্যাকাউন্ট', invoice: 'টেস্ট কার্ড কনফার্মেশন' },
-  lede: 'owletly সিমুলেটর মোডে চলার সময় এই পেজটি আসল পেমেন্ট পেজের জায়গায় ব্যবহার হয়। কোনো টাকা লেনদেন হয় না, কার্ড বা ওয়ালেটের কোনো তথ্যও চাওয়া হয় না।',
+  title: {
+    payment: 'টেস্ট পেমেন্ট',
+    subscription: 'টেস্ট সাবস্ক্রিপশন',
+    onboarding: 'টেস্ট পেআউট অ্যাকাউন্ট',
+    invoice: 'টেস্ট কার্ড কনফার্মেশন',
+    portal: 'টেস্ট বিলিং পোর্টাল',
+  },
+  lede: 'Owletly সিমুলেটর মোডে চলার সময় এই পেজটি আসল পেমেন্ট পেজের জায়গায় ব্যবহার হয়। কোনো টাকা লেনদেন হয় না, কার্ড বা ওয়ালেটের কোনো তথ্যও চাওয়া হয় না।',
   payee: 'যাকে দেওয়া হচ্ছে',
-  platform: 'owletly (সাবস্ক্রিপশন)',
+  platform: 'Owletly (সাবস্ক্রিপশন)',
   workspace: 'ওয়ার্কস্পেস',
-  header: 'owletly সিমুলেটর',
+  header: 'Owletly সিমুলেটর',
   testChip: 'টেস্ট',
   amount: 'পরিমাণ',
   currency: 'মুদ্রা',
@@ -93,7 +111,10 @@ const bn: SimCopy = {
     subscription: 'এই টেস্ট সাবস্ক্রিপশনে কী হবে?',
     onboarding: 'এই টেস্ট অ্যাকাউন্ট সেটআপে কী হবে?',
     invoice: 'এই টেস্ট কার্ড কনফার্মেশনে কী হবে?',
+    portal: 'এখানে পরিচালনা করার কিছু নেই',
   },
+  portalText: 'সিমুলেটর মোডে প্রোভাইডারের কাছে পরিচালনা করার মতো কোনো কার্ড বা ইনভয়েস নেই। প্ল্যান বদলানো, বাতিল বা আবার চালু করা Owletly-র বিলিং পেজ থেকে করুন।',
+  portalBack: 'Owletly-তে ফিরে যান',
   outcome: { approve: 'অনুমোদন', decline: 'প্রত্যাখ্যান', cancel: 'বাতিল' },
   outcomeHint: {
     approve: 'প্রোভাইডার পেমেন্টটি সফল বলে জানাবে।',
@@ -118,10 +139,13 @@ const bn: SimCopy = {
   finishedTitle: 'এই টেস্ট সেশনটি শেষ',
   reference: 'সেশন',
   notFoundTitle: 'এখানে কোনো টেস্ট পেমেন্ট নেই',
-  notFoundText: 'এই টেস্ট লিংকটি নেই, মেয়াদ শেষ, অথবা owletly সিমুলেটর মোডে চলছে না। আসল পেমেন্টে এই পেজ কখনো ব্যবহার হয় না।',
-  errorText: 'সিমুলেটর সাড়া দেয়নি। owletly API (owletly-core) চালু আছে কি না দেখে আবার চেষ্টা করুন।',
+  notFoundText: 'এই টেস্ট লিংকটি নেই, মেয়াদ শেষ, অথবা Owletly সিমুলেটর মোডে চলছে না। আসল পেমেন্টে এই পেজ কখনো ব্যবহার হয় না।',
+  errorText: 'সিমুলেটর সাড়া দেয়নি। Owletly API (owletly-core) চালু আছে কি না দেখে আবার চেষ্টা করুন।',
   retry: 'আবার চেষ্টা করুন',
   expired: 'এই টেস্ট সেশনের মেয়াদ শেষ। দোকান বা কনসোল থেকে আবার পেমেন্ট শুরু করুন।',
+  expiredPortal: 'এই টেস্ট বিলিং পোর্টাল লিংকের মেয়াদ শেষ। দরকার হলে Owletly-তে ফিরে গিয়ে আবার বিলিং পোর্টাল খুলুন।',
+  expiredOnboarding: 'এই টেস্ট সেটআপ লিংকের মেয়াদ শেষ। পেআউট অ্যাকাউন্টের সেটআপ শেষ করতে Owletly থেকে নতুন লিংক নিন।',
+  newLink: 'নতুন লিংক নিন',
 }
 
 export const SIM_COPY: Record<Lang, SimCopy> = { en, bn }

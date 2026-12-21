@@ -2,6 +2,8 @@ package identity_test
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -275,7 +277,7 @@ func TestSignup(t *testing.T) {
 	if rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body); rec.Code != 400 {
 		t.Fatalf("weak password: %d", rec.Code)
 	}
-	// tenant.created event is in the outbox
+	// the sign-up's events reach the bus (each type and its payload: TestIdentityEventsArePublished, BUG-0424)
 	if n := env.Drain(t); n < 3 {
 		t.Fatalf("drained %d events, want >= 3", n)
 	}
@@ -290,6 +292,59 @@ func TestSignup(t *testing.T) {
 	// settings writes are schema-validated
 	if _, err := env.Deps.Settings.Set(context.Background(), nil, identity.ModuleID, map[string]any{"session_ttl_hours": 0}, "test"); err == nil {
 		t.Fatal("invalid setting accepted")
+	}
+}
+
+// BUG-0422: identity.user.created carries the user id only, never the person's email or name (event-catalog §2
+// rule 5, D-063), whether the account comes from a sign-up or an invite.
+func TestUserCreatedEventCarriesNoPII(t *testing.T) {
+	ctx := context.Background()
+	env := testkit.New(t, identity.New())
+	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Khulna Crafts", "slug": "khulna-crafts",
+		"email": "nasrin@khulna-crafts.test", "password": "long-enough-pass", "name": "Nasrin Akter"})
+	testkit.Status(t, rec, 201)
+	s := testkit.JSON[session](t, rec)
+	if s.Tenant == nil {
+		t.Fatalf("signup session %+v", s)
+	}
+	testkit.Status(t, env.Do(t, "POST", "/v1/identity/users", s.AccessToken, map[string]any{"email": "rafiq@khulna-crafts.test",
+		"name": "Rafiq Hasan", "roles": []string{"warehouse"}}), 201)
+	var payloads []string
+	err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT data FROM platform.outbox WHERE tenant_id = $1 AND type = $2 ORDER BY created_at, id`,
+			s.Tenant.ID, identity.EventUserCreated)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var b []byte
+			if err := rows.Scan(&b); err != nil {
+				return err
+			}
+			payloads = append(payloads, string(b))
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payloads) != 2 {
+		t.Fatalf("%d user.created events (sign-up and invite expected): %v", len(payloads), payloads)
+	}
+	for _, raw := range payloads {
+		var data map[string]any
+		if err := json.Unmarshal([]byte(raw), &data); err != nil {
+			t.Fatal(err)
+		}
+		if id, _ := data["user_id"].(string); len(data) != 1 || uuid.Validate(id) != nil {
+			t.Fatalf("user.created payload is not {user_id}: %s", raw)
+		}
+		for _, pii := range []string{"khulna-crafts.test", "Nasrin", "Akter", "Rafiq", "Hasan", "email", "name"} {
+			if strings.Contains(raw, pii) {
+				t.Fatalf("user.created carries %q: %s", pii, raw)
+			}
+		}
 	}
 }
 

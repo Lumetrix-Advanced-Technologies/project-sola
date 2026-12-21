@@ -2,6 +2,7 @@ package ops_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,7 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/modules/ops"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -471,5 +474,214 @@ func TestKBEndpointsAndTraversal(t *testing.T) {
 	res := decode[ops.ActionResult](t, h.do(t, "POST", "/ops/v1/modules/ops/actions/ops.reindex_kb", h.admin, map[string]any{}, http.StatusOK))
 	if r, _ := res.Result.(map[string]any); r["files"] == nil {
 		t.Fatalf("reindex = %+v", res)
+	}
+}
+
+// BUG-0132: audit retention only counted rows past retention (platform.audit_log refused every DELETE). It now prunes
+// through platform.prune_audit_log, keeping everything younger than 7 years, from the action and the daily job, and
+// every prune is itself audited (ops.audit_log.pruned).
+func TestAuditRetentionPrunes(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	owner, err := db.Open(ctx, testkit.URL(h.DB), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	// The database applies its 7-year floor with its own now(), ops its cutoff with the service clock: run the clock at
+	// the database's time, or the fixed test epoch drifts from it and the "inside the floor" row below ages out of it.
+	var now time.Time
+	if err := owner.Pool().QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	h.Clock.Set(now)
+	h.admin = h.adminToken(t, h.adminID, "ops@owletly.local") // issued at the new time
+	insert := func(action string, at time.Time) {
+		t.Helper()
+		if _, err := owner.Pool().Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES ($1, 'system', $2, $3)`,
+			ids.New(), action, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	countTest := func() (old, recent int) {
+		t.Helper()
+		if err := owner.Pool().QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'test.old'), count(*) FILTER (WHERE action = 'test.recent')
+			FROM platform.audit_log`).Scan(&old, &recent); err != nil {
+			t.Fatal(err)
+		}
+		return old, recent
+	}
+	insert("test.old", now.AddDate(-8, 0, 0))
+	insert("test.recent", now.AddDate(-1, 0, 0))
+	insert("test.recent", now.AddDate(-6, -11, 0)) // inside the 7-year floor
+
+	dry := decode[ops.ActionResult](t, h.do(t, "POST", "/ops/v1/modules/ops/actions/ops.enforce_audit_retention", h.admin,
+		map[string]any{"confirm": true, "input": map[string]any{"dry_run": true}}, http.StatusOK))
+	if r, _ := dry.Result.(map[string]any); r["past_retention"] != 1.0 || r["deleted"] != 0.0 || r["prune_function"] != true {
+		t.Fatalf("dry run = %+v", dry.Result)
+	}
+	res := decode[ops.ActionResult](t, h.do(t, "POST", "/ops/v1/modules/ops/actions/ops.enforce_audit_retention", h.admin,
+		map[string]any{"confirm": true, "input": map[string]any{}}, http.StatusOK))
+	r, _ := res.Result.(map[string]any)
+	if r["prune_function"] != true || r["deleted"] != 1.0 || r["retention_days"] != float64(ops.AuditRetentionFloorDays) || r["note"] != nil {
+		t.Fatalf("retention = %+v", res.Result)
+	}
+	if old, recent := countTest(); old != 0 || recent != 2 {
+		t.Fatalf("after the action: %d old and %d recent rows, want 0 and 2", old, recent)
+	}
+	// the daily job prunes too
+	insert("test.old", now.AddDate(-9, 0, 0))
+	if _, err := h.Deps.Jobs.Enqueue(ctx, jobs.Job{Kind: ops.JobAuditRetention}); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.RunJobs(t, ops.JobAuditRetention); n != 1 {
+		t.Fatalf("retention job runs = %d", n)
+	}
+	if old, recent := countTest(); old != 0 || recent != 2 {
+		t.Fatalf("after the job: %d old and %d recent rows, want 0 and 2", old, recent)
+	}
+	// every prune leaves its own audit row, committed with the delete: the operator's action and the daily job
+	pruned := h.auditRows(t, "ops.audit_log.pruned")
+	if len(pruned) != 2 {
+		t.Fatalf("ops.audit_log.pruned rows = %d, want 2", len(pruned))
+	}
+	actors := map[string]bool{}
+	for _, r := range pruned {
+		var after map[string]any
+		if err := json.Unmarshal(r.After, &after); err != nil || after["deleted"] != 1.0 || after["cutoff"] == nil ||
+			r.Resource != "platform.audit_log" {
+			t.Fatalf("prune audit row %+v (after %v, err %v)", r, after, err)
+		}
+		actors[r.Actor.Type+":"+r.Actor.ID] = true
+	}
+	if !actors["system:"+ops.JobAuditRetention] || len(actors) != 2 {
+		t.Fatalf("prune audit actors = %v", actors)
+	}
+}
+
+// BUG-0132 (review): auditRetention set the gauge ops_audit_rows_past_retention to "past - deleted" inside its
+// transaction, before the commit, so a prune whose COMMIT then failed reported its rows as gone until the next run. The
+// gauge follows what is committed. A deferred constraint trigger refusing the prune's ops.audit_log.pruned row makes
+// exactly that happen: everything inside the transaction succeeds and the commit fails.
+func TestAuditRetentionGaugeFollowsCommit(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	owner, err := db.Open(ctx, testkit.URL(h.DB), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := owner.Pool().Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gauge := func() float64 {
+		t.Helper()
+		ms := decode[ops.MetricsSummary](t, h.do(t, "GET", "/ops/v1/metrics/summary?prefix=ops_audit_rows_past_retention", h.admin,
+			nil, http.StatusOK))
+		v, ok := ms.Totals["ops_audit_rows_past_retention"]
+		if !ok {
+			t.Fatalf("no ops_audit_rows_past_retention sample: %+v", ms.Samples)
+		}
+		return v
+	}
+	old := func() int {
+		t.Helper()
+		var n int
+		if err := owner.Pool().QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action = 'test.old'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const path = "/ops/v1/modules/ops/actions/ops.enforce_audit_retention"
+	run := map[string]any{"confirm": true, "input": map[string]any{}}
+	exec(`INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES ($1, 'system', 'test.old', now() - interval '8 years')`, ids.New())
+
+	// the prune's own audit row is refused at COMMIT, so the whole prune rolls back
+	exec(`CREATE FUNCTION public.t_refuse_prune_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'test: audit row refused at commit'; END $$`)
+	exec(`CREATE CONSTRAINT TRIGGER t_refuse_prune_audit AFTER INSERT ON platform.audit_log DEFERRABLE INITIALLY DEFERRED
+		FOR EACH ROW WHEN (NEW.action = 'ops.audit_log.pruned') EXECUTE FUNCTION public.t_refuse_prune_audit()`)
+	if rec := h.do(t, "POST", path, h.admin, run, 0); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("prune whose commit fails = %d: %s", rec.Code, rec.Body.String())
+	}
+	if n := old(); n != 1 {
+		t.Fatalf("the rolled-back prune left %d old rows, want 1", n)
+	}
+	if g := gauge(); g != 1 {
+		t.Fatalf("after a rolled-back prune the gauge = %v, want 1 (nothing was deleted)", g)
+	}
+
+	// once the audit row can be written, the prune commits and the gauge drops
+	exec(`DROP TRIGGER t_refuse_prune_audit ON platform.audit_log`)
+	res := decode[ops.ActionResult](t, h.do(t, "POST", path, h.admin, run, http.StatusOK))
+	if r, _ := res.Result.(map[string]any); r["deleted"] != 1.0 {
+		t.Fatalf("retention = %+v", res.Result)
+	}
+	if n, g := old(), gauge(); n != 0 || g != 0 {
+		t.Fatalf("after the prune: %d old rows, gauge %v; want 0 and 0", n, g)
+	}
+}
+
+// BUG-0132 (review): raising audit_retention_days' minimum to 2555 left a layer stored under the old 30..3650 schema
+// invalid, and every later write of the ops layer failed validation, PUT /ops/v1/maintenance included (it merges into
+// the same layer), so maintenance could not be switched during an incident. Migration 0004_audit_retention_floor raises
+// such a value to 2555 and keeps the old one in the audit log.
+func TestStoredShortAuditRetentionIsRaised(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if err := h.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data, updated_by, updated_at)
+			VALUES ('ops', NULL, '{"audit_retention_days": 730, "maintenance_retry_after_seconds": 120}'::jsonb, 'older build', now())
+			ON CONFLICT ON CONSTRAINT module_settings_scope_uq DO UPDATE SET data = EXCLUDED.data`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.Deps.Settings.Invalidate(ops.ModuleID)
+	// the stored layer the migration repairs: no write of the ops layer passes while it holds 730
+	if p := asProblem(t, h.do(t, "PUT", "/ops/v1/maintenance", h.admin, map[string]any{"enabled": true}, http.StatusUnprocessableEntity)); p.Code != "settings_invalid" {
+		t.Fatalf("stale layer: %+v", p)
+	}
+	raise := func() (n int) {
+		t.Helper()
+		if err := h.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT ops.raise_audit_retention_floor()`).Scan(&n)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		h.Deps.Settings.Invalidate(ops.ModuleID)
+		return n
+	}
+	if n := raise(); n != 1 {
+		t.Fatalf("layers raised = %d, want 1", n)
+	}
+	if n := raise(); n != 0 {
+		t.Fatalf("second run raised %d layers, want 0", n)
+	}
+	mv := decode[ops.MaintenanceView](t, h.do(t, "PUT", "/ops/v1/maintenance", h.admin,
+		map[string]any{"enabled": true, "reason": "incident"}, http.StatusOK))
+	if !mv.Enabled {
+		t.Fatalf("maintenance = %+v", mv)
+	}
+	h.do(t, "PUT", "/ops/v1/maintenance", h.admin, map[string]any{"enabled": false}, http.StatusOK)
+	// the console shows what is applied; the layer's other keys are kept
+	sv := decode[ops.SettingsView](t, h.do(t, "GET", "/ops/v1/modules/ops/settings", h.admin, nil, http.StatusOK))
+	if sv.Global["audit_retention_days"] != float64(ops.AuditRetentionFloorDays) ||
+		sv.Effective["audit_retention_days"] != float64(ops.AuditRetentionFloorDays) || sv.Global["maintenance_retry_after_seconds"] != 120.0 {
+		t.Fatalf("settings after the migration: global %v, effective %v", sv.Global, sv.Effective["audit_retention_days"])
+	}
+	var audits int
+	if err := h.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE action = 'ops.settings.audit_retention_raised'
+			AND resource_id = 'ops:global' AND (before ->> 'audit_retention_days')::int = 730
+			AND (after ->> 'audit_retention_days')::int = $1`, ops.AuditRetentionFloorDays).Scan(&audits)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if audits != 1 {
+		t.Fatalf("the old value is in the audit log %d times, want 1", audits)
 	}
 }

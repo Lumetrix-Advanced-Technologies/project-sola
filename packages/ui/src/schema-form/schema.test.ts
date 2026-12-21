@@ -9,12 +9,55 @@ import {
   labelForPointer,
   prune,
   resolveType,
+  schemaAt,
   setAt,
   splitPointer,
   validate,
   type JSONSchema,
 } from './schema'
 import { attachErrors, fieldErrorsToPointers, renderedPointers } from './useSchemaForm'
+
+/** The shape of billing.plans (services/core/internal/modules/billing/settings.go planSchema), trimmed. */
+const plansSchema: JSONSchema = {
+  type: 'object',
+  properties: {
+    plans: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 3,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['code', 'name', 'prices'],
+        properties: {
+          code: { type: 'string', pattern: '^[a-z][a-z0-9_]{1,30}$' },
+          name: { type: 'string', minLength: 1 },
+          prices: {
+            type: 'object',
+            minProperties: 1,
+            propertyNames: { pattern: '^[A-Z]{3}$' },
+            additionalProperties: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['amount_minor'],
+              properties: { amount_minor: { type: 'integer', minimum: 0 }, interval: { type: 'string', enum: ['month', 'year'] } },
+            },
+          },
+          entitlements: {
+            type: 'object',
+            properties: { limits: { type: 'object', additionalProperties: { type: 'integer', minimum: 0 } } },
+          },
+        },
+      },
+    },
+  },
+}
+const plans = {
+  plans: [
+    { code: 'free', name: 'Free', prices: { BDT: { amount_minor: 0 } } },
+    { code: 'growth', name: 'Growth', prices: { BDT: { amount_minor: 150000, interval: 'month' }, USD: { amount_minor: 1500 } }, entitlements: { limits: { orders: 500 } } },
+  ],
+}
 
 const courierSchema: JSONSchema = {
   type: 'object',
@@ -203,10 +246,89 @@ describe('server error mapping', () => {
       ]),
     ).toEqual({ '/thresholds/block_above': 'too high', '': 'bad document', '/mode': 'nope', '/districts/1': 'unknown district' })
   })
-  it('attaches errors to the nearest rendered field', () => {
+  it('attaches errors to the nearest rendered field, keeping the path they came from', () => {
     const rendered = renderedPointers(courierSchema)
     expect(rendered.has('/thresholds/voice_above')).toBe(true)
     expect(rendered.has('/districts/0')).toBe(false)
-    expect(attachErrors({ '/districts/1': 'x', '/ghost/field': 'y' }, rendered)).toEqual({ '/districts': 'x', '': 'y' })
+    expect(attachErrors({ '/districts/1': 'x', '/ghost/field': 'y' }, rendered, courierSchema)).toEqual({ '/districts': '#2: x', '': 'Ghost › Field: y' })
+    // without a schema the raw pointer tokens say where
+    expect(attachErrors({ '/districts/1': 'x' }, rendered)).toEqual({ '/districts': '1: x' })
+    // a field's own error wins over one folded up from below it
+    expect(attachErrors({ '/districts/1': 'x', '/districts': 'Item “X” — x' }, rendered)).toEqual({ '/districts': 'Item “X” — x' })
+  })
+
+  // BUG-0455: the plans catalogue was one JSON field, and /plans/1/prices/BDT/amount_minor was folded onto it without
+  // saying which plan or currency
+  it('renders list items and map entries from the value, so deep errors land on their own field', () => {
+    const rendered = renderedPointers(plansSchema, plans)
+    expect([...rendered]).toEqual([
+      '',
+      '/plans',
+      '/plans/0',
+      '/plans/0/code',
+      '/plans/0/name',
+      '/plans/0/prices',
+      '/plans/0/prices/BDT',
+      '/plans/0/prices/BDT/amount_minor',
+      '/plans/0/prices/BDT/interval',
+      '/plans/0/entitlements',
+      '/plans/0/entitlements/limits',
+      '/plans/1',
+      '/plans/1/code',
+      '/plans/1/name',
+      '/plans/1/prices',
+      '/plans/1/prices/BDT',
+      '/plans/1/prices/BDT/amount_minor',
+      '/plans/1/prices/BDT/interval',
+      '/plans/1/prices/USD',
+      '/plans/1/prices/USD/amount_minor',
+      '/plans/1/prices/USD/interval',
+      '/plans/1/entitlements',
+      '/plans/1/entitlements/limits',
+      '/plans/1/entitlements/limits/orders',
+    ])
+    const server = fieldErrorsToPointers([{ field: 'plans.1.prices.BDT.amount_minor', message: 'minimum: got -5, want 0' }])
+    expect(attachErrors(server, rendered, plansSchema)).toEqual({ '/plans/1/prices/BDT/amount_minor': 'minimum: got -5, want 0' })
+    // an entry the form no longer holds folds onto its nearest field and keeps its plan and currency
+    const gone = fieldErrorsToPointers([{ field: 'plans.1.prices.AUD.amount_minor', message: 'minimum: got -5, want 0' }])
+    expect(attachErrors(gone, rendered, plansSchema)).toEqual({ '/plans/1/prices': 'AUD › Amount minor: minimum: got -5, want 0' })
+    expect(attachErrors(gone, renderedPointers(plansSchema), plansSchema)).toEqual({ '/plans': '#2 › Prices › AUD › Amount minor: minimum: got -5, want 0' })
+  })
+})
+
+describe('maps and lists of objects', () => {
+  it('validates map entries, their keys and their count', () => {
+    const e = validate(plansSchema, {
+      plans: [{ code: 'growth', name: 'Growth', prices: { BDT: { amount_minor: -5 }, usd: { amount_minor: 1 } }, entitlements: { limits: { orders: -1 } } }],
+    })
+    expect(e['/plans/0/prices/BDT/amount_minor']).toBe('Must be at least 0')
+    expect(e['/plans/0/prices/usd/amount_minor']).toBeUndefined()
+    expect(e['/plans/0/prices']).toBe('Key “usd”: doesn\'t match the expected format')
+    expect(e['/plans/0/entitlements/limits/orders']).toBe('Must be at least 0')
+    // items with fields of their own keep their errors there: nothing is folded onto the list
+    expect(e['/plans']).toBeUndefined()
+    expect(validate(plansSchema, { plans: [{ code: 'free', name: 'Free', prices: {} }] })['/plans/0/prices']).toBe('Add at least 1 entry')
+  })
+
+  it('labels map keys as typed and finds their schema', () => {
+    expect(labelForPointer(plansSchema, '/plans/1/prices/BDT/amount_minor')).toBe('Plans › #2 › Prices › BDT › Amount minor')
+    expect(labelForPointer(plansSchema, '/plans/0/entitlements/limits/orders')).toBe('Plans › #1 › Entitlements › Limits › orders')
+    expect(schemaAt(plansSchema, '/plans/1/prices/BDT/amount_minor')).toEqual({ type: 'integer', minimum: 0 })
+    expect(resolveType({ additionalProperties: { type: 'integer' } }).type).toBe('object')
+  })
+
+  it('diffs a list of objects item by item: one changed price is one row', () => {
+    const after = structuredClone(plans)
+    after.plans[1]!.prices.BDT!.amount_minor = 200000
+    expect(diffValues(plans, after)).toEqual([{ path: '/plans/1/prices/BDT/amount_minor', before: 150000, after: 200000, kind: 'changed' }])
+    const added = { plans: [...plans.plans, { code: 'pro', name: 'Pro', prices: { BDT: { amount_minor: 1 } } }] }
+    expect(diffValues(plans, added)).toEqual([{ path: '/plans/2', before: undefined, after: added.plans[2], kind: 'added' }])
+    // lists of primitives still compare whole
+    expect(diffValues({ t: ['a'] }, { t: ['a', 'b'] })).toEqual([{ path: '/t', before: ['a'], after: ['a', 'b'], kind: 'changed' }])
+  })
+
+  it('masks secrets inside objects shown whole in a diff', () => {
+    const s: JSONSchema = { type: 'object', properties: { user: { type: 'string' }, token: { type: 'string', 'x-secret': true } } }
+    expect(displayValue({ user: 'a', token: 'sk_test_fake' }, s)).toBe('{"user":"a","token":"••••••"}')
   })
 })

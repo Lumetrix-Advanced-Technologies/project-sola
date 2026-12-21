@@ -1,0 +1,4 @@
+[
+  { "name": "query", "label": "SKU or name", "type": "text", "required": true },
+  { "name": "limit", "label": "Limit", "type": "uinteger", "default": 10, "required": true, "help": "The most products to return." }
+]

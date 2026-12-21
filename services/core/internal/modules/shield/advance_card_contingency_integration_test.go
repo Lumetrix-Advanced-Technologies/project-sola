@@ -13,14 +13,14 @@ import (
 
 // TestAdvanceFeeByCardContingency: the Bangladesh card contingency (D-585 / D-586) on the advance-fee page. Dormant,
 // the page offers the wallets only; once the operator switches payments.bd_card_contingency on and the merchant
-// enables its own SSLCommerz store, "Card (Visa / Mastercard)" appears next to bKash and Nagad (saying the shop is paid
+// enables its own SSLCommerz store, "Card (Visa / Mastercard)" appears next to bKash (saying the shop is paid
 // directly), the advance is paid by card through payments exactly like a wallet advance, and a cancelled order's
 // advance is refunded through SSLCommerz — pending until SSLCommerz reports it done (the reconcile job asks), then
 // recorded once.
 func TestAdvanceFeeByCardContingency(t *testing.T) {
 	h := newPayHarness(t)
 	o0, tok0 := h.advanceOrder(t, "+8801711000701", 150000, 12000)
-	if pv := h.publicView(t, tok0); strings.Join(pv.Providers, ",") != "bkash,nagad" {
+	if pv := h.publicView(t, tok0); strings.Join(pv.Providers, ",") != "bkash" {
 		t.Fatalf("dormant: %v", pv.Providers)
 	}
 	if rec := h.env.Do(t, "POST", "/public/v1/shield/advance/"+tok0+"/pay", "", map[string]any{"provider": "sslcommerz"}); rec.Code != 400 {
@@ -32,10 +32,10 @@ func TestAdvanceFeeByCardContingency(t *testing.T) {
 	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.env.Token(t), nil), 200)
 	o, token := h.advanceOrder(t, "+8801711000702", 150000, 12000)
 	pv := h.publicView(t, token)
-	if strings.Join(pv.Providers, ",") != "bkash,nagad,sslcommerz" || pv.Provider != "bkash" || len(pv.ProviderOptions) != 3 {
+	if strings.Join(pv.Providers, ",") != "bkash,sslcommerz" || pv.Provider != "bkash" || len(pv.ProviderOptions) != 2 {
 		t.Fatalf("contingency on: %v (%s) %+v", pv.Providers, pv.Provider, pv.ProviderOptions)
 	}
-	card := pv.ProviderOptions[2]
+	card := pv.ProviderOptions[1]
 	if card.Name != "sslcommerz" || card.Label != "Card (Visa / Mastercard)" || card.LabelBN == "" || card.RefundMode != contracts.PaymentRefundModeAPI ||
 		!strings.Contains(card.Note, "pay the shop directly") || card.NoteBN == "" || pv.ProviderOptions[0].Note != "" {
 		t.Fatalf("card option %+v", card)
@@ -86,7 +86,7 @@ func TestAdvanceFeeByCardContingency(t *testing.T) {
 	// the operator switches the contingency off again: new advances are wallets only
 	h.setFlag(t, h.env.Tenant, "payments.bd_card_contingency", false)
 	_, tok3 := h.advanceOrder(t, "+8801711000703", 150000, 12000)
-	if pv := h.publicView(t, tok3); strings.Join(pv.Providers, ",") != "bkash,nagad" {
+	if pv := h.publicView(t, tok3); strings.Join(pv.Providers, ",") != "bkash" {
 		t.Fatalf("switched off: %v", pv.Providers)
 	}
 }

@@ -3,13 +3,21 @@
 All service variables are prefixed ``OWLETLY_`` (contract §3). The single exception is
 ``ANTHROPIC_API_KEY`` — the Anthropic SDK's standard variable, named explicitly by contract §9.
 Every tunable lives here (contract §4 rule 4: no hard-coded operator knobs).
+
+LLM backends (kb/runbooks/ai-models.md): the reply LLM is a *chain* of optional backends tried in
+``OWLETLY_BRAIN_LLM_CHAIN`` order — a self-hosted OpenAI-compatible server (llama.cpp, Ollama, vLLM), cheap
+APIs (Gemini, Groq, OpenRouter, DeepSeek) and Claude — with the deterministic templates always last. Each
+backend is configured by ``OWLETLY_BRAIN_<ID>_*`` variables and is only part of the chain when its base URL
+(self-hosted) or API key is set. :data:`BACKEND_PRESETS` holds the defaults and where they come from.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 from typing import Literal
+from urllib.parse import urlsplit
 
 Language = Literal["bn", "en", "banglish", "mixed"]
 LANGUAGES: tuple[str, ...] = ("bn", "en", "banglish", "mixed")
@@ -40,6 +48,279 @@ def _env_float(name: str, default: float) -> float:
         raise ValueError(f"{name} must be a number, got {raw!r}") from exc
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw.strip() == "":
+        return default
+    value = raw.strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be true or false, got {raw!r}")
+
+
+# ===================================================================================== LLM backends =====
+DATA_POLICIES = ("no_training", "may_train")
+TIERS = ("free", "paid")
+BACKEND_KINDS = ("openai", "anthropic")
+
+
+@dataclass(frozen=True)
+class BackendPreset:
+    """Defaults for one backend id. Prices are USD per 1M tokens; ``source`` says where they were read."""
+
+    id: str
+    kind: str  # "openai" (OpenAI-compatible /chat/completions) | "anthropic" (Messages API via the SDK)
+    base_url: str
+    model: str
+    timeout_s: float
+    max_tokens: int
+    extra_body: str  # JSON object merged into the request body
+    price_in: float  # paid tier
+    price_out: float
+    data_policy: str  # what the provider may do with prompts on the default tier
+    tier: str = "paid"  # default tier when the operator does not say
+    free_data_policy: str = "may_train"  # data policy on the free tier (when the provider has one)
+    daily_requests: int = 0  # default daily request cap on the free tier (0 = none)
+    source: str = ""
+
+
+# Defaults verified 2026-12-07 (kb/runbooks/ai-models.md §3 lists the pages). Prices and free-tier terms change:
+# the operator overrides every value with OWLETLY_BRAIN_<ID>_* and checks the invoice monthly.
+BACKEND_PRESETS: dict[str, BackendPreset] = {
+    p.id: p
+    for p in (
+        BackendPreset(
+            id="selfhosted",
+            kind="openai",
+            base_url="",  # required, e.g. http://llm:8080/v1 (deploy/ai/compose.ai.yml)
+            model="owletly-local",  # llama.cpp --alias; Ollama/vLLM: the served model name
+            timeout_s=20.0,
+            max_tokens=320,
+            # Qwen3-family templates think unless told not to; other servers ignore unknown template kwargs.
+            extra_body='{"chat_template_kwargs": {"enable_thinking": false}}',
+            price_in=0.0,
+            price_out=0.0,
+            data_policy="no_training",  # our own server: prompts never leave the VPS
+            tier="paid",
+            free_data_policy="no_training",
+            source="self-hosted; no per-call cost (the VPS is a fixed cost)",
+        ),
+        BackendPreset(
+            id="gemini",
+            kind="openai",
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            model="gemini-2.5-flash-lite",
+            timeout_s=10.0,
+            max_tokens=320,
+            extra_body='{"reasoning_effort": "none"}',  # Gemini 2.5: thinking off (Gemini 3+ cannot turn it off)
+            price_in=0.10,
+            price_out=0.40,
+            data_policy="no_training",  # paid tier: not used to improve Google's products
+            tier="free",
+            free_data_policy="may_train",  # free tier: "used to improve our products"
+            source="aistudio.google.com/docs/pricing and /docs/openai, 2026-12-07",
+        ),
+        BackendPreset(
+            id="groq",
+            kind="openai",
+            base_url="https://api.groq.com/openai/v1",
+            model="openai/gpt-oss-20b",
+            timeout_s=8.0,
+            max_tokens=512,  # gpt-oss reasons before answering; reasoning tokens count toward max_tokens
+            extra_body='{"reasoning_effort": "low"}',
+            price_in=0.17,
+            price_out=0.36,
+            data_policy="no_training",  # no retention for inference by default; ZDR available
+            tier="free",
+            free_data_policy="no_training",
+            daily_requests=1000,  # free plan: 1K requests/day, 200K tokens/day for this model
+            source="console.groq.com/docs/models, /docs/rate-limits, /docs/your-data, 2026-12-07",
+        ),
+        BackendPreset(
+            id="openrouter",
+            kind="openai",
+            base_url="https://openrouter.ai/api/v1",
+            model="google/gemma-4-31b-it:free",
+            timeout_s=12.0,
+            max_tokens=320,
+            extra_body="{}",
+            price_in=0.20,  # the paid google/gemma-4-31b-it endpoint
+            price_out=0.40,
+            data_policy="may_train",  # routing default data_collection=allow; set provider.data_collection=deny
+            tier="free",
+            free_data_policy="may_train",  # the :free endpoints are served by providers' free tiers
+            daily_requests=50,  # free models: 50/day without credits, 1000/day with >= 10 credits
+            source="openrouter.ai/docs (limits, provider selection, data collection) and /api/v1/models, 2026-12-07",
+        ),
+        BackendPreset(
+            id="deepseek",
+            kind="openai",
+            base_url="https://api.deepseek.com",
+            model="deepseek-flash",
+            timeout_s=12.0,
+            max_tokens=320,
+            extra_body='{"thinking": {"type": "disabled"}}',
+            price_in=0.30,  # peak-hour cache-miss price (off-peak is half)
+            price_out=1.20,
+            data_policy="may_train",  # privacy policy: inputs may train models (opt-out on request); data in the PRC
+            tier="paid",
+            free_data_policy="may_train",
+            source="api-docs.deepseek.com (pricing, quick start) and the DeepSeek privacy policy, 2026-12-07",
+        ),
+        BackendPreset(
+            id="anthropic",
+            kind="anthropic",
+            base_url="https://api.anthropic.com",
+            model="",  # OWLETLY_BRAIN_LLM_MODEL
+            timeout_s=15.0,  # OWLETLY_BRAIN_LLM_TIMEOUT_S
+            max_tokens=1024,  # budget reservation only; the request uses OWLETLY_BRAIN_LLM_MAX_TOKENS
+            extra_body="{}",
+            price_in=3.0,  # conservative placeholder: set OWLETLY_BRAIN_ANTHROPIC_PRICE_* from the price list
+            price_out=15.0,
+            data_policy="no_training",  # commercial API terms: no training on customer content
+            tier="paid",
+            source="placeholder prices; verify on the Anthropic price list before enabling",
+        ),
+    )
+}
+DEFAULT_TEMPLATE_INTENTS: tuple[str, ...] = (
+    "greeting",
+    "provide_phone",
+    "provide_address",
+    "confirm_order",
+    "cancel_order",
+    "order_status",
+)
+DEFAULT_CHAIN: tuple[str, ...] = ("selfhosted", "gemini", "groq", "openrouter", "deepseek", "anthropic")
+
+
+@dataclass(frozen=True)
+class BackendSpec:
+    """One configured LLM backend (a link of the provider chain)."""
+
+    id: str
+    kind: str
+    base_url: str
+    model: str
+    timeout_s: float
+    max_tokens: int
+    temperature: float = 0.3
+    extra_body: str = "{}"
+    price_in_per_mtok: float = 0.0
+    price_out_per_mtok: float = 0.0
+    daily_requests: int = 0  # 0 = no cap of ours (the provider may still answer 429)
+    data_policy: str = "no_training"
+    tier: str = "paid"
+    api_key: str | None = field(default=None, repr=False)
+
+    @property
+    def host(self) -> str:
+        return urlsplit(self.base_url).netloc
+
+    def extra(self) -> dict[str, object]:
+        value = json.loads(self.extra_body or "{}")
+        if not isinstance(value, dict):
+            raise ValueError(f"OWLETLY_BRAIN_{self.id.upper()}_EXTRA_BODY must be a JSON object")
+        return value
+
+    def validate(self) -> None:
+        prefix = f"OWLETLY_BRAIN_{self.id.upper()}_"
+        if self.kind not in BACKEND_KINDS:
+            raise ValueError(f"{prefix}: unknown backend kind {self.kind!r}")
+        if self.kind == "openai":
+            parts = urlsplit(self.base_url)
+            if parts.scheme not in ("http", "https") or not parts.netloc:
+                raise ValueError(f"{prefix}BASE_URL must be an http(s) URL, got {self.base_url!r}")
+            if not self.model:
+                raise ValueError(f"{prefix}MODEL must not be empty")
+        if self.timeout_s <= 0:
+            raise ValueError(f"{prefix}TIMEOUT_S must be > 0")
+        if self.max_tokens < 16:
+            raise ValueError(f"{prefix}MAX_TOKENS must be >= 16")
+        if not 0.0 <= self.temperature <= 2.0:
+            raise ValueError(f"{prefix}TEMPERATURE must be in [0, 2]")
+        if self.price_in_per_mtok < 0 or self.price_out_per_mtok < 0 or self.daily_requests < 0:
+            raise ValueError(f"{prefix}PRICE_* and DAILY_REQUESTS must be >= 0")
+        if self.data_policy not in DATA_POLICIES:
+            raise ValueError(f"{prefix}DATA_POLICY must be one of {DATA_POLICIES}")
+        if self.tier not in TIERS:
+            raise ValueError(f"{prefix}TIER must be one of {TIERS}")
+        try:
+            self.extra()
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{prefix}EXTRA_BODY must be valid JSON: {exc}") from exc
+
+
+def _routes_without_training(extra_body: str) -> bool:
+    """OpenRouter: ``provider.data_collection = "deny"`` or ``provider.zdr = true`` excludes training providers."""
+    try:
+        body = json.loads(extra_body or "{}")
+    except json.JSONDecodeError:
+        return False
+    provider = body.get("provider") if isinstance(body, dict) else None
+    if not isinstance(provider, dict):
+        return False
+    return provider.get("data_collection") == "deny" or provider.get("zdr") is True
+
+
+def backend_from_env(backend_id: str, *, anthropic_api_key: str | None = None) -> BackendSpec | None:
+    """The backend ``backend_id`` as configured by ``OWLETLY_BRAIN_<ID>_*``, or ``None`` when it is not set up
+    (self-hosted: no base URL; APIs: no key)."""
+    preset = BACKEND_PRESETS[backend_id]
+    prefix = f"OWLETLY_BRAIN_{backend_id.upper()}_"
+    if preset.kind == "anthropic":
+        api_key = anthropic_api_key
+        base_url = preset.base_url
+        if not api_key:
+            return None
+    else:
+        api_key = os.environ.get(prefix + "API_KEY") or None
+        base_url = _env(prefix + "BASE_URL", preset.base_url).rstrip("/")
+        if backend_id == "selfhosted" and not os.environ.get(prefix + "BASE_URL", "").strip():
+            return None
+        if backend_id != "selfhosted" and not api_key:
+            return None
+    tier = _env(prefix + "TIER", preset.tier).lower()
+    extra_body = _env(prefix + "EXTRA_BODY", preset.extra_body)
+    if tier == "free":
+        default_policy = preset.free_data_policy
+        price_in = price_out = 0.0
+        daily = preset.daily_requests
+    else:
+        default_policy = preset.data_policy
+        price_in, price_out, daily = preset.price_in, preset.price_out, 0
+    if backend_id == "openrouter" and _routes_without_training(extra_body):
+        default_policy = "no_training"
+    return BackendSpec(
+        id=backend_id,
+        kind=preset.kind,
+        base_url=base_url,
+        model=_env(prefix + "MODEL", preset.model)
+        if preset.kind == "openai"
+        else _env("OWLETLY_BRAIN_LLM_MODEL", "claude-sonnet-5-5"),
+        timeout_s=_env_float(prefix + "TIMEOUT_S", preset.timeout_s)
+        if preset.kind == "openai"
+        else _env_float("OWLETLY_BRAIN_LLM_TIMEOUT_S", preset.timeout_s),
+        max_tokens=_env_int(prefix + "MAX_TOKENS", preset.max_tokens),
+        temperature=_env_float(prefix + "TEMPERATURE", 0.3),
+        extra_body=extra_body,
+        price_in_per_mtok=_env_float(prefix + "PRICE_IN_PER_MTOK", price_in),
+        price_out_per_mtok=_env_float(prefix + "PRICE_OUT_PER_MTOK", price_out),
+        daily_requests=_env_int(prefix + "DAILY_REQUESTS", daily),
+        data_policy=_env(prefix + "DATA_POLICY", default_policy).lower(),
+        tier=tier,
+        api_key=api_key,
+    )
+
+
+def _intent_list(raw: str) -> tuple[str, ...]:
+    if raw.strip().lower() == "none":
+        return ()
+    return tuple(dict.fromkeys(p.strip().lower() for p in raw.split(",") if p.strip()))
+
+
 @dataclass(frozen=True)
 class Settings:
     env: str = "dev"
@@ -56,6 +337,33 @@ class Settings:
     llm_timeout_s: float = 15.0
     llm_fallbacks: str = "default"  # server-side refusal fallback ("default" | "off")
     anthropic_api_key: str | None = field(default=None, repr=False)
+
+    # --- LLM backend chain (kb/runbooks/ai-models.md) -------------------------------------------
+    llm_chain: tuple[str, ...] = DEFAULT_CHAIN  # order in which configured backends are tried
+    llm_backends: tuple[BackendSpec, ...] = ()  # configured backends (from_env fills it in chain order)
+    llm_deadline_s: float = 12.0  # whole chain, per request; owletly-core's reply timeout must be longer
+    # Budgets reset at local midnight (UTC offset below; Bangladesh is UTC+6 all year). 0 = no cap.
+    llm_budget_global_usd_per_day: float = 1.0  # estimated spend on paid backends, all workspaces
+    llm_budget_workspace_usd_per_day: float = 0.25
+    llm_budget_global_tokens_per_day: int = 0
+    llm_budget_workspace_tokens_per_day: int = 300_000  # every backend, self-hosted included (CPU is shared)
+    llm_budget_utc_offset_h: float = 6.0
+    llm_budget_state_path: str | None = None  # JSON file that keeps today's counters across restarts
+    llm_breaker_failures: int = 3  # consecutive failures that open a backend's circuit
+    llm_breaker_cooldown_s: float = 30.0  # first open period; doubles on each failed trial
+    llm_breaker_max_cooldown_s: float = 900.0
+    # Backends whose terms let them train on prompts are refused in prod unless this is true (alpha with
+    # made-up data only, A-09). They are never used for platform data (the listing writer).
+    llm_allow_may_train: bool = False
+    # Intents always answered by the deterministic template, never by a model (ai.md §7.2 fast paths): the
+    # template is already exact, and a CPU-served model would only add seconds and risk.
+    llm_template_intents: tuple[str, ...] = DEFAULT_TEMPLATE_INTENTS
+    # What a model sees to phrase a reply (reply.py): "facts" = the facts JSON and the safe draft; "draft" = the safe
+    # draft only (the templates decide what is said, the model only how). Scorecard 2026-12-11 (D-1125).
+    llm_reply_prompt: str = "draft"
+    # Customer languages a model may phrase; the others get the template. Banglish stays on templates: Gemma 4 E2B either
+    # copied the Banglish template or broke its grammar ("Apni bujhte perechi"), scorecard 2026-12-11 (D-1125).
+    llm_languages: tuple[str, ...] = ("bn", "en", "mixed")
 
     # --- Embeddings ----------------------------------------------------------------------------
     embed_provider: str = "hash"  # hash | e5 | auto
@@ -79,6 +387,24 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> Settings:
+        anthropic_api_key = os.environ.get("ANTHROPIC_API_KEY") or None
+        chain = tuple(
+            dict.fromkeys(
+                part.strip().lower()
+                for part in _env("OWLETLY_BRAIN_LLM_CHAIN", ",".join(DEFAULT_CHAIN)).split(",")
+                if part.strip()
+            )
+        )
+        unknown = [b for b in chain if b not in BACKEND_PRESETS]
+        if unknown:
+            raise ValueError(
+                f"OWLETLY_BRAIN_LLM_CHAIN: unknown backend(s) {unknown}; known: {list(BACKEND_PRESETS)}"
+            )
+        backends = tuple(
+            spec
+            for spec in (backend_from_env(b, anthropic_api_key=anthropic_api_key) for b in chain)
+            if spec is not None
+        )
         settings = cls(
             env=_env("OWLETLY_ENV", "dev"),
             log_level=_env("OWLETLY_BRAIN_LOG_LEVEL", "INFO").upper(),
@@ -90,7 +416,29 @@ class Settings:
             llm_effort=_env("OWLETLY_BRAIN_LLM_EFFORT", "low").lower(),
             llm_timeout_s=_env_float("OWLETLY_BRAIN_LLM_TIMEOUT_S", 15.0),
             llm_fallbacks=_env("OWLETLY_BRAIN_LLM_FALLBACKS", "default").lower(),
-            anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY") or None,
+            anthropic_api_key=anthropic_api_key,
+            llm_chain=chain,
+            llm_backends=backends,
+            llm_deadline_s=_env_float("OWLETLY_BRAIN_LLM_DEADLINE_S", 12.0),
+            llm_budget_global_usd_per_day=_env_float("OWLETLY_BRAIN_LLM_BUDGET_GLOBAL_USD_PER_DAY", 1.0),
+            llm_budget_workspace_usd_per_day=_env_float(
+                "OWLETLY_BRAIN_LLM_BUDGET_WORKSPACE_USD_PER_DAY", 0.25
+            ),
+            llm_budget_global_tokens_per_day=_env_int("OWLETLY_BRAIN_LLM_BUDGET_GLOBAL_TOKENS_PER_DAY", 0),
+            llm_budget_workspace_tokens_per_day=_env_int(
+                "OWLETLY_BRAIN_LLM_BUDGET_WORKSPACE_TOKENS_PER_DAY", 300_000
+            ),
+            llm_budget_utc_offset_h=_env_float("OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H", 6.0),
+            llm_budget_state_path=os.environ.get("OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH") or None,
+            llm_breaker_failures=_env_int("OWLETLY_BRAIN_LLM_BREAKER_FAILURES", 3),
+            llm_breaker_cooldown_s=_env_float("OWLETLY_BRAIN_LLM_BREAKER_COOLDOWN_S", 30.0),
+            llm_breaker_max_cooldown_s=_env_float("OWLETLY_BRAIN_LLM_BREAKER_MAX_COOLDOWN_S", 900.0),
+            llm_allow_may_train=_env_bool("OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN", False),
+            llm_template_intents=_intent_list(
+                _env("OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS", ",".join(DEFAULT_TEMPLATE_INTENTS))
+            ),
+            llm_reply_prompt=_env("OWLETLY_BRAIN_LLM_REPLY_PROMPT", "draft").lower(),
+            llm_languages=_intent_list(_env("OWLETLY_BRAIN_LLM_LANGUAGES", "bn,en,mixed")),
             embed_provider=_env("OWLETLY_BRAIN_EMBED_PROVIDER", "hash").lower(),
             embed_model=_env("OWLETLY_BRAIN_EMBED_MODEL", "intfloat/multilingual-e5-small"),
             stt_provider=_env("OWLETLY_BRAIN_STT_PROVIDER", "none").lower(),
@@ -110,8 +458,53 @@ class Settings:
     def validate(self) -> None:
         if self.default_language not in LANGUAGES:
             raise ValueError(f"OWLETLY_BRAIN_DEFAULT_LANGUAGE must be one of {LANGUAGES}")
-        if self.llm_provider not in ("auto", "anthropic", "none"):
-            raise ValueError("OWLETLY_BRAIN_LLM_PROVIDER must be auto|anthropic|none")
+        if self.llm_provider not in ("auto", "chain", "anthropic", "none"):
+            raise ValueError("OWLETLY_BRAIN_LLM_PROVIDER must be auto|chain|anthropic|none")
+        for b in self.llm_chain:
+            if b not in BACKEND_PRESETS:
+                raise ValueError(f"OWLETLY_BRAIN_LLM_CHAIN: unknown backend {b!r}")
+        for spec in self.llm_backends:
+            spec.validate()
+        from .intents import INTENTS  # lazy: intents → entities → … never import config
+
+        unknown_intents = [i for i in self.llm_template_intents if i not in INTENTS]
+        if unknown_intents:
+            raise ValueError(f"OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS: unknown intent(s) {unknown_intents}")
+        bad_languages = [lang for lang in self.llm_languages if lang not in LANGUAGES]
+        if bad_languages:
+            raise ValueError(
+                f"OWLETLY_BRAIN_LLM_LANGUAGES: unknown language(s) {bad_languages}; known: {LANGUAGES}"
+            )
+        if self.llm_reply_prompt not in ("facts", "draft"):
+            raise ValueError("OWLETLY_BRAIN_LLM_REPLY_PROMPT must be facts|draft")
+        if self.llm_deadline_s <= 0:
+            raise ValueError("OWLETLY_BRAIN_LLM_DEADLINE_S must be > 0")
+        if (
+            min(
+                self.llm_budget_global_usd_per_day,
+                self.llm_budget_workspace_usd_per_day,
+                self.llm_budget_global_tokens_per_day,
+                self.llm_budget_workspace_tokens_per_day,
+            )
+            < 0
+        ):
+            raise ValueError("OWLETLY_BRAIN_LLM_BUDGET_* must be >= 0 (0 = no cap)")
+        if not -12 <= self.llm_budget_utc_offset_h <= 14:
+            raise ValueError("OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H must be in [-12, 14]")
+        if self.llm_breaker_failures < 1 or self.llm_breaker_cooldown_s <= 0:
+            raise ValueError("OWLETLY_BRAIN_LLM_BREAKER_FAILURES must be >= 1 and _COOLDOWN_S > 0")
+        if self.llm_breaker_max_cooldown_s < self.llm_breaker_cooldown_s:
+            raise ValueError(
+                "OWLETLY_BRAIN_LLM_BREAKER_MAX_COOLDOWN_S must be >= OWLETLY_BRAIN_LLM_BREAKER_COOLDOWN_S"
+            )
+        if self.env == "prod" and not self.llm_allow_may_train and self.llm_provider != "none":
+            training = [b.id for b in self.llm_backends if b.data_policy == "may_train"]
+            if training:
+                raise ValueError(
+                    f"LLM backend(s) {training} may train on prompts (free tier or provider terms); prod refuses them "
+                    "unless OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true (made-up data only, founders' A-09) or a paid "
+                    "no-training tier is configured (OWLETLY_BRAIN_<ID>_TIER=paid / _DATA_POLICY)"
+                )
         if self.llm_effort not in ("low", "medium", "high", "xhigh", "max"):
             raise ValueError("OWLETLY_BRAIN_LLM_EFFORT must be low|medium|high|xhigh|max")
         if self.llm_fallbacks not in ("default", "off"):
@@ -126,3 +519,8 @@ class Settings:
             raise ValueError("OWLETLY_BRAIN_MAX_TEXT_CHARS and OWLETLY_BRAIN_MAX_EMBED_TEXTS must be >= 1")
         if not 0 < self.port < 65536:
             raise ValueError("OWLETLY_BRAIN_PORT must be a TCP port")
+        # review 2026-12-07: in prod /v1 is never open to whatever else is on the network (owletly-core sends the key)
+        if self.env == "prod" and (not self.api_key or len(self.api_key) < 32):
+            raise ValueError(
+                "OWLETLY_BRAIN_API_KEY is required in prod (at least 32 characters; deploy/prod/gen-secrets.sh makes it)"
+            )

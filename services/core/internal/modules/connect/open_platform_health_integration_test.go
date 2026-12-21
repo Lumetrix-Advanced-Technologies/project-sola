@@ -25,7 +25,7 @@ func TestOpenPlatformHealthAndMCPLimiter(t *testing.T) {
 	w := newWorld(t)
 	srv := httptest.NewServer(w.env.Handler)
 	defer srv.Close()
-	readKey := w.apiKey("assistant-read", []string{"owner"}, []string{"mcp:read"})
+	readKey := w.apiKey("assistant-read", []string{"admin"}, []string{"mcp:read"})
 	c := &mcpClient{t: t, url: srv.URL + "/mcp", key: readKey, modern: true}
 
 	// 4 MCP requests: tools/list ok, a read tool ok, a write tool refused (scope), an unknown tool (error)

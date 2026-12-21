@@ -40,6 +40,21 @@ export { PageTransition, startViewTransition } from './motion/PageTransition'
 export type { PageTransitionProps } from './motion/PageTransition'
 export { usePrefersReducedMotion, prefersReducedMotion } from './motion/reducedMotion'
 
+// Two-step login (TOTP) and in-app feedback (the alpha, A-13 and A-19)
+export { QrCode } from './twostep/QrCode'
+export type { QrCodeProps } from './twostep/QrCode'
+export { RecoveryCodes, recoveryCodesText } from './twostep/RecoveryCodes'
+export type { RecoveryCodesProps } from './twostep/RecoveryCodes'
+export { TwoStepCodeForm, TwoStepSetup } from './twostep/TwoStep'
+export { NewPasswordForm } from './twostep/NewPasswordForm'
+export type { NewPasswordFormProps } from './twostep/NewPasswordForm'
+export type { TwoStepCodeFormProps, TwoStepSetupProps, TotpSecret } from './twostep/TwoStep'
+export { groupSecret, isTotpCode, normalizeTotp, normalizeRecoveryCode } from './twostep/codes'
+export { FeedbackButton, FeedbackDialog } from './feedback/FeedbackButton'
+export type { FeedbackButtonProps, FeedbackDialogProps } from './feedback/FeedbackButton'
+export { SEVERITIES, buildReport, feedbackSender, isUnavailableStatus, pageOf, reportMailto, reportText, screenshotProblem, toNotifyFeedback, MAX_MESSAGE, MAX_SCREENSHOT_BYTES } from './feedback/feedback'
+export type { FeedbackApp, FeedbackOutcome, FeedbackReport, FeedbackScreenshot, FeedbackSeverity, ReportContext, FeedbackTransport, NotifyFeedbackBody } from './feedback/feedback'
+
 // Primitives
 export { Button, IconButton, Spinner, buttonClass } from './components/Button'
 export type { ButtonProps, ButtonVariant, ButtonSize, IconButtonProps } from './components/Button'

@@ -99,7 +99,7 @@ export function Component() {
   return (
     <BooksPage
       title="Journal"
-      description="Every posting in the ledger, newest first. Most are made by owletly itself from orders, payments and courier payouts; corrections are reversals, never edits."
+      description="Every posting in the ledger, newest first. Most are made by Owletly itself from orders, payments and courier payouts; corrections are reversals, never edits."
       actions={
         perms.can(PERM.journal) ? (
           <Link to="/books/entries/new" className={buttonClass({ variant: 'primary' })}>
@@ -269,7 +269,7 @@ function Rejections() {
         Automatic postings that were rejected
       </SectionTitle>
       <p className="mt-1 text-sm text-fg-muted">
-        Fix the cause (reopen the period or restore the account), then ask your owletly operator to replay them. Nothing is lost.
+        Fix the cause (reopen the period or restore the account), then ask your Owletly operator to replay them. Nothing is lost.
       </p>
       <ul className="mt-3 flex flex-col divide-y divide-line">
         {q.data.slice(0, 8).map((r) => (
