@@ -7,11 +7,15 @@
 The three apps are static Vite builds (`apps/<app>/dist`); so is the owletly.com site (`apps/site`, §1.1, added
 2026-12-07). What a host must add is a set of **response headers**:
 the CSP (with `frame-ancestors`, which a meta tag cannot carry), the opener policy, nosniff, referrer and
-permissions policies and HSTS. The production host is **not chosen yet** (founders' question), so the headers are
-host-agnostic: one source of truth, rendered for each kind of host.
+permissions policies and HSTS. The headers are host-agnostic: one source of truth, rendered for each kind of host.
+
+**Where each part runs (2026-12-21).** The marketing site and the demo go to **Vercel** (§3.2); the real console, ops, checkout
+and the whole backend stay on the one Singapore server behind Caddy ([deploy](deploy.md), ADR-0026). Set up, **not yet
+deployed**: no Vercel project exists and no DNS record points at one. This departs from ADR-0026 for the site only (it
+puts everything on the server) and has no decision-log entry yet.
 
 Contents: 1 What each app sends · 2 Where the headers come from · 3 Build and pick a host (3.1 Validate the host
-configs) · 4 Verify a deploy · 5 Change a policy · 6 Limitations
+configs, 3.2 Vercel) · 4 Verify a deploy · 5 Change a policy · 6 Limitations
 
 ---
 
@@ -140,6 +144,7 @@ file in `deploy/web/hosts/` no longer matches the generator.
 |---|---|
 | **Cloudflare Pages** | publish `dist/` as it is: `_headers` is read, never served; the SPA fallback to `index.html` is automatic |
 | **Netlify** | publish `dist/`; `_headers` is read. Add a `_redirects` line `/*  /index.html  200` for the SPA's deep links |
+| **Vercel** | `vercel.json` in the app's folder (Vercel ignores `_headers`): §3.2. The demo has its own: [demo §4.4](demo.md#44-vercel-the-chosen-host) |
 | **nginx** | `nginx.conf` from `OWLETLY_EDGE_OUT` (or `deploy/web/hosts/<app>/nginx.conf`): one `server` block; point `root` at the dist and the certificate lines at yours. Headers are set once at server level with `always`; never add an `add_header` inside a `location` (nginx would drop the inherited ones). Cache-Control is a server-level `add_header` too, of `$owletly_cache_control`, which each `location` sets (`expires` cannot write `immutable`) |
 | **Caddy** | `Caddyfile` (one site per app; Caddy gets the certificate itself) |
 | **Envoy** (ADR-0018 edge) | `envoy.yaml`: one virtual host to paste under `route_config.virtual_hosts`; define the cluster `owletly-<app>-static` (object storage, a CDN or nginx serving `dist/` with the SPA fallback, but a 404 for a missing file under `/assets/`: the `/assets/` route adds the year-long Cache-Control to whatever the cluster answers) |
@@ -177,6 +182,52 @@ config served a built `apps/site/dist` from `caddy:2.11-alpine`: `/` and `/legal
 308 to `/legal/terms/`, `/nope` 404 with the site's 404 page and no Cache-Control, a hashed CSS year-long, `/assets/missing.css`
 and `/_headers` 404, every response with the §1.1 header set.
 
+### 3.2 Vercel
+
+Vercel hosts static builds here, never the backend: owletly-core and its workers, owletly-brain, Postgres, Redis and NATS
+run all the time and stay on the server.
+
+| Part | Root Directory | Domains | State |
+|---|---|---|---|
+| owletly.com (`apps/site`) | `apps/site` | `owletly.com`, `www.owletly.com` | config committed; project to be created |
+| the demo (`apps/demo`) | `apps/demo` | `demo.owletly.com` | config committed; project to be created ([demo §4.4](demo.md#44-vercel-the-chosen-host)) |
+| console, checkout | — | — | stay on the server; what a move needs is below |
+| ops | — | — | **never** on public hosting: it stays behind the sign-in gate (ADR-0018, A-13) |
+
+**The config.** `renderVercel` (`deploy/web/hosts.ts`) renders `vercel.json` from `headers.ts` like every other host config:
+the install and build commands (run from the repository root, for the npm workspaces), the output `dist`, the security
+headers on every path, the year-long cache on `/assets/` and, for a single-page app, the deep-link rewrite. An unknown
+path on the site gets `404.html`. `apps/site/vercel.json` is **generated, never edited by hand**: `deploy/web/vercel.test.ts`
+fails when it is stale (§5 refreshes it).
+
+**Create the site's project** (someone with the Vercel account, once; every push to the production branch then redeploys):
+
+1. [vercel.com/new](https://vercel.com/new) → **Import Git Repository** → `SHINO-01/project-sola`; give Vercel access to this
+   repository only. Vercel's free Hobby plan is for personal, non-commercial use: check the plan before owletly.com goes on it.
+2. **Root Directory** `apps/site`, with files outside the root directory included (the build reads `packages/` and the legal
+   drafts in `kb/legal/drafts/`). **Framework Preset** Other. Leave the build, output and install fields empty:
+   `vercel.json` sets them. No environment variable or secret is needed.
+3. **Node.js version** 24.x and **Production Branch** `dev` (where the config is; `master` once it is merged), in the project's
+   settings. Redeploy if either was changed after the first deploy.
+4. **Domains**: add `owletly.com`, and `www.owletly.com` redirecting to it. Vercel shows the record each one needs.
+5. Add those records at Spaceship and leave out the server's own `@` and `www` ([deploy §1.5](deploy.md#15-dns-at-spaceship-d-1127-and-cloudflare-later)).
+6. Verify (§4).
+
+Until the server is up, the site's *Tester sign-in* link (`https://app.owletly.com/`) leads nowhere.
+
+**Moving the console or the checkout to Vercel** is possible but not set up. It needs, per app:
+
+- a committed `vercel.json` from `renderVercel(hostTarget(app, { apiOrigin: 'https://api.owletly.com' }))`, pinned by the
+  same test, and `VITE_OWLETLY_API_URL=https://api.owletly.com` in the project's environment. Both must name the same
+  origin: the build puts it into the page's own policy, `vercel.json` into the header, and browsers enforce both. For the
+  console, `OWLETLY_WEB_META=off` in the environment goes with `meta: false` in the render;
+- on the server: nothing for CORS while the host names stay `app.` and `pay.` (`deploy/prod/compose.yml` already allows them);
+  a Vercel preview URL is not allowed and cannot call the API. The checkout is same-origin on the server, so on Vercel
+  every shopper request becomes cross-origin (a preflight on phones);
+- **a decision on the gate**: `app.` is behind the self-hosted sign-in gate (A-14), which Vercel does not have. Only
+  owletly-core's own access list ([alpha §5](alpha.md#5-the-console-access-list-a-14)) would then keep others out;
+- provider webhooks on the API host (`https://api.owletly.com/hooks/…`), since `pay.` would no longer reach core.
+
 ## 4. Verify a deploy
 
 ```bash
@@ -195,15 +246,26 @@ curl -so /dev/null -w '%{http_code}\n' https://app.owletly.com/_headers         
   Meta connect, *Connect with Facebook* opens Meta's popup and the console receives the result (COOP keeps the opener).
 - Framing the console from another origin is refused (`frame-ancestors 'none'`).
 
+**The site on Vercel:**
+
+```bash
+curl -sI https://owletly.com/ | grep -iE 'content-security-policy|strict-transport-security|x-robots-tag'   # default-src 'none', HSTS, no x-robots-tag
+curl -so /dev/null -w '%{http_code}\n' https://owletly.com/pricing/       # 200
+curl -so /dev/null -w '%{http_code}\n' https://owletly.com/no-such-page   # 404
+curl -sI https://www.owletly.com/ | grep -i '^location'                   # https://owletly.com/
+```
+
 Locally: `npm run build -w @owletly/console && npm run preview -w @owletly/console`, then `curl -I http://localhost:5173/`.
 
 ## 5. Change a policy
 
 1. Edit `deploy/web/headers.ts` (ops, checkout, every non-CSP header) or `apps/console/src/csp.ts` (the console's CSP,
    pinned by `src/csp.test.ts`). Never put a policy into a `vite.config.ts`.
-2. `cd apps/ops && npx vitest run ../../deploy/web -u` refreshes `deploy/web/hosts/`; review that diff like code, and
-   run `deploy/web/validate.sh` (§3.1).
-3. Rebuild and redeploy every host that serves the app (the `_headers` file travels with `dist/`; nginx, Caddy and
+2. `cd apps/ops && npx vitest run ../../deploy/web -u` refreshes `deploy/web/hosts/` and `apps/site/vercel.json`, and
+   `cd apps/demo && npx vitest run -u` refreshes `apps/demo/vercel.json`; review that diff like code, and run
+   `deploy/web/validate.sh` (§3.1).
+3. Rebuild and redeploy every host that serves the app (the `_headers` file travels with `dist/`; Vercel reads the
+   committed `vercel.json` on the next push; nginx, Caddy and
    Envoy configs are deployed separately: copy the new ones).
 4. Record the change in `security.md` §2.1.1.
 
@@ -220,5 +282,7 @@ Allowing a new third party (a script, a frame, an API) is a security decision: u
   index.html, which then gets the `/assets/*` rule's year-long Cache-Control. Their deploys are atomic, so a page
   never asks for a chunk its own build lacks; only a tab left open on an older build can (after a deploy or a
   rollback). The nginx and Caddy configs answer it with a 404 instead; behind Envoy it is the cluster's job (§3).
+- **Vercel is untested** (2026-12-21): the configs are checked by tests against our reading of Vercel's rules, not by a
+  deploy. `validate.sh` does not cover `vercel.json`. The first real deploy proves it, with §4.
 - `deploy/` is not an npm workspace: `deploy/web` is type-checked and tested through the ops workspace
   (`apps/ops/tsconfig.json`, `apps/ops/vitest.config.ts`) and linted with `npx eslint --max-warnings=0 deploy`.

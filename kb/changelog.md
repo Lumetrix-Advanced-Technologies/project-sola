@@ -20,6 +20,13 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (adr) The **Bangladesh card contingency** (option T4 of ADR-0021, founders' decisions D-585, D-586, D-587 of 2026-12-03) is built **dormant**: see **v0.4 Bangladesh card contingency** below.
 * (product) `Project SOLA PRD v2.docx` at the repository root: a Word edition of [PRD v2](product/prd-v2.md) with an executive evaluation of v1 and the brand family table.
 * (kb) Runbook and index coverage: every file in `kb/` is listed in [`README.md`](README.md) §2.
+* (deploy) **Vercel** as a host for the web apps and the demo: `vercel.json` rendered from the same header source as every
+  other host (`renderVercel` in `deploy/web/hosts.ts` and `apps/demo/scripts/lib/host.ts`), committed as
+  `apps/site/vercel.json` and `apps/demo/vercel.json` and pinned by tests ([web-hosting §3.2](runbooks/web-hosting.md),
+  [demo §4.4](runbooks/demo.md)). The demo build runs Vite through Node instead of a shell script. Not deployed yet.
+* (kb) The Vercel deployment documented end to end: what runs where, both projects, the DNS rows at Spaceship and what
+  `dns.sh` and `doctor.sh` then report ([deploy §1.5](runbooks/deploy.md)), what moving the console or checkout would need,
+  the go-live checklist, the account (A25) and `security.md` §2.1.2.
 
 ### Changed
 

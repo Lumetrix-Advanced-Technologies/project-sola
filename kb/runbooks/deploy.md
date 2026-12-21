@@ -185,6 +185,24 @@ parking or forwarding records for `@` and `www` first (two answers split the tra
 Spaceship's API payload (`PUT https://spaceship.dev/api/v1/dns/records/<domain>` with an API key limited to
 `dnsrecords:write`) — **not yet used against the live API**, the panel is the tested path.
 
+**With the site and the demo on Vercel** (2026-12-21, [web hosting §3.2](web-hosting.md#32-vercel)) three names leave the server;
+every other record above stays as it is:
+
+| Host | Record | Instead of |
+|---|---|---|
+| `@` | the A record Vercel shows for `owletly.com` | the server's A **and AAAA** (an AAAA left behind sends IPv6 visitors to the server) |
+| `www` | the CNAME Vercel shows for `www.owletly.com` | the server's A and AAAA |
+| `demo` | the CNAME Vercel shows for `demo.owletly.com` | nothing: a new name |
+
+- Copy the values from Vercel's **Domains** page; they can differ per project.
+- The MX, SPF and CAA records at `@` stay. The CAA record allows Let's Encrypt, which Vercel uses too; if Vercel reports a
+  CAA problem, add the issuer it names rather than deleting the record.
+- The site can go live before the server exists: add only these three rows, and the server's rows when it is ready.
+- **`dns.sh` and `doctor.sh` do not know about Vercel.** They still print and expect `@` and `www` at the server, so
+  `dns.sh --check` shows `MISS` for both and `doctor.sh` FAILs on them (its DNS check, and their certificates: Caddy cannot
+  get one for a name that points elsewhere). Expected for these two names only; do not follow the printed fix. Caddy keeps
+  its site blocks, so moving back is a DNS change.
+
 **Moving DNS to Cloudflare later** (optional; for example with R2 backups or a hosted gate): create the site in a
 Lumetrix Cloudflare account (free), import `dns.sh --format zone` (DNS → Records → Import and Export), set **every
 record to "DNS only"** (grey cloud: mail and the ACME challenges must reach the server directly), turn DNSSEC off at
@@ -651,6 +669,8 @@ its live gates. On this stack:
 
 ## 10. Limitations
 
+- **The DNS tools assume every name is on this server**: with the site on Vercel, `dns.sh --check` and `doctor.sh` report
+  `@` and `www` as wrong (§1.5). A setting for names hosted elsewhere is not built.
 - **One server** is a single point of failure (ADR-0026 accepts it for the alpha); before real money: point-in-time
   recovery and a warm standby ([backups](backups.md) §6).
 - **The worker has no metrics endpoint** (`--role=worker` opens no HTTP listener): its queue health comes from the

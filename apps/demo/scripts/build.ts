@@ -26,7 +26,8 @@ import { NOT_IN_DEMO_FILE, PREFIX, headersOf, patchWorker, renderHeaders, render
 const ROOT = join(import.meta.dirname, '../../..')
 const DEMO = join(ROOT, 'apps/demo')
 const DIST = join(DEMO, 'dist')
-const VITE = join(ROOT, 'node_modules/.bin/vite')
+// Vite's own entry run by this Node: node_modules/.bin/vite is a shell script, which Windows cannot execute
+const VITE = join(ROOT, 'node_modules/vite/bin/vite.js')
 const log = (line: string) => console.log(`[demo:build] ${line}`)
 
 function git(...args: string[]): string {
@@ -38,7 +39,7 @@ function git(...args: string[]): string {
 }
 
 function vite(app: string, args: string[], env: Record<string, string>): void {
-  execFileSync(VITE, ['build', '--logLevel', 'warn', ...args], { cwd: join(ROOT, 'apps', app), env: { ...process.env, ...env }, stdio: 'inherit' })
+  execFileSync(process.execPath, [VITE, 'build', '--logLevel', 'warn', ...args], { cwd: join(ROOT, 'apps', app), env: { ...process.env, ...env }, stdio: 'inherit' })
 }
 
 function walk(dir: string): string[] {
