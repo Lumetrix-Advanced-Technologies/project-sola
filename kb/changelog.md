@@ -22,8 +22,11 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (kb) Runbook and index coverage: every file in `kb/` is listed in [`README.md`](README.md) §2.
 * (deploy) **Vercel** as a host for the web apps and the demo: `vercel.json` rendered from the same header source as every
   other host (`renderVercel` in `deploy/web/hosts.ts` and `apps/demo/scripts/lib/host.ts`), committed as
-  `apps/site/vercel.json` and `apps/demo/vercel.json` and pinned by tests ([web-hosting §3](runbooks/web-hosting.md),
-  [demo §4.4](runbooks/demo.md)). The demo build runs Vite through Node, so it also builds on Windows.
+  `apps/site/vercel.json` and `apps/demo/vercel.json` and pinned by tests ([web-hosting §3.2](runbooks/web-hosting.md),
+  [demo §4.4](runbooks/demo.md)). The demo build runs Vite through Node instead of a shell script. Not deployed yet.
+* (kb) The Vercel deployment documented end to end: what runs where, both projects, the DNS rows at Spaceship and what
+  `dns.sh` and `doctor.sh` then report ([deploy §1.5](runbooks/deploy.md)), what moving the console or checkout would need,
+  the go-live checklist, the account (A25) and `security.md` §2.1.2.
 
 ### Changed
 

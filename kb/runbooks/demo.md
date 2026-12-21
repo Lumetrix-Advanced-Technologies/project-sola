@@ -1,8 +1,8 @@
-# Runbook — The shareable demo (Netlify)
+# Runbook — The shareable demo (Vercel or Netlify)
 
 > Status: **Living** · Owner: Frontend / Platform · Created 2026-12-11 · Asked by the founders on 2026-12-11: "host a
-> demo on Netlify for now to share with the rest of the dev team" while the Singapore server is set up · Code:
-> `apps/demo/`, `netlify.toml` · Related: [`web-hosting.md`](web-hosting.md) (the apps' security headers),
+> demo on Netlify for now to share with the rest of the dev team" while the Singapore server is set up · Reviewed 2026-12-21 (Vercel chosen as
+> the host, §4.4; not yet deployed) · Code: `apps/demo/`, `apps/demo/vercel.json`, `netlify.toml` · Related: [`web-hosting.md`](web-hosting.md) (the apps' security headers),
 > [`local-dev.md`](local-dev.md) (the dev seed the demo is recorded from)
 
 The demo is **one static site** with the four web parts of owletly on it, each on its own path. There is no server
@@ -13,7 +13,7 @@ does on it leaves their browser tab: what they create, edit, archive or delete s
 it is for the team to click through the product while the server is being set up.
 
 Contents: 1 What is on the site · 2 How it works · 3 Build and check it locally · 4 Deploy (4.1 Netlify UI, 4.2
-Netlify CLI, 4.3 Verify) · 5 Refresh the recording · 6 Privacy and security · 7 Limitations · 8 Troubleshooting ·
+Netlify CLI, 4.3 Verify, 4.4 Vercel) · 5 Refresh the recording · 6 Privacy and security · 7 Limitations · 8 Troubleshooting ·
 9 Take it down
 
 ---
@@ -156,6 +156,7 @@ control the demo layer shows it at `/o/<token>` again (the app's own route). `/p
 - **`_redirects`**: the shopper paths into `/pay/` (302); `/v1/*`, `/public/*`, `/ops/v1/*`, `/hooks/*` and `/mcp`
   answer the `not_in_demo` problem with 404 (a request only reaches the host when no service worker caught it);
   `/app/*`, `/ops/*` and `/pay/*` fall back to their `index.html` (deep links).
+- **`apps/demo/vercel.json`** says the same for Vercel, which reads neither file (§4.4). It is committed, not built.
 - **`robots.txt`** `Disallow: /`, and `<meta name="robots" content="noindex, nofollow">` on every page.
 - **`<app>/mockServiceWorker.js`**: msw's worker from the installed package (so it always matches the client), with
   one filter added: only the API goes through it. A request the worker forwards is subject to the worker's own policy
@@ -179,6 +180,9 @@ recording shows "Not in the demo". `npm run demo:build` needs the three fixture 
 needs the backend, Go, Docker or a browser.
 
 ## 4. Deploy
+
+The demo runs on either host. **Vercel is the chosen one** (2026-12-21, §4.4), at `demo.owletly.com`; Netlify (§4.1, §4.2) still
+works as set up before. Use one, not both, or two copies drift apart.
 
 Netlify serves `apps/demo/dist` as it is. There is no Netlify login on the build machines: **the founder** connects the
 repository once (§4.1, the preferred way: every push to the branch redeploys), or signs in to the CLI and deploys a
@@ -225,7 +229,7 @@ directory as it is, `_headers` and `_redirects` included; it does not run the bu
 ### 4.3 Verify a deploy
 
 ```bash
-SITE=https://owletly-demo.netlify.app
+SITE=https://demo.owletly.com        # Vercel; on Netlify https://owletly-demo.netlify.app
 curl -sI $SITE/app/ | grep -iE 'content-security-policy|x-robots-tag'     # the console's CSP (no facebook), noindex
 curl -sI $SITE/ | grep -i content-security-policy                         # default-src 'none' (the site, no script)
 curl -s -o /dev/null -w '%{http_code}\n' $SITE/v1/identity/me              # 404: the API never reaches the host
@@ -249,26 +253,32 @@ and our policy blocks it: the smoke reports that as a **warning**, not a failure
 or an inline script on a page carrying it (`src/hosted.ts`); any other violation fails. Then open `/`, `/app/`,
 `/ops/` and `/pay/` in a browser (a normal window), as in §3.
 
-### 4.4 Vercel (instead of Netlify)
+### 4.4 Vercel (the chosen host)
 
-Vercel does not read `_headers` or `_redirects`. `apps/demo/vercel.json` says the same in Vercel's terms (rendered by
-`renderVercel` in `apps/demo/scripts/lib/host.ts`, pinned by `host.test.ts`: regenerate with `npx vitest run -u` in
-`apps/demo`, never by hand). Differences from Netlify: an API request that reaches the host gets Vercel's plain 404, not
-the JSON problem body; `/app`, `/ops` and `/pay` open the app directly instead of redirecting to the path with a slash.
+Vercel reads neither `_headers` nor `_redirects`; `apps/demo/vercel.json` says the same in its terms. It is rendered by
+`renderVercel` in `apps/demo/scripts/lib/host.ts` and pinned by `host.test.ts`: regenerate it with `npx vitest run -u` in
+`apps/demo`, never by hand.
 
-1. [vercel.com/new](https://vercel.com/new) → **Import Git Repository** → GitHub → `SHINO-01/project-sola` (grant
-   Vercel access to this repository only).
-2. **Root Directory:** `apps/demo` (leave *Include files outside the root directory* on). **Framework Preset:** Other.
-   Leave the build, output and install fields empty: `vercel.json` sets them (`cd ../.. && npm ci`, `npm run
-   demo:build`, output `dist`). **Node.js version** (Settings → Build and Deployment): 24.x.
-3. **Deploy**, then **Settings → Git → Production Branch**: the branch that holds the demo (`feat/alpha` until it is
-   merged, then `master`).
-4. **Settings → Domains:** add `demo.owletly.com` and create the record Vercel shows at the registrar (Spaceship: a
-   CNAME with host `demo`).
+Someone with the Vercel account creates the project once; every push to the production branch then redeploys:
 
-The owletly.com site is a second project the same way, with Root Directory `apps/site` (`apps/site/vercel.json`,
-[web-hosting §3](web-hosting.md)) and the domains `owletly.com` and `www.owletly.com`. The demo stays out of search
-engines (noindex on every path, `robots.txt` disallows all); the site does not.
+1. [vercel.com/new](https://vercel.com/new) → **Import Git Repository** → `SHINO-01/project-sola` (access to this repository
+   only; the plan: [web-hosting §3.2](web-hosting.md#32-vercel)).
+2. **Root Directory** `apps/demo`, with files outside the root directory included. **Framework Preset** Other. Leave the
+   build, output and install fields empty: `vercel.json` sets them. No environment variable or secret is needed.
+3. **Node.js version** 24.x and **Production Branch** `dev` (`master` once it is merged), in the project's settings.
+   Redeploy if either was changed after the first deploy.
+4. **Domains**: add `demo.owletly.com`, then create the record Vercel shows at Spaceship (a CNAME with Host `demo`). The
+   server uses no `demo` record, so nothing there changes.
+5. Verify (§4.3), with `npm run demo:smoke -- --url https://demo.owletly.com`.
+
+Differences from Netlify:
+
+- An API request that reaches the host gets Vercel's plain 404, not the `not_in_demo` JSON.
+- `/app`, `/ops` and `/pay` without the slash are answered with the app's page, as on Netlify, and the page then moves
+  itself to the path with the slash (`src/runtime/start.ts`): only there does the service worker control it.
+
+The owletly.com site is a **second project**, with its own config: [web-hosting §3.2](web-hosting.md#32-vercel). The demo's
+own copy of the site at `/` carries the demo banner and is never indexed.
 
 ## 5. Refresh the recording
 
@@ -490,10 +500,12 @@ How the walk looks around, what it holds back, and what happens when a step goes
 | `demo:record`: "… the agent's reply is flagged […], expected …" | The agent or billing's meter changed how it labels a customer conversation: the message lists the thread; fix `lib/scenes.ts` (or the regression) and record again. |
 | `demo:record`: "still holds something private; nothing was written" | The audit found something (§6): read the finding, extend the scrubber in `src/scrub.ts` (with a test), record again. Never relax the audit. |
 | `demo:record`: Playwright could not start Chromium | `npx playwright install chromium`, or `OWLETLY_DEMO_BROWSER=/usr/bin/google-chrome`. |
-| Netlify build fails on Node | The site needs Node 24 (`NODE_VERSION` in `netlify.toml`): the build script is TypeScript run by Node itself. |
+| The Netlify or Vercel build fails on Node | The site needs Node 24 (Netlify: `NODE_VERSION` in `netlify.toml`; Vercel: Node.js version in the project's settings): the build script is TypeScript run by Node itself. |
+| Vercel: an app opens blank, or a deep link is a 404 | The project does not use `apps/demo/vercel.json`: check that **Root Directory** is `apps/demo` and that the build, output and install fields are empty. |
+| `npm run demo:build` fails on Windows: `"Wheel" is not exported by "src/play/Wheel.ts"` | `apps/checkout/src/play/` holds `Wheel.tsx` and `wheel.ts`, one name on a disk that ignores case. Build on Linux (Vercel and Netlify do) or in WSL. |
 
 ## 9. Take it down
 
-When the alpha server is up, the demo can stay as a click-through for the team or go. To remove it: Netlify →
-the project → **Project configuration → General → Delete project** (or `npx netlify-cli sites:delete <site id>`).
-Nothing else depends on it; `netlify.toml` and `apps/demo` can stay in the repository.
+When the alpha server is up, the demo can stay as a click-through for the team or go. To remove it: on Vercel, the project →
+**Settings** → delete the project, then delete the `demo` record at Spaceship; on Netlify, the project → **Project configuration → General → Delete project** (or `npx netlify-cli sites:delete <site id>`).
+Nothing else depends on it; `netlify.toml`, `apps/demo/vercel.json` and `apps/demo` can stay in the repository.
