@@ -120,7 +120,7 @@ make e2e E2E_RUN='TestPayments|TestBilling'
 ```
 
 **Pull requests** ([how we work](how-we-work.md) §2): `gh pr list --state open`, `gh pr create --draft --base
-feat/alpha`, `gh pr checks --watch`, `gh pr ready`; CI runs on the base branch: `gh run list --branch feat/alpha
+dev`, `gh pr checks --watch`, `gh pr ready`; CI runs on the base branch: `gh run list --branch dev
 --limit 3`.
 
 ## 5. Gates before a pull request

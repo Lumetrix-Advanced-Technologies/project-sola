@@ -42,7 +42,7 @@ vectors); closer/brain → [`architecture/ai.md`](architecture/ai.md); books →
 
 ## 2. Map of the KB
 
-Every file that exists in `kb/` is listed here (134 files at 2026-12-19: 124 Markdown documents, six of them the onboarding pages of §2.8, 3 JSON files, 2 Python scripts with their `requirements.txt` and `ruff.toml`, and 3 PRD-v1 images; 100 files at 2026-12-05; the
+Every file that exists in `kb/` is listed here (135 files at 2026-12-22: 125 Markdown documents, six of them the onboarding pages of §2.8, 3 JSON files, 2 Python scripts with their `requirements.txt` and `ruff.toml`, and 3 PRD-v1 images; 100 files at 2026-12-05; the
 source and generated brand art live outside `kb/`, in the repo-root `brand/`). Status: **binding** (changes need an ADR), **living** (kept current by its owner),
 **historical**.
 
@@ -148,6 +148,7 @@ The product column follows the family map of [ADR-0023](adr/0023-rebrand-to-owle
 | [`runbooks/ai-models.md`](runbooks/ai-models.md) | choose, serve and score the self-hosted model and the cheap API fallbacks (budgets, breakers, may-train policy) |
 | [`runbooks/accounts-and-secrets.md`](runbooks/accounts-and-secrets.md) | list every account, key and secret the alpha and the public launch need (no values), who holds each, and how to rotate it |
 | [`runbooks/web-hosting.md`](runbooks/web-hosting.md) | host the console, ops and checkout builds with their security headers (CSP, `frame-ancestors`, COOP, HSTS) on Vercel (the owletly.com site, §3.2), Netlify / Cloudflare Pages, nginx, Caddy or Envoy, and verify a deploy |
+| [`runbooks/git-workflow.md`](runbooks/git-workflow.md) | branches (`master` production, `dev` integration, `release/*`, topic branches), the flow of a change, releases and tags, the protection rules to configure once the plan allows them (`.github/rulesets/`), hotfixes |
 | [`runbooks/demo.md`](runbooks/demo.md) | build, deploy (Vercel §4.4, or Netlify), refresh and take down the shareable static demo (`apps/demo`): the four web apps on recorded answers of the "Dhaka Threads" sample shop, no server, no sign-in, nothing saved; for the team while the server is set up |
 | [`runbooks/incident-response.md`](runbooks/incident-response.md) | run an incident from page to postmortem |
 

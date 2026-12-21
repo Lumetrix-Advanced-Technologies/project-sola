@@ -29,7 +29,7 @@ This page fills the first-change slots of the one-day plan ([start page](README.
 
 ```bash
 git fetch origin
-git log --oneline -S 'BUG-NNNN' origin/feat/alpha -- services apps packages   # code that already names it
+git log --oneline -S 'BUG-NNNN' origin/dev -- services apps packages   # code that already names it
 gh pr list --state open --search 'BUG-NNNN'                                  # an open pull request about it
 grep -n 'BUG-NNNN' kb/logbook/bugs.md | head -3                              # its status: Open, In progress, Fixed
 ```
@@ -62,11 +62,11 @@ log is append-only; you will add to this entry, never rewrite it.
 
 ```bash
 git fetch origin
-gh pr list --state open                    # where is the newest work? On 2026-12-18: feat/alpha (PR #5)
-git switch -c feat/bug-0983-business-day origin/feat/alpha
+gh pr list --state open                    # what is in flight; finished work lands on dev (runbooks/git-workflow.md)
+git switch -c fix/bug-0983-business-day origin/dev
 ```
 
-Why `feat/alpha` and not `master`, and why the `feat/` prefix: [how we work](how-we-work.md) §2.
+Why `dev` and not `master`, and why the `fix/` prefix: [how we work](how-we-work.md) §2 and the [git workflow runbook](../runbooks/git-workflow.md).
 
 ### Step 3. Find every occurrence
 
@@ -239,7 +239,7 @@ With the pack refund window set to one day, the API said "1 business days" (BUG-
 
 ```bash
 git push -u origin feat/bug-0983-business-day
-gh pr create --draft --base feat/alpha \
+gh pr create --draft --base dev \
   --title 'billing: say "1 business day" for a one-day pack refund window (BUG-0983)' \
   --body-file ~/pr-body.md
 gh pr checks --watch          # the four CI jobs (how we work §4)
@@ -260,7 +260,7 @@ Chosen on 2026-12-18 from the **open S4** bugs that the fix round open that day 
 Architecture, who re-derives the list after each round is committed). Statuses move: run the checks of §1 first, and
 if the issue is taken, take the next one. Each link leads to the full entry, with the symptom, the root cause and a
 suggested fix. Rows run roughly from smallest to largest. The round was also editing `billing.md`,
-`event-catalog.md` and `contracts/billing.go` elsewhere, so rebase onto `feat/alpha` once it lands.
+`event-catalog.md` and `contracts/billing.go` elsewhere, so rebase onto `dev` once it lands.
 
 | Bug | Kind | Hint | Look at |
 |---|---|---|---|

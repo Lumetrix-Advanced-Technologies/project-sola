@@ -42,6 +42,31 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.7.3 Integration of dev, Go 1.27.5, the Git workflow and the production env template — 2026-12-22
+
+The second maintainer's `dev` branch (Vercel as the host of the owletly.com site and the demo: `vercel.json` rendered
+from the same header source as every other host, pinned by tests; the demo build runs Vite through Node for Windows)
+was reviewed and merged. The founders asked for branch rules, a proper branch hierarchy and one `.env` for every
+external service.
+
+### Fixed
+
+* (ci) `govulncheck` was red on `master` and `feat/alpha`: six Go standard-library advisories (`net/http`,
+  `encoding/json`), all fixed in Go 1.27.5. `go.mod` now pins `toolchain go1.27.5` and `services/core/Dockerfile` builds
+  with 1.27.5; the scan is clean.
+* (kb) The onboarding pages pointed newcomers at `feat/alpha` as the integration branch; they now say `dev`.
+
+### Added
+
+* (repo) The Git workflow: [`runbooks/git-workflow.md`](runbooks/git-workflow.md) (`master` production, `dev` integration,
+  `release/*`, topic branches, hotfixes, releases by tag), `.github/CODEOWNERS`, `.github/pull_request_template.md`,
+  the rulesets to apply once the plan allows them (`.github/rulesets/*.json`), CI on `dev`, `release/**`, `fix/**` and
+  `chore/**` as well; repository settings: head branches deleted on merge, squash with the pull-request title, rebase
+  merging off, Actions token read-only by default.
+* (deploy) [`deploy/prod/.env.example`](../deploy/prod/.env.example): every setting and secret the production stack reads,
+  in six groups, with what is required, generated, defaulted or optional per external service; `gen-secrets.sh --check`
+  validates the filled file. Commerce, Meta and payment credentials stay in the vault, never in the file.
+
 ## v0.7.2 Round two: the found defects, the backlog and onboarding — 2026-12-20
 
 The founder asked (2026-12-18) to fix every remaining bug "including backlogged" and to add onboarding guides to the

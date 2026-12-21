@@ -80,6 +80,12 @@ The guided installer (§1.4) runs this step for you; this is what it does, and h
 
 ### 1.3 Secrets and settings: `deploy/prod/.env`
 
+**The template is [`deploy/prod/.env.example`](../../deploy/prod/.env.example)**: every setting and secret the stack reads, grouped
+(identity of the server, release and mode, generated secrets, operators, each external service, monitoring), with what is
+required, what has a default and what stays off until a founder opens the account. Nothing of it is typed by hand except
+the external services' values; the rest comes from the installer and `gen-secrets.sh`. Commerce, Meta and payment
+credentials are **not** environment variables: they are entered in the ops console and sealed in the vault (§5.7 of the template).
+
 The installer's `secrets` step (§1.4) does this and sets what it asked (domain, image registry, server profile, alert
 channel, relay, heartbeat). By hand, as `deploy` in `/opt/owletly` (the deploy workflow syncs `deploy/` there, §6):
 
