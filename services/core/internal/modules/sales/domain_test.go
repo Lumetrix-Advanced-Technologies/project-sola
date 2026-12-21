@@ -280,3 +280,20 @@ func TestDecodeOptional(t *testing.T) {
 		t.Fatal("unknown field accepted")
 	}
 }
+
+// A platform-collected order closed without delivery: the channel pays its buyer back, the merchant owes no refund
+// (2026-12-05 review: a returned Daraz prepaid order showed its whole total as refund due).
+func TestPlatformCollectedOrderNeverShowsRefundDue(t *testing.T) {
+	for _, collected := range []bool{true, false} {
+		o := Order{Status: contracts.StatusReturned, TotalMinor: 106000, PaidMinor: 106000,
+			Source: Source{Marketplace: &contracts.MarketplaceRef{Platform: "daraz", PlatformCollected: collected}}}
+		o.finalize()
+		want := int64(106000)
+		if collected {
+			want = 0
+		}
+		if o.RefundDueMinor != want {
+			t.Fatalf("platform_collected=%v: refund due %d, want %d", collected, o.RefundDueMinor, want)
+		}
+	}
+}

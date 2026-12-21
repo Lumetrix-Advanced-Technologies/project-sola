@@ -59,7 +59,7 @@ export function AgedReportView({ kind }: { kind: 'receivable' | 'payable' }) {
               <h3 className="border-b border-line px-4 py-2.5 font-display text-md font-medium text-fg">
                 {kind === 'receivable' ? 'By customer' : 'By supplier'}
               </h3>
-              <div className="owletly-scroll max-h-[420px] overflow-auto">
+              <div className="owletly-scroll relative max-h-[420px] overflow-auto">
                 <table className="w-full min-w-[640px] border-collapse text-sm">
                   <caption className="sr-only">Balances by partner and age</caption>
                   <thead className="sticky top-0 bg-surface-2">
@@ -132,7 +132,7 @@ export function AgedReportView({ kind }: { kind: 'receivable' | 'payable' }) {
               {bucket ? `Documents ${AGE_BUCKET[bucket].toLowerCase()}` : 'Open documents'}
             </SectionTitle>
             <Panel className="overflow-hidden">
-              <div className="owletly-scroll overflow-x-auto">
+              <div className="owletly-scroll relative overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-sm">
                   <caption className="sr-only">Open documents</caption>
                   <thead>

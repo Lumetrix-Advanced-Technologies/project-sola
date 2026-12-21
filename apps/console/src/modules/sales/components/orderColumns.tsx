@@ -2,7 +2,10 @@ import { Link } from 'react-router'
 import type { Order } from '@owletly/sdk/modules/sales'
 import { DateTime, Money, OrderStatusPill, type Column } from '@owletly/ui'
 import { formatPhone, formatQty } from '../../crm/shared/format'
-import { Bn, ChannelName, RiskBadge } from '../../crm/shared/ui'
+import { Bn, RiskBadge } from '../../crm/shared/ui'
+import { channelCollection, marketplaceOf } from '../lib/marketplace'
+import { infoOf } from '../../connect/lib/platforms'
+import { OrderChannel, PlatformBadge } from './Marketplace'
 
 /** "Puffer Jacket (M) ×2, +1 more" — what is in the parcel, at a glance. */
 export function linesSummary(o: Pick<Order, 'lines'>): string {
@@ -30,11 +33,13 @@ export function OrderLink({ order }: { order: Pick<Order, 'id' | 'number'> }) {
  * are hidden below md), so a 375 px screen shows who, where it stands and the total without sideways scroll.
  */
 export function OrderCell({ order: o }: { order: Order }) {
+  const mp = marketplaceOf(o)
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
       <OrderLink order={o} />
       <Bn className="block max-w-[190px] truncate text-xs text-fg-muted md:hidden">{o.pii_erased_at ? 'Erased customer' : o.customer.name || formatPhone(o.customer.phone) || 'No name'}</Bn>
       <OrderStatusPill status={o.status} className="whitespace-nowrap md:hidden" />
+      {mp ? <PlatformBadge platform={mp.platform} className="text-xs md:hidden" /> : null}
     </div>
   )
 }
@@ -44,6 +49,19 @@ const SETTLED = new Set(['delivered', 'cancelled', 'refused', 'returned', 'draft
 /** Under the total: what the courier still has to collect (or that it is paid), while the order is open. */
 function DueNote({ order: o }: { order: Order }) {
   if (SETTLED.has(o.status)) return null
+  // the channel collects (Daraz COD…) and pays the shop out: never "COD" for the shop's courier (due_minor is 0)
+  const mp = marketplaceOf(o)
+  const coll = channelCollection(o, mp ? infoOf(mp.platform).short : '')
+  if (coll)
+    return coll.collecting ? (
+      <span className="whitespace-nowrap text-xs text-fg-subtle" title={`${coll.headline}: not your courier`}>
+        {coll.channel} collects
+      </span>
+    ) : (
+      <span className="whitespace-nowrap text-xs text-fg-subtle" title={`Nothing to collect: ${coll.channel} pays you out`}>
+        Via {coll.channel}
+      </span>
+    )
   if (o.due_minor <= 0) return <span className="whitespace-nowrap text-xs text-ok">Paid</span>
   if (o.due_minor >= o.total_minor) return <span className="whitespace-nowrap text-xs text-fg-subtle">COD</span>
   return (
@@ -82,7 +100,7 @@ export function orderColumns(opts: { customer?: boolean; items?: boolean; risk?:
       cell: (o) => <Bn className="block max-w-[180px] truncate text-fg-muted">{linesSummary(o)}</Bn>,
     })
   cols.push({ id: 'status', header: 'Status', hideOnMobile: true, cell: (o) => <OrderStatusPill status={o.status} className="whitespace-nowrap" /> })
-  cols.push({ id: 'channel', header: 'Channel', hideOnMobile: true, cell: (o) => <ChannelName channel={o.channel} compact /> })
+  cols.push({ id: 'channel', header: 'Channel', hideOnMobile: true, cell: (o) => <OrderChannel order={o} compact /> })
   if (risk)
     cols.push({
       id: 'risk',

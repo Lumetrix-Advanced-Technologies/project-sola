@@ -33,6 +33,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/sysinfo"
 	"github.com/patihash/owletly/core/internal/platform/telemetry"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
 // DepsOptions configure BuildDeps. Zero values get sensible defaults.
@@ -47,6 +48,7 @@ type DepsOptions struct {
 	Metrics  *telemetry.Metrics // default telemetry.New()
 	System   *sysinfo.Checker   // default sysinfo.New
 	Hub      *integrations.Hub  // default integrations.FromConfig
+	Vault    *vault.Vault       // default from Config.VaultKey / VaultOldKeys (OWLETLY_VAULT_KEY)
 	// TTLs of the platform caches (0 = package defaults).
 	SettingsTTL, FlagsTTL, TenancyTTL time.Duration
 	// StoreClock drives the settings / flags / tenancy stores (cache expiry,
@@ -88,6 +90,17 @@ func BuildDeps(o DepsOptions) (*module.Deps, error) {
 	if o.StoreClock == nil {
 		o.StoreClock = o.Clock
 	}
+	if o.Vault == nil {
+		key := o.Config.VaultKey
+		if key == "" && !o.Config.IsProd() {
+			key = vault.DevKey // zero Config in tools/tests; config.Validate refuses this in prod
+		}
+		v, err := vault.New(key, o.Config.VaultOldKeys...)
+		if err != nil {
+			return nil, fmt.Errorf("app: vault: %w", err)
+		}
+		o.Vault = v
+	}
 	reg := o.Registry
 
 	st := settings.NewStore(o.DB, o.StoreClock, o.SettingsTTL)
@@ -128,6 +141,7 @@ func BuildDeps(o DepsOptions) (*module.Deps, error) {
 		Clock:    o.Clock,
 		Config:   o.Config,
 		Metrics:  o.Metrics,
+		Vault:    o.Vault,
 		Platform: &module.Platform{
 			Tenancy:   tenancy.NewStore(o.DB, o.StoreClock, reg.IDs(), ttl),
 			Incidents: incidents.NewStore(o.DB, o.Clock),

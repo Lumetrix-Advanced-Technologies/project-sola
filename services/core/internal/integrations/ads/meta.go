@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/metaapi"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -47,8 +48,11 @@ const (
 	MetaName = "meta"
 	// DefaultGraphBase is the Graph API host.
 	DefaultGraphBase = "https://graph.facebook.com"
-	// DefaultGraphVersion is the Graph API version used when none is configured.
-	DefaultGraphVersion = "v21.0"
+	// DefaultGraphVersion is the Graph API version used when none is configured: the version every Meta
+	// integration of owletly pins (channel.MetaGraphVersion). Insights, campaigns and the Conversions API are
+	// Marketing API calls, whose versions live only about 12-13 months (v24.0 expired 2026-11-10; v26.0's date is
+	// not announced yet), far shorter than the Graph API's: kb/architecture/integrations/meta.md §2.
+	DefaultGraphVersion = metaapi.MarketingPin
 
 	// Credential keys understood by the adapter (ikit.Config.Credentials).
 	CredAccessToken  = "access_token"

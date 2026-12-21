@@ -223,6 +223,12 @@ func (p *portImpl) RecordPayment(ctx context.Context, tid uuid.UUID, in contract
 	}
 	pi := PaymentInput{Method: in.Method, AmountMinor: in.Amount.Minor, Currency: in.Amount.Currency, ContactID: in.ContactID,
 		OrderID: in.OrderID, InvoiceID: in.InvoiceID, Ref: in.Reference, Memo: in.Memo, automated: true}
+	if code := strings.TrimSpace(in.AccountCode); code != "" {
+		if err := p.checkMoneyAccount(ctx, tid, code); err != nil {
+			return contracts.PaymentRef{}, err
+		}
+		pi.AccountCode = code
+	}
 	if !in.ReceivedAt.IsZero() {
 		pi.Date = DateOf(in.ReceivedAt)
 	}

@@ -5,10 +5,11 @@ import { DataTable, Input, PageContainer, PageHeader, Select, StatTile, type Col
 import { JobsTable } from '../components/JobsTable'
 import { ModuleName } from '../components/ModuleName'
 import { ProblemNotice, SectionTitle } from '../components/QueryState'
+import { RefreshRead } from '../components/RefreshRead'
 import { ScopePicker } from '../components/ScopePicker'
+import { useAuditedPaged } from '../lib/paged'
 import { useAccessReason } from '../lib/access'
 import { count, goDuration, seconds } from '../lib/format'
-import { usePaged } from '../lib/paged'
 import { JOB_STATUSES, jobStatusLabel } from '../lib/status'
 
 interface KindRow extends JobKindStats {
@@ -33,7 +34,11 @@ export function JobsPage() {
 
   const stats = useOwletlyQuery(opsKeys.jobStats(), (c, { signal }) => ops.jobStats(c, { signal }), { refetchInterval: 15_000 })
   const filter = { status: status || undefined, kind: kind || undefined, tenant_id: tenantId ?? undefined, limit: 50 }
-  const list = usePaged(opsKeys.jobs({ ...filter, reason }), (c, cursor, signal) => ops.listJobs(c, { ...filter, cursor, reason: tenantId ? reason || undefined : undefined }, { signal }), { refetchInterval: 30_000 })
+  // one tenant's jobs are an audited read: read on an operator action only; every tenant's jobs poll
+  const list = useAuditedPaged(opsKeys.jobs({ ...filter, reason }), (c, cursor) => ops.listJobs(c, { ...filter, cursor, reason: tenantId ? reason || undefined : undefined }), {
+    audited: Boolean(tenantId),
+    refetchInterval: 30_000,
+  })
 
   const s = stats.data
   const by = s?.by_status ?? {}
@@ -104,6 +109,7 @@ export function JobsPage() {
           id="list-h"
           aside={
             <>
+              <RefreshRead label="Refresh jobs" onRefresh={list.refresh} refreshing={list.isFetching && !list.isFetchingNextPage} audited={Boolean(tenantId)} />
               <ScopePicker value={tenantId} onChange={(v) => set('tenant', v)} label="Tenant" />
               <Select aria-label="Job status" size="sm" value={status} onChange={(e) => set('status', e.target.value || null)} options={[{ value: '', label: 'Any status' }, ...JOB_STATUSES.map((st) => ({ value: st, label: jobStatusLabel(st) }))]} />
               <Input aria-label="Job kind" size="sm" placeholder="kind, e.g. shield.book_parcel" value={kind} onChange={(e) => set('kind', e.target.value.trim() || null)} className="w-full sm:w-60" />

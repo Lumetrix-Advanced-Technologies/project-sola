@@ -132,6 +132,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
 	ports.ProvideAs[contracts.Orders](d.Ports, ModuleID, ordersPort{s: m.svc})
+	ports.ProvideAs[contracts.OrderRedaction](d.Ports, ModuleID, redactionPort{s: m.svc})
+	ports.ProvideAs[contracts.MarketplaceOrderReducer](d.Ports, ModuleID, reducerPort{s: m.svc}) // connect: a channel lowered an order (2026-12-05)
 	d.Jobs.Register(JobStaleSweep, m.svc.runSweepJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobRefundOnline, m.svc.runRefundOnlineJob, jobs.WithMaxAttempts(refundOnlineAttempts), jobs.WithTimeout(2*time.Minute))
 	return nil

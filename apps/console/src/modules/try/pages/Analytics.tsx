@@ -95,7 +95,7 @@ function AnalyticsBody({ data, dim, label }: { data: TryAnalytics; dim: boolean;
       </div>
 
       <Section id="products-h" title="By product" description="Most visited first. Compare AR and order-button rates to see where 3D helps.">
-        <div className="owletly-scroll -mx-4 overflow-x-auto border-t border-line sm:-mx-5">
+        <div className="owletly-scroll relative -mx-4 overflow-x-auto border-t border-line sm:-mx-5">
           <table className="w-full min-w-[760px] border-collapse text-sm">
             <caption className="sr-only">Try-on funnel per product, {label}</caption>
             <thead>

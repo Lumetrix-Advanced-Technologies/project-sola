@@ -85,7 +85,7 @@ export function TrialBalanceReport() {
             </p>
             <CheckMark ok={tb.balanced} okLabel="Debits equal credits" offBy={tb.totals.closing_debit_minor - tb.totals.closing_credit_minor} />
           </div>
-          <div className="owletly-scroll overflow-x-auto">
+          <div className="owletly-scroll relative overflow-x-auto">
             <table className="w-full min-w-[720px] border-collapse text-sm">
               <caption className="sr-only">Trial balance</caption>
               <thead>

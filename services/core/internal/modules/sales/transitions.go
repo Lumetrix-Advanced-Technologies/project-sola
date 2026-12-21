@@ -35,6 +35,10 @@ type transitionOpts struct {
 	// a non-nil error aborts the transition. Use errMovedOn for "no longer
 	// applies" so callers can skip it quietly.
 	Guard func(o *Order) error
+	// Merchant marks a transition the merchant asked for through the API (POST /orders/{id}/transition). A
+	// channel-fulfilled marketplace order (Daraz delivery, Amazon FBA) is never handed to a courier by the merchant:
+	// → dispatched is refused with 409 channel_fulfilled (the channel's status sync moves it, through the Orders port).
+	Merchant bool
 }
 
 // errMovedOn reports that an automatic transition no longer applies: the order
@@ -86,6 +90,9 @@ func (s *service) transition(ctx context.Context, tenantID, id uuid.UUID, to con
 			if err := contracts.CheckTransition(o.Status, to); err != nil {
 				return err
 			}
+			if err := merchantMayMove(&o, to, opts); err != nil {
+				return err
+			}
 		}
 		actor := audit.ActorFrom(ctx)
 		if opts.Actor != nil {
@@ -116,6 +123,37 @@ func (s *service) transition(ctx context.Context, tenantID, id uuid.UUID, to con
 		return s.loadDetails(tctx, tx, &o, true)
 	})
 	return o, err
+}
+
+// ErrChannelFulfilled refuses the merchant's hand-to-courier (→ dispatched) of an order the channel delivers itself.
+var ErrChannelFulfilled = apperr.Conflict("channel_fulfilled",
+	"the channel delivers this order itself: mark it packed in Apps & channels (ready to ship); it moves to dispatched when the channel ships it")
+
+// errChannelDelivers / errChannelTracks refuse the merchant's "Mark delivered" and "Add tracking" on an order the
+// channel delivers itself (2026-12-05 review): the channel reports both (its status sync moves the order to delivered
+// and attaches the channel's carrier and tracking number through the Orders port); a hand-entered delivery or
+// tracking would contradict what the channel later reports.
+var (
+	errChannelDelivers = apperr.Conflict("channel_fulfilled",
+		"the channel delivers this order itself and reports the delivery: it moves to delivered when the channel says so")
+	errChannelTracks = apperr.Conflict("channel_fulfilled",
+		"the channel delivers this order itself: its carrier and tracking number come from the channel (ready to ship in Apps & channels)")
+)
+
+// merchantMayMove refuses what only the channel may do to a channel-fulfilled marketplace order: hand it to a courier
+// (→ dispatched) or mark it delivered.
+func merchantMayMove(o *Order, to contracts.OrderStatus, opts transitionOpts) error {
+	mp := o.Source.Marketplace
+	if !opts.Merchant || mp == nil || !mp.FulfilledByChannel {
+		return nil
+	}
+	switch to {
+	case contracts.StatusDispatched:
+		return ErrChannelFulfilled.WithMeta("platform", mp.Platform)
+	case contracts.StatusDelivered:
+		return errChannelDelivers.WithMeta("platform", mp.Platform)
+	}
+	return nil
 }
 
 func orDefault(s, d string) string {
@@ -153,7 +191,7 @@ func (s *service) enter(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg 
 		extra.DispatchedAt = &now
 	case contracts.StatusDelivered:
 		o.DeliveredAt = &now
-		if due := max(o.TotalMinor-o.PaidMinor, 0); due > 0 {
+		if due := max(o.TotalMinor-o.PaidMinor, 0); due > 0 && !o.platformCollected() { // a channel collects its own (marketplace.go)
 			o.CODCollectedMinor = due
 		}
 		extra.DeliveredAt = &now
@@ -284,7 +322,10 @@ func (s *service) cancel(ctx context.Context, tenantID, id uuid.UUID, reason str
 }
 
 // attachTracking records the courier and tracking id (emits sales.order.tracking_attached).
-func (s *service) attachTracking(ctx context.Context, tenantID, id uuid.UUID, courier, trackingID string) (Order, error) {
+// attachTracking records the courier and tracking number. merchant: the merchant asked through the API (POST
+// /orders/{id}/tracking), refused on a channel-fulfilled marketplace order (the channel's tracking comes through the
+// Orders port, merchant false).
+func (s *service) attachTracking(ctx context.Context, tenantID, id uuid.UUID, courier, trackingID string, merchant bool) (Order, error) {
 	courier, trackingID = cleanText(courier, 60), cleanText(trackingID, 120)
 	if courier == "" || trackingID == "" {
 		var fes []apperr.FieldError
@@ -309,6 +350,9 @@ func (s *service) attachTracking(ctx context.Context, tenantID, id uuid.UUID, co
 		switch o.Status {
 		case contracts.StatusDraft, contracts.StatusCancelled, contracts.StatusDelivered, contracts.StatusRefused, contracts.StatusReturned:
 			return apperr.Unprocessable("tracking_not_allowed", fmt.Sprintf("cannot attach tracking to a %s order", o.Status))
+		}
+		if mp := o.Source.Marketplace; merchant && mp != nil && mp.FulfilledByChannel {
+			return errChannelTracks.WithMeta("platform", mp.Platform)
 		}
 		if o.Courier == courier && o.TrackingID == trackingID {
 			return s.loadDetails(tctx, tx, &o, true)

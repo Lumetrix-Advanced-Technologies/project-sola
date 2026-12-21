@@ -127,7 +127,8 @@ func (s *service) onReadyForDispatch(ctx context.Context, e events.Event) error 
 		return err
 	}
 	ctx = sysCtx(ctx)
-	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded
+	// never book a courier for an order the marketplace ships itself (Daraz logistics, Amazon FBA)
+	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded && !channelFulfilled(p.Snapshot)
 	return s.d.DB.InTenantTx(ctx, e.TenantID, func(tx pgx.Tx) error {
 		v, err := s.st.verification(ctx, tx, p.OrderID, true)
 		switch {

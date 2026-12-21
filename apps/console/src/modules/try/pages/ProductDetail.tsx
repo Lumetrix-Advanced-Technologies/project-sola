@@ -374,7 +374,7 @@ function RecentVisits({ productId }: { productId: string }) {
       {q.isError ? (
         <ProblemNotice error={q.error} compact onRetry={() => q.refetch()} />
       ) : (
-        <div className="owletly-scroll -mx-4 overflow-x-auto border-t border-line sm:-mx-5">
+        <div className="owletly-scroll relative -mx-4 overflow-x-auto border-t border-line sm:-mx-5">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <caption className="sr-only">The 20 most recent visits of this product’s try-on page</caption>
             <thead>

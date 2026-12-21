@@ -1,0 +1,1 @@
+{"id":"msg_bQPHmO2eBnHYtWWuxAN9K3Xd","type":"payment.succeeded","api_version":"v1","api_version_date":"2026-12-04-1","timestamp":"2026-12-04T05:59:30.291Z","account_id":"biz_DhakaThreads01","data":{"id":"pay_Digital01","status":"paid","substatus":"succeeded","total":{"amount":"27.00","currency":"usd","decimals":2}}}

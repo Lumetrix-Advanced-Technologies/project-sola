@@ -700,15 +700,19 @@ func (s *service) upsertByPhone(ctx context.Context, tenantID uuid.UUID, in cont
 			if nc.SourceChannel == "" {
 				nc.SourceChannel = string(contracts.ChannelManual)
 			}
-			ok, err := s.insertNew(ctx, tx, tenantID, nc, contactSource(nc.SourceChannel))
-			if err != nil {
-				return err
+			ok, ierr := s.insertNew(ctx, tx, tenantID, nc, contactSource(nc.SourceChannel))
+			if ierr != nil {
+				return ierr
 			}
 			if ok {
 				out = nc
 				return nil
 			}
-			c, err = s.st.contactByPhone(ctx, tx, e164, true) // lost a race: someone created it
+			// lost a race: someone created it. err is the outer variable (a `:=` here shadowed it, and every
+			// loser of a concurrent upsert of a new phone failed with the first lookup's "not found": BUG found by
+			// the E2E scenario TestConnect, 2026-12-04 — a channel order imported by its webhook and the poll at
+			// once lost its crm contact)
+			c, err = s.st.contactByPhone(ctx, tx, e164, true)
 		}
 		if err != nil {
 			return err

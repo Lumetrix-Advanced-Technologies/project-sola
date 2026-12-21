@@ -38,6 +38,28 @@ const (
 var replayHeaders = []string{"Content-Type", "Location", "Cache-Control", "Pragma", "Expires",
 	"Referrer-Policy", "X-Content-Type-Options", "Content-Language"}
 
+// noReplayMarker, stored among a response's replay headers (never a valid header name, so never replayed as one),
+// marks a response that carried a one-time secret: its body was not stored (NoReplay).
+const noReplayMarker = "!no-replay"
+
+type noReplayKey struct{}
+
+// noReplayFlag is set by NoReplay on the request being served by Idempotency.
+type noReplayFlag struct{ set bool }
+
+// NoReplay marks the response being written as one that carries a secret shown once (a new API key, a webhook
+// signing secret, a session token, a temporary password): it is sent with Cache-Control: no-store, and the
+// Idempotency layer stores neither its body nor anything that could reproduce it. A repeat of the request with the
+// same Idempotency-Key is still not executed twice: it answers 409 idempotent_secret_not_replayable instead of
+// the secret (2026-12-05 review: such bodies sat in plaintext in platform.idempotency_keys for 24 h and replayed).
+// Call it before writing the response.
+func NoReplay(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if f, ok := r.Context().Value(noReplayKey{}).(*noReplayFlag); ok {
+		f.set = true
+	}
+}
+
 // captureWriter tees the response so it can be stored.
 type captureWriter struct {
 	*statusWriter
@@ -73,7 +95,9 @@ type storedResponse struct {
 //     response is replayed with "Idempotent-Replayed: true";
 //   - same key, different request: 422 idempotency_key_reused;
 //   - same key while the first is still running: 409 idempotency_in_progress;
-//   - 5xx/429 responses release the key so the client can retry.
+//   - 5xx/429 responses release the key so the client can retry;
+//   - a response marked NoReplay (it carries a one-time secret) is not stored: a repeat answers
+//     409 idempotent_secret_not_replayable.
 //
 // Keys are scoped per tenant+principal (or per client IP on public routes).
 // Requests without the header, and non-POST requests, pass through.
@@ -127,6 +151,10 @@ func Idempotency(database *db.DB, clk clock.Clock) Middleware {
 				case prev.status == 0:
 					Problem(w, r, apperr.Conflict("idempotency_in_progress",
 						"a request with this Idempotency-Key is still being processed").WithMeta("retry_after", 1))
+				case prev.headers[noReplayMarker] != "":
+					Problem(w, r, apperr.Conflict("idempotent_secret_not_replayable",
+						"this request already succeeded; its answer carried a secret that is shown only once and is not kept for "+
+							"replay (the resource exists: revoke or rotate it to get a new secret)").WithMeta("status", prev.status))
 				default:
 					for k, v := range prev.headers {
 						w.Header().Set(k, v)
@@ -138,6 +166,8 @@ func Idempotency(database *db.DB, clk clock.Clock) Middleware {
 				return
 			}
 
+			flag := &noReplayFlag{}
+			r = r.WithContext(context.WithValue(r.Context(), noReplayKey{}, flag))
 			cw := &captureWriter{statusWriter: &statusWriter{ResponseWriter: w}}
 			release := func() {
 				_ = database.InPlatformTx(context.WithoutCancel(ctx), func(tx pgx.Tx) error {
@@ -167,10 +197,15 @@ func Idempotency(database *db.DB, clk clock.Clock) Middleware {
 					hdrs[h] = v
 				}
 			}
+			stored := cw.buf.Bytes()
+			if flag.set && status < 400 { // a one-time secret: keep only that the request ran (never the body)
+				hdrs = map[string]string{noReplayMarker: "secret"}
+				stored = nil
+			}
 			hb, _ := json.Marshal(hdrs)
 			err = database.InPlatformTx(context.WithoutCancel(ctx), func(tx pgx.Tx) error {
 				_, err := tx.Exec(ctx, `UPDATE platform.idempotency_keys SET status_code=$3, response_body=$4, response_headers=$5
-					WHERE scope=$1 AND key=$2`, scope, key, status, cw.buf.Bytes(), hb)
+					WHERE scope=$1 AND key=$2`, scope, key, status, stored, hb)
 				return err
 			})
 			if err != nil {

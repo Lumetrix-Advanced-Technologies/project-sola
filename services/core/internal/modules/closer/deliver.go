@@ -39,7 +39,8 @@ type outbound struct {
 	TextProvider   string // who wrote the text: owletly-brain | core-heuristic | closer | human
 	Flags          []string
 	CommentID      string // Private Reply to this comment instead of a thread message
-	Human          bool
+	Human          bool   // a staff member typed it in the inbox (Meta's Human Agent tag; never an API key or the AI)
+	OrderUpdate    bool   // an order status update generated from an order event (Meta's message-tag policy)
 	// Mutate runs in the queueing transaction with the locked conversation
 	// (stage/context changes commit together with the queued message).
 	Mutate func(tx pgx.Tx, c *Conversation) error
@@ -96,11 +97,28 @@ func (s *service) deliver(ctx context.Context, tenantID uuid.UUID, cfg Settings,
 		}
 		now := s.now()
 		switch {
-		case c.Sandbox || ob.CommentID != "":
+		case c.Sandbox:
+			mode = ModeFree
+		case ob.CommentID != "":
+			// a private reply opens its own thread (no 24-hour window), but only once per comment and within 7 days
+			replied, commentAt, err := s.st.privateReplyState(ctx, tx, ob.CommentID)
+			if err != nil {
+				return err
+			}
+			if err := PrivateReplyRule(replied, commentAt, now); err != nil {
+				return err
+			}
 			mode = ModeFree
 		default:
-			mode, tag, err = OutboundRule(c.Channel, ob.Purpose, WindowOpen(c.LastInboundAt, now, cfg.MessagingWindowHours),
-				ob.Template != "", ob.Human, c.LastInboundAt, now)
+			kind := OutboundAutomated
+			switch {
+			case ob.Human:
+				kind = OutboundHuman
+			case ob.OrderUpdate:
+				kind = OutboundOrderUpdate
+			}
+			mode, tag, err = OutboundRule(c.Channel, ob.Purpose, kind, WindowOpen(c.LastInboundAt, now, cfg.MessagingWindowHours),
+				ob.Template != "", c.LastInboundAt, now)
 			if err != nil {
 				return err
 			}
@@ -198,7 +216,7 @@ func (s *service) existingMessage(ctx context.Context, tenantID uuid.UUID, ob ou
 
 // transmit sends a queued message through the channel provider and records the outcome.
 func (s *service) transmit(ctx context.Context, tenantID uuid.UUID, cfg Settings, conv Conversation, msg Message, ob outbound, tag string) (Message, error) {
-	prov, provName, err := s.provider(cfg, conv.Channel, conv.Sandbox)
+	prov, provName, err := s.accountProvider(ctx, tenantID, cfg, conv.Channel, conv.AccountID, conv.Sandbox)
 	var res channel.SendResult
 	if err == nil {
 		om := channel.OutboundMessage{RecipientID: conv.ExternalThreadID, Text: msg.Body, Tag: tag}
@@ -328,7 +346,8 @@ func (s *service) SendHuman(ctx context.Context, tenantID, convID uuid.UUID, use
 	}
 	return s.deliver(ctx, tenantID, cfg, outbound{ConvID: convID, Sender: SenderHuman, SenderUserID: userID, Type: typ, Body: in.Text,
 		QuickReplies: in.Buttons, Attachments: in.Attachments, Template: in.TemplateName, TemplateLang: in.TemplateLang,
-		TemplateParams: in.TemplateParams, Human: true, TextProvider: "human", IdempotencyKey: key,
+		// an API key (an automation or an AI assistant over MCP) is not a person: no Human Agent tag outside 24 hours
+		TemplateParams: in.TemplateParams, Human: userID != nil, TextProvider: "human", IdempotencyKey: key,
 		Mutate: func(tx pgx.Tx, c *Conversation) error {
 			if !in.KeepAutopilot {
 				c.Autopilot = false

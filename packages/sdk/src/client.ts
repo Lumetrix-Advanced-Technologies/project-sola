@@ -19,6 +19,13 @@ export interface RequestOptions {
   auth?: boolean
   /** Override the client timeout for this call (ms; 0 disables). */
   timeoutMs?: number
+  /**
+   * fetch `credentials` for this call. Default 'same-origin': the API authenticates with bearer tokens, never cookies.
+   * 'include' sends and stores cookies on a cross-origin API — used only by connect's Start (`startConnect`,
+   * `reconnect`) for the consent-binding cookie (`bindingCredentials`); the API answers credentialed CORS to the
+   * console's origins only (OWLETLY_CORS_CREDENTIAL_ORIGINS). Added 2026-12-05.
+   */
+  credentials?: RequestCredentials
 }
 
 export interface ClientOptions {
@@ -190,16 +197,26 @@ export function createClient(options: ClientOptions = {}): OwletlyClient {
     else if (opts.idempotencyKey === true || (opts.idempotencyKey === undefined && m === 'POST' && options.autoIdempotency)) idemKey = newIdempotencyKey()
     if (idemKey) headers['Idempotency-Key'] = idemKey
     const retryable = SAFE_TO_RETRY.has(m) || Boolean(idemKey)
+    let credentials: RequestCredentials = opts.credentials ?? 'same-origin'
 
     for (let attempt = 0; ; attempt++) {
       const timer = withTimeout(opts.signal, opts.timeoutMs ?? defaultTimeout)
       let res: Response
       try {
-        res = await doFetch(url, { method: m, headers, body, signal: timer.signal, credentials: 'same-origin' })
+        res = await doFetch(url, { method: m, headers, body, signal: timer.signal, credentials })
       } catch (err) {
         timer.dispose()
         if (opts.signal?.aborted) throw ProblemError.network('aborted', `${m} ${path} was cancelled`, err)
         const timedOut = timer.timedOut()
+        if (credentials === 'include' && !timedOut) {
+          // A credentialed call to an API that does not answer credentialed CORS for this page's origin (the console's
+          // origin missing from OWLETLY_CORS_CREDENTIAL_ORIGINS) fails like a network error — its preflight is refused, so
+          // the request never reached the server. Repeat it once without cookies: connect's Start still works, and the
+          // callback asks the owner to confirm instead (2026-12-05 review). Not counted as a retry.
+          credentials = 'same-origin'
+          attempt--
+          continue
+        }
         if (retryable && attempt < maxRetries && !timedOut) {
           await sleep(backoff(attempt), opts.signal)
           continue
@@ -238,6 +255,27 @@ export function createClient(options: ClientOptions = {}): OwletlyClient {
     paginate: <T>(path: string, params?: PageParams, opts?: Omit<RequestOptions, 'body' | 'query'>) => paginate<T>(client, path, params, opts),
   }
   return client
+}
+
+/**
+ * True when `baseUrl` points at another origin than the page's (a console with VITE_OWLETLY_API_URL on another host or
+ * port). '' or a relative base is same-origin; outside a browser (no `location`) nothing is cross-origin.
+ */
+export function isCrossOrigin(baseUrl: string, pageOrigin: string | undefined = globalThis.location?.origin): boolean {
+  if (!baseUrl || !/^[a-z][a-z0-9+.-]*:\/\//i.test(baseUrl) || !pageOrigin || pageOrigin === 'null') return false
+  try {
+    return new URL(baseUrl).origin !== new URL(pageOrigin).origin
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The fetch credentials for a call that must carry cookies to the API (connect's consent binding): 'include' when the
+ * API is cross-origin (`isCrossOrigin`), else 'same-origin' (the cookie is set and sent anyway).
+ */
+export function bindingCredentials(client: Pick<OwletlyClient, 'baseUrl'>, pageOrigin?: string): RequestCredentials {
+  return isCrossOrigin(client.baseUrl, pageOrigin ?? globalThis.location?.origin) ? 'include' : 'same-origin'
 }
 
 function backoff(attempt: number): number {

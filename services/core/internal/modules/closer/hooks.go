@@ -10,9 +10,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Meta webhooks (/hooks/closer/...). Meta posts one webhook per app without
@@ -70,8 +72,15 @@ func (m *Module) verifyHook(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// verifyTokenKnown checks the platform-wide token (settings defaults ⊕ global) and the per-route token hashes.
+// verifyTokenKnown checks owletly's Meta app verify token (connect's app credentials), the platform-wide token
+// (settings defaults ⊕ global, the development fallback) and the per-route token hashes.
 func (s *service) verifyTokenKnown(ctx context.Context, token string) (bool, error) {
+	if p, err := ports.Get[contracts.MetaApp](s.d.Ports); err == nil && token != "" {
+		if app, ok, err := p.MetaAppConfig(ctx); err == nil && ok && app.VerifyToken != "" &&
+			subtle.ConstantTimeCompare([]byte(app.VerifyToken), []byte(token)) == 1 {
+			return true, nil
+		}
+	}
 	var global struct {
 		Token string `json:"meta_verify_token"`
 	}
@@ -115,109 +124,118 @@ type HookResult struct {
 
 func (m *Module) metaHook(whatsappOnly bool) func(w http.ResponseWriter, r *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		ctx := r.Context()
-		s := m.svc
 		body, err := readHookBody(r)
 		if err != nil {
 			return err
 		}
-		refs, err := channel.MetaAccounts(body)
-		if err != nil {
-			inc(s.m.webhooks, "meta", "malformed")
-			return err
-		}
-		label := "meta"
-		if len(refs) > 0 {
-			label = refs[0].Channel
-		}
-		if whatsappOnly {
-			for _, ref := range refs {
-				if ref.Channel != channel.WhatsApp {
-					inc(s.m.webhooks, label, "malformed")
-					return apperr.BadRequest("invalid_payload", "this endpoint accepts WhatsApp Cloud API webhooks only")
-				}
-			}
-		}
-		routes, err := s.routeTenants(ctx, refs)
+		res, err := m.svc.handleMetaWebhook(r.Context(), body, r.Header, whatsappOnly)
 		if err != nil {
 			return err
 		}
-		if len(routes) == 0 {
-			inc(s.m.webhooks, label, "unknown_account")
-			return httpx.OK(w, HookResult{Status: "ignored"}) // not ours: 200 so Meta stops retrying
-		}
-		// verify the signature once per addressed tenant with that tenant's app secret
-		verified := map[uuid.UUID]bool{}
-		rejected := false
-		for _, tid := range routes {
-			if _, done := verified[tid]; done {
-				continue
-			}
-			cfg, err := s.settings(ctx, tid)
-			if err != nil {
-				return err
-			}
-			verr := channel.VerifyMetaSignature(body, r.Header, cfg.MetaAppSecret)
-			verified[tid] = verr == nil
-			if verr != nil {
-				rejected = true
-				s.d.Log.Warn("closer: webhook signature rejected", "tenant_id", tid, "reason", apperr.From(verr).Code)
-			}
-		}
-		anyOK := false
-		for _, ok := range verified {
-			anyOK = anyOK || ok
-		}
-		if !anyOK {
-			inc(s.m.webhooks, label, "bad_signature")
-			return apperr.Unauthorized("invalid webhook signature")
-		}
-		items, err := channel.ParseMetaWebhook(body)
-		if err != nil {
-			inc(s.m.webhooks, label, "malformed")
-			return err
-		}
-		res := HookResult{Status: "ok"}
-		usable := map[uuid.UUID]bool{}
-		for tid, ok := range verified {
-			if !ok {
-				continue
-			}
-			// D-059: a killed module still verifies and persists (the agent job defers until release);
-			// a workspace that has closer disabled (or is suspended) is acknowledged and dropped.
-			if cerr := httpx.CheckModuleFor(ctx, tid); cerr != nil && !apperr.HasCode(cerr, "module_killed") {
-				s.d.Log.Info("closer: webhook for unavailable workspace dropped", "tenant_id", tid, "reason", apperr.From(cerr).Code)
-				continue
-			}
-			usable[tid] = true
-		}
-		for _, in := range items {
-			tid, ok := routes[channel.AccountRef{Channel: in.Channel, AccountID: in.AccountID}]
-			if !ok || !usable[tid] {
-				res.Ignored++
-				continue
-			}
-			ing, err := s.Ingest(ctx, tid, in, false, true)
-			if err != nil {
-				inc(s.m.webhooks, in.Channel, "error")
-				return err // 5xx: Meta retries; ingest is idempotent by provider message id
-			}
-			switch {
-			case in.Kind == channel.KindDelivery || in.Kind == channel.KindRead || in.Kind == channel.KindFailed:
-				res.Statuses++
-			case ing.Duplicate:
-				res.Duplicates++
-			case ing.Message != nil || in.Kind == channel.KindReferral:
-				res.Stored++
-			default:
-				res.Ignored++
-			}
-		}
-		result := "ok"
-		if rejected {
-			result = "partial_signature"
-		}
-		inc(s.m.webhooks, label, result)
 		return httpx.OK(w, res)
 	}
+}
+
+// handleMetaWebhook verifies, routes and ingests one Meta webhook body (the HTTP hook and the simulated inbound of
+// one-click connect share it). Errors are the hook's answers: 400 malformed, 401 bad signature, 5xx retry.
+func (s *service) handleMetaWebhook(ctx context.Context, body []byte, header http.Header, whatsappOnly bool) (HookResult, error) {
+	refs, err := channel.MetaAccounts(body)
+	if err != nil {
+		inc(s.m.webhooks, "meta", "malformed")
+		return HookResult{}, err
+	}
+	label := "meta"
+	if len(refs) > 0 {
+		label = refs[0].Channel
+	}
+	if whatsappOnly {
+		for _, ref := range refs {
+			if ref.Channel != channel.WhatsApp {
+				inc(s.m.webhooks, label, "malformed")
+				return HookResult{}, apperr.BadRequest("invalid_payload", "this endpoint accepts WhatsApp Cloud API webhooks only")
+			}
+		}
+	}
+	routes, err := s.routeTenants(ctx, refs)
+	if err != nil {
+		return HookResult{}, err
+	}
+	if len(routes) == 0 {
+		inc(s.m.webhooks, label, "unknown_account")
+		return HookResult{Status: "ignored"}, nil // not ours: 200 so Meta stops retrying
+	}
+	// verify the signature once per addressed tenant with that tenant's app secret (one-click connect: owletly's
+	// app secret, global meta_app_secret; simulator mode without one: the simulated app's secret)
+	verified := map[uuid.UUID]bool{}
+	rejected := false
+	for _, tid := range routes {
+		if _, done := verified[tid]; done {
+			continue
+		}
+		cfg, err := s.settings(ctx, tid)
+		if err != nil {
+			return HookResult{}, err
+		}
+		verr := channel.VerifyMetaSignature(body, header, s.webhookSecret(cfg))
+		verified[tid] = verr == nil
+		if verr != nil {
+			rejected = true
+			s.d.Log.Warn("closer: webhook signature rejected", "tenant_id", tid, "reason", apperr.From(verr).Code)
+		}
+	}
+	anyOK := false
+	for _, ok := range verified {
+		anyOK = anyOK || ok
+	}
+	if !anyOK {
+		inc(s.m.webhooks, label, "bad_signature")
+		return HookResult{}, apperr.Unauthorized("invalid webhook signature")
+	}
+	items, err := channel.ParseMetaWebhook(body)
+	if err != nil {
+		inc(s.m.webhooks, label, "malformed")
+		return HookResult{}, err
+	}
+	res := HookResult{Status: "ok"}
+	usable := map[uuid.UUID]bool{}
+	for tid, ok := range verified {
+		if !ok {
+			continue
+		}
+		// D-059: a killed module still verifies and persists (the agent job defers until release);
+		// a workspace that has closer disabled (or is suspended) is acknowledged and dropped.
+		if cerr := httpx.CheckModuleFor(ctx, tid); cerr != nil && !apperr.HasCode(cerr, "module_killed") {
+			s.d.Log.Info("closer: webhook for unavailable workspace dropped", "tenant_id", tid, "reason", apperr.From(cerr).Code)
+			continue
+		}
+		usable[tid] = true
+	}
+	for _, in := range items {
+		tid, ok := routes[channel.AccountRef{Channel: in.Channel, AccountID: in.AccountID}]
+		if !ok || !usable[tid] {
+			res.Ignored++
+			continue
+		}
+		ing, err := s.Ingest(ctx, tid, in, false, true)
+		if err != nil {
+			inc(s.m.webhooks, in.Channel, "error")
+			return HookResult{}, err // 5xx: Meta retries; ingest is idempotent by provider message id
+		}
+		switch {
+		case in.Kind == channel.KindDelivery || in.Kind == channel.KindRead || in.Kind == channel.KindFailed:
+			res.Statuses++
+		case ing.Duplicate:
+			res.Duplicates++
+		case ing.Message != nil || in.Kind == channel.KindReferral:
+			res.Stored++
+		default:
+			res.Ignored++
+		}
+	}
+	result := "ok"
+	if rejected {
+		result = "partial_signature"
+	}
+	inc(s.m.webhooks, label, result)
+	return res, nil
 }

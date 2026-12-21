@@ -1,12 +1,12 @@
 # owletly — Data model
 
-> **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The database is `owletly` and the runtime role `owletly_app` (D-738); module schemas are named by module id, never by product. The rebrand added one schema, `edu` (owlEDU, §4.16).
+> **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The database is `owletly` and the runtime role `owletly_app` (D-738); module schemas are named by module id, never by product. The rebrand added one schema, `edu` (owlEDU, §4.16); owletly connect added `connect` (§4.17).
 
 > Status: **Living** · Owner: Architecture (conventions, platform section) + each module team (its own
 > section) · Created 2026-11-18 · Consolidated from the migrations and the live schema 2026-12-01 (Genesis v0.1); `payments`, `billing` and
-> the pay-first tables added 2026-12-02 (v0.2 Payments, ADR-0021); tax per market, revenue reporting and shield's advance fee on payments added 2026-12-02 (v0.3, ADR-0022); the Bangladesh card contingency changed three migrations and **no table** 2026-12-03 (v0.4, ADR-0021 note); owlEDU's `edu` schema (8 tables, 2 migrations) added 2026-12-04 (v0.5, ADR-0023)
+> the pay-first tables added 2026-12-02 (v0.2 Payments, ADR-0021); tax per market, revenue reporting and shield's advance fee on payments added 2026-12-02 (v0.3, ADR-0022); the Bangladesh card contingency changed three migrations and **no table** 2026-12-03 (v0.4, ADR-0021 note); owlEDU's `edu` schema (8 tables, 2 migrations) added 2026-12-04 (v0.5, ADR-0023); owletly connect's `connect` schema (21 tables, 12 migrations) and the Meta connect, API-key scope, marketplace and idempotency changes of other schemas added 2026-12-04 / 05 (v0.6, ADR-0025); the 2026-12-05 minor fixes added `closer.meta_api_version_warnings`, `closer.meta_data_deletions.legacy_user_hash` and the cancelled disconnect erasure (`connect.privacy_requests.cancelled_at`) and drew closer's Meta tables in §4.8; recounted 2026-12-05 after the minor fixes
 > Binding rules: contract §5 and ADR-0003, ADR-0007, ADR-0008, ADR-0010, D-048. §2 documents the platform schema
-> and §4 every module schema **as implemented**: 155 tables in 17 schemas, built by 55 migration files
+> and §4 every module schema **as implemented**: 182 tables in 18 schemas, built by 79 migration files
 > (`services/core/internal/platform/migrations/` and `services/core/internal/modules/<id>/migrations/`). The tables
 > below were checked against a database migrated from those files; where a module document says something else, the
 > migration wins and the document is wrong.
@@ -24,24 +24,25 @@ first four and, in dev, installs them in `template1` so throw-away test database
 
 | Schema | Tables | Migrations | RLS | Notes |
 |---|---:|---:|---|---|
-| `platform` | 12 | 1 | none (platform records; reached only through platform APIs) | tenants, settings, flags, kill switches, outbox, inbox, jobs, audit, incidents, idempotency, migrations |
-| `identity` | 4 | 1 | forced, except global `users` | users, memberships, API keys, company |
-| `books` | 18 | 5 | forced | ledger, documents, bank, reports cache; **country-locked tax** (0005: `taxes.country`, the `BK006` triggers, company tax registration) |
+| `platform` | 12 | 3 | none (platform records; reached only through platform APIs) | tenants, settings, flags, kill switches, outbox, inbox, jobs (0002: `rerun_payload` / `rerun_at`, coalesced re-runs), audit, incidents, idempotency (0003, 2026-12-05: stored one-time secrets scrubbed, no schema change), migrations |
+| `identity` | 4 | 3 | forced, except global `users` | users, memberships, API keys (0002: `scopes`; 0003: `created_by_key`), company |
+| `books` | 18 | 6 | forced | ledger, documents, bank, reports cache; **country-locked tax** (0005: `taxes.country`, the `BK006` triggers, company tax registration) |
 | `stock` | 20 | 2 | forced | catalog, pricing, double-entry stock ledger, purchasing |
 | `crm` | 11 | 3 | forced | contacts, pipeline, timeline, order projection |
-| `sales` | 9 | 5 | forced | orders, lines (with the regime's `tax_code`), history, payments, returns, online refunds |
+| `sales` | 9 | 6 | forced | orders (0006: channel `marketplace`, `source.marketplace` generated columns), lines (with the regime's `tax_code`), history, payments, returns, online refunds |
 | `checkout` | 3 | 4 | forced | signed links, submissions, pay-first online payments (0004: the Nagad method backfill function) |
 | `payments` | 7 | 5 | forced; 4 `SECURITY DEFINER` routing and sweep functions | **Flow B** (ADR-0021): provider accounts, attempts, refunds (origin `manual` for Nagad), webhook events, settlements, disputes; 0005: `sslcommerz` (the dormant Bangladesh card contingency) is a permitted provider |
 | `shield` | 14 | 6 | forced; 6 fenced tables (network + routing) | assessments, verification, advance fees (now on the payments rail, 0006), parcels, **cross-tenant network** |
-| `closer` | 9 | 3 | forced; 1 fenced table (`channel_routes`) | conversations, messages, broadcasts |
+| `closer` | 14 | 7 | forced (12); 1 fenced table (`channel_routes`); `meta_data_deletions` global (ids, an HMAC of the user id and counters) | conversations, messages, broadcasts; Meta one-click connect (0004: sessions, logins, assets, CAPI events); Meta data deletion requests (0005; 0006: `catalog_flagged`); 0007 (2026-12-05) caps stored `messaging_window_hours` at 24 (no schema change) |
 | `live` | 5 | 2 | forced; 1 fenced table (`video_routes`) | sessions, comments, claims |
 | `pulse` | 16 | 4 | forced | ads, attribution, order economics (now with the providers' real fees), KPIs |
 | `try` | 3 | 2 | forced | 3D / AR assets, share links, sessions |
 | `play` | 5 | 2 | forced | campaigns, prizes, plays, vouchers |
+| `connect` | 21 | 11 | forced (20 tenant tables); `app_credentials` global (owletly's own app per platform, secrets sealed); 16 `SECURITY DEFINER` routing / sweep / review functions (0010: `route_account_any`, `ops_connection_rows`; 0012: `route_account_all`, `catchup_due`, `pii_retention_due`) | owletly connect (ADR-0025): connections, sealed credentials, consent states, listing links, cursors, order links, webhook inbox, sync runs, alerts, payouts + lines, per-channel listing data, privacy requests, sourcing orders, the open platform (webhook endpoints + deliveries, listing drafts, MCP usage), landing links, listing jobs (§4.17) |
 | `ops` | 1 | 3 | forced, platform-only policy | incident annotations |
 | `edu` | 8 | 2 | forced on all 8; three **global** content tables (no `tenant_id`) with a `read_published` SELECT policy for workspaces and a `platform_all` policy gated on `app.bypass_rls` | **owlEDU** (ADR-0023): the global academy (courses, lessons, installed starter version) and per-person progress, quiz attempts, course completions, learning days and dismissed tips |
 | `billing` | 10 | 5 | forced, except the three platform-level tables without tenant data: `invoice_sequences`, `fx_rates`, `provider_tax_rates` | **Flow A** (ADR-0021): subscriptions, invoices, dunning, notices, webhook events; **tax and revenue** (0003, ADR-0022): credit notes, buyer tax profiles, the FX table, provider tax-rate ids; **card contingency** (0004: `subscriptions.contingency`) and **renewals waiting for 3-D Secure** (0005: `invoices.action_required_at`, `action_url`) |
-| **Total** | **155** | **55** (15 of them are one-line `CREATE SCHEMA` stubs) | 133 forced · 6 fenced · 16 none | |
+| **Total** | **181** | **76** (15 of them are one-line `CREATE SCHEMA` stubs) | 157 forced · 6 fenced · 18 none | recounted 2026-12-05 from the migration files (the 2026-12-04 rows of closer and connect were stale) |
 
 *"Fenced"* tables have RLS **enabled but not forced and no policy**: the runtime role `owletly_app` sees and writes zero rows,
 and only `SECURITY DEFINER` functions owned by the schema owner touch them (shield `net_*` and `route_*`, closer and live
@@ -68,7 +69,7 @@ flowchart TB
     checkout["checkout<br/>links, submissions, online_payments"]
     payments["payments<br/>7 tables: attempts, refunds, settlements, disputes,<br/>provider_accounts, webhook_events"]
     billing["billing<br/>10 tables: subscriptions, invoices, dunning_events, notifications,<br/>webhook_events, invoice_sequences, credit_notes, tax_profiles,<br/>fx_rates, provider_tax_rates"]
-    closer["closer<br/>9 tables: conversations, messages, broadcasts"]
+    closer["closer<br/>15 tables: conversations, messages, broadcasts,<br/>Meta connect (meta_*), capi_events"]
     live["live<br/>sessions, comments, claims, code_mappings"]
     pulse["pulse<br/>16 tables: ad spend, attribution, order_economics, daily_kpis"]
     tryx["try<br/>assets, share_links, sessions"]
@@ -116,10 +117,10 @@ platform APIs (`Bus`, `Jobs`, `Settings`, `Flags`, `Audit`).
 | `platform.kill_switches` | engaged kill switches (global when `tenant_id` NULL) | unique `NULLS NOT DISTINCT (module_id, tenant_id)`; `reason`, `engaged_by`, `engaged_at`; a row exists only while engaged |
 | `platform.outbox` | transactional outbox | `id` = event id; `tenant_id` (NULL for platform-wide); `type`, `source`, `subject`, `version`, `correlation_id`, `causation_id`, `data jsonb`, `occurred_at`, `next_attempt_at`, `published_at`, `attempts`, `last_error`; partial index on pending rows `(next_attempt_at, id) WHERE published_at IS NULL` |
 | `platform.inbox` | consumer idempotency + dead letters | PK `(consumer, event_id)`; `status` processed/dead; `attempts`, `last_error`, `processed_at`; index on dead rows |
-| `platform.jobs` | `SKIP LOCKED` job queue | `kind`, `tenant_id`, `payload jsonb`, `status` pending/running/done/failed/dead, `run_at`, `attempts`, `max_attempts` (default 10), `unique_key` (unique while pending/running/failed), `every_ms` (periodic), `locked_by`, `locked_at`, `finished_at` |
+| `platform.jobs` | `SKIP LOCKED` job queue | `kind`, `tenant_id`, `payload jsonb`, `status` pending/running/done/failed/dead, `run_at`, `attempts`, `max_attempts` (default 10), `unique_key` (unique while pending/running/failed), `every_ms` (periodic), `locked_by`, `locked_at`, `finished_at`; **0002 (2026-12-04):** `rerun_payload jsonb` / `rerun_at` — a coalesced request (`jobs.Job.Coalesce`) that arrived while the job ran: exactly one follow-up run when it ends (done / dead) or carried by its retry (failed) |
 | `platform.audit_log` | append-only audit | `actor_type` user/api_key/system/platform_admin, `actor_id`, `actor_name`, `action`, `resource`, `resource_id`, `before`/`after jsonb`, `ip`, `request_id`, `at`; triggers block UPDATE/DELETE/TRUNCATE |
 | `platform.incidents` | ops incidents | `code` `INC-NNNN` from a sequence; `title`; `severity` sev1–sev4; `status` investigating/identified/monitoring/resolved; `module_id`, `tenant_id?`, `summary`, `timeline jsonb`, `root_cause`, `opened_by`, `opened_at`, `resolved_at`, `updated_at`; annotated by `ops.incident_meta` |
-| `platform.idempotency_keys` | HTTP idempotency (24 h) | PK `(scope, key)`; `method`, `path`, `request_hash`, `status_code` (0 = in progress), `response_body bytea`, `response_headers`, `expires_at` |
+| `platform.idempotency_keys` | HTTP idempotency (24 h) | PK `(scope, key)`; `method`, `path`, `request_hash`, `status_code` (0 = in progress), `response_body bytea`, `response_headers`, `expires_at`. A response marked `httpx.NoReplay` (a one-time secret) keeps no body: `response_headers` = `{"!no-replay": "secret"}` and a repeat answers 409 (0003 scrubbed the rows stored before, 2026-12-05) |
 
 Functions:
 
@@ -185,7 +186,7 @@ Each subsection: what the migrations create, a table list (purpose, keys and con
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
-| `identity.api_keys` | Machine credentials per tenant: SHA-256 hash of the secret plus a visible prefix; roles; revocation. | unique `key_hash` | forced |
+| `identity.api_keys` | Machine credentials per tenant: SHA-256 hash of the secret plus a visible prefix; roles; scopes; `created_by` (the person); revocation. **0003 (2026-12-05):** `created_by_key` — the API key that created this one (it inherits that key's `created_by`; revoking a key revokes its descendants). | unique `key_hash`; FK `created_by_key` → `api_keys` | forced |
 | `identity.companies` | The tenant's legal entity (one per tenant): legal name, BIN/VAT number, address, fiscal-year start month, time zone. | unique `tenant_id` | forced |
 | `identity.memberships` | A user's roles in one tenant (`roles text[]`); disabling a member sets `disabled_at`. | unique `user_id`; FK users | forced |
 | `identity.users` | People who can sign in (global, one row per email; members of many workspaces). Argon2id hash, platform-admin flag. | unique `email` | none (global) |
@@ -577,7 +578,7 @@ flowchart LR
 
 ### 4.8 closer
 
-**closer** — the AI sales agent's conversations. Migrations: `0001_schema`, `0002_core` (tables + routing functions), `0003_route_stats` (stats for `Health`). Module doc: [`modules/closer.md`](modules/closer.md).
+**closer** — the AI sales agent's conversations and Meta one-click connect. Migrations: `0001_schema`, `0002_core` (tables + routing functions), `0003_route_stats` (stats for `Health`), `0004_meta_connect`, `0005_meta_data_deletion`, `0006_meta_catalog_review`, `0007_messaging_window_cap` (settings data only, no table), `0008_meta_user_hash_key` and `0009_meta_api_versions` (2026-12-05 minor fixes). 15 tables. Module doc: [`modules/closer.md`](modules/closer.md); Meta: [`integrations/meta.md`](integrations/meta.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
@@ -590,6 +591,12 @@ flowchart LR
 | `closer.messages` | Chat messages (PII: customer text); unique inbound provider message id, unique AI reply per inbound; not published per item (D-063); retention `message_retention_days`. | unique `(channel, provider_message_id)` where direction = 'in'AND provider_message…; unique `reply_to_message_id` where sender = 'ai'AND reply_to_message_id…; unique `idempotency_key` where idempotency_key IS NOT NULL; FK conversations; uuid refs: `sender_user_id` | forced |
 | `closer.purchases` | Past buyers projected from `sales.order.*` for re-engagement audiences. | unique `(order_id, product_id)`; uuid refs: `contact_id`, `order_id`, `product_id`, `parent_product_id`, `category_id` | forced |
 | `closer.quick_replies` | Canned answers by shortcut. | unique `shortcut` | forced |
+| `closer.meta_sessions` | **0004 (Meta one-click connect).** A pending Facebook Login / WhatsApp Embedded Signup attempt: SHA-256 of the state, kind, 15 minutes, single use. | unique state hash | forced |
+| `closer.meta_logins` | **0004.** A Meta login (a Facebook Login for Business grant or a WhatsApp business token): external id, name, sealed token, hint, scopes, expiry, status. Erased (name, id, token) by a data deletion request. | uuid refs: `tenant_id` | forced |
+| `closer.meta_assets` | **0004.** A connected Page, Instagram account or WhatsApp number of a login: sealed token / PIN, token expiry and validity, subscribed fields and subscription state, WhatsApp registration state. | FK `meta_logins`; uuid refs: `channel_account_id` | forced |
+| `closer.capi_events` | **0004.** Conversions API events: event id, kind, status, attempts (hashed customer data is computed at send time, never stored). | uuid refs: `order_id`, `conversation_id` | forced |
+| `closer.meta_data_deletions` | **0005 (Meta data deletion / deauthorize callbacks), global.** One request per confirmation code: kind, an HMAC of the Facebook user id (never the id), status, targets (workspace + login ids), counters; **0006 (2026-12-05):** `catalog_flagged` — the person's Meta catalog connections (connect) flagged for an operator's review. **0008 (2026-12-05 minor fixes):** `user_hash` is keyed with `OWLETLY_PII_PEPPER` (purpose label `owletly:meta:user:v1`), no longer the Meta app secret; `legacy_user_hash` keeps the app-secret-keyed hash of the request (catalogs connected before; rows written before 0008 hold the legacy hash in both columns). Listed by ops at `GET /ops/v1/connect/meta/data-deletions`. | unique `confirmation_code`; index `(user_hash, requested_at)` | none (no tenant data rows; platform transactions only) |
+| `closer.meta_api_version_warnings` | **0009 (2026-12-05 minor fixes), global.** Meta API version expiry warnings already announced by the daily job `closer.meta_api_versions`: version, family (graph \| marketing), threshold (90, 30, 7, 0 = expired), expiry date, whether Meta announced it or owletly estimated it, days left, the settings that use it (names and workspace counts, never tenant ids), when. One row per threshold → one `closer.meta_api_version.expiry_warned` event. | primary key `(version, family, threshold, expires_on)` | none (no tenant data) |
 
 ```mermaid
 flowchart LR
@@ -602,6 +609,13 @@ flowchart LR
     closer_messages["messages"]
     closer_purchases["purchases"]
     closer_quick_replies["quick_replies"]
+    closer_meta_sessions["meta_sessions"]
+    closer_meta_logins["meta_logins"]
+    closer_meta_assets["meta_assets"]
+    closer_capi_events["capi_events"]
+    closer_meta_data_deletions["meta_data_deletions (global)"]
+    closer_meta_api_version_warnings["meta_api_version_warnings (global)"]
+    ext_connect_connections(["connect.connections"])
     ext_crm_contacts(["crm.contacts"])
     ext_crm_segments(["crm.segments"])
     ext_identity_users(["identity.users"])
@@ -620,9 +634,14 @@ flowchart LR
     closer_purchases -.-> ext_sales_orders
     closer_purchases -.-> ext_stock_products
     closer_purchases -.-> ext_stock_categories
+    closer_meta_assets --> closer_meta_logins
+    closer_meta_assets --> closer_channel_accounts
+    closer_capi_events -.-> ext_sales_orders
+    closer_capi_events -.-> closer_conversations
+    closer_meta_data_deletions -. matches by user hash .-> ext_connect_connections
 ```
 
-*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048) — and, inside closer, `capi_events.conversation_id` (a uuid reference without a foreign key) and the Meta user hash a data deletion request matches against `connect.connections.meta_user_hash` (a value, not a key); rounded boxes are other modules' tables. `meta_sessions` and `meta_logins` reference only `platform.tenants` (not drawn); `meta_data_deletions` and `meta_api_version_warnings` are global.*
 
 ### 4.9 live
 
@@ -828,7 +847,7 @@ flowchart LR
 |---|---|---|---|
 | `payments.attempts` | One try at collecting money for a `(purpose, ref_type, ref_id)` (`order_prepayment` or `advance_fee`; the reference is usually `sales.order`): provider ids, status machine (created, requires_action, authorised, captured, partially_refunded, refunded, disputed, failed, expired, voided, cancelled), amounts (captured, refunded, dispute-lost), provider fee, application fee, net, FX `settlement` json, next action, payment-method display data (brand, last four, expiry only), idempotency key and request hash, `late_capture`, `version`. | unique `idempotency_key`; unique `(purpose, ref_type, ref_id, number)`; **global** unique `(provider, provider_ref)`; `ref_id` is a polymorphic uuid reference; 7 `_minor` columns | forced |
 | `payments.disputes` | Chargebacks: provider dispute id, status (open, won, lost, closed), provider status, reason, amount. | unique `(provider, provider_dispute_id)`; FK attempts; 1 `_minor` column | forced |
-| `payments.provider_accounts` | The merchant's account per rail (`provider` in `bkash`, `stripe`, `nagad`, `sslcommerz`, `simulator`): mode (simulator, test, live), status (pending, active, restricted, disabled), Stripe connected account id (`acct_…`, not a secret), charges / payouts / details flags, capabilities and requirements from Stripe. A Stripe row is mirrored from the merchant's **own full Stripe account** only: any other configuration is stored `restricted` with `last_error = account_not_merchant_owned` (D-587). The merchant's SSLCommerz credentials (`store_id`, masked `store_passwd`) are tenant **settings**, not columns here. | unique `provider`; **global** unique `(provider, external_account_id)` | forced |
+| `payments.provider_accounts` | The merchant's account per rail (`provider` in `bkash`, `stripe`, `nagad`, `sslcommerz`, `simulator`): mode (simulator, test, live), status (pending, active, restricted, disabled), Stripe connected account id (`acct_…`, not a secret), charges / payouts / details flags, capabilities and requirements from Stripe. A Stripe row is mirrored from the merchant's **own full Stripe account** only: any other configuration is stored `restricted` with `last_error = account_not_merchant_owned` (D-587). The merchant's SSLCommerz credentials (`store_id`, masked `store_passwd`) are tenant **settings**, not columns here; since 2026-12-04 every provider secret in those settings (bKash, Nagad, SSLCommerz, the platform Stripe keys) is stored **sealed** by `platform/vault` (`payments:<setting path>`, bound to the workspace or, for the global layer, `uuid.Nil`). | unique `provider`; **global** unique `(provider, external_account_id)` | forced |
 | `payments.refunds` | Refunds per attempt: `seq` (idempotency op `refund-<seq>`), provider refund id, status, `origin` (`owletly`, `provider` = made in the provider's dashboard, or `manual` = a refund the merchant makes in a panel of a provider without a refund API, Nagad, and confirms in owletly with its reference), reason; one `pending` refund per attempt. | unique `(attempt_id, seq)`; unique `attempt_id` where status = 'pending'; FK attempts; 1 `_minor` column | forced |
 | `payments.settlement_lines` | Balance lines of a payout (charge, refund, dispute, fee, adjustment) linked to attempts. | unique `(settlement_id, line_no)`; FK settlements; uuid refs: `attempt_id` (intra-schema, no FK); 3 `_minor` columns | forced |
 | `payments.settlements` | Provider payouts with gross, fees, net and arrival date; published as `payments.settlement.recorded` once paid. | unique `(provider, provider_settlement_id)`; 3 `_minor` columns | forced |
@@ -934,6 +953,66 @@ flowchart LR
 ```
 
 *Solid arrows are intra-schema foreign keys (progress rows reference global lessons: foreign-key checks bypass RLS, so a workspace can record progress only on a lesson it can read); dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables. Deleting a lesson or course that has progress is refused by the module (`409 has_progress`), not by the database.*
+
+### 4.17 connect
+
+**connect** — owletly connect, Apps & channels ([ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md), D-739..D-746). Migrations:
+`0001_init` (eleven tables, forced RLS, the four `SECURITY DEFINER` functions `route_account`, `route_state`,
+`due_connections`, `health_rows`: ids and counters only) and `0004_settlement_privacy_sourcing` (2026-12-04, run 2:
+status-aware payouts and `payout_lines`, order fees / tax / settlement / channel shipment on `order_links`,
+`channel_held` and `issues` on `listing_links`, the `push_failed` alert source, webhook registration state and
+`credential_kind` on `connections`, app-credential extras, `channel_listings`, `privacy_requests`, `sourcing_orders`),
+`0002_open_platform` (outbound webhook endpoints and deliveries, AI listing drafts, three delivery / rewrap sweep
+functions), `0005_channel_refunds` (`order_links.settlement` may be `refunded`), `0006_mcp_usage`, `0007_landing_links`
+(+ `route_landing`, `landing_due`), `0008_listing_jobs` and **`0009_reconnect_review_dismiss`** (2026-12-05, run 4:
+`oauth_states.reconnect_connection_id`, `connections.reconnected_at`, the Meta catalog privacy review
+`connections.meta_user_hash` / `review_reason` / `review_ref` / `review_at`, dismissed imports
+`order_links.dismissed_by` / `dismissed_reason` / `dismissed_at`, `app_credentials.secret_envs`, and the functions
+`flag_meta_user` and `review_rows`), the 2026-12-05 reviews' `0010_run5_hardening`, `0011_channel_reductions` and `0012_reliability_policies`, and **`0013_erasure_cancel`** (2026-12-05 minor fixes: `privacy_requests.status` may be `cancelled`, `privacy_requests.cancelled_at`), and **`0014_order_link_remitted_tax`** (2026-12-05 last leftovers: `order_links.channel_remitted_tax_minor`). `0003_*` (Meta connect) stays unused (closer holds Meta connect, D-789). Money is `*_minor bigint` +
+`currency`; quantities `numeric(18,4)`. **No token, secret or buyer contact detail is stored in clear**: credentials are
+sealed by `platform/vault` (purpose `connect:<connection>:<field>`, bound to the tenant); privacy requests hold the
+platform's customer and order ids only; webhook bodies are kept until processed. Module doc: [`modules/connect.md`](modules/connect.md) §4.
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `connect.app_credentials` | **Global.** owletly's app at each platform: client id, sealed client / webhook secrets, API version override, public `extra` and sealed `sealed_extra` (run 2); `secret_envs` (run 4): the `OWLETLY_CONNECT_*` variable each secret was read from — names only, compared by ops' app-credentials view. | PK `platform` | none (no tenant data; platform transactions only) |
+| `connect.connections` | Tenant ↔ platform account: mode, status, capabilities, settings (incl. `platform` settings), clearing account code, health counters, poll times, ops kill switch, `credential_kind` (oauth \| api_key), `webhooks_url` / `webhooks_at` / `webhooks_error`. **Run 4:** `reconnected_at` (in-place reconnect); `meta_user_hash` (meta_catalog only: closer's HMAC of the Facebook user who granted it, never the id; cleared on disconnect) and the privacy review `review_reason` (`meta_data_deletion`), `review_ref` (the request's confirmation code), `review_at`. | global unique `(platform, external_account_id)` while not disconnected; partial indexes on `meta_user_hash` and on flagged rows | forced |
+| `connect.credentials` | Sealed access / refresh tokens and extras; token hint, vault key id, scopes, expiry. Deleted on disconnect / uninstall. | unique `(tenant_id, connection_id)`; FK `connections` | forced |
+| `connect.oauth_states` | Pending consent: SHA-256 of the state, sealed PKCE verifier, redirect URI, return URL, initial settings; single use, 15 minutes; `reconnect_connection_id` (run 4) = the connection an in-place reconnect renews. **0010 (run 5) consent binding:** `bind_hash` (digest of the starting browser's cookie nonce), `sealed_pending` (a grant waiting for that browser or the starter's confirmation, vault-sealed, dropped after 15 minutes), `pending_at`, `pending_account`, `confirm_hash` (digest of the one-time confirmation token). | unique `state_hash`; uuid refs: `connection_id`, `reconnect_connection_id` | forced |
+| `connect.listing_links` | Channel variant ↔ owletly product: buffer, cap, pause, dirty flag, last push, failures, `channel_held` (stock the channel holds, never pushed), `issues` (the channel's review findings). | unique `(tenant_id, connection_id, external_variant_id)`; FK `connections`; uuid refs: `product_id` (stock) | forced |
+| `connect.sync_cursors` | Opaque cursor per stream (orders, payouts, catalog). | unique `(tenant_id, connection_id, stream)` | forced |
+| `connect.order_links` | Channel order ↔ sales order: state (imported, failed, skipped with `skip_reason` history_closed \| history_too_old \| **dismissed**), payment, `payment_method`, `tax_minor`, `fee_minor` / `fee_entry_id`, `collected_at`, settlement (`settled_payout_id`, `settled_at`, `settlement` payout \| manual \| refunded), the channel's shipment (`channel_carrier`, `channel_tracking`, `channel_label_ref`, `rts_at`); run 4: `dismissed_by`, `dismissed_reason`, `dismissed_at` (a failed import given up on, audited); 2026-12-05 (migration 0011): `reduced_minor` — what the channel took off the order after import (cancelled items, partial refunds) that connect applied; the channel still owes `total_minor − fee_minor − reduced_minor`. 0010 / 0012 (2026-12-05 reviews): `fulfillment_due_at` / `fulfillment_retry_at` / `fulfillment_error` (a shipment owed to the channel, caught up by the tick), `closed_at` (the channel order reached a final status; backfilled) and `pii_redacted_at` (the marketplace buyer-data retention removed the buyer's data), `rts_requested_at` / `rts_error` (a ready-to-ship request queued for the channel), `payment_ref`, `refund_recorded_at`, `status_sync_error` / `status_sync_failed_at`; 0014 (2026-12-05): `channel_remitted_tax_minor` — tax the channel collects and remits itself (Amazon marketplace facilitator), in the link's `currency`, outside `total_minor` and `tax_minor` (filled at import; 0 otherwise). | unique `(tenant_id, connection_id, external_order_id)`; uuid refs: `order_id` (sales), `fee_entry_id` (books) | forced |
+| `connect.webhook_inbox` | Verified webhooks, idempotent per platform event id; raw body until processed. | unique `(tenant_id, connection_id, event_id)` | forced |
+| `connect.sync_runs` | One row per sync run (kind, trigger, status, counts, error, detail). Since run 4 a failed or partial run always carries error text ("n of m items failed: <code> <message> (<ref>)") and `detail.item_errors` (the first five failed items: ref, code, message — ids and error text only). | FK `connections` | forced |
+| `connect.oversell_alerts` | Owner alerts: oversell at import (product paused everywhere), repeated (`push`) or permanent (`push_failed`, run 2) push failures of one listing (`link_id`). | uuid refs: `product_id`, `order_id`, `link_id` | forced |
+| `connect.payouts` | A channel payout, upserted by external id (status and amounts follow the channel); posting status (pending, posted, failed, reversed), `posting_version`, `posted_fingerprint`, `reversal_entry_ids[]`, `prebooked_fees_minor`. | unique `(tenant_id, connection_id, external_payout_id)`; CHECK net = gross − fees − shipping − refunds + adjustments; uuid refs: `journal_entry_id` (books) | forced |
+| `connect.payout_lines` | **Run 2.** A payout's settlement lines (sale, refund, fee, shipping, adjustment; signed), matched to orders by external order id. | unique `(tenant_id, payout_id, line_no)`; FK `payouts` (cascade) | forced |
+| `connect.channel_listings` | **Run 2.** Per-channel listing data of a product on a connection: category, attributes, per-variant SKU attributes. | unique `(tenant_id, connection_id, product_id)`; uuid refs: `product_id` (stock template / standalone product) | forced |
+| `connect.privacy_requests` | **Run 2.** A privacy request (customer redact, shop redact, data request, disconnect erasure): platform request id, platform customer id, external order ids, status, counts, due date, export / completion. **0013 (2026-12-05):** status `cancelled` + `cancelled_at` — a disconnect erasure that had not run when the owner connected the same account again (nothing erased; the reason in `error`). | unique `(tenant_id, inbox_id)`; FK `connections` | forced |
+| `connect.sourcing_orders` | **Run 2.** A supplier (dropship) order per offer of an owletly order: status (draft → confirmed → placed → paid / shipped / delivered; cancelled, failed), external order id, supplier total, carrier, tracking, who confirmed. 0012: `place_retry_at` (a confirmed order not placed yet is placed again by the tick from then; NULL = nothing to retry). | unique active `(tenant_id, order_id, offer_id, variant_id)`; uuid refs: `order_id` (sales), `product_id` (stock) | forced |
+| `connect.webhook_endpoints` | **Open platform (0002).** A workspace's outbound webhook endpoint: URL, subscribed event types, sealed signing secret (+ the previous one for 24 h after a rotation), status (active, disabled, auto-disabled with a notice), failure counters. | gin index on `event_types` of active endpoints | forced |
+| `connect.webhook_deliveries` | **Open platform (0002).** One delivery attempt chain of an event to an endpoint: payload (the allow-listed fields), status, attempts, next attempt, response code, replay link. | FK `webhook_endpoints` (cascade); self-FK `replay_of`; unique `(endpoint_id, event_id)` for event deliveries | forced |
+| `connect.listing_drafts` | **Open platform (0002).** AI listing writer drafts per (connection, product, language): title, bullets, description, category hint, `attributes` (editable since run 4; on publish they fill only what the owner's channel details leave empty), warnings, provider / model, status (draft → approved → published; rejected, superseded). | FK `connections`; one approved / published draft per `(connection_id, product_id)`; uuid refs: `product_id` (stock) | forced |
+| `connect.mcp_usage` | **Follow-up (0006).** MCP usage per workspace, API key and hour: requests, tool calls, errors, refusals, rate-limited — counters only, never a tool's inputs or outputs. | index on `hour` | forced |
+| `connect.landing_links` | **Follow-up (0007).** The stable catalog landing link per (connection, product): public 22-character slug, the published listing, the accepted link, visit counter. | unique `slug`; unique `(tenant_id, connection_id, product_id)`; FK `connections`; uuid refs: `product_id` | forced |
+| `connect.listing_jobs` | **Follow-up (0008).** An AI listing-writer job over several products / connections: progress (`done` / `total`), failed count, per-product errors, status; resumable after a worker crash. | uuid refs: the platform job | forced |
+
+SECURITY DEFINER functions (ids and counters only): `route_account`, `route_state`, `due_connections`, `health_rows`
+(0001), `due_webhook_deliveries`, `webhook_delivery_tenants`, `webhook_secrets_to_rewrap` (0002), `route_landing`,
+`landing_due` (0007), and since run 4 `flag_meta_user(hash, ref, now)` (flags the live meta_catalog connections of a
+Facebook user's hash for review, returns tenant + connection ids) and `review_rows(ref, limit)` (the flagged
+connections for ops: ids, platform, status, reason, reference); 0010 `route_account_any` (the account's most recent
+connection, disconnected included: app/uninstalled) and `ops_connection_rows` (every workspace's connections for
+ops); 0012 `route_account_all` (every connection of an account in every workspace, disconnected included: compliance
+webhooks), `catchup_due` (connections with fulfillments or sourcing orders to retry now) and `pii_retention_due`
+(connections, disconnected included, holding buyer data past their platform's retention).
+
+Sales (`0006_marketplace`): channel `marketplace`, generated columns `marketplace_connection_id` / `marketplace_order_id`
+from `source.marketplace` and the unique index `orders_marketplace_uidx`. Since 2026-12-05 `source.marketplace` also
+carries `payment_method` (how the buyer pays the channel; `cod` = the channel collects on delivery) and
+`shipping_tax_minor` (an inclusive channel tax taken out of the shipping); the API's `channel_due_minor` is derived,
+not stored. Books (`0006_platform_payments`): payment
+method `platform`; clearing accounts `1158` / `1158.<n>` are created by connect through `Ledger.EnsureAccount`.
 
 ## 5. Cross-module references
 

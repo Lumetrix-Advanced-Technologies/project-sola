@@ -1,0 +1,18 @@
+{
+  "numberOfResults": 2,
+  "pagination": {"nextToken": "xsdflkj324lkjsdlkj3423klkjsdfkljlk2j34klj2l3k4jlksdjl234"},
+  "items": [
+    {
+      "sku": "DT-SCARF-RED",
+      "summaries": [{"marketplaceId": "A1F83G8C2ARO7P", "asin": "B0TESTASIN1", "productType": "SCARF", "conditionType": "new_new", "status": ["BUYABLE", "DISCOVERABLE"], "fnSku": "X00TEST001", "itemName": "Jamdani cotton scarf", "createdDate": "2026-10-01T00:00:00Z", "lastUpdatedDate": "2026-11-20T08:00:00Z", "mainImage": {"link": "https://m.media-amazon.com/images/I/test1.jpg", "height": 500, "width": 500}}],
+      "offers": [{"marketplaceId": "A1F83G8C2ARO7P", "offerType": "B2C", "price": {"currencyCode": "GBP", "amount": "17.49"}}],
+      "fulfillmentAvailability": [{"fulfillmentChannelCode": "DEFAULT", "quantity": 12}]
+    },
+    {
+      "sku": "DT-CUSHION",
+      "summaries": [{"marketplaceId": "A1F83G8C2ARO7P", "asin": "B0TESTASIN2", "productType": "PILLOW", "conditionType": "new_new", "status": ["DISCOVERABLE"], "itemName": "Nakshi kantha cushion", "createdDate": "2026-10-01T00:00:00Z", "lastUpdatedDate": "2026-11-21T08:00:00Z"}],
+      "offers": [{"marketplaceId": "A1F83G8C2ARO7P", "offerType": "B2C", "price": {"currencyCode": "GBP", "amount": "6.67"}}],
+      "fulfillmentAvailability": [{"fulfillmentChannelCode": "AMAZON_EU", "quantity": 40}]
+    }
+  ]
+}

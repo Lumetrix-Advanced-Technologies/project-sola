@@ -3,12 +3,17 @@ import { MODULES } from '../modules'
 import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 
 describe('console module registry', () => {
-  it('has unique module ids and route paths that start with the module id', () => {
+  // connect lives at /apps: the path the API sends the owner back to after a platform's consent (connect's
+  // console_url, D-748; Meta's /apps/channels).
+  const PATH_OF: Record<string, string> = { connect: 'apps' }
+
+  it('has unique module ids and route paths that start with the module id (or its documented path)', () => {
     const ids = MODULES.map((m) => m.id)
     expect(new Set(ids).size).toBe(ids.length)
     for (const m of MODULES) {
-      for (const r of m.routes) expect(r.path?.split('/')[0]).toBe(m.id)
-      for (const n of m.nav) expect(n.to.startsWith(`/${m.id}`)).toBe(true)
+      const base = PATH_OF[m.id] ?? m.id
+      for (const r of m.routes) expect(r.path?.split('/')[0]).toBe(base)
+      for (const n of m.nav) expect(n.to.startsWith(`/${base}`)).toBe(true)
     }
   })
 
@@ -31,14 +36,16 @@ describe('console module registry', () => {
     expect(groups.find((g) => g.product === 'xr')?.items.map((i) => i.moduleId)).toEqual(['try'])
   })
 
-  it('lists the owletly parent (payments, then plan & billing) after the products', () => {
+  it('lists the owletly parent (apps & channels, payments, plan & billing, developer) after the products', () => {
     expect(platformNavEntries(MODULES).map((e) => [e.moduleId, e.to])).toEqual([
+      ['connect', '/apps'],
       ['payments', '/payments'],
       ['billing', '/billing'],
+      ['developer', '/developer'],
     ])
     expect(buildNavGroups(MODULES).flatMap((g) => g.items.map((i) => i.moduleId))).not.toContain('payments')
     const palette = allNavEntries(MODULES).map((e) => e.to)
-    expect(palette).toEqual(expect.arrayContaining(['/billing', '/billing/plans', '/payments/providers', '/payments/transactions', '/edu']))
+    expect(palette).toEqual(expect.arrayContaining(['/billing', '/billing/plans', '/payments/providers', '/payments/transactions', '/edu', '/apps', '/apps/meta', '/developer']))
   })
 
   it('never shows the retired name in a nav label', () => {

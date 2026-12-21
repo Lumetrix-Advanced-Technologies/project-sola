@@ -245,8 +245,14 @@ func Observe(base *slog.Logger, metrics *telemetry.Metrics) Middleware {
 
 // CORS answers preflight requests and sets CORS headers for allowed origins
 // (OWLETLY_CORS_ORIGINS; "*" allows any origin). Credentials are bearer tokens,
-// not cookies, so Access-Control-Allow-Credentials is never sent.
-func CORS(origins []string) Middleware {
+// so Access-Control-Allow-Credentials is sent only to the exact origins listed in
+// credentialOrigins (OWLETLY_CORS_CREDENTIAL_ORIGINS: the console's, never "*";
+// 2026-12-05). They exist for one cookie: connect's consent-binding cookie, which
+// Start sets on the starting browser — HttpOnly and scoped to the OAuth callback
+// path, so no request to /v1 ever carries it (connect.md §10). A credential origin
+// is an allowed origin too, and is always echoed (never "*", which browsers refuse
+// with credentials).
+func CORS(origins []string, credentialOrigins ...string) Middleware {
 	allowAll := false
 	allowed := map[string]bool{}
 	for _, o := range origins {
@@ -256,19 +262,29 @@ func CORS(origins []string) Middleware {
 		}
 		allowed[o] = true
 	}
+	withCreds := map[string]bool{}
+	for _, o := range credentialOrigins {
+		if o = strings.TrimRight(strings.TrimSpace(o), "/"); o != "" && o != "*" {
+			withCreds[o] = true
+		}
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
-			if origin == "" || !(allowAll || allowed[origin]) {
+			creds := origin != "" && withCreds[origin]
+			if origin == "" || !(allowAll || allowed[origin] || creds) {
 				next.ServeHTTP(w, r)
 				return
 			}
 			h := w.Header()
 			h.Add("Vary", "Origin")
-			if allowAll {
+			if allowAll && !creds {
 				h.Set("Access-Control-Allow-Origin", "*")
 			} else {
 				h.Set("Access-Control-Allow-Origin", origin)
+			}
+			if creds {
+				h.Set("Access-Control-Allow-Credentials", "true")
 			}
 			h.Set("Access-Control-Expose-Headers", "X-Request-ID, Retry-After, Idempotent-Replayed, X-RateLimit-Limit, X-RateLimit-Remaining, Location")
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {

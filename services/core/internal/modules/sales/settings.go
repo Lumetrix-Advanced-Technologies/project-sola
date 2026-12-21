@@ -29,6 +29,10 @@ type Settings struct {
 	MaxLineQty                      int64    `json:"max_line_qty"`
 	AllowManualDiscounts            bool     `json:"allow_manual_discounts"`
 	RestockCourierReturns           bool     `json:"restock_courier_returns"`
+	// MarketplaceCODVerification: a marketplace order the merchant ships and the buyer pays on delivery (neither
+	// collected nor fulfilled by the channel, e.g. a WooCommerce COD order) waits in pending_verification for
+	// shield's COD checks like any COD order; channel-prepaid and channel-fulfilled orders skip them. Added 2026-12-04.
+	MarketplaceCODVerification bool `json:"marketplace_cod_verification"`
 
 	// tax is the workspace's country-locked tax position (tax.go; not a setting).
 	tax salesTax
@@ -63,6 +67,7 @@ func settingsDefaults() map[string]any {
 		"verification_mode":                   VerifyShield,
 		"reprice_on_confirm":                  true,
 		"max_lines_per_order":                 100,
+		"marketplace_cod_verification":        true,
 		"max_line_qty":                        1000,
 		"allow_manual_discounts":              true,
 		"restock_courier_returns":             true,
@@ -108,7 +113,9 @@ var settingsSchema = map[string]any{
 		"reprice_on_confirm": map[string]any{"type": "boolean",
 			"description": "Re-quote draft prices from the catalog when the order is confirmed (seasonal prices may have changed)."},
 		"max_lines_per_order": intProp(1, 500, "Maximum lines on one order."),
-		"max_line_qty":        intProp(1, 1_000_000, "Maximum quantity on one line."),
+		"marketplace_cod_verification": map[string]any{"type": "boolean",
+			"description": "Marketplace orders the merchant ships and the buyer pays cash on delivery (e.g. WooCommerce COD) go through owlERP Shield's COD checks like any COD order; orders the channel collected or ships itself skip them."},
+		"max_line_qty": intProp(1, 1_000_000, "Maximum quantity on one line."),
 		"allow_manual_discounts": map[string]any{"type": "boolean",
 			"description": "Allow staff/API to set line and order discounts (vouchers are always allowed when enabled)."},
 		"restock_courier_returns": map[string]any{"type": "boolean",

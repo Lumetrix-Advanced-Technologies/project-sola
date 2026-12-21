@@ -1,0 +1,45 @@
+{
+  "payload": {
+    "FinancialEvents": {
+      "ShipmentEventList": [
+        {
+          "AmazonOrderId": "202-1234567-1234567",
+          "MarketplaceName": "Amazon.co.uk",
+          "PostedDate": "2026-11-20T10:00:00Z",
+          "ShipmentItemList": [
+            {
+              "SellerSKU": "DT-SCARF-RED",
+              "OrderItemId": "12345678901234",
+              "QuantityShipped": 2,
+              "ItemChargeList": [
+                {"ChargeType": "Principal", "ChargeAmount": {"CurrencyCode": "GBP", "CurrencyAmount": 34.98}},
+                {"ChargeType": "ShippingCharge", "ChargeAmount": {"CurrencyCode": "GBP", "CurrencyAmount": 3.99}}
+              ],
+              "ItemFeeList": [
+                {"FeeType": "Commission", "FeeAmount": {"CurrencyCode": "GBP", "CurrencyAmount": -5.25}},
+                {"FeeType": "ShippingHB", "FeeAmount": {"CurrencyCode": "GBP", "CurrencyAmount": -0.6}}
+              ],
+              "PromotionList": [{"PromotionType": "PromotionMetaDataDefinitionValue", "PromotionId": "P1", "PromotionAmount": {"CurrencyCode": "GBP", "CurrencyAmount": -2.0}}]
+            }
+          ]
+        }
+      ],
+      "RefundEventList": [
+        {
+          "AmazonOrderId": "202-9999999-9999999",
+          "PostedDate": "2026-11-25T10:00:00Z",
+          "ShipmentItemAdjustmentList": [
+            {
+              "SellerSKU": "DT-CUSHION",
+              "ItemChargeAdjustmentList": [{"ChargeType": "Principal", "ChargeAmount": {"CurrencyCode": "GBP", "CurrencyAmount": -6.67}}],
+              "ItemFeeAdjustmentList": [{"FeeType": "Commission", "FeeAmount": {"CurrencyCode": "GBP", "CurrencyAmount": 0.8}}]
+            }
+          ]
+        }
+      ],
+      "ServiceFeeEventList": [
+        {"FeeReason": "", "FeeList": [{"FeeType": "Subscription", "FeeAmount": {"CurrencyCode": "GBP", "CurrencyAmount": -0.0042}}], "FeeDescription": "Subscription"}
+      ]
+    }
+  }
+}

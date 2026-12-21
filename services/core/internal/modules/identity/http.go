@@ -44,6 +44,7 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	httpx.NoReplay(w, r) // a session token: never kept for an idempotent replay
 	return httpx.OK(w, s)
 }
 
@@ -56,6 +57,7 @@ func (m *Module) signup(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	httpx.NoReplay(w, r) // a session token: never kept for an idempotent replay
 	return httpx.Created(w, s)
 }
 
@@ -80,6 +82,7 @@ func (m *Module) switchTenant(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	httpx.NoReplay(w, r) // a session token: never kept for an idempotent replay
 	return httpx.OK(w, s)
 }
 
@@ -130,6 +133,9 @@ func (m *Module) inviteUser(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if out.TemporaryPassword != "" {
+		httpx.NoReplay(w, r) // shown once
+	}
 	return httpx.Created(w, out)
 }
 
@@ -175,6 +181,7 @@ func (m *Module) createKey(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	httpx.NoReplay(w, r) // the key's secret is shown once and never stored, not even for an idempotent replay
 	return httpx.Created(w, out)
 }
 

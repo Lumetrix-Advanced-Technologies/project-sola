@@ -51,6 +51,7 @@ export type ModuleId =
   | 'pulse'
   | 'try'
   | 'play'
+  | 'connect'
 
 /** Order lifecycle (contract §7, binding). */
 export type OrderStatus =

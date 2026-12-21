@@ -304,3 +304,4 @@ Coordination keys for other seeders (`seed.go`):
 | 2026-11-18 | Module implemented: contacts, identities, dedupe/merge/erasure, order-fact stats, timeline, pipelines/deals/kanban, activities/tasks, stale-deal automation, segments, seeder | — |
 | 2026-11-19 | Fix: explicit `user_id: null` keeps a task unassigned; erased contacts are never re-linked by `phone_hmac`; module doc and TS client | — |
 | 2026-12-01 | UI review: returns on timeline and LTV, segment capabilities on the port, timeline wording, D-064 | §12.1 |
+| 2026-12-04 | Port `contracts.ChannelContactErasure` (`EraseChannelContacts`): owletly connect erases the contacts that came only from a disconnected channel (or a Shopify redact request): every order in the set, source `marketplace`, no identity, deal, activity or notes; erasure is `Anonymize` | [connect.md](connect.md), ADR-0025 |

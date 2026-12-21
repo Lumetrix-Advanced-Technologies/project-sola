@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Archive, ChevronLeft, OctagonX, Pause, Pencil, Play } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type TenantDetail, type TenantModule, type TenantStatus, type UpdateTenantInput } from '@owletly/sdk/modules/ops'
-import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { useOwletlyMutation } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -36,10 +36,13 @@ import { BarList } from '../components/BarList'
 import { EnablementSwitch } from '../components/EnablementSwitch'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
+import { RefreshRead } from '../components/RefreshRead'
+import { useAuditedQuery } from '../lib/audited'
 import { NO_PERMISSION, useAccessReason, useCan } from '../lib/access'
 import { count } from '../lib/format'
 import { TenantStatusBadge, jobStatusLabel } from '../lib/status'
 import { BillingPanel } from './tenant/BillingPanel'
+import { ConnectPanel } from './tenant/ConnectPanel'
 import { PaymentProvidersCard } from './tenant/PaymentProvidersCard'
 
 const PLANS = ['trial', 'demo', 'starter', 'growth', 'scale', 'enterprise', 'internal']
@@ -48,8 +51,9 @@ const PLANS = ['trial', 'demo', 'starter', 'growth', 'scale', 'enterprise', 'int
 export function TenantDetailPage() {
   const { tid = '' } = useParams()
   const { reason } = useAccessReason()
-  // Audited read (ops.tenant_data.viewed); the operator's stated reason goes with it.
-  const q = useOwletlyQuery([...opsKeys.tenant(tid), reason], (c, { signal }) => ops.getTenant(c, tid, { signal, reason: reason || undefined }), { refetchInterval: 30_000 })
+  // Audited read (ops.tenant_data.viewed); the operator's stated reason goes with it. Read on opening, on another
+  // reason and on Refresh, never on a timer (lib/audited.ts).
+  const q = useAuditedQuery([...opsKeys.tenant(tid), reason], (c) => ops.getTenant(c, tid, { reason: reason || undefined }))
 
   if (q.isError && q.error instanceof ProblemError && (q.error.status === 404 || q.error.status === 400)) {
     return (
@@ -81,7 +85,7 @@ export function TenantDetailPage() {
           <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
         </>
       ) : (
-        <TenantBody t={q.data} />
+        <TenantBody t={q.data} refresh={<RefreshRead onRefresh={() => q.refetch()} refreshing={q.isFetching} readAt={q.dataUpdatedAt} />} />
       )}
     </PageContainer>
   )
@@ -98,7 +102,7 @@ function BackToTenants() {
 
 type StatusChange = { to: TenantStatus } | null
 
-function TenantBody({ t }: { t: TenantDetail }) {
+function TenantBody({ t, refresh }: { t: TenantDetail; refresh: ReactNode }) {
   const qc = useQueryClient()
   const { toast } = useToast()
   const can = useCan()
@@ -182,7 +186,8 @@ function TenantBody({ t }: { t: TenantDetail }) {
           </>
         }
         actions={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {refresh}
             <Button icon={<Pencil />} disabled={!manage} title={manage ? undefined : NO_PERMISSION} onClick={() => setEditOpen(true)}>
               Edit details
             </Button>
@@ -234,6 +239,8 @@ function TenantBody({ t }: { t: TenantDetail }) {
           </section>
 
           <BillingPanel t={t} />
+
+          <ConnectPanel t={t} />
 
           <section aria-labelledby="act-h" className="grid gap-4 md:grid-cols-2">
             <Card>

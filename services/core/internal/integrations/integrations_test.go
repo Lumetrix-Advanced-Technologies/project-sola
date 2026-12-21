@@ -29,7 +29,7 @@ func TestHubSimulatorModeCachesInstances(t *testing.T) {
 			t.Fatalf("resolve: %v", err)
 		}
 	}
-	if len(h.Kinds()) != 7 {
+	if len(h.Kinds()) != 8 { // + commerce (ADR-0025)
 		t.Fatal("kinds")
 	}
 }

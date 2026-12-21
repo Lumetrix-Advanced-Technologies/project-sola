@@ -6,6 +6,7 @@
 //	owletly modules [--json]           print module manifests
 //	owletly outbox status [--json]     outbox lag, failures, consumers
 //	owletly jobs list [--status=s] [--kind=k] [--limit=n] [--json]
+//	owletly dev prune-e2e [--older-than=7] [--dry-run] [--json]   DEV ONLY: delete old `make e2e` workspaces
 //	owletly version
 //
 // Configuration comes from OWLETLY_* environment variables (see .env.example);
@@ -28,6 +29,8 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/all"
 	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/devprune"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/migrate"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -45,6 +48,8 @@ commands:
   modules [--json]                list module manifests
   outbox status [--json]          outbox lag / failures / consumers
   jobs list [--status=] [--kind=] [--limit=] [--json]
+  dev prune-e2e [--older-than=7] [--dry-run] [--json]
+                                  DEV ONLY: delete workspaces made by make e2e runs older than N days
   version                         print version
 `
 
@@ -88,6 +93,8 @@ func run(args []string, out io.Writer) error {
 		return cmdOutbox(ctx, cfg, log, rest, out)
 	case "jobs":
 		return cmdJobs(ctx, cfg, log, rest, out)
+	case "dev":
+		return cmdDev(ctx, cfg, log, rest, out)
 	}
 	return fmt.Errorf("unknown command %q\n%s", cmd, usage)
 }
@@ -318,4 +325,55 @@ func cmdJobs(ctx context.Context, cfg config.Config, log *slog.Logger, args []st
 			j.RunAt.Format("2006-01-02 15:04:05"), tenant, dash(le))
 	}
 	return tw.Flush()
+}
+
+// cmdDev runs development-only maintenance (refused unless OWLETLY_ENV=dev).
+func cmdDev(ctx context.Context, cfg config.Config, log *slog.Logger, args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] != "prune-e2e" {
+		return fmt.Errorf("dev: want prune-e2e")
+	}
+	fs := flag.NewFlagSet("dev prune-e2e", flag.ContinueOnError)
+	days := fs.Int("older-than", 7, "delete E2E workspaces created more than this many days ago (>= 1)")
+	dry := fs.Bool("dry-run", false, "list what would be deleted, delete nothing")
+	asJSON := fs.Bool("json", false, "JSON output")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if cfg.Env != config.EnvDev {
+		return devprune.ErrNotDev
+	}
+	database, err := db.Open(ctx, cfg.DatabaseURL, db.Options{AppName: "owletly-cli", Log: log, MaxConns: 2})
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+	res, err := devprune.Prune(ctx, database, devprune.Options{Env: cfg.Env, OlderThan: *days, DryRun: *dry})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return printJSON(out, res)
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tSLUG\tNAME\tCREATED\tROWS\tERROR")
+	for _, w := range res.Workspaces {
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", w.ID, w.Slug, w.Name, w.CreatedAt.Format("2006-01-02 15:04"), w.Rows, dash(w.Error))
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	verb := "deleted"
+	if res.DryRun {
+		verb = "would delete"
+	}
+	n := res.Deleted
+	if res.DryRun {
+		n = len(res.Workspaces)
+	}
+	fmt.Fprintf(out, "dev prune-e2e: %s %d E2E workspace(s) created before %s; %d failed; %d orphan E2E user(s) deleted\n",
+		verb, n, res.Cutoff.Format("2006-01-02 15:04"), res.Failed, res.UsersDeleted)
+	if res.Failed > 0 {
+		return fmt.Errorf("dev prune-e2e: %d workspace(s) could not be deleted", res.Failed)
+	}
+	return nil
 }

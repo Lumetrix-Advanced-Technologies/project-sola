@@ -424,6 +424,7 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 				return err
 			}
 			out.APIKey = &k
+			out.Roles = k.Roles // the key's roles; Permissions is what its scopes leave of them
 			return nil
 		})
 		if err != nil {
@@ -661,6 +662,8 @@ func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uu
 type CreateKeyInput struct {
 	Name  string   `json:"name"`
 	Roles []string `json:"roles"`
+	// Scopes narrow where the key works (scopes.go); empty = read + write (the REST API).
+	Scopes []string `json:"scopes"`
 }
 
 // CreatedKey returns the secret ONCE.
@@ -685,25 +688,46 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 	if slices.Contains(roles, rbac.Owner) && !p.Can(PermOwnerManage) {
 		return CreatedKey{}, apperr.Forbidden("permission_denied", "only owners can create owner keys")
 	}
+	scopes, err := NormalizeScopes("scopes", in.Scopes)
+	if err != nil {
+		return CreatedKey{}, err
+	}
 	gen, err := auth.GenerateAPIKey()
 	if err != nil {
 		return CreatedKey{}, err
 	}
-	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, CreatedAt: s.d.Clock.Now()}
+	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, Scopes: scopes, CreatedAt: s.d.Clock.Now()}
 	if p.UserID != uuid.Nil {
 		uid := p.UserID
 		k.CreatedBy = &uid
 	}
 	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		if p.IsAPIKey() { // a key creating a key: never more than itself (2026-12-05 review)
+			parent, ok, err := s.st.keyByID(ctx, tx, *p.APIKeyID)
+			if err != nil {
+				return err
+			}
+			if !ok || parent.RevokedAt != nil {
+				return apperr.Unauthorized("invalid or revoked API key")
+			}
+			if err := s.withinKey(parent, roles, scopes); err != nil {
+				return err
+			}
+			k.CreatedBy, k.CreatedByKey = parent.CreatedBy, &parent.ID
+		}
 		if err := s.st.insertKey(ctx, tx, tid, k, gen.Hash); err != nil {
 			return err
 		}
+		after := map[string]any{"name": k.Name, "prefix": k.Prefix, "roles": roles, "scopes": scopes}
+		if k.CreatedByKey != nil {
+			after["created_by_key"] = *k.CreatedByKey
+		}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.api_key.created", Resource: "identity.api_key",
-			ResourceID: k.ID.String(), After: map[string]any{"name": k.Name, "prefix": k.Prefix, "roles": roles}}); err != nil {
+			ResourceID: k.ID.String(), After: after}); err != nil {
 			return err
 		}
 		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventAPIKeyCreated, k.ID.String(),
-			map[string]any{"api_key_id": k.ID, "name": k.Name, "roles": roles}))
+			map[string]any{"api_key_id": k.ID, "name": k.Name, "roles": roles, "scopes": scopes}))
 	})
 	if err != nil {
 		return CreatedKey{}, err
@@ -711,19 +735,47 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 	return CreatedKey{APIKey: k, Secret: gen.Secret}, nil
 }
 
+// withinKey refuses a key that would do more than the API key creating it: every requested scope must be one the
+// calling key has, and the requested roles may grant only permissions the calling key's roles grant. Without this a
+// read+write admin key handed to an integration could mint a webhooks:manage / mcp:write key (2026-12-05 review).
+func (s *service) withinKey(parent APIKeyView, roles, scopes []string) error {
+	for _, sc := range scopes {
+		if !HasScope(parent.Scopes, sc) {
+			return apperr.Forbidden("scope_exceeds_key", "an API key cannot create a key with a scope it does not have ("+sc+")").
+				WithMeta("scope", sc)
+		}
+	}
+	have, want := s.rbac.ForRoles(parent.Roles), s.rbac.ForRoles(roles)
+	if have.IsAll() {
+		return nil
+	}
+	if want.IsAll() {
+		return apperr.Forbidden("role_exceeds_key", "an API key cannot create a key with more permissions than its own roles")
+	}
+	for _, perm := range want.Keys() {
+		if !have.Allows(perm) {
+			return apperr.Forbidden("role_exceeds_key", "an API key cannot create a key with more permissions than its own roles").
+				WithMeta("permission", perm)
+		}
+	}
+	return nil
+}
+
+// RevokeKey revokes a key and every key it created (created_by_key, transitively).
 func (s *service) RevokeKey(ctx context.Context, id uuid.UUID) error {
 	tid, err := httpx.TenantID(ctx)
 	if err != nil {
 		return err
 	}
-	var hash string
+	var hashes []string
 	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		var err error
-		if hash, err = s.st.revokeKey(ctx, tx, id, s.d.Clock.Now()); err != nil || hash == "" {
+		if hashes, err = s.st.revokeKey(ctx, tx, id, s.d.Clock.Now()); err != nil || len(hashes) == 0 {
 			return err
 		}
+		after := map[string]any{"revoked_keys": len(hashes)}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.api_key.revoked", Resource: "identity.api_key",
-			ResourceID: id.String()}); err != nil {
+			ResourceID: id.String(), After: after}); err != nil {
 			return err
 		}
 		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventAPIKeyRevoked, id.String(), map[string]any{"api_key_id": id}))
@@ -731,8 +783,8 @@ func (s *service) RevokeKey(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if hash != "" {
-		s.forgetKey(ctx, hash)
+	for _, h := range hashes {
+		s.forgetKey(ctx, h)
 	}
 	return nil
 }

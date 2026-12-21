@@ -15,6 +15,9 @@
 //     integration_not_configured. Owner teams add live adapters as new files
 //     in their kind package that call <kind>.Register(name, factory) in init().
 //
+// The commerce simulator (kind commerce, ADR-0025, owner connect) plays every platform profile; its webhooks go to
+// POST <SelfURL>/hooks/connect/simulator (or SetCommerceDeliverer). See Commerce / CommerceAuthorizer.
+//
 // Payment simulators (kind payment, ADR-0021) additionally render their hosted page at
 // <PublicBaseURL>/pay/sim/<token> (the checkout app's TEST page) and deliver signed webhooks to
 // POST <SelfURL>/hooks/<owner>/simulator (owletly-core itself), or to the deliverer set with SetPaymentDeliverer
@@ -40,6 +43,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
+	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/integrations/courier"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
@@ -57,7 +61,8 @@ const (
 	KindChannel   = "channel"
 	KindAds       = "ads"
 	KindBrain     = "brain"
-	KindPayment   = "payment" // ADR-0021: bKash, Stripe (wallets and cards; both money flows)
+	KindPayment   = "payment"  // ADR-0021: bKash, Stripe (wallets and cards; both money flows)
+	KindCommerce  = "commerce" // ADR-0025: stores, marketplaces, catalogs, sourcing (owner: connect)
 )
 
 // Credentials are provider secrets (from the owning module's tenant settings).
@@ -74,9 +79,12 @@ type Options struct {
 	// SelfURL is owletly-core's own base URL (e.g. http://127.0.0.1:8080): payment simulators POST their signed
 	// webhooks to <SelfURL>/hooks/<owner>/simulator. "" = record only (unless SetPaymentDeliverer is used).
 	SelfURL string
-	Clock   clock.Clock
-	Log     *slog.Logger
-	HTTP    *http.Client
+	// SimStateDir keeps the commerce simulator's channels across restarts (config OWLETLY_SIM_STATE_DIR, dev / test
+	// only; ignored in live mode). "" = memory only.
+	SimStateDir string
+	Clock       clock.Clock
+	Log         *slog.Logger
+	HTTP        *http.Client
 }
 
 // Hub resolves adapters.
@@ -87,6 +95,9 @@ type Hub struct {
 	mu         sync.Mutex
 	sims       map[string]any    // "kind/name" -> simulator instance
 	payDeliver payment.Deliverer // SetPaymentDeliverer override (nil = default)
+
+	commerceSim     *commerce.Simulator // one simulator plays every commerce platform (lazy)
+	commerceDeliver commerce.Deliverer  // SetCommerceDeliverer override (nil = default)
 }
 
 // NewHub builds a hub from options.
@@ -109,7 +120,7 @@ func NewHub(opts Options) *Hub {
 // FromConfig builds a hub from owletly-core configuration.
 func FromConfig(cfg config.Config, clk clock.Clock, log *slog.Logger) *Hub {
 	return NewHub(Options{Mode: cfg.IntegrationsMode, BrainURL: cfg.BrainURL, WebhookSecret: cfg.LinkSecret,
-		PublicBaseURL: cfg.PublicBaseURL, SelfURL: SelfURL(cfg.HTTPAddr), Clock: clk, Log: log})
+		PublicBaseURL: cfg.PublicBaseURL, SelfURL: SelfURL(cfg.HTTPAddr), SimStateDir: cfg.SimStateDir, Clock: clk, Log: log})
 }
 
 // SelfURL turns a listen address (OWLETLY_HTTP_ADDR: ":8080", "0.0.0.0:8080", "[::]:8080", "core:8080") into the
@@ -295,6 +306,122 @@ func httpDeliverer(client *http.Client, base string) payment.Deliverer {
 	}
 }
 
+// --- commerce (ADR-0025, owner connect) ------------------------------------------------------------------------
+
+// Commerce resolves a connection's provider for platform (shopify, daraz, ...). In simulator mode every platform
+// resolves to the shared commerce.Simulator playing that platform's profile (cfg.Grant must hold a simulator
+// token); in live mode the platform's registered adapter is built with cfg (422 integration_not_configured when
+// none is registered). Credentials in cfg are never logged.
+func (h *Hub) Commerce(platform string, cfg commerce.Config) (commerce.Provider, error) {
+	if _, ok := commerce.ProfileOf(platform); !ok {
+		return nil, ikit.NotConfigured(KindCommerce+"."+platform, "unknown platform")
+	}
+	if h.Simulated() {
+		return h.CommerceSimulator().Provider(platform, cfg)
+	}
+	a, ok := commerce.Lookup(platform)
+	if !ok || a.Provider == nil {
+		return nil, ikit.NotConfigured(KindCommerce+"."+platform, "no live adapter registered")
+	}
+	return a.Provider(h.commerceCfg(platform, cfg))
+}
+
+// CommerceAuthorizer resolves a platform's connect flow (consent URL, code exchange, refresh).
+func (h *Hub) CommerceAuthorizer(platform string, cfg commerce.Config) (commerce.Authorizer, error) {
+	if _, ok := commerce.ProfileOf(platform); !ok {
+		return nil, ikit.NotConfigured(KindCommerce+"."+platform, "unknown platform")
+	}
+	if h.Simulated() {
+		return h.CommerceSimulator().Authorizer(platform)
+	}
+	a, ok := commerce.Lookup(platform)
+	if !ok || a.Authorizer == nil {
+		return nil, ikit.NotConfigured(KindCommerce+"."+platform, "no live connect flow registered")
+	}
+	return a.Authorizer(h.commerceCfg(platform, cfg))
+}
+
+// CommerceVerifier resolves a platform's webhook verifier (nil, false when the platform has none: poll only).
+func (h *Hub) CommerceVerifier(platform string) (commerce.WebhookVerifier, bool) {
+	if h.Simulated() {
+		return h.CommerceSimulator(), true
+	}
+	a, ok := commerce.Lookup(platform)
+	if !ok || a.Verifier == nil {
+		return nil, false
+	}
+	return a.Verifier, true
+}
+
+// CommerceLive reports whether a live adapter is registered for platform.
+func (h *Hub) CommerceLive(platform string) bool {
+	a, ok := commerce.Lookup(platform)
+	return ok && a.Provider != nil
+}
+
+func (h *Hub) commerceCfg(platform string, cfg commerce.Config) commerce.Config {
+	base := h.cfg(platform, nil)
+	base.BaseURL = cfg.BaseURL
+	if cfg.HTTP != nil {
+		base.HTTP = cfg.HTTP
+	}
+	cfg.Config = base
+	return cfg
+}
+
+// CommerceSimulator returns the shared commerce simulator (created on first use; its webhooks go to
+// POST <SelfURL>/hooks/connect/simulator, or to the deliverer set with SetCommerceDeliverer).
+func (h *Hub) CommerceSimulator() *commerce.Simulator {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.commerceSim == nil {
+		opts := commerce.SimOptions{Deliver: h.commerceDeliverer()}
+		if h.Simulated() {
+			opts.StateDir = h.opts.SimStateDir
+		}
+		h.commerceSim = commerce.NewSimulator(h.cfg(KindCommerce, nil), opts)
+	}
+	return h.commerceSim
+}
+
+// Close releases what the hub keeps open: the commerce simulator writes its last changes (its state directory is
+// shared with other processes, e.g. the CLI seed next to the server; 2026-12-05 review: nothing was written on exit).
+// owletly-core and the CLI call it through app.App.Close.
+func (h *Hub) Close() error {
+	h.mu.Lock()
+	sim := h.commerceSim
+	h.mu.Unlock()
+	if sim == nil {
+		return nil
+	}
+	return sim.Close()
+}
+
+// SetCommerceDeliverer makes the commerce simulator deliver its webhooks through d (tests: in-process). nil
+// restores the default (POST to SelfURL, or record only).
+func (h *Hub) SetCommerceDeliverer(d commerce.Deliverer) {
+	h.mu.Lock()
+	h.commerceDeliver = d
+	eff := h.commerceDeliverer()
+	sim := h.commerceSim
+	h.mu.Unlock()
+	if sim != nil {
+		sim.SetDeliverer(eff)
+	}
+}
+
+// commerceDeliverer is the effective deliverer (caller holds h.mu).
+func (h *Hub) commerceDeliverer() commerce.Deliverer {
+	if h.commerceDeliver != nil {
+		return h.commerceDeliver
+	}
+	if h.opts.SelfURL == "" {
+		return nil
+	}
+	pd := httpDeliverer(h.opts.HTTP, strings.TrimRight(h.opts.SelfURL, "/"))
+	return func(ctx context.Context, body []byte, hdr http.Header) error { return pd(ctx, "connect", body, hdr) }
+}
+
 // Brain returns the owletly-brain client (HTTP with local heuristic fallback).
 func (h *Hub) Brain() brain.Client { return h.brain }
 
@@ -317,6 +444,7 @@ func (h *Hub) Kinds() []KindInfo {
 		{Kind: KindChannel, Owner: "closer", Adapters: channel.Names()},
 		{Kind: KindAds, Owner: "pulse", Adapters: ads.Names()},
 		{Kind: KindPayment, Owner: "payments", Adapters: payment.Names()},
+		{Kind: KindCommerce, Owner: "connect", Adapters: append([]string{ikit.SimulatorName}, commerce.Names()...)},
 		{Kind: KindBrain, Owner: "closer", Adapters: []string{"http", "heuristic"}},
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Kind < out[j].Kind })

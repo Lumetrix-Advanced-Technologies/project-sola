@@ -186,6 +186,9 @@ func (s *service) Ingest(ctx context.Context, tenantID uuid.UUID, in channel.Inb
 					"campaign_id": in.Referral.CampaignID, "source": in.Referral.Source, "sandbox": sandbox}); err != nil {
 					return err
 				}
+				if err := s.leadCAPI(ctx, tx, tenantID, cfg, c, in.Referral.AdID); err != nil {
+					return err
+				}
 			}
 		}
 		if in.Kind == channel.KindReferral { // ad click / m.me link before the customer typed

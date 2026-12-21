@@ -336,9 +336,19 @@ export interface TaxRegime extends TaxProvenance {
   version: string
   tax_name: string
   tax_name_local?: string
+  /** The tax authority (e.g. "National Board of Revenue (NBR)", "Australian Taxation Office"). */
+  authority?: string
+  /** The law the regime implements (e.g. "VAT and Supplementary Duty Act 2012"). */
+  law?: string
   currency?: Currency
+  /** First month of the tax year (1-12; BD and AU: 7, July). */
+  fiscal_year_start_month?: number
+  /** Books' tax accounts renamed for this regime (account code → name, e.g. "2210" → "GST collected"). */
+  tax_account_names?: Record<string, string>
   registration: { id_label: string; id_label_local?: string; id_format?: string; statuses: { code: string; meaning: string; charges_tax: boolean; tax_invoice: boolean; default_sales_code: string; default_purchase_code: string }[] }
   prices_inclusive: boolean
+  /** Where the inclusive-prices default comes from. */
+  prices_inclusive_provenance?: TaxProvenance
   rounding: { mode: 'half_up' | 'half_even'; level: 'per_line' | 'per_document' }
   rates: TaxRegimeRate[]
   invoice: { tax_invoice_title: string; tax_invoice_title_local?: string; plain_title: string; form?: string; credit_note_form?: string; buyer_details_threshold_minor?: number; required_fields?: string[]; footer?: string }

@@ -73,7 +73,7 @@ Never put real credentials in `.env.example`, in the KB or in Git. Copy it to `.
 ## 4. Start the infrastructure
 
 ```bash
-cd "/path/to/Project OWLETLY"          # the path contains a space: always quote it
+cd "/path/to/your/checkout"            # quote the path if it contains a space
 docker compose up -d postgres       # minimum; add "redis nats" if you want them
 docker compose ps                   # postgres should become "healthy"
 ```

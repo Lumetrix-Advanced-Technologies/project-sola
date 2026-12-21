@@ -1,0 +1,20 @@
+{
+  "orders": [
+    {
+      "orderId": "202-0000000-0000001",
+      "createdTime": "2026-12-03T07:00:00Z",
+      "lastUpdatedTime": "2026-12-03T11:00:00Z",
+      "salesChannel": {"channelName": "AMAZON", "marketplaceId": "A1F83G8C2ARO7P", "marketplaceName": "Amazon.co.uk"},
+      "fulfillment": {"fulfillmentStatus": "CANCELLED", "fulfilledBy": "MERCHANT"},
+      "orderItems": [
+        {
+          "orderItemId": "33333333333333",
+          "quantityOrdered": 0,
+          "product": {"asin": "B0TESTASIN1", "title": "Jamdani cotton scarf", "sellerSku": "DT-SCARF-RED"},
+          "cancellation": {"cancellationRequest": {"requester": "BUYER", "cancelReason": "Changed mind about purchase"}, "cancellationExecution": {"cancelledBy": "MERCHANT", "cancelReason": "Buyer requested cancellation"}}
+        }
+      ]
+    }
+  ],
+  "lastUpdatedBefore": "2026-12-04T05:58:00Z"
+}

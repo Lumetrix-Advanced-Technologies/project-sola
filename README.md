@@ -194,7 +194,7 @@ The product is renamed from Sola to **owletly**, with a new identity and a new m
 * **The owl moves.** Loading, empty and success states are the owl's moods: it blinks while idle, looks around while data loads, thinks while the AI writes, hops once for a rare win and never quite falls asleep. Motion is CSS and SVG only, quick (120 to 250 ms), limited to transform and opacity, and **off under reduced motion**; the checkout stays under its 100 KB JavaScript budget ([motion](kb/brand/motion.md)).
 * **owlEDU, the merchant academy.** Short lessons in Bangla and English, quizzes graded on the server and tips where people work, with progress per person. The owletly team writes the content in the ops console (Academy), every workspace reads it ([module](kb/architecture/modules/edu.md)).
 * **Shoppers see the shop, not owletly.** Checkout and status pages carry the business owner's name and colour; "Powered by owletly" is a small optional line that the owner can turn off, and the AI agent speaks as the shop's assistant. Money still goes straight to the owner's own account.
-* **Only what people see was renamed.** The code name stays in internal identifiers on purpose: the Go module path, module ids, schemas, `OWLETLY_*`, `owletly-core`, `owletly-brain`, `@owletly/*`, event subjects, headers and the repository ([the list](kb/adr/0023-rebrand-to-owletly.md)). New platform invoices are numbered `OWL-BD-…` / `OWL-INT-…`; issued `OWLETLY-…` numbers never change.
+* **The name changed everywhere.** v0.5 renamed what people see; v0.5.1 renamed the internal identifiers too: the Go module path, `OWLETLY_*`, `owletly-core`, `owletly-brain`, `@owletly/*`, the database, event subjects and headers ([ADR-0024](kb/adr/0024-full-rename-to-owletly.md)). Platform invoices are numbered `OWL-BD-…` / `OWL-INT-…` (D-736).
 
 Try it (after `make migrate`, `make seed` and `make run`; `API` and `TOKEN` as in the payments quickstart, here for the demo owner):
 
@@ -219,7 +219,7 @@ flowchart LR
         ops["owletly ops :5174"]
         checkout["shopper pages :5175<br/>checkout, status, play, try"]
     end
-    core["owletly-core :8080<br/>Go modular monolith<br/>16 modules, api + worker"]
+    core["owletly-core :8080<br/>Go modular monolith<br/>17 modules, api + worker"]
     brain["owletly-brain :8090<br/>Python FastAPI"]
     pg[("PostgreSQL 17 + pgvector<br/>schema per module, forced RLS")]
     nats[["NATS JetStream<br/>transactional outbox"]]
@@ -233,12 +233,12 @@ flowchart LR
     core -.-> ext
 ```
 
-* **One Go binary, sixteen modules** (`identity`, `ops`, `payments`, `billing`, `books`, `stock`, `crm`, `sales`, `checkout`, `shield`, `closer`, `live`, `pulse`, `try`, `play`, `edu`), grouped into the five products in the table above.
+* **One Go binary, seventeen modules** (`identity`, `ops`, `payments`, `billing`, `connect`, `books`, `stock`, `crm`, `sales`, `checkout`, `shield`, `closer`, `live`, `pulse`, `try`, `play`, `edu`), grouped into the five products in the table above and the owletly parent (`connect` is owletly connect, *Apps & channels*: stores, marketplaces and catalogs through official APIs, [ADR-0025](kb/adr/0025-owletly-connect-commerce-platforms.md)).
   A module owns its Postgres schema and its migrations, never imports another module, and talks to others through typed ports
   (`internal/contracts`) and events ([ADR-0002](kb/adr/0002-go-modular-monolith.md)).
 * **Tenancy by row-level security**: every tenant table has `tenant_id` and *forced* RLS; the runtime role is not a superuser
-  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 155 tables, 55 migrations.
-* **Events through a transactional outbox** to NATS JetStream with idempotent consumers: 149 event types
+  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 181 tables, 76 migrations.
+* **Events through a transactional outbox** to NATS JetStream with idempotent consumers: 167 event types
   ([ADR-0005](kb/adr/0005-transactional-outbox-nats-jetstream.md), [catalog](kb/architecture/event-catalog.md)).
 * **Money is integer minor units**, the ledger is immutable and balanced by a database trigger
   ([ADR-0007](kb/adr/0007-money-integer-minor-units.md), [ADR-0008](kb/adr/0008-immutable-double-entry-ledger.md)).
@@ -255,16 +255,16 @@ Details: [architecture overview](kb/architecture/overview.md) (§10 is the as-bu
 
 | Path | What is in it |
 |---|---|
-| `services/core/` | **owletly-core**: Go API and workers; `cmd/owletly` (CLI), `cmd/owletly-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 16 modules). Guide: [`services/core/README.md`](services/core/README.md) |
+| `services/core/` | **owletly-core**: Go API and workers; `cmd/owletly` (CLI), `cmd/owletly-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 17 modules). Guide: [`services/core/README.md`](services/core/README.md) |
 | `services/brain/` | **owletly-brain**: Python FastAPI NLU, replies, embeddings and voice scripts. Guide: [`services/brain/README.md`](services/brain/README.md) |
 | `apps/console` | the merchant console: every owletly product, plus the owlEDU academy |
 | `apps/ops` | owletly ops, the operations control plane (also where the owletly team writes the academy) |
 | `apps/checkout` | the shopper pages, in the business owner's name: checkout, advance fee, order status, play, try |
-| `packages/ui`, `packages/sdk` | the design system on the brand tokens (`@owletly/ui`: marks, owl motion, components; the npm names keep the code name) and the typed API client (`@owletly/sdk`) |
+| `packages/ui`, `packages/sdk` | the design system on the brand tokens (`@owletly/ui`: marks, owl motion, components) and the typed API client (`@owletly/sdk`) |
 | `brand/` | the owl identity: generated logos, the founders' source art, `tokens.json`, `legacy-sola/` (the retired identity) ([`brand/README.md`](brand/README.md)) |
 | `kb/` | the knowledge base: contract, ADRs, decisions, logbook, runbooks, PRD and roadmap |
 | `docker-compose.yml`, `Makefile`, `.env.example` | local infrastructure, developer tasks, dev configuration |
-| `Project OWLETLY Draft.docx`, `Project OWLETLY PRD v2.docx` | the original PRD (v1) and the Word edition of PRD v2 (dated copies; they still say Owletly) |
+| `Project SOLA Draft.docx`, `owletly PRD v2.docx` | the founders' original PRD (v1; a dated record that keeps the former name) and the Word edition of PRD v2, generated from [`kb/product/prd-v2.md`](kb/product/prd-v2.md) by `kb/product/tools/prd_docx.py` (edit the Markdown, never the Word file) |
 
 ## Knowledge base
 

@@ -11,7 +11,10 @@
 // Semantics:
 //   - Statuses: pending → running → done | failed (will retry) | dead (exhausted).
 //   - UniqueKey dedupes while a job is pending/running/failed; Enqueue returns
-//     the existing job's id.
+//     the existing job's id. With Coalesce the request is not dropped: a
+//     pending or retrying job takes the new payload and runs no later than
+//     asked; a running job runs exactly once more after it finishes (the
+//     owner's "Sync now" while a sync runs).
 //   - Retries: exponential backoff base·2^(attempt-1) capped at max (default
 //     2s … 1h). Return jobs.RetryAfter(err, d) to choose the delay or
 //     jobs.Permanent(err) to dead-letter immediately.
@@ -71,13 +74,24 @@ type Job struct {
 	Attempts    int             `json:"attempts"`
 	MaxAttempts int             `json:"max_attempts"`
 	UniqueKey   string          `json:"unique_key,omitempty"`
-	Status      string          `json:"status"`
-	LastError   string          `json:"last_error,omitempty"`
-	Every       time.Duration   `json:"every,omitempty"`
-	LockedBy    string          `json:"locked_by,omitempty"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-	FinishedAt  *time.Time      `json:"finished_at,omitempty"`
+	// Coalesce (enqueue only, with UniqueKey): when a job with the key is already active the request is merged
+	// into it instead of being dropped. Pending or failed (awaiting retry): the new payload replaces the old one
+	// and run_at becomes the earlier of the two. Running: the payload is kept for one follow-up run, queued when
+	// this run ends (done / dead) or carried by its retry (failed). Any number of requests during one run make
+	// exactly one follow-up; the latest request's payload wins.
+	Coalesce bool `json:"-"`
+	// MergePayload (with Coalesce): the request's payload is merged into the one already queued key by key (JSON
+	// object, top level: a key the request carries replaces the earlier value, a key it omits keeps it) instead of
+	// replacing it. 2026-12-05 review: a full resync {"full":true} coalesced with a later plain "Sync now" {} lost
+	// its flag; with omitempty flags the merge keeps the stronger request.
+	MergePayload bool          `json:"-"`
+	Status       string        `json:"status"`
+	LastError    string        `json:"last_error,omitempty"`
+	Every        time.Duration `json:"every,omitempty"`
+	LockedBy     string        `json:"locked_by,omitempty"`
+	CreatedAt    time.Time     `json:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
+	FinishedAt   *time.Time    `json:"finished_at,omitempty"`
 }
 
 // Decode unmarshals the payload into dst.
@@ -124,6 +138,12 @@ func (p permanentErr) Unwrap() error { return p.err }
 
 // Permanent marks err as non-retryable: the job goes straight to dead.
 func Permanent(err error) error { return permanentErr{err} }
+
+// IsPermanent reports whether err (or an error it wraps) was marked with Permanent.
+func IsPermanent(err error) bool {
+	var p permanentErr
+	return errors.As(err, &p)
+}
 
 type retryAfterErr struct {
 	err   error
@@ -314,25 +334,54 @@ func (q *Queue) EnqueueTx(ctx context.Context, tx pgx.Tx, j Job) (uuid.UUID, err
 		everyMS = &ms
 	}
 	var id uuid.UUID
-	err := tx.QueryRow(ctx, `INSERT INTO platform.jobs
-		(id, kind, tenant_id, payload, status, run_at, attempts, max_attempts, unique_key, every_ms, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,'pending',$5,0,$6,$7,$8,$9,$9)
-		ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status IN ('pending','running','failed') DO NOTHING
-		RETURNING id`,
-		j.ID, j.Kind, j.TenantID, []byte(j.Payload), j.RunAt, j.MaxAttempts, uk, everyMS, now).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		// deduplicated: return the active job's id
-		err = tx.QueryRow(ctx, `SELECT id FROM platform.jobs WHERE unique_key=$1 AND status IN ('pending','running','failed')`, j.UniqueKey).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil, nil
+	for attempt := 0; ; attempt++ {
+		err := tx.QueryRow(ctx, `INSERT INTO platform.jobs
+			(id, kind, tenant_id, payload, status, run_at, attempts, max_attempts, unique_key, every_ms, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,'pending',$5,0,$6,$7,$8,$9,$9)
+			ON CONFLICT (unique_key) WHERE unique_key IS NOT NULL AND status IN ('pending','running','failed') DO NOTHING
+			RETURNING id`,
+			j.ID, j.Kind, j.TenantID, []byte(j.Payload), j.RunAt, j.MaxAttempts, uk, everyMS, now).Scan(&id)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, fmt.Errorf("jobs: enqueue %s: %w", j.Kind, err)
 		}
-		return id, err
+		if err == nil {
+			q.signal()
+			return id, nil
+		}
+		if !j.Coalesce || j.Every > 0 {
+			// deduplicated: return the active job's id
+			err = tx.QueryRow(ctx, `SELECT id FROM platform.jobs WHERE unique_key=$1 AND status IN ('pending','running','failed')`, j.UniqueKey).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return uuid.Nil, nil
+			}
+			return id, err
+		}
+		// coalesce into the active job (row lock: serialised with the worker's finish)
+		var status string
+		err = tx.QueryRow(ctx, `UPDATE platform.jobs SET
+			payload       = CASE WHEN status = 'running' THEN payload
+			                     WHEN $5 AND jsonb_typeof(payload) = 'object' AND jsonb_typeof($2::jsonb) = 'object' THEN payload || $2::jsonb
+			                     ELSE $2 END,
+			run_at        = CASE WHEN status = 'running' THEN run_at ELSE least(run_at, $3) END,
+			rerun_payload = CASE WHEN status <> 'running' THEN rerun_payload
+			                     WHEN $5 AND jsonb_typeof(coalesce(rerun_payload, payload)) = 'object' AND jsonb_typeof($2::jsonb) = 'object'
+			                       THEN coalesce(rerun_payload, '{}'::jsonb) || $2::jsonb
+			                     ELSE $2 END,
+			rerun_at      = CASE WHEN status = 'running' THEN $3 ELSE rerun_at END,
+			updated_at    = $4
+			WHERE unique_key = $1 AND status IN ('pending','running','failed') RETURNING id, status`,
+			j.UniqueKey, []byte(j.Payload), j.RunAt, now, j.MergePayload).Scan(&id, &status)
+		if errors.Is(err, pgx.ErrNoRows) && attempt < 3 {
+			continue // the active job finished in between: insert again
+		}
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("jobs: coalesce %s: %w", j.Kind, err)
+		}
+		if status != StatusRunning {
+			q.signal()
+		}
+		return id, nil
 	}
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("jobs: enqueue %s: %w", j.Kind, err)
-	}
-	q.signal()
-	return id, nil
 }
 
 func (q *Queue) signal() {
@@ -503,9 +552,21 @@ func (q *Queue) finish(ctx context.Context, j Job, herr error) error {
 		if status == StatusDone || status == StatusDead {
 			finished = &now
 		}
+		// a coalesced request made while this run was running (Job.Coalesce): read it under the row lock
+		var rerun []byte
+		var rerunAt *time.Time
+		if err := tx.QueryRow(ctx, `SELECT rerun_payload, rerun_at FROM platform.jobs WHERE id=$1 AND status='running' FOR UPDATE`, j.ID).
+			Scan(&rerun, &rerunAt); errors.Is(err, pgx.ErrNoRows) {
+			return nil // reaped or cancelled meanwhile
+		} else if err != nil {
+			return err
+		}
+		retryCarries := rerun != nil && status == StatusFailed // the retry reads fresh state: it is the follow-up
 		tag, err := tx.Exec(ctx, `UPDATE platform.jobs SET status=$2, last_error=$3, run_at=$4, finished_at=$5,
-			locked_by=NULL, locked_at=NULL, updated_at=$6, attempts=greatest(attempts-$7, 0) WHERE id=$1 AND status='running'`,
-			j.ID, status, lastErr, runAt, finished, now, refund)
+			locked_by=NULL, locked_at=NULL, updated_at=$6, attempts=greatest(attempts-$7, 0),
+			payload = CASE WHEN $8 THEN rerun_payload ELSE payload END, rerun_payload=NULL, rerun_at=NULL
+			WHERE id=$1 AND status='running'`,
+			j.ID, status, lastErr, runAt, finished, now, refund, retryCarries)
 		if err != nil {
 			return err
 		}
@@ -515,6 +576,15 @@ func (q *Queue) finish(ctx context.Context, j Job, herr error) error {
 		if j.Every > 0 && (status == StatusDone || status == StatusDead) {
 			_, err = q.EnqueueTx(ctx, tx, Job{Kind: j.Kind, UniqueKey: j.UniqueKey, Every: j.Every,
 				RunAt: now.Add(j.Every), MaxAttempts: j.MaxAttempts, Payload: j.Payload})
+			return err
+		}
+		if rerun != nil && !retryCarries && j.UniqueKey != "" {
+			at := now
+			if rerunAt != nil && rerunAt.After(now) {
+				at = *rerunAt
+			}
+			_, err = q.EnqueueTx(ctx, tx, Job{Kind: j.Kind, TenantID: j.TenantID, UniqueKey: j.UniqueKey, RunAt: at,
+				MaxAttempts: j.MaxAttempts, Payload: rerun, Coalesce: true})
 		}
 		return err
 	})
@@ -615,8 +685,10 @@ func (q *Queue) ReapStale(ctx context.Context, lease time.Duration) (int64, erro
 	now := q.clk.Now()
 	var n int64
 	err := q.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		// a coalesced request made during the lost run is folded into its retry (the retry is the follow-up)
 		tag, err := tx.Exec(ctx, `UPDATE platform.jobs SET status='failed', run_at=$1, locked_by=NULL, locked_at=NULL,
-			last_error='lease expired (worker crashed or timed out)', updated_at=$1
+			last_error='lease expired (worker crashed or timed out)', updated_at=$1,
+			payload=coalesce(rerun_payload, payload), rerun_payload=NULL, rerun_at=NULL
 			WHERE status='running' AND locked_at < $2`, now, now.Add(-lease))
 		n = tag.RowsAffected()
 		return err

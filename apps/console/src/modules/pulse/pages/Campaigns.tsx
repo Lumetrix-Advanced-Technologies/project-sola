@@ -100,7 +100,7 @@ function CampaignTable({ data, dim, onOpen, selectedId }: { data: CampaignsData;
   return (
     <div className={cn('flex flex-col gap-3 transition-opacity', dim && 'opacity-55')}>
       <div className="overflow-hidden rounded-lg border border-line bg-surface">
-        <div className="owletly-scroll overflow-x-auto">
+        <div className="owletly-scroll relative overflow-x-auto">
           <table className="w-full min-w-[960px] border-collapse text-sm">
             <caption className="sr-only">Campaigns, {rangeLabel(data.range)}. Select a campaign for its ads and daily spend.</caption>
             <thead>
@@ -364,7 +364,7 @@ function CampaignDrawer({ id, range, onClose }: { id: string; range: DayRange; o
               {q.data.ads.length === 0 ? (
                 <p className="text-sm text-fg-muted">No ad of this campaign spent money in these days.</p>
               ) : (
-                <div className="owletly-scroll overflow-x-auto rounded-md border border-line">
+                <div className="owletly-scroll relative overflow-x-auto rounded-md border border-line">
                   <table className="w-full min-w-[480px] text-sm">
                     <caption className="sr-only">Ads of {c.name}</caption>
                     <thead className="bg-surface-2/60 text-xs text-fg-subtle">

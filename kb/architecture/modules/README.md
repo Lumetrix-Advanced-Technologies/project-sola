@@ -23,6 +23,7 @@ what they *mean*, how the module works and how to operate it.
 | `pulse` | `pulse.md` | owletly pulse | suite | sales, books |
 | `try` | `try.md` | owletly try | extension | stock |
 | `play` | `play.md` | owletly play | extension | crm |
+| `connect` | `connect.md` | owletly (owletly connect, *Apps & channels*) | suite | identity, stock, sales, books (seed order; ports resolved lazily; also crm and checkout through contracts) |
 
 *(Module docs appear in this directory as teams create them; a missing file means "not yet written", and the
 module's row in [`../../README.md`](../../README.md) §2 stays "being written". Dependencies are the contract stub `DependsOn`

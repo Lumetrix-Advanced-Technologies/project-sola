@@ -1,9 +1,9 @@
 import { Link } from 'react-router'
 import { KeyRound } from 'lucide-react'
 import { ops, opsKeys, type OpsPaymentProvider, type TenantDetail } from '@owletly/sdk/modules/ops'
-import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, Card, CardBody, CardHeader, Skeleton } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
+import { useAuditedQuery } from '../../lib/audited'
 import { useAccessReason } from '../../lib/access'
 import { merchantCredentials, providerState, railLabel } from '../../lib/billing'
 import { humanPath } from '../../lib/format'
@@ -15,7 +15,7 @@ import { humanPath } from '../../lib/format'
  */
 export function PaymentProvidersCard({ t }: { t: TenantDetail }) {
   const { reason } = useAccessReason()
-  const q = useOwletlyQuery([...opsKeys.integrations(t.id), reason], (c, { signal }) => ops.integrations(c, { tenant_id: t.id, reason: reason || undefined }, { signal }), {
+  const q = useAuditedQuery([...opsKeys.integrations(t.id), reason], (c) => ops.integrations(c, { tenant_id: t.id, reason: reason || undefined }), {
     staleTime: 30_000,
     enabled: t.modules.payments !== undefined,
   })

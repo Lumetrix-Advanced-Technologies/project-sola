@@ -42,7 +42,7 @@ func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !cfg.AutopilotDefault || cfg.PersonaName != "" || cfg.MaxAITurnsBeforeHandoff != 12 || cfg.MinConfidence != 0.45 ||
-		!reflect.DeepEqual(cfg.ReplyLanguages, []string{"bn", "en"}) || cfg.DefaultLanguage != "bn" || cfg.GraphAPIVersion != "v21.0" || !cfg.ReengageOnSeasonStart {
+		!reflect.DeepEqual(cfg.ReplyLanguages, []string{"bn", "en"}) || cfg.DefaultLanguage != "bn" || cfg.GraphAPIVersion != "v26.0" || !cfg.ReengageOnSeasonStart {
 		t.Fatalf("decoded defaults: %+v", cfg)
 	}
 	// secrets are write-only
@@ -133,31 +133,49 @@ func TestStageMachine(t *testing.T) {
 
 func TestOutboundRule(t *testing.T) {
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+	beforeRetirement := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	recent := now.Add(-2 * time.Hour)
 	old := now.Add(-3 * 24 * time.Hour)
 	ancient := now.Add(-10 * 24 * time.Hour)
+	oldThen := beforeRetirement.Add(-3 * 24 * time.Hour)
 	cases := []struct {
-		name                    string
-		ch, purpose             string
-		window, template, human bool
-		last                    *time.Time
-		mode, tag               string
-		errCode                 string
+		name             string
+		ch, purpose      string
+		kind             OutboundKind
+		window, template bool
+		last             *time.Time
+		at               time.Time
+		mode, tag        string
+		refused          string // a word the refusal must explain
 	}{
-		{"inside window anything", "whatsapp", contracts.PurposeMarketing, true, false, false, &recent, ModeFree, "", ""},
-		{"wa outside needs template", "whatsapp", contracts.PurposeTransactional, false, false, false, &old, "", "", "outside_messaging_window"},
-		{"wa outside with template", "whatsapp", contracts.PurposeMarketing, false, true, false, &old, ModeTemplate, "", ""},
-		{"messenger marketing outside refused", "messenger", contracts.PurposeMarketing, false, false, false, &old, "", "", "outside_messaging_window"},
-		{"messenger marketing template refused", "messenger", contracts.PurposeMarketing, false, true, false, &old, "", "", "outside_messaging_window"},
-		{"messenger transactional tag", "messenger", contracts.PurposeTransactional, false, false, false, &old, ModeTag, "POST_PURCHASE_UPDATE", ""},
-		{"human agent within 7 days", "instagram", contracts.PurposeTransactional, false, false, true, &old, ModeTag, "HUMAN_AGENT", ""},
-		{"human agent after 7 days", "instagram", contracts.PurposeTransactional, false, false, true, &ancient, ModeTag, "POST_PURCHASE_UPDATE", ""},
+		{"inside window anything", "whatsapp", contracts.PurposeMarketing, OutboundAutomated, true, false, &recent, now, ModeFree, "", ""},
+		{"inside window messenger ai", "messenger", contracts.PurposeTransactional, OutboundAutomated, true, false, &recent, now, ModeFree, "", ""},
+		{"inside window messenger order update", "messenger", contracts.PurposeTransactional, OutboundOrderUpdate, true, false, &recent, now, ModeFree, "", ""},
+		{"wa outside needs template", "whatsapp", contracts.PurposeTransactional, OutboundHuman, false, false, &old, now, "", "", "template"},
+		{"wa order update outside needs template", "whatsapp", contracts.PurposeTransactional, OutboundOrderUpdate, false, false, &old, now, "", "", "template"},
+		{"wa outside with template", "whatsapp", contracts.PurposeMarketing, OutboundAutomated, false, true, &old, now, ModeTemplate, "", ""},
+		{"wa human outside with template", "whatsapp", contracts.PurposeTransactional, OutboundHuman, false, true, &ancient, now, ModeTemplate, "", ""},
+		{"messenger marketing outside refused", "messenger", contracts.PurposeMarketing, OutboundAutomated, false, false, &old, now, "", "", "marketing"},
+		{"messenger marketing template refused", "messenger", contracts.PurposeMarketing, OutboundAutomated, false, true, &old, now, "", "", "marketing"},
+		{"messenger human within 7 days", "messenger", contracts.PurposeTransactional, OutboundHuman, false, false, &old, now, ModeTag, TagHumanAgent, ""},
+		{"instagram human within 7 days", "instagram", contracts.PurposeTransactional, OutboundHuman, false, false, &old, now, ModeTag, TagHumanAgent, ""},
+		{"human after 7 days refused", "instagram", contracts.PurposeTransactional, OutboundHuman, false, false, &ancient, now, "", "", "7 days"},
+		{"messenger human after 7 days refused", "messenger", contracts.PurposeTransactional, OutboundHuman, false, false, &ancient, now, "", "", "7 days"},
+		{"human with no inbound refused", "messenger", contracts.PurposeTransactional, OutboundHuman, false, false, nil, now, "", "", "7 days"},
+		{"automated transactional refused (no post-purchase tag)", "messenger", contracts.PurposeTransactional, OutboundAutomated, false, false, &old, now, "", "", "Messenger accepts only a person's reply"},
+		{"automated within 7 days is still not human", "instagram", contracts.PurposeTransactional, OutboundAutomated, false, false, &old, now, "", "", "person"},
+		{"order update after Meta retired the tag refused", "messenger", contracts.PurposeTransactional, OutboundOrderUpdate, false, false, &ancient, now, "", "", "POST_PURCHASE_UPDATE"},
+		{"order update before retirement tagged", "messenger", contracts.PurposeTransactional, OutboundOrderUpdate, false, false, &oldThen, beforeRetirement, ModeTag, TagPostPurchase, ""},
+		{"instagram never had the post-purchase tag", "instagram", contracts.PurposeTransactional, OutboundOrderUpdate, false, false, &oldThen, beforeRetirement, "", "", "Order updates on Instagram"},
 	}
 	for _, c := range cases {
-		mode, tag, err := OutboundRule(c.ch, c.purpose, c.window, c.template, c.human, c.last, now)
-		if c.errCode != "" {
-			if err == nil || !strings.Contains(err.Error(), "24-hour") && !errors.Is(err, contracts.ErrOutsideMessagingWindow) {
-				t.Errorf("%s: err = %v, want %s", c.name, err, c.errCode)
+		mode, tag, err := OutboundRule(c.ch, c.purpose, c.kind, c.window, c.template, c.last, c.at)
+		if c.refused != "" {
+			if err == nil || !errors.Is(err, contracts.ErrOutsideMessagingWindow) || !strings.Contains(err.Error(), c.refused) {
+				t.Errorf("%s: err = %v, want outside_messaging_window explaining %q", c.name, err, c.refused)
+			}
+			if mode != "" || tag != "" {
+				t.Errorf("%s: a refusal must not choose a mode (%s,%s)", c.name, mode, tag)
 			}
 			continue
 		}
@@ -165,8 +183,13 @@ func TestOutboundRule(t *testing.T) {
 			t.Errorf("%s: got (%s,%s,%v) want (%s,%s)", c.name, mode, tag, err, c.mode, c.tag)
 		}
 	}
-	if WindowOpen(nil, now, 24) || !WindowOpen(&recent, now, 24) || WindowOpen(&old, now, 24) || !WindowOpen(&old, now, 100) {
+	if WindowOpen(nil, now, 24) || !WindowOpen(&recent, now, 24) || WindowOpen(&old, now, 24) || WindowOpen(&recent, now, 1) {
 		t.Fatal("WindowOpen")
+	}
+	// Meta's 24 hours is a ceiling: a wider setting never keeps the window open (2026-12-05 review: 168 was allowed)
+	thirty := now.Add(-30 * time.Hour)
+	if WindowOpen(&old, now, 100) || WindowOpen(&thirty, now, 48) || WindowOpen(&thirty, now, 168) {
+		t.Fatal("a messaging window wider than Meta's 24 hours was honoured")
 	}
 }
 

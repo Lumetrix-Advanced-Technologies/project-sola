@@ -128,7 +128,11 @@ function TransitionBody({ order, to, onClose, cancelViaManage, onConflict, onDon
         ) : null}
         {run.error ? (
           <div className="flex flex-col gap-2">
-            <ProblemNotice error={run.error} compact />
+            <ProblemNotice
+              error={run.error}
+              compact
+              title={run.error.code === 'channel_fulfilled' ? 'The marketplace ships this order, not your courier. Mark it packed in the order’s “From …” card instead.' : undefined}
+            />
             {conflict && onConflict ? (
               <Button size="sm" variant="secondary" className="self-start" onClick={onConflict}>
                 Reload the order

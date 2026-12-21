@@ -1,0 +1,17 @@
+{
+  "result": {
+    "ae_item_base_info_dto": {"product_id": 1005001234567890, "subject": "Cotton tote bag with print", "detail": "<div><p>Strong <b>cotton</b> tote</p></div>", "mobile_detail": "", "currency_code": "USD", "product_status_type": "onSelling", "gmt_create": "2025-03-01 10:00:00", "gmt_modified": "2026-11-01 10:00:00", "category_id": 200001234},
+    "ae_item_sku_info_dtos": [
+      {"id": "14:200003699#Beige", "sku_id": "12000012345678901", "sku_attr": "14:200003699#Beige", "sku_price": "6.00", "offer_sale_price": "4.12", "sku_available_stock": 523, "currency_code": "USD", "barcode": "", "ean_code": "6901234567892",
+       "ae_sku_property_dtos": [{"sku_property_name": "Color", "sku_property_value": "beige", "property_value_definition_name": "Beige", "sku_property_id": 14, "property_value_id": 200003699, "sku_image": "https://ae01.alicdn.com/kf/beige.jpg"}]},
+      {"id": "14:193#Black", "sku_id": "12000012345678902", "sku_attr": "14:193#Black", "sku_price": "6.50", "offer_sale_price": "4.60", "sku_available_stock": 0, "currency_code": "USD",
+       "ae_sku_property_dtos": [{"sku_property_name": "Color", "sku_property_value": "black", "property_value_definition_name": "", "sku_property_id": 14, "property_value_id": 193}]}
+    ],
+    "ae_multimedia_info_dto": {"image_urls": "https://ae01.alicdn.com/kf/a.jpg;https://ae01.alicdn.com/kf/b.jpg", "ae_video_dtos": []},
+    "ae_store_info": {"store_name": "Green Bags Factory Store", "store_id": 1100123456, "store_country_code": "CN", "item_as_described_rating": "4.8", "communication_rating": "4.9", "shipping_speed_rating": "4.7"},
+    "logistics_info_dto": {"delivery_time": 7, "ship_to_country": "BD"},
+    "package_info_dto": {"package_type": false, "package_length": 30, "package_width": 20, "package_height": 2, "gross_weight": "0.150", "base_unit": 1, "product_unit": 100000015}
+  },
+  "rsp_code": 200,
+  "rsp_msg": "Call succeeds"
+}

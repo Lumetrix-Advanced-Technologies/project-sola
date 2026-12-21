@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -222,6 +223,9 @@ func parseDateParam(r *http.Request, name string, endOfDay bool) (*time.Time, er
 	return &t, nil
 }
 
+// platformParamRe is a commerce platform id (connect's profiles: shopify, woocommerce, daraz, meta_catalog, ...).
+var platformParamRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,40}$`)
+
 func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
@@ -246,6 +250,13 @@ func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid channel", apperr.Field("channel", "invalid", fmt.Sprintf("unknown channel %q", f.Channel)))
 	}
 	if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
+		return err
+	}
+	// marketplace orders by channel: ?platform=daraz (source.marketplace.platform), ?connection_id=<connect connection>
+	if f.Platform = strings.ToLower(strings.TrimSpace(q.Get("platform"))); f.Platform != "" && !platformParamRe.MatchString(f.Platform) {
+		return apperr.Invalid("invalid platform", apperr.Field("platform", "invalid", "a channel platform such as shopify or daraz"))
+	}
+	if f.ConnectionID, err = httpx.QueryUUID(r, "connection_id"); err != nil {
 		return err
 	}
 	if f.From, err = parseDateParam(r, "from", false); err != nil {
@@ -365,7 +376,7 @@ func (m *Module) moveTo(w http.ResponseWriter, r *http.Request, to contracts.Ord
 	if err := decodeOptional(r, &in); err != nil {
 		return err
 	}
-	o, err := m.svc.transition(r.Context(), tid, id, to, orDefault(in.Reason, defReason), transitionOpts{Expected: in.Version})
+	o, err := m.svc.transition(r.Context(), tid, id, to, orDefault(in.Reason, defReason), transitionOpts{Expected: in.Version, Merchant: true})
 	if err != nil {
 		return err
 	}
@@ -389,7 +400,7 @@ func (m *Module) transitionOrder(w http.ResponseWriter, r *http.Request) error {
 		return fieldErr("to", "required", "target status is required")
 	}
 	o, err := m.svc.transition(r.Context(), tid, id, in.To, in.Reason, transitionOpts{Expected: in.Version,
-		Courier: in.Courier, TrackingID: in.TrackingID})
+		Courier: in.Courier, TrackingID: in.TrackingID, Merchant: true})
 	if err != nil {
 		return err
 	}
@@ -409,7 +420,7 @@ func (m *Module) attachTracking(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	o, err := m.svc.attachTracking(r.Context(), tid, id, in.Courier, in.TrackingID)
+	o, err := m.svc.attachTracking(r.Context(), tid, id, in.Courier, in.TrackingID, true)
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,41 @@
+[
+  {
+    "id": 727, "parent_id": 0, "number": "727", "order_key": "wc_order_58d2d042d1d", "created_via": "checkout", "version": "9.4.0",
+    "status": "processing", "currency": "BDT", "date_created": "2026-12-04T10:58:00", "date_created_gmt": "2026-12-04T04:58:00",
+    "date_modified": "2026-12-04T11:00:00", "date_modified_gmt": "2026-12-04T05:00:00", "discount_total": "100.00", "discount_tax": "0.00",
+    "shipping_total": "60.00", "shipping_tax": "0.00", "cart_tax": "0.00", "total": "980.00", "total_tax": "0.00", "prices_include_tax": false,
+    "customer_id": 0, "customer_note": "Please call before delivery",
+    "billing": { "first_name": "Tanvir", "last_name": "Hasan", "company": "", "address_1": "House 7, Road 3", "address_2": "Mirpur 10",
+      "city": "Dhaka", "state": "BD-13", "postcode": "1216", "country": "BD", "email": "tanvir@example.com", "phone": "01711000002" },
+    "shipping": { "first_name": "Tanvir", "last_name": "Hasan", "company": "", "address_1": "House 7, Road 3", "address_2": "Mirpur 10",
+      "city": "Dhaka", "state": "BD-13", "postcode": "1216", "country": "BD", "phone": "" },
+    "payment_method": "cod", "payment_method_title": "Cash on delivery", "transaction_id": "", "date_paid": null, "date_paid_gmt": null,
+    "date_completed": null, "date_completed_gmt": null,
+    "line_items": [ { "id": 315, "name": "Cotton panjabi", "product_id": 93, "variation_id": 0, "quantity": 2, "tax_class": "",
+      "subtotal": "1000.00", "subtotal_tax": "0.00", "total": "900.00", "total_tax": "0.00", "taxes": [], "meta_data": [], "sku": "PJ-01", "price": 450 } ],
+    "shipping_lines": [ { "id": 317, "method_title": "Inside Dhaka", "method_id": "flat_rate", "total": "60.00", "total_tax": "0.00" } ],
+    "fee_lines": [ { "id": 318, "name": "COD charge", "tax_class": "", "tax_status": "none", "total": "20.00", "total_tax": "0.00" } ],
+    "coupon_lines": [ { "id": 319, "code": "eid10", "discount": "100.00", "discount_tax": "0.00" } ],
+    "refunds": [], "meta_data": []
+  },
+  {
+    "id": 728, "number": "728", "status": "processing", "currency": "BDT",
+    "date_created_gmt": "2026-12-04T05:10:00", "date_modified_gmt": "2026-12-04T05:20:00", "date_paid_gmt": "2026-12-04T05:11:00",
+    "discount_total": "0.00", "shipping_total": "0.00", "total": "100.00", "total_tax": "0.00", "prices_include_tax": false,
+    "customer_id": 42, "customer_note": "",
+    "billing": { "first_name": "Nusrat", "last_name": "Jahan", "address_1": "", "city": "Sylhet", "country": "BD", "email": "nusrat@example.com", "phone": "01811000003" },
+    "shipping": { "first_name": "Nusrat", "last_name": "Jahan", "address_1": "Zindabazar", "address_2": "", "city": "Sylhet", "state": "BD-60", "postcode": "3100", "country": "BD", "phone": "01811000003" },
+    "payment_method": "bkash", "payment_method_title": "bKash",
+    "line_items": [ { "id": 320, "name": "Tea sampler - Small", "product_id": 22, "variation_id": 23, "quantity": 3,
+      "subtotal": "100.00", "total": "100.00", "sku": "TEA-S", "price": 33.333333 } ],
+    "refunds": [], "meta_data": []
+  },
+  {
+    "id": 726, "number": "726", "status": "completed", "currency": "BDT",
+    "date_created_gmt": "2026-11-28T05:10:00", "date_modified_gmt": "2026-11-29T05:20:00", "date_paid_gmt": "2026-11-28T05:11:00",
+    "shipping_total": "0.00", "total": "450.00", "total_tax": "0.00", "customer_id": 0,
+    "billing": { "first_name": "A", "last_name": "B", "phone": "01911000004" }, "shipping": { "address_1": "" },
+    "payment_method": "sslcommerz", "line_items": [ { "id": 300, "product_id": 93, "variation_id": 0, "quantity": 1, "subtotal": "450.00", "total": "450.00", "sku": "PJ-01" } ],
+    "refunds": [], "meta_data": []
+  }
+]

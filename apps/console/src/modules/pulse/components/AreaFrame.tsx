@@ -89,12 +89,13 @@ export interface AreaFrameProps {
 }
 
 /**
- * Page frame for every Profit (owlERP) and Try-on (owlXR) screen: product colour, header, area tabs, one filter row. Scroll containers
- * are positioned so `sr-only` text inside wide tables stays clipped by them instead of widening the page on phones.
+ * Page frame for every Profit (owlERP) and Try-on (owlXR) screen: product colour, header, area tabs, one filter row.
+ * Wide tables position their own scroller (DataTable does; hand-made tables add `relative`), so `sr-only` text stays
+ * clipped by it on phones without a frame-wide `.owletly-scroll` rule, which used to pull Menu and picker popups into the flow (BUG-0717).
  */
 export function AreaFrame({ product, nav, navLabel, navSearch, title, description, actions, crumbs, meta, filters, children }: AreaFrameProps) {
   return (
-    <div style={areaStyle(product)} className={cn('min-h-full [&_.owletly-scroll]:relative', AREA_TOKENS[product])}>
+    <div style={areaStyle(product)} className={cn('min-h-full', AREA_TOKENS[product])}>
       <PageContainer width="wide">
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
           <AreaNav items={nav} label={navLabel} search={navSearch} />

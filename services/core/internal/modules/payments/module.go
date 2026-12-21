@@ -109,6 +109,9 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActionSyncConnect, Title: "Sync the Stripe connected account", Scope: module.ScopeTenant,
 				Description: "Refreshes charges_enabled / details_submitted / requirements of the workspace's Stripe Connect account and checks it is the merchant's own full Stripe account (Standard controller properties, D-587); any other account is refused for charges (reason reconnect_required).",
 				InputSchema: objectSchema(nil, map[string]any{})},
+			{Key: ActionSealCredentials, Title: "Seal stored provider credentials", Scope: module.ScopeGlobal,
+				Description: "Seals (platform vault) every provider secret still stored in plaintext in the payments settings (merchant bKash / Nagad / SSLCommerz credentials, the platform Stripe keys), e.g. after an edit in the ops settings editor. The worker does it at start and every 10 minutes; idempotent.",
+				InputSchema: objectSchema(nil, map[string]any{})},
 			{Key: ActionSyncSettlements, Title: "Sync settlements", Scope: module.ScopeTenant,
 				Description: "Pulls payouts (with fees) from providers that report them and publishes payments.settlement.recorded for new ones.",
 				InputSchema: objectSchema(nil, map[string]any{
@@ -132,6 +135,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.d = &dd
 	m.svc = newService(m.d)
 	ports.ProvideAs[contracts.Payments](d.Ports, ModuleID, paymentsPort{s: m.svc})
+	ports.ProvideAs[contracts.PaymentsSealedSecrets](d.Ports, ModuleID, paymentsSealed{s: m.svc})
 	s := m.svc
 	d.Jobs.Register(JobExpire, s.runExpire, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobReconcile, s.runReconcile, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
@@ -142,6 +146,20 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Every(JobReconcile, 5*time.Minute)
 	d.Jobs.Every(JobSettlements, 6*time.Hour)
 	d.Jobs.Every(JobConnectRefresh, time.Hour)
+	d.Jobs.Register(JobSealCredentials, func(ctx context.Context, _ jobs.Job) error {
+		_, err := s.SealStoredCredentials(ctx)
+		return err
+	}, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
+	d.Jobs.Every(JobSealCredentials, 10*time.Minute)
+	return nil
+}
+
+// Start implements module.Starter: the data migration of credentials stored in plaintext before 2026-12-04 (sealed
+// once when the worker starts; the periodic job catches later plaintext writes).
+func (m *Module) Start(ctx context.Context) error {
+	if _, err := m.svc.SealStoredCredentials(ctx); err != nil {
+		m.d.Log.Warn("payments: sealing stored credentials failed (retried by the job)", "code", apperr.From(err).Code)
+	}
 	return nil
 }
 
@@ -196,6 +214,9 @@ func (s *service) runConnectRefresh(ctx context.Context, _ jobs.Job) error {
 
 // RunAction implements module.ActionRunner.
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
+	if call.Key == ActionSealCredentials {
+		return m.svc.SealStoredCredentials(ctx)
+	}
 	if call.TenantID == nil {
 		return nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
 	}

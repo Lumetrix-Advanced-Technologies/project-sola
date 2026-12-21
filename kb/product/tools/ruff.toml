@@ -1,0 +1,3 @@
+# The kb tools follow services/brain's ruleset (line length 110, py312, the same lint selection):
+#   services/brain/.venv/bin/ruff format --check kb/product/tools && services/brain/.venv/bin/ruff check kb/product/tools
+extend = "../../../services/brain/pyproject.toml"

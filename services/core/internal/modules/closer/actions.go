@@ -24,6 +24,9 @@ func (s *service) runAction(ctx context.Context, call module.ActionCall) (any, e
 		return nil, apperr.Invalid("tenant required", apperr.Field("tenant_id", "required", "closer actions are tenant-scoped"))
 	}
 	tid := *call.TenantID
+	if out, handled, err := s.runMetaAction(ctx, tid, call); handled {
+		return out, err
+	}
 	switch call.Key {
 	case ActionPauseAll:
 		var in struct {
@@ -250,5 +253,11 @@ func (s *service) health(ctx context.Context) module.Health {
 		}
 	}
 	details["sandbox_provider"] = ikit.SimulatorName
+	if s.metaHealth(ctx, details) && status == module.HealthOK {
+		status = module.HealthDegraded
+	}
+	if s.metaVersionHealth(ctx, details) && status == module.HealthOK {
+		status = module.HealthDegraded
+	}
 	return module.Health{Status: status, Details: details}
 }

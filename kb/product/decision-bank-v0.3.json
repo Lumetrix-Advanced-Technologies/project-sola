@@ -40,9 +40,9 @@
    "id": "P1-04",
    "priority": 1,
    "topic": "Electronic Bangladeshi tax invoices",
-   "question": "May patiHash issue its Bangladeshi tax invoices (Mushak-6.3) electronically from Sola, and do they carry every required detail?",
+   "question": "May patiHash issue its Bangladeshi tax invoices (Mushak-6.3) electronically from Owletly, and do they carry every required detail?",
    "context": "Our research reads the Finance Act 2026 as allowing electronic Mushak-6.3 from ERP systems, possibly only from NBR-approved software. Owletly's invoices carry every detail our research lists, but the current invoice rules (Rule 40) were not read in the original, the October 2026 amendment may have changed things, and there is no printable Mushak-6.3 yet.",
-   "options": "Yes, electronic invoices from Sola | Only after NBR approves the software (P3-11) | Issue manual invoices for now",
+   "options": "Yes, electronic invoices from Owletly | Only after NBR approves the software (P3-11) | Issue manual invoices for now",
    "recommendation": "Pending the Bangladeshi tax adviser: confirm the conditions and the required details, and have the adviser check one real invoice before go-live.",
    "owner": "Bangladeshi tax adviser",
    "blocks": "Tax runbook go-live checklist items 5 and 8; ADR-0022 gate G2",
@@ -273,7 +273,7 @@
    "options": "Daily transfer by a named finance person, plus bank transfer for customers | Weekly transfer, wallets only | Monthly transfer",
    "recommendation": "A named patiHash finance owner transfers daily (at least weekly), keeps a small refund float and keeps the records for 12 years. Offer bank transfer to larger customers; ops can already record such payments by hand.",
    "owner": "Founders",
-   "blocks": "Evidence for the income-tax exemption; month-end close; refunds from Sola's wallets",
+   "blocks": "Evidence for the income-tax exemption; month-end close; refunds from Owletly's wallets",
    "sources": "kb/product/founder-questions-v0.3.md Q11, Q19, Q41; kb/legal/bangladesh-payments-and-bkash.md §3.6, §6 R23; kb/runbooks/payments.md §10, §10.2; kb/runbooks/tax.md §8 item 7"
   },
   {

@@ -1,6 +1,7 @@
 package sales
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -136,16 +137,23 @@ type Source struct {
 	AdID           string     `json:"ad_id,omitempty"`
 	CampaignID     string     `json:"campaign_id,omitempty"`
 	PostID         string     `json:"post_id,omitempty"`
+	// Marketplace: the connected channel an imported order came from (owletly connect, marketplace.go).
+	Marketplace *contracts.MarketplaceRef `json:"marketplace,omitempty"`
+
+	// extra / marketplaceExtra keep the keys this build does not know (written by a newer build during a rolling
+	// deploy) so re-saving an order never drops them (source_json.go).
+	extra            map[string]json.RawMessage
+	marketplaceExtra map[string]json.RawMessage
 }
 
 func sourceFromContract(s contracts.OrderSource) Source {
 	return Source{ConversationID: s.ConversationID, LiveSessionID: s.LiveSessionID, CheckoutLinkID: s.CheckoutLinkID,
-		AdID: s.AdID, PostID: s.PostID}
+		AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace}
 }
 
 func (s Source) contract() contracts.OrderSource {
 	return contracts.OrderSource{ConversationID: s.ConversationID, LiveSessionID: s.LiveSessionID,
-		CheckoutLinkID: s.CheckoutLinkID, AdID: s.AdID, PostID: s.PostID}
+		CheckoutLinkID: s.CheckoutLinkID, AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace}
 }
 
 // Line is a priced order line (API read model).
@@ -222,8 +230,9 @@ type Order struct {
 	TotalMinor                  int64                   `json:"total_minor"`
 	AdvancePaidMinor            int64                   `json:"advance_paid_minor"`
 	PaidMinor                   int64                   `json:"paid_minor"`
-	DueMinor                    int64                   `json:"due_minor"`        // still to collect from the customer (amountDue)
-	RefundDueMinor              int64                   `json:"refund_due_minor"` // money held that the outcome does not justify (refundDue)
+	DueMinor                    int64                   `json:"due_minor"`         // still to collect from the customer (amountDue)
+	RefundDueMinor              int64                   `json:"refund_due_minor"`  // money held that the outcome does not justify (refundDue)
+	ChannelDueMinor             int64                   `json:"channel_due_minor"` // owed by the channel for a platform-collected marketplace order (channelDue)
 	CODCollectedMinor           int64                   `json:"cod_collected_minor"`
 	Taxes                       []TaxSummary            `json:"taxes"`
 	RiskScore                   *int                    `json:"risk_score"`
@@ -301,10 +310,38 @@ func refundDue(status contracts.OrderStatus, total, paid, _ int64) int64 {
 	return max(paid-total, 0)
 }
 
+// buyerDue is what is still to be collected from the buyer by the merchant (the snapshot's Totals.Due, events'
+// due_minor, the courier's COD amount). A channel that collects the money (source.marketplace.platform_collected:
+// Shopify Payments, every Daraz order — cash on delivery included — Amazon, Whop) is paid by the buyer, not the
+// merchant: nothing is due from the buyer (2026-12-05: Daraz COD orders showed "prepaid" and "to collect" at once).
+func (o *Order) buyerDue() int64 {
+	if o.platformCollected() {
+		return 0
+	}
+	return amountDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor)
+}
+
+// channelDue is what the channel owes for a platform-collected order: its total while the order stands (open or
+// delivered), 0 once cancelled, refused or returned (the channel then owes nothing; a refund it already paid the
+// buyer is booked by connect). Whether a payout already settled it is connect's (order link settlement).
+func (o *Order) channelDue() int64 {
+	if !o.platformCollected() {
+		return 0
+	}
+	return amountDue(o.Status, o.TotalMinor, 0, 0)
+}
+
 // finalize computes derived fields after loading.
 func (o *Order) finalize() {
-	o.DueMinor = amountDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor)
+	o.DueMinor = o.buyerDue()
+	o.ChannelDueMinor = o.channelDue()
 	o.RefundDueMinor = refundDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor)
+	if o.platformCollected() {
+		// the channel that collected the buyer's money pays it back itself (connect books that refund); the merchant
+		// never owes the buyer a refund for such an order (2026-12-05 review: a Daraz order returned with its money
+		// refunded by Daraz told the merchant to pay the whole total back)
+		o.RefundDueMinor = 0
+	}
 	o.VoucherApplied = o.VoucherCode != ""
 	o.AllowedTransitions = append([]contracts.OrderStatus{}, contracts.AllowedTransitions[o.Status]...)
 	if o.Lines == nil {

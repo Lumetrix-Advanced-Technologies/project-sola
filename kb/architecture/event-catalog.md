@@ -1,11 +1,11 @@
 # owletly — Event catalog
 
-> **Owletly is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Event types are named by module id and never changed with the brand; the NATS stream `OWLETLY` and the subject prefix `owletly.` keep the old code name on purpose (ADR-0023 §6). The rebrand added the `edu.*` events of owlEDU (§3.16).
+> **Renamed to owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md); internal identifiers 2026-12-04, [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** Event types are named by module id and never changed with the brand; since the full rename the NATS stream is `OWLETLY` and the subject prefix `owletly.` (D-738). The rebrand added the `edu.*` events of owlEDU (§3.16); owletly connect added the `connect.*` events (§3.17).
 
-> Status: **Living** · Owner: Architecture (conventions) + each module team (its own section) · Created 2026-11-18 · Reconciled with the module manifests 2026-12-01 (Genesis v0.1) and again 2026-12-02 (v0.2 Payments: `payments.*`, `billing.*` and their consumers; v0.3 Tax, revenue & advance fee: `billing.credit_note.issued`, shield's refund clock, advance fee on payments) and 2026-12-03 (v0.4 Bangladesh card contingency: **no new event type**; payload notes in §3.14 and §3.15) and 2026-12-04 (v0.5 owletly rebrand: **two new event types**, `edu.lesson.completed` and `edu.course.completed`, §3.16)
+> Status: **Living** · Owner: Architecture (conventions) + each module team (its own section) · Created 2026-11-18 · Reconciled with the module manifests 2026-12-01 (Genesis v0.1) and again 2026-12-02 (v0.2 Payments: `payments.*`, `billing.*` and their consumers; v0.3 Tax, revenue & advance fee: `billing.credit_note.issued`, shield's refund clock, advance fee on payments) and 2026-12-03 (v0.4 Bangladesh card contingency: **no new event type**; payload notes in §3.14 and §3.15) and 2026-12-04 (v0.5 owletly rebrand: **two new event types**, `edu.lesson.completed` and `edu.course.completed`, §3.16) and 2026-12-05 (v0.6 owletly connect: **18 `connect.*` types**, §3.17; connect's outbound webhooks consume the events they relay)
 > Binding rules: contract §6, [ADR-0005](../adr/0005-transactional-outbox-nats-jetstream.md), D-028, D-047, D-054, D-063.
 >
-> **As built (2026-12-04): 149 event types are published by 16 modules, 121 consumed patterns** (147 and 121 at 2026-12-03, unchanged by v0.4; the rebrand's `edu` module added 2 types and no consumer) (`Manifest.Publishes`; `go run ./cmd/owletly modules --json`
+> **As built (2026-12-05): 168 event types are published by 17 modules, 170 consumed patterns** (the 2026-12-05 minor fixes added `closer.meta_api_version.expiry_warned`; v0.6 owletly connect added 18 `connect.*` types, connect's 48 consumed entries and closer's `sales.order.ready_for_dispatch` for the Conversions API; 149 and 121 at 2026-12-04; 147 and 121 at 2026-12-03, unchanged by v0.4; the rebrand's `edu` module added 2 types and no consumer) (`Manifest.Publishes`; `go run ./cmd/owletly modules --json`
 > from `services/core` prints every manifest; 123 types and 13 modules at Genesis v0.1, plus 11 `payments.*` and 10 `billing.*` from ADR-0021 and, in v0.3, `billing.credit_note.issued`,
 > `shield.advance_fee.refund_due` and `shield.advance_fee.refund_overdue`; in v0.5, 2 `edu.*`). Per D-054 an entry is `implemented` when the producer lists the type in
 > `Manifest.Publishes` **and** a test publishes it — from that moment its payload sketch is **binding** for consumers.
@@ -95,9 +95,9 @@ test asserts it yet; payload provisional) · `planned` (in no manifest). **Paylo
 a trailing `+` marks fields that exist as built in addition to the original design sketch (additive, same `version`).
 Handler names are the durable consumer names `<module>__<handler>`.
 
-Producer totals as built (re-derived from the manifests on 2026-12-04): identity 6 · books 10 · stock 13 · crm 9 · sales 16 · checkout 6 · **payments 11** · shield 21 · closer 10 ·
-live 6 · pulse 4 · try 4 · play 7 · ops 13 · **billing 11** · **edu 2** = **149** published types (each row below carries its own status; the split was last counted at v0.2, when 121 of 144 were `implemented` and 23 `implemented†`; 7 more designed types are `planned`
-and appear in no manifest), **121** consumed type patterns across 12 modules (`identity`, `payments`, `ops` and `edu` consume nothing). The ADR-0021 additions
+Producer totals as built (re-derived from the manifests on 2026-12-05): identity 6 · books 10 · stock 13 · crm 9 · sales 16 · checkout 6 · **payments 11** · shield 21 · closer 10 ·
+live 6 · pulse 4 · try 4 · play 7 · ops 13 · **billing 11** · **edu 2** · **connect 18** (§3.17, ADR-0025; `connect.webhook_endpoint.disabled` of the open platform is the 18th) = **167** published types (each row below carries its own status; the split was last counted at v0.2, when 121 of 144 were `implemented` and 23 `implemented†`; 7 more designed types are `planned`
+and appear in no manifest), **166** consumed type patterns across 13 modules (`identity`, `payments`, `ops` and `edu` consume nothing). connect lists 44 since 0.5.0 (de-duplicated): 7 for the sync engine (`stock.reservation.*`, `stock.move.completed`, `stock.product.updated`, `sales.order.dispatched`, `sales.order.tracking_attached`) and 41 for the outbound webhooks (the event types an owner can subscribe an endpoint to, [open-platform.md](open-platform.md) §3.4), four of them used by both, listed once; closer gained `sales.order.ready_for_dispatch` (Conversions API Purchase). The ADR-0021 additions
 (2026-12-01) are §3.14 `payments.*` and §3.15 `billing.*`; the consumers they added are books +5, sales +3, checkout +4, pulse +3 and billing +1
 (§4).
 
@@ -146,6 +146,8 @@ flowchart LR
     payments --> books
     payments --> pulse
     identity --> billing
+    stock --> connect
+    sales --> connect
 ```
 
 *Edges are "producer → consumer module" as built (derived from the manifests). Every edge goes through the outbox; no
@@ -189,7 +191,7 @@ The designed `identity.membership.changed`, `identity.user.deactivated` (= `iden
 | `identity.user.created` | user account created (sign-up or invite) | `user_id, email+, name+` (**PII, see note**) | — | implemented† |
 | `identity.membership.created` | owner membership on sign-up, or invite accepted | `user_id, roles[]` | — | implemented† |
 | `identity.membership.updated` | roles changed or member disabled / re-enabled | `user_id, roles[], disabled` | — (audit) | implemented† |
-| `identity.api_key.created` / `identity.api_key.revoked` | API key lifecycle | `api_key_id, name, roles[]` (`revoked`: `api_key_id`) — **never the key** | — (audit) | implemented† |
+| `identity.api_key.created` / `identity.api_key.revoked` | API key lifecycle | `api_key_id, name, roles[], scopes[]+` (`revoked`: `api_key_id`) — **never the key**; `scopes` additive 2026-12-04 ([open-platform.md](open-platform.md) §2) | — (audit) | implemented† |
 | `identity.company.created` | legal entity added | `company_id, name, country, currency, bin?` | books subscribes (`seed_chart_of_accounts`) — **dead subscription: nothing publishes it yet**; books creates its company lazily and via the `books.provision_chart_of_accounts` action | planned |
 | `identity.user.locked_out` | repeated failed logins | `user_id, window_minutes, attempts` | ops alerts | planned |
 
@@ -351,6 +353,7 @@ Test conversations from the "Try the agent" sandbox carry `sandbox: true` (addit
 | `closer.conversation.closed` | conversation ended | `conversation_id, contact_id+, channel+, outcome ("ordered"\|"abandoned"\|"resolved"\|"handed_off"), order_id?, sandbox+` | pulse (`funnel_conversation`) | implemented |
 | `closer.quote.sent` | the agent quoted a price | `conversation_id, product_ids[], quoted_minor, currency, rule, sandbox+` | — | implemented |
 | `closer.brain.degraded` / `closer.brain.recovered` | owletly-brain/LLM unavailable → deterministic fallback, and back | `reason ("llm_error"\|"brain_down"\|"budget_exhausted"), fallback ("deterministic")` | — *planned: ops alert (ai.md §9)* | implemented† |
+| `closer.meta_api_version.expiry_warned` | the daily job `closer.meta_api_versions` finds a Meta API version in use (the pin, closer / pulse settings, the Meta app's `api_version`) 90, 30 or 7 days before its Graph or Marketing API expiry, or past it — once per version, family, threshold and expiry date (2026-12-05, [meta.md §2](integrations/meta.md)) | platform-wide (no tenant): `version, family ("graph"\|"marketing"), expires_on, announced (Meta's date vs owletly's estimate), days_left, threshold (90\|30\|7\|0), level ("notice"\|"warning"\|"critical"\|"expired"), sentence, newest, sources[]` (setting names and workspace counts, never tenant ids) | — *ops alerting (closer health `meta_api_versions` shows the same)* | implemented† |
 
 ### 3.10 live (`live.*`)
 
@@ -458,6 +461,29 @@ never publishes twice (the row is locked; D-678). They carry the learner's `user
 | `edu.lesson.completed` | a person completes a lesson, by the Complete action or by passing its quiz; once per person and lesson | `user_id, lesson_id, lesson_slug, course_id, course_slug, product, minutes, quiz_passed, completed_at` | — | implemented (asserted by `edu_integration_test.go` and the e2e scenario `TestOwlEDU`) |
 | `edu.course.completed` | the last published lesson of a course is completed; once per person and course (lessons added later do not undo it) | `user_id, course_id, course_slug, product, lessons, completed_at` | — | implemented |
 
+### 3.17 connect (`connect.*`) — owletly connect, Apps & channels ([ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md))
+
+Payload types are in `internal/contracts/connect.go`. **No event carries a token, a secret or buyer PII** (contact
+details of channel buyers reach sales through `Orders.ImportOrder`, never through events). `connect.order.imported` is
+published only when the import created the sales order (a re-import is silent). Module doc: [modules/connect.md](modules/connect.md) §6.
+No module consumes them yet; they exist for the open platform's outbound webhooks (ADR-0025 §6), the console and
+autopilot rules.
+
+| Event | Emitted when | Payload | Consumers | Status |
+|---|---|---|---|---|
+| `connect.connection.connected` / `.disconnected` / `.paused` / `.resumed` / `.errored` | a connection is created, disconnected (credentials deleted), paused or resumed (owner, ops kill switch), or put in error (reconnect needed, too many failures) | `ConnectionEvent{connection_id, platform, mode, status, display_name, reason?, occurred_at}` | — | implemented |
+| `connect.order.imported` | a channel order became a sales order | `OrderImportedEvent{connection_id, platform, order_id, order_number, external_order_id, external_number?, total_minor, currency, platform_collected, fulfilled_by_channel, oversold[]?}` | — | implemented |
+| `connect.listing.linked` / `.paused` / `.resumed` | a channel variant was linked to an owletly product (sku, barcode, manual, published, created); a listing was paused (oversell, owner, push failure) or resumed | `ListingEvent{link_id, connection_id, platform, product_id?, external_listing_id, external_variant_id, reason?}` | — | implemented |
+| `connect.listing.push_failed` | the channel refused a stock push for good (or again and again): that listing alone is paused, an alert opened | `ListingEvent` (reason `push_failed` \| `push`) | — | implemented (run 2) |
+| `connect.oversell.detected` | an imported order could not be reserved: the product is paused on every channel | `OversellEvent{alert_id, product_id, connection_id?, order_id?, source ("import"), links_paused, detail}` | — | implemented |
+| `connect.sync.failed` | a sync run failed (not throttling) | `SyncFailedEvent{connection_id, platform, kind, error_code, consecutive_failures}` | — | implemented |
+| `connect.payout.recorded` | a final (paid) payout version was posted to books | `PayoutRecordedEvent{connection_id, platform, external_payout_id, currency, gross_minor, fees_minor, shipping_minor, refunds_minor, net_minor, journal_entry_id}` | — | implemented |
+| `connect.payout.reversed` | a posted payout changed (amounts) or stopped being final (failed): its posting was reversed | `PayoutRecordedEvent` (`journal_entry_id` = the reversal) | — | implemented (run 2) |
+| `connect.privacy.completed` | a privacy request was acted on (customer / shop redact, disconnect erasure) or its export downloaded | `PrivacyEvent{request_id, connection_id, platform, kind, orders_redacted, contacts_erased, contacts_kept}` — ids and counts only | — | implemented (run 2) |
+| `connect.sourcing.order_updated` | a supplier (dropship) order was drafted, confirmed, placed, shipped, cancelled or failed | `SourcingOrderEvent{sourcing_order_id, connection_id, platform, order_id, status, external_order_id?, carrier?, tracking_number?}` | — | implemented (run 2) |
+| `connect.order.ready_to_ship` | a channel-fulfilled order was packed and set ready to ship on the channel's logistics | `ReadyToShipEvent{connection_id, platform, order_id, external_order_id, carrier?, tracking_number?, label_ref?}` | — | implemented (run 2) |
+| `connect.webhook_endpoint.disabled` | an outbound webhook endpoint was disabled after sustained failure (or by ops): the owner notice | `WebhookEndpointDisabledEvent{endpoint_id, reason ("failures" \| "ops"), consecutive_failures, failing_since?}` — never the URL ([open-platform.md](open-platform.md) §3.3) | — (outbound webhooks: subscribable) | implemented (2026-12-04) |
+
 ## 4. Consumption matrix
 
 Who reacts to what (the inverse of §3), **as built**: every row is a `Subscription{Name, Types, Handler}` declared by the
@@ -466,6 +492,9 @@ The first column is the consumer module. Handlers are idempotent (inbox + the ef
 
 | Consumer | Event(s) | Handler (`<module>__…`) | Effect |
 |---|---|---|---|
+| connect | `stock.reservation.created`, `stock.reservation.released`, `stock.reservation.expired`, `stock.move.completed` | `stock_changed` | mark the product's linked listings dirty (never channel-held ones) and queue the debounced inventory push |
+| connect | `stock.product.updated` | `product_updated` | re-publish the product on connections whose catalog owletly leads (30 s debounce) |
+| connect | `sales.order.dispatched`, `sales.order.tracking_attached` | `order_shipped` | push carrier + tracking to the channel order (skipped for channel-fulfilled orders) |
 | shield | `sales.order.pending_verification` | `assess_order` | build inputs, score (SRS-2), emit `shield.assessment.completed`, transition the order |
 | shield | `sales.order.amended` | `reassess_amended` | re-assess when amount or address changed |
 | shield | `sales.order.ready_for_dispatch` | `book_parcel` | create the courier parcel (job, idempotent per order) |

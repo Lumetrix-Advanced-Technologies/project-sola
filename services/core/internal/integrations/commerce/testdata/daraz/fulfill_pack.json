@@ -1,0 +1,13 @@
+{
+  "result": {
+    "error_msg": "",
+    "data": { "pack_order_list": [ { "order_item_list": [
+      { "order_item_id": "411234567890001", "msg": "success", "item_err_code": "0", "tracking_number": "DEX-BD-7788", "shipment_provider": "Daraz Express", "package_id": "FP0225117", "retry": "false" },
+      { "order_item_id": "411234567890002", "msg": "success", "item_err_code": "0", "tracking_number": "DEX-BD-7788", "shipment_provider": "Daraz Express", "package_id": "FP0225117", "retry": "false" } ],
+      "order_id": "211234567890123" } ] },
+    "success": "true",
+    "error_code": "0"
+  },
+  "code": "0",
+  "request_id": "0ba2887315178178017221014"
+}

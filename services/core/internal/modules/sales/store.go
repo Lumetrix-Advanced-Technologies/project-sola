@@ -231,10 +231,14 @@ type orderFilter struct {
 	Statuses  []string
 	Channel   string
 	ContactID *uuid.UUID
-	From, To  *time.Time // created_at range [From, To)
-	Q         string     // number / phone / customer name
-	After     *orderCursor
-	Limit     int
+	// Platform / ConnectionID filter marketplace orders by the channel they came from (source.marketplace,
+	// 2026-12-05: the console's per-platform order filter).
+	Platform     string
+	ConnectionID *uuid.UUID
+	From, To     *time.Time // created_at range [From, To)
+	Q            string     // number / phone / customer name
+	After        *orderCursor
+	Limit        int
 }
 
 type orderCursor struct {
@@ -267,6 +271,12 @@ func (store) listOrders(ctx context.Context, tx pgx.Tx, f orderFilter) ([]Order,
 	}
 	if f.ContactID != nil {
 		add("o.contact_id = $%d", *f.ContactID)
+	}
+	if f.Platform != "" {
+		add("o.channel = 'marketplace' AND o.source #>> '{marketplace,platform}' = $%d", f.Platform)
+	}
+	if f.ConnectionID != nil {
+		add("o.marketplace_connection_id = $%d", *f.ConnectionID)
 	}
 	if f.From != nil {
 		add("o.created_at >= $%d", *f.From)

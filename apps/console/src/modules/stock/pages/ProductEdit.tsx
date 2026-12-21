@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useBlocker, useNavigate, useParams } from 'react-router'
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Archive, ArchiveRestore, ChevronRight, Plus, Save, TriangleAlert, Undo2 } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
@@ -22,11 +22,17 @@ import {
   Money,
   Skeleton,
   SkeletonText,
+  TabList,
+  TabPanel,
+  Tabs,
   TagInput,
   useToast,
+  useToastClearance,
   type Column,
 } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
+import { ProductChannels } from '../components/channels/ProductChannels'
+import { CONNECT_STYLE } from '../../connect/components/bits'
 import { Bn, CodeChips, Gate, ProductThumb } from '../components/bits'
 import { AttributeRows, ProductForm } from '../components/ProductForm'
 import { PricePreview, eventsForProduct } from '../components/PricePreview'
@@ -298,10 +304,24 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
   const [confirmArchive, setConfirmArchive] = useState(false)
   const today = dhakaDate(new Date())
   const [previewDate, setPreviewDate] = useState(today)
+  const [params, setParams] = useSearchParams()
+  const tab = mode === 'edit' && params.get('tab') === 'channels' ? 'channels' : 'details'
+  const setTab = (v: string) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p)
+        if (v === 'channels') n.set('tab', 'channels')
+        else n.delete('tab')
+        return n
+      },
+      { replace: true },
+    )
 
   const patch = product ? draftToPatch(draft, product, applyToVariants) : null
   const dirty = mode === 'create' ? JSON.stringify(draft) !== JSON.stringify(initial) : Boolean(patch && patchHasChanges(patch))
   const clientErrors = validateDraft(draft)
+  const saveBarShown = canEdit && (dirty || mode === 'create') && !product?.archived_at
+  const saveBar = useToastClearance(saveBarShown)
 
   const save = useOwletlyMutation<ProductDetail, void>(
     (c) => {
@@ -437,94 +457,111 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
       {archive.error ? <ProblemNotice error={archive.error} /> : null}
       {restore.error ? <ProblemNotice error={restore.error} /> : null}
 
-      {product ? (
-        <PricePreview product={product} events={applicable} eventsLoading={events.isPending} date={previewDate} onDateChange={setPreviewDate} dirty={dirty} />
-      ) : null}
-
-      <form
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-        className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start"
-      >
-        <div className="flex min-w-0 flex-col gap-5">
-          {save.error && !conflict ? <ProblemNotice error={save.error} handledFields={SERVER_FIELDS} /> : null}
-          {conflict ? (
-            <ProblemNotice
-              error={save.error}
-              title="Someone else saved this product while you were editing"
-              onRetry={() => {
-                void qc.invalidateQueries({ queryKey: stockKeys.product(product!.id) })
-              }}
-            />
-          ) : null}
-          <ProductForm draft={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} errors={errs} mode={mode} product={product} categories={categories.list} disabled={!canEdit || Boolean(product?.archived_at)} />
-          {template ? <VariantsCard product={template} canEdit={canEdit} permsLoading={perms.loading} /> : null}
-        </div>
-        <aside className="flex flex-col gap-5 xl:sticky xl:top-[calc(var(--topbar-h)+16px)]">
-          {product ? <StockCard product={product} /> : null}
+      <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-6">
+        {product ? <TabList aria-label="Product" items={[{ value: 'details', label: 'Details' }, { value: 'channels', label: 'Channels' }]} className="-mt-2" /> : null}
+        <TabPanel value="details" className="flex flex-col gap-6 outline-none">
           {product ? (
-            <Card>
-              <CardHeader title="Record" />
-              <CardBody>
-                <KeyValue
-                  items={[
-                    { label: 'Created', value: <DateTime value={product.created_at} /> },
-                    { label: 'Last change', value: <DateTime value={product.updated_at} format="relative" /> },
-                    { label: 'Version', value: product.version },
-                    { label: 'Barcode', value: product.barcode, mono: true, copy: product.barcode ?? undefined },
-                    { label: 'Product id', value: product.id.slice(0, 8), mono: true, copy: product.id },
-                  ]}
-                />
-              </CardBody>
-            </Card>
-          ) : (
-            <Card>
-              <CardHeader title="Before you save" />
-              <CardBody>
-                <ul className="list-disc space-y-1.5 pl-4 text-sm text-fg-muted">
-                  <li>The SKU and live codes must be unique in the workspace.</li>
-                  <li>Stock starts at zero. Receive a purchase order or record a receipt on Moves.</li>
-                  <li>After saving you can preview the price on any day of the year.</li>
-                </ul>
-              </CardBody>
-            </Card>
-          )}
-        </aside>
+            <PricePreview product={product} events={applicable} eventsLoading={events.isPending} date={previewDate} onDateChange={setPreviewDate} dirty={dirty} />
+          ) : null}
 
-        {/* save bar: visible while there is something to save */}
-        {canEdit && (dirty || mode === 'create') && !product?.archived_at ? (
-          <div className="sticky bottom-0 z-20 -mx-4 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 xl:col-span-2">
-            <div className="flex flex-wrap items-center justify-end gap-3">
-              {patch && propagatingChange(patch) && product && product.variant_count > 0 ? (
-                <Checkbox
-                  checked={applyToVariants}
-                  onChange={(e) => setApplyToVariants(e.target.checked)}
-                  label={`Apply to the ${product.variant_count} variants`}
-                  description="Season, category and type changes, and the price for variants still on the old price."
-                  className="mr-auto"
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              submit()
+            }}
+            className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start"
+          >
+            <div className="flex min-w-0 flex-col gap-5">
+              {save.error && !conflict ? <ProblemNotice error={save.error} handledFields={SERVER_FIELDS} /> : null}
+              {conflict ? (
+                <ProblemNotice
+                  error={save.error}
+                  title="Someone else saved this product while you were editing"
+                  onRetry={() => {
+                    void qc.invalidateQueries({ queryKey: stockKeys.product(product!.id) })
+                  }}
                 />
-              ) : (
-                <span className="mr-auto text-sm text-fg-muted">{mode === 'create' ? 'New product, not saved yet.' : 'Unsaved changes'}</span>
-              )}
-              {mode === 'edit' ? (
-                <Button variant="ghost" icon={<Undo2 />} onClick={() => setDraft(initial)} disabled={save.isPending}>
-                  Discard
-                </Button>
-              ) : (
-                <Button variant="ghost" onClick={() => navigate('/stock/products')} disabled={save.isPending}>
-                  Cancel
-                </Button>
-              )}
-              <Button type="submit" variant="primary" icon={<Save />} loading={save.isPending}>
-                {mode === 'create' ? 'Create product' : 'Save changes'}
-              </Button>
+              ) : null}
+              <ProductForm draft={draft} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} errors={errs} mode={mode} product={product} categories={categories.list} disabled={!canEdit || Boolean(product?.archived_at)} />
+              {template ? <VariantsCard product={template} canEdit={canEdit} permsLoading={perms.loading} /> : null}
             </div>
-          </div>
+            <aside className="flex flex-col gap-5 xl:sticky xl:top-[calc(var(--topbar-h)+16px)]">
+              {product ? <StockCard product={product} /> : null}
+              {product ? (
+                <Card>
+                  <CardHeader title="Record" />
+                  <CardBody>
+                    <KeyValue
+                      items={[
+                        { label: 'Created', value: <DateTime value={product.created_at} /> },
+                        { label: 'Last change', value: <DateTime value={product.updated_at} format="relative" /> },
+                        { label: 'Version', value: product.version },
+                        { label: 'Barcode', value: product.barcode, mono: true, copy: product.barcode ?? undefined },
+                        { label: 'Product id', value: product.id.slice(0, 8), mono: true, copy: product.id },
+                      ]}
+                    />
+                  </CardBody>
+                </Card>
+              ) : (
+                <Card>
+                  <CardHeader title="Before you save" />
+                  <CardBody>
+                    <ul className="list-disc space-y-1.5 pl-4 text-sm text-fg-muted">
+                      <li>The SKU and live codes must be unique in the workspace.</li>
+                      <li>Stock starts at zero. Receive a purchase order or record a receipt on Moves.</li>
+                      <li>After saving you can preview the price on any day of the year.</li>
+                    </ul>
+                  </CardBody>
+                </Card>
+              )}
+            </aside>
+
+            {/* save bar: visible while there is something to save */}
+            {saveBarShown ? (
+              <div ref={saveBar} className="sticky bottom-0 z-20 -mx-4 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 xl:col-span-2">
+                <div className="flex flex-wrap items-center justify-end gap-3">
+                  {patch && propagatingChange(patch) && product && product.variant_count > 0 ? (
+                    <Checkbox
+                      checked={applyToVariants}
+                      onChange={(e) => setApplyToVariants(e.target.checked)}
+                      label={`Apply to the ${product.variant_count} variants`}
+                      description="Season, category and type changes, and the price for variants still on the old price."
+                      className="mr-auto"
+                    />
+                  ) : (
+                    <span className="mr-auto text-sm text-fg-muted">{mode === 'create' ? 'New product, not saved yet.' : 'Unsaved changes'}</span>
+                  )}
+                  {mode === 'edit' ? (
+                    <Button variant="ghost" icon={<Undo2 />} onClick={() => setDraft(initial)} disabled={save.isPending}>
+                      Discard
+                    </Button>
+                  ) : (
+                    <Button variant="ghost" onClick={() => navigate('/stock/products')} disabled={save.isPending}>
+                      Cancel
+                    </Button>
+                  )}
+                  <Button type="submit" variant="primary" icon={<Save />} loading={save.isPending}>
+                    {mode === 'create' ? 'Create product' : 'Save changes'}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </form>
+        </TabPanel>
+        {product ? (
+          <TabPanel value="channels" className="outline-none">
+            {dirty ? (
+              <p role="status" className="mb-4 rounded-lg border border-degraded/30 bg-degraded/8 px-4 py-2.5 text-sm text-fg-muted">
+                You have unsaved changes in Details. Save them there first: channels and the listing writer use the saved product.
+              </p>
+            ) : null}
+            <div style={CONNECT_STYLE}>
+              <ProductChannels product={product} />
+            </div>
+          </TabPanel>
         ) : null}
-      </form>
+      </Tabs>
 
       <ConfirmDialog
         open={confirmArchive}

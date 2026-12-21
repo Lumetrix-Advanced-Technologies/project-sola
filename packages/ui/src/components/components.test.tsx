@@ -6,6 +6,7 @@ import { ConfirmDialog } from './Dialog'
 import { Money } from './Money'
 import { scoreCommand } from './CommandPalette'
 import { StatusPill, OrderStatusPill } from './Badge'
+import { Menu } from './Menu'
 
 interface Row {
   id: string
@@ -23,6 +24,15 @@ const columns: Column<Row>[] = [
 ]
 
 describe('<DataTable>', () => {
+  it('positions its scroller so sr-only header text is clipped by it, not by the page (no sideways scroll on phones)', () => {
+    const withActions: Column<Row>[] = [...columns, { id: 'act', header: <span className="sr-only">Actions</span>, cell: () => null }]
+    render(<DataTable columns={withActions} rows={rows} getRowId={(r) => r.id} />)
+    const scroller = screen.getByRole('table').parentElement!
+    expect(scroller).toHaveClass('owletly-scroll', 'overflow-x-auto', 'relative')
+    // the absolutely positioned sr-only header's nearest positioned ancestor is that scroller
+    expect(screen.getByText('Actions').closest('.relative')).toBe(scroller)
+  })
+
   it('sorts asc → desc → off and keeps missing values last in both directions', async () => {
     const user = userEvent.setup()
     render(<DataTable columns={columns} rows={rows} getRowId={(r) => r.id} />)
@@ -129,5 +139,20 @@ describe('scoreCommand', () => {
     expect(s('Restock rules', 'stock')).toBe(40)
     expect(s('Stock', 'stk')).toBe(10)
     expect(s('Books', 'zz')).toBe(0)
+  })
+})
+
+describe('<Menu>', () => {
+  it('keeps its popup absolutely positioned even inside frames that position every scroller', async () => {
+    const user = userEvent.setup()
+    render(
+      <div className="[&_.owletly-scroll]:relative">
+        <Menu items={[{ id: 'a', label: 'Pause syncing', onSelect: () => {} }]} trigger={(p) => <button {...p}>More</button>} />
+      </div>,
+    )
+    await user.click(screen.getByRole('button', { name: 'More' }))
+    // `absolute!` (important) beats the frame's `.x .owletly-scroll { position: relative }`, which has higher specificity
+    expect(screen.getByRole('menu')).toHaveClass('absolute!')
+    expect(screen.getByRole('menu')).not.toHaveClass('absolute')
   })
 })

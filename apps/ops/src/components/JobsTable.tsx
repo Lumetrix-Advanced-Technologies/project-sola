@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Ban, RotateCcw } from 'lucide-react'
 import { ops, opsKeys, type Job } from '@owletly/sdk/modules/ops'
-import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { useOwletlyMutation } from '@owletly/sdk/react'
 import { Button, ConfirmDialog, DataTable, DateTime, Drawer, Field, JsonViewer, KeyValue, Skeleton, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
+import { useAuditedQuery } from '../lib/audited'
 import { NO_PERMISSION, useAccessReason, useCan } from '../lib/access'
 import { goDuration } from '../lib/format'
 import { JobStatusBadge } from '../lib/status'
@@ -180,7 +181,7 @@ function JobDrawer({ id, onClose }: { id: string | null; onClose: () => void }) 
   const { reason } = useAccessReason()
   const { byId } = useTenantLookup()
   // A tenant job's payload is tenant data: this read is audited with the operator's reason.
-  const q = useOwletlyQuery(['ops', 'jobs', 'detail', id, reason], (c, { signal }) => ops.getJob(c, id ?? '', { signal, reason: reason || undefined }), { enabled: id !== null })
+  const q = useAuditedQuery(['ops', 'jobs', 'detail', id, reason], (c) => ops.getJob(c, id ?? '', { reason: reason || undefined }), { enabled: id !== null })
   const j = q.data
   return (
     <Drawer open={id !== null} onClose={onClose} title={j?.kind ?? 'Job'} description={j?.tenant_id ? 'Opening a tenant job is recorded in its audit log.' : undefined} width={560}>

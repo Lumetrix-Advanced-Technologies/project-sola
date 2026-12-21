@@ -35,6 +35,111 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.6 owletly connect — 2026-12-05
+
+[ADR-0025](adr/0025-owletly-connect-commerce-platforms.md) (founders, 2026-12-04, D-739 onward): one cockpit over every platform a small business sells on. Built in five build-and-review runs on `feat/owletly-connect`, **in simulator mode only**: no adapter has called a real platform, and every live gate (F-1 to F-6) is open. As built: [overview §10.11](architecture/overview.md); module: [`modules/connect.md`](architecture/modules/connect.md).
+
+### Added
+
+* (connect) New module **`connect`** (owletly connect → *Apps & channels*; suite tier; the 17th module; manifest 0.4.0). It holds connections, sealed credentials, listing links, sync cursors, a webhook inbox, sync runs, payouts and payout lines, oversell and push-failure alerts, privacy requests, sourcing orders and catalog landing links. Schema `connect` has 21 tables under forced RLS (11 migrations). 18 `connect.*` events ([event catalog §3.17](architecture/event-catalog.md)), flags `connect.<platform>.enabled` for 8 platforms, and 12 ops actions.
+* (integrations) Integration kind **`commerce`**: one `Provider` interface with declared capabilities, an OAuth 2.0 / 2.1 (PKCE) helper, per-platform webhook verification on the raw body, rate-limit hints and an SSRF guard. Contract-tested live adapters for **Shopify** (GraphQL Admin API 2026-10), **WooCommerce** (key grant, REST wc/v3), **Daraz** (Open Platform), **Amazon** (SP-API), **Whop** (OAuth 2.1 + PKCE or a pasted key), **Google Merchant** (Merchant API v1), **Meta catalog** (Catalog Batch API) and **AliExpress** (dropshipping sourcing). One commerce simulator plays every platform (TEST consent page, signed webhooks, state under `OWLETLY_SIM_STATE_DIR` in dev and test) ([integrations §1.1](architecture/integrations/README.md)).
+* (platform) **`platform/vault`**: AES-256-GCM envelope sealing with key ids (`OWLETLY_VAULT_KEY`; previous keys decrypt-only). Connect credentials, app secrets, webhook-endpoint secrets, closer's Meta tokens and WhatsApp PINs and payments' provider credentials are all sealed by it. One platform-wide `connect.rewrap_secrets` re-seals them.
+* (connect) Sync engine:
+  * Catalog publish and pull, matching by SKU, then barcode, then a title match the owner confirms; per-channel listing data.
+  * One stock pool pushed to every linked listing (`available − buffer`, capped, debounced, reconciled). Channel-held FBA / FBD listings are never pushed. The oversell guard pauses a product on every channel.
+  * Orders imported idempotently with the channel's prices and tax; tracking pushed back; payouts handled by status.
+  * Coalesced "Sync now"; stable catalog landing links for Meta and Google.
+* (sales) Channel **`marketplace`**: `Orders.ImportOrder`, `source.marketplace`, channel tax lines (`CHANNEL`, `CHANNEL_REMITTED`), the setting `marketplace_cod_verification`, channel-collected (`platform_collected`) payments with `channel_due_minor`. New ports `OrderRedaction` and `MarketplaceOrderReducer`.
+* (books) Per-connection clearing accounts `1158.<id>` (`Ledger.EnsureAccount`), payment method `platform`, channel fees and payouts booked only when paid. New ports `PaymentRefunds` and `OrderCredits`. (crm) `ChannelContactErasure`.
+* (closer) **Meta one-click connect**: Facebook Login for Business (Pages, Instagram) and WhatsApp Embedded Signup v4 as a Tech Provider, owner API `/v1/connect/meta/*`. One Meta app (`contracts.MetaApp`), the Meta **data deletion callback** and status page, and **Conversions API** events (Purchase, InitiateCheckout, LeadSubmitted) ([meta.md](architecture/integrations/meta.md)).
+* (open platform) API-key **scopes** (`read`, `write`, `webhooks:manage`, `mcp:read`, `mcp:write`); signed **outbound webhooks** (`X-Owletly-Signature`, retries, replay, auto-disable); the **MCP server** at `/mcp` for the owner's own AI assistant; the **AI listing writer** (owletly-brain `POST /v1/listing/write`, facts only, English and Bangla, synchronous or as a job) ([open-platform.md](architecture/open-platform.md)).
+* (ops) Connect pages and the tenant Connect panel. Read-only `contracts.ConnectOps` views at `/ops/v1/connect/*` and `/ops/v1/tenants/{tid}/connect/*`, every per-workspace read audited; they include every workspace's connections (disconnected ones too) and a connection's failed imports. A workspace's API keys through `contracts.APIKeyDirectory`.
+* (console) *Apps & channels* (`/apps`, `/apps/connections/:id`, `/apps/meta`), the consent confirmation dialog, the product editor's Channels tab, the marketplace card on sales orders, and the *Developer* area (`/developer`, `/developer/webhooks`, `/developer/mcp`).
+* (sdk) Modules `connect`, `connectMeta` and `developer`; marketplace fields in `sales`; ops connect reads.
+* (platform) Job queue coalesce mode (`jobs.Job.Coalesce`, migration 0002); global-only settings (`x-global-only`); `owletly dev prune-e2e`.
+* (e2e) `TestConnect` and `TestOpenPlatform`.
+* (kb) ADR-0025; [`modules/connect.md`](architecture/modules/connect.md); [`open-platform.md`](architecture/open-platform.md); eight platform documents; [`runbooks/connect.md`](runbooks/connect.md); overview §10.11; security §2.1.1, §3.6 and §3.7; glossary §5.1; roadmap §3.8.
+
+### Changed
+
+* (connect) Reconnect **in place** keeps a connection's id, links, orders and settings. Connecting the same account again after a disconnect **revives** the old connection, so open orders are never imported a second time.
+* (connect) Channel **reductions** (partial refunds, lines the channel cancelled) are applied per order: refunded out of clearing, the order lowered before dispatch, the invoice credited after. Amazon **marketplace-facilitator tax** is kept out of the merchant's revenue and netted out of payouts. Daraz COD is recorded as collected by the channel.
+* (connect) Shipments owed to a channel, and confirmed supplier orders, are caught up by the tick (`connect.catch_up`; "Sync now" streams `fulfillment` and `sourcing`). Ready-to-ship pending state is kept on the order link. `health` carries exact attention counts; `/runs` accepts `?status=`.
+* (connect) Shopify compliance webhooks reach disconnected connections in every workspace. Amazon buyer data is erased 30 days after the order closes (`connect.pii_retention`).
+* (sales) The merchant can no longer dispatch, add tracking to or mark delivered an order the channel ships itself (409 `channel_fulfilled`), and the console no longer offers these actions.
+* (closer) The messaging window is capped at Meta's 24 hours (migration 0007). Message tags follow Meta's policy. Private replies are limited to one per comment within 7 days.
+* (integrations) The Meta version is pinned at v26.0 everywhere (closer, pulse, catalog, CAPI).
+* (payments) Provider credentials are sealed by the vault (`payments.seal_credentials`).
+* (kb) The contract is amended (product map, tiers, connect ports, the `commerce` kind, official APIs only, the vault, idempotency, channel-fulfilled orders). Counts re-derived: 17 modules, 181 tables in 18 schemas, 76 migrations, 167 published event types, 87 permissions / 376 settings / 58 flags / 92 actions.
+
+### Fixed
+
+* (connect, sales, books, crm, closer, ops, console, sdk) Run 1 to 5 bugs BUG-0652 to BUG-0750 ([logbook](logbook/bugs.md)). Among them:
+  * Two connections could share one clearing account.
+  * A channel payment was counted twice.
+  * The ordinary sales create path could forge marketplace orders.
+  * FBA SKUs would have been converted to merchant-fulfilled.
+  * Payouts were booked whatever their status.
+  * A push lost a stock change made while it ran.
+  * A channel refund before payout stayed owed in clearing.
+  * Channel fees were booked twice when a payout arrived before its order.
+  * "Sync now" was silently dropped.
+  * `connect.rewrap_secrets` missed closer's and payments' secrets.
+  * The production CSP blocked the Meta SDK.
+  * Daraz COD orders said both "prepaid" and "to collect".
+  * The simulator forgot its state after a restart.
+  * Ops could not see disconnected connections.
+* (connect) Token refreshes are serialised per connection, so racing jobs no longer put a healthy Whop or Shopify connection into `reconnect_required`.
+* (connect) A Meta data deletion request now reaches the person's Meta catalog connection (privacy review).
+* (kb) Retired-name leftovers and file references garbled by the v0.5.1 mechanical rename. Stale indexes and counts.
+
+### Security
+
+* (connect) **Consent binding** of the OAuth and key-grant callbacks. Without the starting browser's HttpOnly cookie, the grant is parked sealed, and only the person who started it, in that workspace, can confirm it (`POST /v1/connect/consent/{pending,confirm,decline}`). A consent link sent to another shop owner therefore cannot put that shop in the sender's workspace. WooCommerce key POSTs are always parked ([security §3.7](architecture/security.md)).
+* (identity) An API key can create only keys within its own scopes and roles (403 `scope_exceeds_key` / `role_exceeds_key`). Revoking a key revokes every key it created (`created_by_key`).
+* (platform) One-time secrets (API keys, webhook signing secrets, session tokens, temporary passwords) are never stored by the idempotency layer (`httpx.NoReplay`). A repeat request answers 409 `idempotent_secret_not_replayable`, and migration 0003 scrubbed the stored ones.
+* (platform) Development exceptions (SSRF for webhook targets, the public simulator Meta secret) need `OWLETLY_ENV` dev / test (`Config.DevExceptions`); a simulator-mode staging deployment keeps the guards.
+* (connect, closer) Ops action input, secrets included, is no longer written to the audit log (BUG-0656, S1).
+* (connect, closer) The Facebook user's id and name are no longer audited (BUG-0710).
+* (connect, closer) A catalog landing link is no longer one single-use checkout link shared publicly (BUG-0707, S1).
+* (connect, closer) Tokens are sealed, webhooks are verified before parsing, merchant URLs pass the SSRF guard, and privacy exports are managers-only and no-store.
+* (console) The CSP admits only Meta's JS SDK as a third-party script. `frame-ancestors` and COOP must come from the host ([security §2.1.1](architecture/security.md)).
+
+### Not done
+
+* No live run against any platform or against Meta; gates F-1 to F-6 are open.
+* Shopify App Store installs and embedded token exchange.
+* Amazon SQS / EventBridge notifications (polling only).
+* FBA as a channel warehouse (FBA orders still reserve owletly stock).
+* Autopilot rules.
+* OAuth for `/mcp`.
+* Orders a channel raises after import are not followed.
+* A Whop fee kept on a refunded order is left to the next payout.
+* No guard on the Meta **Marketing API** version lifetime (about 12 to 13 months; move the pin yearly, [meta.md §2](architecture/integrations/meta.md)).
+* Host headers for the console CSP.
+* An ops screen for a connection's failed imports (the API and SDK exist).
+* BUG-0657: the deploy order for sales' `source` keys.
+
+### Minor-issues pass (2026-12-05)
+
+* (closer, pulse, connect) **Meta API version guard**: a version table with Graph and Marketing expiry dates (sources in `integrations/metaapi`), settings refuse unknown or expired versions per family, a separate Marketing API version for the Conversions API, a daily check with warnings at 90, 30 and 7 days, closer health degraded 30 days before expiry.
+* (closer) Meta user hash keyed with `OWLETLY_PII_PEPPER` (ADR-0010) instead of the app secret; legacy hashes still match.
+* (connect) Reconnecting cancels a pending disconnect erasure; an erasure already running finishes first (one transaction, lock order shared with reconnect).
+* (connect, sdk) Consent binding across origins: credentialed CORS only for `OWLETLY_CORS_CREDENTIAL_ORIGINS`, `SameSite=None; Secure` cookie for cross-site starts, SDK retries without cookies if the browser refuses.
+* (connect) `contracts.Connect` removed (it had no caller); resuming, un-killing or reconnecting queues the shipment catch-up at once.
+* (sdk, console) Run-5 fields declared in the SDK; the console shows lines a channel reduced after import and tax the marketplace remits.
+* (deploy) Host-agnostic security headers for console, ops and checkout from one source (`deploy/web/headers.ts`): CSP, frame-ancestors, COOP `same-origin-allow-popups`, HSTS; generated `_headers`, nginx, Caddy and Envoy configs; drift test. Runbook `runbooks/web-hosting.md`.
+* (ops) Failed imports listed per connection with an audited dismiss.
+* (product) `owletly PRD v2.docx` generated from `prd-v2.md` (`kb/product/tools/prd_docx.py`); name-casing inventory and scan tool for founders' question B-01.
+* (e2e) TestConnect steps m-p: Shopify compliance webhook after disconnect, cookieless consent with owner confirmation, shipment catch-up after a pause, partial refund.
+
+Reviewer's addendum:
+
+* connect: a disconnect erasure now runs in one transaction. It locks the connection (FOR SHARE) and then the request (FOR UPDATE), the same order as a reconnect, and the crm and sales erasure calls run inside it. A reconnect that commits while an erasure runs waits for it, and the erasure stays done. Otherwise the erasure waits for the reconnect, finds the request cancelled and erases nothing. Before, a reconnect landing mid-erasure was overwritten with "completed" after the buyers were erased. A failed erasure rolls back whole and records its error for the retry. Test: TestDisconnectErasureWaitsForAConcurrentRevive.
+* @owletly/sdk: a call sent with credentials 'include' (connect Start and reconnect against a cross-origin API) is repeated once without cookies when the browser refuses it with a network error. This happens when the console's origin is missing from OWLETLY_CORS_CREDENTIAL_ORIGINS, which is the production default. Start keeps working and the callback asks the owner to confirm; before, Connect failed with "Failed to fetch". Documented in connect.md §10.
+* kb/product/tools/prd_docx.py: lint fixes only (ruff, brain ruleset); the generated Word file has the same text.
+* Verified: make test, all 84 e2e tests (TestConnect m to p included), brain pytest (444) and ruff, root typecheck, test, lint (0 warnings) and build. The stack runs on the new binary (migrations 79/79, seed, /readyz ok).
+
 ## v0.5.1 Full rename — 2026-12-04
 
 The founders answered report items B-02 to B-05 (D-735 to D-738); B-05 asked for every remaining use of the former name
@@ -334,7 +439,7 @@ UI-review passes up to 2026-12-01.
 
 Offline-capable NLU for Bengali, English and Banglish (Bangla digits, BD phone formats, 64 districts, sizes and colours), intent classification with sentiment, template replies with a **facts-only guardrail**
 (Claude optional through `ANTHROPIC_API_KEY`, then validated against the facts), deterministic hash embeddings (multilingual-e5 optional), Bengali voice-script generator for shield.
-STT and TTS providers do not ship (501). ruff clean; evaluation sets with a confusion summary run in the tests ([ADR-0011](adr/0011-sola-brain-ai-service.md)).
+STT and TTS providers do not ship (501). ruff clean; evaluation sets with a confusion summary run in the tests ([ADR-0011](adr/0011-owletly-brain-ai-service.md)).
 
 ### Apps and packages (npm workspaces)
 
@@ -449,7 +554,7 @@ Sola's first design baseline, written before the code and kept as written. The *
 * (platform) Security baseline defined in design: forced row-level security with a non-superuser runtime role ([ADR-0003](adr/0003-postgres-schema-per-module-forced-rls.md)),
   HMAC phone pseudonymisation with a server-side pepper and minimum-merchant thresholds ([ADR-0010](adr/0010-phone-pseudonymisation-hmac.md)),
   `X-Hub-Signature-256` verification for all Meta webhooks ([ADR-0013](adr/0013-official-meta-cloud-apis-only.md)), signed expiring public links,
-  LLM prompt-injection controls and the facts-only guardrail ([`security.md`](architecture/security.md) §8, [ADR-0011](adr/0011-sola-brain-ai-service.md)).
+  LLM prompt-injection controls and the facts-only guardrail ([`security.md`](architecture/security.md) §8, [ADR-0011](adr/0011-owletly-brain-ai-service.md)).
 * (platform) **Known open item:** [BUG-0015](logbook/bugs.md) — the production database login role and the startup check that verifies
   `current_user` **and** `session_user` are not yet implemented; production deployment is blocked until they are.
 

@@ -87,13 +87,12 @@ export interface ShieldPageProps {
 }
 
 /**
- * Page frame for every shield screen: product colour, header, area tabs. Scroll containers are made
- * positioned so `sr-only` text inside wide tables (absolutely positioned) stays clipped by them instead of
- * widening the page on phones (the DataTable scroller is not positioned).
+ * Page frame for every shield screen: product colour, header, area tabs. Wide tables position their own scroller (DataTable does; hand-made tables add `relative`), so `sr-only` text stays
+ * clipped by it on phones without a frame-wide `.owletly-scroll` rule, which used to pull Menu and picker popups into the flow (BUG-0717).
  */
 export function ShieldPage({ title, description, actions, crumbs, meta, nav = true, width = 'wide', children }: ShieldPageProps) {
   return (
-    <div style={SHIELD_STYLE} className="min-h-full [&_.owletly-scroll]:relative">
+    <div style={SHIELD_STYLE} className="min-h-full">
       <PageContainer width={width}>
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
           {nav ? <ShieldNav /> : null}

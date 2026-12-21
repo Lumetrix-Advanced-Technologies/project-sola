@@ -445,6 +445,10 @@ func (in *createInput) normalize() error {
 	if !in.Channel.Valid() {
 		return fieldErr("channel", "invalid", fmt.Sprintf("unknown channel %q", in.Channel))
 	}
+	if in.Channel == contracts.ChannelMarketplace { // only Orders.ImportOrder records channel orders (marketplace.go)
+		return fieldErr("channel", "import_only", "marketplace orders are imported by owletly connect")
+	}
+	in.Source.Marketplace = nil
 	in.Customer.Name = cleanText(in.Customer.Name, 200)
 	in.Customer.Email = cleanText(in.Customer.Email, 200)
 	if p := strings.TrimSpace(in.Customer.Phone); p != "" {

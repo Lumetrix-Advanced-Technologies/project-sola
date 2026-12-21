@@ -15,7 +15,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,7 +37,111 @@ const DefaultTTL = 10 * time.Second
 type Spec struct {
 	Schema   map[string]any `json:"schema"`
 	Defaults map[string]any `json:"defaults"`
-	compiled *jsonschemax.Schema
+	// GlobalOnly lists the dotted paths whose schema says "x-global-only": true (2026-12-05): the platform-wide layer
+	// may set them, a workspace layer may not (Validate refuses it; null still removes an old value).
+	GlobalOnly []string `json:"global_only,omitempty"`
+	compiled   *jsonschemax.Schema
+	// checks maps dotted paths to the name of a registered Check ("x-check": "<name>" in the schema; 2026-12-05).
+	checks map[string]string
+}
+
+// Check validates one setting value beyond JSON Schema, at write time (2026-12-05: Meta API versions refuse an unknown
+// or expired version, which a pattern cannot know). It returns "" when value is acceptable, else the field message.
+// A schema property names it with "x-check": "<name>"; the package that owns the rule registers it (RegisterCheck,
+// usually from init). A check runs only on a value the write sets or changes: a value already stored at that scope
+// (or coming from the defaults or another layer) is never re-checked, so a version that expires later does not block
+// unrelated edits — ops health warns about it instead.
+type Check func(value any, now time.Time) string
+
+var checks sync.Map // name → Check
+
+// RegisterCheck registers a named Check (replacing any earlier one of that name).
+func RegisterCheck(name string, fn Check) { checks.Store(name, fn) }
+
+// checkPaths walks a schema's properties for "x-check": "<name>".
+func checkPaths(schema map[string]any, prefix string, out map[string]string) map[string]string {
+	props, _ := schema["properties"].(map[string]any)
+	for k, v := range props {
+		node, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		p := k
+		if prefix != "" {
+			p = prefix + "." + k
+		}
+		if name, _ := node["x-check"].(string); name != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[p] = name
+		}
+		out = checkPaths(node, p, out)
+	}
+	return out
+}
+
+// globalOnlyPaths walks a schema's properties for "x-global-only": true.
+func globalOnlyPaths(schema map[string]any, prefix string) []string {
+	props, _ := schema["properties"].(map[string]any)
+	var out []string
+	for k, v := range props {
+		node, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		p := k
+		if prefix != "" {
+			p = prefix + "." + k
+		}
+		if b, _ := node["x-global-only"].(bool); b {
+			out = append(out, p)
+			continue
+		}
+		out = append(out, globalOnlyPaths(node, p)...)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// valueAt returns the value at a dotted path of a settings layer (ok false when absent).
+func valueAt(m map[string]any, path string) (any, bool) {
+	var cur any = m
+	for _, part := range strings.Split(path, ".") {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if cur, ok = obj[part]; !ok {
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+// dropGlobalOnlyNulls removes, in place, the explicit nulls a workspace layer holds for platform-wide paths: such a
+// null clears a value stored before the path became global-only (2026-12-05 review), and must not be kept — a
+// stored null would also remove the platform-wide value from the workspace's effective settings.
+func dropGlobalOnlyNulls(values map[string]any, paths []string) {
+	for _, p := range paths {
+		parts := strings.Split(p, ".")
+		cur := values
+		for _, part := range parts[:len(parts)-1] {
+			next, ok := cur[part].(map[string]any)
+			if !ok {
+				cur = nil
+				break
+			}
+			cur = next
+		}
+		if cur == nil {
+			continue
+		}
+		leaf := parts[len(parts)-1]
+		if v, ok := cur[leaf]; ok && v == nil {
+			delete(cur, leaf)
+		}
+	}
 }
 
 // Store reads and writes module settings.
@@ -93,7 +199,8 @@ func (s *Store) Register(moduleID string, schema, defaults map[string]any) error
 		return fmt.Errorf("settings: %s defaults do not satisfy schema: %w", moduleID, err)
 	}
 	s.mu.Lock()
-	s.specs[moduleID] = &Spec{Schema: schema, Defaults: defaults, compiled: sch}
+	s.specs[moduleID] = &Spec{Schema: schema, Defaults: defaults, GlobalOnly: globalOnlyPaths(schema, ""), compiled: sch,
+		checks: checkPaths(schema, "", nil)}
 	s.mu.Unlock()
 	return nil
 }
@@ -259,6 +366,20 @@ func (s *Store) Validate(ctx context.Context, tenantID *uuid.UUID, moduleID stri
 		return apperr.Invalid("settings must be a JSON object: " + err.Error())
 	}
 	var merged map[string]any
+	if tenantID != nil {
+		var fes []apperr.FieldError
+		for _, p := range sp.GlobalOnly {
+			if v, ok := valueAt(values, p); ok && v != nil {
+				fes = append(fes, apperr.Field(p, "global_only", "this setting is platform-wide: set it on the global layer (a workspace value is refused; null clears one stored earlier)"))
+			}
+		}
+		if len(fes) > 0 {
+			return apperr.Invalid("platform-wide setting", fes...)
+		}
+	}
+	if err := s.runChecks(ctx, sp, moduleID, deref(tenantID), values); err != nil {
+		return err
+	}
 	if tenantID == nil {
 		merged = DeepMerge(sp.Defaults, values)
 	} else {
@@ -269,6 +390,51 @@ func (s *Store) Validate(ctx context.Context, tenantID *uuid.UUID, moduleID stri
 		merged = DeepMerge(DeepMerge(sp.Defaults, global), values)
 	}
 	return sp.compiled.Validate(merged)
+}
+
+// runChecks runs the spec's Checks on the values a write sets or changes at scope (see Check).
+func (s *Store) runChecks(ctx context.Context, sp *Spec, moduleID string, scope uuid.UUID, values map[string]any) error {
+	if len(sp.checks) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(sp.checks))
+	for p := range sp.checks {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	var stored map[string]any
+	loaded := false
+	now := s.clk.Now()
+	var fes []apperr.FieldError
+	for _, p := range paths {
+		v, ok := valueAt(values, p)
+		if !ok || v == nil {
+			continue
+		}
+		if !loaded {
+			l, err := s.layer(ctx, moduleID, scope)
+			if err != nil {
+				return err
+			}
+			stored, loaded = l, true
+		}
+		if old, ok := valueAt(stored, p); ok && reflect.DeepEqual(old, v) {
+			continue // unchanged at this scope: not re-checked (health warns)
+		}
+		name := sp.checks[p]
+		fn, ok := checks.Load(name)
+		if !ok {
+			fes = append(fes, apperr.Field(p, "check_unavailable", "this setting's check ("+name+") is not available in this build"))
+			continue
+		}
+		if msg := fn.(Check)(v, now); msg != "" {
+			fes = append(fes, apperr.Field(p, "invalid", msg))
+		}
+	}
+	if len(fes) > 0 {
+		return apperr.Invalid("invalid setting", fes...)
+	}
+	return nil
 }
 
 // Set replaces the override layer at scope (nil tenantID = global) in its
@@ -287,6 +453,14 @@ func (s *Store) Set(ctx context.Context, tenantID *uuid.UUID, moduleID string, v
 // SetTx is Set inside the caller's transaction (so ops can audit atomically).
 // The tx must be a platform transaction (InPlatformTx).
 func (s *Store) SetTx(ctx context.Context, tx pgx.Tx, tenantID *uuid.UUID, moduleID string, values map[string]any, updatedBy string) error {
+	if tenantID != nil {
+		if sp, err := s.spec(moduleID); err == nil && len(sp.GlobalOnly) > 0 {
+			if values, err = cloneJSON(values); err != nil {
+				return apperr.Invalid("settings must be a JSON object: " + err.Error())
+			}
+			dropGlobalOnlyNulls(values, sp.GlobalOnly) // null = clear a value stored before the path was platform-wide
+		}
+	}
 	if err := s.Validate(ctx, tenantID, moduleID, values); err != nil {
 		return err
 	}

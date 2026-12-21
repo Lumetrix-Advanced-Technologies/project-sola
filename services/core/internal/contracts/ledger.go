@@ -139,4 +139,19 @@ type Ledger interface {
 	// BalanceOf returns an account's balance at the end of asOf (Dhaka calendar day).
 	// Added 2026-11-19 by books (additive; pulse / dashboards).
 	BalanceOf(ctx context.Context, tenantID uuid.UUID, code string, asOf time.Time) (AccountBalance, error)
+
+	// EnsureAccount returns the account with spec.Code, creating it from spec when the chart has none (idempotent;
+	// an existing account is returned unchanged, whatever spec says). Used for per-connection clearing accounts
+	// (connect, ADR-0025 §2). Added 2026-12-04 by books (additive).
+	EnsureAccount(ctx context.Context, tenantID uuid.UUID, spec AccountSpec) (Account, error)
+}
+
+// AccountSpec describes an account to create (Ledger.EnsureAccount).
+type AccountSpec struct {
+	Code         string `json:"code"`                  // e.g. "1158.0003"
+	Name         string `json:"name"`                  // e.g. "Daraz clearing — Dhaka Threads"
+	Type         string `json:"type"`                  // Account* constant
+	Subtype      string `json:"subtype,omitempty"`     // e.g. "platform_clearing"
+	ParentCode   string `json:"parent_code,omitempty"` // must exist (EnsureAccount it first)
+	Reconcilable bool   `json:"reconcilable"`
 }

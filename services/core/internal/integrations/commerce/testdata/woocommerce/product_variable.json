@@ -1,0 +1,6 @@
+{ "id": 22, "name": "Tea sampler", "type": "variable", "status": "publish", "description": "<p>Sylhet tea</p>", "sku": "",
+  "price": "33.34", "regular_price": "", "sale_price": "", "manage_stock": false, "stock_quantity": null,
+  "permalink": "https://shop.example.com/product/tea-sampler/", "date_modified_gmt": "2026-12-04T05:00:00",
+  "images": [ { "id": 51, "src": "https://shop.example.com/wp-content/uploads/tea.jpg", "alt": "tea" } ],
+  "attributes": [ { "id": 0, "name": "Size", "position": 0, "visible": true, "variation": true, "options": ["Small", "Large"] } ],
+  "meta_data": [ { "id": 901, "key": "_owletly_ref", "value": "prod-tea" } ] }

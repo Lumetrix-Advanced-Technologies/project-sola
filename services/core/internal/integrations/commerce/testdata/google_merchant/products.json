@@ -1,0 +1,26 @@
+{
+  "products": [
+    {
+      "name": "accounts/123456/products/en~GB~DT-SCARF-RED", "offerId": "DT-SCARF-RED", "contentLanguage": "en", "feedLabel": "GB",
+      "dataSource": "accounts/123456/dataSources/10000001",
+      "productAttributes": {"title": "Jamdani cotton scarf - Red", "description": "Handwoven", "link": "https://shop.owletly.com/dhaka-threads/p/scarf", "imageLink": "https://cdn.example/scarf-red.jpg", "additionalImageLinks": ["https://cdn.example/scarf-red-2.jpg"], "availability": "IN_STOCK", "price": {"amountMicros": "17490000", "currencyCode": "GBP"}, "gtins": ["5012345678900"], "itemGroupId": "tmpl-1", "color": "red", "condition": "NEW"},
+      "productStatus": {"destinationStatuses": [{"reportingContext": "SHOPPING_ADS", "approvedCountries": ["GB"]}], "itemLevelIssues": [], "lastUpdateDate": "2026-12-03T10:00:00Z"}
+    },
+    {
+      "name": "accounts/123456/products/en~GB~DT-SCARF-BLUE", "offerId": "DT-SCARF-BLUE", "contentLanguage": "en", "feedLabel": "GB",
+      "productAttributes": {"title": "Jamdani cotton scarf - Blue", "availability": "OUT_OF_STOCK", "price": {"amountMicros": "19990000", "currencyCode": "GBP"}, "salePrice": {"amountMicros": "15990000", "currencyCode": "GBP"}, "itemGroupId": "tmpl-1", "color": "blue"},
+      "productStatus": {"destinationStatuses": [{"reportingContext": "SHOPPING_ADS", "pendingCountries": ["GB"]}], "lastUpdateDate": "2026-12-03T10:00:00Z"}
+    },
+    {
+      "name": "accounts/123456/products/en~GB~DT-CUSHION", "offerId": "DT-CUSHION", "contentLanguage": "en", "feedLabel": "GB",
+      "productAttributes": {"title": "Nakshi kantha cushion", "availability": "IN_STOCK", "price": {"amountMicros": "6670000", "currencyCode": "GBP"}},
+      "productStatus": {"destinationStatuses": [{"reportingContext": "SHOPPING_ADS", "disapprovedCountries": ["GB"]}, {"reportingContext": "FREE_LISTINGS", "disapprovedCountries": ["GB"]}],
+        "itemLevelIssues": [
+          {"code": "missing_attribute_link", "severity": "DISAPPROVED", "resolution": "merchant_action", "attribute": "link", "reportingContext": "SHOPPING_ADS", "description": "Missing value [link]", "detail": "Add a landing page", "documentation": "https://support.google.com/merchants/answer/6324416", "applicableCountries": ["GB"]},
+          {"code": "image_too_small", "severity": "DEMOTED", "resolution": "merchant_action", "attribute": "image link", "description": "Image too small", "applicableCountries": ["GB"]}
+        ],
+        "lastUpdateDate": "2026-12-03T11:00:00Z"}
+    }
+  ],
+  "nextPageToken": "page-token-2"
+}

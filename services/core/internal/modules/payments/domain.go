@@ -40,15 +40,17 @@ const (
 	ActionExpireAttempts  = "payments.expire_attempts"
 	ActionSyncConnect     = "payments.sync_connect_account"
 	ActionSyncSettlements = "payments.sync_settlements"
+	ActionSealCredentials = "payments.seal_credentials"
 )
 
 // Jobs.
 const (
-	JobExpire         = "payments.expire_attempts"
-	JobReconcile      = "payments.reconcile_pending"
-	JobSettlements    = "payments.sync_settlements"
-	JobConnectRefresh = "payments.refresh_connect"
-	JobProcessWebhook = "payments.process_webhook"
+	JobExpire          = "payments.expire_attempts"
+	JobReconcile       = "payments.reconcile_pending"
+	JobSettlements     = "payments.sync_settlements"
+	JobConnectRefresh  = "payments.refresh_connect"
+	JobProcessWebhook  = "payments.process_webhook"
+	JobSealCredentials = "payments.seal_credentials"
 )
 
 // Attempt statuses (contracts.Payment*).

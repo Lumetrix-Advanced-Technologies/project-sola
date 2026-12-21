@@ -272,7 +272,7 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 | `ads_backfill_days` / `ads_lookback_days` | setting | 60 / 3 | history on first sync / days re-read on every sync (Meta restates recent spend) | lookback ≤ backfill |
 | `ad_account_ids` | setting | `[]` | accounts to sync (added by `POST /ad-accounts`) | ≤ 20 |
 | `meta_ads_access_token`, `meta_app_secret` | setting (secret) | `""` | Meta credentials; write-only, masked | never logged |
-| `meta_graph_api_version`, `meta_graph_api_base` | setting | `v21.0`, `https://graph.facebook.com` | Graph endpoint; base is operator-only and must be https (loopback http for tests) | |
+| `meta_graph_api_version`, `meta_graph_api_base` | setting | `v26.0` (the pin, D-793), `https://graph.facebook.com` | Marketing API version of ads insights and campaigns (about 12-month lifetimes): since 2026-12-05 a version owletly does not know or one whose Marketing API expiry Meta announced is refused, and closer's daily check warns before it expires ([meta.md](../integrations/meta.md) §2); base is operator-only and must be https (loopback http for tests) | |
 | `alert_min_roas`, `alert_spend_spike_ratio`, `alert_negative_profit`, `alert_min_spend_minor` | setting | 1.0, 2.5, true, 50000 | alert thresholds; 0 / false disables | |
 | `pulse.ads_sync` | flag | on | off: scheduled chain ends, manual syncs refused (422) | |
 | `pulse.profit_dashboard` | flag | on | off: every profit field omitted, `/orders*` answers 403 | |

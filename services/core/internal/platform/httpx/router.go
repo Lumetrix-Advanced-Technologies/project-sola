@@ -36,6 +36,8 @@ type RouterConfig struct {
 	CORSOrigins []string
 	PublicRate  cache.Rate // per IP on /public/v1/*; zero = DefaultPublicRate
 	HookRate    cache.Rate // per IP on /hooks/*; zero = DefaultHookRate
+	// CORSCredentialOrigins get credentialed CORS (OWLETLY_CORS_CREDENTIAL_ORIGINS: the console's origins).
+	CORSCredentialOrigins []string
 	// Root registers extra root routes (/healthz, /readyz, /metrics).
 	Root func(r chi.Router)
 }
@@ -60,7 +62,7 @@ func NewRouter(c RouterConfig) chi.Router {
 		c.HookRate = DefaultHookRate
 	}
 	r := chi.NewRouter()
-	r.Use(RequestIDMiddleware, RealIP, Observe(c.Log, c.Metrics), CORS(c.CORSOrigins))
+	r.Use(RequestIDMiddleware, RealIP, Observe(c.Log, c.Metrics), CORS(c.CORSOrigins, c.CORSCredentialOrigins...))
 	r.NotFound(NotFoundHandler)
 	r.MethodNotAllowed(MethodNotAllowedHandler)
 	if c.Root != nil {

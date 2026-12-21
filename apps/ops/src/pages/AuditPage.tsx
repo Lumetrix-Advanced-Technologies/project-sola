@@ -7,8 +7,8 @@ import { Badge, Button, DataTable, DateTime, Drawer, Field, Input, KeyValue, Pag
 import { AuditDiff, actionLabel, actorLabel, auditReason } from '../components/AuditTrail'
 import { ProblemNotice } from '../components/QueryState'
 import { ScopePicker } from '../components/ScopePicker'
+import { useAuditedPaged } from '../lib/paged'
 import { useAccessReason } from '../lib/access'
-import { usePaged } from '../lib/paged'
 import { TenantRef, useTenantLookup } from '../lib/tenants'
 
 const TEXT_FILTERS = [
@@ -56,7 +56,7 @@ export function AuditPage() {
     limit: 50,
   }
   const active = Object.entries(filter).filter(([k, v]) => k !== 'limit' && v).length
-  const q = usePaged(opsKeys.audit({ ...filter, reason }), (c, cursor, signal) => ops.listAudit(c, { ...filter, cursor, reason: tenantId ? reason || undefined : undefined }, { signal }))
+  const q = useAuditedPaged(opsKeys.audit({ ...filter, reason }), (c, cursor) => ops.listAudit(c, { ...filter, cursor, reason: tenantId ? reason || undefined : undefined }))
 
   const columns: Column<AuditEntry>[] = [
     { id: 'at', header: 'When', cell: (e) => <span className="whitespace-nowrap text-xs text-fg-muted" title={e.at}><DateTime value={e.at} format="datetime" /></span> },

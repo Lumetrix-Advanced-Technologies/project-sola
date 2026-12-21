@@ -41,10 +41,14 @@ const (
 	ChannelWeb        Channel = "web"
 	ChannelPOS        Channel = "pos"
 	ChannelManual     Channel = "manual"
+	// ChannelMarketplace: an order placed on a connected store or marketplace (Shopify, Daraz, Amazon, ...) and
+	// imported by owletly connect (ADR-0025 §2); OrderSource.Marketplace says which connection. Added 2026-12-04.
+	ChannelMarketplace Channel = "marketplace"
 )
 
 // Channels lists every channel.
-var Channels = []Channel{ChannelMessenger, ChannelInstagram, ChannelWhatsApp, ChannelLiveStream, ChannelWeb, ChannelPOS, ChannelManual}
+var Channels = []Channel{ChannelMessenger, ChannelInstagram, ChannelWhatsApp, ChannelLiveStream, ChannelWeb, ChannelPOS, ChannelManual,
+	ChannelMarketplace}
 
 // Valid reports whether c is a known channel.
 func (c Channel) Valid() bool {

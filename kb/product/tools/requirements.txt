@@ -1,0 +1,7 @@
+# What kb/product/tools/prd_docx.py needs (name_casing_scan.py is standard library only):
+#   python3 -m venv /tmp/prd-docx && /tmp/prd-docx/bin/pip install -r kb/product/tools/requirements.txt
+# python-docx is pinned so the Word edition is reproducible; lxml and typing_extensions are what it resolved to
+# (python-docx 1.2.0 needs lxml>=3.1.0 and typing_extensions>=4.9.0).
+python-docx==1.2.0
+lxml==6.2.1
+typing_extensions==4.16.0

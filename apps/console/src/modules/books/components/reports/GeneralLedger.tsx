@@ -91,7 +91,7 @@ export function GeneralLedgerReport() {
               {rangeLabel(gl.from, gl.to)}, {ACCOUNT_TYPE[gl.account.type].label.toLowerCase()} account, {ACCOUNT_TYPE[gl.account.type].normal} balance
             </p>
           </div>
-          <div className="owletly-scroll overflow-x-auto">
+          <div className="owletly-scroll relative overflow-x-auto">
             <table className="w-full min-w-[760px] border-collapse text-sm">
               <caption className="sr-only">General ledger lines</caption>
               <thead>

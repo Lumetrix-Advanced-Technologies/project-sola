@@ -1,0 +1,13 @@
+{
+  "data": [
+    {
+      "id": "pay_Digital01", "account_id": "biz_DhakaThreads01", "status": "paid", "substatus": "refunded", "currency": "usd",
+      "total": {"amount": "27.00", "currency": "usd", "decimals": 2, "display_decimals": 2},
+      "refunded_amount": {"amount": "27.00", "currency": "usd", "decimals": 2, "display_decimals": 2},
+      "created_at": "2026-12-01T09:00:00Z", "updated_at": "2026-12-03T12:00:00Z", "paid_at": "2026-12-01T09:00:04Z", "refunded_at": "2026-12-03T12:00:00Z",
+      "product_id": "prod_Course01", "variant_id": "plan_Course01a",
+      "line_items": []
+    }
+  ],
+  "page_info": {"end_cursor": null, "has_next_page": false, "has_previous_page": false, "start_cursor": null}
+}

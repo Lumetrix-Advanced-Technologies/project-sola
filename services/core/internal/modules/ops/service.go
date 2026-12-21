@@ -138,6 +138,9 @@ type SettingsView struct {
 	SecretPaths     []string       `json:"secret_paths"`
 	TenantOverrides int            `json:"tenant_overrides"`
 	GlobalOnly      bool           `json:"global_only"`
+	// GlobalOnlyPaths are settings only the platform-wide layer may set ("x-global-only" in the schema; a workspace
+	// value is refused with 422 settings_invalid / global_only).
+	GlobalOnlyPaths []string `json:"global_only_paths"`
 }
 
 // PutSettingsInput is PUT (replace layer) / PATCH (merge into layer).
@@ -170,7 +173,7 @@ func (s *service) getSettings(ctx context.Context, moduleID string, tenantID *uu
 	}
 	vis := s.settings(ctx).SecretMaskVisibleChars
 	v := SettingsView{ModuleID: moduleID, TenantID: tenantID, Schema: sp.Schema, GlobalOnly: moduleID == ModuleID,
-		SecretPaths: pathStrings(paths)}
+		SecretPaths: pathStrings(paths), GlobalOnlyPaths: append([]string{}, sp.GlobalOnly...)}
 	err = s.inReadTx(ctx, func(tx pgx.Tx) error {
 		if err := s.requireTenant(ctx, tx, tenantID); err != nil {
 			return err

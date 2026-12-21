@@ -2,6 +2,7 @@ package ops
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -93,7 +94,8 @@ func (m *Module) routes(r chi.Router) {
 	r.With(req(PermSystemRead)).Get("/metrics/summary", h(m.metricsSummary))
 	r.With(req(PermIntegrationRead)).Get("/integrations", h(m.integrations))
 
-	m.eduRoutes(r) // owlEDU authoring (edu.go)
+	m.eduRoutes(r)     // owlEDU authoring (edu.go)
+	m.connectRoutes(r) // owletly connect read views (connect_reads.go)
 }
 
 // opsPrincipal scopes the (already platform-admin) principal to ops
@@ -314,7 +316,27 @@ func (m *Module) runAction(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if carriesSecret(res.Result) {
+		httpx.NoReplay(w, r) // e.g. identity's password reset: the temporary password is shown once
+	}
 	return httpx.OK(w, res)
+}
+
+// carriesSecret reports whether an action's result holds a value shown once (never kept for an idempotent replay).
+func carriesSecret(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok { // a struct or raw JSON: look at its JSON object
+		b, err := json.Marshal(v)
+		if err != nil || json.Unmarshal(b, &m) != nil {
+			return false
+		}
+	}
+	for _, k := range []string{"temporary_password", "secret", "access_token"} {
+		if s, ok := m[k].(string); ok && s != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Module) moduleKillSwitches(w http.ResponseWriter, r *http.Request) error {
@@ -530,6 +552,9 @@ func (m *Module) createTenant(w http.ResponseWriter, r *http.Request) error {
 	out, err := m.svc.createTenant(r.Context(), in)
 	if err != nil {
 		return err
+	}
+	if out.Owner != nil && out.Owner.TemporaryPassword != "" {
+		httpx.NoReplay(w, r) // shown once
 	}
 	return httpx.Created(w, out)
 }

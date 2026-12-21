@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -228,5 +229,167 @@ func TestWorkerPoolGracefulShutdown(t *testing.T) {
 	}
 	if !finished.Load() {
 		t.Fatal("Run returned before the in-flight job finished")
+	}
+}
+
+// Coalesce: a request for a unique key whose job is pending or retrying is merged into it; one that arrives while
+// the job runs is never dropped: exactly one follow-up run happens after it, with the latest request's payload.
+func TestCoalescedRerun(t *testing.T) {
+	ctx := context.Background()
+	q, env := setup(t)
+	type in struct {
+		N int `json:"n"`
+	}
+	var seen []int
+	var during func(n int)
+	fail := false
+	q.Register("test.sync", func(_ context.Context, j jobs.Job) error {
+		var p in
+		_ = j.Decode(&p)
+		seen = append(seen, p.N)
+		if during != nil {
+			d := during
+			during = nil
+			d(p.N)
+		}
+		if fail {
+			fail = false
+			return errors.New("channel down")
+		}
+		return nil
+	}, jobs.WithMaxAttempts(5))
+	enqueue := func(n int, coalesce bool, at time.Time) uuid.UUID {
+		t.Helper()
+		id, err := q.Enqueue(ctx, jobs.Job{Kind: "test.sync", UniqueKey: "sync:1", Payload: jobs.MustJSON(in{N: n}), Coalesce: coalesce, RunAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	now := env.Clock.Now()
+
+	// pending: merged (one job, the latest payload, the earlier run time)
+	a := enqueue(1, false, now.Add(time.Hour))
+	if b := enqueue(2, true, now); b != a {
+		t.Fatalf("pending job not reused: %s vs %s", a, b)
+	}
+	if j := get(t, q, a); !j.RunAt.Equal(now) || string(j.Payload) != `{"n": 2}` && string(j.Payload) != `{"n":2}` {
+		t.Fatalf("pending job not coalesced: run_at %v payload %s", j.RunAt, j.Payload)
+	}
+	env.RunJobs(t)
+	if fmt.Sprint(seen) != "[2]" {
+		t.Fatalf("runs: %v", seen)
+	}
+
+	// running: three requests during the run → exactly one follow-up, with the last payload; a plain enqueue
+	// during the run is still dropped (unchanged behaviour)
+	seen = nil
+	enqueue(10, true, time.Time{})
+	during = func(int) {
+		enqueue(11, true, time.Time{})
+		enqueue(12, false, time.Time{})
+		enqueue(13, true, time.Time{})
+	}
+	if n := env.RunJobs(t); n != 2 {
+		t.Fatalf("executions: %d, want the run and one follow-up", n)
+	}
+	if fmt.Sprint(seen) != "[10 13]" {
+		t.Fatalf("runs: %v, want [10 13]", seen)
+	}
+	if env.RunJobs(t) != 0 {
+		t.Fatal("more than one follow-up")
+	}
+
+	// running and failing: the retry is the follow-up (carries the payload, no extra job), after the backoff
+	seen = nil
+	fail = true
+	id := enqueue(20, true, time.Time{})
+	during = func(int) { enqueue(21, true, time.Time{}) }
+	if n := env.RunJobs(t); n != 1 {
+		t.Fatalf("executions before backoff: %d", n)
+	}
+	if j := get(t, q, id); j.Status != jobs.StatusFailed || !strings.Contains(string(j.Payload), "21") {
+		t.Fatalf("retry does not carry the request: %+v %s", j, j.Payload)
+	}
+	// a request while it waits for the retry pulls it forward ("Sync now" on a retrying stream)
+	if got := enqueue(22, true, time.Time{}); got != id {
+		t.Fatalf("retrying job not reused: %s vs %s", got, id)
+	}
+	if n := env.RunJobs(t); n != 1 || fmt.Sprint(seen) != "[20 22]" {
+		t.Fatalf("retry pulled forward: executions %d runs %v", n, seen)
+	}
+	if j := get(t, q, id); j.Status != jobs.StatusDone {
+		t.Fatalf("after retry: %+v", j)
+	}
+
+	// MergePayload: requests are merged key by key, so a flag an earlier request set survives a later request that
+	// omits it (2026-12-05 review: a full resync coalesced with a later plain "Sync now" lost full=true), pending
+	// and running alike
+	type flags struct {
+		N    int  `json:"n"`
+		Full bool `json:"full,omitempty"`
+	}
+	var fulls []bool
+	q.Register("test.merge", func(_ context.Context, j jobs.Job) error {
+		var p flags
+		_ = j.Decode(&p)
+		fulls = append(fulls, p.Full)
+		if during != nil {
+			d := during
+			during = nil
+			d(p.N)
+		}
+		return nil
+	})
+	merge := func(p flags) uuid.UUID {
+		t.Helper()
+		id, err := q.Enqueue(ctx, jobs.Job{Kind: "test.merge", UniqueKey: "merge:1", Payload: jobs.MustJSON(p), Coalesce: true, MergePayload: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	m1 := merge(flags{N: 1, Full: true})
+	if m2 := merge(flags{N: 2}); m2 != m1 {
+		t.Fatalf("pending merge not reused: %s %s", m1, m2)
+	}
+	if j := get(t, q, m1); !strings.Contains(string(j.Payload), `"full": true`) || !strings.Contains(string(j.Payload), `"n": 2`) {
+		t.Fatalf("pending merge payload %s", j.Payload)
+	}
+	env.RunJobs(t)
+	merge(flags{N: 3})
+	during = func(int) {
+		merge(flags{N: 4, Full: true})
+		merge(flags{N: 5})
+	}
+	if n := env.RunJobs(t); n != 2 || fmt.Sprint(fulls) != "[true false true]" {
+		t.Fatalf("running merge: executions %d fulls %v", n, fulls)
+	}
+
+	// a follow-up asked for later waits for its time
+	seen = nil
+	enqueue(30, true, time.Time{})
+	during = func(int) { enqueue(31, true, env.Clock.Now().Add(time.Minute)) }
+	if n := env.RunJobs(t); n != 1 {
+		t.Fatalf("executions: %d", n)
+	}
+	env.Clock.Advance(time.Minute)
+	if n := env.RunJobs(t); n != 1 || fmt.Sprint(seen) != "[30 31]" {
+		t.Fatalf("delayed follow-up: %d %v", n, seen)
+	}
+
+	// a worker that crashed mid-run: the reaped retry carries the request
+	seen = nil
+	cid := enqueue(40, true, time.Time{})
+	if _, err := env.DB.Pool().Exec(ctx, `UPDATE platform.jobs SET status='running', locked_at=$2, locked_by='gone' WHERE id=$1`, cid,
+		env.Clock.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	enqueue(41, true, time.Time{})
+	if n, err := q.ReapStale(ctx, 15*time.Minute); err != nil || n != 1 {
+		t.Fatalf("reap: %d %v", n, err)
+	}
+	if n := env.RunJobs(t); n != 1 || fmt.Sprint(seen) != "[41]" {
+		t.Fatalf("after reap: %d %v", n, seen)
 	}
 }

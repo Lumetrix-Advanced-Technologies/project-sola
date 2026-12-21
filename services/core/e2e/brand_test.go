@@ -17,7 +17,7 @@ import (
 //	                          Owletly nor Owletly; the "Powered by owletly" footer is on by default and the owner can turn it
 //	                          off (a viewer cannot; operator-only keys stay operator-only)
 //	agent_speaks_for_the_shop the AI shopkeeper greets the shopper in the shop's name (no "Ltd.." after a name that
-//	                          ends in a full stop) and never introduces itself as Owletly or Owletly
+//	                          ends in a full stop) and never introduces itself as owletly, in any casing
 //
 // oldBrand is the retired product name, spelled in parts so the repository itself never names it (D-738).
 const oldBrand = "s" + "ola"
@@ -31,6 +31,7 @@ func TestOwletlyBrand(t *testing.T) {
 			"crm": {"keeper", "#239588"}, "sales": {"keeper", "#239588"}, "closer": {"keeper", "#239588"}, "checkout": {"keeper", "#239588"},
 			"play": {"keeper", "#239588"}, "live": {"live", "#2450D3"}, "try": {"xr", "#5048E0"}, "edu": {"edu", "#1D85C4"},
 			"identity": {"owletly", "#0E2E32"}, "ops": {"owletly", "#0E2E32"}, "payments": {"owletly", "#0E2E32"}, "billing": {"owletly", "#0E2E32"},
+			"connect": {"owletly", "#0E2E32"}, // owletly connect, Apps & channels (ADR-0025, 2026-12-04)
 		}
 		me := e.Owner.Get(t, "/v1/identity/me").Expect(t, 200)
 		seen := map[string]bool{}
@@ -121,7 +122,7 @@ func TestOwletlyBrand(t *testing.T) {
 
 var urlRe = regexp.MustCompile(`https?://\S+`)
 
-// noVendorName reports whether a shopper-facing text names neither Owletly nor Owletly (D-587: shoppers meet the shop;
+// noVendorName reports whether a shopper-facing text never names owletly, in any casing (D-587: shoppers meet the shop;
 // the optional footer is a flag the page renders, not text in the answer).
 func noVendorName(b []byte) bool {
 	s := strings.ToLower(string(b))

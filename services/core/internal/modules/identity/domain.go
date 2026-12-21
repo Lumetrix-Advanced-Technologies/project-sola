@@ -207,14 +207,17 @@ func (p CompanyPatch) apply(c *Company) error {
 
 // APIKeyView is an API key without its secret.
 type APIKeyView struct {
-	ID         uuid.UUID  `json:"id"`
-	Name       string     `json:"name"`
-	Prefix     string     `json:"prefix"`
-	Roles      []string   `json:"roles"`
-	CreatedBy  *uuid.UUID `json:"created_by"`
-	CreatedAt  time.Time  `json:"created_at"`
-	LastUsedAt *time.Time `json:"last_used_at"`
-	RevokedAt  *time.Time `json:"revoked_at"`
+	ID        uuid.UUID  `json:"id"`
+	Name      string     `json:"name"`
+	Prefix    string     `json:"prefix"`
+	Roles     []string   `json:"roles"`
+	Scopes    []string   `json:"scopes"` // read | write | mcp:read | mcp:write | webhooks:manage (scopes.go)
+	CreatedBy *uuid.UUID `json:"created_by"`
+	// CreatedByKey: the API key that created this key (it inherits that key's creator; revoking it revokes this one).
+	CreatedByKey *uuid.UUID `json:"created_by_key,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastUsedAt   *time.Time `json:"last_used_at"`
+	RevokedAt    *time.Time `json:"revoked_at"`
 }
 
 // RoleView is GET /v1/identity/roles.

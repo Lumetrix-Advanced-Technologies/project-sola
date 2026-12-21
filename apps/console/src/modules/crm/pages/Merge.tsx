@@ -254,7 +254,7 @@ export function Component() {
               {all.length === 0 ? (
                 <p className="py-8 text-center text-sm text-fg-subtle">Pick contacts to compare them here.</p>
               ) : (
-                <div className="owletly-scroll overflow-x-auto">
+                <div className="owletly-scroll relative overflow-x-auto">
                   <table className="w-full min-w-[420px] text-sm">
                     <caption className="sr-only">Contacts to merge, compared</caption>
                     <thead>

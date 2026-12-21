@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Building2, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, Percent, Route, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
+import { Activity, BookMarked, Building2, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, Percent, Plug, Route, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
 
 export interface OpsNavItem {
   to: string
@@ -16,6 +16,13 @@ export const OPS_NAV: OpsNavItem[] = [
   { to: '/', label: 'Overview', icon: Gauge, description: 'Platform health at a glance: modules, queues, incidents.' },
   { to: '/modules', label: 'Modules', icon: LayoutGrid, description: 'Every module of every owletly product, from its manifest: settings, flags, actions, kill switches and health.', keywords: ['manifest', 'settings', 'flags', 'kill switch', 'owlerp', 'owlkeeper', 'owllive', 'owledu', 'owlxr'] },
   { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on owletly: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  {
+    to: '/connect',
+    label: 'Connect',
+    icon: Plug,
+    description: 'owletly connect across every workspace: each platform’s flag and live gate, the connections and their health, owletly’s app credentials, Meta, and the open platform (API keys, webhooks, MCP).',
+    keywords: ['channels', 'shopify', 'woocommerce', 'daraz', 'amazon', 'whop', 'google', 'aliexpress', 'meta', 'facebook', 'instagram', 'whatsapp', 'webhooks', 'mcp', 'api keys', 'app credentials', 'rewrap'],
+  },
   {
     to: '/academy',
     label: 'Academy',

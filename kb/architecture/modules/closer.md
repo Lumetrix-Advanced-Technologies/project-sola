@@ -25,11 +25,12 @@ master data and consent (crm), COD risk (shield), the NLU/LLM itself (owletly-br
 | DependsOn | `crm` (contacts, identities, consent), `stock` (catalog, prices, availability), `sales` (orders), `checkout` (order links). `play` (vouchers) is optional and resolved lazily. |
 | Permissions | `closer.read` (every role; viewer), `closer.conversation.manage`, `closer.broadcast.manage`, `closer.settings.manage` (sales holds `closer.*`; admin/owner everything) |
 | Settings | see §8 (35 keys; secrets are `writeOnly`) |
-| Flags | `closer.autopilot` (on), `closer.voice_notes` (on), `closer.image_match` (off), `closer.broadcasts` (on) |
-| Actions | `closer.pause_autopilot_all` (dangerous, tenant), `closer.resume_autopilot_all`, `closer.reprocess_message {message_id}`, `closer.send_broadcast {broadcast_id}`, `closer.test_channel {channel, recipient_id?}` — all tenant-scoped |
+| Flags | `closer.autopilot` (on), `closer.voice_notes` (on), `closer.image_match` (off), `closer.broadcasts` (on), `closer.meta_connect` (on), `closer.capi` (on) — §14 |
+| Actions | `closer.pause_autopilot_all` (dangerous, tenant), `closer.resume_autopilot_all`, `closer.reprocess_message {message_id}`, `closer.send_broadcast {broadcast_id}`, `closer.test_channel {channel, recipient_id?}`, `closer.meta_resubscribe {channel_account_id?}`, `closer.meta_refresh_tokens {login_id?}`, `closer.meta_disconnect` (dangerous), `closer.capi_resend {order_id? \| since_hours?, failed_only?}` — all tenant-scoped (§14) |
 | Publishes | `closer.conversation.started`, `closer.conversation.attributed`, `closer.conversation.handed_off`, `closer.conversation.closed`, `closer.quote.sent`, `closer.brain.degraded`, `closer.brain.recovered`, `closer.channel_account.connected` / `.disconnected` / `.needs_attention` |
-| Consumes | `sales.order.pending_verification|dispatched|delivered|cancelled|refused|returned` (`closer__on_order`), `stock.season.starting` (`closer__season_reengage`), `crm.contact.merged` (`closer__repoint_contact`), `crm.contact.archived` (`closer__erase_contact`), `play.voucher.issued` (`closer__deliver_voucher`) |
-| Integrations | `channel.messenger`, `channel.instagram`, `channel.whatsapp` (live Graph adapters + simulator), `brain.owletly-brain` (HTTP with local heuristic fallback) |
+| Consumes | `sales.order.pending_verification|dispatched|delivered|cancelled|refused|returned` (`closer__on_order`), `sales.order.pending_verification|ready_for_dispatch` (`closer__capi_purchase`, §14), `stock.season.starting` (`closer__season_reengage`), `crm.contact.merged` (`closer__repoint_contact`), `crm.contact.archived` (`closer__erase_contact`), `play.voucher.issued` (`closer__deliver_voucher`) |
+| Integrations | `channel.messenger`, `channel.instagram`, `channel.whatsapp` (live Graph adapters + simulator), `channel.meta_connect` (Graph onboarding + simulator, §14), `ads.meta` (Conversions API), `brain.owletly-brain` (HTTP with local heuristic fallback) |
+| Ports provided | `contracts.Messenger`, `contracts.MetaChannels` (one-click Meta connect; connect mounts `/v1/connect/meta` on it, §14) |
 | Metrics | `closer_messages_total{direction,channel,sender}`, `closer_agent_turns_total{intent,outcome}`, `closer_agent_turn_seconds{outcome}`, `closer_handoffs_total{reason}`, `closer_webhooks_total{channel,result}`, `closer_brain_fallback_total{op}`, `closer_guardrail_rejections_total{reason}`, `closer_broadcast_messages_total{result}`, `closer_orders_total{via}` |
 
 ## 3. Domain model
@@ -100,9 +101,11 @@ plus procedural failures (checkout link / order creation failed, cancel after di
 | `closer.channel_routes` | provider account → tenant (Meta posts without our tenant) | RLS enabled, **no policies**; read/written only through SECURITY DEFINER `closer.route_claim/route_release/route_lookup/verify_token_known/route_stats` |
 | `closer.agent_state` | tenant-wide pause + brain degradation latch | RLS; one row per tenant |
 | `closer.purchases` | past buyers (from `sales.order.*`) for re-engagement audiences | RLS; `UNIQUE (tenant_id, order_id, product_id)`; status active/void |
+| `closer.meta_sessions` / `closer.meta_logins` / `closer.meta_assets` | one-click Meta connect: consent sessions (state hashed), logins and assets with **vault-sealed** tokens, webhook subscription and WhatsApp registration state | forced RLS; SECURITY DEFINER `closer.meta_session_route`, `closer.meta_due_tenants`, `closer.meta_health` (§14) |
+| `closer.capi_events` | Conversions API events (one row per `event_id`; no customer data) | forced RLS; `UNIQUE (tenant_id, event_id)` |
 
 Migrations: `0001_schema.sql` (schema), `0002_core.sql` (all tables, routing functions), `0003_route_stats.sql`
-(SECURITY DEFINER stats for `Health`). Conventions: [data-model §3](../data-model.md). Retention: messages of
+(SECURITY DEFINER stats for `Health`), `0004_meta_connect.sql` (one-click Meta connect and CAPI, §14). Conventions: [data-model §3](../data-model.md). Retention: messages of
 conversations inactive for `message_retention_days` (default 730) are deleted by the per-tenant daily job
 `closer.retention_purge` (security.md §6.3).
 
@@ -130,7 +133,7 @@ Hooks (`/hooks/closer`, no auth — closer verifies):
 | Route | Verification |
 |---|---|
 | `GET /meta`, `GET /whatsapp` | `hub.mode=subscribe` + `hub.verify_token` equal to the platform-wide `meta_verify_token` (constant time) or to a token whose sha256 a tenant stored when connecting an account → echoes `hub.challenge`; else 403 |
-| `POST /meta` (page + instagram + whatsapp objects), `POST /whatsapp` (whatsapp only) | accounts in the body → tenant via `closer.route_lookup`; `X-Hub-Signature-256` HMAC-SHA256 of the **raw body** with *that tenant's* `meta_app_secret`, constant time; 401 when no addressed tenant verifies; unknown accounts → 200 `ignored`; parse → dedupe → store → enqueue `closer.agent_turn`. No brain call in the request. |
+| `POST /meta` (page + instagram + whatsapp objects), `POST /whatsapp` (whatsapp only) | accounts in the body → tenant via `closer.route_lookup`; `X-Hub-Signature-256` HMAC-SHA256 of the **raw body** with *that tenant's* effective `meta_app_secret` (one-click connect: owletly's app secret, global setting; simulator mode without one: `channel.SimulatorAppSecret` in `OWLETLY_ENV` dev / test only — a simulator-mode staging deployment (`OWLETLY_ENV=prod`) uses a secret derived from its `OWLETLY_LINK_SECRET`, since the simulator secret is public, 2026-12-05), constant time; 401 when no addressed tenant verifies; unknown accounts → 200 `ignored`; parse → dedupe → store → enqueue `closer.agent_turn`. No brain call in the request. |
 
 ## 6. Ports and integrations
 
@@ -180,11 +183,14 @@ re-links the conversation).
 | `business_hours` | setting | Sat–Thu 10:00–20:00 Asia/Dhaka | handoff replies outside hours are flagged and mention the hours |
 | `meta_app_secret`, `meta_page_access_token`, `whatsapp_access_token` | secret (writeOnly) | "" | webhook HMAC, Graph tokens |
 | `meta_verify_token`, `whatsapp_phone_number_id`, `whatsapp_template_language` | setting | "", "", en | handshake, WA sender, template language |
-| `graph_api_version`, `graph_api_base_url` | setting | v21.0, https://graph.facebook.com | live adapters |
+| `graph_api_version`, `graph_api_base_url` | setting | v26.0 (the pin, D-793), https://graph.facebook.com (http only for a loopback mock) | Graph API version of messaging and onboarding; an unknown version or one whose Graph API expiry Meta announced is refused (2026-12-05, [meta.md](../integrations/meta.md) §2) |
+| `marketing_api_version` | setting | v26.0 (the pin) | **2026-12-05:** Marketing API version of the Conversions API (about 12-month lifetimes, separate from the Graph setting); refused when unknown or retired. The daily job `closer.meta_api_versions` and `Health().details.meta_api_versions` warn 90 / 30 / 7 days before any Meta version in use expires (event `closer.meta_api_version.expiry_warned`; degraded from 30 days) — [meta.md](../integrations/meta.md) §2 |
+| `meta_app_id`, `meta_login_config_id`, `whatsapp_signup_config_id`, `meta_public_base_url`, `meta_check_interval_hours` | setting (operator, global) | "", "", "", "", 6 | one-click Meta connect (§14) |
+| `capi_mode`, `capi_purchase_on`, `capi_dataset_id`, `capi_test_event_code`, `capi_default_country_code` | setting | meta_sources, confirmed, "", "", 880 | Conversions API (§14) |
 | `reengage_on_season_start`, `season_broadcast_template` | setting | true, "" | season drafts for past buyers |
 | `notify_order_updates`, `order_update_template` | setting | true, "" | order received/dispatched/delivered/cancelled messages |
 | `deliver_vouchers`, `comment_private_reply` | setting | true, true | play vouchers in chat; answer comments privately |
-| `checkout_link_ttl_hours`, `messaging_window_hours`, `max_inbound_per_minute`, `picks_count`, `delivery_eta`, `broadcast_batch_size`, `message_retention_days` | setting | 0, 24, 20, 3, "", 50, 730 | see schema descriptions |
+| `checkout_link_ttl_hours`, `messaging_window_hours`, `max_inbound_per_minute`, `picks_count`, `delivery_eta`, `broadcast_batch_size`, `message_retention_days` | setting | 0, 24, 20, 3, "", 50, 730 | see schema descriptions. `messaging_window_hours` is **1..24** (2026-12-05 review: up to 168 was accepted, and automated messages went out untagged up to a week after the customer's last message): Meta's 24 hours is a policy ceiling, never configurable upwards; `WindowOpen` and the settings loader ignore anything above 24 and migration `0007_messaging_window_cap.sql` brought stored layers down to 24 |
 | `closer.autopilot` / `closer.voice_notes` / `closer.image_match` / `closer.broadcasts` | flag | on / on / off / on | kill-style switches per tenant |
 | `closer.pause_autopilot_all` | action (dangerous) | — | tenant-wide AI pause with a reason (inbox keeps working) |
 | `closer.resume_autopilot_all` | action | — | lift the pause |
@@ -236,7 +242,7 @@ entities and the agent memory. Sandbox traffic never reaches a live provider.
 | `closer.conversation.attributed` is not in the event catalog yet | pulse must subscribe by name from this doc | architecture | report to orchestrator |
 | No image matcher (`closer.image_match` reserved) | photo-only enquiries ask for a code / hand off | closer + brain | ai.md §10 |
 | ~~CRM segment audiences need a crm port for segment members~~ **Resolved 2026-12-01**: crm implements the optional `SegmentMembers` capability | `audience.kind=segment` returns 422 until crm exposes it | crm | platform request |
-| Credentials are tenant settings (one page token / WA number per tenant) | multi-page tenants share one token | closer | future `channel_accounts` credential refs |
+| ~~Credentials are tenant settings (one page token / WA number per tenant)~~ **Resolved 2026-12-04**: one-click Meta connect stores a sealed token per page / Instagram account / number (§14); pasted settings remain the developer fallback | — | closer | §14 |
 | Message tags on Messenger outside 24 h are chosen by closer (`POST_PURCHASE_UPDATE`/`HUMAN_AGENT`) | Meta policy review of tag use | closer | — |
 
 ### 12.1 Changes from the UI review (2026-12-01)
@@ -266,3 +272,59 @@ entities and the agent memory. Sandbox traffic never reaches a live provider.
 | 2026-11-18 | Stub created by Platform | — |
 | 2026-11-21 | v0.2.0: full module — agent pipeline, inbox, hooks, broadcasts, Messenger port, live Graph adapters, seed | — |
 | 2026-12-01 | UI review: bn default reply language, priced link turn, sandbox links/phones, audience preview as a read, actor names, segment audiences | §12.1 |
+| 2026-12-04 | One-click Meta connect (Facebook Login for Business, WhatsApp Embedded Signup v4), per-asset sealed tokens, webhook subscription and token health, Conversions API, Private Replies rule enforced, Graph v26.0 | ADR-0025 §4, §14 |
+
+## 14. Channel connect — one-click Meta (ADR-0025 §4)
+
+Full design, flows, App Review checklist and sources: [`integrations/meta.md`](../integrations/meta.md). In short:
+
+* **Connect.** The owner clicks *Connect Facebook & Instagram* or *Connect WhatsApp* in owletly connect → Apps & channels
+  (`/v1/connect/meta/*`, mounted by connect on closer's `contracts.MetaChannels` port). Live: the console runs the Facebook
+  JS SDK (Facebook Login for Business `config_id`, `response_type=code`; Embedded Signup v4 with `extras.setup`) and posts the
+  code; simulator: the TEST consent page `/public/v1/closer/meta/consent?state=` (pick Pages, Instagram accounts, a number).
+  closer exchanges the code, checks the grant with `debug_token`, makes a user token long-lived, lists the granted Pages and
+  their linked Instagram professional accounts (or verifies the WABA and number of the signup), **seals every token with its
+  own vault purpose**, subscribes owletly's app (`/{page-id}/subscribed_apps` with messages, postbacks, referrals, deliveries,
+  reads, feed; `/{waba-id}/subscribed_apps`), registers the WhatsApp number with its PIN within Meta's 14-day window, and
+  creates or reconnects the channel accounts (route claim) in the same transaction as the asset.
+* **Sending.** `accountProvider` resolves the live adapter of a conversation with the one-click asset's token (the
+  conversation's page / IG account / number); pasted settings tokens remain the developer fallback. Simulator and sandbox
+  are unchanged.
+* **Health.** Hourly sweep `closer.meta_sweep` → per workspace `closer.meta_check` every `meta_check_interval_hours`:
+  `debug_token`, expiry, page tokens re-derived and re-sealed (vault rotation), missing subscriptions repaired, pending
+  registration retried; an invalid login marks its assets `reauth_required` and the channel accounts `needs_attention`.
+  `Health().details.meta_connect` per workspace; degraded on invalid tokens, broken subscriptions, overdue registrations.
+* **Disconnect.** Webhooks unsubscribed, sealed tokens and PIN deleted, channel accounts disconnected (routes released);
+  a page takes its Instagram account along; history stays. App permissions are not revoked at Meta (the catalog connection
+  shares the app).
+* **Conversions API** (`capi.go`): Purchase (`capi_purchase_on` placed | confirmed), InitiateCheckout (agent checkout link),
+  LeadSubmitted (click-to-message ad) for orders and chats that came from Meta (`capi_mode` meta_sources by default; never
+  marketplace imports); `business_messaging` with the documented ids or `system_generated`; customer data normalised and
+  SHA-256 hashed at send time (raw values refused); `event_id` dedup; job `closer.capi_send` (8 attempts); the page's /
+  WABA's dataset (`POST /{id}/dataset`); `test_event_code` in development.
+* **Policy.** Window / template rules, plus **one private reply per comment within 7 days** enforced in delivery
+  (`private_reply_used`, `private_reply_window_closed`; the agent job does not retry policy refusals). **Message tags
+  (2026-12-04):** outside 24 hours Messenger / Instagram accept only a staff member's reply typed in the inbox
+  (`HUMAN_AGENT`, within 7 days of the customer's last message); API keys (automations, AI assistants over MCP), the
+  AI agent and other modules' notices are automated and refused with `outside_messaging_window` and what to do
+  instead; order updates from order events used `POST_PURCHASE_UPDATE` only before Meta retired the tag (27 April 2026,
+  error code 100) and are now refused outside 24 hours without retries. `OutboundRule(channel, purpose, kind, …)` with
+  `OutboundHuman | OutboundOrderUpdate | OutboundAutomated`; `outbound.OrderUpdate` marks order notifications;
+  `SendHuman` is human only for a user session. Before, every late transactional message was tagged
+  `POST_PURCHASE_UPDATE` (a policy risk, and since April an error).
+* **One Meta app (2026-12-04).** `settings()` overlays owletly's Meta app from connect (`contracts.MetaApp`: app id,
+  secret, `config_id`, `whatsapp_config_id`, `verify_token`); closer's `meta_*` settings are the development fallback;
+  the webhook handshake also accepts the app's verify token; `MetaConnectStatus.app_source`.
+* **Data deletion and deauthorize callbacks (2026-12-04).** `POST /public/v1/closer/meta/data-deletion` and
+  `/deauthorize` verify Meta's `signed_request` (HMAC-SHA256 with the app secret, constant time, algorithm checked),
+  record the request (`closer.meta_data_deletions`, migration `0005`, global: an HMAC of the user id, ids and counters
+  only), answer `{url, confirmation_code}` and erase the user in every workspace with the job
+  `closer.meta_data_deletion` (tokens, PINs, the assets connected with them disconnected, the login's name and id
+  replaced; conversations and orders stay); `GET /public/v1/closer/meta/data-deletion/{code}` is the status page.
+  Login audits never carry the person's Facebook id or name. Details: [meta.md](../integrations/meta.md) §12.1.
+* **Vault rotation (2026-12-04).** closer provides `contracts.MetaSealedSecrets`: `connect.rewrap_secrets` re-wraps the
+  sealed login / asset tokens and WhatsApp PINs of every workspace.
+* **Tests.** `meta_connect_integration_test.go`, `meta_live_capi_integration_test.go` (live mode against a fake Graph),
+  `meta_unit_test.go`; connect's `TestConnectMetaRoutes`; 2026-12-04: `TestMetaDataDeletionCallback`,
+  `TestMessagingPolicyOutsideTheWindow`, `TestOutboundRule`; connect `TestOneMetaAppConfiguration`,
+  `TestRewrapSecretsCoversEveryModule`.

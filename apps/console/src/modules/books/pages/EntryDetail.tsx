@@ -59,7 +59,7 @@ function EntryBody({ entry: e }: { entry: JournalEntry }) {
           Lines
         </SectionTitle>
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
-          <div className="owletly-scroll overflow-x-auto">
+          <div className="owletly-scroll relative overflow-x-auto">
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Debit and credit lines of {e.number}</caption>
               <thead>

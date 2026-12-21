@@ -144,6 +144,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.svc = newService(d)
 	d.Jobs.Register(jobStaleDeal, m.svc.staleCheck, jobs.WithMaxAttempts(5), jobs.WithTimeout(time.Minute))
 	ports.ProvideAs[contracts.Contacts](d.Ports, ModuleID, contactsPort{s: m.svc})
+	ports.ProvideAs[contracts.ChannelContactErasure](d.Ports, ModuleID, erasurePort{s: m.svc})
 	return nil
 }
 

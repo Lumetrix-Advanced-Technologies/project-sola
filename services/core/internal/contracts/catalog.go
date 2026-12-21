@@ -115,4 +115,19 @@ type Catalog interface {
 	ListVariants(ctx context.Context, tenantID, productID uuid.UUID) ([]Product, error)
 	// UnitCost is the product's moving-average unit cost (COGS / margin snapshots on order lines).
 	UnitCost(ctx context.Context, tenantID, productID uuid.UUID) (money.Amount, error)
+
+	// CreateProduct creates a stockable product (a channel listing imported into owletly, connect's catalog pull
+	// with catalog_source "channel"); SKU must be unique (409 sku_taken). Added 2026-12-04 by stock (additive).
+	CreateProduct(ctx context.Context, tenantID uuid.UUID, in NewProduct) (Product, error)
+}
+
+// NewProduct is a product to create through Catalog.CreateProduct (stockable, tracked, active).
+type NewProduct struct {
+	SKU         string            `json:"sku"`
+	Name        string            `json:"name"`
+	Description string            `json:"description,omitempty"`
+	Barcode     string            `json:"barcode,omitempty"`
+	Images      []string          `json:"images,omitempty"` // https URLs
+	BasePrice   money.Amount      `json:"base_price"`
+	Attributes  map[string]string `json:"attributes,omitempty"`
 }

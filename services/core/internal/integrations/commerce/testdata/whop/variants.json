@@ -1,0 +1,7 @@
+{
+  "data": [
+    {"id":"plan_Course01a","title":"Lifetime access","sku":"SAREE-COURSE","currency":"usd","billing_type":"one_time","initial_price":29.0,"initial_price_due":{"amount":"29.00","currency":"usd","decimals":2,"display_decimals":2},"renewal_price":0,"unlimited_stock":true,"stock":null,"visibility":"visible","purchase_url":"https://whop.com/checkout/plan_Course01a","product":{"id":"prod_Course01","title":"Saree draping masterclass"}},
+    {"id":"plan_Club02m","title":"Monthly","sku":null,"currency":"usd","billing_type":"renewal","billing_period":30,"initial_price":0,"renewal_price":9.99,"unlimited_stock":false,"stock":100,"visibility":"visible","product":{"id":"prod_Club02","title":"Weavers club"}}
+  ],
+  "page_info": {"end_cursor":null,"has_next_page":false,"has_previous_page":false,"start_cursor":null}
+}

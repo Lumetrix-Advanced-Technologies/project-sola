@@ -98,7 +98,7 @@ function PlBody({ pl }: { pl: ProfitAndLoss }) {
         <p className="border-b border-line px-4 py-3 text-sm text-fg-muted">
           {rangeLabel(pl.from, pl.to)}, in {pl.currency}. Revenue is invoiced revenue net of VAT and credit notes.
         </p>
-        <div className="owletly-scroll overflow-x-auto">
+        <div className="owletly-scroll relative overflow-x-auto">
           <table className="w-full border-collapse text-sm">
             <caption className="sr-only">Profit and loss</caption>
             <thead>

@@ -2,13 +2,15 @@
 
 ## Product Requirements Document, v2
 
-> **Owletly is now owletly (2026-12-03, D-661 to D-664, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This PRD was written in November 2026 under the code name
-> owletly. Product names, colours and diagrams below now describe the current family: **owletly** (parent), **owlERP**, **owlKEEPER**, **owlLIVE**, **owlEDU** (new, §5.11)
-> and **owlXR**. Requirements, personas, the Genesis scope and the figures are unchanged and keep their original dates. Internal identifiers (module ids,
-> `owletly-brain`, `OWLETLY_*`) keep the old code name on purpose. The Word edition `Project OWLETLY PRD v2.docx` at the repository root is a dated copy and still says Owletly.
+> **Renamed to owletly (2026-12-03, D-661 to D-664, [ADR-0023](../adr/0023-rebrand-to-owletly.md); internal identifiers 2026-12-04, [ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738).**
+> This PRD was written in November 2026 under the former code name Sola. Product names, colours and diagrams below now describe the current family:
+> **owletly** (parent), **owlERP**, **owlKEEPER**, **owlLIVE**, **owlEDU** (new, §5.11) and **owlXR**. Requirements, personas, the Genesis scope and the
+> figures are unchanged and keep their original dates; owletly connect (§5.12) was added on 2026-12-05.
+> The Word edition at the repository root, `owletly PRD v2.docx`, is generated from this file by `kb/product/tools/prd_docx.py` (last run 2026-12-05).
+> Edit this Markdown, never the Word file, and run the generator again after every change.
 
-> **Status:** Accepted for Genesis v0.1 · **Owner:** Product strategy · **Date:** 2026-11-17 · **Revised:** 2026-12-04 (rebrand)
-> **Supersedes:** [`prd-v1-original.md`](prd-v1-original.md) ("Project OWLETLY Draft"). The reasons for every change are in [`evaluation-v1.md`](evaluation-v1.md).
+> **Status:** Accepted for Genesis v0.1 · **Owner:** Product strategy · **Date:** 2026-11-17 · **Revised:** 2026-12-05 (owletly connect, §5.12); 2026-12-04 (rebrand)
+> **Supersedes:** [`prd-v1-original.md`](prd-v1-original.md) ("Project SOLA Draft", the PRD under the former name). The reasons for every change are in [`evaluation-v1.md`](evaluation-v1.md).
 > **Binding technical companion:** [`../architecture/00-architecture-contract.md`](../architecture/00-architecture-contract.md). Where this PRD and
 > the contract disagree on a technical point, the contract wins until it is changed by ADR.
 > **Related:** [roadmap](roadmap.md) · [competitive analysis](competitive-analysis-odoo.md) · [glossary](glossary.md) · [brand guidelines](../brand/brand-guidelines.md)
@@ -134,7 +136,7 @@ The family maps exactly to contract §1. Brand rules are in the [brand guideline
 
 | Product | Colour | Module id(s) | One-liner | Primary persona |
 |---|---|---|---|---|
-| **owletly** (parent) | ink `#0E2E32`, owl teal `#239588` | `identity`, `payments`, `billing` | The business dashboard for shop owners: workspaces, users, roles, API keys, online payments straight to the merchant, subscriptions | Owner |
+| **owletly** (parent) | ink `#0E2E32`, owl teal `#239588` | `identity`, `payments`, `billing`, `connect` | The business dashboard for shop owners: workspaces, users, roles, API keys, online payments straight to the merchant, subscriptions, and owletly connect, every store, marketplace and catalog in one place (§5.12) | Owner |
 | **owletly ops** (platform surface) | ink, owl teal | `ops` | Module-by-module operations control plane | Platform operator |
 | **owlERP** · business, stock and accounts | green `#228041` | `books`, `stock`, `shield`, `pulse` | Double-entry accounts that keep themselves; catalog, seasonal pricing, warehouses and purchasing; delivery and COD safety (risk score, voice confirmation, advance fee, dispatch); ad attribution and net realised profit | Accountant, ops lead, owner, marketer |
 | **owlKEEPER** · AI sales agent | owl teal `#239588` | `crm`, `sales`, `closer`, `checkout`, `play` | "Your AI shopkeeper that never sleeps." Omnichannel inbox and AI agent, pipeline, checkout, in-chat games and vouchers | Inbox agent, owner, marketer |
@@ -144,7 +146,7 @@ The family maps exactly to contract §1. Brand rules are in the [brand guideline
 
 Inside a product, features keep plain names (Books, Stock, Order risk, Profit, Inbox, Games); the module ids above never change with the brand
 ([ADR-0023](../adr/0023-rebrand-to-owletly.md) §2). In the rest of this PRD, a lowercase `books`, `stock`, `closer`, `shield`, `pulse`,
-`live`, `try`, `play` or `ops` used as a plain word is that module id.
+`live`, `try`, `play`, `ops` or `connect` used as a plain word is that module id.
 
 ```mermaid
 flowchart LR
@@ -164,8 +166,9 @@ flowchart LR
   subgraph Insight["Insight layer"]
     PU[owlERP profit<br/>pulse]
   end
-  subgraph Platform["owletly parent · identity · payments · billing · ops"]
+  subgraph Platform["owletly parent · identity · payments · billing · connect · ops"]
     O[owletly ops<br/>ops]
+    CN[owletly connect<br/>connect]
   end
   subgraph Learn["Learning layer"]
     E[owlEDU<br/>edu]
@@ -180,6 +183,9 @@ flowchart LR
   S -- courier fees, refusals --> B
   B --> PU
   C -- chat attribution --> PU
+  CN -- channel orders --> C
+  ST -- one stock pool --> CN
+  CN -- payouts, channel fees --> B
   O -. controls .-> Front & Gate & Back & Insight
   E -. lessons and tips .-> Front & Back
 ```
@@ -394,6 +400,32 @@ New with the rebrand (D-663, [ADR-0023](../adr/0023-rebrand-to-owletly.md) §3; 
   versus non-learners; support tickets per workspace on topics a lesson covers.
 - **Not in v0.5.** An owner's view of staff learning progress, images and video in lessons (lessons are markdown), merchant-authored lessons, shopper-facing learning, third-party courses or a marketplace, certificates.
 
+### 5.12 owletly connect (`connect`): every store, marketplace and catalog in one place
+
+Added 2026-12-05. The founders asked on 2026-12-04 for integration with "any business platform" (D-739, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md);
+module document [`modules/connect.md`](../architecture/modules/connect.md)). It belongs to the owletly parent and is shown in the console as *Apps & channels*.
+
+- **Problem.** An owner who also sells on a website or a marketplace types stock and orders in twice, oversells when two channels sell the
+  last unit, and cannot tell what each marketplace still owes after its fees and refunds.
+- **Capabilities (v0.6, simulator mode).** Connect Shopify, WooCommerce, Daraz, Amazon, Whop, the Meta catalog and Google Merchant Center,
+  and AliExpress for dropship sourcing, through official APIs only. owletly leads the catalog by default and **always leads stock**: one stock
+  pool is pushed to every channel (available minus a buffer), and the **oversell guard** pauses a product on every channel when one sells
+  stock that is gone. Channel orders are imported once into sales with the channel's prices, tax and fees. Stock the channel holds (Amazon FBA,
+  Daraz FBD) is never pushed, and orders the channel ships itself are never handed to a courier. **Money a channel collects is recorded,
+  never held** (D-587): payouts, fees, refunds and reductions reach books through a clearing account per connection, with a view of what each
+  channel still owes. Meta one-click connect replaces pasted page tokens for the inbox (pasting stays as a developer fallback).
+- **owletly as a platform.** Scoped API keys, signed outbound webhooks and an **MCP server** let the owner's own tools and AI assistant
+  (Claude, ChatGPT and others) read and act on the shop within every module's rules ([open-platform.md](../architecture/open-platform.md)).
+  An AI listing writer drafts each channel's title, bullets and description in English and Bangla from facts only; the owner reviews them
+  before anything is published.
+- **Requirements.** Official APIs only; third-party credentials sealed and never returned to a browser; every connector, connection and sync
+  visible and switchable in ops; a consent link sent to another shop owner cannot connect their shop to the sender's workspace; disconnecting
+  erases the buyer data that came only from that channel while orders and books stay; platform data is never used to train models.
+- **KPIs** *(hyp., proposed 2026-12-05 for the founders to confirm)*: oversells per 1,000 channel orders; share of channel orders imported
+  without a manual step; days from a channel payout to its reconciliation in books; share of active workspaces with at least one channel connected.
+- **Not in v0.6.** A live run against any platform (gates F-1 to F-6 are open: [roadmap](roadmap.md) §3.4 and §3.8), Shopify App Store installs,
+  Amazon push notifications, FBA as a channel warehouse, autopilot rules, OAuth for the MCP server.
+
 ## 6. Platform capabilities
 
 | Capability | Genesis v0.1 | Horizon |
@@ -410,6 +442,7 @@ New with the rebrand (D-663, [ADR-0023](../adr/0023-rebrand-to-owletly.md) §3; 
 | Offline tolerance | Idempotent writes; retry-safe clients; checkout works on slow 3G | POS and warehouse offline queues with conflict resolution (H2) |
 | i18n and country packs | bn and en; Asia/Dhaka; BDT; lakh/crore formatting | Packs: tax, CoA, couriers, wallets, language, residency, regulatory timers ([ADR-0019](../adr/0019-country-packs.md)) |
 | Importers and exporters | CSV/XLSX for contacts and products | Odoo, Shopify, WooCommerce and Excel importers (H1); full export (H1) |
+| Commerce channels, **owletly connect** (§5.12) | — | Built in simulator mode in v0.6 (2026-12-05): stores, marketplaces and catalogs, one stock pool, channel orders and payouts into sales and books, scoped API keys, outbound webhooks and MCP; live per platform once its gate clears (H1) |
 | AI service | `owletly-brain`: understand, reply, embed, voice script; offline deterministic fallback ([ADR-0011](../adr/0011-owletly-brain-ai-service.md)) | Speech-to-text and text-to-speech providers (H1), image embeddings (H2), fine-tuned Bengali models (H2+) |
 
 ## 7. Future suite (Horizons)

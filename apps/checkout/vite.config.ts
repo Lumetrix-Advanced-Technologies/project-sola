@@ -1,6 +1,7 @@
-import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
+import { defineConfig, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { owletlyHeaders } from '../../deploy/web/vite.js'
 
 /** owletly-core in dev (contract §3). Override with OWLETLY_API_URL=http://host:port. */
 const api = process.env.OWLETLY_API_URL ?? 'http://localhost:8080'
@@ -8,38 +9,14 @@ const proxy: Record<string, ProxyOptions> = Object.fromEntries(
   ['/v1', '/public', '/hooks', '/ops'].map((p) => [p, { target: api, changeOrigin: false }]),
 )
 
-/** Cross-origin API (VITE_OWLETLY_API_URL at build time) must be allowed by connect-src. */
-const apiOrigin = process.env.VITE_OWLETLY_API_URL ? new URL(process.env.VITE_OWLETLY_API_URL).origin : ''
-
 /**
- * Strict CSP for production builds only (dev needs Vite's inline HMR preamble).
- * The try page loads merchant assets straight from their CDN (https only, see try.md §10): models and
- * decoders over connect-src (plus blob:/data: for embedded textures), posters and photos over img-src. model-viewer's Draco / KTX2 decoders
- * compile WebAssembly inside blob: workers, hence 'wasm-unsafe-eval' and worker-src blob: (no 'unsafe-eval').
+ * Security headers and the CSP (deploy/web/headers.ts, the one source of truth; kb/runbooks/web-hosting.md): sent by
+ * the dev and preview servers, the CSP injected as a meta tag into production builds, dist/_headers written for
+ * Netlify / Cloudflare Pages. The shopper pages are never framed (frame-ancestors 'none'), send no referrer (the link
+ * token is in the path) and load merchant images and 3D assets over https (try.md §10).
  */
-function csp(): Plugin {
-  const policy = [
-    "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval'",
-    "worker-src 'self' blob:",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com",
-    "img-src 'self' data: blob: https:",
-    // blob: / data: — three.js reads a model's embedded textures back through fetch() (ImageBitmapLoader).
-    `connect-src 'self' https: blob: data:${apiOrigin && !apiOrigin.startsWith('https:') ? ` ${apiOrigin}` : ''}`,
-    "base-uri 'self'",
-    "form-action 'self'",
-    "object-src 'none'",
-  ].join('; ')
-  return {
-    name: 'owletly-csp',
-    apply: 'build',
-    transformIndexHtml: () => [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }],
-  }
-}
-
 export default defineConfig({
-  plugins: [react(), tailwindcss(), csp()],
+  plugins: [react(), tailwindcss(), owletlyHeaders('checkout')],
   server: { port: 5175, strictPort: true, proxy },
   preview: { port: 5175, strictPort: true, proxy },
   build: {

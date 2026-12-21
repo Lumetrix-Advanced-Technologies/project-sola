@@ -1,0 +1,28 @@
+{
+  "order": {
+    "orderId": "202-1234567-1234567",
+    "createdTime": "2026-12-01T10:30:00Z",
+    "lastUpdatedTime": "2026-12-01T14:45:00Z",
+    "salesChannel": {"channelName": "AMAZON", "marketplaceId": "A1F83G8C2ARO7P", "marketplaceName": "Amazon.co.uk"},
+    "buyer": {"buyerName": "Ayesha Rahman", "buyerEmail": "abc123xyz@marketplace.amazon.co.uk"},
+    "recipient": {"deliveryAddress": {"name": "Ayesha Rahman", "addressLine1": "1 Brick Lane", "addressLine2": "Flat 2", "city": "London", "stateOrRegion": "Greater London", "postalCode": "E1 6AN", "countryCode": "GB", "phone": "+44 20 7946 0000", "addressType": "RESIDENTIAL"}},
+    "proceeds": {
+      "grandTotal": {"amount": "36.97", "currencyCode": "GBP"},
+      "breakdowns": [
+        {"type": "ITEM", "subtotal": {"amount": "34.98", "currencyCode": "GBP"}},
+        {"type": "SHIPPING", "subtotal": {"amount": "3.99", "currencyCode": "GBP"}},
+        {"type": "DISCOUNT", "subtotal": {"amount": "-2.00", "currencyCode": "GBP"}}
+      ]
+    },
+    "fulfillment": {"fulfillmentStatus": "UNSHIPPED", "fulfilledBy": "MERCHANT"},
+    "orderItems": [
+      {
+        "orderItemId": "12345678901234",
+        "quantityOrdered": 2,
+        "product": {"asin": "B0TESTASIN1", "title": "Jamdani cotton scarf", "sellerSku": "DT-SCARF-RED", "price": {"unitPrice": {"amount": "17.49", "currencyCode": "GBP"}}},
+        "proceeds": {"proceedsTotal": {"amount": "36.97", "currencyCode": "GBP"}, "breakdowns": [{"type": "ITEM", "subtotal": {"amount": "34.98", "currencyCode": "GBP"}}, {"type": "SHIPPING", "subtotal": {"amount": "3.99", "currencyCode": "GBP"}}, {"type": "DISCOUNT", "subtotal": {"amount": "-2.00", "currencyCode": "GBP"}}]},
+        "fulfillment": {"quantityFulfilled": 0, "quantityUnfulfilled": 2}
+      }
+    ]
+  }
+}

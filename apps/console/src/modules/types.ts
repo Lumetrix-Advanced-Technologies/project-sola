@@ -17,6 +17,8 @@ export type ConsoleModuleId =
   | 'edu'
   | 'payments'
   | 'billing'
+  | 'connect'
+  | 'developer'
 
 export interface ConsoleNavItem {
   /** Absolute path, e.g. "/books" or "/books/journals". */

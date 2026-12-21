@@ -178,6 +178,16 @@ quote is 422 `price_changed`.
   chargebacks) reduce `paid_minor`, so `refund_due_minor` reaches 0 once the money went back. (books' advance policy
   may *retain* an advance fee as income — an accounting choice; the customer-facing figure stays here.)
   `OrderSnapshot.IsPrepaid()` now reads `paid ≥ total` (it read `due = 0`, which is also true for those closed orders).
+* **Marketplace orders whose money the channel collects** (2026-12-05, owletly connect run 4; BUG-0704):
+  `source.marketplace.platform_collected` (Shopify Payments, every Daraz order — cash on delivery included — Amazon,
+  Whop) means the buyer pays the channel, not the merchant: **`due_minor` is 0** (snapshot `Totals.Due` and events'
+  `due_minor` too: never courier COD, never "to collect") and **`channel_due_minor`** (API) is what the channel owes: the
+  total while the order stands (open or delivered), 0 once cancelled, refused or returned. It is paid out through the
+  connection's clearing account (connect's order link shows the payout that settled it). `payment_method` stays
+  `prepaid` (the merchant's courier collects nothing); how the buyer pays the channel is
+  `source.marketplace.payment_method` (`cod` for a Daraz COD order). Before, a Daraz COD order showed "prepaid" and a
+  full "to collect" at once. Merchant-shipped COD marketplace orders (WooCommerce COD: not platform-collected) keep their
+  due as before.
 * **Returns of orders paid online are refunded through payments**: refunding a return (`POST /returns/{id}/refund`)
   of an order holding online money enqueues `sales.refund_online_payment` in the same transaction. The job refunds
   the return's amount (at most what is held online; the rest is a cash refund outside payments) through
@@ -212,7 +222,7 @@ All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on
 
 | Method and path | Permission | Purpose |
 |---|---|---|
-| `GET /orders?status=a,b&channel=&contact_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `from`/`to` are Dhaka dates or RFC 3339; `q` = number/name/phone) |
+| `GET /orders?status=a,b&channel=&contact_id=&platform=&connection_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `from`/`to` are Dhaka dates or RFC 3339; `q` = number/name/phone; 2026-12-05: `platform` = marketplace orders of one channel platform (`source.marketplace.platform`, e.g. `daraz`), `connection_id` = of one connect connection) |
 | `GET /orders/{id}` · `GET /orders/by-number/{number}` | `sales.read` | order with lines, taxes, history, `allowed_transitions` |
 | `POST /quote` | `sales.order.manage` | price without saving (same body as create) |
 | `POST /orders` | `sales.order.manage` | create a draft (`submit: true` confirms at once) |
@@ -220,8 +230,8 @@ All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on
 | `PUT /orders/{id}/lines` | `sales.order.manage` | replace lines (re-quoted) |
 | `POST /orders/{id}/confirm` · `/cancel` | `sales.order.manage` | draft → pending_verification · → cancelled |
 | `POST /orders/{id}/recalculate` | `sales.order.manage` | same as the action |
-| `POST /orders/{id}/transition` `{to, reason, version, courier?, tracking_id?}` | `sales.order.transition` | any allowed transition |
-| `POST /orders/{id}/tracking` | `sales.order.transition` | attach courier + tracking id |
+| `POST /orders/{id}/transition` `{to, reason, version, courier?, tracking_id?}` | `sales.order.transition` | any allowed transition; **409 `channel_fulfilled`** (2026-12-05) for `to: dispatched` ("hand to courier") and — since the reliability review — `to: delivered` ("Mark delivered") of a channel-fulfilled marketplace order (Daraz delivery, Amazon FBA): the channel ships and delivers it — the owner marks it packed with connect's ready-to-ship and the channel's status sync moves it (through `contracts.Orders.Transition`, which is not refused). Forced transitions (`sales.force_transition`) are not refused |
+| `POST /orders/{id}/tracking` | `sales.order.transition` | attach courier + tracking id; **409 `channel_fulfilled`** for a channel-fulfilled marketplace order (2026-12-05: the channel's carrier and tracking come through connect, `contracts.Orders.AttachTracking`, which is not refused) |
 | `GET /returns?state=&order_id=` · `GET /returns/{id}` | `sales.read` | returns |
 | `POST /returns` · `PATCH /returns/{id}` | `sales.return.manage` | create / edit a requested return |
 | `POST /returns/{id}/receive` · `/refund` · `/reject` | `sales.return.manage` | return state machine (no hard delete: reject keeps the audit trail) |
@@ -240,6 +250,7 @@ No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@ow
 | Port | Direction | Notes |
 |---|---|---|
 | `contracts.Orders` | provides | `CreateOrder`, `CreateOrderWith` (voucher, adopted reservation ref, campaign), `QuoteOrder`, `GetOrder`, `GetOrderByNumber`, `ListOrdersByContact`, `Transition`, `AttachTracking`, `UpdateShippingAddress`, `RecordPayment` and `SetPaymentMethod` (additive 2026-12-01, §3.4). Joins the caller's tenant transaction when ctx carries one (`db.WithTx`). |
+| `contracts.MarketplaceOrderReducer` | provides | `ReduceImportedOrder` (2026-12-05, for connect; `marketplace_reduce.go`): a channel lowered an imported order that is not dispatched yet — each line drops to the channel's live quantity of its product (cancelled lines leave; never up; line discount and the channel's own tax `CHANNEL` / `CHANNEL_REMITTED` shrink in proportion, other lines are priced again at their rate), the total to the channel's (the rest becomes order discount), the reservation is made again without expiry (the removed quantities are released). Emits `sales.order.amended`; idempotent; 422 `order_not_editable` once dispatched (books credits it then). Test: `TestReduceImportedOrder`. |
 | `contracts.Payments` | consumes (payments, lazy) | `AttemptsFor`, `GetAttempt`, `Refund` — the online refund of returns (job `sales.refund_online_payment`) |
 | `contracts.Catalog` | consumes (stock, lazy) | `GetProduct`, `QuotePrice`, `SearchProducts` (seed); `VariantCount`/`ParentID` for variants. `UnitCost` (moving-average cost, now part of the contract) — snapshotted on every line at confirmation. |
 | `contracts.Inventory` | consumes (stock, lazy) | `Reserve`/`Release`/`Commit`, refs `order:<id>` (`:r<v>` after a line change, `:d<v>` for a dispatch-time re-reserve). Calls run in a SAVEPOINT so a provider error cannot poison the order transaction. |
@@ -417,3 +428,7 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-12-02 | Country-locked tax: regime defaults for `vat_inclusive` / `default_tax_bps`, no tax for unconfigured countries or non-charging statuses, regime rounding (half up), `order_lines.tax_code` (migration 0005), `GET /meta` tax fields | §3.2.1 |
 | 2026-12-01 | Online payments (ADR-0021): `payments.*` consumers, `Orders.RecordPayment` / `SetPaymentMethod`, books echo skipped, return refunds through payments (job + `sales.online_refunds`, migration 0004), `due_minor` 0 for refused / returned / cancelled orders + `refund_due_minor`, `IsPrepaid` reads paid | §3.4 |
 | 2026-12-02 | shield's advance fee on payments: `shield.advance_fee.paid` with `rail: "payments"` ignored (recorded once from `payments.payment.captured`) | §3.4, ADR-0021 step 4 |
+| 2026-12-05 | owletly connect run 4: merchant dispatch of channel-fulfilled orders refused (409 `channel_fulfilled`); platform-collected orders owe nothing from the buyer (`due_minor` 0) and show `channel_due_minor`; `source.marketplace.payment_method` and `shipping_tax_minor`; an inclusive channel tax larger than the items (partly in the shipping, small lines) imports tax-exclusive with the shipping net of the tax (the total and the tax are the channel's; the items' share of the tax shows in the items — the documented channel-tax adjustment) instead of failing `invalid_tax`, which now means only a tax larger than the items and the shipping together; `GET /orders?platform=&connection_id=` | [connect.md](connect.md) |
+| 2026-12-04 | owletly connect run 2: `ImportOrderInput.Tax` / `TaxInclusive` (the channel's tax kept as charged, tax lines code `CHANNEL`, the total equals the channel's; when no line has an amount — free or fully discounted items, the channel taxed only the shipping — an exclusive tax sits on the first line at 0 bp and an inclusive one is taken out of the shipping price, so such orders no longer fail with `invalid_tax`); setting `marketplace_cod_verification` (merchant-shipped COD marketplace orders wait for shield; channel-prepaid / channel-fulfilled skip); `source` keeps unknown keys on re-save (rolling deploys, `source_json.go`); port `contracts.OrderRedaction` (`RedactOrders`) for connect's privacy requests | [connect.md](connect.md), ADR-0025 |
+| 2026-12-05 | owletly connect reliability review: on a channel-fulfilled marketplace order the merchant's "Add tracking" (`POST /orders/{id}/tracking`) and "Mark delivered" (`→ delivered`) are refused with 409 `channel_fulfilled` like "Hand to courier": the channel reports its tracking and the delivery through the Orders port (decision: refuse rather than accept as informational — a hand-entered value would contradict what the channel later reports) | [connect.md](connect.md) |
+| 2026-12-05 | owletly connect money review: `ImportOrderInput.TaxRemittedByChannel` (tax the channel collects and remits itself — Amazon marketplace facilitator: every line untaxed, code `CHANNEL_REMITTED`, never the workspace's own rate either; `source.marketplace.channel_remitted_tax_minor` records it); port `contracts.MarketplaceOrderReducer` (channel-cancelled items and partial refunds before dispatch) | [connect.md](connect.md) |
