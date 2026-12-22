@@ -2,10 +2,14 @@ import { Coins } from 'lucide-react'
 import { Badge, Money } from '@owletly/ui'
 import { SectionTitle } from './QueryState'
 import { count } from '../lib/format'
+import { accountInfo, holderTitle } from '../lib/revenue'
 import { GRANT_KIND_LABEL, SOURCE_LABEL, tokenTotals, type TokenRevenue } from '../lib/tokens'
 
-const HOLDER: Record<string, string> = { patihash: 'patiHash', lumetrix: 'Lumetrix' }
-const ACCOUNT: Record<string, string> = { bkash: 'bKash', nagad: 'Nagad', stripe: 'Stripe', simulator: 'Simulator' }
+/** "bKash", "Stripe"; a simulated bucket (no settlement account) says so. */
+function accountLabel(account: string): string {
+  if (account === 'simulator') return 'Simulator'
+  return account ? accountInfo(account).label : '—'
+}
 
 /**
  * Revenue → Prepaid action tokens (ADR-0027 §9): Owletly's deferred revenue for packs sold, what spending recognised
@@ -64,7 +68,7 @@ export function TokenRevenueSection({ tokens }: { tokens: TokenRevenue | null })
               {tokens.rows.map((r) => (
                 <tr key={`${r.holder}:${r.account}:${r.currency}`} className="border-b border-line last:border-0">
                   <th scope="row" className="px-4 py-2 text-left font-normal text-fg">
-                    {HOLDER[r.holder] ?? (r.holder || '—')} · {ACCOUNT[r.account] ?? (r.account || '—')} <span className="text-fg-subtle">({r.currency})</span>
+                    {holderTitle(r.holder) || '—'} · {accountLabel(r.account)} <span className="text-fg-subtle">({r.currency})</span>
                   </th>
                   <td className="px-3 py-2 text-right tabular-nums">{money(r.deferred_in_minor, r.currency)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{money(r.usage_revenue_minor, r.currency)}</td>

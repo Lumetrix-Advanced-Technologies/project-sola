@@ -75,8 +75,7 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
     setParams(sp, { replace: true })
   }
   const metaApp = creds.data?.byPlatform.get('meta_catalog') ?? null
-  const currentKey = creds.data?.vaultKeyId ?? ctx.health.vaultKeyId
-  const appSecret = metaApp?.client_secret.set ? secretState(metaApp.client_secret, currentKey) : null
+  const appSecret = metaApp?.client_secret.set ? secretState(metaApp.client_secret) : null
   const problems = rows.filter((w) => metaRowProblems(w).length).length
   const connected = rows.filter((w) => w.assets > 0 || w.channels !== null).length
   const oneClick = meta.workspaces.filter((w) => w.assets > 0).length
@@ -145,13 +144,14 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
                     'Reading…'
                   ) : metaApp?.configured ? (
                     <>
-                      Set in connect (app <span className="font-mono text-xs">{metaApp.client_id}</span>)
+                      {'From the server environment, OWLETLY_META_* (app '}
+                      <span className="font-mono text-xs">{metaApp.client_id}</span>)
                       {appSecret && appSecret.tone !== 'ok' ? <span className={cn('block text-xs', appSecret.tone === 'down' ? 'text-down' : 'text-degraded')}>{appSecret.text}</span> : null}
                     </>
                   ) : creds.isError ? (
                     <span className="text-fg-subtle">Could not be read</span>
                   ) : (
-                    <span className="text-degraded">Not set in connect: closer’s development settings are used</span>
+                    <span className="text-degraded">Not set in the server environment (OWLETLY_META_APP_ID, _APP_SECRET, _VERIFY_TOKEN)</span>
                   )
                 }
               />

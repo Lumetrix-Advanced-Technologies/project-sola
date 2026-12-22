@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/connect"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -883,53 +884,42 @@ func TestConnectChannelListingsAndIssues(t *testing.T) {
 	}
 }
 
-// App credential extras (public, and secret ones from OWLETLY_CONNECT_* variables, sealed) never reach the audit log.
-func TestConnectAppCredentialExtras(t *testing.T) {
+// App extras (public platform settings of Owletly's app: Amazon version / pii_role) merge into the stored ones, "" removes
+// one, and nothing secret can be given: the action has no credential field (D-1676).
+func TestConnectAppExtras(t *testing.T) {
 	w := newWorld(t)
-	t.Setenv("OWLETLY_CONNECT_AMZ_SECRET", "amazon-lwa-secret-value-9876")
-	t.Setenv("OWLETLY_CONNECT_AMZ_EXTRA", "very-secret-extra-value-5555")
-	res, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true,
-		Input: []byte(`{"platform":"amazon","client_id":"amzn1.application-oa2-client.x","client_secret_env":"OWLETLY_CONNECT_AMZ_SECRET",
-			"extra":{"application_id":"amzn1.sp.solution.abc","pii_role":"false"},"extra_secret_env":{"aws_secret":"OWLETLY_CONNECT_AMZ_EXTRA"}}`),
-		Actor: audit.System("test")}, w.env.Deps.Audit)
+	res, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
+		Input: []byte(`{"platform":"amazon","extra":{"version":"beta","pii_role":"false"}}`), Actor: audit.System("test")}, w.env.Deps.Audit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m := res.(map[string]any)
-	if b, _ := json.Marshal(m["extra"]); !strings.Contains(string(b), "amzn1.sp.solution.abc") || strings.Contains(string(b), "very-secret") {
+	if b, _ := json.Marshal(m["extra"]); !strings.Contains(string(b), `"version":"beta"`) || !strings.Contains(string(b), `"pii_role":"false"`) {
 		t.Fatalf("result %v", m)
 	}
-	var row struct {
-		extra, sealed string
-	}
+	var extra string
 	_ = w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT extra::text, sealed_extra FROM connect.app_credentials WHERE platform='amazon'`).Scan(&row.extra, &row.sealed)
+		return tx.QueryRow(w.ctx, `SELECT extra::text FROM connect.app_credentials WHERE platform='amazon'`).Scan(&extra)
 	})
-	if !strings.Contains(row.extra, "amzn1.sp.solution.abc") || !strings.HasPrefix(row.sealed, "owv1.") || strings.Contains(row.sealed, "very-secret") ||
-		strings.Contains(row.extra, "very-secret") {
-		t.Fatalf("stored %+v", row)
+	if !strings.Contains(extra, "beta") || !strings.Contains(extra, "pii_role") {
+		t.Fatalf("stored %s", extra)
 	}
-	var auditBlob string
-	_ = w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT coalesce(string_agg(coalesce(before::text,'')||coalesce(after::text,''), ' '),'') FROM platform.audit_log`).Scan(&auditBlob)
-	})
-	if strings.Contains(auditBlob, "very-secret-extra") || strings.Contains(auditBlob, "amazon-lwa-secret") {
-		t.Fatal("a secret reached the audit log")
-	}
-	// a later call without extras keeps them; "" removes a public one
-	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true,
-		Input: []byte(`{"platform":"amazon","client_id":"amzn1.application-oa2-client.x","extra":{"pii_role":""}}`), Actor: audit.System("test")}, nil); err != nil {
+	// a later call without extras keeps them; "" removes one
+	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
+		Input: []byte(`{"platform":"amazon","extra":{"pii_role":""}}`), Actor: audit.System("test")}, nil); err != nil {
 		t.Fatal(err)
 	}
 	_ = w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT extra::text, sealed_extra FROM connect.app_credentials WHERE platform='amazon'`).Scan(&row.extra, &row.sealed)
+		return tx.QueryRow(w.ctx, `SELECT extra::text FROM connect.app_credentials WHERE platform='amazon'`).Scan(&extra)
 	})
-	if strings.Contains(row.extra, "pii_role") || !strings.Contains(row.extra, "application_id") || row.sealed == "" {
-		t.Fatalf("merged %+v", row)
+	if strings.Contains(extra, "pii_role") || !strings.Contains(extra, "beta") {
+		t.Fatalf("merged %s", extra)
 	}
-	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true,
-		Input: []byte(`{"platform":"amazon","client_id":"x","extra_secret_env":{"k":"HOME"}}`), Actor: audit.System("test")}, nil); err == nil {
-		t.Fatal("arbitrary environment variables must not be readable")
+	for _, in := range []string{`{"platform":"amazon","client_id":"x","extra_secret_env":{"k":"HOME"}}`, `{"platform":"amazon","client_secret_env":"OWLETLY_CONNECT_AMZ_SECRET"}`} {
+		if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
+			Input: []byte(in), Actor: audit.System("test")}, nil); err == nil || apperr.From(err).Code != "validation_failed" {
+			t.Fatalf("%s accepted: %v", in, err)
+		}
 	}
 }
 

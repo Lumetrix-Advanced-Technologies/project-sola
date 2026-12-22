@@ -167,8 +167,7 @@ func TestReviewOnlyPaidPayoutsAreSettlements(t *testing.T) {
 	pf := &payoutFake{inner: fake}
 	srv := httptest.NewServer(pf)
 	t.Cleanup(srv.Close)
-	h.setGlobal(t, map[string]any{"stripe": map[string]any{"secret_key": "sk_test_platform_0123456789abcdef", "connect_webhook_secret": whsec,
-		"base_url": srv.URL, "mode": "test", "publishable_key": "pk_test_abc"}})
+	h.setGlobal(t, map[string]any{"stripe": map[string]any{"base_url": srv.URL}})
 	sync := func() {
 		t.Helper()
 		if _, err := h.mod.RunAction(h.ctx, module.ActionCall{Key: payments.ActionSyncSettlements, TenantID: &au, Input: []byte(`{}`), Confirm: true}); err != nil {

@@ -163,6 +163,9 @@ type Applied struct {
 type Result struct {
 	Applied []File
 	Skipped int
+	// SkippedModules counts the skipped files of the modules alone (the platform's excluded): non-zero means a build
+	// has already run this database's modules, which is how app.Migrate tells a pre-marker database from a fresh one.
+	SkippedModules int
 }
 
 // Up applies every pending migration of srcs (in order) and (re)applies grants.
@@ -201,6 +204,9 @@ func (r *Runner) Up(ctx context.Context, srcs []Source) (Result, error) {
 		for _, f := range files {
 			if a, ok := applied[f.Version]; ok {
 				res.Skipped++
+				if src.Module != PlatformModule {
+					res.SkippedModules++
+				}
 				if a.Checksum != "" && a.Checksum != f.Checksum {
 					r.log.Warn("migrate: applied migration changed on disk (forward-only: add a new file instead; "+
 						"`owletly migrate verify` fails on it, --strict refuses to run)",

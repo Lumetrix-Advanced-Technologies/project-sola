@@ -32,7 +32,7 @@ describe('ops action tokens', () => {
   })
 
   it('sums the token revenue per currency, never across currencies; tolerates a report without tokens', () => {
-    const row = (over: Partial<TokenRevenueRow>): TokenRevenueRow => ({ holder: 'patihash', account: 'bkash', currency: 'BDT', deferred_in_minor: 0, usage_revenue_minor: 0, breakage_minor: 0, refunded_minor: 0, liability_minor: 0, tokens_sold: 0, tokens_used: 0, tokens_expired: 0, ...over })
+    const row = (over: Partial<TokenRevenueRow>): TokenRevenueRow => ({ holder: 'lumetrix', account: 'bkash', currency: 'BDT', deferred_in_minor: 0, usage_revenue_minor: 0, breakage_minor: 0, refunded_minor: 0, liability_minor: 0, tokens_sold: 0, tokens_used: 0, tokens_expired: 0, ...over })
     const t = tokenTotals([row({ deferred_in_minor: 85_714, liability_minor: 60_000 }), row({ account: 'nagad', deferred_in_minor: 9_524, liability_minor: 9_524 }), row({ holder: 'lumetrix', account: 'stripe', currency: 'AUD', liability_minor: 3_600 })])
     expect(t.map((x) => [x.currency, x.liability_minor, x.accounts])).toEqual([
       ['AUD', 3_600, 1],

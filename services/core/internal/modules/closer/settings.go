@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/integrations/metaapi"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
@@ -105,28 +106,30 @@ type Settings struct {
 	MinConfidence             float64       `json:"min_confidence"`
 	LowConfidenceHandoffAfter int           `json:"low_confidence_handoff_after"`
 	BusinessHours             BusinessHours `json:"business_hours"`
-	MetaAppSecret             string        `json:"meta_app_secret"`
-	MetaVerifyToken           string        `json:"meta_verify_token"`
-	MetaPageAccessToken       string        `json:"meta_page_access_token"`
-	WhatsAppPhoneNumberID     string        `json:"whatsapp_phone_number_id"`
-	WhatsAppAccessToken       string        `json:"whatsapp_access_token"`
-	WhatsAppTemplateLanguage  string        `json:"whatsapp_template_language"`
-	GraphAPIVersion           string        `json:"graph_api_version"`
-	MarketingAPIVersion       string        `json:"marketing_api_version"`
-	GraphAPIBaseURL           string        `json:"graph_api_base_url"`
-	ReengageOnSeasonStart     bool          `json:"reengage_on_season_start"`
-	SeasonBroadcastTemplate   string        `json:"season_broadcast_template"`
-	NotifyOrderUpdates        bool          `json:"notify_order_updates"`
-	OrderUpdateTemplate       string        `json:"order_update_template"`
-	DeliverVouchers           bool          `json:"deliver_vouchers"`
-	CommentPrivateReply       bool          `json:"comment_private_reply"`
-	CheckoutLinkTTLHours      int           `json:"checkout_link_ttl_hours"`
-	MessagingWindowHours      int           `json:"messaging_window_hours"`
-	MaxInboundPerMinute       int           `json:"max_inbound_per_minute"`
-	PicksCount                int           `json:"picks_count"`
-	DeliveryETA               string        `json:"delivery_eta"`
-	BroadcastBatchSize        int           `json:"broadcast_batch_size"`
-	MessageRetentionDays      int           `json:"message_retention_days"`
+	// MetaAppSecret and MetaVerifyToken are Owletly's Meta app's (OWLETLY_META_APP_SECRET, OWLETLY_META_VERIFY_TOKEN;
+	// D-1676): read from the server environment through the integrations hub, never from a settings layer (json "-").
+	MetaAppSecret            string `json:"-"`
+	MetaVerifyToken          string `json:"-"`
+	MetaPageAccessToken      string `json:"meta_page_access_token"`
+	WhatsAppPhoneNumberID    string `json:"whatsapp_phone_number_id"`
+	WhatsAppAccessToken      string `json:"whatsapp_access_token"`
+	WhatsAppTemplateLanguage string `json:"whatsapp_template_language"`
+	GraphAPIVersion          string `json:"graph_api_version"`
+	MarketingAPIVersion      string `json:"marketing_api_version"`
+	GraphAPIBaseURL          string `json:"graph_api_base_url"`
+	ReengageOnSeasonStart    bool   `json:"reengage_on_season_start"`
+	SeasonBroadcastTemplate  string `json:"season_broadcast_template"`
+	NotifyOrderUpdates       bool   `json:"notify_order_updates"`
+	OrderUpdateTemplate      string `json:"order_update_template"`
+	DeliverVouchers          bool   `json:"deliver_vouchers"`
+	CommentPrivateReply      bool   `json:"comment_private_reply"`
+	CheckoutLinkTTLHours     int    `json:"checkout_link_ttl_hours"`
+	MessagingWindowHours     int    `json:"messaging_window_hours"`
+	MaxInboundPerMinute      int    `json:"max_inbound_per_minute"`
+	PicksCount               int    `json:"picks_count"`
+	DeliveryETA              string `json:"delivery_eta"`
+	BroadcastBatchSize       int    `json:"broadcast_batch_size"`
+	MessageRetentionDays     int    `json:"message_retention_days"`
 	// One-click Meta connect (ADR-0025 §4) and the Conversions API.
 	MetaAppID              string `json:"meta_app_id"`
 	MetaLoginConfigID      string `json:"meta_login_config_id"`
@@ -138,8 +141,8 @@ type Settings struct {
 	CAPIDatasetID          string `json:"capi_dataset_id"`
 	CAPITestEventCode      string `json:"capi_test_event_code"`
 	CAPIDefaultCountryCode string `json:"capi_default_country_code"`
-	// MetaAppSource says where the Meta app came from (not a setting): connect's app credentials or closer's own
-	// settings (development fallback).
+	// MetaAppSource says where the Meta app came from (not a setting): the server environment, or closer's own
+	// meta_app_id setting (a development fallback for the public id alone; it has no secret).
 	MetaAppSource string `json:"-"`
 }
 
@@ -217,8 +220,6 @@ var settingsSchema = map[string]any{
 				"open":     map[string]any{"type": "string", "pattern": hhmmPattern},
 				"close":    map[string]any{"type": "string", "pattern": hhmmPattern},
 			}},
-		"meta_app_secret":            secretP("Meta app secret: verifies X-Hub-Signature-256 on /hooks/closer/meta and /hooks/closer/whatsapp, and signs appsecret_proof. Development fallback: Owletly's Meta app is configured once in connect (connect.set_app_credentials for meta_catalog), which wins when set."),
-		"meta_verify_token":          strP(200, "Token you type into the Meta webhook settings (GET hub.verify_token). Re-connect channel accounts after changing it. connect's verify_token app extra is accepted too."),
 		"meta_page_access_token":     secretP("Page access token for the Messenger Send API, Instagram Messaging and Private Replies."),
 		"whatsapp_phone_number_id":   strP(64, "WhatsApp Cloud API phone number id (sender)."),
 		"whatsapp_access_token":      secretP("WhatsApp Cloud API access token (system user token)."),
@@ -239,11 +240,12 @@ var settingsSchema = map[string]any{
 		"delivery_eta":               strP(120, "Delivery time the agent may quote (e.g. '1-2 days inside Dhaka, 3-5 days outside'). Empty = never stated."),
 		"broadcast_batch_size":       intP(1, 1000, "Messages sent per broadcast job run (the job re-queues itself until done)."),
 		"message_retention_days":     intP(30, 3650, "Delete messages of conversations inactive for longer than this (security.md §6.3)."),
-		// one-click Meta connect (ADR-0025 §4): owletly's Meta app (operator, global). The app secret is meta_app_secret.
-		// Since 2026-12-04 these are the development fallback: connect's app credentials for meta_catalog win (overlayMetaApp).
-		"meta_app_id":               map[string]any{"type": "string", "pattern": "^([0-9]{5,32})?$", "description": "Owletly's Meta app id (operator, global): Facebook Login for Business and WhatsApp Embedded Signup run against this app; meta_app_secret is its secret."},
+		// one-click Meta connect (ADR-0025 §4): Owletly's Meta app. Its id, secret and verify token live in the server
+		// environment (OWLETLY_META_*, D-1676); the public configuration ids are kept in connect (connect.set_app_extras
+		// for meta_catalog) and win over these development fallbacks (overlayMetaApp).
+		"meta_app_id":               map[string]any{"type": "string", "pattern": "^([0-9]{5,32})?$", "description": "Development fallback for Owletly's Meta app id (operator, global) while OWLETLY_META_APP_ID is not set; the app secret is never a setting (OWLETLY_META_APP_SECRET, D-1676)."},
 		"meta_login_config_id":      map[string]any{"type": "string", "pattern": "^([0-9]{5,32})?$", "description": "Facebook Login for Business configuration id for Pages + Instagram (permissions in kb/architecture/integrations/meta.md, App Review checklist)."},
-		"whatsapp_signup_config_id": map[string]any{"type": "string", "pattern": "^([0-9]{5,32})?$", "description": "WhatsApp Embedded Signup v4 configuration id (Tech Provider). Development fallback: Owletly's Meta app is configured once in connect (connect.set_app_credentials for meta_catalog), which wins when set."},
+		"whatsapp_signup_config_id": map[string]any{"type": "string", "pattern": "^([0-9]{5,32})?$", "description": "WhatsApp Embedded Signup v4 configuration id (Tech Provider). Development fallback: the configuration ids set in connect (connect.set_app_extras for meta_catalog) win when set."},
 		"meta_public_base_url":      map[string]any{"type": "string", "pattern": "^(https?://[^\\s?#]+)?$", "maxLength": 200, "description": "Public origin serving /public/v1 of owletly-core (the simulator's TEST consent page). Empty = a relative path on the console's origin."},
 		"meta_check_interval_hours": intP(1, 168, "How often connected Meta assets are checked (token validity and expiry, webhook subscription, WhatsApp registration); missing subscriptions are repaired."),
 		"capi_mode": map[string]any{"type": "string", "enum": []any{"off", "meta_sources", "all_orders"}, "description": "Conversions API consent: off; meta_sources (default) = only orders and leads that came from a Meta ad, post or conversation; " +
@@ -273,8 +275,6 @@ func settingsDefaults() map[string]any {
 		"low_confidence_handoff_after": 2,
 		"business_hours": map[string]any{"enabled": true, "timezone": "Asia/Dhaka",
 			"days": []any{"sat", "sun", "mon", "tue", "wed", "thu"}, "open": "10:00", "close": "20:00"},
-		"meta_app_secret":            "",
-		"meta_verify_token":          "",
 		"meta_page_access_token":     "",
 		"whatsapp_phone_number_id":   "",
 		"whatsapp_access_token":      "",
@@ -344,13 +344,30 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 	if err := s.overlayMetaApp(ctx, &cfg); err != nil {
 		return cfg, err
 	}
+	if s.d != nil && s.d.Integr != nil {
+		applyPlatformMeta(&cfg, s.d.Integr.Platform())
+	}
 	return cfg, nil
 }
 
-// overlayMetaApp applies owletly's one Meta app as the operator configured it in connect (connect.set_app_credentials
-// for meta_catalog: app id, secret, Facebook Login for Business config_id, whatsapp_config_id, verify_token).
-// closer's own meta_app_id / meta_app_secret / meta_login_config_id / whatsapp_signup_config_id / meta_verify_token
-// settings are the development fallback, used only while no app is configured there (or connect is not installed).
+// applyPlatformMeta fills Owletly's Meta app from the server environment (OWLETLY_META_APP_ID and _APP_SECRET, both
+// required, and _VERIFY_TOKEN; D-1676, read once into the integrations hub): the one place a platform credential
+// lives, and it holds the whole app, so app_source platform_env never mixes sources. The secret and verify token
+// come from nowhere else (a settings layer cannot carry them: json "-"); without the environment they stay empty and
+// the simulator's public secret applies in simulator mode (webhookSecret), nothing in live mode.
+func applyPlatformMeta(cfg *Settings, pc config.PlatformCredentials) {
+	cfg.MetaAppSecret, cfg.MetaVerifyToken = "", ""
+	if !pc.Configured(config.ProviderMeta) {
+		return
+	}
+	cfg.MetaAppID, cfg.MetaAppSecret, cfg.MetaVerifyToken, cfg.MetaAppSource = pc.Meta.AppID, pc.Meta.AppSecret, pc.Meta.VerifyToken, metaAppFromEnv
+}
+
+// overlayMetaApp applies the public configuration of Owletly's one Meta app as connect keeps it (connect.set_app_extras
+// for meta_catalog: Facebook Login for Business config_id, whatsapp_config_id; the app id itself is the environment's
+// through connect's port). closer's own meta_app_id / meta_login_config_id / whatsapp_signup_config_id settings are
+// the development fallback, used only while connect configures nothing (or is not installed). The secret and verify
+// token never come from here: applyPlatformMeta reads them from the hub.
 func (s *service) overlayMetaApp(ctx context.Context, cfg *Settings) error {
 	if strings.TrimSpace(cfg.MetaAppID) != "" {
 		cfg.MetaAppSource = metaAppFromSettings
@@ -366,24 +383,18 @@ func (s *service) overlayMetaApp(ctx context.Context, cfg *Settings) error {
 	if !ok || app.AppID == "" {
 		return nil
 	}
-	cfg.MetaAppID, cfg.MetaAppSource = app.AppID, metaAppFromConnect
-	if app.AppSecret != "" {
-		cfg.MetaAppSecret = app.AppSecret
-	}
+	cfg.MetaAppID, cfg.MetaAppSource = app.AppID, metaAppFromEnv
 	if app.LoginConfigID != "" {
 		cfg.MetaLoginConfigID = app.LoginConfigID
 	}
 	if app.WhatsAppConfigID != "" {
 		cfg.WhatsAppSignupConfigID = app.WhatsAppConfigID
 	}
-	if app.VerifyToken != "" {
-		cfg.MetaVerifyToken = app.VerifyToken
-	}
 	return nil
 }
 
 // Where the Meta app came from (Settings.MetaAppSource).
 const (
-	metaAppFromSettings = "closer_settings" // development fallback
-	metaAppFromConnect  = "connect_app_credentials"
+	metaAppFromSettings = "closer_settings" // the development fallback for the public app id alone
+	metaAppFromEnv      = "platform_env"    // OWLETLY_META_* (D-1676)
 )

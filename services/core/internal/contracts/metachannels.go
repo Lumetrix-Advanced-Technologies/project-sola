@@ -177,8 +177,11 @@ type MetaConnectStatus struct {
 	Mode     string `json:"mode"`
 	Enabled  bool   `json:"enabled"`   // flag closer.meta_connect
 	AppReady bool   `json:"app_ready"` // live: owletly's Meta app is configured
-	// AppSource says where owletly's Meta app comes from (added 2026-12-04): "connect_app_credentials" (the operator's
-	// connect.set_app_credentials for meta_catalog), "closer_settings" (development fallback) or "" (none).
+	// AppSource says where owletly's Meta app comes from (added 2026-12-04): "platform_env" (the server environment's
+	// OWLETLY_META_APP_ID / _APP_SECRET / _VERIFY_TOKEN, D-1676; the one source of the app's id and secret since
+	// 2026-12-22, CRED-2), "closer_settings" (closer's meta_app_id setting: the public id alone, a development fallback
+	// that is never ready without the environment) or "" (none). The sealed connect row of the pre-D-1676 flow
+	// ("connect_app_credentials") is gone.
 	AppSource    string         `json:"app_source,omitempty"`
 	GraphVersion string         `json:"graph_version"` // pinned Graph API version
 	Logins       []MetaLogin    `json:"logins"`

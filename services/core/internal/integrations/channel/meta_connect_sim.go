@@ -30,7 +30,7 @@ import (
 // resubscribes).
 
 // SimulatorAppID and SimulatorAppSecret are the simulated owletly Meta app. In simulator mode closer verifies
-// X-Hub-Signature-256 with SimulatorAppSecret when no meta_app_secret is configured (never in live mode).
+// X-Hub-Signature-256 with SimulatorAppSecret while the environment holds no OWLETLY_META_APP_SECRET (never in live mode).
 const (
 	SimulatorAppID     = "1000000000000001"
 	SimulatorAppSecret = "owletly-simulator-meta-app-secret"

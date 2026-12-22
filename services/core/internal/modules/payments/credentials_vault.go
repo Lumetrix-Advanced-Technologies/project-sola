@@ -14,18 +14,21 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
-// Provider credentials at rest (2026-12-04, D-745 extended to payments): the merchant's bKash, Nagad and SSLCommerz
-// secrets and the platform Stripe account's keys are stored SEALED by platform/vault (AES-256-GCM envelope, key id
-// prefix, associated data bound to the owner and the setting path) inside the payments settings documents:
+// Merchant credentials at rest (2026-12-04, D-745 extended to payments): the merchant's OWN bKash, Nagad and SSLCommerz
+// secrets (Flow B: per workspace, connected at run time, so they cannot live in a file) are stored SEALED by
+// platform/vault (AES-256-GCM envelope, key id prefix, associated data bound to the owner and the setting path) inside
+// the payments settings documents:
 //
 //	tenant layer   vault tenant = the workspace   purpose "payments:<setting path>"
-//	global layer   vault tenant = uuid.Nil        (the platform Stripe account; operators' global defaults)
+//	global layer   vault tenant = uuid.Nil        (operators' global defaults of a merchant credential, if ever set)
 //
 // The write-only API is unchanged: merchants send plaintext (UpdateSettings seals it before it is stored), every
 // read masks, the module opens the values when it needs them (settings). Values written by another path (the ops
 // settings editor, older builds) are sealed by the sweep: once when the worker starts (the data migration of the
-// existing values), every 10 minutes (job payments.seal_credentials) and on demand (action
-// payments.seal_credentials). Opening accepts a plaintext value too, so nothing breaks before the sweep runs.
+// existing values) and every 10 minutes (job payments.seal_credentials); connect.rewrap_secrets runs the same sweep
+// after a vault key rotation (PaymentsSealedSecrets). Opening accepts a plaintext value too, so nothing breaks before
+// the sweep runs. The platform Stripe account's keys are NOT here any more: since D-1676 they come from the server
+// environment only (OWLETLY_STRIPE_*), and migration 0012 cleared the sealed global stripe.* values.
 
 // secretPaths are the secret leaves of the payments settings document.
 var secretPaths = [][]string{
@@ -34,8 +37,6 @@ var secretPaths = [][]string{
 	{"credentials", "bkash", "password"},
 	{"credentials", "nagad", "merchant_private_key"},
 	{"credentials", "sslcommerz", "store_passwd"},
-	{"stripe", "secret_key"},
-	{"stripe", "connect_webhook_secret"},
 }
 
 func sealedPurpose(path []string) string { return "payments:" + strings.Join(path, ".") }
@@ -141,21 +142,6 @@ func (s *service) openCredentials(tid uuid.UUID, cfg *Settings) {
 	}
 }
 
-// openStripe opens the platform Stripe account's sealed keys (global layer).
-func (s *service) openStripe(p *StripePlatform) {
-	for _, f := range []struct {
-		path []string
-		ptr  *string
-	}{{secretPaths[5], &p.SecretKey}, {secretPaths[6], &p.ConnectWebhookSecret}} {
-		if out, ok := openValue(s.d.Vault, uuid.Nil, f.path, *f.ptr); ok {
-			*f.ptr = out
-		} else {
-			*f.ptr = ""
-			s.d.Log.Warn("payments: a platform credential cannot be opened with the configured vault keys", "setting", strings.Join(f.path, "."))
-		}
-	}
-}
-
 // openedCopy returns a deep copy of a layer document with its secrets opened (comparisons with plaintext input).
 func (s *service) openedCopy(tid uuid.UUID, layer map[string]any) map[string]any {
 	b, err := json.Marshal(layer)
@@ -186,7 +172,7 @@ type SealResult struct {
 	Failed int `json:"failed"` // layers that could not be sealed (logged; the error lists them)
 }
 
-// SealStoredCredentials seals every plaintext secret in the global layer and every workspace layer (idempotent). A
+// SealStoredCredentials seals every plaintext merchant secret in the global layer and every workspace layer (idempotent). A
 // layer that cannot be sealed (a value too long, a value no configured key opens) is logged and counted, and the
 // sweep goes on with the next one; the failures come back joined at the end (2026-12-05 review: one bad workspace
 // stopped the sweep, so the workspaces after it were never sealed or re-wrapped and an old vault key could never be
@@ -244,7 +230,7 @@ func (s *service) SealStoredCredentials(ctx context.Context) (SealResult, error)
 	return res, failed
 }
 
-// paymentsSealed implements contracts.PaymentsSealedSecrets for connect.rewrap_secrets: the same sweep as the action
+// paymentsSealed implements contracts.PaymentsSealedSecrets for connect.rewrap_secrets: the same sweep as the job
 // payments.seal_credentials (plaintext values are sealed, values under an old vault key re-wrapped).
 type paymentsSealed struct{ s *service }
 

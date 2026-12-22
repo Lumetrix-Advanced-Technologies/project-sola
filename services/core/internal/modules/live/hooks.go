@@ -18,8 +18,8 @@ import (
 // Meta webhooks (/hooks/live/meta): comments on Facebook page live videos ("feed" item=comment, post id
 // "<page>_<video>") and Instagram live media ("comments" / "live_comments"). Meta posts without our tenant, so
 // the tenant is resolved from the video id through live.route_lookup (SECURITY DEFINER; a session claims its
-// video when it is created or its video id is set), then the raw body is verified with THAT tenant's
-// meta_app_secret (X-Hub-Signature-256, HMAC-SHA256, constant time) before anything is stored. The handler only
+// video when it is created or its video id is set), then the raw body is verified with Owletly's Meta app secret
+// (OWLETLY_META_APP_SECRET; X-Hub-Signature-256, HMAC-SHA256, constant time) before anything is stored. The handler only
 // persists and enqueues live.process_comment, so Meta gets its 200 within milliseconds even in a comment storm.
 
 const maxHookBody = 1 << 20
@@ -40,7 +40,7 @@ func readHookBody(r *http.Request) ([]byte, error) {
 	return b, nil
 }
 
-// verifyHook answers Meta's subscription handshake with the global meta_verify_token setting.
+// verifyHook answers Meta's subscription handshake with Owletly's verify token (OWLETLY_META_VERIFY_TOKEN, D-1676).
 func (m *Module) verifyHook(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	mode, token, challenge := q.Get("hub.mode"), q.Get("hub.verify_token"), q.Get("hub.challenge")

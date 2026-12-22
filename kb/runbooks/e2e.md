@@ -94,6 +94,10 @@ until `down`. What differs from a dev stack, inside the suite:
   database owner, see below). On the alpha and in live
   mode they answer `as_of_not_allowed` / refuse.
 * **Clean-up**: `rehearse.sh down` deletes the whole copy (containers, volumes, files).
+* **Not the staging set**: the staging set ([deploy §7.3](deploy.md#73-the-staging-set-deployprodstagingsh)) runs the
+  production compose in **live mode** (its database is born in the live epoch, ADR-0026), so it is never disposable
+  and the suite refuses it, by design: the scenarios lean on the TEST tools, which answer 404 in live mode. E2E runs
+  stay on this simulator copy; a suite mode for the staging set after graduation is an open item of beta plan A1.
 
 Recorded 2026-12-07: every scenario passed on the copy (24 tests, 62 sub-tests, about two minutes) and, with the same
 harness, on the dev stack (`make e2e`).

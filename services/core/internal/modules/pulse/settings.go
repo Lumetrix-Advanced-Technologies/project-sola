@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/metaapi"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -40,9 +41,11 @@ type Settings struct {
 	AdsLookbackDays        int      `json:"ads_lookback_days"` // days re-read on every sync (Meta restates recent spend)
 	AdAccountIDs           []string `json:"ad_account_ids"`
 	MetaAdsAccessToken     string   `json:"meta_ads_access_token"`
-	MetaAppSecret          string   `json:"meta_app_secret"`
-	MetaGraphAPIVersion    string   `json:"meta_graph_api_version"`
-	MetaGraphAPIBase       string   `json:"meta_graph_api_base"`
+	// MetaAppSecret is Owletly's Meta app's (OWLETLY_META_APP_SECRET with _APP_ID; D-1676): read from the server
+	// environment through the integrations hub, never from a settings layer (json "-"); it signs appsecret_proof.
+	MetaAppSecret       string `json:"-"`
+	MetaGraphAPIVersion string `json:"meta_graph_api_version"`
+	MetaGraphAPIBase    string `json:"meta_graph_api_base"`
 	// Alerts.
 	AlertMinROAS         float64 `json:"alert_min_roas"`          // 0 disables
 	AlertSpendSpikeRatio float64 `json:"alert_spend_spike_ratio"` // 0 disables
@@ -62,8 +65,13 @@ func (c Settings) Zone() *time.Location {
 	return c.loc
 }
 
-// Setting keys that hold secrets: write-only in the API, masked in every response.
-var secretKeys = []string{"meta_ads_access_token", "meta_app_secret"}
+// Setting keys that hold secrets: write-only in the API, masked in every response. (Owletly's Meta app secret is no
+// setting: the settings view reports its presence from the environment, platformMetaSecretKey.)
+var secretKeys = []string{"meta_ads_access_token"}
+
+// platformMetaSecretKey names, in the settings view's secrets_set, Owletly's Meta app secret held by the server
+// environment (OWLETLY_META_APP_SECRET, D-1676), so the console can say whether appsecret_proof is signed.
+const platformMetaSecretKey = "meta_app_secret"
 
 // DefaultSettings are the manifest defaults (also the zero-config behaviour of a fresh tenant).
 func DefaultSettings() map[string]any {
@@ -83,7 +91,6 @@ func DefaultSettings() map[string]any {
 		"ads_lookback_days":                 3,
 		"ad_account_ids":                    []any{},
 		"meta_ads_access_token":             "",
-		"meta_app_secret":                   "",
 		"meta_graph_api_version":            ads.DefaultGraphVersion,
 		"meta_graph_api_base":               ads.DefaultGraphBase,
 		"alert_min_roas":                    1.0,
@@ -126,8 +133,7 @@ func settingsSchema() map[string]any {
 			"ads_lookback_days":         intProp(1, 30, "Days re-read on every sync because Meta restates recent spend."),
 			"ad_account_ids": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 20, "items": map[string]any{"type": "string", "pattern": `^[A-Za-z0-9_\-]{3,64}$`},
 				"description": "Meta ad accounts to sync (act_123456789). Accounts connected through the API are added here automatically."},
-			"meta_ads_access_token":  secretProp("Meta Marketing API access token (system-user token with ads_read). Write-only; masked in responses."),
-			"meta_app_secret":        secretProp("Meta app secret; when set every call carries appsecret_proof. Write-only."),
+			"meta_ads_access_token":  secretProp("Meta Marketing API access token (system-user token with ads_read), issued under Owletly's Meta app (OWLETLY_META_APP_ID; its secret, OWLETLY_META_APP_SECRET, signs appsecret_proof and is never a setting, D-1676). Write-only; masked in responses."),
 			"meta_graph_api_version": map[string]any{"type": "string", "pattern": `^v[0-9]{1,2}\.[0-9]{1,2}$`, "x-check": metaapi.CheckMarketing, "description": "Meta Marketing API version of ads insights and campaigns, e.g. v26.0 (Marketing versions live about 12 months: move it once a year). A version Owletly does not know, or one Meta has retired, is refused (meta.md §2)."},
 			"meta_graph_api_base": map[string]any{"type": "string", "maxLength": 200,
 				"pattern":     `^(https://[^/\s]+|http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?)(/[^\s]*)?$`,
@@ -202,6 +208,11 @@ func loadSettings(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (Sett
 	if cfg.AdsLookbackDays > cfg.AdsBackfillDays {
 		cfg.AdsLookbackDays = cfg.AdsBackfillDays
 	}
+	var pc config.PlatformCredentials
+	if d.Integr != nil {
+		pc = d.Integr.Platform()
+	}
+	applyPlatformMeta(&cfg, pc)
 	if err := cfg.Validate(); err != nil {
 		return Settings{}, apperr.Unprocessable("invalid_settings", fmt.Sprintf("pulse settings are invalid for this workspace: %v", apperr.From(err).Fields))
 	}
@@ -294,6 +305,18 @@ func workspaceDayZone(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (
 func forgetWorkspace(tenantID uuid.UUID) { workspaceProfiles.Delete(tenantID) }
 
 var currencyCodeRe = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// applyPlatformMeta fills Owletly's Meta app secret from the server environment (OWLETLY_META_APP_SECRET with _APP_ID,
+// D-1676, read once into the integrations hub): every Marketing API call then carries appsecret_proof of the one
+// platform app the workspaces' ads tokens are issued under. The ads access token stays the workspace's own. Nothing
+// configured leaves the secret empty (no appsecret_proof); a settings layer cannot carry one (json "-"; migration 0006
+// cleared the old ones).
+func applyPlatformMeta(cfg *Settings, pc config.PlatformCredentials) {
+	cfg.MetaAppSecret = ""
+	if pc.Configured(config.ProviderMeta) {
+		cfg.MetaAppSecret = pc.Meta.AppSecret
+	}
+}
 
 // adCredentials are the adapter credentials built from the settings.
 func (c Settings) adCredentials() map[string]string {

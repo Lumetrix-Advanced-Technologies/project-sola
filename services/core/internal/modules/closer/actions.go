@@ -260,6 +260,9 @@ func (s *service) health(ctx context.Context) module.Health {
 	if s.metaVersionHealth(ctx, details) && status == module.HealthOK {
 		status = module.HealthDegraded
 	}
+	if s.pastedTokenHealth(ctx, details) && status == module.HealthOK { // pasted tokens in live (A6; meta_connect.go)
+		status = module.HealthDegraded
+	}
 	return module.Health{Status: status, Details: details}
 }
 

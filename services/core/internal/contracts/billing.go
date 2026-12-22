@@ -13,10 +13,11 @@ import (
 )
 
 // Billing is Flow A of ADR-0021: a merchant (tenant) pays Owletly for its subscription. The rail follows the
-// tenant's country pack: BD tenants pay a BDT invoice by bKash or Nagad (the payer's choice; both merchant accounts
-// held by patiHash, founders 2026-12-02) with Owletly-run dunning (collection "owletly_managed"); other tenants pay through Stripe Billing on the team's Stripe
-// account (collection "provider_managed"). One summary hides both. Non-payment ends in the existing
-// tenant_suspended path (ops), never in an ad-hoc check in another module.
+// tenant's country pack: BD tenants pay a BDT invoice by bKash or Nagad (the payer's choice; both wallet merchant
+// accounts are Lumetrix's settlement accounts, D-1675 / ADR-0028) with Owletly-run dunning (collection "owletly_managed");
+// other tenants pay through Stripe Billing on the team's Stripe account (collection "provider_managed"). One summary
+// hides both. Non-payment ends in the existing tenant_suspended path (ops), never in an ad-hoc check in another module.
+// Lumetrix is the sole owner, seller of record and invoice issuer on every rail (D-1675).
 
 // Subscription statuses.
 const (
@@ -175,8 +176,8 @@ type Billing interface {
 	// Entitlements returns the modules and limits the tenant's plan allows.
 	Entitlements(ctx context.Context, tenantID uuid.UUID) (Entitlements, error)
 	// Revenue reports Owletly's own subscription revenue (platform-wide, for platform administrators only: callers
-	// must authorise) per settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) and per
-	// holder entity (patiHash, Lumetrix), per currency, plan and month, with a total in a reporting currency
+	// must authorise) per settlement account (bKash, Nagad, Stripe: all Lumetrix's) and per holder entity (the one
+	// holder, Lumetrix; ADR-0028), per currency, plan and month, with a total in a reporting currency
 	// converted at billing's dated FX table; the levels reconcile. 400 validation_failed for an invalid query.
 	Revenue(ctx context.Context, q RevenueQuery) (RevenueReport, error)
 	// TaxSummary reports the VAT / GST on Owletly's own subscription invoices per holder account, regime country,
@@ -187,28 +188,34 @@ type Billing interface {
 
 // --- revenue and tax reporting (Owletly's own subscription revenue) -----------------------------------------------
 
-// Settlement accounts and their holder entities (ADR-0021; founders' decisions of 2026-12-02). Owletly's own
-// subscription money lands in a SETTLEMENT ACCOUNT (the provider that collected it); every account is held by one
-// legal entity of the Owletly team, its HOLDER — a legal fact, not a label: revenue is reported per account, per
-// holder and per currency and never netted across holders.
+// Settlement accounts and their holder entity (ADR-0021; ADR-0028, D-1675). Owletly's own subscription money lands in a
+// SETTLEMENT ACCOUNT (the provider that collected it); every account belongs to the ONE holder, Lumetrix — Owletly's sole
+// owner, seller of record and invoice issuer in every market. Revenue is reported per account, per holder and per
+// currency; the holder level is kept for the report's shape and its reconciliation.
 //
-//	account bkash   bKash merchant account   holder patihash (patiHash, Bangladesh; the Bangladesh rail's issuer)
-//	account nagad   Nagad merchant account   holder patihash (confirmed by the founders on 2026-12-02)
-//	account stripe  Stripe account           holder lumetrix (Lumetrix, Australia; the international rail's issuer)
+//	account bkash   bKash merchant account   holder lumetrix (a wallet account Lumetrix collects Bangladesh invoices into)
+//	account nagad   Nagad merchant account   holder lumetrix (idem; Nagad collects Owletly's own invoices only, D-1120)
+//	account stripe  Stripe account           holder lumetrix (Lumetrix, Australia; the international rail)
+//
+// A Bangladesh-registered collection agent, if one is ever needed to hold a wallet merchant account, is a record on the
+// Bangladesh invoice's legal line (billing setting bd_collection_agent), never a holder (ADR-0028).
 //
 // Changed 2026-12-02: report rows' Holder was the account id (bkash | stripe); it is now the holder entity id, and
-// the account is in Account.
+// the account is in Account. Changed 2026-12-22: the second holder was removed (D-1675, ADR-0028); billing migration
+// 0076 relabelled the stored rows.
 const (
 	AccountBkash  = "bkash"
 	AccountNagad  = "nagad"
 	AccountStripe = "stripe"
 
-	HolderPatiHash = "patihash"
 	HolderLumetrix = "lumetrix"
 )
 
+// Holders lists the holder entities in display order (one since D-1675).
+var Holders = []string{HolderLumetrix}
+
 // accountHolders maps each settlement account to its holder entity.
-var accountHolders = map[string]string{AccountBkash: HolderPatiHash, AccountNagad: HolderPatiHash, AccountStripe: HolderLumetrix}
+var accountHolders = map[string]string{AccountBkash: HolderLumetrix, AccountNagad: HolderLumetrix, AccountStripe: HolderLumetrix}
 
 // HolderOfAccount returns the holder entity id of a settlement account ("" for an unknown account).
 func HolderOfAccount(account string) string { return accountHolders[account] }
@@ -230,20 +237,21 @@ type RevenueQuery struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
 	// FromDate / ToDate ("YYYY-MM-DD", ToDate exclusive), when given, replace From / To with calendar days: those days
-	// in EACH holder's time zone (the issuer's: Asia/Dhaka for patiHash, Australia for Lumetrix), the zone its month
-	// rows are counted in, so every invoiced, collected, refunded or voided figure falls in a month inside the period and
-	// a month report covers each holder's own month (BUG-0548, added 2026-12-12). An outstanding balance stays under its
+	// in EACH rail's time zone (its filing calendar: Asia/Dhaka for the Bangladesh rail, Australia for the international
+	// one; billing's issuer_bd / issuer_intl settings), the zone its month rows are counted in, so every invoiced,
+	// collected, refunded or voided figure falls in a month inside the period and a month report covers each rail's own
+	// month (BUG-0548, added 2026-12-12; per rail since ADR-0028). An outstanding balance stays under its
 	// invoice's month of issue, which can be earlier than the period (BUG-0992). From / To are then normalised to those
 	// dates at 00:00 UTC (labels only).
-	// Without them, the period is the instants [From, To) for every holder.
+	// Without them, the period is the instants [From, To) for every rail.
 	FromDate string `json:"from_date,omitempty"`
 	ToDate   string `json:"to_date,omitempty"`
 	// ReportingCurrency of the converted total ("" = billing's reporting_currency setting, default USD).
 	ReportingCurrency string `json:"reporting_currency,omitempty"`
-	// Holder restricts the report to one holder entity (HolderPatiHash | HolderLumetrix; "" = all).
+	// Holder restricts the report to one holder entity (HolderLumetrix; "" = all).
 	Holder string `json:"holder,omitempty"`
 	// Account restricts the report to one settlement account (AccountBkash | AccountNagad | AccountStripe; "" = all).
-	// Holder-level figures (MRR) then cover the account's holder.
+	// Holder-level figures (MRR) then cover the account's rail (a Bangladeshi payer chooses the wallet at pay time).
 	Account string `json:"account,omitempty"`
 	// Currency restricts the report to one invoice currency ("" = all).
 	Currency string `json:"currency,omitempty"`
@@ -289,9 +297,9 @@ type RevenueFigures struct {
 // RevenueRow is one group of a revenue report: a detail row (account × currency × plan × month), an account row
 // (account × currency), a holder row (holder × currency) or a currency row (Holder and Account "").
 type RevenueRow struct {
-	Holder        string `json:"holder"`         // HolderPatiHash | HolderLumetrix ("" on currency rows)
-	HolderEntity  string `json:"holder_entity"`  // the holder's legal entity (billing's issuer setting "entity", internal: never on invoices)
-	HolderCountry string `json:"holder_country"` // the holder's country (BD, AU)
+	Holder        string `json:"holder"`         // HolderLumetrix ("" on currency rows)
+	HolderEntity  string `json:"holder_entity"`  // the holder's legal name (billing's issuer setting legal_name; internal, never on invoices)
+	HolderCountry string `json:"holder_country"` // the holder's country (AU)
 	// Account is the settlement account (AccountBkash | AccountNagad | AccountStripe) on detail and account rows,
 	// "" on holder and currency rows. Added 2026-12-02.
 	Account      string `json:"account,omitempty"`
@@ -305,8 +313,8 @@ type RevenueRow struct {
 // RevenueTaxRow is the tax collected of one holder entity per regime and currency (never netted across regimes).
 // Tax is the holder's liability whichever of its accounts collected the money, so it is never split by account.
 type RevenueTaxRow struct {
-	Holder            string `json:"holder"`  // HolderPatiHash | HolderLumetrix
-	Country           string `json:"country"` // the regime's country (the issuer's)
+	Holder            string `json:"holder"`  // HolderLumetrix
+	Country           string `json:"country"` // the regime's country (the rail's)
 	Regime            string `json:"regime"`  // BD_VAT | AU_GST | UNCONFIGURED | LEGACY (invoices issued before tax)
 	Currency          string `json:"currency"`
 	TaxCollectedMinor int64  `json:"tax_collected_minor"`
@@ -319,7 +327,7 @@ type RevenueTaxRow struct {
 // MRR is a holder-level figure only: a Bangladeshi payer chooses bKash or Nagad at every payment, so future
 // revenue has no account yet.
 type MRRRow struct {
-	Holder        string `json:"holder"` // HolderPatiHash | HolderLumetrix
+	Holder        string `json:"holder"` // HolderLumetrix
 	HolderEntity  string `json:"holder_entity"`
 	Currency      string `json:"currency"`
 	Subscriptions int    `json:"subscriptions"`
@@ -339,9 +347,9 @@ type FXRateUsed struct {
 	Inverted bool   `json:"inverted"` // derived from the reverse pair (1 / rate)
 }
 
-// ReportingTotal is the report converted into one reporting currency: a MANAGEMENT VIEW (not statutory —
-// holder accounts belong to different legal entities). Currencies without a rate are left out and listed in
-// Missing (Complete false): currencies are never mixed silently.
+// ReportingTotal is the report converted into one reporting currency: a MANAGEMENT VIEW (not statutory — currencies
+// are mixed at operator-approved rates). Currencies without a rate are left out and listed in Missing (Complete false):
+// currencies are never mixed silently.
 type ReportingTotal struct {
 	Currency string   `json:"currency"`
 	Label    string   `json:"label"`
@@ -391,7 +399,7 @@ type RevenueReconciliation struct {
 type RevenueReport struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
-	// FromDate / ToDate echo a calendar-date period (RevenueQuery.FromDate / ToDate): each holder's figures cover those
+	// FromDate / ToDate echo a calendar-date period (RevenueQuery.FromDate / ToDate): each rail's figures cover those
 	// days in its own time zone. Empty for an instant period. Added 2026-12-12 (BUG-0548).
 	FromDate          string          `json:"from_date,omitempty"`
 	ToDate            string          `json:"to_date,omitempty"`
@@ -456,17 +464,17 @@ type TokenPromotionRow struct {
 type TaxSummaryQuery struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
-	// FromDate / ToDate: a calendar-date period in each holder's time zone, as RevenueQuery's (BUG-0548).
+	// FromDate / ToDate: a calendar-date period in each rail's time zone, as RevenueQuery's (BUG-0548).
 	FromDate string `json:"from_date,omitempty"`
 	ToDate   string `json:"to_date,omitempty"`
-	Holder   string `json:"holder,omitempty"`  // holder entity (HolderPatiHash | HolderLumetrix; "" = all)
+	Holder   string `json:"holder,omitempty"`  // holder entity (HolderLumetrix; "" = all)
 	Country  string `json:"country,omitempty"` // regime country ("" = all)
 }
 
-// TaxSummaryRow is the tax of one holder × regime × code × currency × month (the issuer's time zone). The tax
-// is the holder's (the issuer's) liability whichever of its accounts collected the money.
+// TaxSummaryRow is the tax of one holder × regime × code × currency × month (the rail's time zone). The tax is the
+// holder's (the issuer's) liability whichever of its accounts collected the money.
 type TaxSummaryRow struct {
-	Holder       string `json:"holder"` // HolderPatiHash | HolderLumetrix
+	Holder       string `json:"holder"` // HolderLumetrix
 	HolderEntity string `json:"holder_entity"`
 	Country      string `json:"country"`
 	Regime       string `json:"regime"`
@@ -502,7 +510,7 @@ type TaxSummaryRow struct {
 type TaxSummary struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
-	// FromDate / ToDate echo a calendar-date period (each holder's own days; BUG-0548). Empty for an instant period.
+	// FromDate / ToDate echo a calendar-date period (each rail's own days; BUG-0548). Empty for an instant period.
 	FromDate    string          `json:"from_date,omitempty"`
 	ToDate      string          `json:"to_date,omitempty"`
 	GeneratedAt time.Time       `json:"generated_at"`

@@ -31,7 +31,7 @@ import (
 // so ExecutePayment / Verify also answer for payments created by another
 // process or before a restart (amount and outcome are recomputed from the id).
 //
-// Overrides: SetOutcome(paymentID, status), FailWith(op, err).
+// Overrides: SetOutcome(paymentID, status), FailWith(op, err), LoseAnswer(op, lost).
 type Simulator struct {
 	name   string
 	clk    clock.Clock
@@ -46,6 +46,7 @@ type Simulator struct {
 	refunds  []Refund
 	refundBy map[string]int // refund idempotency key -> index in refunds
 	failures map[string]error
+	lost     map[string]bool // ops whose answer is lost after they ran (LoseAnswer)
 	latency  map[string]time.Duration
 }
 
@@ -103,6 +104,22 @@ func (s *Simulator) FailWith(op string, err error) {
 		return
 	}
 	s.failures[op] = err
+}
+
+// LoseAnswer makes op ("refund") run as usual and then answer as a live wallet does when the connection drops after
+// the request was sent: the refund is made on the wallet's side, the caller gets ErrRefundOutcomeUnknown (maybeSent;
+// BUG-1092 / BUG-1108). false clears it.
+func (s *Simulator) LoseAnswer(op string, lost bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lost == nil {
+		s.lost = map[string]bool{}
+	}
+	if !lost {
+		delete(s.lost, op)
+		return
+	}
+	s.lost[op] = true
 }
 
 // SetOutcome forces the execute outcome for a payment id.
@@ -285,6 +302,9 @@ func (s *Simulator) Refund(ctx context.Context, req RefundRequest) (Refund, erro
 	}
 	if req.AmountMinor == p.AmountMinor {
 		p.Status = StatusRefunded
+	}
+	if s.lost["refund"] { // executed, answer lost: what a live wallet reports after a dropped connection (httpjson sentErr)
+		return Refund{}, ErrRefundOutcomeUnknown.Wrap(errors.New("simulator: connection dropped after the refund request was sent"))
 	}
 	return r, nil
 }

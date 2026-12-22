@@ -46,6 +46,7 @@ const (
 	MCPProtocolVersion       = "2026-07-28" // modern, pinned
 	MCPLegacyProtocolVersion = "2025-11-25" // newest initialize-era revision
 	mcpServerName            = "owletly"
+	mcpServerTitle           = "Owletly" // serverInfo.title, what an AI client displays (D-1081)
 	mcpServerVersion         = "1.0.0"
 	mcpMaxBody               = 1 << 20
 )
@@ -481,8 +482,9 @@ func (s *mcpSession) initialize(req rpcRequest) (int, rpcResponse) {
 	if !slices.Contains(mcpLegacyVersions, v) {
 		v = MCPLegacyProtocolVersion // the client picks a supported version or disconnects (modern clients use server/discover)
 	}
+	// title is display text AI clients show (D-1081, BUG-1142); name stays the lower-case identifier clients key on.
 	return http.StatusOK, rpcResponse{Result: map[string]any{"protocolVersion": v, "capabilities": serverCapabilities(),
-		"serverInfo": map[string]any{"name": mcpServerName, "title": "owletly", "version": mcpServerVersion}, "instructions": mcpInstructions}}
+		"serverInfo": map[string]any{"name": mcpServerName, "title": mcpServerTitle, "version": mcpServerVersion}, "instructions": mcpInstructions}}
 }
 
 // callTool validates the call (name, scope, Mcp-Name header, arguments) and runs the tool. Business failures are tool

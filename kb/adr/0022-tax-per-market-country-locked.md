@@ -18,6 +18,16 @@ tags: [tax, vat, gst, country-packs, books, sales, billing, ops, revenue, compli
 > [`kb/legal/`](../legal/README.md), which was researched by engineers and an AI assistant, not by a tax adviser, and has **not been reviewed by one**.
 > The design makes it hard to apply the wrong country's tax and easy to correct a figure; it does not settle what the correct figure is.
 
+> **Ownership note (2026-12-22, D-1675, [ADR-0028](0028-lumetrix-sole-owner.md)).** Decision 6 below taxes Owletly's own invoices by
+> the *issuing entity's* country and names patiHash as the Bangladesh rail's issuer. Since 2026-12-22 **Lumetrix issues every rail**;
+> the regime still follows the **rail** (BD VAT on the Bangladesh rail, AU GST on the international one — the country lock on
+> `issuer_bd.country` / `issuer_intl.country` is untouched), the Mushak-6.3 seller is Lumetrix's legal name with its ABN (billing
+> setting `issuer`) on invoices and on credit notes alike, and an optional Bangladesh collection agent appears only as a legal line on
+> Bangladesh invoices and credit notes (setting `bd_collection_agent`; tests `TestBDInvoiceIssuerIsLumetrix`, `TestAgentLineOnlyWhenSet`).
+> The revenue and tax reports carry one holder (`lumetrix`; `?holder=patihash` is a 400); the holder level is
+> one row per currency. Gates G1, G2, G4 and the counsel items read "Lumetrix (Bangladesh rail)" where they say patiHash. Nothing else
+> in this record was edited.
+
 ## Context and Problem Statement
 
 On 2026-12-02, the day after [ADR-0021](0021-payment-providers.md) was accepted, the founders asked for four things in one request:
@@ -268,7 +278,7 @@ Tests (`services/core/internal/...`; `OWLETLY_TEST_DATABASE_URL` for the databas
 | Flow A by issuer and customer country, buyer-detail thresholds, fiscal-year numbering | billing `TestTaxDecisionPerIssuerCustomerPair`, `TestBDInvoicesCarryVAT`, `TestInternationalCustomersTax`, `TestBuyerDetailsThresholds`, `TestBuyerDetailsRequiredAboveThreshold`, `TestInvoiceNumberFiscalYear` |
 | VAT withheld at source never dunned; credit notes pro rata; Stripe tax rates and mirrored tax | billing `TestVATWithheldAtSource`, `TestRefundsAreCreditNotes`, `TestProRataTaxAndProviderTax`; `integrations/payment` `TestStripeTaxRatesOnSubscriptionCheckout`, `TestStripeInvoiceWebhookCarriesTax`, `TestSimulatorAppliesTaxRates` |
 | Revenue levels reconcile, FX conversion, net of tax, MRR uses the price not the taxed total | billing `TestBuildRevenue`, `TestFXRates`, `TestFXRateActions`, `TestReviewSubscriptionAmountIsThePriceNotTheTaxedTotal`; ops `TestOpsBillingRevenueAndTaxSummary` |
-| Bangladeshi workspaces choose bKash or Nagad; each wallet is its own account under patiHash | billing `TestRailsProvidersAndHolders`, `TestBDWorkspacesChooseBkashOrNagad`, `TestNagadPaysIntoPatiHashNagadAccount` |
+| Bangladeshi workspaces choose bKash or Nagad; each wallet is its own settlement account of the one holder Lumetrix (ADR-0028) | billing `TestRailsProvidersAndHolders`, `TestBDWorkspacesChooseBkashOrNagad`, `TestNagadPaysIntoOwletlyNagadAccount`, `TestRevenueHasOneHolder` |
 | Checkout names the country's tax; advance-fee rules apply to Bangladeshi workspaces only | checkout `TestQuoteNamesTheCountrysTax`; shield `TestAdvanceFeeRulesAreCountryLocked`, `TestAdvanceRulesAreCountryLocked` |
 | Frontends render the position and the reports | vitest: `apps/console/src/modules/billing/lib/tax.test.ts`, `apps/console/src/modules/books/lib/tax.test.ts`, `apps/ops/src/lib/taxRegimes.test.ts`, `apps/ops/src/lib/revenue.test.ts`, `packages/sdk/src/modules/billing.test.ts` |
 

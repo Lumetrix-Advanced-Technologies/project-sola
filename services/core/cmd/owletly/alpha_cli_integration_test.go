@@ -77,6 +77,17 @@ func TestAlphaCLI(t *testing.T) {
 	if out, err = cli("alpha", "status"); err != nil || !strings.Contains(out, "live gates:") {
 		t.Fatalf("alpha status must never fail: %v\n%s", err, out)
 	}
+	// the payments live gates (beta plan A5) are printed with the rest: the rails, the platform Stripe keys, no simulated
+	// account left (none connected here)
+	for _, key := range []string{"payments.live_rail.bkash", "payments.live_rail.stripe", "payments.stripe_keys", "payments.stripe_mode",
+		"payments.stripe_connect_secret", "payments.no_simulated_accounts"} {
+		if !strings.Contains(out, key) {
+			t.Fatalf("alpha status lacks the %s gate:\n%s", key, out)
+		}
+	}
+	if !regexp.MustCompile(`ok\s+payments\.no_simulated_accounts`).MatchString(out) || !regexp.MustCompile(`ok\s+payments\.live_rail\.bkash`).MatchString(out) {
+		t.Fatalf("payments gates on a fresh database:\n%s", out)
+	}
 
 	// the audit log has the CLI as actor and never a one-time password
 	ctx := context.Background()

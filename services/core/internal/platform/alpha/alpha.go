@@ -18,7 +18,8 @@
 // whole-workspace purge (books migration 0042, review 2026-12-08). The procedure of record for the live epoch is
 // still ADR-0026's fresh data plane (deploy.md §9, D-1070); this in-place purge serves disposable copies.
 //
-// Operators, platform settings, the owlEDU academy, the audit log and incidents stay.
+// Operators, platform settings, the owlEDU academy, the audit log and incidents stay. A completed purge also flips the
+// database's epoch marker to live (epoch.go, ADR-0026 §1), so owletly-core may start in live mode on that database.
 //
 // It refuses (nothing is deleted) unless every blocking live gate passes — the platform's (live mode, no alpha
 // acknowledgement, a safe database role, owletly-brain without AI backends that may train on prompts) and each module's (module.LiveGater: operators' two-step login, billing's
@@ -82,6 +83,7 @@ type Report struct {
 	Unflagged  []Workspace                 `json:"unflagged"`  // not flagged: refuse unless IncludeUnflagged
 	Platform   map[string]map[string]int64 `json:"platform"`   // module → kind → rows (module.AlphaPurger)
 	SimState   SimState                    `json:"sim_state"`
+	Epoch      *Epoch                      `json:"epoch,omitempty"` // the database's epoch marker (ADR-0026 §1; nil: none yet)
 	Blocked    bool                        `json:"blocked"`
 	Reasons    []string                    `json:"reasons,omitempty"`
 	Purged     bool                        `json:"purged"`
@@ -197,7 +199,14 @@ func Graduate(ctx context.Context, d *module.Deps, gates []module.LiveGate, o Op
 		once.Detail = "the alpha graduated on " + done.UTC().Format(time.RFC3339) + "; graduation runs once: run again it would purge live data"
 		rep.Reasons = append(rep.Reasons, fmt.Sprintf("live gate %s (%s) is not met: %s", once.Key, once.Title, once.Detail))
 	}
-	rep.Gates = append(append([]module.LiveGate{}, gates...), once)
+	// the database's epoch (ADR-0026 §1): reported, and the live epoch is what a completed purge writes (markGraduated)
+	epoch, eerr := ReadEpoch(ctx, d.DB)
+	rep.Epoch = epoch
+	eg := EpochGate(d.Config, epoch, eerr)
+	if eg.Blocking && !eg.OK {
+		rep.Reasons = append(rep.Reasons, fmt.Sprintf("live gate %s (%s) is not met: %s", eg.Key, eg.Title, eg.Detail))
+	}
+	rep.Gates = append(append([]module.LiveGate{}, gates...), once, eg)
 	all, err := listWorkspaces(ctx, d)
 	if err != nil {
 		return rep, err
@@ -262,9 +271,13 @@ func Graduate(ctx context.Context, d *module.Deps, gates []module.LiveGate, o Op
 	}
 	rep.Purged = true
 	// the run-once marker before any best-effort file cleanup (review 2026-12-08): a file system error must never leave
-	// a completed purge without it — a re-run after launch would purge live data
+	// a completed purge without it — a re-run after launch would purge live data. The same transaction flips the epoch
+	// marker to live (ADR-0026 §1): the alpha's data is gone, and owletly-core may now start in live mode here
 	if err := markGraduated(ctx, d, rep); err != nil {
 		return rep, fmt.Errorf("alpha graduate: the alpha's data is gone but the run-once marker was not written: %w", err)
+	}
+	if rep.Epoch, err = ReadEpoch(ctx, d.DB); err != nil {
+		return rep, err
 	}
 	if rep.SimState.Dir != "" {
 		if err := clearDir(rep.SimState.Dir); err != nil {
@@ -321,7 +334,8 @@ func graduatedAt(ctx context.Context, d *module.Deps) (*time.Time, error) {
 	return at, nil
 }
 
-// markGraduated writes the run-once marker and audits the graduation (platform.audit_log is append-only).
+// markGraduated writes the run-once marker, flips the epoch marker to live (ADR-0026 §1) and audits the graduation
+// (platform.audit_log is append-only), in one transaction.
 func markGraduated(ctx context.Context, d *module.Deps, rep Report) error {
 	now := d.Clock.Now().UTC()
 	slugs := make([]string, 0, len(rep.Workspaces))
@@ -334,9 +348,12 @@ func markGraduated(ctx context.Context, d *module.Deps, rep Report) error {
 			ON CONFLICT ON CONSTRAINT module_settings_scope_uq DO NOTHING`, graduationMarker, now); err != nil {
 			return err
 		}
+		if err := markLiveEpoch(ctx, tx, now, d.Config.Version); err != nil {
+			return err
+		}
 		return d.Audit.Record(ctx, tx, audit.Entry{Actor: audit.System("alpha.graduate"), Action: "platform.alpha.graduated",
 			Resource: "platform", ResourceID: graduationMarker, After: map[string]any{"workspaces": slugs, "platform": rep.Platform,
-				"sim_state_dir": rep.SimState.Dir, "sim_state_files": rep.SimState.Files}})
+				"sim_state_dir": rep.SimState.Dir, "sim_state_files": rep.SimState.Files, "epoch": EpochLive}})
 	})
 }
 

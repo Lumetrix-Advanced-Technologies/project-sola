@@ -290,7 +290,7 @@ type aliAuth struct{ c aliClient }
 
 func newAliExpressAuth(cfg Config) (Authorizer, error) {
 	if strings.TrimSpace(cfg.App.ClientID) == "" || strings.TrimSpace(cfg.App.ClientSecret) == "" {
-		return nil, lvNotConfigured(PlatformAliExpress, "the AliExpress app key and secret are not set (connect.set_app_credentials)")
+		return nil, lvNotConfigured(PlatformAliExpress, "the AliExpress app key and secret are not set (OWLETLY_ALIEXPRESS_APP_KEY and OWLETLY_ALIEXPRESS_APP_SECRET in the server environment, D-1676)")
 	}
 	return &aliAuth{c: newAliClient(cfg)}, nil
 }

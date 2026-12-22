@@ -655,85 +655,62 @@ export function metaRowProblems(w: MetaWorkspaceRow): string[] {
 /** The public status page of a confirmation code (served by owletly-core; Meta shows it to the person). */
 export const dataDeletionStatusPath = (code: string) => `/public/v1/closer/meta/data-deletion/${encodeURIComponent(code)}`
 
-// ───────────────────────────── app credentials form ─────────────────────────────
+// ───────────────────────────── app extras form ─────────────────────────────
 
-export const SECRET_ENV_RE = /^OWLETLY_CONNECT_[A-Z0-9_]{1,80}$/
 export const EXTRA_KEY_RE = /^[a-z][a-z0-9_]{0,40}$/
 
 export interface ExtraSpec {
   key: string
   label: string
   help?: string
-  /** Sealed: named by an environment variable, never typed here. */
-  secret?: boolean
 }
 
-/** The platform extras the adapters read (connect.md §7, meta.md §12 step 3, runbooks/connect.md §10). */
+/**
+ * The public platform extras the adapters read (connect.md §7, meta.md §12 step 3, runbooks/connect.md §10). Nothing
+ * secret is among them: Owletly's app id and secrets live in the server environment (OWLETLY_<PLATFORM>_*, D-1676) and
+ * Amazon's application id is OWLETLY_AMAZON_APP_ID.
+ */
 export const PLATFORM_EXTRAS: Partial<Record<PlatformKey, ExtraSpec[]>> = {
   meta_catalog: [
     { key: 'config_id', label: 'Facebook Login for Business configuration id', help: 'Configuration (a): Pages + Instagram + catalog permissions.' },
     { key: 'whatsapp_config_id', label: 'WhatsApp Embedded Signup configuration id', help: 'Configuration (b): Embedded Signup v4.' },
-    { key: 'verify_token', label: 'Webhook verify token', help: 'Used for Meta’s webhook handshake.', secret: true },
   ],
   amazon: [
-    { key: 'application_id', label: 'SP-API application id', help: 'From the Solution Provider Portal.' },
     { key: 'version', label: 'Authorization version', help: '“beta” while the app is a draft; empty once published.' },
     { key: 'pii_role', label: 'Restricted buyer data role', help: '“true” only after Amazon granted the role (gate F-3).' },
   ],
   google_merchant: [{ key: 'token_url', label: 'OAuth token URL override', help: 'Leave empty for Google’s own.' }],
 }
 
-export function suggestedSecretEnv(platform: string, what: string): string {
-  const p = platform === 'meta_catalog' ? 'META' : platform === 'google_merchant' ? 'GOOGLE' : platform.toUpperCase()
-  if (platform === 'meta_catalog' && what === 'CLIENT_SECRET') return 'OWLETLY_CONNECT_META_APP_SECRET'
-  return `OWLETLY_CONNECT_${p}_${what}`
-}
-
-export interface CredentialForm {
+/** What the operator edits for one platform's app: the API version override and the public extras (connect.set_app_extras). */
+export interface ExtrasForm {
   platform: string
-  client_id: string
-  client_secret_env: string
-  webhook_secret_env: string
   api_version: string
   /**
    * Public extras. The read API masks stored values too, so a stored extra is never pre-filled: empty keeps it, a new
    * value replaces it and `remove` deletes it.
    */
   extras: { key: string; value: string; stored?: boolean; remove?: boolean }[]
-  secret_extras: { key: string; env: string }[]
 }
 
 /** Field → message for what the action would refuse (the server checks again; this saves a round trip). */
-export function validateCredentialForm(f: CredentialForm): Record<string, string> {
+export function validateExtrasForm(f: ExtrasForm): Record<string, string> {
   const err: Record<string, string> = {}
-  if (!f.client_id.trim()) err.client_id = 'Required.'
-  else if (f.client_id.trim().length > 300) err.client_id = 'At most 300 characters.'
-  for (const field of ['client_secret_env', 'webhook_secret_env'] as const) {
-    const v = f[field].trim()
-    if (v && !SECRET_ENV_RE.test(v)) err[field] = 'The name of an environment variable starting with OWLETLY_CONNECT_ (capitals, digits and _).'
-  }
   if (f.api_version.trim().length > 40) err.api_version = 'At most 40 characters.'
   f.extras.forEach((x, i) => {
     if (x.key && !EXTRA_KEY_RE.test(x.key)) err[`extras.${i}`] = 'Names are snake_case.'
     else if (x.value.length > 500) err[`extras.${i}`] = 'At most 500 characters.'
   })
-  f.secret_extras.forEach((x, i) => {
-    if (!x.env.trim()) return
-    if (!EXTRA_KEY_RE.test(x.key)) err[`secret_extras.${i}`] = 'Names are snake_case.'
-    else if (!SECRET_ENV_RE.test(x.env.trim())) err[`secret_extras.${i}`] = 'An OWLETLY_CONNECT_* variable name.'
-  })
   return err
 }
 
 /**
- * The action input. Blank secret variables are left out (the stored secret is kept). Extras are merged into the stored
- * ones by the action: a blank one is left out (kept), a removed one is sent as "" (the action deletes it). The API
- * version is always sent as it stands: saving replaces the override, and blank means the adapter's pinned version.
+ * The action input. Extras are merged into the stored ones by the action: a blank one is left out (kept), a removed one
+ * is sent as "" (the action deletes it). The API version is always sent as it stands: saving replaces the override, and
+ * blank means the adapter's pinned version.
  */
-export function credentialInput(f: CredentialForm): Record<string, unknown> {
-  const input: Record<string, unknown> = { platform: f.platform, client_id: f.client_id.trim() }
-  if (f.client_secret_env.trim()) input.client_secret_env = f.client_secret_env.trim()
-  if (f.webhook_secret_env.trim()) input.webhook_secret_env = f.webhook_secret_env.trim()
+export function extrasInput(f: ExtrasForm): Record<string, unknown> {
+  const input: Record<string, unknown> = { platform: f.platform }
   if (f.api_version.trim()) input.api_version = f.api_version.trim()
   const extra: Record<string, string> = {}
   for (const x of f.extras) {
@@ -747,9 +724,6 @@ export function credentialInput(f: CredentialForm): Record<string, unknown> {
     if (v) extra[k] = v
   }
   if (Object.keys(extra).length) input.extra = extra
-  const sec: Record<string, string> = {}
-  for (const x of f.secret_extras) if (x.key.trim() && x.env.trim()) sec[x.key.trim()] = x.env.trim()
-  if (Object.keys(sec).length) input.extra_secret_env = sec
   return input
 }
 

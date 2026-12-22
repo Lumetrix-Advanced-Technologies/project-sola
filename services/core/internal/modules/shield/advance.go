@@ -583,6 +583,18 @@ func (s *service) advanceView(ctx context.Context, tenantID uuid.UUID, adv Advan
 	rules := s.rulesFor(ctx, tenantID, cfg)
 	v.Country = rules.Country
 	if adv.Rail == RailWallet {
+		// the deprecated wallet kind's page carries the same disclosures (the refund statement names the wallet once
+		// paid, or the only one offered); shield's own page renders them too (BUG-1136)
+		refundVia := v.Provider
+		if st != "paid" {
+			refundVia = ""
+			if len(v.Providers) == 1 {
+				refundVia = v.Providers[0]
+			}
+		}
+		if d := disclosuresFor(rules, cfg, money.New(adv.AmountMinor, adv.Currency), refundVia); d != nil {
+			v.Disclosures = d
+		}
 		return v, nil
 	}
 	v.Rail = RailPayments
@@ -1208,6 +1220,13 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 	rf, err := prov.Refund(ctx, wallet.RefundRequest{PaymentID: *adv.ProviderPaymentID, AmountMinor: amount, Reason: reason,
 		IdempotencyKey: "shield:refund:" + adv.ID.String()})
 	if err != nil {
+		if errors.Is(err, wallet.ErrRefundOutcomeUnknown) {
+			// the wallet may have made the refund (the answer was lost after the request was sent, wallet maybeSent):
+			// the claim is kept and the advance marked, so neither a second click nor the refund job sends it again
+			// (BUG-1092, BUG-1108); the owners look in the panel first and record what they find (record-refund)
+			s.walletRefundLost(ctx, tenantID, adv, amount, reason, err)
+			return AdvancePayment{}, err
+		}
 		release()
 		return AdvancePayment{}, err
 	}
@@ -1254,6 +1273,51 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 			ResourceID: cur.ID.String(), After: map[string]any{"amount_minor": amount, "refund_ref": ref, "reason": reason}, At: now})
 	})
 	return adv, err
+}
+
+// walletRefundOutcomeUnknown is the failure_code of a paid advance on the deprecated wallet rail whose refund the
+// wallet may have made while its answer was lost (wallet.ErrRefundOutcomeUnknown). A live wallet's refund call takes
+// no idempotency key, so the refund is never sent again by Owletly: the claim (refund_started_at) stays, every
+// further refund call answers refund_outside_owletly (RefundOutsideOutcomeUnknown) and the owners look in the
+// wallet's merchant panel, then record the refund they find or make there (record-refund). Added 2026-12-22
+// (BUG-1092, BUG-1108).
+const walletRefundOutcomeUnknown = "refund_outcome_unknown"
+
+// walletRefundLost records that the wallet's answer to the refund of amount was lost: the advance keeps its claim and
+// carries walletRefundOutcomeUnknown, and refund_due is published again as a refund handed to the merchant
+// (refund_manual_required, refund_mode api), the wording notify uses for a refund to look for before refunding
+// (BUG-1002). The money may have moved, so a client that went away must not stop the write.
+func (s *service) walletRefundLost(ctx context.Context, tenantID uuid.UUID, adv AdvancePayment, amount int64, reason string, cause error) {
+	ctx = context.WithoutCancel(ctx)
+	inc(s.met.advance, "refund_outcome_unknown")
+	s.d.Log.Warn("shield: wallet refund answer lost; not sent again, look in the merchant panel first", "advance", adv.ID,
+		"order", adv.OrderID, "provider", adv.Provider, "amount_minor", amount, "err", cause)
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		cur, err := s.st.advance(ctx, tx, adv.ID, true)
+		if err != nil {
+			return err
+		}
+		if cur.Status != PayPaid || cur.RefundStartedAt == nil {
+			return nil // refunded or recorded meanwhile: nothing to mark
+		}
+		now := s.now()
+		code := walletRefundOutcomeUnknown
+		cur.FailureCode = &code
+		if err := s.st.updateAdvance(ctx, tx, &cur, now); err != nil {
+			return err
+		}
+		ev := cur
+		ev.RefundMode = contracts.PaymentRefundModeAPI // the wallet has a refund call and may have answered it
+		if err := s.publishRefundDueAfter(ctx, tx, tenantID, ev, false, failureManualRefund, nil); err != nil {
+			return err
+		}
+		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "shield.advance_fee.refund_outcome_unknown", Resource: "shield.advance_payment",
+			ResourceID: cur.ID.String(), After: map[string]any{"amount_minor": amount, "reason": reason, "provider": cur.Provider,
+				"error": cause.Error()}, At: now})
+	})
+	if err != nil {
+		s.d.Log.Error("shield: lost wallet refund answer not recorded; the claim still blocks a second refund for a while", "advance", adv.ID, "err", err)
+	}
 }
 
 // newAdvanceID is split out for tests.

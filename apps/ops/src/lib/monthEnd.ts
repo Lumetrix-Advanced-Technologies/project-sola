@@ -75,10 +75,10 @@ export function recentMonths(n: number, now: Date = new Date()): string[] {
 }
 
 /**
- * Whether a month has ended, as the server decides (billing fxfetch.go monthEndedAt): once it has ended in every holder
- * entity's time zone and in UTC, since each holder's figures cover its own month (BUG-0548). Both holders are ahead of
- * UTC (patiHash: Dhaka, Lumetrix: Sydney), so that is 00:00 UTC on the next month's first day; rates are approved and the
- * month closed from then (the server refuses 422 month_not_ended before).
+ * Whether a month has ended, as the server decides (billing fxfetch.go monthEndedAt): once it has ended in every rail's
+ * filing time zone and in UTC, since each rail's figures cover its own month (BUG-0548, ADR-0028). Both rails are ahead
+ * of UTC (Bangladesh rail: Dhaka, international rail: Sydney), so that is 00:00 UTC on the next month's first day; rates
+ * are approved and the month closed from then (the server refuses 422 month_not_ended before).
  */
 export function monthEnded(month: string, now: Date = new Date()): boolean {
   const m = /^(\d{4})-(\d{2})$/.exec(month)

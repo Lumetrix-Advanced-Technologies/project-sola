@@ -93,6 +93,8 @@ func (m *Module) routes(r chi.Router) {
 	r.With(req(PermSystemRead)).Get("/system", h(m.system))
 	r.With(req(PermSystemRead)).Get("/metrics/summary", h(m.metricsSummary))
 	r.With(req(PermIntegrationRead)).Get("/integrations", h(m.integrations))
+	r.With(req(PermIntegrationRead)).Get("/credentials", h(m.platformCredentials))          // presence only (D-1676, CRED-2)
+	r.With(req(PermIntegrationRead)).Get("/platform-credentials", h(m.platformCredentials)) // alias of /credentials (the first SDK name)
 
 	m.eduRoutes(r)      // owlEDU authoring (edu.go)
 	m.connectRoutes(r)  // owletly connect read views (connect_reads.go)

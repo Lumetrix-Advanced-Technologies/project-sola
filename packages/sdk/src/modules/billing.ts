@@ -16,9 +16,9 @@
  * redirects to the console billing page with `?result=paid|active|pending|failed|cancelled|closed` (and
  * `invoice=<id>`). Refetch the subscription then; the query string is a hint, not proof.
  *
- * Tax (0.2, country-locked): every new invoice carries VAT / GST of the ISSUING entity's country — patiHash (BD VAT,
- * Mushak-6.3 "Tax Invoice") on the bKash rail, Lumetrix (AU GST, "Tax invoice"; GST-free export abroad) on the Stripe
- * rail — with `net_minor + tax_minor = amount_minor` and a frozen `tax` snapshot (regime, code, rate, parties, title,
+ * Tax (0.2, country-locked): every new invoice carries VAT / GST of its RAIL's regime — BD VAT (Mushak-6.3 "Tax
+ * Invoice") on the bKash rail, AU GST ("Tax invoice"; GST-free export abroad) on the Stripe rail; Lumetrix issues both
+ * (ADR-0028) — with `net_minor + tax_minor = amount_minor` and a frozen `tax` snapshot (regime, code, rate, parties, title,
  * required fields, provenance, `verified_by_adviser`). Invoices issued before 0.2 are `tax_status: 'legacy'` (tax 0).
  * A Bangladeshi withholding entity pays `amount_due_minor` (total − VAT withheld at source) and records its
  * Mushak-6.6 certificate (`recordVDSCertificate`). The workspace's buyer details and declarations live in the tax
@@ -85,12 +85,12 @@ export type LimitKey = 'seats' | 'orders_per_month' | 'ai_conversations' | 'shie
 
 /**
  * Settlement accounts that collect Owletly's own invoices (founders, 2026-12-02): Bangladeshi invoices are paid by
- * `bkash` or `nagad` (the payer's choice at pay time; both merchant accounts held by patiHash), other invoices by
- * `stripe` (held by Lumetrix).
+ * `bkash` or `nagad` (the payer's choice at pay time), other invoices by `stripe`. Every account belongs to the one
+ * holder, Lumetrix (ADR-0028, D-1675).
  */
 export type BillingProvider = 'bkash' | 'nagad' | 'stripe'
-/** The legal entities holding the settlement accounts. */
-export type BillingHolder = 'patihash' | 'lumetrix'
+/** The legal entity holding every settlement account: Lumetrix (ADR-0028; a second holder existed before 2026-12-22). */
+export type BillingHolder = 'lumetrix'
 
 /** One way to pay the workspace's invoices (`Subscription.pay_providers`): show a pay button per `usable` one. */
 export interface PayProvider {
@@ -194,12 +194,19 @@ export type VDSStatus = 'none' | 'pending' | 'received'
 export type BusinessStatus = 'unknown' | 'business' | 'consumer'
 
 export interface TaxParty {
+  /** The party as printed: the public issuer line ("Lumetrix · Owletly team") for the seller, the legal name for the buyer. */
   name: string
+  /** The seller's registered company name (billing setting `issuer.legal_name`, ADR-0028); absent on the buyer and on older invoices. */
+  legal_name?: string
   address?: string
   country?: string
-  /** BIN, ABN or Tax ID. */
+  /** The registration under the REGIME's label (BIN on the Bangladesh rail, ABN on the international rail, else Tax ID): the one id the regime's tax invoice requires. */
   id_label?: string
   id?: string
+  /** The seller's Australian Business Number (setting `issuer.abn`, ADR-0028), an additional seller field on both rails once set; on the international rail it is also `id`. Absent on the buyer and the agent. */
+  abn?: string
+  /** The seller's billing contact (setting `issuer.email`), when recorded. */
+  email?: string
 }
 
 /** The frozen tax snapshot of an invoice (what the tax invoice prints). */
@@ -226,6 +233,11 @@ export interface InvoiceTax {
   rule_reason?: string
   decision_required: boolean
   issuer: TaxParty
+  /**
+   * ADR-0028: the Bangladesh collection agent's legal line ("Collected on behalf of the seller by <name>, BIN <bin>"), on
+   * Bangladesh invoices only and only once the operators record one; never a party to revenue.
+   */
+  collection_agent?: TaxParty
   buyer: TaxParty & { business_status: BusinessStatus; withholding_entity?: boolean; australian_establishment?: boolean; operator_reviewed?: boolean }
   buyer_details_required: boolean
   buyer_details_missing?: string[]
@@ -268,6 +280,10 @@ export interface CreditNote {
     nature: string
     recipient_needed: boolean
     recipient: TaxParty
+    /** The credit note's seller line, the same as a new invoice's (Lumetrix on every rail, ADR-0028); absent on credit notes recorded before 2026-12-22. */
+    issuer?: TaxParty
+    /** The Bangladesh collection agent's legal line: Bangladesh-rail credit notes only, and only when setting `bd_collection_agent` is recorded. */
+    collection_agent?: TaxParty
     off_platform: boolean
     warnings?: string[]
   }

@@ -15,13 +15,14 @@ import (
 //	bd_invoice_vat_mushak        a BD workspace buys a plan by bKash: the invoice carries the configured BD VAT rule
 //	                             (code, rate, inclusive basis), the issuer's BIN and the Mushak-6.3 title, and says it
 //	                             is not adviser-verified (legal care: never presented as settled)
-//	bd_invoice_paid_by_nagad     another BD workspace pays its invoice by Nagad: patiHash's Nagad account, same issuer and VAT
+//	bd_invoice_paid_by_nagad     another BD workspace pays its invoice by Nagad: Owletly's Nagad settlement account, same issuer and VAT
 //	au_workspace_gst_only        a workspace signed up in Australia: GST codes only (BD VAT → 422), neither bKash nor
 //	                             Nagad anywhere, and its card invoice from the Stripe rail (Lumetrix) carries GST 10 %
 //	ops_revenue_by_holder_account the operator's revenue report over exactly the window of this test reconciles with
-//	                             those three invoices — per settlement account (bKash · patiHash, Nagad · patiHash,
-//	                             Stripe · Lumetrix), per holder (patiHash = bKash + Nagad), per currency, tax per
-//	                             regime — and its reporting-currency total uses the FX table; CSV downloads agree
+//	                             those three invoices — per settlement account (bKash, Nagad, Stripe; every one held by
+//	                             Lumetrix, ADR-0028), per holder (Lumetrix: one row per currency, BDT = bKash + Nagad,
+//	                             AUD = Stripe), per currency, tax per regime — its reporting-currency total uses the FX
+//	                             table, CSV downloads agree, and ?holder=patihash is a 400 (D-1675)
 //
 // The issuer registration ids are test values set in billing's global settings for the duration of the test (and
 // restored): the invoices issued meanwhile print them. Expected tax is derived from the configuration the stack
@@ -93,7 +94,7 @@ func TestTaxAndRevenue(t *testing.T) {
 			status: "computed", regime: "BD_VAT", country: "BD", title: "Tax Invoice", form: "Mushak-6.3", idLabel: "BIN", id: bin,
 			numberPrefix: fmt.Sprintf("OWL-BD-%d-", fiscalYear(time.Now(), "Asia/Dhaka", 7)), account: "nagad"})
 		Eq(t, inv, "the Nagad invoice's collecting provider", inv.J.Get("provider").Str(), "nagad")
-		Eq(t, inv, "same issuer as bKash (patiHash)", inv.J.Get("legal_issuer.name").Str(), cfg.Get("issuer_bd.name").Str())
+		Eq(t, inv, "same issuer as bKash (Lumetrix)", inv.J.Get("legal_issuer.name").Str(), cfg.Get("issuer_bd.name").Str())
 	})
 
 	t.Run("au_workspace_gst_only", func(t *testing.T) {
@@ -162,7 +163,7 @@ func TestTaxAndRevenue(t *testing.T) {
 			return revFigures{invoices: 1, invoiced: j.Get("amount_minor").Int(), net: j.Get("net_minor").Int(), tax: j.Get("tax_minor").Int()}
 		}
 		want := map[string]revFigures{"bkash": inv(bk), "nagad": inv(ng), "stripe": inv(st)}
-		holderOf := map[string]string{"bkash": "patihash", "nagad": "patihash", "stripe": "lumetrix"}
+		holderOf := map[string]string{"bkash": "lumetrix", "nagad": "lumetrix", "stripe": "lumetrix"} // one holder (ADR-0028)
 		curOf := map[string]string{"bkash": "BDT", "nagad": "BDT", "stripe": "AUD"}
 
 		// settlement accounts: exactly the three invoices of this test
@@ -177,26 +178,26 @@ func TestTaxAndRevenue(t *testing.T) {
 			Check(t, rep, a.Get("account_label").Str() != "" && a.Get("holder_entity").Str() != "", "%s: no account label / holder entity", acct)
 			w.check(t, rep, "account "+acct, a)
 		}
-		// holder entities: patiHash = bKash + Nagad, Lumetrix = Stripe
-		patihash := want["bkash"].plus(want["nagad"])
+		// the one holder, Lumetrix, one row per currency: BDT = bKash + Nagad (the Bangladesh rail), AUD = Stripe
+		bdt := want["bkash"].plus(want["nagad"])
 		holders := rep.J.Get("by_holder").Arr()
-		Eq(t, rep, "holder entities in the window", len(holders), 2)
+		Eq(t, rep, "holder rows in the window (Lumetrix × currency)", len(holders), 2)
 		for _, h := range holders {
-			switch h.Get("holder").Str() {
-			case "patihash":
-				Eq(t, rep, "patiHash currency", h.Get("currency").Str(), "BDT")
-				patihash.check(t, rep, "holder patihash (bKash + Nagad)", h)
-			case "lumetrix":
-				Eq(t, rep, "Lumetrix currency", h.Get("currency").Str(), "AUD")
-				want["stripe"].check(t, rep, "holder lumetrix", h)
+			Eq(t, rep, "holder", h.Get("holder").Str(), "lumetrix")
+			Check(t, rep, !strings.Contains(strings.ToLower(h.Get("holder_entity").Str()), "patihash"), "holder entity names patiHash: %s", h)
+			switch h.Get("currency").Str() {
+			case "BDT":
+				bdt.check(t, rep, "holder lumetrix, BDT (bKash + Nagad)", h)
+			case "AUD":
+				want["stripe"].check(t, rep, "holder lumetrix, AUD (Stripe)", h)
 			default:
-				t.Fatalf("unexpected holder %s", h)
+				t.Fatalf("unexpected holder row %s", h)
 			}
 		}
 		for _, c := range rep.J.Get("by_currency").Arr() {
 			switch c.Get("currency").Str() {
 			case "BDT":
-				patihash.check(t, rep, "currency BDT", c)
+				bdt.check(t, rep, "currency BDT", c)
 			case "AUD":
 				want["stripe"].check(t, rep, "currency AUD", c)
 			default:
@@ -212,12 +213,12 @@ func TestTaxAndRevenue(t *testing.T) {
 		for acct, w := range want {
 			Eq(t, rep, "detail rows of "+acct, sum[acct], w)
 		}
-		// tax per holder and regime, never netted across regimes
+		// tax per regime (both Lumetrix's), never netted across regimes
 		taxes := map[string]int64{}
 		for _, x := range rep.J.Get("tax_by_regime").Arr() {
 			taxes[x.Get("holder").Str()+"/"+x.Get("regime").Str()+"/"+x.Get("currency").Str()] += x.Get("tax_collected_minor").Int()
 		}
-		Eq(t, rep, "patiHash BD VAT collected", taxes["patihash/BD_VAT/BDT"], patihash.tax)
+		Eq(t, rep, "Lumetrix BD VAT collected", taxes["lumetrix/BD_VAT/BDT"], bdt.tax)
 		Eq(t, rep, "Lumetrix AU GST collected", taxes["lumetrix/AU_GST/AUD"], want["stripe"].tax)
 
 		// the reporting-currency total uses the FX table, per account, then holders, then the total — exactly
@@ -252,25 +253,31 @@ func TestTaxAndRevenue(t *testing.T) {
 		}
 		all.check(t, rep, "reporting total", tot)
 
-		// filters: one holder, one settlement account
-		ph := e.Ops.Get(t, "/ops/v1/billing/revenue?"+window+"&holder=patihash").Expect(t, 200)
-		Eq(t, ph, "holder filter: accounts", len(ph.J.Get("by_account").Arr()), 2)
-		patihash.check(t, ph, "holder filter: patiHash", ph.J.Get("by_holder.0"))
+		// filters: the one holder (every account), the removed holder (a 400, D-1675), one settlement account
+		lu := e.Ops.Get(t, "/ops/v1/billing/revenue?"+window+"&holder=lumetrix").Expect(t, 200)
+		Eq(t, lu, "holder filter: accounts", len(lu.J.Get("by_account").Arr()), 3)
+		Eq(t, lu, "holder filter: holder rows", len(lu.J.Get("by_holder").Arr()), 2)
+		e.Ops.Get(t, "/ops/v1/billing/revenue?"+window+"&holder=patihash").Problem(t, 400, "validation_failed")
 		na := e.Ops.Get(t, "/ops/v1/billing/revenue?"+window+"&account=nagad").Expect(t, 200)
 		Eq(t, na, "account filter: one account", len(na.J.Get("by_account").Arr()), 1)
 		Eq(t, na, "account filter: the Nagad account", na.J.Get("by_account.0.account").Str(), "nagad")
-		want["nagad"].check(t, na, "account filter: Nagad · patiHash", na.J.Get("by_holder.0"))
+		Eq(t, na, "account filter: one holder row", len(na.J.Get("by_holder").Arr()), 1)
+		want["nagad"].check(t, na, "account filter: Nagad (Lumetrix, BDT)", na.J.Get("by_holder.0"))
 
 		// CSV download: every level, the same figures
 		csvRes := e.Ops.Get(t, "/ops/v1/billing/revenue?"+window+"&format=csv", Header("Accept", "text/csv")).Expect(t, 200)
 		rows := CSVRows(t, csvRes)
-		find := func(rowType, key, val string) map[string]string {
+		find := func(rowType string, kv ...string) map[string]string { // kv: column, value pairs the row must match
 			for _, r := range rows {
-				if r["row_type"] == rowType && (key == "" || r[key] == val) {
+				ok := r["row_type"] == rowType
+				for i := 0; i+1 < len(kv); i += 2 {
+					ok = ok && r[kv[i]] == kv[i+1]
+				}
+				if ok {
 					return r
 				}
 			}
-			t.Fatalf("CSV has no %s row with %s=%s\n%s", rowType, key, val, clip(csvRes.Body))
+			t.Fatalf("CSV has no %s row with %v\n%s", rowType, kv, clip(csvRes.Body))
 			return nil
 		}
 		for acct, w := range want {
@@ -279,21 +286,25 @@ func TestTaxAndRevenue(t *testing.T) {
 			Eq(t, csvRes, "CSV "+acct+" invoiced", r["invoiced"], Decimal(w.invoiced))
 			Eq(t, csvRes, "CSV "+acct+" tax", r["invoiced_tax"], Decimal(w.tax))
 		}
-		Eq(t, csvRes, "CSV patiHash total", find("holder_total", "holder", "patihash")["invoiced"], Decimal(patihash.invoiced))
-		Eq(t, csvRes, "CSV reporting total", find("reporting_total", "", "")["invoiced"], Decimal(all.invoiced))
-		Check(t, csvRes, len(find("fx_rate", "", "")["fx_rate"]) > 0, "CSV lists no FX rate")
-		find("reconciliation", "", "")
+		Eq(t, csvRes, "CSV Lumetrix BDT total", find("holder_total", "holder", "lumetrix", "currency", "BDT")["invoiced"], Decimal(bdt.invoiced))
+		Eq(t, csvRes, "CSV Lumetrix AUD total", find("holder_total", "holder", "lumetrix", "currency", "AUD")["invoiced"], Decimal(want["stripe"].invoiced))
+		Eq(t, csvRes, "CSV reporting total", find("reporting_total")["invoiced"], Decimal(all.invoiced))
+		Check(t, csvRes, len(find("fx_rate")["fx_rate"]) > 0, "CSV lists no FX rate")
+		find("reconciliation")
 
-		// the tax summary (filing support) agrees, per holder × regime × code
-		ts := e.Ops.Get(t, "/ops/v1/billing/tax-summary?from="+url.QueryEscape(start.Format(time.RFC3339))+"&to="+url.QueryEscape(end.Format(time.RFC3339))).Expect(t, 200)
+		// the tax summary (filing support) agrees, per regime × code (one holder); the removed holder is a 400 there too
+		tsPath := "/ops/v1/billing/tax-summary?from=" + url.QueryEscape(start.Format(time.RFC3339)) + "&to=" + url.QueryEscape(end.Format(time.RFC3339))
+		ts := e.Ops.Get(t, tsPath).Expect(t, 200)
 		tax := map[string]int64{}
 		for _, r := range ts.J.Get("rows").Arr() {
 			Check(t, ts, !r.Get("verified_by_adviser").Bool(), "a tax row claims adviser verification: %s", r)
-			tax[r.Get("holder").Str()+"/"+r.Get("code").Str()] += r.Get("tax_minor").Int()
+			Eq(t, ts, "tax row holder", r.Get("holder").Str(), "lumetrix")
+			tax[r.Get("regime").Str()+"/"+r.Get("code").Str()] += r.Get("tax_minor").Int()
 		}
-		Eq(t, ts, "tax summary: patiHash "+bdCode, tax["patihash/"+bdCode], patihash.tax)
-		Eq(t, ts, "tax summary: Lumetrix "+auCode, tax["lumetrix/"+auCode], want["stripe"].tax)
-		tsv := e.Ops.Get(t, "/ops/v1/billing/tax-summary?from="+url.QueryEscape(start.Format(time.RFC3339))+"&to="+url.QueryEscape(end.Format(time.RFC3339))+"&format=csv").Expect(t, 200)
+		Eq(t, ts, "tax summary: BD VAT "+bdCode, tax["BD_VAT/"+bdCode], bdt.tax)
+		Eq(t, ts, "tax summary: AU GST "+auCode, tax["AU_GST/"+auCode], want["stripe"].tax)
+		e.Ops.Get(t, tsPath+"&holder=patihash").Problem(t, 400, "validation_failed")
+		tsv := e.Ops.Get(t, tsPath+"&format=csv").Expect(t, 200)
 		Check(t, tsv, len(CSVRows(t, tsv)) >= 2, "tax summary CSV without rows")
 	})
 }

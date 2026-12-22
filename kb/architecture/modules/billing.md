@@ -20,15 +20,17 @@ The **rail follows the workspace's country pack** (via `contracts.Workspace`, ne
 
 | Pack | Rail | Collection | Currency | Legal issuer (settings) | Who renews and retries |
 |---|---|---|---|---|---|
-| BD | `bkash` (the Bangladesh rail) | `owletly_managed` | BDT | `issuer_bd`: "Lumetrix · Owletly team" (internal entity patiHash, never shown; B-01, D-1081) | billing: an invoice and a pay link each cycle, paid by **bKash or Nagad** (the payer's choice; both patiHash merchant accounts, founders 2026-12-02), Owletly-run dunning |
-| every other country (INTL) | `stripe` | `provider_managed` | USD (AUD for Australia) | `issuer_intl`: "Lumetrix · Owletly team" (internal entity Lumetrix) | Stripe Billing on the team's Stripe account; billing mirrors verified webhooks |
-| BD, **card contingency** (dormant; only while `billing.bd_card_contingency` is on, §3.10) | the subscription **moves** to `stripe` | `provider_managed` | USD (`bd_card_contingency_currency`) | `issuer_intl`: "Lumetrix · Owletly team" (internal entity Lumetrix) | Stripe Billing, exactly as INTL; back to `bkash` when the card subscription ends |
+| BD | `bkash` (the Bangladesh rail) | `owletly_managed` | BDT | `issuer_bd`: "Lumetrix · Owletly team" (issued by Lumetrix, the one issuer; B-01, D-1081, ADR-0028) | billing: an invoice and a pay link each cycle, paid by **bKash or Nagad** (the payer's choice; both settlement accounts of Lumetrix, founders 2026-12-02 / D-1675), Owletly-run dunning |
+| every other country (INTL) | `stripe` | `provider_managed` | USD (AUD for Australia) | `issuer_intl`: "Lumetrix · Owletly team" (issued by Lumetrix) | Stripe Billing on the team's Stripe account; billing mirrors verified webhooks |
+| BD, **card contingency** (dormant; only while `billing.bd_card_contingency` is on, §3.10) | the subscription **moves** to `stripe` | `provider_managed` | USD (`bd_card_contingency_currency`) | `issuer_intl`: "Lumetrix · Owletly team" (issued by Lumetrix) | Stripe Billing, exactly as INTL; back to `bkash` when the card subscription ends |
 
 The collection is chosen by **capability** (`payment.Capabilities.Recurring`), not by provider name: a provider
 that runs subscriptions itself is `provider_managed`, any other is paid by link per cycle (`owletly_managed`). Owletly is
 presented as one Owletly team: the public issuer on invoices and the subscription summary (`legal_issuer`) is
-"Lumetrix · Owletly team" on every rail, and the entity behind it (`issuer_*.entity`: patiHash, Lumetrix) appears only in
-operators' reports (B-01, D-1081) — counsel item 1 of ADR-0021 decides the final wording, which is a setting.
+"Lumetrix · Owletly team" on every rail, and the legal entity behind it is **Lumetrix on every rail** (D-1675, [ADR-0028](../../adr/0028-lumetrix-sole-owner.md):
+Owletly's sole owner, seller of record and invoice issuer; setting `issuer.legal_name`, shown only in operators' reports and
+as the seller's `legal_name` on the invoice tax snapshot; the per-rail `issuer_*.entity` field is deprecated and derived from it)
+(B-01, D-1081) — counsel item 1 of ADR-0021 decides the final wording, which is a setting.
 
 **Since 0.3 (2026-12-07) every module is billed separately** (§3.11): a workspace picks modules from the catalogue, sees
 the tax-inclusive total and pays only for what it uses; adding modules is immediate with a prorated charge, removing
@@ -36,10 +38,11 @@ them takes effect at the period end (§3.11.4); money paid twice is refunded to 
 BUG-0571 fixed); the revenue report totals in AUD with month-end rates fetched automatically and approved by a person
 before a month closes (§3.13).
 
-Since 0.2 billing also computes **VAT / GST on Owletly's own invoices, country-locked to the issuing entity** (§3.5),
-records **refunds as credit notes** (§3.6) and reports **revenue per settlement account and per holder entity** (bKash ·
-patiHash, Nagad · patiHash, Stripe · Lumetrix; patiHash = bKash + Nagad) with a reporting-currency total over a dated FX
-table and a reconciliation of the levels (§3.7), exposed to ops (`GET /ops/v1/billing/revenue`, `/tax-summary`).
+Since 0.2 billing also computes **VAT / GST on Owletly's own invoices, country-locked to the rail's regime** (§3.5),
+records **refunds as credit notes** (§3.6) and reports **revenue per settlement account and per holder** (bKash, Nagad and
+Stripe, every one Lumetrix's since ADR-0028; the holder level is one row per currency: BDT = bKash + Nagad, AUD / USD =
+Stripe) with a reporting-currency total over a dated FX table and a reconciliation of the levels (§3.7), exposed to ops
+(`GET /ops/v1/billing/revenue`, `/tax-summary`; `?holder=patihash` is a 400 since 2026-12-22, `?holder=lumetrix` or nothing).
 
 **Owletly's role (founders 2026-12-03, binding):** Owletly is a dashboard / management layer for business owners. Its only revenue is
 the business owners' own subscriptions (this module). Owletly never takes, holds, routes or forwards payments from the business
@@ -177,13 +180,28 @@ platform-tier modules (identity, ops, billing) are never touched.
 **Not tax advice.** The research ([`tax-per-market.md`](../../legal/tax-per-market.md)) is unreviewed; every rule carries
 `decision_required` / `verified_by_adviser` and every invoice snapshot says whether an adviser verified it.
 
-| Issuer (holder) | Issuer country (setting) | Customer | Rule (setting `tax.rules`) | Default code | Title |
+Every rail is issued by **Lumetrix** (ADR-0028); the rail's profile names the regime. The seller line of the tax snapshot
+(`tax.issuer`) is the public name "Lumetrix · Owletly team" with, from setting `issuer`, the `legal_name`, the registered
+address (`address_lines`, the profile's address until recorded), the billing `email` and the **ABN** as its own field `abn` on
+both rails once set. The registration `id_label` / `id` stays the regime's — the profile's `registration_id` under the regime's
+label: the **BIN** on the Bangladesh rail (the one id a Mushak-6.3 requires; the ABN never replaces it and the missing-BIN
+warning stays), the ABN itself on the international rail (the console prints the ABN as a second seller line only where it
+is not already the registration). The console's invoice document (apps/console `InvoiceDetail`, `lib/tax.ts`) prints the
+seller from the snapshot: the public line, the legal name when it differs from it, the registered address (the snapshot's,
+else the legal issuer's), the registration, the ABN and the email. The Bangladesh profile has no default address, so a
+Bangladesh invoice prints none until `issuer.address_lines` is recorded (runbooks/tax.md §10 gate 2). On Bangladesh invoices only, and
+only once setting `bd_collection_agent` is recorded, the snapshot carries one extra legal line `tax.collection_agent`
+(name, address, BIN), printed under the seller as "Collected on behalf of the seller by <name>, BIN <bin>" and repeated on the
+credit-note rows ("Issued by <legal name>, BIN <bin>" plus the agent line): the Bangladesh-registered collection agent holding
+a wallet merchant account on Lumetrix's behalf — never a holder, never in merchant-facing lists (CF-01 open).
+
+| Rail (regime profile) | Regime country (setting) | Customer | Rule (setting `tax.rules`) | Default code | Title |
 |---|---|---|---|---|---|
-| patiHash (bKash rail) | `issuer_bd.country` = **BD** (schema-locked) | BD | `BD.domestic_code` ∈ `VAT15` \| `VAT5` \| `VATEX` (C-BD-6) | `VAT5` since 2026-12-07 (P1-03, D-1049: IT-enabled services; not adviser-verified, CF-01 / CF-04; `VAT15` before) | "Tax Invoice" (Mushak-6.3) |
-| patiHash | BD | any other country | — | **refused** (`billing_country_locked`) | — |
-| Lumetrix (Stripe rail) | `issuer_intl.country` = AU (never BD) | AU | `AU.domestic_code` | `GST10` | "Tax invoice" |
-| Lumetrix | AU | elsewhere, business, no AU establishment (or operator-reviewed) | `AU.foreign_code` | `GST_EXPORT` 0 % (s.38-190 item 2) | "Tax invoice" |
-| Lumetrix | AU | elsewhere, evidence missing / AU establishment | `AU.foreign_fallback_code` | `GST10` (C-AU-3) | "Tax invoice" |
+| Bangladesh rail (bKash, Nagad) | `issuer_bd.country` = **BD** (schema-locked) | BD | `BD.domestic_code` ∈ `VAT15` \| `VAT5` \| `VATEX` (C-BD-6) | `VAT5` since 2026-12-07 (P1-03, D-1049: IT-enabled services; not adviser-verified, CF-01 / CF-04; `VAT15` before) | "Tax Invoice" (Mushak-6.3) |
+| Bangladesh rail | BD | any other country | — | **refused** (`billing_country_locked`) | — |
+| international rail (Stripe) | `issuer_intl.country` = AU (never BD) | AU | `AU.domestic_code` | `GST10` | "Tax invoice" |
+| international rail | AU | elsewhere, business, no AU establishment (or operator-reviewed) | `AU.foreign_code` | `GST_EXPORT` 0 % (s.38-190 item 2) | "Tax invoice" |
+| international rail | AU | elsewhere, evidence missing / AU establishment | `AU.foreign_fallback_code` | `GST10` (C-AU-3) | "Tax invoice" |
 | Lumetrix | AU | BD | — | **refused** (`billing_country_locked`) | — |
 | Lumetrix | AU | BD, **card contingency only** (a checkout under `billing.bd_card_contingency`, or a subscription marked `bd_card`; §3.10) | `AU.foreign_code` with the evidence, else **held for review** (never the fallback) | `GST_EXPORT` 0 % | "Tax invoice" |
 
@@ -239,7 +257,14 @@ the invoice** (credit note `account`), so that account's rules apply unless `off
 (60) of the payment and at most `bkash.max_partial_refunds` (10); Nagad only within `nagad.refund_window_days` when an operator set
 one (0 = unknown, not enforced — Nagad's rules are not researched) and always with a warning that the refund is made in the Nagad
 merchant panel. Invoices paid net of VAT withheld at source are refused
-(`vds_refund_manual`: handled with the adviser).
+(`vds_refund_manual`: handled with the adviser). Since 2026-12-22 (ADR-0028) a credit note carries the **same seller line as a new
+invoice** (`tax.issuer`: the public name "Lumetrix · Owletly team" with setting `issuer`'s legal name, address, email, the regime's
+registration and the ABN as at the refund; the invoice snapshot's `tax.country` names the regime — the rail profile's current
+country only for a legacy invoice — so the seller country and the agent decision match the credit note's regime even after an
+operator moved the international profile) and, on the Bangladesh regime only and only when `bd_collection_agent` is set, the
+agent's legal line (`tax.collection_agent`); credit notes recorded before carry neither, and neither key is on the wire for them
+(`omitzero`; the SDK's optional fields) (`creditNoteParties`, tests
+`TestBDInvoiceIssuerIsLumetrix`, `TestAgentLineOnlyWhenSet`).
 
 ### 3.7 Revenue by settlement account and holder entity
 
@@ -247,24 +272,34 @@ merchant panel. Invoices paid net of VAT withheld at source are refused
 CSV with `?format=csv`) reads every tenant's invoices and credit notes in one platform read transaction and aggregates (pure
 `buildRevenue`) on **two levels that always reconcile** (founders, 2026-12-02):
 
-* **Period** (BUG-0548, 2026-12-12): months are counted in each holder's time zone (patiHash: Asia/Dhaka; Lumetrix:
-  Australia/Sydney), so a period given as **calendar dates** (`FromDate` / `ToDate`, `to` exclusive; ops: `from` / `to` as
-  `YYYY-MM-DD`, and the default current month) is those days **in each holder's zone** too: each holder's figures start and
-  end at its own midnight, every invoiced, collected, refunded or voided figure falls in a month inside the period (an
-  outstanding balance stays under its invoice's month of issue, which can be earlier: an October invoice still unpaid at the
-  end of December is a `2026-10` row of a December report, BUG-0992), and `billing.close_month` freezes each holder's own month
-  (it used to bound both holders by Lumetrix's Australian month while the rows were labelled in Dhaka time). The report echoes
-  `from_date` / `to_date`; `from` / `to` then carry the dates at 00:00 UTC. A period given as **instants** (RFC 3339 on either
-  side) is the same for every holder, so a row near its edges can name a neighbouring month (the report's notes say so). A single
-  reporting zone (UTC or one entity's, founders' Q46 / P3-10) remains open as a possible `reporting_tz` setting. The tax summary
-  and the token figures follow the same bounds (a token bucket its holder's; a promotional bucket, which has no holder, its
-  workspace's, by its subscription's rail).
+* **Period** (BUG-0548, 2026-12-12; per RAIL since ADR-0028): months are counted in each rail's filing time zone (Bangladesh
+  rail: Asia/Dhaka, `issuer_bd.timezone`; international rail: Australia/Sydney, `issuer_intl.timezone`), so a period given as
+  **calendar dates** (`FromDate` / `ToDate`, `to` exclusive; ops: `from` / `to` as `YYYY-MM-DD`, and the default current month)
+  is those days **in each rail's zone** too: each rail's figures start and end at its own midnight, every invoiced, collected,
+  refunded or voided figure falls in a month inside the period (an outstanding balance stays under its invoice's month of issue,
+  which can be earlier: an October invoice still unpaid at the end of December is a `2026-10` row of a December report,
+  BUG-0992), and `billing.close_month` freezes each rail's own month (it used to bound both rails by the Australian month while
+  the rows were labelled in Dhaka time). The report echoes `from_date` / `to_date`; `from` / `to` then carry the dates at
+  00:00 UTC. A period given as **instants** (RFC 3339 on either side) is the same on every rail, so a row near its edges can
+  name a neighbouring month (the report's notes say so). A single reporting zone (UTC or one, founders' Q46 / P3-10) remains
+  open as a possible `reporting_tz` setting. The tax summary and the token figures follow the same bounds (a token bucket its
+  settlement account's rail; a promotional bucket, which has no account, its workspace's, by its subscription's rail).
+  With one holder the zone is a property of the rail's filing calendar, not of a legal entity: keying periods by holder would
+  collide (two zones, one key).
 
-| Settlement account (`account`) | Holder entity (`holder`) | Rail |
+| Settlement account (`account`) | Holder (`holder`) | Rail |
 |---|---|---|
-| `bkash` — bKash merchant account | `patihash` — patiHash (internal, BD; public issuer Lumetrix · Owletly team) | Bangladesh (`bkash`) |
-| `nagad` — Nagad merchant account | `patihash` | Bangladesh (`bkash`) |
-| `stripe` — Stripe account | `lumetrix` — Lumetrix (AU; public issuer Lumetrix · Owletly team) | international (`stripe`) |
+| `bkash` — bKash merchant account | `lumetrix` — Lumetrix (AU; `holder_entity` = setting `issuer.legal_name`; public issuer Lumetrix · Owletly team) | Bangladesh (`bkash`) |
+| `nagad` — Nagad merchant account | `lumetrix` | Bangladesh (`bkash`) |
+| `stripe` — Stripe account | `lumetrix` | international (`stripe`) |
+
+The holder level (`by_holder`) is therefore **one row per currency** (BDT = bKash + Nagad; AUD / USD = Stripe), equal to the
+currency row; `?holder` accepts `lumetrix` or nothing (`patihash` → 400 `validation_failed`; a legacy `?holder=bkash|nagad|stripe`
+is still read as the account filter). Under an `?account` filter, holder-level MRR covers the account's **rail**. Closed-month
+snapshots (`revenue_months.totals`) written before 2026-12-22 were relabelled by migration 0076 (`holder` patihash → lumetrix,
+`holder_entity` patiHash → Lumetrix) and otherwise left as frozen history: a month closed with two holder rows keeps two rows
+(both `lumetrix`), its `holder_country` "BD" and any prose note naming patiHash — operators reading an old month should expect
+that; the account rows and the total are unchanged.
 
 * An invoice's **account** is the provider that collected it (`invoices.provider`, set on payment, or by the operator's
   `mark_invoice_paid {account}`); an unpaid invoice is shown under the account it was last offered on, else the rail's default —
@@ -280,8 +315,8 @@ CSV with `?format=csv`) reads every tenant's invoices and credit notes in one pl
   outstanding at that end, and its later void is reversed in the period it falls in, so a past period never changes either), collected (payment date: cash
   received = total − VAT withheld), VAT withheld (paid VAT, never a receivable), tax collected (incl. withheld), refunded (credit-note
   date; total / tax), outstanding (owed at `To`, under the month of issue), **net revenue excluding tax** (paid nets − refund nets),
-  counts. Tax per **holder** × regime × currency (`tax_by_regime`, legacy invoices under `LEGACY`) is never netted across regimes
-  (C-REV-2) and never split by account: the VAT is patiHash's whichever of its wallets collected the money.
+  counts. Tax per **regime** × currency (`tax_by_regime`, holder always `lumetrix`; legacy invoices under `LEGACY`) is never
+  netted across regimes (C-REV-2) and never split by account: the BD VAT is Lumetrix's whichever wallet collected the money.
 * **MRR / ARR** per holder × currency (holder-level only: a Bangladeshi payer chooses bKash or Nagad at every payment): current active
   / past_due / grace subscriptions, yearly / 12; net excludes the VAT / GST of each subscription's latest invoice (inclusive bases).
   A subscription's `amount_minor` is always the catalog **price** per interval (paying a purchase invoice stores the price, not
@@ -316,8 +351,9 @@ refund limit as §3.6 (R8). Records are kept (no deletion; Bangladesh: 12 years,
 
 ### 3.9 Bangladesh: bKash or Nagad (founders, 2026-12-02)
 
-patiHash holds a bKash **and** a Nagad merchant account; a Bangladeshi workspace pays each Owletly invoice with either, its choice at pay
-time. Both providers (`countrypack.BillingProviders`: `[bkash, nagad]`, bKash the default) are **enabled by default** (flags
+Owletly has a bKash **and** a Nagad merchant account (both settlement accounts of Lumetrix, ADR-0028; a Bangladesh-registered
+collection agent, if a wallet ever requires one, is a legal line on the invoice — setting `bd_collection_agent` — never a holder);
+a Bangladeshi workspace pays each Owletly invoice with either, its choice at pay time. Both providers (`countrypack.BillingProviders`: `[bkash, nagad]`, bKash the default) are **enabled by default** (flags
 `billing.provider.<name>.enabled`, on; per workspace or global) and each is **ready** only once its PLATFORM credentials are complete in
 billing's global settings (`credentials.bkash.*`; `credentials.nagad.{merchant_id, merchant_number, merchant_private_key,
 pg_public_key}` write-only and masked, `base_url` operator-only) — or in simulator mode. The subscription view lists them
@@ -352,7 +388,11 @@ card; once Stripe confirms, its subscription **becomes a Lumetrix subscription**
 holder Lumetrix · Owletly team, settlement account `stripe`, invoices mirrored from Stripe's verified invoices on the **international
 sequence** (`OWL-INT-<calendar year>-…`), tax under Lumetrix's regime (AU GST). The subscription carries `contingency = 'bd_card'`.
 
-| | A. patiHash BDT invoice paid by a Stripe one-off payment | **B. The subscription moves to the Lumetrix / Stripe rail (chosen)** |
+The comparison below is the reasoning of 2026-12-08 (D-609, D-611), when the Bangladesh rail's issuer was patiHash; since
+ADR-0028 (2026-12-22) Lumetrix issues both rails, so option A's entity-crossing arguments no longer apply — option B stands for
+its tax reasons alone (an export to an overseas business, `GST_EXPORT` with evidence; one regime per invoice; one currency).
+
+| | A. Bangladesh-rail BDT invoice paid by a Stripe one-off payment | **B. The subscription moves to the international / Stripe rail (chosen)** |
 |---|---|---|
 | Who issues, who receives the money | patiHash issues, **Lumetrix's** Stripe account receives: issuer ≠ holder, an intercompany receivable, Lumetrix collecting for patiHash (an agency arrangement that needs the P1-16 agreement first) | Lumetrix issues **and** receives: one entity per invoice, no money crosses between the entities |
 | Tax | patiHash's BD VAT (Mushak-6.3) on money received offshore by another entity | Lumetrix's own regime: an export to an overseas business (`GST_EXPORT`) only with evidence, else held (ADR-0022 G3) |
@@ -372,7 +412,7 @@ only while the card is offered to this Bangladeshi workspace, or while it is on 
 team (it adds "instead of" the bKash rail's issuer only if the two settings differ), the card must be
 enabled for international online payments, the bank's own charges and Bangladesh Bank limits apply). `GET /v1/billing/plans` → each paid
 plan carries `card {amount, interval, tax_label, issuer, tax_review_required}` while offered. `pay_providers` is unchanged (bKash and
-Nagad): **the card never pays a BDT invoice** — it replaces the patiHash subscription. Buying: `POST /subscription/checkout` or
+Nagad): **the card never pays a BDT invoice** — it replaces the Bangladesh-rail subscription. Buying: `POST /subscription/checkout` or
 `/change-plan` with `{plan_code, provider: "stripe"}` (or `"card"`) → a Stripe Checkout `next_action`. **Modules too** (since 2026-12-11,
 review gap): `POST /subscription/modules {modules, switch_off, interval, provider: "stripe"}` → the same Stripe Checkout for the selection
 priced from the catalogue in the card currency (`contingency.go` `cardModules`; quote first with `POST /quote {…, provider: "stripe"}` →
@@ -404,7 +444,7 @@ pilot before charging) takes the workspace's own rail.
    **running card subscriptions continue** (founders' question Q-F2) and can be cancelled; the view says so.
 5. **Return**: when the card subscription ends (Stripe `customer.subscription.deleted`), the workspace returns to its own rail — `bkash`,
    `owletly_managed`, BDT, free plan, cancelled, `contingency` cleared (the Stripe customer id is kept for a later card stint); owner notice
-   `card_contingency_ended`; audit `billing.card_contingency.ended`. Its next purchase is a patiHash BDT invoice again.
+   `card_contingency_ended`; audit `billing.card_contingency.ended`. Its next purchase is a Bangladesh-rail BDT invoice again.
 
 **Tax** (`decideTax` with `CardContingency`; not tax advice). The ADR-0022 country lock is relaxed for **exactly one row** — international
 issuer → Bangladeshi customer — and only for a checkout under the switch or a subscription already marked `bd_card` (never the reverse,
@@ -641,12 +681,12 @@ once, a failing counter), `modules/all/usage_integration_test.go` (the real coun
   integration mode the source is a simulator with fixed rates (no network).
 * **Nothing reaches the report before a person approves it after the month has ended**:
   `billing.review_fx_rates {month, decision: approve | reject, note}` (422 `month_not_ended` until the month has ended in
-  every holder's zone and in UTC — 00:00 UTC on the 1st, both holders being ahead of UTC; the same instant as closing and as
-  the ops Month-end panel, BUG-0548; approved rates enter
+  every rail's filing zone (Asia/Dhaka, Australia/Sydney; §3.7, ADR-0028) and in UTC — 00:00 UTC on the 1st, both zones
+  being ahead of UTC; the same instant as closing and as the ops Month-end panel, BUG-0548; approved rates enter
   `billing.fx_rates` dated as published, audited with the reviewer; `billing.set_fx_rate` stays for corrections).
 * `billing.close_month {month, note}` (dangerous) freezes the month into `billing.revenue_months` (reporting currency,
-  the AUD total with its per-holder and per-account breakdown, the rates used; each holder's own month in its time zone,
-  §3.7, BUG-0548): refused while the month runs (until it has ended in every holder's zone and in UTC), while a
+  the AUD total with its per-holder and per-account breakdown, the rates used; each rail's own month in its filing time
+  zone, §3.7, BUG-0548): refused while the month runs (until it has ended in every rail's zone and in UTC), while a
   proposal waits (`rates_not_reviewed`), while a currency has no approved rate (`rates_missing`), while a rate it would
   use is dated before the month and was not approved for it (`rates_stale`: the report falls back to older rates, so a month whose fetch failed or
   whose proposals were rejected would otherwise close at last month's rates with nobody approving one; approve the
@@ -1174,8 +1214,12 @@ Settings are **global only**: billing always reads `defaults ⊕ global` (a tena
 (§3.14.10), which the meter reads per workspace.
 `plans`, `free_plan`, `trial_plan`, `trial_days_default` (14), `trial_end_action` (`downgrade_to_free`),
 `trial_reminder_days` (3), `dunning_schedule_days` ([0, 3, 7]), `grace_days` (7), `payment_terms_days` (0),
-`checkout_invoice_ttl_days` (7), `invoice_prefixes` ({bkash: OWL-BD, stripe: OWL-INT}), `issuer_bd` /
-`issuer_intl` ({name, address, tax_id, timezone}), `public_api_base_url` and `console_billing_url` (operator only;
+`checkout_invoice_ttl_days` (7), `invoice_prefixes` ({bkash: OWL-BD, stripe: OWL-INT}), `issuer` ({legal_name "Lumetrix",
+abn, address_lines[], email}: the one legal seller and invoice issuer, ADR-0028 — the reports' `holder_entity` and the seller's
+`legal_name` / address / email / ABN on the invoice tax snapshot; operators enter the legal values in ops, none are in code),
+`bd_collection_agent` ({legal_name, bin, address}: optional, empty by default; one legal line on Bangladesh invoices when set),
+`issuer_bd` / `issuer_intl` ({name, address, tax_id, timezone}; `entity` deprecated and derived from `issuer.legal_name`),
+`public_api_base_url` and `console_billing_url` (operator only;
 empty since 2026-12-12, BUG-0464: owletly-core's public API origin `OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`,
 and `app.<domain>/billing` of `OWLETLY_PUBLIC_BASE_URL`; localhost in development; an operator's value wins, and one
 left on localhost on a production deployment degrades health: `unreachable_urls`),
@@ -1382,8 +1426,8 @@ establishment or a review; held otherwise, never GST10; buyer details strict); d
 refused as before and creating nothing; an Australian workspace unaffected with the switch on); per-workspace switch; end to end through the
 Stripe simulator (held without evidence, BIN required, checkout, trial kept, adoption only after the verified subscription, return link,
 Lumetrix invoice on `OWL-INT` with `GST_EXPORT` and the snapshot warning, revenue on Stripe · Lumetrix reconciling with MRR, dunning
-unchanged, switch off → 503 `card_contingency_off` with the subscription running, cancel → return to the Bangladesh rail and a patiHash BDT
-purchase again); an overdue BDT invoice superseded (wallets killed, voided `superseded_by_card`, dunning ended, each holder's revenue); a
+unchanged, switch off → 503 `card_contingency_off` with the subscription running, cancel → return to the Bangladesh rail and a BDT
+purchase again); an overdue BDT invoice superseded (wallets killed, voided `superseded_by_card`, dunning ended, each rail's revenue); a
 paid-up period kept as the card trial; an older card checkout paid after a newer one was opened still adopted; live mode refused without counsel and allowed (audited with the warning) after clearance; the
 first invoice arriving before the subscription events (adopted, mirrored once, redeliveries change nothing); the real Stripe adapter
 against the fake (team account, USD, `billing_address_collection`, markers, 0 % export rate, no card data).
@@ -1425,16 +1469,17 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
    with agreement) would not change that, since each payment still needs the payer's PIN on bKash's page; automatic
    renewal needs bKash's Subscription Payment or Direct Charge product, enabled by bKash (§3.8, ADR-0021 counsel item 3,
    BUG-0500).
-5. Tax is computed (§3.5) but **not adviser-verified**: the BD rate decision (VAT15 vs VAT5 vs VATEX), patiHash's BIN and VAT
-   registration, Lumetrix's GST registration and the export evidence rules are open questions (kb/legal/tax-per-market.md §9).
+5. Tax is computed (§3.5) but **not adviser-verified**: the BD rate decision (VAT15 vs VAT5 vs VATEX), who the Bangladeshi authority
+   treats as the supplier on the Bangladesh rail (Lumetrix or a collection agent, CF-01) and its BIN, Lumetrix's GST registration and
+   the export evidence rules are open questions (kb/legal/tax-per-market.md §9).
    Not built yet: a Mushak-6.3 / tax-invoice PDF (the API carries every field), electronic Mushak-6.3 / NBR-approved software,
    the customer country's own VAT / GST (reverse-charge wording per country needs an adviser), Stripe refunds mirrored
    automatically (refunds are recorded by ops), migrating existing Stripe subscriptions to a new tax rate (no
    `UpdateSubscription` in the port), a VDS-aware refund, credit notes executed on the provider, and VAT on a refund of an
    invoice paid partly by certificate.
 7. The revenue report reads the whole period in one query (bounded to 400 days); a materialised monthly table is the next
-   step at scale. The reporting total is a management view; how revenue is attributed and reported between patiHash and
-   Lumetrix is counsel item Q13.
+   step at scale. The reporting total is a management view; with one holder (ADR-0028) counsel item Q13 narrows to how Lumetrix
+   reports its Bangladesh-rail revenue (the per-rail tax split stands).
 6. The event catalog section for billing is §3.15 of [event-catalog.md](../event-catalog.md) (done).
 8. **Bangladesh card contingency (§3.10)** — the screens are built: console Plan & billing → "Pay by card" and card prices on
    Choose a plan (`apps/console/src/modules/billing/components/CardContingency.tsx`, `pages/Plans.tsx`), console Payments →
@@ -1535,6 +1580,14 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   invoices via the platform tax engine, issuer country / registration / fiscal-year numbering, tax profiles, VAT withheld at
   source, credit notes, Stripe tax rates and mirrored invoice tax, the FX table, `Revenue` / `TaxSummary` on the port (ops reports),
   bKash collection rules and notice; migration 0003 (legacy invoices untouched).
+* 2026-12-22 — one holder (D-1675, [ADR-0028](../../adr/0028-lumetrix-sole-owner.md)): Lumetrix is Owletly's sole owner, seller of
+  record and invoice issuer on every rail; `patihash` leaves the model (`contracts.HolderPatiHash` removed, `contracts.Holders` =
+  `[lumetrix]`; `?holder=patihash` → 400). Report periods, month rows and token figures follow each **rail's** filing zone; the
+  holder level is one row per currency; MRR under an account filter covers the account's rail. New settings `issuer`
+  {legal_name, abn, address_lines, email} (rendered on the tax snapshot's seller line with the public name kept) and
+  `bd_collection_agent` {legal_name, bin, address} (one legal line on Bangladesh invoices only, off by default); `issuer_*.entity`
+  deprecated. Migration 0076 relabels stored holder values (token buckets, invoice snapshots' entity, closed-month snapshots,
+  settings layers), writes its counts to one audit row, drops its helper function and locks `token_buckets.holder` to `lumetrix`.
 * 2026-12-02 — 0.2.0 (founders: patiHash also holds a Nagad merchant account): Bangladeshi invoices are paid by **bKash or Nagad**
   (payer's choice; `pay_providers`, `provider` on checkout / pay / pay link, `/hooks/billing/nagad`, kill flags
   `billing.provider.{bkash,nagad}.enabled`, `credentials.nagad`, `nagad` rules); revenue on two reconciling levels — settlement

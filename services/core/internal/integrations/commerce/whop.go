@@ -87,7 +87,7 @@ type whopAuth struct {
 
 func newWhopAuth(cfg Config) (Authorizer, error) {
 	if strings.TrimSpace(cfg.App.ClientID) == "" {
-		return nil, lvNotConfigured(PlatformWhop, "the Whop app id (client_id) is not set (connect.set_app_credentials)")
+		return nil, lvNotConfigured(PlatformWhop, "the Whop app id (client_id) is not set (OWLETLY_WHOP_CLIENT_ID in the server environment, D-1676)")
 	}
 	return &whopAuth{http: newLVHTTP(PlatformWhop, cfg.Config), base: whopBase(cfg), clientID: strings.TrimSpace(cfg.App.ClientID),
 		version: whopVersion(cfg.App)}, nil

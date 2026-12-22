@@ -492,6 +492,7 @@ func printReport(out io.Writer, cfg config.Config, rep alpha.Report) {
 			fmt.Fprintf(out, "  %s.%s: %d\n", mod, k, v)
 		}
 	}
+	fmt.Fprintf(out, "database epoch (ADR-0026): %s\n", rep.Epoch)
 	if rep.SimState.Dir != "" {
 		fmt.Fprintf(out, "simulator state: %s (%d files, removed: %v)\n", rep.SimState.Dir, rep.SimState.Files, rep.SimState.Removed)
 		if rep.SimState.Error != "" {

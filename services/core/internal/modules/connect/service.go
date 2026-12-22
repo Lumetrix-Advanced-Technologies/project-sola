@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -120,46 +121,101 @@ type connJob struct {
 
 // --- app credentials (owletly's app at a platform) ----------------------------------------------------------------
 
-func appPurpose(platform, field string) string { return "connect:app:" + platform + ":" + field }
-
+// appCreds is Owletly's app at platform: its id and secrets from the server environment (OWLETLY_<PLATFORM>_*,
+// D-1676, through the integrations hub: the one source), with the public extras and the api_version override the
+// operator keeps in connect.app_credentials (connect.set_app_extras). ok reports whether the environment configures
+// the app; extras alone configure nothing.
 func (s *service) appCreds(ctx context.Context, platform string) (commerce.AppCredentials, bool, error) {
 	var row appCredRow
-	var ok bool
 	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		var err error
-		row, ok, err = getAppCred(ctx, tx, platform)
+		row, _, err = getAppCred(ctx, tx, platform)
 		return err
-	}); err != nil || !ok {
+	}); err != nil {
 		return commerce.AppCredentials{}, false, err
 	}
-	out := commerce.AppCredentials{ClientID: row.ClientID, APIVersion: row.APIVersion, Extra: map[string]string{}}
+	out := commerce.AppCredentials{APIVersion: row.APIVersion, Extra: map[string]string{}}
 	for k, v := range row.Extra {
 		out.Extra[k] = v
 	}
-	if row.SealedExtra != "" {
-		var secret map[string]string
-		if err := s.d.Vault.OpenJSON(uuid.Nil, appPurpose(platform, "extra"), row.SealedExtra, &secret); err != nil {
-			return out, false, apperr.Internal(errors.New("connect: cannot open the app extras"))
-		}
-		for k, v := range secret {
-			out.Extra[k] = v
+	if s.d.Integr == nil {
+		return out, false, nil
+	}
+	return out, applyPlatformApp(&out, platform, s.d.Integr.Platform()), nil
+}
+
+// applyPlatformApp fills Owletly's app at platform from the server environment (OWLETLY_<PLATFORM>_*, D-1676, read
+// once into the integrations hub): the client id and secret (Meta: the app id, secret and verify token — the id is
+// required with the secret, config.MetaApp; Amazon: also the application id; Whop: also the ws_… webhook signing
+// secret, which Whop signs deliveries with instead of the client secret; WooCommerce: the webhook master secret).
+// The row's public extras (config ids, pii_role, api_version) are kept. It reports whether the environment configures
+// the app at all.
+func applyPlatformApp(app *commerce.AppCredentials, platform string, pc config.PlatformCredentials) bool {
+	if app.Extra == nil {
+		app.Extra = map[string]string{}
+	}
+	provider := platformProvider(platform)
+	if provider == "" || !pc.Configured(provider) {
+		return false
+	}
+	oauth := func(o config.OAuthApp) { app.ClientID, app.ClientSecret = o.ClientID, o.ClientSecret }
+	switch platform {
+	case commerce.PlatformShopify:
+		oauth(pc.Shopify)
+	case commerce.PlatformDaraz:
+		oauth(pc.Daraz)
+	case commerce.PlatformWhop:
+		oauth(pc.Whop.OAuthApp)
+		app.WebhookSecret = pc.Whop.WebhookSecret
+	case commerce.PlatformGoogleMerchant:
+		oauth(pc.Google)
+	case commerce.PlatformAliExpress:
+		oauth(pc.AliExpress)
+	case commerce.PlatformAmazon:
+		app.ClientID, app.ClientSecret, app.Extra["application_id"] = pc.Amazon.ClientID, pc.Amazon.ClientSecret, pc.Amazon.AppID
+	case commerce.PlatformWooCommerce:
+		app.WebhookSecret = pc.WooCommerce.WebhookSecret
+	case contracts.MetaAppPlatform:
+		app.ClientID, app.ClientSecret = pc.Meta.AppID, pc.Meta.AppSecret
+		if pc.Meta.VerifyToken != "" {
+			app.Extra["verify_token"] = pc.Meta.VerifyToken
 		}
 	}
-	if row.SealedClientSecret != "" {
-		v, err := s.d.Vault.OpenString(uuid.Nil, appPurpose(platform, "client_secret"), row.SealedClientSecret)
-		if err != nil {
-			return out, false, apperr.Internal(errors.New("connect: cannot open the app client secret"))
-		}
-		out.ClientSecret = v
+	return true
+}
+
+// platformProvider names the credentials section (config.Provider*) that holds Owletly's app at platform in the
+// server environment, or "" for a platform the environment knows no app of.
+func platformProvider(platform string) string {
+	switch platform {
+	case commerce.PlatformShopify:
+		return config.ProviderShopify
+	case commerce.PlatformDaraz:
+		return config.ProviderDaraz
+	case commerce.PlatformWhop:
+		return config.ProviderWhop
+	case commerce.PlatformGoogleMerchant:
+		return config.ProviderGoogle
+	case commerce.PlatformAliExpress:
+		return config.ProviderAliExpress
+	case commerce.PlatformAmazon:
+		return config.ProviderAmazon
+	case commerce.PlatformWooCommerce:
+		return config.ProviderWooCommerce
+	case contracts.MetaAppPlatform:
+		return config.ProviderMeta
 	}
-	if row.SealedWebhookSecret != "" {
-		v, err := s.d.Vault.OpenString(uuid.Nil, appPurpose(platform, "webhook_secret"), row.SealedWebhookSecret)
-		if err != nil {
-			return out, false, apperr.Internal(errors.New("connect: cannot open the app webhook secret"))
-		}
-		out.WebhookSecret = v
+	return ""
+}
+
+// envApp reports whether the server environment configures Owletly's app at platform (D-1676) and the credentials
+// section it lives in; false when the hub is absent (unit tests) or the section is not set (ops_reads).
+func (s *service) envApp(platform string) (string, bool) {
+	provider := platformProvider(platform)
+	if provider == "" || s.d == nil || s.d.Integr == nil {
+		return provider, false
 	}
-	return out, row.ClientID != "", nil
+	return provider, s.d.Integr.Configured(provider)
 }
 
 // --- connection credentials (sealed) --------------------------------------------------------------------------------

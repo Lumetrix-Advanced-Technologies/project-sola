@@ -69,7 +69,7 @@ commands:
   workspace create --name --slug --owner-email --owner-name [--profile team|shop] [--country BD] [--note]
                                   a tester workspace on the alpha plan (owner's one-time password shown once)
   workspace add-member --workspace SLUG --email E --name N [--role admin]
-  alpha status                    live gates and what graduation would purge (read only)
+  alpha status                    live gates, the database epoch (ADR-0026) and what graduation would purge (read only)
   alpha demo-shop [--member email:name[:role]]...
                                   the shared demo shop (simulator mode only; no published password)
   alpha flag SLUG...              mark workspaces as alpha ones (purged by graduation)

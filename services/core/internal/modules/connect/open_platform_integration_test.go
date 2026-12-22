@@ -29,6 +29,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -819,8 +820,8 @@ func TestMCPInboxTools(t *testing.T) {
 		} `json:"tenant"`
 	}](t, signup)
 	tid, ctx := sess.Tenant.ID, context.Background()
-	if _, err := env.Deps.Settings.Set(ctx, &tid, "closer", map[string]any{"meta_app_secret": "app-secret-1",
-		"business_hours": map[string]any{"enabled": false}}, "test"); err != nil {
+	env.Deps.Integr.SetPlatformCredentials(config.PlatformCredentials{Meta: config.MetaApp{AppID: "1234567890", AppSecret: "app-secret-1"}}) // Owletly's Meta app (D-1676)
+	if _, err := env.Deps.Settings.Set(ctx, &tid, "closer", map[string]any{"business_hours": map[string]any{"enabled": false}}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	testkit.Status(t, env.Do(t, "POST", "/v1/closer/channel-accounts", sess.AccessToken, map[string]any{"channel": "messenger",

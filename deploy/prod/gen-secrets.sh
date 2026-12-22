@@ -15,6 +15,9 @@
 #   passwords that go inside URLs (database, Redis, NATS)         32 random bytes, hex (no escaping needed)
 #   gate (Authelia) session, storage and reset secrets             48 random bytes, hex
 #   RESTIC_PASSWORD                                               48 random bytes, hex: a ROOT key, also kept offline
+#   Owletly's own credentials at providers (.env.example §5.7)    OWLETLY_<PROVIDER>_<FIELD>, typed by hand, never generated:
+#                                                                 --check wants whole blocks, Stripe sk_/rk_/pk_/whsec_ prefixes,
+#                                                                 the Nagad keys as PEM or its base64; warns per unset provider (live)
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -98,6 +101,160 @@ get() { # name file → value ("" when absent)
 }
 has() { grep -qE "^$1=" "$2" 2>/dev/null; }
 
+# Owletly's own credentials at external providers (.env.example §5.7, D-1676; the same rules as owletly-core's
+# config.PlatformCredentials.Validate, so a bad file is refused here before the deploy and not at the container's
+# start). A provider is all or nothing: a block with some but not all REQUIRED variables set is refused; formats are
+# checked wherever the provider's keys have one; in live mode Stripe test keys and sandbox / test / template values are
+# refused — except on the staging set (mode `staging` below: live mode on a staging domain, deploy.md §7.3), which takes
+# TEST credentials only and refuses the live keys it can recognise instead. Outside simulator mode a provider with NOTHING
+# set is a warning on stderr (what stays off), never a problem: the file is valid without it. Variable NAMES only ever
+# appear in the output.
+# provider:REQUIRED,…:OPTIONAL,…
+PLATFORM_CREDENTIALS=(
+  "meta:OWLETLY_META_APP_ID,OWLETLY_META_APP_SECRET:OWLETLY_META_VERIFY_TOKEN"
+  "stripe:OWLETLY_STRIPE_SECRET_KEY:OWLETLY_STRIPE_PUBLISHABLE_KEY,OWLETLY_STRIPE_WEBHOOK_SECRET,OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET"
+  "bkash:OWLETLY_BKASH_APP_KEY,OWLETLY_BKASH_APP_SECRET,OWLETLY_BKASH_USERNAME,OWLETLY_BKASH_PASSWORD:OWLETLY_BKASH_API_VERSION"
+  "nagad:OWLETLY_NAGAD_MERCHANT_ID,OWLETLY_NAGAD_PRIVATE_KEY,OWLETLY_NAGAD_PG_PUBLIC_KEY:"
+  "sslcommerz:OWLETLY_SSLCOMMERZ_STORE_ID,OWLETLY_SSLCOMMERZ_STORE_PASSWD:"
+  "shopify:OWLETLY_SHOPIFY_CLIENT_ID,OWLETLY_SHOPIFY_CLIENT_SECRET:"
+  "woocommerce:OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET:"
+  "daraz:OWLETLY_DARAZ_APP_KEY,OWLETLY_DARAZ_APP_SECRET:"
+  "amazon:OWLETLY_AMAZON_APP_ID,OWLETLY_AMAZON_CLIENT_ID,OWLETLY_AMAZON_CLIENT_SECRET:"
+  "whop:OWLETLY_WHOP_CLIENT_ID,OWLETLY_WHOP_CLIENT_SECRET:OWLETLY_WHOP_WEBHOOK_SECRET"
+  "google:OWLETLY_GOOGLE_CLIENT_ID,OWLETLY_GOOGLE_CLIENT_SECRET:"
+  "aliexpress:OWLETLY_ALIEXPRESS_APP_KEY,OWLETLY_ALIEXPRESS_APP_SECRET:"
+  "sms_sslwireless:OWLETLY_SMS_SSLWIRELESS_API_TOKEN,OWLETLY_SMS_SSLWIRELESS_SID:"
+  "sms_alphasms:OWLETLY_SMS_ALPHASMS_API_KEY:OWLETLY_SMS_ALPHASMS_SENDER_ID"
+  "sms_twilio:OWLETLY_SMS_TWILIO_ACCOUNT_SID,OWLETLY_SMS_TWILIO_AUTH_TOKEN:OWLETLY_SMS_TWILIO_FROM"
+  "sip:OWLETLY_SIP_HOST,OWLETLY_SIP_USERNAME,OWLETLY_SIP_PASSWORD:"
+)
+# public identifiers (never judged as test values): app ids, client ids, publishable key, merchant and store ids, account
+# SIDs, senders — exactly the fields config/credentials.go marks `public` (TestCredentialEnvNamesMatchTheDeployTemplate
+# holds the two lists together, so a live file --check passes is never refused at the container's start)
+PLATFORM_PUBLIC="OWLETLY_META_APP_ID OWLETLY_STRIPE_PUBLISHABLE_KEY OWLETLY_BKASH_API_VERSION OWLETLY_NAGAD_MERCHANT_ID OWLETLY_NAGAD_PG_PUBLIC_KEY OWLETLY_SSLCOMMERZ_STORE_ID OWLETLY_SHOPIFY_CLIENT_ID OWLETLY_DARAZ_APP_KEY OWLETLY_AMAZON_APP_ID OWLETLY_AMAZON_CLIENT_ID OWLETLY_WHOP_CLIENT_ID OWLETLY_GOOGLE_CLIENT_ID OWLETLY_ALIEXPRESS_APP_KEY OWLETLY_SMS_SSLWIRELESS_SID OWLETLY_SMS_ALPHASMS_SENDER_ID OWLETLY_SMS_TWILIO_ACCOUNT_SID OWLETLY_SMS_TWILIO_FROM OWLETLY_SIP_HOST OWLETLY_SIP_USERNAME"
+platform_credential_names() { # every variable of every block, in order
+  local entry req opt
+  for entry in "${PLATFORM_CREDENTIALS[@]}"; do
+    req="${entry#*:}"; opt="${req#*:}"; req="${req%%:*}"
+    tr ',' '\n' <<<"$req"; [ -z "$opt" ] || tr ',' '\n' <<<"$opt"
+  done
+}
+looks_dev() { # value → 0 when it belongs to a sandbox, a test or a template (config.looksDev)
+  local l; l="$(tr '[:upper:]' '[:lower:]' <<<"$1")"
+  case "$l" in dev-*|dev_*|test*|sandbox*|dummy*|fake*|sample*|changeme*|change-me*|change_me*|placeholder*|your-*|your_*|\<*|xxx*) return 0 ;; esac
+  case "$l" in *insecure*|*example*|*changeme*|*change-me*|*placeholder*|*_test_*) return 0 ;; esac
+  return 1
+}
+nagad_key() { # private|public value → 0 when the Nagad adapter will parse the key (owletly-core's config.nagadPrivateKey /
+  # nagadPGPublicKey, which mirror the adapter's wallet keyDER + x509 parse): the padded standard-alphabet base64 of the
+  # key's DER on one line (`openssl pkey -in key.pem -outform DER | base64 -w0`); the private key an RSA key as PKCS#8
+  # or PKCS#1, the public key Nagad's RSA key as X.509 SubjectPublicKeyInfo. Base64 of the PEM text (`base64 key.pem`),
+  # the URL alphabet, unpadded base64, an EC key or a PKCS#1 public key are refused: the adapter refuses them too. The
+  # adapter also reads a PEM block with its line breaks, but this file carries one line per value, so a `-----BEGIN`
+  # value here would reach the container squeezed onto one line and be refused there: refused here. Checked with
+  # openssl, stricter than the container and never looser: the outer SEQUENCE must cover every byte (Go's PKCS#8 parser
+  # would let trailing bytes through) and the public key must re-encode to itself (openssl -pubin would also take a
+  # PKCS#1 public key or a private key, which Go does not). The key never leaves the temporary file, removed at once.
+  local kind="$1" v="$2" der hdr hl l rc=1
+  v="$(printf '%s' "$v" | tr -d '\r\n')"
+  v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+  case "$v" in ''|-----*) return 1 ;; esac
+  [[ "$v" =~ ^[A-Za-z0-9+/]+={0,2}$ ]] && [ $(( ${#v} % 4 )) -eq 0 ] || return 1
+  der="$(mktemp)" || return 1
+  if printf '%s' "$v" | base64 -d >"$der" 2>/dev/null; then
+    hdr="$(openssl asn1parse -inform DER -in "$der" 2>/dev/null | head -n 1)"
+    hdr="${hdr#*hl=}"; hl="${hdr%% *}"; hdr="${hdr#* l=}"; hdr="${hdr#"${hdr%%[![:space:]]*}"}"; l="${hdr%% *}"
+    if [[ "$hl" =~ ^[0-9]+$ && "$l" =~ ^[0-9]+$ ]] && [ "$(wc -c <"$der" | tr -d ' ')" = "$(( hl + l ))" ]; then
+      case "$kind" in
+        private) openssl rsa -inform DER -in "$der" -noout >/dev/null 2>&1 && rc=0 ;;
+        public) openssl rsa -pubin -inform DER -in "$der" -noout >/dev/null 2>&1 &&
+          openssl pkey -pubin -inform DER -in "$der" -pubout -outform DER 2>/dev/null | cmp -s - "$der" && rc=0 ;;
+      esac
+    fi
+  fi
+  rm -f "$der"
+  return $rc
+}
+warn() { echo "gen-secrets.sh: warning: $*" >&2; }
+provider_off() { # provider → what stays off without its credentials (the live-mode warning)
+  case "$1" in
+    meta) echo "Facebook / Instagram / WhatsApp connect, the closer and live webhooks, the Conversions API, pulse and the catalog login" ;;
+    stripe) echo "Stripe Connect for international merchants (Flow B) and card billing of Owletly's own invoices (Flow A)" ;;
+    bkash) echo "bKash for Owletly's own subscriptions (a merchant's own bKash is theirs, per workspace)" ;;
+    nagad) echo "Nagad for Owletly's own subscriptions (D-1120)" ;;
+    sslcommerz) echo "the Bangladesh card contingency (dormant: unset is expected)" ;;
+    shopify|daraz|amazon|whop|aliexpress) echo "connecting $1 stores (the flag connect.$1.enabled has nothing to enable)" ;;
+    google) echo "connecting Google Merchant Center accounts (the flag connect.google_merchant.enabled has nothing to enable)" ;;
+    woocommerce) echo "WooCommerce webhooks (connect.ensure_webhooks)" ;;
+    sms_sslwireless|sms_alphasms) echo "the Bangladesh SMS route ${1#sms_} (email-and-sms.md §4)" ;;
+    sms_twilio) echo "the international SMS route twilio (email-and-sms.md §4)" ;;
+    sip) echo "Owletly's voice calls (no adapter reads it yet)" ;;
+    *) echo "that provider" ;;
+  esac
+}
+# the staging set (deploy.md §7.3; deploy/prod/staging.sh): OWLETLY_DOMAIN carries a `staging` label (staging.owletly.com)
+# or is a reserved test domain (RFC 6761 .test, RFC 2606 .example / .invalid) — never the production names. owletly-core's
+# config.StagingSet applies the same rule to its public origins.
+staging_domain() { # domain → 0 on a staging domain
+  case "$(tr '[:upper:]' '[:lower:]' <<<"$1")" in staging|staging.*|*.staging|*.staging.*|*.test|*.example|*.invalid) return 0 ;; esac
+  return 1
+}
+check_platform_credentials() { # file mode(simulator|live|staging) → prints problems, returns 1 if any
+  local f="$1" mode="$2" bad=0 entry name req opt n v set missing
+  problem() { echo "  - $*"; bad=1; }
+  for entry in "${PLATFORM_CREDENTIALS[@]}"; do
+    name="${entry%%:*}"; req="${entry#*:}"; opt="${req#*:}"; req="${req%%:*}"
+    set=""; missing=""
+    for n in ${req//,/ }; do
+      if [ -n "$(get "$n" "$f")" ]; then set="${set:+$set, }$n"; else missing="${missing:+$missing, }$n"; fi
+    done
+    for n in ${opt//,/ }; do [ -n "$(get "$n" "$f")" ] && set="${set:+$set, }$n"; done
+    if [ -n "$set" ] && [ -n "$missing" ]; then
+      problem "$name: set $missing too (a provider's credentials are all or nothing), or unset $set"
+    fi
+    if [ "$mode" != simulator ] && [ -z "$set" ] && [ -n "$missing" ]; then
+      warn "$name is not configured ($missing empty): $(provider_off "$name") stays off in live mode (.env.example §5.7)"
+    fi
+    for n in ${req//,/ } ${opt//,/ }; do
+      v="$(get "$n" "$f")"; [ -n "$v" ] || continue
+      case "$n" in
+        OWLETLY_STRIPE_SECRET_KEY) [[ "$v" =~ ^(sk|rk)_(test|live)_[A-Za-z0-9]{8,}$ ]] || problem "$n must be a Stripe secret or restricted key (sk_… / rk_…)" ;;
+        OWLETLY_STRIPE_PUBLISHABLE_KEY) [[ "$v" =~ ^pk_(test|live)_[A-Za-z0-9]{8,}$ ]] || problem "$n must be a Stripe publishable key (pk_…)" ;;
+        OWLETLY_STRIPE_WEBHOOK_SECRET|OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET)
+          local part
+          for part in ${v//,/ }; do [[ "$part" =~ ^whsec_[A-Za-z0-9]{8,}$ ]] || { problem "$n must be whsec_… (comma separated during a rotation)"; break; }; done ;;
+        OWLETLY_META_APP_ID) [[ "$v" =~ ^[0-9]{5,32}$ ]] || problem "$n must be the numeric Meta app id" ;;
+        OWLETLY_WHOP_WEBHOOK_SECRET) [[ "$v" =~ ^(ws_|whsec_)[A-Za-z0-9+/=_-]{8,}$ ]] || problem "$n must be the ws_… webhook secret Whop shows (or a whsec_… Standard Webhooks secret)" ;;
+        OWLETLY_BKASH_API_VERSION) case "$v" in v1.2.0-beta|v2) ;; *) problem "$n must be v1.2.0-beta or v2";; esac ;;
+        OWLETLY_NAGAD_PRIVATE_KEY) nagad_key private "$v" || problem "$n must be the key as the base64 of its DER on one line (openssl pkey -in key.pem -outform DER | base64 -w0; an RSA key, never base64 of the PEM text)" ;;
+        OWLETLY_NAGAD_PG_PUBLIC_KEY) nagad_key public "$v" || problem "$n must be the key as the base64 of its DER on one line (openssl pkey -pubin -in key.pem -outform DER | base64 -w0; Nagad's RSA X.509 public key, never base64 of the PEM text)" ;;
+        OWLETLY_SIP_HOST) [[ "$v" =~ ^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$ ]] || problem "$n must be host, host:port or [ipv6]:port" ;;
+      esac
+      if [ "$mode" = live ] && ! grep -qw -- "$n" <<<"$PLATFORM_PUBLIC" && looks_dev "$v"; then
+        problem "$n holds a test, sandbox or template value; refused in live mode"
+      fi
+    done
+  done
+  if [ "$mode" = live ]; then
+    case "$(get OWLETLY_STRIPE_SECRET_KEY "$f")" in sk_test_*|rk_test_*) problem "OWLETLY_STRIPE_SECRET_KEY is a test key; live mode needs the live key (sk_live_… / rk_live_…)";; esac
+    case "$(get OWLETLY_STRIPE_PUBLISHABLE_KEY "$f")" in pk_test_*) problem "OWLETLY_STRIPE_PUBLISHABLE_KEY is a test key; live mode needs pk_live_…";; esac
+  fi
+  # the staging set takes TEST credentials only (D-1676; accounts-and-secrets.md §1.4): real money never reaches a
+  # throwaway set, so the live keys this check can recognise are refused there
+  if [ "$mode" = staging ]; then
+    local only="the staging set takes TEST credentials only (sk_test_… / rk_test_…, D-1676; accounts-and-secrets.md §1.4)"
+    case "$(get OWLETLY_STRIPE_SECRET_KEY "$f")" in sk_live_*|rk_live_*) problem "OWLETLY_STRIPE_SECRET_KEY is a LIVE key on a staging domain: $only";; esac
+    case "$(get OWLETLY_STRIPE_PUBLISHABLE_KEY "$f")" in pk_live_*) problem "OWLETLY_STRIPE_PUBLISHABLE_KEY is a LIVE key on a staging domain: $only";; esac
+  fi
+  # the pre-D-1676 names: the sealing flow is gone from production, a variable of it is a leftover to move
+  local leftovers
+  leftovers="$(grep -oE '^OWLETLY_CONNECT_[A-Z0-9_]+=.+' "$f" | cut -d= -f1 | tr '\n' ' ' || true)"
+  if [ -n "$leftovers" ]; then
+    problem "${leftovers% }: the retired sealing flow (OWLETLY_CONNECT_*); move the values to the OWLETLY_<PLATFORM>_* variables of .env.example §5.7 (D-1676)"
+  fi
+  return "$bad"
+}
+
 check() { # file → prints problems, returns 1 if any
   local f="$1" bad=0 n v
   problem() { echo "  - $*"; bad=1; }
@@ -127,21 +284,26 @@ check() { # file → prints problems, returns 1 if any
   d="$(get OWLETLY_DOMAIN "$f")"
   [[ "$d" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || problem "OWLETLY_DOMAIN '$d' is not a domain name"
   case "$d" in *localhost) problem "OWLETLY_DOMAIN must not be a localhost name (owletly-core refuses it in prod; use owletly.test for a rehearsal)";; esac
+  # the staging set (deploy.md §7.3): live mode on a staging domain. It takes TEST credentials only (the mirror image
+  # of a live server: sandbox values pass, a live key is refused) and, being a throwaway set, may run images built on
+  # the machine; everything else is checked as on a live server
+  local staging=0
+  if [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ] && staging_domain "$d"; then staging=1; fi
   v="$(get OWLETLY_ORIGIN_PORT "$f")"
   [[ -z "$v" || "$v" =~ ^:[0-9]{2,5}$ ]] || problem "OWLETLY_ORIGIN_PORT must be empty or like :18443"
   v="$(get OWLETLY_RELEASE_REPOSITORY "$f")"
   [[ -z "$v" || "$v" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || problem "OWLETLY_RELEASE_REPOSITORY must be <owner>/<repository> (or empty: the deploy workflow passes it)"
   v="$(get OWLETLY_VERIFY_SIGNATURES "$f")"
   case "${v:-on}" in on|off) ;; *) problem "OWLETLY_VERIFY_SIGNATURES must be on or off";; esac
-  if [ "${v:-on}" = off ] && [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ]; then
-    problem "OWLETLY_VERIFY_SIGNATURES=off in live mode: only a disposable copy may run unsigned images"
+  if [ "${v:-on}" = off ] && [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ] && [ "$staging" = 0 ]; then
+    problem "OWLETLY_VERIFY_SIGNATURES=off in live mode: only a disposable copy or the staging set may run unsigned images"
   fi
   v="$(get OWLETLY_IMAGES "$f")"
   case "${v:-registry}" in
     registry) ;;
     local)
       [ "$(get OWLETLY_VERIFY_SIGNATURES "$f")" = off ] || problem "OWLETLY_IMAGES=local runs unsigned images: set OWLETLY_VERIFY_SIGNATURES=off to say so"
-      [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ] && problem "OWLETLY_IMAGES=local in live mode: a live server runs only the signed release images" ;;
+      [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ] && [ "$staging" = 0 ] && problem "OWLETLY_IMAGES=local in live mode: a live server runs only the signed release images (the staging set, on a staging domain, may)" ;;
     *) problem "OWLETLY_IMAGES must be registry or local" ;;
   esac
   v="$(get OWLETLY_INTEGRATIONS_MODE "$f")"
@@ -152,6 +314,9 @@ check() { # file → prints problems, returns 1 if any
   if [ "$v" = live ] && [ -n "$(get OWLETLY_SMS_ANDROID_URL "$f")" ]; then
     problem "OWLETLY_SMS_ANDROID_URL is set in live mode: the Android phone route is alpha-only (deploy/prod/setup.sh sms-phone --remove)"
   fi
+  local cred_mode="$v"
+  [ "$staging" = 1 ] && cred_mode=staging
+  check_platform_credentials "$f" "$cred_mode" || bad=1
   local sp
   sp="$(get OWLETLY_SERVER_PROFILE "$f")"
   if [ -n "$sp" ] && { [[ ! "$sp" =~ ^[a-z0-9-]+$ ]] || [ ! -f "$here/profiles/$sp.env" ]; }; then

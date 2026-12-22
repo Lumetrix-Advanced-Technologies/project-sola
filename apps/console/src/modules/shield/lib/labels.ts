@@ -188,10 +188,14 @@ export const ADVANCE_PROVIDER: Record<string, string> = { ...WALLET, sslcommerz:
 
 /**
  * Why an advance's money can only go back to the customer outside Owletly (shield's refund_outside, BUG-1021), and
- * what to do: refund it from the provider's merchant panel, then record that refund on the card.
+ * what to do: refund it from the provider's merchant panel, then record that refund on the card. One reason says the
+ * opposite first: `refund_outcome_unknown` (BUG-1092) is a refund Owletly already sent to the wallet and lost the
+ * answer of, so the wallet may have made it; the merchant looks in the panel BEFORE refunding anything.
  */
 export function refundOutsideText(reason: AdvanceRefundOutside, wallet: string): string {
   switch (reason) {
+    case 'refund_outcome_unknown':
+      return `Owletly asked ${wallet} to refund this advance but did not get its answer, so ${wallet} may already have refunded the customer. Look in your ${wallet} merchant panel first; record the refund you find or make there.`
     case 'refund_window_closed':
       return `${wallet} refunds a payment only within 60 days of it: refund the customer from your ${wallet} merchant panel, then record the refund here.`
     case 'no_refund_api':

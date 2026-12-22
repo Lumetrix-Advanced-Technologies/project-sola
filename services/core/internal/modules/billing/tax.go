@@ -20,9 +20,12 @@ import (
 // Tax on Owletly's own subscription invoices (Flow A), per market and COUNTRY-LOCKED (founders' request of
 // 2026-12-02; research kb/legal/tax-per-market.md, kb/legal/tax-regimes.proposed.json; NOT tax advice).
 //
-//   - The regime is the ISSUER's (the Owletly-team entity holding the rail's account): patiHash → BD VAT on the
-//     bKash rail, Lumetrix → AU GST on the Stripe rail. The issuer's country comes from settings and is locked to
-//     its rail (issuer_bd is always BD; the international issuer is never BD).
+//   - The regime is the RAIL's (ADR-0028: Lumetrix issues every rail; the rail's profile names the regime): BD VAT on
+//     the Bangladesh rail, AU GST on the international (Stripe) rail. The profile's country comes from settings and is
+//     locked to its rail (issuer_bd is always BD; the international profile is never BD). The Mushak-6.3 seller is
+//     Lumetrix: the public line "Lumetrix · Owletly team" with the legal name, registered address, billing email and ABN
+//     of setting issuer, plus the collection agent's legal line when one is recorded (setting bd_collection_agent;
+//     Bangladesh invoices only).
 //   - The customer workspace's country (platform.tenants.country via its pack) picks the rule: domestic (same
 //     country) or foreign. A BD workspace is never billed by the international issuer and vice versa: any such
 //     combination is refused (422 billing_country_locked) — the rail follows the pack, so it only happens after
@@ -190,7 +193,7 @@ func taxSchema() map[string]any {
 			"rules": map[string]any{"type": "object", "additionalProperties": false,
 				"description": "Which of the issuer country's own codes applies to Owletly's subscription (C-BD-6, C-AU-2/3).",
 				"properties": map[string]any{
-					"BD": ruleSchema("BD", []string{"VAT15", "VAT5", "VATEX"}, "patiHash (bKash rail) → Bangladeshi customers. Default VAT15 (s.15(3)); VAT5 only if an adviser confirms ITES S099.10; VATEX only while patiHash is a registered startup (SRO 147/2026)."),
+					"BD": ruleSchema("BD", []string{"VAT15", "VAT5", "VATEX"}, "Lumetrix (Bangladesh rail) → Bangladeshi customers. Default VAT15 (s.15(3)); VAT5 only if an adviser confirms ITES S099.10; VATEX only if an adviser confirms an exemption applies to the seller (SRO 147/2026 named a registered startup)."),
 					"AU": ruleSchema("AU", nil, "Lumetrix (Stripe rail) → Australian customers (GST10) and customers abroad (GST_EXPORT under s.38-190 item 2 when the evidence holds, else the fallback)."),
 				}},
 		}}
@@ -218,12 +221,24 @@ func taxDefaults() map[string]any {
 
 // TaxParty is a party on the invoice.
 type TaxParty struct {
-	Name    string `json:"name"`
-	Address string `json:"address,omitempty"`
-	Country string `json:"country,omitempty"`
-	// IDLabel / ID: the registration id (BIN, ABN, Tax ID).
+	// Name is the party as printed: the public issuer line for the seller ("Lumetrix · Owletly team", B-01), the
+	// customer's legal name for the buyer.
+	Name string `json:"name"`
+	// LegalName is the seller's registered company name behind the public line (setting issuer.legal_name, ADR-0028:
+	// Lumetrix issues every rail); empty on the buyer and on snapshots issued before 2026-12-22.
+	LegalName string `json:"legal_name,omitempty"`
+	Address   string `json:"address,omitempty"`
+	Country   string `json:"country,omitempty"`
+	// IDLabel / ID: the registration id under the REGIME's label (BIN on the Bangladesh rail, ABN on the international
+	// rail, Tax ID elsewhere) — the one registration the regime's tax invoice requires (taxpack RequiredFields).
 	IDLabel string `json:"id_label,omitempty"`
 	ID      string `json:"id,omitempty"`
+	// ABN is the seller's Australian Business Number (setting issuer.abn, ADR-0028: Lumetrix is the seller on every rail),
+	// printed as an additional seller field on both rails once set; on the international rail it is also the
+	// registration (ID). Empty on the buyer, on the agent and on snapshots issued before the setting was recorded.
+	ABN string `json:"abn,omitempty"`
+	// Email is the seller's billing contact (setting issuer.email); empty when none is recorded.
+	Email string `json:"email,omitempty"`
 }
 
 // TaxBuyer is the customer party plus its declarations (tax evidence).
@@ -259,9 +274,11 @@ type InvoiceTax struct {
 	Rule             string `json:"rule,omitempty"`
 	RuleReason       string `json:"rule_reason,omitempty"`
 	DecisionRequired bool   `json:"decision_required"`
-	// Parties.
-	Issuer TaxParty `json:"issuer"`
-	Buyer  TaxBuyer `json:"buyer"`
+	// Parties. CollectionAgent (ADR-0028) is the Bangladesh collection agent's legal line, on Bangladesh invoices only and
+	// only when setting bd_collection_agent is recorded: "Collected on behalf of the seller by <name>, BIN <bin>".
+	Issuer          TaxParty  `json:"issuer"`
+	CollectionAgent *TaxParty `json:"collection_agent,omitempty"`
+	Buyer           TaxBuyer  `json:"buyer"`
 	// BuyerDetailsRequired: the regime requires the buyer's identity on this invoice; BuyerDetailsMissing lists
 	// what the customer has not given yet.
 	BuyerDetailsRequired bool     `json:"buyer_details_required"`
@@ -310,6 +327,32 @@ type taxInput struct {
 	CardContingency bool
 }
 
+// issuerParty is the seller line of an invoice of a rail (ADR-0028: Lumetrix issues every rail): the rail profile's public
+// name (B-01: "Lumetrix · Owletly team" is what the merchant reads), and from setting issuer the legal name, the registered
+// address (one line; the profile's address until address_lines is recorded), the billing email and the ABN. The
+// registration (id_label / id) stays the REGIME's — the profile's registration_id under the regime's label (a BIN on the
+// Bangladesh rail: the one id a Mushak-6.3 requires, never replaced by the ABN) — and the ABN is an additional seller
+// field on both rails; on the international rail (regime label ABN) the setting's ABN is the registration itself.
+func issuerParty(cfg Settings, is Issuer, country, idLabel string) TaxParty {
+	p := TaxParty{Name: is.Name, LegalName: strings.TrimSpace(cfg.Issuer.LegalName), Address: orStr(cfg.issuerAddress(), is.Address),
+		Country: country, IDLabel: idLabel, ID: is.registrationID(), ABN: cfg.abn(), Email: strings.TrimSpace(cfg.Issuer.Email)}
+	if p.ABN != "" && idLabel == "ABN" {
+		p.ID = p.ABN
+	}
+	return p
+}
+
+// collectionAgentParty is the Bangladesh collection agent's legal line (ADR-0028): nil unless the regime is Bangladesh's
+// and setting bd_collection_agent is recorded. Never on an international invoice.
+func collectionAgentParty(cfg Settings, country string) *TaxParty {
+	a := cfg.BDCollectionAgent
+	if country != countrypack.CodeBD || !a.set() {
+		return nil
+	}
+	return &TaxParty{Name: strings.TrimSpace(a.LegalName), Address: strings.TrimSpace(a.Address), Country: countrypack.CodeBD,
+		IDLabel: "BIN", ID: strings.TrimSpace(a.BIN)}
+}
+
 // errCountryLocked is the 422 refusing a rail / customer country combination the lock forbids.
 func errCountryLocked(issuerCountry, customerCountry string) error {
 	return apperr.Unprocessable("billing_country_locked",
@@ -338,7 +381,7 @@ func decideTax(cfg Settings, reg *taxpack.Registry, in taxInput) (taxDecision, e
 	p := in.Profile
 	snap := InvoiceTax{Regime: regime.Code, RegimeVersion: regime.Version, RegimeStatus: regime.Status, Country: regime.Country,
 		TaxName: regime.TaxName, Inclusive: cfg.Tax.inclusive(in.Currency), Rounding: regime.Rounding.Mode + "/" + regime.Rounding.Level,
-		Issuer: TaxParty{Name: is.Name, Address: is.Address, Country: ic, IDLabel: regime.Registration.IDLabel, ID: is.registrationID()},
+		Issuer: issuerParty(cfg, is, ic, regime.Registration.IDLabel), CollectionAgent: collectionAgentParty(cfg, ic),
 		Buyer: TaxBuyer{TaxParty: TaxParty{Name: orStr(strings.TrimSpace(p.LegalName), in.CustomerName), Address: p.Address, Country: cc,
 			IDLabel: taxpack.For(cc).Registration.IDLabel, ID: p.TaxID}, BusinessStatus: orStr(p.BusinessStatus, StatusUnknownBuyer),
 			WithholdingEntity: p.WithholdingEntity, AustralianEstablishment: p.AustralianEstablishment, OperatorReviewed: p.OperatorReviewedAt != nil},

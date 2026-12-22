@@ -71,7 +71,7 @@ func TestGoogleOAuthOfflineAndAccount(t *testing.T) {
 	}
 	var created map[string]any
 	_ = json.Unmarshal(f.last("POST", "/datasources/v1/accounts/123456/dataSources").Body, &created)
-	if created["displayName"] != "owletly" || created["primaryProductDataSource"] == nil {
+	if created["displayName"] != "Owletly" || created["primaryProductDataSource"] == nil { // D-1081: the Merchant Center name
 		t.Fatalf("data source body %v", created)
 	}
 	if f.last("GET", "/accounts/v1/accounts").Header.Get("Authorization") != "Bearer ya29.a0-test-access" {
@@ -212,7 +212,7 @@ func TestGoogleUpsertPauseAndInventory(t *testing.T) {
 		t.Fatalf("listing %+v", l) // the fixture answers the same name twice; ids come from Google's answer
 	}
 	if len(f.all("POST", "/datasources/v1/accounts/123456/dataSources")) != 0 {
-		t.Fatal("the existing owletly data source is reused")
+		t.Fatal("the existing owletly data source is reused") // the fixture's lower-case name from before D-1081 (BUG-1142)
 	}
 	if _, err := p.UpsertListing(context.Background(), ListingInput{Title: "x", Variants: []VariantInput{{SKU: strings.Repeat("s", 51), Price: money.New(1, "GBP")}}}); !apperr.HasCode(err, "validation_failed") {
 		t.Fatalf("offer id too long: %v", err)

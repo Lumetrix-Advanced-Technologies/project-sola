@@ -18,7 +18,7 @@ import (
 )
 
 // Flow A in Bangladesh (founders, 2026-12-02): a Bangladeshi workspace pays its Owletly invoice by bKash or Nagad, its
-// choice at pay time. Both are patiHash's merchant accounts, enabled by default, each ready once its platform
+// choice at pay time. Both are Lumetrix's settlement accounts (ADR-0028), enabled by default, each ready once its platform
 // credentials are configured (here: simulator mode); kill flags per provider.
 
 // revenueNow is the revenue report over the hour around now.
@@ -116,10 +116,10 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	var entity string
 	if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT coalesce(legal_issuer->>'entity','') FROM billing.invoices WHERE id=$1`, res.Invoice.ID).Scan(&entity)
-	}); err != nil || entity != "patiHash" {
-		t.Fatalf("the invoice snapshot lost its legal entity: %q (%v)", entity, err)
+	}); err != nil || entity != "Lumetrix" {
+		t.Fatalf("the invoice snapshot's legal entity is not the one issuer's legal name (ADR-0028): %q (%v)", entity, err)
 	}
-	// the operator can still settle it by hand into either patiHash account, never into Stripe
+	// the operator can still settle it by hand into either wallet account, never into Stripe
 	tidp := tid
 	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionMarkInvoicePaid, &tidp,
 		`{"invoice_id":"`+res.Invoice.ID.String()+`","reference":"NGD-TRX-9","account":"stripe"}`)); apperr.From(err).Kind != apperr.KindInvalid {
@@ -132,12 +132,12 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	if inv, _ := h.s.readInvoice(h.ctx, tid, res.Invoice.ID); inv.Status != InvoicePaid || accountOf(inv) != "bkash" {
 		t.Fatalf("manually paid %+v", inv)
 	}
-	if r := accountRow(h.revenueNow(contracts.RevenueQuery{}), "bkash", "BDT"); r.CollectedMinor != 149_000 || r.Holder != contracts.HolderPatiHash {
+	if r := accountRow(h.revenueNow(contracts.RevenueQuery{}), "bkash", "BDT"); r.CollectedMinor != 149_000 || r.Holder != contracts.HolderLumetrix {
 		t.Fatalf("manual payment counted on %+v", r)
 	}
 }
 
-func TestNagadPaysIntoPatiHashNagadAccount(t *testing.T) {
+func TestNagadPaysIntoOwletlyNagadAccount(t *testing.T) {
 	h := newHarness(t)
 	tid := h.env.Tenant
 	owner := h.token(tid)
@@ -171,14 +171,14 @@ func TestNagadPaysIntoPatiHashNagadAccount(t *testing.T) {
 	if ev := h.events(tid); count(ev, EventInvoicePaid) != 1 {
 		t.Fatalf("events %v", ev)
 	}
-	// revenue: the payment is on the Nagad account, its holder patiHash is bKash + Nagad, and the levels reconcile
+	// revenue: the payment is on the Nagad account, the holder (Lumetrix) is bKash + Nagad, and the levels reconcile
 	rep := h.revenueNow(contracts.RevenueQuery{})
 	ng := accountRow(rep, "nagad", "BDT")
-	if ng.CollectedMinor != 149_000 || ng.Holder != contracts.HolderPatiHash || ng.AccountLabel != "Nagad merchant account" ||
+	if ng.CollectedMinor != 149_000 || ng.Holder != contracts.HolderLumetrix || ng.AccountLabel != "Nagad merchant account" ||
 		ng.PaidInvoices != 1 || accountRow(rep, "bkash", "BDT").CollectedMinor != 0 {
 		t.Fatalf("Nagad account %+v (all %+v)", ng, rep.ByAccount)
 	}
-	if len(rep.ByHolder) != 1 || rep.ByHolder[0].Holder != contracts.HolderPatiHash || rep.ByHolder[0].RevenueFigures != ng.RevenueFigures ||
+	if len(rep.ByHolder) != 1 || rep.ByHolder[0].Holder != contracts.HolderLumetrix || rep.ByHolder[0].RevenueFigures != ng.RevenueFigures ||
 		!rep.Reconciliation.Balanced {
 		t.Fatalf("holder %+v reconciliation %+v", rep.ByHolder, rep.Reconciliation)
 	}

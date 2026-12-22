@@ -152,6 +152,42 @@ func TestSimulatorReconnectConsent(t *testing.T) {
 	}
 }
 
+// The TEST consent page is display text a shop owner reads, so it writes the product name as "Owletly" (D-1081,
+// BUG-1142; name-casing-inventory.md §4.6 records it as already correct). The simulated shop host
+// `<account>.<platform>.sim.owletly.test` is an identifier and the one lower-case form the page may show.
+func TestSimulatorConsentPageWritesTheNameAsDecided(t *testing.T) {
+	s, _ := newSim(t)
+	g, _ := connectSim(t, s, PlatformShopify)
+	auth, _ := s.Authorizer(PlatformShopify)
+	redirect := "http://localhost:5173/public/v1/connect/oauth/callback"
+	state, _ := NewState()
+	u, err := auth.AuthorizeURL(AuthRequest{State: state, RedirectURI: redirect, ShopDomain: g.ShopDomain, Account: g.AccountID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pu, _ := url.Parse(u)
+	view, err := s.ConsentPage(pu.Query(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page strings.Builder
+	if err := RenderConsent(&page, view, "/public/v1/connect/sim/consent"); err != nil {
+		t.Fatal(err)
+	}
+	html := page.String()
+	for _, want := range []string{"<title>TEST · Connect Shopify to Owletly</title>", "<h1>Connect Shopify to Owletly</h1>",
+		"Owletly connect is asking", "(Owletly refuses it)"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("consent page lacks %q", want)
+		}
+	}
+	rest := strings.ReplaceAll(html, ".sim.owletly.test", "")
+	if i := strings.Index(rest, "owletly"); i >= 0 {
+		lo, hi := max(0, i-40), min(len(rest), i+40)
+		t.Errorf("consent page writes the name in lower case near %q; it is Owletly in text (D-1081)", rest[lo:hi])
+	}
+}
+
 // Two processes on one state directory (the CLI seed next to the running server) see each other's changes: what one
 // publishes or sells is found by the other, nothing is lost without a final Flush, and the other's later writes do
 // not overwrite it (2026-12-05 review: each kept its own copy, the last writer won and nothing was written on exit).

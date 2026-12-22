@@ -52,3 +52,5 @@ Thumbs.db
 .playwright-mcp/
 *.log
 services/core/tmp/
+# simulator state and scratch written at the repository root by scratch stacks (never source)
+/tmp/

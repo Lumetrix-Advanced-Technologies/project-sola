@@ -23,6 +23,12 @@
 // POST <SelfURL>/hooks/<owner>/simulator (owletly-core itself), or to the deliverer set with SetPaymentDeliverer
 // (tests: in-process). Without either, deliveries are only recorded (payment.Simulator.Deliveries).
 //
+// Platform credentials (D-1676): Owletly's own accounts at providers (the Meta app, the Lumetrix Stripe account, the
+// partner apps, the SMS aggregators, ...) are read from OWLETLY_<PROVIDER>_<FIELD> by platform/config and handed to
+// the hub once at start (Options.Platform). Modules read them with Platform / PlatformCredentials / Configured, and
+// a live adapter built by the hub gets the platform fields its kind owns injected when the caller left them out
+// (Stripe's secret key, the Meta app secret; platformDefaults). Per-WORKSPACE credentials never come from here.
+//
 // Credentials are never logged; use ikit.Config.Masked for display.
 package integrations
 
@@ -88,6 +94,8 @@ type Options struct {
 	Clock       clock.Clock
 	Log         *slog.Logger
 	HTTP        *http.Client
+	// Platform are Owletly's own credentials at providers (config.Config.Credentials, D-1676).
+	Platform config.PlatformCredentials
 }
 
 // Hub resolves adapters.
@@ -96,8 +104,9 @@ type Hub struct {
 	brain brain.Client
 
 	mu         sync.Mutex
-	sims       map[string]any    // "kind/name" -> simulator instance
-	payDeliver payment.Deliverer // SetPaymentDeliverer override (nil = default)
+	platform   config.PlatformCredentials // Options.Platform, replaceable in tests (SetPlatformCredentials)
+	sims       map[string]any             // "kind/name" -> simulator instance
+	payDeliver payment.Deliverer          // SetPaymentDeliverer override (nil = default)
 
 	commerceSim     *commerce.Simulator // one simulator plays every commerce platform (lazy)
 	commerceDeliver commerce.Deliverer  // SetCommerceDeliverer override (nil = default)
@@ -119,13 +128,73 @@ func NewHub(opts Options) *Hub {
 	}
 	// live mode marks brain requests as real customer data: never an AI backend that may train on them (D-746)
 	b := brain.New(opts.BrainURL, opts.BrainTimeout, opts.Log, brain.WithAPIKey(opts.BrainAPIKey), brain.WithLiveData(opts.Mode == config.ModeLive))
-	return &Hub{opts: opts, brain: b, sims: map[string]any{}}
+	if cp := opts.Platform.ConfiguredProviders(); len(cp) > 0 {
+		opts.Log.Info("integrations: platform credentials loaded from the environment", "providers", cp) // names only, never values
+	}
+	return &Hub{opts: opts, brain: b, sims: map[string]any{}, platform: opts.Platform}
 }
 
 // FromConfig builds a hub from owletly-core configuration.
 func FromConfig(cfg config.Config, clk clock.Clock, log *slog.Logger) *Hub {
+	if log == nil {
+		log = slog.Default()
+	}
+	// the pre-D-1676 sealing flow's variables: set but read by nothing (CRED-2 removed the flow). One release of notice,
+	// names only, so the value is moved to its OWLETLY_<PROVIDER>_<FIELD> successor instead of configuring nothing.
+	for _, d := range cfg.DeprecatedVariables {
+		log.Warn("integrations: a retired OWLETLY_CONNECT_* variable is set and no longer read (the sealing flow went with D-1676); "+
+			"move the value to its successor in deploy/prod/.env.example §5.7 and remove the variable — this notice goes away next release",
+			"variable", d)
+	}
 	return NewHub(Options{Mode: cfg.IntegrationsMode, BrainURL: cfg.BrainURL, BrainAPIKey: cfg.BrainAPIKey, WebhookSecret: cfg.LinkSecret,
-		PublicBaseURL: cfg.PublicBaseURL, SelfURL: SelfURL(cfg.HTTPAddr), SimStateDir: cfg.SimStateDir, Clock: clk, Log: log})
+		PublicBaseURL: cfg.PublicBaseURL, SelfURL: SelfURL(cfg.HTTPAddr), SimStateDir: cfg.SimStateDir, Clock: clk, Log: log,
+		Platform: cfg.Credentials})
+}
+
+// --- platform credentials (D-1676) ------------------------------------------------------------------------------
+
+// Platform returns Owletly's own credentials at providers, typed (config.PlatformCredentials). Modules overlay them
+// on their settings: an environment value wins over anything sealed in the database.
+func (h *Hub) Platform() config.PlatformCredentials {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.platform
+}
+
+// PlatformCredentials returns provider's platform credentials by field name (config.Field*), or nil when the
+// provider (config.Provider*) is not configured in the environment.
+func (h *Hub) PlatformCredentials(provider string) Credentials { return h.Platform().Map(provider) }
+
+// Configured reports whether provider's platform credentials are set in the environment (every required variable).
+func (h *Hub) Configured(provider string) bool { return h.Platform().Configured(provider) }
+
+// ConfiguredProviders lists the providers whose platform credentials are set (sorted; ops presence).
+func (h *Hub) ConfiguredProviders() []string { return h.Platform().ConfiguredProviders() }
+
+// SetPlatformCredentials replaces the platform credentials (tests; production loads them once at start).
+func (h *Hub) SetPlatformCredentials(pc config.PlatformCredentials) {
+	h.mu.Lock()
+	h.platform = pc
+	h.mu.Unlock()
+}
+
+// platformDefaults are the platform fields a live adapter of kind/name receives when the caller left them out: the
+// Lumetrix Stripe secret key for payment.stripe, the Meta app secret for every Meta channel and the Meta ads adapter.
+// Nothing else is injected: a merchant's bKash / Nagad / SSLCommerz account is theirs (D-587), and the Stripe webhook
+// secrets differ per endpoint (billing's and payments'), so the owning module passes those itself.
+func (h *Hub) platformDefaults(kind, name string) Credentials {
+	pc := h.Platform()
+	switch {
+	case kind == KindPayment && name == payment.NameStripe:
+		if pc.Configured(config.ProviderStripe) {
+			return Credentials{payment.CredSecretKey: pc.Stripe.SecretKey}
+		}
+	case kind == KindChannel, kind == KindAds && name == ads.MetaName:
+		if pc.Configured(config.ProviderMeta) {
+			return Credentials{channel.CredAppSecret: pc.Meta.AppSecret}
+		}
+	}
+	return nil
 }
 
 // SelfURL turns a listen address (OWLETLY_HTTP_ADDR: ":8080", "0.0.0.0:8080", "[::]:8080", "core:8080") into the
@@ -187,7 +256,7 @@ func resolve[P any](h *Hub, kind, name string, creds Credentials, lookup func(st
 	if !ok {
 		return zero, ikit.NotConfigured(kind+"."+name, "no live adapter registered")
 	}
-	return f(h.cfg(name, creds))
+	return f(h.cfg(name, ikit.WithDefaults(creds, h.platformDefaults(kind, name))))
 }
 
 // Courier resolves a courier adapter (steadfast, pathao, redx, ...).

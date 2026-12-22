@@ -25,7 +25,7 @@ master data and consent (crm), COD risk (shield), the NLU/LLM itself (owletly-br
 | DependsOn | `crm` (contacts, identities, consent), `stock` (catalog, prices, availability), `sales` (orders), `checkout` (order links). `play` (vouchers) is optional and resolved lazily. |
 | Permissions | `closer.read` (every role; viewer), `closer.conversation.manage`, `closer.broadcast.manage`, `closer.settings.manage` (sales holds `closer.*`; admin/owner everything) |
 | Settings | see §8 (35 keys; secrets are `writeOnly`) |
-| Flags | `closer.autopilot` (on), `closer.voice_notes` (on), `closer.image_match` (off), `closer.broadcasts` (on), `closer.meta_connect` (on), `closer.capi` (on) — §14 |
+| Flags | `closer.autopilot` (on), `closer.voice_notes` (on), `closer.image_match` (off), `closer.broadcasts` (on), `closer.meta_connect` (on), `closer.capi` (on) — §14; `closer.pasted_token_fallback` (**off**, operator-only; 2026-12-22, beta plan A6): in live mode a send for an account without a one-click asset is refused (`pasted_token_refused`; no pasted token at all: `channel_not_connected`) unless this flag allows the developer fallback for the workspace; health lists the workspaces holding a pasted token (`details.meta_pasted_tokens`: tenant ids, channels, active one-click assets, whether the fallback is allowed; degraded in live while any is left) |
 | Actions | `closer.pause_autopilot_all` (dangerous, tenant), `closer.resume_autopilot_all`, `closer.reprocess_message {message_id}`, `closer.send_broadcast {broadcast_id}`, `closer.test_channel {channel, recipient_id?}`, `closer.meta_resubscribe {channel_account_id?}`, `closer.meta_refresh_tokens {login_id?}`, `closer.meta_disconnect` (dangerous), `closer.capi_resend {order_id? \| since_hours?, failed_only?}` — all tenant-scoped (§14) |
 | Publishes | `closer.conversation.started`, `closer.conversation.attributed`, `closer.conversation.handed_off`, `closer.conversation.closed`, `closer.quote.sent`, `closer.brain.degraded`, `closer.brain.recovered`, `closer.channel_account.connected` / `.disconnected` / `.needs_attention` |
 | Consumes | `sales.order.pending_verification\|dispatched\|delivered\|cancelled\|refused\|returned` (`closer__on_order`), `sales.order.pending_verification\|ready_for_dispatch` (`closer__capi_purchase`, §14), `stock.season.starting` (`closer__season_reengage`), `crm.contact.merged` (`closer__repoint_contact`), `crm.contact.archived` (`closer__erase_contact`), `play.voucher.issued` (`closer__deliver_voucher`) |
@@ -134,8 +134,8 @@ Hooks (`/hooks/closer`, no auth — closer verifies):
 
 | Route | Verification |
 |---|---|
-| `GET /meta`, `GET /whatsapp` | `hub.mode=subscribe` + `hub.verify_token` equal to the platform-wide `meta_verify_token` (constant time) or to a token whose sha256 a tenant stored when connecting an account → echoes `hub.challenge`; else 403 |
-| `POST /meta` (page + instagram + whatsapp objects), `POST /whatsapp` (whatsapp only) | accounts in the body → tenant via `closer.route_lookup`; `X-Hub-Signature-256` HMAC-SHA256 of the **raw body** with *that tenant's* effective `meta_app_secret` (one-click connect: Owletly's app secret, global setting; simulator mode without one: `channel.SimulatorAppSecret` in `OWLETLY_ENV` dev / test only — a simulator-mode staging deployment (`OWLETLY_ENV=prod`) uses a secret derived from its `OWLETLY_LINK_SECRET`, since the simulator secret is public, 2026-12-05), constant time; 401 when no addressed tenant verifies; unknown accounts → 200 `ignored`; parse → dedupe → store → enqueue `closer.agent_turn`. No brain call in the request. |
+| `GET /meta`, `GET /whatsapp` | `hub.mode=subscribe` + `hub.verify_token` equal to Owletly's `OWLETLY_META_VERIFY_TOKEN` (constant time; the server environment, D-1676) or to a token whose sha256 a tenant stored when connecting an account → echoes `hub.challenge`; else 403 |
+| `POST /meta` (page + instagram + whatsapp objects), `POST /whatsapp` (whatsapp only) | accounts in the body → tenant via `closer.route_lookup`; `X-Hub-Signature-256` HMAC-SHA256 of the **raw body** with Owletly's Meta app secret (`OWLETLY_META_APP_SECRET`, the server environment through the integrations hub — no settings layer holds one since CRED-2, 2026-12-22; simulator mode without one: `channel.SimulatorAppSecret` in `OWLETLY_ENV` dev / test only — a simulator-mode staging deployment (`OWLETLY_ENV=prod`) uses a secret derived from its `OWLETLY_LINK_SECRET`, since the simulator secret is public, 2026-12-05), constant time; 401 when no addressed tenant verifies; unknown accounts → 200 `ignored`; parse → dedupe → store → enqueue `closer.agent_turn`. No brain call in the request. |
 
 ## 6. Ports and integrations
 
@@ -185,8 +185,9 @@ re-links the conversation).
 | `max_ai_turns_before_handoff` | setting | 12 | AI reply budget per conversation (0 = unlimited) |
 | `min_confidence`, `low_confidence_handoff_after` | setting | 0.45, 2 | low-confidence handoff |
 | `business_hours` | setting | Sat–Thu 10:00–20:00 Asia/Dhaka | handoff replies outside hours are flagged and mention the hours |
-| `meta_app_secret`, `meta_page_access_token`, `whatsapp_access_token` | secret (writeOnly) | "" | webhook HMAC, Graph tokens |
-| `meta_verify_token`, `whatsapp_phone_number_id`, `whatsapp_template_language` | setting | "", "", en | handshake, WA sender, template language |
+| `meta_page_access_token`, `whatsapp_access_token` | secret (writeOnly) | "" | Graph tokens (pasted-token fallback) |
+| ~~`meta_app_secret`, `meta_verify_token`~~ | removed 2026-12-22 (CRED-2) | — | Owletly's Meta app secret (webhook HMAC, appsecret_proof) and verify token are `OWLETLY_META_APP_SECRET` / `OWLETLY_META_VERIFY_TOKEN` in the server environment (D-1676, `applyPlatformMeta`); the schema refuses the keys, migration 0012 cleared stored values |
+| `whatsapp_phone_number_id`, `whatsapp_template_language` | setting | "", en | WA sender, template language |
 | `graph_api_version`, `graph_api_base_url` | setting | v26.0 (the pin, D-793), https://graph.facebook.com (http only for a loopback mock) | Graph API version of messaging and onboarding; an unknown version or one whose Graph API expiry Meta announced is refused (2026-12-05, [meta.md](../integrations/meta.md) §2) |
 | `marketing_api_version` | setting | v26.0 (the pin) | **2026-12-05:** Marketing API version of the Conversions API (about 12-month lifetimes, separate from the Graph setting); refused when unknown or retired. The daily job `closer.meta_api_versions` and `Health().details.meta_api_versions` warn 90 / 30 / 7 days before any Meta version in use expires (event `closer.meta_api_version.expiry_warned`; degraded from 30 days) — [meta.md](../integrations/meta.md) §2 |
 | `meta_app_id`, `meta_login_config_id`, `whatsapp_signup_config_id`, `meta_public_base_url`, `meta_check_interval_hours` | setting (operator, global) | "", "", "", "", 6 | one-click Meta connect (§14) |
@@ -207,7 +208,7 @@ re-links the conversation).
 | Question | Answer |
 |---|---|
 | Healthy? | `Health()`: ports (catalog/orders needed — degraded otherwise), active webhook routes per channel, integration mode, brain reachability (degraded when `OWLETLY_BRAIN_URL` is set but down), `details.channels.workspaces` (per workspace: connected Messenger / Instagram / WhatsApp accounts and how many need attention, from `closer.channel_accounts`: one-click, pasted token, demo seed or simulator alike; ids and counts only, never degrades; the ops tenant page's Meta card and the Connect → Meta workspaces table read it next to the one-click `details.meta_connect`, N-08; when either list is missing or carries `{error}`, or the whole check timed out, ops says it could not be read; "none connected" needs only the inbox-channel list, which holds every one-click asset too (closer `attachChannel`), and an unread one-click list is noted under it, BUG-1029; both lists say `truncated` at their row caps and a workspace past the cap reads as unread, BUG-1028, §14). Metrics: `closer_webhooks_total{result="bad_signature"}`, `closer_agent_turns_total{outcome="send_failed"}`, `closer_guardrail_rejections_total`, `closer_brain_fallback_total`. |
-| Failure modes | *401 on webhooks* → wrong `meta_app_secret` for the tenant. *Webhooks "ignored"* → account not connected (`POST /channel-accounts`). *Sends fail with `channel_auth_failed`* → token expired; the account flips to `needs_attention` and `closer.channel_account.needs_attention` fires; fix the token setting, run `closer.test_channel`. *Customers get "send the code" for photos* → no image matcher (flag off by design). *Replies in templates only* → `llm_enabled=false` or brain down (`closer.brain.degraded`). |
+| Failure modes | *401 on webhooks* → the body was not signed with `OWLETLY_META_APP_SECRET` (the one Meta app's secret). *Webhooks "ignored"* → account not connected (`POST /channel-accounts`). *Sends fail with `channel_auth_failed`* → token expired; the account flips to `needs_attention` and `closer.channel_account.needs_attention` fires; fix the token setting, run `closer.test_channel`. *Customers get "send the code" for photos* → no image matcher (flag off by design). *Replies in templates only* → `llm_enabled=false` or brain down (`closer.brain.degraded`). |
 | Kill switch | API → 503 `module_killed`; hooks still verify and **persist** (D-059); agent / broadcast / retention jobs re-queue themselves (5 min / 1 h) until release; consumers pause (platform). Nothing is lost. |
 | Replay / repair | `closer.reprocess_message` for one message; a stuck queued AI reply is re-sent on the next turn for that inbound; outbound sends are idempotent by key. |
 | Jobs | `closer.agent_turn` (6 attempts, 2 min timeout, unique per inbound; `turn_in_progress` → retry in 2 s), `closer.broadcast_send` (batches of `broadcast_batch_size`, re-queues itself), `closer.retention_purge` (per tenant, daily chain started by the first conversation). |
@@ -276,6 +277,7 @@ SVG or HTML) with `nosniff` and a sandboxing CSP (BUG-1044).
 
 | Date | Change | PR / ADR |
 |---|---|---|
+| 2026-12-22 | CRED-2 (D-1676): `meta_app_secret` and `meta_verify_token` are no settings: the schema refuses them on any layer (400 `validation_failed`), migration 0012 cleared stored values, `applyPlatformMeta` fills both from the integrations hub (`OWLETLY_META_*`) and `overlayMetaApp` takes only the public configuration ids from connect (`connect.set_app_extras`); `TestApplyPlatformMeta`, `TestMetaSecretsClearedByMigration` | §4, §8, [security.md](../security.md) §7 |
 | 2026-11-18 | Stub created by Platform | — |
 | 2026-11-21 | v0.2.0: full module — agent pipeline, inbox, hooks, broadcasts, Messenger port, live Graph adapters, seed | — |
 | 2026-12-01 | UI review: bn default reply language, priced link turn, sandbox links/phones, audience preview as a read, actor names, segment audiences | §12.1 |
@@ -330,7 +332,11 @@ Full design, flows, App Review checklist and sources: [`integrations/meta.md`](.
   `POST_PURCHASE_UPDATE` (a policy risk, and since April an error).
 * **One Meta app (2026-12-04).** `settings()` overlays Owletly's Meta app from connect (`contracts.MetaApp`: app id,
   secret, `config_id`, `whatsapp_config_id`, `verify_token`); closer's `meta_*` settings are the development fallback;
-  the webhook handshake also accepts the app's verify token; `MetaConnectStatus.app_source`.
+  the webhook handshake also accepts the app's verify token; `MetaConnectStatus.app_source`. **Since D-1676
+  (2026-12-22)** the server environment's `OWLETLY_META_APP_ID` / `_APP_SECRET` / `_VERIFY_TOKEN` (through the
+  integrations hub, `applyPlatformMeta`) wins over both — `app_source: platform_env`; the id is required with the
+  secret so the source is never mixed; `verifyTokenKnown` checks the environment's token first; the hub injects the
+  app secret into live `channel/*` adapters built without one.
 * **Data deletion and deauthorize callbacks (2026-12-04).** `POST /public/v1/closer/meta/data-deletion` and
   `/deauthorize` verify Meta's `signed_request` (HMAC-SHA256 with the app secret, constant time, algorithm checked),
   record the request (`closer.meta_data_deletions`, migration `0005`, global: an HMAC of the user id, ids and counters

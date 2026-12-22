@@ -127,11 +127,9 @@ func TestMetaUserHashSurvivesAppSecretRotation(t *testing.T) {
 	if stored == legacyHash(channel.SimulatorAppSecret, userID) {
 		t.Fatal("the user hash is still the app-secret hash")
 	}
-	// the operator rotates owletly's Meta app secret (closer's development fallback app here)
+	// the operator rotates Owletly's Meta app secret (OWLETLY_META_APP_SECRET, a restart)
 	rotated := "rotated-meta-app-secret-0123456789abcdef"
-	if _, err := h.env.Deps.Settings.Set(ctx, nil, "closer", map[string]any{"meta_app_id": "1234567890", "meta_app_secret": rotated}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	h.setMetaApp(t, "1234567890", rotated, "")
 	if again, _ := mp.MetaUserHash(ctx, userID); again != stored {
 		t.Fatalf("rotating the app secret changed the user hash: %s → %s", stored, again)
 	}

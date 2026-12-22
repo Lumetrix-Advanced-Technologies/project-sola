@@ -33,8 +33,8 @@ import (
 //   - Nothing reaches the revenue report until a person approves the month's proposals after the month has ended
 //     (action billing.review_fx_rates): approved rates enter billing.fx_rates dated as published, audited with the
 //     reviewer; rejected ones are refetched or entered by hand (billing.set_fx_rate).
-//   - Action billing.close_month freezes a month once its rates are approved: the AUD total per holder and the rates used
-//     are stored (billing.revenue_months). Voided invoices reverse in the month they are voided (revenue.go).
+//   - Action billing.close_month freezes a month once its rates are approved: the AUD totals (per settlement account,
+//     the one holder and overall) and the rates used are stored (billing.revenue_months). Voided invoices reverse in the month they are voided (revenue.go).
 //   - In simulator integration mode (dev, test) the sources are a simulator with fixed rates; nothing is fetched.
 
 // FX sources.
@@ -302,13 +302,14 @@ func scanFXP(row pgx.Row) (FXProposal, error) {
 	return p, nil
 }
 
-// reportLocation is the time zone months are counted in for the AUD report (the international issuer's: Lumetrix).
+// reportLocation is the time zone months are counted in for the AUD report: the international rail's filing zone
+// (issuer_intl.timezone, Lumetrix's own calendar; ADR-0028).
 func (s Settings) reportLocation() *time.Location { return s.IssuerIntl.location() }
 
 // monthEndedAt is when the month starting at start (its first day, in any zone) has ended everywhere it is reported: in
-// every holder's time zone (each holder's figures cover its own month, BUG-0548) and in UTC. Both holders are ahead of
-// UTC (Dhaka, Sydney), so that is 00:00 UTC on the next month's first day. Its rates are approved and it is closed from
-// then; the ops Month-end panel uses the same instant (apps/ops monthEnded).
+// every rail's filing time zone (each rail's figures cover its own month, BUG-0548, ADR-0028) and in UTC. Both rails'
+// zones are ahead of UTC (Dhaka, Sydney), so that is 00:00 UTC on the next month's first day. Its rates are approved and
+// it is closed from then; the ops Month-end panel uses the same instant (apps/ops monthEnded).
 func (s Settings) monthEndedAt(start time.Time) time.Time {
 	day1 := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC)
 	return holders(s).envelope(day1, day1.AddDate(0, 1, 0), true).to
@@ -577,9 +578,9 @@ type CloseMonthInput struct {
 }
 
 // closeMonth freezes a month's revenue in the reporting currency: refused while the month runs, while any of its rates
-// waits for review, or while a currency has no approved rate (the total would be incomplete). Each holder's figures
-// cover its own month, in its time zone (the zone its month rows are counted in, BUG-0548), so the month closes once it
-// has ended for every holder (monthEndedAt).
+// waits for review, or while a currency has no approved rate (the total would be incomplete). Each rail's figures
+// cover its own month, in its filing time zone (the zone its month rows are counted in, BUG-0548), so the month closes
+// once it has ended on every rail (monthEndedAt).
 func (s *service) closeMonth(ctx context.Context, in CloseMonthInput) (RevenueMonth, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
@@ -592,7 +593,7 @@ func (s *service) closeMonth(ctx context.Context, in CloseMonthInput) (RevenueMo
 	}
 	month := start.Format("2006-01")
 	q := contracts.RevenueQuery{FromDate: start.Format(time.DateOnly), ToDate: next.Format(time.DateOnly)}
-	if s.now().Before(cfg.monthEndedAt(start)) { // ended in every holder's zone and in UTC
+	if s.now().Before(cfg.monthEndedAt(start)) { // ended in every rail's zone and in UTC
 		return RevenueMonth{}, apperr.Unprocessable("month_not_ended", month+" has not ended")
 	}
 	var pending int

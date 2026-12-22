@@ -1,12 +1,14 @@
 package billing
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
@@ -23,7 +25,7 @@ func decide(t *testing.T, cfg Settings, rail, country, currency string, p TaxPro
 	return decideTax(cfg, taxpack.Builtin(), taxInput{Rail: rail, CustomerCountry: country, CustomerName: "Shop", Currency: currency, Profile: p, On: taxDay})
 }
 
-// The rule per (issuer, customer) pair: patiHash (BD) → BD customers: VAT5 (P1-03, D-1049); Lumetrix (AU) → AU customers: GST10;
+// The rule per (rail, customer) pair: the Bangladesh rail (BD) → BD customers: VAT5 (P1-03, D-1049); Lumetrix (AU) → AU customers: GST10;
 // Lumetrix → customers abroad: GST-free export only with the evidence, else GST10; every other pair is locked.
 func TestTaxDecisionPerIssuerCustomerPair(t *testing.T) {
 	cfg := decodeDefaults(t)
@@ -366,7 +368,7 @@ func TestFXRates(t *testing.T) {
 
 func revCfg(t *testing.T) Settings { return decodeDefaults(t) }
 
-// Revenue math: account and holder split (bKash and Nagad under patiHash, Stripe under Lumetrix), multi-currency,
+// Revenue math: account and holder levels (bKash, Nagad and Stripe under the one holder Lumetrix, ADR-0028), multi-currency,
 // invoiced vs collected vs refunded vs outstanding, VAT withheld at source, net of tax, FX total with the rates used
 // (per account, per holder, total — reconciling exactly), a currency without a rate left out and named, and totals
 // that reconcile to the invoice sums.
@@ -398,7 +400,7 @@ func TestBuildRevenue(t *testing.T) {
 			// Lumetrix: USD export, paid
 			{Rail: "stripe", Account: "stripe", Currency: "USD", Plan: "growth", Status: InvoicePaid, Issued: at(7), Paid: ptr(at(7)), Amount: 3900, Net: 3900,
 				TaxStatus: TaxProvider, Regime: "AU_GST", Country: "AU", Code: "GST_EXPORT"},
-			// BD paid by Nagad (patiHash's Nagad merchant account)
+			// BD paid by Nagad (the Nagad merchant account)
 			{Rail: "bkash", Account: "nagad", Currency: "BDT", Plan: "closer", Status: InvoicePaid, Issued: at(8), Paid: ptr(at(9)), Amount: 149_000,
 				Net: 129_565, Tax: 19_435, TaxStatus: TaxComputed, Regime: "BD_VAT", Country: "BD", Code: "VAT15", RateBps: 1500},
 			// Lumetrix: paid after the period: invoiced and outstanding at the end
@@ -436,9 +438,9 @@ func TestBuildRevenue(t *testing.T) {
 	for _, r := range rep.ByAccount {
 		byAccount[r.Account+"/"+r.Currency] = r
 	}
-	// the bKash account (patiHash)
+	// the bKash account (the one holder, Lumetrix: ADR-0028)
 	bd := byAccount["bkash/BDT"]
-	if bd.Holder != contracts.HolderPatiHash || bd.HolderEntity != "patiHash" || bd.HolderCountry != "BD" ||
+	if bd.Holder != contracts.HolderLumetrix || bd.HolderEntity != "Lumetrix" || bd.HolderCountry != "AU" ||
 		bd.AccountLabel != "bKash merchant account" {
 		t.Fatalf("bKash account %+v", bd)
 	}
@@ -461,19 +463,19 @@ func TestBuildRevenue(t *testing.T) {
 	if bd.NetRevenueMinor != 433_913+433_913+499_000-86_957 {
 		t.Fatalf("BD net revenue %d", bd.NetRevenueMinor)
 	}
-	// the Nagad account (patiHash): its payment and the refund that left it
+	// the Nagad account: its payment and the refund that left it
 	ng := byAccount["nagad/BDT"]
-	if ng.Holder != contracts.HolderPatiHash || ng.AccountLabel != "Nagad merchant account" || ng.InvoicedMinor != 149_000 || ng.Invoices != 1 ||
+	if ng.Holder != contracts.HolderLumetrix || ng.AccountLabel != "Nagad merchant account" || ng.InvoicedMinor != 149_000 || ng.Invoices != 1 ||
 		ng.CollectedMinor != 149_000 || ng.TaxCollectedMinor != 19_435 || ng.RefundedMinor != 49_000 || ng.RefundedTaxMinor != 6_391 ||
 		ng.NetRevenueMinor != 129_565-42_609 || ng.OutstandingMinor != 0 || ng.Refunds != 1 {
 		t.Fatalf("Nagad account %+v", ng)
 	}
-	// the holder patiHash is exactly its two accounts
-	var pati contracts.RevenueFigures
-	addFigures(&pati, bd.RevenueFigures)
-	addFigures(&pati, ng.RevenueFigures)
-	if ph := byHolder["patihash/BDT"]; ph.RevenueFigures != pati || ph.Account != "" || ph.HolderEntity != "patiHash" {
-		t.Fatalf("patiHash %+v ≠ bKash + Nagad %+v", ph, pati)
+	// the holder's BDT row is exactly its two wallet accounts
+	var wallets contracts.RevenueFigures
+	addFigures(&wallets, bd.RevenueFigures)
+	addFigures(&wallets, ng.RevenueFigures)
+	if ph := byHolder["lumetrix/BDT"]; ph.RevenueFigures != wallets || ph.Account != "" || ph.HolderEntity != "Lumetrix" {
+		t.Fatalf("Lumetrix BDT %+v ≠ bKash + Nagad %+v", ph, wallets)
 	}
 	usd := byHolder["lumetrix/USD"]
 	if usd.InvoicedMinor != 15_800 || usd.CollectedMinor != 3900 || usd.OutstandingMinor != 11_900 || usd.HolderEntity != "Lumetrix" ||
@@ -483,8 +485,10 @@ func TestBuildRevenue(t *testing.T) {
 	if aud := byHolder["lumetrix/AUD"]; aud.TaxCollectedMinor != 536 || aud.NetRevenueMinor != 5364 {
 		t.Fatalf("Lumetrix AUD %+v", aud)
 	}
+	// one holder: a holder row per currency (AUD, BDT, USD in order), each equal to its currency row
 	if len(rep.ByAccount) != 4 || len(rep.ByHolder) != 3 || rep.ByAccount[0].Account != "bkash" || rep.ByAccount[1].Account != "nagad" ||
-		rep.ByHolder[0].Holder != contracts.HolderPatiHash {
+		rep.ByHolder[0].Holder != contracts.HolderLumetrix || rep.ByHolder[0].Currency != "AUD" || len(rep.ByCurrency) != 3 ||
+		rep.ByHolder[1].RevenueFigures != rep.ByCurrency[1].RevenueFigures {
 		t.Fatalf("levels / order %+v %+v", rep.ByAccount, rep.ByHolder)
 	}
 	// rows reconcile to account totals and to the invoice sums
@@ -511,9 +515,9 @@ func TestBuildRevenue(t *testing.T) {
 	for _, x := range rep.TaxByRegime {
 		regimes[x.Holder+"/"+x.Regime+"/"+x.Currency] = x
 	}
-	// tax is the holder's: bKash and Nagad VAT together under patiHash
-	if regimes["patihash/BD_VAT/BDT"].TaxCollectedMinor != 130_174+19_435 || regimes["patihash/BD_VAT/BDT"].RefundedTaxMinor != 13_043+6_391 ||
-		regimes["lumetrix/AU_GST/AUD"].TaxCollectedMinor != 536 || regimes["patihash/LEGACY/BDT"].TaxCollectedMinor != 0 || len(regimes) != 4 {
+	// tax is the holder's: bKash and Nagad VAT together under Lumetrix
+	if regimes["lumetrix/BD_VAT/BDT"].TaxCollectedMinor != 130_174+19_435 || regimes["lumetrix/BD_VAT/BDT"].RefundedTaxMinor != 13_043+6_391 ||
+		regimes["lumetrix/AU_GST/AUD"].TaxCollectedMinor != 536 || regimes["lumetrix/LEGACY/BDT"].TaxCollectedMinor != 0 || len(regimes) != 4 {
 		t.Fatalf("tax by regime %+v", rep.TaxByRegime)
 	}
 	// MRR per holder: monthly 4,990 + yearly 47,880 / 12 = 3,990; net excl. VAT for the taxed one
@@ -521,7 +525,7 @@ func TestBuildRevenue(t *testing.T) {
 	for _, m := range rep.MRR {
 		mrr[m.Holder+"/"+m.Currency] = m
 	}
-	if m := mrr["patihash/BDT"]; m.MRRMinor != 499_000+399_000 || m.MRRNetMinor != 433_913+399_000 || m.ARRMinor != 12*m.MRRMinor || m.Subscriptions != 2 {
+	if m := mrr["lumetrix/BDT"]; m.MRRMinor != 499_000+399_000 || m.MRRNetMinor != 433_913+399_000 || m.ARRMinor != 12*m.MRRMinor || m.Subscriptions != 2 {
 		t.Fatalf("MRR %+v", m)
 	}
 	// the USD total converts each currency at its listed rate
@@ -534,15 +538,15 @@ func TestBuildRevenue(t *testing.T) {
 	if tot.CollectedMinor != wantCollected || tot.Invoices != 3+1+1+2 {
 		t.Fatalf("total collected %d want %d (%+v)", tot.CollectedMinor, wantCollected, tot.RevenueFigures)
 	}
-	// the converted total per account and per holder: accounts add up to their holder, holders to the total
+	// the converted total per account and per holder: the accounts add up to the one holder (ADR-0028), the holder is the total
 	conv := map[string]contracts.ConvertedRow{}
 	for _, c := range append(slices.Clone(tot.ByAccount), tot.ByHolder...) {
 		conv[c.Holder+"/"+c.Account] = c
 	}
-	if len(tot.ByAccount) != 3 || len(tot.ByHolder) != 2 || conv["patihash/bkash"].CollectedMinor != bkUSD || conv["patihash/nagad"].CollectedMinor != ngUSD ||
-		conv["patihash/"].CollectedMinor != bkUSD+ngUSD || conv["lumetrix/stripe"].CollectedMinor != audUSD.convert(5900, "AUD", "USD")+3900 ||
-		conv["patihash/"].CollectedMinor+conv["lumetrix/"].CollectedMinor != tot.CollectedMinor ||
-		conv["patihash/"].MRRMinor+conv["lumetrix/"].MRRMinor != tot.MRRMinor || conv["patihash/"].MRRMinor == 0 || conv["patihash/nagad"].MRRMinor != 0 ||
+	if len(tot.ByAccount) != 3 || len(tot.ByHolder) != 1 || conv["lumetrix/bkash"].CollectedMinor != bkUSD || conv["lumetrix/nagad"].CollectedMinor != ngUSD ||
+		conv["lumetrix/stripe"].CollectedMinor != audUSD.convert(5900, "AUD", "USD")+3900 ||
+		conv["lumetrix/"].CollectedMinor != bkUSD+ngUSD+conv["lumetrix/stripe"].CollectedMinor || conv["lumetrix/"].CollectedMinor != tot.CollectedMinor ||
+		conv["lumetrix/"].MRRMinor != tot.MRRMinor || conv["lumetrix/"].MRRMinor == 0 || conv["lumetrix/nagad"].MRRMinor != 0 ||
 		!conv["lumetrix/stripe"].Complete {
 		t.Fatalf("converted levels %+v / %+v", tot.ByAccount, tot.ByHolder)
 	}
@@ -552,8 +556,10 @@ func TestBuildRevenue(t *testing.T) {
 	if rep.Total.Complete || strings.Join(rep.Total.Missing, ",") != "AUD" || rep.Total.CollectedMinor != bkUSD+ngUSD+3900 {
 		t.Fatalf("incomplete total %+v", rep.Total)
 	}
+	// the wallet accounts (BDT only) stay complete; the Stripe account and the one holder row (which includes it) name AUD
 	for _, c := range append(slices.Clone(rep.Total.ByAccount), rep.Total.ByHolder...) {
-		if c.Complete == (c.Holder == contracts.HolderLumetrix) || (c.Holder == contracts.HolderLumetrix && strings.Join(c.Missing, ",") != "AUD") {
+		wallet := c.Account == contracts.AccountBkash || c.Account == contracts.AccountNagad
+		if c.Complete != wallet || (!wallet && strings.Join(c.Missing, ",") != "AUD") {
 			t.Fatalf("incomplete row %+v", c)
 		}
 	}
@@ -571,7 +577,7 @@ func TestBuildRevenue(t *testing.T) {
 	q.Holder, q.Account = "", "nagad"
 	rep = buildRevenue(q, cfg, f, to)
 	if len(rep.ByAccount) != 1 || rep.ByAccount[0].Account != "nagad" || len(rep.ByHolder) != 1 || rep.ByHolder[0].RevenueFigures != ng.RevenueFigures ||
-		len(rep.MRR) != 1 || rep.MRR[0].Holder != contracts.HolderPatiHash || len(rep.TaxByRegime) != 1 || rep.TaxByRegime[0].TaxCollectedMinor != 19_435 {
+		len(rep.MRR) != 1 || rep.MRR[0].Holder != contracts.HolderLumetrix || len(rep.TaxByRegime) != 1 || rep.TaxByRegime[0].TaxCollectedMinor != 19_435 {
 		t.Fatalf("account filter %+v", rep)
 	}
 	if lq, err := normaliseRevenueQuery(contracts.RevenueQuery{From: from, To: to, Holder: "Stripe"}, cfg); err != nil || lq.Account != "stripe" || lq.Holder != "" {
@@ -579,7 +585,7 @@ func TestBuildRevenue(t *testing.T) {
 	}
 	// invalid queries
 	for _, bad := range []contracts.RevenueQuery{{}, {From: to, To: from}, {From: from, To: to, Holder: "paypal"}, {From: from, To: to, Account: "paypal"},
-		{From: from, To: to, Holder: contracts.HolderLumetrix, Account: "nagad"},
+		{From: from, To: to, Holder: "patihash", Account: "nagad"}, // no holder since D-1675 (ADR-0028)
 		{From: from, To: to, ReportingCurrency: "us"}, {From: from, To: from.AddDate(2, 0, 0)}} {
 		if _, err := normaliseRevenueQuery(bad, cfg); apperr.From(err).Kind != apperr.KindInvalid {
 			t.Errorf("query %+v accepted", bad)
@@ -589,7 +595,7 @@ func TestBuildRevenue(t *testing.T) {
 	q.Account = ""
 	rep = buildRevenue(q, cfg, f, to)
 	rep.ByHolder[0].CollectedMinor++
-	if rc := reconcile(rep); rc.Balanced || len(rc.Mismatches) != 2 || !strings.Contains(rc.Mismatches[0], "accounts → holder patihash/BDT") {
+	if rc := reconcile(rep); rc.Balanced || len(rc.Mismatches) != 2 || !strings.Contains(rc.Mismatches[0], "accounts → holder lumetrix/AUD") {
 		t.Fatalf("tampered reconciliation %+v", rc)
 	}
 
@@ -597,20 +603,20 @@ func TestBuildRevenue(t *testing.T) {
 	sum2 := buildTaxSummary(contracts.TaxSummaryQuery{From: from, To: to}, cfg, f, to)
 	var vat15 *contracts.TaxSummaryRow
 	for i, r := range sum2.Rows {
-		if r.Holder == contracts.HolderPatiHash && r.Code == "VAT15" && r.Period == "2026-11" {
+		if r.Holder == contracts.HolderLumetrix && r.Code == "VAT15" && r.Period == "2026-11" {
 			vat15 = &sum2.Rows[i]
 		}
 	}
-	// bKash and Nagad invoices together: the VAT is patiHash's whichever account collected it
+	// bKash and Nagad invoices together: the VAT is the issuer's whichever account collected it
 	if vat15 == nil || vat15.Invoices != 4 || vat15.TaxMinor != 149_609+19_435 || vat15.TaxableMinor != 997_391+129_565 ||
 		vat15.TaxPaidMinor != 130_174+19_435 || vat15.VATWithheldMinor != 65_087 || vat15.CertificatesPending != 1 || vat15.CreditNotes != 2 ||
-		vat15.NetTaxMinor != 149_609+19_435-13_043-6_391 || vat15.TaxName != "VAT" || vat15.Regime != "BD_VAT" || vat15.HolderEntity != "patiHash" {
+		vat15.NetTaxMinor != 149_609+19_435-13_043-6_391 || vat15.TaxName != "VAT" || vat15.Regime != "BD_VAT" || vat15.HolderEntity != "Lumetrix" {
 		t.Fatalf("VAT15 row %+v (rows %+v)", vat15, sum2.Rows)
 	}
 	if _, err := normaliseTaxQuery(contracts.TaxSummaryQuery{From: from, To: to, Holder: "paypal"}); apperr.From(err).Kind != apperr.KindInvalid {
 		t.Fatal("tax summary holder paypal accepted")
 	}
-	if tq, err := normaliseTaxQuery(contracts.TaxSummaryQuery{From: from, To: to, Holder: "nagad"}); err != nil || tq.Holder != contracts.HolderPatiHash {
+	if tq, err := normaliseTaxQuery(contracts.TaxSummaryQuery{From: from, To: to, Holder: "nagad"}); err != nil || tq.Holder != contracts.HolderLumetrix {
 		t.Fatalf("legacy tax holder=nagad %+v %v", tq, err)
 	}
 	if sum2.LegacyInvoices != 0 { // the legacy invoice was issued last month
@@ -619,3 +625,155 @@ func TestBuildRevenue(t *testing.T) {
 }
 
 func ptrInt(v int) *int { return &v }
+
+// ADR-0028 (D-1675): Lumetrix issues every rail, the Bangladesh one included. The seller line of a Bangladesh invoice keeps
+// the public name (B-01) and carries setting issuer: the legal name, the registered address once address_lines is recorded
+// (the rail profile's address before), the billing email and the ABN once recorded (on both rails; before that the rail
+// profile's registration_id under the regime's label). Nothing a merchant reads names patiHash.
+func TestBDInvoiceIssuerIsLumetrix(t *testing.T) {
+	cfg := decodeDefaults(t)
+	if cfg.Issuer.LegalName != "Lumetrix" || cfg.holderEntity() != "Lumetrix" ||
+		cfg.issuer(countrypack.RailBkash).Entity != "Lumetrix" || cfg.issuer(countrypack.RailStripe).Entity != "Lumetrix" {
+		t.Fatalf("defaults: issuer %+v, rail profiles %+v / %+v", cfg.Issuer, cfg.issuer(countrypack.RailBkash), cfg.issuer(countrypack.RailStripe))
+	}
+	cfg.IssuerBD.RegistrationID = "000000000"
+	bd, err := decide(t, cfg, countrypack.RailBkash, "BD", "BDT", TaxProfile{})
+	if err != nil || bd.Snap.Issuer.IDLabel != "BIN" || bd.Snap.Issuer.ID != "000000000" || bd.Snap.Issuer.Name != "Lumetrix · Owletly team" ||
+		bd.Snap.Issuer.LegalName != "Lumetrix" || bd.Snap.Issuer.Address != cfg.IssuerBD.Address || bd.Snap.Issuer.Email != "" || bd.Snap.Regime != "BD_VAT" {
+		t.Fatalf("with the default issuer setting: %+v (%v)", bd.Snap, err)
+	}
+	// the issuer's legal data recorded: printed on both rails. The ABN is an ADDITIONAL seller field: the Bangladesh
+	// rail keeps the regime's registration (the BIN a Mushak-6.3 requires) as id_label / id; on the international rail
+	// the ABN is the registration itself.
+	cfg.Issuer.ABN = "12 345 678 901" // a test value, not a real registration
+	cfg.Issuer.AddressLines = []string{"1 Test Street", " ", "Testville NSW 2000"}
+	cfg.Issuer.Email = "billing@example.test"
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	bd, err = decide(t, cfg, countrypack.RailBkash, "BD", "BDT", TaxProfile{})
+	wantBD := TaxParty{Name: "Lumetrix · Owletly team", LegalName: "Lumetrix", Address: "1 Test Street, Testville NSW 2000", Country: "BD",
+		IDLabel: "BIN", ID: "000000000", ABN: "12345678901", Email: "billing@example.test"}
+	if err != nil || bd.Snap.Issuer != wantBD || slices.ContainsFunc(bd.Snap.Warnings, func(w string) bool { return strings.Contains(w, "BIN is not configured") }) {
+		t.Fatalf("BD seller %+v warnings %q (%v)", bd.Snap.Issuer, bd.Snap.Warnings, err)
+	}
+	au, err := decide(t, cfg, countrypack.RailStripe, "AU", "AUD", TaxProfile{})
+	wantAU := wantBD.withCountry("AU")
+	wantAU.IDLabel, wantAU.ID = "ABN", "12345678901"
+	if err != nil || au.Snap.Issuer != wantAU || au.Snap.Regime != "AU_GST" {
+		t.Fatalf("AU seller %+v, want %+v (%v)", au.Snap.Issuer, wantAU, err)
+	}
+	// the snapshot is what the merchant reads: the seller's legal data is there, the BIN under its own label, patiHash nowhere
+	raw, _ := json.Marshal(bd.Snap)
+	if !strings.Contains(string(raw), `"legal_name":"Lumetrix"`) || !strings.Contains(string(raw), `"email":"billing@example.test"`) ||
+		!strings.Contains(string(raw), `"id_label":"BIN","id":"000000000","abn":"12345678901"`) || strings.Contains(strings.ToLower(string(raw)), "patihash") {
+		t.Fatalf("BD snapshot JSON: %s", raw)
+	}
+	// the ABN never silences the missing-BIN warning on the Bangladesh rail: without issuer_bd.registration_id the
+	// Mushak-6.3 seller has no registration and the snapshot says so
+	noBIN := cfg
+	noBIN.IssuerBD.RegistrationID = ""
+	if d, err := decide(t, noBIN, countrypack.RailBkash, "BD", "BDT", TaxProfile{}); err != nil || d.Snap.Issuer.ID != "" || d.Snap.Issuer.IDLabel != "BIN" ||
+		d.Snap.Issuer.ABN != "12345678901" || !slices.ContainsFunc(d.Snap.Warnings, func(w string) bool { return strings.Contains(w, "The issuer's BIN is not configured") }) {
+		t.Fatalf("BD seller without a BIN %+v warnings %q (%v)", d.Snap.Issuer, d.Snap.Warnings, err)
+	}
+	// a credit note of a Bangladesh invoice carries the same seller line (the rail's regime, the issuer's data at refund time)
+	inv := Invoice{Rail: countrypack.RailBkash, Tax: bd.Snap}
+	if seller, _ := creditNoteParties(cfg, inv); seller != bd.Snap.Issuer {
+		t.Fatalf("credit note seller %+v, invoice seller %+v", seller, bd.Snap.Issuer)
+	}
+	// a credit note recorded before the seller line existed serves no issuer at all (the SDK's optional field), not an empty party
+	if raw, _ := json.Marshal(CreditNoteTax{}); strings.Contains(string(raw), `"issuer"`) {
+		t.Fatalf("an empty credit note seller is serialised: %s", raw)
+	}
+	if raw, _ := json.Marshal(CreditNoteTax{Issuer: wantBD}); !strings.Contains(string(raw), `"issuer":{"name":"Lumetrix · Owletly team"`) {
+		t.Fatalf("credit note seller JSON: %s", raw)
+	}
+	// the holder entity of the reports is the legal name; the rails keep their own filing zones
+	cfg.Issuer.LegalName = "Lumetrix Pty Ltd"
+	if cfg.holderEntity() != "Lumetrix Pty Ltd" || holders(cfg)[countrypack.RailBkash].Entity != "Lumetrix Pty Ltd" ||
+		holders(cfg)[countrypack.RailBkash].ID != contracts.HolderLumetrix || holders(cfg)[countrypack.RailBkash].Country != "AU" ||
+		holders(cfg)[countrypack.RailBkash].Loc.String() != "Asia/Dhaka" || holders(cfg)[countrypack.RailStripe].Loc.String() != "Australia/Sydney" {
+		t.Fatalf("holders %+v", holders(cfg))
+	}
+}
+
+// withCountry is the party with another country (the seller line differs between rails by the regime's country only).
+func (p TaxParty) withCountry(c string) TaxParty { p.Country = c; return p }
+
+// ADR-0028: the Bangladesh collection agent's legal line appears only on Bangladesh invoices and credit notes, and only
+// when setting bd_collection_agent is recorded; never on the international rail, never without the setting.
+func TestAgentLineOnlyWhenSet(t *testing.T) {
+	cfg := decodeDefaults(t)
+	if cfg.BDCollectionAgent.set() {
+		t.Fatalf("an agent is recorded by default: %+v", cfg.BDCollectionAgent)
+	}
+	snaps := func() (InvoiceTax, InvoiceTax) {
+		t.Helper()
+		bd, err := decide(t, cfg, countrypack.RailBkash, "BD", "BDT", TaxProfile{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		au, err := decide(t, cfg, countrypack.RailStripe, "AU", "AUD", TaxProfile{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bd.Snap, au.Snap
+	}
+	// unset: no agent line anywhere, and none serialised
+	bd, au := snaps()
+	if bd.CollectionAgent != nil || au.CollectionAgent != nil {
+		t.Fatalf("agent line without the setting: BD %+v AU %+v", bd.CollectionAgent, au.CollectionAgent)
+	}
+	if raw, _ := json.Marshal(bd); strings.Contains(string(raw), "collection_agent") {
+		t.Fatalf("an empty agent line is serialised: %s", raw)
+	}
+	for rail, snap := range map[string]InvoiceTax{countrypack.RailBkash: bd, countrypack.RailStripe: au} {
+		if _, agent := creditNoteParties(cfg, Invoice{Rail: rail, Tax: snap}); agent != nil {
+			t.Fatalf("credit note agent line on the %s rail without the setting: %+v", rail, agent)
+		}
+	}
+	// a BIN alone is not an agent (the legal name is required with it)
+	cfg.BDCollectionAgent = CollectionAgent{BIN: "123456789"}
+	if err := cfg.validate(); err == nil || apperr.From(err).Code != "billing_settings_invalid" ||
+		!strings.Contains(mustJSON(apperr.From(err).Meta["fields"]), `"bd_collection_agent.legal_name"`) {
+		t.Fatalf("a BIN without a legal name validated: %+v", apperr.From(err))
+	}
+	// set: the line on Bangladesh invoices and credit notes only
+	cfg.BDCollectionAgent = CollectionAgent{LegalName: "Test Collections Ltd", BIN: "123456789", Address: "Dhaka"}
+	if err := cfg.validate(); err != nil {
+		t.Fatal(err)
+	}
+	bd, au = snaps()
+	want := &TaxParty{Name: "Test Collections Ltd", Address: "Dhaka", Country: "BD", IDLabel: "BIN", ID: "123456789"}
+	if bd.CollectionAgent == nil || *bd.CollectionAgent != *want || au.CollectionAgent != nil {
+		t.Fatalf("agent line with the setting: BD %+v AU %+v", bd.CollectionAgent, au.CollectionAgent)
+	}
+	if raw, _ := json.Marshal(bd); !strings.Contains(string(raw), `"collection_agent":{"name":"Test Collections Ltd"`) {
+		t.Fatalf("BD snapshot JSON: %s", raw)
+	}
+	if _, agent := creditNoteParties(cfg, Invoice{Rail: countrypack.RailBkash, Tax: bd}); agent == nil || *agent != *want {
+		t.Fatalf("credit note agent line on the Bangladesh rail: %+v", agent)
+	}
+	if _, agent := creditNoteParties(cfg, Invoice{Rail: countrypack.RailStripe, Tax: au}); agent != nil {
+		t.Fatalf("credit note agent line on the international rail: %+v", agent)
+	}
+	// the credit note's seller country and agent decision follow the INVOICE's regime, not the profile as it stands at
+	// the refund: an international profile moved after an AU GST invoice still yields an AU seller with no agent line
+	moved := cfg
+	moved.IssuerIntl.Country = "SG"
+	if seller, agent := creditNoteParties(moved, Invoice{Rail: countrypack.RailStripe, Tax: au}); seller.Country != "AU" || seller.IDLabel != "ABN" || agent != nil {
+		t.Fatalf("credit note of an AU invoice after the profile moved: seller %+v agent %+v", seller, agent)
+	}
+	// a legacy invoice has no snapshot country: the rail profile's names the regime (Bangladesh: the agent line applies)
+	if seller, agent := creditNoteParties(cfg, Invoice{Rail: countrypack.RailBkash, TaxStatus: TaxLegacy}); seller.Country != "BD" || seller.IDLabel != "BIN" || agent == nil || *agent != *want {
+		t.Fatalf("credit note of a legacy Bangladesh invoice: seller %+v agent %+v", seller, agent)
+	}
+	// the agent never reaches merchant-facing lists: the rail profile and the pay providers carry no agent field
+	on := func(string) bool { return true }
+	for _, raw := range []string{mustJSON(cfg.issuer(countrypack.RailBkash)), mustJSON(buildPayProviders(cfg, countrypack.RailBkash, true, payment.ModeSimulator, on))} {
+		if strings.Contains(strings.ToLower(raw), "collection") || strings.Contains(raw, "Test Collections") {
+			t.Fatalf("the agent leaks into a merchant-facing document: %s", raw)
+		}
+	}
+}

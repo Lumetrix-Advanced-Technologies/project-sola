@@ -608,7 +608,7 @@ func (s *service) ListAccounts(ctx context.Context, tenantID uuid.UUID) ([]Chann
 }
 
 // ConnectAccount connects (or refreshes) a channel account: claims the webhook
-// route and records sha256(meta_verify_token) for the subscription handshake.
+// route and records sha256(the verify token in use) for the subscription handshake.
 func (s *service) ConnectAccount(ctx context.Context, tenantID uuid.UUID, in ConnectInput) (ChannelAccount, error) {
 	in.Channel, in.AccountID, in.Name = strings.TrimSpace(in.Channel), strings.TrimSpace(in.AccountID), strings.TrimSpace(in.Name)
 	var fes []apperr.FieldError

@@ -96,6 +96,20 @@ describe('the operator provider override (2026-12-18)', () => {
   })
 })
 
+// CRED-2 (D-1676): the platform Stripe account comes from the server environment; the settings view names what is missing
+describe('the platform Stripe account from the server environment (2026-12-22)', () => {
+  it('types stripe_missing as the OWLETLY_STRIPE_* variables still to add', async () => {
+    const platform = { stripe_configured: false, stripe_mode: 'test', stripe_missing: ['OWLETLY_STRIPE_SECRET_KEY', 'OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET'] }
+    const m = mockFetch({ platform })
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    const got: PaymentSettings = await payments.getSettings(c)
+    expect(got.platform.stripe_configured).toBe(false)
+    expect(got.platform.stripe_missing).toEqual(['OWLETLY_STRIPE_SECRET_KEY', 'OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET'])
+    const configured: PaymentSettings['platform'] = { stripe_configured: true, stripe_mode: 'live', stripe_publishable_key: 'pk_live_x' }
+    expect(configured.stripe_missing).toBeUndefined()
+  })
+})
+
 describe('linking an existing Stripe account (C-15, 2026-12-07)', () => {
   it('starts the Stripe Connect OAuth link', async () => {
     const m = mockFetch({ authorize_url: 'https://connect.stripe.com/oauth/authorize?x=1', expires_at: '', test: true })

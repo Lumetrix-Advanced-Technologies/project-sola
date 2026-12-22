@@ -2,12 +2,13 @@ package ops
 
 // Owletly's own subscription revenue and the tax on it, for platform administrators (founders' request of
 // 2026-12-02): GET /ops/v1/billing/revenue (JSON or ?format=csv; filters holder, account, currency,
-// reporting_currency) — revenue per settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) and
-// per holder entity (patiHash, Lumetrix), currency, plan and month, with a total in a reporting currency
+// reporting_currency) — revenue per settlement account (bKash, Nagad, Stripe) and per holder entity (the one holder,
+// Lumetrix: ADR-0028), currency, plan and month, with a total in a reporting currency
 // (management view) and a reconciliation of the levels — and
 // GET /ops/v1/billing/tax-summary (JSON or CSV) — VAT / GST per holder, regime, code and month for filing support.
-// Both read contracts.Billing (Revenue, TaxSummary); ops computes nothing itself. 503 billing_unavailable without
-// the billing module.
+// Both read contracts.Billing (Revenue, TaxSummary); ops computes nothing itself: the filters go to billing as given
+// and billing validates them (?holder accepts lumetrix or nothing, a legacy account id is read as the account filter,
+// anything else is 400 validation_failed; D-1675). 503 billing_unavailable without the billing module.
 
 import (
 	"bytes"
@@ -31,17 +32,17 @@ const PermBillingRead = "ops.billing.read"
 // period is a report period: calendar dates, or instants.
 type period struct {
 	from, to time.Time // to exclusive; dates at 00:00 UTC
-	// dates: from / to are calendar days, counted in each holder entity's time zone (the zone its month rows are in;
-	// BUG-0548), not UTC instants
+	// dates: from / to are calendar days, counted in each rail's filing time zone (the zone its month rows are in;
+	// BUG-0548, ADR-0028), not UTC instants
 	dates bool
 }
 
-// reportPeriod parses from / to (to is exclusive): YYYY-MM-DD dates are calendar days in each holder entity's time zone
-// (Asia/Dhaka for patiHash, Australia for Lumetrix: the zone its months are counted in, so every invoiced, collected,
-// refunded or voided figure falls in a month inside the period; BUG-0548; an outstanding balance stays under its
-// invoice's month of issue, which can be earlier, BUG-0992); an RFC 3339 instant on either side makes the period those
-// instants for every holder. Default:
-// the current calendar month (the month of now in UTC) as dates; a lone from runs one month.
+// reportPeriod parses from / to (to is exclusive): YYYY-MM-DD dates are calendar days in each rail's filing time zone
+// (ADR-0028: Asia/Dhaka for the Bangladesh rail, the international profile's zone for the Stripe rail; the zone its months
+// are counted in, so every invoiced, collected, refunded or voided figure falls in a month inside the period; BUG-0548; an
+// outstanding balance stays under its invoice's month of issue, which can be earlier, BUG-0992); an RFC 3339 instant on
+// either side makes the period those instants on every rail. Default: the current calendar month (the month of now in
+// UTC) as dates; a lone from runs one month.
 func reportPeriod(r *http.Request, now time.Time) (period, error) {
 	parse := func(field, v string) (time.Time, bool, error) {
 		if t, err := time.Parse(time.DateOnly, v); err == nil {
@@ -209,8 +210,8 @@ var revenueHeader = []string{"row_type", "holder", "holder_entity", "holder_coun
 // revenueCSV renders every level of the report; row_type tells them apart:
 //
 //	detail            account × currency × plan × month
-//	account_total     settlement account × currency (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix)
-//	holder_total      holder entity × currency (patiHash = bKash + Nagad, Lumetrix = Stripe)
+//	account_total     settlement account × currency (bKash, Nagad, Stripe)
+//	holder_total      holder entity × currency (Lumetrix = every account; one row per currency since ADR-0028)
 //	currency_total    currency (all holders)
 //	fx_rate           a rate the converted rows used
 //	reporting_account a settlement account in the reporting currency

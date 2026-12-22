@@ -287,8 +287,8 @@ func newLiveHarness(t *testing.T) (*harness, *fakeStripe) {
 	fake := newFakeStripe(clk.Now)
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
-	h.setGlobal(t, map[string]any{"stripe": map[string]any{"secret_key": "sk_test_platform_0123456789abcdef", "connect_webhook_secret": whsec,
-		"base_url": srv.URL, "mode": "test", "publishable_key": "pk_test_abc"}})
+	h.setGlobal(t, map[string]any{"stripe": map[string]any{"base_url": srv.URL}})
+	h.setPlatformStripe(t, "sk_test_platform_0123456789abcdef", whsec, "pk_test_abc")
 	return h, fake
 }
 
@@ -490,9 +490,8 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 		t.Fatalf("settings leak %s", rec.Body.String())
 	}
 
-	// live keys are gated by payments.live_mode
-	h.setGlobal(t, map[string]any{"stripe": map[string]any{"secret_key": "sk_live_platform_0123456789abcdef", "connect_webhook_secret": whsec,
-		"base_url": fake.baseURLForTest(t, h), "mode": "live"}})
+	// live keys (the mode follows the key) are gated by payments.live_mode
+	h.setPlatformStripe(t, "sk_live_platform_0123456789abcdef", whsec, "")
 	list = testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", tok, nil))
 	if st := providerOf(t, list.Data, "stripe"); st.Ready || st.Reason != contracts.PaymentReasonLiveGated || st.Mode != "live" || st.Test {
 		t.Fatalf("live gate %+v", st)
@@ -603,19 +602,9 @@ func TestStripePaidSessionWithoutAmountIsNotACapture(t *testing.T) {
 	}
 }
 
-// baseURLForTest returns the fake's URL as stored in the global settings.
-func (f *fakeStripe) baseURLForTest(t *testing.T, h *harness) string {
-	t.Helper()
-	g, err := h.env.Deps.Settings.Get(h.ctx, nil, payments.ModuleID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return g["stripe"].(map[string]any)["base_url"].(string)
-}
-
 func TestStripePlatformNotConfigured(t *testing.T) {
 	h, _ := newLiveHarness(t)
-	h.setGlobal(t, map[string]any{"stripe": map[string]any{"mode": "test"}})
+	h.setPlatformStripe(t, "", "", "") // nothing in the server environment
 	au := h.tenant(t, "AU")
 	h.enable(t, au, "stripe")
 	list := testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", h.owner(t, au), nil))

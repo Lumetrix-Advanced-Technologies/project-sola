@@ -39,6 +39,7 @@ import (
 
 const (
 	srcPayments          = "payments"
+	methodCODCourier     = "cod_courier" // books' method of the courier's COD collection (books.MethodCODCourier; BUG-1084)
 	refTypeOrder         = "sales.order" // contracts.PaymentRequest.RefType of an order
 	dedupeOnlinePrefix   = "payments:"
 	JobRefundOnline      = "sales.refund_online_payment" // per return; refunds a return through contracts.Payments

@@ -89,7 +89,7 @@ func TestMetaCatalogLoginSelectsOrCreatesCatalog(t *testing.T) {
 	f.on("GET", "/v26.0/me/businesses", f.raw(200, `{"data":[{"id":"9000001","name":"Dhaka Threads Ltd."}],"paging":{"cursors":{"before":"a","after":"b"}}}`))
 	f.on("GET", "/v26.0/me", f.raw(200, `{"id":"10229876543210001"}`)) // the granting user (app-scoped id)
 	f.on("GET", "/v26.0/9000001/owned_product_catalogs", f.raw(200, `{"data":[{"id":"1230000000000009","name":"Hotels","vertical":"hotels"},
-		{"id":"1230000000000002","name":"Shopify feed","vertical":"commerce"},{"id":"`+mcTestCatalog+`","name":"owletly","vertical":"commerce"}]}`))
+		{"id":"1230000000000002","name":"Shopify feed","vertical":"commerce"},{"id":"`+mcTestCatalog+`","name":"owletly","vertical":"commerce"}]}`)) // lower-case: a catalog from before D-1081 is still preferred (BUG-1142)
 	g, err := a.Exchange(context.Background(), Callback{Code: "AQD-1", RedirectURI: "https://app.owletly.com/cb"})
 	lvMustNoErr(t, err)
 	if g.AccessToken != "EAAG-long" || g.AccountID != mcTestCatalog || g.Extra["business_id"] != "9000001" || g.ExpiresAt == nil ||
@@ -102,14 +102,14 @@ func TestMetaCatalogLoginSelectsOrCreatesCatalog(t *testing.T) {
 	if c := f.last("GET", "/v26.0/me/businesses"); c.Header.Get("Authorization") != "Bearer EAAG-long" || c.Query.Get("appsecret_proof") != proofOf("meta-app-secret", "EAAG-long") {
 		t.Fatalf("businesses call %+v", c)
 	}
-	// a business without a commerce catalog gets one named owletly
+	// a business without a commerce catalog gets one named "Owletly" (D-1081: what Commerce Manager shows)
 	f.on("GET", "/v26.0/9000001/owned_product_catalogs", f.raw(200, `{"data":[]}`))
 	f.on("POST", "/v26.0/9000001/owned_product_catalogs", f.raw(200, `{"id":"1230000000000077"}`))
 	g, err = a.Exchange(context.Background(), Callback{Code: "AQD-1", RedirectURI: "https://app.owletly.com/cb"})
 	lvMustNoErr(t, err)
 	var body map[string]any
 	_ = json.Unmarshal(f.last("POST", "/v26.0/9000001/owned_product_catalogs").Body, &body)
-	if g.AccountID != "1230000000000077" || body["name"] != "owletly" || body["vertical"] != "commerce" {
+	if g.AccountID != "1230000000000077" || body["name"] != "Owletly" || body["vertical"] != "commerce" {
 		t.Fatalf("created catalog %+v / %v", g, body)
 	}
 	if _, err := a.Refresh(context.Background(), g); !errors.Is(err, ErrUnsupported) {

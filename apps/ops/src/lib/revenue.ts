@@ -1,5 +1,6 @@
 import {
   HOLDER_ACCOUNTS,
+  RAIL_ACCOUNTS,
   isRevenueHolder,
   type ConvertedRow,
   type FXRateUsed,
@@ -16,9 +17,11 @@ import {
  * page wires them to ops.billingRevenue. Money stays in integer minor units of each currency; nothing here adds
  * amounts of different currencies (the server's reporting total is the only converted figure).
  *
- * Two levels (founders, 2026-12-02): HOLDER entities (patiHash, Lumetrix — one Owletly team, two legal entities) and
- * the SETTLEMENT ACCOUNTS each holds (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix). Accounts add up to
- * their holder; tax and MRR are holder-level.
+ * Two levels (founders, 2026-12-02; ADR-0028, 2026-12-22): the HOLDER — Lumetrix, Owletly's sole owner, seller of
+ * record and invoice issuer in every market — and the SETTLEMENT ACCOUNTS it holds (bKash and Nagad on the Bangladesh
+ * rail, Stripe on the international one). Accounts add up to the holder's row per currency; tax is per rail regime
+ * and MRR is holder-level. The former second holder of bKash and Nagad is gone from the model: a server since ADR-0028
+ * answers a `?holder` other than `lumetrix` with 400, and billing migration 0076 relabelled every stored row.
  */
 
 // ── holders and settlement accounts ─────────────────────────────────────────────────────────
@@ -37,8 +40,8 @@ export interface AccountInfo {
  * Nagad are the pair that share a stacked column).
  */
 export const ACCOUNTS: Record<SettlementAccount, AccountInfo> = {
-  bkash: { account: 'bkash', label: 'bKash', holder: 'patihash', color: 'var(--color-chart-1)' },
-  nagad: { account: 'nagad', label: 'Nagad', holder: 'patihash', color: 'var(--color-chart-4)' },
+  bkash: { account: 'bkash', label: 'bKash', holder: 'lumetrix', color: 'var(--color-chart-1)' },
+  nagad: { account: 'nagad', label: 'Nagad', holder: 'lumetrix', color: 'var(--color-chart-4)' },
   stripe: { account: 'stripe', label: 'Stripe', holder: 'lumetrix', color: 'var(--color-chart-2)' },
 }
 
@@ -53,25 +56,39 @@ export interface HolderInfo {
   accounts: SettlementAccount[]
 }
 
-/** ADR-0021 + founders 2026-12-02: patiHash holds the bKash and Nagad merchant accounts, Lumetrix the Stripe account. */
+/** ADR-0028 (D-1675): Lumetrix, an Australian company, holds the bKash, Nagad and Stripe settlement accounts. */
 export const HOLDERS: Record<RevenueHolder, HolderInfo> = {
-  patihash: { holder: 'patihash', entity: 'patiHash', country: 'BD', countryName: 'Bangladesh', accounts: HOLDER_ACCOUNTS.patihash },
   lumetrix: { holder: 'lumetrix', entity: 'Lumetrix', country: 'AU', countryName: 'Australia', accounts: HOLDER_ACCOUNTS.lumetrix },
 }
 
-export const HOLDER_ORDER: RevenueHolder[] = ['patihash', 'lumetrix']
+export const HOLDER_ORDER: RevenueHolder[] = ['lumetrix']
+
+/**
+ * The rail a currency is collected on (ADR-0028, ADR-0022): bKash and Nagad settle BDT only, so a BDT row is the
+ * Bangladesh rail's; every other currency is Stripe's (the international rail collects AUD, USD and whatever else
+ * Stripe settles). Mirrors the server's `RAIL_ACCOUNTS` split: the accounts a currency group lists come from here, so
+ * a Nagad column exists before its first payment and a BDT group never shows Stripe.
+ */
+export function isBangladeshRailCurrency(currency: string | undefined): boolean {
+  return (currency ?? '').toUpperCase() === 'BDT'
+}
+
+/** The settlement accounts that collect a currency, in fixed order (BDT: bKash and Nagad; else Stripe). */
+export function railAccountsOf(currency: string | undefined): SettlementAccount[] {
+  return isBangladeshRailCurrency(currency) ? RAIL_ACCOUNTS.bkash : RAIL_ACCOUNTS.stripe
+}
 
 export function isAccount(a: string | undefined): a is SettlementAccount {
   return a === 'bkash' || a === 'nagad' || a === 'stripe'
 }
 
 export function accountInfo(a: string | undefined): AccountInfo {
-  return isAccount(a) ? ACCOUNTS[a] : { account: (a ?? '') as SettlementAccount, label: a || 'Unknown', holder: 'patihash', color: 'var(--color-fg-faint)' }
+  return isAccount(a) ? ACCOUNTS[a] : { account: (a ?? '') as SettlementAccount, label: a || 'Unknown', holder: 'lumetrix', color: 'var(--color-fg-faint)' }
 }
 
 /**
  * The holder of a row as a holder entity. Servers before 2026-12-02 put the ACCOUNT id in `holder` (bkash | stripe):
- * those map to the account's holder.
+ * it maps to the account's holder, Lumetrix. An unknown id is kept as it is (shown, never hidden).
  */
 export function holderOf(h: string | undefined): RevenueHolder | string {
   if (!h) return ''
@@ -85,26 +102,26 @@ export function holderInfo(h: string | undefined): HolderInfo {
   return isRevenueHolder(id) ? HOLDERS[id] : { holder: id as RevenueHolder, entity: id || 'Unknown', country: '', countryName: '', accounts: [] }
 }
 
-/** "patiHash · Owletly team" → "patiHash" (the team suffix is the same for both holders). */
+/** "Lumetrix · Owletly team" → "Lumetrix" (the team suffix is the public trading line, B-01). */
 export function entityShort(entity: string | undefined, fallback = ''): string {
   const e = (entity ?? '').trim()
   if (!e) return fallback
   return e.split(' · ')[0]?.trim() || e
 }
 
-/** "patiHash": the holder entity's short name (from the report when given, else the built-in name). */
+/** "Lumetrix": the holder entity's short name (from the report when given, else the built-in name). */
 export function holderTitle(h: string | undefined, entity?: string): string {
   return entityShort(entity, holderInfo(h).entity)
 }
 
-/** "bKash · patiHash": a settlement account and the legal entity that holds it. */
+/** "bKash · Lumetrix": a settlement account and the legal entity that holds it. */
 export function accountTitle(a: string | undefined, entity?: string): string {
   const info = accountInfo(a)
   const ent = entityShort(entity, isAccount(a) ? HOLDERS[info.holder].entity : '')
   return ent ? `${info.label} · ${ent}` : info.label
 }
 
-/** A report row in the 2026-12-02 vocabulary: `holder` an entity, `account` set on detail and account rows. */
+/** A report row in the ADR-0028 vocabulary: `holder` the one entity, `account` set on detail and account rows. */
 export function normaliseRow<T extends Pick<RevenueRow, 'holder' | 'account'>>(r: T): T {
   if (!r.holder || isRevenueHolder(r.holder)) return r
   if (isAccount(r.holder)) return { ...r, holder: ACCOUNTS[r.holder].holder, account: r.account ?? r.holder }
@@ -158,27 +175,31 @@ export interface MonthFigures {
   accounts: Partial<Record<SettlementAccount, RevenueFigures>>
 }
 
-/** One holder entity in one currency: totals, its accounts, plans, months and recurring revenue. */
+/** The holder in one currency: totals, the accounts that collect that currency, plans, months and recurring revenue. */
 export interface HolderCurrencyGroup {
   holder: RevenueHolder
   entity: string
   country: string
   currency: string
   figures: RevenueFigures
-  /** Every account the holder has, in fixed order, zero-filled (an account exists before its first payment). */
+  /**
+   * The currency's rail accounts in fixed order (BDT: bKash and Nagad; AUD / USD: Stripe), zero-filled when one has no
+   * row yet (an account exists before its first payment, and the server never zero-fills `by_account`), plus any other
+   * account the report puts in this currency (a Stripe row in BDT would be a defect to look at, never hidden).
+   */
   accounts: AccountFigures[]
   plans: Array<{ plan: string; figures: RevenueFigures }>
   months: MonthFigures[]
   mrr: MRRRow | null
 }
 
-/** A holder card: one per holder entity, with one group per currency it billed in. */
+/** A holder card: one for Lumetrix, with one group per currency it billed in. */
 export interface HolderCard {
   holder: RevenueHolder
   title: string
   entity: string
   country: string
-  /** Its settlement accounts in fixed order ("bKash · patiHash", "Nagad · patiHash"). */
+  /** Its settlement accounts in fixed order ("bKash · Lumetrix", "Nagad · Lumetrix", "Stripe · Lumetrix"). */
   accounts: Array<{ account: SettlementAccount; title: string; label: string }>
   groups: HolderCurrencyGroup[]
   /** The holder and its accounts in the reporting currency (management view), when the server sent them. */
@@ -189,9 +210,9 @@ export interface HolderCard {
 type CardReport = Pick<RevenueReport, 'by_holder' | 'rows' | 'mrr' | 'from' | 'to'> & Partial<Pick<RevenueReport, 'by_account' | 'total'>>
 
 /**
- * Groups the report per holder entity (patiHash first) and currency, each with its settlement accounts. Holders and
- * accounts without activity still show (they exist before their first invoice). Months cover the whole period
- * (zero-filled) so a chart never skips a month silently. Reads pre-2026-12-02 reports (holder = account id) too.
+ * Groups the report per holder (Lumetrix) and currency, each with the settlement accounts that collect in it. The
+ * holder and its accounts show without activity too (they exist before their first invoice). Months cover the whole
+ * period (zero-filled) so a chart never skips a month silently. Reads pre-2026-12-02 reports (holder = account id) too.
  */
 export function holderCards(report: CardReport): HolderCard[] {
   const months = monthsBetween(report.from, report.to)
@@ -209,15 +230,14 @@ export function holderCards(report: CardReport): HolderCard[] {
     const holderRows = byHolder.filter((r) => r.holder === h)
     const mrrRows = mrr.filter((m) => m.holder === h)
     const accountRows = byAccount.filter((r) => r.holder === h)
-    const accountIds = [...new Set<SettlementAccount>([...info.accounts, ...accountRows.map((r) => r.account).filter(isAccount)])].sort(
-      (a, b) => ACCOUNT_ORDER.indexOf(a) - ACCOUNT_ORDER.indexOf(b),
-    )
+    const accountIds = sortAccounts([...info.accounts, ...accountRows.map((r) => r.account).filter(isAccount)])
     const currencies = new Set<string>([...holderRows.map((r) => r.currency), ...mrrRows.map((m) => m.currency), ...accountRows.map((r) => r.currency)])
     const entity = holderRows[0]?.holder_entity || mrrRows[0]?.holder_entity || accountRows[0]?.holder_entity || ''
     const groups: HolderCurrencyGroup[] = [...currencies].sort().map((cur) => {
       const total = holderRows.find((r) => r.currency === cur)
       const detail = rows.filter((r) => r.holder === h && r.currency === cur)
-      const accounts = accountIds.map((a) => {
+      const inCurrency = accountRows.filter((r) => r.currency === cur).map((r) => r.account).filter(isAccount)
+      const accounts = sortAccounts([...railAccountsOf(cur), ...inCurrency]).map((a) => {
         const row = accountRows.find((r) => r.account === a && r.currency === cur)
         return { account: a, title: accountTitle(a, entity), label: row?.account_label || `${accountInfo(a).label} account`, figures: row ? pickFigures(row) : zeroFigures() }
       })
@@ -249,6 +269,11 @@ export function holderCards(report: CardReport): HolderCard[] {
   return cards
 }
 
+/** Distinct accounts in the fixed display order (bKash, Nagad, Stripe). */
+function sortAccounts(ids: SettlementAccount[]): SettlementAccount[] {
+  return [...new Set(ids)].sort((a, b) => ACCOUNT_ORDER.indexOf(a) - ACCOUNT_ORDER.indexOf(b))
+}
+
 /** Account × currency totals summed from detail rows (servers before by_account). */
 function accountTotals(rows: RevenueRow[]): RevenueRow[] {
   const m = new Map<string, RevenueRow>()
@@ -270,10 +295,10 @@ function monthFigures(detail: RevenueRow[], months: string[]): MonthFigures[] {
     if (isAccount(r.account)) x.accounts[r.account] = addFigures(x.accounts[r.account] ?? zeroFigures(), pickFigures(r))
     byMonth.set(k, x)
   }
-  // A row dated outside the requested months is kept, never dropped. Date periods follow each holder's days, so the
+  // A row dated outside the requested months is kept, never dropped. Date periods follow each rail's days, so the
   // invoiced, collected, refunded and voided figures fall inside them; a row outside comes from an outstanding balance,
   // shown under its invoice's month of issue (often earlier, BUG-0992), or from an RFC 3339 instant period near a
-  // holder's month edge (BUG-0548).
+  // rail's month edge (BUG-0548).
   const all = [...new Set([...months, ...[...byMonth.keys()].filter(Boolean)])].sort()
   return all.map((month) => byMonth.get(month) ?? { month, figures: zeroFigures(), accounts: {} })
 }
@@ -350,7 +375,7 @@ export const PERIOD_OPTIONS: Array<{ value: PeriodPreset; label: string }> = [
 ]
 
 export interface Period {
-  /** YYYY-MM-DD, inclusive: a calendar day in each holder's time zone (the server counts its months there, BUG-0548). */
+  /** YYYY-MM-DD, inclusive: a calendar day in each rail's filing time zone (the server counts its months there, BUG-0548). */
   from: string
   /** YYYY-MM-DD, exclusive. */
   to: string
@@ -359,8 +384,8 @@ export interface Period {
 const ymd = (y: number, m: number, d = 1) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10)
 
 /**
- * Calendar periods (the month of `now` in UTC); `to` is the first day after the period. Each holder's figures cover
- * these days in its own time zone.
+ * Calendar periods (the month of `now` in UTC); `to` is the first day after the period. Each rail's figures cover
+ * these days in its own filing time zone.
  */
 export function presetPeriod(preset: Exclude<PeriodPreset, 'custom'>, now: Date = new Date()): Period {
   const y = now.getUTCFullYear()

@@ -51,6 +51,11 @@ const (
 	wooFulfilRefMeta  = "_owletly_fulfillment_ref"
 )
 
+// wooAppName is how the shop owner sees Owletly in WooCommerce: the key-grant screen (app_name, unless the app
+// credentials name the app) and the webhook names "Owletly <topic>" under Settings → Advanced → Webhooks (D-1081).
+// The webhooks created before 2026-12-22 are named "owletly <topic>": ownWebhooks matches the prefix without case.
+const wooAppName = "Owletly"
+
 // wooWebhookTopics are the webhooks owletly registers on a shop.
 var wooWebhookTopics = []string{"order.created", "order.updated", "order.deleted", "product.updated", "product.deleted"}
 
@@ -153,7 +158,8 @@ func (a *wooAuth) AuthorizeURL(req AuthRequest) (string, error) {
 	rq := ret.Query()
 	rq.Set("state", req.State) // WooCommerce appends success= and user_id=; connect finds the state here
 	ret.RawQuery = rq.Encode()
-	q := url.Values{"app_name": {orDefault(strings.TrimSpace(a.cfg.App.ClientID), "owletly")}, "scope": {"read_write"},
+	// app_name is the name WooCommerce shows the shop owner on the key-grant screen (D-1081: "Owletly", BUG-1142)
+	q := url.Values{"app_name": {orDefault(strings.TrimSpace(a.cfg.App.ClientID), wooAppName)}, "scope": {"read_write"},
 		"user_id": {orDefault(req.UserRef, req.State)}, "return_url": {ret.String()}, "callback_url": {req.RedirectURI}}
 	return shop.String() + "/wc-auth/v1/authorize?" + q.Encode(), nil
 }
@@ -1114,14 +1120,22 @@ type wooWebhook struct {
 	DeliveryURL string     `json:"delivery_url"`
 }
 
+// wooOwnWebhookName reports whether a webhook is one owletly created: "Owletly <topic>", or "owletly <topic>" from
+// before D-1081 (never another plugin's webhook that merely mentions the name).
+func wooOwnWebhookName(name string) bool {
+	return strings.HasPrefix(strings.ToLower(name), strings.ToLower(wooAppName)+" ")
+}
+
 func (p *wooProvider) ownWebhooks(ctx context.Context) ([]wooWebhook, error) {
 	var hs []wooWebhook
+	// WooCommerce's search is a case-insensitive LIKE on the name; the prefix check keeps only owletly's own
+	// webhooks (another plugin's "Zapier owletly bridge" is never touched), old lower-case names included.
 	if _, err := p.call(ctx, http.MethodGet, wooAPIPath+"/webhooks", url.Values{"per_page": {"100"}, "search": {"owletly"}}, nil, &hs); err != nil {
 		return nil, err
 	}
 	out := hs[:0]
 	for _, h := range hs {
-		if strings.HasPrefix(h.Name, "owletly ") {
+		if wooOwnWebhookName(h.Name) {
 			out = append(out, h)
 		}
 	}
@@ -1169,7 +1183,7 @@ func (p *wooProvider) ensureWebhooks(ctx context.Context, deliveryURL, secret st
 		if found {
 			continue
 		}
-		if _, err := p.call(ctx, http.MethodPost, wooAPIPath+"/webhooks", nil, map[string]any{"name": "owletly " + topic, "topic": topic,
+		if _, err := p.call(ctx, http.MethodPost, wooAPIPath+"/webhooks", nil, map[string]any{"name": wooAppName + " " + topic, "topic": topic,
 			"delivery_url": deliveryURL, "secret": secret, "status": "active"}, nil); err != nil {
 			return changed, err
 		}

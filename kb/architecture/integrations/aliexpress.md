@@ -74,7 +74,7 @@ until AliExpress reports it paid. Other suppliers wait for the owner's confirmat
 1. Open Platform developer account (Dropshipping developer type, individual or corporation) at openservice.aliexpress.com; create the app; read the **Open Platform Developer Residency Rules** [P: X7].
 2. Request the dropshipping API permissions; set the callback URL `<callback_base_url>/public/v1/connect/oauth/callback`.
 3. App approval / going online (lifts the pre-launch call limits). If Owletly is a commercial ISV for many merchants, the authorisation is tied to an **AliExpress service-market** listing that merchants order; as a self-developed tool, authorisation is limited to accounts with a business relationship [P: X7] — founders' question (see report).
-4. `connect.set_app_credentials` (platform `aliexpress`): `client_id` = app key, `client_secret` = app secret. Switch `connect.aliexpress.enabled` on.
+4. `OWLETLY_ALIEXPRESS_APP_KEY` and `OWLETLY_ALIEXPRESS_APP_SECRET` in the server's `.env` (D-1676; `deploy/prod/.env.example` §5.7, `gen-secrets.sh --check`, restart `core-api` and `core-worker`). Switch `connect.aliexpress.enabled` on.
 
 ## 7. Known limits and gaps
 

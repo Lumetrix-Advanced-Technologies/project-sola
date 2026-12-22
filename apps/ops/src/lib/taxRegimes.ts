@@ -1,5 +1,6 @@
 import { holderOf } from './revenue'
-import { HOLDER_ACCOUNTS, type RevenueHolder, type SettingsView, type SettlementAccount, type TaxSummaryRow } from '@owletly/sdk/modules/ops'
+import type { BillingRail } from '@owletly/sdk/modules/billing'
+import { RAIL_ACCOUNTS, type RevenueHolder, type SettingsView, type SettlementAccount, type TaxSummaryRow } from '@owletly/sdk/modules/ops'
 
 /**
  * Tax per market as the control plane shows it (founders' request 2026-12-02: country-locked tax). A workspace's
@@ -168,12 +169,14 @@ export const CONFIDENCE_LABEL: Record<string, { label: string; tone: 'ok' | 'deg
   low: { label: 'Low', tone: 'down' },
 }
 
-// ── owletly's own issuing entities (billing settings) ──────────────────────────────────────────
+// ── owletly's own invoice rails (billing settings issuer_bd / issuer_intl) ──────────────────────
 
 export interface IssuerTax {
-  /** The holder entity (patiHash issues the Bangladesh rail's invoices, Lumetrix the international rail's). */
+  /** The rail's invoice profile: `bkash` (Bangladesh rail: bKash and Nagad, BD VAT) or `stripe` (international rail, AU GST). */
+  rail: BillingRail
+  /** The holder: Lumetrix issues every rail (ADR-0028). */
   holder: RevenueHolder
-  /** The settlement accounts it holds (patiHash: bKash and Nagad; Lumetrix: Stripe). */
+  /** The settlement accounts that settle the rail (Bangladesh rail: bKash and Nagad; international rail: Stripe). */
   accounts: SettlementAccount[]
   name: string
   country: string
@@ -197,13 +200,14 @@ type Issuer = { name?: string; country?: string; registration_id?: string; tax_i
 export function issuersFromBilling(effective: Record<string, unknown> | undefined): IssuerTax[] {
   if (!effective) return []
   const rules = ((effective.tax as { rules?: Record<string, IssuerTax['rule']> } | undefined)?.rules ?? {}) as Record<string, IssuerTax['rule']>
-  const one = (holder: RevenueHolder, key: string): IssuerTax | null => {
+  const one = (rail: BillingRail, key: string): IssuerTax | null => {
     const i = effective[key] as Issuer | undefined
     if (!i) return null
     const country = (i.country ?? '').toUpperCase()
     return {
-      holder,
-      accounts: HOLDER_ACCOUNTS[holder],
+      rail,
+      holder: 'lumetrix',
+      accounts: RAIL_ACCOUNTS[rail],
       name: i.name ?? '',
       country,
       registrationId: i.registration_id || i.tax_id || '',
@@ -212,7 +216,7 @@ export function issuersFromBilling(effective: Record<string, unknown> | undefine
       rule: rules[country],
     }
   }
-  return [one('patihash', 'issuer_bd'), one('lumetrix', 'issuer_intl')].filter((x): x is IssuerTax => x !== null)
+  return [one('bkash', 'issuer_bd'), one('stripe', 'issuer_intl')].filter((x): x is IssuerTax => x !== null)
 }
 
 // ── tax collected per country and period (GET /ops/v1/billing/tax-summary) ───────────────────

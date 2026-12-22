@@ -8,13 +8,14 @@ import (
 	"github.com/google/uuid"
 )
 
-// MetaApp is provided by connect: owletly's ONE Meta app, configured once by the operator with the action
-// connect.set_app_credentials for platform "meta_catalog" (client_id = the app id, client_secret_env = the app
-// secret, extra config_id = the Facebook Login for Business configuration, extra whatsapp_config_id = the WhatsApp
-// Embedded Signup configuration, extra_secret_env verify_token = the webhook verify token). closer reads it for
-// one-click connect, webhook signatures and the Conversions API; its own meta_* settings remain only as the
-// development fallback when no app is configured here. In-process only: the secret is never returned by an API,
-// logged or put in an event.
+// MetaApp is provided by connect: owletly's ONE Meta app. Its id, secret and webhook verify token come from the
+// server environment (OWLETLY_META_APP_ID, OWLETLY_META_APP_SECRET, OWLETLY_META_VERIFY_TOKEN; D-1676, read once into
+// the integrations hub, never stored in the database since CRED-2, 2026-12-22); the public configuration ids are the
+// operator's, kept in connect with the action connect.set_app_extras for platform "meta_catalog" (extra config_id =
+// the Facebook Login for Business configuration, extra whatsapp_config_id = the WhatsApp Embedded Signup
+// configuration, api_version = the Graph version). closer reads it for one-click connect, webhook signatures and the
+// Conversions API; its own meta_app_id setting remains only as the development fallback for the public id. In-process
+// only: the secret is never returned by an API, logged or put in an event.
 type MetaApp interface {
 	// MetaAppConfig returns the configured app; ok is false when the operator has not set one (PublicBaseURL is
 	// still filled).

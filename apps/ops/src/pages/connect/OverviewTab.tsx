@@ -153,7 +153,6 @@ export function OverviewTab({ ctx }: { ctx: ConnectCtx }) {
               profilesPending={profiles.isPending}
               cred={creds.data?.byPlatform.get(info.platform) ?? null}
               credsLoading={creds.isPending}
-              currentKey={creds.data?.vaultKeyId ?? health.vaultKeyId}
               canFlag={canFlag}
               onToggle={(to) => info.flag && setPending({ key: info.flag.key, platform: info.platform, name: info.name, gate: info.gate, def: info.flag.default, to })}
               onReset={() => info.flag && setPending({ key: info.flag.key, platform: info.platform, name: info.name, gate: info.gate, def: info.flag.default, to: null })}
@@ -285,7 +284,6 @@ function PlatformCard({
   profilesPending,
   cred,
   credsLoading,
-  currentKey,
   canFlag,
   onToggle,
   onReset,
@@ -297,7 +295,6 @@ function PlatformCard({
   profilesPending: boolean
   cred: AppCredentialView | null
   credsLoading: boolean
-  currentKey: string | null
   canFlag: boolean
   onToggle: (to: boolean) => void
   onReset: () => void
@@ -308,7 +305,7 @@ function PlatformCard({
   const tenantOverrides = detail?.overrides.filter((o) => o.tenant_id) ?? []
   const switchId = `cx-flag-${platform}`
   const errorRate = s.runs24h ? Math.round((s.failed24h / s.runs24h) * 1000) / 10 : 0
-  const secret = cred?.client_secret ? secretState(cred.client_secret, currentKey) : null
+  const secret = cred?.client_secret ? secretState(cred.client_secret) : null
 
   return (
     <Card className={cn(!on && 'border-dashed')}>

@@ -3,7 +3,8 @@ import type { AuditEntry, Job } from '@owletly/sdk/modules/ops'
 import {
   channelSummary,
   connectionVerdict,
-  credentialInput,
+  PLATFORM_EXTRAS,
+  extrasInput,
   filterConnections,
   gateCodes,
   healthRead,
@@ -27,9 +28,9 @@ import {
   replaySentence,
   rewrapClean,
   summarizePlatforms,
-  validateCredentialForm,
+  validateExtrasForm,
   type ConnectionRow,
-  type CredentialForm,
+  type ExtrasForm,
 } from './connect'
 import { OPS_NAV, documentTitle, isActivePath } from '../shell/nav'
 
@@ -323,21 +324,19 @@ describe('Meta health', () => {
   })
 })
 
-describe('app credentials form', () => {
-  const base: CredentialForm = { platform: 'meta_catalog', client_id: '1234', client_secret_env: '', webhook_secret_env: '', api_version: '', extras: [], secret_extras: [] }
+describe('app extras form', () => {
+  const base: ExtrasForm = { platform: 'meta_catalog', api_version: '', extras: [] }
 
-  it('refuses typed secrets: only OWLETLY_CONNECT_* variable names', () => {
-    expect(validateCredentialForm({ ...base, client_id: '' })).toEqual({ client_id: 'Required.' })
-    expect(validateCredentialForm({ ...base, client_secret_env: 'sk_live_123' }).client_secret_env).toMatch(/OWLETLY_CONNECT_/)
-    expect(validateCredentialForm({ ...base, client_secret_env: 'OWLETLY_CONNECT_META_APP_SECRET' })).toEqual({})
-    expect(validateCredentialForm({ ...base, extras: [{ key: 'Config-Id', value: 'x' }] })['extras.0']).toBe('Names are snake_case.')
-    expect(validateCredentialForm({ ...base, secret_extras: [{ key: 'verify_token', env: 'abc' }] })['secret_extras.0']).toMatch(/OWLETLY_CONNECT_/)
+  it('refuses what the action would refuse: long versions, extra names that are not snake_case', () => {
+    expect(validateExtrasForm(base)).toEqual({})
+    expect(validateExtrasForm({ ...base, api_version: 'v'.repeat(41) }).api_version).toBe('At most 40 characters.')
+    expect(validateExtrasForm({ ...base, extras: [{ key: 'Config-Id', value: 'x' }] })['extras.0']).toBe('Names are snake_case.')
+    expect(validateExtrasForm({ ...base, extras: [{ key: 'config_id', value: 'x'.repeat(501) }] })['extras.0']).toBe('At most 500 characters.')
   })
 
-  it('builds the action input: blanks keep stored secrets and extras, removed extras are sent empty', () => {
-    const input = credentialInput({
+  it('builds the action input: blanks keep stored extras, removed extras are sent empty, never a credential', () => {
+    const input = extrasInput({
       ...base,
-      client_secret_env: ' OWLETLY_CONNECT_META_APP_SECRET ',
       api_version: ' v27.0 ',
       extras: [
         { key: 'config_id', value: 'cfg-2', stored: true },
@@ -346,21 +345,16 @@ describe('app credentials form', () => {
         { key: 'never_stored', value: '', remove: true },
         { key: 'unused', value: '' },
       ],
-      secret_extras: [
-        { key: 'verify_token', env: 'OWLETLY_CONNECT_META_VERIFY_TOKEN' },
-        { key: 'other', env: '' },
-      ],
     })
-    expect(input).toEqual({
-      platform: 'meta_catalog',
-      client_id: '1234',
-      client_secret_env: 'OWLETLY_CONNECT_META_APP_SECRET',
-      api_version: 'v27.0',
-      extra: { config_id: 'cfg-2', old_extra: '' },
-      extra_secret_env: { verify_token: 'OWLETLY_CONNECT_META_VERIFY_TOKEN' },
-    })
-    // nothing to change: no extra and no secret keys at all
-    expect(credentialInput(base)).toEqual({ platform: 'meta_catalog', client_id: '1234' })
+    expect(input).toEqual({ platform: 'meta_catalog', api_version: 'v27.0', extra: { config_id: 'cfg-2', old_extra: '' } })
+    // nothing to change: the platform alone
+    expect(extrasInput(base)).toEqual({ platform: 'meta_catalog' })
+  })
+
+  it('knows no secret extra: Owletly’s app id and secrets live in the server environment (D-1676)', () => {
+    for (const specs of Object.values(PLATFORM_EXTRAS)) for (const spec of specs ?? []) expect(spec).not.toHaveProperty('secret')
+    expect(PLATFORM_EXTRAS.meta_catalog?.map((s) => s.key)).toEqual(['config_id', 'whatsapp_config_id'])
+    expect(PLATFORM_EXTRAS.amazon?.map((s) => s.key)).toEqual(['version', 'pii_role'])
   })
 })
 

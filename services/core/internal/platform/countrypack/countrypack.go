@@ -173,8 +173,8 @@ type Pack struct {
 	// BillingCurrency is the currency Owletly bills tenants of this pack in.
 	BillingCurrency string `json:"billing_currency"`
 	// BillingProviders are the payment-kind adapters that collect Owletly's own invoices on BillingRail (Flow A, the
-	// team's own merchant accounts), default first; each provider IS a settlement account of the rail's holder:
-	// BD = bKash and Nagad (both held by patiHash; the payer chooses at pay time), INTL = Stripe (held by Lumetrix).
+	// team's own merchant accounts), default first; each provider IS a settlement account of the one holder, Lumetrix
+	// (D-1675, ADR-0028): BD = bKash and Nagad (the payer chooses at pay time), INTL = Stripe.
 	BillingProviders []string `json:"billing_providers"`
 	// BillingProvidersGated are Flow A adapters of a DORMANT contingency for this pack: never offered while it is off,
 	// never the default and never one of BillingRail's providers (BillingProvidersOf ignores them). BD = stripe: the

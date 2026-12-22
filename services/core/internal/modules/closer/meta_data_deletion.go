@@ -37,8 +37,8 @@ import (
 //	POST /public/v1/closer/meta/deauthorize     form signed_request → {"status": "ok"}
 //	GET  /public/v1/closer/meta/data-deletion/{code}   the status page (HTML; JSON with Accept: application/json)
 //
-// The signed request is verified with owletly's Meta app secret (connect's app credentials; closer's meta_app_secret
-// as the development fallback; the simulated app's secret in simulator mode when none is configured), HMAC-SHA256 in
+// The signed request is verified with owletly's Meta app secret (OWLETLY_META_APP_SECRET, D-1676; the simulated
+// app's secret in simulator mode when none is configured), HMAC-SHA256 in
 // constant time, algorithm checked. The request is recorded (an HMAC of the user id, never the id), the workspaces
 // and Facebook logins of that user are looked up and a job erases them: sealed tokens and PINs deleted, webhook
 // subscriptions removed where Meta still allows, the connected pages / Instagram accounts / WhatsApp numbers

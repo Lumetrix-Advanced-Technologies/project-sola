@@ -74,6 +74,16 @@ func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
 	if cfg.IssuerBD.Name != "Lumetrix · Owletly team" || cfg.IssuerIntl.Name != "Lumetrix · Owletly team" {
 		t.Fatalf("issuers %+v %+v", cfg.IssuerBD, cfg.IssuerIntl)
 	}
+	// ADR-0028: one issuer, no agent, no patiHash anywhere in the defaults
+	defaults, _ := json.Marshal(settingsDefaults())
+	if cfg.Issuer.LegalName != "Lumetrix" || cfg.Issuer.ABN != "" || cfg.BDCollectionAgent.set() || strings.Contains(strings.ToLower(string(defaults)), "patihash") {
+		t.Fatalf("issuer defaults %+v / %+v", cfg.Issuer, cfg.BDCollectionAgent)
+	}
+	// the Bangladesh profile carries no placeholder address: an Australian seller's invoice must not print a Dhaka
+	// address until the operators record issuer.address_lines (review of 2026-12-22)
+	if cfg.IssuerBD.Address != "" || cfg.issuerAddress() != "" || strings.Contains(string(defaults), "Dhaka, Bangladesh") {
+		t.Fatalf("default BD seller address %q / %q", cfg.IssuerBD.Address, cfg.issuerAddress())
+	}
 	if cfg.prefix(countrypack.RailBkash) != "OWL-BD" || cfg.prefix(countrypack.RailStripe) != "OWL-INT" {
 		t.Fatal("prefixes")
 	}
@@ -107,7 +117,12 @@ func TestSettingsRulesRejectBadCatalogs(t *testing.T) {
 		"bad trial end action":    func(s *Settings) { s.TrialEndAction = "explode" },
 		"no issuer name":          func(s *Settings) { s.IssuerBD.Name = " " },
 		"bad issuer time zone":    func(s *Settings) { s.IssuerIntl.Timezone = "Mars/Olympus" },
-		"bad currency":            func(s *Settings) { s.Plans[1].Prices["taka"] = PlanPrice{AmountMinor: 1} },
+		// ADR-0028: the one issuer's ABN and the collection agent's BIN
+		"bad ABN":                  func(s *Settings) { s.Issuer.ABN = "1234" },
+		"bad agent BIN":            func(s *Settings) { s.BDCollectionAgent = CollectionAgent{LegalName: "Agent", BIN: "12"} },
+		"agent BIN without a name": func(s *Settings) { s.BDCollectionAgent = CollectionAgent{BIN: "123456789"} },
+		"too many address lines":   func(s *Settings) { s.Issuer.AddressLines = make([]string, 7) },
+		"bad currency":             func(s *Settings) { s.Plans[1].Prices["taka"] = PlanPrice{AmountMinor: 1} },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

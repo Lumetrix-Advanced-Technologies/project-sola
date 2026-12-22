@@ -2,7 +2,6 @@ package connect_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/modules/connect"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -449,38 +449,45 @@ func (w *world) accessToken(conn uuid.UUID) string {
 	return tok
 }
 
-// Secrets: app credentials are read from the environment and sealed (the action input / audit log never holds
-// them); rewrap moves every sealed value to the current key.
-func TestConnectAppCredentialsAndRewrap(t *testing.T) {
+// Owletly's app at a platform is never in the database (D-1676): the table keeps public extras and an api_version
+// only, the one action on it accepts no credential field, and the rewrap has nothing of the app to move (connection
+// tokens still are re-sealed: every value is already on the current key here).
+func TestConnectAppExtrasAndRewrap(t *testing.T) {
 	w := newWorld(t)
-	conn := w.connectPlatform(commerce.PlatformDaraz)
+	w.connectPlatform(commerce.PlatformDaraz)
 	ctx := context.Background()
-	t.Setenv("OWLETLY_CONNECT_DARAZ_SECRET", "daraz-app-secret-value-1234")
-	res, err := w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true,
-		Input: []byte(`{"platform":"daraz","client_id":"app-123","client_secret_env":"OWLETLY_CONNECT_DARAZ_SECRET"}`), Actor: audit.System("test")}, w.env.Deps.Audit)
+	res, err := w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
+		Input: []byte(`{"platform":"daraz","api_version":"open-platform-2025","extra":{"pii_role":"false"}}`), Actor: audit.System("test")}, w.env.Deps.Audit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := res.(map[string]any); m["client_secret"] != "••••1234" {
+	if m := res.(map[string]any); m["api_version"] != "open-platform-2025" || m["extra"].(map[string]string)["pii_role"] != "false" {
 		t.Fatalf("result %v", m)
 	}
-	var auditBlob string
+	var columns []string
 	_ = w.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT coalesce(string_agg(coalesce(before::text,'')||coalesce(after::text,''), ' '),'') FROM platform.audit_log`).Scan(&auditBlob)
+		rows, err := tx.Query(ctx, `SELECT column_name FROM information_schema.columns WHERE table_schema = 'connect' AND table_name = 'app_credentials' ORDER BY 1`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c string
+			if err := rows.Scan(&c); err != nil {
+				return err
+			}
+			columns = append(columns, c)
+		}
+		return rows.Err()
 	})
-	if strings.Contains(auditBlob, "daraz-app-secret-value") {
-		t.Fatal("the app secret reached the audit log")
+	if strings.Join(columns, ",") != "api_version,extra,platform,updated_at,updated_by" {
+		t.Fatalf("connect.app_credentials columns %v: a credential column is back", columns)
 	}
-	var sealed string
-	_ = w.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT sealed_client_secret FROM connect.app_credentials WHERE platform='daraz'`).Scan(&sealed)
-	})
-	if !strings.HasPrefix(sealed, "owv1.") || strings.Contains(sealed, "daraz-app-secret") {
-		t.Fatalf("sealed %q", sealed)
-	}
-	if _, err := w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true,
-		Input: []byte(`{"platform":"daraz","client_id":"x","client_secret_env":"PATH"}`), Actor: audit.System("test")}, nil); err == nil {
-		t.Fatal("arbitrary environment variables must not be readable")
+	for _, in := range []string{`{"platform":"daraz","client_id":"x"}`, `{"platform":"daraz","client_secret_env":"PATH"}`, `{"platform":"daraz","extra_secret_env":{"k":"HOME"}}`} {
+		if _, err := w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
+			Input: []byte(in), Actor: audit.System("test")}, nil); err == nil || apperr.From(err).Code != "validation_failed" {
+			t.Fatalf("%s accepted: %v", in, err)
+		}
 	}
 	res, err = w.env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionRewrapSecrets, Actor: audit.System("test")}, nil)
 	if err != nil {
@@ -489,6 +496,4 @@ func TestConnectAppCredentialsAndRewrap(t *testing.T) {
 	if m := res.(map[string]any); m["rewrapped"] != 0 { // everything is already on the current key
 		t.Fatalf("rewrap %v", m)
 	}
-	_ = conn
-	_ = errors.New
 }

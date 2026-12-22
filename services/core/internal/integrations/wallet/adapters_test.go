@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -246,5 +247,36 @@ func TestWalletSimulator(t *testing.T) {
 		if v, _ := other.ExecutePayment(ctx, p.ID); v.Status != want || v.AmountMinor != 12000 {
 			t.Errorf("adopted %s → %+v", phone, v)
 		}
+	}
+}
+
+// TestWalletSimulatorLosesTheRefundAnswer (BUG-1092 / BUG-1108): LoseAnswer("refund") makes the simulator what a live
+// wallet is when the connection drops after the refund request was sent — the refund is made, the caller learns only
+// ErrRefundOutcomeUnknown — so shield's one-refund rule for that answer can be tested.
+func TestWalletSimulatorLosesTheRefundAnswer(t *testing.T) {
+	clk := clock.NewFixed(time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC))
+	s := NewSimulator(ikit.Config{Name: "bkash", Clock: clk, WebhookSecret: "sec"})
+	ctx := context.Background()
+	p, err := s.CreatePayment(ctx, PaymentRequest{IdempotencyKey: "k1", AmountMinor: 12000, PayerPhone: "+8801711000003", CallbackURL: "https://x/cb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ExecutePayment(ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	s.LoseAnswer("refund", true)
+	_, err = s.Refund(ctx, RefundRequest{PaymentID: p.ID, AmountMinor: 12000, Reason: "lost"})
+	if !errors.Is(err, ErrRefundOutcomeUnknown) || !apperr.HasCode(err, "refund_outcome_unknown") {
+		t.Fatalf("lost answer: %v", err)
+	}
+	if rf := s.Refunds(); len(rf) != 1 || rf[0].PaymentID != p.ID || rf[0].Status != StatusCompleted {
+		t.Fatalf("the refund was made on the wallet's side: %+v", rf)
+	}
+	if v, _ := s.Verify(ctx, p.ID); v.Status != StatusRefunded {
+		t.Fatalf("payment after the lost refund: %s", v.Status)
+	}
+	s.LoseAnswer("refund", false)
+	if _, err := s.Refund(ctx, RefundRequest{PaymentID: p.ID, AmountMinor: 12000, Reason: "again"}); !apperr.HasCode(err, "payment_not_refundable") {
+		t.Fatalf("a second refund of a refunded payment: %v", err)
 	}
 }

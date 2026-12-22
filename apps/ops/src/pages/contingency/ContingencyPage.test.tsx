@@ -60,7 +60,7 @@ function panel(blocked = false): ContingencyPanel {
         amount: { minor: 499000, currency: 'BDT' },
         interval: 'month',
         cancel_at_period_end: false,
-        legal_issuer: 'patiHash · Owletly team',
+        legal_issuer: 'Lumetrix · Owletly team',
       },
       on_card_rail: false,
       payment_providers: [

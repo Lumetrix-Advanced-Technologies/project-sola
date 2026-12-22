@@ -30,7 +30,8 @@ import (
 //     the owner reconnects), a business integration system user token never expires.
 //     https://developers.facebook.com/docs/facebook-login/facebook-login-for-business
 //   - Catalog select / create: GET /me/businesses, GET /{business-id}/owned_product_catalogs, POST the same edge
-//     {name} when the business has none. A catalog named "owletly" wins, else the business's first catalog.
+//     {name} when the business has none. A catalog named "Owletly" (any casing: the ones created before D-1081 are
+//     "owletly") wins, else the business's first catalog.
 //     https://developers.facebook.com/docs/marketing-api/reference/business/owned_product_catalogs/
 //   - Items: Catalog Batch API POST /{catalog-id}/items_batch {item_type: PRODUCT_ITEM, requests: [{method,
 //     data}]}; status GET /{catalog-id}/check_batch_request_status?handle= (errors per retailer id).
@@ -54,8 +55,10 @@ func init() {
 const (
 	mcDialogBase = "https://www.facebook.com"
 	mcGraphBase  = "https://graph.facebook.com"
-	// mcCatalogName is the catalog owletly creates (and prefers) in the seller's business.
-	mcCatalogName = "owletly"
+	// mcCatalogName is the catalog Owletly creates (and prefers) in the seller's business: display text in Commerce
+	// Manager, so "Owletly" (D-1081, BUG-1142); selectCatalog matches it case-insensitively, so the "owletly" catalogs
+	// created before 2026-12-22 are still found and never duplicated.
+	mcCatalogName = "Owletly"
 	// mcBatchSize keeps each items_batch call well under Meta's 5,000 (recommended < 3,000).
 	mcBatchSize = 1000
 	// mcThrottleWait is the wait when Meta throttles without telling how long.
@@ -206,7 +209,7 @@ type mcAuth struct {
 
 func newMetaCatalogAuth(cfg Config) (Authorizer, error) {
 	if strings.TrimSpace(cfg.App.ClientID) == "" || strings.TrimSpace(cfg.App.ClientSecret) == "" {
-		return nil, lvNotConfigured(PlatformMetaCatalog, "Owletly's Meta app id and secret are not set (connect.set_app_credentials, platform meta_catalog)")
+		return nil, lvNotConfigured(PlatformMetaCatalog, "Owletly's Meta app id and secret are not set (OWLETLY_META_APP_ID and OWLETLY_META_APP_SECRET in the server environment, D-1676)")
 	}
 	ver := mcVersion(cfg)
 	extra := map[string]string{}
@@ -319,7 +322,7 @@ type mcCatalog struct {
 	Vertical string `json:"vertical"`
 }
 
-// selectCatalog prefers a commerce catalog named "owletly", then the first commerce catalog, else creates one.
+// selectCatalog prefers a commerce catalog named "Owletly" (any casing), then the first commerce catalog, else creates one.
 func (c mcClient) selectCatalog(ctx context.Context, businessID, businessName string) (mcCatalog, error) {
 	var resp struct {
 		Data []mcCatalog `json:"data"`

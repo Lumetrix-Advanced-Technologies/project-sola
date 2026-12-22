@@ -24,10 +24,11 @@ import (
 
 const appSecret = "app-secret-1"
 
-// connect connects a channel account (route claim) and sets the tenant's Meta app secret.
+// connect connects a channel account (route claim) under Owletly's Meta app (the environment's secret and the verify
+// token recorded with the route).
 func (h *harness) connect(t *testing.T, ch, account string) {
 	t.Helper()
-	h.setSettings(t, map[string]any{"meta_app_secret": appSecret, "meta_verify_token": "vt-tenant"})
+	h.setMetaApp(t, "1234567890", appSecret, "vt-tenant")
 	rec := h.env.Do(t, "POST", "/v1/closer/channel-accounts", h.env.Token(t, "admin"), map[string]any{"channel": ch, "account_id": account, "name": "Shop " + ch})
 	testkit.Status(t, rec, 201)
 }
@@ -89,8 +90,8 @@ func (h *harness) list(t *testing.T, query string, token string) ([]closer.Conve
 
 func TestMetaWebhookVerifySignatureDedupeAndAgentJob(t *testing.T) {
 	h := newHarness(t)
-	// subscription handshake: the platform-wide token and the tenant's token at connect time
-	h.setGlobalSettings(t, map[string]any{"meta_verify_token": "vt-global"})
+	// subscription handshake: Owletly's token (OWLETLY_META_VERIFY_TOKEN) and the token recorded with a route at connect time
+	h.setMetaApp(t, "1234567890", appSecret, "vt-global")
 	rec := h.env.Do(t, "GET", "/hooks/closer/meta?hub.mode=subscribe&hub.verify_token=vt-global&hub.challenge=8812", "", nil)
 	testkit.Status(t, rec, 200)
 	if rec.Body.String() != "8812" {

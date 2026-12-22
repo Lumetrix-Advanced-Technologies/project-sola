@@ -40,7 +40,8 @@ const (
 	ActionExpireAttempts  = "payments.expire_attempts"
 	ActionSyncConnect     = "payments.sync_connect_account"
 	ActionSyncSettlements = "payments.sync_settlements"
-	ActionSealCredentials = "payments.seal_credentials"
+	// payments.seal_credentials is a JOB only (JobSealCredentials): the ops action of that name sealed the platform Stripe
+	// keys into the global layer and went with D-1676 / CRED-2 (no platform secret is stored any more).
 	// ActionSetProviderOverride / ActionClearProviderOverride: an operator's per-workspace override of the country
 	// pack's payment providers, within what the pack offers (ADR-0021 §3, BUG-0481; override.go). Added 2026-12-18.
 	ActionSetProviderOverride   = "payments.set_provider_override"

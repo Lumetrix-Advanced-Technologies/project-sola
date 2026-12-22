@@ -7,44 +7,46 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/platform/config"
 )
 
 // Settings are live's tenant settings (manifest schema below; defaults ⊕ global ⊕ tenant).
 type Settings struct {
-	LockTTLMinutes         int                          `json:"lock_ttl_minutes"`
-	MaxQtyPerComment       int                          `json:"max_qty_per_comment"`
-	CodePattern            string                       `json:"code_pattern"`
-	PrivateReplyTemplate   map[string]string            `json:"private_reply_template"`
-	PublicReplyTemplate    map[string]string            `json:"public_reply_template"`
-	ReplyTemplates         map[string]map[string]string `json:"reply_templates"`
-	ReplyPublicly          bool                         `json:"reply_publicly"`
-	ReplyLanguage          string                       `json:"reply_language"`
-	ReplyOn                []string                     `json:"reply_on"`
-	MetaAppSecret          string                       `json:"meta_app_secret"`
-	MetaVerifyToken        string                       `json:"meta_verify_token"`
-	ClaimKeywords          []string                     `json:"claim_keywords"`
-	PriceKeywords          []string                     `json:"price_keywords"`
-	ExpiryGraceSeconds     int                          `json:"expiry_grace_seconds"`
-	AllowPartialClaims     bool                         `json:"allow_partial_claims"`
-	AutoStartOnComment     bool                         `json:"auto_start_on_comment"`
-	ReleaseOnEnd           bool                         `json:"release_on_end"`
-	StreamPollMS           int                          `json:"stream_poll_ms"`
-	StreamHeartbeatSeconds int                          `json:"stream_heartbeat_seconds"`
-	StreamMaxMinutes       int                          `json:"stream_max_minutes"`
+	LockTTLMinutes       int                          `json:"lock_ttl_minutes"`
+	MaxQtyPerComment     int                          `json:"max_qty_per_comment"`
+	CodePattern          string                       `json:"code_pattern"`
+	PrivateReplyTemplate map[string]string            `json:"private_reply_template"`
+	PublicReplyTemplate  map[string]string            `json:"public_reply_template"`
+	ReplyTemplates       map[string]map[string]string `json:"reply_templates"`
+	ReplyPublicly        bool                         `json:"reply_publicly"`
+	ReplyLanguage        string                       `json:"reply_language"`
+	ReplyOn              []string                     `json:"reply_on"`
+	// MetaAppSecret and MetaVerifyToken are Owletly's Meta app's (OWLETLY_META_APP_SECRET, OWLETLY_META_VERIFY_TOKEN;
+	// D-1676): read from the server environment through the integrations hub, never from a settings layer (json "-").
+	MetaAppSecret          string   `json:"-"`
+	MetaVerifyToken        string   `json:"-"`
+	ClaimKeywords          []string `json:"claim_keywords"`
+	PriceKeywords          []string `json:"price_keywords"`
+	ExpiryGraceSeconds     int      `json:"expiry_grace_seconds"`
+	AllowPartialClaims     bool     `json:"allow_partial_claims"`
+	AutoStartOnComment     bool     `json:"auto_start_on_comment"`
+	ReleaseOnEnd           bool     `json:"release_on_end"`
+	StreamPollMS           int      `json:"stream_poll_ms"`
+	StreamHeartbeatSeconds int      `json:"stream_heartbeat_seconds"`
+	StreamMaxMinutes       int      `json:"stream_max_minutes"`
 }
 
-// SettingsView is GET /v1/live/settings: Settings without the Meta secrets.
+// SettingsView is GET /v1/live/settings: the settings, and whether Owletly's Meta app secret and verify token are set
+// in the server environment (never their values; the Settings fields are json "-").
 type SettingsView struct {
 	Settings
-	MetaAppSecret      string `json:"meta_app_secret,omitempty"`   // always empty (masked)
-	MetaVerifyToken    string `json:"meta_verify_token,omitempty"` // always empty (masked)
-	MetaAppSecretSet   bool   `json:"meta_app_secret_set"`
-	MetaVerifyTokenSet bool   `json:"meta_verify_token_set"`
+	MetaAppSecretSet   bool `json:"meta_app_secret_set"`
+	MetaVerifyTokenSet bool `json:"meta_verify_token_set"`
 }
 
 func settingsViewOf(cfg Settings) SettingsView {
 	v := SettingsView{Settings: cfg, MetaAppSecretSet: cfg.MetaAppSecret != "", MetaVerifyTokenSet: cfg.MetaVerifyToken != ""}
-	v.Settings.MetaAppSecret, v.Settings.MetaVerifyToken = "", ""
 	if v.CodePattern == "" {
 		v.CodePattern = DefaultCodePattern
 	}
@@ -60,10 +62,6 @@ func intP(min, max int, desc string) map[string]any {
 }
 
 func boolP(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
-
-func secretP(desc string) map[string]any {
-	return map[string]any{"type": "string", "maxLength": 4096, "writeOnly": true, "format": "password", "description": desc}
-}
 
 func langTemplateP(desc string) map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []any{"bn", "en"}, "description": desc,
@@ -107,10 +105,8 @@ var settingsSchema = map[string]any{
 			"description": "Reply language: auto picks Bangla when the comment uses Bangla script or Banglish words."},
 		"reply_on": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 6, "items": map[string]any{"type": "string", "enum": replyKinds},
 			"description": "Which outcomes get a private reply (Meta allows one private reply per comment)."},
-		"meta_app_secret":   secretP("Meta app secret: verifies X-Hub-Signature-256 on /hooks/live/meta (set globally for the Owletly app, or per tenant for its own app)."),
-		"meta_verify_token": secretP("Token Meta echoes in the GET /hooks/live/meta subscription handshake (global setting)."),
-		"claim_keywords":    wordListP("Words that claim the product currently on screen without a code (nibo, done, …) and win over a question mark when a code is present."),
-		"price_keywords":    wordListP("Words that make a comment a price/availability question (dam, koto, price, …): answered, never locked."),
+		"claim_keywords": wordListP("Words that claim the product currently on screen without a code (nibo, done, …) and win over a question mark when a code is present."),
+		"price_keywords": wordListP("Words that make a comment a price/availability question (dam, koto, price, …): answered, never locked."),
 		"expiry_grace_seconds": intP(0, 600, "Extra time the stock reservation outlives the checkout link, so an order submitted at the last second "+
 			"is converted (pinned) before the lock expires."),
 		"allow_partial_claims":     boolP("When fewer units are left than requested, lock what is left instead of refusing."),
@@ -163,8 +159,6 @@ var settingsDefaults = map[string]any{
 	"reply_publicly":           false,
 	"reply_language":           "auto",
 	"reply_on":                 []any{ReplyClaimed, ReplyDuplicate, ReplyOutOfStock, ReplyPrice, ReplyNeedsVariant},
-	"meta_app_secret":          "",
-	"meta_verify_token":        "",
 	"claim_keywords":           toAnySlice(DefaultClaimKeywords),
 	"price_keywords":           toAnySlice(DefaultPriceKeywords),
 	"expiry_grace_seconds":     60,
@@ -205,7 +199,24 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 	if cfg.StreamMaxMinutes <= 0 {
 		cfg.StreamMaxMinutes = 30
 	}
+	var pc config.PlatformCredentials
+	if s.d != nil && s.d.Integr != nil {
+		pc = s.d.Integr.Platform()
+	}
+	applyPlatformMeta(&cfg, pc)
 	return cfg, nil
+}
+
+// applyPlatformMeta fills Owletly's Meta app secret and verify token from the server environment (OWLETLY_META_APP_ID
+// and _APP_SECRET, both required, and _VERIFY_TOKEN; D-1676, read once into the integrations hub): the one source,
+// for every workspace's videos (a settings layer cannot carry them: json "-"; migration 0003 cleared the old ones).
+// Nothing configured leaves them empty: the handshake then answers nothing and no webhook verifies.
+func applyPlatformMeta(cfg *Settings, pc config.PlatformCredentials) {
+	cfg.MetaAppSecret, cfg.MetaVerifyToken = "", ""
+	if !pc.Configured(config.ProviderMeta) {
+		return
+	}
+	cfg.MetaAppSecret, cfg.MetaVerifyToken = pc.Meta.AppSecret, pc.Meta.VerifyToken
 }
 
 // lockTTL is the effective lock duration of a session.

@@ -29,8 +29,10 @@ import (
 // There is no separate cancel URL (CancelURL is unused). On v1.2.0-beta there is no authorise-then-capture: execute
 // must follow the payer's approval promptly.
 //
-// API versions (credential api_version, BUG-0501): v1.2.0-beta (the default, the only one run against bKash's sandbox)
-// or v2, written from bKash's public v2 documentation (wallet/bkash_v2.go) and selected by the platform setting
+// API versions (credential api_version, BUG-0501): v1.2.0-beta (the default) or v2 (wallet/bkash_v2.go). BOTH were
+// built from bKash's public documentation; neither has a recorded run against bKash's sandbox yet — the sandbox run is
+// open (kb/logbook/sandbox-runs.md records the runs; beta plan A9, payments.md §9) and v2 also carries UNCONFIRMED
+// constants (accounts-and-secrets §4.9.1). v2 is selected by the platform setting
 // payments' credentials.bkash.api_version only (operator-only, global or per workspace; billing stays on v1.2.0-beta). It
 // picks the API of new payments: owners operate each payment through the API that made it (payments records it per
 // attempt; BkashBaseURLFor maps an endpoint override between the two). v2 adds Auth & Capture: CaptureManual
