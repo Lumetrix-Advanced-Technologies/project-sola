@@ -42,7 +42,7 @@ vectors); closer/brain → [`architecture/ai.md`](architecture/ai.md); books →
 
 ## 2. Map of the KB
 
-Every file that exists in `kb/` is listed here (135 files at 2026-12-22: 125 Markdown documents, six of them the onboarding pages of §2.8, 3 JSON files, 2 Python scripts with their `requirements.txt` and `ruff.toml`, and 3 PRD-v1 images; 100 files at 2026-12-05; the
+Every file that exists in `kb/` is listed here (136 files at 2026-12-22: 126 Markdown documents, six of them the onboarding pages of §2.8, 3 JSON files, 2 Python scripts with their `requirements.txt` and `ruff.toml`, and 3 PRD-v1 images; 100 files at 2026-12-05; the
 source and generated brand art live outside `kb/`, in the repo-root `brand/`). Status: **binding** (changes need an ADR), **living** (kept current by its owner),
 **historical**.
 
@@ -57,6 +57,7 @@ source and generated brand art live outside `kb/`, in the repo-root `brand/`). S
 | [`product/glossary.md`](product/glossary.md) | Terms used across the KB, including Owletly connect's (§5.1: connection, listing link, channel-held, clearing, `platform_collected`, consent binding, scoped API key, MCP server) | living |
 | [`product/name-casing-inventory.md`](product/name-casing-inventory.md) | How the name is written ("owletly", "Owletly") across product strings, invoices, manifests and documents, counted per group and file, the change each answer to founders' question B-01 needs, and answer C (D-1081, "Owletly" everywhere) as applied to the KB on 2026-12-19 (BUG-0651) | living (a snapshot; the tool refreshes it) |
 | [`product/alpha-plan.md`](product/alpha-plan.md) | The alpha and launch plan from the founders' answers of 2026-12-07 (D-1019..D-1119, later answers D-1120..D-1128): phases 1-5 with tasks (P1-*, P2a-P2w), testers and data, the public-launch gates, accounts Lumetrix needs, the 31 conflicts and proposals (§11), the draft letter to bKash | living |
+| [`product/beta-plan.md`](product/beta-plan.md) | the public beta with every feature (founder's ask of 2026-12-22): scope, where the code stands, six engineering tracks with sizes, founder gates with lead times, the critical path and date range, the decisions (resolved by their defaults on 2026-12-22, D-1677 to D-1694) | draft |
 | [`product/pricing.md`](product/pricing.md) | Pricing v2 (2026-12-11, D-1121, D-1124): action tokens, Free start, Pay as you go and monthly plans per product, token packs and bundles, against the market and Owletly's own cost; replaces the per-module list of 2026-12-07; **approved** by the founders on 2026-12-11 (D-1130 to D-1136) and fixed by them on 2026-12-12 (v2.2, §8.1) | approved |
 | [`product/pricing-v2.json`](product/pricing-v2.json) | The machine-readable pricing v2 catalogue billing loads (actions and their tokens, products and tiers, packs, bundles; `status: "approved"`); embedded in core as `pricing_v2.json` and kept equal by `TestPricingV2MatchesKB` | approved |
 | [`product/outreach/bkash-email-2026-12.md`](product/outreach/bkash-email-2026-12.md), [`product/outreach/nagad-note-2026-12.md`](product/outreach/nagad-note-2026-12.md) | Drafts for the founders to send: the written questions to bKash (P1-14) and the Nagad note (P1-15, Nagad for Owletly's own subscriptions only) | draft |
