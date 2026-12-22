@@ -49,7 +49,7 @@ func TestRevenueOutstandingStaysUnderTheMonthOfIssue(t *testing.T) {
 	if r := rows["dec-open@2026-12"]; r.InvoicedMinor != 149_000 || r.OutstandingMinor != 149_000 {
 		t.Errorf("December's own open invoice: %+v", r)
 	}
-	if h := holderRow(rep, contracts.HolderPatiHash, "BDT"); h.OutstandingMinor != 2*149_000 || h.InvoicedMinor != 149_000 ||
+	if h := holderRow(rep, contracts.HolderLumetrix, "BDT"); h.OutstandingMinor != 2*149_000 || h.InvoicedMinor != 149_000 ||
 		h.CollectedMinor != 149_000 || !rep.Reconciliation.Balanced {
 		t.Errorf("holder figures %+v, reconciliation %+v", h.RevenueFigures, rep.Reconciliation)
 	}

@@ -42,6 +42,53 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.1 Beta phase 1: the foundation — 2026-12-23
+
+The founder asked (2026-12-22) to complete every remaining feature for the public beta, with Lumetrix as Owletly's sole
+owner, every external credential in `.env`, no gate waiting on a decision, and a clean codebase. This is the first of
+six phases ([beta plan](product/beta-plan.md); programme decisions D-1675 to D-1695).
+
+### Changed
+
+* (billing, ops, console) **Lumetrix is the sole owner, seller of record and invoice issuer** ([ADR-0028](adr/0028-lumetrix-sole-owner.md),
+  D-1675): one holder `lumetrix` over the settlement accounts bKash, Nagad and Stripe; migration 0076 rewrites every
+  stored `patihash` holder; billing settings `issuer` (legal name, ABN, address, email) and an optional
+  `bd_collection_agent` printed only on Bangladesh invoices; revenue and tax reports have one holder row and refuse
+  `?holder=patihash`; ops Revenue, Tax, Contingency, the SDK and the console invoice document follow.
+* (platform, every integration) **Platform credentials live in the server `.env`** (D-1676): `config.PlatformCredentials`
+  reads `OWLETLY_<PROVIDER>_*` for Meta, Stripe, bKash, Nagad, SSLCommerz, Shopify, Daraz, Amazon, Whop, Google,
+  AliExpress, the SMS aggregators and the SIP trunk; the integrations hub serves them; the module-settings fields and
+  the ops actions that sealed platform keys are gone (five migrations clear stored values); `GET /ops/v1/credentials`
+  shows presence and the last four characters; `deploy/prod/.env.example` §5.7, `compose.yml`, `gen-secrets.sh --check`
+  and the runbooks describe the one path. Per-workspace merchant secrets stay in the vault.
+
+### Added
+
+* (deploy) `deploy/prod/staging.sh`: the production compose on a throwaway host in live mode with test credentials, the
+  place every sandbox run happens; `kb/logbook/sandbox-runs.md` with the record template.
+* (platform) The ADR-0026 **epoch marker**: written at first migrate, it refuses live on a simulator database and the
+  simulators on live data, and never adopts `live` on a database migrated by a pre-marker build.
+* (payments, closer) Payments live gates in `owletly alpha status`; the Meta pasted-token fallback refused in live.
+
+### Fixed
+
+* BUG-1092, BUG-1108 (a bKash advance refunded twice when the answer was lost), BUG-1084 (partial COD subtracted
+  twice), BUG-1085, BUG-1100 (full price taken online for pre-order goods), BUG-1136 (a shopper link to an API URL),
+  BUG-1142 (lower-case brand names), BUG-1080 (hard-coded refund window). Docs honesty: the bKash and Nagad headers
+  say what has and has not run against a sandbox.
+
+### Recorded
+
+* Decisions D-1675 to D-1695 (the founder's instructions and the 17 resolved beta decisions) and the phase's
+  engineering decisions; the defects the phase found are logged for phase 6.
+
+### Verified
+
+* Gate (2026-12-23): Go build, vet, gofmt, staticcheck (56 pre-existing), the full suite (58 packages); migrations and
+  seed on a rebuilt dev database; all 33 e2e scenarios against the rebuilt core; brain ruff and pytest (767); web
+  typecheck, ESLint, tests (1,836) and builds; pricing check; deploy config tests (25); whitespace; secret scan; no
+  `patihash` left outside historical notes and the Go module path.
+
 ## v0.7.3 Integration of dev, Go 1.27.5, the Git workflow and the production env template — 2026-12-22
 
 The second maintainer's `dev` branch (Vercel as the host of the owletly.com site and the demo: `vercel.json` rendered

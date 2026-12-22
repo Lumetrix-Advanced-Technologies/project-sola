@@ -113,6 +113,10 @@ func (m *Module) Manifest() module.Manifest {
 				"accounts keep working. Meta catalog sync is connect's flag connect.meta_catalog.enabled.", Default: true},
 			{Key: FlagCAPI, Description: "Send Conversions API events (Purchase, InitiateCheckout, LeadSubmitted) for orders and chats that came " +
 				"from Meta, as each workspace's capi_mode allows. Off: events are recorded as skipped.", Default: true},
+			{Key: FlagPastedTokenFallback, Default: false, Description: "Operator-only developer fallback (beta plan A6): in live mode, let a workspace " +
+				"send with a pasted page / WhatsApp token from closer's settings when the conversation's account has no one-click asset. " +
+				"Off (default): such sends are refused (pasted_token_refused) and the owner connects the account with one click. Health lists " +
+				"the workspaces that hold a pasted token (meta_pasted_tokens)."},
 		},
 		Actions:      actionSpecs(),
 		Publishes:    publishedEvents(),

@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 	"github.com/patihash/owletly/core/internal/platform/vault"
@@ -22,8 +23,9 @@ import (
 // ProvidersEnabledByDefault enabled (Bangladesh: bKash — Nagad collects Owletly's own subscriptions only since
 // 2026-12-07; elsewhere none —
 // Stripe is enabled on Connect onboarding); once the merchant enables or disables a provider the list is explicit.
-// The `stripe` block is the team's PLATFORM Stripe account (held by Lumetrix; Stripe Connect platform for Flow B):
-// it is read from the GLOBAL layer only and can never be written by a merchant.
+// The `stripe` block is what is NOT a credential of the Lumetrix Stripe account (the Stripe Connect platform for Flow
+// B): the endpoint override, API version and Connect client id. It is read from the GLOBAL layer only and can never be
+// written by a merchant; the account's keys come from the server environment alone (OWLETLY_STRIPE_*, D-1676).
 type Settings struct {
 	ProvidersEnabled    []string       `json:"providers_enabled"`
 	AttemptTTLMinutes   int            `json:"attempt_ttl_minutes"`
@@ -44,9 +46,9 @@ type Credentials struct {
 
 // SSLCommerz channel choices (credentials.sslcommerz.channels): which channels the hosted page shows.
 const (
-	// ChannelsAuto (default): cards only while Owletly's direct bKash or Nagad can take payments for the workspace;
-	// every channel the merchant's store has (cards and wallets) once both direct wallets are off — the contingency
-	// keeps wallets reachable through SSLCommerz's own wallet relationships (D-585).
+	// ChannelsAuto (default): cards only while Owletly's direct bKash can take payments for the workspace; every channel
+	// the merchant's store has (cards and wallets) once bKash is off — the contingency keeps wallets reachable through
+	// SSLCommerz's own wallet relationships (D-585). Nagad never counts: it is not a shopper rail (D-1120).
 	ChannelsAuto  = "auto"
 	ChannelsCards = "cards" // Visa, Mastercard and Amex only
 	ChannelsAll   = "all"   // every channel the merchant's store has enabled at SSLCommerz
@@ -120,22 +122,37 @@ func (c BkashCredentials) Complete() bool {
 		strings.TrimSpace(c.Username) != "" && strings.TrimSpace(c.Password) != ""
 }
 
-// StripePlatform is the team's platform Stripe account (global layer only).
+// StripePlatform is the Lumetrix Stripe account as payments uses it: the keys from the server environment
+// (OWLETLY_STRIPE_SECRET_KEY, _PUBLISHABLE_KEY, _CONNECT_WEBHOOK_SECRET; D-1676, read once into the integrations hub,
+// never a setting, never stored: json "-") and the non-credential settings of the global layer.
 type StripePlatform struct {
-	SecretKey            string `json:"secret_key"`
-	PublishableKey       string `json:"publishable_key"`
-	ConnectWebhookSecret string `json:"connect_webhook_secret"`
+	SecretKey            string `json:"-"`
+	PublishableKey       string `json:"-"`
+	ConnectWebhookSecret string `json:"-"`
+	Mode                 string `json:"-"` // follows the key: live for sk_live_ / rk_live_, else test (live still gated by payments.live_mode)
 	APIVersion           string `json:"api_version"`
-	Mode                 string `json:"mode"`     // test | live (live refused unless flag payments.live_mode)
 	BaseURL              string `json:"base_url"` // endpoint override (tests, Stripe mock); operator-only
 	// ConnectClientID is the platform's Connect OAuth client id (ca_…): merchants link their existing Stripe account
 	// with it (C-15 option 2, connect_link.go). Not a secret. Added 2026-12-07.
 	ConnectClientID string `json:"connect_client_id"`
 }
 
-// Configured reports whether the platform Stripe account has the keys Flow B needs.
-func (s StripePlatform) Configured() bool {
-	return strings.TrimSpace(s.SecretKey) != "" && strings.TrimSpace(s.ConnectWebhookSecret) != ""
+// Configured reports whether the platform Stripe account has the keys Flow B needs: the secret key (accounts, Checkout
+// Sessions, refunds) and the Connect endpoint's webhook secret (without it no event of a connected account can be
+// verified, so a payment would never be seen to complete). Missing names what is absent.
+func (s StripePlatform) Configured() bool { return len(s.Missing()) == 0 }
+
+// Missing lists the Flow B keys the platform Stripe account lacks, by the server environment variable that holds each
+// (D-1676: OWLETLY_STRIPE_SECRET_KEY, OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET). Empty when the account is configured.
+func (s StripePlatform) Missing() []string {
+	var out []string
+	if strings.TrimSpace(s.SecretKey) == "" {
+		out = append(out, "OWLETLY_STRIPE_SECRET_KEY")
+	}
+	if strings.TrimSpace(s.ConnectWebhookSecret) == "" {
+		out = append(out, "OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET")
+	}
+	return out
 }
 
 // Setting keys a merchant can never change (the operator sets them in the ops console): URLs owletly-core calls or
@@ -275,15 +292,11 @@ func settingsSchema() map[string]any {
 						}},
 				}},
 			"stripe": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "The team's platform Stripe account (Stripe Connect platform for Flow B). GLOBAL layer only; never per workspace.",
+				"description": "The Lumetrix Stripe account's settings that are not credentials (Stripe Connect platform for Flow B). GLOBAL layer only; never per workspace. The keys themselves (secret key, publishable key, Connect webhook secret) live in the server environment as OWLETLY_STRIPE_* (deploy/prod/.env, D-1676) and the mode follows the key; they are never settings.",
 				"properties": map[string]any{
-					"secret_key":             secret("Platform secret or restricted key (sk_test_… / rk_test_…; live keys need the payments.live_mode flag)"),
-					"publishable_key":        map[string]any{"type": "string", "pattern": "^(|pk_(test|live)_[A-Za-z0-9]+)$", "maxLength": 300, "description": "Platform publishable key (pk_…)"},
-					"connect_webhook_secret": secret("Signing secret (whsec_…) of the Connect webhook endpoint POST /hooks/payments/stripe; comma-separated during rotation"),
-					"api_version":            map[string]any{"type": "string", "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2}(\\.[a-z]+)?)$", "description": "Stripe-Version override (empty = the adapter's pinned version)"},
-					"mode":                   map[string]any{"type": "string", "enum": []any{"test", "live"}, "description": "test | live (live refused unless the payments.live_mode flag is on)"},
-					"base_url":               map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300, "description": "API endpoint override (Stripe mock servers in tests); empty = api.stripe.com"},
-					"connect_client_id":      map[string]any{"type": "string", "pattern": "^(|ca_[A-Za-z0-9]+)$", "maxLength": 100, "description": "Connect OAuth client id (ca_…, Stripe Dashboard → Connect → Onboarding options → OAuth): merchants link their EXISTING Stripe account with it (C-15). Register the redirect <return_base_url>/public/v1/payments/stripe/oauth there."},
+					"api_version":       map[string]any{"type": "string", "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2}(\\.[a-z]+)?)$", "description": "Stripe-Version override (empty = the adapter's pinned version)"},
+					"base_url":          map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300, "description": "API endpoint override (Stripe mock servers in tests); empty = api.stripe.com"},
+					"connect_client_id": map[string]any{"type": "string", "pattern": "^(|ca_[A-Za-z0-9]+)$", "maxLength": 100, "description": "Connect OAuth client id (ca_…, Stripe Dashboard → Connect → Onboarding options → OAuth): merchants link their EXISTING Stripe account with it (C-15). Register the redirect <return_base_url>/public/v1/payments/stripe/oauth there."},
 				}},
 		},
 	}
@@ -297,7 +310,7 @@ func settingsDefaults() map[string]any {
 		"return_base_url":      "", // derived from the deployment (publicURLs, BUG-0464)
 		"connect_return_url":   "",
 		"credentials":          map[string]any{},
-		"stripe":               map[string]any{"mode": "test"},
+		"stripe":               map[string]any{},
 	}
 }
 
@@ -379,8 +392,9 @@ func (s *service) unreachableURLs(cfg Settings) []string {
 	return out
 }
 
-// platformStripe reads the platform Stripe account from defaults ⊕ GLOBAL only (a tenant override of the
-// platform account is ignored by design).
+// platformStripe reads the platform Stripe account: its non-credential settings from defaults ⊕ GLOBAL only (a tenant
+// override of the platform account is ignored by design) and its keys from the server environment through the
+// integrations hub (the one source since D-1676; a stored key was cleared by migration 0012).
 func (s *service) platformStripe(ctx context.Context) (StripePlatform, error) {
 	var g struct {
 		Stripe StripePlatform `json:"stripe"`
@@ -388,12 +402,26 @@ func (s *service) platformStripe(ctx context.Context) (StripePlatform, error) {
 	if err := s.d.Settings.Decode(ctx, uuid.Nil, ModuleID, &g); err != nil {
 		return StripePlatform{}, err
 	}
-	s.openStripe(&g.Stripe)
-	g.Stripe.Mode = strings.ToLower(strings.TrimSpace(g.Stripe.Mode))
-	if g.Stripe.Mode == "" {
-		g.Stripe.Mode = "test"
+	var pc config.PlatformCredentials
+	if s.d.Integr != nil {
+		pc = s.d.Integr.Platform()
 	}
+	applyPlatformStripe(&g.Stripe, pc)
 	return g.Stripe, nil
+}
+
+// applyPlatformStripe fills the Lumetrix Stripe account's keys from the server environment (OWLETLY_STRIPE_SECRET_KEY,
+// _PUBLISHABLE_KEY, _CONNECT_WEBHOOK_SECRET; D-1676, read once into the integrations hub). The mode follows the key
+// (sk_live_ → live, else test), so no stored value can disagree with the key in use; the live gate (payments.live_mode)
+// still applies. OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET is optional in the environment (billing's Flow A needs no
+// Connect endpoint): with the secret key alone Flow B stays unavailable, and Missing / health name the variable to set.
+// Nothing configured leaves the keys empty: the simulator in simulator mode, platform_not_configured in live mode.
+func applyPlatformStripe(p *StripePlatform, pc config.PlatformCredentials) {
+	p.SecretKey, p.PublishableKey, p.ConnectWebhookSecret, p.Mode = "", "", "", "test"
+	if !pc.Configured(config.ProviderStripe) {
+		return
+	}
+	p.SecretKey, p.PublishableKey, p.ConnectWebhookSecret, p.Mode = pc.Stripe.SecretKey, pc.Stripe.PublishableKey, pc.Stripe.ConnectWebhookSecret, pc.Stripe.Mode()
 }
 
 // --- tenant settings view and writes ---------------------------------------------------------------------------
@@ -425,6 +453,9 @@ type PlatformView struct {
 	StripeConfigured     bool   `json:"stripe_configured"`
 	StripeMode           string `json:"stripe_mode"`
 	StripePublishableKey string `json:"stripe_publishable_key,omitempty"`
+	// StripeMissing names the server environment variables the platform Stripe account still lacks (D-1676), so an
+	// operator reading a workspace's view sees why Connect onboarding is not available; empty when configured.
+	StripeMissing []string `json:"stripe_missing,omitempty"`
 }
 
 // PackProvidersView is the tenant's country pack as far as payments is concerned.
@@ -494,7 +525,7 @@ func (s *service) settingsView(ctx context.Context, tenantID uuid.UUID) (Setting
 		AttemptTTLMinutes: cfg.AttemptTTLMinutes, PlatformFeeBps: cfg.PlatformFeeBps,
 		StatementDescriptor: cfg.StatementDescriptor, ReturnBaseURL: cfg.ReturnBaseURL, ConnectReturnURL: cfg.ConnectReturnURL,
 		Credentials: creds,
-		Platform:    PlatformView{StripeConfigured: cfg.Stripe.Configured(), StripeMode: cfg.Stripe.Mode, StripePublishableKey: cfg.Stripe.PublishableKey},
+		Platform:    PlatformView{StripeConfigured: cfg.Stripe.Configured(), StripeMode: cfg.Stripe.Mode, StripePublishableKey: cfg.Stripe.PublishableKey, StripeMissing: cfg.Stripe.Missing()},
 		OperatorOnly: []string{"return_base_url", "connect_return_url", "platform_fee_bps", "credentials.bkash.base_url", "credentials.bkash.api_version",
 			"credentials.nagad.base_url", "credentials.sslcommerz.base_url", "stripe"},
 		Pack: PackProvidersView{Code: pack.Code, Country: pack.Country, Providers: pack.CheckoutPaymentProviders,

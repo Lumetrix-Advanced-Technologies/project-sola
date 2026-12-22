@@ -46,7 +46,7 @@ shipping_total, total_tax, total, customer_id, customer_note, payment_method, bi
 ## 4. Connect flow (key grant)
 
 1. The owner enters the shop URL; connect validates it (`ValidateMerchantURL`: https, public address).
-2. Consent URL: `https://<shop>/wc-auth/v1/authorize?app_name=<client id, "owletly">&scope=read_write&user_id=<state>&return_url=<callback>?state=<state>&callback_url=<callback>`.
+2. Consent URL: `https://<shop>/wc-auth/v1/authorize?app_name=<client id, "Owletly" by default (D-1081)>&scope=read_write&user_id=<state>&return_url=<callback>?state=<state>&callback_url=<callback>`.
    `callback_url` **must be https** [P: W1]: with the default `callback_base_url` (`http://localhost:5173`) the adapter refuses (`callback_not_https`).
 3. The shop POSTs `{"key_id": 1, "user_id": "<state>", "consumer_key": "ck_…", "consumer_secret": "cs_…", "key_permissions": "read_write"}` to the callback
    (server to server) [P: W1]; connect finds the state in `user_id`. The adapter checks the state, the `ck_` / `cs_` shapes and `read_write`, then **proves the keys
@@ -77,13 +77,13 @@ review 2026-12-08, `TestWooCancelRefundsAPaidOrder`).
 
 ## 5. Webhooks
 
-Topics registered: `order.created`, `order.updated`, `order.deleted`, `product.updated`, `product.deleted` [P: W4], each named `owletly <topic>`, delivered to
+Topics registered: `order.created`, `order.updated`, `order.deleted`, `product.updated`, `product.deleted` [P: W4], each named `Owletly <topic>` (D-1081; the ones created before 2026-12-22 as `owletly <topic>` are still recognised, the prefix is matched without case), delivered to
 `https://<public origin>/hooks/connect/woocommerce?account=<account id>`.
 
 **Per-shop secret.** WooCommerce signs `X-WC-Webhook-Signature` = base64(HMAC-SHA256(raw body, the webhook's secret)) [P: W4], and a shop owner can read their
 webhooks' secrets in wp-admin. A single Owletly-wide secret would let one shop forge webhooks for another, so each shop's secret is
 `base64url(HMAC-SHA256(<app webhook secret>, "owletly:woocommerce:webhook:" + account))`; the verifier derives it from the account in `?account=` (or
-`X-WC-Webhook-Source`) and compares in constant time **before** parsing. Operators set the master with `connect.set_app_credentials` (`webhook_secret_env`); without
+`X-WC-Webhook-Source`) and compares in constant time **before** parsing. The master is `OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET` in the server's `.env` (D-1676; read once into the integrations hub); without
 one, no webhooks are created and the connection polls.
 
 Normalised topics: `order.created` → `order.created`; `order.updated`, `order.restored`, `order.deleted` → `order.updated` (the order is pulled again: a trashed
@@ -145,8 +145,9 @@ found; other 4xx → `woo_error`; an HTML answer (a security plugin or a CDN cha
 ## 10. Going live (team checklist)
 
 1. Nothing to apply for at WooCommerce. Set `callback_base_url` to the public **https** origin (the key POST goes there).
-2. Operators: `connect.set_app_credentials` for `woocommerce` with a client id (shown to the owner as the app name, e.g. `owletly`) and a `webhook_secret_env` (the
-   master for per-shop webhook secrets); then switch `connect.woocommerce.enabled` on (live mode).
+2. Operators: set `OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET` in the server's `.env` (the master for per-shop webhook secrets; D-1676, `deploy/prod/.env.example` §5.7,
+   `gen-secrets.sh --check`, restart `core-api` and `core-worker`); WooCommerce needs no client id (the app name the owner sees is Owletly's); then switch
+   `connect.woocommerce.enabled` on (live mode).
 3. Owner prerequisites (show them in the console): WooCommerce 5.8+ over https, pretty permalinks, the REST API not blocked by a security plugin, WP-Cron running (or a
    real cron) so webhooks are delivered.
 4. On disconnect the owner deletes the key under WooCommerce → Settings → Advanced → REST API (no API can revoke it; the adapter deletes Owletly's webhooks and

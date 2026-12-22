@@ -268,7 +268,7 @@ func TestTokensDebtRepaidInPartsFromTheSameBucket(t *testing.T) {
 		t.Fatal(err)
 	}
 	pack := Bucket{ID: uuid.New(), TenantID: tid, Source: SourcePack, Pack: "pack_1k", TokensGranted: 1_000, ValueMinor: 9_000, Currency: "BDT",
-		Holder: contracts.HolderPatiHash, Account: contracts.AccountBkash, ExpiresAt: h.env.Clock.Now().AddDate(0, 0, 365)}
+		Holder: contracts.HolderLumetrix, Account: contracts.AccountBkash, ExpiresAt: h.env.Clock.Now().AddDate(0, 0, 365)}
 	if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { _, err := h.s.grantBucket(h.ctx, tx, op, pack); return err }); err != nil {
 		t.Fatalf("a pack payment after a partial repayment: %v", err)
 	}
@@ -359,7 +359,7 @@ func TestTokensSpendingOrderExpiryAndBreakage(t *testing.T) {
 		t.Fatal(err)
 	}
 	pack := Bucket{ID: uuid.New(), TenantID: tid, Source: SourcePack, Pack: "pack_1k", TokensGranted: 1_000, ValueMinor: 9_000, Currency: "BDT",
-		Holder: contracts.HolderPatiHash, Account: contracts.AccountBkash, ExpiresAt: start.AddDate(0, 0, 365)}
+		Holder: contracts.HolderLumetrix, Account: contracts.AccountBkash, ExpiresAt: start.AddDate(0, 0, 365)}
 	if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { _, err := h.s.grantBucket(h.ctx, tx, op, pack); return err }); err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestTokensSpendingOrderExpiryAndBreakage(t *testing.T) {
 		t.Fatalf("token revenue rows %+v", rep.Tokens.Rows)
 	}
 	row := rep.Tokens.Rows[0]
-	if row.Holder != contracts.HolderPatiHash || row.Account != contracts.AccountBkash || row.DeferredInMinor != 9_000 ||
+	if row.Holder != contracts.HolderLumetrix || row.Account != contracts.AccountBkash || row.DeferredInMinor != 9_000 ||
 		row.UsageRevenueMinor+row.BreakageMinor != 9_000 || row.BreakageMinor != (985*9_000)/1_000 || row.LiabilityMinor != 0 {
 		t.Fatalf("revenue %+v", row)
 	}
@@ -677,7 +677,7 @@ func TestTokensAPIRolesPackPurchaseAndRefund(t *testing.T) {
 			pack = b
 		}
 	}
-	if pack.TokensGranted != 5_000 || pack.ValueMinor != inv.NetMinor || pack.Account != contracts.AccountNagad || pack.Holder != contracts.HolderPatiHash ||
+	if pack.TokensGranted != 5_000 || pack.ValueMinor != inv.NetMinor || pack.Account != contracts.AccountNagad || pack.Holder != contracts.HolderLumetrix ||
 		!pack.ExpiresAt.Equal(h.env.Clock.Now().AddDate(0, 0, 365)) {
 		t.Fatalf("pack bucket %+v (invoice net %d)", pack, inv.NetMinor)
 	}

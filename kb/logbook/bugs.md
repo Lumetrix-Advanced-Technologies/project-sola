@@ -1134,19 +1134,19 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1077](#bug-1077) | 2026-12-20 | books | S4 | A held (unallocated) advance can still be applied to an invoice by hand in books | Open |
 | [BUG-1078](#bug-1078) | 2026-12-20 | books | S4 | An advance forfeited before its hold reaches books stays forfeited, and shield's refund of it is then rejected | Open |
 | [BUG-1079](#bug-1079) | 2026-12-20 | kb/decisions (closer / ops) | S4 | Decision D-1491 still says ops shows 'none connected' only when both closer health lists were read | Open |
-| [BUG-1080](#bug-1080) | 2026-12-20 | kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded') | S4 | payments runbook hard-codes the pack-refund window as '3 business days' | Open |
+| [BUG-1080](#bug-1080) | 2026-12-20 | kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded') | S4 | payments runbook hard-codes the pack-refund window as '3 business days' | Fixed |
 | [BUG-1081](#bug-1081) | 2026-12-20 | books / shield | S4 | A courier collecting more than the invoice's due still leaves the excess on the courier receivable | Open |
 | [BUG-1082](#bug-1082) | 2026-12-20 | checkout (tests) | S4 | checkout test fake catalog lists variants in random (map) order | Fixed |
 | [BUG-1083](#bug-1083) | 2026-12-20 | apps/console (billing/components/screenLabels.scan.test.ts) | S4 | screenLabels.scan.test.ts accepts a pointer label rendered anywhere in the billing module, so CardPaySection's heading can drift again without failing it | Open |
-| [BUG-1084](#bug-1084) | 2026-12-20 | sales | S3 | Partial COD collection: sales' due drops to 0 once books' COD payment echo is applied (the collection is subtracted twice) | Open |
-| [BUG-1085](#bug-1085) | 2026-12-20 | payments | S3 | Payments API order prepayment link collects the full price online for a Bangladeshi order with a pre-order line | Open |
+| [BUG-1084](#bug-1084) | 2026-12-20 | sales | S3 | Partial COD collection: sales' due drops to 0 once books' COD payment echo is applied (the collection is subtracted twice) | Fixed |
+| [BUG-1085](#bug-1085) | 2026-12-20 | payments | S3 | Payments API order prepayment link collects the full price online for a Bangladeshi order with a pre-order line | Fixed |
 | [BUG-1086](#bug-1086) | 2026-12-20 | shield | S4 | An advance attempt already open on the provider page can still be paid at the old amount after the merchant records a payment | Open |
 | [BUG-1087](#bug-1087) | 2026-12-20 | shield | S4 | Lock-order inversion between recapAdvance and the advance request transaction | Open |
 | [BUG-1088](#bug-1088) | 2026-12-20 | shield | S3 | Shield's COD verification uses Bangladesh models for international orders | Open |
 | [BUG-1089](#bug-1089) | 2026-12-20 | closer | S3 | closer records every AI-captured address as Bangladeshi | Open |
 | [BUG-1090](#bug-1090) | 2026-12-20 | crm | S3 | crm contacts accept only Bangladeshi mobiles, so international shoppers are never linked | Open |
 | [BUG-1091](#bug-1091) | 2026-12-20 | sales | S3 | Sales stats always report currency BDT | Open |
-| [BUG-1092](#bug-1092) | 2026-12-20 | shield (advance.go legacy wallet refund) | S3 | Shield's deprecated wallet rail releases its refund claim on refund_outcome_unknown, so a repeated click can refund a bKash advance twice | Open |
+| [BUG-1092](#bug-1092) | 2026-12-20 | shield (advance.go legacy wallet refund) | S3 | Shield's deprecated wallet rail releases its refund claim on refund_outcome_unknown, so a repeated click can refund a bKash advance twice | Fixed |
 | [BUG-1093](#bug-1093) | 2026-12-20 | apps/checkout | S4 | Checkout page with no payment choice hides the payment section, so the submit's payment_method error is shown nowhere | Open |
 | [BUG-1094](#bug-1094) | 2026-12-20 | checkout | S4 | Retrying a pay-first order does not re-check the ready-to-ship rule | Open |
 | [BUG-1095](#bug-1095) | 2026-12-20 | sales | S4 | A marketplace channel reduction resets a pickup order to shipping | Open |
@@ -1154,7 +1154,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1097](#bug-1097) | 2026-12-20 | crm | S3 | crm contact addresses in non-Bangladeshi workspaces are stored as Bangladeshi | Open |
 | [BUG-1098](#bug-1098) | 2026-12-20 | checkout | S4 | International checkout field labels and state names stay English on the Bangla page | Open |
 | [BUG-1099](#bug-1099) | 2026-12-20 | payments (providers.go readiness / connect.go) | S4 | After the platform Stripe keys switch test→live, an API-created test-mode account still reads ready until the next hourly refresh | Open |
-| [BUG-1100](#bug-1100) | 2026-12-20 | payments | S4 | Staff payment-link API takes the full order total online for a Bangladeshi order whose goods are not ready to ship | Open |
+| [BUG-1100](#bug-1100) | 2026-12-20 | payments | S4 | Staff payment-link API takes the full order total online for a Bangladeshi order whose goods are not ready to ship | Fixed |
 | [BUG-1101](#bug-1101) | 2026-12-20 | connect (MCP tools) | S4 | Connect MCP order tool reports only a district, so international orders have no delivery location | Open |
 | [BUG-1102](#bug-1102) | 2026-12-20 | kb/architecture/modules/closer.md (services/core/internal/modules/all TestKBTablesRenderAsWritten) | S4 | kb_consistency guard fails: text directly under a table in closer.md | Open |
 | [BUG-1103](#bug-1103) | 2026-12-20 | kb/architecture/overview.md (services/core/internal/modules/all TestOverviewListsEveryProvidedPort) | S4 | overview.md port table misses crm as a consumer of the Workspace port | Open |
@@ -1162,7 +1162,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1105](#bug-1105) | 2026-12-20 | shield / notify (refund_overdue, shield_advance_refund_overdue) | S4 | The overdue advance-refund alert does not mention a pending manual refund whose answer was lost | Open |
 | [BUG-1106](#bug-1106) | 2026-12-20 | console (apps/console/src/modules/shield/components/Panels.tsx RefundDialog) | S4 | Shield's 'Refund the advance' dialog has a fixed ৳ beside its amount input whatever the advance's currency | Open |
 | [BUG-1107](#bug-1107) | 2026-12-20 | shield (advance_refund_outside.go recordOutsideRefund) | S4 | record-refund can be accepted while a payments refund requested before bKash's 60-day window closed is still pending | Open |
-| [BUG-1108](#bug-1108) | 2026-12-20 | shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient) | S3 | Shield's automatic advance refund re-sends a legacy wallet-rail bKash refund whose answer was lost | Open |
+| [BUG-1108](#bug-1108) | 2026-12-20 | shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient) | S3 | Shield's automatic advance refund re-sends a legacy wallet-rail bKash refund whose answer was lost | Fixed |
 | [BUG-1109](#bug-1109) | 2026-12-20 | shield (advance_payments.go refundViaPayments) / SDK AdvancePayment.refund_mode | S4 | Shield's refund answer names refund_mode manual for a bKash refund whose answer was lost | Open |
 | [BUG-1110](#bug-1110) | 2026-12-20 | console (apps/console/src/modules/sales/pages/OrderDetail.tsx:193), connect (services/core/internal/modules/connect/mcp_tools.go:267,302) | S4 | Console and MCP label an oversold marketplace import 'Has pre-order items' although no line is a pre-order | Open |
 | [BUG-1111](#bug-1111) | 2026-12-20 | sales / shield (services/core/internal/modules/sales/events.go subscriptions; shield advance_refund_outside.go) | S4 | An advance refunded outside Owletly (record-refund) still counts as paid on the sales order | Open |
@@ -1190,13 +1190,13 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1133](#bug-1133) | 2026-12-20 | closer (actions.go channelHealthCap / meta_ops.go metaHealthCap) | S4 | Nothing ties closer's health caps in Go to the SQL LIMITs | Open |
 | [BUG-1134](#bug-1134) | 2026-12-20 | kb (closer module doc) | S4 | closer.md: text directly under a table breaks the KB table check | Open |
 | [BUG-1135](#bug-1135) | 2026-12-20 | apps/demo (recorded demo) | S4 | Demo fixtures have no answer for the new /v1/checkout/shop endpoints | Open |
-| [BUG-1136](#bug-1136) | 2026-12-20 | shield (advance fee, sa1 fallback link) | S3 | Shield's fallback advance link points shoppers at a JSON API URL | Open |
+| [BUG-1136](#bug-1136) | 2026-12-20 | shield (advance fee, sa1 fallback link) | S3 | Shield's fallback advance link points shoppers at a JSON API URL | Fixed |
 | [BUG-1137](#bug-1137) | 2026-12-20 | sales (console Dashboard / GET /v1/sales/stats) | S4 | Sales dashboard's status and channel cards say 'No orders in this period yet' while orders in other currencies exist | Open |
 | [BUG-1138](#bug-1138) | 2026-12-20 | apps/checkout (ShopFooter telHref) | S4 | Shop footer tel: link keeps the '(0)' trunk digit of international numbers | Open |
 | [BUG-1139](#bug-1139) | 2026-12-20 | checkout (shop_templates.go privacy template) / closer CAPI | S3 | Privacy template does not disclose Meta Conversions API purchase events | Open |
 | [BUG-1140](#bug-1140) | 2026-12-20 | kb/architecture/00-architecture-contract.md §7 (Cross-module ports) | S4 | Architecture contract §7 port table omits ten provided ports | Open |
 | [BUG-1141](#bug-1141) | 2026-12-20 | kb/architecture/modules/closer.md §9 (Operations) | S4 | closer.md §9 'Healthy?' table row split over two lines | Open |
-| [BUG-1142](#bug-1142) | 2026-12-20 | services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 | S4 | Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081 | Open |
+| [BUG-1142](#bug-1142) | 2026-12-20 | services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 | S4 | Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081 | Fixed |
 | [BUG-1143](#bug-1143) | 2026-12-20 | packages/ui (src/components/AppShell.tsx) | S4 | AppShell's doc comment gives the old default for the home link's name | Open |
 | [BUG-1144](#bug-1144) | 2026-12-20 | kb/architecture/overview.md §10.3 (crm consumer of contracts.Workspace) | S4 | Overview §10.3 Workspace row lacks crm, so TestOverviewListsEveryProvidedPort fails | Open |
 | [BUG-1145](#bug-1145) | 2026-12-20 | packages/sdk (src/modules/billing.ts), services/core payments (hooks.go) | S4 | Code comments write 'a Owletly' | Open |
@@ -1211,8 +1211,68 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1154](#bug-1154) | 2026-12-20 | apps/demo (runtime fixtures lookup) | S3 | Demo bundle served an empty last page instead of a recorded further page when ops' access reason differed | Fixed |
 | [BUG-1155](#bug-1155) | 2026-12-20 | console payments (ProviderCards.tsx) / payments (connect.go) | S3 | Stripe card: after Disconnect, 'Connect Stripe' re-creates the same gone account and undoes the disconnect | Open |
 | [BUG-1156](#bug-1156) | 2026-12-20 | pulse / crm / console lib | S4 | Workspace time zones (BUG-1043): missing service-level tests and a first-render fallback to Asia/Dhaka | Open |
+| [BUG-1157](#bug-1157) | 2026-12-23 | deploy / kb runbooks (track A staging set) | S4 | kb/runbooks/deploy.md:643 writes "the owletly CLI" in lower case (D-1081) | Fixed |
+| [BUG-1158](#bug-1158) | 2026-12-23 | kb (index; orchestrator-owned) | S4 | kb/README.md ADR index lacks a row for ADR-0028 and still says "ADRs 0001–0027" | Open |
+| [BUG-1159](#bug-1159) | 2026-12-23 | ops (tests) | S4 | ops billing_revenue_integration_test.go fake still returns holder "patihash" rows | Open |
+| [BUG-1160](#bug-1160) | 2026-12-23 | console billing (InvoiceDetail.tsx, lib/tax.ts); ADR-0028 | S3 | Console invoice document never prints the collection-agent line or the seller's legal name / email | Open |
+| [BUG-1161](#bug-1161) | 2026-12-23 | billing settings defaults (services/core/internal/modules/billing/settings.go settingsDefaults) | S4 | Default issuer_bd.address 'Dhaka, Bangladesh' becomes Lumetrix's seller address on Bangladesh invoices | Open |
+| [BUG-1162](#bug-1162) | 2026-12-23 | billing (comments only) | S4 | Stale dual-holder comments in billing/fxfetch.go and revenue_period_test.go | Open |
+| [BUG-1163](#bug-1163) | 2026-12-23 | ops (platform_credentials.go, D-1676 track) / platform (config, alpha packages) | S4 | Review could not rebuild ops and modules/all packages: other tracks' files mid-edit | Open |
+| [BUG-1164](#bug-1164) | 2026-12-23 | apps/console billing tests (owner track, informational) | S4 | Console test fixtures still carry legal_issuer.address 'Dhaka, Bangladesh' (pre-0.2 stored-snapshot shape) | Open |
+| [BUG-1165](#bug-1165) | 2026-12-23 | billing / ops | S4 | Documented `?holder=patihash` -> 400 rule had no test | Fixed |
+| [BUG-1166](#bug-1166) | 2026-12-23 | billing (tax.go) | S4 | No tax-snapshot warning when the seller address is empty on a Bangladesh invoice | Open |
+| [BUG-1167](#bug-1167) | 2026-12-23 | billing revenue_months / apps/ops RevenuePage | S4 | Pre-0076 closed months keep two converted holder rows both 'lumetrix' | Open |
+| [BUG-1168](#bug-1168) | 2026-12-23 | apps/demo (fixtures/ops.json, fixtures/console.json) | S3 | Public demo fixtures still record the patiHash holder (pre-D-1675 recording) | Fixed |
+| [BUG-1169](#bug-1169) | 2026-12-23 | packages/sdk (src/modules/ops.ts TaxSummaryParams) | S4 | SDK TaxSummaryParams.holder doc says a legacy account id is read as `account`, but the tax summary has no account filter | Open |
+| [BUG-1170](#bug-1170) | 2026-12-23 | apps/ops (src/pages/RevenuePage.tsx, src/lib/taxRegimes.ts) | S4 | Lowercase 'owletly' kept in touched code comments (D-1081) | Open |
+| [BUG-1171](#bug-1171) | 2026-12-23 | billing | S3 | billing still reads Owletly's own Stripe/bKash/Nagad (Flow A) credentials from sealed global settings | Open |
+| [BUG-1172](#bug-1172) | 2026-12-23 | apps/ops, packages/sdk, contracts | S4 | ops label map and SDK type do not know the new Meta app source "platform_env" | Open |
+| [BUG-1173](#bug-1173) | 2026-12-23 | connect | S3 | connect's set_app_credentials still reads OWLETLY_CONNECT_* names and seals platform secrets into the database | Open |
+| [BUG-1174](#bug-1174) | 2026-12-23 | billing | S3 | billing still builds Flow A Stripe/bKash/Nagad credentials from settings; OWLETLY_STRIPE_WEBHOOK_SECRET, OWLETLY_BKASH_*, OWLETLY_NAGAD_* are loaded but consume | Open |
+| [BUG-1175](#bug-1175) | 2026-12-23 | integrations/commerce | S4 | commerce live adapters' not-configured errors point operators to the removed connect.set_app_credentials action | Open |
+| [BUG-1176](#bug-1176) | 2026-12-23 | contracts, packages/sdk | S4 | contracts and SDK types lag the platform_env flow (app_source values, env_matches, stripe_missing) | Open |
+| [BUG-1177](#bug-1177) | 2026-12-23 | kb | S4 | KB integration docs and data model still describe the sealed OWLETLY_CONNECT_* / set_app_credentials flow | Open |
+| [BUG-1178](#bug-1178) | 2026-12-23 | kb/runbooks | S4 | accounts-and-secrets.md §1.2 custody table still names patiHash as a Bangladesh custodian/holder | Open |
+| [BUG-1179](#bug-1179) | 2026-12-23 | connect / config | S4 | Whop webhook signing secret (ws_…) has no OWLETLY_WHOP_WEBHOOK_SECRET variable | Open |
+| [BUG-1180](#bug-1180) | 2026-12-23 | connect | S2 | Whop webhooks cannot be verified in live mode since CRED-2 removed the only path for the ws_ signing secret | Open |
+| [BUG-1181](#bug-1181) | 2026-12-23 | integrations/channel | S4 | Live Meta channel adapter error still points at the removed closer meta_app_secret setting | Open |
+| [BUG-1182](#bug-1182) | 2026-12-23 | kb | S4 | Payments runbook and module doc still name stripe.connect_webhook_secret / stored stripe.mode as the Connect webhook secret and mode source | Open |
+| [BUG-1183](#bug-1183) | 2026-12-23 | billing | S3 | Billing still stores the Lumetrix Stripe keys and Owletly's own bKash/Nagad credentials as sealed global settings (D-1676 not applied to billing) | Open |
+| [BUG-1184](#bug-1184) | 2026-12-23 | billing | S2 | billing still stores Owletly's own Stripe / bKash / Nagad credentials as sealed global settings instead of reading OWLETLY_* from the hub | Fixed |
+| [BUG-1185](#bug-1185) | 2026-12-23 | kb/runbooks (accounts-and-secrets.md §1.2 item 2, §3 'Lives in' column, S6-S11) | S4 | accounts-and-secrets.md names /etc/owletly/core.env and brain.env while the production stack reads deploy/prod/.env | Fixed |
+| [BUG-1186](#bug-1186) | 2026-12-23 | deploy/prod/gen-secrets.sh (PLATFORM_PUBLIC) vs services/core/internal/platform/config/credentials.go (public flags) | S4 | gen-secrets.sh --check and config.PlatformCredentials.Validate disagree on which credentials are public identifiers (SSLCommerz store id, Twilio account SID) | Open |
+| [BUG-1187](#bug-1187) | 2026-12-23 | deploy/prod/gen-secrets.sh (pem_or_base64) vs services/core/internal/platform/config/credentials.go (pemOrBase64) | S4 | gen-secrets.sh pem_or_base64 accepts Nagad keys the Go validator refuses (inner whitespace, mixed base64 alphabets) | Open |
+| [BUG-1188](#bug-1188) | 2026-12-23 | deploy/prod/gen-secrets.sh pem_or_base64 vs services/core/internal/platform/config/credentials.go pemOrBase64 | S4 | gen-secrets.sh --check is stricter than config.pemOrBase64 on non-canonical base64 trailing bits | Open |
+| [BUG-1189](#bug-1189) | 2026-12-23 | kb/runbooks/alpha-go-live-checklist.md | S4 | Go-live checklist §10 still says the epoch marker and the staging set are 'still to build' | Open |
+| [BUG-1190](#bug-1190) | 2026-12-23 | services/core/e2e, deploy/prod/staging.sh | S4 | E2E suite cannot run against the staging set (live mode is never disposable) | Open |
+| [BUG-1191](#bug-1191) | 2026-12-23 | deploy/prod/gen-secrets.sh | S4 | gen-secrets.sh --check has no staging mode: local images in live mode must be validated on a modified copy | Open |
+| [BUG-1192](#bug-1192) | 2026-12-23 | deploy/prod/deploy.sh | S4 | deploy.sh keeps .deploy-history next to the scripts, shared between stacks on one machine | Open |
+| [BUG-1193](#bug-1193) | 2026-12-23 | deploy/prod/staging.sh, deploy/prod/gen-secrets.sh | S2 | Staging set (live mode) cannot hold the TEST credentials it exists for: gen-secrets --check refuses test keys in live mode and staging.sh/deploy.sh run that che | Open |
+| [BUG-1194](#bug-1194) | 2026-12-23 | deploy/prod/staging.sh | S3 | staging.sh CREDENTIAL_SLOTS disagrees with .env.example §5.7 / compose.yml (wrong and missing names) | Open |
+| [BUG-1195](#bug-1195) | 2026-12-23 | kb/adr/0026-alpha-on-production-and-sovereign-stack.md | S4 | ADR-0026 still marks the epoch marker 'to build' and its confirmation tests 'to be written' | Open |
+| [BUG-1196](#bug-1196) | 2026-12-23 | services/core/internal/platform/alpha/epoch.go | S4 | readEpoch treats undefined_table / invalid_schema_name as 'no marker' on the runtime path too | Open |
+| [BUG-1197](#bug-1197) | 2026-12-23 | services/core/internal/platform/alpha (TestTesterWorkspacesAndGraduation) | S4 | Graduation test flake 'db.epoch: no epoch marker' seen once by the reviewer — not reproduced | Open |
+| [BUG-1198](#bug-1198) | 2026-12-23 | kb/runbooks/payments.md | S4 | payments runbook §1 table contradicted §3.1 on Nagad (fixed in this batch) | Fixed |
+| [BUG-1199](#bug-1199) | 2026-12-23 | services/core/internal/platform/module | S4 | module.FlagSpec has no operator-only marker; 'operator-only' flags rely on convention | Open |
+| [BUG-1200](#bug-1200) | 2026-12-23 | services/core/internal/modules/closer | S4 | closer.test_channel sends a test message with a pasted token in live regardless of closer.pasted_token_fallback | Open |
+| [BUG-1201](#bug-1201) | 2026-12-23 | services/core/internal/modules/payments | S4 | ParseSandboxRun judges 'date in the future' on the UTC calendar day | Open |
+| [BUG-1202](#bug-1202) | 2026-12-23 | kb/architecture/modules/payments.md | S4 | payments module doc 'Go live on a rail' row still says to set the platform Stripe keys in the global settings layer | Open |
+| [BUG-1203](#bug-1203) | 2026-12-23 | services/core/internal/modules/payments | S4 | OpenLiveRail first-ever write can lose a concurrent open of another rail | Open |
+| [BUG-1204](#bug-1204) | 2026-12-23 | kb/decisions/decision-log.md (orchestrator-owned) | S4 | KB table check fails on decision-log.md line 1691 (7 cells under a 6-column header) | Open |
+| [BUG-1205](#bug-1205) | 2026-12-23 | apps/console/src/modules/shield/lib/labels.ts (refundOutsideText), packages/sdk/src/modules/shield.ts (AdvanceRefundOutside) | S4 | Console and SDK do not know the new refund_outside reason refund_outcome_unknown | Open |
+| [BUG-1206](#bug-1206) | 2026-12-23 | shield (advance.go runAdvanceRemind / issueLink) | S4 | Shield's remind job never retries checkout link issuance for an advance sent on shield's own sa1 link | Open |
+| [BUG-1207](#bug-1207) | 2026-12-23 | sales (migration 0009_cod_paid.sql) | S4 | Delivered orders echoed by books before migration 0009 keep the old double count until their next payment row | Open |
+| [BUG-1208](#bug-1208) | 2026-12-23 | packages/sdk/src/modules/sales.ts (Order interface, next to cod_collected_minor at line 201) | S4 | SDK sales Order type lacks cod_paid_minor | Open |
+| [BUG-1209](#bug-1209) | 2026-12-23 | apps/console/src/modules/payments/lib/problem.tsx (PROBLEM_TEXT), packages/sdk/src/modules/payments.ts (CreatePaymentLink doc) | S4 | Console payments problem map and SDK CreatePaymentLink doc do not list the new prepayment refusal codes | Open |
+| [BUG-1210](#bug-1210) | 2026-12-23 | sales (migrations/0007_payment_holds.sql) | S4 | sales migration 0007's hold_ref backfill UPDATEs run without RLS bypass and so touch no rows when production migrates as owletly_owner | Open |
+| [BUG-1211](#bug-1211) | 2026-12-23 | packages/sdk (packages/sdk/src/modules/billing.ts lines ~626, ~1043, ~1284) | S4 | SDK billing.ts doc comments still state the pack-refund window as '3 business days' | Open |
+| [BUG-1212](#bug-1212) | 2026-12-23 | kb (kb/product/pricing.md §2/Q-T4, kb/architecture/modules/billing.md ~892/949/1549, kb/adr/0027-action-tokens.md ~17/214/269) | S4 | Product and architecture docs quote the pack-refund default as the rule rather than the catalogue key | Open |
+| [BUG-1213](#bug-1213) | 2026-12-23 | billing (services/core/internal/modules/billing/tokens_actions.go line ~77, the Description of the refund_pack action) | S4 | billing.refund_pack action description states the pack-refund window as '3 business days' | Open |
+| [BUG-1214](#bug-1214) | 2026-12-23 | connect (services/core/internal/modules/connect/mcp.go line 485, serverInfo.title) | S4 | MCP server title still lower-case 'owletly' (the open half of BUG-1142) | Open |
+| [BUG-1215](#bug-1215) | 2026-12-23 | platform/config (DefaultSimStateDir) / developer hygiene | S4 | Simulator state dir written to the repo root (tmp/commerce-sim) when a binary runs with the repo root as cwd | Open |
+| [BUG-1216](#bug-1216) | 2026-12-23 | repo structure (go.mod, Dockerfiles, services/core/README.md) | S4 | `git grep -i patihash` still matches the Go module path and OCI image-source labels | Open |
 
-Next free number: **BUG-1157**.
+Next free number: **BUG-1217**.
 
 ---
 
@@ -12450,13 +12510,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1080
 
-**payments runbook hard-codes the pack-refund window as '3 business days'** · 2026-12-20 · kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded') · **S4** · Open
+**payments runbook hard-codes the pack-refund window as '3 business days'** · 2026-12-20 · kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded') · **S4** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** The runbook row tells operators the untouched-pack refund works 'within 3 business days of the payment', while the window is the catalogue's refunds.unused_pack_refund_business_days (the site already tests 5). An operator reading the runbook after a catalogue change gives the wrong number.
 * **Root cause:** Same family as N-03 / BUG-0983 / BUG-1055: a configurable window written into prose instead of pointing at the catalogue key.
 * **Fix:** Reword to 'within the catalogue's window (refunds.unused_pack_refund_business_days; 3 business days by default) of the payment'. Not changed here: payments.md is a large shared runbook outside this batch's files and other agents may be editing it.
 * **Links:** module `kb/runbooks/payments.md (line ~778, 'A merchant wants an untouched pack refunded')`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. As logged, BUG-1080 is the payments runbook hard-coding the window; kb/runbooks/payments.md (intro ~line 781 and the 'A merchant wants an untouched pack refunded' row, line 794) now reads 'the catalogue's window (refunds.unused_pack_refund_business_days; 3 business days by default)' and that change is in the working tree. The console refusal itself was already catalogue-driven since BUG-1055 (packRefundWindowPassedText(days) fed from the server's business_days meta, else TokensView.pack_refund_business_days). This batch removed the same-family residue in the console: the three doc comments in tokens.ts, labels.ts and queries.ts that still stated '3 business days' as fact now point at the catalogue key; … Regression tests: apps/console/src/modules/billing/lib/refundWindow.scan.test.ts (new): 'knows a hard-coded window from a templated one' (3 / three flagged, ${days} template and comments not), 'scans the files that word the refund window' (tokens.ts and payments/lib/problem.tsx are in scope), 'every "N business days" the billing and payments modules render takes N from the catalogue' (no offenders). …
 
 ### BUG-1081
 
@@ -12490,23 +12551,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1084
 
-**Partial COD collection: sales' due drops to 0 once books' COD payment echo is applied (the collection is subtracted twice)** · 2026-12-20 · sales · **S3** · Open
+**Partial COD collection: sales' due drops to 0 once books' COD payment echo is applied (the collection is subtracted twice)** · 2026-12-20 · sales · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** Since BUG-1010 a courier can report a partial collection. Example: total 2,570, advance 120, collected 2,000. Sales records cod_collected 2,000 and right after delivery shows due 450. Books posts the 2,000 COD collection and publishes books.payment.recorded (source_module books, method cod_courier). Sales' apply_payment counts that payment in paid_minor, making it 2,120. amountDue(delivered) = max(2570 - 2120 - 2000, 0) = 0. So the order shows nothing due while the books invoice still shows 450 due, and the merchant loses sight of the money the customer still owes.
 * **Root cause:** sales/domain.go amountDue for the delivered status subtracts codCollected from total - paid. paid already includes books' COD payment once books has processed the delivery, and sales/events.go onPayment skips only source_module 'payments' echoes, not books' cod_courier echo. The double count did no harm while cod_collected was always total - paid (floored at 0). BUG-1010 makes partial values reachable, so the remaining due now disappears.
 * **Fix:** Count the COD collection once. Either skip books' COD echo in onPayment (source_ref cod:<order>, method cod_courier) and keep subtracting cod_collected, or subtract only the part of cod_collected not yet recorded as a payment. Add a sales and books integration test: partial collection, then books echo, and due must stay at the rest.
 * **Links:** module `sales`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. The courier's COD collection is counted once in sales, including on data written before the fix. Stored column sales.orders.cod_paid_minor (migration 0009_cod_paid.sql) is derived with paid_minor by paymentTotals from the payment rows (books' echo with method cod_courier, net of refunds, capped at paid); refreshPaid sets it and buyerDue passes max(cod_collected − cod_paid, 0) to amountDue, so a delivered order with total 2,570, advance 120, collected 2,000 keeps due 450 after books publishes books.payment.recorded (paid 2,120, refund_due 0); a redelivered echo changes nothing and refundDue still sees the collection in paid. … Regression tests: TestBUG1084PartialCODCollectionIsCountedOnce (sales); TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn (sales)
 
 ### BUG-1085
 
-**Payments API order prepayment link collects the full price online for a Bangladeshi order with a pre-order line** · 2026-12-20 · payments · **S3** · Open
+**Payments API order prepayment link collects the full price online for a Bangladeshi order with a pre-order line** · 2026-12-20 · payments · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** POST /v1/payments/attempts (default purpose order_prepayment, ref sales.order) creates a payment for total minus what was paid online, whatever the order holds. For a BD order with a pre-order line (OrderSnapshot.HasPreOrder), staff or an API client can take the whole price in advance for goods not ready to ship. This is the case BUG-1012 now refuses in checkout. DCOG ৩.২.১০ allows at most 10 % in advance; see D-541 and D-1472. The risk stays latent while live money is gated.
 * **Root cause:** payments/http.go createAttempt checks only that something is due (and the amount match). It never consults the country pack's ready-to-ship rule or o.HasPreOrder, and neither does shield's advanceRules.
 * **Fix:** In createAttempt, for an order_prepayment of a BD workspace where o.HasPreOrder is set (or shield's advance_fee_goods_ready_to_ship is off), answer 422 prepayment_not_for_pre_order, the same rule and code as checkout's errPrepayPreOrder. Add a test.
 * **Links:** module `payments`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. POST /v1/payments/attempts (staff/API payment link) now applies the country's ready-to-ship rule before opening an order prepayment: new payments/prepay_rule.go prepaymentAllowed reads the workspace pack (profile; an unreadable profile is an error, never guessed) and, in Bangladesh, refuses an order with OrderSnapshot.HasPreOrder with 422 prepayment_not_for_pre_order (checkout's code and wording, BUG-1012). No attempt is created; other countries are unaffected. Regression tests: TestBUG1085OrderPrepaymentRefusedForAPreOrderInBangladesh (payments)
 
 ### BUG-1086
 
@@ -12570,13 +12633,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1092
 
-**Shield's deprecated wallet rail releases its refund claim on refund_outcome_unknown, so a repeated click can refund a bKash advance twice** · 2026-12-20 · shield (advance.go legacy wallet refund) · **S3** · Open
+**Shield's deprecated wallet rail releases its refund claim on refund_outcome_unknown, so a repeated click can refund a bKash advance twice** · 2026-12-20 · shield (advance.go legacy wallet refund) · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** For an advance paid on the deprecated wallet rail (before 2026-12-02), RefundAdvance calls wallet.Refund directly. When bKash executes the refund but its answer is lost, the wallet now returns ErrRefundOutcomeUnknown (503 refund_outcome_unknown). Shield calls release(), which clears refund_started_at, and returns the 503. The merchant or a second operator can click Refund again. After bKash's 10-minute duplicate guard a second partial refund is executed. Only the error text says to check the panel first.
 * **Root cause:** services/core/internal/modules/shield/advance.go (~1208) releases the claim on every wallet error. It does not tell ErrRefundOutcomeUnknown, which may already have refunded, from a plain retryable outage.
 * **Fix:** On errors.Is(err, wallet.ErrRefundOutcomeUnknown), keep the claim (do not call release) and move the advance to a 'refund to confirm' state, or publish refund_due with failure_code refund_manual_required and refund_mode api, so the owners look in the bKash panel and record the refund (record-refund) rather than sending it again. Add a test with a fake bKash that executes the refund and drops the connection, then a second RefundAdvance call that must not reach bKash.
 * **Links:** module `shield (advance.go legacy wallet refund)`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. Shield's deprecated wallet rail no longer releases its refund claim on wallet.ErrRefundOutcomeUnknown. refundAdvance keeps refund_started_at, marks the advance failure_code=refund_outcome_unknown (new const walletRefundOutcomeUnknown), publishes refund_due as refund_manual_required with refund_mode api (notify's look-in-the-panel wording) and audits shield.advance_fee.refund_outcome_unknown; refundOutsideReason answers the new RefundOutsideOutcomeUnknown so every further POST …/refund is 422 refund_outside_owletly with look-first wording and never reaches bKash (also after the 10-minute claim TTL); record-refund accepts the advance at once (the claim no longer blocks it) and clears the mark. … Regression tests: TestBUG1092WalletRefundWithLostAnswerIsNeverSentTwice (shield); TestWalletSimulatorLosesTheRefundAnswer (wallet)
 
 ### BUG-1093
 
@@ -12650,13 +12714,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1100
 
-**Staff payment-link API takes the full order total online for a Bangladeshi order whose goods are not ready to ship** · 2026-12-20 · payments · **S4** · Open
+**Staff payment-link API takes the full order total online for a Bangladeshi order whose goods are not ready to ship** · 2026-12-20 · payments · **S4** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** POST /v1/payments/attempts (payments http.go createAttempt, the SDK's createPaymentLink, the 'send a payment link' API) opens an order_prepayment for the whole amount still due on any sales order. In a BD workspace this includes an order with a pre-order line (OrderSnapshot.HasPreOrder) and any order while shield's advance_fee_goods_ready_to_ship is off. Checkout (BUG-1012) and shield (A3, BUG-0502) now refuse or cap such a prepayment at 10 % of the goods value (DCOG 2021 ৩.২.১০, D-541, D-1472). This staff path still collects 100 % in advance. No console page calls it today, so it is reachable through the API only, and it is latent while live money is gated.
 * **Root cause:** createAttempt checks only the purpose, ref_type and the due amount. It never applies the country's ready-to-ship rule, which today lives separately in shield (advanceRules.readyToShip) and checkout (payFirstNeedsReadyGoods/goodsReadyToShip).
 * **Fix:** In createAttempt, when the workspace pack is BD and the order HasPreOrder or shield's advance_fee_goods_ready_to_ship is off, refuse with 422 prepayment_not_for_goods_not_ready, or cap the amount at advance_fee_cap_percent_not_ready % of the goods value. Better, move the ready-to-ship check into one contracts-level helper (or a shield port) shared by checkout, shield and payments, so the three readings cannot drift. Test: payments http test with a BD pre-order order and with the attestation off.
 * **Links:** module `payments`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. The same createAttempt rule refuses the full price online while the merchant's goods are not ready to ship: shield's advance_fee_goods_ready_to_ship is read as checkout reads it (Settings.Decode of module shield, read-only; not installed = ready; unreadable = 503 settings_unavailable) and off answers 422 prepayment_not_for_goods_not_ready; switched back on the link opens for the amount due. Regression tests: TestBUG1100OrderPrepaymentRefusedWhileGoodsAreNotReadyToShip (payments)
 
 ### BUG-1101
 
@@ -12730,13 +12795,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1108
 
-**Shield's automatic advance refund re-sends a legacy wallet-rail bKash refund whose answer was lost** · 2026-12-20 · shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient) · **S3** · Open
+**Shield's automatic advance refund re-sends a legacy wallet-rail bKash refund whose answer was lost** · 2026-12-20 · shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient) · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** An order with a paid advance on the deprecated wallet rail (requested before 2026-12-02) is cancelled with advance_refund_on_cancel on. Job shield.advance_refund calls the wallet bKash Refund directly. If bKash executes the refund and the answer is lost (a timeout, a dropped connection or a 5xx), the wallet now answers ErrRefundOutcomeUnknown. The job then retries and the same bKash refund is sent again. The second, full refund is refused, so the job publishes refund_due with failure_code wallet_rejected (or refund_outcome_unknown on the last attempt). notify then tells the owners 'Owletly could not refund ... Refund the full amount to the customer's original payment: open the order in Shield and choose Refund to the customer. If Owletly cannot refund it, refund it outside Owletly and record it'. The shopper can be refunded twice. An operator retrying from the Shield card after the 503 hits the same path, because the claim was released.
 * **Root cause:** refundAdvance's legacy wallet branch calls release() on every wallet error, ErrRefundOutcomeUnknown included, so refund_started_at is cleared. runAdvanceRefund's transient() treats any apperr.KindUnavailable as transient, and ErrRefundOutcomeUnknown is apperr.Unavailable, so the job retries. BUG-1002's triage flagged this rail (it assumed a user-driven retry only) and left it unchanged. payments.md records only the 503 for an operator, not the job retry.
 * **Fix:** In the legacy branch, on errors.Is(err, wallet.ErrRefundOutcomeUnknown), keep the claim instead of releasing it, or record a dedicated outcome-unknown state that blocks further wallet refunds of the advance until the merchant records the refund (record-refund, BUG-1021) or an operator clears it. Make transient() return false for code refund_outcome_unknown. Publish refund_due with a failure code that notify renders with the look-first wording (the lost variant). Test: a fake bKash that executes the refund and then drops the connection, with the shield.advance_refund job run several times, must reach bKash's refund endpoint exactly once.
 * **Links:** module `shield (advance.go refundAdvance legacy wallet branch, advance_payments.go runAdvanceRefund / transient)`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. The automatic refund job (shield.advance_refund) no longer re-sends a legacy wallet bKash refund whose answer was lost: transient() returns false for code refund_outcome_unknown, and runAdvanceRefund treats that code as handled (refundAdvance already kept the claim, marked the advance and published refund_due refund_manual_required/api), so bKash's refund endpoint is reached exactly once however often the job or the clock runs; the owners record the refund they find in the panel through record-refund. Regression tests: TestBUG1108AutomaticWalletRefundWithLostAnswerIsNotRetried (shield)
 
 ### BUG-1109
 
@@ -13010,13 +13076,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1136
 
-**Shield's fallback advance link points shoppers at a JSON API URL** · 2026-12-20 · shield (advance fee, sa1 fallback link) · **S3** · Open
+**Shield's fallback advance link points shoppers at a JSON API URL** · 2026-12-20 · shield (advance fee, sa1 fallback link) · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** When checkout cannot issue an advance-fee link (not installed, killed, or a transient failure), the message sent to the shopper links to /public/v1/shield/advance/sa1.…. That URL is a JSON endpoint, not a page, so a person cannot pay from it.
 * **Root cause:** issueLink falls back to hookURL(cfg, "/public/v1/shield/advance/"+tok), and no shopper page renders sa1 tokens. Since this repair, a pay call with a missing consent upgrades such an advance to a checkout page. The original message, and any advance without policies, still carries the JSON link.
 * **Fix:** Either serve a minimal shopper page for sa1 tokens, or have the reminder/request jobs retry checkout's link issuance before sending shield's own URL.
 * **Links:** module `shield (advance fee, sa1 fallback link)`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. Shield's own advance link (/public/v1/shield/advance/sa1.…) now serves a shopper page to browsers: new shield/advance_page.go renders (html/template, per-request CSP nonce, no-store, nosniff) the seller, order number, amount, Bangla-first message and disclosures, status (paid/expired/closed and the return redirect's ?payment=), a resume link for an open attempt and one button per provider whose inline script POSTs …/pay with return_url and follows next_action.url / redirect_url, or payment_url on consent_required / advance_amount_changed; refusals (unknown or revoked token) render as a page too. Content negotiation is on Accept: text/html only, so API clients and the checkout page keep the JSON view unchanged. … Regression tests: TestBUG1136ShieldsOwnAdvanceLinkIsAShopperPage (shield)
 
 ### BUG-1137
 
@@ -13070,13 +13137,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1142
 
-**Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081** · 2026-12-20 · services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 · **S4** · Open
+**Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081** · 2026-12-20 · services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 · **S4** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** The MCP server's display title (mcp.go:485, serverInfo.title "owletly") is lower-case. So are the Meta catalog name (meta_catalog.go:58), the Google Merchant data source displayName (google.go:45) and the WooCommerce key-grant app_name default (woocommerce.go:156). People see these in AI clients, Meta Commerce Manager, Merchant Center and WooCommerce. The 2026-12-19 pass added 'under C too, until CF-16 decides the wordmark' to inventory §4.6. However, D-1081 says 'Owletly everywhere', and CF-16 asks only about the logo wordmark. D-1230 exempted only the logo, identifiers, enum literals, CLI commands and comments.
 * **Root cause:** The scan tool groups these strings as 'low' product strings, and the C plan deliberately changes none of them. The old reasoning 'they follow the logo' was kept for answer C, although these are display text, not the drawn wordmark.
 * **Fix:** Set the MCP serverInfo.title to "Owletly" (display only; keep name "owletly"). For the Meta catalog, create it as "Owletly" (the lookup already uses EqualFold). For the Google Merchant data source, create it as "Owletly" but keep matching the existing "owletly" so no duplicate data source is created. Keep the WooCommerce webhook name prefix 'owletly ' as a matched identifier. Alternatively, put the question to the founders explicitly under CF-16. Update inventory §4.6 either way.
 * **Links:** module `services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6`
+* **Note (2026-12-23):** Fixed in beta phase 1 (2026-12-22, track bugs), confirmed by an independent reviewer. Both reviewer problems are fixed, so the whole bug as logged (mcp.go + the three commerce adapters + inventory §4.6) is now resolved. (1) MCP server title: services/core/internal/modules/connect/mcp.go now has a new const mcpServerTitle = "Owletly" beside mcpServerName = "owletly", and initialize() returns serverInfo.title from it (display text AI clients show, D-1081); serverInfo.name stays the lower-case identifier "owletly" and the modern _meta server identity is unchanged (name only). A new in-package unit test, mcp_title_test.go TestInitializeServerInfoCasing, calls (&mcpSession{}).initialize with a 2025-06-18 initialize request and asserts title "Owletly", name "owletly", version unchanged, the same on the JSON wire form, and that the modern _meta identity still carries only name. … Regression tests: services/core/internal/modules/connect/mcp_title_test.go (new): TestInitializeServerInfoCasing — initialize response has serverInfo.title "Owletly", serverInfo.name "owletly", version unchanged; same on the marshalled JSON wire form; modern _meta io.modelcontextprotocol/serverInfo identity carries name only, no title. …
 
 ### BUG-1143
 
@@ -13217,6 +13285,606 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The BUG-1043 build covered the server paths and the console helpers but not the retry path or the first render.
 * **Fix:** Not fixed (BUG-1043 reviewer, 2026-12-20): add the pulse retry test and a Sydney-workspace crm service test; move useWorkspaceToday to lib/zone.ts; make the shell wait for /me before zone-dependent first renders.
 * **Links:** module `pulse / crm / console lib`
+
+### BUG-1157
+
+**kb/runbooks/deploy.md:643 writes "the owletly CLI" in lower case (D-1081)** · 2026-12-23 · deploy / kb runbooks (track A staging set) · **S4** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** TestLivingDocsWriteTheNameAsDecided (services/core/internal/modules/all/kb_docs_test.go:385) fails: kb/runbooks/deploy.md:643 "\| `staging.sh cli …` \| the owletly CLI against the set \|" — the name is Owletly in prose.
+* **Root cause:** An uncommitted edit to kb/runbooks/deploy.md by another agent in this tree (git status shows it modified; not an owner-track file) uses the lower-case product name in prose.
+* **Fix:** Change "the owletly CLI" to "the Owletly CLI" (or a code span `owletly`) at kb/runbooks/deploy.md:643; kb/product/tools/name_casing_scan.py --apply C --under kb/ fixes it.
+* **Links:** module `deploy / kb runbooks (track A staging set)`
+
+### BUG-1158
+
+**kb/README.md ADR index lacks a row for ADR-0028 and still says "ADRs 0001–0027"** · 2026-12-23 · kb (index; orchestrator-owned) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/README.md line 121 counts 28 files / ADRs 0001–0027 and §3 ends at 0027; kb/adr/0028-lumetrix-sole-owner.md is not indexed.
+* **Root cause:** New ADR added by this batch; kb/README.md is not an owner-track file so it was left untouched.
+* **Fix:** Add a §3 row: [0028](adr/0028-lumetrix-sole-owner.md) \| Lumetrix is Owletly's sole owner, seller of record and invoice issuer; one holder `lumetrix` with settlement accounts bkash\|nagad\|stripe and an optional BD collection-agent legal line (D-1675) \| accepted 2026-12-22; bump the count to 29 files / 0001–0028.
+* **Links:** module `kb (index; orchestrator-owned)`
+
+### BUG-1159
+
+**ops billing_revenue_integration_test.go fake still returns holder "patihash" rows** · 2026-12-23 · ops (tests) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** services/core/internal/modules/ops/billing_revenue_integration_test.go builds its fake Billing port with Holder "patihash" / HolderEntity "patiHash · Owletly team" and queries ?holder=patihash; the test still passes because ops forwards filters without validating them, but it documents the removed model.
+* **Root cause:** The fake predates D-1675; ops does no holder validation of its own.
+* **Fix:** Re-point the fake and the CSV assertions to holder lumetrix / HolderEntity Lumetrix in the ops batch of this track (ops revenue/tax endpoints, batch 2/3).
+* **Links:** module `ops (tests)`
+
+### BUG-1160
+
+**Console invoice document never prints the collection-agent line or the seller's legal name / email** · 2026-12-23 · console billing (InvoiceDetail.tsx, lib/tax.ts); ADR-0028 · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** With billing settings bd_collection_agent set, a Bangladesh invoice's tax snapshot carries tax.collection_agent and tax.issuer.legal_name / email, but the printed document (apps/console/src/modules/billing/pages/InvoiceDetail.tsx InvoiceDocument) shows only legal_issuer.name, address, the regime registration and the ABN. The 'one extra legal line' promised by ADR-0028 and D-1675 is not on the Mushak-6.3 a merchant prints.
+* **Root cause:** The owner track added the fields to the Go snapshot and SDK types (TaxParty.legal_name/abn/email, InvoiceTax.collection_agent) but the console view model (InvoiceTaxView) was only extended with issuerAbn.
+* **Fix:** Extend InvoiceTaxView with legalName, email and collectionAgent {name, bin, address}; render them in InvoiceDocument (seller block) and in the credit-note view; add a pages.test.tsx case with a BD invoice whose snapshot carries collection_agent and assert the line 'Collected on behalf of the seller by <name>, BIN <bin>' appears and does not appear on an AU invoice.
+* **Links:** module `console billing (InvoiceDetail.tsx, lib/tax.ts); ADR-0028`
+
+### BUG-1161
+
+**Default issuer_bd.address 'Dhaka, Bangladesh' becomes Lumetrix's seller address on Bangladesh invoices** · 2026-12-23 · billing settings defaults (services/core/internal/modules/billing/settings.go settingsDefaults) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Until an operator records issuer.address_lines, issuerParty() falls back to the rail profile's address, so a default-configured BD invoice prints seller Lumetrix at 'Dhaka, Bangladesh' (TestBDInvoiceIssuerIsLumetrix asserts exactly this fallback).
+* **Root cause:** The BD rail profile's placeholder address predates ADR-0028, when patiHash (Dhaka) was the issuer.
+* **Fix:** Blank the default issuer_bd.address (or set both profiles' address to '') and make runbooks/tax.md gate 2 require issuer.address_lines before the first real invoice; keep the fallback for layers already saved.
+* **Links:** module `billing settings defaults (services/core/internal/modules/billing/settings.go settingsDefaults)`
+
+### BUG-1162
+
+**Stale dual-holder comments in billing/fxfetch.go and revenue_period_test.go** · 2026-12-23 · billing (comments only) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** fxfetch.go lines 305-311 (reportLocation, monthEndedAt: 'every holder's time zone… Both holders are ahead of UTC') and 579-582 (closeMonth: 'Each holder's figures… every holder'), revenue_period_test.go lines 10-13 still describe two holders' zones.
+* **Root cause:** The ADR-0028 wording sweep covered revenue.go/tokens_revenue.go/taxsummary.go but not fxfetch.go's month-closing comments.
+* **Fix:** Reword to 'each rail's filing time zone' as in revenue.go; no code change.
+* **Links:** module `billing (comments only)`
+
+### BUG-1163
+
+**Review could not rebuild ops and modules/all packages: other tracks' files mid-edit** · 2026-12-23 · ops (platform_credentials.go, D-1676 track) / platform (config, alpha packages) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** golock.sh test ./internal/modules/ops/... fails: internal/modules/ops/platform_credentials.go:40:19: s.d.Integr.Platform undefined; ./internal/modules/all/ fails: could not import internal/platform/config and internal/platform/alpha (no such file). TestMigrationsApplyAsNonSuperuserOwner and the KB doc tests therefore unverified by this review (builder reports PASS).
+* **Root cause:** Concurrent edits by the credentials/.env track (D-1676) and a platform track; not an owner-track defect.
+* **Fix:** Gate must re-run ops and modules/all once those tracks land; no owner-track change needed.
+* **Links:** module `ops (platform_credentials.go, D-1676 track) / platform (config, alpha packages)`
+
+### BUG-1164
+
+**Console test fixtures still carry legal_issuer.address 'Dhaka, Bangladesh' (pre-0.2 stored-snapshot shape)** · 2026-12-23 · apps/console billing tests (owner track, informational) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** apps/console pages.test.tsx lines 31/54/260 and components/BillingBanner.test.tsx line 36 build fixtures with address 'Dhaka, Bangladesh' on legal_issuer / subscription.issuer.
+* **Root cause:** They model invoices and subscriptions stored before ADR-0028 (their legal_issuer snapshot keeps whatever address the profile had), which is a real production shape; the new seller test asserts the snapshot's registered address wins over it.
+* **Fix:** None required; left as legacy-shape fixtures on purpose. If the orchestrator prefers, replace with a neutral placeholder in a later console batch.
+* **Links:** module `apps/console billing tests (owner track, informational)`
+
+### BUG-1165
+
+**Documented `?holder=patihash` -> 400 rule had no test** · 2026-12-23 · billing / ops · **S4** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/architecture/modules/billing.md, runbooks payments.md and tax.md all state that ?holder=patihash on GET /ops/v1/billing/revenue and /tax-summary answers 400 validation_failed, but no test in billing or ops asserted it; a regression that silently widened the filter to every holder would have passed the suite.
+* **Root cause:** The validation existed in normaliseRevenueQuery and normaliseTaxQuery (holderOrder = contracts.Holders) but the test additions for OWN-2 covered the report shape, not the query validation.
+* **Fix:** Added TestHolderQueryRejectsPatiHash in services/core/internal/modules/billing/revenue_holder_test.go covering both normalisers: patihash / unknown holders rejected with a `holder` field error, lumetrix and empty accepted, legacy ?holder=<account> still mapped to the account (revenue) or its holder (tax summary), unknown account rejected.
+* **Links:** module `billing / ops`
+
+### BUG-1166
+
+**No tax-snapshot warning when the seller address is empty on a Bangladesh invoice** · 2026-12-23 · billing (tax.go) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** With default settings (issuer.address_lines empty, issuer_bd.address now '' since OWN-2 removed the 'Dhaka, Bangladesh' placeholder) a Bangladesh invoice's tax snapshot has Issuer.Address '' and no warning, while the BD taxpack lists 'supplier address' among Mushak-6.3 RequiredFields; the missing BIN does warn ('The issuer's BIN is not configured'), the missing address does not. Operators only learn of it from runbooks/tax.md §10 gate 2.
+* **Root cause:** decideTax warns on registration.ID == '' only; issuerParty falls back to the rail profile's address, which is now empty by default for BD, and nothing checks the result.
+* **Fix:** In decideTax append a warning when snap.Issuer.Address == '' on a tax-registered regime (e.g. 'The seller's registered address is not configured (settings issuer.address_lines).'), mirroring the BIN warning, and cover it in TestBDInvoiceIssuerIsLumetrix; optionally surface it in billing health/readiness.
+* **Links:** module `billing (tax.go)`
+
+### BUG-1167
+
+**Pre-0076 closed months keep two converted holder rows both 'lumetrix'** · 2026-12-23 · billing revenue_months / apps/ops RevenuePage · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** A month closed before 2026-12-22 stored total.by_holder with one patihash and one lumetrix converted row; 0076 relabels both to lumetrix (documented decision: history is relabelled, not merged). When the ops app renders such a frozen snapshot through the converted-total table (apps/ops/src/pages/RevenuePage.tsx, key={h.holder} at ~line 659 and ~888) it would show two Lumetrix rows and emit duplicate React keys.
+* **Root cause:** 0076 deliberately does not merge rows inside frozen snapshots; the ops table keys converted holder rows by holder id alone, which was unique before ADR-0028.
+* **Fix:** In the apps batch, key converted holder rows by holder+currency (or index) and, when rendering a closed-month snapshot, fold rows with the same holder/currency; or show a one-line note on months closed before 2026-12-22. No data change needed.
+* **Links:** module `billing revenue_months / apps/ops RevenuePage`
+
+### BUG-1168
+
+**Public demo fixtures still record the patiHash holder (pre-D-1675 recording)** · 2026-12-23 · apps/demo (fixtures/ops.json, fixtures/console.json) · **S3** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** apps/demo/fixtures/ops.json (recorded 2026-12-19, 406 hits) and console.json (2 hits) carry holder "patihash", holder_entity "patiHash", settings-schema prose ("patiHash's bKash merchant account", "held by patiHash", the BD tax-regime description) and report notes naming two holders. The ops app now sends no ?holder, and the holder-less revenue and tax-summary requests ARE recorded, so the demo still works, but revenue.ts keeps an unknown holder id visible by design, so the hosted demo's ops Revenue and Tokens pages show "patiHash" as a holder entity and the Settings screens show the old prose. B-01 says patiHash never appears in public; the demo is public (Vercel).
+* **Root cause:** The fixtures are a Playwright recording of a scratch stack taken before migration 0076 and the ADR-0028 code; apps/demo is not re-recorded by any test or gate when billing changes its vocabulary. Hand-editing the 4.5 MB recording would forge server responses (holder_country, by_holder shape and the report notes all changed too), so it was left as a dated record.
+* **Fix:** Re-record with `npm run record -w @owletly/demo` (kb/runbooks/demo.md §5; needs `make up`, Go, Playwright Chromium; up to ~150 min per app, its own DB owletly_demo_rec and ports 8099/5291-5293) once the owner track's Go changes are merged, and add a fixture audit in apps/demo/src/scrub.ts (or fixtures.test.ts) that fails a recording containing /patihash/i, the way kb_docs_test polices the KB. Not run here: it is a multi-process stack outside this agent's RAM/port budget and outside the owner track's files.
+* **Links:** module `apps/demo (fixtures/ops.json, fixtures/console.json)`
+
+### BUG-1169
+
+**SDK TaxSummaryParams.holder doc says a legacy account id is read as `account`, but the tax summary has no account filter** · 2026-12-23 · packages/sdk (src/modules/ops.ts TaxSummaryParams) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The JSDoc on TaxSummaryParams.holder (packages/sdk/src/modules/ops.ts ~l.1220) claims 'A legacy account id here is read as `account`'. TaxSummaryParams has no `account` field; the server (services/core/internal/modules/billing/taxsummary.go normaliseTaxQuery) maps ?holder=bkash\|nagad\|stripe to the account's holder (lumetrix) and filters by holder. A consumer reading the SDK expects per-account tax, which never exists (tax is never split by account).
+* **Root cause:** The RevenueParams.holder comment was copied onto TaxSummaryParams.holder during the ADR-0028 rewrite without adjusting for the tax summary's holder-only filter.
+* **Fix:** Change the TaxSummaryParams.holder comment to: 'The holder: `lumetrix` or nothing (any other id is a 400 since ADR-0028). A legacy account id here is read as that account's holder (tax is never split by account).' One-line doc fix; packages/sdk/src/modules/billing.test.ts already asserts the type shape.
+* **Links:** module `packages/sdk (src/modules/ops.ts TaxSummaryParams)`
+
+### BUG-1170
+
+**Lowercase 'owletly' kept in touched code comments (D-1081)** · 2026-12-23 · apps/ops (src/pages/RevenuePage.tsx, src/lib/taxRegimes.ts) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Comments rewritten in this batch still read "owletly's own subscription revenue" (RevenuePage.tsx, the RevenuePage doc comment) and "// ── owletly's own invoice rails" (taxRegimes.ts section header). D-1081 fixes the product name as 'Owletly' in prose.
+* **Root cause:** Pre-existing lowercase casing carried through the holder rewrite; kb_docs_test polices KB pages, not TS comments.
+* **Fix:** Capitalise to 'Owletly' in both comments (no behaviour change).
+* **Links:** module `apps/ops (src/pages/RevenuePage.tsx, src/lib/taxRegimes.ts)`
+
+### BUG-1171
+
+**billing still reads Owletly's own Stripe/bKash/Nagad (Flow A) credentials from sealed global settings** · 2026-12-23 · billing · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** OWLETLY_STRIPE_WEBHOOK_SECRET, OWLETLY_BKASH_* and OWLETLY_NAGAD_* are loaded into the hub (config.PlatformCredentials) but billing/settings.go credentials() (lines ~352-375) still builds the payment adapter credentials from StripeSettings/BkashCredentials/NagadCredentials in settings; env values are ignored for subscriptions.
+* **Root cause:** billing is outside the creds track's file list; it has not been overlaid with hub.Platform() yet.
+* **Fix:** In billing's settings loader overlay pc := d.Integr.Platform(): Stripe.SecretKey/WebhookSecret when pc.Configured(config.ProviderStripe); Bkash fields + APIVersion when Configured(ProviderBkash); Nagad MerchantID/PrivateKey/PGPublicKey when Configured(ProviderNagad); mark the settings fields as development fallback (billing is the ONLY consumer of the platform bKash/Nagad accounts, D-1120).
+* **Links:** module `billing`
+
+### BUG-1172
+
+**ops label map and SDK type do not know the new Meta app source "platform_env"** · 2026-12-23 · apps/ops, packages/sdk, contracts · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** GET /v1/connect/meta now returns app_source "platform_env" when OWLETLY_META_* is set; apps/ops/src/lib/connectReads.ts META_APP_SOURCE_LABEL has no entry (label falls back to the raw string) and packages/sdk/src/modules/connectMeta.ts types app_source as 'connect_app_credentials' \| 'closer_settings'; contracts/metachannels.go:180 comment lists only the two old sources.
+* **Root cause:** New source value added by CRED-1.
+* **Fix:** Add platform_env: 'Owletly’s Meta app (server environment, OWLETLY_META_*)' to META_APP_SOURCE_LABEL, widen the SDK union, and update the contracts comment.
+* **Links:** module `apps/ops, packages/sdk, contracts`
+
+### BUG-1173
+
+**connect's set_app_credentials still reads OWLETLY_CONNECT_* names and seals platform secrets into the database** · 2026-12-23 · connect · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** ops.go secretEnvPattern ^OWLETLY_CONNECT_[A-Z0-9_]+$ and the ops read view (ops_reads.go OpsSecretView.Source env/db) describe the pre-D-1676 flow; with OWLETLY_SHOPIFY_CLIENT_SECRET etc. set the sealed row is redundant and the ops view may report env_matches=false against the old OWLETLY_CONNECT_* variable.
+* **Root cause:** Batch 1 only overlays the hub credentials in appCreds; the action and its ops view are scheduled for the later batch.
+* **Fix:** Batch 2: make connect.set_app_credentials accept only non-secret fields (client_id, api_version, public extras) or remove it; have OpsAppCredentials report Source "env" from hub.Configured/Platform().Map with vault.Hint; drop secretEnvPattern.
+* **Links:** module `connect`
+
+### BUG-1174
+
+**billing still builds Flow A Stripe/bKash/Nagad credentials from settings; OWLETLY_STRIPE_WEBHOOK_SECRET, OWLETLY_BKASH_*, OWLETLY_NAGAD_* are loaded but consume** · 2026-12-23 · billing · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** services/core/internal/modules/billing/settings.go credentials() (lines 407-447) reads s.Stripe.SecretKey / WebhookSecret, s.Credentials.Bkash.*, s.Credentials.Nagad.* from the settings layers; grep shows no Platform()/config.Provider* use anywhere in billing. Filling §5.7 of the .env changes nothing for subscriptions, and billing.md:1223 still documents stripe.{secret_key, webhook_secret} writeOnly settings, so D-1676 is not in force for Owletly's own subscription money.
+* **Root cause:** billing was outside the creds track's file list; its loader was never overlaid with hub.Platform() and its schema still accepts the secrets.
+* **Fix:** Overlay pc := d.Integr.Platform() in billing's settings loader (Stripe.SecretKey/WebhookSecret when pc.Configured(ProviderStripe); Bkash fields + APIVersion when Configured(ProviderBkash); Nagad MerchantID/PrivateKey/PGPublicKey when Configured(ProviderNagad)); make those fields json "-" with a forward-only migration clearing stored values (same pattern as payments 0012); update billing.md and the settings schema; add a platform_env test like payments' TestApplyPlatformStripe / TestStripeKeysAreNotSettings.
+* **Links:** module `billing`
+
+### BUG-1175
+
+**commerce live adapters' not-configured errors point operators to the removed connect.set_app_credentials action** · 2026-12-23 · integrations/commerce · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** With OWLETLY_<PLATFORM>_* unset in live mode the adapter error reads e.g. 'the Google OAuth client id and secret are not set (connect.set_app_credentials)' (google.go:78; also aliexpress.go:293, whop.go:90, amazon.go:146, meta_catalog.go:212); provider.go:584-585 documents sealed extras read from OWLETLY_CONNECT_*. The action no longer exists (connect.set_app_extras takes no credential fields).
+* **Root cause:** CRED-2 removed the action and migration 0053 dropped the columns but the adapters' messages and the AppCredentials.Extra comment were not updated.
+* **Fix:** Name the variables: '... are not set (OWLETLY_GOOGLE_CLIENT_ID / OWLETLY_GOOGLE_CLIENT_SECRET in the server environment, deploy/prod/.env.example §5.7)' etc.; rewrite the provider.go comment; assert the text in each adapter's not-configured test.
+* **Links:** module `integrations/commerce`
+
+### BUG-1176
+
+**contracts and SDK types lag the platform_env flow (app_source values, env_matches, stripe_missing)** · 2026-12-23 · contracts, packages/sdk · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** contracts/metachannels.go:180-183 lists app_source 'connect_app_credentials' which closer never emits now; contracts/metaapp.go:12 and contracts/connect_ops.go:25 describe client_secret_env / OWLETLY_CONNECT_* / env_matches that ops_reads.go no longer returns; packages/sdk/src/modules/payments.ts:499 PlatformView has no stripe_missing field although payments' settingsView now returns it.
+* **Root cause:** New fields and removed values from CRED-1/CRED-2 were not propagated to the contracts comments and the SDK.
+* **Fix:** Update the three contracts comments to platform_env \| closer_settings \| "" and to the OpsSecretView {set, hint, source: platform_env\|db, env} shape; add stripe_missing?: string[] to the SDK PlatformView and show it in the console/ops payments views where stripe_configured=false.
+* **Links:** module `contracts, packages/sdk`
+
+### BUG-1177
+
+**KB integration docs and data model still describe the sealed OWLETLY_CONNECT_* / set_app_credentials flow** · 2026-12-23 · kb · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/architecture/integrations/meta.md:184-185,227,291, shopify.md:22,44,172, amazon.md:117,131, woocommerce.md:86,148, daraz.md:166, google-merchant.md:71, aliexpress.md:77, kb/architecture/modules/connect.md:174, kb/architecture/data-model.md:993 (connect.app_credentials columns dropped by migration 0053), kb/architecture/overview.md:1017 (stripe.connect_webhook_secret setting), kb/product/alpha-plan.md:422 still instruct operators to run connect.set_app_credentials with client_secret_env / webhook_secret_env or to set meta_app_secret settings.
+* **Root cause:** Only security.md §7, accounts-and-secrets.md and the connect/payments/email-and-sms runbooks were rewritten for D-1676; the per-integration docs, data-model and overview were not.
+* **Fix:** Replace each with the OWLETLY_<PLATFORM>_* variable names (+ connect.set_app_extras for public extras), fix the connect.app_credentials row in data-model.md to 'platform, api_version, extra, updated_at/by', and drop the stripe.connect_webhook_secret mention in overview.md.
+* **Links:** module `kb`
+
+### BUG-1178
+
+**accounts-and-secrets.md §1.2 custody table still names patiHash as a Bangladesh custodian/holder** · 2026-12-23 · kb/runbooks · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/runbooks/accounts-and-secrets.md:81 'BD \| patiHash's authorised signatory \| only the Bangladesh-only accounts that legally need a Bangladeshi entity (§6 C2)' and §6 C2 (lines 504-511) propose patiHash as the bKash/Nagad merchant registrant, while D-1675 makes Lumetrix the sole holder and keeps any collection agent out of the product.
+* **Root cause:** The custody section predates D-1675 and was not revisited when §1.2 item 3 was added for D-1676.
+* **Fix:** Remove the BD row (or reword it as 'none; see D-1675'), and mark §6 C2 as closed by D-1675 with a pointer to the decision log, leaving the collection-agent question outside the custody model.
+* **Links:** module `kb/runbooks`
+
+### BUG-1179
+
+**Whop webhook signing secret (ws_…) has no OWLETLY_WHOP_WEBHOOK_SECRET variable** · 2026-12-23 · connect / config · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** config.PlatformCredentials' whop section holds client id + client secret only; since CRED-2 removed the sealed webhook_secret_env fallback, connect's Whop webhook verifier has no secret at all, so Whop webhooks cannot be verified when they go live (F-6). Documented as accounts-and-secrets.md §7 G9; whop.md go-live step 4 and alpha-plan row 27 now point at the gap.
+* **Root cause:** The credentials inventory listed OWLETLY_WHOP_CLIENT_SECRET only; the webhook secret was previously a sealed per-row value.
+* **Fix:** Add OWLETLY_WHOP_WEBHOOK_SECRET (optional, secret) to the whop provider in config/credentials.go, map it in connect.applyPlatformApp (app.WebhookSecret) and the ops env view, list it in .env.example §5.7 / compose &core-env / gen-secrets --check, extend the config and deploy tests, and close G9.
+* **Links:** module `connect / config`
+
+### BUG-1180
+
+**Whop webhooks cannot be verified in live mode since CRED-2 removed the only path for the ws_ signing secret** · 2026-12-23 · connect · **S2** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** With OWLETLY_WHOP_CLIENT_ID/CLIENT_SECRET set and connect.whop.enabled in live mode, every Whop webhook delivery to /hooks/connect/whop is refused (invalid_signature): Whop signs with its ws_… webhook secret, which no environment variable carries and which can no longer be set through ops.
+* **Root cause:** connect/webhooks.go verifies with [app.WebhookSecret, app.ClientSecret]; applyPlatformApp (connect/service.go) fills WebhookSecret only for WooCommerce and config/credentials.go defines no OWLETLY_WHOP_WEBHOOK_SECRET; the removed connect.set_app_credentials webhook_secret_env (and the dropped sealed_webhook_secret column, migration 0053) was the only carrier. Noted by the builder as 'code gap G9' in kb/runbooks/accounts-and-secrets.md but not reported.
+* **Fix:** Add OWLETLY_WHOP_WEBHOOK_SECRET as an optional field of the whop provider in config/credentials.go (+ .env.example §5.7, compose.yml x-core env, gen-secrets.sh PLATFORM_CREDENTIALS), set app.WebhookSecret = pc.Whop webhook secret for commerce.PlatformWhop in applyPlatformApp, show it in applyEnvView, cover in TestApplyPlatformApp and a connect webhook integration test, update runbooks/connect.md §10 and accounts-and-secrets.md (drop G9).
+* **Links:** module `connect`
+
+### BUG-1181
+
+**Live Meta channel adapter error still points at the removed closer meta_app_secret setting** · 2026-12-23 · integrations/channel · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** When Owletly's Meta app is not configured in live mode, NewMetaGraph answers 422 meta_not_configured 'Owletly's Meta app is not configured (closer settings meta_app_id and meta_app_secret)', directing operators to settings that no longer exist (400 validation_failed if tried).
+* **Root cause:** services/core/internal/integrations/channel/meta_connect.go:222 (and the MetaApp doc comment at :59, meta_connect_sim.go:33) were not updated when CRED-2 moved the app to OWLETLY_META_*; closer's own StartMetaConnect message was updated, the adapter's was not.
+* **Fix:** Reword to name OWLETLY_META_APP_ID and OWLETLY_META_APP_SECRET (server environment, D-1676); adjust the comments; assert the message in channel/meta_connect_test.go.
+* **Links:** module `integrations/channel`
+
+### BUG-1182
+
+**Payments runbook and module doc still name stripe.connect_webhook_secret / stored stripe.mode as the Connect webhook secret and mode source** · 2026-12-23 · kb · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** kb/runbooks/payments.md:304 ('dev fallback: payments stripe.connect_webhook_secret'), :375 (secret column 'payments stripe.connect_webhook_secret'), kb/architecture/modules/payments.md:336 and kb/runbooks/alpha.md:232 ('agrees with the stored stripe.mode') describe settings removed by CRED-2.
+* **Root cause:** The CRED-2 KB pass updated §6 and the history rows but missed the webhook endpoint tables, the troubleshooting row and the alpha graduation gate description.
+* **Fix:** Replace with OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET (no fallback) and 'the key's prefix (sk_live_/sk_test_) decides the mode' (payments/gates.go stripeGates).
+* **Links:** module `kb`
+
+### BUG-1183
+
+**Billing still stores the Lumetrix Stripe keys and Owletly's own bKash/Nagad credentials as sealed global settings (D-1676 not applied to billing)** · 2026-12-23 · billing · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** billing/settings.go keeps stripe.secret_key / stripe.webhook_secret and credentials.bkash.* / credentials.nagad.* in the GLOBAL settings layer (typed into ops, sealed in Postgres) while config.PlatformCredentials already parses OWLETLY_STRIPE_WEBHOOK_SECRET, OWLETLY_BKASH_*, OWLETLY_NAGAD_* that nothing consumes; the ops System panel can show 'bkash configured' while billing Flow A still runs on whatever is in its settings.
+* **Root cause:** CRED-2's scope covered payments/closer/live/pulse/connect only; the runbook (accounts-and-secrets.md Stripe Billing row) says 'BUG reported 2026-12-22' but no bug appears in the builder's report.
+* **Fix:** A follow-up batch: billing reads Hub.Platform() (Stripe, bKash, Nagad) via an applyPlatform* overlay, removes the secret fields from its schema (400 validation_failed), forward-only migration clears stored values, docs/runbooks updated; until then record the gap in the logbook so the orchestrator schedules it.
+* **Links:** module `billing`
+
+### BUG-1184
+
+**billing still stores Owletly's own Stripe / bKash / Nagad credentials as sealed global settings instead of reading OWLETLY_* from the hub** · 2026-12-23 · billing · **S2** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** services/core/internal/modules/billing/settings.go keeps stripe.secret_key / stripe.webhook_secret and credentials.bkash / credentials.nagad (Owletly's own merchant accounts, Flow A) as global settings written through the ops settings editor and sealed in the database; billing/providers.go and module.go health read those settings; the environment variables of the stripe, bkash and nagad providers in config.PlatformCredentials are read into the hub but billing never looks at Hub.Platform(). An operator who follows accounts-and-secrets.md and sets only the .env gets a billing that reports stripe_configured=false and cannot take Owletly's own subscriptions; a rotation in the .env changes nothing for billing.
+* **Root cause:** Billing was not in the CRED-2 batch's file scope (track files: payments, closer, live, pulse, connect, notify settings; other agents are editing billing concurrently), so its overlay onto the hub was never built; the credentials section already carries the variables for it (ProviderStripe WebhookSecret, ProviderBkash, ProviderNagad).
+* **Fix:** In billing: fill StripeSettings.SecretKey / WebhookSecret from Hub.Platform().Stripe (same shape as payments.applyPlatformStripe), fill Credentials.Bkash / Credentials.Nagad from Hub.Platform().Bkash / .Nagad when config.Configured(provider); remove the fields from the billing settings schema (additionalProperties false → 400 validation_failed), make them json "-", add a forward-only migration clearing the stored sealed values with RAISE NOTICE of the count (applies as the non-superuser owner), update billing health to report the variable names when missing, and update kb/architecture/modules/billing.md, kb/runbooks/payments.md §5/§6 billing rows and accounts-and-secrets.md §4.9 (the row already says 'BUG reported 2026-12-22'). Tests: an applyPlatform* unit test, a schema-refusal test, a migration integration test, a health test.
+* **Links:** module `billing`
+
+### BUG-1185
+
+**accounts-and-secrets.md names /etc/owletly/core.env and brain.env while the production stack reads deploy/prod/.env** · 2026-12-23 · kb/runbooks (accounts-and-secrets.md §1.2 item 2, §3 'Lives in' column, S6-S11) · **S4** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The runbook tells custodians the server's environment files are /etc/owletly/core.env and /etc/owletly/brain.env read through env_file, but deploy/prod/compose.yml, setup.sh, gen-secrets.sh and deploy.sh all read one git-ignored deploy/prod/.env (mode 600), and the brain's separate file is services/brain/.env.example's target. An operator following §3 literally writes secrets to a path nothing reads.
+* **Root cause:** The runbook predates deploy/prod (written 2026-12-07 against the planned layout) and was never reconciled when the compose stack took deploy/prod/.env as the single env file; CRED-3 kept the 'core.env' wording in the rows it touched for consistency with the rest of the document rather than fix half of it.
+* **Fix:** One pass over accounts-and-secrets.md replacing core.env / brain.env with deploy/prod/.env (and the brain's env_file path from compose.yml), or a one-line definition at §1.2 that 'core.env' means deploy/prod/.env on the server. Doc-only; no code.
+* **Links:** module `kb/runbooks (accounts-and-secrets.md §1.2 item 2, §3 'Lives in' column, S6-S11)`
+
+### BUG-1186
+
+**gen-secrets.sh --check and config.PlatformCredentials.Validate disagree on which credentials are public identifiers (SSLCommerz store id, Twilio account SID)** · 2026-12-23 · deploy/prod/gen-secrets.sh (PLATFORM_PUBLIC) vs services/core/internal/platform/config/credentials.go (public flags) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** In live mode a server .env with OWLETLY_SSLCOMMERZ_STORE_ID=testbox (and a live-looking STORE_PASSWD) is reported valid by `gen-secrets.sh --check` (exit 0) but owletly-core refuses to start: 'OWLETLY_SSLCOMMERZ_STORE_ID holds a test, sandbox or template value'. Conversely a Twilio account SID that happens to match a dev-looking pattern would be refused by --check and accepted by the binary.
+* **Root cause:** The shell's PLATFORM_PUBLIC list was hand-copied from the Go table and drifted: it includes OWLETLY_SSLCOMMERZ_STORE_ID, which the Go field table does not mark public (credentials.go line 301), and omits OWLETLY_SMS_TWILIO_ACCOUNT_SID, which Go marks public (line 342). Nothing tests that the two lists agree (TestCredentialEnvNamesMatchTheDeployTemplate checks names only, not the public set).
+* **Fix:** Decide per field (a store id and an account SID are identifiers: mark STORE_ID `public: true` in Go and add TWILIO_ACCOUNT_SID to PLATFORM_PUBLIC), then extend credentials_template_test.go to parse the PLATFORM_PUBLIC line from deploy/prod/gen-secrets.sh and assert it equals the set of env names with public: true; add a shell case to test_gen_check_platform_credentials for a live store id starting with 'test'.
+* **Links:** module `deploy/prod/gen-secrets.sh (PLATFORM_PUBLIC) vs services/core/internal/platform/config/credentials.go (public flags)`
+
+### BUG-1187
+
+**gen-secrets.sh pem_or_base64 accepts Nagad keys the Go validator refuses (inner whitespace, mixed base64 alphabets)** · 2026-12-23 · deploy/prod/gen-secrets.sh (pem_or_base64) vs services/core/internal/platform/config/credentials.go (pemOrBase64) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** OWLETLY_NAGAD_PRIVATE_KEY='QUJD REVG' (base64 with an inner space) or a value mixing '+' and '-' passes `gen-secrets.sh --check` but config.PlatformCredentials.Validate refuses it ('must be a PEM key, or base64 of one'), so a deploy that --check approved fails at the container's start — the exact case the decision 'the two checks must agree' was meant to exclude.
+* **Root cause:** The shell normalises before decoding (`tr -d ' \t\n'` then `tr -- '-_' '+/'`), while Go's base64 decoders ignore only \r and \n and each Encoding (Std, RawStd, URL, RawURL) is tried on its own, never a mix.
+* **Fix:** In pem_or_base64 strip only '\r\n', and decode twice (once as-is for the standard alphabet, once after `tr -- '-_' '+/'` only when the value contains no '+' or '/') so mixed alphabets fail as in Go; or make Go's pemOrBase64 strip all whitespace first. Add the inner-space and mixed-alphabet cases to test_gen_check_nagad_keys_and_live_warnings and to TestCredentialsCompletenessAndFormats so both sides are pinned.
+* **Links:** module `deploy/prod/gen-secrets.sh (pem_or_base64) vs services/core/internal/platform/config/credentials.go (pemOrBase64)`
+
+### BUG-1188
+
+**gen-secrets.sh --check is stricter than config.pemOrBase64 on non-canonical base64 trailing bits** · 2026-12-23 · deploy/prod/gen-secrets.sh pem_or_base64 vs services/core/internal/platform/config/credentials.go pemOrBase64 · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** A Nagad key value whose last base64 character carries non-zero trailing bits (e.g. 'QUJ=', 'QU==') is refused by --check and accepted by owletly-core's lenient Go decoders. Only the safe direction (refused before deploy, never refused at start); base64 -w0 output, the documented way to produce the value, is always canonical, so no real file hits it.
+* **Root cause:** coreutils base64 -d rejects non-canonical padding bits; Go's encoding/base64 Encoding.DecodeString is lenient unless .Strict() is used.
+* **Fix:** None needed for the batch's claim. If exact two-way agreement is wanted, switch the Go table to enc.Strict() for the four encodings (then the Go table test's 'QUJDREV': true case flips to false) — a one-line change plus the test case.
+* **Links:** module `deploy/prod/gen-secrets.sh pem_or_base64 vs services/core/internal/platform/config/credentials.go pemOrBase64`
+
+### BUG-1189
+
+**Go-live checklist §10 still says the epoch marker and the staging set are 'still to build'** · 2026-12-23 · kb/runbooks/alpha-go-live-checklist.md · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The closing paragraph of §10 ('Two things are still to build before this runs for real … the epoch marker … and a staging set') is now false; step 9 also does not list the new gate db.epoch among the gates that must pass on the fresh data plane.
+* **Root cause:** Both were built in this phase (deploy.md §7.3, §9; alpha.md §10); the checklist is outside this track's files.
+* **Fix:** Replace the paragraph with a pointer to deploy.md §7.3 (staging set) and §9 (epoch marker, which also makes step 6 enforced by core-migrate and owletly-core); add db.epoch to the step 9 list. ADR-0026's Confirmation section ('to be written with the epoch marker') can likewise be marked written (tests named in deploy.md §9).
+* **Links:** module `kb/runbooks/alpha-go-live-checklist.md`
+
+### BUG-1190
+
+**E2E suite cannot run against the staging set (live mode is never disposable)** · 2026-12-23 · services/core/e2e, deploy/prod/staging.sh · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Plan A1 says the staging set 'also serves e2e and demos after graduation', but the suite refuses any OWLETLY_ENV=prod stack that is not config.Disposable, and Disposable is false in live mode; the scenarios also lean on the TEST tools, which answer 404 in live mode.
+* **Root cause:** Design gap between A1 and the suite's safety rule (e2e.md §1.1), not a code defect.
+* **Fix:** Either a suite mode that skips TEST-tool scenarios and accepts a staging set identified by a reserved/staging domain plus an explicit flag, or keep e2e on the rehearsal copy; documented as open in deploy.md §7.3 and e2e.md §1.1.
+* **Links:** module `services/core/e2e, deploy/prod/staging.sh`
+
+### BUG-1191
+
+**gen-secrets.sh --check has no staging mode: local images in live mode must be validated on a modified copy** · 2026-12-23 · deploy/prod/gen-secrets.sh · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** `staging.sh up --images local` (a workstation) cannot pass `gen-secrets.sh --check` as written, because --check refuses OWLETLY_IMAGES=local / VERIFY_SIGNATURES=off with OWLETLY_INTEGRATIONS_MODE=live (correct for a server). staging.sh therefore runs the check on a copy with the two image settings substituted and prints a NOTE that the rule is waived for the throwaway set.
+* **Root cause:** The check models only 'server' and 'disposable simulator copy'; the staging set is a third shape (live mode, throwaway, TEST credentials).
+* **Fix:** A `--staging` flag (or OWLETLY_SERVER_NAME=staging) in gen-secrets.sh --check that waives only the signed-image rule; staging.sh then calls the real check. gen-secrets.sh belongs to the env/credentials track.
+* **Links:** module `deploy/prod/gen-secrets.sh`
+
+### BUG-1192
+
+**deploy.sh keeps .deploy-history next to the scripts, shared between stacks on one machine** · 2026-12-23 · deploy/prod/deploy.sh · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** staging.sh up (registry mode) runs deploy.sh with OWLETLY_ENV_FILE pointing at the staging env, but deploy.sh writes its release history to deploy/prod/.deploy-history regardless of the env file, so a workstation that later also runs a real install would mix the two histories (rollback picks from the wrong list).
+* **Root cause:** state="$here/.deploy-history" is not derived from the env file's directory.
+* **Fix:** Derive the history path from the env file's directory (or OWLETLY_DEPLOY_HISTORY); harmless on a dedicated staging VPS.
+* **Links:** module `deploy/prod/deploy.sh`
+
+### BUG-1193
+
+**Staging set (live mode) cannot hold the TEST credentials it exists for: gen-secrets --check refuses test keys in live mode and staging.sh/deploy.sh run that che** · 2026-12-23 · deploy/prod/staging.sh, deploy/prod/gen-secrets.sh · **S2** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Once a holder fills OWLETLY_STRIPE_SECRET_KEY=sk_test_… (or any value gen-secrets' looks_dev matches, e.g. a Meta test app secret) into deploy/prod/staging/.env, `staging.sh up` fails in check_env (and deploy.sh line 77 would fail again): 'OWLETLY_STRIPE_SECRET_KEY is a test key; live mode needs the live key' / '… holds a test, sandbox or template value; refused in live mode'. A live key is refused by staging.sh itself (refuse_live_credentials), so no Stripe key can ever be present on the staging set; the sandbox campaign (A9) cannot start there. test_staging_dry_run only covers empty slots.
+* **Root cause:** gen-secrets.sh check_platform_credentials (lines 165-172) models live mode as 'a production server' and has no notion of the staging set (OWLETLY_SERVER_NAME=staging / a staging domain); staging.sh's check_env waives only the signed-image rule by substituting a copy, not the test-value rules.
+* **Fix:** Add a staging waiver to gen-secrets.sh --check (e.g. --staging, or OWLETLY_SERVER_NAME=staging together with a staging/reserved domain) that skips the live-mode test-key and looks_dev rules AND the signed-image rule, keeping the format checks and all-or-nothing; make staging.sh (and deploy.sh when OWLETLY_ENV_FILE points at a staging env) call it; extend test_staging_dry_run to write sk_test_… + a test-looking Meta secret and expect `up --dry-run` to pass, and sk_live_ to still be refused. Coordinate with the env/credentials track that owns gen-secrets.sh.
+* **Links:** module `deploy/prod/staging.sh, deploy/prod/gen-secrets.sh`
+
+### BUG-1194
+
+**staging.sh CREDENTIAL_SLOTS disagrees with .env.example §5.7 / compose.yml (wrong and missing names)** · 2026-12-23 · deploy/prod/staging.sh · **S3** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The holders' checklist written into deploy/prod/staging/.env names OWLETLY_SMS_SENDER_ID (not a variable core reads; the template has OWLETLY_SMS_ALPHASMS_SENDER_ID) and omits OWLETLY_WHOP_CLIENT_ID, OWLETLY_WOOCOMMERCE_WEBHOOK_SECRET, OWLETLY_SMS_TWILIO_ACCOUNT_SID/AUTH_TOKEN/FROM, OWLETLY_SIP_HOST/USERNAME/PASSWORD and OWLETLY_SMS_ALPHASMS_SENDER_ID; a value entered under the wrong name silently never reaches core.
+* **Root cause:** The list is hard-coded from an older inventory instead of derived from the template that compose.yml and gen-secrets.sh --check agree on (test_gen_check_platform_credentials already parses §5.7).
+* **Fix:** Derive the slot names from .env.example §5.7 at run time (same sed/grep as tests/run.sh), drop the hard-coded array, and assert in test_staging_dry_run that every §5.7 name appears exactly once in the staging env.
+* **Links:** module `deploy/prod/staging.sh`
+
+### BUG-1195
+
+**ADR-0026 still marks the epoch marker 'to build' and its confirmation tests 'to be written'** · 2026-12-23 · kb/adr/0026-alpha-on-production-and-sovereign-stack.md · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Line 89 '**Epoch marker (to build).**' and lines 204-205 'TestLiveModeRefusesSimulatorEpochDatabase and TestSimulatorModeRefusesLiveEpochInProd (to be written with the epoch marker)' are false since 2026-12-22; deploy.md §9 names the tests as existing.
+* **Root cause:** The ADR note was not updated with the implementation (ADR notes are within the track's remit).
+* **Fix:** Change to 'built 2026-12-22 (platform.module_settings row platform.epoch; internal/platform/alpha/epoch.go)' and mark the confirmation tests as written, pointing at deploy.md §9.
+* **Links:** module `kb/adr/0026-alpha-on-production-and-sovereign-stack.md`
+
+### BUG-1196
+
+**readEpoch treats undefined_table / invalid_schema_name as 'no marker' on the runtime path too** · 2026-12-23 · services/core/internal/platform/alpha/epoch.go · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** If owletly-core (prod) starts against a database whose platform schema/table is missing or not visible to the runtime role, CheckDatabaseEpoch reads nil and only warns 'no marker yet' instead of refusing; EpochGate reports 'no epoch marker' rather than the real error.
+* **Root cause:** The 42P01/3F000 swallow needed for the first migrate on an empty data plane lives in the shared readEpoch instead of ReadEpochOwner.
+* **Fix:** Move the swallow into the owner/migrate read path only; the runtime read should surface the error (CheckDatabaseEpoch then refuses to start with the cause).
+* **Links:** module `services/core/internal/platform/alpha/epoch.go`
+
+### BUG-1197
+
+**Graduation test flake 'db.epoch: no epoch marker' seen once by the reviewer — not reproduced** · 2026-12-23 · services/core/internal/platform/alpha (TestTesterWorkspacesAndGraduation) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** One run failed at the step-3 dry run with db.epoch reporting no marker although WriteEpoch had just returned the simulator row; 7 further runs here (6 isolated, 1 full package) and the reviewer's 5 were green.
+* **Root cause:** Unknown. No code path deletes or rewrites platform.epoch (settings.Reset and ops deleteSettingsLayer act only on registered module ids; markLiveEpoch upserts). Before this round readEpoch read ANY 42P01/3F000 error as 'no marker' on every path, so a transient undefined_table / invalid_schema_name answer would have looked exactly like the reported symptom; it now surfaces as a read error on the runtime path, which will name the cause if it recurs.
+* **Fix:** Watch for a recurrence; with the new behaviour the gate detail would carry the Postgres error instead of 'no epoch marker'.
+* **Links:** module `services/core/internal/platform/alpha (TestTesterWorkspacesAndGraduation)`
+
+### BUG-1198
+
+**payments runbook §1 table contradicted §3.1 on Nagad (fixed in this batch)** · 2026-12-23 · kb/runbooks/payments.md · **S4** · Fixed
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The §1 Flow A / Flow B comparison table still said 'its bKash or Nagad merchant account (Bangladesh; the shopper chooses)', listed Nagad merchant credentials as tenant settings for new merchants and 'BD → bKash and Nagad, both enabled by default', while §3.1 (D-1120) says Nagad is not a shopper rail.
+* **Root cause:** The 2026-12-07 D-1120 rewrite updated §3.1 and the architecture doc but not the summary table at the top of the runbook.
+* **Fix:** Rewrote the three Flow B cells to bKash only, pointing at §3.1 for stored pre-2026-12-07 Nagad credentials and the 2026-12-02..07 window.
+* **Links:** module `kb/runbooks/payments.md`
+
+### BUG-1199
+
+**module.FlagSpec has no operator-only marker; 'operator-only' flags rely on convention** · 2026-12-23 · services/core/internal/platform/module · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** closer.pasted_token_fallback (and payments.live_mode) are documented as operator-only, but FlagSpec carries only Key/Description/Default, so nothing in the manifest distinguishes an operator-only flag from one a workspace owner could be offered if a tenant-facing flag UI is ever added.
+* **Root cause:** Flags are only writable through ops today, so the distinction was never modelled.
+* **Fix:** Consider an OperatorOnly bool on module.FlagSpec (platform/module, outside the live track's files) so ops and any future owner-facing surface can enforce it; not changed here.
+* **Links:** module `services/core/internal/platform/module`
+
+### BUG-1200
+
+**closer.test_channel sends a test message with a pasted token in live regardless of closer.pasted_token_fallback** · 2026-12-23 · services/core/internal/modules/closer · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** In live mode, the operator action closer.test_channel {channel, recipient_id} builds the Graph adapter from the pasted settings (s.provider(cfg, ch, false), actions.go TestChannel) and sends a test message with meta_page_access_token / whatsapp_access_token even when the A6 fallback flag is off; customer sends are refused (pasted_token_refused) but this diagnostic path is not.
+* **Root cause:** TestChannel predates one-click connect and calls s.provider directly instead of accountProvider/pastedTokenAllowed; A6 gated only the conversation send path.
+* **Fix:** Either gate the send branch of TestChannel with pastedTokenAllowed (keep the credential Check ungated, or report pasted-token use in the result) or document the operator-only exception in kb/architecture/integrations/meta.md and closer.md; add a test with newLiveHarness and the pastedGraph fake.
+* **Links:** module `services/core/internal/modules/closer`
+
+### BUG-1201
+
+**ParseSandboxRun judges 'date in the future' on the UTC calendar day** · 2026-12-23 · services/core/internal/modules/payments · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** An operator in Dhaka (UTC+6) opening a rail between 00:00 and 06:00 local time with a heading dated today (local) gets sandbox_run invalid 'the run's date is in the future' until UTC reaches that date.
+* **Root cause:** status.go ParseSandboxRun compares the heading date with now.UTC().Truncate(24h); logbook headings are written in the operator's local date.
+* **Fix:** Allow one day of tolerance (day.After(today+24h)) or compare against the operator's/Dhaka calendar day; add a case to TestParseSandboxRun.
+* **Links:** module `services/core/internal/modules/payments`
+
+### BUG-1202
+
+**payments module doc 'Go live on a rail' row still says to set the platform Stripe keys in the global settings layer** · 2026-12-23 · kb/architecture/modules/payments.md · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The §(ops cookbook) row 'Go live on a rail' (~line 343) was updated to include payments.open_live_rail but keeps 'set the platform keys (global layer)', although D-1676/CRED-2 removed the stripe.* settings and the keys live only in OWLETLY_STRIPE_* in the server .env.
+* **Root cause:** Partial rewrite of the row when the live-rail step was added; CRED-2's removal of the settings not propagated to this cell.
+* **Fix:** Replace 'set the platform keys (global layer)' with 'set OWLETLY_STRIPE_SECRET_KEY / _CONNECT_WEBHOOK_SECRET in the server .env (gen-secrets.sh --check), restart core'.
+* **Links:** module `kb/architecture/modules/payments.md`
+
+### BUG-1203
+
+**OpenLiveRail first-ever write can lose a concurrent open of another rail** · 2026-12-23 · services/core/internal/modules/payments · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** On a database with no payments.live_rails row yet, two operators opening different rails at the same instant both read an empty map (FOR UPDATE locks no row) and the second upsert overwrites the first's record; only possible for the very first write.
+* **Root cause:** status.go liveRailsTx/putLiveRailsTx use read-then-upsert of a single JSON document; no row exists to lock on first use.
+* **Fix:** Insert an empty record row with ON CONFLICT DO NOTHING before the FOR UPDATE read (as alpha/epoch.go does), or merge with jsonb \|\| in the upsert.
+* **Links:** module `services/core/internal/modules/payments`
+
+### BUG-1204
+
+**KB table check fails on decision-log.md line 1691 (7 cells under a 6-column header)** · 2026-12-23 · kb/decisions/decision-log.md (orchestrator-owned) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** go test ./internal/modules/all/ -run TestKBTablesRenderAsWritten fails: kb/decisions/decision-log.md:1691: 7 cells under a 6-column header (line 27). Every other KB table, including the rows I added, renders.
+* **Root cause:** A row written to the decision log on 2026-12-22 carries an unescaped pipe inside a cell (probably a code span).
+* **Fix:** Escape the pipe in that row as \\| (orchestrator edits the decision log).
+* **Links:** module `kb/decisions/decision-log.md (orchestrator-owned)`
+
+### BUG-1205
+
+**Console and SDK do not know the new refund_outside reason refund_outcome_unknown** · 2026-12-23 · apps/console/src/modules/shield/lib/labels.ts (refundOutsideText), packages/sdk/src/modules/shield.ts (AdvanceRefundOutside) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** A wallet-rail advance whose bKash refund answer was lost now reports refund_outside: 'refund_outcome_unknown'. The SDK union AdvanceRefundOutside lacks the value (typecheck of a consumer that switches exhaustively) and the console card falls to refundOutsideText's default wording 'Owletly has no payment to refund: refund the customer from your bKash merchant panel' — the opposite of the look-first instruction (the shopper could be refunded twice from the UI wording).
+* **Root cause:** The reason set was extended in shield (BUG-1092/1108 fix) and the shield console/SDK files are outside this track.
+* **Fix:** Add 'refund_outcome_unknown' to AdvanceRefundOutside and a refundOutsideText case: 'Owletly asked bKash to refund this advance but did not get its answer, so bKash may already have refunded the customer. Look in your bKash merchant panel first; record the refund you find or make there.' Add a labels test.
+* **Links:** module `apps/console/src/modules/shield/lib/labels.ts (refundOutsideText), packages/sdk/src/modules/shield.ts (AdvanceRefundOutside)`
+
+### BUG-1206
+
+**Shield's remind job never retries checkout link issuance for an advance sent on shield's own sa1 link** · 2026-12-23 · shield (advance.go runAdvanceRemind / issueLink) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** When checkout could not issue the advance-fee link at request time (transient failure), the original message and the reminder both carry shield's own URL even though checkout is back; only a pay click with a missing consent upgrades the advance to a checkout page (consentPage). The sa1 page is now a working shopper page (BUG-1136), so this is cosmetic, but the shop's own page (policies, SSLCommerz website review) is preferable.
+* **Root cause:** runAdvanceRemind reuses adv.LinkURL as stored; issueLink's fallback is final unless consentPage runs.
+* **Fix:** In runAdvanceRemind, when adv.LinkJTI == nil and the Links port is present, call issueLink again and store the checkout URL before sending the reminder.
+* **Links:** module `shield (advance.go runAdvanceRemind / issueLink)`
+
+### BUG-1207
+
+**Delivered orders echoed by books before migration 0009 keep the old double count until their next payment row** · 2026-12-23 · sales (migration 0009_cod_paid.sql) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** An order delivered and echoed by books before 2026-12-22 has cod_paid_minor 0, so its due is still computed as total − paid − cod_collected (0 where it was 0 before). The next payment row on that order re-derives it; a one-off backfill was not written because the column is derived from rows (a backfill UPDATE joining sales.order_payments by method 'cod_courier' is straightforward).
+* **Root cause:** Derived column added without a data backfill to keep the migration a plain ADD COLUMN.
+* **Fix:** If the alpha data matters, a forward-only migration: UPDATE sales.orders o SET cod_paid_minor = LEAST(o.paid_minor, (SELECT coalesce(sum(CASE WHEN kind='refund' THEN -amount_minor ELSE amount_minor END),0) FROM sales.order_payments p WHERE p.order_id = o.id AND p.method = 'cod_courier')) WHERE status = 'delivered'.
+* **Links:** module `sales (migration 0009_cod_paid.sql)`
+
+### BUG-1208
+
+**SDK sales Order type lacks cod_paid_minor** · 2026-12-23 · packages/sdk/src/modules/sales.ts (Order interface, next to cod_collected_minor at line 201) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** GET /v1/sales/orders/{id} now returns cod_paid_minor (BUG-1084) but the SDK Order type does not declare it, so console code cannot read it without a cast and the type no longer mirrors the API.
+* **Root cause:** Field added to the Go read model in sales/domain.go without the matching SDK type (SDK is outside the bugs track).
+* **Fix:** Add `cod_paid_minor: number` with a doc comment (the part of cod_collected_minor already in paid_minor: books' echo of the courier's collection, net of refunds; BUG-1084) and run npm run typecheck -w @owletly/sdk.
+* **Links:** module `packages/sdk/src/modules/sales.ts (Order interface, next to cod_collected_minor at line 201)`
+
+### BUG-1209
+
+**Console payments problem map and SDK CreatePaymentLink doc do not list the new prepayment refusal codes** · 2026-12-23 · apps/console/src/modules/payments/lib/problem.tsx (PROBLEM_TEXT), packages/sdk/src/modules/payments.ts (CreatePaymentLink doc) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** POST /v1/payments/attempts can now answer 422 prepayment_not_for_pre_order and prepayment_not_for_goods_not_ready (BUG-1085/1100); the console shows the server's English detail instead of a mapped merchant sentence, and the SDK doc only mentions amount_mismatch/nothing_due.
+* **Root cause:** New codes added in payments/prepay_rule.go; console payments and SDK are batch 2 / other tracks.
+* **Fix:** Add both codes to PROBLEM_TEXT (e.g. 'Pre-order items cannot be paid in full in advance in Bangladesh: collect cash on delivery, or let Shield ask the small advance.' / 'Your goods are marked not ready to ship (Shield settings), so the full price cannot be taken in advance.') and list them in the CreatePaymentLink doc comment; add a problem.test case.
+* **Links:** module `apps/console/src/modules/payments/lib/problem.tsx (PROBLEM_TEXT), packages/sdk/src/modules/payments.ts (CreatePaymentLink doc)`
+
+### BUG-1210
+
+**sales migration 0007's hold_ref backfill UPDATEs run without RLS bypass and so touch no rows when production migrates as owletly_owner** · 2026-12-23 · sales (migrations/0007_payment_holds.sql) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** 0007 backfills sales.order_payments.hold_ref ('attempt:'\|\|reference for payments:% keys, dedupe_key for advance:% keys) with two plain UPDATEs. platform.enable_tenant_rls FORCEs row level security, so for the non-superuser owner that migrates production (D-1201) with neither app.tenant_id nor app.bypass_rls set, the tenant_isolation policy hides every row and both UPDATEs silently update 0 rows; dev and CI migrate as the compose superuser, which bypasses RLS, so nothing showed. Online payments and wallet advances recorded on prod before 0007 was applied keep hold_ref '' and cannot be held by shield (BUG-1009 holds would not take effect for them).
+* **Root cause:** Backfill written without SET LOCAL app.bypass_rls = 'on' (books 0044 and 0005 carry it with the comment 'RLS is forced, also for the table owner'); TestMigrationsApplyAsNonSuperuserOwner migrates an empty database so it cannot see a 0-row backfill. Found while writing sales 0010 (BUG-1084 review), which does bypass RLS.
+* **Fix:** Forward-only sales 0011 re-running the two UPDATEs under SET LOCAL app.bypass_rls = 'on' (idempotent: WHERE hold_ref = ''), plus a test in the style of TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn / books' TestMigrationCodeListsMatchTaxpack that asserts every migration containing an UPDATE on a tenant table bypasses RLS. Only matters if prod had payment rows before 0007 (2026-12-18).
+* **Links:** module `sales (migrations/0007_payment_holds.sql)`
+
+### BUG-1211
+
+**SDK billing.ts doc comments still state the pack-refund window as '3 business days'** · 2026-12-23 · packages/sdk (packages/sdk/src/modules/billing.ts lines ~626, ~1043, ~1284) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The SDK's JSDoc for the token model, PackRefundReason and the refund-pack call says 'within 3 business days' as a fact, while the window is the catalogue's refunds.unused_pack_refund_business_days (TokensView.pack_refund_business_days). An integrator reading the SDK docs after a catalogue change gets the wrong number.
+* **Root cause:** Same family as N-03 / BUG-0983 / BUG-1055 / BUG-1080: a configurable window written into prose instead of pointing at the catalogue key. Comment-only; no behaviour is affected.
+* **Fix:** Reword the three comments to 'within the catalogue's window (pack_refund_business_days; 3 business days by default)'. Not changed in this batch: packages/sdk is outside the bugs track's files and another agent has it open (billing.ts shows as modified).
+* **Links:** module `packages/sdk (packages/sdk/src/modules/billing.ts lines ~626, ~1043, ~1284)`
+
+### BUG-1212
+
+**Product and architecture docs quote the pack-refund default as the rule rather than the catalogue key** · 2026-12-23 · kb (kb/product/pricing.md §2/Q-T4, kb/architecture/modules/billing.md ~892/949/1549, kb/adr/0027-action-tokens.md ~17/214/269) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** Several kb pages say an untouched pack is refundable 'within 3 business days' without naming refunds.unused_pack_refund_business_days as the source of the number. Where the page records the founders' decision (D-1133, Q-T4) that is correct history; where it describes current behaviour it should point at the key, as the payments runbook now does.
+* **Root cause:** Same family as BUG-1080; documentation written when the default and the rule were the same thing.
+* **Fix:** On the behaviour-describing lines add '(the catalogue's refunds.unused_pack_refund_business_days; 3 by default)'; leave the decision-record lines (D-1133, Q-T4) as they are. Low priority; outside this batch's files.
+* **Links:** module `kb (kb/product/pricing.md §2/Q-T4, kb/architecture/modules/billing.md ~892/949/1549, kb/adr/0027-action-tokens.md ~17/214/269)`
+
+### BUG-1213
+
+**billing.refund_pack action description states the pack-refund window as '3 business days'** · 2026-12-23 · billing (services/core/internal/modules/billing/tokens_actions.go line ~77, the Description of the refund_pack action) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** The action catalogue entry operators and MCP clients read says 'refunds a token pack from which no token was used, within 3 business days of its purchase' as a fact, while the window is the catalogue's refunds.unused_pack_refund_business_days. After a catalogue change the rendered description gives the wrong number. The adjacent comments in tokens_http.go:28 and businessdays.go:11 repeat the number but are comments only.
+* **Root cause:** Same family as N-03 / BUG-0983 / BUG-1055 / BUG-1080: a configurable window written into rendered prose instead of pointing at the catalogue key. Missed by the BUG-1080 pass because the batch's scan guard covers only the console's billing and payments modules, not core's action descriptions.
+* **Fix:** Reword the Description to 'within the catalogue's window (refunds.unused_pack_refund_business_days; 3 business days by default) of its purchase' (or build it from the catalogue if descriptions can be dynamic) and add the same digit-before-'business day(s)' assertion over the billing action descriptions in a core test. Outside the bugs batch 2 files (billing module).
+* **Links:** module `billing (services/core/internal/modules/billing/tokens_actions.go line ~77, the Description of the refund_pack action)`
+
+### BUG-1214
+
+**MCP server title still lower-case 'owletly' (the open half of BUG-1142)** · 2026-12-23 · connect (services/core/internal/modules/connect/mcp.go line 485, serverInfo.title) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** AI clients show the MCP server as 'owletly'; D-1081 says 'Owletly everywhere' for display text, and kb/product/name-casing-inventory.md §4.6 (rewritten 2026-12-22) names this as the one remaining lower-case display name and the condition for closing BUG-1142. Also kb/product/name-casing-inventory.md ~line 319 still says the names in §4.6 follow the logo wordmark, contradicting the new §4.6.
+* **Root cause:** BUG-1142 lists mcp.go among its files but bugs batch 2 scoped the fix to the commerce adapters; the connect module is being edited by another track so the builder left it.
+* **Fix:** Set serverInfo.title to "Owletly" (keep name "owletly", an identifier), assert it in the connect MCP initialize test, and drop the '§4.6' clause from the wordmark sentence at inventory line ~319. Not a new bug if the orchestrator simply keeps BUG-1142 Open with the commerce part noted as done.
+* **Links:** module `connect (services/core/internal/modules/connect/mcp.go line 485, serverInfo.title)`
+
+### BUG-1215
+
+**Simulator state dir written to the repo root (tmp/commerce-sim) when a binary runs with the repo root as cwd** · 2026-12-23 · platform/config (DefaultSimStateDir) / developer hygiene · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** An untracked `tmp/commerce-sim/` (epoch, payment, shopify, woocommerce, daraz, .lock) exists at the repository root, created 2026-12-22 12:44-12:45 by some agent's run; it shows in `git status` and is not covered by .gitignore (only services/core/tmp/ is).
+* **Root cause:** OWLETLY_SIM_STATE_DIR defaults to the cwd-relative `tmp/commerce-sim` (config.go:539); a dev run or CLI started from the repo root instead of services/core creates it there.
+* **Fix:** Either add `/tmp/` to the root .gitignore, or make the default resolve relative to the binary/module dir; and delete the stray directory. Not touched by the gate (not a code failure; orchestrator decision).
+* **Links:** module `platform/config (DefaultSimStateDir) / developer hygiene`
+
+### BUG-1216
+
+**`git grep -i patihash` still matches the Go module path and OCI image-source labels** · 2026-12-23 · repo structure (go.mod, Dockerfiles, services/core/README.md) · **S4** · Open
+
+* **Found by:** beta phase 1 agents (builders, independent reviewers, final gate), 2026-12-22/23
+* **Symptom:** github.com/patihash/owletly appears in go.mod, every Go import, services/core/README.md and org.opencontainers.image.source in deploy/prod/web.Dockerfile, services/brain/Dockerfile, services/core/Dockerfile.
+* **Root cause:** The GitHub org/module path was kept at the D-738 rename; it is the repository identity, not product copy, and renaming it is a repo-wide change plus an org move.
+* **Fix:** Founder/orchestrator decision: move the repository (e.g. github.com/lumetrix/owletly or SHINO-01) and run a module-path rewrite as its own phase; the gate did not change it.
+* **Links:** module `repo structure (go.mod, Dockerfiles, services/core/README.md)`
 
 ---
 

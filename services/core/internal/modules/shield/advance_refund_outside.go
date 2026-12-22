@@ -34,6 +34,10 @@ const (
 	// RefundOutsideNoRefundAPI: the deprecated wallet rail's provider has no refund call (Nagad: refunds are made in the
 	// Nagad merchant panel). Added 2026-12-19 (BUG-1021 review).
 	RefundOutsideNoRefundAPI = "no_refund_api"
+	// RefundOutsideOutcomeUnknown: the deprecated wallet rail sent the refund and lost the wallet's answer, so the wallet
+	// may have made it (walletRefundOutcomeUnknown): Owletly never sends it again; the merchant looks in the wallet's
+	// merchant panel and records the refund found or made there. Added 2026-12-22 (BUG-1092, BUG-1108).
+	RefundOutsideOutcomeUnknown = "refund_outcome_unknown"
 )
 
 // walletRefundsOnline says whether the deprecated wallet rail refunds a payment of provider through the wallet: bKash
@@ -50,6 +54,8 @@ func refundOutsideReason(adv AdvancePayment, rules advanceRules, now time.Time) 
 	}
 	if adv.Rail == RailWallet {
 		switch {
+		case adv.Status == PayPaid && adv.FailureCode != nil && *adv.FailureCode == walletRefundOutcomeUnknown:
+			return RefundOutsideOutcomeUnknown // the wallet may have refunded it already (BUG-1092)
 		case adv.Status == PayRefunded: // refundAdvance's wallet path refunds a paid advance once
 			return RefundOutsideWalletRest
 		case adv.ProviderPaymentID == nil:
@@ -86,6 +92,10 @@ func refundOutsideErr(adv AdvancePayment, why string, rules advanceRules, now ti
 	case RefundOutsideNoRefundAPI:
 		return apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("%s has no refund call on the earlier wallet connection, so Owletly "+
 			"cannot refund this advance: refund the customer from your %s merchant panel to the same account, %s", label, label, record))
+	case RefundOutsideOutcomeUnknown:
+		return apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("Owletly asked %s to refund this advance but did not get its answer, so "+
+			"%s may already have refunded the customer; Owletly will not send this refund again. Look for the refund in your %s merchant panel "+
+			"first: if it is there, %s; if it is not, refund the customer there to the same account, %s", label, label, label, record, record))
 	}
 	return apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("this advance has no wallet payment Owletly can refund: refund the "+
 		"customer from your %s merchant panel, %s", label, record))
@@ -143,8 +153,10 @@ func (s *service) recordOutsideRefund(ctx context.Context, tenantID, advanceID u
 				"(POST /v1/shield/advance-payments/%s/refund). A refund made outside Owletly is recorded only for an advance Owletly cannot refund", cur.ID))
 		}
 		// a refund payments or the wallet may still be making (claimed before bKash's window closed); the wallet rail
-		// keeps its claim after a refund it completed, and never refunds the rest anyway
-		inFlight := cur.Rail != RailWallet || cur.Status == PayPaid
+		// keeps its claim after a refund it completed, and never refunds the rest anyway, nor after a refund whose
+		// answer it lost: that claim only keeps the refund from being sent again, the merchant records what the panel
+		// shows at once (BUG-1092)
+		inFlight := cur.Rail != RailWallet || (cur.Status == PayPaid && why != RefundOutsideOutcomeUnknown)
 		if inFlight && cur.RefundStartedAt != nil && now.Sub(*cur.RefundStartedAt) < refundClaimTTL {
 			return apperr.Conflict("refund_in_progress", "a refund of this advance is already being processed")
 		}
@@ -159,6 +171,9 @@ func (s *service) recordOutsideRefund(ctx context.Context, tenantID, advanceID u
 		}
 		total := *cur.PaidAmountMinor - held + amount // everything refunded of the advance so far
 		cur.Status, cur.RefundedAt, cur.RefundRef, cur.RefundedAmountMinor, cur.RefundStartedAt = PayRefunded, &now, &ref, &total, nil
+		if why == RefundOutsideOutcomeUnknown {
+			cur.FailureCode = nil // the lost refund is accounted for by what the merchant recorded
+		}
 		if cur.NetPaid() == 0 { // nothing owed back any more: stop the refund clock and its overdue alert
 			cur.RefundDueAt, cur.RefundDueReason = nil, nil
 		}

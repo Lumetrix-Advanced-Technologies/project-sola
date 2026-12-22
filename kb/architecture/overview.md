@@ -1014,8 +1014,8 @@ refuses live keys unless `live_enabled=true`, which the module sets only when (2
 counsel items and a recorded sandbox run for that rail.
 
 **Webhook endpoints** (all verify before parse, persist under the provider's event id, then pull the object): `POST /hooks/payments/stripe` (Stripe Connect events of
-the team's platform account; `stripe.connect_webhook_secret`), `/hooks/payments/bkash`, `/hooks/payments/nagad` (unsigned), `/hooks/payments/bkash/ipn/{workspace}` (bKash's IPN, optional: AWS SNS signature and the workspace's topic verified, still a hint; BUG-0501) and `/hooks/payments/sslcommerz` (an IPN: `verify_sign` filter, still a hint), `/hooks/payments/simulator`; `POST /hooks/billing/stripe`
-(Stripe Billing events; `stripe.webhook_secret`), `/hooks/billing/bkash`, `/hooks/billing/simulator`. The shopper's browser returns through
+the team's platform account; `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET` in the server `.env`, D-1676), `/hooks/payments/bkash`, `/hooks/payments/nagad` (unsigned), `/hooks/payments/bkash/ipn/{workspace}` (bKash's IPN, optional: AWS SNS signature and the workspace's topic verified, still a hint; BUG-0501) and `/hooks/payments/sslcommerz` (an IPN: `verify_sign` filter, still a hint), `/hooks/payments/simulator`; `POST /hooks/billing/stripe`
+(Stripe Billing events; `OWLETLY_STRIPE_WEBHOOK_SECRET` — billing's sealed `stripe.webhook_secret` setting until billing overlays the hub, reported 2026-12-22), `/hooks/billing/bkash`, `/hooks/billing/simulator`. The shopper's browser returns through
 `/public/v1/payments/return/{token}` and the merchant through `/public/v1/billing/return/{token}`; both pull before redirecting and the redirect is only a hint.
 
 **Posting to books** (ADR-0021 §9; accounts per the BD chart): a capture is Dr bKash merchant wallet `1150` or card processor clearing `1156` / Cr customer

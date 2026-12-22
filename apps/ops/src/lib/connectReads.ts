@@ -67,7 +67,7 @@ export interface OpsPlatform {
   capabilities: string[]
   /** The adapter's pinned API version. */
   api_version: string
-  /** The app credentials' override (connect.set_app_credentials api_version), null = the pinned one is used. */
+  /** The operator's override (connect.set_app_extras api_version), null = the pinned one is used. */
   api_version_override: string | null
   docs: string | null
   live_gate: string | null
@@ -77,7 +77,7 @@ export interface OpsPlatform {
   mode: string
   /** A live adapter is registered in this owletly-core build. */
   live_adapter: boolean
-  /** owletly's app at the platform is set (client id stored). */
+  /** owletly's app at the platform is set (the server environment holds it, D-1676). */
   app_configured: boolean
   collects_payment: boolean
   channel_fulfils: boolean
@@ -195,61 +195,65 @@ export function platformInfos(profiles: readonly OpsPlatform[] | null, flags: re
 
 // ───────────────────────────── app credentials ─────────────────────────────
 
-/** One sealed app secret (or extra) as ops sees it: never the value. */
+/**
+ * One value of Owletly's app as ops sees it: never the value. A secret comes from the server environment (source
+ * platform_env, `env` its OWLETLY_<PLATFORM>_* variable, D-1676); a public extra from connect's row (source db).
+ */
 export interface SecretView {
   set: boolean
   /** "••••last4" */
   hint: string | null
-  /** The vault key it is sealed with. */
-  key_id: string | null
-  /** env = read from the OWLETLY_CONNECT_* variable `env`; db = sealed in the database, variable not recorded. */
+  /** platform_env | db */
   source: string | null
   env: string | null
-  /** The variable is set on this owletly-core now (null = not compared). */
-  env_present: boolean | null
-  /** The variable still holds the sealed value (null = cannot be compared). */
-  env_matches: boolean | null
-  error: string | null
 }
 
 function secretView(o: unknown): SecretView {
   const s = isObj(o) ? o : {}
-  return {
-    set: bool(s.set),
-    hint: optStr(s.hint),
-    key_id: optStr(s.key_id),
-    source: optStr(s.source),
-    env: optStr(s.env),
-    env_present: optBool(s.env_present),
-    env_matches: optBool(s.env_matches),
-    error: optStr(s.error),
-  }
+  return { set: bool(s.set), hint: optStr(s.hint), source: optStr(s.source), env: optStr(s.env) }
+}
+
+/** The server environment's section for owletly's app at a platform (D-1676): variable names only. */
+export interface EnvAppView {
+  provider: string
+  /** Every required variable is set: the environment is the app's source. */
+  configured: boolean
+  /** Every variable of the section, set or not. */
+  variables: string[]
+  /** The ones set on this owletly-core. */
+  set: string[]
 }
 
 /** owletly's app at one platform (GET /ops/v1/connect/app-credentials). */
 export interface AppCredentialView {
   platform: string
   name: string
+  /** The server environment holds the app. */
   configured: boolean
   client_id: string | null
   /** The operator's API version override (null = the adapter's pinned one). */
   api_version: string | null
   client_secret: SecretView
   webhook_secret: SecretView
-  /** Public and secret extras, all masked. "*" = the sealed extras could not be opened. */
+  /** Public extras (connect's row) and the environment's (application_id, verify_token), all masked. */
   extras: Record<string, SecretView>
-  /** db (connect.app_credentials) | none */
+  /** platform_env (the server environment holds the app, D-1676) | none */
   source: string
+  /** The environment's section for this platform (null: the platform has none). */
+  env: EnvAppView | null
+  /** Of the extras row. */
   updated_at: string | null
   updated_by: string | null
   /** The meta_catalog app is owletly's one Meta app. */
   meta_app: boolean
 }
 
+/** The environment holds this platform's app: secrets are set in deploy/prod/.env, never in the database. */
+export const fromEnvironment = (a: AppCredentialView | null | undefined): boolean => a?.source === 'platform_env'
+
 export interface AppCredentials {
   data: AppCredentialView[]
   byPlatform: Map<string, AppCredentialView>
-  vaultKeyId: string | null
 }
 
 export function parseAppCredentials(raw: unknown): AppCredentials {
@@ -266,36 +270,31 @@ export function parseAppCredentials(raw: unknown): AppCredentials {
       webhook_secret: secretView(o.webhook_secret),
       extras,
       source: str(o.source, 'none'),
+      env: isObj(o.env) ? { provider: str(o.env.provider), configured: bool(o.env.configured), variables: strArr(o.env.variables), set: strArr(o.env.set) } : null,
       updated_at: optStr(o.updated_at),
       updated_by: optStr(o.updated_by),
       meta_app: bool(o.meta_app),
     }
   })
-  return { data, byPlatform: new Map(data.map((d) => [d.platform, d])), vaultKeyId: isObj(raw) ? optStr(raw.vault_key_id) : null }
+  return { data, byPlatform: new Map(data.map((d) => [d.platform, d])) }
 }
 
 export type Tone = 'ok' | 'degraded' | 'down' | 'neutral'
 
-/**
- * What an operator should know about one sealed value, worst first (runbook §20: env_matches false = the variable
- * changed since it was stored; error = it cannot be opened with the current vault keys).
- */
-export function secretState(s: SecretView, currentKey: string | null): { tone: Tone; text: string } {
+/** What an operator should know about one secret of Owletly's app: where it comes from, never its value. */
+export function secretState(s: SecretView): { tone: Tone; text: string } {
   if (!s.set) return { tone: 'neutral', text: 'Not set' }
-  if (s.error) return { tone: 'down', text: 'Cannot be opened with the current vault keys: check OWLETLY_VAULT_OLD_KEYS.' }
-  if (s.env && s.env_matches === false) return { tone: 'degraded', text: `${s.env} changed since it was stored: run Set app credentials again.` }
-  if (s.env && s.env_present === false) return { tone: 'degraded', text: `${s.env} is no longer set on owletly-core. The sealed copy still works.` }
-  if (s.key_id && currentKey && s.key_id !== currentKey) return { tone: 'degraded', text: `Sealed with an older vault key (${s.key_id}): run Re-seal every secret.` }
-  if (s.env) return { tone: 'ok', text: s.env_matches ? `From ${s.env}, still the same value.` : `From ${s.env}.` }
-  return { tone: 'ok', text: 'Sealed in the database. The variable it came from was not recorded.' }
+  return { tone: 'ok', text: `From ${s.env ?? 'the server environment'} (deploy/prod/.env).` }
 }
 
-/** The worst state among an app's secrets (for the card's badge). */
-export function appCredentialTone(a: AppCredentialView, currentKey: string | null): Tone {
-  if (!a.configured) return 'neutral'
-  const rank: Record<Tone, number> = { down: 0, degraded: 1, ok: 2, neutral: 3 }
-  const all = [a.client_secret, a.webhook_secret, ...Object.values(a.extras)].filter((s) => s.set).map((s) => secretState(s, currentKey).tone)
-  return all.sort((x, y) => rank[x] - rank[y])[0] ?? 'ok'
+/**
+ * The state of one platform's app for the card's badge: configured (the environment holds it), half set (owletly-core
+ * refuses such a file at start; a variable is missing) or not set.
+ */
+export function appCredentialTone(a: AppCredentialView): Tone {
+  if (a.configured) return 'ok'
+  if (a.env && a.env.set.length) return 'degraded'
+  return 'neutral'
 }
 
 // ───────────────────────────── one workspace: connections ─────────────────────────────
@@ -918,7 +917,7 @@ export interface TenantMetaView {
   mode: string
   enabled: boolean
   app_ready: boolean
-  /** connect_app_credentials | closer_settings | null */
+  /** platform_env | closer_settings | null */
   app_source: string | null
   graph_version: string | null
   logins: MetaLoginView[]
@@ -998,8 +997,8 @@ export function metaAssetProblems(a: MetaAssetView, now: number): string[] {
 }
 
 export const META_APP_SOURCE_LABEL: Record<string, string> = {
-  connect_app_credentials: 'Owletly’s Meta app (App credentials)',
-  closer_settings: 'closer’s development settings (fallback)',
+  platform_env: 'Owletly’s Meta app (server environment, OWLETLY_META_*)',
+  closer_settings: 'closer’s development settings (the public app id only; no secret: not ready)',
 }
 
 // ───────────────────────────── Meta data deletions and privacy reviews ─────────────────────────────

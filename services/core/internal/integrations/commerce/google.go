@@ -20,7 +20,8 @@ import (
 //
 //   - Connect: Google OAuth 2.0 (authorization code, access_type=offline + prompt=consent so a refresh token is
 //     issued, scope https://www.googleapis.com/auth/content). The Merchant Center account is read with
-//     accounts_v1 accounts.list; owletly's API data source ("owletly") is found or created (datasources_v1).
+//     accounts_v1 accounts.list; owletly's API data source ("Owletly"; "owletly" before D-1081, matched too) is
+//     found or created (datasources_v1).
 //   - Catalog: products_v1 productInputs:insert (an insert with the same offerId, language and data source
 //     replaces the input: idempotent upsert), productInputs.patch with updateMask for availability and pause,
 //     products.list / products.get for the processed products and their status (disapprovals with the issue
@@ -37,12 +38,15 @@ func init() {
 }
 
 const (
-	gmcAuthURL    = "https://accounts.google.com/o/oauth2/v2/auth"
-	gmcTokenURL   = "https://oauth2.googleapis.com/token"
-	gmcRevokeURL  = "https://oauth2.googleapis.com/revoke"
-	gmcAPIBase    = "https://merchantapi.googleapis.com"
-	gmcScope      = "https://www.googleapis.com/auth/content"
-	gmcDataSource = "owletly"
+	gmcAuthURL   = "https://accounts.google.com/o/oauth2/v2/auth"
+	gmcTokenURL  = "https://oauth2.googleapis.com/token"
+	gmcRevokeURL = "https://oauth2.googleapis.com/revoke"
+	gmcAPIBase   = "https://merchantapi.googleapis.com"
+	gmcScope     = "https://www.googleapis.com/auth/content"
+	// gmcDataSource is the displayName of owletly's API data source, shown in Merchant Center (D-1081, BUG-1142).
+	// ensureDataSource matches it case-insensitively: the "owletly" sources created before 2026-12-22 are reused,
+	// never duplicated.
+	gmcDataSource = "Owletly"
 	// gmcQuotaWait is the default wait on RESOURCE_EXHAUSTED (quotas are per minute).
 	gmcQuotaWait = time.Minute
 )
@@ -71,7 +75,7 @@ type gmcAuth struct {
 
 func newGoogleAuth(cfg Config) (Authorizer, error) {
 	if strings.TrimSpace(cfg.App.ClientID) == "" || strings.TrimSpace(cfg.App.ClientSecret) == "" {
-		return nil, lvNotConfigured(PlatformGoogleMerchant, "the Google OAuth client id and secret are not set (connect.set_app_credentials)")
+		return nil, lvNotConfigured(PlatformGoogleMerchant, "the Google OAuth client id and secret are not set (OWLETLY_GOOGLE_CLIENT_ID and OWLETLY_GOOGLE_CLIENT_SECRET in the server environment, D-1676)")
 	}
 	h := newLVHTTP(PlatformGoogleMerchant, cfg.Config)
 	api, token, _ := gmcURLs(cfg)
@@ -235,7 +239,7 @@ func (c gmcClient) ensureDataSource(ctx context.Context, account string) (string
 			return "", err
 		}
 		for _, d := range resp.DataSources {
-			if d.DisplayName == gmcDataSource && d.Input == "API" && len(d.PrimaryProductDataSource) > 0 {
+			if strings.EqualFold(strings.TrimSpace(d.DisplayName), gmcDataSource) && d.Input == "API" && len(d.PrimaryProductDataSource) > 0 {
 				return d.Name, nil
 			}
 		}

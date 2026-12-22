@@ -41,8 +41,25 @@ type CreditNoteTax struct {
 	Nature           string   `json:"nature"`
 	RecipientNeeded  bool     `json:"recipient_needed"`
 	Recipient        TaxParty `json:"recipient"`
-	OffPlatform      bool     `json:"off_platform"`
-	Warnings         []string `json:"warnings,omitempty"`
+	// Issuer is the credit note's seller line, the same as a new invoice's (ADR-0028: Lumetrix on every rail — the public
+	// name, setting issuer's legal name, address, email and ABN at the time of the refund); CollectionAgent is the
+	// Bangladesh collection agent's legal line, only on a Bangladesh-rail credit note and only when setting
+	// bd_collection_agent is recorded. Added 2026-12-22; credit notes recorded before carry neither (both absent on the wire).
+	Issuer          TaxParty  `json:"issuer,omitzero"`
+	CollectionAgent *TaxParty `json:"collection_agent,omitempty"`
+	OffPlatform     bool      `json:"off_platform"`
+	Warnings        []string  `json:"warnings,omitempty"`
+}
+
+// creditNoteParties is the seller line of a credit note of an invoice and the optional collection agent's line
+// (ADR-0028): the invoice's tax snapshot names the regime country (its rail profile's current country only for a legacy
+// invoice, which has no snapshot) — so the seller country, registration label and agent decision match the credit
+// note's regime even after an operator moved the international profile — setting issuer the seller, setting
+// bd_collection_agent the agent — Bangladesh regime only, nil otherwise.
+func creditNoteParties(cfg Settings, inv Invoice) (TaxParty, *TaxParty) {
+	is := cfg.issuer(inv.Rail)
+	country := strings.ToUpper(strings.TrimSpace(orStr(inv.Tax.Country, is.Country)))
+	return issuerParty(cfg, is, country, taxpackFor(country).Registration.IDLabel), collectionAgentParty(cfg, country)
 }
 
 // CreditNote is a recorded refund.
@@ -217,6 +234,7 @@ func (s *service) recordRefund(ctx context.Context, cfg Settings, tenantID uuid.
 		cn.Tax = CreditNoteTax{Regime: inv.Tax.Regime, Code: inv.Tax.Code, RateBps: inv.Tax.RateBps, OriginalNumber: inv.Number,
 			OriginalIssuedAt: inv.IssuedAt.In(is.location()).Format(time.RFC3339), TaxEffectMinor: -tax, Nature: in.Reason,
 			Recipient: inv.Tax.Buyer.TaxParty, OffPlatform: in.OffPlatform}
+		cn.Tax.Issuer, cn.Tax.CollectionAgent = creditNoteParties(cfg, inv)
 		if inv.TaxStatus != TaxLegacy {
 			cn.Tax.Form = taxpackFor(inv.Tax.Country).Invoice.CreditNoteForm
 			if rule, ok := cfg.Tax.Rules[inv.Tax.Country]; ok && rule.CreditNoteRecipientThresholdMinor > 0 && tax > rule.CreditNoteRecipientThresholdMinor {

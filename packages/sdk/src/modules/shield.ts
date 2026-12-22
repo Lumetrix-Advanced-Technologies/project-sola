@@ -358,9 +358,12 @@ export interface AdvancePayment {
 /**
  * `no_online_payment`: paid without an Owletly payment (the demo seed's history); `refund_window_closed`: bKash
  * refunds a payment only within 60 days (on both rails); `wallet_rest`: what a partial refund left on the deprecated
- * wallet rail; `no_refund_api`: the deprecated wallet rail's provider has no refund call (Nagad; added 2026-12-19).
+ * wallet rail; `no_refund_api`: the deprecated wallet rail's provider has no refund call (Nagad; added 2026-12-19);
+ * `refund_outcome_unknown`: the deprecated wallet rail sent the refund to bKash and lost its answer, so bKash may
+ * already have refunded the shopper and Owletly never sends it again: look in the bKash merchant panel FIRST, then
+ * record the refund found or made there (added 2026-12-22, BUG-1092).
  */
-export type AdvanceRefundOutside = 'no_online_payment' | 'refund_window_closed' | 'wallet_rest' | 'no_refund_api'
+export type AdvanceRefundOutside = 'no_online_payment' | 'refund_window_closed' | 'wallet_rest' | 'no_refund_api' | 'refund_outcome_unknown'
 
 export interface OverrideInput {
   decision: OverrideDecision
@@ -375,7 +378,8 @@ export interface OverrideInput {
  * 422 `refund_window_closed` (bKash refunds only within 60 days of the payment: refund outside Owletly),
  * 422 `refund_outside_owletly` (Nagad has no refund API, or the advance has no online payment behind it: the demo seed's
  * history, since 2026-12-12; on the deprecated wallet rail also Nagad and the rest after a partial refund, since
- * 2026-12-19; refund it outside Owletly, then `recordAdvanceRefund`), 422 `insufficient_provider_balance` (the bKash merchant
+ * 2026-12-19, and a bKash refund whose answer was lost, since 2026-12-22: `refund_outside` says which; refund it
+ * outside Owletly, or find it there, then `recordAdvanceRefund`), 422 `insufficient_provider_balance` (the bKash merchant
  * account's collection balance is too low: add funds, then refund again; since 2026-12-12), 422 `refund_failed`.
  */
 export interface RefundInput {

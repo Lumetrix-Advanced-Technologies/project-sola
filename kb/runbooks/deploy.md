@@ -619,6 +619,42 @@ installer's and doctor's size checks read the host; the cap itself held), Let's 
 reverse DNS and port 25 to the world, and WireGuard (its kernel module would load into the host kernel: the SMS phone
 route is covered by the fake-based tests instead). The first real install on the VPS proves those.
 
+### 7.3 The staging set (`deploy/prod/staging.sh`)
+
+[ADR-0026 §1](../adr/0026-alpha-on-production-and-sovereign-stack.md) keeps a staging set after graduation; the beta
+plan (A1) makes it **the place where every sandbox run happens** ([sandbox-runs](../logbook/sandbox-runs.md)): the
+production compose in **live mode** on a throwaway host — an hourly VPS, or a team machine behind a Cloudflare named
+tunnel (gate G12) — never on the production server and never on the alpha. Its database is born in the **live epoch**
+(§9: the first `migrate up` writes the marker), so `cli alpha status` passes `env.live_mode`, `env.alpha_unset` and
+`db.epoch` here while every provider gate stays off until its recorded run opens it. Its env file is its own
+gen-secrets set (`deploy/prod/staging/.env`, git-ignored) with `OWLETLY_INTEGRATIONS_MODE=live`, `OWLETLY_ALPHA` empty,
+owletly-core split into api and worker, and the campaign's credential slots written **empty** once — every
+`OWLETLY_<PROVIDER>_<FIELD>` of `.env.example` §5.7, the list owletly-core reads (D-1676; the two holders fill each
+provider's TEST or sandbox values by hand). **The staging set is known by its domain**: a DNS label `staging` or a
+reserved test domain (`.test`, `.example`, `.invalid`), never the production names. `gen-secrets.sh --check` and
+owletly-core itself (`config.StagingSet`: `OWLETLY_ENV=prod`, live mode, every public origin on such a host) treat it as
+the mirror image of a live server — the TEST credentials a live server refuses (`sk_test_…`, sandbox values) pass, and
+the live Stripe keys a live server needs are refused, so real money never reaches a throwaway set. The script refuses to
+run next to a `deploy/prod/.env` that names the production domain and refuses any other domain.
+
+| Command | What it does |
+|---|---|
+| `staging.sh up --version vX.Y.Z` | the signed release images, through `deploy.sh` exactly as a production deploy (`--check`, pull, cosign, core-migrate — which writes the live epoch on the first run — `up --wait`, `smoke.sh`); flags `--domain` (default `staging.owletly.com`), `--origin-port` (empty: public 80/443 with Let's Encrypt, `--acme-email` required; `:28443`: loopback only with Caddy's CA, for a named tunnel on the host or a workstation), `--release-repository` (cosign identity), `--dry-run` |
+| `staging.sh up --images local` | images built on this machine (a workstation without registry access): unsigned, which `gen-secrets.sh --check` allows in live mode on a staging domain only (a live server runs signed release images); the script prints a note |
+| `staging.sh lab` | the people every run uses: a gate admin (`staging-admin`), the operator (`cli admin create`), then the lab workspace **owletly-lab** (profile team, the free alpha plan); one-time passwords shown once or read from the mail catcher |
+| `staging.sh status` | `cli alpha status` (live gates and the epoch) and `smoke.sh` |
+| `staging.sh cli …` | the Owletly CLI against the set |
+| `staging.sh down` / `destroy` | stop and keep the data / remove everything (containers, volumes, its gate accounts, env file, directory); then destroy the VPS at the provider |
+
+What differs from a production server: `rehearse.compose.yml` is merged, so every mail the set sends lands in the
+catcher (`http://127.0.0.1:28025`, reach it with `ssh -L`) and nothing reaches a real inbox, and owletly-core answers on
+`127.0.0.1:28081` for the CLI and tools; the backups stay under the staging directory; the `sim_state` volume stays
+empty. On a workstation `deploy/prod/rehearse.sh staging up|lab|status|cli|down|destroy` runs it with local images on
+`staging.owletly.test` and `127.0.0.1:28080/28443`, next to the simulator rehearsal (§7) without touching it. Still
+open from A1: the E2E suite refuses a live-mode stack (`config.Disposable` is false in live mode), so e2e runs stay on
+the rehearsal copy until a suite mode without the TEST tools exists; Spaceship rows for `*.staging.owletly.com` (G12).
+`deploy/prod/tests/run.sh` covers the script's dry run and its compose configuration.
+
 ## 8. CI
 
 | Workflow | When | What |
@@ -672,6 +708,22 @@ its live gates. On this stack:
    migrations, then the first admins again (§5).
 6. Smoke test, plus: the TEST tools and the simulator webhooks answer 404; no alpha row exists; a backup and a restore
    test of the new epoch pass.
+
+**The epoch marker (ADR-0026 §1; built 2026-12-22).** The first `migrate up` on a database writes its epoch —
+`simulator` or `live`, the integrations mode core-migrate ran with — into `platform.module_settings` (module id
+`platform.epoch`: mode, created_at, the build's version). From then on, with `OWLETLY_ENV=prod`, **core-migrate refuses
+before applying anything and owletly-core refuses to start** when the mode and the epoch differ: live on the alpha's
+database, or the simulators on live data; the error names [checklist §10 step 6](alpha-go-live-checklist.md) (drop the
+data plane). Step 5 above therefore writes `live` by itself, and the alpha's database can never be started live by a
+wrong env file. A database migrated by a build from before the marker (no epoch yet, module migrations already applied)
+is never adopted as `live` either: a production migrate in live mode refuses it and asks for one migrate in the mode it
+ran in, or a fresh data plane. `cli alpha status` shows the epoch (gate `db.epoch`, and a `database epoch` line); the in-place purge of a
+disposable copy (`cli-owner alpha graduate --confirm`, [alpha §10.1](alpha.md#101-the-in-place-purge---confirm-disposable-copies-only))
+flips the marker to live in the same transaction as its run-once marker. The CLI itself is exempt from the start-up
+refusal: `alpha status` and the graduate dry run deliberately run the live configuration against the alpha's database.
+Dev and test only record the epoch. Tests: `TestLiveModeRefusesSimulatorEpochDatabase`,
+`TestSimulatorModeRefusesLiveEpochInProd` (`internal/platform/alpha`), `TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd`
+(`cmd/owletly`).
 
 ## 10. Limitations
 

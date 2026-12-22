@@ -45,6 +45,24 @@ func (c Config) Cred(key string) (string, error) {
 	return v, nil
 }
 
+// WithDefaults returns creds with every key of defaults that creds leaves unset or blank filled in (a copy; creds
+// itself is never changed). The hub fills a live adapter's platform fields this way (Hub.platformDefaults).
+func WithDefaults(creds, defaults map[string]string) map[string]string {
+	if len(defaults) == 0 {
+		return creds
+	}
+	out := make(map[string]string, len(creds)+len(defaults))
+	for k, v := range creds {
+		out[k] = v
+	}
+	for k, v := range defaults {
+		if strings.TrimSpace(out[k]) == "" && v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // Masked returns credentials with values masked (for ops display / logs).
 func (c Config) Masked() map[string]string {
 	out := make(map[string]string, len(c.Credentials))

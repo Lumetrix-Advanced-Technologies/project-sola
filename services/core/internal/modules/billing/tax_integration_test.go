@@ -43,7 +43,7 @@ func (h *harness) lastAttempt(name string) payment.Attempt {
 	return as[len(as)-1]
 }
 
-// A Bangladeshi workspace's invoice is a Mushak-6.3 tax invoice from patiHash: VAT15 carved out of the
+// A Bangladeshi workspace's invoice is a Mushak-6.3 tax invoice from Lumetrix (the one issuer, ADR-0028): VAT15 carved out of the
 // VAT-inclusive Tk price (or added on top with an exclusive basis), every line taxed, the snapshot frozen.
 func TestBDInvoicesCarryVAT(t *testing.T) {
 	h := newHarness(t)
@@ -350,6 +350,10 @@ func TestRefundsAreCreditNotes(t *testing.T) {
 	if err != nil || cn.Number != "OWL-BD-CN-2026-000001" || cn.TaxMinor != 13_043 || cn.NetMinor != 86_957 || cn.Tax.Form != "Mushak-6.7" ||
 		cn.Tax.OriginalNumber != inv.Number || cn.Tax.TaxEffectMinor != -13_043 || cn.Tax.Code != "VAT15" {
 		t.Fatalf("credit note %+v %v", cn, err)
+	}
+	// ADR-0028: the credit note's seller is the invoice's (Lumetrix, the public issuer line); no agent unless one is set
+	if cn.Tax.Issuer.Name != "Lumetrix · Owletly team" || cn.Tax.Issuer.LegalName != "Lumetrix" || cn.Tax.Issuer.Country != "BD" || cn.Tax.CollectionAgent != nil {
+		t.Fatalf("credit note seller %+v agent %+v", cn.Tax.Issuer, cn.Tax.CollectionAgent)
 	}
 	if _, err := refund(100_000, "TRX-RFD-1", false); apperr.From(err).Code != "refund_already_recorded" {
 		t.Fatalf("duplicate reference: %v", err)

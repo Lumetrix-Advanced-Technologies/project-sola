@@ -348,9 +348,10 @@ func otherEnvironment(recorded, now string) bool {
 }
 
 // stripeModeSwitch reports whether a Stripe account was recorded in Stripe's other mode than the platform keys use now
-// (test vs live, after ops switched stripe.mode and the keys). An account Connect Stripe created through the API with a
-// test key exists only in test mode (and a live one only in live mode), while an OAuth-linked Standard account has one
-// id in both; nothing on the row tells them apart, so Stripe's answer decides (stripeAccountGone): ConnectStripe
+// (test vs live, after OWLETLY_STRIPE_SECRET_KEY changed from a test to a live key or back: the mode follows the key,
+// D-1676). An account Connect Stripe created through the API with a test key exists only in test mode (and a live one
+// only in live mode), while an OAuth-linked Standard account has one id in both; nothing on the row tells them apart,
+// so Stripe's answer decides (stripeAccountGone): ConnectStripe
 // replaces an account this mode does not know, and its status pull is refused as one of the other environment
 // (BUG-1005: a test-mode account answered not_found every hour after the switch to live and could never be onboarded).
 func stripeModeSwitch(recorded, now string) bool {

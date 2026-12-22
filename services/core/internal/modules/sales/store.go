@@ -41,7 +41,7 @@ const orderCols = `o.id, o.number, o.status, o.status_reason, o.channel, o.conta
 	o.shipping_address, o.delivery_zone, o.payment_method, o.payment_provider, o.currency, o.vat_inclusive,
 	o.items_total_minor, o.subtotal_minor, o.discount_minor, o.manual_discount_minor, o.voucher_discount_minor,
 	o.delivery_charge_minor, o.delivery_charge_override_minor, o.tax_minor, o.total_minor, o.advance_paid_minor,
-	o.paid_minor, o.held_minor, o.cod_collected_minor, o.risk_score, o.risk_decision, o.risk_assessment_id, o.risk_assessed_at, o.courier, o.tracking_id,
+	o.paid_minor, o.held_minor, o.cod_collected_minor, o.cod_paid_minor, o.risk_score, o.risk_decision, o.risk_assessment_id, o.risk_assessed_at, o.courier, o.tracking_id,
 	o.reservation_ref, o.reservation_status, o.source, o.voucher_code, o.voucher_redeemed, o.voucher_free_delivery, o.gift_product_id,
 	o.invoice_id, o.invoice_number, o.notes, o.has_pre_order, o.cancel_reason, o.seeded, o.idempotency_key,
 	o.pii_erasure_requested_at, o.pii_erased_at, o.confirmed_at, o.ready_at, o.dispatched_at, o.delivered_at, o.refused_at, o.returned_at, o.cancelled_at,
@@ -56,7 +56,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 		&o.Customer.Email, &addr, &o.DeliveryZone, &o.PaymentMethod, &o.PaymentProvider, &o.Currency, &o.VATInclusive,
 		&o.ItemsTotalMinor, &o.SubtotalMinor, &o.DiscountMinor, &o.ManualDiscountMinor, &o.VoucherDiscountMinor,
 		&o.DeliveryChargeMinor, &o.DeliveryChargeOverrideMinor, &o.TaxMinor, &o.TotalMinor, &o.AdvancePaidMinor,
-		&o.PaidMinor, &o.HeldMinor, &o.CODCollectedMinor, &o.RiskScore, &o.RiskDecision, &o.RiskAssessmentID, &o.riskAssessedAt, &o.Courier, &o.TrackingID,
+		&o.PaidMinor, &o.HeldMinor, &o.CODCollectedMinor, &o.CODPaidMinor, &o.RiskScore, &o.RiskDecision, &o.RiskAssessmentID, &o.riskAssessedAt, &o.Courier, &o.TrackingID,
 		&o.ReservationRef, &o.ReservationStatus, &src, &o.VoucherCode, &o.VoucherRedeemed, &o.voucherFreeDelivery, &o.GiftProductID,
 		&o.InvoiceID, &o.InvoiceNumber, &o.Notes, &o.HasPreOrder, &o.CancelReason, &o.Seeded, &idem,
 		&o.erasureRequestedAt, &o.PIIErasedAt, &o.ConfirmedAt, &o.ReadyAt, &o.DispatchedAt, &o.DeliveredAt, &o.RefusedAt, &o.ReturnedAt, &o.CancelledAt,
@@ -107,7 +107,7 @@ func orderValues(o *Order) ([]any, error) {
 		o.Customer.Email, addr, o.DeliveryZone, o.PaymentMethod, o.PaymentProvider, o.Currency, o.VATInclusive,
 		o.ItemsTotalMinor, o.SubtotalMinor, o.DiscountMinor, o.ManualDiscountMinor, o.VoucherDiscountMinor,
 		o.DeliveryChargeMinor, o.DeliveryChargeOverrideMinor, o.TaxMinor, o.TotalMinor, o.AdvancePaidMinor,
-		o.PaidMinor, o.HeldMinor, o.CODCollectedMinor, o.RiskScore, o.RiskDecision, o.RiskAssessmentID, o.riskAssessedAt, o.Courier, o.TrackingID,
+		o.PaidMinor, o.HeldMinor, o.CODCollectedMinor, o.CODPaidMinor, o.RiskScore, o.RiskDecision, o.RiskAssessmentID, o.riskAssessedAt, o.Courier, o.TrackingID,
 		o.ReservationRef, o.ReservationStatus, src, o.VoucherCode, o.VoucherRedeemed, o.voucherFreeDelivery, o.GiftProductID,
 		o.InvoiceID, o.InvoiceNumber, o.Notes, o.HasPreOrder, o.CancelReason, o.Seeded,
 		o.erasureRequestedAt, o.PIIErasedAt, o.ConfirmedAt, o.ReadyAt, o.DispatchedAt, o.DeliveredAt, o.RefusedAt, o.ReturnedAt, o.CancelledAt,
@@ -118,7 +118,7 @@ const orderMutableCols = `status, status_reason, channel, contact_id, customer_n
 	shipping_address, delivery_zone, payment_method, payment_provider, currency, vat_inclusive,
 	items_total_minor, subtotal_minor, discount_minor, manual_discount_minor, voucher_discount_minor,
 	delivery_charge_minor, delivery_charge_override_minor, tax_minor, total_minor, advance_paid_minor,
-	paid_minor, held_minor, cod_collected_minor, risk_score, risk_decision, risk_assessment_id, risk_assessed_at, courier, tracking_id,
+	paid_minor, held_minor, cod_collected_minor, cod_paid_minor, risk_score, risk_decision, risk_assessment_id, risk_assessed_at, courier, tracking_id,
 	reservation_ref, reservation_status, source, voucher_code, voucher_redeemed, voucher_free_delivery, gift_product_id,
 	invoice_id, invoice_number, notes, has_pre_order, cancel_reason, seeded,
 	pii_erasure_requested_at, pii_erased_at, confirmed_at, ready_at, dispatched_at, delivered_at, refused_at, returned_at, cancelled_at, updated_at`
@@ -493,16 +493,19 @@ const heldPayment = `EXISTS (SELECT 1 FROM sales.payment_holds h WHERE h.tenant_
 // capped at paid (a refunded advance is no longer held). Money of an advance
 // shield holds to refund (late, duplicate, mismatching) is owed back to the
 // shopper, not a payment of the order: it is left out of both and returned as
-// held, net of its own refunds (BUG-1009).
-func (store) paymentTotals(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (paid, advance, held int64, err error) {
+// held, net of its own refunds (BUG-1009). cod is the part of paid that is the
+// courier's COD collection (books' echo, method cod_courier), net of its
+// refunds, so the due of a delivered order counts the collection once (BUG-1084).
+func (store) paymentTotals(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (paid, advance, held, cod int64, err error) {
 	err = tx.QueryRow(ctx, `SELECT
 		coalesce(sum(CASE WHEN kind = 'refund' THEN -amount_minor ELSE amount_minor END) FILTER (WHERE NOT held), 0)::bigint,
 		coalesce(sum(amount_minor) FILTER (WHERE kind IN ('prepaid','advance') AND NOT held), 0)::bigint,
-		coalesce(sum(CASE WHEN kind = 'refund' THEN -amount_minor ELSE amount_minor END) FILTER (WHERE held), 0)::bigint
-		FROM (SELECT p.kind, p.amount_minor, `+heldPayment+` AS held FROM sales.order_payments p WHERE p.order_id = $1) x`,
-		orderID).Scan(&paid, &advance, &held)
+		coalesce(sum(CASE WHEN kind = 'refund' THEN -amount_minor ELSE amount_minor END) FILTER (WHERE held), 0)::bigint,
+		coalesce(sum(CASE WHEN kind = 'refund' THEN -amount_minor ELSE amount_minor END) FILTER (WHERE NOT held AND method = $2), 0)::bigint
+		FROM (SELECT p.kind, p.amount_minor, p.method, `+heldPayment+` AS held FROM sales.order_payments p WHERE p.order_id = $1) x`,
+		orderID, methodCODCourier).Scan(&paid, &advance, &held, &cod)
 	paid = max(paid, 0)
-	return paid, min(advance, paid), max(held, 0), err
+	return paid, min(advance, paid), max(held, 0), min(max(cod, 0), paid), err
 }
 
 // setHold records that shield holds (held) or reinstated (!held) the advance money of ref. A released hold is final:

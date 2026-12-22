@@ -249,6 +249,9 @@ type fakeSSLCommerz struct {
 	byTrans     map[string]string
 	loseReplies int
 	initiations int // refund initiation calls (bank_tran_id + refund_trans_id)
+	// multiCard records the multi_card_name of every session created (the channels the hosted page is limited to;
+	// "" = every channel of the store), so a test can see what the channels setting resolved to.
+	multiCard []string
 }
 
 func (f *fakeSSLCommerz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -263,6 +266,7 @@ func (f *fakeSSLCommerz) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var out any
 	switch {
 	case r.URL.Path == "/gwprocess/v4/api.php":
+		f.multiCard = append(f.multiCard, r.PostForm.Get("multi_card_name"))
 		out = map[string]any{"status": "SUCCESS", "sessionkey": "SK" + r.PostForm.Get("tran_id"),
 			"GatewayPageURL": "http://" + f.host + "/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=SK"}
 	case r.URL.Path == "/validator/api/validationserverAPI.php":
@@ -371,6 +375,67 @@ func newSSLLiveHarness(t *testing.T) (*harness, *fakeSSLCommerz, uuid.UUID) {
 	}
 	h.enable(t, bd, "sslcommerz")
 	return h, fake, bd
+}
+
+// channels "auto" (the default) follows Owletly's direct bKash alone: cards only while bKash can take the workspace's
+// payments, every channel of the store once it cannot. Nagad is not a shopper rail (D-1120), so a workspace's stored
+// Nagad credentials never keep the page on cards — the rule read "bKash or Nagad … once both are off" until 2026-12-07.
+func TestSSLCommerzAutoChannelsFollowBkashOnly(t *testing.T) {
+	h, fake, bd := newSSLLiveHarness(t)
+	lastChannels := func(t *testing.T, want string, step string) {
+		t.Helper()
+		if _, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "sslcommerz")); err != nil {
+			t.Fatalf("%s: %v %+v", step, err, apperr.From(err).Fields)
+		}
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if got := fake.multiCard[len(fake.multiCard)-1]; got != want {
+			t.Fatalf("%s: multi_card_name %q, want %q", step, got, want)
+		}
+	}
+	set := func(t *testing.T, creds map[string]any) { // merges into the workspace layer (Set replaces the whole layer)
+		t.Helper()
+		cur, err := h.env.Deps.Settings.Get(h.ctx, &bd, payments.ModuleID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		have, _ := cur["credentials"].(map[string]any)
+		if have == nil {
+			have = map[string]any{}
+		}
+		for prov, v := range creds {
+			one, _ := have[prov].(map[string]any)
+			if one == nil {
+				one = map[string]any{}
+			}
+			for k, val := range v.(map[string]any) {
+				one[k] = val
+			}
+			have[prov] = one
+		}
+		cur["credentials"] = have
+		if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, cur, "ops"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// no bKash credentials: bKash is not ready, so the store's every channel (cards and the wallets SSLCommerz carries)
+	lastChannels(t, "", "bKash not set up")
+	// the merchant's bKash is complete and enabled: cards only
+	set(t, map[string]any{"bkash": map[string]any{"app_key": "bk-app", "app_secret": "bk-secret", "username": "merchant01", "password": "bk-pass"}})
+	lastChannels(t, payment.SSLCommerzCardsOnly, "bKash usable")
+	// complete Nagad credentials (left from before 2026-12-07) change nothing while bKash works …
+	set(t, map[string]any{"nagad": map[string]any{"merchant_id": "683002007104225", "merchant_number": "01711000000",
+		"merchant_private_key": "MIIEvQIBADANBgkq-test", "pg_public_key": "MIIBIjANBgkq-test"}})
+	lastChannels(t, payment.SSLCommerzCardsOnly, "bKash usable, Nagad credentials stored")
+	// … and never count once bKash is off: the operator kills bKash (the contingency's step 1) → every channel
+	h.setFlag(t, &bd, "payments.provider.bkash.enabled", false)
+	lastChannels(t, "", "bKash killed, Nagad credentials stored")
+	// an explicit choice ignores the wallet state either way
+	set(t, map[string]any{"sslcommerz": map[string]any{"channels": "cards"}})
+	lastChannels(t, payment.SSLCommerzCardsOnly, "channels cards")
+	set(t, map[string]any{"sslcommerz": map[string]any{"channels": "all"}})
+	h.setFlag(t, &bd, "payments.provider.bkash.enabled", true)
+	lastChannels(t, "", "channels all, bKash back")
 }
 
 func TestSSLCommerzLiveVerifiesEveryNotification(t *testing.T) {

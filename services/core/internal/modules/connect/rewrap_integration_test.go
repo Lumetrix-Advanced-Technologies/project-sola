@@ -9,11 +9,13 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
+	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
@@ -42,16 +44,17 @@ func connectMetaSim(t *testing.T, env *testkit.Env, owner string) contracts.Meta
 		"code": q.Get("code"), "waba_id": q.Get("waba_id"), "phone_number_id": q.Get("phone_number_id")}))
 }
 
-// sealedKeyIDs lists the key id of every vault-sealed value the platform stores (connect, closer, payments).
+// sealedKeyIDs lists the key id of every vault-sealed value the platform stores (connect's connection tokens, closer's
+// Meta tokens and PINs, payments' merchant credentials). Owletly's own app secrets are sealed nowhere (D-1676).
 func sealedKeyIDs(t *testing.T, env *testkit.Env) map[string][]string {
 	t.Helper()
 	ctx := context.Background()
 	out := map[string][]string{}
 	err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		for name, q := range map[string]string{
-			"connect.app_credentials": `SELECT unnest(ARRAY[sealed_client_secret, sealed_webhook_secret, sealed_extra]) FROM connect.app_credentials`,
-			"closer.meta_logins":      `SELECT sealed_token FROM closer.meta_logins`,
-			"closer.meta_assets":      `SELECT unnest(ARRAY[sealed_token, sealed_pin]) FROM closer.meta_assets`,
+			"connect.credentials": `SELECT unnest(ARRAY[sealed_access, sealed_refresh, sealed_extra]) FROM connect.credentials`,
+			"closer.meta_logins":  `SELECT sealed_token FROM closer.meta_logins`,
+			"closer.meta_assets":  `SELECT unnest(ARRAY[sealed_token, sealed_pin]) FROM closer.meta_assets`,
 		} {
 			rs, err := tx.Query(ctx, q)
 			if err != nil {
@@ -74,14 +77,17 @@ func sealedKeyIDs(t *testing.T, env *testkit.Env) map[string][]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	global, err := env.Deps.Settings.Get(ctx, nil, payments.ModuleID)
+	tid := env.Tenant
+	layer, err := env.Deps.Settings.Get(ctx, &tid, payments.ModuleID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, ok := global["stripe"].(map[string]any); ok {
-		for _, k := range []string{"secret_key", "connect_webhook_secret"} {
-			if s, _ := st[k].(string); s != "" {
-				out["payments.settings"] = append(out["payments.settings"], vault.KeyIDOf(s))
+	if creds, ok := layer["credentials"].(map[string]any); ok {
+		if bk, ok := creds["bkash"].(map[string]any); ok {
+			for _, k := range []string{"app_secret", "password"} {
+				if s, _ := bk[k].(string); s != "" {
+					out["payments.settings"] = append(out["payments.settings"], vault.KeyIDOf(s))
+				}
 			}
 		}
 	}
@@ -89,29 +95,27 @@ func sealedKeyIDs(t *testing.T, env *testkit.Env) map[string][]string {
 }
 
 // One platform-wide rewrap (follow-up, 2026-12-04): after OWLETLY_VAULT_KEY rotation connect.rewrap_secrets moves
-// every sealed value of every module to the new key — connect's app secrets, closer's Meta tokens and WhatsApp PIN,
+// every sealed value of every module to the new key — connect's connection tokens, closer's Meta tokens and WhatsApp PIN,
 // payments' provider credentials — so the old key can be dropped; the values still open and a second run is a no-op.
 func TestRewrapSecretsCoversEveryModule(t *testing.T) {
-	env := testkit.New(t, closer.New(), connect.New(), payments.New())
-	ctx := context.Background()
-	owner := env.Token(t, "owner")
+	w := newWorldWith(t, connect.New(), closer.New(), payments.New())
+	env, ctx := w.env, w.ctx
+	env.Tenant, _ = w.tid, env.Tenant // the world's signed-up workspace (identity is installed: a fake token would be refused)
+	owner := w.owner
 	connectMetaSim(t, env, owner)
-	t.Setenv("OWLETLY_CONNECT_META_APP_SECRET", "meta-app-secret-value-0001")
-	if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true,
-		Input: []byte(`{"platform":"meta_catalog","client_id":"1234567890","client_secret_env":"OWLETLY_CONNECT_META_APP_SECRET"}`),
-		Actor: audit.System("test")}, nil); err != nil {
+	w.connectPlatform(commerce.PlatformDaraz) // connect's own sealed values: the connection's tokens
+	// a merchant's own bKash credentials, written in plaintext (the ops settings editor), sealed by payments' sweep
+	tid := env.Tenant
+	if _, err := env.Deps.Settings.Set(ctx, &tid, payments.ModuleID, map[string]any{"credentials": map[string]any{
+		"bkash": map[string]any{"app_secret": "merchant-bkash-secret-rotation-0001", "password": "merchant-bkash-pass-rotation-0001"}}}, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Deps.Settings.Set(ctx, nil, payments.ModuleID, map[string]any{"stripe": map[string]any{
-		"secret_key": "sk_test_rotation0123456789", "connect_webhook_secret": "whsec_rotation0123456789", "mode": "test"}}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: payments.ActionSealCredentials, Actor: audit.System("test")}, nil); err != nil {
+	if _, err := ports.MustGet[contracts.PaymentsSealedSecrets](env.Deps.Ports).RewrapSealed(ctx); err != nil {
 		t.Fatal(err)
 	}
 	oldID := env.Deps.Vault.KeyID()
 	before := sealedKeyIDs(t, env)
-	for _, table := range []string{"connect.app_credentials", "closer.meta_logins", "closer.meta_assets", "payments.settings"} {
+	for _, table := range []string{"connect.credentials", "closer.meta_logins", "closer.meta_assets", "payments.settings"} {
 		if len(before[table]) == 0 {
 			t.Fatalf("nothing sealed in %s: %+v", table, before)
 		}
@@ -130,7 +134,7 @@ func TestRewrapSecretsCoversEveryModule(t *testing.T) {
 		mods[m["module"].(string)] = m
 	}
 	if out["key_id"] != "k2026" || mods["closer"]["rewrapped"].(int) < 4 || mods["payments"]["rewrapped"].(int) != 2 || out["rewrapped"].(int) < 1 ||
-		mods["identity"]["installed"] != false {
+		mods["identity"]["installed"] != true || mods["identity"]["error"] != nil {
 		t.Fatalf("rewrap result %+v", out)
 	}
 	for table, kids := range sealedKeyIDs(t, env) {

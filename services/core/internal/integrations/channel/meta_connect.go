@@ -56,8 +56,9 @@ const MetaGraphVersion = metaapi.GraphPin
 // topic (App Dashboard, go-live step in meta.md).
 var PageWebhookFields = []string{"messages", "messaging_postbacks", "messaging_referrals", "message_deliveries", "message_reads", "feed"}
 
-// MetaApp is owletly's Meta app (closer settings: meta_app_id, meta_app_secret, meta_login_config_id,
-// whatsapp_signup_config_id; graph_api_base_url / graph_api_version).
+// MetaApp is Owletly's Meta app: the id and secret from the server environment (OWLETLY_META_APP_ID /
+// OWLETLY_META_APP_SECRET, D-1676, read once into the integrations hub), the configuration ids from connect's public
+// extras or closer's settings (meta_login_config_id, whatsapp_signup_config_id), graph_api_base_url / graph_api_version.
 type MetaApp struct {
 	AppID            string
 	AppSecret        string
@@ -219,7 +220,7 @@ type metaGraphLive struct {
 // NewMetaGraph builds the live onboarding adapter. cfg.BaseURL overrides the Graph base (tests).
 func NewMetaGraph(app MetaApp, cfg ikit.Config) (MetaGraph, error) {
 	if !app.Ready() {
-		return nil, apperr.Unprocessable(CodeMetaNotConfigured, "Owletly's Meta app is not configured (closer settings meta_app_id and meta_app_secret)")
+		return nil, apperr.Unprocessable(CodeMetaNotConfigured, "Owletly's Meta app is not configured (set OWLETLY_META_APP_ID and OWLETLY_META_APP_SECRET in the server .env)")
 	}
 	g := &metaGraphLive{app: app, base: strings.TrimRight(strings.TrimSpace(app.GraphBase), "/"), ver: strings.TrimSpace(app.GraphVersion),
 		http: cfg.HTTP, clk: cfg.Clock}

@@ -37,7 +37,7 @@ func TestManifestIsValid(t *testing.T) {
 	for _, a := range m.Actions {
 		keys[a.Key] = true
 	}
-	for _, k := range []string{ActionResync, ActionReplayWebhook, ActionRebuildPush, ActionDisconnect, ActionKillConnection, ActionSetAppCreds, ActionRewrapSecrets} {
+	for _, k := range []string{ActionResync, ActionReplayWebhook, ActionRebuildPush, ActionDisconnect, ActionKillConnection, ActionSetAppExtras, ActionRewrapSecrets} {
 		if !keys[k] {
 			t.Errorf("action %s missing", k)
 		}

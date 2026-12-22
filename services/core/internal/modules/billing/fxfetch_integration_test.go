@@ -17,11 +17,11 @@ func (f stubFX) AUDUSD(context.Context, time.Time) (publishedRate, error) { retu
 func (f stubFX) USDBDT(context.Context, time.Time) (publishedRate, error) { return f.bdt, nil }
 
 // P2-08: month-end rates are fetched automatically (RBA and Bangladesh Bank), a person approves them after the month
-// ends, and only then can the month close with an AUD total per holder.
+// ends, and only then can the month close with its AUD totals (per account, the one holder, overall).
 func TestMonthEndRatesNeedApprovalBeforeTheMonthCloses(t *testing.T) {
 	h := newHarness(t)
 	tid := h.env.Tenant
-	h.activate(tid, "closer") // Tk 1,490 collected by bKash · patiHash
+	h.activate(tid, "closer") // Tk 1,490 collected by bKash
 	syd := mustLoc(t, "Australia/Sydney")
 	now := h.env.Clock.Now().In(syd)
 	month := now.Format("2006-01")
@@ -81,9 +81,9 @@ func TestMonthEndRatesNeedApprovalBeforeTheMonthCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	rm := closed.(RevenueMonth)
-	// Tk 1,490 at 79.625 BDT per AUD = A$18.71, all under patiHash
+	// Tk 1,490 at 79.625 BDT per AUD = A$18.71, all under Lumetrix
 	if rm.ReportingCurrency != "AUD" || !rm.Totals.Complete || rm.Totals.CollectedMinor != 1_871 || len(rm.Totals.ByHolder) != 1 ||
-		rm.Totals.ByHolder[0].Holder != contracts.HolderPatiHash {
+		rm.Totals.ByHolder[0].Holder != contracts.HolderLumetrix {
 		t.Fatalf("closed month %+v", rm.Totals)
 	}
 	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"`+month+`"}`)); apperr.From(err).Code != "month_closed" {
@@ -104,9 +104,9 @@ func TestMonthEndRatesNeedApprovalBeforeTheMonthCloses(t *testing.T) {
 	}
 }
 
-// BUG-0548: a closed month is each holder's own month, in the zone its month rows are counted in (it used to be
-// Lumetrix's Australian month for both holders). A Bangladeshi workspace pays at 20:00 on 30 November in Dhaka, which
-// is already 1 December in Sydney: the payment is patiHash's November in the report by dates and in the closed month,
+// BUG-0548: a closed month is each rail's own month, in the filing zone its month rows are counted in (it used to be
+// the Australian month for both rails). A Bangladeshi workspace pays at 20:00 on 30 November in Dhaka, which
+// is already 1 December in Sydney: the payment is the Bangladesh rail's November in the report by dates and in the closed month,
 // never December's; and November's rates are approved and the month closed only once it has ended everywhere, in Dhaka
 // and in UTC too (00:00 UTC on 1 December, the instant the ops Month-end panel uses: approval used to open at Sydney's
 // midnight, so the panel offered Close hours before the server allowed it).
@@ -116,7 +116,7 @@ func TestClosedMonthIsEachHoldersOwnMonth(t *testing.T) {
 	dhaka := mustLoc(t, "Asia/Dhaka")
 	paidAt := time.Date(2026, 11, 30, 20, 0, 0, 0, dhaka) // 14:00 UTC; Sydney 1 Dec 01:00
 	h.env.Clock.Set(paidAt)
-	h.activate(tid, "closer") // Tk 1,490 collected by bKash · patiHash
+	h.activate(tid, "closer") // Tk 1,490 collected by bKash
 	byDates := func(from, to string) contracts.RevenueReport {
 		t.Helper()
 		b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
@@ -130,10 +130,10 @@ func TestClosedMonthIsEachHoldersOwnMonth(t *testing.T) {
 		return rep
 	}
 	nov, dec := byDates("2026-11-01", "2026-12-01"), byDates("2026-12-01", "2027-01-01")
-	if r := holderRow(nov, contracts.HolderPatiHash, "BDT"); r.CollectedMinor != 149_000 || len(nov.Rows) != 1 || nov.Rows[0].Month != "2026-11" {
+	if r := holderRow(nov, contracts.HolderLumetrix, "BDT"); r.CollectedMinor != 149_000 || len(nov.Rows) != 1 || nov.Rows[0].Month != "2026-11" {
 		t.Fatalf("Dhaka's November %+v", nov.Rows)
 	}
-	if r := holderRow(dec, contracts.HolderPatiHash, "BDT"); r.CollectedMinor != 0 || r.InvoicedMinor != 0 {
+	if r := holderRow(dec, contracts.HolderLumetrix, "BDT"); r.CollectedMinor != 0 || r.InvoicedMinor != 0 {
 		t.Fatalf("December holds a November payment %+v", r)
 	}
 	// still November in Dhaka: the month cannot close (Sydney's November ended an hour ago)
@@ -166,9 +166,9 @@ func TestClosedMonthIsEachHoldersOwnMonth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Tk 1,490 at 79.625 BDT per AUD = A$18.71, in patiHash's November
+	// Tk 1,490 at 79.625 BDT per AUD = A$18.71, in the Bangladesh rail's November
 	if rm := closed.(RevenueMonth); !rm.Totals.Complete || rm.Totals.CollectedMinor != 1_871 || len(rm.Totals.ByHolder) != 1 ||
-		rm.Totals.ByHolder[0].Holder != contracts.HolderPatiHash || rm.Totals.ByHolder[0].CollectedMinor != 1_871 {
+		rm.Totals.ByHolder[0].Holder != contracts.HolderLumetrix || rm.Totals.ByHolder[0].CollectedMinor != 1_871 {
 		t.Fatalf("closed November %+v", rm.Totals)
 	}
 }

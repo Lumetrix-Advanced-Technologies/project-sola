@@ -27,7 +27,7 @@ const (
 	ActionRebuildPush    = "connect.rebuild_inventory_push"
 	ActionDisconnect     = "connect.disconnect_connection"
 	ActionKillConnection = "connect.kill_connection"
-	ActionSetAppCreds    = "connect.set_app_credentials"
+	ActionSetAppExtras   = "connect.set_app_extras"
 	ActionRewrapSecrets  = "connect.rewrap_secrets"
 	ActionEnsureWebhooks = "connect.ensure_webhooks"
 )

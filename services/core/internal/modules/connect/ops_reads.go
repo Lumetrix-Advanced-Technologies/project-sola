@@ -2,10 +2,7 @@ package connect
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
-	"os"
-	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
@@ -43,7 +41,8 @@ type OpsPlatformView struct {
 	commerce.Profile
 	Mode string `json:"mode"`
 	// LiveAdapter: a live adapter is registered in this build (commerce.Register); AppConfigured: owletly's app at the
-	// platform is set (connect.set_app_credentials); APIVersionOverride: the app credentials' api_version.
+	// platform is set (the server environment's OWLETLY_<PLATFORM>_*, D-1676, or the sealed development fallback);
+	// APIVersionOverride: the app credentials' api_version.
 	LiveAdapter        bool   `json:"live_adapter"`
 	AppConfigured      bool   `json:"app_configured"`
 	APIVersionOverride string `json:"api_version_override,omitempty"`
@@ -96,15 +95,8 @@ func (p opsPort) OpsPlatforms(ctx context.Context) (json.RawMessage, error) {
 	for _, pr := range commerce.Profiles() {
 		v := OpsPlatformView{Profile: pr, Mode: s.mode(), LiveAdapter: s.d.Integr.CommerceLive(pr.Platform),
 			Connections: counts[pr.Platform], Errors: errs[pr.Platform]}
-		var row appCredRow
-		var ok bool
-		_ = s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-			var err error
-			row, ok, err = getAppCred(ctx, tx, pr.Platform)
-			return err
-		})
-		v.AppConfigured = ok && row.ClientID != ""
-		v.APIVersionOverride = row.APIVersion
+		app, ok, _ := s.appCreds(ctx, pr.Platform)
+		v.AppConfigured, v.APIVersionOverride = ok, app.APIVersion
 		v.Flag.Key = flagKey(pr.Platform)
 		if st, found := states[v.Flag.Key]; found {
 			v.Flag.Default, v.Flag.Effective, v.Flag.Global = st.def, st.eff, st.global
@@ -118,64 +110,43 @@ func (p opsPort) OpsPlatforms(ctx context.Context) (json.RawMessage, error) {
 
 // --- app credentials ------------------------------------------------------------------------------------------------
 
-// OpsSecretView is one sealed app secret: never the value.
+// OpsSecretView is one value of Owletly's app as ops sees it: never the value. A secret (client / webhook secret,
+// Meta verify token) comes from the server environment (Source platform_env, Env its variable name, D-1676); a public
+// extra from the connect.app_credentials row (Source db).
 type OpsSecretView struct {
-	Set   bool   `json:"set"`
-	Hint  string `json:"hint,omitempty"`   // ••••last4
-	KeyID string `json:"key_id,omitempty"` // the vault key it is sealed with
-	// Source: "env" = read from the OWLETLY_CONNECT_* variable Env when it was set (still sealed in the database);
-	// "db" = sealed in the database, variable unknown (set before 2026-12-05).
-	Source string `json:"source,omitempty"`
-	Env    string `json:"env,omitempty"`
-	// EnvPresent: the variable is set on this owletly-core now; EnvMatches: it still holds the sealed value (nil when
-	// it cannot be compared). A false EnvMatches means the variable changed since: run connect.set_app_credentials.
-	EnvPresent *bool  `json:"env_present,omitempty"`
-	EnvMatches *bool  `json:"env_matches,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Set    bool   `json:"set"`
+	Hint   string `json:"hint,omitempty"`   // ••••last4
+	Source string `json:"source,omitempty"` // platform_env | db
+	Env    string `json:"env,omitempty"`    // the OWLETLY_<PLATFORM>_* variable (platform_env only)
+}
+
+// OpsEnvAppView is the server environment's view of owletly's app at a platform (D-1676): which credentials section
+// holds it, whether every required variable is set, and the variable names (never values).
+type OpsEnvAppView struct {
+	Provider   string   `json:"provider"`
+	Configured bool     `json:"configured"`
+	Variables  []string `json:"variables"` // every variable of the section, set or not
+	Set        []string `json:"set"`       // the ones set on this owletly-core
 }
 
 // OpsAppCredentialView is owletly's app at one platform.
 type OpsAppCredentialView struct {
 	Platform      string                   `json:"platform"`
 	Name          string                   `json:"name"`
-	Configured    bool                     `json:"configured"`
+	Configured    bool                     `json:"configured"` // the server environment holds the app
 	ClientID      string                   `json:"client_id,omitempty"`
-	APIVersion    string                   `json:"api_version,omitempty"`
+	APIVersion    string                   `json:"api_version,omitempty"` // the operator's override (connect.set_app_extras)
 	ClientSecret  OpsSecretView            `json:"client_secret"`
 	WebhookSecret OpsSecretView            `json:"webhook_secret"`
-	Extras        map[string]OpsSecretView `json:"extras"` // public and secret extras, values masked
-	Source        string                   `json:"source"` // db (connect.app_credentials) | none
-	UpdatedAt     *time.Time               `json:"updated_at,omitempty"`
-	UpdatedBy     string                   `json:"updated_by,omitempty"`
-	// MetaAppFor: the meta_catalog app is owletly's one Meta app (closer's one-click connect, webhooks, CAPI, data
-	// deletion read it); closer falls back to its own meta_* settings (dev) when it is not configured.
+	Extras        map[string]OpsSecretView `json:"extras"` // public extras from the row and the environment's (application_id, verify_token), values masked
+	// Source: platform_env (the server environment holds the app, D-1676) | none. Nothing is sealed any more.
+	Source    string         `json:"source"`
+	Env       *OpsEnvAppView `json:"env,omitempty"`        // the environment's section for this platform (nil: the platform has none)
+	UpdatedAt *time.Time     `json:"updated_at,omitempty"` // of the extras row
+	UpdatedBy string         `json:"updated_by,omitempty"`
+	// MetaApp: the meta_catalog app is owletly's one Meta app (closer's one-click connect, webhooks, CAPI, data
+	// deletion read it).
 	MetaApp bool `json:"meta_app,omitempty"`
-}
-
-func boolp(b bool) *bool { return &b }
-
-func (s *service) secretView(platform, field, sealed, env string) OpsSecretView {
-	v := OpsSecretView{Set: sealed != ""}
-	if !v.Set {
-		return v
-	}
-	v.KeyID, v.Source, v.Env = vault.KeyIDOf(sealed), "db", env
-	plain, err := s.d.Vault.OpenString(uuid.Nil, appPurpose(platform, field), sealed)
-	if err != nil {
-		v.Error = "cannot be opened with the current vault keys"
-		return v
-	}
-	v.Hint = vault.Hint(plain)
-	if env != "" {
-		v.Source = "env"
-		cur, present := os.LookupEnv(env)
-		cur = strings.TrimSpace(cur)
-		v.EnvPresent = boolp(present && cur != "")
-		if present && cur != "" {
-			v.EnvMatches = boolp(subtle.ConstantTimeCompare([]byte(cur), []byte(plain)) == 1)
-		}
-	}
-	return v
 }
 
 func (p opsPort) OpsAppCredentials(ctx context.Context) (json.RawMessage, error) {
@@ -195,40 +166,61 @@ func (p opsPort) OpsAppCredentials(ctx context.Context) (json.RawMessage, error)
 			MetaApp: pr.Platform == contracts.MetaAppPlatform}
 		if ok {
 			at := row.UpdatedAt
-			v.Configured, v.ClientID, v.APIVersion, v.Source, v.UpdatedAt, v.UpdatedBy = row.ClientID != "", row.ClientID, row.APIVersion, "db", &at, row.UpdatedBy
-			v.ClientSecret = s.secretView(pr.Platform, "client_secret", row.SealedClientSecret, row.SecretEnvs["client_secret"])
-			v.WebhookSecret = s.secretView(pr.Platform, "webhook_secret", row.SealedWebhookSecret, row.SecretEnvs["webhook_secret"])
-			for k, val := range row.Extra { // public extras (application id, config id): present, masked like the rest
+			v.APIVersion, v.UpdatedAt, v.UpdatedBy = row.APIVersion, &at, row.UpdatedBy
+			for k, val := range row.Extra { // public extras (config id, pii_role): present, masked like the rest
 				v.Extras[k] = OpsSecretView{Set: true, Hint: vault.Hint(val), Source: "db"}
 			}
-			if row.SealedExtra != "" {
-				var secret map[string]string
-				if err := s.d.Vault.OpenJSON(uuid.Nil, appPurpose(pr.Platform, "extra"), row.SealedExtra, &secret); err != nil {
-					v.Extras["*"] = OpsSecretView{Set: true, Error: "the secret extras cannot be opened with the current vault keys"}
-				}
-				keys := make([]string, 0, len(secret))
-				for k := range secret {
-					keys = append(keys, k)
-				}
-				sort.Strings(keys)
-				for _, k := range keys {
-					sv := OpsSecretView{Set: true, Hint: vault.Hint(secret[k]), KeyID: vault.KeyIDOf(row.SealedExtra), Source: "db"}
-					if env := row.SecretEnvs["extra."+k]; env != "" {
-						sv.Source, sv.Env = "env", env
-						cur, present := os.LookupEnv(env)
-						cur = strings.TrimSpace(cur)
-						sv.EnvPresent = boolp(present && cur != "")
-						if present && cur != "" {
-							sv.EnvMatches = boolp(subtle.ConstantTimeCompare([]byte(cur), []byte(secret[k])) == 1)
-						}
-					}
-					v.Extras[k] = sv
-				}
-			}
 		}
+		s.applyEnvView(&v)
 		out = append(out, v)
 	}
-	return rawJSON(map[string]any{"data": out, "vault_key_id": s.d.Vault.KeyID()})
+	return rawJSON(map[string]any{"data": out})
+}
+
+// applyEnvView puts the server environment's app (D-1676) on the view of one platform, as appCreds does on the
+// credentials: when the platform's OWLETLY_<PLATFORM>_* section is configured the app is "platform_env", its client id
+// is the environment's, and each secret the environment holds is shown by its variable name and hint. The row's
+// public extras stay listed.
+func (s *service) applyEnvView(v *OpsAppCredentialView) {
+	provider, fromEnv := s.envApp(v.Platform)
+	if provider == "" || s.d == nil || s.d.Integr == nil {
+		return
+	}
+	pc := s.d.Integr.Platform()
+	env := &OpsEnvAppView{Provider: provider, Configured: fromEnv, Variables: []string{}, Set: []string{}}
+	byKey := map[string]string{}
+	for _, f := range pc.Variables(provider) {
+		env.Variables = append(env.Variables, f.Env)
+		byKey[f.Key] = f.Env
+		if f.Set {
+			env.Set = append(env.Set, f.Env)
+		}
+	}
+	v.Env = env
+	if !fromEnv {
+		return
+	}
+	var app commerce.AppCredentials
+	applyPlatformApp(&app, v.Platform, pc)
+	fromVar := func(key, value string) OpsSecretView {
+		return OpsSecretView{Set: true, Hint: vault.Hint(value), Source: "platform_env", Env: byKey[key]}
+	}
+	v.Configured, v.Source, v.ClientID = true, "platform_env", app.ClientID
+	if app.ClientSecret != "" {
+		v.ClientSecret = fromVar(config.FieldClientSecret, app.ClientSecret)
+		if v.Platform == contracts.MetaAppPlatform {
+			v.ClientSecret.Env = byKey[config.FieldAppSecret]
+		}
+	}
+	if app.WebhookSecret != "" {
+		v.WebhookSecret = fromVar(config.FieldWebhookSecret, app.WebhookSecret)
+	}
+	if tok := app.Extra["verify_token"]; tok != "" {
+		v.Extras["verify_token"] = fromVar(config.FieldVerifyToken, tok)
+	}
+	if id := app.Extra["application_id"]; id != "" {
+		v.Extras["application_id"] = fromVar(config.FieldAppID, id)
+	}
 }
 
 // --- one workspace ----------------------------------------------------------------------------------------------------

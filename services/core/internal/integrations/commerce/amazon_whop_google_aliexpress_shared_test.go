@@ -317,3 +317,33 @@ func TestLVPlatformSettingsWin(t *testing.T) {
 		t.Fatalf("aliexpress region fallback %s %s", c.shipTo, c.curr)
 	}
 }
+
+// TestLVNotConfiguredNamesEnvVariables: an adapter built without Owletly's app tells the operator which
+// OWLETLY_<PLATFORM>_* variables of the server environment are missing (D-1676), never the removed sealing action.
+func TestLVNotConfiguredNamesEnvVariables(t *testing.T) {
+	cases := map[string]struct {
+		build func(Config) (Authorizer, error)
+		want  []string
+	}{
+		PlatformAmazon:         {newAmazonAuth, []string{"OWLETLY_AMAZON_CLIENT_ID", "OWLETLY_AMAZON_CLIENT_SECRET"}},
+		PlatformWhop:           {newWhopAuth, []string{"OWLETLY_WHOP_CLIENT_ID"}},
+		PlatformGoogleMerchant: {newGoogleAuth, []string{"OWLETLY_GOOGLE_CLIENT_ID", "OWLETLY_GOOGLE_CLIENT_SECRET"}},
+		PlatformAliExpress:     {newAliExpressAuth, []string{"OWLETLY_ALIEXPRESS_APP_KEY", "OWLETLY_ALIEXPRESS_APP_SECRET"}},
+		PlatformMetaCatalog:    {newMetaCatalogAuth, []string{"OWLETLY_META_APP_ID", "OWLETLY_META_APP_SECRET"}},
+	}
+	for platform, tc := range cases {
+		_, err := tc.build(Config{})
+		if !apperr.HasCode(err, "integration_not_configured") {
+			t.Errorf("%s: err = %v, want not_configured", platform, err)
+			continue
+		}
+		for _, v := range tc.want {
+			if !strings.Contains(err.Error(), v) {
+				t.Errorf("%s: %v does not name %s", platform, err, v)
+			}
+		}
+		if strings.Contains(err.Error(), "set_app_credentials") {
+			t.Errorf("%s: %v names the removed ops action", platform, err)
+		}
+	}
+}

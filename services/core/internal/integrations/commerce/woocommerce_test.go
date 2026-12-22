@@ -188,6 +188,16 @@ func TestWooKeyGrantFlow(t *testing.T) {
 		ret.Query().Get("state") != "st-9" || ret.Path != "/public/v1/connect/oauth/callback" {
 		t.Fatalf("authorize url %s", raw)
 	}
+	// without an app id the key-grant screen names the app "Owletly" (D-1081, BUG-1142)
+	au, _ = newWooAuth(Config{})
+	raw, err = au.AuthorizeURL(AuthRequest{State: "st-9", UserRef: "st-9", RedirectURI: "https://app.owletly.com/public/v1/connect/oauth/callback",
+		ShopDomain: "shop.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, _ = url.Parse(raw); u.Query().Get("app_name") != "Owletly" {
+		t.Fatalf("default app_name %s", raw)
+	}
 	if _, err := au.AuthorizeURL(AuthRequest{State: "s", RedirectURI: "http://localhost:5173/public/v1/connect/oauth/callback",
 		ShopDomain: "https://shop.example.com"}); !apperr.HasCode(err, "callback_not_https") {
 		t.Fatalf("http callback: %v", err)
@@ -252,7 +262,7 @@ func TestWooKeyGrantFlow(t *testing.T) {
 		t.Fatalf("ensure webhooks %d %v %v", n, err, webhookPosts)
 	}
 	for _, w := range webhookPosts {
-		if w["secret"] != wooWebhookSecret("whsec_master", account) || w["status"] != "active" || !strings.HasPrefix(w["name"].(string), "owletly ") ||
+		if w["secret"] != wooWebhookSecret("whsec_master", account) || w["status"] != "active" || !strings.HasPrefix(w["name"].(string), "Owletly ") ||
 			w["delivery_url"] != "https://app.owletly.com/hooks/connect/woocommerce?account="+url.QueryEscape(account) {
 			t.Fatalf("webhook %v", w)
 		}
@@ -634,7 +644,8 @@ func TestWooEnsureWebhooksMovesStaleURL(t *testing.T) {
 	s.route = func(r wooReq) (int, string, http.Header) {
 		switch {
 		case r.Path == "/wp-json/wc/v3/webhooks" && r.Method == http.MethodGet:
-			// WooCommerce's search also matches other plugins' webhooks named "... owletly ..."
+			// WooCommerce's search also matches other plugins' webhooks named "... owletly ..."; id 3 carries the
+			// lower-case name of a webhook created before D-1081 and is still owletly's (BUG-1142)
 			return 200, `[{"id":3,"name":"owletly order.created","status":"active","topic":"order.created","delivery_url":"https://old.owletly.com/hooks/connect/woocommerce?account=x"},
 				{"id":4,"name":"Zapier owletly bridge","status":"active","topic":"order.created","delivery_url":"https://hooks.zapier.com/1"}]`, nil
 		case strings.HasPrefix(r.Path, "/wp-json/wc/v3/webhooks/") && r.Method == http.MethodDelete:
@@ -666,8 +677,19 @@ func TestWooEnsureWebhooksMovesStaleURL(t *testing.T) {
 	}
 	account := wooAccountKey(s.srv.URL)
 	for _, c := range created {
-		if c["delivery_url"] != "https://new.owletly.com/hooks/connect/woocommerce?account="+url.QueryEscape(account) {
+		if c["delivery_url"] != "https://new.owletly.com/hooks/connect/woocommerce?account="+url.QueryEscape(account) || !strings.HasPrefix(c["name"].(string), "Owletly ") {
 			t.Fatalf("created %v", c)
+		}
+	}
+}
+
+// BUG-1142 / D-1081: webhooks are created as "Owletly <topic>"; the "owletly <topic>" ones from before are still
+// owletly's, another plugin's webhook that mentions the name is not.
+func TestWooOwnWebhookName(t *testing.T) {
+	for name, want := range map[string]bool{"Owletly order.created": true, "owletly order.created": true, "OWLETLY product.updated": true,
+		"Zapier owletly bridge": false, "owletly": false, "Owletlyx order.created": false, "": false} {
+		if got := wooOwnWebhookName(name); got != want {
+			t.Errorf("%q: %v", name, got)
 		}
 	}
 }

@@ -108,10 +108,11 @@ export interface MetaConnectStatus {
   /** live: owletly's Meta app is configured */
   app_ready: boolean
   /**
-   * Where owletly's Meta app comes from (2026-12-04): the operator's connect.set_app_credentials for meta_catalog, or
-   * closer's own settings (development fallback). Absent when none is configured.
+   * Where owletly's Meta app comes from: the server environment (OWLETLY_META_*, D-1676; the one source of the app's
+   * id and secret), or closer's own settings (the public app id alone, a development fallback that is never ready
+   * without the environment). Absent when none is configured.
    */
-  app_source?: 'connect_app_credentials' | 'closer_settings'
+  app_source?: 'platform_env' | 'closer_settings'
   graph_version: string
   logins: MetaLogin[]
   assets: MetaAsset[]

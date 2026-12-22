@@ -471,7 +471,6 @@ export interface PulseSettings {
   ad_account_ids: string[]
   /** Masked ("••••1234"); `secrets_set` says whether one is stored. */
   meta_ads_access_token: string
-  meta_app_secret: string
   meta_graph_api_version: string
   meta_graph_api_base: string
   alert_min_roas: number
@@ -482,6 +481,7 @@ export interface PulseSettings {
 
 export interface SettingsView {
   settings: PulseSettings
+  /** `meta_app_secret`: Owletly's Meta app secret is set in the server environment (OWLETLY_META_APP_SECRET, D-1676); never a setting. */
   secrets_set: { meta_ads_access_token: boolean; meta_app_secret: boolean }
   /** Keys this workspace overrides (the rest follow the defaults / operator settings). */
   overridden_keys: string[]

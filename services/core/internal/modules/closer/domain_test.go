@@ -45,10 +45,15 @@ func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 		!reflect.DeepEqual(cfg.ReplyLanguages, []string{"bn", "en"}) || cfg.DefaultLanguage != "bn" || cfg.GraphAPIVersion != "v26.0" || !cfg.ReengageOnSeasonStart {
 		t.Fatalf("decoded defaults: %+v", cfg)
 	}
-	// secrets are write-only
-	for _, k := range []string{"meta_app_secret", "meta_page_access_token", "whatsapp_access_token"} {
+	// secrets are write-only; Owletly's own Meta app secret and verify token are no settings at all (D-1676)
+	for _, k := range []string{"meta_page_access_token", "whatsapp_access_token"} {
 		if props[k].(map[string]any)["writeOnly"] != true {
 			t.Errorf("%s must be writeOnly", k)
+		}
+	}
+	for _, k := range []string{"meta_app_secret", "meta_verify_token"} {
+		if _, ok := props[k]; ok {
+			t.Errorf("%s is still a setting", k)
 		}
 	}
 	bad, _ := json.Marshal(map[string]any{"graph_api_version": "21"})

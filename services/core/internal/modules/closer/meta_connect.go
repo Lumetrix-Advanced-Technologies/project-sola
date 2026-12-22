@@ -31,13 +31,20 @@ import (
 // Business) or "Connect WhatsApp" (Embedded Signup v4, owletly as Tech Provider); closer exchanges the code, keeps
 // every token sealed (vault, one purpose per login and per asset), subscribes owletly's app to the webhooks and
 // fills its channel accounts, so the inbox, the AI agent, comment replies and broadcasts run with no pasted token.
-// The pasted-token settings stay as the developer fallback. connect mounts the owner API (/v1/connect/meta) on the
-// contracts.MetaChannels port this file implements; doc kb/architecture/integrations/meta.md.
+// The pasted-token settings (meta_page_access_token, whatsapp_access_token) stay as the DEVELOPER fallback: in live
+// mode a send for an account without a one-click asset is refused (pasted_token_refused) unless the operator-only flag
+// closer.pasted_token_fallback allows it (beta plan A6), and closer's health lists the workspaces that hold a pasted
+// token (pastedTokenHealth). connect mounts the owner API (/v1/connect/meta) on the contracts.MetaChannels port this
+// file implements; doc kb/architecture/integrations/meta.md.
 
 // Flags, actions and jobs of Meta connect and the Conversions API (manifest: module.go).
 const (
 	FlagMetaConnect = "closer.meta_connect"
 	FlagCAPI        = "closer.capi"
+	// FlagPastedTokenFallback (operator-only, default off) lets a LIVE deployment send with a pasted page / WhatsApp
+	// token from closer's settings when a conversation's account has no one-click asset: the developer fallback.
+	// Off, such a send fails with pasted_token_refused and the owner connects the account with one click (A6).
+	FlagPastedTokenFallback = "closer.pasted_token_fallback"
 
 	ActionMetaResubscribe = "closer.meta_resubscribe"
 	ActionMetaRefresh     = "closer.meta_refresh_tokens"
@@ -60,6 +67,14 @@ const (
 	metaSessionTTL     = 15 * time.Minute
 	metaRegisterWindow = 14 * 24 * time.Hour // Meta: register the number within 14 days of the signup
 	metaShortLived     = 24 * time.Hour      // a user token expiring sooner is made long-lived
+)
+
+// Error codes of a live send without a one-click asset (accountProvider).
+const (
+	// CodePastedTokenRefused: the account has no one-click asset and the pasted-token fallback is off in live mode.
+	CodePastedTokenRefused = "pasted_token_refused"
+	// CodeChannelNotConnected: the account has no one-click asset and no pasted token either.
+	CodeChannelNotConnected = "channel_not_connected"
 )
 
 // Permissions a Facebook login must carry for closer to work (App Review checklist in meta.md).
@@ -106,7 +121,8 @@ func (s *service) metaMode() string {
 	return "live"
 }
 
-// metaApp is owletly's Meta app from closer settings (operator, global).
+// metaApp is Owletly's Meta app as the effective settings carry it (the environment's id and secret, connect's or
+// closer's configuration ids).
 func (s *service) metaApp(cfg Settings) channel.MetaApp {
 	return channel.MetaApp{AppID: strings.TrimSpace(cfg.MetaAppID), AppSecret: strings.TrimSpace(cfg.MetaAppSecret),
 		LoginConfigID: strings.TrimSpace(cfg.MetaLoginConfigID), WhatsAppConfigID: strings.TrimSpace(cfg.WhatsAppSignupConfigID),
@@ -132,7 +148,7 @@ func (s *service) metaGraph(cfg Settings) (channel.MetaGraph, error) {
 }
 
 // webhookSecret is the secret Meta webhooks and signed requests (data deletion, deauthorize) are verified with:
-// meta_app_secret, or in simulator mode when none is configured the simulated app's secret. That secret is public
+// Owletly's app secret (OWLETLY_META_APP_SECRET), or in simulator mode when none is configured the simulated app's secret. That secret is public
 // (channel.SimulatorAppSecret, in the source) and used only in OWLETLY_ENV dev / test; a simulator-mode deployment
 // with OWLETLY_ENV=prod (staging, D-026) uses a secret derived from its own OWLETLY_LINK_SECRET instead, so nobody
 // can sign Meta webhooks or deletion requests for it from the source code (2026-12-05 review). The simulated inbound
@@ -288,7 +304,7 @@ func (s *service) StartMetaConnect(ctx context.Context, tid uuid.UUID, in contra
 		}
 		if !app.Ready() || cid == "" {
 			return contracts.MetaStart{}, apperr.Unprocessable(channel.CodeMetaNotConfigured,
-				"Owletly's Meta app is not configured yet (closer settings meta_app_id, meta_app_secret and the "+in.Kind+" configuration id)")
+				"Owletly's Meta app is not configured yet (OWLETLY_META_APP_ID and OWLETLY_META_APP_SECRET in the server environment, and the "+in.Kind+" configuration id)")
 		}
 	}
 	state, err := randomURLToken(32)
@@ -817,7 +833,10 @@ func (s *service) managedToken(ctx context.Context, tid uuid.UUID, ch, account s
 }
 
 // accountProvider resolves the provider of a conversation: the sandbox simulator, the hub simulator, or the live
-// Graph adapter with the one-click asset's token (falling back to the pasted-token settings, developer mode).
+// Graph adapter with the one-click asset's token. Without an asset, the pasted-token settings are the developer
+// fallback, refused in live mode unless the operator-only flag closer.pasted_token_fallback allows it (A6); with no
+// pasted token either the account is simply not connected. Both refusals are final (no retry): the owner connects the
+// account with one click.
 func (s *service) accountProvider(ctx context.Context, tid uuid.UUID, cfg Settings, ch, account string, sandbox bool) (channel.Provider, string, error) {
 	if sandbox || s.d.Integr == nil || s.d.Integr.Simulated() {
 		return s.provider(cfg, ch, sandbox)
@@ -828,10 +847,84 @@ func (s *service) accountProvider(ctx context.Context, tid uuid.UUID, cfg Settin
 		if ch == channel.WhatsApp && channel.ValidMetaID(account) {
 			creds[channel.CredPhoneNumberID] = account
 		}
+	} else if err := s.pastedTokenAllowed(ctx, tid, ch, account, creds[channel.CredAccessToken]); err != nil {
+		return nil, "", err
 	}
 	p, err := s.d.Integr.Channel(ch, creds)
 	if err != nil {
 		return nil, "", err
 	}
 	return p, ch, nil
+}
+
+// pastedTokenAllowed decides a live send for an account without a one-click asset: refused when there is no pasted
+// token (the account is not connected) and when there is one but the operator has not allowed the fallback.
+func (s *service) pastedTokenAllowed(ctx context.Context, tid uuid.UUID, ch, account, pasted string) error {
+	if strings.TrimSpace(pasted) == "" {
+		return apperr.Unavailable(CodeChannelNotConnected, "the "+ch+" account "+account+" is not connected: connect it with one click (Settings → Channels)")
+	}
+	if !s.d.Flags.Enabled(ctx, tid, FlagPastedTokenFallback) {
+		return apperr.Unavailable(CodePastedTokenRefused, "the "+ch+" account "+account+" has no one-click connection and pasted tokens are not "+
+			"used in live mode: connect it with one click (Settings → Channels); operators may allow the developer fallback with closer.pasted_token_fallback")
+	}
+	s.d.Log.Warn("closer: sending with a pasted token (developer fallback allowed by closer.pasted_token_fallback)", "tenant_id", tid, "channel", ch, "account", account)
+	return nil
+}
+
+// pastedTokenHealth lists the workspaces whose closer settings hold a pasted Meta token (meta_page_access_token,
+// whatsapp_access_token), with their active one-click assets and whether the fallback flag lets them send with it,
+// under details.meta_pasted_tokens; the global layer is reported too. In live mode any pasted token degrades health:
+// the workspace either sends on the developer fallback or cannot send at all (A6). Ids and counts only, never a token.
+func (s *service) pastedTokenHealth(ctx context.Context, details map[string]any) (degraded bool) {
+	type row struct {
+		TenantID        uuid.UUID `json:"tenant_id"`
+		Channels        []string  `json:"channels"`
+		OneClickAssets  int64     `json:"one_click_assets"`
+		FallbackAllowed bool      `json:"fallback_allowed"`
+	}
+	rows := []row{}
+	global := false
+	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(coalesce(data->>'meta_page_access_token', '') <> '' OR coalesce(data->>'whatsapp_access_token', '') <> ''), false)
+			FROM platform.module_settings WHERE module_id = $1 AND tenant_id IS NULL`, ModuleID).Scan(&global); err != nil {
+			return err
+		}
+		rs, err := tx.Query(ctx, `SELECT s.tenant_id, coalesce(s.data->>'meta_page_access_token', '') <> '', coalesce(s.data->>'whatsapp_access_token', '') <> '',
+			(SELECT count(*) FROM closer.meta_assets a WHERE a.tenant_id = s.tenant_id AND a.status = 'active')
+			FROM platform.module_settings s
+			WHERE s.module_id = $1 AND s.tenant_id IS NOT NULL
+			  AND (coalesce(s.data->>'meta_page_access_token', '') <> '' OR coalesce(s.data->>'whatsapp_access_token', '') <> '')
+			ORDER BY s.tenant_id LIMIT $2`, ModuleID, metaHealthCap)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var r row
+			var page, wa bool
+			if err := rs.Scan(&r.TenantID, &page, &wa, &r.OneClickAssets); err != nil {
+				return err
+			}
+			r.Channels = []string{}
+			if page {
+				r.Channels = append(r.Channels, channel.Messenger, channel.Instagram)
+			}
+			if wa {
+				r.Channels = append(r.Channels, channel.WhatsApp)
+			}
+			rows = append(rows, r)
+		}
+		return rs.Err()
+	})
+	if err != nil {
+		details["meta_pasted_tokens"] = map[string]any{"error": apperr.From(err).Code}
+		return true
+	}
+	for i := range rows {
+		rows[i].FallbackAllowed = s.d.Flags.Enabled(ctx, rows[i].TenantID, FlagPastedTokenFallback)
+	}
+	live := !s.simulated()
+	details["meta_pasted_tokens"] = map[string]any{"mode": s.metaMode(), "fallback_allowed_globally": s.d.Flags.Enabled(ctx, uuid.Nil, FlagPastedTokenFallback),
+		"global_layer": global, "workspaces": rows, "truncated": len(rows) >= metaHealthCap}
+	return live && (global || len(rows) > 0)
 }

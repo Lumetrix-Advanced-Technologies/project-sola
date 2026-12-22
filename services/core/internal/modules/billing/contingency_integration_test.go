@@ -276,7 +276,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	if h.sub(bd).Status != StatusActive {
 		t.Fatalf("after the first charge %+v", h.sub(bd))
 	}
-	// revenue: Stripe · Lumetrix, never patiHash; the levels reconcile
+	// revenue: the Stripe account of the one holder, Lumetrix (ADR-0028); the levels reconcile
 	rep := h.revenueBetween(trialEnd.Add(-time.Hour), trialEnd.Add(time.Hour))
 	if a := accountRow(rep, "stripe", "USD"); a.Holder != contracts.HolderLumetrix || a.CollectedMinor != 3_900 || a.NetRevenueMinor != 3_900 {
 		t.Fatalf("stripe account %+v", a)
@@ -285,8 +285,8 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 		t.Fatalf("lumetrix holder %+v", l)
 	}
 	for _, r := range rep.ByHolder {
-		if r.Holder == contracts.HolderPatiHash && (r.InvoicedMinor != 0 || r.CollectedMinor != 0) {
-			t.Fatalf("patiHash credited with a card payment: %+v", r)
+		if r.Holder != contracts.HolderLumetrix {
+			t.Fatalf("a holder other than Lumetrix credited with a card payment: %+v", r)
 		}
 	}
 	if !rep.Reconciliation.Balanced || rep.Reconciliation.Checked == 0 {
@@ -351,7 +351,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	if h.auditCount("billing.card_contingency.ended") != 1 {
 		t.Fatal("return not audited")
 	}
-	// and the next purchase is a patiHash BDT invoice on the Bangladesh sequence again
+	// and the next purchase is a Bangladesh-rail BDT invoice on the Bangladesh sequence again
 	res = testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer"}))
 	if res.Invoice == nil || !strings.HasPrefix(res.Invoice.Number, "OWL-BD-") || res.Invoice.Currency != "BDT" ||
 		res.Invoice.LegalIssuer.Name != "Lumetrix · Owletly team" || res.Invoice.Tax.Code != "VAT15" {
@@ -360,8 +360,8 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 }
 
 // bKash rejected Owletly: both wallets killed, a paying Bangladeshi workspace's renewal is overdue. With the contingency on
-// it pays by card at once; the overdue BDT invoice is superseded (voided), dunning ends, and each holder keeps its own
-// money in the revenue report.
+// it pays by card at once; the overdue BDT invoice is superseded (voided), dunning ends, and each settlement account
+// keeps its own money in the revenue report (one holder, ADR-0028).
 func TestCardContingencySupersedesAnOverdueBDTInvoice(t *testing.T) {
 	h := newHarness(t)
 	bd := h.env.Tenant
@@ -436,8 +436,8 @@ func TestCardContingencySupersedesAnOverdueBDTInvoice(t *testing.T) {
 		noPII(t, "invoice.voided", p)
 	}
 	rep := h.revenueBetween(began.Add(-time.Hour), h.env.Clock.Now().Add(time.Hour))
-	if p := holderRow(rep, contracts.HolderPatiHash, "BDT"); p.CollectedMinor != 499_000 {
-		t.Fatalf("patiHash %+v", p)
+	if p := holderRow(rep, contracts.HolderLumetrix, "BDT"); p.CollectedMinor != 499_000 {
+		t.Fatalf("BDT %+v", p)
 	}
 	if l := holderRow(rep, contracts.HolderLumetrix, "USD"); l.CollectedMinor != 3_900 {
 		t.Fatalf("lumetrix %+v", l)

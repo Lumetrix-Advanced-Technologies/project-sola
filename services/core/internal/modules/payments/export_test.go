@@ -45,3 +45,9 @@ func (m *Module) StaleOverrideWriteForTest(ctx context.Context, tenantID uuid.UU
 			SetAt: time.Now()})
 	})
 }
+
+// SealStoredCredentialsForTest runs the merchant-credential sealing sweep the worker runs at start and every 10 minutes
+// (job payments.seal_credentials; the action of the same name went with D-1676, since no platform secret is stored).
+func (m *Module) SealStoredCredentialsForTest(ctx context.Context) (SealResult, error) {
+	return m.svc.SealStoredCredentials(ctx)
+}

@@ -53,8 +53,7 @@ import { useCan } from "../lib/access";
 import { count, plural } from "../lib/format";
 import {
   ACCOUNTS,
-  HOLDERS,
-  HOLDER_ORDER,
+  ACCOUNT_ORDER,
   PERIOD_OPTIONS,
   REPORTING_CURRENCIES,
   accountInfo,
@@ -68,6 +67,7 @@ import {
   holderTitle,
   inclusiveEnd,
   isAccount,
+  isBangladeshRailCurrency,
   missingPairs,
   oldestRate,
   planLabel,
@@ -88,24 +88,22 @@ const MEASURES: Array<{ value: Measure; label: string }> = [
   { value: "invoiced_minor", label: "Invoiced" },
 ];
 
-/** "" = everything; a holder entity id; or `account:<id>` for one settlement account. */
+/**
+ * "" = every settlement account, or `account:<id>` for one. There is one holder (Lumetrix, ADR-0028), so the page
+ * never sends a `holder` filter: "all accounts" is the whole report.
+ */
 const SCOPES: Array<{ value: string; label: string }> = [
-  { value: "", label: "All holders" },
-  ...HOLDER_ORDER.flatMap((h) => [
-    { value: h, label: `${HOLDERS[h].entity}, all accounts` },
-    ...HOLDERS[h].accounts.map((a) => ({
-      value: `account:${a}`,
-      label: accountTitle(a),
-    })),
-  ]),
+  { value: "", label: "All accounts" },
+  ...ACCOUNT_ORDER.map((a) => ({
+    value: `account:${a}`,
+    label: accountTitle(a),
+  })),
 ];
 
-function scopeParams(scope: string): Pick<RevenueParams, "holder" | "account"> {
-  if (scope.startsWith("account:")) {
-    const a = scope.slice("account:".length);
-    return isAccount(a) ? { account: a } : {};
-  }
-  return scope === "patihash" || scope === "lumetrix" ? { holder: scope } : {};
+function scopeParams(scope: string): Pick<RevenueParams, "account"> {
+  if (!scope.startsWith("account:")) return {};
+  const a = scope.slice("account:".length);
+  return isAccount(a) ? { account: a } : {};
 }
 
 /** Period, reporting currency and chart measure live in the URL so a view can be shared with the founders. */
@@ -158,9 +156,9 @@ function useRevenueParams() {
 }
 
 /**
- * owletly's own subscription revenue (founders' request 2026-12-02): the total in a reporting currency, split by holder
- * entity — patiHash (bKash and Nagad merchant accounts) and Lumetrix (Stripe account) — and every figure per holder
- * and settlement account in its own currency, by plan and month.
+ * owletly's own subscription revenue (founders' request 2026-12-02; ADR-0028): the total in a reporting currency, then
+ * the one holder — Lumetrix, which holds the bKash, Nagad and Stripe settlement accounts — with every figure per
+ * currency and settlement account, by plan and month.
  */
 export function RevenuePage() {
   const can = useCan();
@@ -173,11 +171,13 @@ export function RevenuePage() {
     from: string;
     to: string;
   } | null>(null);
+  const scope = scopeParams(p.scope);
+  const scopedAccount = scope.account ?? "";
   const params: RevenueParams = {
     from: p.period.from,
     to: p.period.to,
     reporting_currency: p.reporting,
-    ...scopeParams(p.scope),
+    ...scope,
   };
   const q = useOwletlyQuery(
     opsKeys.billingRevenue(params),
@@ -222,7 +222,7 @@ export function RevenuePage() {
     <PageContainer width="wide">
       <PageHeader
         title="Revenue"
-        description="What the Owletly team earns from subscriptions: a converted total, then each holder entity and the settlement accounts it holds."
+        description="What the Owletly team earns from subscriptions: a converted total, then Lumetrix’s settlement accounts (bKash, Nagad, Stripe) in their own currencies."
         actions={
           <div className="flex items-center gap-2">
             {q.data ? (
@@ -278,13 +278,11 @@ export function RevenuePage() {
           <TotalBand
             report={q.data}
             onAddRate={addRate}
-            scopedAccount={
-              p.scope.startsWith("account:") ? p.scope.slice(8) : ""
-            }
+            scopedAccount={scopedAccount}
           />
           <HolderCards
             report={q.data}
-            scope={p.scope}
+            scopedAccount={scopedAccount}
             measure={p.measure}
             onMeasure={(m) =>
               p.update({ measure: m === "collected_minor" ? null : m })
@@ -357,7 +355,7 @@ function Filters({
           </Field>
         </>
       ) : null}
-      <Field label="Holder or account" className="w-56">
+      <Field label="Scope" className="w-56">
         <Select
           size="sm"
           value={scope}
@@ -378,7 +376,7 @@ function Filters({
         />
       </Field>
       <p className="pb-1.5 text-xs text-fg-subtle tabular-nums">
-        {period.from} to {inclusiveEnd(period.to)} (each holder’s own days)
+        {period.from} to {inclusiveEnd(period.to)} (each rail’s own days)
       </p>
     </div>
   );
@@ -549,7 +547,7 @@ function ReconciliationBadge({ r }: { r: RevenueReconciliation | undefined }) {
   if (r.balanced)
     return (
       <Tooltip
-        content={`Accounts add up to their holders, holders to the total: ${plural(r.checked, "check")} passed.`}
+        content={`Accounts add up to the holder, the holder to the total: ${plural(r.checked, "check")} passed.`}
       >
         <span>
           <Badge tone="ok" icon={<CircleCheck />}>
@@ -841,28 +839,22 @@ function Figure({
 
 function HolderCards({
   report,
-  scope,
+  scopedAccount,
   measure,
   onMeasure,
 }: {
   report: RevenueReport;
-  scope: string;
+  scopedAccount: string;
   measure: Measure;
   onMeasure: (m: Measure) => void;
 }) {
-  const all = useMemo(() => holderCards(report), [report]);
-  // a holder or account filter shows only that holder's card
-  const scopedHolder = scope.startsWith("account:")
-    ? accountInfo(scope.slice("account:".length)).holder
-    : scope;
-  const cards = scopedHolder
-    ? all.filter((c) => c.holder === scopedHolder)
-    : all;
+  // one card since ADR-0028 (Lumetrix); an account scope narrows the report the server sends, not the cards
+  const cards = useMemo(() => holderCards(report), [report]);
   return (
     <section aria-labelledby="holders-h">
       <SectionTitle
         id="holders-h"
-        description="Each holder entity in its own currency, with the settlement accounts it holds. The holders are different legal entities, so their amounts are never added together here."
+        description="Lumetrix’s revenue in each currency it bills in, with the settlement accounts that collected it. Currencies are never added together here; the converted total above is the management view."
         aside={
           <div
             role="group"
@@ -888,7 +880,7 @@ function HolderCards({
           </div>
         }
       >
-        Holders and their accounts
+        Holder and settlement accounts
       </SectionTitle>
       <div className="grid gap-4 xl:grid-cols-2">
         {cards.map((c) => (
@@ -897,7 +889,7 @@ function HolderCards({
             card={c}
             measure={measure}
             reporting={report.total.currency}
-            scopedAccount={scope.startsWith("account:") ? scope.slice(8) : ""}
+            scopedAccount={scopedAccount}
           />
         ))}
       </div>
@@ -926,9 +918,9 @@ function HolderCardView({
             {card.title}
           </h3>
           <p className="mt-0.5 text-sm text-fg-muted">
-            Holds the{" "}
+            Owletly’s owner, seller of record and invoice issuer in every market. Holds the{" "}
             {accounts.length > 1
-              ? `${accounts.slice(0, -1).join(", ")} and ${accounts.at(-1)} merchant accounts`
+              ? `${accounts.slice(0, -1).join(", ")} and ${accounts.at(-1)} settlement accounts`
               : `${accounts[0] ?? ""} account`}
             {info.countryName ? `, ${info.countryName}` : ""}
           </p>
@@ -954,7 +946,7 @@ function HolderCardView({
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <Badge
             tone="neutral"
-            title="Country of the holder entity: selects the tax on its invoices"
+            title="Country of the holder entity (the tax regime follows each rail, not the holder)"
           >
             {card.country}
           </Badge>
@@ -1214,8 +1206,8 @@ function MrrLine({ m }: { m: MRRRow }) {
       </span>
       <span className="text-xs text-fg-subtle">
         {plural(m.subscriptions, "paying subscription")} now, holder-level
-        {HOLDERS[m.holder as "patihash"]?.accounts.length > 1
-          ? " (payers choose the account at each payment)"
+        {isBangladeshRailCurrency(m.currency)
+          ? " (Bangladeshi payers choose bKash or Nagad at each payment)"
           : ""}
       </span>
     </div>
@@ -1325,7 +1317,7 @@ function TaxByRegime({ rows }: { rows: RevenueTaxRow[] }) {
     <section aria-labelledby="tax-h">
       <SectionTitle
         id="tax-h"
-        description="Output tax on Owletly’s invoices, per holder entity and regime, whichever of its accounts collected the money. Never netted across regimes: each entity owes its own."
+        description="Output tax on Owletly’s invoices, per regime (BD VAT on the Bangladesh rail, AU GST on the international one), whichever account collected the money. Never netted across regimes."
       >
         Tax on Owletly’s invoices
       </SectionTitle>

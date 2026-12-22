@@ -41,7 +41,7 @@ const billing: TenantBilling = {
     current_period_end: '2026-12-20T18:00:00Z',
     cancel_at_period_end: false,
     past_due_since: '2026-11-21T18:00:00Z',
-    legal_issuer: 'patiHash · Owletly team',
+    legal_issuer: 'Lumetrix · Owletly team',
   },
   entitlements: { plan: 'growth', status: 'suspended', modules: ['books', 'checkout', 'shield'], limits: { seats: 5 } },
   in_good_standing: false,
@@ -124,7 +124,7 @@ describe('<BillingPanel>', () => {
     renderPanel()
     expect(await screen.findByText('Suspended')).toBeInTheDocument()
     expect(screen.getByText('bKash')).toBeInTheDocument()
-    expect(screen.getByText('patiHash · Owletly team')).toBeInTheDocument()
+    expect(screen.getByText('Lumetrix · Owletly team')).toBeInTheDocument()
     // suspended subscriptions add nothing to MRR
     expect(screen.getByText('adds nothing to MRR')).toBeInTheDocument()
     expect(await screen.findByText('OWL-BD-2026-000042')).toBeInTheDocument()

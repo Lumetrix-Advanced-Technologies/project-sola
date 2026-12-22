@@ -13,8 +13,9 @@ import { NO_PERMISSION, useCan } from '../lib/access'
 import { paymentCell } from '../lib/billing'
 import { count, seconds } from '../lib/format'
 import { COMPONENT_LABEL, ComponentPill } from '../lib/status'
+import { PlatformCredentialsPanel } from './system/PlatformCredentialsPanel'
 
-/** Versions, uptime, dependencies, maintenance mode, ports, metrics and integration modes. */
+/** Versions, uptime, dependencies, maintenance mode, ports, metrics, platform credential presence and integration modes. */
 export function SystemPage() {
   const q = useOwletlyQuery(opsKeys.system(), (c, { signal }) => ops.system(c, { signal }), { refetchInterval: 15_000 })
   const { hash } = useLocation()
@@ -115,6 +116,8 @@ export function SystemPage() {
             </section>
             <MetricsSummary />
           </div>
+
+          <PlatformCredentialsPanel />
 
           <IntegrationModes />
         </div>

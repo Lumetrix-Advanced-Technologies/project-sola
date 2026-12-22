@@ -140,25 +140,63 @@ const PLATFORMS = {
   ],
 }
 
-const sv = (over: Record<string, unknown> = {}) => ({ set: true, hint: '••••a1b2', key_id: 'ke-old', source: 'env', env: 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET', env_present: true, env_matches: true, ...over })
+// D-1676: Owletly's app at a platform lives in the server environment (OWLETLY_<PLATFORM>_*); connect keeps public extras only
+const envSecret = (env: string, hint: string) => ({ set: true, hint, source: 'platform_env', env })
 const APP_CREDS = {
   data: [
-    { platform: 'shopify', name: 'Shopify', configured: false, client_secret: { set: false }, webhook_secret: { set: false }, extras: {}, source: 'none' },
-    { platform: 'daraz', name: 'Daraz', configured: true, client_id: '501234', client_secret: sv(), webhook_secret: { set: false }, extras: {}, source: 'db', updated_at: '2026-12-05T01:00:00Z', updated_by: 'platform_admin:01a2 (Owletly Ops)' },
+    // the environment holds Shopify's app; no extras
+    {
+      platform: 'shopify',
+      name: 'Shopify',
+      configured: true,
+      client_id: 'shp-env-client-id',
+      client_secret: envSecret('OWLETLY_SHOPIFY_CLIENT_SECRET', '••••0001'),
+      webhook_secret: { set: false },
+      extras: {},
+      source: 'platform_env',
+      env: { provider: 'shopify', configured: true, variables: ['OWLETLY_SHOPIFY_CLIENT_ID', 'OWLETLY_SHOPIFY_CLIENT_SECRET'], set: ['OWLETLY_SHOPIFY_CLIENT_ID', 'OWLETLY_SHOPIFY_CLIENT_SECRET'] },
+    },
+    // half set in the environment: owletly-core refuses such a file at start; ops names the missing variable
+    {
+      platform: 'aliexpress',
+      name: 'AliExpress',
+      configured: false,
+      client_secret: { set: false },
+      webhook_secret: { set: false },
+      extras: {},
+      source: 'none',
+      env: { provider: 'aliexpress', configured: false, variables: ['OWLETLY_ALIEXPRESS_APP_KEY', 'OWLETLY_ALIEXPRESS_APP_SECRET'], set: ['OWLETLY_ALIEXPRESS_APP_KEY'] },
+    },
+    // the environment holds Daraz's app and an operator stored an API version override
+    {
+      platform: 'daraz',
+      name: 'Daraz',
+      configured: true,
+      client_id: '501234',
+      api_version: 'open-platform-2025',
+      client_secret: envSecret('OWLETLY_DARAZ_APP_SECRET', '••••a1b2'),
+      webhook_secret: { set: false },
+      extras: {},
+      source: 'platform_env',
+      env: { provider: 'daraz', configured: true, variables: ['OWLETLY_DARAZ_APP_KEY', 'OWLETLY_DARAZ_APP_SECRET'], set: ['OWLETLY_DARAZ_APP_KEY', 'OWLETLY_DARAZ_APP_SECRET'] },
+      updated_at: '2026-12-05T01:00:00Z',
+      updated_by: 'platform_admin:01a2 (Owletly Ops)',
+    },
+    // Owletly's one Meta app: the verify token is the environment's, the configuration id a stored public extra
     {
       platform: 'meta_catalog',
       name: 'Meta catalog (Facebook & Instagram Shops)',
       configured: true,
       client_id: '7788',
-      client_secret: sv({ hint: '••••beef', key_id: 'ke81a006f', env: 'OWLETLY_CONNECT_META_APP_SECRET', env_matches: false }),
+      client_secret: envSecret('OWLETLY_META_APP_SECRET', '••••beef'),
       webhook_secret: { set: false },
-      extras: { config_id: { set: true, hint: '••••g-01', source: 'db' }, verify_token: sv({ hint: '••••oken', key_id: 'ke81a006f', env: 'OWLETLY_CONNECT_META_VERIFY_TOKEN' }) },
-      source: 'db',
+      extras: { config_id: { set: true, hint: '••••g-01', source: 'db' }, verify_token: envSecret('OWLETLY_META_VERIFY_TOKEN', '••••oken') },
+      source: 'platform_env',
+      env: { provider: 'meta', configured: true, variables: ['OWLETLY_META_APP_ID', 'OWLETLY_META_APP_SECRET', 'OWLETLY_META_VERIFY_TOKEN'], set: ['OWLETLY_META_APP_ID', 'OWLETLY_META_APP_SECRET', 'OWLETLY_META_VERIFY_TOKEN'] },
       meta_app: true,
     },
-    { platform: 'whop', name: 'Whop', configured: false, client_secret: { set: false }, webhook_secret: { set: false }, extras: {}, source: 'none' },
+    { platform: 'whop', name: 'Whop', configured: false, client_secret: { set: false }, webhook_secret: { set: false }, extras: {}, source: 'none', env: { provider: 'whop', configured: false, variables: ['OWLETLY_WHOP_CLIENT_ID', 'OWLETLY_WHOP_CLIENT_SECRET'], set: [] } },
   ],
-  vault_key_id: 'ke81a006f',
 }
 
 const apiConn = (id: string, over: Record<string, unknown> = {}) => ({
@@ -252,7 +290,7 @@ const META = {
   mode: 'simulator',
   enabled: true,
   app_ready: true,
-  app_source: 'connect_app_credentials',
+  app_source: 'platform_env',
   graph_version: 'v26.0',
   logins: [
     { id: 'l1', kind: 'facebook', external_id: '••••8733', name: 'A Person', token_type: 'USER', token_hint: '••••MifQ', scopes: ['pages_messaging'], expires_at: '2099-02-02T00:00:00Z', status: 'active' },
@@ -347,7 +385,7 @@ const ACTION_RESULT: Record<string, unknown> = {
   'connect.replay_webhook': { webhook: { id: INBOX, status: 'processed', topic: 'order.created', platform: 'shopify', connection_id: SHOP, error: 'order not imported: unlinked_listing: listing shopify-V-s4 is not linked' }, outcome: 'processed', note: 'order not imported: unlinked_listing: listing shopify-V-s4 is not linked' },
   'connect.disconnect_connection': { connection_id: SHOP, status: 'disconnected' },
   'connect.resolve_privacy_review': { connection_id: CATALOG, status: 'disconnected', decision: 'disconnect' },
-  'connect.set_app_credentials': { platform: 'daraz', client_id: '501234', client_secret: '••••c3d4', key_id: 'ke81a006f' },
+  'connect.set_app_extras': { platform: 'daraz', api_version: 'open-platform-2025', extra: { pii_role: 'false' } },
   'connect.rewrap_secrets': { rewrapped: 3, key_id: 'ke81a006f', modules: [{ module: 'closer', installed: true, rewrapped: 4 }, { module: 'payments', installed: true, rewrapped: 0 }] },
   'connect.disable_webhook_endpoint': { ok: true },
   'connect.dismiss_import': { order_link: { id: OL1, state: 'skipped', skip_reason: 'dismissed' } },
@@ -415,8 +453,8 @@ function fakeApi(over: { closerHealth?: unknown } = {}) {
     }
     const act = /^\/ops\/v1\/modules\/([a-z]+)\/actions\/([a-z_.]+)$/.exec(p)
     if (act && method === 'POST') {
-      if (act[2] === 'connect.set_app_credentials' && body.input.client_secret_env === 'OWLETLY_CONNECT_MISSING') {
-        return json(422, { type: 'urn:Owletly:problem:secret_env_missing', title: 'Unprocessable', status: 422, code: 'secret_env_missing', detail: 'the environment variable OWLETLY_CONNECT_MISSING is not set on owletly-core' })
+      if (act[2] === 'connect.set_app_extras' && body.input.api_version === 'v1.0') {
+        return json(400, { type: 'urn:Owletly:problem:validation_failed', title: 'Bad Request', status: 400, code: 'validation_failed', detail: 'invalid api_version: v1.0 is not a Graph API version Owletly knows' })
       }
       return json(200, { action: act[2], module_id: act[1], ok: true, result: ACTION_RESULT[act[2]!] ?? {}, tenant_id: body.tenant_id ?? null, dangerous: false, duration_ms: 3 })
     }
@@ -462,7 +500,7 @@ describe('ops → Connect: platforms', () => {
     expect(screen.getByText(/2 in 2 workspaces/)).toBeInTheDocument()
     expect(screen.getByText('1 connection degraded')).toBeInTheDocument()
     // the masked hint of the app credentials, never more, and what to do about an older sealing key
-    expect(await screen.findByText(/Secret ••••a1b2\. Sealed with an older vault key \(ke-old\)/)).toBeInTheDocument()
+    expect(await screen.findByText(/Secret ••••a1b2\. From OWLETLY_DARAZ_APP_SECRET \(deploy\/prod\/.env\)/)).toBeInTheDocument()
     // the privacy review queue is announced
     expect(await screen.findByText('1 connection waits for your privacy review.')).toBeInTheDocument()
     // nothing is rebuilt from the audit log any more
@@ -744,84 +782,90 @@ describe('ops → Connect: connections', () => {
 describe('ops → Connect: app credentials', () => {
   const card = async (heading: string, id: string) => (await screen.findAllByRole('heading', { name: heading }))[0]!.closest(`[id="${id}"]`) as HTMLElement
 
-  it('shows masked hints, the variable each came from, and what to do about it', async () => {
+  it('shows each app as the server environment holds it (D-1676): the variable each secret comes from, masked hints, no vault key', async () => {
     const api = renderAt('/connect?tab=apps')
     const daraz = await card('Daraz', 'app-daraz')
-    expect(await within(daraz).findByText(/••••a1b2/)).toBeInTheDocument()
+    expect(await within(daraz).findByText(/From the server environment \(OWLETLY_DARAZ_\*\)/)).toBeInTheDocument()
     expect(within(daraz).getByText('501234')).toBeInTheDocument()
-    expect(within(daraz).getByText('Sealed with an older vault key (ke-old): run Re-seal every secret.')).toBeInTheDocument()
+    expect(within(daraz).getByText('••••a1b2')).toBeInTheDocument()
+    expect(within(daraz).getByText('From OWLETLY_DARAZ_APP_SECRET (deploy/prod/.env).')).toBeInTheDocument()
+    expect(within(daraz).getByText('open-platform-2025 (override)')).toBeInTheDocument()
     expect(within(daraz).getByText(/by Owletly Ops/)).toBeInTheDocument()
+    expect(within(daraz).queryByText(/vault key/)).not.toBeInTheDocument()
     const meta = await card('Meta catalog (Facebook & Instagram Shops)', 'app-meta_catalog')
-    expect(within(meta).getByText('OWLETLY_CONNECT_META_APP_SECRET changed since it was stored: run Set app credentials again.')).toBeInTheDocument()
     expect(within(meta).getByText('config_id: ••••g-01')).toBeInTheDocument()
-    expect(within(meta).getByText('Needs attention')).toBeInTheDocument()
+    expect(within(meta).getByText('verify_token: ••••oken')).toBeInTheDocument()
+    expect(within(meta).getByText('From OWLETLY_META_VERIFY_TOKEN (deploy/prod/.env).')).toBeInTheDocument()
+    expect(within(meta).getByText(/Owletly’s one Meta app/)).toBeInTheDocument()
+    const ali = await card('AliExpress', 'app-aliexpress')
+    expect(within(ali).getByText(/Half set in the server environment: OWLETLY_ALIEXPRESS_APP_SECRET missing/)).toBeInTheDocument()
+    expect(within(ali).getByText('Half set')).toBeInTheDocument()
+    const whop = await card('Whop', 'app-whop')
+    expect(within(whop).getByText('Not set')).toBeInTheDocument()
+    expect(within(whop).getByText(/in the server environment \(OWLETLY_WHOP_\*, deploy\/prod\/.env\)/)).toBeInTheDocument()
     expect(screen.getByText('https://api.owletly.test/public/v1/connect/oauth/callback')).toBeInTheDocument()
+    // no credential field anywhere on the page
+    expect(screen.queryByLabelText(/secret variable/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Set app credentials/ })).not.toBeInTheDocument()
     expect(reads(api, /^\/ops\/v1\/audit\?(?!.*resource=action)/)).toHaveLength(0)
   })
 
-  it('refuses a typed secret, then stores variable names after typed confirmation; stored extras are kept unless removed', async () => {
+  it('stores an API version override and public extras only, after typed confirmation', async () => {
     const user = userEvent.setup()
     const api = renderAt('/connect?tab=apps')
-    const daraz = await card('Daraz', 'app-daraz')
-    await user.click(await within(daraz).findByRole('button', { name: 'Rotate or change…' }))
-    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Daraz app/ })
-    expect(within(dlg).getByLabelText(/App key/)).toHaveValue('501234')
-    expect(within(dlg).getByText(/Empty keeps the stored secret \(••••a1b2, read from OWLETLY_CONNECT_DARAZ_CLIENT_SECRET\)/)).toBeInTheDocument()
-    const secret = within(dlg).getByLabelText('Client secret variable')
-    await user.type(secret, 'sk_live_123')
+    const shopify = await card('Shopify', 'app-shopify')
+    await user.click(await within(shopify).findByRole('button', { name: 'Set extras…' }))
+    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Shopify app/ })
+    expect(within(dlg).getByText(/come from the server environment \(OWLETLY_SHOPIFY_\* in deploy\/prod\/.env\) and cannot be entered here/)).toBeInTheDocument()
+    expect(within(dlg).queryByLabelText(/Client secret/)).not.toBeInTheDocument()
+    expect(within(dlg).queryByRole('textbox', { name: /Client id/ })).not.toBeInTheDocument()
+    await user.type(within(dlg).getByLabelText('API version override'), '2026-10')
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    expect(within(dlg).getByText(/starting with OWLETLY_CONNECT_/)).toBeInTheDocument()
-    expect(posts(api)).toHaveLength(0)
-
-    await user.clear(secret)
-    await user.type(secret, 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET_2')
-    await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Daraz app/ })
-    await user.type(within(review).getByLabelText(/^Reason/), 'Rotation after leak drill')
-    await user.type(within(review).getByLabelText(/Type daraz to confirm/), 'daraz')
-    await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
+    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Shopify app extras/ })
+    await user.type(within(review).getByLabelText(/^Reason/), 'Pin the API version')
+    await user.type(within(review).getByLabelText(/Type shopify to confirm/), 'shopify')
+    await user.click(within(review).getByRole('button', { name: 'Store app extras' }))
     await waitFor(() => expect(posts(api)).toHaveLength(1))
-    expect(posts(api)[0]).toMatchObject({
-      path: '/ops/v1/modules/connect/actions/connect.set_app_credentials',
-      body: { input: { platform: 'daraz', client_id: '501234', client_secret_env: 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET_2' }, confirm: true, reason: 'Rotation after leak drill' },
-    })
+    expect(posts(api)[0]).toMatchObject({ path: '/ops/v1/modules/connect/actions/connect.set_app_extras', body: { input: { platform: 'shopify', api_version: '2026-10' }, confirm: true, reason: 'Pin the API version' } })
+    const input = (posts(api)[0]?.body as { input: Record<string, unknown> }).input
+    expect(Object.keys(input).sort()).toEqual(['api_version', 'platform'])
   })
 
-  it('never pre-fills a masked extra: empty keeps it, the remove button sends it empty', async () => {
+  it('never pre-fills a masked extra: empty keeps it, the remove button sends it empty; the environment’s extras are not editable', async () => {
     const user = userEvent.setup()
     const api = renderAt('/connect?tab=apps')
     const meta = await card('Meta catalog (Facebook & Instagram Shops)', 'app-meta_catalog')
-    await user.click(await within(meta).findByRole('button', { name: 'Rotate or change…' }))
+    await user.click(await within(meta).findByRole('button', { name: 'Set extras…' }))
     const dlg = await screen.findByRole('dialog', { name: /Owletly’s Meta catalog/ })
     const config = within(dlg).getByLabelText('Facebook Login for Business configuration id')
     expect(config).toHaveValue('')
     expect(config).toHaveAttribute('placeholder', '••••g-01: empty keeps it')
+    expect(within(dlg).queryByText('verify_token')).not.toBeInTheDocument()
     await user.click(within(dlg).getByRole('button', { name: 'Remove extra config_id' }))
     expect(config).toBeDisabled()
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
     const review = await screen.findByRole('dialog', { name: /Store Owletly’s Meta catalog/ })
     await user.type(within(review).getByLabelText(/^Reason/), 'Config replaced')
     await user.type(within(review).getByLabelText(/Type meta_catalog to confirm/), 'meta_catalog')
-    await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
+    await user.click(within(review).getByRole('button', { name: 'Store app extras' }))
     await waitFor(() => expect(posts(api)).toHaveLength(1))
-    expect(posts(api)[0]?.body).toMatchObject({ input: { platform: 'meta_catalog', client_id: '7788', extra: { config_id: '' } } })
-    expect((posts(api)[0]?.body as { input: Record<string, unknown> }).input).not.toHaveProperty('extra_secret_env')
+    expect(posts(api)[0]?.body).toMatchObject({ input: { platform: 'meta_catalog', extra: { config_id: '' } } })
+    expect((posts(api)[0]?.body as { input: Record<string, unknown> }).input).not.toHaveProperty('client_id')
   })
 
-  it('keeps the review open with the server’s refusal when the variable is missing on owletly-core', async () => {
+  it('keeps the review open with the server’s refusal', async () => {
     const user = userEvent.setup()
     renderAt('/connect?tab=apps')
-    const whop = await card('Whop', 'app-whop')
-    await user.click(await within(whop).findByRole('button', { name: 'Set app credentials…' }))
-    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Whop app/ })
-    await user.type(within(dlg).getByLabelText(/Client id/), 'app_123')
-    await user.type(within(dlg).getByLabelText('Client secret variable'), 'OWLETLY_CONNECT_MISSING')
+    const meta = await card('Meta catalog (Facebook & Instagram Shops)', 'app-meta_catalog')
+    await user.click(await within(meta).findByRole('button', { name: 'Set extras…' }))
+    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Meta catalog/ })
+    await user.type(within(dlg).getByLabelText('API version override'), 'v1.0')
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Whop app/ })
-    await user.type(within(review).getByLabelText(/^Reason/), 'F-6 cleared')
-    await user.type(within(review).getByLabelText(/Type whop to confirm/), 'whop')
-    await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
-    expect(await within(review).findByText(/OWLETLY_CONNECT_MISSING is not set on owletly-core \(422 secret_env_missing\)/)).toBeInTheDocument()
+    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Meta catalog/ })
+    await user.type(within(review).getByLabelText(/^Reason/), 'Try an old version')
+    await user.type(within(review).getByLabelText(/Type meta_catalog to confirm/), 'meta_catalog')
+    await user.click(within(review).getByRole('button', { name: 'Store app extras' }))
+    expect(await within(review).findByText(/not a Graph API version Owletly knows \(400 validation_failed\)/)).toBeInTheDocument()
   })
 
   it('re-seals every secret and reports each module', async () => {
@@ -848,9 +892,8 @@ describe('ops → Connect: Meta', () => {
     expect(screen.getByText('Dhaka Threads Outlet (TEST)')).toBeInTheDocument()
     expect(screen.queryByText('A Person')).toBeNull()
     expect(screen.getByText('Webhooks failed')).toBeInTheDocument()
-    expect(screen.getByText('Owletly’s Meta app (App credentials)')).toBeInTheDocument()
-    expect(screen.getByText(/Set in connect \(app/)).toBeInTheDocument()
-    expect(screen.getByText(/OWLETLY_CONNECT_META_APP_SECRET changed since/)).toBeInTheDocument()
+    expect(screen.getByText('Owletly’s Meta app (server environment, OWLETLY_META_*)')).toBeInTheDocument()
+    expect(screen.getByText(/From the server environment, OWLETLY_META_\* \(app/)).toBeInTheDocument()
     expect(screen.getByText('login config, webhook verify token')).toBeInTheDocument()
     expect(reads(api, /\/tenants\/[^/]+\/connect\/meta\?reason=INC-0042/)).toHaveLength(1)
     expect(reads(api, /^\/ops\/v1\/audit/)).toHaveLength(0)

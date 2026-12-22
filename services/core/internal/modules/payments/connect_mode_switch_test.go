@@ -46,9 +46,8 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 		if acct := testkit.JSON[payments.ProviderAccount](t, rec); acct.Status != "active" || acct.Mode != "test" {
 			t.Fatalf("onboarded in test mode %+v", acct)
 		}
-		// ops switch the platform keys to live
-		h.setGlobal(t, map[string]any{"stripe": map[string]any{"secret_key": "sk_live_platform_0123456789abcdef", "connect_webhook_secret": whsec,
-			"base_url": fake.baseURLForTest(t, h), "mode": "live"}})
+		// ops switch the platform keys to live (in the server environment; the fake's base_url setting stays)
+		h.setPlatformStripe(t, "sk_live_platform_0123456789abcdef", whsec, "")
 		h.setFlag(t, nil, "payments.live_mode", true)
 		return h, fake, au, tok
 	}

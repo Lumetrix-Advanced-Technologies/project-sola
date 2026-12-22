@@ -1177,37 +1177,29 @@ func listPayouts(ctx context.Context, tx pgx.Tx, connID *uuid.UUID, limit int) (
 	return out, rows.Err()
 }
 
-// --- app credentials (global) -------------------------------------------------------------------------------------
+// --- app extras (global) ------------------------------------------------------------------------------------------
 
+// appCredRow is what connect.app_credentials keeps of Owletly's app at a platform since D-1676: the public extras and
+// the API version override. The app itself (id and secrets) lives in the server environment (OWLETLY_<PLATFORM>_*);
+// migration 0053 dropped the columns that once held a client id and sealed secrets.
 type appCredRow struct {
-	Platform            string
-	ClientID            string
-	SealedClientSecret  string
-	SealedWebhookSecret string
-	ClientSecretHint    string
-	APIVersion          string
-	Extra               map[string]string // public extras (application id, version, pii_role, config id)
-	SealedExtra         string            // secret extras, sealed JSON (vault purpose connect:app:<platform>:extra)
-	SecretEnvs          map[string]string // the OWLETLY_CONNECT_* variable each secret was read from (names only)
-	UpdatedBy           string
-	UpdatedAt           time.Time
+	Platform   string
+	APIVersion string
+	Extra      map[string]string // public extras (Amazon version / pii_role, Meta config ids, Google token_url)
+	UpdatedBy  string
+	UpdatedAt  time.Time
 }
 
 func getAppCred(ctx context.Context, tx pgx.Tx, platform string) (appCredRow, bool, error) {
 	var a appCredRow
-	var extra, envs []byte
-	err := tx.QueryRow(ctx, `SELECT platform, client_id, sealed_client_secret, sealed_webhook_secret, client_secret_hint, api_version,
-		updated_by, updated_at, extra, sealed_extra, secret_envs FROM connect.app_credentials WHERE platform=$1`, platform).
-		Scan(&a.Platform, &a.ClientID, &a.SealedClientSecret, &a.SealedWebhookSecret, &a.ClientSecretHint, &a.APIVersion, &a.UpdatedBy, &a.UpdatedAt,
-			&extra, &a.SealedExtra, &envs)
+	var extra []byte
+	err := tx.QueryRow(ctx, `SELECT platform, api_version, updated_by, updated_at, extra FROM connect.app_credentials WHERE platform=$1`, platform).
+		Scan(&a.Platform, &a.APIVersion, &a.UpdatedBy, &a.UpdatedAt, &extra)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return a, false, nil
 	}
 	if err == nil && len(extra) > 2 {
 		err = json.Unmarshal(extra, &a.Extra)
-	}
-	if err == nil && len(envs) > 2 {
-		err = json.Unmarshal(envs, &a.SecretEnvs)
 	}
 	return a, err == nil, err
 }
@@ -1221,21 +1213,10 @@ func upsertAppCred(ctx context.Context, tx pgx.Tx, a appCredRow) error {
 	if err != nil {
 		return err
 	}
-	envs := a.SecretEnvs
-	if envs == nil {
-		envs = map[string]string{}
-	}
-	nb, err := json.Marshal(envs)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO connect.app_credentials (platform, client_id, sealed_client_secret, sealed_webhook_secret,
-		client_secret_hint, api_version, updated_by, updated_at, extra, sealed_extra, secret_envs) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-		ON CONFLICT (platform) DO UPDATE SET client_id=EXCLUDED.client_id, sealed_client_secret=EXCLUDED.sealed_client_secret,
-		  sealed_webhook_secret=EXCLUDED.sealed_webhook_secret, client_secret_hint=EXCLUDED.client_secret_hint,
-		  api_version=EXCLUDED.api_version, updated_by=EXCLUDED.updated_by, updated_at=EXCLUDED.updated_at,
-		  extra=EXCLUDED.extra, sealed_extra=EXCLUDED.sealed_extra, secret_envs=EXCLUDED.secret_envs`,
-		a.Platform, a.ClientID, a.SealedClientSecret, a.SealedWebhookSecret, a.ClientSecretHint, a.APIVersion, a.UpdatedBy, a.UpdatedAt, eb, a.SealedExtra, nb)
+	_, err = tx.Exec(ctx, `INSERT INTO connect.app_credentials (platform, api_version, updated_by, updated_at, extra) VALUES ($1,$2,$3,$4,$5)
+		ON CONFLICT (platform) DO UPDATE SET api_version=EXCLUDED.api_version, updated_by=EXCLUDED.updated_by, updated_at=EXCLUDED.updated_at,
+		  extra=EXCLUDED.extra`,
+		a.Platform, a.APIVersion, a.UpdatedBy, a.UpdatedAt, eb)
 	return err
 }
 

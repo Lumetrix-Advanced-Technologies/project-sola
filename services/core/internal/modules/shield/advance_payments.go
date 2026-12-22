@@ -68,9 +68,14 @@ func (s *service) payments() (contracts.Payments, bool) {
 var errNoAdvanceProvider = apperr.Unprocessable("advance_provider_not_ready",
 	"no online payment provider can collect the advance fee for this workspace")
 
-// transient reports an outage worth retrying (payments or the provider unavailable), as opposed to a refusal.
+// transient reports an outage worth retrying (payments or the provider unavailable), as opposed to a refusal. A refund
+// whose answer the wallet lost (refund_outcome_unknown) is unavailable but never retried: the wallet may have made it
+// (BUG-1108).
 func transient(err error) bool {
 	if err == nil {
+		return false
+	}
+	if apperr.HasCode(err, walletRefundOutcomeUnknown) {
 		return false
 	}
 	if errors.Is(err, ikit.ErrUnavailable) {
@@ -1107,6 +1112,10 @@ func (s *service) runAdvanceRefund(ctx context.Context, j jobs.Job) error {
 	_, err := s.refundAdvance(ctx, tenantID, adv.ID, RefundInput{Reason: orDefault(deref(adv.RefundDueReason), "order cancelled") + " (automatic refund)"})
 	switch {
 	case err == nil, apperr.HasCode(err, "refund_in_progress"), apperr.HasCode(err, "not_refundable"):
+		return nil
+	case apperr.HasCode(err, walletRefundOutcomeUnknown):
+		// the wallet may have made it: refundAdvance kept the claim, marked the advance and published refund_due for
+		// the owners to look in the panel first; never sent again (BUG-1108)
 		return nil
 	case transient(err) && !j.IsLastAttempt():
 		return err

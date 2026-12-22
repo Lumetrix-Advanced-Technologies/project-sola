@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -419,11 +420,11 @@ func TestConnectOpsReadPort(t *testing.T) {
 	conn := w.connectPlatform(commerce.PlatformShopify)
 	gone := w.connectPlatform(commerce.PlatformDaraz)
 	w.call("DELETE", "/v1/connect/connections/"+gone.String(), nil, 200)
-	t.Setenv("OWLETLY_CONNECT_SHOPIFY_SECRET", "shopify-app-secret-value-9876")
-	t.Setenv("OWLETLY_CONNECT_META_VERIFY", "meta-verify-token-value-5555")
-	for _, in := range []string{`{"platform":"shopify","client_id":"shop-app-1","client_secret_env":"OWLETLY_CONNECT_SHOPIFY_SECRET","extra":{"scopes_note":"public-value-abcd"}}`,
-		`{"platform":"meta_catalog","client_id":"1234567890","extra":{"config_id":"9988776655"},"extra_secret_env":{"verify_token":"OWLETLY_CONNECT_META_VERIFY"}}`} {
-		if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true, Input: []byte(in),
+	// Owletly's apps: Shopify's and the Meta app from the server environment (D-1676), public extras from the action
+	w.env.Deps.Integr.SetPlatformCredentials(config.PlatformCredentials{Shopify: config.OAuthApp{ClientID: "shop-app-1", ClientSecret: "shopify-app-secret-value-9876"},
+		Meta: config.MetaApp{AppID: "1234567890", AppSecret: "meta-app-secret-value-0001", VerifyToken: "meta-verify-token-value-5555"}})
+	for _, in := range []string{`{"platform":"shopify","extra":{"scopes_note":"public-value-abcd"}}`, `{"platform":"meta_catalog","extra":{"config_id":"9988776655"}}`} {
+		if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true, Input: []byte(in),
 			Actor: audit.System("test")}, w.env.Deps.Audit); err != nil {
 			t.Fatal(err)
 		}
@@ -433,7 +434,7 @@ func TestConnectOpsReadPort(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := string(raw)
-	for _, secret := range []string{"shopify-app-secret-value-9876", "meta-verify-token-value-5555", "public-value-abcd", "9988776655"} {
+	for _, secret := range []string{"shopify-app-secret-value-9876", "meta-app-secret-value-0001", "meta-verify-token-value-5555", "public-value-abcd", "9988776655"} {
 		if strings.Contains(body, secret) {
 			t.Fatalf("a secret or extra value is shown: %s", secret)
 		}
@@ -446,27 +447,18 @@ func TestConnectOpsReadPort(t *testing.T) {
 		byPlatform[c.Platform] = c
 	}
 	sh := byPlatform["shopify"]
-	if !sh.Configured || sh.ClientID != "shop-app-1" || sh.ClientSecret.Hint != "••••9876" || sh.ClientSecret.Source != "env" ||
-		sh.ClientSecret.Env != "OWLETLY_CONNECT_SHOPIFY_SECRET" || sh.ClientSecret.EnvMatches == nil || !*sh.ClientSecret.EnvMatches ||
-		sh.WebhookSecret.Set || sh.Extras["scopes_note"].Hint != "••••abcd" || sh.Source != "db" {
+	if !sh.Configured || sh.ClientID != "shop-app-1" || sh.ClientSecret.Hint != "••••9876" || sh.ClientSecret.Source != "platform_env" ||
+		sh.ClientSecret.Env != "OWLETLY_SHOPIFY_CLIENT_SECRET" || sh.WebhookSecret.Set || sh.Extras["scopes_note"].Hint != "••••abcd" ||
+		sh.Extras["scopes_note"].Source != "db" || sh.Source != "platform_env" || sh.Env == nil || !sh.Env.Configured {
 		t.Fatalf("shopify app %+v", sh)
 	}
 	mc := byPlatform["meta_catalog"]
-	if !mc.MetaApp || mc.Extras["verify_token"].Hint != "••••5555" || mc.Extras["verify_token"].Env != "OWLETLY_CONNECT_META_VERIFY" || !mc.Extras["config_id"].Set {
+	if !mc.MetaApp || !mc.Configured || mc.ClientID != "1234567890" || mc.ClientSecret.Env != "OWLETLY_META_APP_SECRET" ||
+		mc.Extras["verify_token"].Hint != "••••5555" || mc.Extras["verify_token"].Env != "OWLETLY_META_VERIFY_TOKEN" || !mc.Extras["config_id"].Set {
 		t.Fatalf("meta app %+v", mc)
 	}
 	if byPlatform["amazon"].Configured || byPlatform["amazon"].Source != "none" {
 		t.Fatal("amazon configured?")
-	}
-	// the variable changed since: drift is visible
-	t.Setenv("OWLETLY_CONNECT_SHOPIFY_SECRET", "rotated-elsewhere-0000")
-	raw, _ = ops.OpsAppCredentials(w.ctx)
-	for _, c := range testkitJSON[struct {
-		Data []connect.OpsAppCredentialView `json:"data"`
-	}](t, raw).Data {
-		if c.Platform == "shopify" && (c.ClientSecret.EnvMatches == nil || *c.ClientSecret.EnvMatches) {
-			t.Fatalf("drift not shown %+v", c.ClientSecret)
-		}
 	}
 
 	raw, err = ops.OpsPlatforms(w.ctx)

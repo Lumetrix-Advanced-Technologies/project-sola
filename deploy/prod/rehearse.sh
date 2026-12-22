@@ -12,6 +12,11 @@
 #                                    demo shop and its people made the production way; E2E_RUN=<regex> picks scenarios)
 #   deploy/prod/rehearse.sh down     stop and delete everything the rehearsal made (containers, volumes, files)
 #   deploy/prod/rehearse.sh all      up, check, walk, e2e, down
+#   deploy/prod/rehearse.sh staging up|lab|status|cli …|down|destroy
+#                                    the staging set (staging.sh, deploy.md §7.3) as a workstation copy: LIVE mode, api
+#                                    + worker, local images, staging.owletly.test on 127.0.0.1:28080/28443 — its own
+#                                    project (owletly-staging), env file (deploy/prod/staging/) and ports, next to this
+#                                    simulator rehearsal; `down` here never touches it
 #
 # The mail and SMS slots are merged as on a server (their profiles stay off), plus rehearse.compose.yml: a mail catcher
 # that receives what owletly-core and Alertmanager send (http://127.0.0.1:18025) and owletly-core on 127.0.0.1:18081
@@ -228,5 +233,14 @@ case "${1:-}" in
   e2e) e2e ;;
   down) down ;;
   all) up; check; walk; e2e; down ;;
-  *) sed -n '2,19p' "$0"; exit 2 ;;
+  staging)
+    # the workstation flavour of deploy/prod/staging.sh: the production compose in LIVE mode (the database is born in
+    # the live epoch, ADR-0026) with images built here, on a reserved test domain and loopback ports that do not
+    # collide with this rehearsal's; staging.sh sets its own env file, project and compose extras
+    shift
+    export OWLETLY_STAGING_DOMAIN="${OWLETLY_STAGING_DOMAIN:-staging.owletly.test}"
+    export OWLETLY_STAGING_ORIGIN_PORT="${OWLETLY_STAGING_ORIGIN_PORT:-:28443}"
+    export OWLETLY_STAGING_IMAGES="${OWLETLY_STAGING_IMAGES:-local}"
+    exec "$here/staging.sh" "$@" ;;
+  *) sed -n '2,24p' "$0"; exit 2 ;;
 esac

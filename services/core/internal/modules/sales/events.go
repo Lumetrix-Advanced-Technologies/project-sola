@@ -432,6 +432,8 @@ func (s *service) onPayment(ctx context.Context, e events.Event) error {
 	if p.PaidAt != nil {
 		row.ReceivedAt = *p.PaidAt
 	}
+	// the courier's COD collection echoed by books keeps its method (cod_courier): paymentTotals tells it from the
+	// rest of paid so the delivered order's due counts the collection once (BUG-1084)
 	method := strings.ToLower(orDefault(p.WalletProvider, p.Method))
 	ref := orDefault(p.TrxID, p.ExternalRef)
 	refund := e.Type == EvBooksPaymentRecorded && (strings.EqualFold(strings.TrimSpace(p.Direction), "outbound") || p.RefundOf != nil)
@@ -496,20 +498,20 @@ func (s *service) applyPayment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 		ResourceID: o.ID.String(), After: after, Actor: actor})
 }
 
-// refreshPaid re-derives paid, advance and held money and the payment method of a locked order from its payment rows
-// and holds; it reports whether any of them changed.
+// refreshPaid re-derives paid, advance, held and COD-collected money and the payment method of a locked order from
+// its payment rows and holds; it reports whether any of them changed.
 func (s *service) refreshPaid(ctx context.Context, tx pgx.Tx, o *Order) (bool, error) {
-	paid, adv, held, err := s.st.paymentTotals(ctx, tx, o.ID)
+	paid, adv, held, cod, err := s.st.paymentTotals(ctx, tx, o.ID)
 	if err != nil {
 		return false, err
 	}
-	before := [4]any{o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor, o.PaymentMethod}
-	o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor = paid, adv, held
+	before := [5]any{o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor, o.CODPaidMinor, o.PaymentMethod}
+	o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor, o.CODPaidMinor = paid, adv, held, cod
 	if o.Status.PreDispatch() {
 		o.PaymentMethod = derivePaymentMethod(o.PaymentMethod, o.PaidMinor, o.TotalMinor)
 	}
 	o.finalize()
-	return before != [4]any{o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor, o.PaymentMethod}, nil
+	return before != [5]any{o.PaidMinor, o.AdvancePaidMinor, o.HeldMinor, o.CODPaidMinor, o.PaymentMethod}, nil
 }
 
 // --- advance holds (BUG-1009) ----------------------------------------------------------------------------------

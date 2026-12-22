@@ -9,7 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
-// Nagad collection of Owletly's own Bangladeshi invoices (founders confirmed patiHash's Nagad merchant account on
+// Nagad collection of Owletly's own Bangladeshi invoices (founders confirmed the team's Nagad merchant account on
 // 2026-12-02). Nagad is the second provider of the Bangladesh rail next to bKash: same issuer (Lumetrix · Owletly team),
 // same invoice sequence and BD VAT rules — only the settlement account differs. NOT legal advice: Nagad's merchant
 // terms, fees, limits and refund rules were NOT researched yet (kb/legal/bangladesh-payments-and-bkash.md §10); every
@@ -36,7 +36,7 @@ type NagadRules struct {
 
 func nagadRulesSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Nagad collection rules for Owletly's own Bangladeshi invoices (patiHash's Nagad merchant account). Not legal advice; Nagad's merchant terms are not researched yet.",
+		"description": "Nagad collection rules for Owletly's own Bangladeshi invoices (Lumetrix's Nagad merchant account, D-1675). Not legal advice; Nagad's merchant terms are not researched yet.",
 		"properties": map[string]any{
 			"max_payment_minor":   map[string]any{"type": "integer", "minimum": 0, "description": "Cap on one Nagad payment in poisha (0 = none; Nagad's own limit errors are shown as returned)."},
 			"refund_window_days":  intRange(0, 365, "Days after a payment within which the Nagad merchant panel accepts a refund (0 = unknown: not enforced)."),

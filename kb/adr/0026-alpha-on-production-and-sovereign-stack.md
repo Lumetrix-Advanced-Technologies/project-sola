@@ -86,10 +86,14 @@ never built in simulator mode (D-026).
 | Meta JS SDK in the console build | left out (NEW-15) | included only once live Meta is approved (F-2) |
 | Sign-in | allow-listed testers behind the gate, self sign-up off (`identity.allow_self_signup=false`) (A-14) | open sign-up with email verification and TOTP (A-14 "later they register first") |
 
-**Epoch marker (to build).** The first migration run writes the deployment's epoch (`simulator` or `live`) into a
-platform table. owletly-core refuses to start in live mode on a database whose epoch is `simulator`, and refuses to
-start in simulator mode on a `live` database unless `OWLETLY_ENV` is `dev` or `test`. This makes option 3 impossible by
-accident.
+**Epoch marker (built 2026-12-22; [deploy runbook §9](../runbooks/deploy.md#9-graduation-to-live-adr-0026-1), [alpha
+runbook §10](../runbooks/alpha.md)).** The first migration run writes the deployment's epoch (`simulator` or `live`)
+into a platform table (`platform.module_settings`, module id `platform.epoch`: mode, created_at, the build's version).
+With `OWLETLY_ENV=prod`, core-migrate refuses before it applies anything and owletly-core refuses to start in live mode
+on a database whose epoch is `simulator`, and in simulator mode on a `live` database; `dev` and `test` only record the
+epoch. `owletly alpha status` shows it as the live gate `db.epoch`; the in-place purge of a disposable copy (`owletly
+alpha graduate --confirm`) flips the marker to live in the same transaction as its run-once marker. This makes option 3
+impossible by accident.
 
 **Graduation (one runbook, rehearsed once on a disposable copy before it is used):**
 
@@ -112,7 +116,13 @@ accident.
 **A staging set remains necessary.** After graduation there is no simulator deployment left for e2e runs (A-23), demos
 (NEW-21) or rehearsals. The staging set already reserved by NEW-2 (`app.staging.owletly.com` and its siblings) runs as
 a disposable simulator-mode stack: a second small VPS created by CI for a run and destroyed after it (hourly billing),
-never on the production database host.
+never on the production database host. *Note 2026-12-22 (beta plan A1, D-1676):* the staging set built as
+`deploy/prod/staging.sh` ([deploy runbook §7.3](../runbooks/deploy.md#73-the-staging-set-deployprodstagingsh)) runs the
+production compose in **live mode** with each provider's TEST credentials, because the sandbox campaign needs the live
+adapters against the providers' sandboxes; owletly-core and `gen-secrets.sh --check` recognise it by its staging domain
+and accept there the test credentials a live server refuses (and refuse the live keys a live server needs). Simulator-mode
+e2e runs and demos stay on the rehearsal copy ([e2e runbook §1.1](../runbooks/e2e.md)) until a suite mode for the live
+staging set exists.
 
 ### 2. Hosting: one self-managed VPS in Singapore
 
@@ -201,8 +211,10 @@ The suite may run the business for the owner (NEW-27), within these rules:
 
 ### Confirmation
 
-* New core test `TestLiveModeRefusesSimulatorEpochDatabase` and `TestSimulatorModeRefusesLiveEpochInProd` (to be
-  written with the epoch marker).
+* Core tests `TestLiveModeRefusesSimulatorEpochDatabase` and `TestSimulatorModeRefusesLiveEpochInProd`
+  (`internal/platform/alpha`, written with the epoch marker 2026-12-22), and
+  `TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd` (`cmd/owletly`: the marker is written once, a production
+  migrate with the other mode is refused before it applies anything).
 * Existing tests stay green: the D-851 TEST endpoints answer 404 in live mode; `TestDevExceptionsNeedDevOrTest`;
   `TestStagingRefusesTheSimulatorMetaSecret`; `deploy/web/headers.test.ts` and `deploy/web/validate.sh`.
 * BUG-0015's start-up check (D-055) refuses a superuser or table-owner runtime login in `prod`.

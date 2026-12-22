@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -200,6 +201,15 @@ func (h *harness) setGlobal(t *testing.T, values map[string]any) {
 	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, payments.ModuleID, cur, "test"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// setPlatformStripe puts the Lumetrix Stripe account's keys in the integrations hub, as the server environment does
+// (OWLETLY_STRIPE_SECRET_KEY, _CONNECT_WEBHOOK_SECRET, _PUBLISHABLE_KEY; D-1676): the one place payments reads them
+// from. Empty values leave the account unconfigured.
+func (h *harness) setPlatformStripe(t *testing.T, secretKey, connectWebhookSecret, publishableKey string) {
+	t.Helper()
+	h.env.Deps.Integr.SetPlatformCredentials(config.PlatformCredentials{Stripe: config.StripeAccount{SecretKey: secretKey,
+		ConnectWebhookSecret: connectWebhookSecret, PublishableKey: publishableKey}})
 }
 
 var refCounter int

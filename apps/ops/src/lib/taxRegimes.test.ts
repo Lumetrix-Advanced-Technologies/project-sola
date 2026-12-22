@@ -95,16 +95,16 @@ describe('regimes from the books setting schema', () => {
   })
 })
 
-describe("Owletly's issuing entities", () => {
-  it('reads both issuers with their country rule', () => {
+describe("Owletly's invoice rails (one issuer, Lumetrix; ADR-0028)", () => {
+  it('reads both rail profiles with their country rule, every one issued by Lumetrix', () => {
     const i = issuersFromBilling({
-      issuer_bd: { name: 'patiHash · Owletly team', country: 'BD', registration_id: '', tax_id: '000123', tax_registered: true, account_label: 'bKash merchant account' },
+      issuer_bd: { name: 'Lumetrix · Owletly team', country: 'BD', registration_id: '', tax_id: '000123', tax_registered: true, account_label: 'bKash merchant account' },
       issuer_intl: { name: 'Lumetrix · Owletly team', country: 'au', registration_id: '51 824 753 556', tax_registered: false },
       tax: { rules: { BD: { domestic_code: 'VAT15', withholding_at_source: true, verified_by_adviser: false }, AU: { domestic_code: 'GST10', foreign_code: 'GST_EXPORT' } } },
     })
-    expect(i.map((x) => [x.holder, x.country, x.registrationId, x.taxRegistered, x.rule?.domestic_code])).toEqual([
-      ['patihash', 'BD', '000123', true, 'VAT15'],
-      ['lumetrix', 'AU', '51 824 753 556', false, 'GST10'],
+    expect(i.map((x) => [x.rail, x.holder, x.country, x.registrationId, x.taxRegistered, x.rule?.domestic_code])).toEqual([
+      ['bkash', 'lumetrix', 'BD', '000123', true, 'VAT15'],
+      ['stripe', 'lumetrix', 'AU', '51 824 753 556', false, 'GST10'],
     ])
     expect(i.map((x) => x.accounts)).toEqual([['bkash', 'nagad'], ['stripe']])
     expect(issuersFromBilling(undefined)).toEqual([])
@@ -113,8 +113,8 @@ describe("Owletly's issuing entities", () => {
 
 describe('tax collected per country and period', () => {
   const r = (over: Partial<TaxSummaryRow>): TaxSummaryRow => ({
-    holder: 'patihash',
-    holder_entity: 'patiHash · Owletly team',
+    holder: 'lumetrix',
+    holder_entity: 'Lumetrix',
     country: 'BD',
     regime: 'BD_VAT',
     tax_name: 'VAT',

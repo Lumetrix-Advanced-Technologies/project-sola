@@ -16,6 +16,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/platform/alpha"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/config"
@@ -102,6 +103,14 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	a.closers = append(a.closers, a.DB.Close)
 	if err := CheckDatabaseRole(ctx, cfg, a.DB, a.Log); err != nil {
 		return nil, err
+	}
+	// the epoch marker (ADR-0026 §1): in prod never live on a database that ran the simulators, never the simulators on
+	// live data. The CLI is exempt: `owletly alpha status` and `alpha graduate` run the live configuration against the
+	// alpha's database on purpose (kb/runbooks/alpha.md §10)
+	if opts.Role != RoleCLI {
+		if err := alpha.CheckDatabaseEpoch(ctx, cfg, a.DB, a.Log); err != nil {
+			return nil, err
+		}
 	}
 
 	if cfg.NATSURL != "" && opts.Role != RoleCLI {

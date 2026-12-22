@@ -12,8 +12,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
-// Flow A providers (founders, 2026-12-02): the Bangladesh rail is collected by bKash or Nagad, both settlement
-// accounts of patiHash; the international rail by Stripe, held by Lumetrix.
+// Flow A providers (founders, 2026-12-02; one holder since D-1675, ADR-0028): the Bangladesh rail is collected by bKash or
+// Nagad, the international rail by Stripe; every settlement account is Lumetrix's.
 func TestRailsProvidersAndHolders(t *testing.T) {
 	if got := railProviders(countrypack.RailBkash); !slices.Equal(got, []string{"bkash", "nagad"}) {
 		t.Fatalf("BD rail providers %v", got)
@@ -24,16 +24,16 @@ func TestRailsProvidersAndHolders(t *testing.T) {
 	if railProviders("simulator")[0] != "simulator" || defaultProvider(countrypack.RailBkash) != "bkash" {
 		t.Fatal("unknown rail / default provider")
 	}
-	if holderOf(countrypack.RailBkash) != contracts.HolderPatiHash || holderOf(countrypack.RailStripe) != contracts.HolderLumetrix {
-		t.Fatal("rail holders")
+	if holderOf(countrypack.RailBkash) != contracts.HolderLumetrix || holderOf(countrypack.RailStripe) != contracts.HolderLumetrix || holderOf("simulator") != "simulator" {
+		t.Fatal("rail holders: Lumetrix on every rail (ADR-0028)")
 	}
 	for _, a := range []string{"bkash", "nagad", "stripe"} {
 		if contracts.HolderOfAccount(a) != holderOf(railOf(a)) {
 			t.Errorf("account %s: contract holder %s ≠ billing holder %s", a, contracts.HolderOfAccount(a), holderOf(railOf(a)))
 		}
 	}
-	if !slices.Equal(contracts.AccountsOf(contracts.HolderPatiHash), []string{"bkash", "nagad"}) || railOf("paypal") != "" {
-		t.Fatal("accounts of patiHash")
+	if !slices.Equal(contracts.AccountsOf(contracts.HolderLumetrix), []string{"bkash", "nagad", "stripe"}) || railOf("paypal") != "" {
+		t.Fatal("accounts of Lumetrix")
 	}
 	// an invoice's account: the provider recorded on it when it is one of its rail's, else the rail's default
 	cases := []struct{ rail, provider, want string }{
@@ -53,7 +53,7 @@ func TestBuildPayProvidersReadinessAndKillFlags(t *testing.T) {
 	// simulator mode: both wallets ready without credentials
 	ps := buildPayProviders(cfg, countrypack.RailBkash, true, payment.ModeSimulator, on)
 	if len(ps) != 2 || ps[0].Name != "bkash" || !ps[0].Default || ps[1].Name != "nagad" || ps[1].Default || !ps[1].Usable ||
-		ps[1].Holder != contracts.HolderPatiHash || ps[1].HolderEntity != "Lumetrix · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
+		ps[1].Holder != contracts.HolderLumetrix || ps[1].HolderEntity != "Lumetrix · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
 		ps[1].LabelBN != "নগদ" || ps[1].Mode != payment.ModeSimulator {
 		t.Fatalf("simulator providers %+v", ps)
 	}

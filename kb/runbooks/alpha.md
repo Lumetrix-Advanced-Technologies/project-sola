@@ -227,11 +227,29 @@ step 3). After the fresh data plane is up, `owletly alpha status` must show the 
 | `billing.live_mode` | billing setting `mode: live` and flag `billing.live_mode` on (after a recorded sandbox run, ADR-0021) |
 | `billing.bd_collection_account` | the team's bKash or Nagad merchant credentials complete in billing's settings |
 | `billing.bd_issuer_registration`, `billing.stripe_account` | reported, not blocking |
+| `payments.live_rail.bkash`, `.stripe`, `.sslcommerz` | one per shopper rail (2026-12-22, beta plan A5): `payments.live_mode` on — globally or for any workspace — needs the rail's recorded sandbox run, named by its [`sandbox-runs.md`](../logbook/sandbox-runs.md) heading in the global ops action `payments.open_live_rail {provider, sandbox_run}` ([payments §9](payments.md#9-sandbox-run-the-live-gate)); with the flag off a rail without a run is simply closed (passes). `payments.close_live_rail {provider, reason}` withdraws the record. Nagad is never a rail here (D-1120: billing's) |
+| `payments.stripe_keys` | the Lumetrix platform Stripe account present (`OWLETLY_STRIPE_SECRET_KEY`, `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET`; D-1676); reported while the Stripe rail is closed, blocking once it is open |
+| `payments.stripe_mode` | the key's mode (`sk_live_` / `sk_test_`; since D-1676 the mode is derived from `OWLETLY_STRIPE_SECRET_KEY`, nothing is stored) agrees with what is asked of it: a live key only with the Stripe rail open **and** `payments.live_mode` on, a test key never when both hold |
+| `payments.stripe_connect_secret` | with a platform key, the Connect endpoint secret of `POST /hooks/payments/stripe` is present (webhooks are verified before they are parsed) |
+| `payments.no_simulated_accounts` | no `payments.provider_accounts` row with `mode = simulator` is left (graduation purges them with their alpha workspaces; one left afterwards is a workspace that connected on the simulator and must connect again) |
 | `brain.no_training_backends` | owletly-brain reports no AI backend that may train on prompts and `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` off (`GET /v1/info` → `data_policy`; passes without a brain). Remove the switch from `.env.brain` and restart brain first ([ai-models](ai-models.md) §2.2; D-746; review 2026-12-08) |
 | `platform.not_graduated` | graduation has never completed on this database |
+| `db.epoch` | the database's epoch marker exists (ADR-0026 §1; written by the first `migrate up`): `live`, or `simulator` that graduation is about to flip; missing = run `owletly migrate up` |
 
-Payment rails and platforms open later one by one behind their own gates (`payments.live_mode`, `live_enabled`,
-connect's per-platform gates F-1…F-6); graduation does not open them.
+Payment rails and platforms open later one by one behind their own gates (`payments.live_mode` plus the rail's recorded
+run in `payments.open_live_rail`, `live_enabled`, connect's per-platform gates F-1…F-6); graduation does not open them.
+Meta's pasted-token developer fallback is refused in live unless the operator-only flag `closer.pasted_token_fallback`
+allows it; closer's health lists the workspaces that still hold a pasted token (`meta_pasted_tokens`; beta plan A6).
+
+**The epoch marker** (ADR-0026 §1, 2026-12-22): every database carries the integrations mode its first `migrate up` ran
+with (`platform.module_settings`, module id `platform.epoch`; `alpha status` prints it as `database epoch`). With
+`OWLETLY_ENV=prod`, `migrate up` (core-migrate) refuses before applying anything and owletly-core refuses to start when
+the mode differs from the epoch — live on the alpha's database, the simulators on live data — and the error points at
+the [go-live checklist](alpha-go-live-checklist.md) §10 step 6 (drop the data plane). The live epoch is reached by the
+fresh data plane of [deploy §9](deploy.md#9-graduation-to-live-adr-0026-1) (its first migrate writes `live`), or on a
+disposable copy by the in-place purge below, which flips the marker in the same transaction as its run-once marker. The
+CLI is exempt from the start-up refusal (this section runs the live configuration against the alpha's database on
+purpose); dev and test only record the epoch.
 
 ### 10.1 The in-place purge (`--confirm`): disposable copies only
 

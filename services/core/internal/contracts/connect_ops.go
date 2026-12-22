@@ -21,8 +21,9 @@ type ConnectOps interface {
 	// rate-limit notes, whether a live adapter is registered, whether owletly's app is configured, the platform flag
 	// and live connection counts across workspaces. Global (no workspace data).
 	OpsPlatforms(ctx context.Context) (json.RawMessage, error)
-	// OpsAppCredentials lists owletly's app at each platform: client id, masked secret hints, extras present (masked),
-	// the OWLETLY_CONNECT_* variable each secret came from and whether it still holds that value, updated at / by.
+	// OpsAppCredentials lists owletly's app at each platform: whether the server environment configures it (D-1676),
+	// its client id, masked secret hints with the OWLETLY_<PLATFORM>_* variable each comes from, the environment
+	// section's variable names (set or not), the operator's public extras (masked) and api_version, updated at / by.
 	OpsAppCredentials(ctx context.Context) (json.RawMessage, error)
 	// OpsConnections lists one workspace's connections (disconnected ones too when asked) with their health.
 	OpsConnections(ctx context.Context, tenantID uuid.UUID, includeDisconnected bool) (json.RawMessage, error)

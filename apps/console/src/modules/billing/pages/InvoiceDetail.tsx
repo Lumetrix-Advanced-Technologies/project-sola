@@ -10,15 +10,17 @@ import { PayButton } from '../components/PayButton'
 import { INVOICE_KIND, RAIL_TEXT, billedBy } from '../lib/labels'
 import { WALLET_LABEL } from '../lib/pay'
 import { usePayInvoice, useSubscription } from '../lib/queries'
-import { invoiceTax, lineTax, missingText } from '../lib/tax'
+import { creditNoteSeller, invoiceTax, lineTax, missingText } from '../lib/tax'
 import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
 import { formatWhen } from '../../payments/lib/time'
 
 /**
  * One owletly invoice as a document: the regime's title (Bangladesh: "Tax Invoice", Mushak-6.3; Australia: "Tax
- * invoice"), issuer with its registration, buyer, period, lines with tax, totals, VAT withheld at source, credit
- * notes and payment. Open invoices can be paid (Bangladesh: bKash or Nagad, the payer's choice).
+ * invoice"), the seller (the public issuer line with Lumetrix's legal name, address, registration, ABN and email, and
+ * on Bangladesh invoices the collection agent's legal line once recorded; ADR-0028), buyer, period, lines with tax,
+ * totals, VAT withheld at source, credit notes (naming the same seller) and payment. Open invoices can be paid
+ * (Bangladesh: bKash or Nagad, the payer's choice).
  */
 export function Component() {
   const { invoiceId = '' } = useParams()
@@ -95,19 +97,35 @@ function InvoiceDocument({ inv, workspace, timeZone }: { inv: Invoice; workspace
   const cur = inv.currency
   const taxCols = !t.legacy && Boolean(t.taxName)
   const buyerName = t.buyer?.name || workspace || 'This workspace'
+  // the seller's registered address from the snapshot (ADR-0028: setting issuer.address_lines, else the rail profile's
+  // address at issue), falling back to the legal issuer line of pre-0.2 invoices
+  const sellerAddress = inv.tax?.issuer?.address || issuer.address
   return (
     <article aria-label={`${t.title} ${inv.number}`} className="rounded-xl border border-line bg-surface px-5 py-6 sm:px-8 sm:py-8">
       <header className="flex flex-wrap items-start justify-between gap-6">
         <div className="min-w-0 text-sm">
           <Wordmark size="md" className="text-fg" />
           <p className="mt-3 font-medium text-fg">{billedBy(issuer.name)}</p>
-          {issuer.address ? <p className="text-fg-muted">{issuer.address}</p> : null}
+          {t.issuerLegalName ? <p className="text-fg">{t.issuerLegalName}</p> : null}
+          {sellerAddress ? <p className="text-fg-muted">{sellerAddress}</p> : null}
           {t.issuerId ? (
             <p className="text-fg-muted">
               {t.issuerId.label} <span className="font-mono text-xs text-fg">{t.issuerId.value}</span>
             </p>
           ) : !t.legacy && inv.tax?.tax_invoice ? (
             <p className="text-fg-subtle">{inv.legal_issuer.country === 'BD' ? 'BIN' : inv.legal_issuer.country === 'AU' ? 'ABN' : 'Tax ID'} not yet on record</p>
+          ) : null}
+          {t.issuerAbn ? (
+            <p className="text-fg-muted">
+              ABN <span className="font-mono text-xs text-fg">{t.issuerAbn}</span>
+            </p>
+          ) : null}
+          {t.issuerEmail ? <p className="text-fg-muted">{t.issuerEmail}</p> : null}
+          {t.collectionAgent ? (
+            <p className="mt-2 text-xs leading-5 text-fg-muted">
+              {t.collectionAgent.text}
+              {t.collectionAgent.address ? <span className="block text-fg-subtle">{t.collectionAgent.address}</span> : null}
+            </p>
           ) : null}
         </div>
         <div className="flex flex-col items-end gap-3">
@@ -296,6 +314,11 @@ function InvoiceDocument({ inv, workspace, timeZone }: { inv: Invoice; workspace
                     {fmt(cn.refunded_at)}
                     {cn.reason ? `, ${cn.reason}` : ''}
                   </span>
+                  {creditNoteSeller(cn.tax).map((line) => (
+                    <span key={line} className="block text-xs text-fg-subtle">
+                      {line}
+                    </span>
+                  ))}
                 </span>
                 <span className="text-right">
                   <Money minor={-cn.amount_minor} currency={cn.currency} className="font-medium text-fg" />

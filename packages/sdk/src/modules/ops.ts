@@ -390,20 +390,16 @@ export interface ConnectActionResults {
   'connect.resolve_privacy_review': { connection_id: ID; status: string; decision: 'disconnect' | 'keep' }
   'connect.kill_connection': { connection_id: ID; ops_killed: boolean }
   'connect.ensure_webhooks': { connection_id: ID; webhooks_url?: string; webhooks_error?: string; skipped?: string }
-  'connect.set_app_credentials': {
+  /** The public extras and api_version override stored for a platform's app (D-1676: the app itself is in the server environment). */
+  'connect.set_app_extras': {
     platform: string
-    client_id: string
-    /** The masked secret hint, never the secret. */
-    client_secret: string
-    webhook_secret_set: boolean
-    key_id: string
-    extra?: Record<string, string>
-    secret_extras_set: string[]
+    api_version: string
+    extra: Record<string, string>
   }
   'connect.rewrap_secrets': {
     rewrapped: number
     key_id: string
-    /** Other modules' sealed secrets (closer's Meta tokens, payments' credentials). */
+    /** Other modules' sealed secrets (closer's Meta tokens, merchants' payment credentials). */
     modules: { module: string; installed: boolean; rewrapped?: number; error?: string }[]
   }
   /** closer's Meta actions answer the workspace's Meta status; `warnings` says what did not work. */
@@ -841,6 +837,42 @@ export interface MetricsSummary {
   totals: Record<string, number>
 }
 
+// ───────────────────────────── platform credentials (D-1676) ─────────────────────────────
+
+/** One OWLETLY_<PROVIDER>_<FIELD> variable of the server environment: presence, never the value. */
+export interface PlatformCredentialVariable {
+  env: string
+  key: string
+  set: boolean
+  /** The provider is configured without it. */
+  optional: boolean
+  /** A public identifier (app id, client id, publishable key, sender id): `value` is shown. */
+  public: boolean
+  /** "••••last4" of a set value. */
+  hint?: string
+  /** The whole value, public identifiers only. */
+  value?: string
+}
+
+export interface PlatformCredentialProvider {
+  provider: string
+  /** Every required variable is set. */
+  configured: boolean
+  variables: PlatformCredentialVariable[]
+}
+
+/**
+ * GET /ops/v1/credentials — Owletly's own credentials at external providers as the server environment holds
+ * them (deploy/prod/.env, D-1676): read once at start, never stored or entered through ops. Presence only.
+ */
+export interface PlatformCredentialsView {
+  providers: PlatformCredentialProvider[]
+  /** Provider names that are configured (sorted). */
+  configured: string[]
+  /** Where the variables are documented (deploy/prod/.env.example §5.7). */
+  template: string
+}
+
 // ───────────────────────────── overview & integrations ─────────────────────────────
 
 export interface IntegrationKind {
@@ -979,45 +1011,52 @@ export interface TenantInvoice {
 
 /**
  * @deprecated 2026-12-02: report rows' `holder` is now the holder ENTITY (`RevenueHolder`) and the account is in
- * `account` (`SettlementAccount`, which adds Nagad). Kept so existing code compiles; the server still reads a
- * `holder` filter given as an account id as the `account` filter.
+ * `account`. Kept so existing code compiles; the server still reads a `holder` filter given as any settlement
+ * account id (`bkash` | `nagad` | `stripe`, `contracts.HolderOfAccount`) as the `account` filter.
  */
-export type HolderAccount = 'bkash' | 'stripe'
+export type HolderAccount = SettlementAccount
 
 /**
- * Settlement accounts Owletly's own subscription money lands in (founders, 2026-12-02): bKash · patiHash,
- * Nagad · patiHash, Stripe · Lumetrix.
+ * Settlement accounts Owletly's own subscription money lands in (founders, 2026-12-02): bKash, Nagad (the Bangladesh
+ * rail) and Stripe (the international rail), every one held by Lumetrix (ADR-0028).
  */
 export type SettlementAccount = 'bkash' | 'nagad' | 'stripe'
-/** Holder entities: patiHash (bKash + Nagad, Bangladesh) and Lumetrix (Stripe, Australia). */
-export type RevenueHolder = 'patihash' | 'lumetrix'
+/**
+ * The holder entity: Lumetrix, Owletly's sole owner, seller of record and invoice issuer in every market (ADR-0028,
+ * D-1675). A second holder (bKash + Nagad) existed until 2026-12-22; servers since then answer any other `?holder`
+ * with 400 `validation_failed`.
+ */
+export type RevenueHolder = 'lumetrix'
 /**
  * A report row's `holder` as typed: a `RevenueHolder` from 2026-12-02 servers; an account id (`HolderAccount`) from
  * older ones. Narrow with `isRevenueHolder`.
  */
 export type ReportHolder = RevenueHolder | HolderAccount
 export function isRevenueHolder(h: string): h is RevenueHolder {
-  return h === 'patihash' || h === 'lumetrix'
+  return h === 'lumetrix'
 }
-/** The accounts of each holder (fixed display order). */
-export const HOLDER_ACCOUNTS: Record<RevenueHolder, SettlementAccount[]> = { patihash: ['bkash', 'nagad'], lumetrix: ['stripe'] }
+/** The accounts of the holder (fixed display order). */
+export const HOLDER_ACCOUNTS: Record<RevenueHolder, SettlementAccount[]> = { lumetrix: ['bkash', 'nagad', 'stripe'] }
+/** The settlement accounts of each rail (the rail is the tax-and-numbering profile, ADR-0028): bKash and Nagad settle the Bangladesh rail, Stripe the international one. */
+export const RAIL_ACCOUNTS: Record<'bkash' | 'stripe', SettlementAccount[]> = { bkash: ['bkash', 'nagad'], stripe: ['stripe'] }
 
 /**
- * Period: `from` / `to` as YYYY-MM-DD (each holder's own days) or RFC 3339; `to` exclusive. Default: the current calendar
+ * Period: `from` / `to` as YYYY-MM-DD (each rail's own days) or RFC 3339; `to` exclusive. Default: the current calendar
  * month (the month of now in UTC), as dates.
  */
 export interface RevenueParams {
   /**
-   * YYYY-MM-DD: calendar days in each holder entity's time zone (patiHash: Bangladesh, Lumetrix: Australia; the zone
-   * its months are counted in, BUG-0548); an RFC 3339 time: the same instant for every holder. `to` is exclusive.
+   * YYYY-MM-DD: calendar days in each rail's filing time zone (Bangladesh rail: Asia/Dhaka, international rail:
+   * Australia; the zone its months are counted in, BUG-0548, ADR-0028); an RFC 3339 time: the same instant on every
+   * rail. `to` is exclusive.
    */
   from?: string
   to?: string
   /** Currency of the converted total (default: billing setting reporting.currency, USD). */
   reporting_currency?: string
-  /** One holder entity (patihash | lumetrix). A legacy account id here is read as `account`. */
+  /** The holder: `lumetrix` or nothing (any other id is a 400 since ADR-0028). A legacy account id here is read as `account`. */
   holder?: RevenueHolder | HolderAccount
-  /** One settlement account (bkash | nagad | stripe); holder-level MRR then covers its holder. */
+  /** One settlement account (bkash | nagad | stripe); holder-level MRR then covers the account's rail. */
   account?: SettlementAccount
   currency?: string
 }
@@ -1054,12 +1093,13 @@ export interface RevenueFigures {
 
 /**
  * A detail row (account × currency × plan × month), an account row (`by_account`), a holder row (`by_holder`: the
- * sum of its accounts, `account` absent) or a currency row (`by_currency`: `holder` "").
+ * sum of the accounts in one currency, `account` absent; one per currency since ADR-0028) or a currency row
+ * (`by_currency`: `holder` "").
  */
 export interface RevenueRow extends RevenueFigures {
   /** The holder ENTITY (since 2026-12-02; it was the account id before). */
   holder: ReportHolder | ''
-  /** The holder's internal legal entity (billing issuer setting `entity`); never shown to workspaces. */
+  /** The holder's legal name (billing setting `issuer.legal_name`, ADR-0028); never shown to workspaces. */
   holder_entity: string
   holder_country: string
   /** Detail and account rows only. */
@@ -1068,11 +1108,11 @@ export interface RevenueRow extends RevenueFigures {
   account_label?: string
   currency: string
   plan?: string
-  /** YYYY-MM in the holder's time zone. */
+  /** YYYY-MM in the rail's filing time zone (ADR-0028). */
   month?: string
 }
 
-/** Tax is the holder entity's liability, whichever of its accounts collected the money (never split by account). */
+/** Tax is the holder's liability per rail regime, whichever account collected the money (never split by account). */
 export interface RevenueTaxRow {
   holder: ReportHolder
   country: string
@@ -1158,7 +1198,7 @@ export interface RevenueReport {
   to_date?: string
   reporting_currency: string
   generated_at: Timestamp
-  /** Settlement account × currency (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix). From 2026-12-02. */
+  /** Settlement account × currency (bKash, Nagad and Stripe, every one Lumetrix's since ADR-0028). From 2026-12-02. */
   by_account?: RevenueRow[]
   /** Holder entity × currency: the sum of its accounts. */
   by_holder: RevenueRow[]
@@ -1174,11 +1214,11 @@ export interface RevenueReport {
 }
 
 export interface TaxSummaryParams {
-  /** As RevenueParams: YYYY-MM-DD is a calendar day in each issuing entity's time zone (BUG-0548); RFC 3339 an instant. */
+  /** As RevenueParams: YYYY-MM-DD is a calendar day in each rail's filing time zone (BUG-0548, ADR-0028); RFC 3339 an instant. */
   from?: string
   to?: string
-  /** One holder entity (a legacy account id is read as its holder). */
-  holder?: RevenueHolder | HolderAccount | 'nagad'
+  /** The holder: `lumetrix` or nothing (any other id is a 400 since ADR-0028). A legacy account id here is read as `account`. */
+  holder?: RevenueHolder | HolderAccount
   /** Regime country (BD, AU). */
   country?: string
 }
@@ -1586,6 +1626,7 @@ export const ops = {
     c.get<MetricsSummary>('/ops/v1/metrics/summary', { ...opts, query: { prefix: prefixes } }),
   integrations: (c: OwletlyClient, params?: Paged & { tenant_id?: ID } & ReadReason, opts?: Opts) =>
     c.get<IntegrationsView>('/ops/v1/integrations', { ...opts, query: params }),
+  platformCredentials: (c: OwletlyClient, opts?: Opts) => c.get<PlatformCredentialsView>('/ops/v1/credentials', opts),
 }
 
 export type OpsApi = typeof ops
@@ -1620,6 +1661,7 @@ export const opsKeys = {
   system: () => ['ops', 'system'] as const,
   metrics: (prefixes?: string[]) => ['ops', 'metrics', prefixes ?? []] as const,
   integrations: (tenantId?: ID | null) => ['ops', 'integrations', tenantId ?? 'all'] as const,
+  platformCredentials: () => ['ops', 'platform-credentials'] as const,
   billingRevenue: (params?: object) => ['ops', 'billing', 'revenue', params ?? {}] as const,
   billingTaxSummary: (params?: object) => ['ops', 'billing', 'tax-summary', params ?? {}] as const,
   paymentsContingency: (tenantId?: ID | null) => ['ops', 'payments', 'contingency', tenantId ?? 'all'] as const,

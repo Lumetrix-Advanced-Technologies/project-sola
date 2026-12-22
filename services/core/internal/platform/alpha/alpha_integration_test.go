@@ -67,6 +67,21 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	if _, err := seed.Run(ctx, env.Deps); err != nil { // the dev seed: ops@owletly.local and the demo tenant (plan demo)
 		t.Fatal(err)
 	}
+	// the alpha's database carries the simulator epoch its first migrate wrote (ADR-0026 §1); the testkit's plain
+	// runner writes none, so this stands in for `owletly migrate up`
+	ownerDB, err := db.Open(ctx, testkit.URL(env.DB), db.Options{Admin: true, MaxConns: 2, AppName: "alpha-test-owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ownerDB.Close()
+	if e, err := alpha.WriteEpoch(ctx, ownerDB.Pool(), env.Deps.Config, env.Deps.Clock.Now()); err != nil || e.Mode != alpha.EpochSimulator {
+		t.Fatalf("the alpha's epoch: %+v %v", e, err)
+	}
+	// and the runtime pool — what Graduate and owletly-core read through — sees it at once (review 2026-12-22: one
+	// unexplained "no epoch marker" at step 3; a recurrence now fails here, at the write, or there, after the steps between)
+	if e, err := alpha.ReadEpoch(ctx, env.DB); err != nil || e == nil || e.Mode != alpha.EpochSimulator {
+		t.Fatalf("the alpha's epoch on the runtime pool: %+v %v", e, err)
+	}
 
 	res := invoke(t, env, ops.ActionCreateTesterWorkspace, nil, map[string]any{"name": "Rangpur Crafts", "slug": "rangpur-crafts",
 		"owner_email": "Mina@Rangpur.test", "owner_name": "Mina", "profile": "shop", "note": "friendly shop 1"})
@@ -219,14 +234,20 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	if !errors.Is(err, devprune.ErrNotOwner) || rep.Purged || count(t, env, `SELECT count(*) FROM platform.tenants`) != before {
 		t.Fatalf("graduation on the runtime pool: %v %+v", err, rep)
 	}
-	ownerDB, err := db.Open(ctx, testkit.URL(env.DB), db.Options{Admin: true, MaxConns: 2, AppName: "alpha-test-owner"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ownerDB.Close()
 	rep, err = alpha.Graduate(ctx, env.Deps, okGates(), alpha.Options{SimStateDir: simDir, Confirm: true, PurgeDB: ownerDB})
 	if err != nil || !rep.Purged || rep.Failed != 0 {
 		t.Fatalf("graduation %v %+v", err, rep)
+	}
+	// the completed purge flipped the epoch to live: owletly-core may start in live mode on this database now
+	if e, err := alpha.ReadEpoch(ctx, env.DB); err != nil || e == nil || e.Mode != alpha.EpochLive || e.LiveAt == nil || e.Version != env.Deps.Config.Version {
+		t.Fatalf("the epoch after graduation: %+v %v", e, err)
+	} else if rep.Epoch == nil || rep.Epoch.Mode != alpha.EpochLive {
+		t.Fatalf("the report does not carry the live epoch: %+v", rep.Epoch)
+	}
+	liveCfg := env.Deps.Config
+	liveCfg.Env, liveCfg.IntegrationsMode, liveCfg.Alpha = config.EnvProd, config.ModeLive, false
+	if err := alpha.CheckDatabaseEpoch(ctx, liveCfg, env.DB, testkit.Logger()); err != nil {
+		t.Fatalf("live mode refused after graduation: %v", err)
 	}
 	if n := count(t, env, `SELECT count(*) FROM books.journal_lines`) + count(t, env, `SELECT count(*) FROM books.invoices`); n != 0 {
 		t.Fatalf("%d ledger rows of the alpha left", n)

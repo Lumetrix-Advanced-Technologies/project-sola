@@ -496,7 +496,17 @@ export interface PaymentSettings {
       available: boolean
     }
   }
-  platform: { stripe_configured: boolean; stripe_mode: 'test' | 'live'; stripe_publishable_key?: string }
+  /**
+   * The team's platform Stripe account (never its keys). `stripe_missing` names the server environment variables it
+   * still lacks (`OWLETLY_STRIPE_SECRET_KEY`, `OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET`; D-1676), so an operator knows
+   * what to add to `.env` — absent when nothing is missing. From 2026-12-22 (CRED-2).
+   */
+  platform: {
+    stripe_configured: boolean
+    stripe_mode: 'test' | 'live'
+    stripe_publishable_key?: string
+    stripe_missing?: string[]
+  }
   operator_only: string[]
   pack: {
     code: string

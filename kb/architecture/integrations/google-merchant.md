@@ -27,7 +27,7 @@ Puts the owner's Owletly products on Google (Shopping ads, free listings, local 
 - Consent: `https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=…&redirect_uri=…&scope=https://www.googleapis.com/auth/content&state=…&access_type=offline&prompt=consent&include_granted_scopes=true` — `access_type=offline` + `prompt=consent` make Google issue a refresh token [P: G4].
 - Token: `POST https://oauth2.googleapis.com/token` (form, client id and secret). The adapter refuses a grant whose `scope` lacks the content scope (granular consent: the owner can untick it) and one without a refresh token. Refresh keeps the refresh token. Revoke on disconnect: `POST https://oauth2.googleapis.com/revoke` (`token=<refresh token>`; a 400 `invalid_token` means already revoked) [P: G4].
 - Account: `GET /accounts/v1/accounts` lists the Merchant Center accounts the user can reach; the first non-test account is connected. `languageCode` gives the products' content language and feed label (`en-GB` → `en`, `GB`; no region → `BD`).
-- Data source: products must be inserted into an **API primary data source** [P: G1]. The adapter reuses one named `owletly` (input `API`) or creates it with `POST /datasources/v1/accounts/{a}/dataSources {displayName: owletly, primaryProductDataSource: {}}` (no feed label or language: it accepts every label and language Owletly sends). Its name is kept sealed in the grant.
+- Data source: products must be inserted into an **API primary data source** [P: G1]. The adapter reuses one named `Owletly` (input `API`; any casing, the ones created before D-1081 are `owletly`) or creates it with `POST /datasources/v1/accounts/{a}/dataSources {displayName: Owletly, primaryProductDataSource: {}}` (no feed label or language: it accepts every label and language Owletly sends). Its name is kept sealed in the grant.
 
 ## 4. Products and status
 
@@ -68,7 +68,7 @@ Merchant API product-status push notifications (`notificationsubscriptions`, eve
 1. Google Cloud project owned by Owletly; enable the **Merchant API**; OAuth consent screen (external, production); OAuth client (web) with the redirect URI `<callback_base_url>/public/v1/connect/oauth/callback`.
 2. **OAuth app verification**: `https://www.googleapis.com/auth/content` is a sensitive scope, so Google verifies the app (privacy policy, homepage on owletly.com, demo video of the consent and use) before other users can connect without the "unverified app" screen; until then only test users (≤ 100) work — **founders' question F-5** (approve the verification submission and the public privacy policy wording) [P: G4; U: confirm the scope's classification at submission].
 3. Register the GCP project with Merchant Center if Google asks for developer registration on first call [U].
-4. `connect.set_app_credentials` (platform `google_merchant`): `client_id`, `client_secret`. Switch `connect.google_merchant.enabled` on.
+4. `OWLETLY_GOOGLE_CLIENT_ID` and `OWLETLY_GOOGLE_CLIENT_SECRET` in the server's `.env` (D-1676; `deploy/prod/.env.example` §5.7, `gen-secrets.sh --check`, restart `core-api` and `core-worker`). Switch `connect.google_merchant.enabled` on.
 
 ## 9. Known limits and gaps
 

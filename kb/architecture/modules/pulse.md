@@ -29,7 +29,7 @@ tax reporting.
 | Colour | `#BE185D` |
 | DependsOn | `sales` (orders are what pulse measures), `books` (D-027: initialisation and seed order; pulse reads nothing from it). `closer`, `shield`, `stock`, `checkout`, `crm` are event producers / lazy ports, not dependencies. |
 | Permissions | `pulse.read` (every role, via the viewer rule), `pulse.settings.manage` (owner, admin, marketer) |
-| Settings | 22 keys, §8. Secrets (`meta_ads_access_token`, `meta_app_secret`) are `writeOnly` and masked in every response. |
+| Settings | 21 keys, §8. The secret (`meta_ads_access_token`) is `writeOnly` and masked in every response; Owletly's Meta app secret is `OWLETLY_META_APP_SECRET` in the server environment, no setting since CRED-2 (the settings view's `secrets_set.meta_app_secret` reports its presence). |
 | Flags | `pulse.ads_sync` (on), `pulse.profit_dashboard` (on) |
 | Actions | `pulse.sync_ads_now {ad_account_id?, days?}`, `pulse.rebuild_economics {from?, to?}`, `pulse.recompute_kpis {from?, to?}` — all tenant scope, none dangerous (idempotent, derived data only) |
 | Publishes | `pulse.ad_spend.synced`, `pulse.attribution.recorded`, `pulse.profit.recomputed`, `pulse.alert.raised` |
@@ -240,7 +240,9 @@ plus platform validation (`errors[]`) and 404. No public routes, no hooks.
 | `contracts.Contacts`, `contracts.Orders` | consumes (lazy, **seeder only**) | `FindByPhone` (demo contacts), `ListOrdersByContact` to discover sales' seeded orders |
 | `ads.meta` | owns | **Live**: `GET /{version}/act_<id>/campaigns` and `/insights?level=ad&time_increment=1&time_range=…` (spend, impressions, clicks, `onsite_conversion.messaging_conversation_started`), cursor paging (the `paging.next` URL is never followed because Meta embeds the token in it), token only in the `Authorization` header, optional `appsecret_proof`, spend parsed from decimal strings without floats, Meta error codes mapped to retryable (rate limits, 5xx) vs permanent (auth, rejected). **Simulator** (default): three campaigns per account with hash-derived daily spend ৳500–৳4,999; the demo account `act_dt_demo` mirrors the "Dhaka Threads" seed: campaigns `dt-winter-collection`, `dt-hijab-ctwa`, ads `dt-ad-01…06`, ≈ ৳220/day. `SetSpend`, `FailWith` for tests. |
 
-Credentials come from the tenant's settings (`meta_ads_access_token`, `meta_app_secret`, `meta_graph_api_version`);
+Credentials come from the tenant's settings (`meta_ads_access_token`, `meta_graph_api_version`) and from the server
+environment for Owletly's Meta app secret (`OWLETLY_META_APP_SECRET`, D-1676: every call's `appsecret_proof` is the one
+platform app's; the per-workspace `meta_app_secret` setting went with CRED-2 on 2026-12-22);
 `meta_graph_api_base` is operator-only (a tenant must not point the server at another host). In `live` integration mode a
 missing token is `integration_not_configured`, recorded on the account.
 
@@ -288,7 +290,7 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 | `ads_sync_interval_minutes` | setting | 60 | minutes between scheduled syncs | 5–1440 |
 | `ads_backfill_days` / `ads_lookback_days` | setting | 60 / 3 | history on first sync / days re-read on every sync (Meta restates recent spend) | lookback ≤ backfill |
 | `ad_account_ids` | setting | `[]` | accounts to sync (added by `POST /ad-accounts`) | ≤ 20 |
-| `meta_ads_access_token`, `meta_app_secret` | setting (secret) | `""` | Meta credentials; write-only, masked | never logged |
+| `meta_ads_access_token` | setting (secret) | `""` | the workspace's own Marketing API token; write-only, masked. Owletly's Meta app secret (`appsecret_proof`) is `OWLETLY_META_APP_SECRET` in the server environment (D-1676), never a setting since CRED-2 (migration 0006 cleared the old `meta_app_secret` values) | never logged |
 | `meta_graph_api_version`, `meta_graph_api_base` | setting | `v26.0` (the pin, D-793), `https://graph.facebook.com` | Marketing API version of ads insights and campaigns (about 12-month lifetimes): since 2026-12-05 a version Owletly does not know or one whose Marketing API expiry Meta announced is refused, and closer's daily check warns before it expires ([meta.md](../integrations/meta.md) §2); base is operator-only and must be https (loopback http for tests) | |
 | `alert_min_roas`, `alert_spend_spike_ratio`, `alert_negative_profit`, `alert_min_spend_minor` | setting | 1.0, 2.5, true, 50000 | alert thresholds; 0 / false disables | |
 | `pulse.ads_sync` | flag | on | off: scheduled chain ends, manual syncs refused (422) | |
@@ -376,6 +378,7 @@ estimate, and keeps it after a refund. No code change was needed; test `online_p
 
 | Date | Change | PR / ADR |
 |---|---|---|
+| 2026-12-22 | D-1676 / CRED-2: `OWLETLY_META_APP_SECRET` (with `_APP_ID`, through the integrations hub) is the only source of the `appsecret_proof` secret in `loadSettings` (`applyPlatformMeta`); the `meta_app_secret` setting was removed (400 `validation_failed` on any layer; migration 0006 cleared stored values, workspace layers included) and the settings view reports its presence from the environment (`secrets_set.meta_app_secret`); `TestApplyPlatformMeta`, `TestMetaSecretClearedByMigration` | §6, §8 |
 | 2026-11-21 | v0.2.0: full module — order economics projection, attribution (ref code / last / first touch), ad-cost allocation, Meta live adapter + simulator, daily KPIs, funnel, channels, alerts, actions, seeder, SDK client | — |
 | 2026-12-01 | UI review: zero stock cost falls back to line cost, channel ad-spend reconciliation, sandbox links ignored | §12.1 |
 | 2026-12-01 | Online payments (ADR-0021): `payments.*` consumer `online_payment_fees`, the providers' real fees replace the `gateway_fee_bps` estimate in `gateway_fee_minor` and net profit (`order_costs.online`, migration 0004; lost chargebacks counted once) | §3.2 |

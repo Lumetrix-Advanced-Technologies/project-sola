@@ -115,8 +115,9 @@ func amzEndpoint(base, region string) string {
 }
 
 // amzAppIDs splits owletly's app credentials into the SP-API application id (consent URL) and the LWA client id
-// (token endpoint): AppCredentials.Extra["application_id"] (connect.set_app_credentials extra) or, the older way,
-// "<application id>|<LWA client id>" in ClientID (see the integration doc, go-live §).
+// (token endpoint): AppCredentials.Extra["application_id"] (OWLETLY_AMAZON_APP_ID, which connect puts in the extra from
+// the server environment, D-1676) or, the older way, "<application id>|<LWA client id>" in ClientID (see the integration
+// doc, go-live §).
 func amzAppIDs(app AppCredentials) (appID, clientID string) {
 	clientID = strings.TrimSpace(app.ClientID)
 	if a, c, ok := strings.Cut(clientID, "|"); ok {
@@ -143,7 +144,7 @@ type amzAuth struct {
 func newAmazonAuth(cfg Config) (Authorizer, error) {
 	appID, clientID := amzAppIDs(cfg.App)
 	if clientID == "" || strings.TrimSpace(cfg.App.ClientSecret) == "" {
-		return nil, lvNotConfigured(PlatformAmazon, "the LWA client id and secret are not set (connect.set_app_credentials)")
+		return nil, lvNotConfigured(PlatformAmazon, "the LWA client id and secret are not set (OWLETLY_AMAZON_CLIENT_ID and OWLETLY_AMAZON_CLIENT_SECRET in the server environment, D-1676)")
 	}
 	h := newLVHTTP(PlatformAmazon, cfg.Config)
 	tokenURL := amzLWATokenURL

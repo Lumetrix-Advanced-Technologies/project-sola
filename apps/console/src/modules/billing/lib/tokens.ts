@@ -290,8 +290,9 @@ export function businessDaysText(pack: string | undefined): string {
 }
 
 /**
- * The refund rule of an untouched pack (D-1133): "… within 3 business days of buying it (Sunday to Thursday, not counting
- * public holidays)", or what applies when the window is off (0 days).
+ * The refund rule of an untouched pack (D-1133): "… within N business days of buying it (Sunday to Thursday, not counting
+ * public holidays)", N being the catalogue's `pack_refund_business_days` (BUG-1080: never a number written here), or
+ * what applies when the window is off (0 days).
  */
 export function packRefundText(days: number | undefined, pack: string | undefined): string {
   if (!days || days <= 0) return 'Unused tokens are not refunded except where the law requires.'
@@ -304,12 +305,13 @@ export function packRefundText(days: number | undefined, pack: string | undefine
  */
 export function packRefundWindowPassedText(days: number | undefined): string {
   if (!days || days <= 0) return PROBLEM_TEXT.refund_window_passed!
-  return days === 1 ? 'The 1 business day to ask for a refund of this pack has passed.' : `The ${days} business days to ask for a refund of this pack have passed.`
+  const one = days === 1
+  return `The ${days} business ${one ? 'day' : 'days'} to ask for a refund of this pack ${one ? 'has' : 'have'} passed.`
 }
 
 /**
  * The tokens' refund rule in the packs' small print, with the catalogue's window (D-1133; N-03): "Apart from an untouched
- * pack in its first 3 business days, unused tokens are not refunded …", or the rule alone when the window is off (0 days).
+ * pack in its first N business days, unused tokens are not refunded …", or the rule alone when the window is off (0 days).
  */
 export function tokenRefundRule(days: number | undefined): string {
   if (!days || days <= 0) return 'Unused tokens are not refunded except where the law requires.'

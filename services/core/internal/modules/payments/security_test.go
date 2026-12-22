@@ -91,7 +91,7 @@ func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
 		{map[string]any{"return_base_url": "https://evil.test"}, "setting_operator_only"},
 		{map[string]any{"connect_return_url": "https://evil.test"}, "setting_operator_only"},
 		{map[string]any{"platform_fee_bps": 0.5e3}, "setting_operator_only"},
-		{map[string]any{"stripe": map[string]any{"secret_key": "sk_test_x"}}, "setting_global_only"},
+		{map[string]any{"stripe": map[string]any{"connect_client_id": "ca_x"}}, "setting_global_only"},
 	}
 	for _, c := range cases {
 		problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, c.body), 403, c.code)

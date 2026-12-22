@@ -20,8 +20,9 @@ import (
 // Meta webhooks (/hooks/closer/...). Meta posts one webhook per app without
 // our tenant: the tenant is resolved from the page / IG account / WhatsApp
 // phone number id through closer.route_lookup (SECURITY DEFINER), then the
-// raw body is verified with THAT tenant's meta_app_secret (X-Hub-Signature-256,
-// constant time) before anything is parsed into the tenant's data. The
+// raw body is verified with Owletly's Meta app secret (OWLETLY_META_APP_SECRET,
+// X-Hub-Signature-256, constant time) before anything is parsed into the
+// tenant's data. The
 // handler only stores and enqueues (closer.agent_turn); it never calls the
 // brain, so Meta gets its 200 fast.
 
@@ -49,8 +50,8 @@ func readHookBody(r *http.Request) ([]byte, error) {
 }
 
 // verifyHook answers Meta's subscription handshake: hub.mode=subscribe and a
-// hub.verify_token that is either the platform-wide meta_verify_token setting
-// or the token a tenant had configured when it connected a channel account.
+// hub.verify_token that is either Owletly's (OWLETLY_META_VERIFY_TOKEN) or the
+// token a tenant had configured when it connected a channel account.
 func (m *Module) verifyHook(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	mode, token, challenge := q.Get("hub.mode"), q.Get("hub.verify_token"), q.Get("hub.challenge")
@@ -72,21 +73,20 @@ func (m *Module) verifyHook(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// verifyTokenKnown checks owletly's Meta app verify token (connect's app credentials), the platform-wide token
-// (settings defaults ⊕ global, the development fallback) and the per-route token hashes.
+// verifyTokenKnown checks owletly's Meta app verify token: the server environment's (OWLETLY_META_VERIFY_TOKEN,
+// D-1676; connect's MetaApp port serves the same one) and the per-route token hashes tenants stored when they
+// connected an account. No settings layer holds one since migration 0012.
 func (s *service) verifyTokenKnown(ctx context.Context, token string) (bool, error) {
+	if s.d.Integr != nil && token != "" {
+		if env := s.d.Integr.Platform().Meta.VerifyToken; env != "" && subtle.ConstantTimeCompare([]byte(env), []byte(token)) == 1 {
+			return true, nil
+		}
+	}
 	if p, err := ports.Get[contracts.MetaApp](s.d.Ports); err == nil && token != "" {
 		if app, ok, err := p.MetaAppConfig(ctx); err == nil && ok && app.VerifyToken != "" &&
 			subtle.ConstantTimeCompare([]byte(app.VerifyToken), []byte(token)) == 1 {
 			return true, nil
 		}
-	}
-	var global struct {
-		Token string `json:"meta_verify_token"`
-	}
-	if err := s.d.Settings.Decode(ctx, uuid.Nil, ModuleID, &global); err == nil && global.Token != "" &&
-		subtle.ConstantTimeCompare([]byte(global.Token), []byte(token)) == 1 {
-		return true, nil
 	}
 	known := false
 	err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
@@ -164,8 +164,8 @@ func (s *service) handleMetaWebhook(ctx context.Context, body []byte, header htt
 		inc(s.m.webhooks, label, "unknown_account")
 		return HookResult{Status: "ignored"}, nil // not ours: 200 so Meta stops retrying
 	}
-	// verify the signature once per addressed tenant with that tenant's app secret (one-click connect: owletly's
-	// app secret, global meta_app_secret; simulator mode without one: the simulated app's secret)
+	// verify the signature once per addressed tenant with Owletly's app secret (OWLETLY_META_APP_SECRET through the
+	// hub; simulator mode without one: the simulated app's secret)
 	verified := map[uuid.UUID]bool{}
 	rejected := false
 	for _, tid := range routes {

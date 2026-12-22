@@ -23,7 +23,7 @@ ad attribution (pulse consumes our events), messaging policy (closer owns the Me
 | Colour | `#D9363E` |
 | DependsOn | `stock` (Catalog + Inventory: codes, variants, quotes, reservations), `sales` (Orders: conversion check, order events), `checkout` (Links: live checkout links), `closer` (Messenger: private replies). crm (Contacts) is resolved lazily (D-027 keeps it out of the list; best effort). |
 | Permissions | `live.read` (every role incl. viewer: sessions, comments, claims **without checkout links**, stats, stream) · `live.session.manage` (sales, admin, owner: create/start/end, featured, simulate, manual claim, release, replay) |
-| Settings | see §8 (spec: `lock_ttl_minutes` 15, `max_qty_per_comment` 5, `code_pattern`, `private_reply_template` {bn,en}, `public_reply_template`, `reply_publicly` false, `meta_app_secret` secret; plus 15 more) |
+| Settings | see §8 (spec: `lock_ttl_minutes` 15, `max_qty_per_comment` 5, `code_pattern`, `private_reply_template` {bn,en}, `public_reply_template`, `reply_publicly` false; plus 15 more — Owletly's Meta app secret and verify token are `OWLETLY_META_*` in the server environment, no settings since CRED-2) |
 | Flags | `live.auto_claim` (default **on**): lock stock automatically from claim comments · `live.public_replies` (default off): allow public replies |
 | Actions | `live.end_session` {session_id, release_locked?} — dangerous — tenant · `live.release_expired_claims` {session_id?} — tenant · `live.replay_comments` {session_id, limit?} — tenant |
 | Publishes | `live.session.started`, `live.session.ended`, `live.lock.created`, `live.lock.converted`, `live.lock.expired`, `live.lock.released` ([event catalog §3.10](../event-catalog.md)) |
@@ -169,9 +169,11 @@ and the connection drops (id, rev) pairs it already sent; a reconnect with `Last
 rows inside the overlap may repeat (clients dedupe by id + rev). Same-process changes wake connections immediately;
 other instances are polled every `stream_poll_ms`. Connections end after `stream_max_minutes` or when the session ends.
 
-Hooks: `GET /hooks/live/meta` (subscription handshake with the global `meta_verify_token`), `POST /hooks/live/meta`
-(feed/comments/live_comments changes; tenant from `live.route_lookup` by video id; `X-Hub-Signature-256` verified with
-that tenant's `meta_app_secret` in constant time before anything is stored; disabled workspace → dropped; killed
+Hooks: `GET /hooks/live/meta` (subscription handshake with Owletly's verify token: `OWLETLY_META_VERIFY_TOKEN`, D-1676;
+nothing else answers), `POST /hooks/live/meta` (feed/comments/live_comments changes; tenant from
+`live.route_lookup` by video id; `X-Hub-Signature-256` verified in constant time, before anything is stored, with
+Owletly's app secret `OWLETLY_META_APP_SECRET` for every workspace's videos (the per-workspace "own Meta app" layer went
+with CRED-2, 2026-12-22); disabled workspace → dropped; killed
 module → stored with action `pending`, no processing, replay later). Unknown videos get 200 `ignored`.
 
 Error codes: `video_in_use` 409, `version_conflict` 409, `session_ended` 409, `session_has_history` 409,
@@ -213,8 +215,7 @@ claim publishes nothing (the catalog has no `live.lock.cancelled`; sales' `sales
 | `reply_on` | setting | claimed, duplicate, out_of_stock, price, needs_variant | outcomes that get a private reply |
 | `reply_language` | setting | auto | auto / bn / en |
 | `reply_publicly` | setting | false | public reply under claims (also flag `live.public_replies`) |
-| `meta_app_secret` | secret setting | "" | webhook HMAC key (global for the Owletly app, or per tenant) |
-| `meta_verify_token` | secret setting | "" | handshake token (global) |
+| ~~`meta_app_secret`, `meta_verify_token`~~ | removed 2026-12-22 (CRED-2) | — | Owletly's Meta app secret (webhook HMAC key) and verify token are `OWLETLY_META_APP_SECRET` / `OWLETLY_META_VERIFY_TOKEN` in the server environment (D-1676), read through the integrations hub (`applyPlatformMeta`); the schema refuses the keys on any layer and migration 0003 cleared stored values. `GET /v1/live/settings` still reports `meta_app_secret_set` / `meta_verify_token_set` |
 | `claim_keywords` / `price_keywords` | setting | Banglish + Bangla + English lists | parser vocabulary |
 | `expiry_grace_seconds` | setting | 60 | reservation outlives the link by this much |
 | `allow_partial_claims` | setting | true | lock what is left instead of refusing |
@@ -229,7 +230,7 @@ claim publishes nothing (the catalog has no `live.lock.cancelled`; sales' `sales
 | Question | Answer |
 |---|---|
 | How do I know it is healthy? | `Health()`: down without catalog/inventory ports; degraded without links/messenger/contacts/orders, with locked claims overdue > 10 min (expiry pipeline stuck) or comments pending > 10 min (worker not processing). Details: `live_sessions`, `locked_claims`, `overdue_claims`, `stale_pending_comments`, `public_replies_supported`, `stream_connections`. Metrics §2; `live_lock_latency_seconds` p95 should stay < 1 s. |
-| Usual failure modes | Viewers get no reply → `reply_status=failed`, `reply_error` (no_channel_identity, outside_messaging_window, not_configured) → closer channel account / page token. Comments stay `pending` → worker down or module killed → start worker / release kill switch, then `live.replay_comments`. Everything `unknown_code` → wrong `code_pattern` or featured list → fix, then replay. Webhook 401 → `meta_app_secret` mismatch. Webhook `ignored` → session has no / wrong `external_video_id`. |
+| Usual failure modes | Viewers get no reply → `reply_status=failed`, `reply_error` (no_channel_identity, outside_messaging_window, not_configured) → closer channel account / page token. Comments stay `pending` → worker down or module killed → start worker / release kill switch, then `live.replay_comments`. Everything `unknown_code` → wrong `code_pattern` or featured list → fix, then replay. Webhook 401 → `OWLETLY_META_APP_SECRET` is not the app's secret (D-1676; System page → Platform credentials). Webhook `ignored` → session has no / wrong `external_video_id`. |
 | Kill switch | API/hooks return 503 `module_killed`; webhooks still verify and **store** comments (action pending, not processed); locks keep their expiry jobs. After release: `live.replay_comments`. |
 | Replay / repair | `live.replay_comments` (re-parse claim-less comments; live sessions lock and reply, others re-classify only); `live.release_expired_claims` (expire overdue locks; converts when an order adopted them); `live.end_session`. All idempotent. |
 | Jobs | `live.process_comment` (6 attempts, 1 min), `live.reply` (6, 45 s), `live.expire_claim` (10, at expires_at + grace; re-schedules itself if early), `live.sweep_expired` (every minute, cluster-wide safety net). |
@@ -294,5 +295,6 @@ the module/tenant enablement check (`httpx.CheckModuleFor`). Code patterns are R
 | Date | Change | PR / ADR |
 |---|---|---|
 | 2026-11-21 | v0.2.0: full module — parser, claim engine with reservation handover, replies, webhooks, SSE console stream, stats, actions, seed, SDK `live.ts` | — |
+| 2026-12-22 | D-1676 / CRED-2: Owletly's Meta app (`OWLETLY_META_APP_ID` / `_APP_SECRET` / `_VERIFY_TOKEN`, through the integrations hub) is the only source of the webhook secret and the verify token (`applyPlatformMeta`); the `meta_app_secret` / `meta_verify_token` settings were removed (400 `validation_failed` on any layer; migration 0003 cleared stored values) and with them the per-workspace "own Meta app" layer; `TestApplyPlatformMeta`, `TestPlatformEnvMetaApp`, `TestMetaSecretsClearedByMigration` | §5, §8 |
 | 2026-12-01 | UI review: SSE write deadline, end-of-session drain and re-frozen stats, featured in list, settings route, sandbox-tagged rehearsal viewers, stricter spaced codes | §12.1 |
 | 2026-12-12 | BUG-0561: lock expiry ends the reservation through `contracts.ReservationExpirer.ExpireReservation` (state `expired`, reason `ttl_elapsed`), as stock's own TTL job does, instead of `Release` (state `released`): the end state no longer depends on which job runs first | BUG-0561 |

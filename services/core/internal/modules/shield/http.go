@@ -920,19 +920,29 @@ func (m *Module) getCompliance(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, v)
 }
 
+// publicAdvance is the advance's view: JSON for API clients and the checkout page, the shopper page for a browser
+// on shield's own link (Accept: text/html; BUG-1136, advance_page.go).
 func (m *Module) publicAdvance(w http.ResponseWriter, r *http.Request) error {
-	tid, adv, err := m.svc.resolveAdvanceToken(r.Context(), chi.URLParam(r, "token"))
-	if err != nil {
-		return err
+	token := chi.URLParam(r, "token")
+	v, err := m.publicAdvanceView(r, token)
+	if wantsHTML(r) {
+		return m.renderAdvancePage(w, r, v, err)
 	}
-	if err := httpx.CheckModuleFor(r.Context(), tid); err != nil {
-		return err
-	}
-	v, err := m.svc.advanceView(r.Context(), tid, adv)
 	if err != nil {
 		return err
 	}
 	return httpx.OK(w, v)
+}
+
+func (m *Module) publicAdvanceView(r *http.Request, token string) (AdvanceView, error) {
+	tid, adv, err := m.svc.resolveAdvanceToken(r.Context(), token)
+	if err != nil {
+		return AdvanceView{}, err
+	}
+	if err := httpx.CheckModuleFor(r.Context(), tid); err != nil {
+		return AdvanceView{}, err
+	}
+	return m.svc.advanceView(r.Context(), tid, adv)
 }
 
 func (m *Module) publicPay(w http.ResponseWriter, r *http.Request) error {

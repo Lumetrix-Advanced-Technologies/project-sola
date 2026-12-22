@@ -176,6 +176,9 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
   // what is still held can only be refunded outside Owletly, from the wallet's merchant panel
   const restOutside = outside || (!viaPayments && payment.status === 'refunded') || Boolean(payment.refund_outside)
   const recordable = restOutside && advanceHeld(payment) > 0
+  // the earlier wallet connection sent the refund to bKash and lost its answer (BUG-1092): bKash may have made it, so
+  // the card must never tell the merchant to refund outright (a second refund); look in the panel first, then record
+  const lookFirst = payment.refund_outside === 'refund_outcome_unknown'
   const overdue = refundOverdue(payment, now)
   const attempt = useOwletlyQuery(
     paymentsKeys.attempt(payment.payment_attempt_id ?? ''),
@@ -223,7 +226,12 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
             {overdue ? 'Refund overdue since ' : 'Refund due by '}
             <DateTime value={payment.refund_due_at} />
             {payment.refund_due_reason ? `: ${refundDueText(payment.refund_due_reason)}` : ''}.{' '}
-            {restOutside ? (
+            {lookFirst ? (
+              <>
+                {advanceWallet(payment)} may already have refunded it: look in your {advanceWallet(payment)} merchant panel first, then record the refund you
+                find there, or make it there{overdue ? ' now' : ''} and record it here.
+              </>
+            ) : restOutside ? (
               <>
                 {overdue ? 'Refund it now' : 'Refund it'} from your {advanceWallet(payment)} merchant panel to the customer&rsquo;s same account (Owletly
                 cannot refund it), then record the refund here.
@@ -504,7 +512,11 @@ function RecordRefundDialog({ payment, onClose }: { payment: AdvancePayment; onC
       open
       onClose={() => !recordRefund.isPending && onClose()}
       title="Record a refund made outside Owletly"
-      description={`Owletly cannot refund this advance: refund the customer from your ${wallet} merchant panel to the same account first, then record it here. ${money(left)} is still held. Owletly moves no money, and Books does not see this refund: record it there too.`}
+      description={`${
+        payment.refund_outside === 'refund_outcome_unknown'
+          ? `Owletly asked ${wallet} to refund this advance and lost its answer, so ${wallet} may already have refunded the customer: look in your ${wallet} merchant panel first, and record the refund you find or make there.`
+          : `Owletly cannot refund this advance: refund the customer from your ${wallet} merchant panel to the same account first, then record it here.`
+      } ${money(left)} is still held. Owletly moves no money, and Books does not see this refund: record it there too.`}
       size="sm"
       footer={
         <>

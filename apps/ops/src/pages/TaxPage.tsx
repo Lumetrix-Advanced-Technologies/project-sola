@@ -148,7 +148,7 @@ export function TaxPage() {
             <div className="grid gap-4 lg:grid-cols-2">
               {issuers.map((i) => (
                 <IssuerCard
-                  key={i.holder}
+                  key={i.rail}
                   issuer={i}
                   regime={regimes.find((r) => r.country === i.country)}
                 />
@@ -234,8 +234,8 @@ function IssuerCard({
   return (
     <Card>
       <CardHeader
-        title={holderTitle(i.holder, i.name)}
-        description={`Holds ${i.accounts.map((a) => accountTitle(a, i.name)).join(", ")}. Issues the tax invoices for every payment into them.`}
+        title={`${holderTitle(i.holder, i.name)} · ${i.country === "BD" ? "Bangladesh rail" : "International rail"}`}
+        description={`Settled by ${i.accounts.map((a) => accountTitle(a, i.name)).join(", ")}. Lumetrix issues the tax invoices for every payment into them (ADR-0028).`}
         actions={<CountryLock country={i.country} />}
       />
       <CardBody className="flex flex-col gap-4">
@@ -283,8 +283,8 @@ function IssuerCard({
             <div className="col-span-2">
               <dt className="text-xs text-fg-subtle">Customers abroad</dt>
               <dd className="mt-0.5 text-fg">
-                Refused: patiHash bills Bangladeshi workspaces only (bKash or
-                Nagad, the payer’s choice).
+                Refused: the Bangladesh rail bills Bangladeshi workspaces only
+                (bKash or Nagad, the payer’s choice).
               </dd>
             </div>
           ) : (

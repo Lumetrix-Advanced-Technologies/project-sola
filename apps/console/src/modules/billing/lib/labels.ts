@@ -56,7 +56,8 @@ export const REFUND_STATUS: Record<BillingRefund['status'], { tone: Tone; label:
 export const REFUND_REASON: Record<BillingRefund['reason'], string> = {
   duplicate_subscription: 'Second subscription paid by mistake',
   closed_invoice: 'Invoice paid twice',
-  // D-1133 (2026-12-11): an untouched token pack, refunded on the owner's request within 3 business days
+  // D-1133 (2026-12-11): an untouched token pack, refunded on the owner's request within the catalogue's window
+  // (TokensView.pack_refund_business_days; packRefundText says it)
   pack_unused: 'Unused token pack, refunded on your request',
 }
 

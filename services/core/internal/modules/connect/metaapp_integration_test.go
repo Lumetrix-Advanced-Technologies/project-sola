@@ -18,25 +18,27 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
-func setMetaApp(t *testing.T, env *testkit.Env, input string) {
+// setMetaExtras stores the public configuration of Owletly's Meta app in connect (connect.set_app_extras for
+// meta_catalog): the Facebook Login for Business and WhatsApp Embedded Signup configuration ids, an api_version.
+func setMetaExtras(t *testing.T, env *testkit.Env, input string) {
 	t.Helper()
-	if _, err := env.Deps.Platform.Registry.Invoke(context.Background(), module.ActionCall{Key: connect.ActionSetAppCreds, Confirm: true,
+	if _, err := env.Deps.Platform.Registry.Invoke(context.Background(), module.ActionCall{Key: connect.ActionSetAppExtras, Confirm: true,
 		Input: []byte(input), Actor: audit.System("test")}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// One Meta app (follow-up, 2026-12-04): the operator configures owletly's Meta app once, in connect's app credentials
-// for meta_catalog (app id, secret, Facebook Login for Business config_id, whatsapp_config_id, verify_token); closer's
-// one-click connect, webhook handshake and signatures read it there, and closer's own meta_* settings are only the
-// development fallback.
-func TestOneMetaAppConfiguration(t *testing.T) {
-	t.Setenv("OWLETLY_CONNECT_META_APP_SECRET", "connect-meta-app-secret-0001")
-	t.Setenv("OWLETLY_CONNECT_META_VERIFY_TOKEN", "connect-verify-token-0001")
-	const metaApp = `{"platform":"meta_catalog","client_id":"424242","client_secret_env":"OWLETLY_CONNECT_META_APP_SECRET",
-		"extra":{"config_id":"3333333333","whatsapp_config_id":"4444444444"},"extra_secret_env":{"verify_token":"OWLETLY_CONNECT_META_VERIFY_TOKEN"}}`
+// metaEnvApp is Owletly's Meta app as the server environment holds it (OWLETLY_META_*, D-1676).
+var metaEnvApp = config.PlatformCredentials{Meta: config.MetaApp{AppID: "424242", AppSecret: "env-meta-app-secret-0001", VerifyToken: "env-verify-token-0001"}}
 
-	t.Run("live start reads the app from connect", func(t *testing.T) {
+// One Meta app (2026-12-04; D-1676 since 2026-12-22): the app itself — id, secret, verify token — comes from the
+// server environment and from nowhere else; connect keeps its public configuration ids (connect.set_app_extras for
+// meta_catalog), which win over closer's own meta_login_config_id / whatsapp_signup_config_id development fallback.
+// closer's one-click connect, webhook handshake and signatures read the one app.
+func TestOneMetaAppConfiguration(t *testing.T) {
+	const metaExtras = `{"platform":"meta_catalog","extra":{"config_id":"3333333333","whatsapp_config_id":"4444444444"}}`
+
+	t.Run("live start reads the app from the environment and the configuration from connect", func(t *testing.T) {
 		mods := []module.Module{closer.New(), connect.New()}
 		database := testkit.NewDB(t, mods...)
 		d := testkit.NewDeps(t, database, testkit.WithConfig(func(c *config.Config) { c.IntegrationsMode = config.ModeLive }))
@@ -47,20 +49,21 @@ func TestOneMetaAppConfiguration(t *testing.T) {
 		if rec := env.Do(t, "POST", "/v1/connect/meta/facebook/start", owner, nil); rec.Code != 422 || testkit.ProblemCode(rec) != "meta_app_not_configured" {
 			t.Fatalf("no app anywhere: %d %s", rec.Code, rec.Body.String())
 		}
-		// the development fallback: closer's own settings
-		if _, err := env.Deps.Settings.Set(context.Background(), nil, "closer", map[string]any{"meta_app_id": "1111111111",
-			"meta_app_secret": "dev-app-secret-0001", "meta_login_config_id": "2222222222", "meta_verify_token": "dev-verify"}, "test"); err != nil {
+		// closer's own settings hold a public app id and configuration id, but no secret can live there: still no app
+		if _, err := env.Deps.Settings.Set(context.Background(), nil, "closer", map[string]any{"meta_app_id": "1111111111", "meta_login_config_id": "2222222222"}, "test"); err != nil {
 			t.Fatal(err)
 		}
+		if rec := env.Do(t, "POST", "/v1/connect/meta/facebook/start", owner, nil); rec.Code != 422 || testkit.ProblemCode(rec) != "meta_app_not_configured" {
+			t.Fatalf("closer settings without the environment's app: %d %s", rec.Code, rec.Body.String())
+		}
+		// the environment's app: closer's configuration id is the fallback while connect holds none
+		d.Integr.SetPlatformCredentials(metaEnvApp)
 		st := testkit.JSON[contracts.MetaStart](t, env.Do(t, "POST", "/v1/connect/meta/facebook/start", owner, nil))
-		if st.AppID != "1111111111" || st.ConfigID != "2222222222" {
-			t.Fatalf("fallback start %+v", st)
+		if st.AppID != "424242" || st.ConfigID != "2222222222" {
+			t.Fatalf("environment app with closer's configuration %+v", st)
 		}
-		if s := testkit.JSON[contracts.MetaConnectStatus](t, env.Do(t, "GET", "/v1/connect/meta", owner, nil)); s.AppSource != "closer_settings" || !s.AppReady {
-			t.Fatalf("fallback status %+v", s)
-		}
-		// the operator's one Meta app in connect wins over the fallback for every Meta flow
-		setMetaApp(t, env, metaApp)
+		// connect's configuration ids win for every Meta flow
+		setMetaExtras(t, env, metaExtras)
 		st = testkit.JSON[contracts.MetaStart](t, env.Do(t, "POST", "/v1/connect/meta/facebook/start", owner, nil))
 		if st.AppID != "424242" || st.ConfigID != "3333333333" || st.LoginOptions["config_id"] != "3333333333" {
 			t.Fatalf("facebook start %+v", st)
@@ -70,16 +73,16 @@ func TestOneMetaAppConfiguration(t *testing.T) {
 			t.Fatalf("whatsapp start %+v", wa)
 		}
 		rec := env.Do(t, "GET", "/v1/connect/meta", owner, nil)
-		if s := testkit.JSON[contracts.MetaConnectStatus](t, rec); s.AppSource != "connect_app_credentials" || !s.AppReady {
+		if s := testkit.JSON[contracts.MetaConnectStatus](t, rec); s.AppSource != "platform_env" || !s.AppReady {
 			t.Fatalf("status %+v", s)
 		}
-		for _, secret := range []string{"connect-meta-app-secret", "connect-verify-token", "dev-app-secret"} {
+		for _, secret := range []string{"env-meta-app-secret", "env-verify-token"} {
 			if strings.Contains(rec.Body.String(), secret) {
 				t.Fatalf("a secret reached the status: %s", secret)
 			}
 		}
-		// the webhook handshake accepts connect's verify token (and still the fallback one)
-		for tok, want := range map[string]int{"connect-verify-token-0001": 200, "dev-verify": 200, "nope": 403} {
+		// the webhook handshake accepts the environment's verify token and nothing else
+		for tok, want := range map[string]int{"env-verify-token-0001": 200, "dev-verify": 403, "nope": 403} {
 			rec := env.Do(t, "GET", "/hooks/closer/meta?hub.mode=subscribe&hub.verify_token="+tok+"&hub.challenge=c123", "", nil)
 			if rec.Code != want || want == 200 && rec.Body.String() != "c123" {
 				t.Fatalf("handshake with %q: %d %s", tok, rec.Code, rec.Body.String())
@@ -87,7 +90,7 @@ func TestOneMetaAppConfiguration(t *testing.T) {
 		}
 	})
 
-	t.Run("webhook signatures use connect's app secret", func(t *testing.T) {
+	t.Run("webhook signatures use the environment's app secret", func(t *testing.T) {
 		env := testkit.New(t, closer.New(), connect.New())
 		owner := env.Token(t, "owner")
 		status := connectMetaSim(t, env, owner)
@@ -106,12 +109,12 @@ func TestOneMetaAppConfiguration(t *testing.T) {
 		if code := post(channel.SimulatorAppSecret, "m.sig.1"); code != 200 {
 			t.Fatalf("simulator secret before an app is configured: %d", code)
 		}
-		setMetaApp(t, env, metaApp)
+		env.Deps.Integr.SetPlatformCredentials(metaEnvApp)
 		if code := post(channel.SimulatorAppSecret, "m.sig.2"); code != 401 {
 			t.Fatalf("the simulator secret still verifies once the app is configured: %d", code)
 		}
-		if code := post("connect-meta-app-secret-0001", "m.sig.3"); code != 200 {
-			t.Fatalf("connect's app secret: %d", code)
+		if code := post("env-meta-app-secret-0001", "m.sig.3"); code != 200 {
+			t.Fatalf("the environment's app secret: %d", code)
 		}
 	})
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -470,6 +471,13 @@ func (h *harness) setSettings(t *testing.T, values map[string]any) {
 	if _, err := h.env.Deps.Settings.Set(h.ctx, &tid, "closer", merged, "test"); err != nil {
 		t.Fatalf("set settings: %v", err)
 	}
+}
+
+// setMetaApp puts Owletly's Meta app in the integrations hub, as the server environment does (OWLETLY_META_APP_ID,
+// _APP_SECRET, _VERIFY_TOKEN; D-1676): the one place closer reads the secret and the verify token from.
+func (h *harness) setMetaApp(t *testing.T, appID, appSecret, verifyToken string) {
+	t.Helper()
+	h.env.Deps.Integr.SetPlatformCredentials(config.PlatformCredentials{Meta: config.MetaApp{AppID: appID, AppSecret: appSecret, VerifyToken: verifyToken}})
 }
 
 func (h *harness) setGlobalSettings(t *testing.T, values map[string]any) {

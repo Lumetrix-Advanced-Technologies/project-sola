@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 )
@@ -368,6 +369,7 @@ func (m *Module) settingsView(r *http.Request, tid uuid.UUID) (settingsResponse,
 		s, _ := eff[k].(string)
 		set[k] = s != ""
 	}
+	set[platformMetaSecretKey] = m.d.Integr != nil && m.d.Integr.Configured(config.ProviderMeta) // the environment's, D-1676
 	keys := make([]string, 0, len(layer))
 	for k := range layer {
 		keys = append(keys, k)

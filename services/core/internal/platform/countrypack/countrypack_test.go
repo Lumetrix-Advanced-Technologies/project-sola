@@ -95,8 +95,8 @@ func TestPackRules(t *testing.T) {
 		len(bd.MethodsOf("stripe")) != 0 || bd.MethodsOf("stripe") == nil {
 		t.Fatalf("BD methods of providers: %v %v %v", bd.MethodsOf("nagad"), bd.MethodsOf("bkash"), bd.MethodsOf("stripe"))
 	}
-	// Flow A: bKash or Nagad, both settling to patiHash (founders confirmed patiHash's Nagad merchant account,
-	// 2026-12-02); Stripe gated: the dormant card contingency of the subscription side (D-586, billing's switch)
+	// Flow A: bKash or Nagad, both settlement accounts of the one holder Lumetrix (founders 2026-12-02 added Nagad;
+	// ADR-0028); Stripe gated: the dormant card contingency of the subscription side (D-586, billing's switch)
 	if !slices.Equal(bd.BillingProviders, []string{"bkash", "nagad"}) || !slices.Equal(bd.BillingProvidersGated, []string{"stripe"}) || bd.BillingRail != RailBkash {
 		t.Fatalf("BD billing providers %v gated %v", bd.BillingProviders, bd.BillingProvidersGated)
 	}
@@ -320,7 +320,7 @@ func TestProviderOverrideOnlyNarrowsThePack(t *testing.T) {
 
 // TestBangladeshSubscriptionCardContingencyIsGated: the subscription side of the card contingency (D-586) is dormant
 // data — Stripe is gated for Bangladesh's Flow A, never one of the Bangladesh rail's providers (so it never settles a
-// patiHash invoice), and no other country gates anything.
+// Bangladesh-rail invoice), and no other country gates anything.
 func TestBangladeshSubscriptionCardContingencyIsGated(t *testing.T) {
 	bd := For("bd")
 	if !slices.Equal(bd.BillingProvidersGated, []string{ProviderStripe}) || slices.Contains(bd.BillingProviders, ProviderStripe) ||

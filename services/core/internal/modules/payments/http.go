@@ -269,7 +269,9 @@ func (m *Module) getAttempt(w http.ResponseWriter, r *http.Request) error {
 
 // createAttempt opens a payment for a sales order from the console ("send a payment link"). The amount is
 // computed from the order (total minus what is already paid online); an amount sent by the client is only
-// compared with it (mismatch → 422 amount_mismatch), never used.
+// compared with it (mismatch → 422 amount_mismatch), never used. Where the country allows only a small advance for
+// goods not ready to ship, an order with a pre-order line or a merchant whose goods are not ready is refused
+// (422 prepayment_not_for_pre_order / prepayment_not_for_goods_not_ready, prepay_rule.go).
 func (m *Module) createAttempt(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	tid, err := httpx.TenantID(ctx)
@@ -305,6 +307,10 @@ func (m *Module) createAttempt(w http.ResponseWriter, r *http.Request) error {
 	}
 	o, err := orders.GetOrder(ctx, tid, in.RefID)
 	if err != nil {
+		return err
+	}
+	// the whole price in advance only for goods ready to ship where the country says so (BUG-1085, BUG-1100)
+	if err := m.svc.prepaymentAllowed(ctx, tid, o); err != nil {
 		return err
 	}
 	var paid map[string]int64

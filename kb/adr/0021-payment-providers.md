@@ -14,6 +14,16 @@ tags: [payments, billing, integrations, stripe, bkash, nagad, sslcommerz, cards,
 
 > **Naming note (2026-12-04).** Written before the product was named Owletly ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "Owletly books" or "Owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
+> **Ownership note (2026-12-22, D-1675, [ADR-0028](0028-lumetrix-sole-owner.md)).** This record describes two holders — patiHash
+> (the bKash and Nagad merchant accounts, the Bangladesh rail's issuer) and Lumetrix (the Stripe account). Since 2026-12-22
+> **Lumetrix is Owletly's sole owner, seller of record and invoice issuer in every market**; patiHash is no longer a holder, seller or
+> issuer, and the bKash, Nagad and Stripe accounts are settlement accounts of the one holder `lumetrix` (the revenue report's
+> `by_holder` is one row per currency; billing `TestRevenueHasOneHolder`). Every invoice and credit note on every rail names
+> Lumetrix as the seller, with its ABN once recorded (billing setting `issuer`); a Bangladesh-registered collection agent, if a
+> wallet ever requires one, is a legal line on Bangladesh invoices and credit notes (billing setting `bd_collection_agent`), never a
+> party in the product. The rails, providers, flows and counsel items below stand; read every "patiHash" as "Lumetrix (through its
+> Bangladesh settlement accounts)". Nothing else in this record was edited.
+
 ## Context and Problem Statement
 
 After Genesis v0.1 the founders asked (2026-12-01) for Owletly to take payments through **Stripe, bKash, Visa and Mastercard**, and

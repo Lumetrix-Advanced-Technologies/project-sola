@@ -22,11 +22,11 @@ import (
 // anyone until an operator switches flag billing.bd_card_contingency on (globally, or for one workspace).
 //
 // The model: while the switch is on, a Bangladeshi workspace may MOVE its subscription to the card rail — Stripe
-// Billing on the team's Stripe account, held by Lumetrix — instead of paying patiHash's BDT invoices by bKash or
+// Billing on the team's Stripe account (Lumetrix's, like every account: ADR-0028) — instead of paying its BDT invoices by bKash or
 // Nagad. The subscription then is a Lumetrix subscription, exactly like an international workspace's:
 //
 //   - issuer = holder = Lumetrix · Owletly team (issuer_intl), settlement account `stripe`: the entity that issues an
-//     invoice is always the entity whose account receives its money (a patiHash invoice is never collected into
+//     invoice is always the entity whose account receives its money (since D-1675 Lumetrix on both rails; a Bangladesh-rail invoice is still never collected into
 //     Lumetrix's account);
 //   - currency bd_card_contingency_currency (USD by default, research §3); Stripe renews and retries
 //     (provider_managed) and billing applies the same grace / suspension clock as to every card subscription;
@@ -36,7 +36,7 @@ import (
 //     HELD for review — the ADR-0022 country lock is relaxed for exactly that row (international issuer → Bangladeshi
 //     customer) and only for a checkout under the switch or a subscription already on the contingency (tax.go).
 //
-// The workspace returns to its own rail (bKash / Nagad, patiHash, BDT) when its card subscription ends. Turning the
+// The workspace returns to its own rail (bKash / Nagad, BDT) when its card subscription ends. Turning the
 // switch off stops new card purchases and card plan changes at once; running card subscriptions continue until
 // cancelled (founders' question Q-F2). Card data never touches Owletly: Stripe-hosted Checkout only (SAQ A).
 //
@@ -614,7 +614,7 @@ func (t *txn) adoptCard(prev Subscription, next *Subscription) error {
 }
 
 // returnFromCard ends a contingency card subscription: the workspace returns to its own rail (the pack's: bKash /
-// Nagad, BDT, owletly_managed) on the free plan, cancelled, so its next purchase is a patiHash invoice again.
+// Nagad, BDT, owletly_managed) on the free plan, cancelled, so its next purchase is a Bangladesh-rail BDT invoice again.
 func (t *txn) returnFromCard(prev Subscription, free Plan) error {
 	back := prev
 	rail, currency := countrypack.RailBkash, "BDT"

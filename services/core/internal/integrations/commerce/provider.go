@@ -575,14 +575,17 @@ func ImportableHistory(o ExternalOrder, connectedAt time.Time) (bool, string) {
 
 // --- registry ---------------------------------------------------------------------------------------------------
 
-// AppCredentials are owletly's own app credentials at a platform (set by operators, sealed by connect).
+// AppCredentials are owletly's own app credentials at a platform. The id and the secrets come from the server
+// environment (OWLETLY_<PLATFORM>_*, D-1676: read once into the integrations hub, never stored by connect); the
+// api_version override and the public extras are the operator's (connect.set_app_extras).
 type AppCredentials struct {
 	ClientID      string
 	ClientSecret  string
 	WebhookSecret string
 	APIVersion    string // override of Profile.APIVersion
-	// Extra are platform extras set by operators (connect.set_app_credentials `extra`, secret ones sealed and read
-	// from OWLETLY_CONNECT_* variables): Amazon application_id / pii_role / version, Meta config_id, ...
+	// Extra are platform extras: the public ones operators keep in connect (connect.set_app_extras `extra`: Amazon
+	// pii_role / version / lwa_token_url, Meta config_id / whatsapp_config_id, ...) and the ones connect fills from the
+	// environment (Amazon application_id = OWLETLY_AMAZON_APP_ID, Meta verify_token = OWLETLY_META_VERIFY_TOKEN).
 	Extra map[string]string
 }
 

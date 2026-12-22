@@ -122,6 +122,13 @@ type Config struct {
 	// OpsMaxAdmins is OWLETLY_OPS_MAX_ADMINS: how many enabled platform operators `owletly admin create` allows
 	// (A-13: at most 3 named admins). Default 3.
 	OpsMaxAdmins int
+	// Credentials are Owletly's own credentials at external providers, OWLETLY_<PROVIDER>_<FIELD> (D-1676;
+	// credentials.go). The integrations hub carries them to the modules; the vault keeps only per-workspace secrets.
+	Credentials PlatformCredentials
+	// DeprecatedVariables are the retired OWLETLY_CONNECT_* variables found set (names with their successors, never
+	// values; credentials.go legacyCredentialEnv). Nothing reads them any more; the integrations hub logs each at
+	// start for one release so the value is moved rather than silently ignored.
+	DeprecatedVariables []string
 }
 
 // Default returns the development defaults (what you get with no env set).
@@ -212,6 +219,8 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 			c.CORSCredentialOrigins = append(c.CORSCredentialOrigins, strings.TrimRight(o, "/"))
 		}
 	}
+	c.Credentials = credentialsFromLookup(lookup)
+	c.DeprecatedVariables = DeprecatedCredentialVariables(lookup)
 	var errs []error
 	if v, ok := lookup("OWLETLY_ALPHA"); ok && strings.TrimSpace(v) != "" {
 		b, err := parseBool(v)
@@ -384,6 +393,17 @@ func (c Config) Validate() error {
 	}
 	if c.OpsMaxAdmins < 1 || c.OpsMaxAdmins > 20 {
 		errs = append(errs, fmt.Errorf("OWLETLY_OPS_MAX_ADMINS must be 1..20, got %d", c.OpsMaxAdmins))
+	}
+	// platform credentials: formats and completeness everywhere; no sandbox, test or template value in a live production
+	// — except the staging set (staging.go), which takes TEST credentials only and refuses a live key instead
+	staging := c.StagingSet()
+	if err := c.Credentials.Validate(c.Env == EnvProd && c.IntegrationsMode == ModeLive && !staging); err != nil {
+		errs = append(errs, err)
+	}
+	if staging {
+		if err := c.Credentials.ValidateStaging(); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if c.Alpha && c.IntegrationsMode == ModeLive {
 		errs = append(errs, errors.New("OWLETLY_ALPHA=1 is for simulator mode only: run `owletly alpha graduate --confirm`, "+

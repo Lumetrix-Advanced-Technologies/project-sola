@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/live"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -54,6 +55,13 @@ func newHarness(t *testing.T) *harness {
 	ports.Replace[contracts.Orders](env.Deps.Ports, h.orders)
 	h.owner = env.Token(t, "owner")
 	return h
+}
+
+// setMetaApp puts Owletly's Meta app in the integrations hub, as the server environment does (OWLETLY_META_APP_ID,
+// _APP_SECRET, _VERIFY_TOKEN; D-1676): the one place live reads the secret and the verify token from.
+func (h *harness) setMetaApp(t *testing.T, appSecret, verifyToken string) {
+	t.Helper()
+	h.env.Deps.Integr.SetPlatformCredentials(config.PlatformCredentials{Meta: config.MetaApp{AppID: "1234567890", AppSecret: appSecret, VerifyToken: verifyToken}})
 }
 
 func (h *harness) do(t *testing.T, method, path string, body any, token ...string) *httptest.ResponseRecorder {
@@ -582,12 +590,7 @@ func TestWebhook(t *testing.T) {
 	env := h.env
 	h.stock.add("A3", "DT-JKT-001", "Puffer Jacket", 3200, 4)
 	const secret = "test-app-secret"
-	if _, err := env.Deps.Settings.Set(context.Background(), &env.Tenant, live.ModuleID, map[string]any{"meta_app_secret": secret}, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.Deps.Settings.Set(context.Background(), nil, live.ModuleID, map[string]any{"meta_verify_token": "vt-123"}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	h.setMetaApp(t, secret, "vt-123")
 	rec := h.do(t, "POST", "/sessions", map[string]any{"title": "Jacket live", "external_video_id": "1029384756_5550001",
 		"featured": []map[string]any{{"code": "A3"}}})
 	testkit.Status(t, rec, 201)
@@ -911,10 +914,8 @@ func TestUIReviewLiveRegressions(t *testing.T) {
 		t.Fatalf("list featured = %+v", list.Data)
 	}
 
-	// settings: readable by viewers, secrets masked
-	if _, err := env.Deps.Settings.Set(context.Background(), &env.Tenant, live.ModuleID, map[string]any{"meta_app_secret": "s3cret"}, "test"); err != nil {
-		t.Fatal(err)
-	}
+	// settings: readable by viewers; Owletly's Meta app secret is reported as present, never shown
+	h.setMetaApp(t, "s3cret", "")
 	rec := h.do(t, "GET", "/settings", nil, env.Token(t, "viewer"))
 	testkit.Status(t, rec, 200)
 	if body := rec.Body.String(); strings.Contains(body, "s3cret") || !strings.Contains(body, `"meta_app_secret_set":true`) ||

@@ -199,6 +199,12 @@ export interface Order {
    */
   channel_due_minor: number
   cod_collected_minor: number
+  /**
+   * The part of cod_collected_minor already recorded as a payment of the order (books' echo of the courier's COD
+   * collection, net of its refunds), so a delivered order's due_minor subtracts only the rest of the collection
+   * (2026-12-22, BUG-1084). Optional for older servers.
+   */
+  cod_paid_minor?: number
   taxes: TaxSummary[]
   risk_score: number | null
   risk_decision: string

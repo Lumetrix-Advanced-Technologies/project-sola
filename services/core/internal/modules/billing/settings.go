@@ -50,8 +50,17 @@ type Settings struct {
 	// InvoicePrefixes are the invoice number prefixes per rail ("OWL-BD-2026-000001"). Changing a prefix starts a
 	// new gapless series for NEW invoices; issued numbers never change (D-736).
 	InvoicePrefixes map[string]string `json:"invoice_prefixes"`
-	// IssuerBD / IssuerIntl are the legal issuers of the tax invoice per rail (ADR-0021: entity names appear
-	// only here and on invoices / settlement accounts; counsel item 1 decides the final wording).
+	// Issuer is the ONE legal seller and invoice issuer on every rail: Lumetrix (D-1675, ADR-0028). Its legal name is the
+	// holder entity of the revenue and tax reports and, with its registered address, billing email and ABN, the seller
+	// line of every new invoice's tax snapshot (issuerParty). Added 2026-12-22.
+	Issuer IssuerSettings `json:"issuer"`
+	// BDCollectionAgent is the optional Bangladesh-registered collection agent that holds a wallet merchant account on
+	// Lumetrix's behalf (ADR-0028): a RECORD printed as one extra legal line on Bangladesh invoices when set, never a
+	// holder, never in merchant-facing lists. Empty until counsel (CF-01) and a wallet contract need it. Added 2026-12-22.
+	BDCollectionAgent CollectionAgent `json:"bd_collection_agent"`
+	// IssuerBD / IssuerIntl are the per-RAIL invoice profiles (the names predate ADR-0028: the public issuer line, the
+	// rail's country-locked tax regime, the registration printed, the filing time zone and fiscal year). Both rails are
+	// issued by Issuer; a profile's deprecated entity field is derived from Issuer.LegalName (ADR-0021, ADR-0022).
 	IssuerBD   Issuer `json:"issuer_bd"`
 	IssuerIntl Issuer `json:"issuer_intl"`
 	// PublicAPIBaseURL is owletly-core's public origin (pay links, provider return URLs, bKash callbacks).
@@ -70,7 +79,8 @@ type Settings struct {
 	Reporting ReportingSettings `json:"reporting"`
 	// Bkash holds the bKash-specific collection rules from the Bangladesh research (bkash.go).
 	Bkash BkashRules `json:"bkash"`
-	// Nagad holds the Nagad-specific collection rules (nagad.go; patiHash's Nagad merchant account, 2026-12-02).
+	// Nagad holds the Nagad-specific collection rules (nagad.go; the team's Nagad merchant account, a settlement account of
+	// Lumetrix since D-1675; 2026-12-02).
 	Nagad NagadRules `json:"nagad"`
 	// BDCardContingencyCounselCleared records that counsel cleared the Bangladesh card contingency of Owletly's own
 	// subscription (D-586: Bangladesh Bank card limits for a business paying a foreign SaaS, Lumetrix's possible
@@ -142,15 +152,45 @@ type PlanEntitlements struct {
 	Limits map[string]int64 `json:"limits"`
 }
 
-// Issuer is a legal invoice issuer: the Owletly-team entity that holds a rail's settlement account (the holder
-// account of the revenue report) and issues that rail's tax invoices.
+// IssuerSettings is the one legal seller and invoice issuer, Lumetrix (setting issuer; D-1675, ADR-0028): internal legal
+// data for the reports' holder entity and the invoice snapshot's seller line. Nothing here is a secret; nothing here is a
+// real value in code (operators enter it in ops).
+type IssuerSettings struct {
+	// LegalName is the registered company name: the reports' holder entity and the invoice snapshot's seller legal_name
+	// ("" = the reports fall back to the international profile's entity or public name; the snapshot omits it).
+	LegalName string `json:"legal_name"`
+	// ABN is the Australian Business Number printed on invoices (11 digits, spaces allowed; "" = the rail profile's
+	// registration_id, the pre-ADR-0028 field).
+	ABN string `json:"abn"`
+	// AddressLines is the registered address, one line each: the seller's address on the invoice snapshot when set
+	// (else the rail profile's address).
+	AddressLines []string `json:"address_lines"`
+	// Email is the billing contact printed on invoices ("" = none).
+	Email string `json:"email"`
+}
+
+// CollectionAgent is the optional Bangladesh collection agent (setting bd_collection_agent; ADR-0028): set when a
+// Bangladesh-registered entity holds a bKash or Nagad merchant account on Lumetrix's behalf. Empty LegalName = none.
+type CollectionAgent struct {
+	LegalName string `json:"legal_name"`
+	// BIN is the agent's Business Identification Number (NBR; 9 or 13 digits).
+	BIN     string `json:"bin"`
+	Address string `json:"address"`
+}
+
+// set reports whether an agent is recorded.
+func (a CollectionAgent) set() bool { return strings.TrimSpace(a.LegalName) != "" }
+
+// Issuer is a rail's invoice profile (settings issuer_bd / issuer_intl): the public issuer line, the rail's tax regime
+// country, the registration printed, the filing time zone and fiscal year. Every rail is issued by Lumetrix (Settings.
+// Issuer, ADR-0028); the type keeps its pre-ADR-0028 name because invoices store it as their legal_issuer snapshot.
 type Issuer struct {
 	// Name is the PUBLIC issuer printed on invoices and shown to workspaces: "Lumetrix · Owletly team" on every rail
 	// (founders' B-01 and NEW-4, 2026-12-07: Owletly is Lumetrix's trading name; no other entity name in public).
 	Name string `json:"name"`
-	// Entity is INTERNAL: the legal entity behind the trading name that holds the rail's settlement accounts, for
-	// operators' revenue and tax reports (holder_entity); never printed on an invoice or shown to a workspace. "" =
-	// Name. Added 2026-12-07.
+	// Entity is INTERNAL and DEPRECATED (ADR-0028): the legal entity behind the trading name. Since D-1675 it is always
+	// Lumetrix's legal name (Settings.Issuer.LegalName), filled in by Settings.issuer; stored invoice snapshots keep the
+	// value they were issued with (0076 rewrote patiHash to Lumetrix). Never printed on an invoice or shown to a workspace.
 	Entity  string `json:"entity,omitempty"`
 	Address string `json:"address"`
 	// TaxID is the pre-0.2 name of RegistrationID (read when RegistrationID is empty).
@@ -174,7 +214,7 @@ type Issuer struct {
 
 // MarshalJSON writes the issuer as workspaces may read it: without Entity (review 2026-12-11, B-01). An Issuer is
 // served to merchants as the subscription's issuer and every invoice's legal_issuer (console, pay pages, the API),
-// and the subscription carried "entity":"patiHash". The settings are only read into this type (never written from
+// and the subscription once carried the internal entity. The settings are only read into this type (never written from
 // it); the invoice snapshot keeps the entity through issuerRecord; the operators' reports take it from the settings.
 func (is Issuer) MarshalJSON() ([]byte, error) {
 	pub := issuerRecord(is)
@@ -208,7 +248,7 @@ func (is Issuer) numberYear(t time.Time) int {
 // Credentials are the platform payment credentials per provider.
 type Credentials struct {
 	Bkash BkashCredentials `json:"bkash"`
-	// Nagad is the team's Nagad merchant account (held by patiHash; founders, 2026-12-02). Added 2026-12-02.
+	// Nagad is the team's Nagad merchant account (a settlement account of Lumetrix, D-1675; founders, 2026-12-02). Added 2026-12-02.
 	Nagad NagadCredentials `json:"nagad"`
 }
 
@@ -267,6 +307,8 @@ var (
 	planCodeRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
 	currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
 	prefixRe   = regexp.MustCompile(`^[A-Z][A-Z0-9-]{1,19}$`)
+	abnRe      = regexp.MustCompile(`^[0-9]{11}$`)            // Australian Business Number (spaces removed)
+	binRe      = regexp.MustCompile(`^([0-9]{9}|[0-9]{13})$`) // NBR Business Identification Number
 )
 
 // plan returns the plan with code.
@@ -296,13 +338,38 @@ func (s Settings) trialDays(p Plan) int {
 	return s.TrialDaysDefault
 }
 
-// issuer returns the legal issuer of a rail.
+// issuer returns the invoice profile of a rail with the one issuer's legal name as its entity (ADR-0028).
 func (s Settings) issuer(rail string) Issuer {
+	is := s.IssuerIntl
 	if rail == countrypack.RailBkash {
-		return s.IssuerBD
+		is = s.IssuerBD
 	}
-	return s.IssuerIntl
+	is.Entity = s.holderEntity()
+	return is
 }
+
+// holderEntity is the legal name of the one holder, Lumetrix: the issuer setting's legal_name, else the international
+// profile's entity or public name (a layer saved before ADR-0028).
+func (s Settings) holderEntity() string {
+	return orStr(strings.TrimSpace(s.Issuer.LegalName), orStr(strings.TrimSpace(s.IssuerIntl.Entity), strings.TrimSpace(s.IssuerIntl.Name)))
+}
+
+// abn is the issuer's ABN with its spaces removed ("" when unset).
+func (s Settings) abn() string { return strings.ReplaceAll(strings.TrimSpace(s.Issuer.ABN), " ", "") }
+
+// issuerAddress is the issuer's registered address as one line (address_lines joined, blank lines dropped; "" when unset).
+func (s Settings) issuerAddress() string {
+	var lines []string
+	for _, l := range s.Issuer.AddressLines {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines, ", ")
+}
+
+// holderCountry is the one holder's country: Lumetrix is an Australian company (its registration is an ABN).
+const holderCountry = "AU"
 
 // prefix returns the invoice number prefix of a rail.
 func (s Settings) prefix(rail string) string {
@@ -452,6 +519,21 @@ func (s Settings) validate() error {
 	if a, b := s.prefix(countrypack.RailBkash), s.prefix(countrypack.RailStripe); a == b {
 		bad("invoice_prefixes", "each rail needs its own prefix (its own gapless sequence)")
 	}
+	if a := s.abn(); a != "" && !abnRe.MatchString(a) {
+		bad("issuer.abn", "an ABN is 11 digits")
+	}
+	if len(s.Issuer.AddressLines) > 6 {
+		bad("issuer.address_lines", "at most 6 lines")
+	}
+	if e := strings.TrimSpace(s.Issuer.Email); e != "" && !strings.Contains(e, "@") {
+		bad("issuer.email", "an email address")
+	}
+	if b := strings.TrimSpace(s.BDCollectionAgent.BIN); b != "" && !binRe.MatchString(b) {
+		bad("bd_collection_agent.bin", "a BIN is 9 or 13 digits")
+	}
+	if b := strings.TrimSpace(s.BDCollectionAgent.BIN); b != "" && !s.BDCollectionAgent.set() {
+		bad("bd_collection_agent.legal_name", "the agent's legal name is required with its BIN")
+	}
 	for name, is := range map[string]Issuer{"issuer_bd": s.IssuerBD, "issuer_intl": s.IssuerIntl} {
 		if strings.TrimSpace(is.Name) == "" {
 			bad(name+".name", "the legal issuer name is required")
@@ -572,13 +654,13 @@ func issuerSchema(desc string, countries []any) map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []any{"name"}, "description": desc,
 		"properties": map[string]any{
 			"name":                    map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "Public issuer shown on the tax invoice and to workspaces (Lumetrix · Owletly team)."},
-			"entity":                  map[string]any{"type": "string", "maxLength": 200, "description": "Internal: the legal entity holding this rail's accounts, shown in operators' revenue and tax reports only (never on invoices). Empty = the name."},
+			"entity":                  map[string]any{"type": "string", "maxLength": 200, "description": "Deprecated (ADR-0028): the legal entity is the one issuer's legal_name (setting issuer). Kept for layers saved before 2026-12-22; ignored."},
 			"address":                 map[string]any{"type": "string", "maxLength": 500},
 			"tax_id":                  map[string]any{"type": "string", "maxLength": 60, "description": "Deprecated: use registration_id."},
 			"country":                 country,
 			"registration_id":         map[string]any{"type": "string", "maxLength": 60, "description": "Tax registration number printed on the invoices: BIN (Bangladesh), ABN (Australia). Verify with the adviser."},
 			"tax_registered":          map[string]any{"type": "boolean", "description": "Registered for VAT / GST: tax is charged and tax invoices issued. Off: no tax, plain invoices. Confirm the registration with the adviser."},
-			"account_label":           map[string]any{"type": "string", "maxLength": 80, "description": "Name of the settlement account (holder account in the revenue report)."},
+			"account_label":           map[string]any{"type": "string", "maxLength": 80, "description": "Name of the rail's default settlement account (revenue report)."},
 			"timezone":                map[string]any{"type": "string", "maxLength": 64, "description": "IANA time zone for invoice dates and number years."},
 			"fiscal_year_start_month": intRange(1, 12, "Invoice numbers restart each fiscal year starting this month (Mushak-6.3: July = 7); 1 = calendar year."),
 		}}
@@ -638,8 +720,23 @@ var settingsSchema = map[string]any{
 				countrypack.RailBkash:  map[string]any{"type": "string", "pattern": prefixRe.String()},
 				countrypack.RailStripe: map[string]any{"type": "string", "pattern": prefixRe.String()},
 			}, "description": "Invoice number prefix per rail; each rail has its own gapless yearly sequence."},
-		"issuer_bd":           issuerSchema("Legal issuer of Bangladesh (bKash rail) invoices; holder of the bKash and Nagad merchant accounts.", []any{"BD"}),
-		"issuer_intl":         issuerSchema("Legal issuer of international (Stripe rail) invoices; holder of the Stripe account.", nil),
+		"issuer": map[string]any{"type": "object", "additionalProperties": false,
+			"description": "The one legal seller and invoice issuer on every rail: Lumetrix (D-1675, ADR-0028). Internal legal data: the reports' holder entity and the invoice snapshot's seller line; never a merchant-facing field.",
+			"properties": map[string]any{
+				"legal_name":    map[string]any{"type": "string", "maxLength": 200, "description": "Registered company name (Lumetrix's): the reports' holder entity and the seller's legal_name on new invoices. Empty = the international profile's name."},
+				"abn":           map[string]any{"type": "string", "maxLength": 20, "pattern": "^[0-9 ]*$", "description": "Australian Business Number printed on invoices (11 digits). Empty = the rail profile's registration_id."},
+				"address_lines": map[string]any{"type": "array", "maxItems": 6, "items": map[string]any{"type": "string", "maxLength": 200}, "description": "Registered address, one line each: the seller's address on new invoices (empty = the rail profile's address)."},
+				"email":         map[string]any{"type": "string", "maxLength": 200, "description": "Billing contact printed as the seller's email on new invoices."},
+			}},
+		"bd_collection_agent": map[string]any{"type": "object", "additionalProperties": false,
+			"description": "Optional: the Bangladesh-registered collection agent holding a bKash or Nagad merchant account on Lumetrix's behalf (ADR-0028). Printed as one legal line on Bangladesh invoices when set; never a holder, never shown to merchants elsewhere. Leave empty until counsel (CF-01) and a wallet contract require it.",
+			"properties": map[string]any{
+				"legal_name": map[string]any{"type": "string", "maxLength": 200, "description": "The agent's registered name. Empty = no agent."},
+				"bin":        map[string]any{"type": "string", "maxLength": 13, "pattern": "^[0-9]*$", "description": "The agent's Business Identification Number (NBR; 9 or 13 digits)."},
+				"address":    map[string]any{"type": "string", "maxLength": 500},
+			}},
+		"issuer_bd":           issuerSchema("Invoice profile of the Bangladesh rail (bKash and Nagad): public issuer line, BD tax regime, filing time zone and fiscal year. Issued by Lumetrix (setting issuer).", []any{"BD"}),
+		"issuer_intl":         issuerSchema("Invoice profile of the international rail (Stripe): public issuer line, the regime of Lumetrix's country, filing time zone. Issued by Lumetrix (setting issuer).", nil),
 		"public_api_base_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s?#]+)$", "maxLength": 300, "description": "Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator only."},
 		"console_billing_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s?#]+)$", "maxLength": 300, "description": "Console billing page payers return to. Empty = <console>/billing, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development)."},
 		"credentials": map[string]any{"type": "object", "additionalProperties": false,
@@ -652,7 +749,7 @@ var settingsSchema = map[string]any{
 						"base_url": map[string]any{"type": "string", "pattern": "^https://[^\\s?#]+$", "maxLength": 300, "description": "Endpoint override (sandbox). Operator only."},
 					}},
 				"nagad": map[string]any{"type": "object", "additionalProperties": false,
-					"description": "The team's Nagad merchant account (check-out API), held by patiHash. Nagad is ready to collect Bangladeshi invoices once these are complete (or in simulator mode). Refunds are made in the Nagad merchant panel and recorded with billing.record_refund.",
+					"description": "The team's Nagad merchant account (check-out API), a settlement account of Lumetrix (D-1675). Nagad is ready to collect Bangladeshi invoices once these are complete (or in simulator mode). Refunds are made in the Nagad merchant panel and recorded with billing.record_refund.",
 					"properties": map[string]any{
 						"merchant_id":          secretString("Nagad merchant id"),
 						"merchant_number":      secretString("Nagad merchant wallet number"),
@@ -790,7 +887,12 @@ func settingsDefaults() map[string]any {
 		"payment_terms_days":        0,
 		"checkout_invoice_ttl_days": 7,
 		"invoice_prefixes":          map[string]any{countrypack.RailBkash: "OWL-BD", countrypack.RailStripe: "OWL-INT"},
-		"issuer_bd": map[string]any{"name": "Lumetrix · Owletly team", "entity": "patiHash", "address": "Dhaka, Bangladesh", "tax_id": "",
+		// the one issuer (ADR-0028): legal data is entered by an operator in ops, never written here. The Bangladesh
+		// profile has no default address: Lumetrix is Australian, and the seller's address on every rail is
+		// issuer.address_lines once recorded (runbooks/tax.md §10 gate 2), so a Dhaka placeholder would print a wrong seller.
+		"issuer":              map[string]any{"legal_name": "Lumetrix", "abn": "", "address_lines": []any{}, "email": ""},
+		"bd_collection_agent": map[string]any{"legal_name": "", "bin": "", "address": ""},
+		"issuer_bd": map[string]any{"name": "Lumetrix · Owletly team", "entity": "Lumetrix", "address": "", "tax_id": "",
 			"country": "BD", "registration_id": "", "tax_registered": true, "account_label": "bKash merchant account",
 			"timezone": "Asia/Dhaka", "fiscal_year_start_month": 7},
 		"issuer_intl": map[string]any{"name": "Lumetrix · Owletly team", "entity": "Lumetrix", "address": "Australia", "tax_id": "",

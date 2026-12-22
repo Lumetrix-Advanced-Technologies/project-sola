@@ -38,7 +38,7 @@ import (
 //	                          page → the subscription MOVES to the card rail (stripe, provider_managed, USD, Lumetrix) →
 //	                          its invoice: OWL-INT, USD, settlement account stripe, AU GST export (GST_EXPORT) to a
 //	                          Bangladeshi business, never adviser-verified → the revenue report shows it under
-//	                          Stripe · Lumetrix and nothing under patiHash
+//	                          Stripe · Lumetrix (the one holder, ADR-0028; ?holder=patihash is a 400)
 //	au_workspace_unaffected   an Australian workspace with both contingency switches ON for it: no SSLCommerz anywhere
 //	                          (not_in_country_pack), no card contingency in billing — exactly as before
 //	restored                  the switches go back (also when a step failed): the BD workspace is dormant again (wallets
@@ -657,7 +657,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		Check(t, p, p.J.Get("tenant.on_card_rail").Bool(), "panel: the workspace is not shown on the card rail: %s", p.J.Get("tenant"))
 		Check(t, p, p.J.Get("billing.card_rail_workspaces").Int() >= 1, "panel: card rail workspaces %s", p.J.Get("billing.card_rail_workspaces"))
 
-		// Owletly's revenue over exactly this test's window: the card invoice under Stripe · Lumetrix, nothing for patiHash
+		// Owletly's revenue over exactly this test's window: the card invoice under Stripe · Lumetrix; the removed holder is a 400
 		end := time.Now().UTC().Add(time.Minute).Truncate(time.Second)
 		window := "from=" + url.QueryEscape(start.Format(time.RFC3339)) + "&to=" + url.QueryEscape(end.Format(time.RFC3339)) + "&reporting_currency=" + cardCurrency
 		rep := e.Ops.Get(t, "/ops/v1/billing/revenue?"+window).Expect(t, 200)
@@ -676,8 +676,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		}
 		lu := e.Ops.Get(t, "/ops/v1/billing/revenue?"+window+"&holder=lumetrix&account=stripe&currency="+cardCurrency).Expect(t, 200)
 		want.check(t, lu, "filtered: Stripe · Lumetrix", lu.J.Get("by_holder.0"))
-		ph := e.Ops.Get(t, "/ops/v1/billing/revenue?"+window+"&holder=patihash").Expect(t, 200)
-		Eq(t, ph, "patiHash revenue in the window", len(ph.J.Get("by_account").Arr()), 0)
+		e.Ops.Get(t, "/ops/v1/billing/revenue?"+window+"&holder=patihash").Problem(t, 400, "validation_failed")
 	})
 
 	t.Run("au_workspace_unaffected", func(t *testing.T) {

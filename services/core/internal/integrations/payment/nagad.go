@@ -14,12 +14,14 @@ import (
 // Nagad check-out (API v-0.2.0) as a payment adapter (ADR-0021 step 4, added 2026-12-02). Like bkash.go it wraps
 // the wallet kind's client (RSA-encrypted initialize + complete, verify), so no HTTP or crypto code is duplicated.
 //
-// Founders' decision of 2026-12-02: bKash and Nagad are BOTH first-class Bangladesh providers for Flow B (checkout
-// pay-first, shield's advance fee). The Bangladesh country pack offers "nagad" and enables it by default
-// (ProvidersEnabledByDefault); its kill switch payments.provider.nagad.enabled defaults to on. It is ready once the
-// merchant saves its own Nagad credentials (or in simulator mode). Flow A (Owletly's own subscriptions) does NOT use it
-// (no Owletly Nagad merchant account; billing.provider.nagad.enabled gate). Nagad's merchant terms, fees and
-// regulatory status are NOT researched yet (kb/legal/bangladesh-payments-and-bkash.md §10; founders' question).
+// Nagad collects Owletly's OWN subscriptions only (D-1120, founders 2026-12-07: "Nagad only for our subscriptions"):
+// billing's Flow A on the Lumetrix Nagad merchant account (OWLETLY_NAGAD_*, D-1675 / D-1676), the payer choosing bKash
+// or Nagad at pay time. It is NOT a shopper rail: the Bangladesh country pack no longer offers "nagad" at checkout or
+// on shield's advance page (it was a first-class Flow B provider from 2026-12-02 to 2026-12-07; payments keeps the
+// merchants' stored Nagad credentials only so payments and manual refunds started then can finish). Like every live
+// adapter it was built from Nagad's public documentation; no run against Nagad's sandbox is recorded yet
+// (kb/logbook/sandbox-runs.md; beta plan A9 "Nagad Flow A"). Nagad's merchant terms, fees and regulatory status are
+// NOT researched yet (kb/legal/bangladesh-payments-and-bkash.md §10; founders' question).
 //
 // Credentials: merchant_id, merchant_number, merchant_private_key (PKCS#8, PEM or base64; secret), pg_public_key
 // (X.509, PEM or base64); mode test (default; Nagad sandbox) or live (refused unless live_enabled=true, ADR-0021

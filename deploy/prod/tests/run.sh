@@ -640,6 +640,164 @@ test_gen_check_images_and_android() {
   local out; out="$("$gen" --env-file "$f.case" --check 2>&1)" && { echo "the Android route was accepted in live mode"; return 1; }
   grep -q 'alpha-only' <<<"$out" || { echo "no plain reason: $out"; return 1; }
 }
+test_gen_check_platform_credentials() {
+  # D-1676: .env.example §5.7 lists every platform credential, compose.yml passes each to core-api / core-worker and
+  # --check knows each; a block is all or nothing; formats are checked; live mode refuses test keys and test-looking
+  # secrets; a retired OWLETLY_CONNECT_* name is refused. Names appear in the output, values never.
+  local f="$work/g8.env" n kv bad out names
+  "$gen" --env-file "$f" >/dev/null
+  names="$(sed -n '/^# 5.7 /,/^# ─/p' "$prod/.env.example" | grep -oE '^# OWLETLY_[A-Z0-9_]+=' | sed 's/^# //; s/=$//')"
+  [ "$(wc -l <<<"$names")" -ge 40 ] || { echo "the template lists only $(wc -l <<<"$names") credential variables"; return 1; }
+  for n in $names; do
+    grep -qF "    $n: \${$n:-}" "$prod/compose.yml" || { echo "$n is not passed to core in compose.yml"; return 1; }
+    grep -qF "$n" "$gen" || { echo "$n is unknown to gen-secrets.sh --check"; return 1; }
+  done
+  # a complete, well-formed set passes in the alpha (sandbox values are fine there); the SIP host may be a bracketed IPv6
+  # address with a port, as the Go validator (config.PlatformCredentials) accepts it
+  cp -p "$f" "$f.case"
+  for kv in OWLETLY_META_APP_ID=123456789012 OWLETLY_META_APP_SECRET=test-app-secret-0001 OWLETLY_STRIPE_SECRET_KEY=sk_test_Qm9ndXNLZXlGb3JUZXN0cw \
+    OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET=whsec_Qm9ndXNDb25uZWN0,whsec_Qm9ndXNPbGQ OWLETLY_SHOPIFY_CLIENT_ID=shp-id OWLETLY_SHOPIFY_CLIENT_SECRET=shpss-9f8e7d \
+    "OWLETLY_SIP_HOST=[2001:db8::1]:5060" OWLETLY_SIP_USERNAME=owletly-sip OWLETLY_SIP_PASSWORD=sip-pass-9f8e7d \
+    OWLETLY_WHOP_CLIENT_ID=app_9f8e7d OWLETLY_WHOP_CLIENT_SECRET=whop-9f8e7d OWLETLY_WHOP_WEBHOOK_SECRET=ws_Qm9ndXNXaG9wOWY4ZTdk; do
+    set_kv "${kv%%=*}" "${kv#*=}" "$f.case"
+  done
+  chmod 600 "$f.case"
+  "$gen" --env-file "$f.case" --check >/dev/null || { "$gen" --env-file "$f.case" --check; return 1; }
+  # half a block, malformed keys, a retired name: refused, each naming the variable and never its value
+  for bad in "OWLETLY_BKASH_APP_KEY=9z4k2m" "OWLETLY_STRIPE_SECRET_KEY=not-a-key" "OWLETLY_META_APP_ID=my-app" "OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET=nothing-signed" \
+    "OWLETLY_BKASH_API_VERSION=v3" "OWLETLY_SIP_HOST=sip://x" "OWLETLY_SIP_HOST=2001:db8::1:5060" "OWLETLY_WHOP_WEBHOOK_SECRET=not-a-whop-secret" \
+    "OWLETLY_CONNECT_META_APP_SECRET=sealed-flow-leftover"; do
+    cp -p "$f.case" "$f.bad"; set_kv "${bad%%=*}" "${bad#*=}" "$f.bad"; chmod 600 "$f.bad"
+    if out="$("$gen" --env-file "$f.bad" --check 2>&1)"; then echo "accepted $bad"; return 1; fi
+    grep -qF -- "${bad%%=*}" <<<"$out" || { echo "does not name ${bad%%=*}: $out"; return 1; }
+    if [ "${bad%%=*}" != OWLETLY_BKASH_API_VERSION ] && grep -qF -- "${bad#*=}" <<<"$out"; then echo "printed the value of ${bad%%=*}"; return 1; fi
+  done
+  cp -p "$f.case" "$f.bad"; set_kv OWLETLY_BKASH_APP_KEY 9z4k2m "$f.bad"; chmod 600 "$f.bad"
+  out="$("$gen" --env-file "$f.bad" --check 2>&1)" || true
+  want_all "$out" 'OWLETLY_BKASH_APP_SECRET' 'OWLETLY_BKASH_USERNAME' 'OWLETLY_BKASH_PASSWORD' 'all or nothing' || return 1
+  # live mode: the Stripe test key and the test-looking app secret are refused; live-looking values pass
+  set_kv OWLETLY_INTEGRATIONS_MODE live "$f.case"; set_kv OWLETLY_ALPHA '' "$f.case"
+  set_kv OWLETLY_CORE_API_ROLE api "$f.case"; set_kv OWLETLY_CORE_WORKER_REPLICAS 1 "$f.case"; chmod 600 "$f.case"
+  if out="$("$gen" --env-file "$f.case" --check 2>&1)"; then echo "live mode accepted test values"; return 1; fi
+  want_all "$out" 'OWLETLY_STRIPE_SECRET_KEY is a test key' 'OWLETLY_META_APP_SECRET holds a test' || return 1
+  set_kv OWLETLY_STRIPE_SECRET_KEY sk_live_Qm9ndXNLZXlGb3JUZXN0cw "$f.case"; set_kv OWLETLY_META_APP_SECRET a1b2c3d4e5f60718293a4b5c6d7e8f90 "$f.case"; chmod 600 "$f.case"
+  "$gen" --env-file "$f.case" --check >/dev/null || { "$gen" --env-file "$f.case" --check; return 1; }
+  # public identifiers are never judged as test values — the same list config/credentials.go marks `public`, so what
+  # --check passes starts (the SSLCommerz sandbox store is literally "testbox"); the secret beside one still is
+  for kv in OWLETLY_SSLCOMMERZ_STORE_ID=testbox OWLETLY_SSLCOMMERZ_STORE_PASSWD=owletlylive@ssl OWLETLY_SMS_TWILIO_ACCOUNT_SID=test-sid OWLETLY_SMS_TWILIO_AUTH_TOKEN=tw-9f8e7d; do
+    set_kv "${kv%%=*}" "${kv#*=}" "$f.case"
+  done
+  chmod 600 "$f.case"
+  "$gen" --env-file "$f.case" --check >/dev/null 2>&1 || { echo "live mode refused public identifiers:"; "$gen" --env-file "$f.case" --check 2>/dev/null; return 1; }
+  set_kv OWLETLY_SSLCOMMERZ_STORE_PASSWD testbox@ssl "$f.case"; chmod 600 "$f.case"
+  if out="$("$gen" --env-file "$f.case" --check 2>&1)"; then echo "live mode accepted the sandbox store password"; return 1; fi
+  want_all "$out" 'OWLETLY_SSLCOMMERZ_STORE_PASSWD holds a test' || return 1
+  if grep -q 'OWLETLY_SSLCOMMERZ_STORE_ID holds' <<<"$out"; then echo "judged the public store id"; return 1; fi
+}
+test_gen_check_staging_set() {
+  # the staging set (deploy.md §7.3; D-1676, accounts-and-secrets.md §1.4): live mode on a domain with a `staging` label
+  # or a reserved test domain is the mirror image of a live server — the TEST credentials a live server refuses pass,
+  # the live Stripe keys it needs are refused, and images built on the machine are allowed. A look-alike domain
+  # (owletly-staging.com) and the production names are live servers. Names appear in the output, values never.
+  local f="$work/g9.env" kv out d
+  "$gen" --env-file "$f" --domain staging.owletly.com >/dev/null
+  for kv in OWLETLY_INTEGRATIONS_MODE=live OWLETLY_ALPHA= OWLETLY_CORE_API_ROLE=api OWLETLY_CORE_WORKER_REPLICAS=1 \
+    OWLETLY_STRIPE_SECRET_KEY=sk_test_Qm9ndXNLZXlGb3JUZXN0cw OWLETLY_STRIPE_PUBLISHABLE_KEY=pk_test_Qm9ndXNLZXlGb3JUZXN0cw \
+    OWLETLY_META_APP_ID=123456789012 OWLETLY_META_APP_SECRET=test-app-secret-0001 OWLETLY_BKASH_APP_KEY=sandbox-9z4k2m \
+    OWLETLY_BKASH_APP_SECRET=sandbox-s3cr3t OWLETLY_BKASH_USERNAME=sandboxTokenizedUser02 OWLETLY_BKASH_PASSWORD=sandbox-pass; do
+    set_kv "${kv%%=*}" "${kv#*=}" "$f"
+  done
+  chmod 600 "$f"
+  "$gen" --env-file "$f" --check >/dev/null || { echo "the staging set refused TEST credentials:"; "$gen" --env-file "$f" --check; return 1; }
+  # a workstation staging set: a reserved test domain, local unsigned images in live mode
+  cp -p "$f" "$f.ws"; set_kv OWLETLY_DOMAIN staging.owletly.test "$f.ws"; set_kv OWLETLY_IMAGES local "$f.ws"; set_kv OWLETLY_VERIFY_SIGNATURES off "$f.ws"; chmod 600 "$f.ws"
+  "$gen" --env-file "$f.ws" --check >/dev/null || { echo "the workstation staging set (local images) was refused:"; "$gen" --env-file "$f.ws" --check; return 1; }
+  # a live key never reaches the staging set
+  for kv in OWLETLY_STRIPE_SECRET_KEY=sk_live_Qm9ndXNLZXlGb3JUZXN0cw OWLETLY_STRIPE_PUBLISHABLE_KEY=pk_live_Qm9ndXNLZXlGb3JUZXN0cw; do
+    cp -p "$f" "$f.bad"; set_kv "${kv%%=*}" "${kv#*=}" "$f.bad"; chmod 600 "$f.bad"
+    if out="$("$gen" --env-file "$f.bad" --check 2>&1)"; then echo "the staging set accepted ${kv%%=*} live"; return 1; fi
+    want_all "$out" "${kv%%=*} is a LIVE key on a staging domain" 'TEST credentials only' || return 1
+    if grep -qF -- "${kv#*=}" <<<"$out"; then echo "printed the value of ${kv%%=*}"; return 1; fi
+  done
+  # formats and all-or-nothing still hold there
+  cp -p "$f" "$f.bad"; set_kv OWLETLY_BKASH_PASSWORD '' "$f.bad"; chmod 600 "$f.bad"
+  out="$("$gen" --env-file "$f.bad" --check 2>&1)" && { echo "half a bKash block accepted on the staging set"; return 1; }
+  grep -q 'all or nothing' <<<"$out" || { echo "$out"; return 1; }
+  # not a staging domain: a look-alike label and the production names are live servers — test values and local images refused
+  for d in owletly-staging.com owletly.com; do
+    cp -p "$f.ws" "$f.bad"; set_kv OWLETLY_DOMAIN "$d" "$f.bad"; chmod 600 "$f.bad"
+    if out="$("$gen" --env-file "$f.bad" --check 2>&1)"; then echo "$d passed as a staging set"; return 1; fi
+    want_all "$out" 'OWLETLY_STRIPE_SECRET_KEY is a test key' 'OWLETLY_META_APP_SECRET holds a test' 'OWLETLY_IMAGES=local in live mode' || return 1
+  done
+  # the alpha (simulator mode) on a staging domain is not the staging set: nothing of the live rules applies, sandbox values pass anyway
+  cp -p "$f" "$f.sim"; set_kv OWLETLY_INTEGRATIONS_MODE simulator "$f.sim"; set_kv OWLETLY_ALPHA 1 "$f.sim"
+  set_kv OWLETLY_CORE_API_ROLE all "$f.sim"; set_kv OWLETLY_CORE_WORKER_REPLICAS 0 "$f.sim"; set_kv OWLETLY_STRIPE_SECRET_KEY sk_live_Qm9ndXNLZXlGb3JUZXN0cw "$f.sim"; chmod 600 "$f.sim"
+  "$gen" --env-file "$f.sim" --check >/dev/null || { "$gen" --env-file "$f.sim" --check; return 1; }
+}
+test_gen_check_nagad_keys_and_live_warnings() {
+  # the Nagad keys are what the adapter parses (gen-secrets nagad_key = config.nagadPrivateKey / nagadPGPublicKey =
+  # wallet keyDER + x509): the padded standard base64 of the key's DER on one line — the private key RSA as PKCS#8 or
+  # PKCS#1, the public key RSA as X.509 SubjectPublicKeyInfo. Base64 of the PEM text (the old `base64 -w0 key.pem`
+  # advice, which the adapter never read), a PEM on one line, the URL alphabet, unpadded base64, an inner space,
+  # trailing bytes, an EC key, a PKCS#1 public key and the keys swapped are refused naming the variable and never its
+  # value. Keys are generated here (openssl), never committed. In live mode — and on the staging set — every provider
+  # with NOTHING set is a warning on stderr naming the provider, its variables and what stays off, while the file stays
+  # valid; a half-set provider is still a problem; simulator mode (the alpha) warns of nothing.
+  local f="$work/g10.env" out kv p priv pub pkcs1 pkcs1pub ec ecpub unpadded
+  "$gen" --env-file "$f" >/dev/null
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/g10.pem" 2>/dev/null
+  openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$work/g10-ec.pem" 2>/dev/null
+  priv="$(openssl pkcs8 -topk8 -nocrypt -in "$work/g10.pem" -outform DER | base64 -w0)"                      # PKCS#8 (the documented command)
+  pkcs1="$( { openssl rsa -in "$work/g10.pem" -traditional -outform DER || openssl rsa -in "$work/g10.pem" -outform DER; } 2>/dev/null | base64 -w0)" # PKCS#1 (openssl 3 / 1.1)
+  openssl pkey -in "$work/g10.pem" -pubout -out "$work/g10-pub.pem"
+  pub="$(openssl pkey -pubin -in "$work/g10-pub.pem" -outform DER | base64 -w0)"                              # SubjectPublicKeyInfo (the documented command)
+  pkcs1pub="$(openssl rsa -in "$work/g10.pem" -pubout -RSAPublicKey_out -outform DER 2>/dev/null | base64 -w0)"
+  ec="$(openssl pkcs8 -topk8 -nocrypt -in "$work/g10-ec.pem" -outform DER | base64 -w0)"; ecpub="$(openssl pkey -in "$work/g10-ec.pem" -pubout -outform DER | base64 -w0)"
+  [[ "$priv" == MII*IBADANBgkqhkiG9w0BAQEFAASC* && "$pkcs1" == MII*IBAAKCAQ* && "$pub" == MII*ANBgkqhkiG9w0BAQEFAAOC* ]] || { echo "openssl wrote unexpected structures"; return 1; }
+  unpadded="${priv%%=*}"; [ "$unpadded" != "$priv" ] || unpadded="$( { base64 -d <<<"$priv"; printf '\0'; } | base64 -w0 | tr -d =)" # a DER length divisible by three has no padding to drop
+  for kv in OWLETLY_NAGAD_MERCHANT_ID=683002007104225 "OWLETLY_NAGAD_PRIVATE_KEY=$priv" "OWLETLY_NAGAD_PG_PUBLIC_KEY=$pub"; do set_kv "${kv%%=*}" "${kv#*=}" "$f"; done
+  chmod 600 "$f"
+  "$gen" --env-file "$f" --check >/dev/null 2>&1 || { "$gen" --env-file "$f" --check; return 1; }
+  cp -p "$f" "$f.p1"; set_kv OWLETLY_NAGAD_PRIVATE_KEY "$pkcs1" "$f.p1"; chmod 600 "$f.p1"
+  "$gen" --env-file "$f.p1" --check >/dev/null 2>&1 || { echo "PKCS#1 private key refused:"; "$gen" --env-file "$f.p1" --check; return 1; }
+  for kv in "OWLETLY_NAGAD_PRIVATE_KEY=$(base64 -w0 "$work/g10.pem")" "OWLETLY_NAGAD_PG_PUBLIC_KEY=$(base64 -w0 "$work/g10-pub.pem")" \
+    "OWLETLY_NAGAD_PRIVATE_KEY=$(tr -d '\n' <"$work/g10.pem")" "OWLETLY_NAGAD_PRIVATE_KEY=$(tr '+/' '-_' <<<"$priv")" "OWLETLY_NAGAD_PRIVATE_KEY=$unpadded" \
+    "OWLETLY_NAGAD_PRIVATE_KEY=${priv:0:40} ${priv:40}" "OWLETLY_NAGAD_PRIVATE_KEY=$( { base64 -d <<<"$priv"; printf '\0'; } | base64 -w0)" \
+    "OWLETLY_NAGAD_PRIVATE_KEY=$ec" "OWLETLY_NAGAD_PG_PUBLIC_KEY=$ecpub" "OWLETLY_NAGAD_PG_PUBLIC_KEY=$pkcs1pub" "OWLETLY_NAGAD_PG_PUBLIC_KEY=$priv" "OWLETLY_NAGAD_PRIVATE_KEY=$pub" \
+    "OWLETLY_NAGAD_PRIVATE_KEY=not a key!" "OWLETLY_NAGAD_PG_PUBLIC_KEY=MIIB*broken" "OWLETLY_NAGAD_PRIVATE_KEY=QUJDREVG"; do
+    cp -p "$f" "$f.bad"; set_kv "${kv%%=*}" "${kv#*=}" "$f.bad"; chmod 600 "$f.bad"
+    if out="$("$gen" --env-file "$f.bad" --check 2>&1)"; then echo "accepted ${kv%%=*}=${kv#*=}"; return 1; fi
+    want_all "$out" "${kv%%=*} must be the key as the base64 of its DER on one line" || return 1
+    if grep -qF -- "${kv#*=}" <<<"$out"; then echo "printed the value of ${kv%%=*}"; return 1; fi
+  done
+  rm -f "$work/g10.pem" "$work/g10-pub.pem" "$work/g10-ec.pem"
+  # live mode: Nagad is whole, every other provider is unset → one warning each on stderr; stdout carries only the verdict
+  set_kv OWLETLY_INTEGRATIONS_MODE live "$f"; set_kv OWLETLY_ALPHA '' "$f"; set_kv OWLETLY_CORE_API_ROLE api "$f"; set_kv OWLETLY_CORE_WORKER_REPLICAS 1 "$f"; chmod 600 "$f"
+  out="$("$gen" --env-file "$f" --check 2>"$work/g10.err")" || { echo "live mode with one whole provider was refused: $out"; cat "$work/g10.err"; return 1; }
+  grep -q 'is valid' <<<"$out" || { echo "$out"; return 1; }
+  if grep -q warning <<<"$out"; then echo "warnings went to stdout"; return 1; fi
+  for p in meta stripe bkash sslcommerz shopify woocommerce daraz amazon whop google aliexpress sms_sslwireless sms_alphasms sms_twilio sip; do
+    grep -q "warning: $p is not configured" "$work/g10.err" || { echo "no warning for $p:"; cat "$work/g10.err"; return 1; }
+  done
+  if grep -q 'warning: nagad' "$work/g10.err"; then echo "warned about the configured provider"; return 1; fi
+  [ "$(grep -c 'warning: ' "$work/g10.err")" = 15 ] || { echo "$(grep -c 'warning: ' "$work/g10.err") warnings, want 15"; cat "$work/g10.err"; return 1; }
+  want_all "$(cat "$work/g10.err")" 'OWLETLY_STRIPE_SECRET_KEY' 'Stripe Connect' 'OWLETLY_META_APP_ID, OWLETLY_META_APP_SECRET' 'stays off in live mode' \
+    'connect.shopify.enabled' 'connect.google_merchant.enabled' || return 1
+  if grep -q 'connect\.google\.enabled' "$work/g10.err"; then echo "named a flag that does not exist (connect's platform id is google_merchant)"; return 1; fi
+  if grep -qF -- "$priv" "$work/g10.err"; then echo "printed a value"; return 1; fi
+  # a half-set provider is a problem, not a warning
+  cp -p "$f" "$f.half"; set_kv OWLETLY_STRIPE_SECRET_KEY '' "$f.half"; set_kv OWLETLY_STRIPE_PUBLISHABLE_KEY pk_live_Qm9ndXNLZXlGb3JUZXN0cw "$f.half"; chmod 600 "$f.half"
+  if out="$("$gen" --env-file "$f.half" --check 2>&1)"; then echo "accepted half a Stripe block"; return 1; fi
+  want_all "$out" 'stripe: set OWLETLY_STRIPE_SECRET_KEY too' || return 1
+  if grep -q 'warning: stripe' <<<"$out"; then echo "a half-set provider was only a warning"; return 1; fi
+  # the staging set warns the same way; simulator mode never
+  cp -p "$f" "$f.stg"; set_kv OWLETLY_DOMAIN staging.owletly.com "$f.stg"; chmod 600 "$f.stg"
+  "$gen" --env-file "$f.stg" --check >/dev/null 2>"$work/g10.stg" || { cat "$work/g10.stg"; return 1; }
+  grep -q 'warning: stripe is not configured' "$work/g10.stg" || { echo "the staging set did not warn:"; cat "$work/g10.stg"; return 1; }
+  set_kv OWLETLY_INTEGRATIONS_MODE simulator "$f"; set_kv OWLETLY_ALPHA 1 "$f"; set_kv OWLETLY_CORE_API_ROLE all "$f"; set_kv OWLETLY_CORE_WORKER_REPLICAS 0 "$f"; chmod 600 "$f"
+  "$gen" --env-file "$f" --check >/dev/null 2>"$work/g10.sim" || { cat "$work/g10.sim"; return 1; }
+  [ ! -s "$work/g10.sim" ] || { echo "simulator mode warned:"; cat "$work/g10.sim"; return 1; }
+}
 test_deploy_local_images() {
   local d="$work/dep4" out
   deploy_case "$d"
@@ -652,6 +810,108 @@ test_deploy_local_images() {
   grep -q 'not on this server' <<<"$out" || { echo "$out"; return 1; }
   if grep -q '^compose up' "$d/calls.log"; then echo "up ran with an image missing"; return 1; fi
   [ "$(grep -E '^OWLETLY_VERSION=' "$d/.env" | cut -d= -f2)" = v0.7.0 ] || return 1
+}
+
+# ───────────────────────── staging.sh (the staging set, deploy.md §7.3) ─────────────────────────
+stage() { OWLETLY_STAGING_DIR="$1" "$prod/staging.sh" "${@:2}"; }
+test_staging_dry_run() {
+  # --dry-run writes and checks the env file, prints the plan and runs nothing (no docker)
+  local d="$work/staging" f="$work/staging/.env" out n kv jwt
+  # registry images need the release tag; the production names are never a staging domain; a public host needs ACME
+  if out="$(stage "$d" up --dry-run --domain staging.example.org --origin-port :28443 2>&1)"; then echo "accepted up without --version: $out"; return 1; fi
+  grep -q -- '--version' <<<"$out" || { echo "$out"; return 1; }
+  if out="$(stage "$d" up --dry-run --version v0.8.0 --domain owletly.com 2>&1)"; then echo "accepted the production domain"; return 1; fi
+  grep -q 'never the production names' <<<"$out" || { echo "$out"; return 1; }
+  # a look-alike label is not a staging domain (the rule owletly-core's config.StagingSet and gen-secrets.sh apply)
+  if stage "$d" up --dry-run --version v0.8.0 --domain owletly-staging.com --origin-port :28443 >/dev/null 2>&1; then echo "accepted a look-alike staging domain"; return 1; fi
+  if stage "$d" up --dry-run --version v0.8.0 --domain staging.example.org >/dev/null 2>&1; then echo "accepted a public host without --acme-email"; return 1; fi
+  [ ! -f "$f" ] || { echo "a refused up wrote the env file"; return 1; }
+  # a tunnel or workstation set: loopback binds and Caddy's CA; live mode, split roles, no alpha acknowledgement,
+  # signed registry images, the campaign's credential slots written empty
+  out="$(stage "$d" up --dry-run --version v0.8.0 --domain staging.example.org --origin-port :28443 --release-repository acme/owletly 2>&1)" || { echo "$out"; return 1; }
+  [ "$(stat -c %a "$f")" = 600 ] || { echo "mode $(stat -c %a "$f")"; return 1; }
+  for kv in OWLETLY_INTEGRATIONS_MODE=live OWLETLY_ALPHA= OWLETLY_CORE_API_ROLE=api OWLETLY_CORE_WORKER_REPLICAS=1 \
+    OWLETLY_DOMAIN=staging.example.org OWLETLY_ORIGIN_PORT=:28443 OWLETLY_VERSION=v0.8.0 OWLETLY_IMAGES=registry \
+    OWLETLY_VERIFY_SIGNATURES=on OWLETLY_HTTPS_BIND=127.0.0.1:28443 OWLETLY_HTTP_BIND=127.0.0.1:28080 OWLETLY_CADDY_GLOBAL=local_certs \
+    OWLETLY_RELEASE_REPOSITORY=acme/owletly OWLETLY_SERVER_NAME=staging OWLETLY_NETWORK=owletly-staging OWLETLY_STRIPE_SECRET_KEY= OWLETLY_META_APP_SECRET=; do
+    [ "$(get "${kv%%=*}" "$f")" = "${kv#*=}" ] || { echo "$kv: got '$(get "${kv%%=*}" "$f")'"; return 1; }
+  done
+  want_all "$out" 'DRY RUN' '+ deploy.sh v0.8.0' 'live mode, api + worker, registry images' || return 1
+  "$gen" --env-file "$f" --check >/dev/null || return 1
+  for n in "${secrets[@]}"; do if grep -qF -- "$(get "$n" "$f")" <<<"$out"; then echo "printed $n"; return 1; fi; done
+  # the credential slots are exactly .env.example §5.7 (what owletly-core reads, D-1676): every name once, no other
+  local names slots
+  names="$(sed -n '/^# 5.7 /,/^# ─/p' "$prod/.env.example" | grep -oE '^# OWLETLY_[A-Z0-9_]+=' | sed 's/^# //; s/=$//' | sort)"
+  slots="$(sed -n '/^# --- sandbox campaign TEST credentials/,$p' "$f" | grep -oE '^OWLETLY_[A-Z0-9_]+=' | sed 's/=$//' | sort)"
+  [ "$(wc -l <<<"$names")" -ge 40 ] && [ "$names" = "$slots" ] || { echo "the credential slots differ from .env.example §5.7:"; diff <(echo "$names") <(echo "$slots"); return 1; }
+  # the holders fill TEST credentials: the values a live server refuses pass here (gen-secrets.sh --check knows the
+  # staging set by its domain; owletly-core's config.StagingSet does the same at start)
+  for kv in OWLETLY_STRIPE_SECRET_KEY=sk_test_Qm9ndXNLZXlGb3JUZXN0cw OWLETLY_STRIPE_PUBLISHABLE_KEY=pk_test_Qm9ndXNLZXlGb3JUZXN0cw \
+    OWLETLY_META_APP_ID=123456789012 OWLETLY_META_APP_SECRET=test-app-secret-0001; do set_kv "${kv%%=*}" "${kv#*=}" "$f"; done
+  chmod 600 "$f"
+  out="$(stage "$d" up --dry-run --version v0.8.0 2>&1)" || { echo "the staging set refused TEST credentials: $out"; return 1; }
+  "$gen" --env-file "$f" --check >/dev/null || { "$gen" --env-file "$f" --check; return 1; }
+  if grep -q 'sk_test_Qm9ndXNLZXlGb3JUZXN0cw\|test-app-secret-0001' <<<"$out"; then echo "printed a credential"; return 1; fi
+  # a second up keeps the secret set and the slots (one gen-secrets set per staging set), moves the version
+  jwt="$(get OWLETLY_JWT_SECRET "$f")"
+  out="$(stage "$d" up --dry-run --version v0.8.1 2>&1)" || { echo "a second up (settings from the env file) failed: $out"; return 1; }
+  [ "$(get OWLETLY_JWT_SECRET "$f")" = "$jwt" ] && [ "$(get OWLETLY_VERSION "$f")" = v0.8.1 ] || { echo "a second up rotated the secrets or lost the version"; return 1; }
+  [ "$(grep -c '^OWLETLY_STRIPE_SECRET_KEY=' "$f")" = 1 ] || { echo "the credential slots were written twice"; return 1; }
+  # the lab, status and destroy plans
+  out="$(OWLETLY_STAGING_DRY_RUN=1 stage "$d" lab 2>&1)" || { echo "$out"; return 1; }
+  want_all "$out" 'gate/user.sh add staging-admin ops@staging.example.org admins' 'cli admin create --email ops@staging.example.org' \
+    'cli workspace create --name Owletly Lab --slug owletly-lab --owner-email lab@staging.example.org' '--profile team' || return 1
+  out="$(OWLETLY_STAGING_DRY_RUN=1 stage "$d" status 2>&1)" || { echo "$out"; return 1; }
+  want_all "$out" 'cli alpha status' '+ smoke.sh' || return 1
+  out="$(OWLETLY_STAGING_DRY_RUN=1 stage "$d" destroy 2>&1)" || { echo "$out"; return 1; }
+  want_all "$out" 'down -v --remove-orphans' 'gate/user.sh remove staging-admin' "+ rm -rf $d" || return 1
+  [ -f "$f" ] || { echo "the dry run destroyed the env file"; return 1; }
+  # TEST credentials only: a live Stripe key is refused before anything runs, and never printed — by staging.sh, and by
+  # gen-secrets.sh --check alone (deploy.sh runs it again on the server)
+  set_kv OWLETLY_STRIPE_SECRET_KEY sk_live_0000000000 "$f"; chmod 600 "$f"
+  if out="$(stage "$d" up --dry-run --version v0.8.0 2>&1)"; then echo "accepted a live Stripe key"; return 1; fi
+  grep -q 'LIVE Stripe key' <<<"$out" || { echo "$out"; return 1; }
+  if grep -q 'sk_live_0000000000' <<<"$out"; then echo "printed the key"; return 1; fi
+  if out="$("$gen" --env-file "$f" --check 2>&1)"; then echo "gen-secrets.sh --check accepted a live key on the staging set"; return 1; fi
+  grep -q 'OWLETLY_STRIPE_SECRET_KEY is a LIVE key on a staging domain' <<<"$out" || { echo "$out"; return 1; }
+  if grep -q 'sk_live_0000000000' <<<"$out"; then echo "gen-secrets.sh printed the key"; return 1; fi
+  # local images (a workstation, rehearse.sh staging): built here, no deploy.sh; the env file passes the real check
+  # (gen-secrets.sh allows local images on a staging domain), and the note says why
+  out="$(stage "$work/staging-local" up --dry-run --images local --domain staging.owletly.test --origin-port :28443 2>&1)" || { echo "$out"; return 1; }
+  want_all "$out" '+ compose.sh build core-api' '+ compose.sh up -d --no-build --wait' '+ smoke.sh' 'NOTE local, unsigned images' || return 1
+  if grep -q 'deploy.sh' <<<"$out"; then echo "local images went through deploy.sh"; return 1; fi
+  [ "$(get OWLETLY_IMAGES "$work/staging-local/.env")" = local ] && [ "$(get OWLETLY_IMAGE_PREFIX "$work/staging-local/.env")" = owletly-staging ] || { echo "local images: env file"; return 1; }
+  "$gen" --env-file "$work/staging-local/.env" --check >/dev/null || { "$gen" --env-file "$work/staging-local/.env" --check; return 1; }
+  # never on the production server: refused next to a deploy/prod/.env that names the production domain
+  local copy="$work/prodhost"; mkdir -p "$copy"
+  cp "$prod/staging.sh" "$prod/gen-secrets.sh" "$copy/"
+  printf 'OWLETLY_DOMAIN=owletly.com\n' >"$copy/.env"; chmod 600 "$copy/.env"
+  if out="$(OWLETLY_STAGING_DIR="$work/staging-p" "$copy/staging.sh" up --dry-run --version v0.8.0 --domain staging.example.org --origin-port :28443 2>&1)"; then
+    echo "ran on a production host"; return 1
+  fi
+  grep -q 'this is a production server' <<<"$out" || { echo "$out"; return 1; }
+  [ ! -d "$work/staging-p" ] || { echo "wrote a staging directory on a production host"; return 1; }
+}
+test_staging_compose_config() {
+  # the staging env file through compose.sh exactly as staging.sh runs it: live mode, api + worker, the staging names,
+  # and nothing published beyond 127.0.0.1 (a tunnel or a workstation reaches it)
+  local d="$work/staging-cfg" f="$work/staging-cfg/.env"
+  stage "$d" up --dry-run --version v0.8.0 --domain staging.example.org --origin-port :28443 >/dev/null 2>&1 || { echo "staging.sh up --dry-run failed"; return 1; }
+  OWLETLY_ENV_FILE="$f" OWLETLY_COMPOSE_PROJECT=owletly-staging OWLETLY_COMPOSE_EXTRA=rehearse.compose.yml "$prod/compose.sh" config --format json | python3 -c '
+import json, sys
+c = json.load(sys.stdin)
+d = c["services"]
+env = d["core-api"]["environment"]
+assert env["OWLETLY_INTEGRATIONS_MODE"] == "live", env["OWLETLY_INTEGRATIONS_MODE"]
+assert env["OWLETLY_ALPHA"] == "", repr(env["OWLETLY_ALPHA"])
+assert env["OWLETLY_PUBLIC_BASE_URL"] == "https://pay.staging.example.org:28443", env["OWLETLY_PUBLIC_BASE_URL"]
+assert d["core-api"]["command"] == ["--role=api"], d["core-api"]["command"]
+assert d["core-worker"]["deploy"]["replicas"] == 1, d["core-worker"]["deploy"]
+for name, s in d.items():
+    for p in s.get("ports") or []:
+        assert p.get("host_ip") == "127.0.0.1", (name, p)
+assert c.get("name") == "owletly-staging", c.get("name")
+' || return 1
 }
 
 # ───────────────────────── dns.sh (Spaceship) ─────────────────────────
@@ -1074,6 +1334,9 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "deploy.sh: cosign-verifies every owletly image by digest, runs only those (--pull never)" test_deploy_verifies_signatures
   t "deploy.sh: OWLETLY_IMAGES=local skips pull and signatures, refuses a missing image" test_deploy_local_images
   t "gen-secrets --check: local images only unsigned and never live; the Android SMS route never live (D-1126)" test_gen_check_images_and_android
+  t "gen-secrets --check: platform credentials (D-1676) — template, compose and check agree; blocks all or nothing; formats; live refuses test values" test_gen_check_platform_credentials
+  t "gen-secrets --check: the staging set (live mode on a staging domain) takes TEST credentials, refuses a live key, may run local images" test_gen_check_staging_set
+  t "gen-secrets --check: the Nagad keys parse as the adapter will (base64 of the DER); live mode and the staging set warn per unset provider on stderr, the alpha never" test_gen_check_nagad_keys_and_live_warnings
   t "dns.sh: Spaceship table, zone file and API payload; --check names each missing record and its fix" test_dns_records_for_spaceship
   t "doctor.sh: healthy server passes; each problem is a FAIL or WARN with a plain-English fix" test_doctor_explains_problems
   t "heartbeat.sh: pings only while the public API answers through Caddy; verifies the certificate" test_heartbeat_checks_the_edge
@@ -1081,6 +1344,7 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "setup.sh: refuses bad answers before changing anything" test_setup_refuses_bad_answers
   t "setup.sh watch, offsite, sms-phone (and --remove), profile: one command each, secrets never printed" test_setup_later_commands
   t "sms tunnel: register-webhooks keeps the gateway password off every command line" test_sms_tunnel_keeps_the_password_off_the_command_line
+  t "staging.sh --dry-run: live mode, api + worker, own secret set, TEST credentials only, never the production names or host" test_staging_dry_run
   if [ "${OWLETLY_TEST_CORE_CONFIG:-}" = 1 ]; then
     t "owletly-core's prod config validation accepts the generated secrets" test_core_accepts_generated_secrets
   fi
@@ -1091,6 +1355,7 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "alerts: refuse a non-numeric Telegram chat id" test_alerts_refuse_bad_chat_id
   t "alerts: email trusts a private CA only through OWLETLY_ALERT_SMTP_CA_FILE (amtool)" test_alerts_render_email_ca_file
   t "compose: config resolves; only Caddy publishes; runtime role; brain key toggle" test_compose_config
+  t "compose: the staging set resolves in live mode, api + worker, loopback only" test_staging_compose_config
   t "server profiles: small fits an 8 GB VPS with the vps-8gb model, large a 24 GB one; .env beats the profile" test_profiles_fit_their_servers
   t "Caddyfile: caddy fmt and adapt with the generated app bodies" test_caddyfile_valid
   t "Caddyfile: api., auth., mon. and mta-sts. send HSTS" test_caddyfile_hsts

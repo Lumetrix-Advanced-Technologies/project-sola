@@ -100,8 +100,9 @@ export function useTierQuote(input: Pick<ModulesInput, 'tiers' | 'interval' | 'e
 }
 
 /**
- * Ask for the refund of an untouched token pack (owner; D-1133: within 3 business days of buying it). Its tokens leave
- * the balance at once and the money goes back to the wallet or card that paid.
+ * Ask for the refund of an untouched token pack (owner; D-1133: within the catalogue's window of buying it,
+ * TokensView.pack_refund_business_days). Its tokens leave the balance at once and the money goes back to the wallet or
+ * card that paid.
  */
 export function useRequestPackRefund() {
   const qc = useQueryClient()

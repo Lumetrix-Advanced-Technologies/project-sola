@@ -172,8 +172,8 @@ func TestMetaConnectLiveGraph(t *testing.T) {
 	if _, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: "facebook"}); !apperr.HasCode(err, channel.CodeMetaNotConfigured) {
 		t.Fatalf("unconfigured app: %v", err)
 	}
-	h.setGlobalSettings(t, map[string]any{"meta_app_id": liveAppID, "meta_app_secret": liveAppSecret, "meta_login_config_id": "987654321012",
-		"graph_api_base_url": f.srv.URL})
+	h.setMetaApp(t, liveAppID, liveAppSecret, "")
+	h.setGlobalSettings(t, map[string]any{"meta_login_config_id": "987654321012", "graph_api_base_url": f.srv.URL})
 	st, err := h.meta().StartMetaConnect(h.ctx, h.env.Tenant, contracts.MetaStartInput{Kind: "facebook", ReturnURL: consoleReturn})
 	if err != nil {
 		t.Fatal(err)
