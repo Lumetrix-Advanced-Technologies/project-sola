@@ -976,6 +976,22 @@ Dev and test only record the epoch. Tests: `TestLiveModeRefusesSimulatorEpochDat
 `TestSimulatorModeRefusesLiveEpochInProd` (`internal/platform/alpha`), `TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd`
 (`cmd/owletly`).
 
+**The epoch marker (ADR-0026 §1; built 2026-12-22).** The first `migrate up` on a database writes its epoch —
+`simulator` or `live`, the integrations mode core-migrate ran with — into `platform.module_settings` (module id
+`platform.epoch`: mode, created_at, the build's version). From then on, with `OWLETLY_ENV=prod`, **core-migrate refuses
+before applying anything and owletly-core refuses to start** when the mode and the epoch differ: live on the alpha's
+database, or the simulators on live data; the error names [checklist §10 step 6](alpha-go-live-checklist.md) (drop the
+data plane). Step 5 above therefore writes `live` by itself, and the alpha's database can never be started live by a
+wrong env file. A database migrated by a build from before the marker (no epoch yet, module migrations already applied)
+is never adopted as `live` either: a production migrate in live mode refuses it and asks for one migrate in the mode it
+ran in, or a fresh data plane. `cli alpha status` shows the epoch (gate `db.epoch`, and a `database epoch` line); the in-place purge of a
+disposable copy (`cli-owner alpha graduate --confirm`, [alpha §10.1](alpha.md#101-the-in-place-purge---confirm-disposable-copies-only))
+flips the marker to live in the same transaction as its run-once marker. The CLI itself is exempt from the start-up
+refusal: `alpha status` and the graduate dry run deliberately run the live configuration against the alpha's database.
+Dev and test only record the epoch. Tests: `TestLiveModeRefusesSimulatorEpochDatabase`,
+`TestSimulatorModeRefusesLiveEpochInProd` (`internal/platform/alpha`), `TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd`
+(`cmd/owletly`).
+
 ## 10. Limitations
 
 - **The DNS tools assume every name is on this server**: with the site on Vercel, `dns.sh --check` and `doctor.sh` report
