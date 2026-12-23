@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -643,11 +644,15 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 			return o, err
 		}
 	}
-	if err := s.resolveCustomer(ctx, tenantID, cfg, &in); err != nil {
-		return Order{}, err
-	}
+	// the branch first (B2): a refused order must change nothing, and resolveCustomer creates or updates a crm contact
 	branch, err := s.resolveBranch(ctx, tenantID, in.BranchID)
 	if err != nil {
+		return Order{}, err
+	}
+	if err := httpx.BranchScopeFrom(ctx).Check(branch.ID); err != nil { // an order is taken for one of the caller's branches
+		return Order{}, err
+	}
+	if err := s.resolveCustomer(ctx, tenantID, cfg, &in); err != nil {
 		return Order{}, err
 	}
 	shipFromBranch(in.Lines, branch)
@@ -827,6 +832,10 @@ func (s *service) getByNumber(ctx context.Context, tenantID uuid.UUID, number st
 }
 
 func (s *service) list(ctx context.Context, tenantID uuid.UUID, f orderFilter) ([]Order, error) {
+	var err error
+	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(f.BranchID); err != nil { // B2: the caller's branches
+		return nil, err
+	}
 	if q := strings.TrimSpace(f.Q); q != "" && f.QPhone == "" && strings.ContainsAny(q, "0123456789") {
 		// a phone typed as the workspace reads it (outside Bangladesh: E.164 in its own country, BUG-0490); Bangladesh, and
 		// a workspace whose model cannot be read, search as before (the store reads q as a Bangladeshi mobile)
@@ -837,7 +846,7 @@ func (s *service) list(ctx context.Context, tenantID uuid.UUID, f orderFilter) (
 		}
 	}
 	var out []Order
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		if out, err = s.st.listOrders(ctx, tx, f); err != nil {
 			return err

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { identity, identityKeys, needsEmailVerification, needsSecondStep, signupWaitlisted, suspendedSignIn } from './identity'
+import { branchScopeOf, identity, identityKeys, needsEmailVerification, needsSecondStep, signupWaitlisted, suspendedSignIn } from './identity'
 
 type Call = { url: string; init: RequestInit }
 
@@ -273,5 +273,40 @@ describe('identity activity log', () => {
     expect(new URL(m.calls[1]!.url, 'http://x').searchParams.get('cursor')).toBe('c2')
     expect(second.next_cursor).toBeNull()
     expect(identityKeys.audit({ actor: 'u1' })).toEqual(['identity', 'audit', { actor: 'u1' }])
+  })
+})
+
+// Branch-scoped roles (public beta, B2): members and keys carry `branch_ids` (null = every branch), the invite and
+// the patch send them, and /me says which branches the session reaches.
+describe('identity branch-scoped roles', () => {
+  it('invites and patches a member with branches, and clears them with []', async () => {
+    const member = { id: 'u2', user_id: 'u2', email: 'till@shop.test', name: 'Till', roles: ['cashier'], branch_ids: ['b-ctg'], created_at: '', last_login_at: null, disabled_at: null }
+    const m = mockFetch(json({ member, created: true }, 201), json({ ...member, roles: ['branch_manager'], branch_ids: ['b-ctg', 'b-main'] }), json({ ...member, branch_ids: null }))
+    const c = createClient({ fetch: m.fetch, getToken: () => 't' })
+    const inv = await identity.inviteUser(c, { email: 'till@shop.test', name: 'Till', roles: ['cashier'], branch_ids: ['b-ctg'] })
+    expect(body(m.calls[0]!)).toMatchObject({ roles: ['cashier'], branch_ids: ['b-ctg'] })
+    expect(inv.member.branch_ids).toEqual(['b-ctg'])
+    const widened = await identity.updateUser(c, 'u2', { roles: ['branch_manager'], branch_ids: ['b-ctg', 'b-main'] })
+    expect(m.calls[1]!.init.method).toBe('PATCH')
+    expect(body(m.calls[1]!)).toEqual({ roles: ['branch_manager'], branch_ids: ['b-ctg', 'b-main'] })
+    expect(widened.branch_ids).toHaveLength(2)
+    const cleared = await identity.updateUser(c, 'u2', { branch_ids: [] })
+    expect(body(m.calls[2]!)).toEqual({ branch_ids: [] })
+    expect(cleared.branch_ids).toBeNull()
+  })
+
+  it('reads the session\'s branches from /me (null = every branch) and limits a key to branches', async () => {
+    const m = mockFetch(
+      json({ user: { id: 'u1' }, api_key: null, tenant: null, tenants: [], roles: ['cashier'], permissions: ['pos.sell'], platform_admin: false, modules: [], branch_ids: ['b-ctg'] }),
+      json({ user: { id: 'u1' }, api_key: null, tenant: null, tenants: [], roles: ['owner'], permissions: ['*'], platform_admin: false, modules: [] }),
+      json({ api_key: { id: 'k1', name: 'till', prefix: 'owletly_sk_x', roles: ['viewer'], branch_ids: ['b-ctg'], created_by: 'u1', created_at: '', last_used_at: null, revoked_at: null }, secret: 'owletly_sk_x.s' }, 201),
+    )
+    const c = createClient({ fetch: m.fetch, getToken: () => 't' })
+    expect(branchScopeOf(await identity.me(c))).toEqual(['b-ctg'])
+    expect(branchScopeOf(await identity.me(c))).toBeNull()
+    expect(branchScopeOf(undefined)).toBeNull()
+    const key = await identity.createApiKey(c, { name: 'till', roles: ['viewer'], branch_ids: ['b-ctg'] })
+    expect(body(m.calls[2]!)).toMatchObject({ branch_ids: ['b-ctg'] })
+    expect(key.api_key.branch_ids).toEqual(['b-ctg'])
   })
 })

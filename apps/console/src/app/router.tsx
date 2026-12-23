@@ -44,6 +44,8 @@ const routes: RouteObject[] = [
     children: [
       { index: true, element: <HomePage /> },
       { path: 'settings', lazy: () => import('../pages/SettingsPage') },
+      // the team: roles and the branches each member works in (public beta, B2)
+      { path: 'settings/team', lazy: () => import('../pages/settings/TeamPage') },
       // the owners' privacy requests: export and close the workspace (beta E7); the emailed confirmation link lands here
       { path: 'settings/privacy', lazy: () => import('../pages/settings/PrivacyPage') },
       // the workspace's activity log for owners and admins (beta E17)

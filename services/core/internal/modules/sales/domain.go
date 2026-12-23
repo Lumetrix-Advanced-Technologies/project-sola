@@ -400,6 +400,7 @@ type Return struct {
 	Number          string       `json:"number"`
 	OrderID         uuid.UUID    `json:"order_id"`
 	OrderNumber     string       `json:"order_number"`
+	BranchID        uuid.UUID    `json:"branch_id"` // the order's branch (B2: branch-scoped callers see only their own)
 	State           string       `json:"state"`
 	Origin          string       `json:"origin"`
 	Reason          string       `json:"reason"`

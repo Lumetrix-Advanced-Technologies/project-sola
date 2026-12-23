@@ -15,7 +15,13 @@ interface Area {
 }
 
 const AREAS: Area[] = [
-  { icon: Users, title: 'Team', text: 'Invite people and choose what each role can do.' },
+  {
+    icon: Users,
+    title: 'Team',
+    text: 'The people who can sign in, what each role lets them do, and which branches each person works in.',
+    to: '/settings/team',
+    linkLabel: 'Open Team',
+  },
   {
     icon: KeyRound,
     title: 'API keys',

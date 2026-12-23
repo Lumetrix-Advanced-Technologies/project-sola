@@ -13,6 +13,7 @@ import { ProblemNotice } from '../lib/problem'
 import { useCampaigns, useChannels, useOrderEconomics } from '../lib/queries'
 import { rangeLabel, useRange, type DayRange } from '../lib/range'
 import { BranchSelect, useBranchName } from '../../stock/components/BranchSelect'
+import { useBranchFilter } from '../../../shell/branch'
 
 const PAGE = 50
 
@@ -41,9 +42,13 @@ export function Component() {
   const status = params.get('status') ?? ''
   const channel = params.get('channel') ?? ''
   const campaignId = params.get('campaign_id') ?? ''
-  const branchId = params.get('branch') ?? ''
+  const [branchId, setBranch] = useBranchFilter('branch') // the shell's active branch, or the URL's (B2)
 
-  const setFilter = (key: 'status' | 'channel' | 'campaign_id' | 'branch', value: string) =>
+  const setFilter = (key: 'status' | 'channel' | 'campaign_id' | 'branch', value: string) => {
+    if (key === 'branch') {
+      setBranch(value)
+      return
+    }
     setParams(
       (prev) => {
         const p = new URLSearchParams(prev)
@@ -53,6 +58,7 @@ export function Component() {
       },
       { replace: true },
     )
+  }
 
   const keep = params.toString()
   const open = (id: string | null) => navigate(`/pulse/orders${id ? `/${encodeURIComponent(id)}` : ''}${keep ? `?${keep}` : ''}`)

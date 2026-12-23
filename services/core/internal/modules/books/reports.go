@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // Reports are computed in the company's base currency from books.account_balances (daily debit/credit per
@@ -271,6 +272,11 @@ var (
 // ProfitAndLoss builds the income statement of a period; branchID narrows it to the lines reported under one
 // branch (nil = the whole company).
 func (s *service) ProfitAndLoss(ctx context.Context, tid, companyID uuid.UUID, from, to Date, branchID *uuid.UUID) (ProfitAndLoss, error) {
+	// B2: a branch-scoped caller reads their branch's statement (the lone one unasked), never the company's
+	branchID, err := httpx.BranchScopeFrom(ctx).One(branchID)
+	if err != nil {
+		return ProfitAndLoss{}, err
+	}
 	c, err := s.reportCompany(ctx, tid, companyID)
 	if err != nil {
 		return ProfitAndLoss{}, err

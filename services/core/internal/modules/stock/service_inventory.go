@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -83,6 +84,7 @@ type WarehouseDetail struct {
 	Locations []Location `json:"locations"`
 }
 
+// ListWarehouses lists the warehouses of the branches the caller may see (httpx.BranchScope, B2).
 func (s *service) ListWarehouses(ctx context.Context, tenantID uuid.UUID, includeArchived bool) ([]Warehouse, error) {
 	var out []Warehouse
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -90,7 +92,17 @@ func (s *service) ListWarehouses(ctx context.Context, tenantID uuid.UUID, includ
 		out, err = s.st.listWarehouses(ctx, tx, includeArchived)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	scope := httpx.BranchScopeFrom(ctx)
+	if _, err := scope.Narrow(nil); err != nil { // a scope with no branch at all is refused, as every other list is
+		return nil, err
+	}
+	if scope.Unscoped() {
+		return out, nil
+	}
+	return slices.DeleteFunc(out, func(w Warehouse) bool { return !scope.Allows(w.BranchID) }), nil
 }
 
 func (s *service) GetWarehouse(ctx context.Context, tenantID, id uuid.UUID) (WarehouseDetail, error) {
@@ -98,6 +110,9 @@ func (s *service) GetWarehouse(ctx context.Context, tenantID, id uuid.UUID) (War
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		w, err := s.st.getWarehouse(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		if err := httpx.BranchScopeFrom(ctx).Check(w.BranchID); err != nil { // B2
 			return err
 		}
 		out.Warehouse = w
@@ -112,6 +127,9 @@ func (s *service) CreateWarehouse(ctx context.Context, tenantID uuid.UUID, in Wa
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		w, err := s.createWarehouseTx(ctx, tx, tenantID, in)
 		if err != nil {
+			return err
+		}
+		if err := httpx.BranchScopeFrom(ctx).Check(w.BranchID); err != nil { // B2: within the caller's branches (rolls back)
 			return err
 		}
 		out.Warehouse = w
@@ -178,6 +196,15 @@ func (s *service) UpdateWarehouse(ctx context.Context, tenantID, id uuid.UUID, p
 		before, err := s.st.getWarehouse(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		scope := httpx.BranchScopeFrom(ctx) // B2: the warehouse's branch, and the one it moves to
+		if err := scope.Check(before.BranchID); err != nil {
+			return err
+		}
+		if p.BranchID != nil {
+			if err := scope.Check(*p.BranchID); err != nil {
+				return err
+			}
 		}
 		w := before
 		if p.Name != nil {
@@ -543,7 +570,11 @@ type opSpec struct {
 
 func (s *service) ListOperations(ctx context.Context, tenantID uuid.UUID, f OperationFilter, after *opCursor, limit int) ([]Operation, error) {
 	var out []Operation
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var err error
+	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(f.BranchID); err != nil { // B2
+		return nil, err
+	}
+	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		out, err = s.st.listOperations(ctx, tx, f, after, limit)
 		return err
@@ -558,12 +589,19 @@ func (s *service) GetOperation(ctx context.Context, tenantID, id uuid.UUID) (Ope
 		out, err = s.st.getOperation(ctx, tx, id, false)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	return out, httpx.BranchScopeFrom(ctx).Check(out.BranchID) // B2
 }
 
 func (s *service) ListMoves(ctx context.Context, tenantID uuid.UUID, f MoveFilter, after *opCursor, limit int) ([]Move, error) {
 	var out []Move
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var err error
+	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(f.BranchID); err != nil { // B2
+		return nil, err
+	}
+	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		out, err = s.st.listMoves(ctx, tx, f, after, limit)
 		return err
@@ -619,6 +657,9 @@ func (s *service) CreateOperation(ctx context.Context, tenantID uuid.UUID, in Op
 		op, err = s.recordOperation(ctx, tx, tenantID, cfg, opSpec{Kind: kind, Ref: strings.TrimSpace(in.Ref),
 			Note: strings.TrimSpace(in.Note), BranchID: in.BranchID, WarehouseID: wh}, moves)
 		if err != nil {
+			return err
+		}
+		if err := httpx.BranchScopeFrom(ctx).Check(op.BranchID); err != nil { // B2: the operation's branch is the caller's (rolls back)
 			return err
 		}
 		if err := s.scheduleReorderCheck(ctx, tx, tenantID); err != nil {

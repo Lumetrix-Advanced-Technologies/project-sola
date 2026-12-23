@@ -186,8 +186,9 @@ Each subsection: what the migrations create, a table list (purpose, keys and con
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
-| `identity.api_keys` | Machine credentials per tenant: SHA-256 hash of the secret plus a visible prefix; roles; scopes; `created_by` (the person); revocation. **0003 (2026-12-05):** `created_by_key` — the API key that created this one (it inherits that key's `created_by`; revoking a key revokes its descendants). | unique `key_hash`; FK `created_by_key` → `api_keys` | forced |
+| `identity.api_keys` | Machine credentials per tenant: SHA-256 hash of the secret plus a visible prefix; roles; scopes; `created_by` (the person); revocation. **0003 (2026-12-05):** `created_by_key` — the API key that created this one (it inherits that key's `created_by`; revoking a key revokes its descendants). **0022 (2026-12-24, beta B2):** `branch_ids uuid[]` — the branches the key is limited to (NULL = every branch; narrowed by its creator's branches on use). | unique `key_hash`; FK `created_by_key` → `api_keys` | forced |
 | `identity.companies` | The tenant's legal entity (one per tenant): legal name, BIN/VAT number, address, fiscal-year start month, time zone. | unique `tenant_id` | forced |
+| `identity.membership_branches` | **0022 (2026-12-24, beta B2):** the branches a membership is narrowed to (`membership_id`, `branch_id`); no rows = every branch; owners and admins are never narrowed. `branch_id` points at `stock.branches` without a FK (another schema; checked through the Branches port). | PK (`membership_id`, `branch_id`); FK memberships (cascade) | forced |
 | `identity.memberships` | A user's roles in one tenant (`roles text[]`); disabling a member sets `disabled_at`. | unique `user_id`; FK users | forced |
 | `identity.users` | People who can sign in (global, one row per email; members of many workspaces). Argon2id hash, platform-admin flag. | unique `email` | none (global) |
 

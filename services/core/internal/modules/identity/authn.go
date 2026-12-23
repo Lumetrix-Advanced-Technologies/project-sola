@@ -75,6 +75,7 @@ func (a authenticator) Authenticate(ctx context.Context, credential string) (htt
 			return httpx.Principal{}, apperr.Unauthorized("workspace no longer exists")
 		case st.Found && !st.Disabled:
 			p.Roles = st.Roles
+			p.BranchIDs = branchScopeOf(st.Roles, st.Branches) // B2: the membership's branches (owners and admins: every branch)
 			// E4: once the owner two-step grace is over, a session without two-step login keeps no role of the workspace
 			// (GET /me, the two-step set-up routes, change-password and sign-out carry no permission and still answer)
 			if a.s.ownerTwoStepEnforced(ctx, p.TenantID, st, p.MFA) {
@@ -137,7 +138,8 @@ func (a authenticator) apiKey(ctx context.Context, secret string) (httpx.Princip
 
 // keyPrincipal is the REST principal of a resolved key: its scopes narrow its roles' permissions (scopes.go), and
 // its creator's CURRENT permissions narrow them again (a key never does more than the person who made it may do
-// now; an owner key whose creator is no longer an owner loses the owner role).
+// now; an owner key whose creator is no longer an owner loses the owner role). Its branches are its own limit
+// within the creator's current branches (branches.go, B2).
 func (a authenticator) keyPrincipal(ctx context.Context, k keyState, creator *membershipState) httpx.Principal {
 	a.touch(ctx, k.ID, k.TenantID)
 	id := k.ID
@@ -148,7 +150,8 @@ func (a authenticator) keyPrincipal(ctx context.Context, k keyState, creator *me
 			roles = slices.DeleteFunc(slices.Clone(roles), func(r string) bool { return r == rbac.Owner })
 		}
 	}
-	return httpx.Principal{TenantID: k.TenantID, Roles: roles, APIKeyID: &id, Name: "api key: " + k.Name, Permissions: perms}
+	return httpx.Principal{TenantID: k.TenantID, Roles: roles, APIKeyID: &id, Name: "api key: " + k.Name, Permissions: perms,
+		BranchIDs: keyBranches(k.BranchIDs, creator)} // B2: the key's limit within its creator's branches
 }
 
 // creatorAccess re-checks the person who created a key (or approved an assistant's OAuth grant) on every use

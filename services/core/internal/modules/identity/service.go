@@ -676,11 +676,15 @@ type Me struct {
 	// OwnerTwoStep: the owner two-step policy of this workspace and where the person stands under it (beta E4, added
 	// 2026-12-23). Set for owners only.
 	OwnerTwoStep *OwnerTwoStepView `json:"owner_two_step,omitempty"`
+	// BranchIDs: the branches this session reaches; null = every branch (public beta, track B2). The console's branch
+	// switcher offers these and the branch-aware pages narrow to them.
+	BranchIDs []uuid.UUID `json:"branch_ids"`
 }
 
 func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 	out := Me{Roles: p.Roles, PlatformAdmin: p.PlatformAdmin, Permissions: p.Permissions.Keys(), Tenants: []TenantView{},
-		SuspendedWorkspaces: []TenantView{}, Modules: []ModuleView{}, SessionMFA: p.MFA, OperatorMFARequired: p.AdminMFARequired}
+		SuspendedWorkspaces: []TenantView{}, Modules: []ModuleView{}, SessionMFA: p.MFA, OperatorMFARequired: p.AdminMFARequired,
+		BranchIDs: p.BranchIDs}
 	if out.Roles == nil {
 		out.Roles = []string{}
 	}
@@ -762,6 +766,8 @@ type InviteInput struct {
 	Name     string   `json:"name"`
 	Roles    []string `json:"roles"`
 	Password string   `json:"password,omitempty"` // optional; a temporary one is generated otherwise
+	// BranchIDs narrows the member to these branches (none = every branch; never for owners and admins; B2).
+	BranchIDs []uuid.UUID `json:"branch_ids,omitempty"`
 }
 
 // InviteResult is the invite response. TemporaryPassword is returned ONCE
@@ -801,6 +807,13 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 	}
 	if slices.Contains(roles, rbac.Owner) && !p.Can(PermOwnerManage) {
 		return InviteResult{}, apperr.Forbidden("permission_denied", "only owners can grant the owner role")
+	}
+	branches := normBranchIDs(in.BranchIDs)
+	if err := staffRules(p, roles, branches); err != nil {
+		return InviteResult{}, err
+	}
+	if err := s.checkBranches(ctx, tid, "branch_ids", branches); err != nil {
+		return InviteResult{}, err
 	}
 	pw, temp := in.Password, ""
 	if pw == "" {
@@ -842,15 +855,20 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 		if !ok {
 			return apperr.Conflict("already_member", in.Email+" is already a member of this workspace")
 		}
+		if branches != nil {
+			if err := s.st.setMembershipBranches(ctx, tx, tid, u.ID, branches, now); err != nil {
+				return err
+			}
+		}
 		if res.Member, err = s.st.member(ctx, tx, u.ID); err != nil {
 			return err
 		}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.member.invited", Resource: "identity.membership",
-			ResourceID: u.ID.String(), After: map[string]any{"email": u.Email, "roles": roles, "new_user": res.Created}}); err != nil {
+			ResourceID: u.ID.String(), After: map[string]any{"email": u.Email, "roles": roles, "new_user": res.Created, "branch_ids": branches}}); err != nil {
 			return err
 		}
 		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventMembershipCreated, u.ID.String(),
-			map[string]any{"user_id": u.ID, "roles": roles}))
+			map[string]any{"user_id": u.ID, "roles": roles, "branch_ids": branches}))
 	})
 	if err != nil {
 		return InviteResult{}, err
@@ -874,6 +892,8 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 type MemberPatch struct {
 	Roles    []string `json:"roles,omitempty"`
 	Disabled *bool    `json:"disabled,omitempty"`
+	// BranchIDs replaces the branches the member is narrowed to: absent = unchanged, [] = every branch (B2).
+	BranchIDs *[]uuid.UUID `json:"branch_ids,omitempty"`
 }
 
 func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uuid.UUID, in MemberPatch) (Member, error) {
@@ -887,14 +907,24 @@ func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uu
 			return Member{}, err
 		}
 	}
-	if in.Roles == nil && in.Disabled == nil {
-		return Member{}, apperr.Invalid("nothing to update", apperr.Field("roles", "required", "roles or disabled"))
+	if in.Roles == nil && in.Disabled == nil && in.BranchIDs == nil {
+		return Member{}, apperr.Invalid("nothing to update", apperr.Field("roles", "required", "roles, disabled or branch_ids"))
+	}
+	var newBranches []uuid.UUID
+	if in.BranchIDs != nil {
+		newBranches = normBranchIDs(*in.BranchIDs)
+		if err := s.checkBranches(ctx, tid, "branch_ids", newBranches); err != nil {
+			return Member{}, err
+		}
 	}
 	now := s.d.Clock.Now()
 	var out Member
 	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		cur, err := s.st.member(ctx, tx, userID)
 		if err != nil {
+			return err
+		}
+		if err := visibleStaff(p, cur); err != nil { // B2: a branch-scoped caller changes the staff of their branches only
 			return err
 		}
 		roles := cur.Roles
@@ -904,6 +934,16 @@ func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uu
 		touchesOwner := slices.Contains(cur.Roles, rbac.Owner) || slices.Contains(roles, rbac.Owner)
 		if touchesOwner && !p.Can(PermOwnerManage) {
 			return apperr.Forbidden("permission_denied", "only owners can change owners")
+		}
+		// B2: the branches the member ends up with; a promotion to owner or admin that names none drops them
+		branches := cur.BranchIDs
+		if in.BranchIDs != nil {
+			branches = newBranches
+		} else if rbac.BranchUnscoped(roles) {
+			branches = nil
+		}
+		if err := staffRules(p, roles, branches); err != nil {
+			return err
 		}
 		var disabledAt *time.Time
 		var mDisabled *time.Time
@@ -921,6 +961,11 @@ func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uu
 		if err := s.st.updateMembership(ctx, tx, userID, roles, disabledAt, now); err != nil {
 			return err
 		}
+		if !slices.Equal(branches, cur.BranchIDs) {
+			if err := s.st.setMembershipBranches(ctx, tx, tid, userID, branches, now); err != nil {
+				return err
+			}
+		}
 		owners, err := s.st.activeOwners(ctx, tx)
 		if err != nil {
 			return err
@@ -932,12 +977,12 @@ func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uu
 			return err
 		}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.member.updated", Resource: "identity.membership",
-			ResourceID: userID.String(), Before: map[string]any{"roles": cur.Roles, "disabled": mDisabled != nil},
-			After: map[string]any{"roles": roles, "disabled": disabledAt != nil}}); err != nil {
+			ResourceID: userID.String(), Before: map[string]any{"roles": cur.Roles, "disabled": mDisabled != nil, "branch_ids": cur.BranchIDs},
+			After: map[string]any{"roles": roles, "disabled": disabledAt != nil, "branch_ids": branches}}); err != nil {
 			return err
 		}
 		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventMembershipUpdated, userID.String(),
-			map[string]any{"user_id": userID, "roles": roles, "disabled": disabledAt != nil}))
+			map[string]any{"user_id": userID, "roles": roles, "disabled": disabledAt != nil, "branch_ids": branches}))
 	})
 	if err != nil {
 		return Member{}, err
@@ -955,6 +1000,8 @@ type CreateKeyInput struct {
 	Roles []string `json:"roles"`
 	// Scopes narrow where the key works (scopes.go); empty = read + write (the REST API).
 	Scopes []string `json:"scopes"`
+	// BranchIDs limits the key to these branches (none = every branch the creator reaches; B2).
+	BranchIDs []uuid.UUID `json:"branch_ids,omitempty"`
 }
 
 // CreatedKey returns the secret ONCE.
@@ -989,11 +1036,25 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 	if err := checkKeyPolicy(roles, scopes); err != nil { // NEW-18: no full-access keys
 		return CreatedKey{}, err
 	}
+	// B2: a key limited to branches, never beyond the branches of whoever creates it (a scoped member must limit it)
+	branches := normBranchIDs(in.BranchIDs)
+	if scope := p.BranchScope(); !scope.Unscoped() {
+		if branches == nil {
+			return CreatedKey{}, apperr.Forbidden("branch_forbidden", "name the key's branches: your own are "+joinIDs(scope.IDs()))
+		}
+		if !within(scope, branches) {
+			return CreatedKey{}, apperr.Forbidden("branch_forbidden", "a key's branches must be within your own")
+		}
+	}
+	if err := s.checkBranches(ctx, tid, "branch_ids", branches); err != nil {
+		return CreatedKey{}, err
+	}
 	gen, err := auth.GenerateAPIKey()
 	if err != nil {
 		return CreatedKey{}, err
 	}
-	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, Scopes: scopes, CreatedAt: s.d.Clock.Now(), Kind: KeyKindAPIKey}
+	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, Scopes: scopes, CreatedAt: s.d.Clock.Now(), Kind: KeyKindAPIKey,
+		BranchIDs: branches}
 	if p.UserID != uuid.Nil {
 		uid := p.UserID
 		k.CreatedBy = &uid
@@ -1010,12 +1071,18 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 			if err := s.withinKey(parent, roles, scopes); err != nil {
 				return err
 			}
+			if parent.BranchIDs != nil && (branches == nil || !within(httpx.ScopeBranches(parent.BranchIDs), branches)) {
+				return apperr.Forbidden("branch_forbidden", "an API key cannot create a key reaching branches it does not")
+			}
 			k.CreatedBy, k.CreatedByKey = parent.CreatedBy, &parent.ID
 		}
 		if err := s.st.insertKey(ctx, tx, tid, k, gen.Hash); err != nil {
 			return err
 		}
 		after := map[string]any{"name": k.Name, "prefix": k.Prefix, "roles": roles, "scopes": scopes}
+		if branches != nil {
+			after["branch_ids"] = branches
+		}
 		if k.CreatedByKey != nil {
 			after["created_by_key"] = *k.CreatedByKey
 		}
@@ -1024,12 +1091,21 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 			return err
 		}
 		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventAPIKeyCreated, k.ID.String(),
-			map[string]any{"api_key_id": k.ID, "name": k.Name, "roles": roles, "scopes": scopes}))
+			map[string]any{"api_key_id": k.ID, "name": k.Name, "roles": roles, "scopes": scopes, "branch_ids": branches}))
 	})
 	if err != nil {
 		return CreatedKey{}, err
 	}
 	return CreatedKey{APIKey: k, Secret: gen.Secret}, nil
+}
+
+// joinIDs renders ids for a message.
+func joinIDs(ids []uuid.UUID) string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return strings.Join(out, ", ")
 }
 
 // withinKey refuses a key that would do more than the API key creating it: every requested scope must be one the

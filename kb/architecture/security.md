@@ -295,6 +295,14 @@ Mechanics are binding in ADR-0003 and implemented in `platform/migrations/0001_p
   Hardening path (future ADR): a separate `owletly_platform` role with `BYPASSRLS` for platform pools and
   removal of the GUC clause from tenant policies.
 * Cache keys, object-storage paths and NATS payloads are tenant-prefixed so isolation does not end at the database.
+* **Branches inside a tenant (public beta B2, 2026-12-24).** A membership or API key may be narrowed to branches
+  (`identity.membership_branches`, `api_keys.branch_ids`; owners and admins never). This is not RLS: the tenant still
+  comes from the credential alone, and the branch scope only narrows what RBAC allows. It is applied in code through
+  one helper, `httpx.BranchScope` (lists narrow, gets and writes check the row's branch, single-branch figures pick
+  the branch, company-wide figures need an unscoped caller; every refusal 403 `branch_forbidden`), at the surfaces
+  listed in [modules/identity.md](modules/identity.md) §8; a key's limit is narrowed again by its creator's current
+  branches on every use. Isolation is proved like the tenant tests prove theirs, one level down: a cashier of branch
+  A cannot read branch B's orders, moves, entries or profit and loss, nor write into B (`TestBranchScoped*`).
 * **Global content tables (owlEDU, ADR-0023).** `edu.courses`, `edu.lessons` and `edu.content_state` carry no `tenant_id` because the academy is shared by every workspace. They are still `ENABLE` + `FORCE` RLS, with two policies in place of `tenant_isolation`: `read_published` (SELECT only, published rows) and `platform_all` (every command, only when `app.bypass_rls = 'on'`). A workspace transaction can therefore read published lessons and cannot write or read drafts; quiz answer keys are stripped by the module before any workspace response. Per-person progress tables are ordinary tenant tables. This is the same residual risk as above for `app.bypass_rls`; authoring is reachable only from `/ops/v1/edu/*` for platform administrators with `ops.edu.manage` ([`modules/edu.md`](modules/edu.md) §4).
 
 ### 3.4 Database roles

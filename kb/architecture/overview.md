@@ -870,7 +870,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `FeedbackDesk` | notify | ops (the in-app feedback board, A-19) |
 | `Tokens` | billing | closer (AI conversations and auto-replies), shield (risk checks): action-token metering, [ADR-0027](../adr/0027-action-tokens.md) |
 | `ProductTaxRates` | stock | books (the scheduled tax-rate switch moves products to the new rate, P2-11) |
-| `Branches` | stock | sales (the branch an order is taken for — the default branch when none is named — and the default warehouse its lines ship from; public beta, track B1. books and pulse carry the branch from sales' and stock's events and fall back to `contracts.DefaultBranchID`, a deterministic id, without the port), billing (the warn-first `locations` usage limit is counted through it, `contracts.UsageCounter`) |
+| `Branches` | stock | sales (the branch an order is taken for — the default branch when none is named — and the default warehouse its lines ship from; public beta, track B1. books and pulse carry the branch from sales' and stock's events and fall back to `contracts.DefaultBranchID`, a deterministic id, without the port), billing (the warn-first `locations` usage limit is counted through it, `contracts.UsageCounter`), identity (the branch ids a membership or API key is narrowed to are checked against it when stock is registered; public beta, track B2) |
 | `MarketplaceReservations` | sales | connect (the last unit's tie-break winner gets its reservation, P2g) |
 | `ConnectPolicies` | connect | shield (whether auto-dispatch may book a courier for a marketplace order, P2j) |
 | `IdentitySealedSecrets` (`SealedSecrets`) | identity | connect (`connect.rewrap_secrets` re-seals the two-step login secrets too) |

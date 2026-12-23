@@ -40,6 +40,7 @@ import { PaletteContext } from './palette'
 import { productClass } from './productStyle'
 import { pageTitle } from './title'
 import { TenantSwitcher } from './TenantSwitcher'
+import { BranchSwitcher } from './BranchSwitcher'
 import { SuspendedWorkspacesBanner } from './SuspendedWorkspace'
 import { OwnerTwoStepBanner, OwnerTwoStepGate, TermsBanner } from './PolicyBanners'
 import { lockedModules, moduleOfPath, unlocksOf } from './locked'
@@ -266,8 +267,10 @@ export function ConsoleLayout() {
         topbar={
           <>
             {/* min-w-0 lets a long workspace name truncate instead of pushing the account button off a 375 px screen */}
-            <div className="flex min-w-0 shrink [&>div]:max-w-full">
+            <div className="flex min-w-0 shrink items-center gap-2 [&>div]:max-w-full">
               <TenantSwitcher />
+              {/* the branch a scoped member works in, or the workspace-wide branch filter (B2) */}
+              <BranchSwitcher />
             </div>
             <div className="flex flex-1 justify-center px-2">
               <button

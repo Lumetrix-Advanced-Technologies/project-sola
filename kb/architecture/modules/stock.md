@@ -356,6 +356,16 @@ name). Every table is RLS-enrolled; composite tenant FKs prevent cross-tenant re
 bots exhausting live stock locks (security.md §D) are bounded by `reservation_ttl_minutes` and the callers' rate
 limits; long transactions on hot rows are avoided by locking only the needed quants in id order.
 
+**Branch scoping (public beta B2, 2026-12-24).** A member or key narrowed to branches
+([identity.md](identity.md) §8) sees and writes only those branches here: `/branches` lists theirs (opening a branch,
+making one the default or archiving one needs a caller who sees every branch — a branch manager who made their own
+branch the default would pull every un-branched order and receipt to it; editing one needs it in scope),
+`/warehouses` lists their branches' warehouses, `/operations` and `/moves` narrow to their branches (`?branch_id`
+outside them is 403 `branch_forbidden`), and an operation whose branch — decided by its lines' warehouse — is
+outside the scope is rolled back with the same answer. A credential scoped to no branch at all is refused every list
+(403) rather than answered an empty page. Products, prices, quants, stock levels and purchase orders are not
+branch-aware yet and stay workspace-wide for every reader. `TestBranchScopedStockIsolation` proves it.
+
 ## 11. Testing
 
 `go test -p 2 ./internal/modules/stock/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`).

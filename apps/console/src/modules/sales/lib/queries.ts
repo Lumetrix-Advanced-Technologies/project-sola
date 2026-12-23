@@ -9,8 +9,10 @@ export function useSalesMeta() {
   return useOwletlyQuery(salesKeys.meta(), (c, { signal }) => sales.meta(c, { signal }), { staleTime: 10 * 60_000 })
 }
 
-export function useSalesStats() {
-  return useOwletlyQuery(salesKeys.stats(), (c, { signal }) => sales.stats(c, { signal }), { staleTime: 30_000, refetchInterval: 60_000 })
+/** The sales dashboard: the workspace's, or one branch's when `branchId` is set (the shell's active branch, B2). */
+export function useSalesStats(branchId?: string) {
+  const params = branchId ? { branch_id: branchId } : undefined
+  return useOwletlyQuery(salesKeys.stats(params), (c, { signal }) => sales.stats(c, params, { signal }), { staleTime: 30_000, refetchInterval: 60_000 })
 }
 
 const SETTLED = new Set(['delivered', 'refused', 'returned', 'cancelled', 'draft'])

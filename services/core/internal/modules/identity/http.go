@@ -304,6 +304,11 @@ func (m *Module) listUsers(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// B2: a branch-scoped caller lists the staff of their branches only (a scope with no branch at all is 403)
+	within, err := httpx.BranchScopeFrom(r.Context()).Narrow(nil)
+	if err != nil {
+		return err
+	}
 	var rows []Member
 	err = m.deps.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
 		var a *memberCursor
@@ -311,7 +316,7 @@ func (m *Module) listUsers(w http.ResponseWriter, r *http.Request) error {
 			a = &after
 		}
 		var err error
-		rows, err = m.svc.st.listMembers(r.Context(), tx, a, limit+1)
+		rows, err = m.svc.st.listMembers(r.Context(), tx, a, limit+1, within)
 		return err
 	})
 	if err != nil {

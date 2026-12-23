@@ -37,8 +37,8 @@ func TestMigrationsIdempotent(t *testing.T) {
 	// (the deterministic default-branch id, public beta B1), identity 0001 + 0002 (API-key scopes) + 0003 (keys created by keys) + 0004 (two-step login, access list) + 0005
 	// (OAuth, key policy) + 0006 (wrong two-step codes and the lock, 2026-12-08) + 0007 (email verification, password
 	// reset, durable lockout; beta E1/E2/E6) + 0008 (sign-up terms, waiting list, owner two-step; E3/E4) + 0020 (privacy
-	// requests; E7) + 0021 (closure members; E16), testmod 0001
-	const want = 16
+	// requests; E7) + 0021 (closure members; E16) + 0022 (membership branches and key branch limits; public beta B2), testmod 0001
+	const want = 17
 	if len(res.Applied) != 0 || res.Skipped != want {
 		t.Fatalf("second Up applied %d skipped %d; want 0 and %d", len(res.Applied), res.Skipped, want)
 	}

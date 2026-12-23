@@ -59,7 +59,7 @@ function api(branches: typeof MAIN[], extra: Handler[] = []) {
     ({ path }) => (path === '/v1/identity/me' ? { body: me({ ...OWNER, pack: 'BD' }) } : undefined),
     ({ path }) => (path === '/v1/sales/meta' ? { body: meta } : undefined),
     ({ path }) => (path === '/v1/stock/branches' ? { body: { data: branches } } : undefined),
-    ({ path }) => (path === '/v1/sales/stats' ? { body: { open_by_status: [] } } : undefined),
+    ({ path }) => (path.startsWith('/v1/sales/stats') ? { body: { open_by_status: [] } } : undefined),
     ({ path }) => (path === '/v1/connect/connections' ? { body: { data: [] } } : undefined),
     ...extra,
   ])
@@ -79,7 +79,17 @@ describe('Orders by branch', () => {
     expect(rows.some((r) => within(r).queryByText('Dhaka Mirpur'))).toBe(true)
     await user.selectOptions(screen.getByLabelText('Branch'), 'b-ctg')
     await waitFor(() => expect(calls.some((c) => c.path.startsWith('/v1/sales/orders?') && c.path.includes('branch_id=b-ctg'))).toBe(true))
+    // the counts above the list follow the branch too (B2 review fix: they were the workspace's)
+    await waitFor(() => expect(calls.some((c) => c.path === '/v1/sales/stats?branch_id=b-ctg')).toBe(true))
     expect(screen.getByRole('button', { name: 'Clear filters' })).toBeInTheDocument()
+  })
+
+  it('the counts above the list are the whole workspace’s until a branch is chosen', async () => {
+    const { client, calls } = api([MAIN, CTG], [({ path }) => (path === '/v1/sales/orders' ? { body: { data: [order({})], next_cursor: null } } : undefined)])
+    renderAt(<Orders />, { path: '/sales/orders', client, roles: OWNER.roles })
+    expect((await screen.findAllByText('Rafiq Ahmed')).length).toBeGreaterThan(0)
+    await waitFor(() => expect(calls.some((c) => c.path === '/v1/sales/stats')).toBe(true))
+    expect(calls.some((c) => c.path.startsWith('/v1/sales/stats?'))).toBe(false)
   })
 
   it('a single-outlet workspace keeps the list as it was', async () => {

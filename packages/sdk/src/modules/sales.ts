@@ -453,6 +453,12 @@ export interface CurrencyGMV {
   by_channel?: ChannelGMV[]
 }
 
+/** GET /stats: optionally one branch's dashboard (public beta B2). */
+export type SalesStatsParams = {
+  /** One branch's figures; outside a branch-scoped caller's branches it is 403 `branch_forbidden`. */
+  branch_id?: ID
+}
+
 export interface SalesStats {
   today: StatsWindow
   last_7_days: StatsWindow
@@ -467,6 +473,11 @@ export interface SalesStats {
   /** Today in `timezone`, YYYY-MM-DD. */
   business_date: string
   delivery_charge: SalesDeliveryCharge
+  /**
+   * The branches the figures cover (B2): the `branch_id` asked for, else a branch-scoped caller's own branches;
+   * absent when they are the whole workspace's.
+   */
+  branch_ids?: ID[]
 }
 
 /**
@@ -600,7 +611,7 @@ export const sales = {
     c.post<SalesReturn>(`${ret(id)}/reject`, input ?? {}, opts),
 
   // ── dashboard ──
-  stats: (c: OwletlyClient, opts?: Opts) => c.get<SalesStats>('/v1/sales/stats', opts),
+  stats: (c: OwletlyClient, params?: SalesStatsParams, opts?: Opts) => c.get<SalesStats>('/v1/sales/stats', { ...opts, query: params }),
   meta: (c: OwletlyClient, opts?: Opts) => c.get<SalesMeta>('/v1/sales/meta', opts),
 
   // ── shipping (outside Bangladesh: the merchant's own; BUG-0490) ──
@@ -620,7 +631,7 @@ export const salesKeys = {
   order: (id: ID) => ['sales', 'order', id] as const,
   returns: (params?: ReturnListParams) => ['sales', 'returns', params ?? {}] as const,
   return: (id: ID) => ['sales', 'return', id] as const,
-  stats: () => ['sales', 'stats'] as const,
+  stats: (params?: SalesStatsParams) => ['sales', 'stats', params ?? {}] as const,
   meta: () => ['sales', 'meta'] as const,
   shipping: () => ['sales', 'shipping'] as const,
 }

@@ -608,7 +608,11 @@ func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	st, err := m.svc.stats(r.Context(), tid)
+	branchID, err := httpx.QueryUUID(r, "branch_id") // B2: one branch's dashboard; a scoped caller's own by default
+	if err != nil {
+		return err
+	}
+	st, err := m.svc.stats(r.Context(), tid, branchID)
 	if err != nil {
 		return err
 	}

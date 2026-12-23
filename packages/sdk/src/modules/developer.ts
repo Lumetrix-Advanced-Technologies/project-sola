@@ -84,6 +84,8 @@ export interface ScopedApiKey {
   /** NEW-18: re-issue this key (every scope at once, or an assistant with the owner role). */
   full_access?: boolean
   full_access_reason?: 'all_scopes' | 'assistant_owner'
+  /** The branches the key is limited to; null = every branch its creator reaches (public beta, B2). */
+  branch_ids?: ID[] | null
 }
 
 export interface CreateScopedKey {
@@ -92,6 +94,8 @@ export interface CreateScopedKey {
   roles?: Role[]
   /** Empty = read + write. `write` implies `read`, `mcp:write` implies `mcp:read`. */
   scopes?: ApiKeyScope[]
+  /** Limit the key to these branches; a branch-scoped member must name theirs (B2). */
+  branch_ids?: ID[]
 }
 
 // ── outbound webhooks ───────────────────────────────────────────────────────────────────────

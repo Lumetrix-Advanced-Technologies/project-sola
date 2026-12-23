@@ -82,3 +82,76 @@ func TestBillingPermissions(t *testing.T) {
 		t.Error("an accountant who is also a viewer reads billing and manages nothing")
 	}
 }
+
+// Public beta, track B2: the two branch roles. A branch manager holds what a branch does (stock, orders, the
+// counter, customers, dispatch, the branch's members) and every read, never the workspace-wide knobs; a cashier
+// holds the counter and the reads a counter needs and NOT the viewer rule. Owners and admins are never branch-scoped.
+func TestBranchRoles(t *testing.T) {
+	m := Build([]string{
+		"stock.read", "stock.move.manage", "stock.pricing.manage", "stock.product.manage",
+		"sales.read", "sales.order.manage", "sales.settings.manage",
+		"pos.read", "pos.sell", "pos.return", "pos.register.manage",
+		"books.read", "books.reports.read", "books.journal.post", "books.settings.manage", "books.period.lock",
+		"pulse.read", "pulse.settings.manage", "crm.read", "crm.contact.manage", "shield.dispatch.book", "shield.rule.write",
+		"identity.user.read", "identity.user.invite", "identity.user.manage", "identity.api_key.read", "identity.api_key.manage",
+		"identity.owner.manage", "billing.read", "billing.manage", "connect.webhook.manage",
+	})
+	cases := []struct {
+		role, perm string
+		want       bool
+	}{
+		{BranchManager, "stock.move.manage", true},
+		{BranchManager, "stock.product.manage", true},
+		{BranchManager, "stock.pricing.manage", false}, // prices are the workspace's until B7
+		{BranchManager, "sales.order.manage", true},
+		{BranchManager, "sales.settings.manage", false},
+		{BranchManager, "pos.register.manage", true},
+		{BranchManager, "crm.contact.manage", true},
+		{BranchManager, "shield.dispatch.book", true},
+		{BranchManager, "shield.rule.write", false},
+		{BranchManager, "books.reports.read", true}, // the branch's P&L (scoped by httpx.BranchScope)
+		{BranchManager, "books.journal.post", false},
+		{BranchManager, "books.settings.manage", false},
+		{BranchManager, "books.period.lock", false},
+		{BranchManager, "pulse.read", true},
+		{BranchManager, "pulse.settings.manage", false},
+		{BranchManager, "identity.user.invite", true},
+		{BranchManager, "identity.user.manage", true},
+		{BranchManager, "identity.api_key.read", false},
+		{BranchManager, "identity.api_key.manage", false},
+		{BranchManager, "identity.owner.manage", false},
+		{BranchManager, "billing.read", false},
+		{BranchManager, "billing.manage", false},
+		{BranchManager, "connect.webhook.manage", false},
+		{Cashier, "pos.sell", true},
+		{Cashier, "pos.return", true},
+		{Cashier, "pos.register.manage", true}, // pos.* until B3 splits the counter keys
+		{Cashier, "stock.read", true},
+		{Cashier, "sales.read", true},
+		{Cashier, "crm.read", true},
+		{Cashier, "books.read", false}, // no viewer rule
+		{Cashier, "books.reports.read", false},
+		{Cashier, "pulse.read", false},
+		{Cashier, "identity.user.read", false},
+		{Cashier, "stock.move.manage", false},
+		{Cashier, "sales.order.manage", false},
+		{Viewer, "pos.read", true},
+		{Viewer, "pos.sell", false},
+	}
+	for _, c := range cases {
+		if got := m.ForRoles([]string{c.role}).Allows(c.perm); got != c.want {
+			t.Errorf("%s / %s = %v, want %v", c.role, c.perm, got, c.want)
+		}
+	}
+	if !Match("*.settings.manage", "books.settings.manage") || Match("*.settings.manage", "books.settings.read") || Match("*.settings.manage", "settings.manage") {
+		t.Error("Match with a leading *. segment")
+	}
+	for _, r := range Roles {
+		if !ValidRole(r) {
+			t.Errorf("ValidRole(%s)", r)
+		}
+	}
+	if !BranchUnscoped([]string{Cashier, Admin}) || BranchUnscoped([]string{BranchManager, Cashier}) || BranchUnscoped(nil) {
+		t.Error("BranchUnscoped: owners and admins only")
+	}
+}

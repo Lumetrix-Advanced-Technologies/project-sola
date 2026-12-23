@@ -240,6 +240,9 @@ type Member struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	LastLoginAt *time.Time `json:"last_login_at"`
 	DisabledAt  *time.Time `json:"disabled_at"`
+	// BranchIDs: the branches the member is narrowed to; null = every branch (owners and admins always; public
+	// beta, track B2).
+	BranchIDs []uuid.UUID `json:"branch_ids"`
 }
 
 // MarshalJSON adds "id" (= user_id).
@@ -338,6 +341,9 @@ type APIKeyView struct {
 	Roles     []string   `json:"roles"`
 	Scopes    []string   `json:"scopes"` // read | write | mcp:read | mcp:write | webhooks:manage (scopes.go)
 	CreatedBy *uuid.UUID `json:"created_by"`
+	// BranchIDs: the branches the key is limited to; null = every branch (narrowed again by its creator's branches
+	// on use; public beta, track B2).
+	BranchIDs []uuid.UUID `json:"branch_ids"`
 	// CreatedByKey: the API key that created this key (it inherits that key's creator; revoking it revokes this one).
 	CreatedByKey *uuid.UUID `json:"created_by_key,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`

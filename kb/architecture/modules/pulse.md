@@ -339,6 +339,9 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 
 * Domain table tests (`domain_test.go`): the cost model (14 cases), allocation, attribution (15 cases), FX, ranges, sync
   windows, merge rules, timeline fallbacks, settings validation.
+* Branch scoping (public beta B2, 2026-12-24; [identity.md](modules/identity.md) §8): `TestBranchScopedPulseIsolation` —
+  a branch manager of CTG reads CTG's order economics and CTG's overview (unasked: the lone branch; MAIN's is 403
+  `branch_forbidden`); scoped to two branches the overview asks which one and the orders list spans both.
 * Integration (`testkit.NewDB`, real Postgres): `economics_` (every formula to the paisa, ranked courier sources, stock
   moves, advances, commutativity / duplicates / stale), `ads_` (allocation, restated spend, FX, failures, connect /
   disconnect, the self-rescheduling chain), `attribution_` (last / first touch, late touch, window, sandbox, ref code),

@@ -45,6 +45,11 @@ type Principal struct {
 	Email         string     `json:"email,omitempty"`
 	// Permissions is the resolved permission set for Roles (identity fills it).
 	Permissions rbac.Set `json:"-"`
+	// BranchIDs are the branches this caller may see and write (public beta, track B2; identity fills it from
+	// identity.membership_branches or the API key's limit): nil = every branch (owners, admins, members and keys
+	// without a limit); an empty, non-nil slice = none (a key limited to branches its creator has since lost). Use
+	// BranchScope, never the slice.
+	BranchIDs []uuid.UUID `json:"branch_ids,omitempty"`
 	// MFA reports a session that passed two-step login (token claim "mfa").
 	MFA bool `json:"mfa,omitempty"`
 	// AdminMFARequired is set by the authenticator when the user IS a platform operator but this session has no
@@ -70,6 +75,9 @@ func (p Principal) Can(perm string) bool {
 
 // IsAPIKey reports whether the caller used an API key.
 func (p Principal) IsAPIKey() bool { return p.APIKeyID != nil }
+
+// BranchScope is the branch scope of the caller (branchscope.go).
+func (p Principal) BranchScope() BranchScope { return ScopeBranches(p.BranchIDs) }
 
 // Actor converts the principal for audit records.
 func (p Principal) Actor() audit.Actor {
@@ -174,6 +182,9 @@ func PrincipalFromToken(tokens *auth.Tokens, m *rbac.Map, token string) (Princip
 	p := Principal{UserID: uid, TenantID: c.Tenant(), Roles: c.Roles, PlatformAdmin: c.PlatformAdmin, Name: c.Name, MFA: c.MFA}
 	if m != nil {
 		p.Permissions = m.ForRoles(c.Roles)
+	}
+	if !rbac.BranchUnscoped(c.Roles) { // the testkit claim; identity reads the membership instead (authn.go)
+		p.BranchIDs = c.BranchIDs()
 	}
 	return p, nil
 }

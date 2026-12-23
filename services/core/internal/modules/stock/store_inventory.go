@@ -566,6 +566,7 @@ type OperationFilter struct {
 	Kind, State, Ref string
 	WarehouseID      *uuid.UUID
 	BranchID         *uuid.UUID
+	BranchIDs        []uuid.UUID // the caller's branches (httpx.BranchScope.Narrow; nil = every branch; B2)
 }
 
 func (store) listOperations(ctx context.Context, tx pgx.Tx, f OperationFilter, after *opCursor, limit int) ([]Operation, error) {
@@ -584,7 +585,9 @@ func (store) listOperations(ctx context.Context, tx pgx.Tx, f OperationFilter, a
 	if f.WarehouseID != nil {
 		where = append(where, "warehouse_id = "+arg(*f.WarehouseID))
 	}
-	if f.BranchID != nil {
+	if f.BranchIDs != nil {
+		where = append(where, "branch_id = ANY("+arg(f.BranchIDs)+")")
+	} else if f.BranchID != nil {
 		where = append(where, "branch_id = "+arg(*f.BranchID))
 	}
 	if after != nil {
@@ -648,7 +651,8 @@ type MoveFilter struct {
 	ProductID   *uuid.UUID
 	LocationID  *uuid.UUID
 	OperationID *uuid.UUID
-	BranchID    *uuid.UUID // the operation's branch
+	BranchID    *uuid.UUID  // the operation's branch
+	BranchIDs   []uuid.UUID // the caller's branches (httpx.BranchScope.Narrow; nil = every branch; B2)
 	Kind, State string
 	Ref         string
 }
@@ -668,7 +672,9 @@ func (store) listMoves(ctx context.Context, tx pgx.Tx, f MoveFilter, after *opCu
 	if f.OperationID != nil {
 		where = append(where, "m.operation_id = "+arg(*f.OperationID))
 	}
-	if f.BranchID != nil {
+	if f.BranchIDs != nil {
+		where = append(where, "o.branch_id = ANY("+arg(f.BranchIDs)+")")
+	} else if f.BranchID != nil {
 		where = append(where, "o.branch_id = "+arg(*f.BranchID))
 	}
 	if f.Kind != "" {

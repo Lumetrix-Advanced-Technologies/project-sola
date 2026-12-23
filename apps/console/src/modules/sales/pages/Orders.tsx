@@ -21,6 +21,7 @@ import { ALL_STATUSES, NEEDS_ACTION, statusLabel } from '../lib/labels'
 import { MARKETPLACE, ORDER_PLATFORMS, channelFilterParams } from '../lib/marketplace'
 import { connectionName, infoOf } from '../../connect/lib/platforms'
 import { BranchSelect, useBranchName } from '../../stock/components/BranchSelect'
+import { useBranchFilter } from '../../../shell/branch'
 import { useSalesStats } from '../lib/queries'
 
 const PERIODS = [
@@ -43,12 +44,12 @@ function periodFrom(period: string, today: string): string | undefined {
 export function Component() {
   const navigate = useNavigate()
   const perms = usePermissions()
-  const stats = useSalesStats()
+  const [branch, setBranch] = useBranchFilter('branch') // the shell's active branch, or the URL's (B2)
+  const stats = useSalesStats(branch || undefined) // the counts above the list follow the same branch
   const today = useWorkspaceToday()
   const [status, setStatus] = useParamState('status')
   const [channel, setChannel] = useParamState('channel')
   const [period, setPeriod] = useParamState('period')
-  const [branch, setBranch] = useParamState('branch')
   const [qParam, setQParam] = useParamState('q')
   const branchName = useBranchName()
   const columns = useMemo(() => orderColumns(branchName.multi ? { branch: branchName.name } : {}), [branchName.multi, branchName.name])

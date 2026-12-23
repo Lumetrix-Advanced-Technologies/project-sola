@@ -201,9 +201,9 @@ The designed `identity.membership.changed`, `identity.user.deactivated` (= `iden
 |---|---|---|---|---|
 | `identity.tenant.created` | a workspace is created by self-service sign-up | `tenant_id, slug, name, country, currency, timezone` | stock, crm (`provision_tenant`), billing (`on_tenant_created`: starts the trial) | implemented |
 | `identity.user.created` | user account created (sign-up or invite) | `user_id` (no PII, BUG-0422) | — | implemented |
-| `identity.membership.created` | owner membership on sign-up, or invite accepted | `user_id, roles[]` | — | implemented |
-| `identity.membership.updated` | roles changed or member disabled / re-enabled | `user_id, roles[], disabled` | — (audit) | implemented |
-| `identity.api_key.created` / `identity.api_key.revoked` | API key lifecycle | `api_key_id, name, roles[], scopes[]+, kind+` (`kind: "oauth"` on an OAuth grant) (`revoked`: `api_key_id, reason+` — `reason: "full_access_reissue"` when ops re-issue full-access keys) — **never the key**; `scopes` additive 2026-12-04 ([open-platform.md](open-platform.md) §2) | — (audit) | implemented |
+| `identity.membership.created` | owner membership on sign-up, or invite accepted | `user_id, roles[], branch_ids[]+` (`branch_ids` null = every branch; beta B2, 2026-12-24) | — | implemented |
+| `identity.membership.updated` | roles changed, member disabled / re-enabled, or branches re-assigned | `user_id, roles[], disabled, branch_ids[]+` (beta B2) | — (audit) | implemented |
+| `identity.api_key.created` / `identity.api_key.revoked` | API key lifecycle | `api_key_id, name, roles[], scopes[]+, kind+, branch_ids[]+` (`kind: "oauth"` on an OAuth grant; `branch_ids` the key's branch limit, beta B2) (`revoked`: `api_key_id, reason+` — `reason: "full_access_reissue"` when ops re-issue full-access keys) — **never the key**; `scopes` additive 2026-12-04 ([open-platform.md](open-platform.md) §2) | — (audit) | implemented |
 | `identity.company.created` | legal entity added | `company_id, name, country, currency, bin?` | books subscribes (`seed_chart_of_accounts`) — **dead subscription: nothing publishes it yet**; books creates its company lazily and via the `books.provision_chart_of_accounts` action | planned |
 | `identity.user.locked_out` | repeated failed logins | `user_id, window_minutes, attempts` | ops alerts | planned |
 

@@ -27,7 +27,7 @@ export function fakeAuth(roles: string[]) {
 }
 
 /** The /me answer for a workspace on a pack. */
-export function me(opts: { roles: string[]; permissions: string[]; pack: 'BD' | 'INTL'; timezone?: string }) {
+export function me(opts: { roles: string[]; permissions: string[]; pack: 'BD' | 'INTL'; timezone?: string; branch_ids?: string[] | null }) {
   const bd = opts.pack === 'BD'
   return {
     user: { id: 'u1', email: 'owner@test', name: 'Owner', is_platform_admin: false, created_at: '', last_login_at: null },
@@ -59,6 +59,8 @@ export function me(opts: { roles: string[]; permissions: string[]; pack: 'BD' | 
     permissions: opts.permissions,
     platform_admin: false,
     modules: [],
+    // the branches the session is narrowed to (B2); null = every branch
+    branch_ids: opts.branch_ids ?? null,
   }
 }
 

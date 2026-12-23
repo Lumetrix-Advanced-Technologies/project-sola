@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -192,11 +194,12 @@ func (store) removeWaitlist(ctx context.Context, tx pgx.Tx, emails []string) (in
 	return int(tag.RowsAffected()), nil
 }
 
-const memberCols = `u.id, u.email::text, u.name, m.roles, m.created_at, u.last_login_at, coalesce(m.disabled_at, u.disabled_at)`
+const memberCols = `u.id, u.email::text, u.name, m.roles, m.created_at, u.last_login_at, coalesce(m.disabled_at, u.disabled_at),
+	(SELECT array_agg(b.branch_id ORDER BY b.branch_id) FROM identity.membership_branches b WHERE b.membership_id = m.id)`
 
 func scanMember(row pgx.Row) (Member, error) {
 	var m Member
-	err := row.Scan(&m.UserID, &m.Email, &m.Name, &m.Roles, &m.CreatedAt, &m.LastLoginAt, &m.DisabledAt)
+	err := row.Scan(&m.UserID, &m.Email, &m.Name, &m.Roles, &m.CreatedAt, &m.LastLoginAt, &m.DisabledAt, &m.BranchIDs)
 	return m, err
 }
 
@@ -205,13 +208,24 @@ type memberCursor struct {
 	UserID    uuid.UUID `json:"u"`
 }
 
-// listMembers pages the tenant's members (tenant tx; RLS scopes memberships).
-func (store) listMembers(ctx context.Context, tx pgx.Tx, after *memberCursor, limit int) ([]Member, error) {
+// listMembers pages the tenant's members (tenant tx; RLS scopes memberships). within (nil = everyone) keeps only
+// the members narrowed to branches that are all among within: what a branch-scoped caller sees (B2).
+func (store) listMembers(ctx context.Context, tx pgx.Tx, after *memberCursor, limit int, within []uuid.UUID) ([]Member, error) {
 	q := `SELECT ` + memberCols + ` FROM identity.memberships m JOIN identity.users u ON u.id = m.user_id`
 	args := []any{limit}
+	where := []string{}
 	if after != nil {
-		q += ` WHERE (m.created_at, m.user_id) > ($2, $3)`
+		where = append(where, `(m.created_at, m.user_id) > ($2, $3)`)
 		args = append(args, after.CreatedAt, after.UserID)
+	}
+	if within != nil {
+		args = append(args, within)
+		n := fmt.Sprintf("$%d", len(args))
+		where = append(where, `EXISTS (SELECT 1 FROM identity.membership_branches b WHERE b.membership_id = m.id)`,
+			`NOT EXISTS (SELECT 1 FROM identity.membership_branches b WHERE b.membership_id = m.id AND NOT (b.branch_id = ANY(`+n+`)))`)
+	}
+	if len(where) > 0 {
+		q += ` WHERE ` + strings.Join(where, " AND ")
 	}
 	q += ` ORDER BY m.created_at, m.user_id LIMIT $1`
 	rows, err := tx.Query(ctx, q, args...)
@@ -254,6 +268,32 @@ func (store) updateMembership(ctx context.Context, tx pgx.Tx, userID uuid.UUID, 
 	return err
 }
 
+// setMembershipBranches replaces the branches a member is narrowed to (none = every branch; tenant tx, B2).
+func (store) setMembershipBranches(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, branchIDs []uuid.UUID, now time.Time) error {
+	var mid uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM identity.memberships WHERE user_id=$1`, userID).Scan(&mid); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound("member", userID)
+		}
+		return err
+	}
+	keep := branchIDs
+	if keep == nil {
+		keep = []uuid.UUID{} // ANY(NULL) keeps nothing out: an empty array drops every row
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM identity.membership_branches WHERE membership_id=$1 AND NOT (branch_id = ANY($2))`, mid, keep); err != nil {
+		return err
+	}
+	for _, b := range branchIDs {
+		if _, err := tx.Exec(ctx, `INSERT INTO identity.membership_branches (tenant_id, membership_id, branch_id, created_at) VALUES ($1,$2,$3,$4)
+			ON CONFLICT DO NOTHING`, tenantID, mid, b, now); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `UPDATE identity.memberships SET updated_at=$2 WHERE id=$1`, mid, now)
+	return err
+}
+
 // activeOwners counts enabled owners of the current tenant (tenant tx).
 func (store) activeOwners(ctx context.Context, tx pgx.Tx) (int, error) {
 	var n int
@@ -285,6 +325,8 @@ type membershipState struct {
 	// grace of this membership started (memberships.two_step_required_since; E4, twostep_policy.go).
 	TwoStep      bool       `json:"totp"`
 	TwoStepSince *time.Time `json:"tss,omitempty"`
+	// Branches: the branches the membership is narrowed to (identity.membership_branches; none = every branch; B2).
+	Branches []uuid.UUID `json:"br,omitempty"`
 }
 
 func (store) principalState(ctx context.Context, tx pgx.Tx, userID, tenantID uuid.UUID) (membershipState, error) {
@@ -304,8 +346,10 @@ func (store) principalState(ctx context.Context, tx pgx.Tx, userID, tenantID uui
 	if tenantID == uuid.Nil {
 		return st, nil
 	}
-	err = tx.QueryRow(ctx, `SELECT roles, disabled_at IS NOT NULL, two_step_required_since FROM identity.memberships WHERE tenant_id=$1 AND user_id=$2`,
-		tenantID, userID).Scan(&st.Roles, &st.Disabled, &st.TwoStepSince)
+	err = tx.QueryRow(ctx, `SELECT m.roles, m.disabled_at IS NOT NULL, m.two_step_required_since,
+			(SELECT array_agg(b.branch_id ORDER BY b.branch_id) FROM identity.membership_branches b WHERE b.membership_id = m.id)
+		FROM identity.memberships m WHERE m.tenant_id=$1 AND m.user_id=$2`,
+		tenantID, userID).Scan(&st.Roles, &st.Disabled, &st.TwoStepSince, &st.Branches)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, nil
 	}
@@ -370,12 +414,12 @@ func (store) insertCompanyIfMissing(ctx context.Context, tx pgx.Tx, id uuid.UUID
 // --- API keys ----------------------------------------------------------------------
 
 const keyCols = `id, name, prefix, roles, scopes, created_by, created_by_key, created_at, last_used_at, revoked_at,
-	oauth_client_id, coalesce((SELECT c.client_name FROM identity.oauth_clients c WHERE c.client_id = api_keys.oauth_client_id), '')`
+	oauth_client_id, coalesce((SELECT c.client_name FROM identity.oauth_clients c WHERE c.client_id = api_keys.oauth_client_id), ''), branch_ids`
 
 func scanKey(row pgx.Row) (APIKeyView, error) {
 	var k APIKeyView
 	err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.Roles, &k.Scopes, &k.CreatedBy, &k.CreatedByKey, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt,
-		&k.OAuthClientID, &k.OAuthClientName)
+		&k.OAuthClientID, &k.OAuthClientName, &k.BranchIDs)
 	k.decorate()
 	return k, err
 }
@@ -399,8 +443,8 @@ func (store) listKeys(ctx context.Context, tx pgx.Tx) ([]APIKeyView, error) {
 
 func (store) insertKey(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, k APIKeyView, hash string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO identity.api_keys (id, tenant_id, name, prefix, key_hash, roles, scopes, created_by, created_by_key, created_at,
-		oauth_client_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.Scopes, k.CreatedBy,
-		k.CreatedByKey, k.CreatedAt, k.OAuthClientID)
+		oauth_client_id, branch_ids) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.Scopes, k.CreatedBy,
+		k.CreatedByKey, k.CreatedAt, k.OAuthClientID, k.BranchIDs)
 	return err
 }
 
@@ -473,14 +517,16 @@ type keyState struct {
 	Revoked   bool       `json:"revoked"`
 	// OAuth: the row is an assistant's OAuth grant (no secret was ever issued; only its access tokens work).
 	OAuth bool `json:"oauth,omitempty"`
+	// BranchIDs: the branches the key is limited to (nil = every branch; B2).
+	BranchIDs []uuid.UUID `json:"br,omitempty"`
 }
 
 // keyByHash resolves a key across tenants (platform tx).
 func (store) keyByHash(ctx context.Context, tx pgx.Tx, hash string) (keyState, error) {
 	var k keyState
-	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, scopes, created_by, revoked_at IS NOT NULL, oauth_client_id IS NOT NULL
+	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, scopes, created_by, revoked_at IS NOT NULL, oauth_client_id IS NOT NULL, branch_ids
 		FROM identity.api_keys WHERE key_hash=$1`, hash).
-		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Scopes, &k.CreatedBy, &k.Revoked, &k.OAuth)
+		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Scopes, &k.CreatedBy, &k.Revoked, &k.OAuth, &k.BranchIDs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return k, nil
 	}

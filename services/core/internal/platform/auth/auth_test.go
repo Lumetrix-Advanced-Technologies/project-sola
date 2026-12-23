@@ -41,6 +41,30 @@ func TestJWTRoundTripAndExpiry(t *testing.T) {
 	}
 }
 
+// The br claim (public beta B2, testkit only) tells three states apart: absent (every branch), ids, and an empty
+// list (scoped to no branch, as a key whose creator lost every branch) — the last one must survive omitempty.
+func TestJWTBranchClaim(t *testing.T) {
+	tk := NewTokens(secret, 0, clock.NewFixed(time.Date(2026, 12, 24, 4, 0, 0, 0, time.UTC)))
+	a := uuid.New()
+	for name, tc := range map[string]struct {
+		in   []uuid.UUID
+		want []uuid.UUID
+	}{"absent": {nil, nil}, "ids": {[]uuid.UUID{a}, []uuid.UUID{a}}, "none": {[]uuid.UUID{}, []uuid.UUID{}}} {
+		tok, _, err := tk.Issue(TokenInput{UserID: uuid.New(), TenantID: uuid.New(), Roles: []string{"cashier"}, BranchIDs: tc.in})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := tk.Verify(tok)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := c.BranchIDs()
+		if (got == nil) != (tc.want == nil) || len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
+			t.Fatalf("%s: BranchIDs() = %v (nil %v), want %v (nil %v)", name, got, got == nil, tc.want, tc.want == nil)
+		}
+	}
+}
+
 func TestJWTRejectsTampering(t *testing.T) {
 	tk := NewTokens(secret, time.Hour, nil)
 	tok, _, _ := tk.Issue(TokenInput{UserID: uuid.New()})

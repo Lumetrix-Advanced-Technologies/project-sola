@@ -465,6 +465,7 @@ type EntryFilter struct {
 	AfterDate    Date
 	AfterID      uuid.UUID
 	Limit        int
+	BranchIDs    []uuid.UUID // the caller's branches (httpx.BranchScope.Narrow; nil = every branch; B2)
 }
 
 func listEntries(ctx context.Context, tx pgx.Tx, f EntryFilter) ([]Entry, error) {
@@ -490,8 +491,9 @@ func listEntries(ctx context.Context, tx pgx.Tx, f EntryFilter) ([]Entry, error)
 		  AND ($9::date IS NULL OR (e.entry_date, e.id) < ($9, $10))
 		  AND ($11 = '' OR e.source_type = $11)
 		  AND ($12::uuid IS NULL OR e.source_id = $12)
+		  AND ($14::uuid[] IS NULL OR e.branch_id = ANY($14))
 		ORDER BY e.entry_date DESC, e.id DESC LIMIT $13`,
-		f.CompanyID, f.JournalCode, f.AccountID, f.SourceModule, f.State, from, to, f.Q, after, f.AfterID, f.SourceType, f.SourceID, f.Limit)
+		f.CompanyID, f.JournalCode, f.AccountID, f.SourceModule, f.State, from, to, f.Q, after, f.AfterID, f.SourceType, f.SourceID, f.Limit, f.BranchIDs)
 	if err != nil {
 		return nil, err
 	}

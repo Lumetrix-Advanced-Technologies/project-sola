@@ -8,6 +8,7 @@ import { stock, stockKeys, type Move, type MoveListParams, type OperationKind } 
 import { Button, DataTable, DateTime, EmptyState, Menu, Money, Select, cn, type Column } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { BranchSelect, useBranchName } from '../components/BranchSelect'
+import { useBranchFilter } from '../../../shell/branch'
 import { Gate, StateBadge } from '../components/bits'
 import { ProductPicker } from '../components/ProductPicker'
 import { OperationDialog, type OpKind } from '../components/OperationDialog'
@@ -27,7 +28,8 @@ export function Component() {
   const kind = (params.get('kind') as OperationKind | null) ?? undefined
   const productId = params.get('product') ?? undefined
   const locationId = params.get('location') ?? undefined
-  const branchId = params.get('branch') ?? undefined
+  const [branchParam, setBranch] = useBranchFilter('branch') // the shell's active branch, or the URL's (B2)
+  const branchId = branchParam || undefined
   const [op, setOp] = useState<OpKind | null>(null)
   const locations = useLocations()
   const { index } = useCatalogIndex()
@@ -223,7 +225,7 @@ export function Component() {
           className="md:w-48"
           options={[{ value: '', label: 'Every location' }, ...stockLocations.map((l) => ({ value: l.id, label: l.code }))]}
         />
-        <BranchSelect value={branchId ?? ''} onChange={(id) => setParam('branch', id || undefined)} className="md:w-52" />
+        <BranchSelect value={branchId ?? ''} onChange={setBranch} className="md:w-52" />
         {filtered ? (
           <Button variant="ghost" size="sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
             Clear filters

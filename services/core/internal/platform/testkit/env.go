@@ -66,6 +66,24 @@ func (e *Env) TokenFor(t testing.TB, tenantID, userID uuid.UUID, roles ...string
 	return tok
 }
 
+// BranchToken mints a JWT for a synthetic member of e.Tenant with roles, scoped to branchIDs (the br claim, read by
+// httpx.PrincipalFromToken; public beta, track B2). With identity registered the claim is ignored: assign the
+// branches to the membership instead (PATCH /v1/identity/users/{id} branch_ids).
+func (e *Env) BranchToken(t testing.TB, roles []string, branchIDs ...uuid.UUID) string {
+	t.Helper()
+	if len(roles) == 0 {
+		roles = []string{"cashier"}
+	}
+	if branchIDs == nil {
+		branchIDs = []uuid.UUID{}
+	}
+	tok, _, err := e.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), TenantID: e.Tenant, Roles: roles, Name: "branch user", BranchIDs: branchIDs})
+	if err != nil {
+		t.Fatalf("testkit: branch token: %v", err)
+	}
+	return tok
+}
+
 // PlatformAdminToken mints a token with pa=true and no tenant.
 func (e *Env) PlatformAdminToken(t testing.TB) string {
 	t.Helper()

@@ -472,6 +472,13 @@ and TRUNCATE.
 
 `go test -p 2 ./internal/modules/books/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`).
 
+Branch scoping (public beta B2, 2026-12-24; [identity.md](identity.md) §8): `TestBranchScopedLedgerIsolation` — a
+branch manager of CTG lists and reads CTG's entries only, gets CTG's profit and loss unasked (MAIN's is 403
+`branch_forbidden`; scoped to two branches, the report asks which one), and none of the company-wide statements
+(trial balance, balance sheet, general ledger, summary, aged, VAT), which have no branch form; a scoped writer
+posts a manual entry and reverses one within their branches only (MAIN's, named or by default, is refused before
+anything is written).
+
 - Unit tests (`domain_test.go`):
   - the manifest, its settings schema and defaults, and the action schemas;
   - tax exclusive and inclusive splitting, half-away rounding, per-line and global rounding;

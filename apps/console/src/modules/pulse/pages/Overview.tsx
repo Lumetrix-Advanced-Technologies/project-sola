@@ -16,24 +16,15 @@ import { ProblemNotice } from '../lib/problem'
 import { useAdAccounts, useAlerts, useCampaigns, useChannels, useOverview } from '../lib/queries'
 import { rangeSearch, shortDay, useRange } from '../lib/range'
 import { BranchSelect } from '../../stock/components/BranchSelect'
+import { useBranchFilter } from '../../../shell/branch'
 
 export function Component() {
   const range = useRange()
-  const [params, setParams] = useSearchParams()
-  const branchId = params.get('branch') ?? ''
+  // the shell's active branch, or the URL's (B2)
+  const [branchId, setBranch] = useBranchFilter('branch')
   const ov = useOverview(range.range, branchId)
   const perms = usePermissions()
   const canSync = perms.can(PERM.pulseManage)
-  const setBranch = (id: string) =>
-    setParams(
-      (prev) => {
-        const p = new URLSearchParams(prev)
-        if (id) p.set('branch', id)
-        else p.delete('branch')
-        return p
-      },
-      { replace: true },
-    )
 
   return (
     <PulsePage

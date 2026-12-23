@@ -34,6 +34,11 @@ type Claims struct {
 	Name          string   `json:"name,omitempty"`
 	// MFA is set on sessions that passed two-step login (a TOTP code or a recovery code after the password).
 	MFA bool `json:"mfa,omitempty"`
+	// Branches narrows the session to these branch ids (httpx.BranchScope; public beta, track B2). Only testkit mints
+	// it, so module tests can act as a branch-scoped member without the identity module: identity's authenticator
+	// ignores it and reads the membership's branches from the database on every request. A pointer, so an empty
+	// list ("scoped to no branch", as a key whose creator lost every branch) survives omitempty.
+	Branches *[]string `json:"br,omitempty"`
 }
 
 // UserID parses sub.
@@ -92,6 +97,7 @@ type TokenInput struct {
 	Name          string
 	TTL           time.Duration // 0 = service default
 	MFA           bool          // the session passed two-step login
+	BranchIDs     []uuid.UUID   // Claims.Branches (testkit only)
 }
 
 // Issue mints a signed token, returning it and its expiry.
@@ -118,6 +124,7 @@ func (t *Tokens) Issue(in TokenInput) (string, time.Time, error) {
 		PlatformAdmin: in.PlatformAdmin,
 		Name:          in.Name,
 		MFA:           in.MFA,
+		Branches:      uuidStrings(in.BranchIDs),
 	}
 	if in.TenantID != uuid.Nil {
 		c.TenantID = in.TenantID.String()
@@ -182,4 +189,30 @@ func (t *Tokens) parse(token string, c *Claims, keyFor jwt.Keyfunc) error {
 		jwt.WithTimeFunc(t.clk.Now),
 	)
 	return err
+}
+
+// uuidStrings renders ids for a claim (nil for none; an empty list stays an empty list).
+func uuidStrings(ids []uuid.UUID) *[]string {
+	if ids == nil {
+		return nil
+	}
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = id.String()
+	}
+	return &out
+}
+
+// BranchIDs parses the br claim: nil when absent (every branch), else the ids (an unparsable id is dropped).
+func (c *Claims) BranchIDs() []uuid.UUID {
+	if c.Branches == nil {
+		return nil
+	}
+	out := make([]uuid.UUID, 0, len(*c.Branches))
+	for _, s := range *c.Branches {
+		if id, err := uuid.Parse(s); err == nil {
+			out = append(out, id)
+		}
+	}
+	return out
 }

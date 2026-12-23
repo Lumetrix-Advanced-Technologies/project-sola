@@ -34,6 +34,7 @@ import { OtherCurrencies } from '../components/OtherCurrencies'
 import { SalesNav } from '../components/SalesNav'
 import { ALL_STATUSES, NEEDS_ACTION } from '../lib/labels'
 import { useSalesStats } from '../lib/queries'
+import { useBranchFilter } from '../../../shell/branch'
 import { NEEDS_ACTION_KEY } from '../components/Lifecycle'
 
 type WindowKey = 'today' | 'last_7_days' | 'last_30_days'
@@ -56,7 +57,8 @@ function vsAverage(today: number, week: number): number | undefined {
 export function Component() {
   const perms = usePermissions()
   const navigate = useNavigate()
-  const stats = useSalesStats()
+  const [branch] = useBranchFilter('branch') // the shell's active branch (B2): the dashboard is that branch's
+  const stats = useSalesStats(branch || undefined)
   const [win, setWin] = useState<WindowKey>('today')
   const w: StatsWindow | undefined = stats.data?.[win]
   const cur = stats.data?.currency ?? 'BDT'

@@ -2,6 +2,7 @@ package stock
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // Branches (public beta, track B1). A branch is a shop, outlet or office; the default branch is the workspace's
@@ -19,6 +21,8 @@ import (
 // defaultBranchName is the name of a provisioned default branch (the seeder renames the demo tenant's).
 const defaultBranchName = "Main branch"
 
+// ListBranches lists the branches a caller may see: every one for an unscoped caller, their own for a branch-scoped
+// member or key (httpx.BranchScope, public beta track B2); the console's switcher and pickers read this.
 func (s *service) ListBranches(ctx context.Context, tenantID uuid.UUID, includeArchived bool) ([]Branch, error) {
 	var out []Branch
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -26,7 +30,17 @@ func (s *service) ListBranches(ctx context.Context, tenantID uuid.UUID, includeA
 		out, err = s.st.listBranches(ctx, tx, includeArchived)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	scope := httpx.BranchScopeFrom(ctx)
+	if _, err := scope.Narrow(nil); err != nil { // a scope with no branch at all is refused, as every other list is
+		return nil, err
+	}
+	if scope.Unscoped() {
+		return out, nil
+	}
+	return slices.DeleteFunc(out, func(b Branch) bool { return !scope.Allows(b.ID) }), nil
 }
 
 func (s *service) GetBranch(ctx context.Context, tenantID, id uuid.UUID) (Branch, error) {
@@ -36,7 +50,10 @@ func (s *service) GetBranch(ctx context.Context, tenantID, id uuid.UUID) (Branch
 		out, err = s.st.getBranch(ctx, tx, id)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	return out, httpx.BranchScopeFrom(ctx).Check(out.ID)
 }
 
 // DefaultBranch returns the tenant's default branch, provisioning the workspace (branch, warehouse, locations)
@@ -110,6 +127,10 @@ func (s *service) resolveBranch(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 }
 
 func (s *service) CreateBranch(ctx context.Context, tenantID uuid.UUID, in BranchInput) (Branch, error) {
+	// a new branch is nobody's yet: only a caller who sees every branch opens one (B2)
+	if err := httpx.BranchScopeFrom(ctx).RequireUnscoped("opening a branch"); err != nil {
+		return Branch{}, err
+	}
 	now := s.now()
 	b := Branch{ID: newID(), Code: strings.ToUpper(strings.TrimSpace(in.Code)), Name: strings.TrimSpace(in.Name), Address: in.Address,
 		TradeLicence: strings.TrimSpace(in.TradeLicence), BIN: strings.TrimSpace(in.BIN), Phone: strings.TrimSpace(in.Phone),
@@ -194,6 +215,22 @@ func (s *service) UpdateBranch(ctx context.Context, tenantID, id uuid.UUID, p Br
 		before, err := s.st.getBranch(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		scope := httpx.BranchScopeFrom(ctx)
+		if err := scope.Check(before.ID); err != nil { // B2
+			return err
+		}
+		// which branch is the default, and which branches exist, is the workspace's to decide: a branch manager who
+		// made their own branch the default would redirect every un-branched order and receipt to it
+		if p.IsDefault != nil {
+			if err := scope.RequireUnscoped("moving the default branch"); err != nil {
+				return err
+			}
+		}
+		if p.Archived != nil {
+			if err := scope.RequireUnscoped("archiving or restoring a branch"); err != nil {
+				return err
+			}
 		}
 		b := before
 		if p.Name != nil {

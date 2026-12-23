@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // Report conventions
@@ -234,6 +235,11 @@ func (s *service) profitEnabled(ctx context.Context, tenantID uuid.UUID) bool {
 // Overview serves the KPI tiles (with the previous equally long period) and the zero-filled daily series; branchID
 // narrows them to one branch's orders (nil = the workspace; see OverviewView).
 func (s *service) Overview(ctx context.Context, tenantID uuid.UUID, r DateRange, branchID *uuid.UUID) (OverviewView, error) {
+	// B2: a branch-scoped caller sees their branch's figures (the lone one unasked), never the workspace's
+	branchID, err := httpx.BranchScopeFrom(ctx).One(branchID)
+	if err != nil {
+		return OverviewView{}, err
+	}
 	if _, err := s.flushKPIs(ctx, tenantID); err != nil { // a read always sees every event delivered so far
 		return OverviewView{}, err
 	}
@@ -922,7 +928,8 @@ type OrderFilter struct {
 	Status     string
 	Channel    string
 	CampaignID *uuid.UUID
-	BranchID   *uuid.UUID // the order's branch (beta B1)
+	BranchID   *uuid.UUID  // the order's branch (beta B1)
+	BranchIDs  []uuid.UUID // the caller's branches (httpx.BranchScope.Narrow; nil = every branch; B2)
 	After      *struct {
 		At time.Time
 		ID uuid.UUID
@@ -933,7 +940,11 @@ type OrderFilter struct {
 // Orders lists order economics newest first (created in the range), optionally by status, channel, campaign or branch.
 func (s *service) Orders(ctx context.Context, tenantID uuid.UUID, f OrderFilter) ([]OrderRow, error) {
 	var out []OrderRow
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var err error
+	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(f.BranchID); err != nil { // B2: the caller's branches
+		return nil, err
+	}
+	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var afterAt *time.Time
 		var afterID *uuid.UUID
 		if f.After != nil {
@@ -944,10 +955,10 @@ func (s *service) Orders(ctx context.Context, tenantID uuid.UUID, f OrderFilter)
 			FROM pulse.order_economics o LEFT JOIN pulse.attributions a ON a.tenant_id = o.tenant_id AND a.order_id = o.order_id
 			WHERE o.created_on BETWEEN $1::date AND $2::date
 			  AND ($3 = '' OR o.status = $3) AND ($4 = '' OR o.channel = $4) AND ($5::uuid IS NULL OR a.campaign_id = $5)
-			  AND ($9::uuid IS NULL OR o.branch_id = $9)
+			  AND ($9::uuid[] IS NULL OR o.branch_id = ANY($9))
 			  AND ($6::timestamptz IS NULL OR (o.created_at, o.order_id) < ($6, $7::uuid))
 			ORDER BY o.created_at DESC, o.order_id DESC LIMIT $8`,
-			f.Range.FromDate(), f.Range.ToDate(), f.Status, f.Channel, f.CampaignID, afterAt, afterID, f.Limit, f.BranchID)
+			f.Range.FromDate(), f.Range.ToDate(), f.Status, f.Channel, f.CampaignID, afterAt, afterID, f.Limit, f.BranchIDs)
 		if err != nil {
 			return err
 		}

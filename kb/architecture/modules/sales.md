@@ -315,7 +315,7 @@ All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on
 | `GET /returns?state=&order_id=` · `GET /returns/{id}` | `sales.read` | returns |
 | `POST /returns` · `PATCH /returns/{id}` | `sales.return.manage` | create / edit a requested return |
 | `POST /returns/{id}/receive` · `/refund` · `/reject` | `sales.return.manage` | return state machine (no hard delete: reject keeps the audit trail) |
-| `GET /stats` | `sales.read` | dashboard: today / 7 d / 30 d windows of the workspace's business days (`timezone`, `business_date`), counts by status, GMV, AOV, delivery rate, by channel, all in the workspace's operating currency (`currency`); orders in other currencies counted and summed apart per window (`other_currencies`: `orders`, `gmv_minor` and `by_channel` per currency, never added in; BUG-1025). Pages that count every order (the console home page's Orders today and channel mix) add the counts and keep each currency's value apart. BDT and Asia/Dhaka where the workspace profile names none or cannot be read (the answer says so); `delivery_charge` by the workspace's delivery model (§3.2.2) |
+| `GET /stats` (`branch_id`) | `sales.read` | dashboard: today / 7 d / 30 d windows of the workspace's business days (`timezone`, `business_date`), counts by status, GMV, AOV, delivery rate, by channel, all in the workspace's operating currency (`currency`); the whole workspace's, one branch's (`branch_id`) or — for a branch-scoped caller — their branches' only (B2; the answer's `branch_ids` says which, absent for the workspace; a branch outside the scope is 403 `branch_forbidden`); orders in other currencies counted and summed apart per window (`other_currencies`: `orders`, `gmv_minor` and `by_channel` per currency, never added in; BUG-1025). Pages that count every order (the console home page's Orders today and channel mix) add the counts and keep each currency's value apart. BDT and Asia/Dhaka where the workspace profile names none or cannot be read (the answer says so); `delivery_charge` by the workspace's delivery model (§3.2.2) |
 | `GET /meta` | `sales.read` | statuses, transitions, channels, pricing settings (and the address / delivery model, §3.2.2), feature switches for the console |
 | `GET /settings/shipping` · `PUT /settings/shipping` | `sales.read` · `sales.settings.manage` | the workspace's delivery model and, outside Bangladesh, the merchant's own shipping (§3.2.2); `editable` false in Bangladesh, where `PUT` is 422 `shipping_operator_set`; both 503 `workspace_unavailable` while the workspace's model cannot be read |
 
@@ -452,6 +452,10 @@ credential. Port callers are trusted modules but still go through validation, pr
 ## 11. Testing
 
 `go test -p 2 ./internal/modules/sales/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`).
+Branch scoping (public beta B2, 2026-12-24; [identity.md](identity.md) §8): `TestBranchScopedOrdersIsolation` — a
+cashier of CTG reads CTG's orders only (list, id, number and the dashboard's counts, `GET /stats`; the MAIN filter is
+403 `branch_forbidden`), a branch manager of CTG takes orders for CTG only (a refused order creates no crm contact)
+and edits, cancels and returns CTG's only; the check sits in the store's order loaders, so every path is covered.
 Unit: `pricing_test.go` (table tests: zones, inclusive/exclusive VAT, banker's rounding, discount allocation, free
 delivery, overrides, invariants), `domain_test.go` (manifest + settings schema/defaults, zones, payment method,
 numbering, return state machine, refunds, PII-free event payload), seed plan (every step allowed by

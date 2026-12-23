@@ -66,5 +66,9 @@ export type OrderStatus =
   | 'returned'
   | 'cancelled'
 
-/** RBAC roles (contract §10). */
-export type Role = 'owner' | 'admin' | 'accountant' | 'sales' | 'warehouse' | 'marketer' | 'viewer'
+/**
+ * RBAC roles (contract §10). `branch_manager` and `cashier` (public beta, B2) are the branch roles: a membership
+ * narrowed to branches (`Member.branch_ids`) reaches only those branches on every branch-aware surface; owners and
+ * admins are never narrowed.
+ */
+export type Role = 'owner' | 'admin' | 'branch_manager' | 'accountant' | 'sales' | 'warehouse' | 'marketer' | 'cashier' | 'viewer'
