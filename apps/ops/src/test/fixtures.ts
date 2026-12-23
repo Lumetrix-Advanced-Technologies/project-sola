@@ -15,7 +15,7 @@ export const CATALOG = {
     { code: 'closer', name: 'owlKEEPER Inbox & AI agent', suite: 'owlKEEPER', kind: 'paid', modules: ['closer'], requires: ['checkout'], prices: m3(299_000, 3_900, 5_900), availability: 'available' },
     { code: 'shield', name: 'owlERP Shield', suite: 'owlERP', kind: 'paid', modules: ['shield'], prices: m3(199_000, 2_500, 3_900), availability: 'available' },
     { code: 'edu', name: 'owlEDU Academy', suite: 'owlEDU', kind: 'free', modules: ['edu'], availability: 'available' },
-    { code: 'pos', name: 'owlERP POS & branches', suite: 'owlERP', kind: 'paid', modules: ['stock'], prices: m3(199_000, 2_500, 3_900), availability: 'coming_soon' },
+    { code: 'pos', name: 'owlERP POS', suite: 'owlERP', kind: 'paid', modules: ['stock'], prices: m3(199_000, 2_500, 3_900), availability: 'coming_soon' },
   ],
   bundles: [{ code: 'social_seller', name: 'Social seller', modules: ['checkout', 'closer', 'shield'], prices: m3(479_000, 5_900, 8_900) }],
   pilot: { charging: false, discount_bps: 5000, months: 6, note: 'free until CF-24' },

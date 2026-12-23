@@ -19,11 +19,11 @@ import (
 // warehouses
 // ---------------------------------------------------------------------------
 
-const warehouseCols = `id, code, name, address, is_default, created_at, updated_at, archived_at`
+const warehouseCols = `id, branch_id, code, name, address, is_default, created_at, updated_at, archived_at`
 
 func scanWarehouse(row pgx.Row) (Warehouse, error) {
 	var w Warehouse
-	err := row.Scan(&w.ID, &w.Code, &w.Name, &w.Address, &w.IsDefault, &w.CreatedAt, &w.UpdatedAt, &w.ArchivedAt)
+	err := row.Scan(&w.ID, &w.BranchID, &w.Code, &w.Name, &w.Address, &w.IsDefault, &w.CreatedAt, &w.UpdatedAt, &w.ArchivedAt)
 	return w, err
 }
 
@@ -66,8 +66,8 @@ func (store) warehouseByCode(ctx context.Context, tx pgx.Tx, code string) (Wareh
 }
 
 func (store) insertWarehouse(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, w Warehouse) error {
-	_, err := tx.Exec(ctx, `INSERT INTO stock.warehouses (id, tenant_id, code, name, address, is_default, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`, w.ID, tenantID, w.Code, w.Name, jsonParam(w.Address), w.IsDefault, w.CreatedAt)
+	_, err := tx.Exec(ctx, `INSERT INTO stock.warehouses (id, tenant_id, branch_id, code, name, address, is_default, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)`, w.ID, tenantID, w.BranchID, w.Code, w.Name, jsonParam(w.Address), w.IsDefault, w.CreatedAt)
 	return mapErr(err)
 }
 
@@ -78,8 +78,8 @@ func (store) updateWarehouse(ctx context.Context, tx pgx.Tx, w Warehouse) error 
 			return err
 		}
 	}
-	_, err := tx.Exec(ctx, `UPDATE stock.warehouses SET name = $2, address = $3, is_default = $4, updated_at = $5, archived_at = $6
-		WHERE id = $1`, w.ID, w.Name, jsonParam(w.Address), w.IsDefault, w.UpdatedAt, w.ArchivedAt)
+	_, err := tx.Exec(ctx, `UPDATE stock.warehouses SET name = $2, address = $3, is_default = $4, updated_at = $5, archived_at = $6,
+		branch_id = $7 WHERE id = $1`, w.ID, w.Name, jsonParam(w.Address), w.IsDefault, w.UpdatedAt, w.ArchivedAt, w.BranchID)
 	return mapErr(err)
 }
 
@@ -498,11 +498,11 @@ func (store) onHandTotal(ctx context.Context, tx pgx.Tx, productID uuid.UUID) (q
 // operations and moves
 // ---------------------------------------------------------------------------
 
-const operationCols = `id, kind, state, ref, warehouse_id, reservation_id, purchase_order_id, note, created_by, created_at, done_at, cancelled_at`
+const operationCols = `id, kind, state, ref, branch_id, warehouse_id, reservation_id, purchase_order_id, note, created_by, created_at, done_at, cancelled_at`
 
 func scanOperation(row pgx.Row) (Operation, error) {
 	var o Operation
-	err := row.Scan(&o.ID, &o.Kind, &o.State, &o.Ref, &o.WarehouseID, &o.ReservationID, &o.PurchaseOrderID, &o.Note,
+	err := row.Scan(&o.ID, &o.Kind, &o.State, &o.Ref, &o.BranchID, &o.WarehouseID, &o.ReservationID, &o.PurchaseOrderID, &o.Note,
 		&o.CreatedBy, &o.CreatedAt, &o.DoneAt, &o.CancelledAt)
 	return o, err
 }
@@ -513,10 +513,10 @@ func (store) insertOperation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 		key = &idemKey
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO stock.operations (id, tenant_id, kind, state, ref, idem_key, warehouse_id, reservation_id,
-		purchase_order_id, note, created_by, created_at, updated_at, done_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13)`,
+		purchase_order_id, note, created_by, created_at, updated_at, done_at, branch_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13,$14)`,
 		o.ID, tenantID, o.Kind, o.State, o.Ref, key, o.WarehouseID, o.ReservationID, o.PurchaseOrderID, o.Note, o.CreatedBy,
-		o.CreatedAt, o.DoneAt)
+		o.CreatedAt, o.DoneAt, o.BranchID)
 	return mapErr(err)
 }
 
@@ -565,6 +565,7 @@ type opCursor struct {
 type OperationFilter struct {
 	Kind, State, Ref string
 	WarehouseID      *uuid.UUID
+	BranchID         *uuid.UUID
 }
 
 func (store) listOperations(ctx context.Context, tx pgx.Tx, f OperationFilter, after *opCursor, limit int) ([]Operation, error) {
@@ -582,6 +583,9 @@ func (store) listOperations(ctx context.Context, tx pgx.Tx, f OperationFilter, a
 	}
 	if f.WarehouseID != nil {
 		where = append(where, "warehouse_id = "+arg(*f.WarehouseID))
+	}
+	if f.BranchID != nil {
+		where = append(where, "branch_id = "+arg(*f.BranchID))
 	}
 	if after != nil {
 		where = append(where, "(created_at, id) < ("+arg(after.At)+", "+arg(after.ID)+")")
@@ -604,14 +608,15 @@ func (store) listOperations(ctx context.Context, tx pgx.Tx, f OperationFilter, a
 	return out, rows.Err()
 }
 
-const moveCols = `m.id, m.operation_id, m.product_id, p.sku, m.qty, m.from_location_id, m.to_location_id, m.state, m.kind, m.ref,
+const moveCols = `m.id, m.operation_id, o.branch_id, m.product_id, p.sku, m.qty, m.from_location_id, m.to_location_id, m.state, m.kind, m.ref,
 	m.lot_id, m.unit_cost_minor, m.currency, m.done_at, m.created_at`
 
-const moveFrom = ` FROM stock.moves m JOIN stock.products p ON p.tenant_id = m.tenant_id AND p.id = m.product_id`
+const moveFrom = ` FROM stock.moves m JOIN stock.products p ON p.tenant_id = m.tenant_id AND p.id = m.product_id
+	JOIN stock.operations o ON o.tenant_id = m.tenant_id AND o.id = m.operation_id`
 
 func scanMove(row pgx.Row) (Move, error) {
 	var m Move
-	err := row.Scan(&m.ID, &m.OperationID, &m.ProductID, &m.SKU, &m.Qty, &m.FromLocationID, &m.ToLocationID, &m.State, &m.Kind,
+	err := row.Scan(&m.ID, &m.OperationID, &m.BranchID, &m.ProductID, &m.SKU, &m.Qty, &m.FromLocationID, &m.ToLocationID, &m.State, &m.Kind,
 		&m.Ref, &m.LotID, &m.UnitCostMinor, &m.Currency, &m.DoneAt, &m.CreatedAt)
 	m.Currency = strings.TrimSpace(m.Currency)
 	return m, err
@@ -643,6 +648,7 @@ type MoveFilter struct {
 	ProductID   *uuid.UUID
 	LocationID  *uuid.UUID
 	OperationID *uuid.UUID
+	BranchID    *uuid.UUID // the operation's branch
 	Kind, State string
 	Ref         string
 }
@@ -661,6 +667,9 @@ func (store) listMoves(ctx context.Context, tx pgx.Tx, f MoveFilter, after *opCu
 	}
 	if f.OperationID != nil {
 		where = append(where, "m.operation_id = "+arg(*f.OperationID))
+	}
+	if f.BranchID != nil {
+		where = append(where, "o.branch_id = "+arg(*f.BranchID))
 	}
 	if f.Kind != "" {
 		where = append(where, "m.kind = "+arg(f.Kind))

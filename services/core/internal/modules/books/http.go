@@ -971,7 +971,11 @@ func (m *Module) reportPL(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	pl, err := m.svc.ProfitAndLoss(r.Context(), tid, company, from, to)
+	branch, err := httpx.QueryUUID(r, "branch_id")
+	if err != nil {
+		return err
+	}
+	pl, err := m.svc.ProfitAndLoss(r.Context(), tid, company, from, to, branch)
 	if err != nil {
 		return err
 	}

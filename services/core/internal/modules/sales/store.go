@@ -45,7 +45,7 @@ const orderCols = `o.id, o.number, o.status, o.status_reason, o.channel, o.conta
 	o.reservation_ref, o.reservation_status, o.source, o.voucher_code, o.voucher_redeemed, o.voucher_free_delivery, o.gift_product_id,
 	o.invoice_id, o.invoice_number, o.notes, o.has_pre_order, o.cancel_reason, o.seeded, o.idempotency_key,
 	o.pii_erasure_requested_at, o.pii_erased_at, o.confirmed_at, o.ready_at, o.dispatched_at, o.delivered_at, o.refused_at, o.returned_at, o.cancelled_at,
-	o.created_at, o.updated_at, o.version`
+	o.branch_id, o.created_at, o.updated_at, o.version`
 
 func scanOrder(row pgx.Row) (Order, error) {
 	var o Order
@@ -60,7 +60,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 		&o.ReservationRef, &o.ReservationStatus, &src, &o.VoucherCode, &o.VoucherRedeemed, &o.voucherFreeDelivery, &o.GiftProductID,
 		&o.InvoiceID, &o.InvoiceNumber, &o.Notes, &o.HasPreOrder, &o.CancelReason, &o.Seeded, &idem,
 		&o.erasureRequestedAt, &o.PIIErasedAt, &o.ConfirmedAt, &o.ReadyAt, &o.DispatchedAt, &o.DeliveredAt, &o.RefusedAt, &o.ReturnedAt, &o.CancelledAt,
-		&o.CreatedAt, &o.UpdatedAt, &o.Version)
+		&o.BranchID, &o.CreatedAt, &o.UpdatedAt, &o.Version)
 	if err != nil {
 		return Order{}, err
 	}
@@ -111,7 +111,7 @@ func orderValues(o *Order) ([]any, error) {
 		o.ReservationRef, o.ReservationStatus, src, o.VoucherCode, o.VoucherRedeemed, o.voucherFreeDelivery, o.GiftProductID,
 		o.InvoiceID, o.InvoiceNumber, o.Notes, o.HasPreOrder, o.CancelReason, o.Seeded,
 		o.erasureRequestedAt, o.PIIErasedAt, o.ConfirmedAt, o.ReadyAt, o.DispatchedAt, o.DeliveredAt, o.RefusedAt, o.ReturnedAt, o.CancelledAt,
-		o.UpdatedAt}, nil
+		o.BranchID, o.UpdatedAt}, nil
 }
 
 const orderMutableCols = `status, status_reason, channel, contact_id, customer_name, phone_e164, email,
@@ -121,7 +121,8 @@ const orderMutableCols = `status, status_reason, channel, contact_id, customer_n
 	paid_minor, held_minor, cod_collected_minor, cod_paid_minor, risk_score, risk_decision, risk_assessment_id, risk_assessed_at, courier, tracking_id,
 	reservation_ref, reservation_status, source, voucher_code, voucher_redeemed, voucher_free_delivery, gift_product_id,
 	invoice_id, invoice_number, notes, has_pre_order, cancel_reason, seeded,
-	pii_erasure_requested_at, pii_erased_at, confirmed_at, ready_at, dispatched_at, delivered_at, refused_at, returned_at, cancelled_at, updated_at`
+	pii_erasure_requested_at, pii_erased_at, confirmed_at, ready_at, dispatched_at, delivered_at, refused_at, returned_at, cancelled_at,
+	branch_id, updated_at`
 
 var orderMutableColList = func() []string {
 	var out []string
@@ -235,6 +236,7 @@ type orderFilter struct {
 	// 2026-12-05: the console's per-platform order filter).
 	Platform     string
 	ConnectionID *uuid.UUID
+	BranchID     *uuid.UUID // the branch the order was taken for (beta B1)
 	From, To     *time.Time // created_at range [From, To)
 	Q            string     // number / phone / customer name
 	After        *orderCursor
@@ -280,6 +282,9 @@ func (store) listOrders(ctx context.Context, tx pgx.Tx, f orderFilter) ([]Order,
 	}
 	if f.ConnectionID != nil {
 		add("o.marketplace_connection_id = $%d", *f.ConnectionID)
+	}
+	if f.BranchID != nil {
+		add("o.branch_id = $%d", *f.BranchID)
 	}
 	if f.From != nil {
 		add("o.created_at >= $%d", *f.From)

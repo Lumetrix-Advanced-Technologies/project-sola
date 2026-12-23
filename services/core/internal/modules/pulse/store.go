@@ -62,6 +62,7 @@ type econRow struct {
 	Status               string     `db:"status"`
 	Stage                int        `db:"stage"`
 	Channel              string     `db:"channel"`
+	BranchID             uuid.UUID  `db:"branch_id"` // the order's branch (beta B1); the default branch when no event named one
 	ContactID            *uuid.UUID `db:"contact_id"`
 	ConversationID       *uuid.UUID `db:"conversation_id"`
 	Currency             string     `db:"currency"`
@@ -112,7 +113,7 @@ type econRow struct {
 }
 
 // econWriteCols are the columns an upsert writes (everything but the identity columns).
-var econWriteCols = []string{"number", "status", "stage", "channel", "contact_id", "conversation_id", "currency", "payment_method",
+var econWriteCols = []string{"number", "status", "stage", "channel", "branch_id", "contact_id", "conversation_id", "currency", "payment_method",
 	"delivery_zone", "source", "ad_ref", "campaign_ref", "post_id", "order_version", "seeded", "total_minor", "tax_minor",
 	"delivery_charge_minor", "discount_minor", "prepaid_minor", "cod_collected_minor", "lines", "lines_cost_minor",
 	"lines_cost_complete", "catalog_cost_minor", "revenue_ex_vat_minor", "cogs_minor", "forward_shipping_minor",
@@ -141,7 +142,7 @@ func (r *econRow) args() pgx.NamedArgs {
 		lines = []factLine{}
 	}
 	return pgx.NamedArgs{"id": r.ID, "tenant_id": r.TenantID, "order_id": r.OrderID, "number": r.Number, "status": r.Status,
-		"stage": r.Stage, "channel": r.Channel, "contact_id": r.ContactID, "conversation_id": r.ConversationID,
+		"stage": r.Stage, "channel": r.Channel, "branch_id": r.BranchID, "contact_id": r.ContactID, "conversation_id": r.ConversationID,
 		"currency": r.Currency, "payment_method": r.PaymentMethod, "delivery_zone": r.DeliveryZone, "source": r.Source,
 		"ad_ref": r.AdRef, "campaign_ref": r.CampaignRef, "post_id": r.PostID, "order_version": r.OrderVersion, "seeded": r.Seeded,
 		"total_minor": r.TotalMinor, "tax_minor": r.TaxMinor, "delivery_charge_minor": r.DeliveryChargeMinor,

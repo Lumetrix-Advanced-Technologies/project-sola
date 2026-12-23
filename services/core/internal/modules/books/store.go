@@ -397,13 +397,13 @@ func listFXRates(ctx context.Context, tx pgx.Tx, currency string, limit int) ([]
 
 const entryCols = `e.id, e.company_id, e.journal_id, j.code, e.number, e.entry_date, e.ref, e.memo, e.source_module, e.source_type,
 	e.source_id, e.source_ref, e.state, e.reversal_of, e.reversed_by, e.reversed_at, e.currency, e.fx_rate::text, e.total_minor,
-	e.created_by, e.posted_at`
+	e.created_by, e.posted_at, e.branch_id`
 
 func scanEntry(row pgx.Row) (Entry, error) {
 	var e Entry
 	err := row.Scan(&e.ID, &e.CompanyID, &e.JournalID, &e.JournalCode, &e.Number, &e.Date, &e.Ref, &e.Memo, &e.SourceModule,
 		&e.SourceType, &e.SourceID, &e.SourceRef, &e.State, &e.ReversalOf, &e.ReversedBy, &e.ReversedAt, &e.Currency, &e.FXRate,
-		&e.TotalMinor, &e.CreatedBy, &e.PostedAt)
+		&e.TotalMinor, &e.CreatedBy, &e.PostedAt, &e.BranchID)
 	return e, err
 }
 
@@ -513,10 +513,11 @@ type lineRow struct {
 
 func insertEntry(ctx context.Context, tx pgx.Tx, tid uuid.UUID, e Entry, sourceRef *string, lines []lineRow, now time.Time) error {
 	if _, err := tx.Exec(ctx, `INSERT INTO books.journal_entries (id, tenant_id, company_id, journal_id, number, entry_date, ref, memo,
-		source_module, source_type, source_id, source_ref, state, reversal_of, currency, fx_rate, total_minor, created_by, posted_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'posted',$13,$14,$15::text::numeric,$16,$17,$18,$18)`,
+		source_module, source_type, source_id, source_ref, state, reversal_of, currency, fx_rate, total_minor, created_by, posted_at, created_at,
+		branch_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'posted',$13,$14,$15::text::numeric,$16,$17,$18,$18,$19)`,
 		e.ID, tid, e.CompanyID, e.JournalID, e.Number, e.Date, e.Ref, e.Memo, e.SourceModule, e.SourceType, e.SourceID, sourceRef,
-		e.ReversalOf, e.Currency, e.FXRate.String(), e.TotalMinor, e.CreatedBy, now); err != nil {
+		e.ReversalOf, e.Currency, e.FXRate.String(), e.TotalMinor, e.CreatedBy, now, e.BranchID); err != nil {
 		return mapPgErr(err)
 	}
 	batch := &pgx.Batch{}

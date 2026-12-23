@@ -122,12 +122,12 @@ func TestReportsIdentityAndContent(t *testing.T) {
 func TestReportCacheInvalidatedByPostings(t *testing.T) {
 	e := newTestEnv(t)
 	e.post(t, NewDate(2026, 11, 1), "1101", "4100", 1000)
-	p1, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30))
+	p1, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.post(t, NewDate(2026, 11, 2), "1101", "4100", 500)
-	p2, _ := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30))
+	p2, _ := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
 	if p1.IncomeMinor != 1000 || p2.IncomeMinor != 1500 {
 		t.Fatalf("stale report: %d then %d", p1.IncomeMinor, p2.IncomeMinor)
 	}
@@ -135,7 +135,7 @@ func TestReportCacheInvalidatedByPostings(t *testing.T) {
 	if _, err := e.s.RebuildReportCache(e.ctx, e.Tenant); err != nil {
 		t.Fatal(err)
 	}
-	p3, _ := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30))
+	p3, _ := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
 	if p3.IncomeMinor != 1500 {
 		t.Fatalf("after rebuild %d", p3.IncomeMinor)
 	}

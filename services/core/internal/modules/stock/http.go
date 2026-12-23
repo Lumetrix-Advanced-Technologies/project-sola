@@ -54,6 +54,10 @@ func (m *Module) routes(r chi.Router) {
 	price.Delete("/price-events/{id}", httpx.H(m.deletePriceEvent))
 
 	// inventory
+	read.Get("/branches", httpx.H(m.listBranches))
+	move.Post("/branches", httpx.H(m.createBranch))
+	read.Get("/branches/{id}", httpx.H(m.getBranch))
+	move.Patch("/branches/{id}", httpx.H(m.updateBranch))
 	read.Get("/warehouses", httpx.H(m.listWarehouses))
 	move.Post("/warehouses", httpx.H(m.createWarehouse))
 	read.Get("/warehouses/{id}", httpx.H(m.getWarehouse))
@@ -579,6 +583,66 @@ func (m *Module) deletePriceEvent(w http.ResponseWriter, r *http.Request) error 
 
 // --- inventory ----------------------------------------------------------------------
 
+func (m *Module) listBranches(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	arch, err := httpx.QueryBool(r, "include_archived", false)
+	if err != nil {
+		return err
+	}
+	bs, err := m.svc.ListBranches(r.Context(), tid, arch)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, httpx.Page[Branch]{Data: bs})
+}
+
+func (m *Module) createBranch(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in BranchInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	b, err := m.svc.CreateBranch(r.Context(), tid, in)
+	if err != nil {
+		return err
+	}
+	return httpx.Created(w, b)
+}
+
+func (m *Module) getBranch(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	b, err := m.svc.GetBranch(r.Context(), tid, id)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, b)
+}
+
+func (m *Module) updateBranch(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	var in BranchPatch
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	b, err := m.svc.UpdateBranch(r.Context(), tid, id, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, b)
+}
+
 func (m *Module) listWarehouses(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
@@ -774,6 +838,9 @@ func (m *Module) listMoves(w http.ResponseWriter, r *http.Request) error {
 	if f.OperationID, err = httpx.QueryUUID(r, "operation_id"); err != nil {
 		return err
 	}
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
+		return err
+	}
 	q := r.URL.Query()
 	f.Kind, f.State, f.Ref = strings.TrimSpace(q.Get("kind")), strings.TrimSpace(q.Get("state")), strings.TrimSpace(q.Get("ref"))
 	after, err := opCursorOf(cursor)
@@ -816,6 +883,9 @@ func (m *Module) listOperations(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	f.Kind, f.State, f.Ref = strings.TrimSpace(q.Get("kind")), strings.TrimSpace(q.Get("state")), strings.TrimSpace(q.Get("ref"))
 	if f.WarehouseID, err = httpx.QueryUUID(r, "warehouse_id"); err != nil {
+		return err
+	}
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
 		return err
 	}
 	after, err := opCursorOf(cursor)

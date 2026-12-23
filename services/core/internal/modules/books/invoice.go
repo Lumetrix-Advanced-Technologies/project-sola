@@ -37,6 +37,8 @@ type InvoiceInput struct {
 	Post            bool               `json:"post"`
 	// BuyerTaxID is the customer's BIN / ABN (B2B tax invoices; Mushak-6.3 above Tk 25,000, AU A$1,000 or more).
 	BuyerTaxID string `json:"buyer_tax_id"`
+	// BranchID is the branch the invoice and its entry belong to; nil = the origin invoice's, else the default branch (beta B1).
+	BranchID *uuid.UUID `json:"branch_id"`
 
 	sourceModule string
 	sourceRef    string
@@ -597,6 +599,9 @@ func (s *service) buildInvoice(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c 
 		if in.OrderID == nil {
 			in.OrderID, in.OrderNumber = o.OrderID, o.OrderNumber
 		}
+		if in.BranchID == nil { // a credit note is reported where its invoice was
+			in.BranchID = &o.BranchID
+		}
 		if in.Currency == "" {
 			in.Currency = o.Currency
 		}
@@ -664,7 +669,7 @@ func (s *service) buildInvoice(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c 
 		OriginInvoiceID: in.OriginInvoiceID, IssueDate: issue, DueDate: due, Currency: cur, FXRate: rate, TaxInclusive: inclusive,
 		SubtotalMinor: tot.SubtotalMinor, DiscountMinor: tot.DiscountMinor, TaxMinor: tot.TaxMinor, TotalMinor: tot.TotalMinor,
 		Ref: strings.TrimSpace(in.Ref), Notes: strings.TrimSpace(in.Notes), SourceModule: in.sourceModule,
-		CreatedBy: truncate(actorName(ctx), 200), Lines: lines,
+		CreatedBy: truncate(actorName(ctx), 200), Lines: lines, BranchID: branchOr(in.BranchID, tid),
 		TaxRegime: taxpack.CodeFor(c.Country), TaxCountry: c.Country, BuyerTaxID: in.BuyerTaxID}
 	if v.FXRate == 0 {
 		v.FXRate = RateOne
@@ -903,7 +908,7 @@ func (s *service) postInvoiceTx(ctx context.Context, tx pgx.Tx, tid, id uuid.UUI
 	}
 	res, err := s.postTx(ctx, tx, tid, PostInput{CompanyID: c.ID, JournalCode: journalForKind(v.Kind), Date: date, Ref: number,
 		Memo: memo, SourceModule: sourceBooks, SourceType: sourceTypeForKind(v.Kind), SourceID: &v.ID,
-		SourceRef: "invoice:" + v.ID.String(), Currency: v.Currency, FXRate: rate, Lines: lines, Automated: automated})
+		SourceRef: "invoice:" + v.ID.String(), Currency: v.Currency, FXRate: rate, Lines: lines, Automated: automated, BranchID: &v.BranchID})
 	if err != nil {
 		return v, err
 	}

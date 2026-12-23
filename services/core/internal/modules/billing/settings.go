@@ -301,6 +301,7 @@ const (
 	LimitOrdersPerMonth  = "orders_per_month"
 	LimitAIConversations = "ai_conversations"
 	LimitShieldChecks    = "shield_checks"
+	LimitLocations       = "locations"
 )
 
 var (

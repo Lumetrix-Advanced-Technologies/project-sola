@@ -260,6 +260,17 @@ Migrations:
   invoice-freeze trigger.
 - `0004_review_hardening.sql` makes the period-lock check serialise with `books.lock_period` (`FOR SHARE` on the
   company row) and forbids a posted document from returning to draft.
+- `0045_branch.sql` (2026-12-23, public beta track B1) adds the branch dimension: `journal_entries.branch_id` (filled by
+  the posting command — the order's branch on every posting an order event drives, the operation's on a stock move
+  (its warehouse's branch, not the order's: a line of a CTG order shipped from MAIN's warehouse posts its COGS under MAIN
+  while the revenue posts under CTG, so a branch P&L can carry revenue without its cost of sales; stock.md §3), the
+  order's — read from its invoice — on a courier return fee `shield.parcel.returned` reports before the sales event (the
+  parcel event names no branch; the two share one key, so whichever arrives first posts it, in the same branch), the
+  origin's on a reversal or credit note, the workspace's default branch, `contracts.DefaultBranchID`, on everything
+  else), `journal_lines.branch_id` (the one branch column a trigger fills: the before-insert trigger copies it from the
+  entry like `company_id` and `entry_date`, so reports filter lines by branch without the header) and
+  `invoices.branch_id`; history is backfilled to `platform.default_branch_id(tenant_id)`, the id stock creates the
+  default branch under, so books — which migrates before stock — reads no other schema (D-048).
 
 Volume: about 3–6 entries per COD order (invoice, COGS, COD collection, settlement, and sometimes a credit note and
 return fee). 10k orders a month is roughly 50k entries and 150k lines a month, well within one table per tenant. Report
@@ -298,7 +309,7 @@ are cursor-paginated, newest first.
 | `GET /fx-rates` · `POST /fx-rates` | read / settings.manage | Exchange rates |
 | `GET /bank-statements` · `GET /bank-statements/{id}` · `GET /bank-statement-lines/{id}/suggestions` | books.read | Statements and match suggestions |
 | `POST /bank-statements` (lines or `jsonl`, `auto_match`) · `/bank-statements/{id}/auto-match` · `/bank-statement-lines/{id}/reconcile` · `/unreconcile` · `/ignore` | books.payment.manage | Import and reconcile |
-| `GET /reports/summary` · `trial-balance` · `profit-and-loss` · `balance-sheet` · `general-ledger` · `aged-receivables` · `aged-payables` · `vat-summary` · `integrity` | books.reports.read | Reports in the base currency (`company_id`, `from`, `to`, `as_of`) |
+| `GET /reports/summary` · `trial-balance` · `profit-and-loss` · `balance-sheet` · `general-ledger` · `aged-receivables` · `aged-payables` · `vat-summary` · `integrity` | books.reports.read | Reports in the base currency (`company_id`, `from`, `to`, `as_of`). `profit-and-loss?branch_id=` (B1) narrows the statement to the lines reported under one branch (read from `journal_lines`, the daily balance cache has no branch dimension; the response echoes `branch_id`) |
 
 There are no public routes or hooks.
 
@@ -542,6 +553,8 @@ provider whose payouts carry their fees (`stripe`) is refused by the setting's s
 
 | Date | Change | PR / ADR |
 |---|---|---|
+| 2026-12-23 | Public beta, track B1 — the branch dimension on the ledger: `journal_entries.branch_id`, `journal_lines.branch_id` (trigger-copied from the entry) and `invoices.branch_id` (migration 0045, history backfilled to the default branch); `PostInput.BranchID` / `JournalEntryInput.BranchID` / `ManualEntryInput.branch_id`; order postings (invoice, COGS, credit note, return fee) under the order's branch, stock-move postings under the operation's, reversals and credit notes under their origin's, everything else under the default branch (`contracts.DefaultBranchID`); `GET /reports/profit-and-loss?branch_id=` from the lines; console branch filter on the P&L; `TestEntriesCarryTheirBranch` | §4, §5 |
+| 2026-12-24 | B1 review fix: a courier return fee driven by `shield.parcel.returned` posts under the order's branch, read from its invoice (it landed in the default branch, and the sales event sharing the key then found it there); the default branch only when books never invoiced the order. The warehouse-decides-the-COGS-branch rule is written down (migration note 0045). `TestEntriesCarryTheirBranch` | §4, §5 |
 | 2026-11-18 | Ledger core, country pack, documents, payments, bank reconciliation, event consumers, reports, ports | ADR-0008, ADR-0019 |
 | 2026-11-21 | Independent adversarial review: migration 0004 (lock vs posting serialisation, posted documents never return to draft); `sales.return.refunded` → credit note; per-RMA stock returns; per-order advisory lock; refusal unwinds on the refusal day; credit-the-rest by line; `over_credit`; credit notes in their invoice's currency/rate; `duplicate_reference`; realised FX (4930/6950, settings `accounts.fx_gain/fx_loss`); allocation transfers dated on the later document; historical ageing; parent-cycle check; foreign-currency statement matching; statement entries owned by their line; base currency in `journal_entry.posted`; report cache bumped after commit; payments expose `fx_rate`; COD references qualified by courier; long manual Idempotency-Keys hashed; Ledger port validates `source_ref` length | — |
 | 2026-11-19 | Demo seeder (opening balances, monthly costs, wholesale invoices, VAT-inclusive fair sale, vendor bills, FX, bank statement, July lock). Fixes: unapplied inbound payments now post to customer advances (D-051); credit notes count refunds paid against them; foreign drafts fix their FX rate at creation; statement lines cannot be future-dated; port account lookups return 404. Tests, SDK client. | — |

@@ -277,7 +277,7 @@ checkout's `TestInternationalCheckoutThroughTheRealModules`; console `intlOrder.
 | Table | Purpose | Notes |
 |---|---|---|
 | `sales.number_series` | per-tenant counters `SO-2026`, `RET-2026` | RLS; `UNIQUE (tenant_id, series)` |
-| `sales.orders` | the order (status, customer snapshot incl. raw phone, address jsonb, money, risk, courier, reservation, source jsonb, voucher, invoice link, lifecycle timestamps, `version`) | RLS; `UNIQUE (tenant_id, number)`, partial unique `(tenant_id, idempotency_key)`; total CHECK |
+| `sales.orders` | the order (status, customer snapshot incl. raw phone, address jsonb, money, risk, courier, reservation, source jsonb, voucher, invoice link, lifecycle timestamps, `version`, `branch_id` — the branch it was taken for, `stock.branches` without an FK, public beta B1) | RLS; `UNIQUE (tenant_id, number)`, partial unique `(tenant_id, idempotency_key)`; total CHECK |
 | `sales.order_lines` | priced lines with snapshots (sku, name, attributes, variant template `parent_product_id`, unit price/cost, discounts, VAT, price rule, pre-order) | RLS; FK to orders |
 | `sales.order_status_history` | every transition (from, to, reason, actor, forced, at) | RLS |
 | `sales.order_payments` | money applied to an order: `prepaid` at creation, `advance` fees, books `payment`s, and books `refund`s (outbound payments, subtracted); `hold_ref` links the rows of an advance shield may hold (BUG-1009) | RLS; `UNIQUE (tenant_id, dedupe_key)` — consumer idempotency; `paid_minor = Σ received − Σ refunded` over rows not held (≥ 0), `advance_paid_minor ≤ paid_minor`, `held_minor` = the held rows' net |
@@ -290,7 +290,10 @@ Online payments use `sales.order_payments` with `payments:*` dedupe keys (§3.4)
 
 Migrations: `0001_schema.sql` (schema, platform stub) · `0002_orders.sql` (everything above) · `0003_refunds_erasure.sql`
 (payment kind `refund`; `orders.pii_erasure_requested_at`, `orders.pii_erased_at`) · `0004_online_payments.sql`
-(`sales.online_refunds`) · `0008_merchant_shipping.sql` (`orders.delivery_zone` also `shipping` / `pickup`, §3.2.2).
+(`sales.online_refunds`) · `0008_merchant_shipping.sql` (`orders.delivery_zone` also `shipping` / `pickup`, §3.2.2) ·
+`0011_branch.sql` (2026-12-23, B1: `orders.branch_id`, every existing order backfilled to its workspace's default branch,
+`platform.default_branch_id(tenant_id)`; the create command fills it through `contracts.Branches`, or with
+`contracts.DefaultBranchID` when stock's port is absent).
 Applied migrations are never edited: add a new one. No FKs to other schemas (D-048). Volume: one row per order + ~1.5 lines + ~5 history rows; indexes lead with `tenant_id`.
 
 ## 5. API
@@ -299,10 +302,10 @@ All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on
 
 | Method and path | Permission | Purpose |
 |---|---|---|
-| `GET /orders?status=a,b&channel=&contact_id=&platform=&connection_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `from`/`to` are dates of the workspace's zone, the dashboard's business days (BUG-1043), or RFC 3339; `q` = number/name/phone; 2026-12-05: `platform` = marketplace orders of one channel platform (`source.marketplace.platform`, e.g. `daraz`), `connection_id` = of one connect connection) |
+| `GET /orders?status=a,b&channel=&contact_id=&platform=&connection_id=&branch_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `branch_id` = one branch's orders (B1); `from`/`to` are dates of the workspace's zone, the dashboard's business days (BUG-1043), or RFC 3339; `q` = number/name/phone; 2026-12-05: `platform` = marketplace orders of one channel platform (`source.marketplace.platform`, e.g. `daraz`), `connection_id` = of one connect connection) |
 | `GET /orders/{id}` · `GET /orders/by-number/{number}` | `sales.read` | order with lines, taxes, history, `allowed_transitions` |
 | `POST /quote` | `sales.order.manage` | price without saving (same body as create) |
-| `POST /orders` | `sales.order.manage` | create a draft (`submit: true` confirms at once) |
+| `POST /orders` | `sales.order.manage` | create a draft (`submit: true` confirms at once). `branch_id` (B1): the branch the order is taken for, default the workspace's default branch; lines without a `warehouse_id` ship from the branch's default warehouse (default-branch orders keep stock's own fallback); a line that names another branch's warehouse ships from there, and stock reports that shipment and books its COGS under the warehouse's branch, not the order's (stock.md §3); 400 for an unknown branch, 422 `branch_archived` |
 | `PATCH /orders/{id}` | `sales.order.manage` | edit header fields (see §3.3) |
 | `PUT /orders/{id}/lines` | `sales.order.manage` | replace lines (re-quoted) |
 | `POST /orders/{id}/confirm` · `/cancel` | `sales.order.manage` | draft → pending_verification · → cancelled |
@@ -521,4 +524,5 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-12-18 | BUG-1009: held advances — `shield.advance_fee.paid` with `unallocated` holds the advance's money (`sales.payment_holds`, `order_payments.hold_ref`, migration 0007) out of `paid_minor` / `due_minor`, shown as `held_minor` / `Totals.Held`; `shield.advance_fee.allocated` releases it; return refunds skip held attempts | §3.4 |
 | 2026-12-19 | BUG-1014 (review): `has_pre_order` of an import awaiting its stock survives every edit (`syncPreOrder` after a re-price and in each edit): an address, discount or delivery edit and a channel's reduction of an oversold import cleared it, and a reduction whose re-reservation fails for want of stock now sets it. Test `TestOversoldImportStaysNotReadyWhenAmended` | §3.2 |
 | 2026-12-19 | BUG-1025: `GET /stats` takes the workspace's currency and business day (`contracts.Workspace` profile) instead of BDT on Dhaka days; window figures count only orders in that currency, others are listed per currency in `other_currencies` (with their channels, `by_channel`, after review: the console home page lost the other currencies' orders from Orders today and the channel mix); new `timezone` field. Test `TestStatsUseTheWorkspaceCurrencyAndDay` | §5 |
+| 2026-12-23 | Public beta, track B1: every order belongs to a branch (`orders.branch_id`, migration 0011; `contracts.Branches` resolves the named branch or the default one, `contracts.DefaultBranchID` without the port); the lines of a non-default-branch order ship from the branch's default warehouse (create and `PUT /lines`); channel imports belong to the default branch; `branch_id` on `OrderEvent`, `OrderSnapshot`, `CreateOrderInput` and `GET /orders`; every fourth demo order whose products the CTG outlet has in stock is taken there; `TestOrdersCarryTheirBranch` | §4, §5 |
 | 2026-12-22 | BUG-1084: the courier's COD collection is counted once — `cod_paid_minor` (migration `0009_cod_paid.sql`, derived with `paid_minor` from the payment rows: books' echo with method `cod_courier`, net of refunds) is the part of `cod_collected_minor` already in `paid_minor`, and a delivered order's due subtracts only the rest; a partial collection (2,570 total, 120 advance, 2,000 collected) keeps its 450 due after books posts the collection. Migration `0010_cod_paid_backfill.sql` (review) derives the column once for every order with a `cod_courier` row (net of refunds, capped at `paid_minor`, RLS bypassed as production migrates as the owner), so orders books echoed before 0009 lose the double count at once; SDK `Order.cod_paid_minor`. Tests `TestBUG1084PartialCODCollectionIsCountedOnce`, `TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn` | §3.4 |

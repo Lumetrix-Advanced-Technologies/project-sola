@@ -55,7 +55,7 @@ func (m *Module) requireProfit(r *http.Request, tid uuid.UUID) error {
 	return nil
 }
 
-// GET /overview?from&to — KPI tiles with the previous period and the daily series.
+// GET /overview?from&to&branch_id — KPI tiles with the previous period and the daily series (branch_id: one branch's).
 func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
@@ -65,7 +65,11 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	v, err := m.svc.Overview(r.Context(), tid, rg)
+	branch, err := httpx.QueryUUID(r, "branch_id")
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.Overview(r.Context(), tid, rg, branch)
 	if err != nil {
 		return err
 	}
@@ -144,7 +148,7 @@ func (m *Module) channels(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, v)
 }
 
-// GET /orders?from&to&status&channel&campaign_id — order economics list (profit flag required).
+// GET /orders?from&to&status&channel&campaign_id&branch_id — order economics list (profit flag required).
 func (m *Module) orders(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
@@ -165,6 +169,10 @@ func (m *Module) orders(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	branch, err := httpx.QueryUUID(r, "branch_id")
+	if err != nil {
+		return err
+	}
 	var after struct {
 		At time.Time `json:"a"`
 		ID uuid.UUID `json:"i"`
@@ -173,7 +181,8 @@ func (m *Module) orders(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	f := OrderFilter{Range: rg, Status: r.URL.Query().Get("status"), Channel: r.URL.Query().Get("channel"), CampaignID: campaign, Limit: limit + 1}
+	f := OrderFilter{Range: rg, Status: r.URL.Query().Get("status"), Channel: r.URL.Query().Get("channel"), CampaignID: campaign, BranchID: branch,
+		Limit: limit + 1}
 	if has {
 		f.After = &struct {
 			At time.Time

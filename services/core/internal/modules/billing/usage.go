@@ -24,7 +24,7 @@ import (
 // the data — identity (seats), sales (orders), shield (checks), closer (AI conversations) — through
 // contracts.UsageCounter, an optional extension of the port each already provides. Billing only compares:
 //
-//   - GET /v1/billing/usage shows each limit's use this month (the workspace's time zone; seats now), its limit
+//   - GET /v1/billing/usage shows each limit's use this month (the workspace's time zone; seats and locations now), its limit
 //     (absent = unlimited) and a state: ok | near (at or above usage.warn_percent) | over | unlimited | unknown (the
 //     counting module is not running or failed: never a guess).
 //   - Job billing.usage_check (hourly) tells the owner in billing's notices when a limit is near and when it is
@@ -57,7 +57,7 @@ type UsageSettings struct {
 
 func usageSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-		"description": "Usage of the plan and module limits (seats, orders, AI conversations, shield checks; P2-14): counted by the modules that own the data and WARNED about, never enforced yet.",
+		"description": "Usage of the plan and module limits (seats, orders, AI conversations, shield checks, locations; P2-14): counted by the modules that own the data and WARNED about, never enforced yet.",
 		"properties": map[string]any{
 			"warn_percent": map[string]any{"type": "integer", "minimum": 1, "maximum": 100,
 				"description": "The owner is warned when a limit's use reaches this share of it (percent)."},
@@ -79,7 +79,7 @@ func (u UsageSettings) warnPercent() int {
 type UsageItem struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
-	// Period: month (counted from the start of the month in the workspace's time zone) or now (seats).
+	// Period: month (counted from the start of the month in the workspace's time zone) or now (seats, locations).
 	Period string `json:"period"`
 	Used   int64  `json:"used"`
 	// Limit is absent when unlimited.
@@ -107,6 +107,7 @@ var usageKeys = []struct{ key, label, period string }{
 	{LimitOrdersPerMonth, "Orders this month", "month"},
 	{LimitAIConversations, "AI conversations this month", "month"},
 	{LimitShieldChecks, "Shield checks this month", "month"},
+	{LimitLocations, "Branches and warehouses", "now"},
 }
 
 // usageCounter resolves the module that counts key (nil when it is not running or does not count).
@@ -122,6 +123,8 @@ func (s *service) usageCounter(key string) contracts.UsageCounter {
 		impl, err = ports.Get[contracts.Risk](s.d.Ports)
 	case LimitAIConversations:
 		impl, err = ports.Get[contracts.Messenger](s.d.Ports)
+	case LimitLocations:
+		impl, err = ports.Get[contracts.Branches](s.d.Ports)
 	}
 	if err != nil || impl == nil {
 		return nil

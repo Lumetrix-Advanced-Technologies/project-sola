@@ -47,7 +47,7 @@ func fromContract(in contracts.CreateOrderInput, opts contracts.CreateOrderOptio
 	ci := createInput{IdempotencyKey: in.IdempotencyKey, Channel: in.Channel, ContactID: in.ContactID, Customer: in.Customer,
 		ShippingAddress: in.ShippingAddress, Currency: cur, ManualDiscount: in.Discount.Minor, PaymentMethod: in.PaymentMethod,
 		PrepaidMinor: in.PrepaidAmount.Minor, Notes: in.Notes, Source: sourceFromContract(in.Source), VoucherCode: opts.VoucherCode,
-		ReservationRef: opts.ReservationRef, Submit: in.Submit, DeliveryMethod: in.DeliveryMethod}
+		ReservationRef: opts.ReservationRef, Submit: in.Submit, DeliveryMethod: in.DeliveryMethod, BranchID: in.BranchID}
 	ci.Source.CampaignID = cleanText(opts.CampaignID, 120)
 	if in.DeliveryFee.Minor > 0 { // contract: DeliveryFee > 0 overrides the computed charge
 		v := in.DeliveryFee.Minor

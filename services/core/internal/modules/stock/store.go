@@ -43,6 +43,10 @@ func mapErr(err error) error {
 			return apperr.Conflict("warehouse_code_taken", "a warehouse with this code already exists").Wrap(err)
 		case "warehouses_one_default_uq":
 			return apperr.Conflict("default_warehouse_exists", "another warehouse is already the default").Wrap(err)
+		case "branches_tenant_code_uq":
+			return apperr.Conflict("branch_code_taken", "a branch with this code already exists").Wrap(err)
+		case "branches_one_default_uq":
+			return apperr.Conflict("default_branch_exists", "another branch is already the default").Wrap(err)
 		case "locations_tenant_code_uq":
 			return apperr.Conflict("location_code_taken", "a location with this code already exists").Wrap(err)
 		case "lots_product_code_uq":

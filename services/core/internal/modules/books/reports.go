@@ -93,7 +93,8 @@ type acctMove struct {
 	openD, openC, d, c int64
 }
 
-// accountMoves returns per-account opening (before from) and period (from..to) debits/credits.
+// accountMoves returns per-account opening (before from) and period (from..to) debits/credits, from the daily
+// balance cache. branchMoves is the same for one branch, read from the lines (the cache has no branch dimension).
 func accountMoves(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, from, to Date) ([]acctMove, error) {
 	rows, err := tx.Query(ctx, `SELECT `+prefixed("a.", accountCols)+`,
 		coalesce(sum(b.debit_minor) FILTER (WHERE b.balance_date < $2), 0),
@@ -105,6 +106,25 @@ func accountMoves(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, from, to 
 	if err != nil {
 		return nil, err
 	}
+	return collectMoves(rows)
+}
+
+// branchMoves is accountMoves for the lines reported under one branch (journal_lines.branch_id, beta B1).
+func branchMoves(ctx context.Context, tx pgx.Tx, companyID, branchID uuid.UUID, from, to Date) ([]acctMove, error) {
+	rows, err := tx.Query(ctx, `SELECT `+prefixed("a.", accountCols)+`,
+		coalesce(sum(l.debit_minor) FILTER (WHERE l.entry_date < $2), 0),
+		coalesce(sum(l.credit_minor) FILTER (WHERE l.entry_date < $2), 0),
+		coalesce(sum(l.debit_minor) FILTER (WHERE l.entry_date >= $2), 0),
+		coalesce(sum(l.credit_minor) FILTER (WHERE l.entry_date >= $2), 0)
+		FROM books.accounts a LEFT JOIN books.journal_lines l ON l.account_id = a.id AND l.branch_id = $4 AND l.entry_date <= $3
+		WHERE a.company_id = $1 GROUP BY a.id ORDER BY a.code`, companyID, from, to, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return collectMoves(rows)
+}
+
+func collectMoves(rows pgx.Rows) ([]acctMove, error) {
 	return collect(rows, func(r pgx.Row) (acctMove, error) {
 		var m acctMove
 		var cur *string
@@ -227,6 +247,7 @@ type ReportSection struct {
 // ProfitAndLoss is GET /reports/profit-and-loss.
 type ProfitAndLoss struct {
 	CompanyID          uuid.UUID        `json:"company_id"`
+	BranchID           *uuid.UUID       `json:"branch_id,omitempty"` // set when the report is narrowed to one branch (beta B1)
 	Currency           string           `json:"currency"`
 	From               Date             `json:"from"`
 	To                 Date             `json:"to"`
@@ -247,7 +268,9 @@ var (
 )
 
 // ProfitAndLoss computes the income statement of a period.
-func (s *service) ProfitAndLoss(ctx context.Context, tid, companyID uuid.UUID, from, to Date) (ProfitAndLoss, error) {
+// ProfitAndLoss builds the income statement of a period; branchID narrows it to the lines reported under one
+// branch (nil = the whole company).
+func (s *service) ProfitAndLoss(ctx context.Context, tid, companyID uuid.UUID, from, to Date, branchID *uuid.UUID) (ProfitAndLoss, error) {
 	c, err := s.reportCompany(ctx, tid, companyID)
 	if err != nil {
 		return ProfitAndLoss{}, err
@@ -256,17 +279,26 @@ func (s *service) ProfitAndLoss(ctx context.Context, tid, companyID uuid.UUID, f
 		return ProfitAndLoss{}, err
 	}
 	key := fmt.Sprintf("pl:%s:%s:%s", c.ID, from, to)
+	if branchID != nil {
+		key += ":" + branchID.String()
+	}
 	return cached(ctx, s, tid, s.reportTTL(ctx, tid), key, func() (ProfitAndLoss, error) {
 		var moves []acctMove
 		err := s.readTx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
 			var err error
-			moves, err = accountMoves(ctx, tx, c.ID, from, to)
+			if branchID != nil {
+				moves, err = branchMoves(ctx, tx, c.ID, *branchID, from, to)
+			} else {
+				moves, err = accountMoves(ctx, tx, c.ID, from, to)
+			}
 			return err
 		})
 		if err != nil {
 			return ProfitAndLoss{}, err
 		}
-		return buildPL(c, from, to, moves), nil
+		pl := buildPL(c, from, to, moves)
+		pl.BranchID = branchID
+		return pl, nil
 	})
 }
 

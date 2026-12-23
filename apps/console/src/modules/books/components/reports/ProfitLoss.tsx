@@ -4,6 +4,8 @@ import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Money, SkeletonText, cn } from '@owletly/ui'
 import { minorToCsv, type CsvRow } from '../../lib/csv'
 import { ProblemNotice } from '../../lib/problem'
+import { BranchSelect } from '../../../stock/components/BranchSelect'
+import { useFilterParams } from '../../lib/hooks'
 import { CsvButton, DateRange, rangeLabel, validRange } from '../controls'
 import { AccountName, Panel, TOTAL_ROW } from '../ui'
 import { ReportToolbar, useRangeParams } from './shared'
@@ -12,15 +14,20 @@ const pct = (part: number, whole: number) => (whole ? `${((part / whole) * 100).
 
 export function ProfitLossReport() {
   const r = useRangeParams()
+  const [filters, setFilters] = useFilterParams()
+  // one branch's statement (public beta, track B1): the lines reported under it, from the same ledger
+  const branch = filters.get('branch') ?? ''
   const range = validRange(r.from, r.to)
-  const q = useOwletlyQuery(booksKeys.reports('profit-and-loss', range ?? undefined), (c, { signal }) => books.profitAndLoss(c, range ?? undefined, { signal }), {
+  const params = range ? { ...range, ...(branch ? { branch_id: branch } : {}) } : undefined
+  const q = useOwletlyQuery(booksKeys.reports('profit-and-loss', params), (c, { signal }) => books.profitAndLoss(c, params, { signal }), {
     enabled: Boolean(range) && r.ready,
   })
   const pl = q.data
   return (
     <>
-      <ReportToolbar aside={<CsvButton report="profit-and-loss" parts={[r.from, r.to]} disabled={!pl} rows={() => (pl ? plCsv(pl) : [])} />}>
+      <ReportToolbar aside={<CsvButton report="profit-and-loss" parts={[r.from, r.to, ...(branch ? [branch.slice(0, 8)] : [])]} disabled={!pl} rows={() => (pl ? plCsv(pl) : [])} />}>
         <DateRange idPrefix="pl" from={r.from} to={r.to} onChange={r.set} />
+        <BranchSelect value={branch} onChange={(id) => setFilters({ branch: id || null })} allLabel="Whole company" className="w-52" />
       </ReportToolbar>
       {q.isError ? (
         <ProblemNotice error={q.error} title="The profit and loss could not be built" onRetry={() => void q.refetch()} />

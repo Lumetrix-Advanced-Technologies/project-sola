@@ -117,6 +117,7 @@ type Entry struct {
 	TotalMinor   int64      `json:"total_minor"`
 	CreatedBy    string     `json:"created_by"`
 	PostedAt     time.Time  `json:"posted_at"`
+	BranchID     uuid.UUID  `json:"branch_id"` // the branch the entry is reported under (stock.branches, beta B1)
 	Lines        []Line     `json:"lines,omitempty"`
 }
 
@@ -153,6 +154,7 @@ type Invoice struct {
 	OrderID         *uuid.UUID    `json:"order_id"`
 	OrderNumber     string        `json:"order_number"`
 	OriginInvoiceID *uuid.UUID    `json:"origin_invoice_id"`
+	BranchID        uuid.UUID     `json:"branch_id"` // the branch the invoice and its entry belong to (beta B1)
 	IssueDate       Date          `json:"issue_date"`
 	DueDate         Date          `json:"due_date"`
 	Currency        string        `json:"currency"`

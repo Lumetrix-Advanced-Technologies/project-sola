@@ -204,7 +204,7 @@ flowchart LR
 
 ### 4.2 books
 
-**books** — the double-entry ledger and documents (ADR-0008). Migrations: `0001_schema` (schema), `0002_ledger` (companies, chart, journals, sequences, taxes, periods, FX, entries, lines, balance cache, rejections, triggers), `0003_documents` (invoices, payments, allocations, statements, order marks, invoice freeze trigger), `0004_review_hardening` (period-lock serialisation, no posted→draft), `0005_tax_country_lock` (2026-12-02, [ADR-0022](../adr/0022-tax-per-market-country-locked.md): tax codes carry a country, the `BK006` triggers and the `taxes_regime_code_country` CHECK, the company's tax registration, the invoice's regime snapshot and buyer tax id). Ledger tables carry `*_minor bigint` + `currency`. Module doc: [`modules/books.md`](modules/books.md).
+**books** — the double-entry ledger and documents (ADR-0008). Migrations: `0001_schema` (schema), `0002_ledger` (companies, chart, journals, sequences, taxes, periods, FX, entries, lines, balance cache, rejections, triggers), `0003_documents` (invoices, payments, allocations, statements, order marks, invoice freeze trigger), `0004_review_hardening` (period-lock serialisation, no posted→draft), `0005_tax_country_lock` (2026-12-02, [ADR-0022](../adr/0022-tax-per-market-country-locked.md): tax codes carry a country, the `BK006` triggers and the `taxes_regime_code_country` CHECK, the company's tax registration, the invoice's regime snapshot and buyer tax id), …, `0045_branch` (2026-12-23, B1: `journal_entries.branch_id`, `journal_lines.branch_id` — the one branch column a trigger fills, copied from the entry like `company_id` and `entry_date` — and `invoices.branch_id`, all backfilled to the workspace's default branch). Ledger tables carry `*_minor bigint` + `currency`. Module doc: [`modules/books.md`](modules/books.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
@@ -216,9 +216,9 @@ flowchart LR
 | `books.fiscal_periods` | Monthly periods per fiscal year with `locked_at` / `locked_by`. | unique `(company_id, starts_on)`; FK companies | forced |
 | `books.fx_rates` | Exchange rates `(from, to, date) -> rate numeric(18,8)`. | unique `(from_currency, to_currency, rate_date)` | forced |
 | `books.invoice_lines` | Invoice lines with account, tax and optional product id. | unique `(invoice_id, line_no)`; FK accounts, invoices, taxes; uuid refs: `product_id`; 6 `_minor` columns | forced |
-| `books.invoices` | Customer invoices, credit notes, vendor bills and bill refunds (`kind`); gapless numbers; frozen once posted, **including `tax_regime`, `tax_country` and `buyer_tax_id`** (the regime the document was issued under, 0005). | unique `(company_id, number)`; unique `(source_module, source_ref)`; FK companies, journal_entries, accounts; self-FK; uuid refs: `contact_id`, `supplier_id`, `order_id`; 5 `_minor` columns | forced |
-| `books.journal_entries` | Entry header: number, date, source, state, reversal links, currency, FX rate, total. The unique `(source_module, source_ref)` is the posting idempotency key. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `reversal_of`; FK companies, journals; self-FK; uuid refs: `source_id`; 1 `_minor` column | forced |
-| `books.journal_lines` | Entry lines (debit / credit minor, account, tax, contact), denormalised company and date for reports. Immutable; trigger-enforced balance (ADR-0008). | unique `(entry_id, line_no)`; FK accounts, journal_entries, taxes; uuid refs: `contact_id`; 3 `_minor` columns | forced |
+| `books.invoices` | Customer invoices, credit notes, vendor bills and bill refunds (`kind`); gapless numbers; frozen once posted, **including `tax_regime`, `tax_country` and `buyer_tax_id`** (the regime the document was issued under, 0005); `branch_id` (B1: the order's branch, a credit note's origin invoice's, else the default branch). | unique `(company_id, number)`; unique `(source_module, source_ref)`; FK companies, journal_entries, accounts; self-FK; uuid refs: `contact_id`, `supplier_id`, `order_id`, `branch_id`; 5 `_minor` columns | forced |
+| `books.journal_entries` | Entry header: number, date, source, state, reversal links, currency, FX rate, total, and the branch it is reported under (`branch_id`, B1; the source's, else the default branch). The unique `(source_module, source_ref)` is the posting idempotency key. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `reversal_of`; FK companies, journals; self-FK; uuid refs: `source_id`, `branch_id`; 1 `_minor` column | forced |
+| `books.journal_lines` | Entry lines (debit / credit minor, account, tax, contact), denormalised company, date and branch (`branch_id`, copied from the entry by the before-insert trigger, B1) for reports. Immutable; trigger-enforced balance (ADR-0008). | unique `(entry_id, line_no)`; FK accounts, journal_entries, taxes; uuid refs: `contact_id`, `branch_id`; 3 `_minor` columns | forced |
 | `books.journals` | Journal books: sales, purchase, bank, cash, wallet, COD, misc (each with a default account). | unique `(company_id, code)`; FK accounts, companies | forced |
 | `books.order_marks` | Last order status books has seen per order (makes the order handlers commutative). | uuid refs: `order_id` | forced |
 | `books.payment_allocations` | Allocation of a payment or credit note to an invoice, with the transfer and exchange-difference entries. | FK invoices, journal_entries, payments; 1 `_minor` column | forced |
@@ -295,16 +295,17 @@ flowchart LR
 
 ### 4.3 stock
 
-**stock** — catalog, pricing overlays and the stock ledger. Migrations: `0001_schema`, `0002_init` (every table, RLS, the codes trigger, `btree_gist`). Intra-schema FKs are composite on `(tenant_id, id)`. Module doc: [`modules/stock.md`](modules/stock.md).
+**stock** — catalog, pricing overlays and the stock ledger. Migrations: `0001_schema`, `0002_init` (every table, RLS, the codes trigger, `btree_gist`), `0003_branches` (2026-12-23, public beta track B1: `stock.branches`, the default branch of every existing tenant under `platform.default_branch_id(tenant_id)` — platform `0005_default_branch`, a UUID v3 of a fixed namespace and the tenant id, the same value as `contracts.DefaultBranchID` in Go, so books, sales and pulse backfill their `branch_id` columns without reading stock's schema — plus `warehouses.branch_id` and `operations.branch_id`, backfilled). Intra-schema FKs are composite on `(tenant_id, id)`. Module doc: [`modules/stock.md`](modules/stock.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
+| `stock.branches` | Shops, outlets and offices: the branch dimension orders, stock operations and journal lines are reported by (B1). Code, name, address, trade licence, optional BIN, phone, `opening_hours` jsonb, time zone, `is_default`, `archived_at`; one default per tenant, never archived. | unique `(tenant_id, code)`; unique `tenant_id` where is_default; CHECK (default ⇒ live); FK warehouses (`default_warehouse_id`) | forced |
 | `stock.categories` | Nested product categories. | unique `code`; self-FK | forced |
 | `stock.locations` | Stock-ledger nodes (one primary location per warehouse, plus virtual locations). | unique `code`; unique `warehouse_id` where is_primary; FK warehouses | forced |
 | `stock.lots` | Lot / serial numbers. | unique `(product_id, code)`; FK products | forced |
 | `stock.low_stock_flags` | Edge-trigger memory so a rule fires once until stock recovers. | FK products, warehouses | forced |
 | `stock.moves` | Append-only double-entry stock moves (`qty > 0`, from location to location, unit cost). | FK locations, lots, operations, products; 1 `_minor` column | forced |
-| `stock.operations` | Stock operations (receipt, outgoing, return, adjustment, transfer, write-off) with an idempotency key. | unique `idem_key` where idem_key IS NOT NULL; FK warehouses | forced |
+| `stock.operations` | Stock operations (receipt, outgoing, return, adjustment, transfer, write-off) with an idempotency key and the branch they were done for (`branch_id`, B1; filled by the writing command). | unique `idem_key` where idem_key IS NOT NULL; FK branches, warehouses | forced |
 | `stock.price_events` | Festival / flash / season price overlays with a `tstzrange` period (EXCLUDE constraint prevents overlaps per scope and priority). | unique `code` where archived_at IS NULL; FK categories, products; 1 `_minor` column | forced |
 | `stock.product_codes` | Live / chat code to product (trigger-maintained from `products.codes`). | FK products | forced |
 | `stock.product_embeddings` | `vector(384)` embedding + model + content hash for hybrid search (ADR-0004). | FK products | forced |
@@ -318,7 +319,7 @@ flowchart LR
 | `stock.season_alerts` | One `stock.season.starting` per product x season start. | FK products | forced |
 | `stock.sequences` | Human-readable number counters. | — | forced |
 | `stock.tenant_state` | Tick-chain bookkeeping (one row per tenant). | — | forced |
-| `stock.warehouses` | Sites; one default per tenant. | unique `code`; unique `tenant_id` where is_default | forced |
+| `stock.warehouses` | Sites; one default per tenant; every warehouse belongs to a branch (`branch_id`, B1) and each branch has one default warehouse. | unique `code`; unique `tenant_id` where is_default; FK branches | forced |
 
 ```mermaid
 flowchart LR
@@ -430,7 +431,7 @@ flowchart LR
 
 ### 4.5 sales
 
-**sales** — the order state machine's storage. Migrations: `0001_schema`, `0002_orders`, `0003_refunds_erasure` (payment kind `refund`, `pii_erasure_requested_at` / `pii_erased_at`), `0004_online_payments` (`sales.online_refunds`; money captured through `payments` needs no schema change, it is recorded in `order_payments` under `payments:*` dedupe keys), `0005_tax_codes` (2026-12-02: `order_lines.tax_code`). Applied in shared environments: never edit, add `0006_*`. Module doc: [`modules/sales.md`](modules/sales.md).
+**sales** — the order state machine's storage. Migrations: `0001_schema`, `0002_orders`, `0003_refunds_erasure` (payment kind `refund`, `pii_erasure_requested_at` / `pii_erased_at`), `0004_online_payments` (`sales.online_refunds`; money captured through `payments` needs no schema change, it is recorded in `order_payments` under `payments:*` dedupe keys), `0005_tax_codes` (2026-12-02: `order_lines.tax_code`), …, `0011_branch` (2026-12-23, B1: `orders.branch_id`, backfilled to the workspace's default branch, `platform.default_branch_id`). Applied in shared environments: never edit, add the next number. Module doc: [`modules/sales.md`](modules/sales.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
@@ -439,7 +440,7 @@ flowchart LR
 | `sales.online_refunds` | Refunds sales asked `payments` for when a return of an order paid online is refunded (one per return and attempt; job `sales.refund_online_payment`; status requested, pending, succeeded, failed). | unique `(return_id, attempt_id)`; FK returns; uuid refs: `attempt_id`, `refund_id`; 2 `_minor` columns | forced |
 | `sales.order_payments` | Money applied to an order: prepaid, advance fees, books payments, online payments (`payments:<attempt>`, `payments:refund:<id>`, `payments:dispute:<id>`) and refunds; unique `dedupe_key` is consumer idempotency. | unique `dedupe_key`; FK orders; 1 `_minor` column | forced |
 | `sales.order_status_history` | Every transition (from, to, reason, actor, forced, at). | FK orders | forced |
-| `sales.orders` | The order: status (contract §7 state machine), customer snapshot incl. raw phone, address, money, risk, courier, reservation ref, voucher, invoice link, lifecycle timestamps, `version`. | unique `number`; unique `idempotency_key` where idempotency_key IS NOT NULL; uuid refs: `contact_id`, `risk_assessment_id`, `reservation_ref`, `gift_product_id`, `invoice_id`; 12 `_minor` columns | forced |
+| `sales.orders` | The order: status (contract §7 state machine), customer snapshot incl. raw phone, address, money, risk, courier, reservation ref, voucher, invoice link, lifecycle timestamps, `version`, and the branch it was taken for (`branch_id`, B1; `stock.branches`, no FK, denormalised by the create command). | unique `number`; unique `idempotency_key` where idempotency_key IS NOT NULL; uuid refs: `contact_id`, `risk_assessment_id`, `reservation_ref`, `gift_product_id`, `invoice_id`, `branch_id`; 12 `_minor` columns | forced |
 | `sales.peer_modules` | Other modules' per-tenant enablement mirrored from `ops.module.enabled` / `disabled` (D-081). | unique `module_id` | forced |
 | `sales.return_lines` | Lines of a return with refund amount. | unique `(return_id, order_line_id)`; FK order_lines, returns; uuid refs: `product_id`; 1 `_minor` column | forced |
 | `sales.returns` | Customer RMAs and courier returns. | unique `number`; unique `order_id` where origin = 'courier'; FK orders; 1 `_minor` column | forced |
@@ -695,7 +696,7 @@ flowchart LR
 
 ### 4.10 pulse
 
-**pulse** — ads, attribution and order-level profit. Migrations: `0001_schema`, `0002_core`, `0003_cancelled_index`, `0004_online_payments` (`pulse.order_costs.online jsonb`: per payments attempt `{provider, captured_minor, refunded_minor, lost_minor, fee_minor}`, so the provider's real fee replaces the `gateway_fee_bps` estimate), `0005_workspace_days` (`pulse.day_zones`, BUG-1043). `*_on` columns are calendar days of the workspace's zone (`tenant.timezone`; Asia/Dhaka in Bangladesh), and `pulse.day_zones` says which zone a workspace's stored days are in. Module doc: [`modules/pulse.md`](modules/pulse.md).
+**pulse** — ads, attribution and order-level profit. Migrations: `0001_schema`, `0002_core`, `0003_cancelled_index`, `0004_online_payments` (`pulse.order_costs.online jsonb`: per payments attempt `{provider, captured_minor, refunded_minor, lost_minor, fee_minor}`, so the provider's real fee replaces the `gateway_fee_bps` estimate), `0005_workspace_days` (`pulse.day_zones`, BUG-1043), `0006_meta_secret_env_only`, `0007_branch` (2026-12-23, B1: `order_economics.branch_id`, backfilled to the workspace's default branch; the daily KPI cache keeps no branch dimension, a branch's overview is aggregated from the orders on read). `*_on` columns are calendar days of the workspace's zone (`tenant.timezone`; Asia/Dhaka in Bangladesh), and `pulse.day_zones` says which zone a workspace's stored days are in. Module doc: [`modules/pulse.md`](modules/pulse.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
@@ -712,7 +713,7 @@ flowchart LR
 | `pulse.day_zones` | The IANA zone the workspace's stored days are counted in; `pulse.rezone` moves them to `tenant.timezone`. | primary key `tenant_id` | forced |
 | `pulse.kpi_dirty` | Days awaiting KPI recomputation. | — | forced |
 | `pulse.order_costs` | Shield cost facts per order (courier fees, return fee, COD fee, advance payments and refunds) plus the online payments' fees (`online`), kept apart so events commute. | unique `order_id`; uuid refs: `order_id`; 3 `_minor` columns | forced |
-| `pulse.order_economics` | The order-level profit projection: inputs, timeline, derived economics, allocated ad cost, net profit; rebuildable. | unique `order_id`; uuid refs: `order_id`, `contact_id`, `conversation_id`; 17 `_minor` columns | forced |
+| `pulse.order_economics` | The order-level profit projection: inputs, timeline, derived economics, allocated ad cost, net profit; rebuildable. `branch_id` (B1) is the order's branch from its events. | unique `order_id`; uuid refs: `order_id`, `contact_id`, `conversation_id`, `branch_id`; 17 `_minor` columns | forced |
 | `pulse.stock_moves` | Outgoing / return stock moves of orders (COGS inputs), unique per operation. | unique `operation_id`; uuid refs: `operation_id`, `order_id`; 1 `_minor` column | forced |
 | `pulse.sync_runs` | One row per Meta sync attempt (ok / failed, rows, spend, error). | FK ad_accounts; 1 `_minor` column | forced |
 | `pulse.touches` | Ad touches that can earn orders. | unique `(conversation_id, ad_ref, campaign_ref)`; uuid refs: `conversation_id`, `contact_id` | forced |

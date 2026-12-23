@@ -7,6 +7,7 @@ import { useOwletlyClient } from '@owletly/sdk/react'
 import { stock, stockKeys, type Move, type MoveListParams, type OperationKind } from '@owletly/sdk/modules/stock'
 import { Button, DataTable, DateTime, EmptyState, Menu, Money, Select, cn, type Column } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
+import { BranchSelect, useBranchName } from '../components/BranchSelect'
 import { Gate, StateBadge } from '../components/bits'
 import { ProductPicker } from '../components/ProductPicker'
 import { OperationDialog, type OpKind } from '../components/OperationDialog'
@@ -26,9 +27,11 @@ export function Component() {
   const kind = (params.get('kind') as OperationKind | null) ?? undefined
   const productId = params.get('product') ?? undefined
   const locationId = params.get('location') ?? undefined
+  const branchId = params.get('branch') ?? undefined
   const [op, setOp] = useState<OpKind | null>(null)
   const locations = useLocations()
   const { index } = useCatalogIndex()
+  const branch = useBranchName()
 
   function setParam(k: string, v: string | undefined) {
     const next = new URLSearchParams(params)
@@ -37,7 +40,7 @@ export function Component() {
     setParams(next, { replace: true })
   }
 
-  const listParams: MoveListParams = { limit: 50, kind, product_id: productId, location_id: locationId }
+  const listParams: MoveListParams = { limit: 50, kind, product_id: productId, location_id: locationId, branch_id: branchId }
   const moves = useInfiniteQuery<Awaited<ReturnType<typeof stock.listMoves>>, ProblemError>({
     queryKey: stockKeys.moves(listParams),
     initialPageParam: null as string | null,
@@ -143,6 +146,17 @@ export function Component() {
         </span>
       ),
     },
+    // the operation's branch: shown once the workspace has a second outlet (single-shop screens stay as they were)
+    ...(branch.multi
+      ? [
+          {
+            id: 'branch',
+            header: 'Branch',
+            hideOnMobile: true,
+            cell: (m: Move) => <span className="whitespace-nowrap text-xs text-fg-muted">{branch.name(m.branch_id) ?? '—'}</span>,
+          } satisfies Column<Move>,
+        ]
+      : []),
     {
       id: 'ref',
       header: 'Reference',
@@ -159,7 +173,7 @@ export function Component() {
   ]
 
   const stockLocations = locations.list.filter((l) => STOCK_KINDS.has(l.kind) && !l.archived_at)
-  const filtered = Boolean(kind || productId || locationId)
+  const filtered = Boolean(kind || productId || locationId || branchId)
 
   return (
     <StockPage
@@ -209,6 +223,7 @@ export function Component() {
           className="md:w-48"
           options={[{ value: '', label: 'Every location' }, ...stockLocations.map((l) => ({ value: l.id, label: l.code }))]}
         />
+        <BranchSelect value={branchId ?? ''} onChange={(id) => setParam('branch', id || undefined)} className="md:w-52" />
         {filtered ? (
           <Button variant="ghost" size="sm" onClick={() => setParams(new URLSearchParams(), { replace: true })}>
             Clear filters
@@ -231,7 +246,7 @@ export function Component() {
           <EmptyState
             size="sm"
             title={filtered ? 'No moves match' : 'No moves yet'}
-            description={filtered ? 'Try another kind, product or location.' : 'Moves appear here as soon as stock is received, sold, transferred or counted.'}
+            description={filtered ? 'Try another kind, product, location or branch.' : 'Moves appear here as soon as stock is received, sold, transferred or counted.'}
           />
         }
       />

@@ -52,6 +52,10 @@ type (
 		contracts.Messenger
 		*usageFake
 	}
+	branchesCounter struct {
+		contracts.Branches
+		*usageFake
+	}
 )
 
 func (h *harness) usageView(tid uuid.UUID) UsageView {
@@ -87,22 +91,28 @@ func TestUsageCountersWarnFirst(t *testing.T) {
 	bd := h.env.Tenant
 	// no counting module running: every count is unknown, never a guess (and nothing is notified)
 	v := h.usageView(bd)
-	if v.Enforced || v.Plan != "growth" || len(v.Items) != 4 || usageOf(v, LimitSeats).State != UsageUnknown ||
-		usageOf(v, LimitOrdersPerMonth).State != UsageUnknown || usageOf(v, LimitShieldChecks).Limit == nil {
+	if v.Enforced || v.Plan != "growth" || len(v.Items) != 5 || usageOf(v, LimitSeats).State != UsageUnknown ||
+		usageOf(v, LimitOrdersPerMonth).State != UsageUnknown || usageOf(v, LimitShieldChecks).Limit == nil ||
+		usageOf(v, LimitLocations).State != UsageUnknown || usageOf(v, LimitLocations).Period != "now" {
 		t.Fatalf("usage without counters %+v", v)
 	}
 
-	f := &usageFake{n: map[string]int64{LimitSeats: 1, LimitOrdersPerMonth: 60, LimitAIConversations: 85, LimitShieldChecks: 10},
+	f := &usageFake{n: map[string]int64{LimitSeats: 1, LimitOrdersPerMonth: 60, LimitAIConversations: 85, LimitShieldChecks: 10, LimitLocations: 2},
 		fail: map[string]bool{}}
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, workspaceCounter{h.ws, f})
 	ports.Replace[contracts.Orders](h.env.Deps.Ports, ordersCounter{usageFake: f})
 	ports.Replace[contracts.Risk](h.env.Deps.Ports, riskCounter{usageFake: f})
 	ports.Replace[contracts.Messenger](h.env.Deps.Ports, messengerCounter{usageFake: f})
+	ports.Replace[contracts.Branches](h.env.Deps.Ports, branchesCounter{usageFake: f})
 
-	// the trial plan (growth): orders are unlimited (counted all the same), the rest well within
+	// the trial plan (growth): orders are unlimited (counted all the same), the rest well within; the legacy ladder
+	// never priced locations, so stock's count shows against no limit (the ERP tiers publish 1 or 3, B1)
 	v = h.usageView(bd)
 	if o := usageOf(v, LimitOrdersPerMonth); o.State != UsageUnlimited || o.Used != 60 || o.Limit != nil {
 		t.Fatalf("unlimited orders %+v", o)
+	}
+	if l := usageOf(v, LimitLocations); l.State != UsageUnlimited || l.Used != 2 || l.Limit != nil {
+		t.Fatalf("locations on a ladder plan %+v", l)
 	}
 	if a := usageOf(v, LimitAIConversations); a.State != UsageOK || a.Percent != 8 || *a.Limit != 1_000 {
 		t.Fatalf("ai on growth %+v", a)

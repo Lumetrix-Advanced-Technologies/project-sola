@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Plus, Search, X } from 'lucide-react'
 import type { OrderStatus } from '@owletly/sdk'
@@ -20,6 +20,7 @@ import { orderColumns } from '../components/orderColumns'
 import { ALL_STATUSES, NEEDS_ACTION, statusLabel } from '../lib/labels'
 import { MARKETPLACE, ORDER_PLATFORMS, channelFilterParams } from '../lib/marketplace'
 import { connectionName, infoOf } from '../../connect/lib/platforms'
+import { BranchSelect, useBranchName } from '../../stock/components/BranchSelect'
 import { useSalesStats } from '../lib/queries'
 
 const PERIODS = [
@@ -39,8 +40,6 @@ function periodFrom(period: string, today: string): string | undefined {
   return undefined
 }
 
-const COLUMNS = orderColumns()
-
 export function Component() {
   const navigate = useNavigate()
   const perms = usePermissions()
@@ -49,7 +48,10 @@ export function Component() {
   const [status, setStatus] = useParamState('status')
   const [channel, setChannel] = useParamState('channel')
   const [period, setPeriod] = useParamState('period')
+  const [branch, setBranch] = useParamState('branch')
   const [qParam, setQParam] = useParamState('q')
+  const branchName = useBranchName()
+  const columns = useMemo(() => orderColumns(branchName.multi ? { branch: branchName.name } : {}), [branchName.multi, branchName.name])
   const [q, setQ] = useState(qParam)
   const dq = useDebounced(q.trim(), 300)
   useEffect(() => {
@@ -74,6 +76,7 @@ export function Component() {
     ...(validStatus ? { status: validStatus === NEEDS_ACTION_KEY ? NEEDS_ACTION.join(',') : validStatus } : {}),
     ...chan,
     ...(periodFrom(period, today) ? { from: periodFrom(period, today) } : {}),
+    ...(branch ? { branch_id: branch } : {}),
     ...(qParam ? { q: qParam } : {}),
   }
   const list = useCursorList(salesKeys.orders(params), (c, cursor, signal) => sales.listOrders(c, { ...params, cursor }, { signal }), { staleTime: 15_000 })
@@ -81,7 +84,7 @@ export function Component() {
   const picked = chan.connection_id ? orderConns.find((c) => c.id === chan.connection_id) : undefined
   const fromLabel = chan.platform ? infoOf(chan.platform).short : chan.connection_id ? (picked ? connectionName(picked) : 'one connected account') : chan.channel === MARKETPLACE ? 'connected shops' : ''
   const counts = stats.data ? Object.fromEntries(stats.data.open_by_status.map((s) => [s.status, s.count])) : undefined
-  const filtered = Boolean(validStatus || channel || period || qParam)
+  const filtered = Boolean(validStatus || channel || period || branch || qParam)
 
   const clear = () => {
     setQ('')
@@ -162,6 +165,7 @@ export function Component() {
             ) : null}
           </Select>
           <Select aria-label="Created" value={period} onChange={(e) => setPeriod(e.target.value)} className="w-40" options={PERIODS} />
+          <BranchSelect value={branch} onChange={setBranch} className="w-52" />
           {filtered ? (
             <Button variant="ghost" icon={<X />} onClick={clear}>
               Clear filters
@@ -181,7 +185,7 @@ export function Component() {
           <ProblemNotice error={list.error} title="Orders could not be loaded" onRetry={list.refetch} />
         ) : (
           <DataTable
-            columns={COLUMNS}
+            columns={columns}
             rows={rows}
             loading={list.isPending}
             getRowId={(o) => o.id}

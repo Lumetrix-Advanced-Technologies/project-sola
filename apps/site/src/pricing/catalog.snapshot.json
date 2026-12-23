@@ -260,7 +260,7 @@
           "code": "erp",
           "name": "owlERP",
           "suite": "owlERP",
-          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk, branches and warehouses; POS when it ships.",
           "availability": "available",
           "requires_product": "",
           "tiers": [
@@ -624,7 +624,7 @@
           "code": "pos",
           "name": "owlERP POS",
           "suite": "owlERP",
-          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
+          "summary": "Point of sale for your branches: counter sales, offline sales and cash sessions (Phase 3). The first outlet is included in ERP Pro.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [
@@ -993,7 +993,7 @@
           "code": "erp",
           "name": "owlERP",
           "suite": "owlERP",
-          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk, branches and warehouses; POS when it ships.",
           "availability": "available",
           "requires_product": "",
           "tiers": [
@@ -1357,7 +1357,7 @@
           "code": "pos",
           "name": "owlERP POS",
           "suite": "owlERP",
-          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
+          "summary": "Point of sale for your branches: counter sales, offline sales and cash sessions (Phase 3). The first outlet is included in ERP Pro.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [
@@ -1726,7 +1726,7 @@
           "code": "erp",
           "name": "owlERP",
           "suite": "owlERP",
-          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk, branches and warehouses; POS when it ships.",
           "availability": "available",
           "requires_product": "",
           "tiers": [
@@ -2090,7 +2090,7 @@
           "code": "pos",
           "name": "owlERP POS",
           "suite": "owlERP",
-          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
+          "summary": "Point of sale for your branches: counter sales, offline sales and cash sessions (Phase 3). The first outlet is included in ERP Pro.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [

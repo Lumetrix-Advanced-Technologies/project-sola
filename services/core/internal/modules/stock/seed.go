@@ -111,7 +111,36 @@ func (s *service) seedWarehouses(ctx context.Context, tenantID uuid.UUID) (map[s
 		}
 		out["CTG"] = d.ID
 	}
-	return out, nil
+	return out, s.seedBranches(ctx, tenantID, mirpur, ctg, out["CTG"])
+}
+
+// seedBranches gives the demo its two outlets: the default branch becomes "Dhaka Mirpur" (trade licence, BIN, phone,
+// hours) and a second branch CTG "Chattogram Agrabad" adopts the CTG warehouse as its own stock, so the demo and
+// the E2E suite exercise a multi-branch workspace (track B1). Keyed by branch code; re-running changes nothing.
+func (s *service) seedBranches(ctx context.Context, tenantID uuid.UUID, mirpur, ctg contracts.Address, ctgWarehouse uuid.UUID) error {
+	bs, err := s.ListBranches(ctx, tenantID, true)
+	if err != nil {
+		return err
+	}
+	hours := map[string]string{"sat": "10:00-21:00", "sun": "10:00-21:00", "mon": "10:00-21:00", "tue": "10:00-21:00",
+		"wed": "10:00-21:00", "thu": "10:00-21:00", "fri": "15:00-21:00"}
+	byCode := map[string]Branch{}
+	for _, b := range bs {
+		byCode[b.Code] = b
+	}
+	if b, ok := byCode["MAIN"]; ok && b.Name == defaultBranchName { // still the provisioning default: give it the demo identity
+		if _, err := s.UpdateBranch(ctx, tenantID, b.ID, BranchPatch{Name: ptr("Dhaka Mirpur"), Address: &mirpur,
+			TradeLicence: ptr("TRAD/DNCC/045812/2026"), BIN: ptr("004512789-0101"), Phone: ptr("+8801711000001"), OpeningHours: &hours}); err != nil {
+			return err
+		}
+	}
+	if _, ok := byCode["CTG"]; !ok {
+		if _, err := s.CreateBranch(ctx, tenantID, BranchInput{Code: "CTG", Name: "Chattogram Agrabad", Address: ctg,
+			TradeLicence: "TRAD/CCC/118204/2026", Phone: "+8801811000002", OpeningHours: hours, WarehouseID: &ctgWarehouse}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *service) seedCategories(ctx context.Context, tenantID uuid.UUID) (map[string]uuid.UUID, error) {

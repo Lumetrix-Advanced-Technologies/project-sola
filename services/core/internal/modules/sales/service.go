@@ -72,6 +72,54 @@ func (s *service) inventory() (contracts.Inventory, error) {
 	return inv, nil
 }
 
+// branches is optional: without stock's port every order belongs to the workspace's default branch
+// (contracts.DefaultBranchID) and an explicit branch_id is taken as given.
+func (s *service) branches() (contracts.Branches, bool) {
+	b, err := ports.Get[contracts.Branches](s.d.Ports)
+	return b, err == nil
+}
+
+// resolveBranch returns the branch an order is written under: the explicit one (400 unknown, 422 archived) or the
+// workspace's default branch (public beta, track B1).
+func (s *service) resolveBranch(ctx context.Context, tenantID uuid.UUID, id *uuid.UUID) (contracts.Branch, error) {
+	br, ok := s.branches()
+	if !ok {
+		if id != nil {
+			return contracts.Branch{ID: *id}, nil
+		}
+		return contracts.Branch{ID: contracts.DefaultBranchID(tenantID), IsDefault: true}, nil
+	}
+	if id == nil {
+		return br.DefaultBranch(ctx, tenantID)
+	}
+	b, err := br.GetBranch(ctx, tenantID, *id)
+	if err != nil {
+		if apperr.IsNotFound(err) {
+			return b, fieldErr("branch_id", "not_found", "branch not found")
+		}
+		return b, err
+	}
+	if b.ArchivedAt != nil {
+		return b, contracts.ErrBranchArchived.WithMeta("field", "branch_id")
+	}
+	return b, nil
+}
+
+// shipFromBranch points lines that name no warehouse at the branch's default warehouse. Only for a branch other than
+// the default one: default-branch orders keep stock's own fallback (the default warehouse first, then any
+// warehouse that can serve the line, then a split), which is what single-outlet workspaces have always had.
+func shipFromBranch(lines []lineRequest, b contracts.Branch) {
+	if b.IsDefault || b.DefaultWarehouseID == nil {
+		return
+	}
+	for i := range lines {
+		if lines[i].WarehouseID == nil {
+			wid := *b.DefaultWarehouseID
+			lines[i].WarehouseID = &wid
+		}
+	}
+}
+
 // contacts is optional: without crm, orders keep their customer snapshot only.
 func (s *service) contacts() (contracts.Contacts, bool) {
 	c, err := ports.Get[contracts.Contacts](s.d.Ports)
@@ -477,6 +525,8 @@ type createInput struct {
 	// pickup.
 	DeliveryMethod string
 	pickup         bool
+	// BranchID is the branch the order is taken for; nil = the workspace's default branch (beta B1).
+	BranchID *uuid.UUID
 
 	seed *seedMeta // demo data only
 }
@@ -596,6 +646,11 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 	if err := s.resolveCustomer(ctx, tenantID, cfg, &in); err != nil {
 		return Order{}, err
 	}
+	branch, err := s.resolveBranch(ctx, tenantID, in.BranchID)
+	if err != nil {
+		return Order{}, err
+	}
+	shipFromBranch(in.Lines, branch)
 	now := s.now()
 	if in.seed != nil {
 		now = in.seed.CreatedAt
@@ -609,7 +664,7 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 	if in.PrepaidMinor > p.Total && p.Total > 0 {
 		return Order{}, fieldErr("prepaid_minor", "exceeds_total", "prepaid amount exceeds the order total")
 	}
-	o := Order{ID: ids.New(), Status: contracts.StatusDraft, Channel: in.Channel, ContactID: in.ContactID, Customer: in.Customer,
+	o := Order{ID: ids.New(), Status: contracts.StatusDraft, Channel: in.Channel, BranchID: branch.ID, ContactID: in.ContactID, Customer: in.Customer,
 		ShippingAddress: in.ShippingAddress, PaymentProvider: normPaymentProvider(in.PaymentMethod), Notes: in.Notes,
 		Source: in.Source, ReservationStatus: ResNone, DeliveryChargeOverrideMinor: in.DeliveryOverride,
 		CreatedAt: now, UpdatedAt: now, Version: 1, idempotencyKey: in.IdempotencyKey}
@@ -1065,6 +1120,9 @@ func (s *service) updateLines(ctx context.Context, tenantID, id uuid.UUID, lines
 		var sv *storedVoucher
 		if o.VoucherRedeemed { // play rejects re-validating a voucher this order already redeemed: keep its terms
 			sv = &storedVoucher{Code: o.VoucherCode, Discount: o.VoucherDiscountMinor, FreeDelivery: o.voucherFreeDelivery, Gift: o.GiftProductID}
+		}
+		if branch, err := s.resolveBranch(tctx, tenantID, &o.BranchID); err == nil { // new lines ship from the order's branch
+			shipFromBranch(lines, branch)
 		}
 		pr, err := s.priceWith(tctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: lines, ManualDiscount: o.ManualDiscountMinor,
 			DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: o.VoucherCode,

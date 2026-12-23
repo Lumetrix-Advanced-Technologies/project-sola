@@ -216,6 +216,7 @@ type Order struct {
 	Status                      contracts.OrderStatus `json:"status"`
 	StatusReason                string                `json:"status_reason"`
 	Channel                     contracts.Channel     `json:"channel"`
+	BranchID                    uuid.UUID             `json:"branch_id"` // the branch the order was taken for (stock.branches, beta B1)
 	ContactID                   *uuid.UUID            `json:"contact_id"`
 	Customer                    contracts.Customer    `json:"customer"`
 	ShippingAddress             contracts.Address     `json:"shipping_address"`

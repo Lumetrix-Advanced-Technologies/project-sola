@@ -93,6 +93,10 @@ type CreateOrderInput struct {
 	// model of a non-Bangladeshi workspace whose shipping settings offer it (422 pickup_unavailable otherwise).
 	// Additive 2026-12-18 (BUG-0490).
 	DeliveryMethod string `json:"delivery_method,omitempty"`
+	// BranchID is the branch (contracts.Branches) the order is taken for; nil = the workspace's default branch.
+	// Lines that name no warehouse ship from the branch's default warehouse when the branch is not the default one.
+	// Additive 2026-12-23 (public beta, track B1).
+	BranchID *uuid.UUID `json:"branch_id,omitempty"`
 }
 
 // Delivery methods (CreateOrderInput.DeliveryMethod, OrderSnapshot.DeliveryMethod). Added 2026-12-18 (BUG-0490).
@@ -161,6 +165,9 @@ type OrderSnapshot struct {
 	HasPreOrder bool `json:"has_pre_order,omitempty"`
 	// DeliveryMethod: DeliveryShip or DeliveryPickup. Added 2026-12-18 by sales (BUG-0490).
 	DeliveryMethod string `json:"delivery_method,omitempty"`
+	// BranchID is the branch the order belongs to (stock's branch dimension; every order has one). Added 2026-12-23
+	// by sales (public beta, track B1).
+	BranchID uuid.UUID `json:"branch_id"`
 }
 
 // IsPrepaid reports whether the customer paid the whole order before delivery (money held covers the total).

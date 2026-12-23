@@ -70,6 +70,8 @@ const (
 	EvtPOCreated          = "stock.purchase_order.created"
 	EvtPOReceived         = "stock.purchase_order.received"
 	EvtSeasonStarting     = "stock.season.starting"
+	EvtBranchCreated      = "stock.branch.created"
+	EvtBranchUpdated      = "stock.branch.updated"
 )
 
 // Product types / tracking / off-season behaviours.
@@ -363,9 +365,66 @@ type PriceEventPatch struct {
 // Inventory types
 // ---------------------------------------------------------------------------
 
-// Warehouse is a physical stock site.
+// Branch is a shop, outlet or office of the workspace (public beta, track B1): the dimension orders, operations and
+// journal lines are reported by. One branch per tenant is the default (it cannot be archived); every warehouse
+// belongs to a branch and each branch has one default warehouse (its own stock, where its sales ship from).
+type Branch struct {
+	ID                 uuid.UUID         `json:"id"`
+	Code               string            `json:"code"`
+	Name               string            `json:"name"`
+	Address            contracts.Address `json:"address"`
+	TradeLicence       string            `json:"trade_licence"`
+	BIN                string            `json:"bin"`
+	Phone              string            `json:"phone"`
+	OpeningHours       map[string]string `json:"opening_hours"`
+	Timezone           string            `json:"timezone"`
+	IsDefault          bool              `json:"is_default"`
+	DefaultWarehouseID *uuid.UUID        `json:"default_warehouse_id"`
+	CreatedAt          time.Time         `json:"created_at"`
+	UpdatedAt          time.Time         `json:"updated_at"`
+	ArchivedAt         *time.Time        `json:"archived_at"`
+}
+
+func (b Branch) toContract() contracts.Branch {
+	return contracts.Branch{ID: b.ID, Code: b.Code, Name: b.Name, Address: b.Address, TradeLicence: b.TradeLicence, BIN: b.BIN,
+		Phone: b.Phone, OpeningHours: b.OpeningHours, Timezone: b.Timezone, IsDefault: b.IsDefault,
+		DefaultWarehouseID: b.DefaultWarehouseID, ArchivedAt: b.ArchivedAt}
+}
+
+// BranchInput creates a branch. WarehouseID adopts an existing warehouse as the branch's default (its stock moves
+// to the new branch); without one a warehouse with the branch's code is created.
+type BranchInput struct {
+	Code         string            `json:"code"`
+	Name         string            `json:"name"`
+	Address      contracts.Address `json:"address"`
+	TradeLicence string            `json:"trade_licence,omitempty"`
+	BIN          string            `json:"bin,omitempty"`
+	Phone        string            `json:"phone,omitempty"`
+	OpeningHours map[string]string `json:"opening_hours,omitempty"`
+	Timezone     string            `json:"timezone,omitempty"`
+	IsDefault    bool              `json:"is_default,omitempty"`
+	WarehouseID  *uuid.UUID        `json:"warehouse_id,omitempty"`
+}
+
+// BranchPatch edits a branch (all optional). Archived true archives it (the default branch cannot be archived and
+// a branch whose warehouses hold stock cannot either); false restores it.
+type BranchPatch struct {
+	Name               *string            `json:"name,omitempty"`
+	Address            *contracts.Address `json:"address,omitempty"`
+	TradeLicence       *string            `json:"trade_licence,omitempty"`
+	BIN                *string            `json:"bin,omitempty"`
+	Phone              *string            `json:"phone,omitempty"`
+	OpeningHours       *map[string]string `json:"opening_hours,omitempty"`
+	Timezone           *string            `json:"timezone,omitempty"`
+	IsDefault          *bool              `json:"is_default,omitempty"`
+	DefaultWarehouseID *uuid.UUID         `json:"default_warehouse_id,omitempty"`
+	Archived           *bool              `json:"archived,omitempty"`
+}
+
+// Warehouse is a physical stock site of a branch.
 type Warehouse struct {
 	ID         uuid.UUID         `json:"id"`
+	BranchID   uuid.UUID         `json:"branch_id"`
 	Code       string            `json:"code"`
 	Name       string            `json:"name"`
 	Address    contracts.Address `json:"address"`
@@ -434,6 +493,7 @@ type Operation struct {
 	Kind            string     `json:"kind"`
 	State           string     `json:"state"`
 	Ref             string     `json:"ref"`
+	BranchID        uuid.UUID  `json:"branch_id"`
 	WarehouseID     *uuid.UUID `json:"warehouse_id"`
 	ReservationID   *uuid.UUID `json:"reservation_id"`
 	PurchaseOrderID *uuid.UUID `json:"purchase_order_id"`
@@ -449,6 +509,7 @@ type Operation struct {
 type Move struct {
 	ID             uuid.UUID  `json:"id"`
 	OperationID    uuid.UUID  `json:"operation_id"`
+	BranchID       uuid.UUID  `json:"branch_id"` // the operation's branch
 	ProductID      uuid.UUID  `json:"product_id"`
 	SKU            string     `json:"sku,omitempty"`
 	Qty            qty.Qty    `json:"qty"`
@@ -566,6 +627,8 @@ type PurchaseOrderLine struct {
 // ---------------------------------------------------------------------------
 
 var (
+	weekdays   = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+	hoursRe    = regexp.MustCompile(`^(closed|([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d)$`)
 	skuRe      = regexp.MustCompile(`^[A-Z0-9][A-Z0-9._/-]{0,63}$`)
 	codeRe     = regexp.MustCompile(`^[A-Z0-9][A-Z0-9-]{0,15}$`)
 	slugRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
@@ -716,6 +779,42 @@ func validateProduct(p Product, prefix string) []apperr.FieldError {
 	}
 	if p.OffSeasonPriceMinor != nil && *p.OffSeasonPriceMinor < 0 {
 		f("off_season_price_minor", "invalid", "must be >= 0")
+	}
+	return fes
+}
+
+// validateBranch checks a fully-resolved branch before insert/update.
+func validateBranch(b Branch) []apperr.FieldError {
+	var fes []apperr.FieldError
+	f := func(field, code, msg string) { fes = append(fes, apperr.Field(field, code, msg)) }
+	if !whCodeRe.MatchString(b.Code) {
+		f("code", "invalid", "1-32 characters: A-Z, 0-9, '_' or '-' (e.g. CTG)")
+	}
+	if n := len([]rune(strings.TrimSpace(b.Name))); n < 1 || n > 120 {
+		f("name", "required", "name is required (max 120 characters)")
+	}
+	if len([]rune(b.TradeLicence)) > 64 {
+		f("trade_licence", "too_long", "max 64 characters")
+	}
+	if len([]rune(b.BIN)) > 32 {
+		f("bin", "too_long", "max 32 characters")
+	}
+	if len([]rune(b.Phone)) > 32 {
+		f("phone", "too_long", "max 32 characters")
+	}
+	if n := len(b.Timezone); n < 1 || n > 64 {
+		f("timezone", "invalid", "an IANA time zone such as Asia/Dhaka")
+	} else if _, err := time.LoadLocation(b.Timezone); err != nil {
+		f("timezone", "invalid", "unknown time zone "+b.Timezone)
+	}
+	for day, hours := range b.OpeningHours {
+		if !slices.Contains(weekdays, day) {
+			f("opening_hours", "invalid", "days are mon, tue, wed, thu, fri, sat, sun")
+			break
+		}
+		if !hoursRe.MatchString(hours) {
+			f("opening_hours."+day, "invalid", `"HH:MM-HH:MM" or "closed"`)
+		}
 	}
 	return fes
 }

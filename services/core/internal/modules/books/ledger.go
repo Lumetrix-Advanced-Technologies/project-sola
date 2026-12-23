@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
@@ -212,7 +213,7 @@ func (s *service) postTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, in PostI
 	e := Entry{ID: ids.New(), CompanyID: c.ID, JournalID: j.ID, JournalCode: j.Code, Number: FormatNumber(j.Code, fy, n, st.SequencePadding),
 		Date: date, Ref: truncate(in.Ref, 200), Memo: truncate(memo, 2000), SourceModule: in.SourceModule, SourceType: truncate(sourceType, 40),
 		SourceID: in.SourceID, State: "posted", ReversalOf: in.ReversalOf, Currency: cur, FXRate: rate, TotalMinor: total,
-		CreatedBy: truncate(orDefault(in.CreatedBy, actorName(ctx)), 200), PostedAt: s.now()}
+		CreatedBy: truncate(orDefault(in.CreatedBy, actorName(ctx)), 200), PostedAt: s.now(), BranchID: branchOr(in.BranchID, tid)}
 	var ref *string
 	if in.SourceRef != "" {
 		ref = &in.SourceRef
@@ -235,6 +236,15 @@ func (s *service) postTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, in PostI
 	s.bumpReportEpoch(ctx, tid)
 	markPosted(ctx)
 	return PostResult{Entry: e}, nil
+}
+
+// branchOr is the branch an entry is reported under: the one the source names, else the workspace's default branch
+// (contracts.DefaultBranchID: the id stock creates it under, and the id history was backfilled to).
+func branchOr(id *uuid.UUID, tid uuid.UUID) uuid.UUID {
+	if id != nil && *id != uuid.Nil {
+		return *id
+	}
+	return contracts.DefaultBranchID(tid)
 }
 
 // resolveDate returns the accounting date to post on: date itself when open; for automated postings under
@@ -469,7 +479,7 @@ func (s *service) reverseTx(ctx context.Context, tx pgx.Tx, tid, entryID uuid.UU
 	}
 	res, err := s.postTx(ctx, tx, tid, PostInput{CompanyID: orig.CompanyID, JournalCode: orig.JournalCode, Date: date, Ref: orig.Number,
 		Memo: memo, SourceModule: sourceBooks, SourceType: "reversal", SourceID: &orig.ID, SourceRef: ref, Currency: orig.Currency,
-		FXRate: orig.FXRate, ReversalOf: &orig.ID, Lines: pls, Automated: automated, exactBase: true})
+		FXRate: orig.FXRate, ReversalOf: &orig.ID, Lines: pls, Automated: automated, exactBase: true, BranchID: &orig.BranchID})
 	if err != nil {
 		return Entry{}, err
 	}
@@ -511,6 +521,7 @@ type ManualEntryInput struct {
 	Memo        string            `json:"memo"`
 	Currency    string            `json:"currency"`
 	FXRate      Rate              `json:"fx_rate"`
+	BranchID    *uuid.UUID        `json:"branch_id"` // the branch to report the entry under (default: the default branch)
 	Lines       []ManualEntryLine `json:"lines"`
 }
 
@@ -529,7 +540,7 @@ type ManualEntryLine struct {
 // PostManual posts a manual entry (books.journal.post).
 func (s *service) PostManual(ctx context.Context, tid uuid.UUID, in ManualEntryInput, idemKey string) (Entry, error) {
 	pi := PostInput{JournalCode: strings.ToUpper(strings.TrimSpace(in.JournalCode)), Date: in.Date, Ref: in.Ref, Memo: in.Memo,
-		Currency: in.Currency, FXRate: in.FXRate, SourceModule: sourceBooks, SourceType: "manual"}
+		Currency: in.Currency, FXRate: in.FXRate, SourceModule: sourceBooks, SourceType: "manual", BranchID: in.BranchID}
 	if in.CompanyID != nil {
 		pi.CompanyID = *in.CompanyID
 	}

@@ -1,6 +1,6 @@
 import { keepPreviousData } from '@tanstack/react-query'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { pulse, pulseKeys, type OrderListParams, type RangeParams } from '@owletly/sdk/modules/pulse'
+import { pulse, pulseKeys, type OrderListParams, type OverviewParams, type RangeParams } from '@owletly/sdk/modules/pulse'
 import type { DayRange } from './range'
 
 /**
@@ -9,8 +9,10 @@ import type { DayRange } from './range'
  */
 const p = (r: DayRange): RangeParams => ({ from: r.from, to: r.to })
 
-export function useOverview(r: DayRange) {
-  return useOwletlyQuery(pulseKeys.overview(p(r)), (c, { signal }) => pulse.overview(c, p(r), { signal }), { placeholderData: keepPreviousData })
+/** The overview of the range; `branchId` narrows it to one branch's orders (public beta, track B1). */
+export function useOverview(r: DayRange, branchId?: string) {
+  const params: OverviewParams = { ...p(r), ...(branchId ? { branch_id: branchId } : {}) }
+  return useOwletlyQuery(pulseKeys.overview(params), (c, { signal }) => pulse.overview(c, params, { signal }), { placeholderData: keepPreviousData })
 }
 
 export function useCampaigns(r: DayRange) {

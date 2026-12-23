@@ -1,10 +1,10 @@
 import { Navigate } from 'react-router'
-import { ArrowLeftRight, Boxes, CalendarRange, ClipboardList, Lock, PackagePlus, RefreshCcw, Shirt, Warehouse } from 'lucide-react'
+import { ArrowLeftRight, Boxes, CalendarRange, ClipboardList, Lock, PackagePlus, RefreshCcw, Shirt, Store, Warehouse } from 'lucide-react'
 import { defineModule } from '../types'
 
 /**
  * stock — catalog (products, variants, live codes, Bangla names, seasons), festival price events, inventory by
- * warehouse, moves, holds, reorder rules, purchase orders and warehouses. The sidebar lists one "Stock" entry (brand
+ * warehouse, moves, holds, reorder rules, purchase orders, warehouses and branches. The sidebar lists one "Stock" entry (brand
  * §3.2: features keep their plain names inside owlERP); products, inventory and purchasing are the area's tabs and
  * palette entries.
  */
@@ -21,6 +21,7 @@ export default defineModule({
     { to: '/stock/reservations', label: 'Stock holds', icon: Lock, keywords: ['reservation', 'hold', 'live lock', 'release'], paletteOnly: true },
     { to: '/stock/reorder-rules', label: 'Reorder rules', icon: RefreshCcw, keywords: ['min max', 'replenish', 'restock'], paletteOnly: true },
     { to: '/stock/warehouses', label: 'Warehouses', icon: Warehouse, keywords: ['location', 'godown', 'hub'], paletteOnly: true },
+    { to: '/stock/branches', label: 'Branches', icon: Store, keywords: ['outlet', 'shop', 'store', 'office', 'branch'], paletteOnly: true },
   ],
   routes: [
     // the area root opens the catalog; the one sidebar entry stays active on every stock page
@@ -37,5 +38,6 @@ export default defineModule({
     { path: 'stock/purchase-orders/new', lazy: () => import('./pages/PurchaseOrderDetail') },
     { path: 'stock/purchase-orders/:poId', lazy: () => import('./pages/PurchaseOrderDetail') },
     { path: 'stock/warehouses', lazy: () => import('./pages/Warehouses') },
+    { path: 'stock/branches', lazy: () => import('./pages/Branches') },
   ],
 })

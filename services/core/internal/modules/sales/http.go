@@ -104,6 +104,8 @@ type CreateOrderInput struct {
 	Submit                      bool               `json:"submit"` // confirm immediately (→ pending_verification)
 	// DeliveryMethod: ship (default) | pickup (outside Bangladesh, when the shop offers pickup; BUG-0490).
 	DeliveryMethod string `json:"delivery_method"`
+	// BranchID: the branch the order is taken for (default: the workspace's default branch; beta B1).
+	BranchID *uuid.UUID `json:"branch_id"`
 }
 
 func (in CreateOrderInput) toCreate() createInput {
@@ -111,7 +113,7 @@ func (in CreateOrderInput) toCreate() createInput {
 		ShippingAddress: in.ShippingAddress, Lines: toLineRequests(in.Lines, in.Currency), Currency: in.Currency,
 		DeliveryOverride: in.DeliveryChargeOverrideMinor, ManualDiscount: in.DiscountMinor, PaymentMethod: in.PaymentMethod,
 		PrepaidMinor: in.PrepaidMinor, Notes: in.Notes, Source: in.Source, VoucherCode: in.VoucherCode, Submit: in.Submit,
-		DeliveryMethod: in.DeliveryMethod}
+		DeliveryMethod: in.DeliveryMethod, BranchID: in.BranchID}
 }
 
 // UpdateOrderInput is PATCH /v1/sales/orders/{id} (absent fields unchanged).
@@ -262,6 +264,9 @@ func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid platform", apperr.Field("platform", "invalid", "a channel platform such as shopify or daraz"))
 	}
 	if f.ConnectionID, err = httpx.QueryUUID(r, "connection_id"); err != nil {
+		return err
+	}
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
 		return err
 	}
 	_, _, loc := m.svc.statsFrame(r.Context(), tid) // the dashboard's business days: the workspace's (BUG-1043)

@@ -59,19 +59,21 @@ func (s *service) ensureVirtualLocations(ctx context.Context, tx pgx.Tx, tenantI
 	return nil
 }
 
-// WarehouseInput creates a warehouse.
+// WarehouseInput creates a warehouse in a branch (the default branch when BranchID is nil).
 type WarehouseInput struct {
 	Code      string            `json:"code"`
 	Name      string            `json:"name"`
 	Address   contracts.Address `json:"address"`
 	IsDefault bool              `json:"is_default"`
+	BranchID  *uuid.UUID        `json:"branch_id,omitempty"`
 }
 
-// WarehousePatch edits a warehouse.
+// WarehousePatch edits a warehouse. BranchID moves it to another branch (not while it is its branch's default).
 type WarehousePatch struct {
 	Name      *string            `json:"name,omitempty"`
 	Address   *contracts.Address `json:"address,omitempty"`
 	IsDefault *bool              `json:"is_default,omitempty"`
+	BranchID  *uuid.UUID         `json:"branch_id,omitempty"`
 	Archived  *bool              `json:"archived,omitempty"`
 }
 
@@ -135,6 +137,11 @@ func (s *service) createWarehouseTx(ctx context.Context, tx pgx.Tx, tenantID uui
 	if len(fes) > 0 {
 		return w, apperr.Invalid("invalid warehouse", fes...)
 	}
+	branch, err := s.resolveBranch(ctx, tx, tenantID, in.BranchID)
+	if err != nil {
+		return w, err
+	}
+	w.BranchID = branch.ID
 	existing, err := s.st.listWarehouses(ctx, tx, false)
 	if err != nil {
 		return w, err
@@ -156,6 +163,12 @@ func (s *service) createWarehouseTx(ctx context.Context, tx pgx.Tx, tenantID uui
 	}
 	if err := s.ensureVirtualLocations(ctx, tx, tenantID); err != nil {
 		return w, err
+	}
+	if branch.DefaultWarehouseID == nil { // the branch's first warehouse is its default
+		branch.DefaultWarehouseID, branch.UpdatedAt = &wid, now
+		if err := s.st.updateBranch(ctx, tx, branch); err != nil {
+			return w, err
+		}
 	}
 	return w, s.scheduleTick(ctx, tx, tenantID, 0)
 }
@@ -183,10 +196,24 @@ func (s *service) UpdateWarehouse(ctx context.Context, tenantID, id uuid.UUID, p
 			w.IsDefault = *p.IsDefault
 		}
 		now := s.now()
+		if p.BranchID != nil && *p.BranchID != w.BranchID {
+			if _, err := s.resolveBranch(ctx, tx, tenantID, p.BranchID); err != nil {
+				return err
+			}
+			if _, err := s.adoptWarehouse(ctx, tx, id, *p.BranchID); err != nil {
+				return err
+			}
+			w.BranchID = *p.BranchID
+		}
 		if p.Archived != nil {
 			if *p.Archived && w.ArchivedAt == nil {
 				if w.IsDefault {
 					return apperr.Unprocessable("default_warehouse", "the default warehouse cannot be archived")
+				}
+				if b, err := s.st.getBranch(ctx, tx, w.BranchID); err != nil {
+					return err
+				} else if b.DefaultWarehouseID != nil && *b.DefaultWarehouseID == w.ID {
+					return apperr.Unprocessable("branch_default_warehouse", "the default warehouse of branch "+b.Code+" cannot be archived")
 				}
 				has, err := s.st.warehouseHasStock(ctx, tx, id)
 				if err != nil {
@@ -297,25 +324,42 @@ func (s *service) defaultWarehouse(ctx context.Context, tx pgx.Tx, cfg Settings)
 	return ws[0], nil
 }
 
-// provisionTenant creates the default warehouse and virtual locations when the tenant has none (idempotent).
+// provisionTenant creates the default branch, its default warehouse and the virtual locations when the tenant has
+// none (idempotent).
 func (s *service) provisionTenant(ctx context.Context, tenantID uuid.UUID) error {
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return err
 	}
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		branch, err := s.ensureDefaultBranch(ctx, tx, tenantID)
+		if err != nil {
+			return err
+		}
 		ws, err := s.st.listWarehouses(ctx, tx, true)
 		if err != nil {
 			return err
 		}
 		if len(ws) > 0 {
+			if branch.DefaultWarehouseID == nil { // a branch created before its warehouses (never after 0003; defensive)
+				for _, w := range ws {
+					if w.ArchivedAt == nil && w.BranchID == branch.ID {
+						id := w.ID
+						branch.DefaultWarehouseID, branch.UpdatedAt = &id, s.now()
+						if err := s.st.updateBranch(ctx, tx, branch); err != nil {
+							return err
+						}
+						break
+					}
+				}
+			}
 			return s.ensureVirtualLocations(ctx, tx, tenantID)
 		}
 		code := strings.ToUpper(strings.TrimSpace(cfg.DefaultWarehouseCode))
 		if !whCodeRe.MatchString(code) {
 			code = "MAIN"
 		}
-		w, err := s.createWarehouseTx(ctx, tx, tenantID, WarehouseInput{Code: code, Name: "Main warehouse", IsDefault: true})
+		w, err := s.createWarehouseTx(ctx, tx, tenantID, WarehouseInput{Code: code, Name: "Main warehouse", IsDefault: true, BranchID: &branch.ID})
 		if err != nil {
 			return err
 		}
@@ -456,12 +500,17 @@ type OperationLineInput struct {
 }
 
 // OperationInput is POST /moves: an internal transfer, inventory adjustment, write-off or manual receipt,
-// applied (done) immediately.
+// applied (done) immediately. BranchID is the branch the operation is done for: lines that name neither a location
+// nor a warehouse land in (or, for transfers, leave from) its default warehouse, and a line whose warehouse — the
+// one it counts, receives into, writes off from or, for a transfer, leaves from — is in another branch is refused
+// (422 branch_mismatch), whichever line it is; a transfer may send goods to another branch's warehouse. Without it
+// the operation takes its warehouse's branch.
 type OperationInput struct {
-	Kind  string               `json:"kind"` // transfer | adjustment | write_off | receipt
-	Ref   string               `json:"ref,omitempty"`
-	Note  string               `json:"note,omitempty"`
-	Lines []OperationLineInput `json:"lines"`
+	Kind     string               `json:"kind"` // transfer | adjustment | write_off | receipt
+	Ref      string               `json:"ref,omitempty"`
+	Note     string               `json:"note,omitempty"`
+	BranchID *uuid.UUID           `json:"branch_id,omitempty"`
+	Lines    []OperationLineInput `json:"lines"`
 }
 
 // plannedMove is a move about to be applied.
@@ -481,6 +530,7 @@ type opSpec struct {
 	Ref             string
 	Note            string
 	IdemKey         string
+	BranchID        *uuid.UUID // nil = the warehouse's branch, else the default branch
 	WarehouseID     *uuid.UUID
 	ReservationID   *uuid.UUID
 	PurchaseOrderID *uuid.UUID
@@ -542,9 +592,23 @@ func (s *service) CreateOperation(ctx context.Context, tenantID uuid.UUID, in Op
 	lots := s.flag(ctx, tenantID, FlagLotsSerials)
 	var op Operation
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		moves, wh, err := s.planManual(ctx, tx, tenantID, cfg, kind, in.Lines, lots)
+		var branch *Branch
+		var fallback *uuid.UUID
+		if in.BranchID != nil {
+			b, err := s.resolveBranch(ctx, tx, tenantID, in.BranchID)
+			if err != nil {
+				return err
+			}
+			branch, fallback = &b, b.DefaultWarehouseID
+		}
+		moves, wh, err := s.planManual(ctx, tx, tenantID, cfg, kind, in.Lines, lots, fallback)
 		if err != nil {
 			return err
+		}
+		if branch != nil {
+			if err := s.checkBranchWarehouses(ctx, tx, *branch, moves); err != nil {
+				return err
+			}
 		}
 		if err := s.checkIncomingSerials(ctx, tx, moves); err != nil {
 			return err
@@ -553,7 +617,7 @@ func (s *service) CreateOperation(ctx context.Context, tenantID uuid.UUID, in Op
 			return apperr.Unprocessable("nothing_to_move", "every line is already at the counted quantity")
 		}
 		op, err = s.recordOperation(ctx, tx, tenantID, cfg, opSpec{Kind: kind, Ref: strings.TrimSpace(in.Ref),
-			Note: strings.TrimSpace(in.Note), WarehouseID: wh}, moves)
+			Note: strings.TrimSpace(in.Note), BranchID: in.BranchID, WarehouseID: wh}, moves)
 		if err != nil {
 			return err
 		}
@@ -564,6 +628,32 @@ func (s *service) CreateOperation(ctx context.Context, tenantID uuid.UUID, in Op
 			map[string]any{"kind": op.Kind, "ref": op.Ref, "moves": len(op.Moves)})
 	})
 	return op, err
+}
+
+// checkBranchWarehouses refuses an operation done for a branch when any of its lines works in another branch's
+// warehouse (422 branch_mismatch) — every line, not only the first, which decides the operation's warehouse. A line's
+// warehouse is the stock location it counts, receives into or writes off from; a transfer's is where the goods leave
+// from (its destination may be another branch's: goods sent there).
+func (s *service) checkBranchWarehouses(ctx context.Context, tx pgx.Tx, branch Branch, moves []plannedMove) error {
+	seen := map[uuid.UUID]bool{}
+	for _, m := range moves {
+		whID := m.from.WarehouseID
+		if whID == nil {
+			whID = m.to.WarehouseID
+		}
+		if whID == nil || seen[*whID] {
+			continue
+		}
+		seen[*whID] = true
+		w, err := s.st.getWarehouse(ctx, tx, *whID)
+		if err != nil {
+			return err
+		}
+		if w.BranchID != branch.ID {
+			return apperr.Unprocessable("branch_mismatch", "warehouse "+w.Code+" belongs to another branch than "+branch.Code)
+		}
+	}
+	return nil
 }
 
 // stockLocation resolves an explicit location or a warehouse's primary stock location.
@@ -591,12 +681,23 @@ func (s *service) stockLocation(ctx context.Context, tx pgx.Tx, locID, whID *uui
 	return Location{}, apperr.Invalid("invalid operation", apperr.Field(field, "required", "a location_id or warehouse_id is required"))
 }
 
-// planManual turns POST /moves lines into planned moves (lot splitting happens in applyMoves).
+// planManual turns POST /moves lines into planned moves (lot splitting happens in applyMoves). fallbackWH, when
+// set, is the warehouse of lines that name neither a location nor a warehouse (the operation's branch default).
 func (s *service) planManual(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, kind string,
-	lines []OperationLineInput, lots bool) ([]plannedMove, *uuid.UUID, error) {
+	lines []OperationLineInput, lots bool, fallbackWH *uuid.UUID) ([]plannedMove, *uuid.UUID, error) {
 	pids := make([]uuid.UUID, 0, len(lines))
-	for _, l := range lines {
+	for i, l := range lines {
 		pids = append(pids, l.ProductID)
+		if fallbackWH == nil {
+			continue
+		}
+		if kind == OpTransfer {
+			if l.FromLocationID == nil && l.FromWarehouseID == nil {
+				lines[i].FromWarehouseID = fallbackWH
+			}
+		} else if l.LocationID == nil && l.WarehouseID == nil {
+			lines[i].WarehouseID = fallbackWH
+		}
 	}
 	products, err := s.st.productsByIDs(ctx, tx, pids)
 	if err != nil {
@@ -811,6 +912,7 @@ type moveCompletedEvent struct {
 	Kind           string      `json:"kind"`
 	Ref            string      `json:"ref"`
 	OrderID        *uuid.UUID  `json:"order_id"`
+	BranchID       uuid.UUID   `json:"branch_id"` // the operation's branch (books posts COGS under it)
 	WarehouseID    *uuid.UUID  `json:"warehouse_id"`
 	Lines          []moveLine  `json:"lines"`
 	TotalCostMinor int64       `json:"total_cost_minor"`
@@ -825,6 +927,23 @@ type moveCompletedEvent struct {
 	OperationIDs []uuid.UUID `json:"operation_ids,omitempty"`
 	WarehouseIDs []uuid.UUID `json:"warehouse_ids,omitempty"`
 	Direction    string      `json:"direction,omitempty"`
+}
+
+// operationBranch decides the branch an operation is recorded under: the explicit one, else its warehouse's, else
+// the default branch (operations that touch no warehouse, such as a virtual-only correction).
+func (s *service) operationBranch(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, spec opSpec) (uuid.UUID, error) {
+	if spec.BranchID != nil {
+		return *spec.BranchID, nil
+	}
+	if spec.WarehouseID != nil {
+		w, err := s.st.getWarehouse(ctx, tx, *spec.WarehouseID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		return w.BranchID, nil
+	}
+	b, err := s.ensureDefaultBranch(ctx, tx, tenantID)
+	return b.ID, err
 }
 
 // orderIDFromRef extracts the order id of sales refs ("order:<uuid>[:suffix]").
@@ -848,6 +967,11 @@ func (s *service) recordOperation(ctx context.Context, tx pgx.Tx, tenantID uuid.
 	op := Operation{ID: newID(), Kind: spec.Kind, State: StateDone, Ref: spec.Ref, WarehouseID: spec.WarehouseID,
 		ReservationID: spec.ReservationID, PurchaseOrderID: spec.PurchaseOrderID, Note: spec.Note, CreatedBy: spec.CreatedBy,
 		CreatedAt: now, DoneAt: &now}
+	branchID, err := s.operationBranch(ctx, tx, tenantID, spec)
+	if err != nil {
+		return op, err
+	}
+	op.BranchID = branchID
 	if op.CreatedBy == "" {
 		if a := actorFrom(ctx); a != "" {
 			op.CreatedBy = a
@@ -879,13 +1003,13 @@ func (s *service) recordOperation(ctx context.Context, tx pgx.Tx, tenantID uuid.
 	}
 	groups := [2]evtGroup{}
 	for g := range groups {
-		groups[g].evt = moveCompletedEvent{OperationID: op.ID, Kind: op.Kind, Ref: op.Ref, OrderID: orderID,
+		groups[g].evt = moveCompletedEvent{OperationID: op.ID, Kind: op.Kind, Ref: op.Ref, OrderID: orderID, BranchID: op.BranchID,
 			WarehouseID: op.WarehouseID, DoneAt: now, PurchaseOrder: spec.PurchaseOrderID, ReservationID: spec.ReservationID,
 			Currency: money.DefaultCurrency, OperationIDs: []uuid.UUID{op.ID}}
 	}
 	for i := range applied {
 		m := &applied[i].Move
-		m.ID, m.OperationID, m.State, m.Ref, m.DoneAt, m.CreatedAt = newID(), op.ID, StateDone, op.Ref, &now, now
+		m.ID, m.OperationID, m.BranchID, m.State, m.Ref, m.DoneAt, m.CreatedAt = newID(), op.ID, op.BranchID, StateDone, op.Ref, &now, now
 		m.FromLocationID, m.ToLocationID = applied[i].from.ID, applied[i].to.ID
 		if err := s.st.insertMove(ctx, tx, tenantID, *m); err != nil {
 			return op, err

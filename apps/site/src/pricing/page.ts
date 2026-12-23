@@ -91,7 +91,7 @@ const FEATURE: Record<string, string> = {
   profit: 'Profit per order, product and channel',
   vat_reports: 'VAT reports',
   suppliers_and_purchases: 'Suppliers and purchases',
-  branches_and_warehouses: 'Branches and warehouses',
+  branches_and_warehouses: 'Several branches and warehouses',
   approvals: 'Approvals',
   pos_one_outlet_when_available: 'One POS outlet when POS ships',
   stock_sync: 'Stock sync between channels',

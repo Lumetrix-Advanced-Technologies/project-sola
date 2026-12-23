@@ -1,10 +1,29 @@
 import { useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { stock, stockKeys, type Category, type Location, type Product, type Warehouse } from '@owletly/sdk/modules/stock'
+import { stock, stockKeys, type Branch, type Category, type Location, type Product, type Warehouse } from '@owletly/sdk/modules/stock'
 
 /** Catalog snapshot cap for lookups and pickers (the demo tenant has 78 rows; v0.1 catalogs are 10²–10⁴). */
 export const CATALOG_INDEX_CAP = 1000
+
+/**
+ * The workspace's branches (public beta, track B1), the default first. Shared by every branch filter and column
+ * outside stock too (orders, profit, the P&L), so it never retries: a user without `stock.read` simply sees no
+ * branch filter. `live` leaves the archived ones out; `multi` is true once the workspace has a second live branch
+ * (single-outlet workspaces keep their screens as they were).
+ */
+export function useBranches(opts: { includeArchived?: boolean; enabled?: boolean } = {}) {
+  const q = useOwletlyQuery(
+    [...stockKeys.branches(), opts.includeArchived ? 'all' : 'live'],
+    (c, { signal }) => stock.listBranches(c, opts.includeArchived ? { include_archived: true } : undefined, { signal }),
+    { staleTime: 60_000, retry: false, enabled: opts.enabled ?? true },
+  )
+  const list = useMemo(() => q.data?.data ?? [], [q.data])
+  const live = useMemo(() => list.filter((b) => !b.archived_at), [list])
+  const byId = useMemo(() => new Map(list.map((b) => [b.id, b])), [list])
+  const defaultBranch: Branch | undefined = live.find((b) => b.is_default) ?? live[0]
+  return { ...q, list, live, byId, defaultBranch, multi: live.length > 1 }
+}
 
 export function useWarehouses(opts: { includeArchived?: boolean } = {}) {
   const q = useOwletlyQuery(

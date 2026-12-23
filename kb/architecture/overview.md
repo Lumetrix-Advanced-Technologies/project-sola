@@ -814,11 +814,11 @@ counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 publi
 
 ### 10.3 Ports: provided and consumed
 
-Thirty-nine business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
+Forty business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
 ADR-0023 (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021, `TaxRegimes` from ADR-0022 and `Academy` from
 ADR-0023), thirteen from ADR-0025 (Owletly connect; `contracts.Connect` was removed on 2026-12-05, no module called it), eight from
-the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and one
-from the public beta (`PrivacyOps`, 2026-12-23), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
+the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and two
+from the public beta (`PrivacyOps`, 2026-12-23; `Branches`, track B1, 2026-12-23), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
 module resolves a port it does not declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of
 failing start-up. Re-derived on 2026-12-19 (BUG-1063) from the `ports.ProvideAs` calls and every module's `ports.Get` / `MustGet` /
 `Has` / `Lazy` callers outside tests; `TestOverviewListsEveryProvidedPort` (`services/core/internal/modules/all`) fails when a
@@ -870,6 +870,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `FeedbackDesk` | notify | ops (the in-app feedback board, A-19) |
 | `Tokens` | billing | closer (AI conversations and auto-replies), shield (risk checks): action-token metering, [ADR-0027](../adr/0027-action-tokens.md) |
 | `ProductTaxRates` | stock | books (the scheduled tax-rate switch moves products to the new rate, P2-11) |
+| `Branches` | stock | sales (the branch an order is taken for — the default branch when none is named — and the default warehouse its lines ship from; public beta, track B1. books and pulse carry the branch from sales' and stock's events and fall back to `contracts.DefaultBranchID`, a deterministic id, without the port), billing (the warn-first `locations` usage limit is counted through it, `contracts.UsageCounter`) |
 | `MarketplaceReservations` | sales | connect (the last unit's tie-break winner gets its reservation, P2g) |
 | `ConnectPolicies` | connect | shield (whether auto-dispatch may book a courier for a marketplace order, P2j) |
 | `IdentitySealedSecrets` (`SealedSecrets`) | identity | connect (`connect.rewrap_secrets` re-seals the two-step login secrets too) |

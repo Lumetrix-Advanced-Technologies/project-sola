@@ -726,6 +726,7 @@ type PostInput struct {
 	FXRate       Rate   // 0 = look up books.fx_rates (base currency: 1)
 	ReversalOf   *uuid.UUID
 	CreatedBy    string
+	BranchID     *uuid.UUID // the branch the entry is reported under; nil = the default branch (beta B1)
 	Lines        []PostLine
 	// Automated marks postings created by event handlers/ports: a locked date moves to the first open day
 	// (setting late_posting_policy = next_open_date) instead of failing.

@@ -62,7 +62,7 @@ func (p *portImpl) Post(ctx context.Context, tid uuid.UUID, in contracts.Journal
 	}
 	cur := strings.ToUpper(strings.TrimSpace(in.Currency))
 	pi := PostInput{Date: DateOf(orNow(in.Date, s.now())), Memo: in.Memo, Ref: truncate(in.SourceRef, 200), SourceModule: src,
-		SourceType: src, SourceRef: in.SourceRef, Currency: cur, Automated: true, JournalCode: defaultJournalMisc}
+		SourceType: src, SourceRef: in.SourceRef, Currency: cur, Automated: true, JournalCode: defaultJournalMisc, BranchID: in.BranchID}
 	for _, l := range in.Lines {
 		pi.Lines = append(pi.Lines, PostLine{AccountCode: strings.TrimSpace(l.AccountCode), Debit: l.Debit.Minor, Credit: l.Credit.Minor,
 			ContactID: l.PartnerID, Description: l.Memo, TaxCode: strings.ToUpper(strings.TrimSpace(l.TaxCode))})

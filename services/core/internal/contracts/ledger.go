@@ -55,6 +55,9 @@ type JournalEntryInput struct {
 	SourceRef    string        `json:"source_ref"`    // e.g. "order:<id>:dispatched"
 	Currency     string        `json:"currency"`
 	Lines        []JournalLine `json:"lines"`
+	// BranchID is the branch the entry is reported under (contracts.Branches); nil = the workspace's default
+	// branch. Additive 2026-12-23 (public beta, track B1).
+	BranchID *uuid.UUID `json:"branch_id,omitempty"`
 }
 
 // ErrUnbalanced is the sentinel for entries whose debits ≠ credits (422).

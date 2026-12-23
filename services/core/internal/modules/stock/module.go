@@ -1,9 +1,9 @@
-// Package stock is the "owletly stock" module: catalog (with seasonal / event pricing), warehouses and
+// Package stock is the "owletly stock" module: catalog (with seasonal / event pricing), branches, warehouses and
 // locations, Odoo-style double-entry stock moves, race-safe reservations, lots/serials, reorder rules and
-// purchase orders. It provides contracts.Catalog and contracts.Inventory.
+// purchase orders. It provides contracts.Catalog, contracts.Inventory and contracts.Branches.
 //
 // Files: domain.go (types, validation) · pricing.go (pure pricing engine) · store*.go (SQL) ·
-// service.go (catalog + pricing use-cases) · service_inventory.go (warehouses, moves, reservations) ·
+// service.go (catalog + pricing use-cases) · service_branch.go (branches) · service_inventory.go (warehouses, moves, reservations) ·
 // service_purchase.go (reorder rules, purchase orders) · search.go (hybrid search, embeddings) ·
 // jobs.go (TTL expiry, tenant tick chain, season alerts) · ports.go (contract adapters) ·
 // events.go (subscriptions) · http.go (REST API /v1/stock) · seed.go (demo tenant).
@@ -141,13 +141,13 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActionRunTick, Title: "Run the tenant sweep now", Scope: module.ScopeTenant,
 				Description: "Runs expiry, reorder and season sweeps now and restarts the tenant's periodic sweep if it stopped.",
 				InputSchema: objSchema(map[string]any{})},
-			{Key: ActionProvision, Title: "Provision default warehouse", Scope: module.ScopeTenant,
-				Description: "Creates the default warehouse and standard locations when the workspace has none (idempotent).",
+			{Key: ActionProvision, Title: "Provision default branch and warehouse", Scope: module.ScopeTenant,
+				Description: "Creates the default branch, its warehouse and the standard locations when the workspace has none (idempotent).",
 				InputSchema: objSchema(map[string]any{})},
 		},
 		Publishes: []string{EvtProductCreated, EvtProductUpdated, EvtProductArchived, EvtPriceRuleChanged,
 			EvtReservationCreated, EvtReservationCommit, EvtReservationRelease, EvtReservationExpired, EvtMoveCompleted,
-			EvtReorderTriggered, EvtPOCreated, EvtPOReceived, EvtSeasonStarting},
+			EvtReorderTriggered, EvtPOCreated, EvtPOReceived, EvtSeasonStarting, EvtBranchCreated, EvtBranchUpdated},
 		Consumes: []string{EvtIdentityTenantCreated, EvtOpsTenantCreated, EvtOrderCancelled, EvtOrderRefused, EvtOrderReturned,
 			EvtReturnReceived},
 		Integrations: []string{"brain.embed"},
@@ -170,6 +170,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.Catalog](d.Ports, ModuleID, catalogPort{s: m.svc})
 	ports.ProvideAs[contracts.Inventory](d.Ports, ModuleID, inventoryPort{s: m.svc})
 	ports.ProvideAs[contracts.ProductTaxRates](d.Ports, ModuleID, taxRatePort{s: m.svc}) // books' tax-rate switch (P2-11)
+	ports.ProvideAs[contracts.Branches](d.Ports, ModuleID, branchesPort{s: m.svc})       // the branch dimension (beta B1)
 	return nil
 }
 

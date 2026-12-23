@@ -78,7 +78,7 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 
 	// reports are alive
 	today := e.today()
-	pl, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 7, 1), today)
+	pl, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 7, 1), today, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

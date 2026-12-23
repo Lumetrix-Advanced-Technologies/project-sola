@@ -118,6 +118,9 @@ func mergeFacts(r *econRow, f orderFacts) {
 		r.Seeded = f.Seeded
 	}
 	// facts that are never wrong, whatever the version
+	if f.BranchID != nil && *f.BranchID != uuid.Nil {
+		r.BranchID = *f.BranchID
+	}
 	if f.AdRef != "" {
 		r.AdRef = f.AdRef
 	}
@@ -277,6 +280,7 @@ func (s *service) mutateOrder(ctx context.Context, tx pgx.Tx, tenantID, orderID 
 		}
 		now := s.now()
 		r = econRow{ID: ids.New(), TenantID: tenantID, OrderID: orderID, Status: "draft", Currency: cfg.ReportingCurrency,
+			BranchID:   contracts.DefaultBranchID(tenantID), // until a fact names the order's branch (beta B1)
 			COGSSource: CogsNone, ShippingSource: ShipNone, LinesCostComplete: true, CreatedAt: now, UpdatedAt: now, Lines: []factLine{}}
 	}
 	oldDays := timelineDays(r)

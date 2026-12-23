@@ -15,19 +15,37 @@ import { PERM, NO_PERMISSION, usePermissions } from '../lib/permissions'
 import { ProblemNotice } from '../lib/problem'
 import { useAdAccounts, useAlerts, useCampaigns, useChannels, useOverview } from '../lib/queries'
 import { rangeSearch, shortDay, useRange } from '../lib/range'
+import { BranchSelect } from '../../stock/components/BranchSelect'
 
 export function Component() {
   const range = useRange()
-  const ov = useOverview(range.range)
+  const [params, setParams] = useSearchParams()
+  const branchId = params.get('branch') ?? ''
+  const ov = useOverview(range.range, branchId)
   const perms = usePermissions()
   const canSync = perms.can(PERM.pulseManage)
+  const setBranch = (id: string) =>
+    setParams(
+      (prev) => {
+        const p = new URLSearchParams(prev)
+        if (id) p.set('branch', id)
+        else p.delete('branch')
+        return p
+      },
+      { replace: true },
+    )
 
   return (
     <PulsePage
       title="Profit"
-      description="Ad spend matched to delivered, paid orders: the money you actually keep."
+      description={
+        branchId
+          ? 'One branch’s orders: what they sold for and cost, with the ad cost allocated to them. Chats and carts are not an outlet’s and are left out.'
+          : 'Ad spend matched to delivered, paid orders: the money you actually keep.'
+      }
       range={range}
       actions={<SyncAds canSync={canSync} loading={perms.loading} />}
+      filters={<BranchSelect size="sm" value={branchId} onChange={setBranch} className="w-48" />}
     >
       {ov.isPending ? (
         <OverviewSkeleton />

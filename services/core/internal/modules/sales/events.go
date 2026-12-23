@@ -71,6 +71,7 @@ type OrderEvent struct {
 	Actor                EventActor              `json:"actor"`
 	ContactID            *uuid.UUID              `json:"contact_id"`
 	Channel              contracts.Channel       `json:"channel"`
+	BranchID             uuid.UUID               `json:"branch_id"` // the order's branch (beta B1; books and pulse report by it)
 	PhoneHMAC            *string                 `json:"phone_hmac"`
 	PepperVersion        *int                    `json:"pepper_version"`
 	Currency             string                  `json:"currency"`
@@ -155,6 +156,7 @@ func toSnapshot(o *Order, redact bool, maxLines int) contracts.OrderSnapshot {
 		Customer: o.Customer, ShippingAddress: o.ShippingAddress, Currency: cur, PaymentMethod: o.PaymentMethod,
 		Source: o.Source.contract(), ReservationRef: o.ReservationRef, HasPreOrder: o.HasPreOrder, Courier: o.Courier, TrackingID: o.TrackingID,
 		Notes: o.Notes, ConfirmedAt: o.ConfirmedAt, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, Version: o.Version, DeliveryMethod: deliveryMethodOf(o),
+		BranchID: o.BranchID,
 		Totals: contracts.OrderTotals{Subtotal: amt(o.SubtotalMinor), Discount: amt(o.DiscountMinor), Tax: amt(o.TaxMinor),
 			Delivery: amt(o.DeliveryChargeMinor), Total: amt(o.TotalMinor), Paid: amt(o.PaidMinor),
 			Due: amt(o.buyerDue()), Held: amt(o.HeldMinor)}}
@@ -182,7 +184,7 @@ func toSnapshot(o *Order, redact bool, maxLines int) contracts.OrderSnapshot {
 
 func (s *service) buildOrderEvent(o *Order, from *contracts.OrderStatus, reason string, actor audit.Actor, extra *eventExtras) OrderEvent {
 	ev := OrderEvent{OrderID: o.ID, Number: o.Number, FromStatus: from, ToStatus: o.Status, Status: o.Status, Reason: strPtr(reason),
-		Actor: EventActor{Type: actor.Type, ID: strPtr(actor.ID)}, ContactID: o.ContactID, Channel: o.Channel,
+		Actor: EventActor{Type: actor.Type, ID: strPtr(actor.ID)}, ContactID: o.ContactID, Channel: o.Channel, BranchID: o.BranchID,
 		Currency: o.Currency, VATInclusive: o.VATInclusive, PaymentMethod: o.PaymentMethod, ItemsTotalMinor: o.ItemsTotalMinor,
 		SubtotalMinor: o.SubtotalMinor, DiscountMinor: o.DiscountMinor, VoucherDiscountMinor: o.VoucherDiscountMinor,
 		TaxMinor: o.TaxMinor, DeliveryChargeMinor: o.DeliveryChargeMinor, TotalMinor: o.TotalMinor, PaidMinor: o.PaidMinor,

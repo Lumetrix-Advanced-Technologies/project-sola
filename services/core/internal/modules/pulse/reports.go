@@ -100,11 +100,15 @@ type Freshness struct {
 	AdAccountErrors  int        `json:"ad_account_errors"`
 }
 
-// OverviewView is GET /v1/pulse/overview.
+// OverviewView is GET /v1/pulse/overview. BranchID is set when the figures are one branch's (beta B1): they are then
+// aggregated from order_economics on read (the daily KPI cache has no branch dimension), carts and conversations are
+// not counted (a chat is not an outlet's) and ad spend is the ad cost allocated to the branch's orders, on the day
+// they were placed, instead of the day Meta billed the account.
 type OverviewView struct {
 	Range         RangeView  `json:"range"`
 	Previous      RangeView  `json:"previous_range"`
 	Currency      string     `json:"currency"`
+	BranchID      *uuid.UUID `json:"branch_id,omitempty"`
 	ProfitEnabled bool       `json:"profit_enabled"`
 	Totals        Tiles      `json:"totals"`
 	PreviousTotal Tiles      `json:"previous_totals"`
@@ -178,13 +182,58 @@ func (store) kpiRange(ctx context.Context, tx pgx.Tx, r DateRange) (map[string]k
 	return out, nil
 }
 
+// branchKPIRange is kpiRange for one branch (beta B1), aggregated from order_economics like computeKPI does for a day:
+// orders and GMV on the placed day, revenue, cost of goods and COD fees on the delivery day, courier fees and
+// packaging on the dispatch day, return fees on the failed day, gateway fees on the placed day. Ad spend is the ad
+// cost allocated to the branch's orders (on their placed day): Meta bills the account, not an outlet. Carts and
+// conversations are not an outlet's either and stay 0, so the conversion rate is 0.
+func (store) branchKPIRange(ctx context.Context, tx pgx.Tx, r DateRange, branchID uuid.UUID, currency string) (map[string]kpiRow, error) {
+	rows, err := tx.Query(ctx, `WITH d AS (SELECT generate_series($1::date, $2::date, '1 day')::date AS day),
+		  o AS (SELECT * FROM pulse.order_economics WHERE branch_id = $3
+		          AND (placed_on BETWEEN $1::date AND $2::date OR delivered_on BETWEEN $1::date AND $2::date
+		            OR failed_on BETWEEN $1::date AND $2::date OR cancelled_on BETWEEN $1::date AND $2::date
+		            OR dispatched_on BETWEEN $1::date AND $2::date))
+		SELECT d.day,
+		  count(o.order_id) FILTER (WHERE o.placed_on = d.day),
+		  count(o.order_id) FILTER (WHERE o.delivered_on = d.day),
+		  count(o.order_id) FILTER (WHERE o.failed_on = d.day),
+		  count(o.order_id) FILTER (WHERE o.cancelled_on = d.day),
+		  coalesce(sum(o.total_minor) FILTER (WHERE o.placed_on = d.day), 0),
+		  coalesce(sum(o.revenue_ex_vat_minor) FILTER (WHERE o.delivered_on = d.day), 0),
+		  coalesce(sum(o.cogs_minor) FILTER (WHERE o.delivered_on = d.day), 0),
+		  coalesce(sum(o.ad_cost_allocated_minor) FILTER (WHERE o.placed_on = d.day), 0),
+		  coalesce(sum(o.forward_shipping_minor) FILTER (WHERE o.dispatched_on = d.day), 0),
+		  coalesce(sum(o.return_shipping_minor) FILTER (WHERE o.failed_on = d.day), 0),
+		  coalesce(sum(o.cod_fee_minor) FILTER (WHERE o.delivered_on = d.day), 0)
+		    + coalesce(sum(o.gateway_fee_minor) FILTER (WHERE o.placed_on = d.day), 0),
+		  coalesce(sum(o.packaging_minor) FILTER (WHERE o.dispatched_on = d.day), 0)
+		FROM d LEFT JOIN o ON d.day IN (o.placed_on, o.delivered_on, o.failed_on, o.cancelled_on, o.dispatched_on)
+		GROUP BY d.day ORDER BY d.day`, r.FromDate(), r.ToDate(), branchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]kpiRow{}
+	for rows.Next() {
+		k := kpiRow{Currency: currency}
+		if err := rows.Scan(&k.Date, &k.Orders, &k.Delivered, &k.Refused, &k.Cancelled, &k.GMVMinor, &k.NetRevenueMinor, &k.COGSMinor,
+			&k.AdSpendMinor, &k.ShippingMinor, &k.RTOCostMinor, &k.FeesMinor, &k.PackagingMinor); err != nil {
+			return nil, err
+		}
+		k.NetProfitMinor = k.NetRevenueMinor - k.COGSMinor - k.AdSpendMinor - k.ShippingMinor - k.RTOCostMinor - k.FeesMinor - k.PackagingMinor
+		out[k.Date.Format("2006-01-02")] = k
+	}
+	return out, rows.Err()
+}
+
 // profitEnabled reports the pulse.profit_dashboard flag.
 func (s *service) profitEnabled(ctx context.Context, tenantID uuid.UUID) bool {
 	return s.d.Flags.Enabled(ctx, tenantID, FlagProfitDashboard)
 }
 
-// Overview serves the KPI tiles (with the previous equally long period) and the zero-filled daily series.
-func (s *service) Overview(ctx context.Context, tenantID uuid.UUID, r DateRange) (OverviewView, error) {
+// Overview serves the KPI tiles (with the previous equally long period) and the zero-filled daily series; branchID
+// narrows them to one branch's orders (nil = the workspace; see OverviewView).
+func (s *service) Overview(ctx context.Context, tenantID uuid.UUID, r DateRange, branchID *uuid.UUID) (OverviewView, error) {
 	if _, err := s.flushKPIs(ctx, tenantID); err != nil { // a read always sees every event delivered so far
 		return OverviewView{}, err
 	}
@@ -194,13 +243,20 @@ func (s *service) Overview(ctx context.Context, tenantID uuid.UUID, r DateRange)
 	}
 	profit := s.profitEnabled(ctx, tenantID)
 	prev := r.Previous()
-	v := OverviewView{Range: rangeView(r), Previous: rangeView(prev), Currency: cfg.ReportingCurrency, ProfitEnabled: profit, Series: []DayPoint{}}
+	v := OverviewView{Range: rangeView(r), Previous: rangeView(prev), Currency: cfg.ReportingCurrency, BranchID: branchID, ProfitEnabled: profit,
+		Series: []DayPoint{}}
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.kpiRange(ctx, tx, r)
+		kpis := s.st.kpiRange
+		if branchID != nil {
+			kpis = func(ctx context.Context, tx pgx.Tx, r DateRange) (map[string]kpiRow, error) {
+				return s.st.branchKPIRange(ctx, tx, r, *branchID, cfg.ReportingCurrency)
+			}
+		}
+		cur, err := kpis(ctx, tx, r)
 		if err != nil {
 			return err
 		}
-		old, err := s.st.kpiRange(ctx, tx, prev)
+		old, err := kpis(ctx, tx, prev)
 		if err != nil {
 			return err
 		}
@@ -852,6 +908,7 @@ type OrderRow struct {
 	Number         string     `json:"number"`
 	Status         string     `json:"status"`
 	Channel        string     `json:"channel"`
+	BranchID       uuid.UUID  `json:"branch_id"` // the order's branch (beta B1)
 	TotalMinor     int64      `json:"total_minor"`
 	NetProfitMinor int64      `json:"net_profit_minor"`
 	AdCostMinor    int64      `json:"ad_cost_allocated_minor"`
@@ -865,6 +922,7 @@ type OrderFilter struct {
 	Status     string
 	Channel    string
 	CampaignID *uuid.UUID
+	BranchID   *uuid.UUID // the order's branch (beta B1)
 	After      *struct {
 		At time.Time
 		ID uuid.UUID
@@ -872,7 +930,7 @@ type OrderFilter struct {
 	Limit int
 }
 
-// Orders lists order economics newest first (created in the range), optionally by status, channel or campaign.
+// Orders lists order economics newest first (created in the range), optionally by status, channel, campaign or branch.
 func (s *service) Orders(ctx context.Context, tenantID uuid.UUID, f OrderFilter) ([]OrderRow, error) {
 	var out []OrderRow
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -881,21 +939,23 @@ func (s *service) Orders(ctx context.Context, tenantID uuid.UUID, f OrderFilter)
 		if f.After != nil {
 			afterAt, afterID = &f.After.At, &f.After.ID
 		}
-		rows, err := tx.Query(ctx, `SELECT o.order_id, o.number, o.status, o.channel, o.total_minor, o.net_profit_minor, o.ad_cost_allocated_minor,
-			  a.campaign_id, o.created_at
+		rows, err := tx.Query(ctx, `SELECT o.order_id, o.number, o.status, o.channel, o.branch_id, o.total_minor, o.net_profit_minor,
+			  o.ad_cost_allocated_minor, a.campaign_id, o.created_at
 			FROM pulse.order_economics o LEFT JOIN pulse.attributions a ON a.tenant_id = o.tenant_id AND a.order_id = o.order_id
 			WHERE o.created_on BETWEEN $1::date AND $2::date
 			  AND ($3 = '' OR o.status = $3) AND ($4 = '' OR o.channel = $4) AND ($5::uuid IS NULL OR a.campaign_id = $5)
+			  AND ($9::uuid IS NULL OR o.branch_id = $9)
 			  AND ($6::timestamptz IS NULL OR (o.created_at, o.order_id) < ($6, $7::uuid))
 			ORDER BY o.created_at DESC, o.order_id DESC LIMIT $8`,
-			f.Range.FromDate(), f.Range.ToDate(), f.Status, f.Channel, f.CampaignID, afterAt, afterID, f.Limit)
+			f.Range.FromDate(), f.Range.ToDate(), f.Status, f.Channel, f.CampaignID, afterAt, afterID, f.Limit, f.BranchID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var o OrderRow
-			if err := rows.Scan(&o.OrderID, &o.Number, &o.Status, &o.Channel, &o.TotalMinor, &o.NetProfitMinor, &o.AdCostMinor, &o.CampaignID, &o.CreatedAt); err != nil {
+			if err := rows.Scan(&o.OrderID, &o.Number, &o.Status, &o.Channel, &o.BranchID, &o.TotalMinor, &o.NetProfitMinor, &o.AdCostMinor, &o.CampaignID,
+				&o.CreatedAt); err != nil {
 				return err
 			}
 			out = append(out, o)

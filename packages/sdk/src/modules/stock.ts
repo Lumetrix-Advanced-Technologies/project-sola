@@ -338,10 +338,65 @@ export type PriceEventListParams = {
   include_archived?: boolean
 }
 
-// ── warehouses, locations, quants, moves ─────────────────────────────────────────────────────
+// ── branches, warehouses, locations, quants, moves ───────────────────────────────────────────
+
+/**
+ * A shop, outlet or office of the workspace: the dimension orders, stock operations and journal lines are reported
+ * by (public beta, track B1). Every workspace has exactly one default branch (it cannot be archived) and every
+ * branch one default warehouse, where its sales ship from. Weekday keys of `opening_hours` are mon…sun; a value is
+ * "HH:MM-HH:MM" or "closed".
+ */
+export interface Branch {
+  id: ID
+  code: string
+  name: string
+  address: Address
+  trade_licence: string
+  /** VAT registration (Business Identification Number); "" when the outlet has none. */
+  bin: string
+  phone: string
+  opening_hours: Record<string, string>
+  /** IANA zone, e.g. Asia/Dhaka. */
+  timezone: string
+  is_default: boolean
+  default_warehouse_id: ID | null
+  created_at: Timestamp
+  updated_at: Timestamp
+  archived_at: Timestamp | null
+}
+
+/** POST /branches. `warehouse_id` adopts an existing warehouse as the branch's default (not another branch's default); without one a warehouse with the branch's code is created. */
+export interface BranchInput {
+  code: string
+  name: string
+  address?: Address
+  trade_licence?: string
+  bin?: string
+  phone?: string
+  opening_hours?: Record<string, string>
+  timezone?: string
+  is_default?: boolean
+  warehouse_id?: ID
+}
+
+/** PATCH /branches/{id}. `archived: true` archives (422 `default_branch` for the default one, `branch_has_stock` while its warehouses hold stock); false restores. */
+export interface BranchPatch {
+  name?: string
+  address?: Address
+  trade_licence?: string
+  bin?: string
+  phone?: string
+  opening_hours?: Record<string, string>
+  timezone?: string
+  is_default?: boolean
+  default_warehouse_id?: ID
+  archived?: boolean
+}
 
 export interface Warehouse {
   id: ID
+  /** The branch the warehouse belongs to. */
+  branch_id: ID
   code: string
   name: string
   address: Address
@@ -372,12 +427,16 @@ export interface WarehouseInput {
   name: string
   address?: Address
   is_default?: boolean
+  /** Default: the default branch. */
+  branch_id?: ID
 }
 
 export interface WarehousePatch {
   name?: string
   address?: Address
   is_default?: boolean
+  /** Moves the warehouse to another branch (not while it is its branch's default warehouse). */
+  branch_id?: ID
   archived?: boolean
 }
 
@@ -433,6 +492,8 @@ export type QuantListParams = {
 export interface Move {
   id: ID
   operation_id: ID
+  /** The operation's branch. */
+  branch_id: ID
   product_id: ID
   sku?: string
   qty: Qty
@@ -454,6 +515,8 @@ export interface Operation {
   kind: OperationKind
   state: 'draft' | 'done' | 'cancelled'
   ref: string
+  /** The branch the operation was done for (its warehouse's, or the explicit `branch_id` of POST /moves). */
+  branch_id: ID
   warehouse_id: ID | null
   reservation_id: ID | null
   purchase_order_id: ID | null
@@ -492,6 +555,13 @@ export interface OperationInput {
   kind: 'transfer' | 'adjustment' | 'write_off' | 'receipt'
   ref?: string
   note?: string
+  /**
+   * The branch the operation is done for: lines that name neither a location nor a warehouse land in (transfers:
+   * leave from) its default warehouse; any line whose warehouse (the one it counts, receives into, writes off from
+   * or, for a transfer, leaves from) is in another branch is 422 `branch_mismatch`; a transfer may send goods to
+   * another branch's warehouse. Default: the warehouse's branch.
+   */
+  branch_id?: ID
   lines: OperationLineInput[]
 }
 
@@ -501,6 +571,8 @@ export type MoveListParams = {
   product_id?: ID
   location_id?: ID
   operation_id?: ID
+  /** The operation's branch. */
+  branch_id?: ID
   kind?: OperationKind
   state?: MoveState
   ref?: string
@@ -513,6 +585,7 @@ export type OperationListParams = {
   state?: string
   ref?: string
   warehouse_id?: ID
+  branch_id?: ID
 }
 
 // ── reservations ─────────────────────────────────────────────────────────────────────────────
@@ -763,6 +836,14 @@ export const stock = {
     c.patch<PriceEvent>(`${P}/price-events/${enc(id)}`, input, opts),
   deletePriceEvent: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${P}/price-events/${enc(id)}`, opts),
 
+  // ── branches ──
+  /** The workspace's branches, the default first (archived ones with `include_archived`). */
+  listBranches: (c: OwletlyClient, params?: { include_archived?: boolean }, opts?: Opts) =>
+    c.get<List<Branch>>(`${P}/branches`, { ...opts, query: params }),
+  getBranch: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Branch>(`${P}/branches/${enc(id)}`, opts),
+  createBranch: (c: OwletlyClient, input: BranchInput, opts?: Opts) => c.post<Branch>(`${P}/branches`, input, { idempotencyKey: true, ...opts }),
+  updateBranch: (c: OwletlyClient, id: ID, input: BranchPatch, opts?: Opts) => c.patch<Branch>(`${P}/branches/${enc(id)}`, input, opts),
+
   // ── warehouses & locations ──
   listWarehouses: (c: OwletlyClient, params?: { include_archived?: boolean }, opts?: Opts) =>
     c.get<List<Warehouse>>(`${P}/warehouses`, { ...opts, query: params }),
@@ -849,6 +930,7 @@ export const stockKeys = {
   search: (q: string) => ['stock', 'search', q] as const,
   quote: (productId: ID, at?: string) => ['stock', 'quote', productId, at ?? 'now'] as const,
   priceEvents: (params?: PriceEventListParams) => ['stock', 'price-events', params ?? {}] as const,
+  branches: () => ['stock', 'branches'] as const,
   warehouses: () => ['stock', 'warehouses'] as const,
   locations: (warehouseId?: ID) => ['stock', 'locations', warehouseId ?? 'all'] as const,
   quants: (params?: QuantListParams) => ['stock', 'quants', params ?? {}] as const,

@@ -156,6 +156,8 @@ export interface Order {
   status: OrderStatus
   status_reason: string
   channel: SalesChannel
+  /** The branch (stock) the order was taken for; the workspace's default branch unless the creator named one. */
+  branch_id: ID
   contact_id: ID | null
   customer: Customer
   shipping_address: Address
@@ -279,6 +281,11 @@ export interface CreateOrderInput {
   submit?: boolean
   /** `pickup`: collected by the customer (outside Bangladesh, when the shop offers it): no delivery charge, no address. */
   delivery_method?: OrderDeliveryMethod
+  /**
+   * The branch the order is taken for (default: the workspace's default branch). Lines without a `warehouse_id`
+   * ship from the branch's default warehouse. 400 for an unknown branch, 422 `branch_archived`.
+   */
+  branch_id?: ID
 }
 
 export interface UpdateOrderInput {
@@ -325,6 +332,8 @@ export type OrderListParams = {
   platform?: string
   /** Marketplace orders from one connect connection. */
   connection_id?: ID
+  /** Orders of one branch. */
+  branch_id?: ID
   /** YYYY-MM-DD (a business date of the workspace's zone, inclusive; BUG-1043) or RFC 3339. */
   from?: string
   to?: string

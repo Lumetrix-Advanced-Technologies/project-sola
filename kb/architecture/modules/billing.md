@@ -473,7 +473,7 @@ Health shows `bd_card_contingency {switch_global, currency, live, counsel_cleare
 | Kind | Meaning | Default modules |
 |---|---|---|
 | `core` | what every workspace needs: always included, never removable, priced once | `base` (books, stock, crm, sales, payments; 3 seats) |
-| `paid` | billed per module; `requires` adds dependencies (closer → checkout, live → closer) | checkout, closer, shield, connect, pulse, live, play, try; `pos` listed `coming_soon` (Phase 3) |
+| `paid` | billed per module; `requires` adds dependencies (closer → checkout, live → closer) | checkout, closer, shield, connect, pulse, live, play, try; `pos` ("owlERP POS": the point of sale alone — branches and warehouses are part of base since the public beta's track B1 and counted as the `locations` limit, §3.11.8) listed `coming_soon` (Phase 3) |
 | `free` | free and optional: on unless the owner switches it off (B-10) | `edu` (owlEDU) |
 
 Each module names the platform modules it switches on (`modules`), its limits (summed over the workspace's modules: base
@@ -616,7 +616,7 @@ Tests: `apps/console/src/modules/billing/lib/modules.test.ts`, `pages/modules.te
 #### 3.11.8 Usage of the limits: counted, warned about, never enforced yet (P2-14, D-1059; 2026-12-11)
 
 The limits the plans and modules publish (`Entitlements.Limits`: `seats`, `orders_per_month`, `ai_conversations`,
-`shield_checks`; absent = unlimited) are **counted by the module that owns the data** and only **warned about** — the
+`shield_checks`, `locations`; absent = unlimited) are **counted by the module that owns the data** and only **warned about** — the
 founders' P2-14 recommendation "warn first, enforce with the first paid plans". Billing never reads another schema: each
 counting module implements `contracts.UsageCounter` (`CountUsage(ctx, tenantID, key, from, to) (n, ok, err)`) as an optional
 extension of the port it already provides, asserted at call time.
@@ -627,6 +627,7 @@ extension of the port it already provides, asserted at call time.
 | `orders_per_month` | sales (`contracts.Orders`) | orders that left draft (`confirmed_at`), imported channel orders included | month |
 | `shield_checks` | shield (`contracts.Risk`) | risk assessments, re-assessments included, the demo seed's excluded | month |
 | `ai_conversations` | closer (`contracts.Messenger`) | conversations with at least one AI message | month |
+| `locations` | stock (`contracts.Branches`) | the branches and warehouses in use: warehouses not archived (every live branch has a live default warehouse); the ERP tiers' "1 location" / "up to 3 locations" (public beta, track B1) | now |
 
 The month is the calendar month in the workspace's time zone. `GET /v1/billing/usage` (read roles) →
 `{plan, period_start, period_end, timezone, warn_percent, enforced: false, items[{key, label, period, used, limit?, percent,
@@ -1630,6 +1631,15 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   the card rail while the contingency is offered (503 `card_contingency_off` otherwise), taxed as its export; items adopted from
   BDT are re-priced in the card currency; 422 `modules_not_on_card_contingency` is gone. Tests: `card_modules_integration_test.go`,
   `usage_integration_test.go`, `modules/all/usage_integration_test.go`.
+
+* 2026-12-24 — public beta, track B1 (the entitlement fix of the beta plan): branches and warehouses exist for every
+  workspace (`stock.branches`), so the copy says so — the legacy v1 module is **"owlERP POS"** (the point of sale alone,
+  coming soon until B3-B5, counter payments recorded against the merchant's own accounts, D-1679), the ERP product sells
+  "branches and warehouses; POS when it ships", and the ERP tiers' `locations` limit (1 / 1 / 1 / 3: the "up to 3 branches
+  or warehouses" of ERP Pro) is a fifth warn-first usage limit counted by stock through `contracts.Branches` (§3.11.8);
+  nothing is gated by plan (D-1059). The committed site snapshot (`apps/site/src/pricing/catalog.snapshot.json`) and the
+  demo recordings carry the same text. Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`),
+  `usage_integration_test.go`, `modules/all/usage_integration_test.go`, stock's `TestBranchesCountLocations`.
 * 2026-12-01 — 0.1.0: first version (ADR-0021 Flow A): plans, subscriptions, invoices, dunning, suspension through
   `tenant_suspended`, entitlements, bKash and Stripe rails, ops actions, demo seed.
 * 2026-12-02 — 0.2.0 (founders' request: tax per market, revenue by holder account, bKash terms): country-locked VAT / GST on

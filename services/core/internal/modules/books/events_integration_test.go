@@ -121,7 +121,7 @@ func TestOrderLifecycleOnDispatch(t *testing.T) {
 			e.balance(t, "6110", Date{}), e.balance(t, "6115", Date{}))
 	}
 	// gross profit = 2,173.91 + 70 − 1,040 − 60 − 25
-	pl, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30))
+	pl, err := e.s.ProfitAndLoss(e.ctx, e.Tenant, uuid.Nil, NewDate(2026, 11, 1), NewDate(2026, 11, 30), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
