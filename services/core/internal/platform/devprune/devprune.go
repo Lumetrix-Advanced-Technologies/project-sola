@@ -174,7 +174,7 @@ func Prune(ctx context.Context, database *db.DB, o Options) (Result, error) {
 		return res, err
 	}
 	for _, w := range cands {
-		n, err := deleteWorkspace(ctx, database, w.ID, tables)
+		n, err := deleteWorkspace(ctx, database, w.ID, tables, true)
 		w.Rows = n
 		if err != nil {
 			w.Error = err.Error()
@@ -212,14 +212,114 @@ func deleteOrphanE2EUsers(ctx context.Context, database *db.DB) int64 {
 // DeleteWorkspace deletes every row of one workspace in every schema (tables with a tenant_id column, children
 // before parents) and then the tenant, in one transaction; the append-only audit log keeps its rows. database must be
 // the owner connection (CheckOwner: books' ledger). It does not check the environment: callers decide (Prune: dev
-// only; `owletly alpha graduate`: flagged alpha workspaces only).
+// only; `owletly alpha graduate`: flagged alpha workspaces only; identity's "Close workspace": a confirmed closure
+// after its 30 days, with PurgeOptions).
 func DeleteWorkspace(ctx context.Context, database *db.DB, id uuid.UUID) (int64, error) {
+	return DeleteWorkspaceWith(ctx, database, id, PurgeOptions{})
+}
+
+// PurgeOptions narrows a purge. The zero value is the full purge (every row, then the tenant).
+type PurgeOptions struct {
+	// Keep lists tables ("schema.table") whose rows of the workspace stay: Owletly's own billing and tax records a
+	// closed workspace leaves behind for the statutory period (security.md §6.3, §6.5). Pass what KeepClosure
+	// returns, so that every table a kept table points at through a foreign key is kept too; a table that is not
+	// listed is deleted whatever it is.
+	Keep []string
+	// KeepTenant keeps the platform.tenants row (the caller anonymises it): required while anything is kept, since the
+	// kept rows reference it.
+	KeepTenant bool
+}
+
+// DeleteWorkspaceWith is DeleteWorkspace narrowed by o (identity's workspace closure, E7). It refuses a keep list
+// without KeepTenant: the kept rows would cascade away with the tenant.
+func DeleteWorkspaceWith(ctx context.Context, database *db.DB, id uuid.UUID, o PurgeOptions) (int64, error) {
+	if len(o.Keep) > 0 && !o.KeepTenant {
+		return 0, errors.New("workspace purge: tables are kept but not the tenant row they reference (set KeepTenant)")
+	}
 	tables, err := tenantTables(ctx, database)
 	if err != nil {
 		return 0, err
 	}
-	return deleteWorkspace(ctx, database, id, tables)
+	if len(o.Keep) > 0 {
+		keep := make(map[string]bool, len(o.Keep))
+		for _, k := range o.Keep {
+			keep[k] = true
+		}
+		kept := tables[:0:0]
+		for _, t := range tables {
+			if !keep[unquote(t)] {
+				kept = append(kept, t)
+			}
+		}
+		tables = kept
+	}
+	return deleteWorkspace(ctx, database, id, tables, !o.KeepTenant)
 }
+
+// KeepClosure returns seeds ("schema.table", sorted, duplicates and tables that do not exist dropped) plus, transitively,
+// every table a kept table references through a foreign key, so that keeping the seeds leaves no dangling reference
+// (billing.invoices keeps billing.subscriptions). Only tables with a tenant_id column count (others are never purged).
+func KeepClosure(ctx context.Context, database *db.DB, seeds []string) ([]string, error) {
+	keep := map[string]bool{}
+	var err error
+	tables := map[string]bool{}
+	all, err := tenantTables(ctx, database)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range all {
+		tables[unquote(t)] = true
+	}
+	pending := []string{}
+	for _, s := range seeds {
+		if tables[s] && !keep[s] {
+			keep[s] = true
+			pending = append(pending, s)
+		}
+	}
+	err = database.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		for len(pending) > 0 {
+			t := pending[0]
+			pending = pending[1:]
+			rows, err := tx.Query(ctx, `SELECT DISTINCT rn.nspname || '.' || rc.relname FROM pg_constraint con
+				JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+				JOIN pg_class rc ON rc.oid = con.confrelid JOIN pg_namespace rn ON rn.oid = rc.relnamespace
+				WHERE con.contype = 'f' AND n.nspname || '.' || c.relname = $1`, t)
+			if err != nil {
+				return err
+			}
+			var parents []string
+			for rows.Next() {
+				var p string
+				if err := rows.Scan(&p); err != nil {
+					rows.Close()
+					return err
+				}
+				parents = append(parents, p)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			for _, p := range parents {
+				if tables[p] && !keep[p] {
+					keep[p] = true
+					pending = append(pending, p)
+				}
+			}
+		}
+		return nil
+	})
+	out := make([]string, 0, len(keep))
+	for t := range keep {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out, err
+}
+
+// unquote turns a sanitised identifier ("billing"."invoices") back into schema.table (identifiers here are plain).
+func unquote(s string) string { return strings.ReplaceAll(s, `"`, "") }
 
 // tenantTables lists every table with a tenant_id column (schema-qualified), except the append-only audit log and
 // the tenants table itself.
@@ -248,8 +348,8 @@ func tenantTables(ctx context.Context, database *db.DB) ([]string, error) {
 }
 
 // deleteWorkspace deletes one workspace's rows in one transaction: tables are retried until no foreign key blocks
-// them (children first), then the tenant row. Any other error rolls the whole workspace back.
-func deleteWorkspace(ctx context.Context, database *db.DB, id uuid.UUID, tables []string) (int64, error) {
+// them (children first), then (deleteTenant) the tenant row. Any other error rolls the whole workspace back.
+func deleteWorkspace(ctx context.Context, database *db.DB, id uuid.UUID, tables []string, deleteTenant bool) (int64, error) {
 	var total int64
 	err := database.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		total = 0
@@ -282,6 +382,9 @@ func deleteWorkspace(ctx context.Context, database *db.DB, id uuid.UUID, tables 
 				return fmt.Errorf("blocked by foreign keys (%s): %w", strings.Join(next, ", "), lastFK)
 			}
 			pending = next
+		}
+		if !deleteTenant {
+			return nil
 		}
 		tag, err := tx.Exec(ctx, `DELETE FROM platform.tenants WHERE id = $1`, id)
 		if err != nil {

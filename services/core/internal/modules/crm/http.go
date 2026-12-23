@@ -33,6 +33,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(contact).Patch("/contacts/{id}", httpx.H(m.updateContact))
 	r.With(contact).Delete("/contacts/{id}", httpx.H(m.archiveContact))
 	r.With(contact).Post("/contacts/{id}/restore", httpx.H(m.restoreContact))
+	r.With(contact).Post("/contacts/{id}/erase", httpx.H(m.eraseContact)) // a shopper's erasure request (erase.go)
 	r.With(contact).Post("/contacts/{id}/tags", httpx.H(m.tagContact))
 	r.With(read).Get("/contacts/{id}/timeline", httpx.H(m.timeline))
 	r.With(read).Get("/contacts/{id}/orders", httpx.H(m.contactOrders))

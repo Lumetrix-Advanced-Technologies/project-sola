@@ -40,7 +40,7 @@ import { StockBar, StockLegend } from '../components/meters'
 import { ProblemNotice, fieldError, isNotFound } from '../lib/problem'
 import { PERM, usePermissions } from '../lib/permissions'
 import { useCategories, attributeText } from '../lib/queries'
-import { LOW_STOCK_DEFAULT, totalsOf } from '../lib/hooks'
+import { LOW_STOCK_DEFAULT, totalsOf, useWorkspaceCountry } from '../lib/hooks'
 import { PRODUCT_TYPE } from '../lib/labels'
 import { formatQty } from '../lib/qty'
 import { dhakaDate, monthStart } from '../lib/dates'
@@ -304,6 +304,7 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
   const categories = useCategories()
   // the product's currency; a new product's is the workspace's, the one the server gives it (BUG-0490, BUG-1024)
   const currency = useMoneyCurrency(product?.currency)
+  const country = useWorkspaceCountry() // names the tax field (BUG-1067)
   const initial = useMemo(() => (product ? draftFromProduct(product) : emptyDraft()), [product])
   const [draft, setDraft] = useState<ProductDraft>(initial)
   const [showErrors, setShowErrors] = useState(false)
@@ -498,6 +499,7 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
                 product={product}
                 categories={categories.list}
                 currency={currency}
+                country={country}
                 disabled={!canEdit || Boolean(product?.archived_at)}
               />
               {template ? <VariantsCard product={template} canEdit={canEdit} permsLoading={perms.loading} /> : null}

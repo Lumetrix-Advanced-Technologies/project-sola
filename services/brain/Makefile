@@ -10,7 +10,7 @@ LABEL   ?= $(BACKEND)
 # extra scorecard flags, e.g. SCORECARD_ARGS="--prompt draft --keep-text" (kb/runbooks/ai-models.md §4)
 SCORECARD_ARGS ?=
 
-.PHONY: venv lint fmt test eval scorecard fake-llm run docker-build clean
+.PHONY: venv lint fmt test eval scorecard fake-llm run docker-build lock lock-check clean
 
 venv: $(BIN)/owletly-brain
 
@@ -49,6 +49,32 @@ run: venv
 
 docker-build:
 	docker build -t $(IMAGE) .
+
+# requirements.lock (beta E14): every runtime dependency of pyproject.toml with the `llm` extra, plus the build back
+# end, pinned with hashes by pip-compile — run inside the Dockerfile's own (digest-pinned) Python image, so the
+# resolution is the image's, not the workstation's. `lock-check` is CI's: the lock pip-compile would write today equals
+# the committed one (header comments aside); a dependency bump edits pyproject.toml, then `make lock`, then the diff
+# is read (kb/runbooks/deploy.md §8, the monthly bump).
+PIP_TOOLS_VERSION ?= 7.5.2
+PYTHON_IMAGE := $(shell sed -nE 's/^ARG PYTHON_IMAGE=(.*)$$/\1/p' Dockerfile)
+PIP_COMPILE = docker run --rm -v "$(CURDIR):/src:ro" -v "$(CURDIR)/out:/out" -w /tmp $(PYTHON_IMAGE) sh -ec \
+	'cp -r /src /tmp/brain && cd /tmp/brain && pip install -q "pip-tools==$(PIP_TOOLS_VERSION)" \
+	&& pip-compile --generate-hashes --all-build-deps --allow-unsafe --extra llm --strip-extras --no-emit-index-url \
+	   --output-file /out/requirements.lock.new pyproject.toml >/dev/null \
+	&& sed -i "s|--output-file=/out/requirements.lock.new|--output-file=requirements.lock|" /out/requirements.lock.new'
+
+lock:
+	mkdir -p out
+	$(PIP_COMPILE)
+	mv out/requirements.lock.new requirements.lock
+
+lock-check:
+	mkdir -p out
+	$(PIP_COMPILE)
+	@grep -v '^#' requirements.lock >out/requirements.lock.committed; grep -v '^#' out/requirements.lock.new >out/requirements.lock.fresh
+	@if ! diff -u out/requirements.lock.committed out/requirements.lock.fresh; then \
+	  echo "requirements.lock does not match pyproject.toml: run 'make lock' and commit the result" >&2; exit 1; fi
+	@echo "requirements.lock matches pyproject.toml"
 
 clean:
 	rm -rf $(VENV) .pytest_cache .ruff_cache src/*.egg-info out

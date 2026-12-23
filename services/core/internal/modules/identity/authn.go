@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -30,16 +31,33 @@ func (a authenticator) Authenticate(ctx context.Context, credential string) (htt
 	if auth.IsAPIKey(credential) {
 		return a.apiKey(ctx, credential)
 	}
-	p, err := httpx.PrincipalFromToken(a.s.d.Platform.Tokens, nil, credential)
+	// verified here rather than through httpx.PrincipalFromToken: the issue time decides whether a password reset
+	// ended this session (E2)
+	c, err := a.s.d.Platform.Tokens.Verify(credential)
 	if err != nil {
-		return p, err
+		if errors.Is(err, auth.ErrInvalidToken) {
+			return httpx.Principal{}, apperr.Unauthorized("invalid or expired token")
+		}
+		return httpx.Principal{}, apperr.Unauthorized("")
 	}
+	uid, _ := c.UserID()
+	p := httpx.Principal{UserID: uid, TenantID: c.Tenant(), Roles: c.Roles, PlatformAdmin: c.PlatformAdmin, Name: c.Name, MFA: c.MFA}
 	st, err := a.state(ctx, p.UserID, p.TenantID)
 	if err != nil {
 		return httpx.Principal{}, err
 	}
 	if !st.UserFound || st.UserOff {
 		return httpx.Principal{}, apperr.Unauthorized("account disabled or removed")
+	}
+	if st.SessionsNotBefore != nil && (c.IssuedAt == nil || c.IssuedAt.Time.Before(*st.SessionsNotBefore)) {
+		a.s.logins.WithLabelValues(codeSessionRevoked).Inc()
+		return httpx.Principal{}, apperr.UnauthorizedCode(codeSessionRevoked, "the password of this account was reset; sign in again")
+	}
+	// E1: an owner whose address is not confirmed yet has no console session (staff and operators are never
+	// unverified; API keys never reach this branch)
+	if !st.Verified && !st.Admin && st.Found && slices.Contains(st.Roles, rbac.Owner) {
+		a.s.logins.WithLabelValues(codeEmailUnverified).Inc()
+		return httpx.Principal{}, apperr.UnauthorizedCode(codeEmailUnverified, "confirm your email address first: open the link Owletly sent you")
 	}
 	// A-14: while the access allow-list is on, a person taken off it loses their console session (operators never do)
 	if !st.Admin && !st.Listed && a.s.allowlistOn(ctx) {
@@ -57,6 +75,11 @@ func (a authenticator) Authenticate(ctx context.Context, credential string) (htt
 			return httpx.Principal{}, apperr.Unauthorized("workspace no longer exists")
 		case st.Found && !st.Disabled:
 			p.Roles = st.Roles
+			// E4: once the owner two-step grace is over, a session without two-step login keeps no role of the workspace
+			// (GET /me, the two-step set-up routes, change-password and sign-out carry no permission and still answer)
+			if a.s.ownerTwoStepEnforced(ctx, p.TenantID, st, p.MFA) {
+				p.Roles = nil
+			}
 		case admin && !st.Found:
 			// platform admin support access: keep the token's roles
 		default:

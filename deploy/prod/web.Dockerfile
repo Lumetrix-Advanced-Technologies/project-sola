@@ -15,6 +15,13 @@
 # Each app's build writes its Caddy site body (site.caddy, generated from deploy/web/headers.ts, the one source of truth
 # for the headers) into /etc/caddy/apps/<app>/; deploy/prod/caddy/Caddyfile imports them.
 #
+# The Caddy binary is Caddy plus caddy-ratelimit (the `edge` stage, xcaddy): the Caddyfile's `rate_limit` on sign-in,
+# sign-up, password recovery and checkout submit (beta E5, kb/architecture/security.md §2.1). Chosen over CrowdSec
+# because it is in-process (no agent, LAPI or bouncer container on the 8 GB server), configured in the Caddyfile next to
+# the routes it protects, and answers 429 with Retry-After from the edge like core does. The module is pinned by version
+# (CADDY_RATELIMIT_VERSION); `caddy list-modules` in the final stage proves it is in. deploy/prod/tests/run.sh builds
+# this stage alone (--target edge) to check the Caddyfile with the same binary.
+#
 # owletly.com/pricing is built from the COMMITTED snapshot apps/site/src/pricing/catalog.snapshot.json, never from a live
 # API: OWLETLY_PRICING_API is unset here on purpose (the build is reproducible, and ops → Pricing compares production's
 # catalogue with the snapshot this same image carries). A stale snapshot is stopped before this image is built: the
@@ -24,6 +31,13 @@
 # and release.
 ARG NODE_VERSION=24
 ARG CADDY_VERSION=2.11
+ARG CADDY_RATELIMIT_VERSION=v0.1.0
+
+# Caddy with the rate-limit module (github.com/mholt/caddy-ratelimit; the stock image refuses `rate_limit`)
+FROM caddy:${CADDY_VERSION}-builder-alpine AS edge
+ARG CADDY_RATELIMIT_VERSION
+RUN xcaddy build --with github.com/mholt/caddy-ratelimit@${CADDY_RATELIMIT_VERSION} --output /usr/bin/caddy \
+    && /usr/bin/caddy list-modules | grep -qx 'http.handlers.rate_limit'
 
 FROM node:${NODE_VERSION}-alpine AS build
 WORKDIR /src
@@ -41,6 +55,8 @@ COPY deploy/web deploy/web
 # apps/site renders the legal pages from the drafts at build time (each page says "Draft for review" and is noindex
 # while its draft's status line says Draft)
 COPY kb/legal/drafts kb/legal/drafts
+# the one legal entity behind the brand: apps/site imports it (alpha plan CF-02); the dockerignore lets it through
+COPY brand/legal-entity.json brand/
 ARG OWLETLY_DOMAIN=owletly.com
 ARG OWLETLY_ORIGIN_PORT=
 ARG OWLETLY_WEB_META=off
@@ -66,13 +82,20 @@ LABEL org.opencontainers.image.title="owletly-web" \
       org.opencontainers.image.vendor="Lumetrix · Owletly team" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.source="https://github.com/patihash/owletly"
+COPY --from=edge /usr/bin/caddy /usr/bin/caddy
 COPY --from=build /src/apps/console/dist /srv/owletly/console
 COPY --from=build /src/apps/ops/dist /srv/owletly/ops
 COPY --from=build /src/apps/checkout/dist /srv/owletly/checkout
 COPY --from=build /edge /etc/caddy/apps
 COPY --from=build /src/apps/site/dist /srv/owletly/site
 COPY deploy/prod/caddy/Caddyfile /etc/caddy/Caddyfile
+# the public status page (beta E12): its site body the Caddyfile imports, and the template Caddy renders
+COPY deploy/prod/status/site.caddy /etc/caddy/status/site.caddy
+COPY deploy/prod/status/index.html deploy/prod/status/status.css /srv/owletly/status/
 # the domain the apps were built for; the Caddyfile's site addresses use it, so the two cannot disagree
 ENV OWLETLY_DOMAIN=${OWLETLY_DOMAIN}
-RUN caddy fmt --diff /etc/caddy/Caddyfile >/dev/null \
-    && OWLETLY_ACME_EMAIL=ops@example.com caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+# the Caddyfile adapts with this binary in both console-gate renderings (OWLETLY_GATE_CONSOLE on and off)
+RUN caddy list-modules | grep -qx 'http.handlers.rate_limit' \
+    && caddy fmt --diff /etc/caddy/Caddyfile >/dev/null \
+    && for gate in on off; do OWLETLY_ACME_EMAIL=ops@example.com OWLETLY_GATE_CONSOLE=$gate \
+         caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null || exit 1; done

@@ -249,6 +249,11 @@ func (n *nagadProvider) CreateCustomer(context.Context, CustomerRequest) (Custom
 	return Customer{}, notSupported(NameNagad, "customers")
 }
 
+// UpdateCustomer implements Provider (not supported).
+func (n *nagadProvider) UpdateCustomer(context.Context, UpdateCustomerRequest) (Customer, error) {
+	return Customer{}, notSupported(NameNagad, "customers")
+}
+
 // CreateSubscriptionCheckout implements Provider (not supported).
 func (n *nagadProvider) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
 	return Attempt{}, notSupported(NameNagad, "subscriptions")

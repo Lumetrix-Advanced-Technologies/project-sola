@@ -814,11 +814,11 @@ counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 publi
 
 ### 10.3 Ports: provided and consumed
 
-Thirty-eight business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
+Thirty-nine business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
 ADR-0023 (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021, `TaxRegimes` from ADR-0022 and `Academy` from
 ADR-0023), thirteen from ADR-0025 (Owletly connect; `contracts.Connect` was removed on 2026-12-05, no module called it), eight from
-the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11) and two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`), each
-in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
+the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and one
+from the public beta (`PrivacyOps`, 2026-12-23), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
 module resolves a port it does not declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of
 failing start-up. Re-derived on 2026-12-19 (BUG-1063) from the `ports.ProvideAs` calls and every module's `ports.Get` / `MustGet` /
 `Has` / `Lazy` callers outside tests; `TestOverviewListsEveryProvidedPort` (`services/core/internal/modules/all`) fails when a
@@ -835,7 +835,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `Messenger` | closer | live, shield, billing (the AI-conversation usage count) |
 | `Risk` | shield | sales, billing (the shield-check usage count) |
 | `Vouchers` | play | sales, closer |
-| `Ledger`, `Invoicing` | books | connect (since ADR-0025: clearing accounts, channel payouts and platform-collected payments); other modules use events |
+| `Ledger`, `Invoicing` | books | connect (since ADR-0025: clearing accounts, channel payouts and platform-collected payments), crm (an erasure request's blockers: unpaid invoices of the contact's recent orders, Track E); other modules use events |
 | `Workspace` | identity | payments, billing, checkout, connect, books, crm (its time zone, for the tasks' today and segment dates; BUG-1043), edu, live (its time zone, for the stats' dates; BUG-1043), notify, ops, play, pulse, sales, shield, stock, try: the tenant's profile (country, currency, plan, status) and **country pack**, plus its owners, so no module reads `platform.tenants` |
 | `Payments` | payments | checkout (pay-first orders), sales (refunds of paid returns), ops (provider state per tenant), **shield (advance fees, since 2026-12-02)** |
 | `Billing` | billing | ops (a tenant's subscription and entitlements, MRR in the overview; **revenue and tax reports**, platform-wide, `/ops/v1/billing/revenue` and `/tax-summary`), identity (how the owner pays what a billing suspension is for), checkout (whether the plan is paid, for hiding "Powered by Owletly", B-08) |
@@ -880,6 +880,12 @@ provided port has no row here, a row names a port no module provides, a row leav
 |---|---|---|
 | `OrderDelivery` | sales | shield (a delivered parcel records the COD the courier collected, BUG-1010) |
 | `Shipping` | sales | checkout (the delivery policy the page offers and validates: countries shipped to, pickup; BUG-0490) |
+
+**Public-beta ports (Track E, 2026-12-23).**
+
+| Port | Provided by | Consumed by |
+|---|---|---|
+| `PrivacyOps` | identity | ops (the operators' Privacy page: scheduled and purging workspace closures, ready exports and cancelling a closure on the merchant's request, `/ops/v1/privacy/*`, audited) |
 
 `Vouchers` was not in the original contract (it carries play's voucher quote and redeem calls) and `Risk` is consumed by sales
 at order confirmation. Mutating port methods of a killed provider return 503 `module_killed` (`RefuseIfKilled`, D-064).

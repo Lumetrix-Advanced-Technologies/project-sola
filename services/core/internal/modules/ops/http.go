@@ -99,6 +99,7 @@ func (m *Module) routes(r chi.Router) {
 	m.eduRoutes(r)      // owlEDU authoring (edu.go)
 	m.connectRoutes(r)  // owletly connect read views (connect_reads.go)
 	m.feedbackRoutes(r) // the in-app feedback desk (feedback.go)
+	m.privacyRoutes(r)  // the merchants' privacy requests: closures and exports (privacy.go)
 }
 
 // opsPrincipal scopes the (already platform-admin) principal to ops

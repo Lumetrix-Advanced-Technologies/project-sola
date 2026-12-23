@@ -342,6 +342,9 @@ func TestSimulatorBkashMimicsBkash(t *testing.T) {
 	if _, err := s.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: key(t, PurposeCustomer, "t1", 1, "")}); !errors.Is(err, ErrNotSupported) {
 		t.Fatalf("customers: %v", err)
 	}
+	if _, err := s.UpdateCustomer(ctx, UpdateCustomerRequest{CustomerID: "simcus_x"}); !errors.Is(err, ErrNotSupported) {
+		t.Fatalf("customer update: %v", err)
+	}
 	if _, err := s.ListSettlements(ctx, SettlementQuery{}); !errors.Is(err, ErrNotSupported) {
 		t.Fatalf("settlements: %v", err)
 	}
@@ -430,9 +433,17 @@ func TestSimulatorSubscriptions(t *testing.T) {
 	ctx := context.Background()
 	s, h, clk := newSim(t, NameStripe)
 	cust, err := s.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: key(t, PurposeCustomer, "tenant-a", 1, ""), TenantID: tenantA,
-		Reference: "tenant-a", Name: "Dhaka Threads", Email: "owner@shop.test"})
-	if err != nil || !strings.HasPrefix(cust.ID, "simcus_") {
+		Reference: "tenant-a", Name: "Dhaka Threads", Email: "owner@shop.test", InvoiceFooter: "Owletly is a business name of Lumetrix."})
+	if err != nil || !strings.HasPrefix(cust.ID, "simcus_") || cust.InvoiceFooter != "Owletly is a business name of Lumetrix." {
 		t.Fatalf("customer %+v %v", cust, err)
+	}
+	// the seller's legal line is replaced in place once the ABN is recorded (beta E15)
+	if upd, err := s.UpdateCustomer(ctx, UpdateCustomerRequest{CustomerID: cust.ID, InvoiceFooter: "Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901."}); err != nil ||
+		upd.ID != cust.ID || upd.InvoiceFooter != "Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901." || s.Customers()[0].InvoiceFooter != upd.InvoiceFooter {
+		t.Fatalf("update customer %+v %v", upd, err)
+	}
+	if _, err := s.UpdateCustomer(ctx, UpdateCustomerRequest{CustomerID: "simcus_missing", InvoiceFooter: "x"}); apperr.From(err).Kind != apperr.KindNotFound {
+		t.Fatalf("update of an unknown customer: %v", err)
 	}
 	price := Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(4900, "AUD"), Interval: IntervalMonth}
 	chk := SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 1, ""), TenantID: tenantA, Owner: OwnerBilling,

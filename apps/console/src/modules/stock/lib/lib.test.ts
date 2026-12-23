@@ -5,7 +5,7 @@ import { formatQty, formatUnits, parseQtyInput, sumQty } from './qty'
 import { hasPermission } from './permissions'
 import { fieldLabel, isNotFound } from './problem'
 import { ProblemError } from '@owletly/sdk'
-import { shortRef } from './labels'
+import { shortRef, taxField } from './labels'
 import { draftFromProduct, draftToInput, draftToPatch, emptyDraft, normalizeCode, patchHasChanges, validateDraft, variantMatrix } from './productDraft'
 import type { Product } from '@owletly/sdk/modules/stock'
 
@@ -201,5 +201,16 @@ describe('walkthrough fixes', () => {
   it('stamps Dhaka wall-clock time for references, not UTC', () => {
     // 11:12 UTC is 17:12 in Dhaka
     expect(toDhakaInput('2026-11-28T11:12:00Z').slice(2).replace(/[-:T]/g, '')).toBe('2611281712')
+  })
+})
+
+// BUG-1067: the product form's tax field follows the workspace's regime instead of saying VAT and Mushak 6.3 everywhere
+describe('taxField', () => {
+  it('names the tax by the country-locked regime', () => {
+    expect(taxField('BD')).toEqual({ label: 'VAT', help: 'Percent, for invoices and Mushak 6.3.' })
+    expect(taxField('au').label).toBe('GST')
+    expect(taxField('au').help).not.toMatch(/Mushak/)
+    expect(taxField('US')).toEqual({ label: 'Tax', help: 'Percent, for invoices.' })
+    expect(taxField(undefined).label).toBe('Tax')
   })
 })

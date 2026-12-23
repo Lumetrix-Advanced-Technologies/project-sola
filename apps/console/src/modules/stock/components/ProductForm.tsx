@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { Card, CardBody, CardHeader, Field, IconButton, Input, Money, Select, Switch, TagInput, Textarea, Button, cn } from '@owletly/ui'
 import type { Category, OffSeasonBehavior, Product, ProductType, Tracking } from '@owletly/sdk/modules/stock'
-import { OFF_SEASON, PRODUCT_TYPE, TRACKING } from '../lib/labels'
+import { OFF_SEASON, PRODUCT_TYPE, TRACKING, taxField } from '../lib/labels'
 import { SEASON_PRESETS, formatOffSeason, formatSeason, monthsUntilSeason, normalizeMonths, monthLong } from '../lib/season'
 import { normalizeCode, variantMatrix, type ProductDraft } from '../lib/productDraft'
 import { dhakaMonth } from '../lib/dates'
@@ -20,6 +20,8 @@ export interface ProductFormProps {
   categories: Category[]
   /** The product's currency, or the workspace's for a new product (BUG-1024: the inputs said ৳ for every workspace). */
   currency: string
+  /** The workspace's country: its regime names the tax field (BUG-1067: every workspace read "VAT … Mushak 6.3"). */
+  country?: string
   disabled?: boolean
 }
 
@@ -32,8 +34,9 @@ function FormCard({ title, description, children, aside }: { title: ReactNode; d
   )
 }
 
-export function ProductForm({ draft, onChange, errors, mode, product, categories, currency, disabled }: ProductFormProps) {
+export function ProductForm({ draft, onChange, errors, mode, product, categories, currency, country, disabled }: ProductFormProps) {
   const nowMonth = dhakaMonth(new Date())
+  const tax = taxField(country)
   const catById = new Map(categories.map((c) => [c.id, c]))
   const months = normalizeMonths(draft.active_months)
   const inSeasonNow = months.includes(nowMonth)
@@ -103,7 +106,7 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
           <Field label="List price" required error={errors.list_price_minor}>
             <MoneyInput currency={currency} value={draft.list_price} onChange={(e) => onChange({ list_price: e.target.value })} placeholder="1,450" />
           </Field>
-          <Field label="VAT" error={errors.tax_rate_bp} help="Percent, for invoices and Mushak 6.3.">
+          <Field label={tax.label} error={errors.tax_rate_bp} help={tax.help}>
             <Input inputMode="decimal" value={draft.tax_percent} onChange={(e) => onChange({ tax_percent: e.target.value })} trailing="%" />
           </Field>
           {mode === 'create' ? (

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/patihash/owletly/core/internal/platform/keyring"
 	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
@@ -47,6 +48,12 @@ const (
 	OperatorMFAOptional = "optional" // dev / test default; in prod only with an ops network allow-list (interim)
 )
 
+// The console's sign-in gate at the edge (OWLETLY_GATE_CONSOLE; deploy/prod/caddy/Caddyfile, deploy.md §5).
+const (
+	GateConsoleOn  = "on"  // app.<domain> behind the gate: allow-listed testers and admins (the alpha, A-14)
+	GateConsoleOff = "off" // app.<domain> served to everyone (the public beta; graduation flips it, deploy.md §9)
+)
+
 // Config is the fully parsed configuration.
 type Config struct {
 	Env             string // OWLETLY_ENV: dev | test | prod
@@ -55,10 +62,20 @@ type Config struct {
 	TestDatabaseURL string // OWLETLY_TEST_DATABASE_URL (admin URL for throw-away test DBs)
 	NATSURL         string // OWLETLY_NATS_URL (empty = in-process event bus)
 	RedisURL        string // OWLETLY_REDIS_URL (empty = in-memory cache)
-	JWTSecret       string // OWLETLY_JWT_SECRET (HS256)
-	PIIPepper       string // OWLETLY_PII_PEPPER (HMAC key for phone hashing)
-	LinkSecret      string // OWLETLY_LINK_SECRET (signed public links)
-	BrainURL        string // OWLETLY_BRAIN_URL (empty = local heuristic brain)
+	// JWTSecret is OWLETLY_JWT_SECRET as given (HS256): one secret, or the ring "<kid>:<secret>,<old kid>:<old secret>"
+	// that auth.NewTokens signs with the first entry of and verifies with any (keyring; beta E10, D-1687). JWTKeyIDs
+	// lists the ids.
+	JWTSecret string
+	// PIIPepper is the CURRENT pepper (the HMAC key of phone pseudonyms, ADR-0010): OWLETLY_PII_PEPPER itself, or the
+	// first entry of its ring "<version>:<pepper>,<old version>:<old pepper>". PIIPepperVersion is its version
+	// (1 for a plain value, the alpha); PIIPeppers holds every entry, current first, so a consumer can still read a
+	// pseudonym derived with a retired pepper (PepperFor) while crm's rewrap job moves the rows to the current one.
+	PIIPepper        string
+	PIIPepperVersion int
+	PIIPeppers       []Pepper
+	pepperErr        error  // OWLETLY_PII_PEPPER did not parse (reported by Validate, never with a value)
+	LinkSecret       string // OWLETLY_LINK_SECRET (signed public links)
+	BrainURL         string // OWLETLY_BRAIN_URL (empty = local heuristic brain)
 	// BrainAPIKey is OWLETLY_BRAIN_API_KEY: the shared secret sent to owletly-brain as "Authorization: Bearer <key>"
 	// (the brain enforces it when it has the same key; accounts-and-secrets.md §7 G1). "" = no header.
 	BrainAPIKey       string
@@ -122,6 +139,13 @@ type Config struct {
 	// OpsMaxAdmins is OWLETLY_OPS_MAX_ADMINS: how many enabled platform operators `owletly admin create` allows
 	// (A-13: at most 3 named admins). Default 3.
 	OpsMaxAdmins int
+	// GateConsole is OWLETLY_GATE_CONSOLE: on | off. The same variable Caddy reads to decide whether app.<domain>
+	// sits behind the sign-in gate (deploy/prod/caddy/Caddyfile); compose passes it to core too, so a .env that opens
+	// the console while OWLETLY_ALPHA is still set in prod is refused at start (the alpha admits allow-listed testers
+	// only, A-14; graduation flips it, deploy.md §9). ConsoleGated reports it; nothing surfaces it yet (a
+	// `console_gated` line in `alpha status` and a live gate are the identity and ops modules' to add; the go-live
+	// checklist verifies the edge with curl meanwhile). Default on.
+	GateConsole string
 	// Credentials are Owletly's own credentials at external providers, OWLETLY_<PROVIDER>_<FIELD> (D-1676;
 	// credentials.go). The integrations hub carries them to the modules; the vault keeps only per-workspace secrets.
 	Credentials PlatformCredentials
@@ -129,6 +153,12 @@ type Config struct {
 	// values; credentials.go legacyCredentialEnv). Nothing reads them any more; the integrations hub logs each at
 	// start for one release so the value is moved rather than silently ignored.
 	DeprecatedVariables []string
+}
+
+// Pepper is one entry of OWLETLY_PII_PEPPER: its version (the pepper_version column) and the secret itself.
+type Pepper struct {
+	Version int
+	Secret  string
 }
 
 // Default returns the development defaults (what you get with no env set).
@@ -141,6 +171,8 @@ func Default() Config {
 		RedisURL:          "",
 		JWTSecret:         DevJWTSecret,
 		PIIPepper:         DevPIIPepper,
+		PIIPepperVersion:  1,
+		PIIPeppers:        []Pepper{{Version: 1, Secret: DevPIIPepper}},
 		LinkSecret:        DevLinkSecret,
 		BrainURL:          "",
 		KBDir:             "../../kb",
@@ -158,6 +190,7 @@ func Default() Config {
 		CORSCredentialOrigins: []string{"http://localhost:5173"},
 		OperatorMFA:           OperatorMFAOptional,
 		OpsMaxAdmins:          3,
+		GateConsole:           GateConsoleOn,
 	}
 }
 
@@ -179,7 +212,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	str("OWLETLY_NATS_URL", &c.NATSURL)
 	str("OWLETLY_REDIS_URL", &c.RedisURL)
 	str("OWLETLY_JWT_SECRET", &c.JWTSecret)
-	str("OWLETLY_PII_PEPPER", &c.PIIPepper)
+	if v, ok := lookup("OWLETLY_PII_PEPPER"); ok {
+		c.setPeppers(strings.TrimSpace(v))
+	}
 	str("OWLETLY_LINK_SECRET", &c.LinkSecret)
 	str("OWLETLY_BRAIN_URL", &c.BrainURL)
 	str("OWLETLY_BRAIN_API_KEY", &c.BrainAPIKey)
@@ -199,6 +234,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	mfaSet := false
 	if v, ok := lookup("OWLETLY_OPERATOR_MFA"); ok && strings.TrimSpace(v) != "" {
 		c.OperatorMFA, mfaSet = strings.ToLower(strings.TrimSpace(v)), true
+	}
+	if v, ok := lookup("OWLETLY_GATE_CONSOLE"); ok && strings.TrimSpace(v) != "" {
+		c.GateConsole = strings.ToLower(strings.TrimSpace(v))
 	}
 	str("OWLETLY_LOG_LEVEL", &c.LogLevel)
 	str("OWLETLY_LOG_FORMAT", &c.LogFormat)
@@ -321,6 +359,53 @@ func parsePrefix(s string) (netip.Prefix, error) {
 	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
+// setPeppers reads OWLETLY_PII_PEPPER: a plain pepper is version 1; a ring names each pepper's version (a positive
+// smallint, the pepper_version column of ADR-0010 §4), the first entry being current. A value that does not parse
+// keeps the raw string as the pepper so nothing derives a pseudonym from a half-read ring, and Validate reports it.
+func (c *Config) setPeppers(v string) {
+	c.PIIPepper, c.PIIPepperVersion, c.PIIPeppers, c.pepperErr = v, 1, nil, nil
+	ring, err := keyring.Parse(v)
+	if err != nil {
+		c.pepperErr = err
+		return
+	}
+	for i, k := range ring {
+		version := 1
+		if k.ID != "" {
+			n, err := strconv.Atoi(k.ID)
+			if err != nil || n < 1 || n > 32767 {
+				c.pepperErr = fmt.Errorf("entry %d: the id must be the pepper's version, 1..32767", i+1)
+				c.PIIPeppers = nil
+				return
+			}
+			version = n
+		}
+		c.PIIPeppers = append(c.PIIPeppers, Pepper{Version: version, Secret: k.Secret})
+	}
+	c.PIIPepper, c.PIIPepperVersion = c.PIIPeppers[0].Secret, c.PIIPeppers[0].Version
+}
+
+// PepperFor returns the pepper of a version: the current one or a retired one still listed in OWLETLY_PII_PEPPER
+// (dual-read during a rotation, ADR-0010 §4). ok=false when the version is gone (its pseudonyms can only be erased).
+func (c Config) PepperFor(version int) (string, bool) {
+	for _, p := range c.PIIPeppers {
+		if p.Version == version {
+			return p.Secret, true
+		}
+	}
+	return "", false
+}
+
+// JWTKeyIDs lists the ids of OWLETLY_JWT_SECRET's ring, current first ("" for a plain secret): for logs and the ops
+// System page, never a secret.
+func (c Config) JWTKeyIDs() []string {
+	ring, err := keyring.Parse(c.JWTSecret)
+	if err != nil {
+		return []string{""}
+	}
+	return ring.IDs()
+}
+
 func splitList(v string) []string {
 	var out []string
 	for _, p := range strings.Split(v, ",") {
@@ -343,6 +428,15 @@ func (c Config) Validate() error {
 	case ModeSimulator, ModeLive:
 	default:
 		errs = append(errs, fmt.Errorf("OWLETLY_INTEGRATIONS_MODE must be simulator|live, got %q", c.IntegrationsMode))
+	}
+	switch c.GateConsole {
+	case GateConsoleOn:
+	case GateConsoleOff:
+		if c.Env == EnvProd && c.Alpha {
+			errs = append(errs, errors.New("OWLETLY_GATE_CONSOLE=off with OWLETLY_ALPHA set: the alpha keeps the console behind the sign-in gate (A-14); graduation flips it (kb/runbooks/deploy.md §9)"))
+		}
+	default:
+		errs = append(errs, fmt.Errorf("OWLETLY_GATE_CONSOLE must be on|off, got %q", c.GateConsole))
 	}
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("OWLETLY_DATABASE_URL is required"))
@@ -369,9 +463,42 @@ func (c Config) Validate() error {
 	if c.WorkerConcurrency < 1 || c.WorkerConcurrency > 256 {
 		errs = append(errs, fmt.Errorf("OWLETLY_WORKER_CONCURRENCY must be 1..256, got %d", c.WorkerConcurrency))
 	}
-	for name, v := range map[string]string{"OWLETLY_JWT_SECRET": c.JWTSecret, "OWLETLY_PII_PEPPER": c.PIIPepper, "OWLETLY_LINK_SECRET": c.LinkSecret} {
-		if len(v) < 32 {
-			errs = append(errs, fmt.Errorf("%s must be at least 32 characters", name))
+	// OWLETLY_JWT_SECRET and OWLETLY_PII_PEPPER may be rings (keyring): every entry is held to the bar of a secret
+	jwtSecrets := []string{c.JWTSecret}
+	if ring, err := keyring.Parse(c.JWTSecret); err != nil {
+		errs = append(errs, fmt.Errorf("OWLETLY_JWT_SECRET: %w", err))
+	} else {
+		jwtSecrets = ring.Secrets()
+	}
+	if c.pepperErr != nil {
+		errs = append(errs, fmt.Errorf("OWLETLY_PII_PEPPER: %w", c.pepperErr))
+	}
+	peppers := make([]string, 0, len(c.PIIPeppers))
+	for _, p := range c.PIIPeppers {
+		peppers = append(peppers, p.Secret)
+	}
+	if len(peppers) == 0 {
+		peppers = []string{c.PIIPepper}
+	}
+	for i := range c.PIIPeppers {
+		for j := range c.PIIPeppers[:i] {
+			if c.PIIPeppers[i].Version == c.PIIPeppers[j].Version {
+				errs = append(errs, fmt.Errorf("OWLETLY_PII_PEPPER: entries %d and %d share the version %d", j+1, i+1, c.PIIPeppers[i].Version))
+			}
+		}
+	}
+	for _, s := range []struct {
+		name    string
+		secrets []string
+	}{{"OWLETLY_JWT_SECRET", jwtSecrets}, {"OWLETLY_PII_PEPPER", peppers}, {"OWLETLY_LINK_SECRET", []string{c.LinkSecret}}} {
+		for i, v := range s.secrets { // never echo a secret: only its position
+			if len(v) < 32 {
+				if len(s.secrets) == 1 {
+					errs = append(errs, fmt.Errorf("%s must be at least 32 characters", s.name))
+				} else {
+					errs = append(errs, fmt.Errorf("%s: entry %d must be at least 32 characters", s.name, i+1))
+				}
+			}
 		}
 	}
 	for i, v := range c.LinkSecretPrevious { // never echo a secret: only its position
@@ -418,17 +545,29 @@ func (c Config) Validate() error {
 		if strings.TrimSpace(c.VaultKey) == "" || vault.IsDevKey(c.VaultKey) {
 			errs = append(errs, errors.New("refusing a missing or dev OWLETLY_VAULT_KEY with OWLETLY_ENV=prod"))
 		}
-		for name, v := range map[string]string{"OWLETLY_JWT_SECRET": c.JWTSecret, "OWLETLY_PII_PEPPER": c.PIIPepper,
-			"OWLETLY_LINK_SECRET": c.LinkSecret} {
-			if v == DevJWTSecret || v == DevPIIPepper || v == DevLinkSecret || strings.HasPrefix(strings.ToLower(v), "dev-only") {
-				errs = append(errs, fmt.Errorf("refusing dev secrets with OWLETLY_ENV=prod (%s)", name))
+		for _, s := range []struct {
+			name    string
+			secrets []string
+		}{{"OWLETLY_JWT_SECRET", jwtSecrets}, {"OWLETLY_PII_PEPPER", peppers}, {"OWLETLY_LINK_SECRET", []string{c.LinkSecret}}} {
+			for _, v := range s.secrets { // a retired key still verifies: the same bar as the current one
+				if v == DevJWTSecret || v == DevPIIPepper || v == DevLinkSecret || strings.HasPrefix(strings.ToLower(v), "dev-only") {
+					errs = append(errs, fmt.Errorf("refusing dev secrets with OWLETLY_ENV=prod (%s)", s.name))
+					break
+				}
 			}
 		}
-		if c.JWTSecret == c.PIIPepper || c.JWTSecret == c.LinkSecret || c.PIIPepper == c.LinkSecret {
-			errs = append(errs, errors.New("OWLETLY_JWT_SECRET, OWLETLY_PII_PEPPER and OWLETLY_LINK_SECRET must be three different secrets in prod"))
+		// every JWT key, every pepper and the link secret are different secrets (a ring entry equal to another is a
+		// rotation that changed nothing)
+		all := append(append(append([]string{}, jwtSecrets...), peppers...), c.LinkSecret)
+		distinct := make(map[string]bool, len(all))
+		for _, v := range all {
+			distinct[v] = true
+		}
+		if len(distinct) != len(all) {
+			errs = append(errs, errors.New("OWLETLY_JWT_SECRET, OWLETLY_PII_PEPPER and OWLETLY_LINK_SECRET must be three different secrets in prod (and no ring may repeat a secret)"))
 		}
 		for i, v := range c.LinkSecretPrevious { // a previous secret still verifies links: the same bar as the current one
-			if v == DevLinkSecret || strings.HasPrefix(strings.ToLower(v), "dev-only") || v == c.JWTSecret || v == c.PIIPepper {
+			if v == DevLinkSecret || strings.HasPrefix(strings.ToLower(v), "dev-only") || distinct[v] {
 				errs = append(errs, fmt.Errorf("OWLETLY_LINK_SECRET_PREVIOUS: entry %d is a dev secret or another owletly secret; refused with OWLETLY_ENV=prod", i+1))
 			}
 		}
@@ -493,6 +632,9 @@ func (c Config) LinkSecrets() []string {
 
 // OperatorMFARequiredNow reports whether platform operators need a two-step session (OWLETLY_OPERATOR_MFA=required).
 func (c Config) OperatorMFARequiredNow() bool { return c.OperatorMFA == OperatorMFARequired }
+
+// ConsoleGated reports whether app.<domain> sits behind the edge sign-in gate (OWLETLY_GATE_CONSOLE=on).
+func (c Config) ConsoleGated() bool { return c.GateConsole == GateConsoleOn }
 
 // AlphaSimulator reports the internal alpha on the production system: OWLETLY_ENV=prod, simulator mode, OWLETLY_ALPHA=1.
 func (c Config) AlphaSimulator() bool { return c.Env == EnvProd && c.Simulated() && c.Alpha }

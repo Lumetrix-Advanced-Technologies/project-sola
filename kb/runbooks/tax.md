@@ -9,7 +9,8 @@
 > it and the review is recorded in the research's *Counsel status* table. This runbook is how to *operate* the configuration, not how to decide what is right. When in doubt, ask the adviser and write down the answer.
 
 Contents: 1 The model in one page · 2 Who may change what · 3 Answering "which tax does this workspace use?" · 4 Change a country's rate · 5 Owletly's own invoices: issuer, code, price basis · 6 Workspaces in a country with no regime ·
-7 Add a new country regime · 8 Filing-support exports and the monthly close · 9 VAT withheld at source, credit notes, certificates · 10 Go-live checklist and recording an adviser's review · 11 Troubleshooting · 12 Limitations
+7 Add a new country regime · 8 Filing-support exports and the monthly close · 9 VAT withheld at source, credit notes, certificates · 10 Go-live checklist and recording an adviser's review · 11 Troubleshooting · 12 Limitations ·
+13 The Mushak-6.3 document (PDF)
 
 ---
 
@@ -285,7 +286,58 @@ regime to reviewed on a partial review.
 * **Only `BD` and `AU` have regimes.** Every other country is `UNCONFIGURED`; there is no sales-tax, EU VAT or GST-for-India logic and no reverse-charge text. The customer country's own tax on Owletly's invoices is not computed.
 * **Rate changes:** billing, sales and new workspaces follow an override at once; stored books codes and products move on its `effective_from` (`books.tax_rate_switch`, §4; a date is required since 2026-12-13); **existing Stripe subscriptions do not**. One override per code. Removing an override **after** it was applied, or setting the built-in rate back, is not switched: stored codes keep the applied rate (engineering).
 * **Changing a workspace's country** after taxed documents exist is not a guarded action (research C-LOCK-5): the company keeps its old country, its lines then refuse the old codes, and engineering must migrate it.
-* **Not built:** the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor, Mushak-9.1 and BAS exports, the Mushak-6.3 PDF, the turnover-tax invoice (Mushak-6.9), non-creditable GST (`INPUT_TAXED_P`), a list of workspaces in unconfigured countries, executing refunds on the provider, mirroring Stripe refunds, switching
-  stored codes back when an applied override is removed.
+* **Not built:** the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor, Mushak-9.1 and BAS exports, the turnover-tax invoice (Mushak-6.9), non-creditable GST (`INPUT_TAXED_P`), a list of workspaces in unconfigured countries, executing refunds on the provider, mirroring Stripe refunds, switching
+  stored codes back when an applied override is removed. The Mushak-6.3 PDF exists since 2026-12-23 (§13); electronic Mushak-6.3 through NBR-approved software and the Mushak-6.7 credit note of Owletly's own invoices do not.
 * **Rounding** is implemented in `taxpack` (half up on the tax amount) and in books' own line computation (D-518); they agree on all tested cases.
 * Dates in this runbook are 2026-12-02 research. Re-check Bangladeshi rules after each June Finance Act and at least every six months ([`kb/legal/README.md`](../legal/README.md)).
+
+## 13. The Mushak-6.3 document (PDF)
+
+Since 2026-12-23 (beta track E13) every **Bangladesh invoice** — Owletly's own on the bKash / Nagad rail (`billing`) and a
+merchant's customer documents behind the Bangladesh pack (`books`) — can be produced as a PDF laid out to the NBR's
+**form Mushak-6.3** (VAT and SD Rules 2016, rule 40(1)(c) and (f)): the government header, the registered person's
+name, BIN and address of issue, the buyer's name, BIN and address, the serial number with the date and time of issue,
+the table (description and service code, unit, quantity, unit price excluding VAT, value, SD rate and amount, VAT rate
+and amount, value including all duties and taxes), the totals, VAT deducted at source and the amount payable, the
+footer notes and the signature line of the responsible person. Labels are **Bangla or English** (`?lang=bn|en`);
+amounts keep Western digits either way. The renderer is pure Go (`services/core/internal/platform/pdf`): Bengali is
+shaped with `github.com/go-text/typesetting` (a HarfBuzz port) into the embedded, subset **Noto Sans** and **Noto Sans
+Bengali** fonts (SIL Open Font License 1.1, which permits embedding in documents; `platform/pdf/fonts/README.md`). No
+browser is involved. An unregistered issuer's document is a plain "Invoice" without the form reference (§5).
+
+**What the document prints is the invoice's own tax snapshot.** The rate, the code, the price basis, VDS and whether an
+adviser verified the rule (`verified_by_adviser`) are taken from the invoice as issued and never recomputed; the footer
+says "Rate and treatment confirmed by a tax adviser." or "… not yet confirmed …" accordingly (D-1678: the flags flip
+through the acceptance route, §10, and documents issued afterwards print the new value). The **service code** column
+carries `S099.10` (ITES) on a `VAT5` line — the code the VAT5 decision rests on (D-1049) — and is left blank for every
+other code until the adviser names one; books lines carry none (an open item for the adviser's review).
+
+Owletly's own invoices (billing):
+
+* **When:** job `billing.document` is queued in the transaction that issues the invoice and renders both languages into
+  `billing.invoice_documents` (bytea, 2 MiB cap per file; a document is tens of kilobytes). A link used before the job
+  ran renders on the spot, so the e-mail never waits for the job.
+* **E-mailed:** the `billing.invoice.issued` event carries `document_url` and `document_urls`, and notify prints both
+  links (English and Bangla) in the `billing_invoice_issued` e-mail the owners receive for every open invoice; there is
+  no second notice. The unit column speaks the document's language (সেবা, একক, প্যাক in Bangla).
+* **Where:** `GET /v1/billing/invoices/{id}` carries `document_url` (English) and `document_urls` (`bn`, `en`): signed
+  public links `GET /public/v1/billing/document/{token}?lang=…` (the pay-link token scheme, `OWLETLY_LINK_SECRET`, seven
+  years from issue, rate limited per IP, 404 for anything forged or expired). Signed-in readers (owner, admin,
+  accountant) also have `GET /v1/billing/invoices/{id}/document?lang=…`. The console's invoice page has **Download PDF**
+  and **বাংলা PDF**.
+* **Not yet:** the PDF travels as its signed links, not as a MIME attachment (the mail transport sends text and HTML
+  only; a stored copy is a tax record of one workspace, and the link is MAC-checked, kind-bound and rate limited). A
+  credit note (Mushak-6.7) has no PDF.
+
+A merchant's documents (books, Bangladesh pack): `GET /v1/books/invoices/{id}/print?lang=bn|en` (`books.read`) renders
+a posted customer invoice or credit note from its `tax_document` block (the company's legal name, address and BIN as
+recorded on the company, the buyer's BIN as entered on the document, the lines' own rates) inline for the browser's
+print dialogue. A draft has no number and answers 409; a document of another regime answers 422 `print_not_available`
+(the NBR form is not an Australian tax invoice). Two gaps are the books domain's, not the renderer's: a books document
+records the buyer's name and BIN but no address, so the form's "Buyer's address" line prints "—" (a B2B Mushak-6.3 wants
+it; books needs a buyer address on `tax_document.buyer`), and books lines carry no service code (the adviser item
+above).
+
+**Checking a document:** `pdftotext file.pdf -` reads it back in logical order (every text run carries its text as
+`ActualText`); the layout is frozen by golden files in `platform/pdf/mushak/testdata` (`go test -update` after a
+reviewed layout change; `OWLETLY_PDF_DUMP=<dir>` writes the PDFs to look at with `pdftoppm`).

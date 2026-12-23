@@ -21,9 +21,9 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 
 | Surface | Routes |
 |---|---|
-| public `/public/v1/identity` | `POST /auth/login` (password; answers a two-step challenge when TOTP is on), `POST /auth/mfa`, `POST /auth/signup` (closed while the access list is on) |
+| public `/public/v1/identity` | `POST /auth/login` (password; answers a two-step challenge when TOTP is on), `POST /auth/mfa`, `POST /auth/signup` (since 2026-12-23 answers no token until the address is confirmed; 202 to the waiting list while the access list is on; open to `signup_countries` only), `GET /signup` (what the sign-up page may offer), `POST /waitlist` (beta E3), the emailed links `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/forgot`, `POST /auth/reset` (beta E1, E2) |
 | session `/v1/identity` | `GET /me`, `GET /roles`, `POST /auth/switch-tenant`, `POST /auth/logout`, `POST /auth/change-password`, two-step `GET /mfa`, `POST /mfa/totp/setup \| enable \| disable`, `POST /mfa/recovery-codes` |
-| workspace `/v1/identity` (RBAC) | `GET/POST /users`, `PATCH /users/{id}`, `GET/POST /api-keys`, `DELETE /api-keys/{id}`, `GET/PATCH /company`, the consent screen `GET/POST /oauth/requests/{id}` |
+| workspace `/v1/identity` (RBAC) | `GET/POST /users`, `PATCH /users/{id}`, `GET/POST /api-keys`, `DELETE /api-keys/{id}`, `GET/PATCH /company`, the consent screen `GET/POST /oauth/requests/{id}`, `POST /terms/accept` (no permission: an owner whose roles the two-step policy withholds can still accept; beta E3), `GET /audit` (the workspace's activity log for owners and admins who are people; beta E17) |
 | root (OAuth 2.1, open-platform.md §4.4) | `GET /.well-known/oauth-authorization-server`, `POST /oauth/register`, `GET /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` |
 
 ## 3. Rules
@@ -51,6 +51,122 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 * **One-time passwords** (operator reset, invitation, tester workspace, `owletly admin create`) set
   `password_change_required`; until changed, the session reaches only `/me`, change-password and logout (403
   `password_change_required` elsewhere, ops included). 2026-12-07.
+* **Email verification** (beta E1, 2026-12-23): a self sign-up starts with `users.email_verified_at` null and gets no
+  token: notify template `email_verify` carries a link to the console's `/verify?token=…` (256 random bits; only the
+  SHA-256 digest is stored in `identity.email_verifications`, 24 hours, once, a newer link retires the older ones).
+  Until `POST /public/v1/identity/auth/verify-email` is called with it, an **owner** gets no console session: sign-in
+  answers 403 `email_unverified` (the password was right, so the account is named) and the authenticator refuses a
+  token minted anyway with 401 `email_unverified`; staff and operators are never unverified (an inviter or the Owletly
+  team vouches for the address and the one-time password reaches only that mailbox: `insertUser` sets the stamp), API
+  keys and shopper pages never pass through this check. Verifying is audited (`identity.email.verified`) and drops the
+  cached principal state so a refused session works at once. `POST /auth/resend-verification` sends a fresh link to an
+  account that exists and is unconfirmed. An operator can vouch for an address the link never reached (ops action
+  `identity.verify_email`, dangerous, global: the same stamp and audit, the open links retired) — support's path, and
+  the E2E suite's, which has no mailbox (`e.SignUp`). Migration 0007 stamps every existing account verified (all were made by the
+  team or by invitation). A build without a notifications module cannot send the link, so there a sign-up is verified
+  at once, as before; production always has notify. `GET /me` and the session carry `user.email_verified`; the
+  sign-up answer carries `email_verification_required`. Counted as `identity_logins_total{result="email_unverified"}`.
+* **Self-service password reset** (beta E2, 2026-12-23): `POST /public/v1/identity/auth/forgot` answers 202
+  `{accepted:true}` for every address **before any lookup** (the lookup and the sending run in the background, so the
+  answer's timing says nothing about the account); an enabled account is emailed `password_reset_request` with a link
+  to `/reset?token=…` (digest in `identity.password_resets`, 30 minutes, single use, a newer request supersedes the
+  older link, the client address kept for abuse reports) and the request is audited (`identity.password.reset_requested`).
+  `POST /auth/reset` with the token and a password that meets `password_min_length` sets the password, writes
+  `users.sessions_not_before` (every token issued before that second is refused with 401 `session_revoked`; the
+  authenticator compares the token's `iat`, cached states are dropped), clears `password_change_required`, stamps the
+  address verified, zeroes the E6 lockout counters, audits `identity.password.reset_self` and emails `password_changed`;
+  a spent, expired, superseded or malformed token answers 401 `invalid_token`; the answer is `Cache-Control: no-store`
+  (`httpx.NoReplay`). `/forgot` and `/resend-verification` each allow **3 requests an hour per address and 3 per
+  client address** (429 `rate_limited` with `Retry-After`), counted whether or not the account exists; a disabled
+  account is told nothing. The link tokens are the secret: notify keeps them in the stored copy of a queued message
+  (`contracts.Notifier` has no redacting path; reported for notify to close).
+* **Durable password lockout** (beta E6, 2026-12-23; `lockout.go`, on the 0006 pattern): wrong passwords are counted
+  per account in `identity.users` (`password_failures`, `password_failures_since`, `password_locked_until`), so
+  neither the per-minute bucket in Redis nor a cache restart forgets them. The 10th within 15 minutes of the first
+  locks password sign-in for 15 minutes; after a lock ends, every further wrong password locks again for twice as long,
+  up to a day. While locked, every sign-in with that address answers `429 account_locked` with `Retry-After` **before
+  the password is looked at** (a right password is not told apart from a wrong one and nothing counts meanwhile), so
+  the answer names the account — like `two_step_locked` and `email_unverified` do — at the price of ten wrong passwords,
+  one email and an alert. The holder is emailed once per series (notify `account_locked`, on the first lock), each lock
+  is audited (`identity.password.locked`, system actor, no workspace: the account is global), metered
+  (`identity_logins_total{result="password_lockout"}`, refusals `password_locked_out`). A series ends with a right
+  password, a password reset (the emailed link, or an operator's `identity.reset_password` — the way a lock is lifted
+  for a person who cannot wait; `store.setPassword` zeroes the counters, so a self-service change does too), or a day
+  of quiet after the last lock ended; below the threshold the 15-minute window from the first wrong password applies.
+  A vmalert rule mirroring `TwoStepLockout` on `result="password_lockout"` belongs in
+  `deploy/prod/monitoring/vmalert/rules/owletly.yml` (deploy track).
+* **The workspace's activity log** (beta E17, 2026-12-23; `auditlog.go`): `GET /v1/identity/audit` lists the rows of
+  `platform.audit_log` that carry the session's `tenant_id`, newest first, with cursor pagination (`limit` ≤ 200) and
+  the filters `actor` (an actor id: a member's user id, an API key's id) and `action` (a key or its prefix,
+  `^[a-z0-9_.]{1,80}$`; 400 otherwise), reusing `audit.Logger.Query`. Owners and admins who are people only (403
+  `owner_or_admin_required`; API keys and assistants 403 `user_required`): a role check in the handler rather than a
+  new permission, because rbac grants every `*.read` key to the viewer role and the platform's `ReadExempt` list is
+  not identity's to edit. The projection is `id, at, actor{type,id,name}, action, resource, resource_id`: no
+  `before`/`after` (payloads hold emails, phones and addresses), no client `ip`, no `request_id`; an operator
+  (`platform_admin`) is shown as "Owletly support" with an empty id. `platform.audit_log` has no RLS (a platform
+  table with a nullable `tenant_id`), so the scope is the WHERE clause on the principal's tenant and a `tenant_id`
+  parameter is ignored. Console: Settings → Activity (`apps/console/src/pages/settings/ActivityPage.tsx`): who (members
+  and keys named from the Team and API-key lists, "Owletly support", "Automatic"), what in plain words
+  (`describeAction`), area, resource, Load more, filters by member or key and by area (module prefix).
+* **Public sign-up** (beta E3, 2026-12-23; D-1691, D-1677). `GET /public/v1/identity/signup` tells the console's
+  `/signup` page what it may offer — `open` (`allow_self_signup`), `invite_only` (the access list is on), the
+  `countries` sign-up is open to (identity setting `signup_countries`, default `BD` and `AU`), the `terms_version` to
+  accept (`current_terms_version`) and the password rule; nothing in it is about an account. A sign-up from any other
+  country answers 403 `signup_country_closed` with `countries`, and the console shows the waiting-list panel instead:
+  `POST /public/v1/identity/waitlist` (email, optional country, business name and name) stores one row per address in
+  `identity.signup_waitlist` (reason `country_closed`) and answers 202 for **every** address before anything is
+  written (the row is written in the background; 3 requests an hour per address and per client address, 429 with
+  `Retry-After`; a malformed address or an unknown country answers 400). **The access list stays the master switch**:
+  while it is on a sign-up still validates the body, then answers 202 `{accepted, waitlisted, reason: "access_allowlist"}`
+  and the address joins the same list — nothing is created, no account is looked up, so an existing account's address
+  gets the same answer. `allow_self_signup=false` still answers 403 `signup_disabled`. Operators see the list with
+  `identity.waitlist_list` (oldest first, with the open countries) and prune it with `identity.waitlist_remove`
+  (audited `identity.waitlist.removed`). `SignupInput.accepted_terms_version` is **required and must equal the version
+  in force** while `current_terms_version` is set (400 with the field error `required` or `terms_version_outdated` and
+  `current_terms_version` in the problem, so the console reloads the terms and asks for the tick again); it is kept on
+  the owner's **membership** (`accepted_terms_version`, `accepted_terms_at`: the terms bind the workspace, and an owner
+  of two workspaces accepted them twice), audited as `identity.terms.accepted` and named in `identity.tenant.signed_up`.
+  With no version in force (dev, the alpha) the field is optional and nothing is asked: the go-live sets the version.
+  **An address that has an account already is never refused** (review of E3): the sign-up answers exactly what a new
+  one gets — 201, no token, `email_verification_required`, the workspace and owner as asked for under fresh ids
+  nothing was created with — so `POST /auth/signup` never says whether an address has an account (the slug is
+  checked **before** the address, so 409 `slug_taken` comes the same way for both; slugs are public). Nothing is
+  created; the holder is emailed notify `signup_existing_account` ("someone tried to create a workspace with your
+  address; sign in, or use Forgot your password") with a plain link to the sign-in page, never into the account,
+  limited like the recovery routes (3 an hour per address and per client) and silently, since the answer has gone;
+  the attempt is audited on the account as `identity.signup.address_in_use` (`notified` false when limited or the
+  account is disabled) and counted as `identity_logins_total{result="signup_address_in_use"}`. The console's inbox
+  screen tells both kinds of person to look at the email. Only a build without a notifications module (module tests,
+  a reduced build), where nobody can be told, still answers 409 `email_taken`; production always has notify.
+  `GET /me` carries `terms` (`current_version`, `accepted_version`, `accepted_at`, `acceptance_required`); after a
+  version change the owner — never the staff, who were invited under the terms — sees the first-login banner until
+  `POST /v1/identity/terms/accept {version}` records the new version (400 `terms_version_outdated` for an old one, 409
+  `terms_not_versioned` with none in force, 403 for an API key). Counted as
+  `identity_logins_total{result="signup_country_closed" | "signup_waitlisted" | "signup_address_in_use"}`. Console: `apps/console/src/pages/SignupPage.tsx`
+  (business name, a workspace address suggested from it, the country from the open packs or "Another country", the
+  owner's name, email and password, the terms and privacy checkbox naming the version with links to the site's
+  `/legal/terms` and `/legal/privacy`; the inbox screen after; the waiting list for a closed country or while
+  invite-only; "Sign-up is closed" when off), the sign-in page's "Create your workspace" link, and the shell's
+  `TermsBanner` (`apps/console/src/shell/PolicyBanners.tsx`).
+* **Owner two-step policy** (beta E4, 2026-12-23; D-1682). Identity setting `owner_two_step` is `optional` (the
+  default: the console prompts owners without two-step login strongly, dismissible per tab) or `required`; **global
+  with a per-workspace override** (the settings store merges the layers, so an operator requires it for one workspace
+  or for all; a workspace `null` falls back to the defaults, `Reset` to the global value). Under `required`, an owner
+  whose two-step login is off gets a **7-day grace** from the first sign-in or `GET /me` under the policy
+  (`memberships.two_step_required_since`; the console shows the dated banner), after which the authenticator
+  **withholds the roles of every owner session without two-step login** in that workspace — an account that never set
+  it up, or an older password-only session of one that did — so every permission-guarded route answers 403
+  `permission_denied` while `GET /me`, the two-step set-up routes, change-password, switch-tenant and sign-out (none
+  carry a permission) still answer; the console shows the gate with the set-up card in the page's place, and the
+  two-step session the set-up answers opens everything again. `GET /me` carries `owner_two_step` (`policy`,
+  `required`, `grace_until`, `enforced`, `session_mfa`) for owners only; `GET /mfa` reports `required` for them as it
+  does for operators, and `POST /mfa/totp/disable` answers 409 `two_step_required` while a workspace they own requires
+  it. Staff, API keys and an operator's support access are untouched. The recovery after a lost phone is the
+  operator's `identity.reset_two_step`, which now also **restarts the grace** (`grace_restarted: true`) so the person
+  sets it up again against an open console; flipping the policy off and on again does not restart a grace. The
+  withholding answers `permission_denied` rather than a dedicated `mfa_required` because the route-level gate lives in
+  `httpx.RequireAuth` (platform), which identity does not touch; a `Principal.OwnerMFARequired` flag there would let
+  the API say `mfa_required` as it does for operators (reported for the platform).
 * **Operators** need two-step login (TOTP) for ops and support access while `OWLETLY_OPERATOR_MFA=required`; at most
   `OWLETLY_OPS_MAX_ADMINS` (3); the access list (A-14) admits only listed emails and operators to the console.
 * **Wrong two-step codes** (review 2026-12-08) are counted per account in `identity.users` (sign-in, switching it off,
@@ -88,17 +204,21 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 |---|---|---|
 | Flag | `identity.api_keys` (on) | API keys and connected assistants of a workspace |
 | Flag | `identity.oauth` (on) | AI-assistant sign-in (global and per workspace) |
-| Settings | `allow_self_signup`, `session_ttl_hours` 12, `password_min_length` 10, `access_allowlist`, `oauth.*` (global: token lifetimes, registration, metadata documents, consent URL, registrations per address) | |
-| Actions | `identity.revoke_all_api_keys`, `identity.disable_user`, `identity.reset_password`, `identity.access_allowlist_add \| remove \| list`, `identity.create_platform_admin`, `identity.list_platform_admins`, `identity.reset_two_step`, `identity.reissue_full_access_keys`, `identity.oauth_clients`, `identity.oauth_block_client` | |
+| Settings | `allow_self_signup`, `session_ttl_hours` 12, `password_min_length` 10, `access_allowlist`, `oauth.*` (global: token lifetimes, registration, metadata documents, consent URL, registrations per address), `signup_countries` `["BD","AU"]` (global), `current_terms_version` `""` (global), `owner_two_step` `optional` (global with a workspace override) | |
+| Actions | `identity.revoke_all_api_keys`, `identity.disable_user`, `identity.reset_password`, `identity.access_allowlist_add \| remove \| list`, `identity.create_platform_admin`, `identity.list_platform_admins`, `identity.reset_two_step` (restarts the owner two-step grace), `identity.reissue_full_access_keys`, `identity.oauth_clients`, `identity.oauth_block_client`, `identity.waitlist_list \| remove` | |
 | Job | `identity.oauth_prune` (hourly) | spent codes, old tokens, unused dynamic clients |
 | Live gates | `identity.operators_two_step` (blocking), `identity.no_full_access_keys` (reported) | `owletly alpha status / graduate` |
 
 ## 5. Data
 
-`identity.users`, `recovery_codes`, `access_allowlist`, `oauth_clients` are global (no tenant; only identity reads
-them). `identity.memberships`, `companies`, `api_keys`, `oauth_codes`, `oauth_tokens` are tenant rows with forced RLS.
+`identity.users`, `recovery_codes`, `access_allowlist`, `oauth_clients`, `email_verifications`, `password_resets`,
+`signup_waitlist` are global (no tenant; only identity reads them). `identity.memberships` (since 0008 also
+`accepted_terms_version`, `accepted_terms_at`, `two_step_required_since`), `companies`, `api_keys`, `oauth_codes`, `oauth_tokens` are tenant rows with forced RLS.
 Migrations: 0001 schema, 0002 key scopes, 0003 keys created by keys, 0004 two-step login and the access list, 0005 OAuth
-and the key policy (2026-12-07), 0006 the wrong-code count and lock (2026-12-08).
+and the key policy (2026-12-07), 0006 the wrong-code count and lock (2026-12-08), 0007 email verification, password reset links, `sessions_not_before`
+and the E6 lockout columns `password_failures`, `password_failures_since`, `password_locked_until` (2026-12-23; every
+existing account stamped verified; the lockout itself is `lockout.go`, no further migration), 0008 the membership's terms columns and two-step grace and the sign-up waiting
+list (2026-12-23, beta E3 and E4).
 
 ## 6. Tests
 
@@ -111,4 +231,28 @@ and the key policy (2026-12-07), 0006 the wrong-code count and lock (2026-12-08)
 `TestOAuthTablesAreIsolated`; connect `TestMCPWithOAuth`, `TestMCPConfirmationAboveAmount`; 2026-12-12:
 `TestSuspendedOwnerIsToldWhereToPay` (BUG-0438; billing's `TestSuspendedOwnerSignInGetsThePayLink` with real billing);
 2026-12-13: `TestUserCreatedEventCarriesNoPII` (BUG-0422), `TestResetTwoStepTellsThePerson` (BUG-0852; notify's
-`TestTwoStepResetNoticeThroughIdentity` with real notify).
+`TestTwoStepResetNoticeThroughIdentity` with real notify); 2026-12-23 (beta E1, E2): `TestSignupNeedsEmailVerification`,
+`TestForgotAndResetPassword`, `TestRecoveryRoutesAreLimited`, `TestRecoveryAnswersDoNotDependOnTheAccount` (the answer
+arrives with the mail path stuck), `TestConsoleOrigin`, `TestLinkTokens`; console `ForgotPage`, `ResetPage`,
+`VerifyPage` and `LoginPage` tests; SDK `identity email verification and password reset`; 2026-12-23 (beta E3, E4):
+`TestSignupTermsVersion`, `TestSignupCountriesAndWaitlist`, `TestSignupWhileInviteOnlyJoinsTheWaitlist`,
+`TestOwnerTwoStepPolicy` (`TestAccessAllowlist` and `TestSignupCountry` follow the new answers); console `SignupPage`
+and `PolicyBanners` tests; SDK `identity public sign-up`; 2026-12-23 (beta E6, E17):
+`TestPasswordSignInLocksAfterRepeatedWrongPasswords`, `TestPasswordLockDurations`, `TestWorkspaceActivityLog` (own
+rows only, a `tenant_id` parameter ignored, the other workspace's owner sees only theirs, no payload, address, request
+id or operator name in the body, pagination, filters, admin yes / sales, API key no); console `ActivityPage` tests;
+SDK `identity activity log`.
+
+## 7. Privacy requests (beta E7, 2026-12-23)
+
+`export.go` and `close.go` hold the owners' two requests about the workspace itself — "Export my workspace" (one a
+day, a streamed per-module CSV archive in a large object, a signed 24-hour link) and "Close workspace" (emailed
+confirmation, 30-day schedule, the purge on the owner connection keeping Owletly's billing records) — the public link
+routes, the jobs `identity.workspace_export`, `identity.privacy_expire_exports` and `identity.privacy_purge_due`, and
+the operators' port `contracts.PrivacyOps` (ops Privacy page). Migrations `0020_privacy_requests.sql` and
+`0021_closure_members.sql` (numbered apart from the 0007+ beta sequence so the two tracks could land in either order;
+the runner applies by version, gaps included). An export never contains `notify.messages` (the stored emails carry the
+capability links of §3). The design and the audit actions: [security.md §6.7](../security.md#67-privacy-requests-as-built-beta-e7-2026-12-23);
+the operators' procedure: [runbooks/privacy.md](../../runbooks/privacy.md). Routes: `GET /v1/identity/privacy`,
+`POST /v1/identity/privacy/exports`, `POST|DELETE /v1/identity/privacy/closure`,
+`GET /public/v1/identity/privacy/exports/{id}/download?exp=&sig=`, `POST /public/v1/identity/privacy/closure/confirm`.

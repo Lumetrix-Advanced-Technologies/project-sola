@@ -47,6 +47,7 @@ type service struct {
 	merged    *prometheus.CounterVec
 	dealMoves *prometheus.CounterVec // outcome
 	consumed  *prometheus.CounterVec // type, result
+	rewrapped *prometheus.CounterVec // contacts moved to the current pepper version (pepper.go)
 }
 
 func newService(d *module.Deps) *service {
@@ -56,6 +57,7 @@ func newService(d *module.Deps) *service {
 		merged:    d.Metrics.Counter(ModuleID, "contacts_merged_total", "Duplicate contacts merged into a winner"),
 		dealMoves: d.Metrics.Counter(ModuleID, "deal_stage_moves_total", "Deal stage moves by resulting status", "status"),
 		consumed:  d.Metrics.Counter(ModuleID, "events_consumed_total", "Consumed events by type and result", "type", "result"),
+		rewrapped: d.Metrics.Counter(ModuleID, "pepper_rewrapped_total", "Contacts whose phone pseudonym was re-derived with the current pepper"),
 	}
 }
 
@@ -105,10 +107,10 @@ func (s *service) setPhone(c *Contact, e164 string) {
 	if e164 == "" {
 		// A phone cleared on a live contact means "wrong number": its pseudonym
 		// goes too (erasure keeps phone_hmac via store.anonymize instead).
-		c.phoneHMAC = ""
+		c.phoneHMAC, c.pepperVersion = "", 0
 		return
 	}
-	c.phoneHMAC = s.phoneHMAC(e164)
+	c.phoneHMAC, c.pepperVersion = s.phoneHMAC(e164), s.d.Config.PIIPepperVersion
 }
 
 func actorString(ctx context.Context) string { return audit.ActorFrom(ctx).String() }
@@ -324,7 +326,7 @@ func (s *service) insertNew(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 		data.Channel = c.SourceChannel
 	}
 	if c.phoneHMAC != "" {
-		data.PhoneHMAC, data.PepperVersion = c.phoneHMAC, pepperVersion
+		data.PhoneHMAC, data.PepperVersion = c.phoneHMAC, c.pepperVersion
 	}
 	evt, err := s.publish(ctx, tx, tenantID, EventContactCreated, c.ID.String(), data)
 	if err != nil {
@@ -1172,7 +1174,7 @@ func (s *service) mergeTx(ctx context.Context, tx pgx.Tx, tenantID, primaryID uu
 			winner.Name = d.Name
 		}
 		if winner.Phone == "" && d.Phone != "" {
-			winner.Phone, winner.phoneHMAC = d.Phone, d.phoneHMAC
+			winner.Phone, winner.phoneHMAC, winner.pepperVersion = d.Phone, d.phoneHMAC, d.pepperVersion
 		}
 		if winner.Email == "" {
 			winner.Email = d.Email

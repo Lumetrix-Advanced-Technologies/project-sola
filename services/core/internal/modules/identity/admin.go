@@ -104,7 +104,7 @@ func (s *service) CreatePlatformAdmin(ctx context.Context, in AdminInput) (Admin
 		}
 		if !exists {
 			u = userRow{ID: ids.New(), Email: in.Email, Name: in.Name, PasswordHash: hash, IsPlatformAdmin: true, CreatedAt: now,
-				PasswordChangeRequired: true}
+				PasswordChangeRequired: true, EmailVerifiedAt: &now} // named by another operator: the address is vouched for
 			if err := s.st.insertUser(ctx, tx, u); err != nil {
 				return err
 			}
@@ -180,15 +180,21 @@ func (s *service) ResetTwoStep(ctx context.Context, email string) (map[string]an
 	}); err != nil {
 		return nil, err
 	}
-	if err := s.clearTwoStep(ctx, u.ID, "identity.two_step.reset", map[string]any{"email": u.Email}); err != nil {
+	if err := s.clearTwoStep(ctx, u.ID, "identity.two_step.reset", map[string]any{"email": u.Email, "grace_restarted": true}); err != nil {
 		return nil, err
 	}
+	// E4: the recovery under a required owner two-step policy restarts the 7-day grace, so the person sets it up again
+	// against an open console rather than a closed one (twostep_policy.go)
+	if err := s.restartOwnerTwoStepGrace(ctx, u.ID); err != nil {
+		return nil, err
+	}
+	s.forgetUserAll(ctx, u.ID)
 	sent := false
 	if u.TOTPEnabledAt != nil { // nothing was turned off otherwise: the notice would be untrue
 		sent = s.deliverInvitation(ctx, uuid.Nil, contracts.Invitation{Kind: contracts.InvitationTwoStepReset, Email: u.Email, Name: u.Name})
 	}
 	return map[string]any{"user_id": u.ID, "email": u.Email, "two_step_enabled": false, "was_enabled": u.TOTPEnabledAt != nil,
-		"notice_sent": sent}, nil
+		"notice_sent": sent, "grace_restarted": true}, nil
 }
 
 // deliverInvitation sends an invitation (or, for contracts.InvitationTwoStepReset, a security notice) through

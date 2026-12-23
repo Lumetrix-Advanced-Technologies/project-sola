@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/keyring"
 )
 
 // DefaultTTL is the access-token lifetime (identity setting session_ttl_hours overrides).
@@ -51,13 +52,19 @@ func (c *Claims) Tenant() uuid.UUID {
 }
 
 // Tokens issues and verifies access tokens.
+//
+// The secret is OWLETLY_JWT_SECRET as configured: one plain secret, or a ring "<kid>:<secret>,<old kid>:<old secret>"
+// (keyring; beta E10). Tokens are signed with the ring's first key and carry its id in the `kid` header; a token is
+// verified with the key its `kid` names, and a token without a `kid` (issued before the ring, or by a plain secret)
+// with every key in turn, so a rotation keeps the sessions of the previous twelve hours alive (security.md §3.1).
 type Tokens struct {
-	secret []byte
-	ttl    time.Duration
-	clk    clock.Clock
+	ring keyring.Ring
+	ttl  time.Duration
+	clk  clock.Clock
 }
 
-// NewTokens builds a token service. ttl <= 0 uses DefaultTTL.
+// NewTokens builds a token service. ttl <= 0 uses DefaultTTL. A secret the keyring parser refuses (config.Validate
+// never lets one through) is used as the one plain key, as before the rings.
 func NewTokens(secret string, ttl time.Duration, clk clock.Clock) *Tokens {
 	if ttl <= 0 {
 		ttl = DefaultTTL
@@ -65,8 +72,16 @@ func NewTokens(secret string, ttl time.Duration, clk clock.Clock) *Tokens {
 	if clk == nil {
 		clk = clock.Real{}
 	}
-	return &Tokens{secret: []byte(secret), ttl: ttl, clk: clk}
+	ring, err := keyring.Parse(secret)
+	if err != nil {
+		ring = keyring.Ring{{Secret: secret}}
+	}
+	return &Tokens{ring: ring, ttl: ttl, clk: clk}
 }
+
+// KeyIDs lists the ring's key ids, current first ("" for a plain secret): for logs and the ops System page, never a
+// secret.
+func (t *Tokens) KeyIDs() []string { return t.ring.IDs() }
 
 // TokenInput describes a token to mint.
 type TokenInput struct {
@@ -107,23 +122,45 @@ func (t *Tokens) Issue(in TokenInput) (string, time.Time, error) {
 	if in.TenantID != uuid.Nil {
 		c.TenantID = in.TenantID.String()
 	}
-	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString(t.secret)
+	cur := t.ring.Current()
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, c)
+	if cur.ID != "" {
+		tok.Header["kid"] = cur.ID
+	}
+	s, err := tok.SignedString([]byte(cur.Secret))
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("auth: sign: %w", err)
 	}
 	return s, exp.Truncate(time.Second), nil
 }
 
-// Verify checks signature (HS256 only), issuer and time claims.
+// Verify checks signature (HS256 only, the key named by `kid`), issuer and time claims.
 func (t *Tokens) Verify(token string) (*Claims, error) {
 	c := &Claims{}
-	_, err := jwt.ParseWithClaims(token, c, func(*jwt.Token) (any, error) { return t.secret, nil },
-		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
-		jwt.WithIssuer(Issuer),
-		jwt.WithExpirationRequired(),
-		jwt.WithLeeway(30*time.Second),
-		jwt.WithTimeFunc(t.clk.Now),
-	)
+	keyFor := func(tok *jwt.Token) (any, error) {
+		kid, _ := tok.Header["kid"].(string)
+		if kid == "" {
+			if len(t.ring) == 1 {
+				return []byte(t.ring[0].Secret), nil
+			}
+			return nil, errNoKID
+		}
+		k, ok := t.ring.Lookup(kid)
+		if !ok {
+			return nil, errors.New("unknown kid")
+		}
+		return []byte(k.Secret), nil
+	}
+	err := t.parse(token, c, keyFor)
+	if errors.Is(err, errNoKID) {
+		// a token from before the ring: the key that signed it is one of these, the header does not say which
+		for _, k := range t.ring {
+			secret := []byte(k.Secret)
+			if err = t.parse(token, c, func(*jwt.Token) (any, error) { return secret, nil }); err == nil {
+				break
+			}
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidToken, err)
 	}
@@ -131,4 +168,18 @@ func (t *Tokens) Verify(token string) (*Claims, error) {
 		return nil, fmt.Errorf("%w: bad sub", ErrInvalidToken)
 	}
 	return c, nil
+}
+
+var errNoKID = errors.New("no kid")
+
+func (t *Tokens) parse(token string, c *Claims, keyFor jwt.Keyfunc) error {
+	*c = Claims{}
+	_, err := jwt.ParseWithClaims(token, c, keyFor,
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(Issuer),
+		jwt.WithExpirationRequired(),
+		jwt.WithLeeway(30*time.Second),
+		jwt.WithTimeFunc(t.clk.Now),
+	)
+	return err
 }

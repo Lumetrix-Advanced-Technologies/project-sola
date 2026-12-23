@@ -152,3 +152,19 @@ export function shortRef(ref: string): string {
   if (ref.startsWith('live:')) return `Live ${ref.slice(5, 22)}`
   return ref
 }
+
+/**
+ * The product form's tax field, named by the workspace's country-locked regime (books §3.9): Bangladesh VAT with the
+ * NBR's Mushak 6.3 form, Australian GST, a plain "Tax" elsewhere or until /me has answered (BUG-1067: every workspace
+ * used to read "VAT … for invoices and Mushak 6.3").
+ */
+export function taxField(country: string | undefined): { label: string; help: string } {
+  switch ((country ?? '').toUpperCase()) {
+    case 'BD':
+      return { label: 'VAT', help: 'Percent, for invoices and Mushak 6.3.' }
+    case 'AU':
+      return { label: 'GST', help: 'Percent, for tax invoices.' }
+    default:
+      return { label: 'Tax', help: 'Percent, for invoices.' }
+  }
+}

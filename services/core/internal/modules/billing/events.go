@@ -57,6 +57,10 @@ type InvoiceEvent struct {
 	TaxCode          string `json:"tax_code,omitempty"`
 	TaxRateBps       int    `json:"tax_rate_bps,omitempty"`
 	VATWithheldMinor int64  `json:"vat_withheld_minor,omitempty"`
+	// The Mushak-6.3 PDF of a Bangladesh invoice (E13, mushak.go): the signed English link and one per language (bn,
+	// en), on billing.invoice.issued only, for notify's invoice e-mail. Absent on invoices without a document.
+	DocumentURL  string            `json:"document_url,omitempty"`
+	DocumentURLs map[string]string `json:"document_urls,omitempty"`
 }
 
 // CreditNoteEvent is the payload of billing.credit_note.issued (a refund recorded against a paid invoice).
@@ -109,7 +113,8 @@ func invEvent(i Invoice, reason string) InvoiceEvent {
 	return InvoiceEvent{InvoiceID: i.ID, SubscriptionID: i.SubscriptionID, Number: i.Number, Kind: i.Kind, Plan: i.PlanCode,
 		Rail: i.Rail, Status: i.Status, Currency: i.Currency, AmountMinor: i.AmountMinor, PeriodStart: i.PeriodStart,
 		PeriodEnd: i.PeriodEnd, DueAt: i.DueAt, PaidAt: i.PaidAt, Reason: reason, NetMinor: i.NetMinor, TaxMinor: i.TaxMinor,
-		TaxStatus: i.TaxStatus, TaxRegime: i.Tax.Regime, TaxCode: i.Tax.Code, TaxRateBps: i.Tax.RateBps, VATWithheldMinor: i.VDSWithheldMinor}
+		TaxStatus: i.TaxStatus, TaxRegime: i.Tax.Regime, TaxCode: i.Tax.Code, TaxRateBps: i.Tax.RateBps, VATWithheldMinor: i.VDSWithheldMinor,
+		DocumentURL: i.DocumentURL, DocumentURLs: i.DocumentURLs}
 }
 
 // publish writes one event to the outbox inside tx.

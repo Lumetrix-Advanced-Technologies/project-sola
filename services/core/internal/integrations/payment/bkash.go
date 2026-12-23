@@ -663,6 +663,11 @@ func (b *bkashProvider) CreateCustomer(context.Context, CustomerRequest) (Custom
 	return Customer{}, notSupported(NameBkash, "customers")
 }
 
+// UpdateCustomer implements Provider (not supported).
+func (b *bkashProvider) UpdateCustomer(context.Context, UpdateCustomerRequest) (Customer, error) {
+	return Customer{}, notSupported(NameBkash, "customers")
+}
+
 // CreateSubscriptionCheckout implements Provider (not supported: billing sends a pay link per cycle).
 func (b *bkashProvider) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
 	return Attempt{}, notSupported(NameBkash, "subscriptions")

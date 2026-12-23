@@ -947,6 +947,11 @@ func (p *sslcommerzProvider) CreateCustomer(context.Context, CustomerRequest) (C
 	return Customer{}, notSupported(NameSSLCommerz, "customers")
 }
 
+// UpdateCustomer implements Provider (not supported).
+func (p *sslcommerzProvider) UpdateCustomer(context.Context, UpdateCustomerRequest) (Customer, error) {
+	return Customer{}, notSupported(NameSSLCommerz, "customers")
+}
+
 // CreateSubscriptionCheckout implements Provider (not supported: Owletly's subscriptions never use a merchant's store).
 func (p *sslcommerzProvider) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
 	return Attempt{}, notSupported(NameSSLCommerz, "subscriptions")

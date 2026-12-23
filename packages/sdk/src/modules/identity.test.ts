@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { identity, needsSecondStep, suspendedSignIn } from './identity'
+import { identity, identityKeys, needsEmailVerification, needsSecondStep, signupWaitlisted, suspendedSignIn } from './identity'
 
 type Call = { url: string; init: RequestInit }
 
@@ -169,5 +169,109 @@ describe('identity suspended-workspace sign-in', () => {
       (e: unknown) => e,
     )
     expect(suspendedSignIn(err)?.suspended_workspaces).toEqual([old, shop])
+  })
+})
+
+// Email verification and password reset by emailed link (beta E1 and E2, 2026-12-23): public routes, no token sent.
+describe('identity email verification and password reset', () => {
+  it('a sign-up without a token asks for the emailed link', async () => {
+    const m = mockFetch(
+      json({ token_type: 'Bearer', expires_at: '', email_verification_required: true, user: { id: 'u1', email: 'a@b.test', email_verified: false }, tenant: { id: 't1', slug: 's', name: 'S', roles: ['owner'] }, roles: ['owner'], tenants: [] }, 201),
+    )
+    const c = createClient({ fetch: m.fetch })
+    const s = await identity.signup(c, { tenant_name: 'S', slug: 's', email: 'a@b.test', password: 'long-enough-pass', name: 'A' })
+    expect(needsEmailVerification(s)).toBe(true)
+    expect(s.token).toBe('')
+    expect(needsEmailVerification({ access_token: 'jwt' })).toBe(false)
+  })
+
+  it('verify, resend, forgot and reset use the public routes without a token', async () => {
+    const m = mockFetch(
+      json({ verified: true, email: 'a@b.test' }),
+      json({ accepted: true }, 202),
+      json({ accepted: true }, 202),
+      new Response(null, { status: 204 }),
+    )
+    const c = createClient({ fetch: m.fetch, getToken: () => 'stale' })
+    const v = await identity.verifyEmail(c, { token: 'tok-1' })
+    expect(v).toEqual({ verified: true, email: 'a@b.test' })
+    const r = await identity.resendVerification(c, { email: 'a@b.test' })
+    expect(r.accepted).toBe(true)
+    const f = await identity.forgotPassword(c, { email: 'a@b.test' })
+    expect(f.accepted).toBe(true)
+    await identity.resetPassword(c, { token: 'tok-2', password: 'a quiet owl at dawn' })
+    expect(m.calls.map((x) => [x.init.method ?? 'GET', x.url])).toEqual([
+      ['POST', '/public/v1/identity/auth/verify-email'],
+      ['POST', '/public/v1/identity/auth/resend-verification'],
+      ['POST', '/public/v1/identity/auth/forgot'],
+      ['POST', '/public/v1/identity/auth/reset'],
+    ])
+    for (const call of m.calls) expect(auth(call)).toBeUndefined()
+    expect(body(m.calls[0]!)).toEqual({ token: 'tok-1' })
+    expect(body(m.calls[3]!)).toEqual({ token: 'tok-2', password: 'a quiet owl at dawn' })
+  })
+})
+
+// Public sign-up and the owner two-step policy (beta E3 and E4, 2026-12-23).
+describe('identity public sign-up', () => {
+  it('reads what the sign-up page may offer and joins the waiting list without a token', async () => {
+    const m = mockFetch(
+      json({ open: true, invite_only: false, countries: [{ code: 'BD', name: 'Bangladesh' }, { code: 'AU', name: 'Australia' }], terms_version: '2026-12-23', password_min_length: 10 }),
+      json({ accepted: true }, 202),
+    )
+    const c = createClient({ fetch: m.fetch, getToken: () => 'stale' })
+    const info = await identity.signupInfo(c)
+    expect(info.countries.map((x) => x.code)).toEqual(['BD', 'AU'])
+    expect(info.terms_version).toBe('2026-12-23')
+    const r = await identity.joinWaitlist(c, { email: 'amina@nairobi-shop.test', country: 'KE', tenant_name: 'Nairobi Shop' })
+    expect(r.accepted).toBe(true)
+    expect(m.calls.map((x) => [x.init.method ?? 'GET', x.url])).toEqual([
+      ['GET', '/public/v1/identity/signup'],
+      ['POST', '/public/v1/identity/waitlist'],
+    ])
+    for (const call of m.calls) expect(auth(call)).toBeUndefined()
+    expect(body(m.calls[1]!)).toEqual({ email: 'amina@nairobi-shop.test', country: 'KE', tenant_name: 'Nairobi Shop' })
+  })
+
+  it('a sign-up while invite-only answers the waiting list, not a session', async () => {
+    const m = mockFetch(json({ accepted: true, waitlisted: true, reason: 'access_allowlist' }, 202))
+    const c = createClient({ fetch: m.fetch })
+    const s = await identity.signup(c, { tenant_name: 'S', slug: 's', email: 'a@b.test', password: 'long-enough-pass', name: 'A', country: 'BD', accepted_terms_version: '2026-12-23' })
+    expect(signupWaitlisted(s)).toBe(true)
+    expect(needsEmailVerification(s)).toBe(false)
+    expect(s.token).toBe('')
+    expect(body(m.calls[0]!).accepted_terms_version).toBe('2026-12-23')
+    expect(signupWaitlisted({ access_token: 'jwt' })).toBe(false)
+  })
+
+  it('accepts the terms version in force on the authenticated API', async () => {
+    const m = mockFetch(new Response(null, { status: 204 }))
+    const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
+    await identity.acceptTerms(c, { version: '2027-01-10' })
+    expect(m.calls[0]!.url).toBe('/v1/identity/terms/accept')
+    expect(auth(m.calls[0]!)).toBe('Bearer jwt')
+    expect(body(m.calls[0]!)).toEqual({ version: '2027-01-10' })
+  })
+})
+
+// Beta E17: the workspace's activity log is a cursor page on the authenticated API, filtered by actor and action.
+describe('identity activity log', () => {
+  it('lists the page with its filters and cursor, and carries only who, what, which and when', async () => {
+    const row = { id: 'a1', at: '2026-12-23T10:00:00Z', actor: { type: 'user', id: 'u1', name: 'Nusrat' }, action: 'identity.api_key.created', resource: 'identity.api_key', resource_id: 'k1' }
+    const m = mockFetch(json({ data: [row], next_cursor: 'c2' }), json({ data: [], next_cursor: null }))
+    const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
+    const first = await identity.listAudit(c, { limit: 50, actor: 'u1', action: 'identity.' })
+    expect(first.data).toEqual([row])
+    expect(first.next_cursor).toBe('c2')
+    const url = new URL(m.calls[0]!.url, 'http://x')
+    expect(url.pathname).toBe('/v1/identity/audit')
+    expect(url.searchParams.get('limit')).toBe('50')
+    expect(url.searchParams.get('actor')).toBe('u1')
+    expect(url.searchParams.get('action')).toBe('identity.')
+    expect(auth(m.calls[0]!)).toBe('Bearer jwt')
+    const second = await identity.listAudit(c, { cursor: first.next_cursor })
+    expect(new URL(m.calls[1]!.url, 'http://x').searchParams.get('cursor')).toBe('c2')
+    expect(second.next_cursor).toBeNull()
+    expect(identityKeys.audit({ actor: 'u1' })).toEqual(['identity', 'audit', { actor: 'u1' }])
   })
 })

@@ -135,3 +135,76 @@ func TestOAuthTokens(t *testing.T) {
 		}
 	}
 }
+
+// A JWT secret ring (beta E10, D-1687): tokens are signed with the first key and carry its kid; a token is verified
+// with the key its kid names, a token without a kid (from before the ring) with every key; a kid the ring no longer
+// holds, or a key the ring never held, is refused. Rotation: old and new secrets validate during the overlap.
+func TestJWTKeyRing(t *testing.T) {
+	const old = "old-secret-old-secret-old-secret-00000"
+	const next = "new-secret-new-secret-new-secret-00000"
+	clk := clock.NewFixed(time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC))
+	before := NewTokens(old, time.Hour, clk) // the plain secret of the alpha
+	uid := uuid.New()
+	plainTok, _, err := before.Issue(TokenInput{UserID: uid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := header(t, plainTok); h["kid"] != nil {
+		t.Fatalf("a plain secret must not set kid: %v", h)
+	}
+
+	// the rotation: the new secret first, the old one kept behind it
+	rotated := NewTokens("k2:"+next+",k1:"+old, time.Hour, clk)
+	if got := strings.Join(rotated.KeyIDs(), ","); got != "k2,k1" {
+		t.Fatalf("key ids = %s", got)
+	}
+	if _, err := rotated.Verify(plainTok); err != nil {
+		t.Fatalf("a session from before the ring must survive the rotation: %v", err)
+	}
+	newTok, _, err := rotated.Issue(TokenInput{UserID: uid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h := header(t, newTok); h["kid"] != "k2" {
+		t.Fatalf("kid = %v, want k2", h["kid"])
+	}
+	if c, err := rotated.Verify(newTok); err != nil || c.Subject != uid.String() {
+		t.Fatalf("verify new token: %+v %v", c, err)
+	}
+	// a token signed with the retired key and labelled as such still verifies during the overlap
+	oldRing := NewTokens("k1:"+old, time.Hour, clk)
+	oldTok, _, _ := oldRing.Issue(TokenInput{UserID: uid})
+	if _, err := rotated.Verify(oldTok); err != nil {
+		t.Fatalf("token with the old kid refused during the overlap: %v", err)
+	}
+	// the overlap ends: the old key is dropped and everything it signed dies with it
+	after := NewTokens("k2:"+next, time.Hour, clk)
+	if _, err := after.Verify(oldTok); !errors.Is(err, ErrInvalidToken) || !strings.Contains(err.Error(), "unknown kid") {
+		t.Fatalf("old kid after the overlap: %v", err)
+	}
+	if _, err := after.Verify(plainTok); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("plain token after the overlap: %v", err)
+	}
+	if _, err := after.Verify(newTok); err != nil {
+		t.Fatalf("current token: %v", err)
+	}
+	// a kid cannot pick a key the token was not signed with (kid k2, signature with the old secret)
+	forged := NewTokens("k2:"+old, time.Hour, clk)
+	forgedTok, _, _ := forged.Issue(TokenInput{UserID: uid})
+	if _, err := rotated.Verify(forgedTok); err == nil {
+		t.Fatal("a kid pointing at another key's signature was accepted")
+	}
+	// the plain secret before the ring verifies nothing signed with a kid it never had
+	if _, err := before.Verify(newTok); err == nil {
+		t.Fatal("the old plain secret accepted a token of the new key")
+	}
+}
+
+func header(t *testing.T, token string) map[string]any {
+	t.Helper()
+	tok, _, err := jwt.NewParser().ParseUnverified(token, jwt.MapClaims{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok.Header
+}

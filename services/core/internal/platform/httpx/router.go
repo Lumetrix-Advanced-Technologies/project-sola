@@ -52,6 +52,9 @@ type RouterConfig struct {
 //	/public/v1/{id}/...  module PublicRouter: per-IP rate limit → KillGuard → Idempotency (no auth)
 //	/hooks/{id}/...      module HookRouter: per-IP rate limit → KillGuard (module verifies signatures)
 //
+// The per-IP limits of the public and hook mounts never fail open: when the cache errors they run on a per-replica
+// in-memory bucket at the same rate (RateLimitByIP, cache.Limiter).
+//
 // Every request goes through RequestID → RealIP → Observe (log, metrics,
 // recover) → CORS. Unknown routes are 404 problem+json.
 func NewRouter(c RouterConfig) chi.Router {
@@ -75,6 +78,8 @@ func NewRouter(c RouterConfig) chi.Router {
 		return r
 	}
 	idem := Idempotency(c.DB, c.Clock)
+	// the public and hook limiters log and count their in-memory fallback (cache down) through the router's logger and metrics
+	rlOpts := []RateLimitOption{WithRateLimitLogger(c.Log), WithRateLimitMetrics(c.Metrics)}
 	for _, m := range c.Registry.Modules() {
 		man := m.Manifest()
 		id := man.ID
@@ -95,14 +100,14 @@ func NewRouter(c RouterConfig) chi.Router {
 		}
 		if pr, ok := m.(module.PublicRouter); ok {
 			r.Route("/public/v1/"+id, func(sr chi.Router) {
-				sr.Use(EnterModule(id, c.Guard, platformTier), RateLimitByIP(c.Cache, "public:"+id, c.PublicRate),
+				sr.Use(EnterModule(id, c.Guard, platformTier), RateLimitByIP(c.Cache, "public:"+id, c.PublicRate, rlOpts...),
 					KillGuard(c.Guard, id), idem)
 				pr.PublicRoutes(sr)
 			})
 		}
 		if hr, ok := m.(module.HookRouter); ok {
 			r.Route("/hooks/"+id, func(sr chi.Router) {
-				sr.Use(EnterModule(id, c.Guard, platformTier), RateLimitByIP(c.Cache, "hooks:"+id, c.HookRate),
+				sr.Use(EnterModule(id, c.Guard, platformTier), RateLimitByIP(c.Cache, "hooks:"+id, c.HookRate, rlOpts...),
 					KillGuard(c.Guard, id))
 				hr.Hooks(sr)
 			})

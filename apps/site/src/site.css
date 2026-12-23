@@ -735,6 +735,11 @@ a:focus-visible,
   font-size: 0.875rem;
 }
 
+/* the legal line under the issuer line: "Owletly is a business name of …" (CF-02) */
+.foot-legal .legal-line {
+  margin-top: 6px;
+}
+
 /* ── legal pages ─────────────────────────────────────────────────────── */
 .legal {
   padding-block: 48px 80px;

@@ -130,6 +130,9 @@ type billingPayload struct {
 	AmountMinor    int64      `json:"amount_minor"`
 	DueAt          *time.Time `json:"due_at"`
 	FailureCode    string     `json:"failure_code"`
+	// DocumentURL / DocumentURLs: the Mushak-6.3 PDF of a Bangladesh invoice (billing E13), English and per language.
+	DocumentURL  string            `json:"document_url"`
+	DocumentURLs map[string]string `json:"document_urls"`
 }
 
 func (s *service) onBilling(ctx context.Context, e events.Event) error {
@@ -151,6 +154,9 @@ func (s *service) onBilling(ctx context.Context, e events.Event) error {
 		}
 		if p.DueAt != nil {
 			data["due_date"] = clock.DhakaDate(*p.DueAt)
+		}
+		if p.DocumentURL != "" { // the tax invoice PDF rides in the e-mail as its signed links (billing/mushak.go)
+			data["document_url"], data["document_url_bn"] = p.DocumentURL, p.DocumentURLs["bn"]
 		}
 		_, err := s.notifyMembers(ctx, e.TenantID, nil, TplInvoiceIssued, data, "invoice:"+p.InvoiceID, e.ID.String())
 		return err

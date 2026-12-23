@@ -231,4 +231,78 @@ groups:
         labels: { severity: warning }
         annotations:
           summary: "no successful restore test in 8 days"
-          runbook: kb/runbooks/backups.md#restore-test
+          runbook: kb/runbooks/backups.md#4-restore-test
+
+  # point-in-time recovery and the warm standby (backups.md §6-§7, beta E8). The archive rules stand on their own:
+  # with OWLETLY_PITR=off the archiver accepts every segment at once, so a failing archive_command is always a fault
+  # (a typo in OWLETLY_PITR stops the scheduler before it can say what is configured, while WAL fills the disk). The
+  # other rules are gated on what the backup scheduler says is configured (owletly_pitr_configured,
+  # owletly_standby_configured: pushed at its start and with every backup), so a stack without PITR or without a
+  # standby — the alpha, a rehearsal — never hears about them. The measured series comes first in every expression:
+  # {{ $value }} is the segment count or the age, never the gate's 1. The archive counters come from postgres-exporter
+  # (owletly_wal_archive_*, every 30 s); the rest is pushed.
+  - name: pitr
+    interval: 1m
+    rules:
+      # archive_command keeps failing and segments pile up: recovery to any second stops at the last archived one,
+      # and pg_wal grows until the disk is full (pgBackRest drops the queue at OWLETLY_PITR_QUEUE_MAX)
+      - alert: PITRArchiveFailing
+        expr: owletly_wal_archive_pending_segments > 0 and on() increase(owletly_wal_archive_failed_count[15m]) > 0
+        for: 15m
+        labels: { severity: critical }
+        annotations:
+          summary: "WAL archiving fails: {{ $value }} segments wait for the archive, archive_command keeps failing (point-in-time recovery stops at the last archived segment)"
+          runbook: kb/runbooks/backups.md#when-archiving-fails
+      - alert: PITRArchiveLag
+        expr: owletly_wal_archive_pending_segments > 4
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} WAL segments have waited for the archive for 30 minutes: the bucket is slow or unreachable"
+          runbook: kb/runbooks/backups.md#when-archiving-fails
+      - alert: PITRBackupMissing
+        expr: |
+          (time() - last_over_time(owletly_pitr_last_full_timestamp_seconds[3d]) > 26 * 3600
+            or absent_over_time(owletly_pitr_last_full_timestamp_seconds[26h]))
+          and on() last_over_time(owletly_pitr_configured[2d]) == 1
+        labels: { severity: warning }
+        annotations:
+          summary: "no pgBackRest full backup in the last 26 hours: the archive keeps growing from an old base (restores take longer; retention cannot expire)"
+          runbook: kb/runbooks/backups.md#6-point-in-time-recovery
+      - alert: PITRRestoreTestStale
+        expr: |
+          (time() - last_over_time(owletly_pitr_restore_test_last_success_timestamp_seconds[15d]) > 8 * 86400
+            or absent_over_time(owletly_pitr_restore_test_last_success_timestamp_seconds[8d]))
+          and on() last_over_time(owletly_pitr_configured[2d]) == 1
+        labels: { severity: warning }
+        annotations:
+          summary: "no successful restore-to-a-second test in 8 days (compose.sh run --rm backup restore-test)"
+          runbook: kb/runbooks/backups.md#6-point-in-time-recovery
+      # the standby reports every 15 minutes through the off-site repository (standby.sh refresh → standby-watch.sh)
+      - alert: StandbyStale
+        expr: |
+          (time() - last_over_time(owletly_standby_reported_timestamp_seconds[3h]) > 45 * 60
+            or absent_over_time(owletly_standby_reported_timestamp_seconds[45m]))
+          and on() last_over_time(owletly_standby_configured[2d]) == 1
+        labels: { severity: warning }
+        annotations:
+          summary: "the warm standby has not reported for 45 minutes: its server, its timer or the bucket is down (no failover target until it does)"
+          runbook: kb/runbooks/backups.md#7-warm-standby
+      - alert: StandbyBehind
+        expr: last_over_time(owletly_standby_behind_segments[1h]) > 1 and on() last_over_time(owletly_standby_configured[2d]) == 1
+        for: 45m
+        labels: { severity: warning }
+        annotations:
+          summary: "the warm standby is {{ $value }} WAL segments behind the archive for 45 minutes: it is not replaying (a promotion would lose that much)"
+          runbook: kb/runbooks/backups.md#7-warm-standby
+      - alert: StandbyNotReady
+        expr: |
+          (last_over_time(owletly_standby_images_ready[1h]) == 0
+            or last_over_time(owletly_standby_in_recovery[1h]) == 0
+            or last_over_time(owletly_standby_version_matches[1h]) == 0)
+          and on() last_over_time(owletly_standby_configured[2d]) == 1
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "the warm standby could not take over now: its images are not pulled and verified, it is not in recovery, or it runs another release than this server"
+          runbook: kb/runbooks/backups.md#7-warm-standby

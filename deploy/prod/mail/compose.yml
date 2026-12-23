@@ -23,7 +23,8 @@
 # records messages as simulated and identity shows one-time passwords to operators (nothing breaks).
 services:
   mail:
-    image: ghcr.io/docker-mailserver/docker-mailserver:${OWLETLY_MAIL_VERSION:-17}
+    # pinned by digest (beta E14; deploy/prod/images.sh): the version is this line, not a variable, so nothing can un-pin it
+    image: ghcr.io/docker-mailserver/docker-mailserver:17.0.0@sha256:38b84af8852c578a9a1cc8a5fbd5f2c9b6caddfac7048d0c2b46b4d2f5b122b7
     profiles: [mail]
     hostname: mail
     domainname: ${OWLETLY_DOMAIN}

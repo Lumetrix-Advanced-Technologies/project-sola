@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Building2, FlaskConical, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, MessageSquareText, Percent, Plug, ReceiptText, Route, ScrollText, Server, Siren, Tags, type LucideIcon } from 'lucide-react'
+import { Activity, BookMarked, Building2, FlaskConical, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, MessageSquareText, Percent, Plug, ReceiptText, Route, ScrollText, Server, ShieldCheck, Siren, Tags, type LucideIcon } from 'lucide-react'
 
 export interface OpsNavItem {
   to: string
@@ -30,6 +30,13 @@ export const OPS_NAV: OpsNavItem[] = [
     keywords: ['reports', 'bugs', 'triage', 'testers', 'screenshot', 'a-19'],
   },
   { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on Owletly: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  {
+    to: '/privacy',
+    label: 'Privacy',
+    icon: ShieldCheck,
+    description: 'Merchants’ privacy requests: workspace exports and closures (30-day deletion), purges that are waiting, and cancelling a closure on the owner’s request to privacy@.',
+    keywords: ['data subject', 'erasure', 'export', 'close workspace', 'deletion', 'pdpo', 'app', 'privacy@', 'e7'],
+  },
   {
     to: '/connect',
     label: 'Connect',

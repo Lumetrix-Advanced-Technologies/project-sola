@@ -13,9 +13,12 @@ import "strings"
 // cannot know these flows from its review (BUG-0600 review): every submit and consent also records the IP address and
 // browser (checkout.submissions, checkout.consents); shield may send the phone to couriers' delivery-history checks
 // (courier_history_providers, by default the enabled couriers) whichever courier delivers; advance links, calls and
-// messages go out through phone, SMS and chat services; the software vendor hosts it all. And it names no keeping
-// period: submissions and consents are the dispute record (a link with one is never purged) and no job deletes them.
-// Whom else the shop shares with, and whether it sends offers, are the merchant's blanks.
+// messages go out through phone, SMS and chat services; the software vendor hosts it all; and closer's Conversions
+// API, on by default (capi_mode meta_sources), tells the advertising platform an order came through (a Meta ad, post
+// or chat) about the purchase with the shopper's details one-way hashed first (BUG-1139), so the template names that
+// platform as a recipient whether or not the shop knows the setting. And it names no keeping period: submissions and
+// consents are the dispute record (a link with one is never purged) and no job deletes them. Whom else the shop shares
+// with, and whether it sends offers, are the merchant's blanks.
 
 // policyTemplate is the template of one policy in English or Bangla. name is the shop's legal name, else its trading
 // name (seller); bd picks Bangladesh's delivery zones (inside / outside Dhaka) over a generic shipping text.
@@ -120,6 +123,7 @@ We share these details with:
 - delivery companies we may ask, before we send an order, whether earlier deliveries to your phone number were received or returned (they get your phone number only);
 - the payment provider you choose, when you pay online;
 - the phone, SMS and chat services we use to call or message you about your order;
+- the advertising or messaging platform your order came through (for example Facebook, Instagram or WhatsApp), which we tell that a purchase was made so it can measure our advertising, with your details scrambled first so that it cannot read them;
 - the company whose software runs this page and keeps our order records for us;
 - [[anyone else you share these details with, for example your accountant, or write: no one else]].
 
@@ -139,6 +143,7 @@ const privacyBN = `
 - অর্ডার পাঠানোর আগে আপনার ফোন নম্বরে আগের ডেলিভারিগুলো গ্রহণ বা ফেরত হয়েছিল কিনা জানতে আমরা যেসব কুরিয়ারকে জিজ্ঞেস করতে পারি, তাদের সাথে (তারা শুধু আপনার ফোন নম্বর পায়);
 - অনলাইনে পেমেন্ট করলে আপনার বেছে নেওয়া পেমেন্ট প্রদানকারীর সাথে;
 - আপনার অর্ডার নিয়ে আপনাকে কল বা মেসেজ করতে আমরা যে ফোন, এসএমএস ও চ্যাট সেবা ব্যবহার করি, তাদের সাথে;
+- আপনার অর্ডার যে বিজ্ঞাপন বা মেসেজিং প্ল্যাটফর্মের মাধ্যমে এসেছে (যেমন ফেসবুক, ইনস্টাগ্রাম বা হোয়াটসঅ্যাপ), তার সাথে: আমরা তাকে জানাই যে একটি কেনাকাটা হয়েছে, যাতে সে আমাদের বিজ্ঞাপনের ফল মাপতে পারে; আপনার তথ্য আগে এমনভাবে স্ক্র্যাম্বল করা হয় যাতে সে তা পড়তে না পারে;
 - যে প্রতিষ্ঠানের সফটওয়্যার এই পেজটি চালায় এবং আমাদের হয়ে অর্ডারের রেকর্ড রাখে, তার সাথে;
 - [[আর কারও সাথে এই তথ্য শেয়ার করলে তাদের কথা, যেমন আপনার হিসাবরক্ষক, অথবা লিখুন: আর কারও সাথে নয়]]।
 

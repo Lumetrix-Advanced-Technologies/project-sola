@@ -1193,7 +1193,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1136](#bug-1136) | 2026-12-20 | shield (advance fee, sa1 fallback link) | S3 | Shield's fallback advance link points shoppers at a JSON API URL | Fixed |
 | [BUG-1137](#bug-1137) | 2026-12-20 | sales (console Dashboard / GET /v1/sales/stats) | S4 | Sales dashboard's status and channel cards say 'No orders in this period yet' while orders in other currencies exist | Open |
 | [BUG-1138](#bug-1138) | 2026-12-20 | apps/checkout (ShopFooter telHref) | S4 | Shop footer tel: link keeps the '(0)' trunk digit of international numbers | Open |
-| [BUG-1139](#bug-1139) | 2026-12-20 | checkout (shop_templates.go privacy template) / closer CAPI | S3 | Privacy template does not disclose Meta Conversions API purchase events | Open |
+| [BUG-1139](#bug-1139) | 2026-12-20 | checkout (shop_templates.go privacy template) / closer CAPI | S3 | Privacy template does not disclose Meta Conversions API purchase events | Fixed |
 | [BUG-1140](#bug-1140) | 2026-12-20 | kb/architecture/00-architecture-contract.md §7 (Cross-module ports) | S4 | Architecture contract §7 port table omits ten provided ports | Open |
 | [BUG-1141](#bug-1141) | 2026-12-20 | kb/architecture/modules/closer.md §9 (Operations) | S4 | closer.md §9 'Healthy?' table row split over two lines | Open |
 | [BUG-1142](#bug-1142) | 2026-12-20 | services/core/internal/modules/connect/mcp.go, services/core/internal/integrations/commerce (meta_catalog.go, google.go, woocommerce.go), kb/product/name-casing-inventory.md §4.6 | S4 | Names Owletly shows on other platforms are still lower-case 'owletly' despite D-1081 | Fixed |
@@ -1271,8 +1271,89 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1214](#bug-1214) | 2026-12-23 | connect (services/core/internal/modules/connect/mcp.go line 485, serverInfo.title) | S4 | MCP server title still lower-case 'owletly' (the open half of BUG-1142) | Open |
 | [BUG-1215](#bug-1215) | 2026-12-23 | platform/config (DefaultSimStateDir) / developer hygiene | S4 | Simulator state dir written to the repo root (tmp/commerce-sim) when a binary runs with the repo root as cwd | Open |
 | [BUG-1216](#bug-1216) | 2026-12-23 | repo structure (go.mod, Dockerfiles, services/core/README.md) | S4 | `git grep -i patihash` still matches the Go module path and OCI image-source labels | Open |
+| [BUG-1217](#bug-1217) | 2026-12-23 | identity (E7 track file, not mine) | S4 | identity/export.go (E7 privacy track) does not compile and blocks every Go build that imports identity | Open |
+| [BUG-1218](#bug-1218) | 2026-12-23 | e2e (services/core/e2e/fixtures_test.go, payments_fixtures_test.go) | S3 | e2e SignUp fixture expects an access_token from POST /auth/signup; on any stack with notify the answer now carries email_verification_required and no token | Open |
+| [BUG-1219](#bug-1219) | 2026-12-23 | notify | S4 | Verification and reset links (the secret) are kept in notify's stored copy of queued messages | Open |
+| [BUG-1220](#bug-1220) | 2026-12-23 | identity | S4 | Principal-state cache written by the previous core binary lacks `verified`, so owners get 401 email_unverified for up to 30 s after the 0007 deploy | Open |
+| [BUG-1221](#bug-1221) | 2026-12-23 | e2e (services/core/e2e/fixtures_test.go:405-449) | S3 | e2e SignUp fixture reads access_token after POST /auth/signup, which a stack with notify no longer returns (confirmed) | Open |
+| [BUG-1222](#bug-1222) | 2026-12-23 | platform/httpx (identity reports) | S4 | Owner two-step enforcement answers permission_denied, not mfa_required | Open |
+| [BUG-1223](#bug-1223) | 2026-12-23 | identity (privacy/closure batch, untracked files) | S4 | Identity migrations 0020 and 0021 skip the module's sequence | Open |
+| [BUG-1224](#bug-1224) | 2026-12-23 | identity (E3, public sign-up) | S3 | Public sign-up reveals whether an email has an account (409 email_taken) | Open |
+| [BUG-1225](#bug-1225) | 2026-12-23 | console shell (PolicyBanners.tsx, E4) | S4 | Two-step gate misleads an owner whose two-step login is on but whose session is password-only | Open |
+| [BUG-1226](#bug-1226) | 2026-12-23 | identity / ops action registry (reported, not fixed) | S4 | Operator identity.waitlist_list result (emails, names) is kept in the action audit row | Open |
+| [BUG-1227](#bug-1227) | 2026-12-23 | identity | S4 | Duplicate sign-up still answers 409 email_taken in builds without a notifications module | Open |
+| [BUG-1228](#bug-1228) | 2026-12-23 | deploy/prod/monitoring (deploy track), kb/runbooks/monitoring.md | S4 | No vmalert rule or monitoring runbook entry for the E6 password lockout | Open |
+| [BUG-1229](#bug-1229) | 2026-12-23 | identity (lockout.go / service.go passwordStep) | S4 | Wrong password on an existing account costs one extra DB write that the unknown-address path does not | Open |
+| [BUG-1230](#bug-1230) | 2026-12-23 | deploy | S4 | deploy/prod/.env.example does not list OWLETLY_GATE_CONSOLE | Open |
+| [BUG-1231](#bug-1231) | 2026-12-23 | identity/ops | S4 | ConsoleGated is not surfaced by `alpha status` or the ops gates yet | Open |
+| [BUG-1232](#bug-1232) | 2026-12-23 | kb | S4 | security.md §9 `/hooks/*` row says 'edge coarse IP limit only' | Open |
+| [BUG-1233](#bug-1233) | 2026-12-23 | deploy | S4 | Edge limits key on {remote_host}: wrong if a CDN or proxy is ever put in front of Caddy | Open |
+| [BUG-1234](#bug-1234) | 2026-12-23 | platform/cache (httpx.RateLimitByIP) | S3 | cache.Limiter engages the in-memory fallback on the request's own context cancellation | Open |
+| [BUG-1235](#bug-1235) | 2026-12-23 | deploy | S3 | gen-secrets.sh --rotate drops OWLETLY_GATE_CONSOLE, re-gating the console after graduation | Open |
+| [BUG-1236](#bug-1236) | 2026-12-23 | kb | S4 | security.md §9 `/public/v1/*` row states 60 req/min burst 20; the built default is 300/min burst 60 | Open |
+| [BUG-1237](#bug-1237) | 2026-12-23 | deploy/monitoring | S4 | No alert on http_rate_limit_fallback_engaged | Open |
+| [BUG-1238](#bug-1238) | 2026-12-23 | deploy (deploy/prod/compose.yml) / identity | S2 | core-worker has no OWLETLY_MIGRATE_DATABASE_URL, so a workspace purge waits in production | Open |
+| [BUG-1239](#bug-1239) | 2026-12-23 | identity (alpha_access_integration_test.go, workspace_test.go) | S3 | identity full test package fails on the identity track's in-progress sign-up gating | Open |
+| [BUG-1240](#bug-1240) | 2026-12-23 | platform/pdf (E13 Mushak renderer track) | S3 | go build ./... fails: new platform/pdf package lacks go.sum entries | Open |
+| [BUG-1241](#bug-1241) | 2026-12-23 | crm | S4 | crm.anonymize_contact (ops action) bypasses the open-order / unpaid-invoice rule | Open |
+| [BUG-1242](#bug-1242) | 2026-12-23 | identity (export.go) | S3 | Workspace export includes notify.messages bodies (emailed capability links) | Open |
+| [BUG-1243](#bug-1243) | 2026-12-23 | platform/pdf (E13 Mushak renderer track) | S3 | go build ./... failed: platform/pdf lacked go.sum entries for go-text/typesetting | Open |
+| [BUG-1244](#bug-1244) | 2026-12-23 | deploy / kb (monitoring.md, security.md §6.3) | S4 | Application-log retention stated three ways for one VictoriaLogs instance (schedule R11) | Open |
+| [BUG-1245](#bug-1245) | 2026-12-23 | deploy/prod (backup) | S4 | deploy/prod/.env.example keeps backups 30 days while the runbook, compose and lib.sh say 14 (schedule R13) | Open |
+| [BUG-1246](#bug-1246) | 2026-12-23 | platform (app.go housekeeping) / kb data-model.md | S4 | data-model.md §6 describes job and inbox pruning the worker does not do (schedule R08, R09) | Open |
+| [BUG-1247](#bug-1247) | 2026-12-23 | shield | S4 | shield.voice_calls transcript and corrected address have no retention of their own (schedule R04) | Open |
+| [BUG-1248](#bug-1248) | 2026-12-23 | identity | S4 | identity.email_verifications, password_resets and signup_waitlist rows are never pruned (schedule R27) | Open |
+| [BUG-1249](#bug-1249) | 2026-12-23 | payments | S4 | payments.webhook_events grows without bound (schedule R30, re-filed) | Open |
+| [BUG-1250](#bug-1250) | 2026-12-23 | kb (deploy/backups track) | S4 | kb/runbooks/backups.md writes 'owletly' in lower case twice, failing TestLivingDocsWriteTheNameAsDecided | Open |
+| [BUG-1251](#bug-1251) | 2026-12-23 | kb (architecture/data-protection) | S4 | Six wording inaccuracies in the E16 data-protection documents (not held by the schedule test) | Open |
+| [BUG-1252](#bug-1252) | 2026-12-23 | deploy (.env.example, not in the ops-platform track's files) | S4 | deploy/prod/.env.example documents none of OWLETLY_PITR_*, OWLETLY_PG_IMAGE_VERSION or OWLETLY_STANDBY | Open |
+| [BUG-1253](#bug-1253) | 2026-12-23 | deploy (gen-secrets.sh, not in the ops-platform track's files) | S4 | gen-secrets.sh --check does not validate the PITR settings or require PITR on for a live server | Open |
+| [BUG-1254](#bug-1254) | 2026-12-23 | deploy/backup (pgbackrest-archive-push.sh / backup.sh) | S4 | WAL segments switched between `up -d postgres` and the first backup are archive_command failures until the stanza exists | Open |
+| [BUG-1255](#bug-1255) | 2026-12-23 | deploy/tests (run.sh deploy_case, another track's fixture) | S4 | deploy.sh test fake lists pgvector/pgvector:pg17 as the database image | Open |
+| [BUG-1256](#bug-1256) | 2026-12-23 | deploy/standby (deploy/prod/standby/standby.sh) with deploy/prod/monitoring/alertmanager/render.sh | S2 | standby.sh drill aborts on a beta .env with escalation addresses and leaves the standby promoted with the drill's env overrides | Open |
+| [BUG-1257](#bug-1257) | 2026-12-23 | kb (kb/runbooks/backups.md ↔ kb/architecture/security.md) | S4 | backups.md §6 cites a security.md §3.4 follow-up (owletly_pitr role, local scram) that was never written | Open |
+| [BUG-1258](#bug-1258) | 2026-12-23 | deploy/tests (run.sh lines 2124, 2316, 2326, 2350 — status page, rehearse graduate, gameday tests) | S4 | configs gate: shellcheck fails on E9/E12 test code in deploy/prod/tests/run.sh | Open |
+| [BUG-1259](#bug-1259) | 2026-12-23 | deploy/standby (deploy/prod/standby/standby.sh cmd_promote; kb/runbooks/backups.md §8) | S4 | standby.sh promote tolerates a failed `systemctl stop` of the refresh timer | Open |
+| [BUG-1260](#bug-1260) | 2026-12-23 | kb/architecture/security.md §3.4 / §13 (not in the ops-platform track's files) | S4 | security.md has no record of the E8 trust boundary (backup container is a superuser over the trusted pg_socket; owletly_pitr role follow-up) | Open |
+| [BUG-1261](#bug-1261) | 2026-12-23 | console (apps/console/src/shell) | S4 | Console banner does not link to the status page | Open |
+| [BUG-1262](#bug-1262) | 2026-12-23 | deploy/prod (rehearse.sh, gameday.sh) | S3 | Graduation rehearsal and game day have no recorded run on a current rehearsal stack | Open |
+| [BUG-1263](#bug-1263) | 2026-12-23 | deploy/prod/status (site.caddy) | S2 | Status page /api/probes lets anyone run arbitrary PromQL via a POST body | Open |
+| [BUG-1264](#bug-1264) | 2026-12-23 | deploy/prod/status (site.caddy, index.html) | S3 | Status page answers HTTP 500 with an empty body while VictoriaMetrics is unreachable | Open |
+| [BUG-1265](#bug-1265) | 2026-12-23 | deploy/prod (rehearse.sh) | S4 | rehearse.sh graduate has no exit trap: an early failure leaves graduate.txt without a verdict line | Open |
+| [BUG-1266](#bug-1266) | 2026-12-23 | deploy/prod (gen-secrets.sh) | S2 | gen-secrets.sh --rotate dropped every setting outside its template (go-live §10 step 7 would lose SMTP, alert chain, platform credentials) | Fixed |
+| [BUG-1267](#bug-1267) | 2026-12-23 | deploy/prod (web.Dockerfile, web.Dockerfile.dockerignore) | S2 | owletly-web image build failed: brand/legal-entity.json not in the build context | Fixed |
+| [BUG-1268](#bug-1268) | 2026-12-23 | kb/logbook/incidents | S4 | Game-day record file not filed in kb/logbook/incidents/ | Open |
+| [BUG-1269](#bug-1269) | 2026-12-23 | sales, shield | S3 | sales and shield hard-code pepper_version = 1 after the pepper gained versions | Open |
+| [BUG-1270](#bug-1270) | 2026-12-23 | deploy | S4 | core and web Dockerfiles' base images are not pinned by digest | Open |
+| [BUG-1271](#bug-1271) | 2026-12-23 | deploy (mail slot) | S4 | OWLETLY_MAIL_VERSION no longer applies to the stack's mail slot | Open |
+| [BUG-1272](#bug-1272) | 2026-12-23 | kb (security.md, .env.example) | S4 | Docs outside the track still describe the JWT kid and pepper rotation as unbuilt or in the old form | Open |
+| [BUG-1273](#bug-1273) | 2026-12-23 | platform/pdf | S3 | ActualText spans closed after ET/Q gave poppler zero-height words and a bottom-up reading order | Fixed |
+| [BUG-1274](#bug-1274) | 2026-12-23 | platform/pdf | S3 | Rendered PDF bytes were not deterministic across renders | Fixed |
+| [BUG-1275](#bug-1275) | 2026-12-23 | platform/pdf | S4 | Subset font program lacked cmap and OS/2 | Fixed |
+| [BUG-1276](#bug-1276) | 2026-12-23 | notify (billing e-mail template billing_invoice_issued) | S4 | The Mushak-6.3 PDF is linked, not attached, to the invoice e-mail | Fixed |
+| [BUG-1277](#bug-1277) | 2026-12-23 | platform/pdf | S4 | Embedded subset fonts carry no subset tag in /BaseFont and /FontName | Open |
+| [BUG-1278](#bug-1278) | 2026-12-23 | billing (mushak.go documentReady) | S4 | Owners' document notice prints '()' when the invoice has no form reference | Open |
+| [BUG-1279](#bug-1279) | 2026-12-23 | kb/legal/drafts (terms-of-service.md §1.2, §6.2; privacy-policy.md §1.1, §5.2) | S3 | Legal drafts described a Bangladesh licensee that sells, invoices and operates Owletly in Bangladesh | Fixed |
+| [BUG-1280](#bug-1280) | 2026-12-23 | kb/legal/drafts/privacy-policy.md §5.3 (closer CAPI) | S3 | Privacy policy said the Meta Conversions API is off unless switched on | Fixed |
+| [BUG-1281](#bug-1281) | 2026-12-23 | kb/legal/drafts/privacy-policy.md §9; data-deletion.md | S3 | Privacy policy retention rows did not match the build | Fixed |
+| [BUG-1282](#bug-1282) | 2026-12-23 | billing (dunning notices, billing.md §3.3) / kb/legal/drafts/terms-of-service.md §6.5 | S3 | Terms §6.5 promised payment reminders and a pay link by email; dunning notices are console-only | Open |
+| [BUG-1283](#bug-1283) | 2026-12-23 | kb/runbooks/accounts-and-secrets.md (A12, §1 Mailboxes) | S4 | accounts-and-secrets A12 row and §1 checklist omit the security@ mailbox | Open |
+| [BUG-1284](#bug-1284) | 2026-12-23 | kb/legal/drafts/acceptable-use.md §7, §9 | S4 | Acceptable-use draft still carried TODO mailboxes for security and abuse reports | Fixed |
+| [BUG-1285](#bug-1285) | 2026-12-23 | kb/legal/drafts/privacy-policy.md §5.2, §7.2 | S4 | Privacy policy left the Singapore hosting provider as a TODO after D-1688 | Fixed |
+| [BUG-1286](#bug-1286) | 2026-12-23 | kb/legal/drafts/terms-of-service.md §4.2, §5.1, §5.4, §7; shopper-page-footer.md §1; data-deletion.md (NEW-16); README conflicts 3a, 10, 13 | S4 | Terms and shopper-footer drafts still described decided features as not yet built | Fixed |
+| [BUG-1287](#bug-1287) | 2026-12-23 | deploy/prod/rehearse.sh (graduate, lines 292-365), deploy/prod/tests/run.sh (lines 2093-2188, 2380-2414: graduate and gameday tests) | S4 | deploy/prod/tests shellcheck style check fails on rehearse.sh and run.sh (SC2015) | Open |
+| [BUG-1288](#bug-1288) | 2026-12-23 | billing (lifecycle.go ensureCustomer, legal_footer.go) / integrations/payment (no UpdateCustomer) | S3 | Stripe invoice footer is set once at customer creation and never updated when the issuer setting changes | Open |
+| [BUG-1289](#bug-1289) | 2026-12-23 | deploy/prod/tests/zap/zap-baseline.sh, zap-baseline.test.sh; kb/runbooks/security-testing.md §2.2 | S4 | zap-baseline.sh labels warnings-only targets `clean` because -I makes zap-baseline.py exit 0 on WARN | Open |
+| [BUG-1290](#bug-1290) | 2026-12-23 | kb/legal/drafts/README.md (fact 4), acceptable-use.md §9 NOTE | S4 | README founder fact 4 says abuse@ is a role mailbox; setup.sh makes it an alias to postmaster@ | Open |
+| [BUG-1291](#bug-1291) | 2026-12-23 | apps/checkout, apps/console (index.html; deploy/web headers allow fonts.googleapis.com) | S3 | Google Fonts stylesheet is render-blocking on the checkout and console pages | Open |
+| [BUG-1292](#bug-1292) | 2026-12-23 | apps/checkout (cart line, faint foreground token) | S4 | Checkout page: the struck-through 'was' price fails the colour-contrast ratio | Open |
+| [BUG-1293](#bug-1293) | 2026-12-23 | apps/checkout (totals block, <dl class="flex flex-col gap-2.5 text-sm">) | S4 | Checkout page: the totals <dl> holds elements other than <dt>/<dd> pairs | Open |
+| [BUG-1294](#bug-1294) | 2026-12-23 | kb/runbooks/deploy.md §10 Limitations (edge track's text) | S4 | deploy.md §10 still says 'No edge rate limiting (stock Caddy has none)' | Open |
+| [BUG-1295](#bug-1295) | 2026-12-23 | identity | S4 | Public sign-up unverifiable without a mailbox: no operator path to confirm an owner's address (E1) | Fixed |
+| [BUG-1296](#bug-1296) | 2026-12-23 | kb / tests | S4 | KB drift after Track E: §10.3 port table, backups.md casing, migrate count, Caddy gate test | Fixed |
+| [BUG-1297](#bug-1297) | 2026-12-23 | deploy/prod/standby (standby.sh) | S2 | Standby drill abort tore down a standby that was never promoted when postgres was unreachable | Fixed |
 
-Next free number: **BUG-1217**.
+Next free number: **BUG-1298**.
 
 ---
 
@@ -13107,13 +13188,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1139
 
-**Privacy template does not disclose Meta Conversions API purchase events** · 2026-12-20 · checkout (shop_templates.go privacy template) / closer CAPI · **S3** · Open
+**Privacy template does not disclose Meta Conversions API purchase events** · 2026-12-20 · checkout (shop_templates.go privacy template) / closer CAPI · **S3** · Fixed
 
 * **Found by:** round-two agents (fixers, independent reviewers, final gate), 2026-12-18 to 2026-12-20
 * **Symptom:** A merchant publishes the privacy template as is. Orders from checkout links sent in Messenger, WhatsApp or Instagram chats (or from Meta ads) still send Meta a Purchase event with the shopper's hashed name, phone, e-mail, district, postcode and country. The flag closer.capi is on and capi_mode is meta_sources by default. The published policy names no advertising platform as a recipient.
 * **Root cause:** The BUG-0600 review repair listed recipients from shield, payments and messaging. It missed closer's default-on Conversions API (closer/capi.go capiUserData and the purchase source filter).
 * **Fix:** Add an always-included, hedged recipient line in EN and BN (the advertising platform an order came through, told about the purchase with details scrambled first), and assert it in TestShopSiteDetailsPoliciesAndChecklist.
 * **Links:** module `checkout (shop_templates.go privacy template) / closer CAPI`
+* **Note (2026-12-23):** Fixed in beta phase 2 (E15, 2026-12-23), confirmed by an independent reviewer: the checkout privacy template's advertising-platform recipient line (EN/BN) and the Stripe/site legal footer from one shared brand/legal-entity.json. Site and legal plumbing, now complete on the Stripe side. One shared constants file brand/legal-entity.json (legal_name, abn, the two footer templates) feeds the owletly.com footer line "Owletly is a business name of <legal name>, ABN …" (apps/site/src/content.ts legalFooterLine, rendered on every page, CSS .legal-line) and the Stripe invoice footer (services/core/internal/modules/billing/legal_footer.go: the same two templates as Go constants, values from the billing `issuer` setting). …
 
 ### BUG-1140
 
@@ -13885,6 +13967,816 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The GitHub org/module path was kept at the D-738 rename; it is the repository identity, not product copy, and renaming it is a repo-wide change plus an org move.
 * **Fix:** Founder/orchestrator decision: move the repository (e.g. github.com/lumetrix/owletly or SHINO-01) and run a module-path rewrite as its own phase; the gate did not change it.
 * **Links:** module `repo structure (go.mod, Dockerfiles, services/core/README.md)`
+
+### BUG-1217
+
+**identity/export.go (E7 privacy track) does not compile and blocks every Go build that imports identity** · 2026-12-23 · identity (E7 track file, not mine) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** go vet/test of ./internal/modules/identity/... (and notify, all, every module test that imports identity) fails: export.go:186 and :318 'cannot call pointer method Unlink/Open on pgx.LargeObjects', export.go:301 'undefined: httpx.URLParam'. File is untracked, un-gofmt'd, last modified 01:30 today — an interrupted agent's half-edit.
+* **Root cause:** pgx.LargeObjects methods have pointer receivers (take the address of the value returned by tx.LargeObjects()), and httpx has no URLParam helper (chi.URLParam is what the rest of the tree uses).
+* **Fix:** E7 agent: `lo := tx.LargeObjects(); lo.Unlink(...)` / `lo.Open(...)`, replace httpx.URLParam with chi.URLParam (or whatever http.go uses), gofmt. I did not touch the file; I verified my track with a `go -overlay` that blanks export.go in the build only (scratchpad/overlay.json).
+* **Links:** module `identity (E7 track file, not mine)`
+
+### BUG-1218
+
+**e2e SignUp fixture expects an access_token from POST /auth/signup; on any stack with notify the answer now carries email_verification_required and no token** · 2026-12-23 · e2e (services/core/e2e/fixtures_test.go, payments_fixtures_test.go) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** e.SignUp returns 201 but r.J.Get('access_token') is empty; every later call in TenantB/NewWorkspace is unauthenticated.
+* **Root cause:** Beta E1: a self sign-up must confirm its address before its owner's first console session.
+* **Fix:** When the sign-up answer has email_verification_required, fall back to the operator path the fixture already has for signup_disabled (POST /ops/v1/tenants creates a verified owner), or add an ops action (e.g. identity.verify_email) for support and e2e and call it before signing in.
+* **Links:** module `e2e (services/core/e2e/fixtures_test.go, payments_fixtures_test.go)`
+
+### BUG-1219
+
+**Verification and reset links (the secret) are kept in notify's stored copy of queued messages** · 2026-12-23 · notify · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** notify.messages rows for templates email_verify and password_reset_request contain action_url with the live token until it is used or expires.
+* **Root cause:** contracts.Notifier has no redacting path; the one that redacts (sendNow) is reachable only for contracts.Invitations.
+* **Fix:** Give contracts.Notice a Secrets/redact flag (or treat Data keys listed in the template's Secrets as redacted) so the stored copy drops action_url after the send; identity already uses the digest-only store on its side.
+* **Links:** module `notify`
+
+### BUG-1220
+
+**Principal-state cache written by the previous core binary lacks `verified`, so owners get 401 email_unverified for up to 30 s after the 0007 deploy** · 2026-12-23 · identity · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** For up to principalTTL (30 s) after core restarts on the new build, an owner whose membershipState was cached by the old binary (Redis persists across the restart) is refused with 401 email_unverified on every authenticated call and the console signs them out once; a fresh sign-in or the TTL expiry fixes it.
+* **Root cause:** authn.state() unmarshals the cached JSON of membershipState; the old binary never wrote the new `verified` field, so it decodes as false, and the E1 check `!st.Verified && Found && owner` refuses. The cache key identity:principal:<user>:<tenant> carries no version, so stale shapes are trusted.
+* **Fix:** Version the key (e.g. identity:principal:v2:…) in service.go principalKey, or invert the field to `Unverified bool` so a missing key defaults to verified; either way a one-line change plus a test that an old-shape cached state is not refused.
+* **Links:** module `identity`
+
+### BUG-1221
+
+**e2e SignUp fixture reads access_token after POST /auth/signup, which a stack with notify no longer returns (confirmed)** · 2026-12-23 · e2e (services/core/e2e/fixtures_test.go:405-449) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** e.SignUp only falls back to the operator path on 403 signup_disabled; on 201 with email_verification_required it returns no token, so TenantB's owner client is unauthenticated and every dependent e2e step fails against the rehearsal/prod stack once sign-up is open.
+* **Root cause:** Beta E1: a self sign-up on a build with notify gets no session until the emailed link is opened.
+* **Fix:** In e.SignUp, when the answer carries email_verification_required, read the token from identity.email_verifications is not possible (digest only) — instead take the operator path already used for signup_disabled (POST /ops/v1/tenants creates a verified owner), or add an ops action identity.verify_email for support/e2e and call it before signing in.
+* **Links:** module `e2e (services/core/e2e/fixtures_test.go:405-449)`
+
+### BUG-1222
+
+**Owner two-step enforcement answers permission_denied, not mfa_required** · 2026-12-23 · platform/httpx (identity reports) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After the 7-day grace an owner session without two-step login gets 403 permission_denied on guarded routes instead of a dedicated mfa_required code (the task text names mfa_required; operators do get mfa_required).
+* **Root cause:** The route-level gate lives in httpx.RequireAuth in internal/platform, outside the identity track's files; identity can only withhold the principal's roles. GET /me owner_two_step.enforced tells the console the real reason, so the UX is correct, but API clients see a generic code.
+* **Fix:** Add a Principal.OwnerMFARequired flag in platform httpx and have RequireAuth answer 403 mfa_required when it is set; identity then sets it in the authenticator instead of (or as well as) withholding roles. Noted in kb/architecture/modules/identity.md.
+* **Links:** module `platform/httpx (identity reports)`
+
+### BUG-1223
+
+**Identity migrations 0020 and 0021 skip the module's sequence** · 2026-12-23 · identity (privacy/closure batch, untracked files) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** services/core/internal/modules/identity/migrations holds 0007, 0008, then 0020_privacy_requests.sql and 0021_closure_members.sql; the next number in sequence should have been 0009.
+* **Root cause:** Another identity-track batch (export/close, E-privacy) numbered its migrations out of sequence, probably to avoid clashing with batch 2 while running in parallel. They apply cleanly (TestMigrationsApplyAsNonSuperuserOwner is green) since the runner orders lexically.
+* **Fix:** Before merge, renumber 0020/0021 to 0009/0010 if they have not been applied to any shared database yet; otherwise leave them and record the gap in identity.md §storage. Not changed by me (not batch 2's files; renaming an applied migration would break forward-only).
+* **Links:** module `identity (privacy/closure batch, untracked files)`
+
+### BUG-1224
+
+**Public sign-up reveals whether an email has an account (409 email_taken)** · 2026-12-23 · identity (E3, public sign-up) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** POST /public/v1/identity/auth/signup with an address that already has an account answers 409 email_taken (and the console says 'An account with <email> exists already'), while every other public identity route is silent about account existence; an attacker can enumerate addresses through sign-up.
+* **Root cause:** services/core/internal/modules/identity/service.go Signup keeps the pre-E1 userByEmail conflict (~line 494) even though a sign-up no longer returns a token (E1); the batch rule 'never reveal whether an email exists' was applied to /waitlist and the allowlist path but not to the open path.
+* **Fix:** When the address exists, answer the same 201 {email_verification_required, no token} and email the existing holder a 'someone tried to create a workspace with your address; sign in or reset your password' notice in the background (new notify template); the console's inbox screen already fits. Keep slug_taken (slugs are public). Add a test alongside TestSignupNeedsEmailVerification asserting identical status/body for a fresh and an existing address.
+* **Links:** module `identity (E3, public sign-up)`
+
+### BUG-1225
+
+**Two-step gate misleads an owner whose two-step login is on but whose session is password-only** · 2026-12-23 · console shell (PolicyBanners.tsx, E4) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After the grace, an older password-only session of an owner who already enabled two-step login (GET /me owner_two_step.enforced=true, required=false) sees 'Set up two-step login to continue' with a TwoStepCard reporting it is already on, and no way forward except guessing to sign out.
+* **Root cause:** apps/console/src/shell/PolicyBanners.tsx OwnerTwoStepGate branches on enforced only; the backend deliberately withholds roles from any owner session without MFA, including those of accounts that have TOTP on.
+* **Fix:** Branch on policy.required: when false, show 'Sign in again with your code to continue' and a sign-out button instead of the set-up card; add a PolicyBanners test for enforced=true/required=false.
+* **Links:** module `console shell (PolicyBanners.tsx, E4)`
+
+### BUG-1226
+
+**Operator identity.waitlist_list result (emails, names) is kept in the action audit row** · 2026-12-23 · identity / ops action registry (reported, not fixed) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The result of the ops action identity.waitlist_list — every waiting-list address with business name and name — is stored in the action audit row's After by the action registry, like access_allowlist_list, so personal data of people who have no account yet sits in platform.audit_log for the audit retention period.
+* **Root cause:** The action registry records the whole result of a read action; the registry and the retention rules (security.md §6.5) are outside the identity track's files.
+* **Fix:** Either have the registry record a count for list actions (or let an action opt out of result recording), or add a line to security.md §6.5 / the privacy policy draft naming the waiting list in the audit retention. Reviewer's note (3), carried forward.
+* **Links:** module `identity / ops action registry (reported, not fixed)`
+
+### BUG-1227
+
+**Duplicate sign-up still answers 409 email_taken in builds without a notifications module** · 2026-12-23 · identity · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** In module tests and any reduced build without notify, POST /auth/signup with an existing address answers 409 email_taken (the production build answers like a new sign-up and emails the holder).
+* **Root cause:** Without notify nobody can be told; the same build already skips email verification entirely (E1), so hiding the answer there would leave the person with no way to learn why nothing happened.
+* **Fix:** None needed for production (always has notify); documented in identity.md. If a reduced build ever faces the internet, give it notify.
+* **Links:** module `identity`
+
+### BUG-1228
+
+**No vmalert rule or monitoring runbook entry for the E6 password lockout** · 2026-12-23 · deploy/prod/monitoring (deploy track), kb/runbooks/monitoring.md · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** identity emits identity_logins_total{result="password_lockout"} on every lock, but deploy/prod/monitoring/vmalert/rules/owletly.yml only alerts on result="mfa_lockout" (TwoStepLockout), and kb/runbooks/monitoring.md has no PasswordLockout section. The E6 task text asks for a vmalert rule; the files are outside the identity track.
+* **Root cause:** The rule file and the monitoring runbook belong to the deploy track; the identity KB (identity.md §lockout) records the hand-off.
+* **Fix:** Add a PasswordLockout alert mirroring TwoStepLockout with expr sum(increase(identity_logins_total{job="owletly-core", result="password_lockout"}[1h])) > 0 (warning rather than critical: unlike a two-step lock it does not imply a known password), runbook anchor kb/runbooks/monitoring.md#passwordlockout, and a runbook section pointing at audit action identity.password.locked and the operator lift via identity.reset_password (identity.reset_two_step does not lift it).
+* **Links:** module `deploy/prod/monitoring (deploy track), kb/runbooks/monitoring.md`
+
+### BUG-1229
+
+**Wrong password on an existing account costs one extra DB write that the unknown-address path does not** · 2026-12-23 · identity (lockout.go / service.go passwordStep) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** POST /public/v1/identity/auth/login answers 401 for both an unknown address and a wrong password, but the wrong-password path now runs recordPasswordFailure (a platform transaction) after auth.VerifyPassword, while the unknown-address path only runs auth.VerifyDummy. The difference (single-digit ms) is small against the password hash and the endpoint is rate limited per address and per client, but it is a measurable deviation from the 'constant-ish timing' the comment on passwordStep promises.
+* **Root cause:** E6 added the durable failure counter only on the branch where a user row exists; nothing equivalent runs for a missing row.
+* **Fix:** Either run a no-op platform transaction (or a dummy UPDATE on a sentinel) on the not-found branch, or move the counter write off the request path (queue it) so both branches do the same work. Document the residual difference in security.md §9 if left as is.
+* **Links:** module `identity (lockout.go / service.go passwordStep)`
+
+### BUG-1230
+
+**deploy/prod/.env.example does not list OWLETLY_GATE_CONSOLE** · 2026-12-23 · deploy · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The graduation runbook tells the operator to set OWLETLY_GATE_CONSOLE=off in .env, but .env.example §4 (Operators and access) documents only OWLETLY_GATE_CONSOLE_POLICY; gen-secrets.sh does not write the switch either (compose's default `on` covers it).
+* **Root cause:** .env.example and gen-secrets.sh are outside the edge track's files, so the switch was documented in compose.yml, the Caddyfile and the runbooks only.
+* **Fix:** Add `# on \| off — app.<domain> behind the sign-in gate (alpha) or served to everyone (public beta, deploy.md §9)` + `OWLETLY_GATE_CONSOLE=on` to .env.example §4 and to gen-secrets.sh's written defaults.
+* **Links:** module `deploy`
+
+### BUG-1231
+
+**ConsoleGated is not surfaced by `alpha status` or the ops gates yet** · 2026-12-23 · identity/ops · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** config.Config.ConsoleGated() exists and is validated, but no status surface reports whether the console is still gated; the go-live checklist relies on curl checks instead.
+* **Root cause:** The alpha status / live gates live in the identity and ops modules (another track).
+* **Fix:** Add a `console_gated` line to `cli alpha status` and a live gate that fails graduation while OWLETLY_GATE_CONSOLE=on remains after OWLETLY_ALPHA is emptied.
+* **Links:** module `identity/ops`
+
+### BUG-1232
+
+**security.md §9 `/hooks/*` row says 'edge coarse IP limit only'** · 2026-12-23 · kb · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Core applies RateLimitByIP(HookRate) on /hooks/* (now with the in-memory fallback), so the row understates what is built; there is no edge limit on /hooks at all.
+* **Root cause:** The row predates the hook mount's per-IP limiter.
+* **Fix:** Reword the row: per-IP token bucket in core (HookRate, fallback per §2.9), body cap 1 MB, verified webhooks never dropped by a per-account limit.
+* **Links:** module `kb`
+
+### BUG-1233
+
+**Edge limits key on {remote_host}: wrong if a CDN or proxy is ever put in front of Caddy** · 2026-12-23 · deploy · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** If a CDN/WAF terminates in front of Caddy, every request shares the CDN's address and the edge limits throttle everyone.
+* **Root cause:** ADR-0026 makes Caddy the internet-facing edge, so the client address is the remote host today.
+* **Fix:** If a proxy is added, switch the zone keys to {http.request.header.X-Forwarded-For} with Caddy's trusted_proxies configured, and update test_caddyfile_edge_limits.
+* **Links:** module `deploy`
+
+### BUG-1234
+
+**cache.Limiter engages the in-memory fallback on the request's own context cancellation** · 2026-12-23 · platform/cache (httpx.RateLimitByIP) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** A client aborting a public request while its Redis roundtrip is in flight makes go-redis return context.Canceled; Limiter.Take treats it as a cache outage: one warning 'rate limiter cache unavailable; per-replica in-memory limits engaged', http_rate_limit_fallback_engaged=1, and the whole scope on that replica decides from the in-memory bucket for 5 s with fresh budgets. Repeated aborts alternate the Redis and memory buckets (about twice the rate) and produce false outage warnings and metric flaps while Redis is healthy.
+* **Root cause:** services/core/internal/platform/cache/fallback.go Take: every non-nil error from RateLimit(ctx, l.primary, ...) sets retryAt and CAS-engages, with no check of ctx.Err().
+* **Fix:** After the primary error, if ctx.Err() != nil (or errors.Is(err, context.Canceled/DeadlineExceeded) and the request context is done) return the in-memory decision (or deny) WITHOUT engaging or moving retryAt; add a cache test with a cancelled context asserting Engage is not called and Engaged() stays false.
+* **Links:** module `platform/cache (httpx.RateLimitByIP)`
+
+### BUG-1235
+
+**gen-secrets.sh --rotate drops OWLETLY_GATE_CONSOLE, re-gating the console after graduation** · 2026-12-23 · deploy · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After the public beta flips OWLETLY_GATE_CONSOLE=off (deploy.md §9 step 5), a later `deploy/prod/gen-secrets.sh --rotate` rewrites .env keeping only the keys in its SETTINGS array; the switch is not among them, so the line disappears, compose falls back to the default `on`, and the next `compose.sh up` puts app.<domain> back behind the Authelia gate for every merchant.
+* **Root cause:** deploy/prod/gen-secrets.sh SETTINGS (line ~85) lists OWLETLY_GATE_CONSOLE_POLICY but not OWLETLY_GATE_CONSOLE; .env.example §4 does not document it either (the builder reported the documentation gap as low, the rotate consequence raises it).
+* **Fix:** Add "OWLETLY_GATE_CONSOLE=on" to SETTINGS in gen-secrets.sh (so --rotate preserves the server's value) and the commented line to deploy/prod/.env.example §4; extend the gen-secrets rotate test to assert a non-default value survives a rotation.
+* **Links:** module `deploy`
+
+### BUG-1236
+
+**security.md §9 `/public/v1/*` row states 60 req/min burst 20; the built default is 300/min burst 60** · 2026-12-23 · kb · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The rate-limiting table says the per-IP public limit is '60 req/min, burst 20' while httpx.DefaultPublicRate is cache.Rate{Limit: 300, Per: time.Minute, Burst: 60} (router.go:23). The row directly beneath (/hooks) was corrected to its built values in this batch; this one was not. (The builder's new_bug about the /hooks row is already fixed in the diff and can be closed.)
+* **Root cause:** Row predates the current DefaultPublicRate; the batch corrected the neighbouring rows only.
+* **Fix:** Reword the row: 300/min per IP, burst 60 (httpx.DefaultPublicRate), in-memory fallback per §2.9.
+* **Links:** module `kb`
+
+### BUG-1237
+
+**No alert on http_rate_limit_fallback_engaged** · 2026-12-23 · deploy/monitoring · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The new gauge http_rate_limit_fallback_engaged{scope} and counter http_rate_limit_fallback_total{scope} are exported, but deploy/prod/monitoring/vmalert/rules has no rule for them, so a Redis outage degrading the public limits to per-replica buckets is visible only in logs and /metrics.
+* **Root cause:** Monitoring rules are outside the edge track's file slice.
+* **Fix:** Add a warning rule `max by (scope) (http_rate_limit_fallback_engaged) == 1 for 5m` to deploy/prod/monitoring/vmalert/rules/owletly.yml with a runbook pointer to security.md §2.9, and a panel on the ops dashboard.
+* **Links:** module `deploy/monitoring`
+
+### BUG-1238
+
+**core-worker has no OWLETLY_MIGRATE_DATABASE_URL, so a workspace purge waits in production** · 2026-12-23 · deploy (deploy/prod/compose.yml) / identity · **S2** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** On the 30th day the closure moves to 'purging' and stays there with error 'waiting for the owner database connection' on the ops Privacy page; the hourly job retries forever.
+* **Root cause:** The purge must run as the database owner (books' posted ledger and issued invoices are immutable for the runtime role, books migration 0042). Only the migrate and cli-owner services carry OWLETLY_MIGRATE_DATABASE_URL; core-worker does not. identity opens the owner connection lazily from Config.MigrateURL() and records the wait rather than failing.
+* **Fix:** Give core-worker the owner URL (OWLETLY_MIGRATE_DATABASE_URL: postgres://owletly_owner:${OWLETLY_DB_OWNER_PASSWORD}@postgres:5432/owletly?sslmode=disable) in deploy/prod/compose.yml and note it in deploy.md; or add a `owletly privacy purge-due` CLI subcommand run from cli-owner. Documented as the operator step in kb/runbooks/privacy.md §2.
+* **Links:** module `deploy (deploy/prod/compose.yml) / identity`
+
+### BUG-1239
+
+**identity full test package fails on the identity track's in-progress sign-up gating** · 2026-12-23 · identity (alpha_access_integration_test.go, workspace_test.go) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** TestAccessAllowlist: sign-up while invite-only answers 202 {accepted, waitlisted} instead of the expected refusal; TestSignupCountry: signup for KE answers 403 signup_country_closed, test expects 201.
+* **Root cause:** D-1691 country gating and the waiting-list answer landed in signup code before the tests were updated (identity track, not privacy files).
+* **Fix:** Identity track updates the two tests to the new behaviour (waitlist 202, countries BD/AU only).
+* **Links:** module `identity (alpha_access_integration_test.go, workspace_test.go)`
+
+### BUG-1240
+
+**go build ./... fails: new platform/pdf package lacks go.sum entries** · 2026-12-23 · platform/pdf (E13 Mushak renderer track) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** go build ./... → missing go.sum entry for golang.org/x/image/tiff and golang.org/x/image/math/fixed imported by github.com/go-text/typesetting (platform/pdf).
+* **Root cause:** Another agent added services/core/internal/platform/pdf importing go-text/typesetting without running go mod tidy.
+* **Fix:** That track runs `go mod tidy` / `go get github.com/go-text/typesetting/font@v0.3.5` and commits go.sum.
+* **Links:** module `platform/pdf (E13 Mushak renderer track)`
+
+### BUG-1241
+
+**crm.anonymize_contact (ops action) bypasses the open-order / unpaid-invoice rule** · 2026-12-23 · crm · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** An operator can anonymise a contact that still has an order in flight; the courier loses the address on the order snapshot? (sales redaction is separate; crm only). Documented as the operators' unconditional path.
+* **Root cause:** The blocking rule lives in the new merchant-facing EraseContact only.
+* **Fix:** If wanted, route the ops action through EraseContact with an explicit `force` flag.
+* **Links:** module `crm`
+
+### BUG-1242
+
+**Workspace export includes notify.messages bodies (emailed capability links)** · 2026-12-23 · identity (export.go) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** An owner's export ZIP contains notify/messages.csv with recipient, body_text and body_html of every email the workspace sent, including closure-confirmation, password-reset and email-verification links; the archive's manifest note claims outbox tables are not exported.
+* **Root cause:** excludedTables lists only identity.workspace_exports, identity.oauth_codes and identity.oauth_tokens; notify.messages has a tenant_id column and its body/recipient columns match no excludedColumn rule.
+* **Fix:** Add "notify.messages" (and notify.feedback if its free text is not wanted) to excludedTables in export.go; extend TestWorkspaceExportFlow (seed with notify.New()) to assert no notify/messages.csv entry; keep the manifest note true.
+* **Links:** module `identity (export.go)`
+
+### BUG-1243
+
+**go build ./... failed: platform/pdf lacked go.sum entries for go-text/typesetting** · 2026-12-23 · platform/pdf (E13 Mushak renderer track) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** missing go.sum entry for golang.org/x/image/tiff and math/fixed imported by github.com/go-text/typesetting.
+* **Root cause:** Another agent added the import without go mod tidy.
+* **Fix:** That track runs go mod tidy and commits go.sum.
+* **Links:** module `platform/pdf (E13 Mushak renderer track)`
+
+### BUG-1244
+
+**Application-log retention stated three ways for one VictoriaLogs instance (schedule R11)** · 2026-12-23 · deploy / kb (monitoring.md, security.md §6.3) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** security.md §6.3's original row says 30 days hot + 1 year archived; kb/runbooks/monitoring.md (lines 21, 228) says 14 days and at most 5 GB; deploy/prod/compose.yml ships -retentionPeriod=${OWLETLY_LOGS_RETENTION:-7d} and -retention.maxDiskSpaceUsageBytes=${OWLETLY_LOGS_MAX_DISK:-2GiB}, and deploy.md §4 says 7 days / 2 GiB. No archive tier exists. The policy draft §9 now says 'up to 30 days; not archived', which any of them satisfies.
+* **Root cause:** The vps-8gb profile cut the logs retention from 14d/5GB to 7d/2GiB in compose and deploy.md; monitoring.md and the security.md inventory were not updated, and the archive tier was a plan that was never built.
+* **Fix:** Decide one number (7 days is the privacy-conservative default; 30 days needs disk) and correct monitoring.md and security.md §6.3 to it; drop the archive claim or build it. The schedule's R11 regex on compose.yml holds the code side.
+* **Links:** module `deploy / kb (monitoring.md, security.md §6.3)`
+
+### BUG-1245
+
+**deploy/prod/.env.example keeps backups 30 days while the runbook, compose and lib.sh say 14 (schedule R13)** · 2026-12-23 · deploy/prod (backup) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** deploy/prod/.env.example line 137 sets OWLETLY_BACKUP_KEEP_WITHIN=30d; deploy/prod/backup/lib.sh defaults OWLETLY_BACKUP_KEEP_WITHIN:=14d, compose.yml ${OWLETLY_BACKUP_KEEP_WITHIN:-14d}, backups.md states 'kept 14 days' (alpha rule A-22). A production install from the example keeps 30 days (inside the policy's 'within 30 days', outside A-22).
+* **Root cause:** The example .env was written with a longer window than the runbook's rule and never reconciled.
+* **Fix:** Set one value in .env.example, lib.sh, compose.yml and backups.md (and the policy draft's 'within 30 days' if 14 is chosen it still holds); add the .env.example line to TestRetentionScheduleMatchesTheCode once the number is decided.
+* **Links:** module `deploy/prod (backup)`
+
+### BUG-1246
+
+**data-model.md §6 describes job and inbox pruning the worker does not do (schedule R08, R09)** · 2026-12-23 · platform (app.go housekeeping) / kb data-model.md · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** data-model.md §6 (lines 1073-1075): outbox 7 days, jobs done 7 days / dead 30 days, inbox processed 30 days. internal/platform/app/app.go prunes Relay (outbox and processed inbox) at 7*24h and Jobs (done and dead together) at 14*24h.
+* **Root cause:** The housekeeping tick was implemented with two round numbers; the data-model proposal was not revisited.
+* **Fix:** Either make data-model.md §6 state 7 days (outbox, inbox) and 14 days (done and dead jobs), or change the prune calls to the documented values (dead jobs kept 30 days 'after review' was the intent). The schedule's R08/R09 regexes hold the code side.
+* **Links:** module `platform (app.go housekeeping) / kb data-model.md`
+
+### BUG-1247
+
+**shield.voice_calls transcript and corrected address have no retention of their own (schedule R04)** · 2026-12-23 · shield · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** shield.voice_calls (migration 0002_core.sql: transcript text, corrected address, DTMF reply) is deleted only with the order's contact erasure (store.go eraseContact) or the workspace. The first drafts promised '90 days for call recordings' for data that does not exist; security.md §6.3 and the policy draft §9 were corrected on 2026-12-23 ('we do not store recordings; the result, transcript and corrected address stay with the order's records'), so the statements now agree with the build, but the transcript itself is never purged.
+* **Root cause:** The 90-day rule was written for a recording feature that was never built; the transcript column arrived without a retention knob.
+* **Fix:** Decide whether a transcript needs its own purge (a shield setting like voice_transcript_retention_days applied by the existing daily shield job) or whether 'stays with the order' is the intended rule; if the former, add the row's regex to the schedule test.
+* **Links:** module `shield`
+
+### BUG-1248
+
+**identity.email_verifications, password_resets and signup_waitlist rows are never pruned (schedule R27)** · 2026-12-23 · identity · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** recovery.go checks emailVerifyTTL (24 h) and passwordResetTTL (30 min) at use, but no job deletes expired digests; the only DELETE on identity.signup_waitlist (store.go:180) runs when a country opens and the person is invited. The OAuth tables beside them are pruned hourly by identity.oauth_prune. Expired token digests and waiting-list emails (D-1691) accumulate without bound.
+* **Root cause:** No prune step was added when the recovery and waiting-list tables were introduced; identity.oauth_prune covers only the OAuth tables.
+* **Fix:** Extend identity.oauth_prune (or add identity.recovery_prune) to delete expired email_verifications and password_resets rows after a margin and to expire waiting-list rows after a stated period; add the pairs to TestRetentionScheduleMatchesTheCode and the schedule's R27. Identity-track file: reported, not edited.
+* **Links:** module `identity`
+
+### BUG-1249
+
+**payments.webhook_events grows without bound (schedule R30, re-filed)** · 2026-12-23 · payments · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** payments.webhook_events keeps a SHA-256 digest per provider delivery with no retention job; data-model.md §6 and payments.md §12 propose dropping processed rows after the provider's replay window plus margin (30 days). Stripe sends several deliveries per payment.
+* **Root cause:** Known and open since payments.md §12; no job built yet.
+* **Fix:** A payments job that deletes processed rows older than 30 days before any live rail opens; add the regex to the schedule test.
+* **Links:** module `payments`
+
+### BUG-1250
+
+**kb/runbooks/backups.md writes 'owletly' in lower case twice, failing TestLivingDocsWriteTheNameAsDecided** · 2026-12-23 · kb (deploy/backups track) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** golock.sh test -run 'KB\|Kb\|Doc' ./internal/modules/all/ fails: kb_docs_test.go:385 flags kb/runbooks/backups.md:164 ('like every owletly image') and :221 ('the owletly') as lower-case name in text (D-1081). Every other living doc, including the new data-protection folder, passes.
+* **Root cause:** A recent edit to backups.md (another track's file, modified in this working tree) used the lower-case product name in prose.
+* **Fix:** Write 'Owletly' in those two sentences (keep lower case only inside code spans). Not edited here: the file belongs to the deploy track.
+* **Links:** module `kb (deploy/backups track)`
+
+### BUG-1251
+
+**Six wording inaccuracies in the E16 data-protection documents (not held by the schedule test)** · 2026-12-23 · kb (architecture/data-protection) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** retention-schedule.md R26 says dynamically registered OAuth clients are deleted '30 days after their last use' while identity/oauth.go runOAuthPrune deletes dynamic clients with created_at older than 30 days and no api_key pointing at them (age since registration, not use); R16 names the connect.privacy_requests kind `disconnect erasure` (code: `disconnect_erasure`, connect/privacy.go:42); R30 attributes the 30-day purge proposal to payments.md §12, which does not mention webhook_events (data-model.md §6 line 1658 does); records-of-processing.md §20 cites a brain `_STATE_PATH` that does not exist (the env var is OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH, config.py:432); processors.md §3 says Conversions API events are sent 'only for orders from Meta' although closer's capi_mode also offers all_orders (capi.go:27; meta_sources is the default); dpia-shield-network.md §2 Give-to-get cites '(R10 review finding)', which reads as schedule row R10 rather than shield.md's adversarial review finding R10 (shield.md line 582).
+* **Root cause:** Prose written from the module documents and security.md §3.8 ('unused dynamic clients pruned after 30 days') rather than from the code for the rows the Go test does not cover; the review-finding ids and the schedule's row ids share the R-prefix.
+* **Fix:** In retention-schedule.md: R26 → 'dynamically registered clients 30 days after registration when no API key points at them'; R16 → `disconnect_erasure`; R30 → 'data-model.md §6 proposes (pointing at payments.md §12)'. records-of-processing.md §20 → `OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH`. processors.md Meta row → 'only for orders from Meta by default (capi_mode meta_sources; all_orders is a per-workspace choice)'. dpia-shield-network.md → 'shield.md §(reviews) finding R10'. Privacy-track files; a few minutes.
+* **Links:** module `kb (architecture/data-protection)`
+
+### BUG-1252
+
+**deploy/prod/.env.example documents none of OWLETLY_PITR_*, OWLETLY_PG_IMAGE_VERSION or OWLETLY_STANDBY** · 2026-12-23 · deploy (.env.example, not in the ops-platform track's files) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** An operator editing .env from the template finds no PITR or standby settings; backups.md §6-§7 is the only reference.
+* **Root cause:** E8 added the settings to compose.yml and the scripts; the template is owned by another track.
+* **Fix:** Add a §PITR block to .env.example (OWLETLY_PITR, OWLETLY_PITR_S3_ENDPOINT/_BUCKET/_REGION, OWLETLY_PITR_KEEP_FULL, OWLETLY_PITR_QUEUE_MAX, OWLETLY_PITR_ARCHIVE_TIMEOUT, OWLETLY_PG_IMAGE_VERSION, OWLETLY_STANDBY, OWLETLY_STANDBY_HEARTBEAT_URL, OWLETLY_STANDBY_FOLLOW_VERSION) pointing at backups.md §6-§7.
+* **Links:** module `deploy (.env.example, not in the ops-platform track's files)`
+
+### BUG-1253
+
+**gen-secrets.sh --check does not validate the PITR settings or require PITR on for a live server** · 2026-12-23 · deploy (gen-secrets.sh, not in the ops-platform track's files) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** A typo in OWLETLY_PITR is caught only at runtime (archiver retries, backup scheduler crash-loops → alerts); a live-mode .env with OWLETLY_PITR=off or an empty OWLETLY_PITR_S3_ENDPOINT (archive on the same disk) passes --check although ADR-0026 §2 requires PITR before real money.
+* **Root cause:** The check predates E8.
+* **Fix:** --check: OWLETLY_PITR ∈ {on, off}; with on, OWLETLY_PITR_S3_BUCKET and the restic S3 key set and (live mode on a non-staging domain) a non-empty endpoint; live mode warns or refuses with OWLETLY_PITR=off.
+* **Links:** module `deploy (gen-secrets.sh, not in the ops-platform track's files)`
+
+### BUG-1254
+
+**WAL segments switched between `up -d postgres` and the first backup are archive_command failures until the stanza exists** · 2026-12-23 · deploy/backup (pgbackrest-archive-push.sh / backup.sh) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** pg_stat_archiver.failed_count rises for the first minutes after turning OWLETLY_PITR=on (seen in the e2e test: 3 failures before backup.sh ran); PITRArchiveFailing fires if the first backup is not run within 15 minutes, as backups.md §6 instructs.
+* **Root cause:** Only backup.sh creates the stanza (stanza-create needs the repository and runs once); the archiver runs as soon as the database starts.
+* **Fix:** Either have pgbackrest-archive-push.sh run stanza-create when `info` reports no stanza (idempotent under pgBackRest's lock) or have the postgres service's start hook do it; the runbook's 'run a backup right after up -d' is the mitigation today.
+* **Links:** module `deploy/backup (pgbackrest-archive-push.sh / backup.sh)`
+
+### BUG-1255
+
+**deploy.sh test fake lists pgvector/pgvector:pg17 as the database image** · 2026-12-23 · deploy/tests (run.sh deploy_case, another track's fixture) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** test_deploy_verifies_signatures asserts 'never a third-party image' against a pgvector image the stack no longer runs; the postgres service is now the owletly-backup image under the prefix and is cosign-verified like the others, which the fake does not represent.
+* **Root cause:** E8 changed the postgres image after the fixture was written.
+* **Fix:** Update deploy_case's `config --images` fake to list owletly-backup under the prefix and assert it is verified.
+* **Links:** module `deploy/tests (run.sh deploy_case, another track's fixture)`
+
+### BUG-1256
+
+**standby.sh drill aborts on a beta .env with escalation addresses and leaves the standby promoted with the drill's env overrides** · 2026-12-23 · deploy/standby (deploy/prod/standby/standby.sh) with deploy/prod/monitoring/alertmanager/render.sh · **S2** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** On a standby holding the escrowed production .env with OWLETLY_ALERT_BACKUP_EMAIL_TO / OWLETLY_ALERT_SPONSOR_EMAIL_TO / *_TELEGRAM_CHAT_ID set (E12, D-1692), `standby.sh drill` blanks the on-duty channels, Alertmanager's render.sh exits 1 ('… without OWLETLY_ALERT_TELEGRAM_BOT_TOKEN' / '… without OWLETLY_ALERT_SMTP_SMARTHOST'), `compose up --wait` fails, the script dies before drill_restore: OWLETLY_PITR=off, OWLETLY_BACKUP_REMOTE_REPO=, OWLETLY_STANDBY=off, OWLETLY_CORE_WORKER_REPLICAS=0 stay in .env, the refresh timer stays stopped and the database stays promoted (no standby until an operator repairs the file and re-inits).
+* **Root cause:** drill_overrides omits the four escalation keys render.sh validates against the channel settings it does blank; cmd_drill has no EXIT/ERR trap, so any die after drill_apply skips drill_restore. The test's fake compose never renders Alertmanager.
+* **Fix:** Add OWLETLY_ALERT_BACKUP_EMAIL_TO=, OWLETLY_ALERT_SPONSOR_EMAIL_TO=, OWLETLY_ALERT_BACKUP_TELEGRAM_CHAT_ID=, OWLETLY_ALERT_SPONSOR_TELEGRAM_CHAT_ID= to drill_overrides; trap EXIT in cmd_drill to drill_restore and `systemctl start` the timer on failure; make the fake `up -d` fail when an escalation address is set without its channel and assert the env file is restored.
+* **Links:** module `deploy/standby (deploy/prod/standby/standby.sh) with deploy/prod/monitoring/alertmanager/render.sh`
+
+### BUG-1257
+
+**backups.md §6 cites a security.md §3.4 follow-up (owletly_pitr role, local scram) that was never written** · 2026-12-23 · kb (kb/runbooks/backups.md ↔ kb/architecture/security.md) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The runbook's trust-boundary paragraph says the dedicated pgBackRest role follow-up is 'recorded for security §3.4'; security.md has no mention of pg_socket, pgBackRest or owletly_pitr.
+* **Root cause:** security.md belongs to another track; the builder wrote the cross-reference without the record or a reported bug.
+* **Fix:** The security.md owner adds the §3.4 follow-up (owletly_pitr role with pg_checkpoint/pg_backup_start/stop/pg_switch_wal grants, markers moved to it, `local … scram-sha-256`), or backups.md is reworded to 'to be recorded'.
+* **Links:** module `kb (kb/runbooks/backups.md ↔ kb/architecture/security.md)`
+
+### BUG-1258
+
+**configs gate: shellcheck fails on E9/E12 test code in deploy/prod/tests/run.sh** · 2026-12-23 · deploy/tests (run.sh lines 2124, 2316, 2326, 2350 — status page, rehearse graduate, gameday tests) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** `OWLETLY_TEST_ONLY=shellcheck deploy/prod/tests/run.sh configs` → FAIL with SC2015 (`A && B \|\| C`) at four lines; the whole configs run reports 1 failed.
+* **Root cause:** New test code from the later batches uses `grep … && … \|\| { …; return 1; }` chains; the gate runs shellcheck at -S style.
+* **Fix:** Rewrite the four lines as `if ! { A && B; }; then …; fi` (or `A \|\| return; B \|\| return`).
+* **Links:** module `deploy/tests (run.sh lines 2124, 2316, 2326, 2350 — status page, rehearse graduate, gameday tests)`
+
+### BUG-1259
+
+**standby.sh promote tolerates a failed `systemctl stop` of the refresh timer** · 2026-12-23 · deploy/standby (deploy/prod/standby/standby.sh cmd_promote; kb/runbooks/backups.md §8) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Run as the checkout owner without sudo (as §8 is written), the timer keeps firing; a refresh during the promotion can follow a new OWLETLY_VERSION and pull images mid-failover.
+* **Root cause:** `systemctl stop … \|\| true` hides the permission error; §8 does not say sudo while §7.1 step 4 does.
+* **Fix:** Refuse when `systemctl stop` fails and the unit exists (or require root for promote/drill), and write `sudo deploy/prod/standby/standby.sh promote --confirm` in §8-§9.
+* **Links:** module `deploy/standby (deploy/prod/standby/standby.sh cmd_promote; kb/runbooks/backups.md §8)`
+
+### BUG-1260
+
+**security.md has no record of the E8 trust boundary (backup container is a superuser over the trusted pg_socket; owletly_pitr role follow-up)** · 2026-12-23 · kb/architecture/security.md §3.4 / §13 (not in the ops-platform track's files) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** backups.md §6 'Trust boundary' describes that the backup container, over the shared socket with the image's `trust` pg_hba, is a superuser on the database whenever it wants (pgBackRest needs pg_backup_start/stop and pg_switch_wal), and names the follow-up (a dedicated `owletly_pitr` role with pgBackRest's documented grants in postgres/init/10-roles.sh, the markers moved to it, `local … scram-sha-256`); security.md §3.4's role table and §13's open-risks table say nothing about it.
+* **Root cause:** E8 changed the database's trust zone; security.md is owned by another track and was not updated.
+* **Fix:** Add a row to §3.4 (`owletly_pitr`, planned: pg_read_all_settings, pg_checkpoint, EXECUTE on pg_backup_start/pg_backup_stop/pg_switch_wal/pg_create_restore_point; used by pgBackRest and the restore test) and a row to §13 open risks ('backup container is a superuser over pg_socket (trust) — accepted for the beta, follow-up: owletly_pitr role + scram on local; backups.md §6'). backups.md §6 now says the record is pending there.
+* **Links:** module `kb/architecture/security.md §3.4 / §13 (not in the ops-platform track's files)`
+
+### BUG-1261
+
+**Console banner does not link to the status page** · 2026-12-23 · console (apps/console/src/shell) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** E12 asks for the self-hosted status page to be linked from the console banner; status.<domain> is served, tested and documented, but no console component shows the link (no banner in the console reacts to the API being unreachable at all).
+* **Root cause:** apps/console is outside the ops-platform track; ConsoleLayout.tsx and the banners are being edited concurrently by the E3/E4 agent, so the link was not added here.
+* **Fix:** In the console (shell): a small `StatusLink`/`ServiceBanner` shown when the API fetch fails or returns 5xx (and as a plain footer link), pointing at `https://status.${domain}` where domain is the host of VITE_OWLETLY_API_URL with its first label (`api.`) stripped; mount it beside the other banners in ConsoleLayout.tsx; one vitest asserting the href. on-call.md §5 marks it pending.
+* **Links:** module `console (apps/console/src/shell)`
+
+### BUG-1262
+
+**Graduation rehearsal and game day have no recorded run on a current rehearsal stack** · 2026-12-23 · deploy/prod (rehearse.sh, gameday.sh) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** go-live §9 and the ADR-0026 confirmation record the scripts and their fake-driven tests, but no graduate.txt / gameday.txt from a real rehearsal stack; the local rehearsal images date from 2026-12-07 and predate the beta edge (rate limits, console gate switch, status page).
+* **Root cause:** Four image rebuilds plus the ~15-service stack did not fit beside the running beta build on this workstation (4 GB available, swap full, concurrent agents).
+* **Fix:** On a quiet machine: `deploy/prod/rehearse.sh up && rehearse.sh graduate && rehearse.sh down && rehearse.sh up && rehearse.sh gameday`; paste graduate.txt's summary into go-live §9 and the ADR note, the gameday rows into on-call.md §6 and the file into kb/logbook/incidents/.
+* **Links:** module `deploy/prod (rehearse.sh, gameday.sh)`
+
+### BUG-1263
+
+**Status page /api/probes lets anyone run arbitrary PromQL via a POST body** · 2026-12-23 · deploy/prod/status (site.caddy) · **S2** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** `curl -X POST -d 'query=<PromQL>' https://status.<domain>/api/probes` returns the result of that query from VictoriaMetrics — every metric and label (tenant slugs, business counters, postgres, backup, standby state) — anonymously, ungated, uncached and without a rate limit. Reproduced with victoriametrics v1.157.0 and the owletly-edge-test:local binary using the real site.caddy.
+* **Root cause:** `rewrite * /vm/api/v1/query?query=probe_success...` fixes only the URI and the handle accepts every method; VictoriaMetrics' /api/v1/query reads `query` with Go's FormValue, which takes the POST body's value before the URL's. The test 'no other VictoriaMetrics path' only tries a GET on another path.
+* **Fix:** In deploy/prod/status/site.caddy replace `handle /api/probes` with a named matcher `@probes { path /api/probes; method GET HEAD }`, `handle @probes {...}` and `respond 405` for other methods on that path (optionally `request_body { max_size 0 }` inside); extend test_status_page_renders with a POST `query=` against a fake upstream that echoes the form value it received (or the real VM image), asserting the fixed query wins; correct the 'cannot ask anything else' sentences only once the fix is in.
+* **Links:** module `deploy/prod/status (site.caddy)`
+
+### BUG-1264
+
+**Status page answers HTTP 500 with an empty body while VictoriaMetrics is unreachable** · 2026-12-23 · deploy/prod/status (site.caddy, index.html) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** With VictoriaMetrics stopped (deploy restart, OOM kill, monitoring network fault) `GET https://status.<domain>/` is a blank 500; Caddy logs `executing "/" at <httpInclude "/api/probes">: error calling httpInclude: http 502`. The 'Status unknown: monitoring is not reporting' headline is never shown in this case. Reproduced with the owletly-edge-test:local binary.
+* **Root cause:** Caddy's templates `httpInclude` fails on any sub-request status >= 400; reverse_proxy's dial failure becomes a 502 with no handle_errors for it.
+* **Fix:** Add to site.caddy a `handle_errors` scoped to /api/probes that answers 200 `{"status":"error"}` (the template already maps a non-success status to 'unknown'), or a `handle_response` fallback; add a test case that runs the page with the upstream down and asserts 200 + data-state="unknown".
+* **Links:** module `deploy/prod/status (site.caddy, index.html)`
+
+### BUG-1265
+
+**rehearse.sh graduate has no exit trap: an early failure leaves graduate.txt without a verdict line** · 2026-12-23 · deploy/prod (rehearse.sh) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** If a command fails under `set -e` before finish_graduate (docker volume rm of a never-created volume, `compose up --wait` timeout, gen-secrets --rotate error, the two-step enrolment curl), the script exits without writing GRADUATION REHEARSAL FAILED, so the record (which go-live §9 asks to paste) can look like an incomplete-but-clean run.
+* **Root cause:** finish_graduate is called only at the end of graduate() and from one early return; no `trap ... EXIT`.
+* **Fix:** `trap` an ERR/EXIT handler in graduate() that appends 'FAIL aborted at: <last command>' and the FAILED line to graduate.txt (the fake test can assert it by making one fake command exit 1).
+* **Links:** module `deploy/prod (rehearse.sh)`
+
+### BUG-1266
+
+**gen-secrets.sh --rotate dropped every setting outside its template (go-live §10 step 7 would lose SMTP, alert chain, platform credentials)** · 2026-12-23 · deploy/prod (gen-secrets.sh) · **S2** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After `gen-secrets.sh --rotate` the env file kept only the SETTINGS the template lists plus new secrets: OWLETLY_SMTP_URL/PASSWORD, OWLETLY_ALERT_SMTP_*, OWLETLY_ALERT_BACKUP/SPONSOR_EMAIL_TO, OWLETLY_MONITOR_MAIL, OWLETLY_PG_*, OWLETLY_BACKUP_DIR, OWLETLY_HTTP(S)_BIND, OWLETLY_CADDY_GLOBAL, OWLETLY_PROBE_MODULE were gone. On the rehearsal, Caddy came up on 0.0.0.0:80/443 asking Let's Encrypt and ZeroSSL for *.owletly.test; on a server the platform credentials (D-1676) and the mail would vanish silently at graduation.
+* **Root cause:** The rotate branch rebuilt the file from SETTINGS+SECRETS and carried over only lines whose key is in SETTINGS; the existing test only used a template key (OWLETLY_ALERT_TELEGRAM_CHAT_ID).
+* **Fix:** Carry over every `KEY=value` line that is not a SECRET: template keys replaced in place, others inserted before the generated-secrets header (deploy/prod/gen-secrets.sh). Test extended with hand-added keys; deploy.md step 4 and go-live §10 step 7 tell the operator to `diff .env.rotated-<time> .env` (secrets only). Found by the first graduation rehearsal run, fixed the same day; the second run passed.
+* **Links:** module `deploy/prod (gen-secrets.sh)`
+
+### BUG-1267
+
+**owletly-web image build failed: brand/legal-entity.json not in the build context** · 2026-12-23 · deploy/prod (web.Dockerfile, web.Dockerfile.dockerignore) · **S2** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** `docker build -f deploy/prod/web.Dockerfile` (CI release and the rehearsal) failed in `npm run build -w @owletly/site`: UNRESOLVED_IMPORT '../../../brand/legal-entity.json' in apps/site/src/content.ts.
+* **Root cause:** apps/site started importing brand/legal-entity.json (alpha plan CF-02); the dockerignore allow-list and the build-stage COPY lines did not include brand/.
+* **Fix:** `!brand/legal-entity.json` in the dockerignore and `COPY brand/legal-entity.json brand/` in the build stage; new test test_web_dockerignore_covers_imports scans every out-of-directory import of apps/* and packages/* against both.
+* **Links:** module `deploy/prod (web.Dockerfile, web.Dockerfile.dockerignore)`
+
+### BUG-1268
+
+**Game-day record file not filed in kb/logbook/incidents/** · 2026-12-23 · kb/logbook/incidents · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** on-call.md §6 holds the rows and findings; the plan wants the full gameday.txt in kb/logbook/incidents/ as well.
+* **Root cause:** kb/logbook/incidents/ is not in this track's files.
+* **Fix:** Copy /tmp/claude-1000/-home-shino-WORK-patiHash-Project-SOLA/0e87446d-afaf-437c-a7e5-f53a7600d15c/scratchpad/gameday-2026-12-23.txt (and graduate-2026-12-23.txt) into kb/logbook/incidents/ as a game-day record (not an INC- postmortem) and link from on-call.md §6.
+* **Links:** module `kb/logbook/incidents`
+
+### BUG-1269
+
+**sales and shield hard-code pepper_version = 1 after the pepper gained versions** · 2026-12-23 · sales, shield · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** After `secrets.sh rotate pepper` (OWLETLY_PII_PEPPER=2:<new>,1:<old>) sales.order.* events carry phone_hmac derived with the new pepper but labelled pepper_version 1; shield's network tables (netSignals, netRecordOutcome, erase result) stamp every key version 1 and shield.phoneKeyOf compares against its own constant, so pre-rotation network history can never be matched or re-keyed (ADR-0010 §4 dual read is not built there).
+* **Root cause:** services/core/internal/modules/sales/domain.go:61 `pepperVersion = 1` and services/core/internal/modules/shield/domain.go:23 `const pepperVersion = 1` were written when config had no version (the crm constant of the same kind was replaced in this batch).
+* **Fix:** Read d.Config.PIIPepperVersion in both modules (sales/events.go:199, shield/events.go:66, shield/store.go:1054, shield/erase.go:98 and the seed) and give shield a network-table rewrap that re-derives from tenant tables (sales orders) like crm/pepper.go; until then accounts-and-secrets.md §5 marks pepper rotation as on-compromise only.
+* **Links:** module `sales, shield`
+
+### BUG-1270
+
+**core and web Dockerfiles' base images are not pinned by digest** · 2026-12-23 · deploy · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** services/core/Dockerfile (golang:1.27.5-alpine, alpine:3.24) and deploy/prod/web.Dockerfile (caddy:2.11-builder-alpine, node:24-alpine, caddy:2.11-alpine) pull by tag; a moved tag changes the release build silently.
+* **Root cause:** Both files are outside the ops-platform track (core and web owners); images.sh covers only backup and brain Dockerfiles.
+* **Fix:** Write each FROM as an `ARG <NAME>_IMAGE=<name>:<exact tag>` with a digest (as services/brain/Dockerfile now does), add the two files to the default list in deploy/prod/images.sh and run `images.sh bump`.
+* **Links:** module `deploy`
+
+### BUG-1271
+
+**OWLETLY_MAIL_VERSION no longer applies to the stack's mail slot** · 2026-12-23 · deploy (mail slot) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** deploy/prod/mail/compose.yml now pins ghcr.io/docker-mailserver/docker-mailserver:17.0.0@sha256:… literally (a variable default could un-pin it); deploy/mail/test/live.sh still reads ${OWLETLY_MAIL_VERSION:-17} and may test a different image than the stack runs.
+* **Root cause:** The digest pin requires a literal reference; live.sh (notifications engineer's file) was not touched.
+* **Fix:** Have deploy/mail/test/live.sh read the image reference from deploy/prod/mail/compose.yml (or pin the same reference) and drop OWLETLY_MAIL_VERSION from any docs that mention it.
+* **Links:** module `deploy (mail slot)`
+
+### BUG-1272
+
+**Docs outside the track still describe the JWT kid and pepper rotation as unbuilt or in the old form** · 2026-12-23 · kb (security.md, .env.example) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** kb/architecture/security.md §3.1 row (line ~264) and §6 secrets table (lines ~686-687) and the OWLETLY_JWT_SECRET / OWLETLY_PII_PEPPER comments in deploy/prod/.env.example and the root .env.example do not mention the ring formats `<kid>:<secret>,<old kid>:<old secret>` and `<version>:<pepper>,<old version>:<old pepper>`.
+* **Root cause:** Those files belong to other tracks; this batch documented the formats in deploy.md §1.3, accounts-and-secrets.md §5/§7 and config.go.
+* **Fix:** One-line updates pointing at deploy.md §1.3 and secrets.sh rotate\|retire.
+* **Links:** module `kb (security.md, .env.example)`
+
+### BUG-1273
+
+**ActualText spans closed after ET/Q gave poppler zero-height words and a bottom-up reading order** · 2026-12-23 · platform/pdf · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** pdftotext on a rendered Mushak-6.3 listed the page footer first and every word with a 1 pt wide, 0 pt high box; -layout output was scrambled (the in-house ExtractText, which the goldens use, was unaffected, so the tests did not catch it).
+* **Root cause:** Text() wrote '/Span <<ActualText>> BDC q BT … ET Q EMC'; poppler replays the span text at EMC using the then-current graphics state, which Q had restored to one with no font and size 0.
+* **Fix:** BDC now opens inside BT and EMC closes before ET and Q (pdf.go Text); verified with pdftotext -bbox / -layout.
+* **Links:** module `platform/pdf`
+
+### BUG-1274
+
+**Rendered PDF bytes were not deterministic across renders** · 2026-12-23 · platform/pdf · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Two renders of the same invoice could differ byte for byte, so the sha256 stored in billing.invoice_documents and the 'pure function of the invoice' assumption (racing renders write the same bytes) did not hold.
+* **Root cause:** Doc.Bytes ranged over the fontIDs map when writing the Type0/CIDFont/descriptor/FontFile2/ToUnicode objects, so object numbering depended on map iteration order.
+* **Fix:** Fonts are written in face order; TestTextRoundTripsThroughExtractText asserts byte-identical re-renders.
+* **Links:** module `platform/pdf`
+
+### BUG-1275
+
+**Subset font program lacked cmap and OS/2** · 2026-12-23 · platform/pdf · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** A strict TrueType parser (go-text/typesetting's ParseTTF, and potentially some viewer/print pipelines) refused the embedded FontFile2 with 'missing table cmap'; poppler tolerated it.
+* **Root cause:** subset() kept only the tables the PDF spec lists as required for FontFile2.
+* **Fix:** cmap and OS/2 are kept (2.7 KB and 0.4 KB before Flate); TestSubsetKeepsIdsAndMetrics parses the subset and checks ids, advances and outlines.
+* **Links:** module `platform/pdf`
+
+### BUG-1276
+
+**The Mushak-6.3 PDF is linked, not attached, to the invoice e-mail** · 2026-12-23 · notify (billing e-mail template billing_invoice_issued) · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The task asks for the PDF to be attached to the invoice e-mail. The e-mail is notify's billing_invoice_issued template, fed from the billing.invoice.issued event; contracts.Notice has no attachment field and the e-mail channel sends text only. Today the owners receive a separate notice (generic_alert) with both download links, and the invoice JSON carries document_url.
+* **Root cause:** notify's contract and templates are outside this track's files; adding an attachment or the document_url to that template needs a notify change (and document_url in the billing.invoice.issued payload, events.go).
+* **Fix:** Follow-up for the notify track: add document_url / document_urls to InvoiceEvent and to the billing_invoice_issued template (one line each), or add an attachments field to contracts.Notice and the e-mail channel and have billing's document job send the PDF bytes.
+* **Links:** module `notify (billing e-mail template billing_invoice_issued)`
+
+### BUG-1277
+
+**Embedded subset fonts carry no subset tag in /BaseFont and /FontName** · 2026-12-23 · platform/pdf · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** pdffonts on a rendered Mushak-6.3 lists NotoSans and NotoSansBengali with 'sub no' although only the used glyphs keep outlines; a strict PDF validator (veraPDF, Acrobat preflight) reports a subset font without the required tag. Poppler, browsers and Acrobat render it fine.
+* **Root cause:** pdf.go writeFont uses f.pdfName() ('NotoSans') for /BaseFont and /FontName; PDF 32000-1 §9.6.4 requires a subset's name to be a six-uppercase-letter tag, '+', then the font name (e.g. 'AAAAAA+NotoSans').
+* **Fix:** Prefix both names with a fixed or hash-derived six-letter tag (deterministic, so byte-identical re-renders hold); assert it in TestTextRoundTripsThroughExtractText.
+* **Links:** module `platform/pdf`
+
+### BUG-1278
+
+**Owners' document notice prints '()' when the invoice has no form reference** · 2026-12-23 · billing (mushak.go documentReady) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** For a Bangladesh invoice issued by an unregistered issuer (tax status not_registered: title 'Invoice', no Mushak-6.3), the generic_alert body reads 'The PDF of your Owletly invoice OWL-BD-… () is ready' and the Bangla body likewise.
+* **Root cause:** documentReady formats '(%s)' with inv.Tax.Form unconditionally; the Form is empty on a plain invoice.
+* **Fix:** Omit the parenthesised form when inv.Tax.Form is empty (one helper in mushak.go); extend TestBangladeshInvoiceGetsItsMushakDocument or TestInvoiceDocumentMapsTheTaxSnapshot with a not_registered case.
+* **Links:** module `billing (mushak.go documentReady)`
+
+### BUG-1279
+
+**Legal drafts described a Bangladesh licensee that sells, invoices and operates Owletly in Bangladesh** · 2026-12-23 · kb/legal/drafts (terms-of-service.md §1.2, §6.2; privacy-policy.md §1.1, §5.2) · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The drafts said Bangladeshi subscriptions are sold and invoiced by a Bangladesh licensee in its own name and that a local operations partner runs Owletly in Bangladesh; nothing in the build does that since D-1675 (Lumetrix sole owner and issuer on both rails, D-1697/D-1698; a collection agent is only a line on the invoice, ADR-0028).
+* **Root cause:** Drafts written 2026-12-07 before D-1675 and ADR-0028 settled the entity question.
+* **Fix:** Clauses rewritten to the build: Lumetrix sells and invoices everywhere; a Bangladesh-registered collection agent, if appointed, is named on the invoice only and is a payment recipient in the privacy policy, not an operator. NOTEs record D-1675 and the open CF-01 (D-1694).
+* **Links:** module `kb/legal/drafts (terms-of-service.md §1.2, §6.2; privacy-policy.md §1.1, §5.2)`
+
+### BUG-1280
+
+**Privacy policy said the Meta Conversions API is off unless switched on** · 2026-12-23 · kb/legal/drafts/privacy-policy.md §5.3 (closer CAPI) · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** §5.3 read "only if the business switches it on" and named only confirmed orders; closer's Conversions API is on by default (capi_mode meta_sources, flag closer.capi) and sends Purchase (placed or confirmed per capi_purchase_on), InitiateCheckout and LeadSubmitted with hashed shopper details.
+* **Root cause:** The same omission as BUG-1139 on the platform side of the policy.
+* **Fix:** §5.3 rewritten to the default-on behaviour with the three events and the hashing; NOTE cites closer/capi.go. The shop's own privacy template fixed under BUG-1139.
+* **Links:** module `kb/legal/drafts/privacy-policy.md §5.3 (closer CAPI)`
+
+### BUG-1281
+
+**Privacy policy retention rows did not match the build** · 2026-12-23 · kb/legal/drafts/privacy-policy.md §9; data-deletion.md · **S3** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The table promised deletion 90 days after a lapsed subscription (nothing deletes a workspace for non-payment; only the owner's E7 closure deletes, 30 days after confirmation), server logs "archived for up to 1 year" (never archived), backups overwritten within 14 days (OWLETLY_BACKUP_KEEP_WITHIN is 14 or 30 days), and 90-day call recordings (shield.voice_calls stores the transcript and corrected address, no recordings).
+* **Root cause:** Rows drafted from the plan rather than the code; the retention schedule (E16) and E7 landed later.
+* **Fix:** Rows corrected to the build with upper bounds; data-deletion.md gained the owner export and closure section (what is kept and why, from identity export.go / close.go and security.md §6.7); NOTE ties the numbers to retention-schedule.md rows R15, R17-R19.
+* **Links:** module `kb/legal/drafts/privacy-policy.md §9; data-deletion.md`
+
+### BUG-1282
+
+**Terms §6.5 promised payment reminders and a pay link by email; dunning notices are console-only** · 2026-12-23 · billing (dunning notices, billing.md §3.3) / kb/legal/drafts/terms-of-service.md §6.5 · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The terms said reminders are sent on the due date and 3 and 7 days later and that a suspended merchant can pay from the link in the reminders. As built, dunning reminders are in-console notices and the suspended owner sees the invoice and pay link at sign-in (contracts.SuspendedPayment); billing mails invoice documents and token balances through notify but not the dunning reminders.
+* **Root cause:** The 2026-12-07 NOTE deferred §6.5 to alpha-plan E3 (own mail); notify exists since ADR-0026 but the dunning path was never wired to it.
+* **Fix:** Draft text corrected to the build (reminders in the workspace; the pay link shown at sign-in; no deletion for non-payment). Engineering gap reported: send the dunning reminders through notify as well, then add "and by email" to §6.5.
+* **Links:** module `billing (dunning notices, billing.md §3.3) / kb/legal/drafts/terms-of-service.md §6.5`
+
+### BUG-1283
+
+**accounts-and-secrets A12 row and §1 checklist omit the security@ mailbox** · 2026-12-23 · kb/runbooks/accounts-and-secrets.md (A12, §1 Mailboxes) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The role-mailbox list reads privacy@, support@, postmaster@, abuse@, alerts@, no-reply@; the site's security.txt, /legal/security and the acceptable-use draft name security@owletly.com, and deploy/mail/setup.sh already creates it. The custodians' checklist would set the mailboxes up without it.
+* **Root cause:** The list predates E11; setup.sh was updated, the runbook rows were not.
+* **Fix:** Add security@ to the A12 row and the §1 Mailboxes line (not edited by this track; the owner of accounts-and-secrets.md should).
+* **Links:** module `kb/runbooks/accounts-and-secrets.md (A12, §1 Mailboxes)`
+
+### BUG-1284
+
+**Acceptable-use draft still carried TODO mailboxes for security and abuse reports** · 2026-12-23 · kb/legal/drafts/acceptable-use.md §7, §9 · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** §7 pointed vulnerability reports at "[TODO: security@owletly.com]" and forbade any security testing without written permission; §9 had "[TODO: abuse@owletly.com or support email]". The site now publishes security@ and a disclosure policy that authorises good-faith research within its rules.
+* **Root cause:** Addresses undecided when drafted; the disclosure policy did not exist.
+* **Fix:** §7 links the disclosure page and names security@; §9 names abuse@; NOTE records the decided addresses and the setup.sh step.
+* **Links:** module `kb/legal/drafts/acceptable-use.md §7, §9`
+
+### BUG-1285
+
+**Privacy policy left the Singapore hosting provider as a TODO after D-1688** · 2026-12-23 · kb/legal/drafts/privacy-policy.md §5.2, §7.2 · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** "[TODO: server provider], Singapore" and "[TODO: hosting provider]" while D-1688 fixed OVHcloud Singapore.
+* **Root cause:** Decision taken after the draft.
+* **Fix:** OVHcloud named in both places; the object-storage and second-server TODOs remain founder facts.
+* **Links:** module `kb/legal/drafts/privacy-policy.md §5.2, §7.2`
+
+### BUG-1286
+
+**Terms and shopper-footer drafts still described decided features as not yet built** · 2026-12-23 · kb/legal/drafts/terms-of-service.md §4.2, §5.1, §5.4, §7; shopper-page-footer.md §1; data-deletion.md (NEW-16); README conflicts 3a, 10, 13 · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Two-step sign-in "once it is available" (built, owner_two_step per D-1682); usage display "[TODO: true once usage counting is built]" (billing.usage.near/over exist); the §7 NOTE said per-module billing and pro-rata upgrades must be built (built 2026-12-07, billing.md §3.11); the pricing page URL TODO (owletly.com/pricing exists); the footer table marked identity number, complaint contact, terms/refund/privacy/delivery policies as "to build" (built 2026-12-19, BUG-0600) and B-08 gating as "to change" (built 2026-12-07); README conflicts 3a, 10 and 13 still said engineering must build what is built.
+* **Root cause:** The drafts froze the 2026-12-05 build; the README row asked for the walk before publishing.
+* **Fix:** Each statement rewritten to the build with a dated NOTE; README conflicts 3a, 10, 13 marked done; README row rewritten with what was corrected and what is still to check on the day.
+* **Links:** module `kb/legal/drafts/terms-of-service.md §4.2, §5.1, §5.4, §7; shopper-page-footer.md §1; data-deletion.md (NEW-16); README conflicts 3a, 10, 13`
+
+### BUG-1287
+
+**deploy/prod/tests shellcheck style check fails on rehearse.sh and run.sh (SC2015)** · 2026-12-23 · deploy/prod/rehearse.sh (graduate, lines 292-365), deploy/prod/tests/run.sh (lines 2093-2188, 2380-2414: graduate and gameday tests) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** OWLETLY_TEST_ONLY=shellcheck deploy/prod/tests/run.sh configs fails: shellcheck reports SC2015 (A && B \|\| C is not if-then-else) at eleven places in rehearse.sh and eight in run.sh, all in the E9 graduation rehearsal and E12 game-day additions; none in this track's scripts (the zap scripts pass).
+* **Root cause:** Other tracks' new shell uses `grep … && grep … \|\| { …; return 1; }` chains that shellcheck flags at info level, and the style test treats any finding as a failure.
+* **Fix:** Rewrite the chains as if/then or add `# shellcheck disable=SC2015` with a reason, in the E9 and E12 tracks.
+* **Links:** module `deploy/prod/rehearse.sh (graduate, lines 292-365), deploy/prod/tests/run.sh (lines 2093-2188, 2380-2414: graduate and gameday tests)`
+
+### BUG-1288
+
+**Stripe invoice footer is set once at customer creation and never updated when the issuer setting changes** · 2026-12-23 · billing (lifecycle.go ensureCustomer, legal_footer.go) / integrations/payment (no UpdateCustomer) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The legal line goes to Stripe only as invoice_settings[footer] in CreateCustomer. The ABN is empty today and the legal name is "Lumetrix"; once operators record the ABN or the full registered name in the billing `issuer` setting, every workspace whose Stripe customer already exists keeps the old footer on all later invoices, so the s 153 line is wrong on exactly the invoices the ABN was recorded for.
+* **Root cause:** payment.Provider exposes CreateCustomer only; billing has no hook on an `issuer` settings change and no per-invoice footer path.
+* **Fix:** Add UpdateCustomer (POST /v1/customers/{id}, invoice_settings[footer]) to the provider and call it for every tenant with a provider customer when the issuer setting changes (ops action or settings-save hook), or set the footer per invoice at finalisation; test both the Stripe form and the trigger.
+* **Links:** module `billing (lifecycle.go ensureCustomer, legal_footer.go) / integrations/payment (no UpdateCustomer)`
+
+### BUG-1289
+
+**zap-baseline.sh labels warnings-only targets `clean` because -I makes zap-baseline.py exit 0 on WARN** · 2026-12-23 · deploy/prod/tests/zap/zap-baseline.sh, zap-baseline.test.sh; kb/runbooks/security-testing.md §2.2 · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** With -I, zap-baseline.py exits 0 whenever fail_count is 0 (upstream: `elif (not ignore_warn) and warn_count > 0: sys.exit(2)` is skipped), so summary.md's Result column reads `clean` for a host with WARN alerts and the script's `2) result=warnings` branch never runs; the self-test's fake docker returns exit 2 for the site target, which real ZAP never does under -I, and the runbook defines `clean` as no alert above IGNORE.
+* **Root cause:** The result column is derived from the exit code while -I suppresses the WARN exit code.
+* **Fix:** Derive Result from the parsed FAIL-NEW/WARN-NEW counts (fails>0 → FAIL alerts, warns>0 → warnings, else clean; keep rc>=3 as error), make the fake docker exit 0 for the warnings-only target, and keep the runbook table consistent.
+* **Links:** module `deploy/prod/tests/zap/zap-baseline.sh, zap-baseline.test.sh; kb/runbooks/security-testing.md §2.2`
+
+### BUG-1290
+
+**README founder fact 4 says abuse@ is a role mailbox; setup.sh makes it an alias to postmaster@** · 2026-12-23 · kb/legal/drafts/README.md (fact 4), acceptable-use.md §9 NOTE · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The README says the decided addresses are in the A12 role-mailbox list; deploy/mail/setup.sh creates abuse@ as an alias to postmaster@ (line 9), not a mailbox, so whoever reads postmaster@ owns abuse reports.
+* **Root cause:** Wording drafted from the A12 list rather than setup.sh.
+* **Fix:** Say abuse@ is an alias to postmaster@ (or name who reads it) in the README and the acceptable-use NOTE.
+* **Links:** module `kb/legal/drafts/README.md (fact 4), acceptable-use.md §9 NOTE`
+
+### BUG-1291
+
+**Google Fonts stylesheet is render-blocking on the checkout and console pages** · 2026-12-23 · apps/checkout, apps/console (index.html; deploy/web headers allow fonts.googleapis.com) · **S3** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Lighthouse (mobile, throttled) reports the fonts.googleapis.com css2 stylesheet as render-blocking on both apps: about 1.1 s of the checkout link's 3.3 s LCP and of the console sign-in's 1.8 s LCP (deploy.md §4.2 Lighthouse table, 2026-12-23). display=swap is already in the URL; the stylesheet request itself still blocks first paint.
+* **Root cause:** <link rel=stylesheet href=https://fonts.googleapis.com/css2…> in both index.html files is a synchronous external stylesheet on the critical path; preconnect helps the connection, not the blocking.
+* **Fix:** Load the Google Fonts stylesheet asynchronously (media=print + onload swap, or a preload with onload) with a noscript fallback, or self-host Inter and Hind Siliguri under /assets (the CSP already allows self; drop the fonts.googleapis.com/fonts.gstatic.com allowances in deploy/web/headers.ts once self-hosted). Re-run deploy/prod/load/lighthouse.sh afterwards.
+* **Links:** module `apps/checkout, apps/console (index.html; deploy/web headers allow fonts.googleapis.com)`
+
+### BUG-1292
+
+**Checkout page: the struck-through 'was' price fails the colour-contrast ratio** · 2026-12-23 · apps/checkout (cart line, faint foreground token) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Lighthouse accessibility 93 on the checkout link page: color-contrast fails on <span class="whitespace-nowrap tabular-nums line-through decoration-1 mr-1.5 text-fg-fa…"> (the previous price shown with a sale price).
+* **Root cause:** The faint foreground colour used for de-emphasised text is below 4.5:1 against the card background on the shopper page.
+* **Fix:** Use the muted (not faint) foreground token for the struck-through price, or keep faint only for decorative text that carries no information; verify with the lighthouse.sh run.
+* **Links:** module `apps/checkout (cart line, faint foreground token)`
+
+### BUG-1293
+
+**Checkout page: the totals <dl> holds elements other than <dt>/<dd> pairs** · 2026-12-23 · apps/checkout (totals block, <dl class="flex flex-col gap-2.5 text-sm">) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Lighthouse accessibility audit definition-list fails on the totals list of the checkout link page: the <dl> contains children that are not properly-ordered <dt>/<dd> groups (or div wrappers of them).
+* **Root cause:** Rows of the totals are rendered as elements other than <dt>/<dd> (or <div> wrappers) directly inside the <dl>.
+* **Fix:** Render each total as <div><dt>…</dt><dd>…</dd></div> inside the <dl>, or replace the <dl> with a list/table markup that matches the content.
+* **Links:** module `apps/checkout (totals block, <dl class="flex flex-col gap-2.5 text-sm">)`
+
+### BUG-1294
+
+**deploy.md §10 still says 'No edge rate limiting (stock Caddy has none)'** · 2026-12-23 · kb/runbooks/deploy.md §10 Limitations (edge track's text) · **S4** · Open
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** The limitations list claims there is no edge rate limiting, while §5 and security.md §2.1 document the Caddy rate_limit of beta E5 built 2026-12-23 and the load runbook relies on those limits.
+* **Root cause:** The §10 bullet predates E5 and was not updated when the edge limits landed.
+* **Fix:** Edge track: remove or reword the bullet (the owletly-web binary carries caddy-ratelimit; the limits are fixed in the Caddyfile and changing them is a web image release).
+* **Links:** module `kb/runbooks/deploy.md §10 Limitations (edge track's text)`
+
+### BUG-1295
+
+**Public sign-up unverifiable without a mailbox: no operator path to confirm an owner's address (E1)** · 2026-12-23 · identity · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** Every e2e scenario that signs a workspace up failed ('sign-up did not return a new tenant and token'); in production, an owner whose verification email never arrives has no support path other than resend
+* **Root cause:** E1 withholds the console session until POST /auth/verify-email, but the only path to the token was the email; the suite and support had no lever
+* **Fix:** identity.verify_email operator action (audited, idempotent) + e2e SignUp fallback + identity.md; TestOperatorVerifiesEmail
+* **Links:** module `identity`
+
+### BUG-1296
+
+**KB drift after Track E: §10.3 port table, backups.md casing, migrate count, Caddy gate test** · 2026-12-23 · kb / tests · **S4** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** internal/modules/all, internal/platform/migrate and deploy/web/edge.test.ts failed against the new code
+* **Root cause:** Track agents added PrivacyOps, the Invoicing consumer in crm, four identity migrations and the OWLETLY_GATE_CONSOLE toggle without updating the living docs and the tests that pin them
+* **Fix:** Docs and tests updated as listed in fixes
+* **Links:** module `kb / tests`
+
+### BUG-1297
+
+**Standby drill abort tore down a standby that was never promoted when postgres was unreachable** · 2026-12-23 · deploy/prod/standby (standby.sh) · **S2** · Fixed
+
+* **Found by:** beta phase 2 agents (builders, independent reviewers, final gate), 2026-12-23
+* **Symptom:** drill_abort decided on measure's recovery, which is 'down' when psql cannot connect, and took the teardown branch (compose down + docker volume rm) for the realistic pre-promotion failure (postgres not back after the restart with archiving off); a direct `promote --confirm --drill` was also torn down at a clean exit by the still-armed EXIT trap.
+* **Root cause:** 'unknown/down' was collapsed into 'promoted'; the trap was never disarmed on the direct promote path.
+* **Fix:** Fixed 2026-12-23 (found by the E8 reviewer): a drill_promoted flag set right before pg_ctl promote; teardown only when promoted or the database answers out of recovery; 'down' before promotion keeps the standby and its volume with a start-it-again message; cmd_promote disarms the trap unless cmd_drill drives it; the test fake drops pg.running on a failed up and the suite asserts KEPT and the direct-promote case (deploy/prod/tests/run.sh standby cases 3/3).
+* **Links:** module `deploy/prod/standby (standby.sh)`
 
 ---
 

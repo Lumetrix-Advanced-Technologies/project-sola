@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { useOwletlyQuery } from '@owletly/sdk/react'
+import { identity, identityKeys } from '@owletly/sdk'
+import { useOwletlyQuery, useSession } from '@owletly/sdk/react'
 import { stock, stockKeys, type Product, type StockLevel } from '@owletly/sdk/modules/stock'
 import { useCatalogIndex } from './queries'
 import { qtyToScaled, scaledToNumber } from './qty'
@@ -81,4 +82,17 @@ export function useQuote(productId: string | undefined, at?: string, enabled = t
     enabled: Boolean(productId) && enabled,
     staleTime: 30_000,
   })
+}
+
+/**
+ * The workspace's country (/me tenant.country; the console shell already fetches /me, so this is a cache hit), '' until
+ * it has answered. Tax follows the country (books §3.9), so the product form names its tax field by it (BUG-1067).
+ */
+export function useWorkspaceCountry(): string {
+  const session = useSession()
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
+    enabled: Boolean(session),
+    staleTime: 5 * 60_000,
+  })
+  return (me.data?.tenant?.country ?? '').toUpperCase()
 }

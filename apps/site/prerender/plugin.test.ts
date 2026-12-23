@@ -28,7 +28,15 @@ describe('vite build', () => {
       delete process.env.OWLETLY_EDGE_OUT
     }
     const out = files(outDir).sort()
-    for (const p of ['index.html', '404.html', 'pricing/index.html', 'legal/index.html', 'legal/terms/index.html', 'legal/privacy/index.html', '_headers', 'favicon.svg', 'robots.txt']) expect(out).toContain(p)
+    for (const p of ['index.html', '404.html', 'pricing/index.html', 'legal/index.html', 'legal/terms/index.html', 'legal/privacy/index.html', 'legal/security/index.html', '.well-known/security.txt', 'security.txt', '_headers', 'favicon.svg', 'robots.txt']) expect(out).toContain(p)
+    // RFC 9116: the contact file is plain text, with the build's expiry six months out
+    const securityTxt = readFileSync(join(outDir, '.well-known/security.txt'), 'utf8')
+    expect(securityTxt).toBe(readFileSync(join(outDir, 'security.txt'), 'utf8'))
+    expect(securityTxt).toMatch(/^# Owletly security contact \(RFC 9116\)/)
+    expect(securityTxt).toContain('Contact: mailto:security@owletly.com\n')
+    const expires = new Date(/^Expires: (\S+)$/m.exec(securityTxt)![1]!)
+    expect(expires.getTime() - Date.now()).toBeGreaterThan(150 * 24 * 3600 * 1000)
+    expect(expires.getTime() - Date.now()).toBeLessThan(366 * 24 * 3600 * 1000)
     // the pricing page's generated stylesheet (selection and currency rules), linked from that page only
     const pricingCss = out.filter((f) => /^assets\/pricing-[0-9a-f]{10}\.css$/.test(f))
     expect(pricingCss).toHaveLength(1)
@@ -50,8 +58,9 @@ describe('vite build', () => {
     expect(readFileSync(join(edge, 'site', 'site.caddy'), 'utf8')).toBe(renderCaddySite(referenceTarget('site')))
   }, 60_000)
 
-  it('the dev server answers the generated stylesheet as CSS and the pages as HTML', () => {
+  it('the dev server answers the generated stylesheet as CSS, security.txt as text and the pages as HTML', () => {
     expect(contentTypeOf('assets/pricing-0123456789.css')).toBe('text/css; charset=utf-8')
+    expect(contentTypeOf('.well-known/security.txt')).toBe('text/plain; charset=utf-8')
     expect(contentTypeOf('pricing/index.html')).toBe('text/html; charset=utf-8')
   })
 

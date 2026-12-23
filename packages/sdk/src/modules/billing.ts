@@ -444,6 +444,13 @@ export interface Invoice {
   action_required?: boolean
   action_required_at?: Timestamp
   action_url?: string
+  /**
+   * Bangladesh invoices: the signed public download link of the Mushak-6.3 PDF (English labels) and one link per label
+   * language (`bn`, `en`). Rendered by a job when the invoice is issued, or on the first download; the links work for as
+   * long as the invoice is kept. Absent on international and provider (Stripe) invoices. From 2026-12-23 (E13).
+   */
+  document_url?: string
+  document_urls?: Partial<Record<'bn' | 'en', string>>
   created_at: Timestamp
   updated_at: Timestamp
 }

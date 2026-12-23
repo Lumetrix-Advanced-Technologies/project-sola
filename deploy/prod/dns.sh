@@ -91,7 +91,7 @@ fi
 
 # ── the records: type|host|value|extra (MX preference, or "flag tag" for CAA) ──
 records=()
-web_hosts=(@ www app ops pay api auth mon)
+web_hosts=(@ www app ops pay api auth mon status)
 for h in "${web_hosts[@]}" mail mta-sts; do
   records+=("A|$h|$ipv4|")
   [ -n "$ipv6" ] && records+=("AAAA|$h|$ipv6|")

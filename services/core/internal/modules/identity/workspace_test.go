@@ -128,9 +128,16 @@ func TestSignupCountry(t *testing.T) {
 		t.Fatalf("company %+v", company)
 	}
 
-	// a country without INTL defaults: USD / UTC
+	// a country without INTL defaults: USD / UTC — once sign-up is opened to it (D-1691: Bangladesh and Australia by
+	// default; TestSignupCountriesAndWaitlist)
 	body = base("ke-shop", "a@ke.test")
 	body["country"] = "KE"
+	if rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body); rec.Code != 403 || testkit.ProblemCode(rec) != "signup_country_closed" {
+		t.Fatalf("KE sign-up while closed: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := env.Deps.Settings.Set(ctx, nil, identity.ModuleID, map[string]any{"signup_countries": []string{"BD", "AU", "KE"}}, "test"); err != nil {
+		t.Fatal(err)
+	}
 	testkit.Status(t, env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body), 201)
 	if p := profileOf("ke-shop"); p.Currency != "USD" || p.Timezone != "UTC" || p.Pack.Code != countrypack.CodeINTL {
 		t.Fatalf("KE signup: %+v", p)

@@ -40,6 +40,7 @@ const (
 	ActionRecomputeStats        = "crm.recompute_stats"
 	ActionAnonymizeContact      = "crm.anonymize_contact"
 	ActionEnsureDefaultPipeline = "crm.ensure_default_pipeline"
+	ActionRewrapPepper          = "crm.rewrap_pepper"
 )
 
 // Published events (kb/architecture/event-catalog.md §3.3).
@@ -68,7 +69,7 @@ const (
 	salesOrderPrefix          = "sales.order."
 	salesQuotePrefix          = "sales.quote."
 	jobStaleDeal              = "crm.deal_stale_check"
-	pepperVersion             = 1 // OWLETLY_PII_PEPPER has no version in config yet (platform request)
+	jobPepperRewrap           = "crm.pepper_rewrap" // re-derives phone_hmac with the current pepper (ADR-0010 §4, pepper.go)
 	maxTags                   = 50
 	maxTagLen                 = 50
 	maxAddresses              = 10
@@ -242,7 +243,8 @@ type Contact struct {
 	CreatedAt      time.Time        `json:"created_at"`
 	UpdatedAt      time.Time        `json:"updated_at"`
 
-	phoneHMAC string
+	phoneHMAC     string
+	pepperVersion int // the OWLETLY_PII_PEPPER version phoneHMAC was derived with (config.PIIPepperVersion when set here)
 }
 
 // DefaultAddress returns the default address (nil when none).

@@ -19,12 +19,12 @@ import (
 type store struct{}
 
 const userCols = `id, email::text, name, password_hash, is_platform_admin, created_at, last_login_at, disabled_at,
-	totp_enabled_at, password_change_required`
+	totp_enabled_at, password_change_required, email_verified_at, sessions_not_before, password_failures, password_locked_until`
 
 func scanUser(row pgx.Row) (userRow, error) {
 	var u userRow
 	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.IsPlatformAdmin, &u.CreatedAt, &u.LastLoginAt, &u.DisabledAt,
-		&u.TOTPEnabledAt, &u.PasswordChangeRequired)
+		&u.TOTPEnabledAt, &u.PasswordChangeRequired, &u.EmailVerifiedAt, &u.SessionsNotBefore, &u.PasswordFailures, &u.PasswordLockedUntil)
 	return u, err
 }
 
@@ -44,10 +44,21 @@ func (store) userByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (userRow, er
 	return u, err
 }
 
+// tenantSlugTaken says whether a workspace has this slug (a sign-up checks it before the address: slugs are public,
+// addresses are not).
+func (store) tenantSlugTaken(ctx context.Context, tx pgx.Tx, slug string) (bool, error) {
+	var taken bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform.tenants WHERE slug=$1)`, slug).Scan(&taken)
+	return taken, err
+}
+
+// insertUser creates the account. u.EmailVerifiedAt is nil for a self sign-up (the person confirms the address with the
+// emailed link) and set for an account the Owletly team or an inviter made (the one-time password reaches only that
+// mailbox, and the inviter vouches for the address).
 func (store) insertUser(ctx context.Context, tx pgx.Tx, u userRow) error {
 	_, err := tx.Exec(ctx, `INSERT INTO identity.users (id, email, name, password_hash, is_platform_admin, created_at, updated_at,
-		password_change_required) VALUES ($1,$2,$3,$4,$5,$6,$6,$7)`, u.ID, u.Email, u.Name, u.PasswordHash, u.IsPlatformAdmin, u.CreatedAt,
-		u.PasswordChangeRequired)
+		password_change_required, email_verified_at) VALUES ($1,$2,$3,$4,$5,$6,$6,$7,$8)`, u.ID, u.Email, u.Name, u.PasswordHash, u.IsPlatformAdmin,
+		u.CreatedAt, u.PasswordChangeRequired, u.EmailVerifiedAt)
 	if apperr.IsConflict(err) {
 		return apperr.Conflict("email_taken", "a user with this email already exists")
 	}
@@ -69,16 +80,19 @@ func (store) setUserDisabled(ctx context.Context, tx pgx.Tx, id uuid.UUID, at *t
 }
 
 // setPassword stores a new password hash; mustChange marks a one-time password (operator reset, CLI) that the person
-// is asked to replace.
+// is asked to replace. A new password also ends a series of wrong ones (lockout.go): the operator's
+// identity.reset_password is how a lock is lifted for a person who cannot wait.
 func (store) setPassword(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash string, now time.Time, mustChange bool) error {
-	_, err := tx.Exec(ctx, `UPDATE identity.users SET password_hash=$2, updated_at=$3, password_change_required=$4 WHERE id=$1`,
+	_, err := tx.Exec(ctx, `UPDATE identity.users SET password_hash=$2, updated_at=$3, password_change_required=$4,
+		password_failures=0, password_failures_since=NULL, password_locked_until=NULL WHERE id=$1`,
 		id, hash, now, mustChange)
 	return err
 }
 
 // membershipsOfUser lists every membership (all tenants) — platform tx only.
 func (store) membershipsOfUser(ctx context.Context, tx pgx.Tx, userID uuid.UUID) ([]tenantMembership, error) {
-	rows, err := tx.Query(ctx, `SELECT m.tenant_id, t.slug::text, t.name, t.status, m.roles, m.created_at, m.disabled_at
+	rows, err := tx.Query(ctx, `SELECT m.tenant_id, t.slug::text, t.name, t.status, m.roles, m.created_at, m.disabled_at,
+			m.accepted_terms_version, m.accepted_terms_at, m.two_step_required_since
 		FROM identity.memberships m JOIN platform.tenants t ON t.id = m.tenant_id
 		WHERE m.user_id=$1 ORDER BY m.created_at, m.tenant_id`, userID)
 	if err != nil {
@@ -88,12 +102,94 @@ func (store) membershipsOfUser(ctx context.Context, tx pgx.Tx, userID uuid.UUID)
 	var out []tenantMembership
 	for rows.Next() {
 		var m tenantMembership
-		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.TenantStatus, &m.Roles, &m.CreatedAt, &m.DisabledAt); err != nil {
+		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.TenantStatus, &m.Roles, &m.CreatedAt, &m.DisabledAt,
+			&m.AcceptedTermsVersion, &m.AcceptedTermsAt, &m.TwoStepRequiredSince); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// acceptTerms records the terms version the person accepted for a workspace (sign-up, or the banner after a change).
+// false when the person has no membership there.
+func (store) acceptTerms(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, version string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE identity.memberships SET accepted_terms_version=$3, accepted_terms_at=$4, updated_at=$4
+		WHERE tenant_id=$1 AND user_id=$2`, tenantID, userID, version, now)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// startTwoStepGrace starts the owner two-step grace of a membership, once (a later call keeps the first instant).
+func (store) startTwoStepGrace(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE identity.memberships SET two_step_required_since=$3, updated_at=$3
+		WHERE tenant_id=$1 AND user_id=$2 AND two_step_required_since IS NULL`, tenantID, userID, now)
+	return err
+}
+
+// clearTwoStepGrace restarts the grace of every workspace the person owns (an operator's reset of two-step login).
+func (store) clearTwoStepGrace(ctx context.Context, tx pgx.Tx, userID uuid.UUID, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE identity.memberships SET two_step_required_since=NULL, updated_at=$2
+		WHERE user_id=$1 AND two_step_required_since IS NOT NULL`, userID, now)
+	return err
+}
+
+// --- the sign-up waiting list (signup.go) --------------------------------------------------------------------------
+
+// WaitlistEntry is one address on the sign-up waiting list (identity.waitlist_list).
+type WaitlistEntry struct {
+	Email      string    `json:"email"`
+	Country    string    `json:"country"`
+	Reason     string    `json:"reason"` // country_closed | access_allowlist
+	TenantName string    `json:"tenant_name"`
+	Name       string    `json:"name"`
+	Requests   int       `json:"requests"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// upsertWaitlist adds an address to the waiting list, or counts another request from it (the newer details win when
+// given, the reason follows the latest request).
+func (store) upsertWaitlist(ctx context.Context, tx pgx.Tx, e WaitlistEntry, now time.Time) error {
+	_, err := tx.Exec(ctx, `INSERT INTO identity.signup_waitlist (email, country, reason, tenant_name, name, requests, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,1,$6,$6)
+		ON CONFLICT (email) DO UPDATE SET requests = identity.signup_waitlist.requests + 1, updated_at = EXCLUDED.updated_at,
+		  reason = EXCLUDED.reason,
+		  country = CASE WHEN EXCLUDED.country = '' THEN identity.signup_waitlist.country ELSE EXCLUDED.country END,
+		  tenant_name = CASE WHEN EXCLUDED.tenant_name = '' THEN identity.signup_waitlist.tenant_name ELSE EXCLUDED.tenant_name END,
+		  name = CASE WHEN EXCLUDED.name = '' THEN identity.signup_waitlist.name ELSE EXCLUDED.name END`,
+		e.Email, e.Country, e.Reason, e.TenantName, e.Name, now)
+	return err
+}
+
+// listWaitlist returns the waiting list, oldest first (at most limit rows).
+func (store) listWaitlist(ctx context.Context, tx pgx.Tx, limit int) ([]WaitlistEntry, error) {
+	rows, err := tx.Query(ctx, `SELECT email::text, country, reason, tenant_name, name, requests, created_at, updated_at
+		FROM identity.signup_waitlist ORDER BY created_at, email LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WaitlistEntry{}
+	for rows.Next() {
+		var e WaitlistEntry
+		if err := rows.Scan(&e.Email, &e.Country, &e.Reason, &e.TenantName, &e.Name, &e.Requests, &e.CreatedAt, &e.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// removeWaitlist takes addresses off the waiting list (invited, or asked to be forgotten), returning how many were there.
+func (store) removeWaitlist(ctx context.Context, tx pgx.Tx, emails []string) (int, error) {
+	tag, err := tx.Exec(ctx, `DELETE FROM identity.signup_waitlist WHERE email = ANY($1::citext[])`, emails)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 const memberCols = `u.id, u.email::text, u.name, m.roles, m.created_at, u.last_login_at, coalesce(m.disabled_at, u.disabled_at)`
@@ -181,14 +277,23 @@ type membershipState struct {
 	TenantGone bool     `json:"tenant_gone"`
 	// MustChange: the account still runs on a one-time password (users.password_change_required).
 	MustChange bool `json:"must_change"`
+	// Verified: the address is confirmed (users.email_verified_at); an unverified owner gets no console session (E1).
+	Verified bool `json:"verified"`
+	// SessionsNotBefore: tokens issued before it are refused (a password reset ended every sign-in; E2).
+	SessionsNotBefore *time.Time `json:"snb,omitempty"`
+	// TwoStep: two-step login is on for the account (users.totp_enabled_at); TwoStepSince: when the owner two-step
+	// grace of this membership started (memberships.two_step_required_since; E4, twostep_policy.go).
+	TwoStep      bool       `json:"totp"`
+	TwoStepSince *time.Time `json:"tss,omitempty"`
 }
 
 func (store) principalState(ctx context.Context, tx pgx.Tx, userID, tenantID uuid.UUID) (membershipState, error) {
 	var st membershipState
 	err := tx.QueryRow(ctx, `SELECT u.name, u.email::text, u.is_platform_admin, u.disabled_at IS NOT NULL,
-			EXISTS (SELECT 1 FROM identity.access_allowlist a WHERE a.email = u.email), u.password_change_required
+			EXISTS (SELECT 1 FROM identity.access_allowlist a WHERE a.email = u.email), u.password_change_required,
+			u.email_verified_at IS NOT NULL, u.sessions_not_before, u.totp_enabled_at IS NOT NULL
 		FROM identity.users u WHERE u.id=$1`, userID).
-		Scan(&st.Name, &st.Email, &st.Admin, &st.UserOff, &st.Listed, &st.MustChange)
+		Scan(&st.Name, &st.Email, &st.Admin, &st.UserOff, &st.Listed, &st.MustChange, &st.Verified, &st.SessionsNotBefore, &st.TwoStep)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, nil
 	}
@@ -199,8 +304,8 @@ func (store) principalState(ctx context.Context, tx pgx.Tx, userID, tenantID uui
 	if tenantID == uuid.Nil {
 		return st, nil
 	}
-	err = tx.QueryRow(ctx, `SELECT roles, disabled_at IS NOT NULL FROM identity.memberships WHERE tenant_id=$1 AND user_id=$2`,
-		tenantID, userID).Scan(&st.Roles, &st.Disabled)
+	err = tx.QueryRow(ctx, `SELECT roles, disabled_at IS NOT NULL, two_step_required_since FROM identity.memberships WHERE tenant_id=$1 AND user_id=$2`,
+		tenantID, userID).Scan(&st.Roles, &st.Disabled, &st.TwoStepSince)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, nil
 	}

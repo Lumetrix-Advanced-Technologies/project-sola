@@ -42,6 +42,52 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.2 Beta phase 2: platform readiness — 2026-12-23
+
+The public beta's platform work ([beta plan](product/beta-plan.md) Track E), built in six parallel tracks, each item
+checked by an independent reviewer, then a full gate. Decisions D-1677 to D-1694 fixed every default beforehand.
+
+### Added
+
+* (identity) **Self sign-up with email verification and password reset**: `POST /public/v1/identity/auth/{signup,
+  verify-email, resend-verification, forgot, reset}` with constant-time answers and per-address and per-IP limits;
+  console Sign-up, Verify, Forgot and Reset pages (bn/en); terms acceptance with a version on the membership and a
+  first-login banner after a change; sign-up open for Bangladesh and Australia, a waiting list elsewhere (D-1691);
+  the access allow-list stays the master switch. Operator action `identity.verify_email` as a support lever.
+* (identity) **Owner two-step policy** `owner_two_step` (optional by default, D-1682; 7-day grace, recovery by an
+  operator); **durable password lockout** (10 failures per 15 min, doubling to 24 h, 429 `account_locked`); a
+  **merchant-facing audit log** (`GET /v1/identity/audit`, console Settings → Activity).
+* (platform, edge) **Rate limiting that never fails open**: an in-process fallback when the cache is down, with a
+  metric and a log line; Caddy rate limits on login, sign-up, recovery and checkout submit; the console gate as a
+  switch (`OWLETLY_GATE_CONSOLE`) so `app.` can be served ungated while `ops.` and `mon.` stay gated.
+* (privacy) **Export my workspace**, **Close workspace** (30-day scheduled deletion, ledger records kept), shopper
+  erasure from the shield network and merchant-facing contact erasure; console and ops Privacy pages;
+  [`kb/architecture/data-protection/`](architecture/data-protection/records-of-processing.md) (records of processing,
+  retention schedule, DPIA, data-subject-request runbook, processors).
+* (deploy) **Point-in-time recovery** (pgBackRest, 7-day WAL, nightly full, restore-to-timestamp test), a **warm
+  standby** at a second provider with a promote runbook and a recorded drill (and the abort logic that keeps an
+  unpromoted standby, fixed after review), the **graduation rehearsal** (`rehearse.sh graduate`, recorded green),
+  Alertmanager **escalation** and an on-call runbook (SEV1 cover 10:00–22:00 Dhaka, D-1692), a self-hosted
+  **status page**, a recorded **game day**; **supply-chain pins** (image digests checked in CI, hashed Python
+  requirements); **secrets storage** (sops+age, D-1687), JWT key ids with dual validation, versioned crm peppers.
+* (billing) The **Mushak-6.3 document**: a pure-Go PDF (bn/en) generated when a Bangladesh invoice is issued, served
+  under a signed link, downloadable from the console; books' merchant invoice print reuses it.
+* (site, security) The legal footer from one shared `brand/legal-entity.json` (site and Stripe invoices),
+  `/.well-known/security.txt` and `/legal/security`, a pentest scope and an OWASP ZAP baseline job, k6 load
+  scenarios with a first measurement recorded.
+
+### Fixed
+
+* BUG-1139 (the checkout privacy template's advertising recipient line). The phase's own findings are logged for
+  phase 6; the Bangla console UI (E19) is beta.1 by D-1684.
+
+### Verified
+
+* Gate (2026-12-23): Go build, vet, gofmt, staticcheck (56 pre-existing, the phase's two fixed), the full suite
+  (62 packages); migrations 0007, 0008, 0020, 0021, 0077, 0078 and the seed on the dev database; all 33 e2e
+  scenarios against the rebuilt core; brain (769); web typecheck, ESLint, tests and builds; pricing check; deploy
+  config tests (62); whitespace; secret scan.
+
 ## v0.8.0-beta.1 Beta phase 1: the foundation — 2026-12-23
 
 The founder asked (2026-12-22) to complete every remaining feature for the public beta, with Lumetrix as Owletly's sole

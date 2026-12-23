@@ -395,6 +395,20 @@ type CustomerRequest struct {
 	Email          string            `json:"email,omitempty"`
 	Phone          string            `json:"phone,omitempty"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
+	// InvoiceFooter is printed at the foot of every invoice the provider issues to this customer (Stripe:
+	// invoice_settings.footer): the seller's legal line, "Owletly is a business name of <legal name>, ABN …"
+	// (billing's legalFooter; beta E15). "" leaves the provider's default.
+	InvoiceFooter string `json:"invoice_footer,omitempty"`
+}
+
+// UpdateCustomerRequest changes what the provider keeps about a customer after CreateCustomer: today only the invoice
+// footer, the one field that changes after the customer exists (an operator records the ABN or the full legal name
+// in ops; beta E15). The update is idempotent by content, so it carries no idempotency key.
+type UpdateCustomerRequest struct {
+	CustomerID string `json:"customer_id"` // required
+	// InvoiceFooter replaces the footer printed on every invoice the provider issues to this customer from now on
+	// (Stripe: invoice_settings.footer; invoices already finalised keep theirs). "" clears it.
+	InvoiceFooter string `json:"invoice_footer"`
 }
 
 // Customer is a provider-held customer.
@@ -403,6 +417,9 @@ type Customer struct {
 	Name      string    `json:"name,omitempty"`
 	Email     string    `json:"email,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
+	// InvoiceFooter is the footer the provider holds for this customer's invoices (CustomerRequest.InvoiceFooter as
+	// created, UpdateCustomerRequest.InvoiceFooter after an update); "" when the provider keeps none.
+	InvoiceFooter string `json:"invoice_footer,omitempty"`
 }
 
 // Price is a plan price.
@@ -575,6 +592,8 @@ type Provider interface {
 
 	// Flow A (Capabilities.Recurring).
 	CreateCustomer(ctx context.Context, req CustomerRequest) (Customer, error)
+	// UpdateCustomer changes a customer's invoice footer (the seller's legal line) for every invoice issued from now on.
+	UpdateCustomer(ctx context.Context, req UpdateCustomerRequest) (Customer, error)
 	CreateSubscriptionCheckout(ctx context.Context, req SubscriptionCheckoutRequest) (Attempt, error)
 	RetrieveSubscription(ctx context.Context, id string) (Subscription, error)
 	CancelSubscription(ctx context.Context, req CancelSubscriptionRequest) (Subscription, error)

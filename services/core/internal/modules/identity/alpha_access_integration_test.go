@@ -294,10 +294,15 @@ func TestAccessAllowlist(t *testing.T) {
 	if rec.Code != 403 || problemCode(t, rec.Body.Bytes()) != "access_not_allowlisted" {
 		t.Fatalf("unlisted sign-in: %d %s", rec.Code, rec.Body)
 	}
+	// sign-up creates nothing while the list is on: the address goes to the waiting list for the operators (beta E3,
+	// TestSignupWhileInviteOnlyJoinsTheWaitlist)
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "New Shop", "slug": "new-shop-al",
 		"email": "new@shop.test", "password": "long-enough-password", "name": "N"})
-	if rec.Code != 403 || problemCode(t, rec.Body.Bytes()) != "signup_disabled" {
+	if rec.Code != 202 || !strings.Contains(rec.Body.String(), `"waitlisted":true`) {
 		t.Fatalf("sign-up while invite-only: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := env.Deps.Platform.Tenancy.TenantBySlug(context.Background(), "new-shop-al"); err == nil {
+		t.Fatal("sign-up while invite-only created a workspace")
 	}
 	// operators are never blocked
 	if s := login(t, env, identity.PlatformAdminEmail, pw); s.AccessToken == "" {

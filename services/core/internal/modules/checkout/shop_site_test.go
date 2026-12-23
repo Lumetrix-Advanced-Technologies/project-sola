@@ -169,17 +169,21 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 	// BUG-0600 (review): the privacy template never promises less than the platform does with the shopper's details,
 	// which a merchant cannot know from its review: the IP address and browser recorded with every submit and consent,
 	// every kind of recipient (the delivering courier, couriers' delivery-history checks of the phone, the payment
-	// provider, the phone, SMS and chat services, the software that runs the page), no "only these", and no keeping
-	// period (submissions and consents are the dispute record; nothing deletes them). Whom else the shop shares with,
-	// and whether it sends offers, are the merchant's blanks; filled, it publishes.
+	// provider, the phone, SMS and chat services, the advertising platform the order came through — closer's
+	// Conversions API is on by default and sends Meta a hashed Purchase event, BUG-1139 — and the software that runs
+	// the page), no "only these", and no keeping period (submissions and consents are the dispute record; nothing
+	// deletes them). Whom else the shop shares with, and whether it sends offers, are the merchant's blanks; filled, it
+	// publishes.
 	for lang, want := range map[string]struct{ says, never []string }{
 		"en": {says: []string{"Dhaka Threads Ltd", "internet (IP) address and browser", "the delivery company that delivers your order",
 			"earlier deliveries to your phone number", "the payment provider you choose", "phone, SMS and chat services",
+			"the advertising or messaging platform your order came through", "with your details scrambled first",
 			"the company whose software runs this page", "[[anyone else you share these details with", "[[whether you also send customers offers",
 			"as our business records", "shop@dhakathreads.test"},
 			never: []string{"only with", "[[how long", "We keep your order records for"}},
 		"bn": {says: []string{"Dhaka Threads Ltd", "ইন্টারনেট (আইপি) ঠিকানা ও ব্রাউজারের তথ্য", "যে কুরিয়ার আপনার অর্ডার ডেলিভারি করে",
-			"আগের ডেলিভারিগুলো গ্রহণ বা ফেরত", "পেমেন্ট প্রদানকারী", "ফোন, এসএমএস ও চ্যাট সেবা", "যে প্রতিষ্ঠানের সফটওয়্যার এই পেজটি চালায়",
+			"আগের ডেলিভারিগুলো গ্রহণ বা ফেরত", "পেমেন্ট প্রদানকারী", "ফোন, এসএমএস ও চ্যাট সেবা", "বিজ্ঞাপন বা মেসেজিং প্ল্যাটফর্মের মাধ্যমে এসেছে",
+			"স্ক্র্যাম্বল", "যে প্রতিষ্ঠানের সফটওয়্যার এই পেজটি চালায়",
 			"[[আর কারও সাথে এই তথ্য শেয়ার করলে", "[[গ্রাহকদের অফার বা খবর পাঠান কিনা", "ব্যবসার রেকর্ড হিসেবে", "shop@dhakathreads.test"},
 			never: []string{"শুধু আপনার অর্ডার ডেলিভারি করা কুরিয়ার", "[[কতদিন"}},
 	} {

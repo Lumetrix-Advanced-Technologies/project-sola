@@ -39,3 +39,21 @@ owletly_notify:
     - channel: { usage: LABEL, description: "email or sms" }
     - status: { usage: LABEL, description: "failed, bounced, complained or stuck" }
     - messages: { usage: GAUGE, description: "notify messages with that outcome in the last hour (stuck: queued 15+ minutes past due)" }
+
+# WAL archiving for point-in-time recovery (backups.md §6, beta E8): the segments PostgreSQL still has to hand to
+# archive_command (pg_ls_archive_statusdir: pg_monitor may read it) and the archiver's own counters. A failing
+# archive_command leaves .ready files behind and raises failed_count: PITRArchiveFailing and PITRArchiveLag read these.
+# With OWLETLY_PITR=off pgbackrest-archive-push.sh accepts every segment at once, so pending stays 0 and nothing fires.
+owletly_wal_archive:
+  query: |
+    SELECT (SELECT count(*) FROM pg_ls_archive_statusdir() WHERE name LIKE '%.ready') AS pending_segments,
+           coalesce(extract(epoch FROM now() - last_archived_time), -1)::bigint AS last_archived_age_seconds,
+           coalesce(extract(epoch FROM now() - last_failed_time), -1)::bigint AS last_failed_age_seconds,
+           archived_count, failed_count
+    FROM pg_stat_archiver
+  metrics:
+    - pending_segments: { usage: GAUGE, description: "WAL segments waiting for archive_command (.ready files)" }
+    - last_archived_age_seconds: { usage: GAUGE, description: "Seconds since the last segment was archived (-1: never)" }
+    - last_failed_age_seconds: { usage: GAUGE, description: "Seconds since archive_command last failed (-1: never)" }
+    - archived_count: { usage: COUNTER, description: "Segments archived since the archiver started" }
+    - failed_count: { usage: COUNTER, description: "Failed archive_command attempts since the archiver started" }

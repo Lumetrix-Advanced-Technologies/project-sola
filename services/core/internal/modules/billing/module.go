@@ -113,6 +113,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobTenant, m.svc.runTenantJob, jobs.WithMaxAttempts(8), jobs.WithTimeout(2*time.Minute))
 	d.Jobs.Every(JobSweep, SweepInterval)
 	d.Jobs.Register(JobRefund, m.svc.runRefundJob, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobDocument, m.svc.runDocumentJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(time.Minute)) // mushak.go (E13)
 	d.Jobs.Register(JobFXFetch, m.svc.runFXFetchJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(2*time.Minute))
 	d.Jobs.Every(JobFXFetch, FXFetchInterval)
 	d.Jobs.Register(JobVDSAlerts, m.svc.runVDSAlerts, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute)) // withholding.go (P2-07)

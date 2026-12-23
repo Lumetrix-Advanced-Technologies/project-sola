@@ -44,6 +44,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/invoices", httpx.H(m.listInvoices))
 	r.With(invoice).Post("/invoices", httpx.H(m.createInvoice))
 	r.With(read).Get("/invoices/{id}", httpx.H(m.getInvoice))
+	r.With(read).Get("/invoices/{id}/print", httpx.H(m.printInvoice)) // the Mushak-6.3 print of the Bangladesh pack (print.go)
 	r.With(invoice).Patch("/invoices/{id}", httpx.H(m.updateInvoice))
 	r.With(invoice).Post("/invoices/{id}/post", httpx.H(m.postInvoice))
 	r.With(invoice).Post("/invoices/{id}/cancel", httpx.H(m.cancelInvoice))

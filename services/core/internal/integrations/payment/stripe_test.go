@@ -646,14 +646,33 @@ func TestStripeBillingCalls(t *testing.T) {
 		"email": "owner@shop.test", "created": stripeTestNowUTC})
 	ck := key(t, PurposeCustomer, "tenant-a", 1, "")
 	cust, err := p.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: ck, TenantID: tenantA, Reference: "tenant-a", Name: "Dhaka Threads",
-		Email: "owner@shop.test", Phone: "+61400000000"})
+		Email: "owner@shop.test", Phone: "+61400000000", InvoiceFooter: "Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901."})
 	if err != nil || cust.ID != "cus_1" || cust.Email != "owner@shop.test" {
 		t.Fatalf("customer %+v %v", cust, err)
 	}
 	c := e.fake.last()
 	assertHeaders(t, c, ck, "")
+	// the seller's legal line goes on every invoice Stripe issues to this customer (beta E15)
 	assertForm(t, c, map[string]string{"name": "Dhaka Threads", "email": "owner@shop.test", "phone": "+61400000000",
+		"invoice_settings[footer]": "Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901.",
 		"metadata[owletly_tenant]": tenantA.String(), "metadata[owletly_owner]": OwnerBilling, "metadata[owletly_ref]": "tenant-a"})
+
+	// the ABN recorded later in ops: the customer's footer is replaced in place, no idempotency key (the update is
+	// idempotent by content) and the reply's footer is read back
+	e.fake.reply(http.MethodPost, "/v1/customers/cus_1", 200, map[string]any{"id": "cus_1", "object": "customer", "name": "Dhaka Threads",
+		"email": "owner@shop.test", "created": stripeTestNowUTC, "invoice_settings": map[string]any{"footer": "Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901."}})
+	upd, err := p.UpdateCustomer(ctx, UpdateCustomerRequest{CustomerID: "cus_1", InvoiceFooter: "Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901."})
+	if err != nil || upd.ID != "cus_1" || upd.InvoiceFooter != "Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901." {
+		t.Fatalf("update customer %+v %v", upd, err)
+	}
+	c = e.fake.last()
+	if c.Path != "/v1/customers/cus_1" || c.Header.Get("Idempotency-Key") != "" {
+		t.Fatalf("update customer call %s idempotency %q", c.Path, c.Header.Get("Idempotency-Key"))
+	}
+	assertForm(t, c, map[string]string{"invoice_settings[footer]": "Owletly is a business name of Lumetrix Pty Ltd, ABN 12 345 678 901."})
+	if _, err := p.UpdateCustomer(ctx, UpdateCustomerRequest{InvoiceFooter: "x"}); apperr.From(err).Kind != apperr.KindInvalid {
+		t.Fatalf("update without a customer id: %v", err)
+	}
 
 	sess := openSession("cs_sub")
 	sess["mode"], sess["customer"], sess["url"] = "subscription", "cus_1", "https://checkout.stripe.com/c/pay/cs_sub"

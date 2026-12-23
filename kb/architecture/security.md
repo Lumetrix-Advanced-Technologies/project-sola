@@ -84,6 +84,7 @@ Legend — **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclos
 | R | Merchant denies changing a price or overriding Shield | Audit log with actor, before/after (§10) |
 | I | Token in `localStorage` exfiltrated by XSS | Access token kept in memory; refresh token in `HttpOnly; Secure; SameSite=Strict` cookie scoped to the refresh path (§3.1) |
 | D | Expensive list/report queries | Cursor pagination max 200, per-tenant rate limits (§9), read replica for reports |
+| D / S | Credential stuffing, sign-up floods and password-recovery floods against the public sign-in endpoints | Two layers, both per client address. **At the edge** (beta E5, 2026-12-23): Caddy's `rate_limit` (caddy-ratelimit, built into `owletly-web`, `deploy/prod/web.Dockerfile`) answers 429 with `Retry-After` before core on every host that proxies `/public` (`api.`, `ops.`, `pay.`): login and two-step 30 per minute, sign-up 10 per 10 minutes, forgot and resend-verification 10 per 10 minutes, verify-email and reset 30 per 10 minutes, checkout submit 30 per 10 minutes (`deploy/prod/caddy/Caddyfile`, snippet `edge_limits`; `test_caddyfile_edge_limits`). Caddy's 429 carries `Retry-After` but no problem+json body: the SDK's `ProblemError` then has the status and no `retry_after`, and `apps/checkout` shows its one-minute default (`retryMinutes`) rather than the header's wait — acceptable for a flood response, and the header is what a client should honour. **In core**: the `/public/v1` per-IP bucket, which never fails open (§2.9), then the per-account limits of §9; public answers are constant-time on existence. While `OWLETLY_GATE_CONSOLE=on` (the alpha) the console itself sits behind the sign-in gate ([deploy §5](../runbooks/deploy.md)); the public beta turns the gate off for `app.` only |
 | E | UI hides a button but API allows the action | Every endpoint enforces RBAC server-side (`httpx.Require`); UI checks are cosmetic |
 
 #### 2.1.1 The console's Content-Security-Policy and the host headers (as built, 2026-12-05)
@@ -243,7 +244,7 @@ are rendered from Markdown at build time with raw HTML dropped and drafting comm
 | | Threat | Mitigation |
 |---|---|---|
 | I | Cached tenant data leaks across tenants | Cache keys always prefixed with tenant id; no PII cached beyond TTL; AUTH + TLS in prod |
-| D | Redis down | Rate limits and caches degrade to in-memory per replica (fail open on rate limit only for authenticated traffic; public endpoints fall back to stricter in-memory limits) |
+| D | Redis down | The per-IP limits of the public mounts (`/public/v1/*`, `/hooks/*`, the OAuth endpoints; `httpx.RateLimitByIP`) switch to a **per-replica in-memory bucket at the same rate** (`cache.Limiter`): the first cache error engages it, Redis is probed again every 5 s and the shared bucket resumes on the first success; one warning is logged per engagement (not per request) and `/metrics` carries `http_rate_limit_fallback_total{scope}` and `http_rate_limit_fallback_engaged{scope}` — for every mount: the router passes its logger and registry, and a mount without them (the OAuth endpoints, mounted by identity) takes the request's logger and the registry `httpx.Observe` leaves in the request context (`TestRateLimitByIPWithoutOptionsUsesTheRequestLoggerAndMetrics`). The in-memory buckets are **bounded**: a bucket that has sat idle long enough to refill is dropped by the cache's sweep (`cache.Memory`, every 1 024 writes), so a flood of distinct addresses (IPv6 is keyed per address) holds one refill window of buckets plus one sweep interval, never the process's memory (`TestMemorySweepEvictsRefilledBuckets`). With *n* api replicas a client gets at most *n* times the budget while it is engaged: a limit, never none. The limits inside authenticated `/v1` (per key, user and tenant) and the per-account login and two-step buckets keep **failing open** by design: an outage must not lock paying merchants out, and the edge limits of §2.1 hold without Redis. Other caches degrade to recomputation. As built 2026-12-23 (beta E5; `TestRateLimitByIPFallsBackToMemoryWhenTheCacheIsDown`, `TestLimiterFallsBackToMemoryWhileThePrimaryErrorsAndRecovers`); until then every scope failed open while this row claimed a fallback |
 
 ### 2.10 External providers (boundary)
 
@@ -593,6 +594,14 @@ Binding in ADR-0010 and contract §5:
 
 ## 6. Data protection
 
+The data-protection artefacts (beta E16, 2026-12-23) live in [data-protection/](data-protection/README.md): the
+[records of processing](data-protection/records-of-processing.md) per module, the
+[retention schedule](data-protection/retention-schedule.md) with the code that enforces every number of §6.3 (checked by
+`TestRetentionScheduleMatchesTheCode`; the mismatches it found on 2026-12-23 are listed there and filed as bugs), the
+[DPIA of the shield network](data-protection/dpia-shield-network.md), the
+[data-subject-request runbook](data-protection/dsr-runbook.md) and the [processor list](data-protection/processors.md).
+No legal conclusions in them: counsel's answers go to the decision log.
+
 ### 6.1 Personal data inventory (planned locations)
 
 | Data | Where | Protection |
@@ -618,12 +627,12 @@ Binding in ADR-0010 and contract §5:
 |---|---|
 | Network outcomes / orders / blacklist reports | 730 days (`network_max_age_days`); reports expire after 365 days |
 | Chat messages and voice notes | tenant setting, default 2 years after last activity |
-| Call recordings (if enabled) | 90 days |
-| Audit log | 7 years (financial and privileged actions) |
-| Ledger and invoices | statutory period from the country pack (BD VAT records — confirm with counsel) |
-| `platform.outbox` published rows, `platform.jobs` finished rows | 7–30 days (runbooks) |
+| Call recordings (if enabled) | 90 days — **as built 2026-12-23: no recording is stored**; `shield.voice_calls` keeps the DTMF reply, the transcript and a corrected address with no retention of their own ([schedule R04](data-protection/retention-schedule.md), bug filed) |
+| Audit log | 7 years (financial and privileged actions); the floor of `audit_retention_days`, daily `ops.audit_retention` (schedule R05) |
+| Ledger and invoices | statutory period from the country pack (BD VAT records — confirm with counsel); Owletly's own billing records survive a workspace closure (§6.7, schedule R06) |
+| `platform.outbox` published rows, `platform.jobs` finished rows | 7–30 days (runbooks) — **as built**: outbox and processed inbox 7 days, done and dead jobs 14 days (schedule R08, R09; data-model §6 says otherwise, bug filed) |
 | Idempotency keys | 24 h |
-| Application logs | 30 days hot, 1 year archived, PII-redacted |
+| Application logs | 30 days hot, 1 year archived, PII-redacted — **as built 2026-12-23: 7 days or 2 GiB in VictoriaLogs (`OWLETLY_LOGS_RETENTION`), no archive**; the runbooks say 7 and 14 days (schedule R11, bug filed: one number to choose) |
 | Marketplace buyer data under a platform policy (Amazon SP-API Data Protection Policy) | **30 days after the order closes** (delivered, cancelled, returned, refunded; 90 days after it was placed without a final status), every connection including disconnected ones: the order snapshot's buyer data and the crm contacts that came only from that marketplace are erased (connect `retention.go`, binding; the Amazon PII role is used only with it in force, [amazon.md](integrations/amazon.md) §4) |
 | Channel order data after a platform's compliance request (Shopify shop/redact, customers/redact) | erased on the request, also for disconnected connections and every workspace the shop was connected from ([connect.md](modules/connect.md) §8) |
 
@@ -651,6 +660,24 @@ Facebook id or name for Meta logins (it is append-only, so that cannot be undone
 
 Single logical region per tenant; Bangladesh-hosted deployment option in H1 (PRD v2 §8.5). Network pseudonyms
 never cross a country pack's border without that pack's rules.
+
+### 6.7 Privacy requests as built (beta E7, 2026-12-23)
+
+The requests of §6.5 have a product surface and an operators' runbook ([privacy.md](../runbooks/privacy.md)). Four
+flows, each audited; the console pages are Settings → Privacy (owners) and the ops Privacy page (operators).
+
+| Request | Who | How it is built |
+|---|---|---|
+| **Export my workspace** | an owner (a signed-in person: API keys and connected assistants are refused, 403 `owner_required`) | `POST /v1/identity/privacy/exports` queues `identity.workspace_export`; the worker writes one ZIP — `<module>/<table>.csv` for every table with a `tenant_id` column, a `manifest.json` per module and at the root — **streamed table by table** (`COPY … TO STDOUT` on a tenant read transaction, so the `WHERE tenant_id` and RLS both scope it) into a Postgres large object, never a whole workspace in memory. Columns that are secrets, digests, sealed material or binary are left out by name and type (`excludedColumn`); `identity.workspace_exports`, OAuth codes and tokens and the stored copies of the emails and SMS Owletly sent (`notify.messages`: their bodies carry the capability links of §3 — closure confirmations, password resets, staff verification links) are never exported (`excludedTables`); tables without `tenant_id` (`identity.users`) are not tenant data. **One a day** per workspace (409 `export_too_soon` with `next_allowed_at`). The link is a **signed capability** — HMAC of (export id, expiry) with `OWLETLY_LINK_SECRET`, previous secrets verify (§4) — that works for **24 hours** from the moment the archive is ready, then the hourly `identity.privacy_expire_exports` unlinks the object. The public download route answers the same 404 for every refusal (unknown id, bad signature, expired, not ready: nothing says whether an export exists) under the per-IP public limit; the owners are emailed that it is ready, the link stays in the console. Audited: `identity.workspace.export_requested`, `export_ready`, `export_downloaded` |
+| **Close workspace** | an owner | `POST /v1/identity/privacy/closure` records the request and emails **that owner** a single-use 24-hour link (digest stored, token never); `POST /public/v1/identity/privacy/closure/confirm` (same 401 `invalid_token` for every refusal, per-IP limited) schedules the deletion **30 days later** and tells every owner; `DELETE /v1/identity/privacy/closure` (any owner) or an operator (ops, the owner's request to privacy@ as the reason) cancels until the purge starts (409 `closure_not_cancellable` afterwards). On the day, `identity.privacy_purge_due` (hourly) archives the tenant (every request 403, sessions end), unlinks its export archives and runs `devprune.DeleteWorkspaceWith` on the **owner connection** (`OWLETLY_MIGRATE_DATABASE_URL`; books' posted ledger is immutable for the runtime role) **keeping Owletly's own billing and tax records** for the statutory period of §6.3 — `billing.invoices`, `credit_notes`, `payment_refunds`, `invoice_sequences`, `revenue_months` and, through `devprune.KeepClosure`, what they reference (`billing.subscriptions`); the tenant row is kept for them and anonymised (`Closed workspace`, slug `closed-<id>`, archived; the former slug stays in the tenant row's `metadata.closed_slug_was` and on the closure row so operators can still find a closed workspace by the name the merchant used — a business identifier, not personal data), the people who were members of nothing else are deleted (the members are recorded on the closure row when access closes, migration 0021, so a purge resumed after their rows went still deletes them and tells the former owners; the list is cleared once done), the audit log keeps its rows (ids only). The closure row (`identity.workspace_closures`, keyed by `workspace_id`, not a tenant table) outlives the purge so operators see what was deleted, when, what was kept and why a purge is waiting. A worker without the owner URL leaves the closure in `purging` with the reason shown; the job retries hourly. Audited: `closure_requested`, `closure_confirmed`, `closure_cancelled`, `purge_started`, `identity.workspace.closed` |
+| **Erase a phone from the network** | an operator, on a verified data-subject request to privacy@ | action `shield.network_erase_phone` (`shield.erase_network_phone` is its alias): by number (hashed with the current pepper) or by pseudonym (`phone_hmac`, a forwarded request or a previous pepper version); `shield.net_erase_phone` deletes the outcomes, placements and blacklist reports of every merchant. The request reference is audited with a 12-character prefix of the pseudonym; the number never is (`shield.network.phone_erased`) |
+| **Erase a contact** (a shopper asks the shop) | the shop (`crm.contact.manage`) | `POST /v1/crm/contacts/{id}/erase`: refused with the reason while an order of the contact is not finished (`crm.order_facts` status before delivered / refused / returned / cancelled: the courier needs the address) or an invoice is not settled (the invoicing port, amount due > 0) — 409 `contact_in_use` naming them; otherwise `Anonymize` (name, phone, email, addresses, notes, identities, activities, deals, timeline; tombstones too), `crm.contact.archived` reason=erasure makes closer erase the conversations and shield withdraw the merchant's contribution. The shop's reason is audited (`crm.contact.erased`), the person's details never. `crm.anonymize_contact` stays the operators' unconditional action |
+
+Constant-time on existence and rate limited, as every public route (§2.1, §9): the download link and the closure
+confirmation reveal nothing about ids or addresses. Tests: `TestWorkspaceExportFlow` (one a day, the link, the same
+404s, no other tenant's row, expiry), `TestWorkspaceExportLeavesStoredMessagesOut` (no `notify.messages`, no orphaned archive), `TestWorkspaceClosureFlow` (the 30-day schedule, the owner connection, the kept
+billing records, the other workspace untouched, RLS), `TestDeleteWorkspaceKeepsTheStatutoryBillingRecords`,
+`TestNetworkErasePhone`, `TestEraseContactFromTheConsole`, `TestOpsPrivacyRequests`.
 
 ## 7. Secrets
 
@@ -728,18 +755,21 @@ them (live gate `brain.no_training_backends`, [alpha runbook](../runbooks/alpha.
 
 ## 9. Rate limiting and abuse
 
-Implemented in owletly-core (ADR-0018) with Redis token buckets (in-memory fallback). Defaults are platform
-settings, tunable in ops; responses `429` with `Retry-After`.
+Implemented in owletly-core (ADR-0018) with Redis token buckets; the public mounts keep a per-replica in-memory
+bucket at the same rate while Redis errors, the authenticated limits fail open (§2.9). Defaults are platform
+settings, tunable in ops; responses `429` with `Retry-After`. In front of core, Caddy limits the sign-in, sign-up,
+recovery and checkout-submit endpoints at the edge (§2.1; beta E5, 2026-12-23).
 
 | Surface | Key | Default limit |
 |---|---|---|
+| Edge (Caddy `rate_limit`, before core; `api.`, `ops.`, `pay.`) | client IP (Caddy is the edge: no proxy in front) | login and two-step 30/min; sign-up 10 per 10 min; forgot and resend-verification 10 per 10 min; verify-email and reset 30 per 10 min; checkout submit 30 per 10 min. Fixed in the Caddyfile (`edge_limits`), not a setting: changing them is a web image release |
 | `/public/v1/*` | client IP (trusted proxy aware) | 60 req/min, burst 20 |
 | Checkout submit | link `jti` + IP | 10/hour per link |
 | Login | account and IP | 5 failures/15 min per account, exponential backoff; 30/min per IP. **As built:** passwords 10/min per email (token bucket) under the `/public/v1` per-IP limit; second-step codes 5 per challenge and 10/min per account, plus the durable lockout — the 10th wrong code within a week locks two-step sign-in for 15 min, doubling per further wrong code up to 24 h, holder emailed, audited, alerted (§3.1, 2026-12-08). A durable per-account limit on wrong **passwords** is not built yet. |
 | `/v1/*` | API key or user | 600 req/min |
 | `/v1/*` | tenant | 3 000 req/min |
 | `/ops/v1/*` | operator | 300 req/min |
-| `/hooks/*` | none (verified providers; body cap 1 MB) | edge coarse IP limit only — never drop verified webhooks |
+| `/hooks/*` | client IP (`HookRate`, trusted proxy aware; body cap 1 MB) | 1 200/min per IP, burst 300 (`httpx.DefaultHookRate`): a token bucket in core (`httpx.RateLimitByIP`, the in-memory fallback of §2.9 when Redis errors); no edge limit on `/hooks` and no per-account limit — a verified webhook is never dropped for a merchant's budget |
 | owletly-brain LLM calls | contact / tenant | 20 messages/min per contact; daily token budget per tenant (ai.md §7). Core sends the workspace id (`workspace_id`, an opaque tenant id) on every reply and listing request; without it all workspaces shared one "unknown workspace" budget (fixed 2026-12-11: closer `TestReplyRequestsCarryTheWorkspace`, connect `TestListingRequestsCarryTheWorkspace`) |
 | Outbound messages (closer) | contact / page | Meta policy limits (24-hour window, templates) modelled as settings; the window setting `messaging_window_hours` is capped at Meta's 24 hours (schema maximum and code: a wider stored value is ignored, closer migration 0007 brings old layers down; 2026-12-05) |
 

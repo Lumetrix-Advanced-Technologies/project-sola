@@ -41,6 +41,7 @@ import { productClass } from './productStyle'
 import { pageTitle } from './title'
 import { TenantSwitcher } from './TenantSwitcher'
 import { SuspendedWorkspacesBanner } from './SuspendedWorkspace'
+import { OwnerTwoStepBanner, OwnerTwoStepGate, TermsBanner } from './PolicyBanners'
 import { lockedModules, moduleOfPath, unlocksOf } from './locked'
 import { ModuleLocked } from './ModuleLocked'
 import { BillingBanner } from '../modules/billing/components/BillingBanner'
@@ -296,8 +297,13 @@ export function ConsoleLayout() {
         <BillingBanner />
         <TokenBanner />
         <SuspendedWorkspacesBanner />
+        {/* beta E3, E4: the terms after a change, and the owner two-step policy (a prompt, the grace, then the gate) */}
+        <TermsBanner />
+        <OwnerTwoStepBanner />
         <LearnTip />
-        <PageTransition transitionKey={lockedHere ? `locked:${lockedHere}` : pageKey}>{lockedHere ? <ModuleLocked moduleId={lockedHere} /> : <Outlet />}</PageTransition>
+        <OwnerTwoStepGate>
+          <PageTransition transitionKey={lockedHere ? `locked:${lockedHere}` : pageKey}>{lockedHere ? <ModuleLocked moduleId={lockedHere} /> : <Outlet />}</PageTransition>
+        </OwnerTwoStepGate>
       </AppShell>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} placeholder="Where to? Try “orders”, “stock” or “lessons”" />
     </PaletteContext.Provider>

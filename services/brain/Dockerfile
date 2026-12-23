@@ -4,25 +4,32 @@
 #   docker build -t owletly-brain services/brain
 #   docker run --rm -p 8090:8090 owletly-brain
 #
-# Everything works offline (rules and templates). BRAIN_EXTRAS picks the optional extras baked into the image:
-# `llm` (default) adds the Anthropic SDK, used only when ANTHROPIC_API_KEY is set at runtime; the heavy `e5` extra
-# (torch, model download at first use) is left out of the production image on purpose (kb/runbooks/deploy.md §2).
+# Everything works offline (rules and templates). The image carries the `llm` extra (the Anthropic SDK, used only when
+# ANTHROPIC_API_KEY is set at runtime); the heavy `e5` extra (torch, model download at first use) is left out of the
+# production image on purpose (kb/runbooks/deploy.md §2).
+# Supply chain (beta E14): every Python package comes from requirements.lock — `pip-compile --generate-hashes`, the
+# runtime dependencies of pyproject.toml with the `llm` extra plus the build back end — and pip refuses a file whose
+# hash is not in the lock (--require-hashes); the project itself is then installed without resolving anything
+# (--no-deps, --no-build-isolation). `make lock` regenerates it in this same Python image; CI checks that the lock
+# still matches pyproject.toml. The base image is pinned by digest (deploy/prod/images.sh check keeps the digest the
+# tag resolves to; the monthly bump is deploy.md §8).
 # Two stages: the virtualenv is built with pip in the first and copied alone into a clean slim image, so the runtime
 # carries no pip cache, no build tools and no source tree. Runs as uid 10001, read-only root filesystem friendly.
-ARG PYTHON_VERSION=3.12
+ARG PYTHON_IMAGE=python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 
-FROM python:${PYTHON_VERSION}-slim AS build
+FROM ${PYTHON_IMAGE} AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /build
 RUN python -m venv /opt/brain
+# the pinned, hashed dependencies first: this layer changes only when the lock does
+COPY requirements.lock ./
+RUN /opt/brain/bin/pip install --require-hashes --no-deps -r requirements.lock
 COPY pyproject.toml README.md ./
 COPY src ./src
-ARG BRAIN_EXTRAS=llm
-RUN if [ -n "$BRAIN_EXTRAS" ]; then target=".[${BRAIN_EXTRAS}]"; else target="."; fi \
-    && /opt/brain/bin/pip install "$target" \
+RUN /opt/brain/bin/pip install --no-deps --no-build-isolation --no-index . \
     && /opt/brain/bin/python -c "import owletly_brain"
 
-FROM python:${PYTHON_VERSION}-slim
+FROM ${PYTHON_IMAGE}
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="owletly-brain" \
       org.opencontainers.image.description="Owletly brain: NLU, replies, embeddings, voice scripts" \

@@ -56,6 +56,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Post("/portal", httpx.H(m.postPortal))
 	r.With(read).Get("/invoices", httpx.H(m.listInvoices))
 	r.With(read).Get("/invoices/{id}", httpx.H(m.getInvoice))
+	r.With(read).Get("/invoices/{id}/document", httpx.H(m.getInvoiceDocument)) // the Mushak-6.3 PDF (mushak.go)
 	r.With(manage).Post("/invoices/{id}/pay", httpx.H(m.postPay))
 	r.With(read).Get("/notifications", httpx.H(m.listNotifications))
 	r.With(read).Post("/notifications/{id}/dismiss", httpx.H(m.dismissNotification))
@@ -451,6 +452,7 @@ func (m *Module) listDunning(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) publicRoutes(r chi.Router) {
 	r.Get("/pay/{token}", httpx.H(m.publicPay))
 	r.Get("/return/{token}", httpx.H(m.publicReturn))
+	r.Get("/document/{token}", httpx.H(m.publicDocument)) // the e-mailed PDF link (mushak.go)
 	// the site's pricing page (read-only, rate limited per IP by the platform)
 	r.Get("/catalog", httpx.H(m.publicCatalog))
 	r.Get("/quote", httpx.H(m.publicQuote))

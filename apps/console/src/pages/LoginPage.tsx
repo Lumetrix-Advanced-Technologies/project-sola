@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { Eye, EyeOff, Info, LockKeyhole, TriangleAlert } from 'lucide-react'
 import { ProblemError, describeError, identity, needsSecondStep, suspendedSignIn, type AuthResult, type SuspendedSignIn } from '@owletly/sdk'
 import { useAuthStore, useOwletlyClient, useSession, useOwletlyMutation } from '@owletly/sdk/react'
@@ -7,6 +7,7 @@ import { AuthLayout, Button, Field, IconButton, Input, NewPasswordForm, OwlMark,
 import { ALPHA, SUPPORT_EMAIL, testerAgreementUrl } from '../app/alpha'
 import { takeSignOutReason } from '../app/signout'
 import { SuspendedWorkspacePanel } from '../shell/SuspendedWorkspace'
+import { emailFrom } from './ForgotPage'
 
 /**
  * Seeded dev account (services/core seed; the password is OWLETLY_SEED_PASSWORD in .env.example). Rendered only in
@@ -27,9 +28,14 @@ function safeFrom(state: unknown): string {
 export function signInMessage(err: unknown): ReactNode {
   if (!(err instanceof ProblemError)) return err ? describeError(err) : null
   if (err.code === 'access_not_allowlisted') return null // the invite-only panel says it
+  if (err.code === 'email_unverified') return null // the verify page says it (beta E1)
   if (suspendedSignIn(err)) return null // the suspended-workspace panel says it
   if (err.status === 401 && err.code === 'invalid_code') return 'That code did not work. Use the newest code in the app, and check that your phone’s clock is right.'
   if (err.status === 401) return 'That email and password do not match. Check both and try again.'
+  if (err.status === 429 && err.code === 'account_locked')
+    return `Too many wrong passwords: sign-in to this account is paused${pausedFor(err)}. Reset your password from “Forgot your password?” to get back in sooner.`
+  if (err.status === 429 && err.code === 'two_step_locked')
+    return `Too many wrong codes: sign-in to this account is paused${pausedFor(err)}. If this was not you, change your password as soon as you are back in.`
   if (err.status === 429) return 'Too many attempts. Wait a minute, then try again.'
   if (err.status === 0) return 'Could not reach Owletly. Check your connection, then try again.'
   if (err.status >= 500) return 'Owletly is not answering right now. Try again in a minute.'
@@ -37,6 +43,16 @@ export function signInMessage(err: unknown): ReactNode {
 }
 
 const isNotAllowlisted = (err: unknown) => err instanceof ProblemError && err.code === 'access_not_allowlisted'
+
+/** " for 15 minutes" from a lock's retry_after (beta E6: account_locked, two_step_locked); "" when the answer has none. */
+function pausedFor(err: ProblemError): string {
+  const secs = Number(err.problem.retry_after)
+  if (!Number.isFinite(secs) || secs <= 0) return ''
+  const mins = Math.ceil(secs / 60)
+  if (mins < 60) return ` for ${mins} minute${mins === 1 ? '' : 's'}`
+  const hours = Math.round(mins / 60)
+  return ` for about ${hours} hour${hours === 1 ? '' : 's'}`
+}
 
 function Notice({ tone = 'info', icon, children }: { tone?: 'info' | 'down'; icon?: ReactNode; children: ReactNode }) {
   return (
@@ -90,7 +106,7 @@ export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const from = safeFrom(location.state)
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(() => emailFrom(location.state)) // handed over by the forgot, reset and verify pages
   const [password, setPassword] = useState('')
   const [reveal, setReveal] = useState(false)
   const [step, setStep] = useState<Step>({ at: 'password' })
@@ -113,6 +129,10 @@ export function LoginPage() {
       setExpired(false)
       if (needsSecondStep(res)) setStep({ at: 'two-step', mfaToken: res.mfa_token ?? '' })
       else finish(res)
+    },
+    onError: (err) => {
+      // beta E1: the password was right but the address is not confirmed yet; the verify page offers the link again
+      if (err.code === 'email_unverified') navigate('/verify', { state: { email: email.trim(), reason: 'sign-in' } })
     },
   })
 
@@ -244,6 +264,11 @@ export function LoginPage() {
                 }
               />
             </Field>
+            <p className="-mt-1 text-right text-sm">
+              <Link to="/forgot" state={{ email: email.trim() }} className="font-medium text-accent-strong underline-offset-2 hover:underline">
+                Forgot your password?
+              </Link>
+            </p>
 
             {isNotAllowlisted(login.error) ? <InviteOnly email={email.trim()} /> : null}
             {suspended ? <SuspendedWorkspacePanel s={suspended} /> : null}
@@ -253,6 +278,13 @@ export function LoginPage() {
               Sign in
             </Button>
           </form>
+          {/* beta E3: the sign-up page says itself whether Owletly is open or taking a waiting list */}
+          <p className="mt-6 text-sm text-fg-muted">
+            New to Owletly?{' '}
+            <Link to="/signup" className="font-medium text-accent-strong underline-offset-2 hover:underline">
+              Create your workspace
+            </Link>
+          </p>
 
           {import.meta.env.DEV ? (
             <div className="mt-8 rounded-lg border border-dashed border-line-strong bg-surface-2/60 p-4 text-sm">
