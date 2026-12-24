@@ -100,4 +100,27 @@ describe('the manager re-rings a held sale (B4, D-1680)', () => {
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0]!.priced_at).toBeUndefined()
   })
+
+  it('a sale held for a TrxID already recorded can only be given up (B5: a resend would send the same TrxID)', async () => {
+    const user = userEvent.setup()
+    const { store, posted } = await setup(MANAGER, 'reference_taken')
+    const held = await screen.findByRole('listitem', { name: 'Held sale MIR-1-PGGGG-00001' })
+    expect(within(held).getByText(/TrxID is already recorded for another sale/)).toBeInTheDocument()
+    expect(within(held).getByText(/give this one up and sell it again with the right TrxID/)).toBeInTheDocument()
+    expect(within(held).queryByRole('button', { name: 'Send again' })).toBeNull()
+    expect(within(held).queryByRole('button', { name: /Ring up again/ })).toBeNull()
+    await user.click(within(held).getByRole('button', { name: 'Give up' }))
+    await user.click(await screen.findByRole('button', { name: 'Give it up' }))
+    await waitFor(async () => expect(await queued(store, REG)).toEqual([]))
+    expect(posted).toEqual([])
+  })
+
+  it('a sale held for another reason can still be sent again as it was', async () => {
+    const user = userEvent.setup()
+    const { posted } = await setup(MANAGER, 'insufficient_stock')
+    const held = await screen.findByRole('listitem', { name: 'Held sale MIR-1-PGGGG-00001' })
+    await user.click(within(held).getByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({ client_id: 'held-1', session_id: 's0', sold_at: SOLD })
+  })
 })

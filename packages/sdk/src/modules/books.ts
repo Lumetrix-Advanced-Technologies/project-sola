@@ -641,6 +641,8 @@ export interface Payment {
    */
   ref: string
   memo: string
+  /** What the merchant's own statement shows for the money (a counter payment's bKash TrxID or card approval code, B5). */
+  statement_ref?: string
   state: PaymentState
   entry_id: ID
   amount_allocated_minor: number
@@ -784,8 +786,11 @@ export interface MatchCandidate {
   memo: string
   partner_name: string
   payment_id?: ID
+  /** The payment's statement reference (a counter payment's TrxID or approval code, B5); a line naming it scores +35. */
+  statement_ref?: string
   /** 0–100; ≥ bank_auto_match_min_score is auto-matched. */
   score: number
+  /** amount, reference, statement_ref, partner, same_day */
   reasons: string[]
 }
 

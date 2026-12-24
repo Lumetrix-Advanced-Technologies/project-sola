@@ -38,7 +38,8 @@ import (
 //     twice, never initiated (D-587, D-1679): on the order (Orders.RecordPayment) and in books
 //     (Invoicing.RecordPayment against the method's money account: the till 1101, the merchant's bKash or Nagad wallet,
 //     the card terminal's clearing account), under the same method and reference, so books' echo
-//     (books.payment.recorded) counts once on the order;
+//     (books.payment.recorded) counts once on the order; the TrxID or approval code goes to books as the payment's
+//     statement reference, so the merchant's own statement import settles the wallet and card receivables (B5);
 //  5. the order is walked to delivered (sales approves a counter sale at confirmation whatever verification_mode says;
 //     ready_for_dispatch → dispatched → delivered): dispatch commits the reservation
 //     (stock moves the goods to the customer, books posts COGS) and books invoices the order and applies the payments
@@ -231,6 +232,11 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 			return err
 		}
 		late := ss.Status == SessionClosed
+		// a TrxID's check and its payment row are one step: two tills replaying the same TrxID wait on each other here,
+		// so the second sees the first's row once it commits (READ COMMITTED; there is no unique index, migration 0006)
+		if err := s.st.lockWalletRefs(tctx, tx, tenantID, in.Payments); err != nil {
+			return err
+		}
 		for i, p := range in.Payments {
 			if !slices.Contains(reg.PaymentMethods, p.Method) {
 				return errMethodOff.WithMeta("field", fmt.Sprintf("payments[%d].method", i)).WithMeta("method", p.Method)
@@ -238,6 +244,21 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 			if p.Method == MethodNagad && !s.d.Flags.Enabled(ctx, tenantID, FlagNagadCounter) {
 				return errMethodOff.WithMeta("field", fmt.Sprintf("payments[%d].method", i)).WithMeta("method", p.Method).
 					WithMeta("flag", FlagNagadCounter)
+			}
+			// a wallet's TrxID names one transfer of the customer's money (B5): recorded at the counter once. Another sale
+			// under it is a typo or the same receipt shown twice, and the merchant's statement would confirm only one.
+			if walletMethod(p.Method) {
+				taken := slices.ContainsFunc(in.Payments[:i], func(q TenderInput) bool {
+					return q.Method == p.Method && strings.EqualFold(q.Reference, p.Reference)
+				})
+				if !taken {
+					if taken, err = s.st.walletRefTaken(tctx, tx, p.Method, p.Reference); err != nil {
+						return err
+					}
+				}
+				if taken {
+					return errRefTaken.WithMeta("field", fmt.Sprintf("payments[%d].reference", i)).WithMeta("method", p.Method)
+				}
 			}
 		}
 		if !reg.AllowNegative {
@@ -356,6 +377,9 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 				ReceivedAt: *in.SoldAt, Memo: pm}
 			if p.Method == MethodCardTerminal {
 				bin.AccountCode = cardAccount
+			}
+			if p.Method != MethodCash { // what the merchant's own statement shows: books matches its line to this payment (B5)
+				bin.StatementRef = p.Reference
 			}
 			ref, err := books.RecordPayment(tctx, tenantID, bin)
 			if err != nil {

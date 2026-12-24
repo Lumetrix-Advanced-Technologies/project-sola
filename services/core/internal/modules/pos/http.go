@@ -45,6 +45,9 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/sales/{id}/returns", httpx.H(m.listReturns))
 	r.With(ret).Post("/sales/{id}/returns", httpx.H(m.takeBack))
 
+	// the POS day (B5): the sessions opened on a date, per branch, and whether cash + recorded receipts = sales
+	r.With(read).Get("/day", httpx.H(m.day))
+
 	// the phone travels in the body, never in a URL (access logs, proxies)
 	r.With(sell).Post("/customers/lookup", httpx.H(m.findCustomer))
 }
@@ -404,6 +407,23 @@ func (m *Module) findCustomer(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.OK(w, map[string]any{"contact_id": c.ID, "name": c.Name, "phone": c.Phone})
+}
+
+// day is GET /v1/pos/day (?date=YYYY-MM-DD, default today in the workspace's time zone; ?branch_id).
+func (m *Module) day(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	branch, err := httpx.QueryUUID(r, "branch_id")
+	if err != nil {
+		return err
+	}
+	out, err := m.svc.day(r.Context(), tid, r.URL.Query().Get("date"), branch)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
 }
 
 func tenantAndID(r *http.Request) (uuid.UUID, uuid.UUID, error) {

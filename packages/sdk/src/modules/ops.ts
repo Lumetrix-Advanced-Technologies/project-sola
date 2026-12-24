@@ -14,6 +14,7 @@
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, List, Page, Timestamp } from '../types'
+import type { PosDay } from './pos'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
@@ -1520,6 +1521,15 @@ export const ops = {
     return c.get<TenantBilling>(`/ops/v1/tenants/${enc(id)}/billing`, { ...rest, query: { reason } })
   },
   /**
+   * The workspace's POS day through pos (contracts.POSDays, B5): the sessions opened on `date` (default today in the
+   * workspace's zone), per branch, whether till cash + recorded receipts = sales, and the receipts awaiting the
+   * merchant's statement. Audited read; the reason is required (400 without one); 503 `pos_unavailable` without pos.
+   */
+  tenantPOSDay: (c: OwletlyClient, id: ID, params?: { date?: string; branch_id?: ID }, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<PosDay>(`/ops/v1/tenants/${enc(id)}/pos/day`, { ...rest, query: { ...params, reason } })
+  },
+  /**
    * Owletly's own revenue per settlement account and holder entity, currency, plan and month, with a reporting-currency
    * total and a reconciliation of the levels (ops.billing.read).
    */
@@ -1665,4 +1675,5 @@ export const opsKeys = {
   billingRevenue: (params?: object) => ['ops', 'billing', 'revenue', params ?? {}] as const,
   billingTaxSummary: (params?: object) => ['ops', 'billing', 'tax-summary', params ?? {}] as const,
   paymentsContingency: (tenantId?: ID | null) => ['ops', 'payments', 'contingency', tenantId ?? 'all'] as const,
+  tenantPOSDay: (tenantId: ID, date?: string) => ['ops', 'tenants', 'detail', tenantId, 'pos-day', date ?? 'today'] as const,
 }

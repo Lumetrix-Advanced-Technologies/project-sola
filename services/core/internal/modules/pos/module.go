@@ -5,11 +5,13 @@
 // from the register's warehouse, source.pos_sale_id — and walked to delivered at once, so stock, COGS, revenue and
 // VAT post exactly as for every order. Counter payments are record-only (D-587, D-1679): the cashier takes them on the
 // merchant's own QR, number or card terminal and records the method and reference against the till and the order;
-// Owletly never initiates, holds or settles one. Returns go through sales' returns (contracts.OrderReturns) with the
+// Owletly never initiates, holds or settles one, and this package imports no payment or wallet integration
+// (TestPosCallsNoPaymentAPI). The merchant's own statement import in books confirms the receipts (the POS day, day.go). Returns go through sales' returns (contracts.OrderReturns) with the
 // till's refund paid out through books (contracts.PaymentRefunds).
 //
 // Layout: domain.go (types, errors, the pure money rules) · settings.go · service.go (registers, sessions, cash
-// movements, report) · sell.go (sales and returns) · receipt.go · http.go (/v1/pos) · seed.go · store.go (SQL).
+// movements, report) · sell.go (sales and returns) · day.go (the POS day, contracts.POSDays) · receipt.go · http.go
+// (/v1/pos) · seed.go · store.go (SQL).
 // Module doc: kb/architecture/modules/pos.md.
 package pos
 
@@ -69,11 +71,12 @@ func (m *Module) Manifest() module.Manifest {
 // Migrations implements module.Module.
 func (m *Module) Migrations() fs.FS { return migrationsFS }
 
-// Init implements module.Module: builds the service (pos provides no port; it resolves stock's, sales', books' and
-// crm's at call time).
+// Init implements module.Module: builds the service and provides contracts.POSDays (ops' tenant page, B5); it resolves
+// stock's, sales', books' and crm's ports at call time.
 func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
+	ports.ProvideAs[contracts.POSDays](d.Ports, ModuleID, posDays{s: m.svc})
 	return nil
 }
 
@@ -97,7 +100,8 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		"catalog":      ports.Has[contracts.Catalog](d.Ports),
 		"contacts":     ports.Has[contracts.Contacts](d.Ports),
 		"workspace":    ports.Has[contracts.Workspace](d.Ports),
-		"pricing":      ports.Has[contracts.CounterPricing](d.Ports), // the POS app's offline catalogue (B4)
+		"pricing":      ports.Has[contracts.CounterPricing](d.Ports),    // the POS app's offline catalogue (B4)
+		"statements":   ports.Has[contracts.PaymentStatements](d.Ports), // the POS day's confirmed receipts (B5)
 		"nagad_note":   "merchant_nagad is recorded only with the flag pos.nagad_counter (off, D-1679)",
 		"payment_note": "counter payments are recorded, never initiated (D-587)",
 	}

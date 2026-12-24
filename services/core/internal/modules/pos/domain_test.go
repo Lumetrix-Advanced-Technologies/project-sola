@@ -319,3 +319,63 @@ func TestCashAppliedAndRegisterFields(t *testing.T) {
 		t.Error("a control character accepted in the QR text")
 	}
 }
+
+// The POS day (B5): per branch and in total, the till's cash plus the recorded wallet and card receipts equal the sales
+// less the refunds (Reconciled), the non-cash receipts a statement confirmed are counted apart from those awaiting
+// it, cash is never "awaiting", the closed sessions' counted cash and variance add up and an open one counts its
+// expected cash so far. A day whose rows do not add up (a payment missing) is not reconciled and says by how much.
+func TestAggregateDay(t *testing.T) {
+	main, ctg := uuid.New(), uuid.New()
+	s1, s2, s3 := uuid.New(), uuid.New(), uuid.New()
+	bk1, bk2, card, bkRefund := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	sessions := []daySession{
+		{ID: s1, BranchID: main, SalesCount: 3, SalesMinor: 300_000, ReturnsCount: 1, RefundMinor: 40_000, ExpectedCash: 260_000,
+			CountedCash: 259_500, Variance: -500, Late: 1},
+		{ID: s2, BranchID: main, Open: true, SalesCount: 1, SalesMinor: 50_000, ExpectedCash: 150_000, Oversold: 1},
+		{ID: s3, BranchID: ctg, SalesCount: 1, SalesMinor: 70_000, ExpectedCash: 100_000, CountedCash: 100_000},
+	}
+	pays := []dayPayment{
+		{SessionID: s1, Method: MethodCash, Kind: KindPayment, AmountMinor: 100_000},
+		{SessionID: s1, Method: MethodBkashQR, Kind: KindPayment, AmountMinor: 120_000, BooksPaymentID: &bk1},
+		{SessionID: s1, Method: MethodCardTerminal, Kind: KindPayment, AmountMinor: 80_000, BooksPaymentID: &card},
+		{SessionID: s1, Method: MethodBkashQR, Kind: KindRefund, AmountMinor: 40_000, BooksPaymentID: &bkRefund},
+		{SessionID: s2, Method: MethodCash, Kind: KindPayment, AmountMinor: 50_000},
+		{SessionID: s3, Method: MethodBkashQR, Kind: KindPayment, AmountMinor: 70_000, BooksPaymentID: &bk2},
+	}
+	confirmed := map[uuid.UUID]bool{bk1: true, bkRefund: true}
+	total, branches := aggregateDay(sessions, pays, confirmed, map[uuid.UUID]string{main: "Mirpur", ctg: "Agrabad"})
+	if len(branches) != 2 || branches[0].BranchName != "Agrabad" || *branches[1].BranchID != main {
+		t.Fatalf("branches by name: %+v", branches)
+	}
+	m := branches[1]
+	if m.Sessions != 2 || m.OpenSessions != 1 || m.SalesMinor != 350_000 || m.RefundsMinor != 40_000 || m.NetMinor != 310_000 ||
+		m.TillCashMinor != 150_000 || m.RecordedReceiptsMinor != 160_000 || m.DifferenceMinor != 0 || !m.Reconciled ||
+		m.ConfirmedMinor != 120_000 || m.ConfirmedCount != 1 || m.AwaitingMinor != 80_000 || m.AwaitingCount != 1 ||
+		m.ExpectedCashMinor != 410_000 || m.CountedCashMinor != 259_500 || m.VarianceMinor != -500 || m.LateSales != 1 || m.OversoldSales != 1 {
+		t.Fatalf("Mirpur %+v", m)
+	}
+	if len(m.Methods) != 3 || m.Methods[0].Method != MethodCash || m.Methods[1].Method != MethodBkashQR || m.Methods[2].Method != MethodCardTerminal {
+		t.Fatalf("methods in Methods' order: %+v", m.Methods)
+	}
+	if c := m.Methods[0]; c.Count != 2 || c.NetMinor != 150_000 || c.AwaitingCount != 0 || c.ConfirmedCount != 0 {
+		t.Fatalf("cash row %+v (cash never awaits a statement)", c)
+	}
+	if b := m.Methods[1]; b.Count != 1 || b.PaymentsMinor != 120_000 || b.RefundsMinor != 40_000 || b.NetMinor != 80_000 || b.ConfirmedMinor != 120_000 {
+		t.Fatalf("bKash row %+v", b)
+	}
+	if total.Sessions != 3 || total.NetMinor != 380_000 || total.TillCashMinor+total.RecordedReceiptsMinor != total.NetMinor || !total.Reconciled ||
+		total.AwaitingMinor != 150_000 || total.AwaitingCount != 2 || total.BranchID != nil {
+		t.Fatalf("total %+v", total)
+	}
+
+	// a card receipt missing from the rows: not reconciled, short by it
+	total, _ = aggregateDay(sessions, pays[:2], confirmed, nil)
+	if total.Reconciled || total.DifferenceMinor != 380_000-100_000-120_000 {
+		t.Fatalf("incomplete day %+v", total)
+	}
+	// nothing: zeros, empty lists
+	total, branches = aggregateDay(nil, nil, nil, nil)
+	if !total.Reconciled || total.Methods == nil || len(branches) != 0 {
+		t.Fatalf("empty day %+v %+v", total, branches)
+	}
+}

@@ -38,6 +38,9 @@ merchant's own store**. Nothing changes for anyone until an operator switches `p
 Out of scope: merchant → Owletly subscriptions (module `billing`, Flow A); posting to the ledger (books consumes our
 events). Since 2026-12-02 shield's advance fee is collected here (ADR-0021 staged plan step 4: purpose `advance_fee`,
 ref `sales.order`; shield.md §3.1); only advances requested before that still finish on the deprecated `wallet` kind.
+Counter sales are not this module's either: owlERP POS records the cash, bKash and card payments a cashier takes on the
+merchant's own QR, number or terminal, without any provider call, and books matches them to the merchant's own
+statements ([pos.md §3.1](pos.md), D-1679).
 
 ## 2. Manifest summary
 

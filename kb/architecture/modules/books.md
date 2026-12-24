@@ -1,6 +1,6 @@
 # books — owlERP · Books module
 
-> Status: Living · Owner: Books team · Created 2026-11-18 · Last reviewed 2026-12-02 (country-locked tax, §3.9)
+> Status: Living · Owner: Books team · Created 2026-11-18 · Last reviewed 2026-12-25 (statement matching and the counter's statement reference, §3.10)
 > Manifest: `services/core/internal/modules/books/module.go` · Version: 0.2.0 · Tier: core
 
 ## 1. Purpose
@@ -228,6 +228,43 @@ Founders' request of 2026-12-02: *tax per market, country-locked*. Research inpu
   `Registry(ctx, tenant|uuid.Nil)` → the effective `*taxpack.Registry` (billing). Callers without the port use
   `taxpack.Builtin()`.
 
+### 3.10 Statement matching (bank reconciliation; the counter's statement reference, 2026-12-25)
+
+A bank or wallet statement is imported on one reconcilable asset account (`POST /bank-statements`: lines or JSON lines,
+`external_id` skipping lines already imported for the account) and each of its lines is reconciled with **exactly one
+ledger line** on that account — an existing posting (a payment, a courier payout) or a counterpart entry created from
+the line (a bank fee, an unknown deposit, a transfer: `counterpart_account_code`). Unreconciling reverses what the line
+created. `bank.go`.
+
+**Suggestions and auto-match.** The candidates of a line are the unreconciled posted lines on the account within
+`bank_match_window_days` (5) whose amount is within `bank_match_tolerance_minor` (0) and of the same sign; `ScoreMatch`
+(`domain.go`, pure) scores each: amount 50 (+5 exact), date proximity up to 10, the partner's name 5, and a reference
+hit — the entry's ref found in the line's ref or description (+30), or the line's ref found in the entry's ref, memo or
+number (+25). `auto_match` (on import or `POST /bank-statements/{id}/auto-match`) reconciles every unmatched line whose
+best candidate scores at least `bank_auto_match_min_score` (80) and strictly better than the runner-up; anything else
+waits for a person (`GET /bank-statement-lines/{id}/suggestions`).
+
+**The statement reference (public beta B5).** A payment can carry the reference the merchant's own statement shows for
+the money: `payments.statement_ref` (migration 0046; `PaymentInput.statement_ref` over HTTP, `contracts.PaymentInput.StatementRef`
+through the port). owlERP POS records every counter wallet or card payment with the bKash TrxID or the terminal's approval
+code the cashier typed ([pos.md §3.1](pos.md); counter payments are record-only, D-587, D-1679). A candidate whose
+payment's statement reference is **a whole word** of the line's ref or description scores +35 (reason
+`statement_ref`; the line is split at spaces and `: ; , / | # = ( ) [ ]`, each word is cut again at `- . _` unless they
+stand between two digits, and a run of those parts is compared with letters and digits only, in any case, so
+`TrxID:9KJ2M4X7Q1`, `TrxID-9KJ2M4X7Q1`, `TrxID.9KJ2M4X7Q1` and `APPR-77` hit while `TRX9KJ2M4X7Q1`, a code inside a longer
+number, an amount `4821.00`, a date `2026-12-25` or a phone number `01711-482913` do not; a reference shorter than four
+characters never counts). An amount-and-date match alone scores 65, under the
+auto-match threshold, so two counter receipts of the same amount on the same day are matched only by the TrxID each
+names (`TestScoreMatchStatementRef`, `TestStatementRefMatchesCounterReceipts`). Importing the merchant's bKash
+statement on 1150 or the acquirer's settlement report on the card terminal's clearing account (1154) with `auto_match`
+therefore settles those receivables receipt by receipt; their payout and fee lines are reconciled with the bank (1110)
+and the fees (6310) as counterparts.
+
+**Which payments a statement confirmed** (`contracts.PaymentStatements.StatementMatches`, `port_statements.go`): for
+payment ids, the statement line each one's money-account ledger line is reconciled with (statement, line, date,
+amount, when). A payment refunded or cancelled since keeps its match (the money did arrive); unreconciling the line
+drops it. pos reads it for the POS day (which counter receipts await the merchant's statement).
+
 ## 4. Data
 
 Every table lives in schema `books`, starts with `tenant_id`, and is enrolled with `platform.enable_tenant_rls`.
@@ -249,7 +286,7 @@ schemas (D-048).
 | `posting_rejections` | Failed posting requests (ops visibility) | Mirrors `books.posting.rejected` |
 | `invoices`, `invoice_lines` | Invoices, credit notes, bills, bill refunds | Number unique per company; `(source_module, source_ref)` unique |
 | `payments`, `payment_allocations` | Payments (number = entry number) and allocations to invoices (payment or credit note → document) | `(tenant, method, ref)` unique for posted inbound payments |
-| `bank_statements`, `bank_statement_lines` | Imported statements and lines (unmatched / reconciled / ignored) | `external_id` unique per account; a ledger line reconciles at most one statement line |
+| `bank_statements`, `bank_statement_lines` | Imported statements and lines (unmatched / reconciled / ignored) | `external_id` unique per account; a ledger line reconciles at most one statement line; matching §3.10 |
 | `order_marks` | Last order status books has seen (dispatched / delivered / refused / returned / cancelled) | Makes order handlers commutative |
 
 Migrations:
@@ -271,6 +308,9 @@ Migrations:
   entry like `company_id` and `entry_date`, so reports filter lines by branch without the header) and
   `invoices.branch_id`; history is backfilled to `platform.default_branch_id(tenant_id)`, the id stock creates the
   default branch under, so books — which migrates before stock — reads no other schema (D-048).
+- `0046_payment_statement_ref.sql` (2026-12-25, public beta track B5) adds `payments.statement_ref` (≤ 100 characters,
+  '' by default): the reference the merchant's own statement shows for the money, which the statement matcher scores
+  (§3.10). No backfill, no index.
 
 Volume: about 3–6 entries per COD order (invoice, COGS, COD collection, settlement, and sometimes a credit note and
 return fee). 10k orders a month is roughly 50k entries and 150k lines a month, well within one table per tenant. Report
@@ -339,6 +379,7 @@ The typed client is `packages/sdk/src/modules/books.ts` (`books`, `booksKeys`).
 | `contracts.Ledger` | provides | `Post` (idempotent on source; `source_ref` ≤ 200 characters; automated, so a locked date moves to the first open day unless `late_posting_policy = reject`; `books` namespace reserved), `AccountByCode` (404 when unknown), `ReverseEntry` (only entries the caller's module posted; idempotent), `EntryBySource`, `BalanceOf`. Joins the caller's transaction when ctx carries one. |
 | `contracts.Invoicing` | provides | `InvoiceFromOrder` (idempotent per order; applies prepayments; `ErrOrderClosed` for refused, returned or cancelled orders), `RecordPayment` (idempotent per method + reference; no invoice means a customer advance), `InvoiceForOrder` |
 | `contracts.PaymentRefunds` | provides | `RefundRecordedPayment` (2026-12-04, for connect): a channel paid back money it had collected for an order (an order cancelled or refunded on the channel before its payout). The recorded payment (found by method + reference) is refunded from the same money account — an outbound payment `refund_of` it, source module `connect`, Dr counterpart / Cr the connection's clearing account — idempotent per refund reference; sales sees `books.payment.recorded` (outbound) and drops the order's paid amount. 404 for an unknown payment. Test: `TestRefundRecordedPayment`. A partial refund (2026-12-05) re-applies what is left of the payment to the order's invoice (the refund itself re-applies what it un-applied, BUG-0449; this applies anything else still unapplied). |
+| `contracts.PaymentStatements` | provides | `StatementMatches` (2026-12-25, for pos B5; `port_statements.go`): for up to 5000 payment ids, the statement line each payment's money-account ledger line is reconciled with; payments not matched are absent (§3.10). Read-only. Test: `TestStatementRefMatchesCounterReceipts` |
 | `contracts.OrderCredits` | provides | `CreditOrder` (2026-12-05, for connect; `port_credits.go`): a channel lowered an invoiced order (a partial refund, items cancelled after dispatch) — the order's posted invoice is credited by the amount, spread over what is not credited yet (`creditLines`, like a refunded return without lines), the credit note (source `connect`, idempotent per reference) settling the invoice. 409 `order_not_invoiced` while there is no posted invoice (connect retries); an order closed without a sale or fully credited → empty result. Test: `TestCreditOrderAfterAPartialChannelRefund`. |
 | `contracts.Contacts` | consumes (lazy, optional) | Partner display name on order invoices only. Without crm, the order number is used. |
 | `contracts.TaxRegimes` | provides | Country-locked tax (§3.9): `Workspace` (regime + declared registration of a tenant; read-only), `Registry` (built-in regimes + operator overrides, for billing). |
@@ -483,7 +524,8 @@ anything is written).
   - the manifest, its settings schema and defaults, and the action schemas;
   - tax exclusive and inclusive splitting, half-away rounding, per-line and global rounding;
   - largest-remainder allocation, the fiscal calendar and numbering, FX rates;
-  - entry validation, base-currency balancing, ageing buckets, bank match scoring, settlement splits;
+  - entry validation, base-currency balancing, ageing buckets, bank match scoring (the statement reference too,
+    `TestScoreMatchStatementRef`), settlement splits;
   - JSONL parsing, order payload to invoice lines, the contract `Validate`.
 - Integration tests (`testkit`):
   - balance trigger at commit, immutability, period lock (hard and soft, automated moves, reject policy, reopen);
@@ -496,7 +538,8 @@ anything is written).
     policies, out-of-order events, on-delivery recognition, goods received in both modes, stock moves, company
     provisioning, rejection of bad events;
   - reports (TB, P&L, BS identity across fiscal years, GL, ageing, VAT, summary), report cache invalidation;
-  - bank import, match and reconcile; multi-currency;
+  - bank import, match and reconcile; multi-currency; counter receipts matched by their statement reference and
+    `PaymentStatements` (`statement_ref_integration_test.go`, B5);
   - the seeder, run twice to show it is idempotent;
   - online payments (`payments_integration_test.go`): bKash capture → advance → invoice → refund; Stripe clearing on a
     pre-existing chart, refund paying a return's credit note, chargeback held then lost, payout with fees, chargeback
@@ -576,3 +619,4 @@ provider whose payouts carry their fees (`stripe`) is refused by the setting's s
 | 2026-12-13 | BUG-0449 review: every allocation of a payment (refund re-applications, the payments / connect safety nets, by hand) is dated no earlier than the payment's last un-apply as posted (`paymentFreedOn`); historical ageing starts a payment's allocation no earlier than the end of one it un-applied before. `TestRefundsNeverApplyAPaymentTwiceInHistory` | §3 Payments |
 | 2026-12-18 | BUG-1017: `payment_allocations.reversed_on` (migration 0044) stores the business date of an un-apply; the historical aged report ends an allocation on it (a back-dated refund of a payment on the invoice's own receivable; an allocation without entries takes the date of the refund's or the cancellation's own entry, today for an undated refund). BUG-1021: `shield.advance_fee.refunded` with `recorded_outside` is not booked. `TestAgedUsesTheRefundBusinessDate`, `TestAdvanceRefundRecordedOutsideIsNotBooked` | §3 Payments |
 | 2026-12-18 | BUG-1009: held advances — an `unallocated` `shield.advance_fee.paid` (either rail) keeps the payment a customer advance (`held_for_refund`, `books.payment_holds`, migration 0043): never applied to the order's invoice nor forfeited, un-applied if it was; `shield.advance_fee.allocated` releases it; `books.payment.recorded` carries `source_ref` | §7 |
+| 2026-12-25 | Public beta, track B5 — statement matching (§3.10): `payments.statement_ref` (migration 0046; `contracts.PaymentInput.StatementRef`, the bKash TrxID or card approval code owlERP POS records at the counter); `ScoreMatch` scores a statement line naming it as a whole word (+35, reason `statement_ref`), so the merchant's bKash statement and the acquirer's settlement report settle 1150 and 1154 receipt by receipt; port `contracts.PaymentStatements` (`StatementMatches`) for the POS day | [pos.md §3.1](pos.md) |

@@ -243,6 +243,7 @@ type Payment struct {
 	SourceRef            *string      `json:"source_ref"`
 	RefundOf             *uuid.UUID   `json:"refund_of"`
 	HeldForRefund        bool         `json:"held_for_refund"` // an advance shield holds to refund: never applied nor forfeited (BUG-1009)
+	StatementRef         string       `json:"statement_ref"`   // what the merchant's statement shows for the money (TrxID, approval code; B5)
 	CreatedAt            time.Time    `json:"created_at"`
 	Allocations          []Allocation `json:"allocations,omitempty"`
 }

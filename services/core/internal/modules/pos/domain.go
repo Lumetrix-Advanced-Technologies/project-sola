@@ -67,6 +67,10 @@ func booksMethod(m string) string {
 	return contracts.PayCash
 }
 
+// walletMethod reports whether a counter method is a mobile wallet: its reference is the wallet's TrxID, which names one
+// transfer (a card terminal's approval code repeats across days and terminals, so only wallets are checked, B5).
+func walletMethod(m string) bool { return m == MethodBkashQR || m == MethodNagad }
+
 // Session statuses.
 const (
 	SessionOpen   = "open"
@@ -270,7 +274,9 @@ var (
 	errUnderpaid       = apperr.Unprocessable("underpaid", "the payments do not cover the sale")
 	errNoChange        = apperr.Unprocessable("change_without_cash", "only cash gives change: a card or wallet payment cannot exceed what is due")
 	errMethodOff       = apperr.Unprocessable("method_unavailable", "this payment method is not taken at this register")
-	errRefundMethod    = apperr.Unprocessable("refund_exceeds_method",
+	errRefTaken        = apperr.Conflict("reference_taken",
+		"this wallet transaction id is already recorded for another counter sale: check the TrxID on the customer's screen")
+	errRefundMethod = apperr.Unprocessable("refund_exceeds_method",
 		"a refund goes back the way the customer paid: at most what the sale took by this method")
 	errRefundSplit = apperr.Unprocessable("refund_split_mismatch", "the refunds by method must add up to the refund")
 	errTillShort   = apperr.Unprocessable("insufficient_cash", "the till does not hold that much cash")

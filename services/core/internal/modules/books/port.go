@@ -222,7 +222,7 @@ func (p *portImpl) RecordPayment(ctx context.Context, tid uuid.UUID, in contract
 		return contracts.PaymentRef{}, err
 	}
 	pi := PaymentInput{Method: in.Method, AmountMinor: in.Amount.Minor, Currency: in.Amount.Currency, ContactID: in.ContactID,
-		OrderID: in.OrderID, InvoiceID: in.InvoiceID, Ref: in.Reference, Memo: in.Memo, automated: true}
+		OrderID: in.OrderID, InvoiceID: in.InvoiceID, Ref: in.Reference, Memo: in.Memo, StatementRef: in.StatementRef, automated: true}
 	if code := strings.TrimSpace(in.AccountCode); code != "" {
 		if err := p.checkMoneyAccount(ctx, tid, code); err != nil {
 			return contracts.PaymentRef{}, err

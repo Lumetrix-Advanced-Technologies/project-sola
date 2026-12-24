@@ -1,6 +1,6 @@
 # Runbook — owlERP POS at the counter: registers, a day's close, offline rules and printers
 
-> Status: **Living** · Owner: owlERP team with Ops · Created 2026-12-25 · Last reviewed 2026-12-25
+> Status: **Living** · Owner: owlERP team with Ops · Created 2026-12-25 · Last reviewed 2026-12-25 (B5: §2.1)
 > Module: [`pos.md`](../architecture/modules/pos.md) (§3 the sale, §5 the API, §12 the app) · Decisions: D-587 and D-1679 (counter payments
 > are record-only), D-1680 (Android, tablets and Chrome; offline replay; the oversell flag), D-1689 (no fiscal device; Mushak-6.3 fields on
 > the receipt), D-1081 ("Owletly" only as an optional footer) · [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md) ·
@@ -56,7 +56,28 @@ One register per till of a branch. A branch manager (role `branch_manager`) or a
    variance (counted − expected) is posted to the books (over: Dr till 1101 / Cr 6990; short: Dr 6990 / Cr till), once per
    session. The session report opens: print it for the day's file (Print).
 5. **Card and bKash** takings are not in the drawer: they wait on 1154 (card terminal clearing) and 1150 (bKash wallet) until the
-   merchant's statement import settles them (track B5).
+   merchant's own statement import settles them (§2.1).
+
+### 2.1 Reconciling the day with the merchant's statements (B5)
+
+Owletly takes no money at the counter (D-587, D-1679): the customer paid the merchant's bKash and the merchant's card terminal, and
+the cashier recorded the TrxID or the approval code. The merchant's own statements are what confirm the money arrived.
+
+1. **The POS day.** `GET /v1/pos/day?date=YYYY-MM-DD` (or, for an operator, the tenant page's **POS day** card in ops; it is an
+   audited read with your access reason). `reconciled: true` means till cash + recorded wallet and card receipts = sales − refunds
+   for the sessions opened that day. `reconciled: false` is a defect in the counter's own records, not a missing statement: report
+   it with the date and the branch.
+2. **bKash.** Export the merchant's bKash statement for the day and import it in Books → Bank statements on account **1150** with
+   auto-match (`POST /v1/books/bank-statements`, `auto_match: true`; JSON lines are accepted). Each receipt whose description or
+   reference names the TrxID the cashier recorded is matched to its sale's payment. Reconcile the transfer to the bank with the
+   counterpart **1110** (and match it again on the bank's statement), a bKash fee with **6310**.
+3. **Card.** Import the acquirer's settlement report on **1154** the same way: each sale by its approval code; the fee (MDR) with
+   **6310**; the net payout with **1110**. 1154 is then back to what the acquirer still owes.
+4. **What stays awaiting.** The POS day's `awaiting_*` lists the receipts no statement line was matched to yet: a statement not
+   imported, or a TrxID typed wrong at the counter (match it by hand: the line's suggestions, then Reconcile with its ledger line).
+   A TrxID already recorded for another sale is refused at the counter (409 `reference_taken`, §5).
+5. **Refunds paid back by bKash or card.** The POS day does not follow a refund to the statement: reconcile the outbound line
+   on the merchant's statement (on 1150 or 1154) by hand with the refund's ledger line (the line's suggestions, then Reconcile).
 
 A session closed from another device (the manager's phone) while the till was offline is fine: the till's sales from that shift
 land in their own session when it syncs, as **late** sales, and the server restates that session's expected cash and variance with
@@ -121,7 +142,8 @@ and the **Manager** screen lists each with the server's code. Nothing is dropped
 | `insufficient_stock` | The register does not sell past its stock and the warehouse has not enough. | Receive the stock (or correct the count), then **Send again**. |
 | `price_changed` | A list price changed between the sale and the sync. | A branch manager signs in on the till and rings it up again **at the price paid**; otherwise settle the difference with the customer, or **Give up** and record it by hand. |
 | `priced_at_forbidden` | A cashier's till sent a sale re-rung at the price paid. | A branch manager signs in on the till and sends it again. |
-| `method_unavailable` | The register no longer takes a method the sale was paid with. | Put the method back on the register, **Send again**. |
+| `method_unavailable` | The register no longer takes a method the sale was paid with (or Nagad while `pos.nagad_counter` is off). | Put the method back on the register, **Send again**. |
+| `reference_taken` | The bKash or Nagad TrxID is already recorded for another counter sale (a typo, or the same screen shown twice). | Check the TrxID in the merchant's bKash app. The same payment: the sale is already recorded, **Give up** this one. A TrxID typed wrong: **Give up** this one and sell it again at the till with the right TrxID (a resend or a re-ring would send the same TrxID again, so the app offers only **Give up**). |
 | `branch_forbidden`, `session_mismatch`, `register_archived` | The member, the session or the register does not fit any more. | Fix the member's branch or the register; **Send again**. |
 
 **Give up** removes the sale from the till: no order, no stock moved, no money in the books. Account for the goods and the money
@@ -146,5 +168,5 @@ by hand (a manual order in Sales, a journal in Books). It cannot be undone.
 
 Returns, opening and closing sessions need the network. A Bluetooth printer is reconnected by hand after Chrome restarts; printing
 with no dialog at all through the system print dialog is Chrome's kiosk mode, not the app's. Whether a provisional serial on a
-Mushak-6.3 invoice given offline satisfies the NBR is for D-1689 / track B8 (pos.md §13). Branch prices (B7) and the statement
-import of bKash and card takings (B5) are their own tracks.
+Mushak-6.3 invoice given offline satisfies the NBR is for D-1689 / track B8 (pos.md §13). Branch prices are track B7. Wallet and
+card takings are confirmed only by the merchant's own statement import (§2.1): there is no bKash or acquirer API at the counter.

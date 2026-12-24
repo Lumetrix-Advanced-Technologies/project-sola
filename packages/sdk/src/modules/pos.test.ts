@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ProblemError } from '../problem'
 import { createClient } from '../client'
 import { POS_METHOD_LABEL, pos, posKeys } from './pos'
+import { ops, opsKeys } from './ops'
 
 type Call = { url: string; init: RequestInit }
 
@@ -97,5 +98,20 @@ describe('pos client (owlERP POS, B3/B4)', () => {
     expect(posKeys.registers()).toEqual(['pos', 'registers', 'all'])
     expect(POS_METHOD_LABEL.merchant_bkash_qr).toBe('bKash (your QR)')
     expect(POS_METHOD_LABEL.merchant_card_terminal).toBe('Card (your terminal)')
+  })
+
+  it('reads the POS day and ops reads it per workspace with the access reason in the query (B5)', async () => {
+    const m = mockFetch()
+    const c = createClient({ baseUrl: 'https://api.test', fetch: m.fetch })
+    await pos.day(c)
+    await pos.day(c, { date: '2026-12-25', branch_id: 'b1' })
+    await ops.tenantPOSDay(c, 't 1', { date: '2026-12-24' }, { reason: 'INC-0101 till short' })
+    expect(m.calls.map((x) => x.url)).toEqual([
+      'https://api.test/v1/pos/day',
+      'https://api.test/v1/pos/day?date=2026-12-25&branch_id=b1',
+      'https://api.test/ops/v1/tenants/t%201/pos/day?date=2026-12-24&reason=INC-0101+till+short',
+    ])
+    expect(posKeys.day({ date: '2026-12-25' })).toEqual(['pos', 'day', { date: '2026-12-25' }])
+    expect(opsKeys.tenantPOSDay('t1')).toEqual(['ops', 'tenants', 'detail', 't1', 'pos-day', 'today'])
   })
 })

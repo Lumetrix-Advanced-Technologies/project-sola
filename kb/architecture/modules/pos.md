@@ -1,13 +1,14 @@
 # pos — owlERP · POS (point of sale at the counter)
 
-> Status: Living · Owner: owlERP team · Created 2026-12-25 · Last reviewed 2026-12-25 (the POS app, B4)
+> Status: Living · Owner: owlERP team · Created 2026-12-25 · Last reviewed 2026-12-25 (counter payments end to end, B5)
 > Manifest: `services/core/internal/modules/pos/module.go` · Version: 0.1.0 · Tier: suite
 > Decisions: D-587 (Owletly never holds the merchant's money), D-1679 (counter payments are record-only), D-1680 (POS on
 > Android, tablets and Chrome; offline replay and the oversell flag), D-1689 (no fiscal device; Mushak-6.3 fields on
 > the receipt), D-1120 (Nagad held) · [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md)
 > Code: `services/core/internal/modules/pos`, the app `apps/console/src/pos` (§12) · ports consumed: `Branches`, `Inventory`,
-> `Catalog` and its `CatalogFeed` (stock), `Orders`, `OrderReturns`, `CounterPricing` (sales), `Invoicing`, `Ledger`, `PaymentRefunds`
-> (books), `Contacts` (crm), `Workspace` (identity) · Runbook: [`runbooks/pos.md`](../../runbooks/pos.md)
+> `Catalog` and its `CatalogFeed` (stock), `Orders`, `OrderReturns`, `CounterPricing` (sales), `Invoicing`, `Ledger`, `PaymentRefunds`,
+> `PaymentStatements` (books), `Contacts` (crm), `Workspace` (identity) · port provided: `POSDays` (ops) · Runbook:
+> [`runbooks/pos.md`](../../runbooks/pos.md)
 
 ## 1. Purpose
 
@@ -15,14 +16,16 @@ owlERP POS sells at the counter of a shop or outlet: a **register** per till of 
 the opening float to the counted cash, **counter sales** that a till may send again without selling twice, **cash paid
 in and out** with a reason, and **counter returns** with the refund paid out of the till. It is the public beta's
 track B3 ([beta plan](../../product/beta-plan.md)); the POS web app (B4: offline queue, catalogue sync, barcode, printing, §12)
-is built on this API, and the counter-payment statement matching (B5) follows.
+is built on this API, and counter payments are reconciled end to end (B5, §3.1): books settles the wallet and card
+receivables from the merchant's own statement import, and the **POS day** reconciles the tills against the sales.
 
 A counter sale is not a second order system: it **is a sales order** (channel `pos`) rung up through the Orders port and
 walked to delivered at once, so stock, COGS, revenue and VAT post exactly as for every order. Counter payments are
 **recorded, never initiated, held or settled** by Owletly (D-587, D-1679): the cashier takes them on the merchant's own
 bKash QR or merchant number, or the merchant's own card terminal, and records the method and the reference (bKash
-TrxID, approval code). Out of scope: card or wallet APIs at the counter (off until the Bangla QR research closes, B5),
-fiscal devices (D-1689), credit sales (a counter sale is paid in full), cross-branch returns.
+TrxID, approval code). Out of scope: card or wallet APIs at the counter (off until the Bangla QR research closes; the
+package imports no payment or wallet integration, §3.1), fiscal devices (D-1689), credit sales (a counter sale is paid in
+full), cross-branch returns.
 
 ## 2. Manifest summary
 
@@ -37,7 +40,7 @@ fiscal devices (D-1689), credit sales (a counter sale is paid in full), cross-br
 | Actions | None: a stuck session is closed with `POST /sessions/{id}/close` by a manager; nothing needs an operator's hand yet |
 | Publishes | `pos.sale.recorded`, `pos.session.closed` (→ [event catalog](../event-catalog.md) §3.19) |
 | Consumes | None: everything a sale causes downstream travels on sales', stock's and books' own events |
-| Integrations | None (record-only payments; no device or wallet API) |
+| Integrations | None (record-only payments; no device or wallet API: `TestPosCallsNoPaymentAPI`, §3.1) |
 | Metrics | `pos_sales_recorded_total{mix,oversold}`, `pos_sessions_closed_total{variance}` |
 
 ## 3. Domain model
@@ -81,7 +84,8 @@ stateDiagram-v2
      the same bound). The till's `provisional_number` (the number of the receipt it printed before the server answered) is
      kept with the sale;
   2. methods are checked against the register (422 `method_unavailable`; `merchant_nagad` also needs the flag);
-     every method but cash needs its reference;
+     every method but cash needs its reference; a bKash or Nagad TrxID already recorded at any counter of the workspace
+     (any case), or twice in the sale, is 409 `reference_taken` (§3.1);
   3. **oversell**: what the lines ask of a stock-tracked product beyond what the register's warehouse has available is
      refused (422 `insufficient_stock`, before anything is written) unless the register has `allow_negative`; then the
      sale goes through and is recorded **oversold** with the products listed (step 4b), the stock goes below zero, and
@@ -103,7 +107,8 @@ stateDiagram-v2
   6. each applied payment is recorded **twice, never taken**: on the order (`Orders.RecordPayment`, kind `payment`) and
      in books (`Invoicing.RecordPayment` with the order id: Cr customer advances until books invoices the order, then
      applied), under the same books method and reference `pos:<sale>:<n>`, so books' echo `books.payment.recorded`
-     counts once on the order (sales' dedupe key `<method>:<reference>`);
+     counts once on the order (sales' dedupe key `<method>:<reference>`); the TrxID or approval code goes to books as the
+     payment's `statement_ref` (§3.1);
   7. the order moves on to `dispatched → delivered` (from wherever sales left it: `ready_for_dispatch`) with the reason
      `counter sale <number>`: dispatch
      commits the reservation (stock moves the goods to the customer; books posts COGS from stock's event), books
@@ -142,6 +147,54 @@ exists only on an `allow_negative` register and the flag survives concurrent sal
 lands in its own session, never one it was not rung up in, and a late sale restates its closed session so the till account
 holds its cash once (`TestSoldWithin`, `TestOfflineSaleReplay`).
 
+### 3.1 Payments (B5: record-only, end to end)
+
+Counter payments are **recorded, never initiated, held or settled** by Owletly (D-587, D-1679). The cashier takes the
+money on the merchant's own bKash QR or merchant number (the register's `bkash_merchant_number` and `bkash_qr_payload`),
+on the merchant's own card terminal, or in cash, and records the **method, the amount and the reference**: the bKash
+TrxID from the customer's screen, the terminal's approval code. Nothing at the counter calls a payment or wallet API:
+the package imports no `internal/integrations` package (`integrations/payment`, `integrations/wallet` …) nor the online
+`payments` module, never reaches the integrations hub (`Deps.Integr`) and makes no outbound HTTP call
+(`TestPosCallsNoPaymentAPI`, which parses every file of the package). Any counter-side payment API stays off until the
+Bangla QR research closes.
+
+| Method | Books method and money account | What the merchant's statement is | Settled by |
+|---|---|---|---|
+| `cash` | `cash`, the till 1101 | — | the count at the close (the variance, §3 Close) and posted cash movements (a deposit to the bank) |
+| `merchant_bkash_qr` | `bkash`, the bKash merchant wallet 1150 | the merchant's bKash statement (each receipt with its TrxID, the transfers to the bank, the fees) | its import on 1150 |
+| `merchant_card_terminal` | `card`, the terminal's clearing account (`card_terminal_account_code`, 1154) | the acquirer's settlement report (each sale with its approval code, the fee, the net payout) | its import on 1154 |
+| `merchant_nagad` | `nagad`, the Nagad merchant wallet 1151 | the merchant's Nagad statement | its import on 1151; **built, held** behind `pos.nagad_counter` (off, D-1120, decision 3) |
+
+- **The statement reference.** Each non-cash payment is recorded in books (`Invoicing.RecordPayment`) with its reference as
+  the payment's `statement_ref` (`contracts.PaymentInput.StatementRef`, books migration 0046). books' statement matcher
+  scores a statement line naming it as a whole word of its reference or description as the payment's own
+  ([books.md §3.10](books.md)): importing the bKash statement or the settlement report with `auto_match` matches every
+  receipt to its sale's payment, two receipts of the same amount on the same day included, which amount and date alone
+  leave ambiguous. The payouts and fees on the same statement are reconciled with their counterpart (the bank 1110,
+  gateway fees 6310), so the wallet and the clearing account come back to what is still owed: the receivable is settled
+  by the merchant's own statement, never by Owletly.
+- **A TrxID is recorded once.** A bKash or Nagad TrxID names one transfer of the customer's money: a second counter sale
+  under it (a typo, the same screen shown twice) is refused before anything is written (409 `reference_taken`, checked in
+  the sale's transaction after the `client_id` dedupe, so a replay is still answered; indexed by migration 0006). There is
+  no unique index (rows recorded before B5 could fail it): the sale takes a transaction lock on each wallet TrxID it names
+  (`pg_advisory_xact_lock`, in sorted order) before the check, so two tills replaying the same TrxID at once wait on each
+  other and the second is refused (`TestConcurrentTrxIDIsRecordedOnce`). A card approval code may repeat (across days and
+  terminals) and is not checked. The POS app holds such a sale for the manager with the reason and offers only **Give up**:
+  sending it again or ringing it up again would send the same TrxID (runbook §5).
+- **Nagad.** `merchant_nagad` is built end to end (books method `nagad`, wallet 1151, the TrxID as statement reference, the
+  POS day) and refused while `pos.nagad_counter` is off (422 `method_unavailable` with `flag` in its meta), whatever the
+  register lists (`TestNagadCounterRecordingIsBehindItsFlag`).
+- **The POS day** (`GET /v1/pos/day?date=&branch_id=`, `contracts.POSDays` for ops' tenant page, `day.go`): the sessions
+  **opened** on a calendar date of the workspace's time zone (a shift past midnight stays whole in the day it opened; a
+  sale synced late counts in its own session's day), per branch of the caller's scope and in total. It **reconciles**
+  when the **till's cash** (cash taken on sales after change, less cash paid back; the float and cash paid in or out are
+  not sales) plus the **recorded wallet and card receipts** (less what they paid back) equal the **sales less the
+  refunds** (`difference_minor` 0, `reconciled`). It also gives, per method, what the merchant's statement has
+  **confirmed** (`confirmed_*`: the payment's ledger line is reconciled with a statement line,
+  `contracts.PaymentStatements` from books) and what is still **awaiting** one (`awaiting_*`), and the tills' expected
+  and counted cash and the variance of the closed sessions. Without books' port every non-cash receipt shows as awaiting
+  (`statements_available: false`). Pure arithmetic: `aggregateDay` (`TestAggregateDay`).
+
 **The receipt** (`GET /sales/{id}/receipt`): the register's header and footer, the seller (the workspace's name; the
 branch's name, address, BIN, trade licence and phone), the number and time, the cashier, each line with quantity, price,
 discount and VAT, the totals, the payments, tendered and change; with a BIN it is a Mushak-6.3 VAT invoice
@@ -163,7 +216,8 @@ receipt only as the optional footer of the POS app (B4, D-1081).
 Migrations: `0001_schema.sql` creates the schema; `0002_core.sql` the seven tables; `0003_split_refunds.sql` allows
 `refund_method = 'split'` and indexes the oversold sales; `0004_app.sql` (B4) adds the register's bKash number and QR text,
 receipt paper and footer, and the sale's `late` and `late_entry_id` with an index of the late sales; `0005_provisional_numbers.sql`
-(B4 review) the sale's `provisional_number` with the indexes `?number=` reads. Ids of other modules (branch,
+(B4 review) the sale's `provisional_number` with the indexes `?number=` reads; `0006_counter_payments.sql` (B5) indexes the
+wallet TrxIDs (`reference_taken`) and the sessions by `opened_at` (the POS day). Ids of other modules (branch,
 warehouse, order, contact, product, user, journal entry, books payment, sales return) are soft references; foreign
 keys stay inside schema `pos`. Every timestamp comes from the application clock. Conventions:
 [data-model §3](../data-model.md); rows: [data-model](../data-model.md) §2 (pos). Volume: a busy outlet rings up a few
@@ -190,12 +244,14 @@ branch — checked before a replay is answered and before anything is written.
 | `GET /sales` (`?branch_id`, `?register_id`, `?session_id`, `?oversold`, `?late`, `?number`, `?limit`) · `GET /sales/{id}` | `pos.read` | n/a | Sales with lines and payments; `?oversold=true` is the manager's list of sales sold past the stock, `?late=true` of sales synced after their session closed; `?number=` the sale a receipt names (its number, the till's provisional number or the order number; exact, any case) |
 | `GET /sales/{id}/receipt` | `pos.read` | n/a | The printable receipt (§3), with the `provisional_number` it replaces |
 | `GET /sales/{id}/returns` · `POST /sales/{id}/returns` | `pos.read` · `pos.return` | n/a · **by `client_id`** | Counter returns (`lines` [{product_id, qty}], `reason`, `restock`, `refunds` [{method, amount_minor}] or `refund_method`, `refund_minor`, `register_id`); the answer lists `refunds` by method |
+| `GET /day` (`?date` YYYY-MM-DD, default today in the workspace's time zone; `?branch_id`) | `pos.read` | n/a | The POS day (§3.1): the sessions opened that day, per branch of the caller's scope and in total — sales, refunds, till cash, recorded receipts, the difference and `reconciled`, by method what a statement confirmed and what awaits one, expected and counted cash, the variance |
 | `POST /customers/lookup` | `pos.sell` | n/a | The crm contact of a phone number (`{"phone"}` in the body, never in a URL; 404 when none) |
 
 No public routes or hooks. Error codes introduced: `no_open_session`, `session_open`, `session_closed`,
 `register_archived`, `register_code_taken`, `branch_without_warehouse`, `underpaid`, `change_without_cash`,
 `method_unavailable`, `refund_exceeds_method`, `refund_split_mismatch`, `insufficient_cash`, `account_not_allowed`,
 `other_branch`, `order_conflict`, `session_mismatch`, `sold_outside_session`, `sold_too_long_ago`, `priced_at_forbidden` (B4),
+`reference_taken` (B5),
 `dependency_unavailable`; sales', stock's and books' codes pass through (`insufficient_stock`, `price_changed`,
 `returns_disabled`, `exceeds_remaining`, …).
 
@@ -209,12 +265,14 @@ No public routes or hooks. Error codes introduced: `no_open_session`, `session_o
 | `contracts.CounterPricing` | consumes (sales; new with B4) | the workspace's pricing terms, sent with the catalogue so the app prices offline exactly as sales will |
 | `contracts.Orders` | consumes (sales) | `CreateOrder` (channel `pos`, `source.pos_sale_id`, `allow_negative_stock`, `priced_at`), `RecordPayment`, `Transition`, `GetOrder`, `QuoteOrder` (seed) |
 | `contracts.OrderReturns` | consumes (sales; new with B3) | `ReturnAtCounter`: a return received and refunded in one step |
-| `contracts.Invoicing`, `contracts.Ledger`, `contracts.PaymentRefunds` | consumes (books) | the payments (`RecordPayment`), the card terminal's account (`EnsureAccount`), the variance and cash movements (`Post`), refunds (`RefundRecordedPayment`) |
+| `contracts.Invoicing`, `contracts.Ledger`, `contracts.PaymentRefunds` | consumes (books) | the payments (`RecordPayment`, with the TrxID or approval code as `StatementRef`, B5), the card terminal's account (`EnsureAccount`), the variance and cash movements (`Post`), refunds (`RefundRecordedPayment`) |
+| `contracts.PaymentStatements` | consumes (books; new with B5, optional) | `StatementMatches`: which of the day's non-cash receipts a line of the merchant's own statement was matched to (the POS day) |
 | `contracts.Contacts` | consumes (crm) | `FindByPhone` for the customer lookup |
 | `contracts.Workspace` | consumes (identity) | the currency and the seller's name |
 
-pos provides no port. Every port is resolved at call time; without stock, sales or books a sale is refused with 503
-`dependency_unavailable` and Health reports degraded.
+pos provides **`contracts.POSDays`** (B5): `POSDay(date, branch)`, the POS day of §3.1 for ops' tenant page
+(`GET /ops/v1/tenants/{id}/pos/day`, audited with the operator's reason). Every port pos consumes is resolved at call
+time; without stock, sales or books a sale is refused with 503 `dependency_unavailable` and Health reports degraded.
 
 ## 7. Events
 
@@ -249,6 +307,7 @@ crm's purchase history — runs on sales', stock's and books' own events. shield
 | What are the usual failure modes? | 409 `no_open_session`: open one (or the manager closed it). 422 `insufficient_stock` at the counter: receive the stock, or set `allow_negative` on the register and follow the oversold sales in the session report. 422 `price_changed`: the till's catalogue is stale (refresh it, B4). A till that times out sends the sale again with the same `client_id`: answered 200 `replayed`, never sold twice |
 | What does the kill switch do here? | `/v1/pos` answers 503 `module_killed`; sales, stock and books keep running; tills keep their queue (B4) and replay it after the release |
 | How do I replay or repair? | A sale is one transaction: it exists whole or not at all. A stuck open session: count the till and close it. A wrong variance: post a correcting manual entry in books (the variance entry is idempotent per session) |
+| How do I reconcile a day? | `GET /v1/pos/day?date=` (or the ops tenant page's POS day): `reconciled` false means the counter's own records disagree (a defect: report it). Receipts `awaiting` a statement are matched once the merchant imports their bKash statement (account 1150) or the acquirer's settlement report (1154) in books with `auto_match`, then reconciles the payout and fee lines with the bank 1110 and fees 6310 ([runbook §2.1](../../runbooks/pos.md)) |
 | Which jobs run? | None; books, stock and pulse react to the order's events |
 | What can wake someone up? | Nothing pages yet; a run of short sessions or oversold sales is a manager's report, not an incident |
 
@@ -289,7 +348,13 @@ a recorded sale still answered, `priced_at` refused to a cashier, after `sold_at
 owner and for the branch's own scoped branch manager, refused to another branch's manager by the branch scope, a manager's sale
 without `priced_at` priced now, the provisional number kept, on the receipt and found by `?number=`), `TestPosBranchScope` (cashier and branch manager of CTG
 against MAIN; the cashier cannot change a register, moves cash and closes), `TestPosRowLevelSecurity`,
-`TestPosSeedDemoIsIdempotent`. Also stock `TestReserveAllowNegativePerReservation` and `TestCatalogFeed` (B4), sales `TestCounterReturnLines`,
+`TestPosSeedDemoIsIdempotent`; B5: `TestPosDayReconcilesTheSeededDay` (the demo's seeded day with a cash, a bKash and a card
+sale reconciles; the bKash statement and the acquirer's report confirm both receipts and settle 1150 and 1154; ops' port
+answers the same day; an empty day; a bad date), `TestCounterReceiptsMatchTheMerchantStatement` (two equal bKash receipts
+told apart by their TrxIDs, `reference_taken` across registers and within a sale with nothing written, a card approval
+code repeating, the replay still answered, a return by bKash keeping the day reconciled, the cashier's branch scope),
+`TestNagadCounterRecordingIsBehindItsFlag`, unit `TestAggregateDay` and `TestPosCallsNoPaymentAPI`; books
+`TestScoreMatchStatementRef`, `TestStatementRefMatchesCounterReceipts`; ops `TestOpsTenantPOSDay`. Also stock `TestReserveAllowNegativePerReservation` and `TestCatalogFeed` (B4), sales `TestCounterReturnLines`,
 `TestCounterSalesThroughThePort` (approved at confirmation in every verification mode) and
 `TestCounterPricingTermsAndPricedAt` (B4), shield `TestCounterSalesAreNeverBooked` (nor assessed). The app's tests are §12. Run:
 `go test -p 1 ./internal/modules/pos/...`.
@@ -354,7 +419,10 @@ waiting for the cashier, hourly checks), `lib/barcode.test.ts`, `precache.test.t
 | A sale older than `max_offline_hours` is refused even when the till was honestly offline that long | the manager rings it up again in the open session (at today's price: `priced_at` has the same bound) | owlERP | — |
 | A sale is priced at its own `sold_at`, and a cashier calling the API may state any `sold_at` within the open session (and within `max_offline_hours`) | in a session left open for long, a sale can be back-dated to a price that has risen since; the bound and the session limit it, and every sale keeps its `sold_at` beside the server's `created_at`. Whether an online sale should be priced at the server's time (only a replay at its `sold_at`) is open | owlERP | reported with the B4 review |
 | The till's queue lives in the browser's IndexedDB | clearing the site data of a till with sales waiting loses them (the bar says "N to sync"; runbook §3) | owlERP | — |
-| bKash and card payments are matched to the merchant's statements by hand; books settles the wallet and terminal receivables from the statement import | the 1150 / 1154 balances wait for the import | owlERP | beta plan B5 |
+| A wallet or card receipt is confirmed only once the merchant imports their own statement in books (no bKash or acquirer API, D-587) | until then the POS day lists it as awaiting and 1150 / 1154 hold it; a receipt recorded without a matching statement line (a typed-wrong TrxID) stays awaiting and is matched by hand | owlERP | — |
+| Only receipts are followed to a statement: a wallet or card refund paid back at the counter has no `confirmed` / `awaiting` state in the POS day | the outbound bKash or card refund line on the merchant's statement is reconciled by hand with its ledger line on 1150 / 1154 (runbook §2.1); the day's figures still count the refund | owlERP | reported with the B5 review |
+| A card approval code is not checked for reuse (it repeats across days and terminals) | a card sale recorded twice under one code is caught by the settlement report (one line, two receipts), not at the counter | owlERP | — |
+| The POS day counts a session in the day it opened | a shift left open over several days reports all its sales in its first day | owlERP | — |
 | Returns only at a register of the selling branch; a refund only by the methods the sale was paid with | a customer who paid by card is refunded to the card terminal, not in cash | owlERP | — |
 | Branch prices: a counter sale takes the product price (no branch price yet) | branches with their own prices wait | owlERP | beta plan B7 |
 | The v2 POS outlet add-on (`pos_outlet`, per outlet; product "owlERP POS outlets") stays coming soon until outlets are counted | owlERP POS is sold as the v1 module and with ERP Pro's entitlement ("One POS outlet included") | billing | beta plan B9 |
@@ -372,3 +440,5 @@ waiting for the cashier, hourly checks), `lib/barcode.test.ts`, `precache.test.t
 | 2026-12-25 | The POS app (track B4, §12): the `/pos` route tree in the console with the precached shell, the till's IndexedDB catalogue synced by `updated_since` (`GET /registers/{id}/catalogue`, stock's `CatalogFeed`, sales' `CounterPricing`), the offline queue replayed in order, the oversell flag, barcodes and the printable receipt; a sale names its session (`session_id`, `sold_at` within it: `session_mismatch`, `sold_outside_session`) and a late one restates its closed session (migration 0004, `late`, `?late`); counter sales priced at `sold_at` (`priced_at`); the register's bKash number and QR, receipt paper and footer | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
 | 2026-12-25 | Review of B4: the zxing camera fallback, ESC/POS over WebUSB and Web Bluetooth with the cash-drawer kick (the console allows `usb=(self)`), the app in Bangla and English; the service worker answers `/pos` navigations only, a waiting version takes over at the app's start, and a gone chunk reloads once; a replay is bounded by `max_offline_hours` (`sold_too_long_ago`) and an earlier price (`priced_at`) is the branch manager's; the till's provisional receipt number is kept with the sale (migration 0005, `?number=`, on the receipt), a refused sale prints no receipt; the stock taken by synced sales is a ledger beside the server's figures; receipt numbers are taken atomically | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
 | 2026-12-25 | Second review of B4: the customer a phone lookup found goes with the sale only while the phone is the number looked up; tests of the IndexedDB store in a real browser (`db.browser.test.ts`), of the manager's re-ring and of `priced_at` for a scoped branch manager; back-dating within an open session recorded as open (§13) | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-25 | Counter payments end to end (track B5, §3.1): the TrxID or approval code is the books payment's statement reference, so the merchant's bKash statement and the acquirer's settlement report settle 1150 and 1154 line by line; a wallet TrxID is recorded once (`reference_taken`, migration 0006); the POS day (`GET /v1/pos/day`, `contracts.POSDays` for ops' tenant page) reconciles till cash + recorded receipts against the sales and shows what awaits a statement; Nagad tested behind its flag; the seed adds a card sale; a test asserts the package calls no payment API | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-25 | Review of B5: a wallet TrxID is locked for the sale's transaction, so concurrent replays record it once; a sale held for `reference_taken` offers only Give up in the app (a resend repeats the TrxID); the matcher also finds a reference joined by `- . _` (`TrxID-9KJ2M4X7Q1`); refunds are not followed to a statement (§13) | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |

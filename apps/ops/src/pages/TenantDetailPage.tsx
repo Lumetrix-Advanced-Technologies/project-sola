@@ -45,6 +45,7 @@ import { BillingPanel } from './tenant/BillingPanel'
 import { TokensPanel } from './tenant/TokensPanel'
 import { ConnectPanel } from './tenant/ConnectPanel'
 import { PaymentProvidersCard } from './tenant/PaymentProvidersCard'
+import { PosDayCard } from './tenant/PosDayCard'
 
 const PLANS = ['trial', 'demo', 'starter', 'growth', 'scale', 'enterprise', 'internal']
 
@@ -244,6 +245,8 @@ function TenantBody({ t, refresh }: { t: TenantDetail; refresh: ReactNode }) {
           <TokensPanel t={t} />
 
           <ConnectPanel t={t} />
+
+          <PosDayCard t={t} />
 
           <section aria-labelledby="act-h" className="grid gap-4 md:grid-cols-2">
             <Card>

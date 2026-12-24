@@ -56,6 +56,11 @@ type PaymentInput struct {
 	// AccountCode overrides the money account (default: the method's account). Must be an active asset account.
 	// Added 2026-12-04 by books (additive; connect's clearing accounts).
 	AccountCode string `json:"account_code,omitempty"`
+	// StatementRef is the reference the merchant's own bank or wallet statement shows for this money: the bKash TrxID
+	// or the card terminal's approval code a cashier recorded at the counter (pos, D-1679). books' statement matcher
+	// matches a statement line naming it to this payment's ledger line (books.md §3.10). Added 2026-12-25 by books for
+	// pos B5 (additive).
+	StatementRef string `json:"statement_ref,omitempty"`
 }
 
 // PaymentRef identifies a recorded payment.

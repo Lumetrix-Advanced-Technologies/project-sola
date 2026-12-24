@@ -98,14 +98,19 @@ Chosen option: **A**.
 * Bad, because the counter-sale rules live in sales (`source.pos_sale_id`), a second channel-specific branch next to
   marketplace imports.
 * Neutral: card and wallet receipts sit on the merchant's wallet and card-terminal accounts until books settles them
-  from statements (B5).
+  from the merchant's own statement imports (B5: the TrxID or approval code the cashier recorded is the books payment's
+  statement reference, which the statement matcher scores; the POS day reconciles till cash plus the recorded receipts
+  against the sales; [pos.md §3.1](../architecture/modules/pos.md)).
 
 ### Confirmation
 
 `services/core/internal/modules/pos/pos_integration_test.go` (the order, stock and books effects of a sale, the replay,
 oversell, returns, the close, branch scope, RLS), `httpx` branch-scope tests, `kb_contract_test.go` (the 19 modules). With B4:
 `app_integration_test.go` (the catalogue sync, the offline replay and the late restatement) and the app's vitest suite
-(`apps/console/src/pos`: the sale flow, the receipt, the queue's replay order, the oversell flag).
+(`apps/console/src/pos`: the sale flow, the receipt, the queue's replay order, the oversell flag). With B5:
+`payments_integration_test.go` (the seeded day reconciled and its statements matched, TrxIDs telling equal receipts apart and
+recorded once, no payment attempt, Nagad behind its flag) and `imports_test.go` (the pos package imports no payment or wallet
+integration and calls no provider).
 
 ## More Information
 

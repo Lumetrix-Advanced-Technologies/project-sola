@@ -2,6 +2,7 @@ package books
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -446,6 +447,62 @@ func TestScoreMatch(t *testing.T) {
 	c5 := MatchCandidate{AmountMinor: -6500050, Date: d}
 	if !ScoreMatch(-6500000, d, "", "", "", &c5, 5, 100) {
 		t.Fatal("within tolerance must match")
+	}
+}
+
+// B5: a counter payment's statement reference (the bKash TrxID, the card approval code the cashier recorded) named as a
+// whole word of a statement line's reference or description lifts the match over the auto-match threshold and tells
+// two equal receipts of a day apart; a part of a longer id, or a reference shorter than four characters, does not.
+func TestScoreMatchStatementRef(t *testing.T) {
+	d := MustDate("2026-12-25")
+	pay := func(ref string) MatchCandidate {
+		return MatchCandidate{AmountMinor: 145_000, Date: d, Ref: "pos:0193f0c2-0000-7000-8000-000000000001:1",
+			Memo: "owlERP POS sale MAIN-1-000002 at Counter 1", StatementRef: ref}
+	}
+	for _, tc := range []struct {
+		name, lineRef, lineText, sref string
+		hit                           bool
+	}{
+		{"TrxID in the description", "", "Payment received from 01711000000 TrxID:9KJ2M4X7Q1", "9KJ2M4X7Q1", true},
+		{"TrxID as the line's ref, other case", "9kj2m4x7q1", "", "9KJ2M4X7Q1", true},
+		{"approval code with a dash", "", "POS purchase APPR-77 terminal 0042", "APPR-77", true},
+		{"approval code written without its dash", "", "Auth appr77 batch 12", "APPR-77", true},
+		{"TrxID after a dash", "", "Cash In TrxID-9KJ2M4X7Q1 01711XXXXXX", "9KJ2M4X7Q1", true},
+		{"TrxID after a dot", "", "Cash In TrxID.9KJ2M4X7Q1", "9KJ2M4X7Q1", true},
+		{"TrxID before a dot ending the line", "", "Received TrxID 9KJ2M4X7Q1.", "9KJ2M4X7Q1", true},
+		{"TrxID after an underscore", "", "CASHIN_9KJ2M4X7Q1_MERCHANT", "9KJ2M4X7Q1", true},
+		{"approval code after a dash", "", "AUTH-482913 batch 12", "482913", true},
+		{"inside a longer id", "", "TrxID TRX9KJ2M4X7Q1", "9KJ2M4X7Q1", false},
+		{"inside a longer id after a dash", "", "TrxID-TRX9KJ2M4X7Q1", "9KJ2M4X7Q1", false},
+		{"inside an amount", "", "Settled 4821.00 BDT", "4821", false},
+		{"inside a date", "", "Batch 2026-12-25", "2026", false},
+		{"inside a phone number", "", "From 01711-482913", "482913", false},
+		{"inside a longer number", "", "Batch 1048213 settled", "4821", false},
+		{"shorter than four characters", "", "Code 77 approved", "77", false},
+		{"another TrxID", "", "TrxID:7HH1Q2W3E4", "9KJ2M4X7Q1", false},
+		{"no statement ref", "", "TrxID:9KJ2M4X7Q1", "", false},
+	} {
+		c := pay(tc.sref)
+		if !ScoreMatch(145_000, d, tc.lineRef, tc.lineText, "", &c, 5, 0) {
+			t.Fatalf("%s: the amount matches, the candidate must stay", tc.name)
+		}
+		hit := slices.Contains(c.Reasons, "statement_ref")
+		if hit != tc.hit {
+			t.Fatalf("%s: statement_ref hit %v, want %v (score %d %v)", tc.name, hit, tc.hit, c.Score, c.Reasons)
+		}
+		if tc.hit && c.Score < 80 {
+			t.Fatalf("%s: a statement-reference hit scores %d, below the auto-match default 80", tc.name, c.Score)
+		}
+		if !tc.hit && c.Score >= 80 {
+			t.Fatalf("%s: without the reference the match scores %d, which would auto-match one of two equal receipts", tc.name, c.Score)
+		}
+	}
+	// two equal receipts of the day: only the one whose TrxID the line names wins
+	a, b := pay("9KJ2M4X7Q1"), pay("7HH1Q2W3E4")
+	ScoreMatch(145_000, d, "", "Cash in TrxID 7HH1Q2W3E4", "", &a, 5, 0)
+	ScoreMatch(145_000, d, "", "Cash in TrxID 7HH1Q2W3E4", "", &b, 5, 0)
+	if b.Score <= a.Score {
+		t.Fatalf("the named receipt scores %d, the other %d", b.Score, a.Score)
 	}
 }
 

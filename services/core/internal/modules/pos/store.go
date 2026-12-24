@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -191,6 +193,60 @@ func (store) cashSummary(ctx context.Context, tx pgx.Tx, s Session) (CashSummary
 	return c, err
 }
 
+// daySessions reads the sessions opened in [from, to) of the branches given (nil: every branch) with their sales,
+// returns and the cash their tills should hold (the POS day, B5).
+func (store) daySessions(ctx context.Context, tx pgx.Tx, from, to time.Time, branchIDs []uuid.UUID) ([]daySession, error) {
+	rows, err := tx.Query(ctx, `SELECT s.id, s.branch_id, s.status = 'open',
+		coalesce(sa.n, 0), coalesce(sa.total, 0), coalesce(sa.oversold, 0), coalesce(sa.late, 0),
+		coalesce(r.n, 0), coalesce(r.refunds, 0),
+		CASE WHEN s.status = 'closed' THEN s.expected_cash_minor
+		     ELSE s.opening_float_minor + coalesce(c.taken, 0) - coalesce(c.paid_back, 0) + coalesce(m.paid_in, 0) - coalesce(m.paid_out, 0) END,
+		coalesce(s.counted_cash_minor, 0), coalesce(s.variance_minor, 0)
+		FROM pos.sessions s
+		LEFT JOIN LATERAL (SELECT count(*) AS n, sum(total_minor) AS total, count(*) FILTER (WHERE oversold) AS oversold,
+			count(*) FILTER (WHERE late) AS late FROM pos.sales WHERE session_id = s.id) sa ON true
+		LEFT JOIN LATERAL (SELECT count(*) AS n, sum(refund_minor) AS refunds FROM pos.returns WHERE session_id = s.id) r ON true
+		LEFT JOIN LATERAL (SELECT sum(amount_minor) FILTER (WHERE kind = 'payment') AS taken, sum(amount_minor) FILTER (WHERE kind = 'refund') AS paid_back
+			FROM pos.payments WHERE session_id = s.id AND method = 'cash') c ON true
+		LEFT JOIN LATERAL (SELECT sum(amount_minor) FILTER (WHERE kind = 'in') AS paid_in, sum(amount_minor) FILTER (WHERE kind = 'out') AS paid_out
+			FROM pos.cash_movements WHERE session_id = s.id) m ON true
+		WHERE s.opened_at >= $1 AND s.opened_at < $2 AND ($3::uuid[] IS NULL OR s.branch_id = ANY($3))
+		ORDER BY s.opened_at, s.id`, from, to, branchIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []daySession
+	for rows.Next() {
+		var d daySession
+		if err := rows.Scan(&d.ID, &d.BranchID, &d.Open, &d.SalesCount, &d.SalesMinor, &d.Oversold, &d.Late, &d.ReturnsCount, &d.RefundMinor,
+			&d.ExpectedCash, &d.CountedCash, &d.Variance); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// dayPayments reads the payments and refunds of the sessions given.
+func (store) dayPayments(ctx context.Context, tx pgx.Tx, sessionIDs []uuid.UUID) ([]dayPayment, error) {
+	rows, err := tx.Query(ctx, `SELECT session_id, method, kind, amount_minor, books_payment_id FROM pos.payments
+		WHERE session_id = ANY($1) ORDER BY created_at, id`, sessionIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []dayPayment
+	for rows.Next() {
+		var p dayPayment
+		if err := rows.Scan(&p.SessionID, &p.Method, &p.Kind, &p.AmountMinor, &p.BooksPaymentID); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // MethodTotal is what a session took and paid back by one method.
 type MethodTotal struct {
 	Method        string `json:"method"`
@@ -284,6 +340,34 @@ func (store) insertSale(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, s Sa
 		}
 	}
 	return nil
+}
+
+// lockWalletRefs takes a transaction lock on each wallet TrxID of payments (any case), in sorted order so two sales
+// naming the same TrxIDs never deadlock. Held to commit, it makes walletRefTaken and the payment's insert atomic.
+func (store) lockWalletRefs(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, payments []TenderInput) error {
+	var keys []string
+	for _, p := range payments {
+		if walletMethod(p.Method) {
+			keys = append(keys, "pos:trxid:"+tenantID.String()+":"+p.Method+":"+strings.ToUpper(p.Reference))
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range slices.Compact(keys) {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// walletRefTaken reports whether a wallet payment under reference (any case) was recorded at any counter of the
+// workspace (B5; migration 0006 indexes it).
+func (store) walletRefTaken(ctx context.Context, tx pgx.Tx, method, reference string) (bool, error) {
+	var ok bool
+	// the literal method list repeats the partial index's predicate, so a generic plan of the statement still uses it
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pos.payments WHERE kind = 'payment'
+		AND method IN ('merchant_bkash_qr', 'merchant_nagad') AND method = $1 AND upper(reference) = upper($2))`, method, reference).Scan(&ok)
+	return ok, err
 }
 
 func (store) insertPayment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p Payment) error {

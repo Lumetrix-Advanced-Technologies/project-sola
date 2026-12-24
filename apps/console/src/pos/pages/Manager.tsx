@@ -16,6 +16,13 @@ import { useTill } from '../till'
  * (`priced_at`: the instant it was sold, within max_offline_hours), so a price that changed since does not refuse it
  * again; a cashier's re-ring is priced now.
  */
+/**
+ * Refusals a resend cannot cure, because the sale itself carries the cause: a wallet TrxID already recorded for another
+ * sale (B5). Sending it again or ringing it up again sends the same TrxID, so the manager can only give it up and sell
+ * it again with the right one (runbook §5).
+ */
+const GIVE_UP_ONLY = new Set(['reference_taken'])
+
 export function Component() {
   const t = useTill()
   const copy = usePosCopy()
@@ -62,10 +69,12 @@ export function Component() {
                 <Badge tone="down">{q.error?.code}</Badge> {c.why[q.error?.code ?? ''] ?? q.error?.detail}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button size="sm" disabled={!t.online} onClick={() => void act(() => retryHeld(t.store, q.key))}>
-                  {c.sendAgain}
-                </Button>
-                {t.session && (
+                {!GIVE_UP_ONLY.has(q.error?.code ?? '') && (
+                  <Button size="sm" disabled={!t.online} onClick={() => void act(() => retryHeld(t.store, q.key))}>
+                    {c.sendAgain}
+                  </Button>
+                )}
+                {t.session && !GIVE_UP_ONLY.has(q.error?.code ?? '') && (
                   <Button
                     size="sm"
                     variant="primary"

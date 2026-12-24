@@ -1,7 +1,7 @@
 /**
  * pos — owlERP POS: registers per branch, cash sessions from the opening float to the counted cash, counter sales
  * idempotent on the till's `client_id`, record-only counter payments, counter returns, cash paid in and out, the session
- * report, the printable receipt and the till's offline catalogue (/v1/pos/…). Server: services/core/internal/modules/pos;
+ * report, the printable receipt, the till's offline catalogue and the POS day (/v1/pos/…). Server: services/core/internal/modules/pos;
  * docs: kb/architecture/modules/pos.md.
  *
  * Permissions: `pos.read` (registers, sessions, sales, receipts, reports, the catalogue), `pos.sell` (sell, customer
@@ -343,6 +343,68 @@ export interface SessionReport {
   cash_movements: CashMovement[]
 }
 
+/** What one counter method took and paid back in a POS day (contracts.POSDayMethod, B5). */
+export interface PosDayMethod {
+  method: PosMethod
+  /** Payments taken (refunds not counted). */
+  count: number
+  payments_minor: number
+  refunds_minor: number
+  net_minor: number
+  /** Non-cash: the payments a line of the merchant's own statement was matched to (books), and those still awaiting one. */
+  confirmed_minor: number
+  confirmed_count: number
+  awaiting_minor: number
+  awaiting_count: number
+}
+
+/** A POS day's figures for one branch (`branch_id` set) or all of them (the total). */
+export interface PosDayFigures {
+  branch_id: ID | null
+  branch_name: string
+  sessions: number
+  open_sessions: number
+  sales_count: number
+  sales_minor: number
+  returns_count: number
+  refunds_minor: number
+  /** sales − refunds */
+  net_minor: number
+  /** Cash the sales left in the tills (after change) less cash paid back; the float and cash in/out are not sales. */
+  till_cash_minor: number
+  /** Wallet and card receipts as the cashiers recorded them, less what they paid back. */
+  recorded_receipts_minor: number
+  /** net − till cash − recorded receipts; `reconciled` when 0. */
+  difference_minor: number
+  reconciled: boolean
+  confirmed_minor: number
+  confirmed_count: number
+  awaiting_minor: number
+  awaiting_count: number
+  expected_cash_minor: number
+  counted_cash_minor: number
+  /** counted − expected over the closed sessions (negative = short). */
+  variance_minor: number
+  oversold_sales: number
+  late_sales: number
+  methods: PosDayMethod[]
+}
+
+/**
+ * GET /v1/pos/day (and ops' GET /ops/v1/tenants/{id}/pos/day): the sessions opened on a date of the workspace's time
+ * zone, per branch, and whether the day reconciles: till cash + recorded wallet and card receipts = sales − refunds.
+ * Record-only (D-587, D-1679): the statement import in books is what confirms a receipt.
+ */
+export interface PosDay {
+  date: string
+  timezone: string
+  currency: Currency
+  /** books answers which receipts a statement confirmed; false = every non-cash receipt shows as awaiting. */
+  statements_available: boolean
+  total: PosDayFigures
+  branches: PosDayFigures[]
+}
+
 /** How sales prices lines for the workspace (contracts.PricingTerms): the app computes offline totals with them. */
 export interface PricingTerms {
   vat_inclusive: boolean
@@ -434,6 +496,8 @@ export const pos = {
   listReturns: (c: OwletlyClient, saleId: ID, opts?: Opts) => c.get<List<Return>>(`${P}/sales/${enc(saleId)}/returns`, opts),
   /** Idempotent by `client_id`. */
   takeBack: (c: OwletlyClient, saleId: ID, input: ReturnInput, opts?: Opts) => c.post<Return>(`${P}/sales/${enc(saleId)}/returns`, input, opts),
+  /** The POS day (B5): `date` YYYY-MM-DD, default today in the workspace's time zone; the caller's branches, or one. */
+  day: (c: OwletlyClient, params?: { date?: string; branch_id?: ID }, opts?: Opts) => c.get<PosDay>(`${P}/day`, { ...opts, query: params }),
   /** The crm contact of a phone (in the body, never a URL); 404 when none. */
   findCustomer: (c: OwletlyClient, phone: string, opts?: Opts) =>
     c.post<{ contact_id: ID; name: string; phone: string }>(`${P}/customers/lookup`, { phone }, opts),
@@ -453,6 +517,7 @@ export const posKeys = {
   sale: (id: ID) => ['pos', 'sale', id] as const,
   receipt: (id: ID) => ['pos', 'receipt', id] as const,
   returns: (saleId: ID) => ['pos', 'returns', saleId] as const,
+  day: (params?: { date?: string; branch_id?: ID }) => ['pos', 'day', params ?? {}] as const,
 }
 
 /** Human labels of the counter methods. */

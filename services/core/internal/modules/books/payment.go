@@ -35,6 +35,9 @@ type PaymentInput struct {
 	Memo            string     `json:"memo"`
 	AccountCode     string     `json:"account_code"`             // money account override (default per method)
 	CounterpartCode string     `json:"counterpart_account_code"` // AR / AP / advances override
+	// StatementRef is the reference the merchant's statement shows for the money (a bKash TrxID, a card approval code:
+	// what a cashier recorded at the counter, pos B5); the statement matcher matches a line naming it (§3.10).
+	StatementRef string `json:"statement_ref"`
 
 	sourceModule string
 	sourceRef    string
@@ -51,14 +54,14 @@ type PaymentInput struct {
 const paymentCols = `p.id, p.company_id, p.number, p.direction, p.method, p.journal_id, p.account_id, p.counterpart_account_id,
 	p.amount_minor, p.currency, p.payment_date, p.contact_id, p.partner_name, p.order_id, p.ref, p.memo, p.state, p.entry_id,
 	p.amount_allocated_minor, p.amount_refunded_minor, p.amount_forfeited_minor, p.source_module, p.source_ref, p.refund_of, p.created_at,
-	p.fx_rate::text, p.held_for_refund`
+	p.fx_rate::text, p.held_for_refund, p.statement_ref`
 
 func scanPayment(r pgx.Row) (Payment, error) {
 	var p Payment
 	err := r.Scan(&p.ID, &p.CompanyID, &p.Number, &p.Direction, &p.Method, &p.JournalID, &p.AccountID, &p.CounterpartAccountID,
 		&p.AmountMinor, &p.Currency, &p.Date, &p.ContactID, &p.PartnerName, &p.OrderID, &p.Ref, &p.Memo, &p.State, &p.EntryID,
 		&p.AmountAllocatedMinor, &p.AmountRefundedMinor, &p.AmountForfeitedMinor, &p.SourceModule, &p.SourceRef, &p.RefundOf, &p.CreatedAt,
-		&p.FXRate, &p.HeldForRefund)
+		&p.FXRate, &p.HeldForRefund, &p.StatementRef)
 	if err == nil {
 		p.AmountUnappliedMinor = p.unapplied()
 	}
@@ -171,6 +174,7 @@ func (s *service) recordPaymentTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	in.Method = NormalizeMethod(in.Method)
 	in.Direction = orDefault(strings.TrimSpace(in.Direction), DirInbound)
 	in.Ref = truncate(in.Ref, 200)
+	in.StatementRef = truncate(strings.TrimSpace(in.StatementRef), 100)
 	if in.sourceModule == "" {
 		in.sourceModule = sourceBooks
 	}
@@ -344,11 +348,12 @@ func (s *service) recordPaymentTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	now := s.now()
 	if _, err := tx.Exec(ctx, `INSERT INTO books.payments (id, tenant_id, company_id, number, direction, method, journal_id, account_id,
 		counterpart_account_id, amount_minor, currency, fx_rate, payment_date, contact_id, partner_name, order_id, ref, memo, entry_id,
-		source_module, source_ref, refund_of, created_by, created_at, updated_at, held_for_refund)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::numeric,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$24,$25)`,
+		source_module, source_ref, refund_of, created_by, created_at, updated_at, held_for_refund, statement_ref)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::text::numeric,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$24,$25,$26)`,
 		pid, tid, c.ID, res.Entry.Number, in.Direction, in.Method, j.ID, money.ID, counterID, in.AmountMinor, cur, res.Entry.FXRate.String(),
 		res.Entry.Date, in.ContactID, truncate(in.PartnerName, 200), in.OrderID, in.Ref, truncate(in.Memo, 1000), res.Entry.ID,
-		in.sourceModule, srcRef, in.refundOf, truncate(actorName(ctx), 200), now, in.heldForRefund && in.Direction == DirInbound); err != nil {
+		in.sourceModule, srcRef, in.refundOf, truncate(actorName(ctx), 200), now, in.heldForRefund && in.Direction == DirInbound,
+		in.StatementRef); err != nil {
 		return Payment{}, false, mapPgErr(err)
 	}
 	p, err := paymentByID(ctx, tx, pid, true)

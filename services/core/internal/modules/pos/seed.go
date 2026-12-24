@@ -15,9 +15,10 @@ import (
 )
 
 // seed gives the demo workspace a register per branch ("<branch code>-1", Counter 1) and, on the default branch's,
-// one closed session with two counter sales rung up through the real path (an order each, stock, books): one paid in
-// cash with change, one on the merchant's bKash QR. Keyed by register code and by the register's sessions: running it
-// again changes nothing.
+// one closed session with three counter sales rung up through the real path (an order each, stock, books): one paid
+// in cash with change, one on the merchant's bKash QR (TrxID DEMO8K2J4M) and one on the merchant's card terminal
+// (approval code 482913), so the demo's POS day has a till, a wallet and a card receipt to reconcile (B5). Keyed by
+// register code and by the register's sessions: running it again changes nothing.
 func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	ctx = audit.WithActor(ctx, audit.System("pos seed"))
 	bs, err := s.branches()
@@ -81,15 +82,19 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	for i, p := range picks[:2] {
+	// each product has two in stock: the first sells twice (cash, then card), the second once (bKash)
+	for i, p := range []uuid.UUID{picks[0], picks[1], picks[0]} {
 		lines := []SaleLineInput{{ProductID: p, Qty: qty.Int(1)}}
 		total, err := s.seedTotal(ctx, tenantID, *main, sess.Currency, lines)
 		if err != nil {
 			return err
 		}
 		pay := TenderInput{Method: MethodCash, AmountMinor: roundUp(total, 50_000)}
-		if i == 1 {
-			pay = TenderInput{Method: MethodBkashQR, AmountMinor: total, Reference: "DEMO8K2J4M"}
+		switch i {
+		case 1:
+			pay = TenderInput{Method: MethodBkashQR, AmountMinor: total, Reference: SeedBkashTrxID}
+		case 2:
+			pay = TenderInput{Method: MethodCardTerminal, AmountMinor: total, Reference: SeedCardApproval}
 		}
 		if _, err := s.sell(ctx, tenantID, main.ID, SaleInput{ClientID: fmt.Sprintf("seed-%d", i+1), Lines: lines,
 			Payments: []TenderInput{pay}}); err != nil {
@@ -104,6 +109,13 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	_, err = s.closeSession(ctx, tenantID, sess.ID, CloseInput{CountedCashMinor: &counted, Note: "Demo shift"})
 	return err
 }
+
+// The references of the seeded wallet and card receipts: what the merchant's bKash statement and the acquirer's
+// settlement report of the demo name (B5).
+const (
+	SeedBkashTrxID   = "DEMO8K2J4M"
+	SeedCardApproval = "482913"
+)
 
 // seedProducts picks stock-tracked products of the demo catalogue the register's warehouse has at least two of.
 func (s *service) seedProducts(ctx context.Context, tenantID uuid.UUID, reg Register) ([]uuid.UUID, error) {
