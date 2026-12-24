@@ -829,7 +829,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 
 | Port | Provided by | Consumed by |
 |---|---|---|
-| `Catalog` | stock | sales, closer, live, checkout, play, pulse, try, connect, pos (which products a counter sale oversells; the till's offline catalogue through stock's optional `CatalogFeed`, which the Catalog port implements: the products changed since the last sync with their price and the register warehouse's stock, B4) |
+| `Catalog` | stock | sales (counter and branch orders priced at their branch through stock's optional `BranchQuoter`, which the Catalog port implements, B7), closer, live, checkout, play, pulse, try, connect, pos (which products a counter sale oversells; the till's offline catalogue through stock's optional `CatalogFeed`, which the Catalog port implements: the products changed since the last sync with their price at the register's branch and the register warehouse's stock, B4, B7) |
 | `Inventory` | stock | sales, closer, live, connect, pos (the register's warehouse before a counter sale, the seed), checkout (the stock check of an online payment) |
 | `Contacts` | crm | sales, closer, shield, live, checkout, play, pulse, try, books, pos (the counter's customer lookup by phone), payments (the demo seed's payments) |
 | `Orders` | sales | checkout, closer, shield, live, play, pulse, crm, payments (amount validation, payment links), connect (marketplace imports, `ImportOrder`), billing (the orders-per-month usage count), pos (every counter sale is an order: created, paid and delivered through the port; B3) |

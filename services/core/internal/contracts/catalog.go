@@ -87,6 +87,9 @@ type Quote struct {
 	ListPrice money.Amount `json:"list_price"`           // regular price (for "was ৳X" displays)
 	Detail    string       `json:"detail,omitempty"`     // human explanation, e.g. "Eid ul-Fitr 2027: 20% off"
 	EventName string       `json:"event_name,omitempty"` // display name of the applied price event
+	// BranchID is the branch the quote was priced for (BranchQuoter, public beta B7): its branch price and the events
+	// limited to it applied. nil = the workspace's prices (QuotePrice, or branch pricing switched off).
+	BranchID *uuid.UUID `json:"branch_id,omitempty"`
 }
 
 // ErrProductNotFound is the sentinel for unknown products (404).
@@ -119,6 +122,25 @@ type Catalog interface {
 	// CreateProduct creates a stockable product (a channel listing imported into owletly, connect's catalog pull
 	// with catalog_source "channel"); SKU must be unique (409 sku_taken). Added 2026-12-04 by stock (additive).
 	CreateProduct(ctx context.Context, tenantID uuid.UUID, in NewProduct) (Product, error)
+}
+
+// BranchQuoter is implemented by stock's Catalog (optional: callers type-assert the Catalog port, or use QuoteAt, so
+// Catalog fakes keep compiling). It prices a product for one branch (public beta, track B7; flag
+// stock.branch_pricing): the branch's price overrides the product's list price there, and price events limited to
+// branches apply only to quotes for one of them. Sales passes the order's branch for counter sales and orders keyed
+// in for a branch, the POS its register's branch; online channels call QuotePrice and never see a branch price.
+// Added 2026-12-25 by stock (additive).
+type BranchQuoter interface {
+	// QuoteBranchPrice is QuotePrice at branchID (nil = QuotePrice). With the flag off the branch is ignored.
+	QuoteBranchPrice(ctx context.Context, tenantID, productID uuid.UUID, branchID *uuid.UUID, at time.Time) (Quote, error)
+}
+
+// QuoteAt prices a product for a branch when the catalog can (BranchQuoter) and branchID is set, else as QuotePrice.
+func QuoteAt(ctx context.Context, cat Catalog, tenantID, productID uuid.UUID, branchID *uuid.UUID, at time.Time) (Quote, error) {
+	if bq, ok := cat.(BranchQuoter); ok && branchID != nil {
+		return bq.QuoteBranchPrice(ctx, tenantID, productID, branchID, at)
+	}
+	return cat.QuotePrice(ctx, tenantID, productID, at)
 }
 
 // NewProduct is a product to create through Catalog.CreateProduct (stockable, tracked, active).

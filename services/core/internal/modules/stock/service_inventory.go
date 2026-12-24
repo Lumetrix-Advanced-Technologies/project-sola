@@ -549,6 +549,9 @@ type plannedMove struct {
 	// consumeReserved: the decrease also releases this much reserved_qty (reservation commit).
 	consumeReserved bool
 	quantID         *uuid.UUID // commit: the reserved quant
+	// keepLot: the move's lot (nil included) is already decided and is never split across the location's quants —
+	// a transfer takes out of transit exactly the lots it dispatched, whatever other transfers hold there (B6)
+	keepLot bool
 }
 
 // opSpec describes an operation to record.
@@ -1175,7 +1178,7 @@ func (s *service) applyMoves(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 	// 1. split lot-less decreases from stock locations across existing quants
 	var splitProducts, splitLocations []uuid.UUID
 	for _, m := range moves {
-		if holdsStock(m.from.Kind) && m.LotID == nil && m.quantID == nil && m.product.Tracking != TrackNone {
+		if holdsStock(m.from.Kind) && m.LotID == nil && m.quantID == nil && !m.keepLot && m.product.Tracking != TrackNone {
 			splitProducts = append(splitProducts, m.ProductID)
 			splitLocations = append(splitLocations, m.from.ID)
 		}
@@ -1191,7 +1194,7 @@ func (s *service) applyMoves(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 			left[q.ID] = q.available()
 		}
 		for _, m := range moves {
-			if !(holdsStock(m.from.Kind) && m.LotID == nil && m.quantID == nil && m.product.Tracking != TrackNone) {
+			if !(holdsStock(m.from.Kind) && m.LotID == nil && m.quantID == nil && !m.keepLot && m.product.Tracking != TrackNone) {
 				final = append(final, m)
 				continue
 			}

@@ -4,6 +4,7 @@
 //
 // Files: domain.go (types, validation) · pricing.go (pure pricing engine) · store*.go (SQL) ·
 // service.go (catalog + pricing use-cases) · service_branch.go (branches) · service_inventory.go (warehouses, moves, reservations) ·
+// transfers.go (branch transfers through transit) · branch_pricing.go (branch prices and branch promotions) ·
 // service_purchase.go (reorder rules, purchase orders) · search.go (hybrid search, embeddings) ·
 // jobs.go (TTL expiry, tenant tick chain, season alerts) · ports.go (contract adapters) ·
 // events.go (subscriptions) · http.go (REST API /v1/stock) · seed.go (demo tenant).
@@ -112,15 +113,18 @@ func (m *Module) Manifest() module.Manifest {
 		Permissions: []module.Permission{
 			{Key: PermRead, Description: "View the catalog, prices, stock levels, moves, reservations and purchase orders"},
 			{Key: PermProductManage, Description: "Create and edit products, variants, live codes and categories; bulk import"},
-			{Key: PermPricingManage, Description: "Create and edit festival / flash / season price events"},
+			{Key: PermPricingManage, Description: "Create and edit festival / flash / season price events, and set the catalogue's workspace prices (list price, season rules, category)"},
 			{Key: PermMoveManage, Description: "Warehouses, locations, lots, transfers, adjustments, write-offs and reservations"},
 			{Key: PermPurchase, Description: "Reorder rules and purchase orders (create, send, receive, cancel)"},
+			{Key: PermBranchPrice, Description: "Set and remove a product's price at a branch, and the price events limited to branches (within the caller's branches)"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
 		Flags: []module.FlagSpec{
 			{Key: FlagLotsSerials, Description: "Lot / serial number tracking (lot codes required on incoming stock of tracked products)", Default: false},
 			{Key: FlagPurchaseOrders, Description: "Purchase orders and automatic draft POs from reorder rules", Default: true},
 			{Key: FlagVectorSearch, Description: "Hybrid search: add embedding similarity (owletly-brain) to trigram search", Default: true},
+			{Key: FlagTransfers, Description: "Branch transfers through transit: request, dispatch, receive with a count (short counts written off)", Default: false},
+			{Key: FlagBranchPricing, Description: "Branch prices and promotions limited to branches (counter and branch orders; online channels keep the workspace's prices)", Default: false},
 		},
 		Actions: []module.ActionSpec{
 			{Key: ActionExpireReservations, Title: "Expire overdue reservations", Scope: module.ScopeTenant,
@@ -147,7 +151,8 @@ func (m *Module) Manifest() module.Manifest {
 		},
 		Publishes: []string{EvtProductCreated, EvtProductUpdated, EvtProductArchived, EvtPriceRuleChanged,
 			EvtReservationCreated, EvtReservationCommit, EvtReservationRelease, EvtReservationExpired, EvtMoveCompleted,
-			EvtReorderTriggered, EvtPOCreated, EvtPOReceived, EvtSeasonStarting, EvtBranchCreated, EvtBranchUpdated},
+			EvtReorderTriggered, EvtPOCreated, EvtPOReceived, EvtSeasonStarting, EvtBranchCreated, EvtBranchUpdated,
+			EvtTransferDispatched, EvtTransferReceived},
 		Consumes: []string{EvtIdentityTenantCreated, EvtOpsTenantCreated, EvtOrderCancelled, EvtOrderRefused, EvtOrderReturned,
 			EvtReturnReceived},
 		Integrations: []string{"brain.embed"},

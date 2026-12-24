@@ -9,6 +9,7 @@ import {
   Card,
   CardBody,
   CardHeader,
+  Checkbox,
   ConfirmDialog,
   DataTable,
   Dialog,
@@ -19,6 +20,7 @@ import {
   Menu,
   Select,
   Skeleton,
+  cn,
   formatDateTime,
   formatMoney,
   formatRelative,
@@ -32,7 +34,8 @@ import { ProductPicker } from '../components/ProductPicker'
 import { eventDiscount } from '../components/PricePreview'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { PERM, usePermissions } from '../lib/permissions'
-import { useCatalogIndex, useCategories, categoryPath } from '../lib/queries'
+import { useBranchPrices, useBranches, useCatalogIndex, useCategories, categoryPath } from '../lib/queries'
+import { branchLabel } from '../components/BranchSelect'
 import { EVENT_KIND, EVENT_SCOPE } from '../lib/labels'
 import { fromDhakaInput, monthStart, toDhakaInput, dhakaDayStart } from '../lib/dates'
 import { MoneyInput } from '../../../lib/MoneyInput'
@@ -71,6 +74,19 @@ interface EventDraft {
   percent: string
   price: string
   priority: string
+  /** B7: the branches the promotion is limited to; empty = every branch and channel. */
+  branch_ids: string[]
+}
+
+/** Whether the workspace can limit events to branches: branch pricing is on (stock B7) and it has two branches. */
+function useBranchEvents() {
+  const branches = useBranches()
+  const prices = useBranchPrices()
+  return { branches, on: prices.on && branches.multi }
+}
+
+function sameIds(a: string[], b: string[]): boolean {
+  return a.length === b.length && [...a].sort().join() === [...b].sort().join()
 }
 
 function draftFrom(e?: PriceEvent): EventDraft {
@@ -91,6 +107,7 @@ function draftFrom(e?: PriceEvent): EventDraft {
       percent: '10',
       price: '',
       priority: '10',
+      branch_ids: [],
     }
   }
   return {
@@ -108,14 +125,20 @@ function draftFrom(e?: PriceEvent): EventDraft {
     percent: e.percent_off_bps !== null ? String(e.percent_off_bps / 100) : '',
     price: e.price_minor !== null ? amountText(e.price_minor, e.currency) : '',
     priority: String(e.priority),
+    branch_ids: e.branch_ids ?? [],
   }
 }
 
-function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => void }) {
+/**
+ * `branchOnly`: the caller writes branch promotions only (a branch manager holds stock.branch_price.manage, not
+ * stock.pricing.manage, B7), so the event must name at least one branch.
+ */
+function EventDialog({ event, branchOnly = false, onClose }: { event?: PriceEvent; branchOnly?: boolean; onClose: () => void }) {
   const toast = useToast()
   const qc = useQueryClient()
   const categories = useCategories()
   const { index } = useCatalogIndex()
+  const branchEvents = useBranchEvents()
   const [d, setD] = useState<EventDraft>(() => draftFrom(event))
   const [local, setLocal] = useState<Record<string, string>>({})
   const set = (p: Partial<EventDraft>) => setD((x) => ({ ...x, ...p }))
@@ -150,10 +173,24 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
     }
     const priority = Number(d.priority || '0')
     if (!Number.isInteger(priority)) errs.priority = 'Whole numbers only.'
+    if (branchOnly && d.branch_ids.length === 0) errs.branch_ids = 'Tick at least one of your branches: a price for every branch is the workspace owner\'s to set.'
     setLocal(errs)
     if (Object.keys(errs).length) return null
+    // the branches are sent only when they changed, so an edit of a branch promotion never needs branch pricing on
+    const branchIds = event && sameIds(d.branch_ids, event.branch_ids ?? []) ? undefined : d.branch_ids
     if (event)
-      return { version: event.version, name: d.name.trim(), name_bn: d.name_bn.trim(), kind: d.kind, starts_at: starts!, ends_at: ends!, percent_off_bps, price_minor, priority }
+      return {
+        version: event.version,
+        name: d.name.trim(),
+        name_bn: d.name_bn.trim(),
+        kind: d.kind,
+        starts_at: starts!,
+        ends_at: ends!,
+        percent_off_bps,
+        price_minor,
+        priority,
+        branch_ids: branchIds,
+      }
     return {
       code: d.code.trim(),
       name: d.name.trim(),
@@ -168,6 +205,7 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
       product_id: d.scope === 'product' ? (d.product_id ?? undefined) : undefined,
       category_id: d.scope === 'category' ? d.category_id : undefined,
       priority,
+      branch_ids: d.branch_ids.length ? d.branch_ids : undefined,
     }
   }
 
@@ -220,7 +258,7 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
           <ProblemNotice
             error={save.error}
             compact
-            handledFields={['name', 'name_bn', 'code', 'starts_at', 'ends_at', 'percent_off_bps', 'price_minor', 'priority', 'product_id', 'category_id']}
+            handledFields={['name', 'name_bn', 'code', 'starts_at', 'ends_at', 'percent_off_bps', 'price_minor', 'priority', 'product_id', 'category_id', 'branch_ids']}
           />
         ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -280,6 +318,27 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
             Every product. Store-wide events never bring back a product hidden off season; product and category events do.
           </p>
         )}
+        {branchEvents.on || branchOnly || d.branch_ids.length ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium text-fg">Branches</legend>
+            <p className="text-sm text-fg-muted">
+              {branchOnly
+                ? 'Tick the branches that get it: their counters and branch orders only; online shoppers never see a branch promotion.'
+                : 'Leave every box clear for a price on every branch and online. Ticked branches get it at their counters and branch orders only; online shoppers never see a branch promotion.'}
+            </p>
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              {branchEvents.branches.live.map((b) => (
+                <Checkbox
+                  key={b.id}
+                  label={branchLabel(b)}
+                  checked={d.branch_ids.includes(b.id)}
+                  onChange={(e) => set({ branch_ids: e.target.checked ? [...d.branch_ids, b.id] : d.branch_ids.filter((x) => x !== b.id) })}
+                />
+              ))}
+            </div>
+            {err('branch_ids') ? <p className="text-sm text-down">{err('branch_ids')}</p> : null}
+          </fieldset>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Starts" required error={err('starts_at')} help="Dhaka time.">
             <Input type="datetime-local" value={d.starts} onChange={(e) => set({ starts: e.target.value })} />
@@ -317,7 +376,10 @@ export function Component() {
   const perms = usePermissions()
   const qc = useQueryClient()
   const toast = useToast()
-  const canEdit = perms.can(PERM.pricing)
+  // stock.pricing.manage writes every event; stock.branch_price.manage (a branch manager, B7) the promotions limited to
+  // branches only, while branch pricing is on to create one
+  const canAll = perms.can(PERM.pricing)
+  const canBranch = perms.can(PERM.branchPrice)
   const [offset, setOffset] = useState(0)
   const [show, setShow] = useState<'window' | 'all'>('window')
   const [editing, setEditing] = useState<PriceEvent | 'new' | null>(null)
@@ -327,6 +389,9 @@ export function Component() {
   const to = monthStart(now, offset + 12)
   const categories = useCategories()
   const { index } = useCatalogIndex()
+  const branchEvents = useBranchEvents()
+  const canCreate = canAll || (canBranch && branchEvents.on)
+  const canEdit = (e: PriceEvent) => canAll || (canBranch && Boolean(e.branch_ids?.length))
 
   const windowed = useOwletlyQuery(stockKeys.priceEvents({ from, to }), (c, { signal }) => stock.listPriceEvents(c, { from, to }, { signal }), { staleTime: 30_000 })
   const everything = useOwletlyQuery(stockKeys.priceEvents({}), (c, { signal }) => stock.listPriceEvents(c, undefined, { signal }), { staleTime: 30_000, enabled: show === 'all' })
@@ -342,6 +407,11 @@ export function Component() {
       void qc.invalidateQueries({ queryKey: ['stock', 'quote'] })
     },
   })
+
+  function branchesText(e: PriceEvent): string {
+    if (!e.branch_ids?.length) return 'Every branch and online'
+    return e.branch_ids.map((id) => branchEvents.branches.byId.get(id)?.name ?? 'Archived branch').join(', ')
+  }
 
   function target(e: PriceEvent): string {
     if (e.scope === 'all') return 'Whole store'
@@ -371,7 +441,7 @@ export function Component() {
           {e.name_bn ? <span lang="bn">{e.name_bn}</span> : null}
         </>
       ),
-      onSelect: canEdit ? () => setEditing(e) : undefined,
+      onSelect: canEdit(e) ? () => setEditing(e) : undefined,
     }))
 
   const nowMs = now.getTime()
@@ -392,6 +462,17 @@ export function Component() {
       ),
     },
     { id: 'target', header: 'Applies to', accessor: (e) => target(e), sortable: true, cell: (e) => <span className="block min-w-[120px] text-fg-muted">{target(e)}</span> },
+    ...(branchEvents.on || rows.some((e) => e.branch_ids?.length)
+      ? [
+          {
+            id: 'branches',
+            header: 'Branches',
+            accessor: (e: PriceEvent) => branchesText(e),
+            sortable: true,
+            cell: (e: PriceEvent) => <span className={cn('block min-w-[120px] text-sm', e.branch_ids?.length ? 'text-fg' : 'text-fg-muted')}>{branchesText(e)}</span>,
+          } satisfies Column<PriceEvent>,
+        ]
+      : []),
     {
       // kind (in words, next to its colour) and priority ride under the price change, so the table fits a laptop
       id: 'change',
@@ -430,7 +511,7 @@ export function Component() {
       header: <span className="sr-only">Actions</span>,
       align: 'right',
       cell: (e) =>
-        canEdit ? (
+        canEdit(e) ? (
           <span onClick={(ev) => ev.stopPropagation()} onKeyDown={(ev) => ev.stopPropagation()}>
             <Menu
               align="end"
@@ -457,7 +538,7 @@ export function Component() {
       title="Price events"
       description="Festival, flash and season prices that overlay the regular price for a date range: Eid, Durga Puja, Pohela Boishakh, the winter sale."
       actions={
-        <Gate allowed={canEdit} loading={perms.loading}>
+        <Gate allowed={canCreate} loading={perms.loading}>
           <Button variant="primary" icon={<Plus />} onClick={() => setEditing('new')}>
             New price event
           </Button>
@@ -517,7 +598,13 @@ export function Component() {
           rows={loading ? undefined : rows}
           loading={loading}
           getRowId={(e) => e.id}
-          onRowClick={canEdit ? (e) => setEditing(e) : undefined}
+          onRowClick={
+            canAll || canBranch
+              ? (e) => {
+                  if (canEdit(e)) setEditing(e)
+                }
+              : undefined
+          }
           caption="Price events"
           empty={
             <EmptyState
@@ -525,7 +612,7 @@ export function Component() {
               title="No price events here"
               description="Plan Eid, Puja or Pohela Boishakh prices ahead: they switch on and off by themselves, and owlKEEPER quotes them in chat."
               action={
-                <Gate allowed={canEdit} loading={perms.loading}>
+                <Gate allowed={canCreate} loading={perms.loading}>
                   <Button icon={<Plus />} onClick={() => setEditing('new')}>
                     New price event
                   </Button>
@@ -536,7 +623,14 @@ export function Component() {
         />
       </div>
 
-      {editing ? <EventDialog key={editing === 'new' ? 'new' : editing.id} event={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} /> : null}
+      {editing ? (
+        <EventDialog
+          key={editing === 'new' ? 'new' : editing.id}
+          event={editing === 'new' ? undefined : editing}
+          branchOnly={!canAll}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
       <ConfirmDialog
         open={Boolean(deleting)}
         onClose={() => setDeleting(null)}

@@ -84,7 +84,8 @@ var Grants = map[string][]string{
 var Denies = map[string][]string{
 	Admin: {"identity.owner.*", "billing.manage"},
 	// a branch manager never touches what is the whole workspace's: prices and price events (B7 gives branches their
-	// own), the modules' settings, the plan, ownership and API keys
+	// own through stock.branch_price.manage: the branch's prices and the promotions limited to its branches), the
+	// modules' settings, the plan, ownership and API keys
 	BranchManager: {"identity.owner.*", "identity.api_key.*", "billing.*", "stock.pricing.manage", "*.settings.manage", "books.period.lock"},
 }
 

@@ -127,7 +127,11 @@ loads the workspace's position from books' `contracts.TaxRegimes` (fallback: the
 `GET /meta` adds `settings.tax_regime`, `tax_name` ("VAT" / "GST" / ""), `tax_computed` and `tax_warnings`.
 
 Catalog rules: `QuotePrice` decides the unit price and rule (`base`, `season`, `off_season`, `pre_order`,
-`event:<code>`). `Available = false` and `PreOrder = false` (off-season hide) → 422 `product_unavailable`.
+`event:<code>`). A counter sale (`pos`) or an order keyed in for a branch (`manual`) is quoted at its branch
+(`contracts.QuoteAt` → stock's `BranchQuoter`, public beta B7: the branch's price and the promotions limited to it,
+when `stock.branch_pricing` is on) on create, on `POST /v1/sales/quote` and on every re-price; the online channels are
+quoted without a branch, so they sell at the workspace's prices whichever branch ships the parcel (`pricingBranch`,
+`TestPricingBranch`). `Available = false` and `PreOrder = false` (off-season hide) → 422 `product_unavailable`.
 `PreOrder` lines are flagged (`pre_order`, `has_pre_order`; `contracts.OrderSnapshot.HasPreOrder` since 2026-12-12, which
 shield reads to cap the advance of goods not ready to ship, BUG-0502) and never reserved. A marketplace import recorded
 oversold (no stock reserved) is marked `has_pre_order` too, until `ReserveImportedOrder` holds its stock (BUG-1014,
@@ -470,6 +474,8 @@ Branch scoping (public beta B2, 2026-12-24; [identity.md](identity.md) §8): `Te
 cashier of CTG reads CTG's orders only (list, id, number and the dashboard's counts, `GET /stats`; the MAIN filter is
 403 `branch_forbidden`), a branch manager of CTG takes orders for CTG only (a refused order creates no crm contact)
 and edits, cancels and returns CTG's only; the check sits in the store's order loaders, so every path is covered.
+`POST /quote` refuses what create refuses (review of B7): the branch named, or the default one, must be in the caller's
+scope, so a CTG manager's quote without `branch_id` is 403 rather than priced at MAIN with MAIN's branch prices.
 Unit: `pricing_test.go` (table tests: zones, inclusive/exclusive VAT, banker's rounding, discount allocation, free
 delivery, overrides, invariants), `domain_test.go` (manifest + settings schema/defaults, zones, payment method,
 numbering, return state machine, refunds, PII-free event payload), seed plan (every step allowed by
@@ -543,6 +549,7 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-12-19 | BUG-1014 (review): `has_pre_order` of an import awaiting its stock survives every edit (`syncPreOrder` after a re-price and in each edit): an address, discount or delivery edit and a channel's reduction of an oversold import cleared it, and a reduction whose re-reservation fails for want of stock now sets it. Test `TestOversoldImportStaysNotReadyWhenAmended` | §3.2 |
 | 2026-12-19 | BUG-1025: `GET /stats` takes the workspace's currency and business day (`contracts.Workspace` profile) instead of BDT on Dhaka days; window figures count only orders in that currency, others are listed per currency in `other_currencies` (with their channels, `by_channel`, after review: the console home page lost the other currencies' orders from Orders today and the channel mix); new `timezone` field. Test `TestStatsUseTheWorkspaceCurrencyAndDay` | §5 |
 | 2026-12-23 | Public beta, track B1: every order belongs to a branch (`orders.branch_id`, migration 0011; `contracts.Branches` resolves the named branch or the default one, `contracts.DefaultBranchID` without the port); the lines of a non-default-branch order ship from the branch's default warehouse (create and `PUT /lines`); channel imports belong to the default branch; `branch_id` on `OrderEvent`, `OrderSnapshot`, `CreateOrderInput` and `GET /orders`; every fourth demo order whose products the CTG outlet has in stock is taken there; `TestOrdersCarryTheirBranch` | §4, §5 |
+| 2026-12-25 | Public beta, track B7 and its review: `pos` and `manual` orders are priced at their branch (`pricingBranch`, `contracts.QuoteAt`); `POST /quote` resolves the branch for every channel and checks it against the caller's scope as create does (403 `branch_forbidden`) | §3.3, §11 |
 | 2026-12-25 | Public beta, track B4 (the POS app): `CreateOrderInput.PricedAt` prices a counter sale at the instant it was sold (an offline sale replayed later; never ahead of now; ignored on every other order) and the `contracts.CounterPricing` port | §3.3, §6, [pos.md](pos.md) §12 |
 | 2026-12-25 | Review of B4: `PricedAt` is never more than 30 days back (an older instant is priced now; pos bounds it by `max_offline_hours` and lets only a branch manager name an instant before the sale's own) | §3.3, [pos.md](pos.md) §3 |
 | 2026-12-25 | Public beta, track B3 (owlERP POS): counter sales (channel `pos` with `source.pos_sale_id`: no delivery charge, no address or phone needed, approved at confirmation in every verification mode, `AllowNegativeStock` reservations), the `contracts.OrderReturns` port (`ReturnAtCounter`) | §3.3, §6, [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |

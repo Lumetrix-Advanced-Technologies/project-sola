@@ -53,3 +53,41 @@ describe('branches', () => {
     expect(JSON.parse(String((fetch.mock.calls[1] as unknown as [string, RequestInit])[1].body))).toEqual({ code: 'CTG', name: 'Chattogram' })
   })
 })
+
+/** Branch transfers (B6) and branch prices and promotions (B7). */
+describe('branch transfers and branch pricing', () => {
+  it('calls the transfer and branch-price routes with their bodies', async () => {
+    const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => json({ data: [] }))
+    const c = createClient({ baseUrl: 'https://api.test', fetch: fetch as unknown as typeof globalThis.fetch })
+    await stock.listTransfers(c, { state: 'dispatched', branch_id: 'b1' })
+    await stock.createTransfer(c, { source_branch_id: 'b0', destination_branch_id: 'b1', lines: [{ product_id: 'p1', qty: 2 }] })
+    await stock.dispatchTransfer(c, 't1')
+    await stock.receiveTransfer(c, 't1', [{ line_id: 'l1', qty: '1' }])
+    await stock.cancelTransfer(c, 't1', 'van broke down')
+    await stock.listBranchPrices(c, { product_id: 'p1' })
+    await stock.setBranchPrice(c, 'b1', 'p1', { price_minor: 199000 })
+    await stock.deleteBranchPrice(c, 'b1', 'p1')
+    await stock.quote(c, 'p1', undefined, { branchId: 'b1' })
+    await stock.listPriceEvents(c, { branch_id: 'b1' })
+    const calls = fetch.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${String(url).replace('https://api.test', '')}`)
+    expect(calls).toEqual([
+      'GET /v1/stock/transfers?state=dispatched&branch_id=b1',
+      'POST /v1/stock/transfers',
+      'POST /v1/stock/transfers/t1/dispatch',
+      'POST /v1/stock/transfers/t1/receive',
+      'POST /v1/stock/transfers/t1/cancel',
+      'GET /v1/stock/branch-prices?product_id=p1',
+      'PUT /v1/stock/branches/b1/prices/p1',
+      'DELETE /v1/stock/branches/b1/prices/p1',
+      'GET /v1/stock/quote?product_id=p1&branch_id=b1',
+      'GET /v1/stock/price-events?branch_id=b1',
+    ])
+    const body = (i: number) => JSON.parse(String(fetch.mock.calls[i]?.[1]?.body ?? 'null'))
+    expect(body(2)).toBeNull() // no body: everything as requested
+    expect(body(3)).toEqual({ lines: [{ line_id: 'l1', qty: '1' }] })
+    expect(body(6)).toEqual({ price_minor: 199000 })
+    expect([stockKeys.transfers(), stockKeys.transfer('t1'), stockKeys.branchPrices({ product_id: 'p1' })]).toEqual([
+      ['stock', 'transfers', {}], ['stock', 'transfer', 't1'], ['stock', 'branch-prices', { product_id: 'p1' }],
+    ])
+  })
+})

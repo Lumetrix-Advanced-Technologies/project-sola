@@ -9,6 +9,7 @@ import { dhakaMonth } from '../lib/dates'
 import { categoryPath } from '../lib/queries'
 import { SeasonRing } from './SeasonRing'
 import { MoneyInput } from '../../../lib/MoneyInput'
+import { WORKSPACE_PRICES } from '../lib/permissions'
 
 export interface ProductFormProps {
   draft: ProductDraft
@@ -23,6 +24,11 @@ export interface ProductFormProps {
   /** The workspace's country: its regime names the tax field (BUG-1067: every workspace read "VAT … Mushak 6.3"). */
   country?: string
   disabled?: boolean
+  /**
+   * The workspace's prices are not the caller's (B7 review fix: a branch manager, or a member narrowed to branches):
+   * the list price, the category and the season are read-only, everything else stays editable.
+   */
+  pricesLocked?: boolean
 }
 
 function FormCard({ title, description, children, aside }: { title: ReactNode; description?: ReactNode; children: ReactNode; aside?: ReactNode }) {
@@ -34,7 +40,7 @@ function FormCard({ title, description, children, aside }: { title: ReactNode; d
   )
 }
 
-export function ProductForm({ draft, onChange, errors, mode, product, categories, currency, country, disabled }: ProductFormProps) {
+export function ProductForm({ draft, onChange, errors, mode, product, categories, currency, country, disabled, pricesLocked }: ProductFormProps) {
   const nowMonth = dhakaMonth(new Date())
   const tax = taxField(country)
   const catById = new Map(categories.map((c) => [c.id, c]))
@@ -72,8 +78,9 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
           <Field label="SKU" required error={errors.sku} help={mode === 'create' ? 'Variants get SKUs derived from this.' : undefined}>
             <Input value={draft.sku} onChange={(e) => onChange({ sku: e.target.value.toUpperCase() })} className="font-mono" placeholder="DT-HOOD-001" autoComplete="off" spellCheck={false} />
           </Field>
-          <Field label="Category" error={errors.category_id}>
+          <Field label="Category" error={errors.category_id} help={pricesLocked ? 'Category promotions follow it, so it is set with the prices.' : undefined}>
             <Select
+              disabled={pricesLocked}
               value={draft.category_id}
               onChange={(e) => onChange({ category_id: e.target.value })}
               options={[
@@ -101,10 +108,16 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
         </div>
       </FormCard>
 
-      <FormCard title="Price" description="The regular price. Seasons and price events adjust it automatically.">
+      <FormCard title="Price" description={pricesLocked ? WORKSPACE_PRICES : 'The regular price. Seasons and price events adjust it automatically.'}>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="List price" required error={errors.list_price_minor}>
-            <MoneyInput currency={currency} value={draft.list_price} onChange={(e) => onChange({ list_price: e.target.value })} placeholder="1,450" />
+            <MoneyInput
+              currency={currency}
+              value={draft.list_price}
+              onChange={(e) => onChange({ list_price: e.target.value })}
+              placeholder="1,450"
+              disabled={pricesLocked}
+            />
           </Field>
           <Field label={tax.label} error={errors.tax_rate_bp} help={tax.help}>
             <Input inputMode="decimal" value={draft.tax_percent} onChange={(e) => onChange({ tax_percent: e.target.value })} trailing="%" />
@@ -135,7 +148,7 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
             onCheckedChange={(v) => onChange({ is_seasonal: v, active_months: v && months.length === 0 ? [11, 12, 1, 2] : draft.active_months })}
             aria-label="Sold by season"
             tone="product"
-            disabled={disabled}
+            disabled={disabled || pricesLocked}
           />
         }
       >
@@ -144,12 +157,13 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
         ) : (
           <div className="grid gap-6 md:grid-cols-[auto_minmax(0,1fr)] md:items-start">
             <div className="flex flex-col items-center gap-2">
-              <SeasonRing value={months} onChange={(m) => onChange({ active_months: m })} nowMonth={nowMonth} disabled={disabled} size={232} aria-describedby="season-help" />
+              <SeasonRing value={months} onChange={(m) => onChange({ active_months: m })} nowMonth={nowMonth} disabled={disabled || pricesLocked} size={232} aria-describedby="season-help" />
               <p id="season-help" className="max-w-[232px] text-center text-xs text-fg-subtle">
                 Click or drag across months. Arrow keys and Space work too.
               </p>
             </div>
-            <div className="flex min-w-0 flex-col gap-4">
+            <fieldset disabled={pricesLocked} className="flex min-w-0 flex-col gap-4">
+              <legend className="sr-only">Season rules</legend>
               <div className="rounded-lg border border-line bg-surface-2/50 p-3.5">
                 <p className="text-sm text-fg">
                   {months.length === 0 ? (
@@ -227,7 +241,7 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
                   <MoneyInput currency={currency} value={draft.off_season_price} onChange={(e) => onChange({ off_season_price: e.target.value })} placeholder="1,290" className="max-w-48" />
                 </Field>
               ) : null}
-            </div>
+            </fieldset>
           </div>
         )}
       </FormCard>

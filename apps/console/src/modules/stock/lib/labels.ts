@@ -12,6 +12,7 @@ import {
   PackageCheck,
   Send,
   Trash2,
+  Truck,
   Undo2,
   Unlock,
   type LucideIcon,
@@ -28,6 +29,7 @@ import type {
   PurchaseOrderState,
   ReservationState,
   Tracking,
+  TransferState,
 } from '@owletly/sdk/modules/stock'
 
 export interface StateMeta {
@@ -67,6 +69,8 @@ export const STOCK_PROBLEM: Record<string, string> = {
   currency_mismatch: 'One operation can only use one currency.',
   serial_in_stock: 'That serial number is already in stock.',
   feature_disabled: 'This feature is turned off for the workspace.',
+  transfer_state: 'This transfer has already moved on (sent, received or cancelled). Reload it to see where it is.',
+  branch_forbidden: 'That branch is outside your branches.',
   module_killed: 'Stock is paused by the operations team. Nothing is lost; it resumes shortly.',
 }
 
@@ -127,6 +131,13 @@ export const RESERVATION_STATE: Record<ReservationState, StateMeta> = {
 export const PO_STATE: Record<PurchaseOrderState, StateMeta> = {
   draft: { label: 'Draft', tone: 'neutral', icon: FilePen },
   sent: { label: 'Sent', tone: 'info', icon: Send },
+  received: { label: 'Received', tone: 'ok', icon: CircleCheck },
+  cancelled: { label: 'Cancelled', tone: 'neutral', icon: CircleDashed },
+}
+
+export const TRANSFER_STATE: Record<TransferState, StateMeta> = {
+  requested: { label: 'Requested', tone: 'neutral', icon: FilePen },
+  dispatched: { label: 'In transit', tone: 'info', icon: Truck },
   received: { label: 'Received', tone: 'ok', icon: CircleCheck },
   cancelled: { label: 'Cancelled', tone: 'neutral', icon: CircleDashed },
 }

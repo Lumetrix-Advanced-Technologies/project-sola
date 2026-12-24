@@ -146,7 +146,11 @@ func (s *service) catalogue(ctx context.Context, tenantID, registerID uuid.UUID,
 			return Catalogue{}, err
 		}
 	}
-	req := contracts.CatalogChangesRequest{WarehouseID: reg.WarehouseID, At: now, AfterUpdatedAt: c.After, AfterID: c.ID, Limit: limit}
+	// the register's branch prices the till (stock B7: its branch prices and promotions; the counter order sales records
+	// is priced at the same branch)
+	branch := reg.BranchID
+	req := contracts.CatalogChangesRequest{WarehouseID: reg.WarehouseID, BranchID: &branch, At: now, AfterUpdatedAt: c.After, AfterID: c.ID,
+		Limit: limit}
 	if !c.Full {
 		req.Since = c.Since
 	}

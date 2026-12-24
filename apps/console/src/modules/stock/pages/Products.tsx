@@ -11,7 +11,7 @@ import { Bn, CodeChips, Gate, ProductThumb, Segmented } from '../components/bits
 import { SeasonGlyph } from '../components/SeasonRing'
 import { LiveQuote } from '../components/QuoteBits'
 import { ProblemNotice } from '../lib/problem'
-import { PERM, usePermissions } from '../lib/permissions'
+import { PERM, useCatalogPricing, usePermissions } from '../lib/permissions'
 import { useCategories } from '../lib/queries'
 import { LOW_STOCK_DEFAULT, useStockTotals, type StockTotals } from '../lib/hooks'
 import { formatSeason } from '../lib/season'
@@ -21,6 +21,8 @@ import { PRODUCT_TYPE } from '../lib/labels'
 
 const VIEW_KEY = 'owletly.console.stock.productsView'
 const PAGE = 24
+/** Why a branch manager (or a member narrowed to branches) cannot add a product (B7 review fix). */
+const NEW_PRODUCT_PRICES = 'A new product sets a price for every branch and the online shop, so an owner or admin adds it.'
 
 type SeasonFilter = 'all' | 'seasonal' | 'regular'
 
@@ -98,6 +100,8 @@ export function Component() {
   const client = useOwletlyClient()
   const navigate = useNavigate()
   const perms = usePermissions()
+  const pricing = useCatalogPricing()
+  const canCreate = perms.can(PERM.product) && pricing.allowed
   const [params, setParams] = useSearchParams()
   const [view, setView] = useState<'grid' | 'list'>(() => (safeStorage.get(VIEW_KEY) === 'list' ? 'list' : 'grid'))
   const [text, setText] = useState(params.get('q') ?? '')
@@ -237,7 +241,7 @@ export function Component() {
       title="Products"
       description="Your catalog: sizes and colours, live codes for Facebook Live and chat, Bangla names, and seasonal prices."
       actions={
-        <Gate allowed={perms.can(PERM.product)} loading={perms.loading}>
+        <Gate allowed={canCreate} loading={perms.loading || pricing.loading} reason={perms.can(PERM.product) ? NEW_PRODUCT_PRICES : undefined}>
           <Button variant="primary" icon={<PackagePlus />} onClick={() => navigate('/stock/products/new')}>
             New product
           </Button>
@@ -331,7 +335,7 @@ export function Component() {
               title="No products yet"
               description="Add your first product with its sizes, live code and Bangla name. Shoppers and owlKEEPER quote prices from here."
               action={
-                <Gate allowed={perms.can(PERM.product)} loading={perms.loading}>
+                <Gate allowed={canCreate} loading={perms.loading || pricing.loading} reason={perms.can(PERM.product) ? NEW_PRODUCT_PRICES : undefined}>
                   <Button variant="primary" icon={<PackagePlus />} onClick={() => navigate('/stock/products/new')}>
                     New product
                   </Button>

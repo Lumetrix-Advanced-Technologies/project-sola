@@ -27,6 +27,10 @@ const (
 	PermPricingManage = "stock.pricing.manage"
 	PermMoveManage    = "stock.move.manage"
 	PermPurchase      = "stock.purchase.manage"
+	// PermBranchPrice sets a product's price at a branch and writes the price events limited to branches (B7): what a
+	// branch manager holds (stock.*, within their branches) while the workspace's prices and workspace-wide price
+	// events stay stock.pricing.manage, which rbac denies them.
+	PermBranchPrice = "stock.branch_price.manage"
 )
 
 // Flags.
@@ -34,6 +38,8 @@ const (
 	FlagLotsSerials    = "stock.lots_serials"
 	FlagPurchaseOrders = "stock.purchase_orders"
 	FlagVectorSearch   = "stock.vector_search"
+	FlagTransfers      = "stock.branch_transfers" // public beta B6: transfers between branches through transit
+	FlagBranchPricing  = "stock.branch_pricing"   // public beta B7: branch prices and branch-limited price events
 )
 
 // Actions.
@@ -72,6 +78,8 @@ const (
 	EvtSeasonStarting     = "stock.season.starting"
 	EvtBranchCreated      = "stock.branch.created"
 	EvtBranchUpdated      = "stock.branch.updated"
+	EvtTransferDispatched = "stock.transfer.dispatched"
+	EvtTransferReceived   = "stock.transfer.received"
 )
 
 // Product types / tracking / off-season behaviours.
@@ -146,6 +154,10 @@ const (
 	maxImages       = 12
 	maxVariants     = 100
 	maxOpLines      = 200
+	// maxEventBranches bounds a price event's branch_ids (B7).
+	maxEventBranches = 100
+	// maxTransferLines bounds a transfer (B6).
+	maxTransferLines = 200
 )
 
 // Settings is the decoded effective settings of the module (manifest schema in module.go).
@@ -324,28 +336,32 @@ type PriceEvent struct {
 	Scope         string     `json:"scope"`
 	ProductID     *uuid.UUID `json:"product_id"`
 	CategoryID    *uuid.UUID `json:"category_id"`
-	Priority      int        `json:"priority"`
-	Version       int        `json:"version"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
-	ArchivedAt    *time.Time `json:"archived_at"`
+	// BranchIDs limits the event to these branches (B7, flag stock.branch_pricing): it applies only to quotes for one
+	// of them (sales' counter and branch orders, the POS); empty = every branch and every channel.
+	BranchIDs  []uuid.UUID `json:"branch_ids"`
+	Priority   int         `json:"priority"`
+	Version    int         `json:"version"`
+	CreatedAt  time.Time   `json:"created_at"`
+	UpdatedAt  time.Time   `json:"updated_at"`
+	ArchivedAt *time.Time  `json:"archived_at"`
 }
 
 // PriceEventInput creates (or, with every field, replaces) a price event.
 type PriceEventInput struct {
-	Code          string     `json:"code"`
-	Name          string     `json:"name"`
-	NameBN        string     `json:"name_bn,omitempty"`
-	Kind          string     `json:"kind"`
-	StartsAt      time.Time  `json:"starts_at"`
-	EndsAt        time.Time  `json:"ends_at"`
-	PriceMinor    *int64     `json:"price_minor,omitempty"`
-	PercentOffBPS *int       `json:"percent_off_bps,omitempty"`
-	Currency      string     `json:"currency,omitempty"`
-	Scope         string     `json:"scope"`
-	ProductID     *uuid.UUID `json:"product_id,omitempty"`
-	CategoryID    *uuid.UUID `json:"category_id,omitempty"`
-	Priority      int        `json:"priority,omitempty"`
+	Code          string      `json:"code"`
+	Name          string      `json:"name"`
+	NameBN        string      `json:"name_bn,omitempty"`
+	Kind          string      `json:"kind"`
+	StartsAt      time.Time   `json:"starts_at"`
+	EndsAt        time.Time   `json:"ends_at"`
+	PriceMinor    *int64      `json:"price_minor,omitempty"`
+	PercentOffBPS *int        `json:"percent_off_bps,omitempty"`
+	Currency      string      `json:"currency,omitempty"`
+	Scope         string      `json:"scope"`
+	ProductID     *uuid.UUID  `json:"product_id,omitempty"`
+	CategoryID    *uuid.UUID  `json:"category_id,omitempty"`
+	BranchIDs     []uuid.UUID `json:"branch_ids,omitempty"` // B7: limit the event to these branches
+	Priority      int         `json:"priority,omitempty"`
 }
 
 // PriceEventPatch edits a price event (all optional).
@@ -359,6 +375,8 @@ type PriceEventPatch struct {
 	PriceMinor    *int64     `json:"price_minor,omitempty"`
 	PercentOffBPS *int       `json:"percent_off_bps,omitempty"`
 	Priority      *int       `json:"priority,omitempty"`
+	// BranchIDs replaces the branches the event is limited to (B7); an empty list makes it workspace-wide again.
+	BranchIDs *[]uuid.UUID `json:"branch_ids,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -873,7 +891,23 @@ func validatePriceEvent(e PriceEvent) []apperr.FieldError {
 	if e.Priority < -1000 || e.Priority > 1000 {
 		f("priority", "invalid", "priority is -1000..1000")
 	}
+	if len(e.BranchIDs) > maxEventBranches {
+		f("branch_ids", "too_many", fmt.Sprintf("at most %d branches", maxEventBranches))
+	}
 	return fes
+}
+
+// normalizeBranchIDs dedupes and sorts branch ids (stored sorted so two events limited to the same branches compare
+// equal); nil becomes the empty list (every branch).
+func normalizeBranchIDs(ids []uuid.UUID) []uuid.UUID {
+	out := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		if id != uuid.Nil && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	slices.SortFunc(out, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	return out
 }
 
 func ptr[T any](v T) *T { return &v }

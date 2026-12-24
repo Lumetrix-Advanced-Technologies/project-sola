@@ -169,6 +169,24 @@ type priceRequest struct {
 	ContactID        *uuid.UUID
 	Paid             int64
 	At               time.Time
+	// Branch prices the lines at this branch (stock's branch prices and branch promotions, B7): pricingBranch of the
+	// order. nil = the workspace's prices.
+	Branch *uuid.UUID
+}
+
+// pricingBranch is the branch an order's lines are priced at (stock B7): its own branch for a counter sale (pos) or an
+// order keyed in for a branch (manual); none for the online channels, which sell at the workspace's prices whichever
+// branch ships the parcel.
+func pricingBranch(ch contracts.Channel, branchID uuid.UUID) *uuid.UUID {
+	switch ch {
+	case contracts.ChannelPOS, contracts.ChannelManual:
+		if branchID == uuid.Nil {
+			return nil
+		}
+		id := branchID
+		return &id
+	}
+	return nil
 }
 
 type priced struct {
@@ -241,7 +259,7 @@ func (s *service) resolveLines(ctx context.Context, tenantID uuid.UUID, cfg Sett
 			}
 			return nil, "", err
 		}
-		q, err := cat.QuotePrice(ctx, tenantID, l.ProductID, at)
+		q, err := contracts.QuoteAt(ctx, cat, tenantID, l.ProductID, req.Branch, at)
 		if err != nil {
 			if apperr.IsNotFound(err) {
 				return nil, "", apperr.Invalid("unknown product", apperr.Field(f+".product_id", "not_found", "product not found"))
@@ -688,7 +706,7 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 	}
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
 		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
-		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: pricedAt})
+		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: pricedAt, Branch: pricingBranch(in.Channel, branch.ID)})
 	if err != nil {
 		return Order{}, err
 	}
@@ -801,9 +819,20 @@ func (s *service) quote(ctx context.Context, tenantID uuid.UUID, in createInput)
 		return Order{}, err
 	}
 	now := s.now()
+	// the branch the order would be taken for, refused as create refuses it (B2; review fix of B7: a CTG manager's quote
+	// without branch_id was priced at MAIN, showing MAIN's branch prices and promotions); a counter or branch order is
+	// priced there, as create prices it (B7)
+	branch, err := s.resolveBranch(ctx, tenantID, in.BranchID)
+	if err != nil {
+		return Order{}, err
+	}
+	if err := httpx.BranchScopeFrom(ctx).Check(branch.ID); err != nil {
+		return Order{}, err
+	}
+	at := pricingBranch(in.Channel, branch.ID)
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
 		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
-		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: now})
+		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: now, Branch: at})
 	if err != nil {
 		return Order{}, err
 	}
@@ -1124,7 +1153,8 @@ func (s *service) update(ctx context.Context, tenantID, id uuid.UUID, p orderPat
 				}
 				pr, err := s.price(tctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: reqs,
 					ManualDiscount: o.ManualDiscountMinor, DeliveryOverride: o.DeliveryChargeOverrideMinor,
-					District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: voucher, ContactID: o.ContactID, Paid: o.PaidMinor})
+					District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: voucher, ContactID: o.ContactID, Paid: o.PaidMinor,
+					Branch: pricingBranch(o.Channel, o.BranchID)})
 				if err != nil {
 					return nil, err
 				}
@@ -1162,7 +1192,7 @@ func (s *service) updateLines(ctx context.Context, tenantID, id uuid.UUID, lines
 		}
 		pr, err := s.priceWith(tctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: lines, ManualDiscount: o.ManualDiscountMinor,
 			DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: o.VoucherCode,
-			ContactID: o.ContactID, Paid: o.PaidMinor}, sv)
+			ContactID: o.ContactID, Paid: o.PaidMinor, Branch: pricingBranch(o.Channel, o.BranchID)}, sv)
 		if err != nil {
 			return nil, err
 		}
@@ -1215,7 +1245,8 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 			reqs = append(reqs, lineRequest{ProductID: l.ProductID, Qty: l.Qty, DiscountMinor: l.Discount, WarehouseID: l.WarehouseID, Note: l.Note})
 		}
 		sv := &storedVoucher{Code: o.VoucherCode, Discount: o.VoucherDiscountMinor, FreeDelivery: o.voucherFreeDelivery, Gift: o.GiftProductID}
-		lines, cur, err := s.resolveLines(ctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: reqs})
+		lines, cur, err := s.resolveLines(ctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: reqs,
+			Branch: pricingBranch(o.Channel, o.BranchID)})
 		if err != nil {
 			return err
 		}

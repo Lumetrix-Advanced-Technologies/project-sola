@@ -28,6 +28,9 @@ type CatalogChangesRequest struct {
 	WarehouseID uuid.UUID  // availability at this warehouse
 	Since       *time.Time // nil: every sellable product (a full sync); else the products whose row changed after it
 	At          time.Time  // the price instant (zero = now)
+	// BranchID prices the items for this branch (the register's; BranchQuoter, B7); nil = the workspace's prices.
+	// Added 2026-12-25 by stock (additive).
+	BranchID *uuid.UUID
 	// AfterUpdatedAt / AfterID continue a page (the last item's UpdatedAt and ID); zero = from the start.
 	AfterUpdatedAt time.Time
 	AfterID        uuid.UUID
@@ -52,7 +55,8 @@ type CatalogChanges struct {
 	// Stock lists, on the first page of a delta, the products whose stock at the warehouse moved after Since with what
 	// is available now (items of this page already carry theirs).
 	Stock map[uuid.UUID]qty.Qty
-	// PricingChanged: a price event was written, began or ended after Since: prices may have moved for products whose
-	// row did not change, so the caller should sync everything again.
+	// PricingChanged: a price event was written, began or ended after Since, branch pricing was switched on or off
+	// (or, with BranchID, one of the branch's prices was set or removed): prices may have moved for products whose row
+	// did not change, so the caller should sync everything again.
 	PricingChanged bool
 }

@@ -2,6 +2,7 @@ package stock
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,10 +13,11 @@ import (
 )
 
 // The catalogue feed of a till (contracts.CatalogFeed; added 2026-12-25 for the POS app, public beta track B4): the
-// sellable products with their price now and what the register's warehouse has available, then only what changed.
+// sellable products with their price now (at the register's branch: its branch prices and promotions, B7) and what
+// the register's warehouse has available, then only what changed.
 // A product row's updated_at is the cursor; a stock change shows as the quants' updated_at at the warehouse; a price
-// event written, begun or ended (or a category changed, which moves category-scoped events) asks for a full sync,
-// since it changes prices without touching the product rows.
+// event written, begun or ended (or a category changed, which moves category-scoped events, or branch pricing switched
+// on or off, stock.pricing_state) asks for a full sync, since it changes prices without touching the product rows.
 
 var _ contracts.CatalogFeed = catalogPort{}
 
@@ -39,6 +41,13 @@ func (c catalogPort) CatalogChanges(ctx context.Context, tenantID uuid.UUID, req
 		limit = feedDefaultLimit
 	}
 	limit = min(limit, feedMaxLimit)
+	branch := c.s.pricingBranch(ctx, tenantID, req.BranchID) // B7: the register's branch prices
+	first := req.AfterUpdatedAt.IsZero() && req.AfterID == uuid.Nil
+	if first { // every sync records the branch-pricing state it serves, so a delta after a switch resyncs
+		if err := c.s.noteBranchPricing(ctx, tenantID); err != nil {
+			return contracts.CatalogChanges{}, err
+		}
+	}
 	out := contracts.CatalogChanges{Items: []contracts.CatalogItem{}, Stock: map[uuid.UUID]qty.Qty{}}
 	err = c.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		ps, err := c.s.st.productsChanged(ctx, tx, req.Since, req.AfterUpdatedAt, req.AfterID, limit+1)
@@ -48,7 +57,7 @@ func (c catalogPort) CatalogChanges(ctx context.Context, tenantID uuid.UUID, req
 		if len(ps) > limit {
 			ps, out.More = ps[:limit], true
 		}
-		quotes, err := c.s.quoteMany(ctx, tx, cfg, ps, at)
+		quotes, err := c.s.quoteMany(ctx, tx, cfg, ps, branch, at)
 		if err != nil {
 			return err
 		}
@@ -56,9 +65,8 @@ func (c catalogPort) CatalogChanges(ctx context.Context, tenantID uuid.UUID, req
 		for _, p := range ps {
 			pids = append(pids, p.ID)
 		}
-		first := req.AfterUpdatedAt.IsZero() && req.AfterID == uuid.Nil
 		if req.Since != nil && first {
-			if out.PricingChanged, err = c.s.st.pricingChanged(ctx, tx, *req.Since, at); err != nil {
+			if out.PricingChanged, err = c.s.st.pricingChanged(ctx, tx, *req.Since, at, branch); err != nil {
 				return err
 			}
 			moved, err := c.s.st.stockMovedAt(ctx, tx, req.WarehouseID, *req.Since)
@@ -148,12 +156,46 @@ func (store) availableAt(ctx context.Context, tx pgx.Tx, warehouseID uuid.UUID, 
 }
 
 // pricingChanged reports whether prices may have moved after since without a product row changing: a price event
-// written (archived included) or begun or ended in (since, at], or a category changed (category-scoped events follow
-// the tree).
-func (store) pricingChanged(ctx context.Context, tx pgx.Tx, since, at time.Time) (bool, error) {
+// written (archived included) or begun or ended in (since, at], a category changed (category-scoped events follow
+// the tree), branch pricing switched on or off (B7, stock.pricing_state), or, for a branch's feed, one of the
+// branch's prices set or removed (B7; removed ones are archived).
+func (store) pricingChanged(ctx context.Context, tx pgx.Tx, since, at time.Time, branch *uuid.UUID) (bool, error) {
 	var changed bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM stock.price_events WHERE updated_at > $1
 			OR (lower(period) > $1 AND lower(period) <= $2) OR (upper(period) > $1 AND upper(period) <= $2))
-		OR EXISTS (SELECT 1 FROM stock.categories WHERE updated_at > $1)`, since, at).Scan(&changed)
+		OR EXISTS (SELECT 1 FROM stock.categories WHERE updated_at > $1)
+		OR EXISTS (SELECT 1 FROM stock.pricing_state WHERE changed_at > $1)
+		OR ($3::uuid IS NOT NULL AND EXISTS (SELECT 1 FROM stock.branch_prices WHERE branch_id = $3 AND updated_at > $1))`,
+		since, at, branch).Scan(&changed)
 	return changed, err
+}
+
+// noteBranchPricing records the branch-pricing state the feed serves now (flag stock.branch_pricing): when it differs
+// from the recorded one, changed_at moves to now, which pricingChanged reports to every delta since an earlier time
+// (the flag lives in platform.feature_flags, whose overrides can be cleared or set globally, so the feed watches the
+// state it serves, not the flag's rows). The first observation of a workspace records no change. It writes only when
+// the state moved.
+func (s *service) noteBranchPricing(ctx context.Context, tenantID uuid.UUID) error {
+	on := s.flag(ctx, tenantID, FlagBranchPricing)
+	var recorded *bool
+	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var v bool
+		err := tx.QueryRow(ctx, `SELECT branch_pricing FROM stock.pricing_state`).Scan(&v)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		recorded = &v
+		return err
+	}); err != nil {
+		return err
+	}
+	if recorded != nil && *recorded == on {
+		return nil
+	}
+	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO stock.pricing_state AS ps (tenant_id, branch_pricing) VALUES ($1, $2)
+			ON CONFLICT (tenant_id) DO UPDATE SET branch_pricing = EXCLUDED.branch_pricing, changed_at = $3
+			WHERE ps.branch_pricing IS DISTINCT FROM EXCLUDED.branch_pricing`, tenantID, on, s.now())
+		return err
+	})
 }

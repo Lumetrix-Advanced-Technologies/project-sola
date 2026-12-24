@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -214,6 +215,11 @@ func (s *service) UpdateCategory(ctx context.Context, tenantID, id uuid.UUID, p 
 				return apperr.Invalid("invalid category", apperr.Field("parent_id", "cycle", "a category cannot be nested under itself"))
 			}
 		}
+		if !ptrEq(c.ParentID, before.ParentID) { // moves the category promotions its products take
+			if err := checkWorkspacePricing(ctx, "the category tree"); err != nil {
+				return err
+			}
+		}
 		if p.Name != nil {
 			c.Name = strings.TrimSpace(*p.Name)
 		}
@@ -310,7 +316,7 @@ func (s *service) ProductDetail(ctx context.Context, tenantID, id uuid.UUID) (Pr
 			}
 		}
 		out.Stock = nonNil(out.Stock)
-		out.Quote, err = s.quoteTx(ctx, tx, cfg, p, s.now())
+		out.Quote, err = s.quoteTx(ctx, tx, cfg, p, nil, s.now())
 		return err
 	})
 	return out, err
@@ -570,6 +576,11 @@ func (s *service) CreateProduct(ctx context.Context, tenantID uuid.UUID, in Prod
 // createProductTx validates and inserts a product (and its variants) in tx. cur is the currency it takes when the
 // input names none (workspaceCurrency). prefix scopes field errors (imports).
 func (s *service) createProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in ProductInput, parent *Product, cur, prefix string) (Product, []Product, error) {
+	if in.setsPrice(parent) {
+		if err := checkWorkspacePricing(ctx, "a product's workspace price"); err != nil {
+			return Product{}, nil, err
+		}
+	}
 	now := s.now()
 	p, fes := buildProduct(in, parent, cur, now)
 	if parent == nil {
@@ -806,7 +817,32 @@ func ptrEq[T comparable](a, b *T) bool {
 var (
 	seasonFields = []string{"is_seasonal", "active_months", "off_season_price_minor", "off_season_behavior"}
 	embedFields  = []string{"sku", "name", "name_bn", "description", "category_id", "attributes", "codes"}
+	// priceFields are what the workspace quote reads from a product: the list price and its currency, the season
+	// rules with the off-season price, and the category (which category promotions apply); checkWorkspacePricing
+	priceFields = append([]string{"list_price_minor", "currency", "category_id"}, seasonFields...)
 )
+
+// checkWorkspacePricing guards a write that changes the workspace's prices through the catalogue (a product's price
+// fields, a category's place in the tree; review fix of B7): it moves the price at every branch and online, so it is
+// the workspace's, like a workspace-wide price event (checkEventBranches): stock.pricing.manage, which rbac denies a
+// branch manager (who prices their branches with stock.branch_price.manage), and a caller who sees every branch (403
+// branch_forbidden, naming what). A call with no principal (seeding, jobs) passes.
+func checkWorkspacePricing(ctx context.Context, what string) error {
+	if _, ok := httpx.PrincipalFrom(ctx); !ok {
+		return nil
+	}
+	if err := httpx.Check(ctx, PermPricingManage); err != nil {
+		return err
+	}
+	return httpx.BranchScopeFrom(ctx).RequireUnscoped(what)
+}
+
+// setsPrice reports whether a product input names one of priceFields. A standalone product always does (its list
+// price is required); a variant that names none inherits its template's prices.
+func (in ProductInput) setsPrice(parent *Product) bool {
+	return parent == nil || in.ListPriceMinor != nil || in.Currency != nil || in.CategoryID != nil || in.CategoryCode != nil ||
+		in.IsSeasonal != nil || in.ActiveMonths != nil || in.OffSeasonPriceMinor != nil || in.OffSeasonBehavior != nil
+}
 
 func anyOf(changed []string, fields []string) bool {
 	for _, f := range changed {
@@ -848,6 +884,11 @@ func (s *service) updateProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.
 	}
 	if len(changed) == 0 {
 		return nil, nil
+	}
+	if anyOf(changed, priceFields) {
+		if err := checkWorkspacePricing(ctx, "a product's workspace price"); err != nil {
+			return nil, err
+		}
 	}
 	if after.CategoryID != nil && !ptrEq(after.CategoryID, before.CategoryID) {
 		if _, err := s.st.getCategory(ctx, tx, *after.CategoryID); err != nil {
@@ -969,6 +1010,9 @@ type priceRuleEvent struct {
 	CategoryID    *uuid.UUID `json:"category_id,omitempty"`
 	Code          string     `json:"code,omitempty"`
 	ActiveMonths  []int      `json:"active_months,omitempty"`
+	// BranchIDs: the branches a branch-limited event or a branch price applies at (B7; kind "branch_price" is a
+	// product's price at one branch).
+	BranchIDs []uuid.UUID `json:"branch_ids,omitempty"`
 }
 
 func (s *service) publishSeasonRuleChanged(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p Product) error {
@@ -1226,7 +1270,9 @@ func toPricing(p Product, parents map[uuid.UUID]*uuid.UUID) pricingProduct {
 		IsSeasonal: p.IsSeasonal, ActiveMonths: p.ActiveMonths, OffSeasonBehavior: p.OffSeasonBehavior, Archived: p.ArchivedAt != nil}
 }
 
-func (s *service) quoteTx(ctx context.Context, tx pgx.Tx, cfg Settings, p Product, at time.Time) (contracts.Quote, error) {
+// quoteTx prices p at `at`, for branch when it is set (B7: the caller resolved it through pricingBranch, so it is nil
+// while branch pricing is off).
+func (s *service) quoteTx(ctx context.Context, tx pgx.Tx, cfg Settings, p Product, branch *uuid.UUID, at time.Time) (contracts.Quote, error) {
 	parents, err := s.st.categoryParents(ctx, tx)
 	if err != nil {
 		return contracts.Quote{}, err
@@ -1236,11 +1282,20 @@ func (s *service) quoteTx(ctx context.Context, tx pgx.Tx, cfg Settings, p Produc
 	if err != nil {
 		return contracts.Quote{}, err
 	}
-	return computeQuote(pp, evs, at, cfg.location(), cfg.EventPriceRoundingMinor), nil
+	var bp *int64
+	if branch != nil {
+		prices, err := s.st.branchPriceMap(ctx, tx, *branch, []uuid.UUID{p.ID})
+		if err != nil {
+			return contracts.Quote{}, err
+		}
+		bp = branchPriceIn(prices, p)
+	}
+	return computeBranchQuote(pp, branch, bp, evs, at, cfg.location(), cfg.EventPriceRoundingMinor), nil
 }
 
-// QuotePrice prices a product at `at` (zero = now).
-func (s *service) QuotePrice(ctx context.Context, tenantID, productID uuid.UUID, at time.Time) (contracts.Quote, error) {
+// QuotePrice prices a product at `at` (zero = now), for a branch when branchID is set and branch pricing is on (B7:
+// the branch's price and the events limited to it; nil = the workspace's prices, as every online channel sees them).
+func (s *service) QuotePrice(ctx context.Context, tenantID, productID uuid.UUID, branchID *uuid.UUID, at time.Time) (contracts.Quote, error) {
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return contracts.Quote{}, err
@@ -1248,20 +1303,22 @@ func (s *service) QuotePrice(ctx context.Context, tenantID, productID uuid.UUID,
 	if at.IsZero() {
 		at = s.now()
 	}
+	branch := s.pricingBranch(ctx, tenantID, branchID)
 	var q contracts.Quote
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		p, err := s.st.getProduct(ctx, tx, productID)
 		if err != nil {
 			return err
 		}
-		q, err = s.quoteTx(ctx, tx, cfg, p, at)
+		q, err = s.quoteTx(ctx, tx, cfg, p, branch, at)
 		return err
 	})
 	return q, err
 }
 
-// quoteMany prices many products at once (one events + categories load).
-func (s *service) quoteMany(ctx context.Context, tx pgx.Tx, cfg Settings, ps []Product, at time.Time) (map[uuid.UUID]contracts.Quote, error) {
+// quoteMany prices many products at once (one events + categories load), for branch when it is set (resolved
+// through pricingBranch).
+func (s *service) quoteMany(ctx context.Context, tx pgx.Tx, cfg Settings, ps []Product, branch *uuid.UUID, at time.Time) (map[uuid.UUID]contracts.Quote, error) {
 	out := make(map[uuid.UUID]contracts.Quote, len(ps))
 	if len(ps) == 0 {
 		return out, nil
@@ -1274,9 +1331,19 @@ func (s *service) quoteMany(ctx context.Context, tx pgx.Tx, cfg Settings, ps []P
 	if err != nil {
 		return nil, err
 	}
+	var prices map[uuid.UUID]BranchPrice
+	if branch != nil {
+		ids := make([]uuid.UUID, len(ps))
+		for i, p := range ps {
+			ids[i] = p.ID
+		}
+		if prices, err = s.st.branchPriceMap(ctx, tx, *branch, ids); err != nil {
+			return nil, err
+		}
+	}
 	loc := cfg.location()
 	for _, p := range ps {
-		out[p.ID] = computeQuote(toPricing(p, parents), evs, at, loc, cfg.EventPriceRoundingMinor)
+		out[p.ID] = computeBranchQuote(toPricing(p, parents), branch, branchPriceIn(prices, p), evs, at, loc, cfg.EventPriceRoundingMinor)
 	}
 	return out, nil
 }
@@ -1285,9 +1352,15 @@ func (s *service) quoteMany(ctx context.Context, tx pgx.Tx, cfg Settings, ps []P
 // price events
 // ---------------------------------------------------------------------------
 
+// ListPriceEvents lists price events; a branch-scoped caller (or ?branch_id) sees the workspace-wide ones and those
+// limited to their branches (B7).
 func (s *service) ListPriceEvents(ctx context.Context, tenantID uuid.UUID, f PriceEventFilter) ([]PriceEvent, error) {
 	var out []PriceEvent
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var err error
+	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(f.BranchID); err != nil {
+		return nil, err
+	}
+	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		out, err = s.st.listPriceEvents(ctx, tx, f)
 		return err
@@ -1302,13 +1375,16 @@ func (s *service) GetPriceEvent(ctx context.Context, tenantID, id uuid.UUID) (Pr
 		out, err = s.st.getPriceEvent(ctx, tx, id)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	return out, checkEventScope(ctx, out, false)
 }
 
 func priceEvt(e PriceEvent, change string) priceRuleEvent {
 	from, to := e.StartsAt, e.EndsAt
 	return priceRuleEvent{ProductID: e.ProductID, RuleID: e.ID, Kind: "event", EffectiveFrom: &from, EffectiveTo: &to,
-		Change: change, Scope: e.Scope, CategoryID: e.CategoryID, Code: e.Code}
+		Change: change, Scope: e.Scope, CategoryID: e.CategoryID, Code: e.Code, BranchIDs: e.BranchIDs}
 }
 
 func (s *service) CreatePriceEvent(ctx context.Context, tenantID uuid.UUID, in PriceEventInput) (PriceEvent, error) {
@@ -1317,7 +1393,8 @@ func (s *service) CreatePriceEvent(ctx context.Context, tenantID uuid.UUID, in P
 		NameBN: strings.TrimSpace(in.NameBN), Kind: strings.ToLower(strings.TrimSpace(in.Kind)), StartsAt: in.StartsAt.UTC(),
 		EndsAt: in.EndsAt.UTC(), PriceMinor: in.PriceMinor, PercentOffBPS: in.PercentOffBPS,
 		Currency: strings.ToUpper(strings.TrimSpace(in.Currency)), Scope: strings.ToLower(strings.TrimSpace(in.Scope)),
-		ProductID: in.ProductID, CategoryID: in.CategoryID, Priority: in.Priority, Version: 1, CreatedAt: now, UpdatedAt: now}
+		ProductID: in.ProductID, CategoryID: in.CategoryID, BranchIDs: normalizeBranchIDs(in.BranchIDs), Priority: in.Priority,
+		Version: 1, CreatedAt: now, UpdatedAt: now}
 	// an event without a currency is in the workspace's, or in its product's when it targets one: a fixed price in
 	// another currency never applies (bestEvent), so a defaulted BDT silently did nothing for AUD products (BUG-0490)
 	defaultCur := e.Currency == ""
@@ -1356,6 +1433,9 @@ func (s *service) CreatePriceEvent(ctx context.Context, tenantID uuid.UUID, in P
 				return err
 			}
 		}
+		if err := s.checkEventBranches(ctx, tx, tenantID, e); err != nil { // B7
+			return err
+		}
 		if err := s.st.insertPriceEvent(ctx, tx, tenantID, e); err != nil {
 			return err
 		}
@@ -1376,6 +1456,9 @@ func (s *service) UpdatePriceEvent(ctx context.Context, tenantID, id uuid.UUID, 
 		}
 		if before.ArchivedAt != nil {
 			return apperr.Unprocessable("price_event_deleted", "the price event was deleted")
+		}
+		if err := checkEventScope(ctx, before, true); err != nil { // B7: the caller's branches only
+			return err
 		}
 		e := before
 		if p.Name != nil {
@@ -1402,8 +1485,24 @@ func (s *service) UpdatePriceEvent(ctx context.Context, tenantID, id uuid.UUID, 
 		if p.Priority != nil {
 			e.Priority = *p.Priority
 		}
+		if p.BranchIDs != nil {
+			e.BranchIDs = normalizeBranchIDs(*p.BranchIDs)
+		}
 		if fes := validatePriceEvent(e); len(fes) > 0 {
 			return apperr.Invalid("invalid price event", fes...)
+		}
+		// the branches, the dates or the priority may have changed: the overlap of a branch-limited event is checked
+		// again (a workspace-wide one is the EXCLUDE constraint's); an edit that keeps the branches as they were never
+		// needs the flag, so a branch promotion can still be renamed or ended while branch pricing is off
+		switch {
+		case p.BranchIDs != nil:
+			if err := s.checkEventBranches(ctx, tx, tenantID, e); err != nil {
+				return err
+			}
+		case len(e.BranchIDs) > 0:
+			if err := s.checkBranchOverlap(ctx, tx, tenantID, e); err != nil {
+				return err
+			}
 		}
 		e.UpdatedAt = s.now()
 		expect := 0
@@ -1431,6 +1530,9 @@ func (s *service) DeletePriceEvent(ctx context.Context, tenantID, id uuid.UUID) 
 		}
 		if e.ArchivedAt != nil {
 			return nil
+		}
+		if err := checkEventScope(ctx, e, true); err != nil { // B7
+			return err
 		}
 		now := s.now()
 		e.ArchivedAt, e.UpdatedAt = &now, now

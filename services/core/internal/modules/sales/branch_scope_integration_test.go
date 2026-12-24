@@ -100,6 +100,19 @@ func TestBranchScopedOrdersIsolation(t *testing.T) {
 	mainBody["customer"] = map[string]any{"name": "Nobody New", "phone": "01711000777"}
 	forbidden("POST", "/orders", manager, mainBody)
 	forbidden("POST", "/orders", manager, orderBody(ln(h.panjabi.ID, "1")))
+	// a quote is refused as create is (review fix of B7: a manual quote without branch_id was priced at MAIN, with
+	// MAIN's branch prices and promotions)
+	for _, ch := range []string{"manual", "pos", "messenger"} {
+		q := orderBody(ln(h.panjabi.ID, "1"))
+		q["channel"] = ch
+		forbidden("POST", "/quote", manager, q)
+		q["branch_id"] = def
+		forbidden("POST", "/quote", manager, q)
+		q["branch_id"] = ctg.ID
+		if rec := h.env.Do(t, "POST", "/v1/sales/quote", manager, q); rec.Code != 200 {
+			t.Fatalf("%s quote for CTG = %d %s", ch, rec.Code, rec.Body)
+		}
+	}
 	if n := h.crm.count(); n != contacts {
 		t.Fatalf("a refused order created a contact: %d → %d", contacts, n)
 	}

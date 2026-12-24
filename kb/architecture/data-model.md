@@ -27,7 +27,7 @@ first four and, in dev, installs them in `template1` so throw-away test database
 | `platform` | 12 | 3 | none (platform records; reached only through platform APIs) | tenants, settings, flags, kill switches, outbox, inbox, jobs (0002: `rerun_payload` / `rerun_at`, coalesced re-runs), audit, incidents, idempotency (0003, 2026-12-05: stored one-time secrets scrubbed, no schema change), migrations |
 | `identity` | 4 | 3 | forced, except global `users` | users, memberships, API keys (0002: `scopes`; 0003: `created_by_key`), company |
 | `books` | 18 | 6 | forced | ledger, documents, bank, reports cache; **country-locked tax** (0005: `taxes.country`, the `BK006` triggers, company tax registration) |
-| `stock` | 21 | 4 | forced | catalog, pricing, double-entry stock ledger, purchasing; branches (0003, beta B1); reservations held past the stock for a POS register (0004, beta B3: `reservations.allow_negative`) |
+| `stock` | 25 | 7 | forced | catalog, pricing, double-entry stock ledger, purchasing; branches (0003, beta B1); reservations held past the stock for a POS register (0004, beta B3: `reservations.allow_negative`); branch transfers through transit (0005, beta B6: `transfers`, `transfer_lines`); branch prices and promotions (0006, beta B7: `branch_prices`, `price_events.branch_ids`; 0007: `pricing_state`, so a switch of branch pricing reaches the tills) |
 | `crm` | 11 | 3 | forced | contacts, pipeline, timeline, order projection |
 | `sales` | 9 | 6 | forced | orders (0006: channel `marketplace`, `source.marketplace` generated columns), lines (with the regime's `tax_code`), history, payments, returns, online refunds |
 | `checkout` | 3 | 4 | forced | signed links, submissions, pay-first online payments (0004: the Nagad method backfill function) |
@@ -43,7 +43,7 @@ first four and, in dev, installs them in `template1` so throw-away test database
 | `edu` | 8 | 2 | forced on all 8; three **global** content tables (no `tenant_id`) with a `read_published` SELECT policy for workspaces and a `platform_all` policy gated on `app.bypass_rls` | **owlEDU** (ADR-0023): the global academy (courses, lessons, installed starter version) and per-person progress, quiz attempts, course completions, learning days and dismissed tips |
 | `billing` | 10 | 5 | forced, except the three platform-level tables without tenant data: `invoice_sequences`, `fx_rates`, `provider_tax_rates` | **Flow A** (ADR-0021): subscriptions, invoices, dunning, notices, webhook events; **tax and revenue** (0003, ADR-0022): credit notes, buyer tax profiles, the FX table, provider tax-rate ids; **card contingency** (0004: `subscriptions.contingency`) and **renewals waiting for 3-D Secure** (0005: `invoices.action_required_at`, `action_url`) |
 | `pos` | 7 | 6 | forced | **owlERP POS** (beta B3, [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md)): registers, sessions, counter sales and their lines, payments and refunds, counter returns, cash movements (§4.18) |
-| **Total** | **191** | **90** (16 of them are one-line `CREATE SCHEMA` stubs) | 167 forced · 6 fenced · 18 none | recounted 2026-12-05 from the migration files (the 2026-12-04 rows of closer and connect were stale); 2026-12-18: + `payments.provider_overrides`, and payments' migrations 0006–0008 counted; 2026-12-19: + `payments.ipn_subscriptions`, and payments' migrations 0009–0011 counted; 2026-12-25: + `stock.branches` and stock's 0003 / 0004, + pos's 7 tables and 3 migrations (the other rows not recounted since 2026-12-19); 2026-12-25 (B5): pos's 0004–0006 counted |
+| **Total** | **195** | **93** (16 of them are one-line `CREATE SCHEMA` stubs) | 171 forced · 6 fenced · 18 none | recounted 2026-12-05 from the migration files (the 2026-12-04 rows of closer and connect were stale); 2026-12-18: + `payments.provider_overrides`, and payments' migrations 0006–0008 counted; 2026-12-19: + `payments.ipn_subscriptions`, and payments' migrations 0009–0011 counted; 2026-12-25: + `stock.branches` and stock's 0003 / 0004, + pos's 7 tables and 3 migrations (the other rows not recounted since 2026-12-19); 2026-12-25 (B5): pos's 0004–0006 counted; 2026-12-25 (B6, B7): + `stock.transfers`, `stock.transfer_lines`, `stock.branch_prices` and stock's 0005 / 0006; + `stock.pricing_state` and stock's 0007 |
 
 *"Fenced"* tables have RLS **enabled but not forced and no policy**: the runtime role `owletly_app` sees and writes zero rows,
 and only `SECURITY DEFINER` functions owned by the schema owner touch them (shield `net_*` and `route_*`, closer and live
@@ -299,10 +299,11 @@ flowchart LR
 
 ### 4.3 stock
 
-**stock** — catalog, pricing overlays and the stock ledger. Migrations: `0001_schema`, `0002_init` (every table, RLS, the codes trigger, `btree_gist`), `0003_branches` (2026-12-23, public beta track B1: `stock.branches`, the default branch of every existing tenant under `platform.default_branch_id(tenant_id)` — platform `0005_default_branch`, a UUID v3 of a fixed namespace and the tenant id, the same value as `contracts.DefaultBranchID` in Go, so books, sales and pulse backfill their `branch_id` columns without reading stock's schema — plus `warehouses.branch_id` and `operations.branch_id`, backfilled), `0004_reservation_allow_negative` (2026-12-25, track B3: `reservations.allow_negative`). Intra-schema FKs are composite on `(tenant_id, id)`. Module doc: [`modules/stock.md`](modules/stock.md).
+**stock** — catalog, pricing overlays and the stock ledger. Migrations: `0001_schema`, `0002_init` (every table, RLS, the codes trigger, `btree_gist`), `0003_branches` (2026-12-23, public beta track B1: `stock.branches`, the default branch of every existing tenant under `platform.default_branch_id(tenant_id)` — platform `0005_default_branch`, a UUID v3 of a fixed namespace and the tenant id, the same value as `contracts.DefaultBranchID` in Go, so books, sales and pulse backfill their `branch_id` columns without reading stock's schema — plus `warehouses.branch_id` and `operations.branch_id`, backfilled), `0004_reservation_allow_negative` (2026-12-25, track B3: `reservations.allow_negative`), `0005_branch_transfers` (2026-12-25, track B6: `transfers`, `transfer_lines`), `0006_branch_pricing` (2026-12-25, track B7: `branch_prices`, `price_events.branch_ids`, and the `price_events_no_overlap` EXCLUDE narrowed to workspace-wide events), `0007_pricing_state` (2026-12-25, track B7: `pricing_state`). Intra-schema FKs are composite on `(tenant_id, id)`. Module doc: [`modules/stock.md`](modules/stock.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
+| `stock.branch_prices` | A product's regular price at one branch, overriding its list price there (B7, flag `stock.branch_pricing`); removed prices are archived so the till's feed sees the change; `price_minor` in the product's currency. | unique `(tenant_id, branch_id, product_id)`; FK branches, products; 1 `_minor` column | forced |
 | `stock.branches` | Shops, outlets and offices: the branch dimension orders, stock operations and journal lines are reported by (B1). Code, name, address, trade licence, optional BIN, phone, `opening_hours` jsonb, time zone, `is_default`, `archived_at`; one default per tenant, never archived. | unique `(tenant_id, code)`; unique `tenant_id` where is_default; CHECK (default ⇒ live); FK warehouses (`default_warehouse_id`) | forced |
 | `stock.categories` | Nested product categories. | unique `code`; self-FK | forced |
 | `stock.locations` | Stock-ledger nodes (one primary location per warehouse, plus virtual locations). | unique `code`; unique `warehouse_id` where is_primary; FK warehouses | forced |
@@ -310,7 +311,7 @@ flowchart LR
 | `stock.low_stock_flags` | Edge-trigger memory so a rule fires once until stock recovers. | FK products, warehouses | forced |
 | `stock.moves` | Append-only double-entry stock moves (`qty > 0`, from location to location, unit cost). | FK locations, lots, operations, products; 1 `_minor` column | forced |
 | `stock.operations` | Stock operations (receipt, outgoing, return, adjustment, transfer, write-off) with an idempotency key and the branch they were done for (`branch_id`, B1; filled by the writing command). | unique `idem_key` where idem_key IS NOT NULL; FK branches, warehouses | forced |
-| `stock.price_events` | Festival / flash / season price overlays with a `tstzrange` period (EXCLUDE constraint prevents overlaps per scope and priority). | unique `code` where archived_at IS NULL; FK categories, products; 1 `_minor` column | forced |
+| `stock.price_events` | Festival / flash / season price overlays with a `tstzrange` period (EXCLUDE constraint prevents overlaps per scope and priority among workspace-wide events). `branch_ids uuid[]` (0006, B7): the branches a promotion is limited to, `{}` = every branch and channel; overlapping branch promotions are refused by the writing command where their branches meet. | unique `code` where archived_at IS NULL; FK categories, products; uuid refs: `branch_ids[]` (checked by the command; no element FK); 1 `_minor` column | forced |
 | `stock.product_codes` | Live / chat code to product (trigger-maintained from `products.codes`). | FK products | forced |
 | `stock.product_embeddings` | `vector(384)` embedding + model + content hash for hybrid search (ADR-0004). | FK products | forced |
 | `stock.products` | Products, templates and variants (variants are products with `parent_id`); SKU, barcode, price, seasonal `active_months`, `version`. | unique `sku`; unique `barcode` where barcode IS NOT NULL; FK categories; self-FK; 3 `_minor` columns | forced |
@@ -322,11 +323,16 @@ flowchart LR
 | `stock.reservations` | Holds on stock with a unique `ref` per tenant and an expiry. `allow_negative` (0004, 2026-12-25, beta B3): held past the stock on hand for a POS register that sells past its stock (`contracts.ReserveRequest.AllowNegative`); its commit may take the quants below zero. | unique `ref` | forced |
 | `stock.season_alerts` | One `stock.season.starting` per product x season start. | FK products | forced |
 | `stock.sequences` | Human-readable number counters. | — | forced |
+| `stock.pricing_state` | The branch-pricing state (flag `stock.branch_pricing`) the till's catalogue feed last served and when it last changed (B7): a switch either way makes every delta since an earlier time a full sync. One row per tenant. | PK `tenant_id` | forced |
 | `stock.tenant_state` | Tick-chain bookkeeping (one row per tenant). | — | forced |
+| `stock.transfer_lines` | One product of a transfer: requested, dispatched and received quantities (B6); the lots that travelled are the dispatch operation's moves. | unique `(transfer_id, line_no)`, `(transfer_id, product_id)`; FK transfers, products | forced |
+| `stock.transfers` | Branch transfers through transit (B6, flag `stock.branch_transfers`): `TR-<year>-NNNN`, requested → dispatched → received, or cancelled; source and destination branch and warehouse; the operations that did the work (dispatch, receive, write-off of a short count, adjustment of a long one, return of a cancelled one). | unique `number`; FK branches (source, destination), warehouses (source, destination), operations (5) | forced |
 | `stock.warehouses` | Sites; one default per tenant; every warehouse belongs to a branch (`branch_id`, B1) and each branch has one default warehouse. | unique `code`; unique `tenant_id` where is_default; FK branches | forced |
 
 ```mermaid
 flowchart LR
+    stock_branch_prices["branch_prices"]
+    stock_branches["branches"]
     stock_categories["categories"]
     stock_locations["locations"]
     stock_lots["lots"]
@@ -334,6 +340,7 @@ flowchart LR
     stock_moves["moves"]
     stock_operations["operations"]
     stock_price_events["price_events"]
+    stock_pricing_state["pricing_state"]
     stock_product_codes["product_codes"]
     stock_product_embeddings["product_embeddings"]
     stock_products["products"]
@@ -346,8 +353,13 @@ flowchart LR
     stock_season_alerts["season_alerts"]
     stock_sequences["sequences"]
     stock_tenant_state["tenant_state"]
+    stock_transfer_lines["transfer_lines"]
+    stock_transfers["transfers"]
     stock_warehouses["warehouses"]
     ext_crm_contacts(["crm.contacts"])
+    stock_branch_prices --> stock_branches
+    stock_branch_prices --> stock_products
+    stock_branches --> stock_warehouses
     stock_locations --> stock_warehouses
     stock_lots --> stock_products
     stock_low_stock_flags --> stock_products
@@ -377,6 +389,12 @@ flowchart LR
     stock_reservation_lines --> stock_reservations
     stock_reservation_lines --> stock_warehouses
     stock_season_alerts --> stock_products
+    stock_transfer_lines --> stock_products
+    stock_transfer_lines --> stock_transfers
+    stock_transfers --> stock_branches
+    stock_transfers --> stock_operations
+    stock_transfers --> stock_warehouses
+    stock_warehouses --> stock_branches
 ```
 
 *Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*

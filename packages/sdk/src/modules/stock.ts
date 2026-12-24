@@ -5,8 +5,10 @@
  *
  * Permissions: every read needs `stock.read` (all roles incl. viewer). Writes: `stock.product.manage`
  * (products, categories, import), `stock.pricing.manage` (price events), `stock.move.manage` (warehouses,
- * locations, lots, moves, reservations), `stock.purchase.manage` (reorder rules, purchase orders). The
- * warehouse role holds `stock.*`; admin and owner hold everything.
+ * locations, lots, moves, reservations, branch transfers), `stock.purchase.manage` (reorder rules, purchase orders),
+ * `stock.branch_price.manage` (a product's price at a branch; the branch manager holds it within their branches). The
+ * warehouse role holds `stock.*`; admin and owner hold everything. Branch transfers (flag `stock.branch_transfers`) and
+ * branch prices and promotions (flag `stock.branch_pricing`) answer 403 `feature_disabled` while their flag is off.
  *
  * Wire conventions: money is `<name>_minor` (integer paisa) + `currency`; quantities are decimal STRINGS
  * ("2", "1.5", max 4 decimals) in responses and accept numbers or strings in requests. Season months are
@@ -146,6 +148,8 @@ export interface Quote {
   /** Human explanation, e.g. "Eid ul-Fitr 2027: 15% off". */
   detail?: string
   event_name?: string
+  /** The branch the quote was priced at (its branch price and promotions); absent = the workspace's prices. */
+  branch_id?: ID
 }
 
 export interface ProductDetail extends Product {
@@ -293,6 +297,8 @@ export interface PriceEvent {
   category_id: ID | null
   /** Higher wins; same-scope events may not overlap at the same priority (409). */
   priority: number
+  /** The branches the promotion is limited to (counter and branch orders there only); empty = every branch and channel. */
+  branch_ids: ID[]
   version: number
   created_at: Timestamp
   updated_at: Timestamp
@@ -313,6 +319,8 @@ export interface PriceEventInput {
   product_id?: ID
   category_id?: ID
   priority?: number
+  /** Limit the promotion to these branches (flag `stock.branch_pricing`). */
+  branch_ids?: ID[]
 }
 
 export interface PriceEventPatch {
@@ -325,6 +333,8 @@ export interface PriceEventPatch {
   price_minor?: number
   percent_off_bps?: number
   priority?: number
+  /** Replace the branches; `[]` makes it a promotion for every branch again. */
+  branch_ids?: ID[]
 }
 
 export type PriceEventListParams = {
@@ -336,6 +346,105 @@ export type PriceEventListParams = {
   category_id?: ID
   scope?: PriceEventScope
   include_archived?: boolean
+  /** The events that apply at this branch (the workspace-wide ones and its own). */
+  branch_id?: ID
+}
+
+/** A product's regular price at one branch (overrides its list price there; flag `stock.branch_pricing`). */
+export interface BranchPrice {
+  id: ID
+  branch_id: ID
+  product_id: ID
+  sku: string
+  price_minor: number
+  /** The product's currency. */
+  currency: Currency
+  version: number
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+export interface BranchPriceInput {
+  price_minor: number
+  /** Optimistic locking of an existing price. */
+  version?: number
+}
+
+// ── branch transfers ─────────────────────────────────────────────────────────────────────────
+
+export type TransferState = 'requested' | 'dispatched' | 'received' | 'cancelled'
+
+/** One product of a transfer: asked for, sent (set by the dispatch) and counted (set by the receipt). */
+export interface TransferLine {
+  id: ID
+  line_no: number
+  product_id: ID
+  sku: string
+  name: string
+  barcode: string | null
+  uom: string
+  requested_qty: Qty
+  dispatched_qty: Qty | null
+  received_qty: Qty | null
+  /** received − dispatched once received: negative = short (written off), positive = surplus (adjusted in). */
+  discrepancy_qty: Qty | null
+}
+
+/**
+ * Goods asked for from one branch's warehouse into another's, through transit (flag `stock.branch_transfers`):
+ * requested → dispatched → received, or cancelled. The destination requests and receives, the source dispatches.
+ */
+export interface Transfer {
+  id: ID
+  /** TR-<year>-NNNN */
+  number: string
+  state: TransferState
+  source_branch_id: ID
+  source_warehouse_id: ID
+  destination_branch_id: ID
+  destination_warehouse_id: ID
+  note: string
+  cancel_reason: string
+  requested_by: string
+  dispatched_by: string
+  received_by: string
+  dispatch_operation_id: ID | null
+  receive_operation_id: ID | null
+  write_off_operation_id: ID | null
+  adjustment_operation_id: ID | null
+  return_operation_id: ID | null
+  version: number
+  created_at: Timestamp
+  updated_at: Timestamp
+  dispatched_at: Timestamp | null
+  received_at: Timestamp | null
+  cancelled_at: Timestamp | null
+  lines: TransferLine[]
+}
+
+/** Each side is a branch (its default warehouse) or a warehouse (its branch). */
+export interface TransferInput {
+  source_branch_id?: ID
+  source_warehouse_id?: ID
+  destination_branch_id?: ID
+  destination_warehouse_id?: ID
+  note?: string
+  lines: { product_id: ID; qty: QtyInput }[]
+}
+
+/** A quantity of one transfer line, by line_id or product_id. */
+export interface TransferCount {
+  line_id?: ID
+  product_id?: ID
+  qty: QtyInput
+}
+
+export type TransferListParams = {
+  limit?: number
+  cursor?: string | null
+  state?: TransferState
+  /** Either side. */
+  branch_id?: ID
 }
 
 // ── branches, warehouses, locations, quants, moves ───────────────────────────────────────────
@@ -824,9 +933,11 @@ export const stock = {
     c.get<SearchResponse>(`${P}/search`, { ...opts, query: { q, ...params } }),
 
   // ── pricing ──
-  /** Quote preview; `at` is RFC 3339 or YYYY-MM-DD in the tenant time zone (default: now). */
-  quote: (c: OwletlyClient, productId: ID, at?: string, opts?: Opts) =>
-    c.get<Quote>(`${P}/quote`, { ...opts, query: { product_id: productId, at } }),
+  /** Quote preview; `at` is RFC 3339 or YYYY-MM-DD in the tenant time zone (default: now); `branchId` prices at a branch. */
+  quote: (c: OwletlyClient, productId: ID, at?: string, opts?: Opts & { branchId?: ID }) => {
+    const { branchId, ...rest } = opts ?? {}
+    return c.get<Quote>(`${P}/quote`, { ...rest, query: { product_id: productId, at, branch_id: branchId } })
+  },
   listPriceEvents: (c: OwletlyClient, params?: PriceEventListParams, opts?: Opts) =>
     c.get<List<PriceEvent>>(`${P}/price-events`, { ...opts, query: params }),
   getPriceEvent: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<PriceEvent>(`${P}/price-events/${enc(id)}`, opts),
@@ -835,6 +946,14 @@ export const stock = {
   updatePriceEvent: (c: OwletlyClient, id: ID, input: PriceEventPatch, opts?: Opts) =>
     c.patch<PriceEvent>(`${P}/price-events/${enc(id)}`, input, opts),
   deletePriceEvent: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${P}/price-events/${enc(id)}`, opts),
+  /** Branch prices (flag `stock.branch_pricing`; a branch-scoped caller sees their branches'). */
+  listBranchPrices: (c: OwletlyClient, params?: { branch_id?: ID; product_id?: ID }, opts?: Opts) =>
+    c.get<List<BranchPrice>>(`${P}/branch-prices`, { ...opts, query: params }),
+  setBranchPrice: (c: OwletlyClient, branchId: ID, productId: ID, input: BranchPriceInput, opts?: Opts) =>
+    c.put<BranchPrice>(`${P}/branches/${enc(branchId)}/prices/${enc(productId)}`, input, opts),
+  /** Removes the branch's price: the product's list price applies there again. Idempotent. */
+  deleteBranchPrice: (c: OwletlyClient, branchId: ID, productId: ID, opts?: Opts) =>
+    c.delete<void>(`${P}/branches/${enc(branchId)}/prices/${enc(productId)}`, opts),
 
   // ── branches ──
   /** The workspace's branches, the default first (archived ones with `include_archived`). */
@@ -892,6 +1011,22 @@ export const stock = {
   listLots: (c: OwletlyClient, productId?: ID, opts?: Opts) => c.get<List<Lot>>(`${P}/lots`, { ...opts, query: { product_id: productId } }),
   createLot: (c: OwletlyClient, input: LotInput, opts?: Opts) => c.post<Lot>(`${P}/lots`, input, { idempotencyKey: true, ...opts }),
 
+  // ── branch transfers ──
+  listTransfers: (c: OwletlyClient, params?: TransferListParams, opts?: Opts) => c.page<Transfer>(`${P}/transfers`, params, opts),
+  getTransfer: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Transfer>(`${P}/transfers/${enc(id)}`, opts),
+  /** Ask for goods into the destination (the caller's branch). */
+  createTransfer: (c: OwletlyClient, input: TransferInput, opts?: Opts) =>
+    c.post<Transfer>(`${P}/transfers`, input, { idempotencyKey: true, ...opts }),
+  /** Send the goods to transit; lines not named leave at their requested quantity (0 = not sent). */
+  dispatchTransfer: (c: OwletlyClient, id: ID, lines?: TransferCount[], opts?: Opts) =>
+    c.post<Transfer>(`${P}/transfers/${enc(id)}/dispatch`, lines ? { lines } : undefined, { idempotencyKey: true, ...opts }),
+  /** Count the goods in: every line that was sent (0 when nothing of it arrived); omit to receive everything as sent. */
+  receiveTransfer: (c: OwletlyClient, id: ID, lines?: TransferCount[], opts?: Opts) =>
+    c.post<Transfer>(`${P}/transfers/${enc(id)}/receive`, lines ? { lines } : undefined, { idempotencyKey: true, ...opts }),
+  /** Cancel a request, or take dispatched goods back from transit (the source). */
+  cancelTransfer: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
+    c.post<Transfer>(`${P}/transfers/${enc(id)}/cancel`, { reason }, opts),
+
   // ── reorder rules ──
   listReorderRules: (c: OwletlyClient, params?: { product_id?: ID; warehouse_id?: ID }, opts?: Opts) =>
     c.get<List<ReorderRule>>(`${P}/reorder-rules`, { ...opts, query: params }),
@@ -930,6 +1065,9 @@ export const stockKeys = {
   search: (q: string) => ['stock', 'search', q] as const,
   quote: (productId: ID, at?: string) => ['stock', 'quote', productId, at ?? 'now'] as const,
   priceEvents: (params?: PriceEventListParams) => ['stock', 'price-events', params ?? {}] as const,
+  branchPrices: (params?: { branch_id?: ID; product_id?: ID }) => ['stock', 'branch-prices', params ?? {}] as const,
+  transfers: (params?: TransferListParams) => ['stock', 'transfers', params ?? {}] as const,
+  transfer: (id: ID) => ['stock', 'transfer', id] as const,
   branches: () => ['stock', 'branches'] as const,
   warehouses: () => ['stock', 'warehouses'] as const,
   locations: (warehouseId?: ID) => ['stock', 'locations', warehouseId ?? 'all'] as const,

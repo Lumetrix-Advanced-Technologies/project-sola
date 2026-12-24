@@ -25,6 +25,21 @@ export function useBranches(opts: { includeArchived?: boolean; enabled?: boolean
   return { ...q, list, live, byId, defaultBranch, multi: live.length > 1 }
 }
 
+/**
+ * Branch prices (stock B7, flag `stock.branch_pricing`). `on` is false while the flag is off (the server answers 403
+ * feature_disabled, which is not retried), so screens hide their branch-price controls instead of showing an error.
+ */
+export function useBranchPrices(params: { product_id?: string; branch_id?: string } = {}, opts: { enabled?: boolean } = {}) {
+  const q = useOwletlyQuery(
+    stockKeys.branchPrices(params),
+    (c, { signal }) => stock.listBranchPrices(c, params, { signal }),
+    { staleTime: 30_000, retry: false, enabled: opts.enabled ?? true },
+  )
+  const list = useMemo(() => q.data?.data ?? [], [q.data])
+  const off = q.error?.code === 'feature_disabled'
+  return { ...q, list, on: q.isSuccess, off }
+}
+
 export function useWarehouses(opts: { includeArchived?: boolean } = {}) {
   const q = useOwletlyQuery(
     [...stockKeys.warehouses(), opts.includeArchived ? 'all' : 'live'],

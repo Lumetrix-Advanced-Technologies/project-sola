@@ -3,6 +3,7 @@ package stock
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,11 @@ import (
 //     Store-wide ("all") events never resurrect an off-season "hide" product; product/category events do
 //     (explicit targeting, e.g. an early-bird winter sale in October).
 //  3. Percent-off event prices are rounded half away from zero to event_price_rounding_minor (৳1 by default).
+//
+// Branches (public beta B7, computeBranchQuote): a quote for a branch takes the branch's price as the regular (list)
+// price, and only the events that apply there: workspace-wide ones (no branch_ids) and those limited to that branch;
+// a quote without a branch (online channels) never sees a branch-limited event. Between two events of the same
+// priority and scope specificity, the branch-limited one wins at its branches (it is the more specific).
 
 // pricingProduct is the slice of a product the engine needs.
 type pricingProduct struct {
@@ -37,6 +43,7 @@ type pricingProduct struct {
 	ActiveMonths        []int
 	OffSeasonBehavior   string
 	Archived            bool
+	BranchPrice         bool // ListPriceMinor is the branch's price (B7)
 }
 
 // seasonState is step 1 of the precedence.
@@ -65,7 +72,11 @@ func (p pricingProduct) seasonal() bool {
 
 func evalSeason(p pricingProduct, at time.Time, loc *time.Location) seasonState {
 	if !p.seasonal() {
-		return seasonState{BaseMinor: p.ListPriceMinor, Available: true, Rule: contracts.RuleBase, Detail: "regular price"}
+		detail := "regular price"
+		if p.BranchPrice {
+			detail = "branch price"
+		}
+		return seasonState{BaseMinor: p.ListPriceMinor, Available: true, Rule: contracts.RuleBase, Detail: detail}
 	}
 	months := formatMonths(p.ActiveMonths)
 	if inSeason(p.ActiveMonths, at.In(loc).Month()) {
@@ -159,6 +170,10 @@ func better(a *PriceEvent, aSpec int, b *PriceEvent, bSpec int) bool {
 	if aSpec != bSpec {
 		return aSpec > bSpec
 	}
+	// events reaching the engine apply to the quote's branch, so a branch-limited one targets it (B7)
+	if ab, bb := len(a.BranchIDs) > 0, len(b.BranchIDs) > 0; ab != bb {
+		return ab
+	}
 	if !a.StartsAt.Equal(b.StartsAt) {
 		return a.StartsAt.After(b.StartsAt)
 	}
@@ -247,6 +262,34 @@ func computeQuote(p pricingProduct, events []PriceEvent, at time.Time, loc *time
 		q.Detail = "archived"
 	}
 	q.ValidUntil = validUntil(p, events, at, loc, applied, st.Hidden)
+	return q
+}
+
+// eventsAtBranch keeps the events that may apply to a quote for branch (nil = no branch: the online channels): every
+// workspace-wide event, and the branch-limited ones only when branch is among their branches.
+func eventsAtBranch(events []PriceEvent, branch *uuid.UUID) []PriceEvent {
+	out := make([]PriceEvent, 0, len(events))
+	for _, e := range events {
+		if len(e.BranchIDs) == 0 || (branch != nil && slices.Contains(e.BranchIDs, *branch)) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// computeBranchQuote is computeQuote for a branch (B7): the branch's price, when it has one, is the product's regular
+// price there, and only the events that apply at the branch are considered. branch nil = the workspace's quote (no
+// branch price, no branch-limited event).
+func computeBranchQuote(p pricingProduct, branch *uuid.UUID, branchPrice *int64, events []PriceEvent, at time.Time,
+	loc *time.Location, step int64) contracts.Quote {
+	if branch != nil && branchPrice != nil {
+		p.ListPriceMinor, p.BranchPrice = *branchPrice, true
+	}
+	q := computeQuote(p, eventsAtBranch(events, branch), at, loc, step)
+	if branch != nil {
+		id := *branch
+		q.BranchID = &id
+	}
 	return q
 }
 
