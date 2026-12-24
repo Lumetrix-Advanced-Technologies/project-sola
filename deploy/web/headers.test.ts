@@ -213,7 +213,11 @@ describe('framing and opener policy per app', () => {
     expect(header(securityHeaders('console'), 'Referrer-Policy')).toBe('strict-origin-when-cross-origin')
     for (const app of WEB_APPS) {
       const pp = header(securityHeaders(app), 'Permissions-Policy')!
-      for (const f of ['camera', 'microphone', 'geolocation', 'payment', 'usb']) expect(pp).toContain(`${f}=()`)
+      for (const f of ['microphone', 'geolocation', 'payment', 'serial', 'hid']) expect(pp).toContain(`${f}=()`)
+      // the console's POS app scans barcodes with the camera and prints on a USB receipt printer (B4), on its own
+      // origin only; no other app asks for either
+      expect(pp).toContain(app === 'console' ? 'camera=(self)' : 'camera=()')
+      expect(pp).toContain(app === 'console' ? 'usb=(self)' : 'usb=()')
       expect(pp).toContain(app === 'checkout' ? 'xr-spatial-tracking=(self)' : 'xr-spatial-tracking=()') // the try page's AR
       expect(header(securityHeaders(app), 'Strict-Transport-Security')).toBe(HSTS)
       expect(HSTS).toMatch(/max-age=(\d{8,})/)

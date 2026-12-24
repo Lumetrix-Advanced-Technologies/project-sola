@@ -17,25 +17,28 @@ import (
 // its quantity, price and VAT, the VAT split and the total — whenever the branch is VAT-registered (D-1689: no fiscal
 // device; POS is marketed outside the NBR's EFD categories). The register's header and footer frame it.
 type Receipt struct {
-	Number      string              `json:"number"`
-	OrderNumber string              `json:"order_number"`
-	SoldAt      time.Time           `json:"sold_at"`
-	Header      string              `json:"header"`
-	Footer      string              `json:"footer"`
-	Seller      ReceiptSeller       `json:"seller"`
-	Register    string              `json:"register"`
-	Cashier     string              `json:"cashier"`
-	Customer    string              `json:"customer"`
-	Currency    string              `json:"currency"`
-	Lines       []SaleLine          `json:"lines"`
-	Subtotal    int64               `json:"subtotal_minor"`
-	Discount    int64               `json:"discount_minor"`
-	Tax         int64               `json:"tax_minor"`
-	Total       int64               `json:"total_minor"`
-	Taxes       []contracts.TaxLine `json:"taxes"` // the VAT split by rate (empty for an unregistered seller)
-	Payments    []Payment           `json:"payments"`
-	Tendered    int64               `json:"tendered_minor"`
-	Change      int64               `json:"change_minor"`
+	Number string `json:"number"`
+	// ProvisionalNumber is the number of the receipt the till printed offline before this one ("" when none): the
+	// customer's first receipt, which this one replaces.
+	ProvisionalNumber string              `json:"provisional_number"`
+	OrderNumber       string              `json:"order_number"`
+	SoldAt            time.Time           `json:"sold_at"`
+	Header            string              `json:"header"`
+	Footer            string              `json:"footer"`
+	Seller            ReceiptSeller       `json:"seller"`
+	Register          string              `json:"register"`
+	Cashier           string              `json:"cashier"`
+	Customer          string              `json:"customer"`
+	Currency          string              `json:"currency"`
+	Lines             []SaleLine          `json:"lines"`
+	Subtotal          int64               `json:"subtotal_minor"`
+	Discount          int64               `json:"discount_minor"`
+	Tax               int64               `json:"tax_minor"`
+	Total             int64               `json:"total_minor"`
+	Taxes             []contracts.TaxLine `json:"taxes"` // the VAT split by rate (empty for an unregistered seller)
+	Payments          []Payment           `json:"payments"`
+	Tendered          int64               `json:"tendered_minor"`
+	Change            int64               `json:"change_minor"`
 	// Mushak63 reports whether the receipt is a VAT invoice (Mushak-6.3): the branch has a BIN.
 	Mushak63 bool `json:"mushak_6_3"`
 }
@@ -67,7 +70,7 @@ func (s *service) receipt(ctx context.Context, tenantID, saleID uuid.UUID) (Rece
 	if err := httpx.BranchScopeFrom(ctx).Check(sale.BranchID); err != nil {
 		return Receipt{}, err
 	}
-	out := Receipt{Number: sale.Number, OrderNumber: sale.OrderNumber, SoldAt: sale.SoldAt, Header: reg.ReceiptHeader, Footer: reg.ReceiptFooter,
+	out := Receipt{Number: sale.Number, ProvisionalNumber: sale.ProvisionalNumber, OrderNumber: sale.OrderNumber, SoldAt: sale.SoldAt, Header: reg.ReceiptHeader, Footer: reg.ReceiptFooter,
 		Register: reg.Name, Cashier: sale.CashierName, Currency: sale.Currency, Lines: sale.Lines,
 		Subtotal: sale.SubtotalMinor, Discount: sale.DiscountMinor, Tax: sale.TaxMinor, Total: sale.TotalMinor, Taxes: []contracts.TaxLine{},
 		Tendered: sale.TenderedMinor, Change: sale.ChangeMinor, Payments: []Payment{}}

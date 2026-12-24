@@ -624,7 +624,7 @@
           "code": "pos",
           "name": "owlERP POS outlets",
           "suite": "owlERP",
-          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales, cash sessions and returns. Extra outlets go on sale once Owletly counts them.",
+          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets go on sale once Owletly counts them.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [
@@ -1356,7 +1356,7 @@
           "code": "pos",
           "name": "owlERP POS outlets",
           "suite": "owlERP",
-          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales, cash sessions and returns. Extra outlets go on sale once Owletly counts them.",
+          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets go on sale once Owletly counts them.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [
@@ -2088,7 +2088,7 @@
           "code": "pos",
           "name": "owlERP POS outlets",
           "suite": "owlERP",
-          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales, cash sessions and returns. Extra outlets go on sale once Owletly counts them.",
+          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets go on sale once Owletly counts them.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [

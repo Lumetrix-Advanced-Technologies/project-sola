@@ -136,6 +136,12 @@ type RegisterInput struct {
 	ReceiptFooter  string    `json:"receipt_footer"`
 	AllowNegative  bool      `json:"allow_negative"`
 	PaymentMethods []string  `json:"payment_methods"` // default cash, merchant_bkash_qr, merchant_card_terminal
+	// The merchant's own bKash merchant number and QR text the till shows (B4, record-only), the receipt paper width
+	// (58 or 80 mm, default 80) and the optional "Owletly" footer (default off).
+	BkashMerchantNumber  string `json:"bkash_merchant_number"`
+	BkashQRPayload       string `json:"bkash_qr_payload"`
+	ReceiptWidthMM       int    `json:"receipt_width_mm"`
+	ReceiptOwletlyFooter bool   `json:"receipt_owletly_footer"`
 }
 
 // RegisterPatch is PATCH /v1/pos/registers/{id} (absent fields unchanged).
@@ -146,6 +152,20 @@ type RegisterPatch struct {
 	AllowNegative  *bool    `json:"allow_negative"`
 	PaymentMethods []string `json:"payment_methods"`
 	Archived       *bool    `json:"archived"`
+
+	BkashMerchantNumber  *string `json:"bkash_merchant_number"`
+	BkashQRPayload       *string `json:"bkash_qr_payload"`
+	ReceiptWidthMM       *int    `json:"receipt_width_mm"`
+	ReceiptOwletlyFooter *bool   `json:"receipt_owletly_footer"`
+}
+
+// qrPayload checks the text of a merchant's bKash QR: at most 1000 characters, nothing that is not printable.
+func qrPayload(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if len(s) > 1000 || strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", fieldErr("bkash_qr_payload", "invalid", "the text of your bKash merchant QR (scan it or paste it; at most 1000 characters)")
+	}
+	return s, nil
 }
 
 func (s *service) createRegister(ctx context.Context, tenantID uuid.UUID, in RegisterInput) (Register, error) {
@@ -170,6 +190,18 @@ func (s *service) createRegister(ctx context.Context, tenantID uuid.UUID, in Reg
 			return Register{}, err
 		}
 	}
+	number, err := bkashNumber(in.BkashMerchantNumber)
+	if err != nil {
+		return Register{}, err
+	}
+	qr, err := qrPayload(in.BkashQRPayload)
+	if err != nil {
+		return Register{}, err
+	}
+	width, err := receiptWidth(in.ReceiptWidthMM)
+	if err != nil {
+		return Register{}, err
+	}
 	bs, err := s.branches()
 	if err != nil {
 		return Register{}, err
@@ -190,7 +222,8 @@ func (s *service) createRegister(ctx context.Context, tenantID uuid.UUID, in Reg
 	now := s.now()
 	r := Register{ID: ids.New(), BranchID: b.ID, WarehouseID: *b.DefaultWarehouseID, Code: code, Name: name,
 		ReceiptHeader: clean(in.ReceiptHeader, 500), ReceiptFooter: clean(in.ReceiptFooter, 500), AllowNegative: in.AllowNegative,
-		PaymentMethods: methods, Version: 1, CreatedAt: now, UpdatedAt: now}
+		PaymentMethods: methods, BkashMerchantNumber: number, BkashQRPayload: qr, ReceiptWidthMM: width,
+		ReceiptOwletlyFooter: in.ReceiptOwletlyFooter, Version: 1, CreatedAt: now, UpdatedAt: now}
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if err := s.st.insertRegister(ctx, tx, tenantID, r); err != nil {
 			return err
@@ -231,6 +264,24 @@ func (s *service) updateRegister(ctx context.Context, tenantID, id uuid.UUID, p 
 			if r.PaymentMethods, err = validMethods(p.PaymentMethods); err != nil {
 				return err
 			}
+		}
+		if p.BkashMerchantNumber != nil {
+			if r.BkashMerchantNumber, err = bkashNumber(*p.BkashMerchantNumber); err != nil {
+				return err
+			}
+		}
+		if p.BkashQRPayload != nil {
+			if r.BkashQRPayload, err = qrPayload(*p.BkashQRPayload); err != nil {
+				return err
+			}
+		}
+		if p.ReceiptWidthMM != nil {
+			if r.ReceiptWidthMM, err = receiptWidth(*p.ReceiptWidthMM); err != nil {
+				return err
+			}
+		}
+		if p.ReceiptOwletlyFooter != nil {
+			r.ReceiptOwletlyFooter = *p.ReceiptOwletlyFooter
 		}
 		now := s.now()
 		if p.Archived != nil {
@@ -617,6 +668,7 @@ type SessionReport struct {
 	TaxTotalMinor    int64          `json:"tax_total_minor"`
 	DiscountMinor    int64          `json:"discount_minor"`
 	OversoldSales    int64          `json:"oversold_sales"` // sold past the stock: for the manager (D-1680)
+	LateSales        int64          `json:"late_sales"`     // replayed after the session closed (B4): the cash was restated
 	ReturnsCount     int64          `json:"returns_count"`
 	RefundsMinor     int64          `json:"refunds_minor"`
 	ByMethod         []MethodTotal  `json:"by_method"`
@@ -638,6 +690,9 @@ func (s *service) report(ctx context.Context, tenantID, sessionID uuid.UUID) (Se
 		}
 		out.Session = ss
 		if out.SalesCount, out.SalesTotalMinor, out.TaxTotalMinor, out.DiscountMinor, out.OversoldSales, err = s.st.salesTotals(ctx, tx, ss.ID); err != nil {
+			return err
+		}
+		if out.LateSales, err = s.st.lateSales(ctx, tx, ss.ID); err != nil {
 			return err
 		}
 		if out.ReturnsCount, out.RefundsMinor, err = s.st.returnTotals(ctx, tx, ss.ID); err != nil {

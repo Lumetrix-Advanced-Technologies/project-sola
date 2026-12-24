@@ -87,19 +87,27 @@ const (
 
 // Register is a till of a branch.
 type Register struct {
-	ID             uuid.UUID  `json:"id"`
-	BranchID       uuid.UUID  `json:"branch_id"`
-	WarehouseID    uuid.UUID  `json:"warehouse_id"`
-	Code           string     `json:"code"`
-	Name           string     `json:"name"`
-	ReceiptHeader  string     `json:"receipt_header"`
-	ReceiptFooter  string     `json:"receipt_footer"`
-	AllowNegative  bool       `json:"allow_negative"`
-	PaymentMethods []string   `json:"payment_methods"`
-	Version        int        `json:"version"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-	ArchivedAt     *time.Time `json:"archived_at"`
+	ID             uuid.UUID `json:"id"`
+	BranchID       uuid.UUID `json:"branch_id"`
+	WarehouseID    uuid.UUID `json:"warehouse_id"`
+	Code           string    `json:"code"`
+	Name           string    `json:"name"`
+	ReceiptHeader  string    `json:"receipt_header"`
+	ReceiptFooter  string    `json:"receipt_footer"`
+	AllowNegative  bool      `json:"allow_negative"`
+	PaymentMethods []string  `json:"payment_methods"`
+	// BkashMerchantNumber and BkashQRPayload are the merchant's own bKash merchant number and the text of their own
+	// bKash QR, which the till shows the customer (record-only, D-1679); "" = not set.
+	BkashMerchantNumber string `json:"bkash_merchant_number"`
+	BkashQRPayload      string `json:"bkash_qr_payload"`
+	// ReceiptWidthMM is the till printer's paper (58 or 80 mm); ReceiptOwletlyFooter prints "Owletly" at the foot of
+	// the receipt (off by default: the receipt is the merchant's, D-1081).
+	ReceiptWidthMM       int        `json:"receipt_width_mm"`
+	ReceiptOwletlyFooter bool       `json:"receipt_owletly_footer"`
+	Version              int        `json:"version"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	ArchivedAt           *time.Time `json:"archived_at"`
 	// OpenSessionID is the register's open session, if any (read model).
 	OpenSessionID *uuid.UUID `json:"open_session_id"`
 
@@ -157,8 +165,15 @@ type Sale struct {
 	Notes              string      `json:"notes"`
 	SoldAt             time.Time   `json:"sold_at"`
 	CreatedAt          time.Time   `json:"created_at"`
-	Lines              []SaleLine  `json:"lines"`
-	Payments           []Payment   `json:"payments"`
+	// Late: replayed after its session was counted and closed; recorded in that session, whose expected cash and
+	// variance were restated (LateEntryID: the correcting entry, when the sale took cash).
+	Late        bool       `json:"late"`
+	LateEntryID *uuid.UUID `json:"late_entry_id"`
+	// ProvisionalNumber is the number of the receipt the till printed before the server answered (offline), "" when
+	// none: the customer's receipt leads to this sale.
+	ProvisionalNumber string     `json:"provisional_number"`
+	Lines             []SaleLine `json:"lines"`
+	Payments          []Payment  `json:"payments"`
 	// Replayed is set on the answer to a sale sent again with the same client_id (the first sale, unchanged).
 	Replayed bool `json:"replayed,omitempty"`
 }
@@ -259,7 +274,16 @@ var (
 		"a refund goes back the way the customer paid: at most what the sale took by this method")
 	errRefundSplit = apperr.Unprocessable("refund_split_mismatch", "the refunds by method must add up to the refund")
 	errTillShort   = apperr.Unprocessable("insufficient_cash", "the till does not hold that much cash")
-	errAccountUse  = apperr.Unprocessable("account_not_allowed",
+	// an offline sale names its session (B4): a session of another register, or a sale rung up outside the session's
+	// time (before it opened, after it closed), is refused and the app holds it for the manager
+	errSessionMismatch = apperr.Unprocessable("session_mismatch", "the sale names a session of another register")
+	errSoldOutside     = apperr.Unprocessable("sold_outside_session",
+		"the sale was rung up outside its session (before it opened or after it closed): the manager records it again in the open session")
+	// a till's sale older than max_offline_hours (B4 review): the manager rings it up again in the open session
+	errTooOld = apperr.Unprocessable("sold_too_long_ago",
+		"the sale was rung up longer ago than a till may keep a sale offline (pos setting max_offline_hours): the manager records it again in the open session")
+	errPricedAt   = apperr.Forbidden("priced_at_forbidden", "only a manager (pos.register.manage) prices a sale at an earlier instant")
+	errAccountUse = apperr.Unprocessable("account_not_allowed",
 		"cash is paid out to an expense or a cash transfer account, and paid in from a cash transfer account (pos setting cash_transfer_account_codes)")
 )
 
@@ -364,3 +388,52 @@ func (c CashSummary) expected() int64 {
 
 // variance is counted − expected: negative = the till is short.
 func variance(counted, expected int64) int64 { return counted - expected }
+
+// soldWithin checks a sale's sold_at against the session it is recorded in (pure): not before the session opened and,
+// for a closed session, not after it closed, give or take the till's clock skew. An offline sale replayed late lands in
+// its own session or is refused (errSoldOutside); it never lands in the session open now (pos.md §3, B4).
+func soldWithin(ss Session, soldAt time.Time, skew time.Duration) error {
+	if soldAt.Before(ss.OpenedAt.Add(-skew)) {
+		return errSoldOutside.WithMeta("session_id", ss.ID.String()).WithMeta("opened_at", ss.OpenedAt.Format(time.RFC3339))
+	}
+	if ss.ClosedAt != nil && soldAt.After(ss.ClosedAt.Add(skew)) {
+		return errSoldOutside.WithMeta("session_id", ss.ID.String()).WithMeta("closed_at", ss.ClosedAt.Format(time.RFC3339))
+	}
+	return nil
+}
+
+// cashApplied is what the cash payments of a settlement pay of the sale (after the change): the cash it leaves in the
+// till.
+func cashApplied(ps []TenderInput, st Settlement) int64 {
+	var n int64
+	for i, p := range ps {
+		if p.Method == MethodCash {
+			n += st.Applied[i]
+		}
+	}
+	return n
+}
+
+// bkashNumber normalises a bKash merchant number to the 11-digit local form (01XXXXXXXXX); "" stays "".
+func bkashNumber(s string) (string, error) {
+	n := strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(s))
+	n = strings.TrimPrefix(strings.TrimPrefix(n, "+"), "88")
+	if n == "" {
+		return "", nil
+	}
+	if len(n) != 11 || !strings.HasPrefix(n, "01") || n[2] < '3' || strings.Trim(n, "0123456789") != "" {
+		return "", fieldErr("bkash_merchant_number", "invalid", "a Bangladeshi mobile number such as 01712345678")
+	}
+	return n, nil
+}
+
+// receiptWidth checks a receipt paper width (58 or 80 mm; 0 = keep the default 80).
+func receiptWidth(mm int) (int, error) {
+	switch mm {
+	case 0:
+		return 80, nil
+	case 58, 80:
+		return mm, nil
+	}
+	return 0, fieldErr("receipt_width_mm", "invalid", "58 or 80 (mm)")
+}

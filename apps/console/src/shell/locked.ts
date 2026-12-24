@@ -84,6 +84,11 @@ export const UNLOCKS: Record<string, Unlocks> = {
     points: ['Short lessons on running the shop with Owletly', 'Quizzes that check each lesson', 'Owners see their team’s progress'],
     free: true,
   },
+  pos: {
+    code: 'pos',
+    title: 'Point of sale at the counter',
+    points: ['Counter sales per branch, on a phone, tablet or Chrome', 'Keeps selling offline and syncs when the shop is back online', 'Cash sessions, receipts with the VAT split and returns'],
+  },
 }
 
 /** Base modules (books, stock, CRM, sales, payments) are in every plan: when one is off, Owletly's team switched it off. */

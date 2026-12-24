@@ -1649,6 +1649,11 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   on sale once outlets are counted, B9) and relabelled ERP Pro's `pos_one_outlet_when_available` "One POS outlet
   included", as the §3 module table shows. The demo recordings (`apps/demo/fixtures`) still carry the earlier copy until they are recorded again.
   Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`), `catalog_test.go`.
+* 2026-12-25 — public beta, track B4 (the POS app sells offline, [pos.md](pos.md) §12): the copy now says so — the v1
+  module's description "counter sales per branch that keep selling offline, cash sessions and returns…" and the v2 outlet
+  add-on's summary "counter sales that keep selling offline, cash sessions and returns" (pricing v2 JSON, the KB copy and
+  the site snapshot); the add-on still lists no `offline_sales` feature (every outlet sells offline, nothing is sold apart).
+  Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`), `apps/site/src/pricing/page.test.ts`.
 * 2026-12-01 — 0.1.0: first version (ADR-0021 Flow A): plans, subscriptions, invoices, dunning, suspension through
   `tenant_suspended`, entitlements, bKash and Stripe rails, ops actions, demo seed.
 * 2026-12-02 — 0.2.0 (founders' request: tax per market, revenue by holder account, bKash terms): country-locked VAT / GST on

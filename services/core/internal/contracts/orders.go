@@ -106,6 +106,12 @@ type CreateOrderInput struct {
 	// (ReserveRequest.AllowNegative): the register sells past its stock and pos flags the sale oversold (D-1680).
 	// Ignored on every other order. Additive 2026-12-25 (public beta, track B3).
 	AllowNegativeStock bool `json:"allow_negative_stock,omitempty"`
+	// PricedAt prices a counter sale (ChannelPOS with Source.POSSaleID) at the instant it was sold rather than now:
+	// a till's offline sale replayed later is priced as the till showed it (an Eid price that began in between does
+	// not refuse it as price_changed). pos bounds it by the sale's session and its max_offline_hours; sales prices an
+	// instant ahead of now or more than 30 days back at now; nil = now. Ignored on every other order.
+	// Additive 2026-12-25 (public beta, track B4).
+	PricedAt *time.Time `json:"priced_at,omitempty"`
 }
 
 // Delivery methods (CreateOrderInput.DeliveryMethod, OrderSnapshot.DeliveryMethod). Added 2026-12-18 (BUG-0490).

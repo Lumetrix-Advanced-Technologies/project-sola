@@ -816,11 +816,11 @@ counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 publi
 
 ### 10.3 Ports: provided and consumed
 
-Forty-one business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
+Forty-two business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
 ADR-0023 (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021, `TaxRegimes` from ADR-0022 and `Academy` from
 ADR-0023), thirteen from ADR-0025 (Owletly connect; `contracts.Connect` was removed on 2026-12-05, no module called it), eight from
-the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and three
-from the public beta (`PrivacyOps`, 2026-12-23; `Branches`, track B1, 2026-12-23; `OrderReturns`, track B3, 2026-12-25), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
+the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and four
+from the public beta (`PrivacyOps`, 2026-12-23; `Branches`, track B1, 2026-12-23; `OrderReturns`, track B3, 2026-12-25; `CounterPricing`, track B4, 2026-12-25), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
 module resolves a port it does not declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of
 failing start-up. Re-derived on 2026-12-19 (BUG-1063) from the `ports.ProvideAs` calls and every module's `ports.Get` / `MustGet` /
 `Has` / `Lazy` callers outside tests; `TestOverviewListsEveryProvidedPort` (`services/core/internal/modules/all`) fails when a
@@ -829,7 +829,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 
 | Port | Provided by | Consumed by |
 |---|---|---|
-| `Catalog` | stock | sales, closer, live, checkout, play, pulse, try, connect, pos (which products a counter sale oversells) |
+| `Catalog` | stock | sales, closer, live, checkout, play, pulse, try, connect, pos (which products a counter sale oversells; the till's offline catalogue through stock's optional `CatalogFeed`, which the Catalog port implements: the products changed since the last sync with their price and the register warehouse's stock, B4) |
 | `Inventory` | stock | sales, closer, live, connect, pos (the register's warehouse before a counter sale, the seed), checkout (the stock check of an online payment) |
 | `Contacts` | crm | sales, closer, shield, live, checkout, play, pulse, try, books, pos (the counter's customer lookup by phone), payments (the demo seed's payments) |
 | `Orders` | sales | checkout, closer, shield, live, play, pulse, crm, payments (amount validation, payment links), connect (marketplace imports, `ImportOrder`), billing (the orders-per-month usage count), pos (every counter sale is an order: created, paid and delivered through the port; B3) |
@@ -884,12 +884,13 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `OrderDelivery` | sales | shield (a delivered parcel records the COD the courier collected, BUG-1010) |
 | `Shipping` | sales | checkout (the delivery policy the page offers and validates: countries shipped to, pickup; BUG-0490) |
 
-**Public-beta ports (Track E, 2026-12-23; track B3, 2026-12-25).**
+**Public-beta ports (Track E, 2026-12-23; tracks B3 and B4, 2026-12-25).**
 
 | Port | Provided by | Consumed by |
 |---|---|---|
 | `PrivacyOps` | identity | ops (the operators' Privacy page: scheduled and purging workspace closures, ready exports and cancelling a closure on the merchant's request, `/ops/v1/privacy/*`, audited) |
 | `OrderReturns` | sales | pos (a return taken back at the counter, received and refunded in one step through sales' returns; [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md)) |
+| `CounterPricing` | sales | pos (the workspace's pricing terms — VAT inclusive, the regime's rounding, the default rate — sent with the till's catalogue so the POS app prices an offline sale as sales will; B4) |
 
 `Vouchers` was not in the original contract (it carries play's voucher quote and redeem calls) and `Risk` is consumed by sales
 at order confirmation. Mutating port methods of a killed provider return 503 `module_killed` (`RefuseIfKilled`, D-064).

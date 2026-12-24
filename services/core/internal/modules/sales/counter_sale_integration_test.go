@@ -3,6 +3,7 @@ package sales_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -74,5 +75,72 @@ func TestCounterSalesThroughThePort(t *testing.T) {
 	if rec := h.do(t, "POST", "/orders", "sales", map[string]any{"channel": "pos", "customer": body["customer"], "lines": body["lines"],
 		"submit": true, "source": map[string]any{"pos_sale_id": uuid.New()}}); rec.Code < 400 {
 		t.Fatalf("a submitted pos-channel order without an address through the API: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// atCatalog records the instant each quote is asked for.
+type atCatalog struct {
+	*fakeCatalog
+	ats []time.Time
+}
+
+func (c *atCatalog) QuotePrice(ctx context.Context, tid, id uuid.UUID, at time.Time) (contracts.Quote, error) {
+	c.ats = append(c.ats, at)
+	return c.fakeCatalog.QuotePrice(ctx, tid, id, at)
+}
+
+// The POS app prices a sale offline (B4): CounterPricing gives it sales' terms, and a counter sale replayed later is
+// priced at the instant it was sold (PricedAt), never ahead of now nor more than 30 days back; any other order ignores
+// PricedAt.
+func TestCounterPricingTermsAndPricedAt(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	terms, err := ports.MustGet[contracts.CounterPricing](h.env.Deps.Ports).PricingTerms(ctx, h.env.Tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.setSettings(t, map[string]any{"vat_inclusive": !terms.VATInclusive, "default_tax_bps": 750})
+	flipped, err := ports.MustGet[contracts.CounterPricing](h.env.Deps.Ports).PricingTerms(ctx, h.env.Tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flipped.VATInclusive == terms.VATInclusive || flipped.DefaultTaxBPS != 750 || flipped.EffectiveRateBP(0) != 750 || flipped.EffectiveRateBP(1500) != 1500 {
+		t.Fatalf("terms %+v after the settings changed, were %+v", flipped, terms)
+	}
+	if (contracts.PricingTerms{TaxForbidden: true, DefaultTaxBPS: 1500}).EffectiveRateBP(1500) != 0 {
+		t.Fatal("a workspace that charges no tax prices every line at 0 %")
+	}
+
+	cat := &atCatalog{fakeCatalog: h.cat}
+	ports.Replace[contracts.Catalog](h.env.Deps.Ports, cat)
+	orders := ports.MustGet[contracts.Orders](h.env.Deps.Ports)
+	now := h.env.Clock.Now()
+	sold := now.Add(-3 * time.Hour)
+	sale := uuid.New()
+	in := contracts.CreateOrderInput{Channel: contracts.ChannelPOS, Customer: contracts.Customer{Name: "Walk-in customer"}, Currency: "BDT",
+		Lines: []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1), Discount: money.BDT(0)}}, Submit: true,
+		Source: contracts.OrderSource{POSSaleID: &sale}, PricedAt: &sold}
+	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err != nil {
+		t.Fatal(err)
+	}
+	future := now.Add(time.Hour)
+	other := uuid.New()
+	in.Source.POSSaleID, in.PricedAt = &other, &future
+	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err != nil {
+		t.Fatal(err)
+	}
+	ancient := now.Add(-31 * 24 * time.Hour) // further back than any till keeps a sale: priced now
+	third := uuid.New()
+	in.Source.POSSaleID, in.PricedAt = &third, &ancient
+	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err != nil {
+		t.Fatal(err)
+	}
+	in.Source.POSSaleID, in.PricedAt, in.Channel = nil, &sold, contracts.ChannelManual
+	in.Customer.Phone, in.ShippingAddress = "01711000101", contracts.Address{Line1: "House 12, Road 7", Area: "Dhanmondi", District: "Dhaka"}
+	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.ats) != 4 || !cat.ats[0].Equal(sold) || !cat.ats[1].Equal(now) || !cat.ats[2].Equal(now) || !cat.ats[3].Equal(now) {
+		t.Fatalf("priced at %v, want the sale's instant, then now (a future instant, an instant 31 days back), then now (not a counter sale)", cat.ats)
 	}
 }

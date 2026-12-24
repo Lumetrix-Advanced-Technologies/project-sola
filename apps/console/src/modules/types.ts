@@ -5,6 +5,7 @@ import type { RouteObject } from 'react-router'
 export type ConsoleModuleId =
   | 'books'
   | 'stock'
+  | 'pos'
   | 'closer'
   | 'crm'
   | 'sales'

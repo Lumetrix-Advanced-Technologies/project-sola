@@ -97,6 +97,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		"catalog":      ports.Has[contracts.Catalog](d.Ports),
 		"contacts":     ports.Has[contracts.Contacts](d.Ports),
 		"workspace":    ports.Has[contracts.Workspace](d.Ports),
+		"pricing":      ports.Has[contracts.CounterPricing](d.Ports), // the POS app's offline catalogue (B4)
 		"nagad_note":   "merchant_nagad is recorded only with the flag pos.nagad_counter (off, D-1679)",
 		"payment_note": "counter payments are recorded, never initiated (D-587)",
 	}

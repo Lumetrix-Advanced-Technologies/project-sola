@@ -3,6 +3,7 @@ package pos
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -28,6 +29,8 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Patch("/registers/{id}", httpx.H(m.updateRegister))
 	r.With(session).Post("/registers/{id}/sessions", httpx.H(m.openSession))
 	r.With(sell).Post("/registers/{id}/sales", httpx.H(m.sell))
+	// the till's offline catalogue (B4): every sellable product with its price and stock, then what changed
+	r.With(read).Get("/registers/{id}/catalogue", httpx.H(m.catalogue))
 
 	r.With(read).Get("/sessions", httpx.H(m.listSessions))
 	r.With(read).Get("/sessions/{id}", httpx.H(m.getSession))
@@ -161,6 +164,34 @@ func (m *Module) sell(w http.ResponseWriter, r *http.Request) error {
 	return httpx.Created(w, out)
 }
 
+// catalogue is GET /v1/pos/registers/{id}/catalogue (?updated_since, ?cursor, ?limit): the register's offline catalogue.
+func (m *Module) catalogue(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	var since *time.Time
+	if v := strings.TrimSpace(r.URL.Query().Get("updated_since")); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			return apperr.Invalid("invalid updated_since", apperr.Field("updated_since", "invalid", "an RFC 3339 time: the as_of of the last sync"))
+		}
+		since = &t
+	}
+	limit, err := httpx.QueryInt(r, "limit", 200)
+	if err != nil {
+		return err
+	}
+	if limit < 1 || limit > 500 {
+		return apperr.Invalid("invalid limit", apperr.Field("limit", "out_of_range", "1 to 500"))
+	}
+	out, err := m.svc.catalogue(r.Context(), tid, id, since, r.URL.Query().Get("cursor"), limit)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
+}
+
 func (m *Module) listSessions(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
@@ -264,19 +295,27 @@ func (m *Module) listSales(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	var oversold *bool // ?oversold=true: the sales sold past the stock, for the manager (D-1680)
-	if r.URL.Query().Has("oversold") {
-		v, err := httpx.QueryBool(r, "oversold", false)
-		if err != nil {
-			return err
+	// ?oversold=true: the sales sold past the stock (D-1680); ?late=true: replayed after their session closed (B4)
+	var flags [2]*bool
+	for i, k := range []string{"oversold", "late"} {
+		if r.URL.Query().Has(k) {
+			v, err := httpx.QueryBool(r, k, false)
+			if err != nil {
+				return err
+			}
+			flags[i] = &v
 		}
-		oversold = &v
 	}
 	limit, err := limitOf(r)
 	if err != nil {
 		return err
 	}
-	out, err := m.svc.listSales(r.Context(), tid, f[0], f[1], f[2], oversold, limit)
+	// ?number=: the sale a receipt names (its number, the till's provisional number, or the order number)
+	number := strings.TrimSpace(r.URL.Query().Get("number"))
+	if len(number) > 60 {
+		return apperr.Invalid("invalid number", apperr.Field("number", "too_long", "at most 60 characters"))
+	}
+	out, err := m.svc.listSales(r.Context(), tid, f[0], f[1], f[2], flags[0], flags[1], number, limit)
 	if err != nil {
 		return err
 	}

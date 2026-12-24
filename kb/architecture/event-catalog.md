@@ -533,7 +533,7 @@ books' events. **No module consumes them yet**: they exist for the manager's ove
 
 | Event | Emitted when | Payload | Consumers | Status |
 |---|---|---|---|---|
-| `pos.sale.recorded` | a counter sale was recorded at a register (its order created, paid and delivered) | `sale_id, number, register_id, session_id, branch_id, order_id, order_number, contact_id?, currency, total_minor, tax_minor, change_minor, payments[{method, amount_minor}], oversold, oversold_product_ids[], cashier_id?, sold_at` | — | implemented (asserted by `pos_integration_test.go`) |
+| `pos.sale.recorded` | a counter sale was recorded at a register (its order created, paid and delivered) | `sale_id, number, register_id, session_id, branch_id, order_id, order_number, contact_id?, currency, total_minor, tax_minor, change_minor, payments[{method, amount_minor}], oversold, oversold_product_ids[], late, cashier_id?, sold_at` (`late`: synced after its session closed, the session's cash restated; B4) | — | implemented (asserted by `pos_integration_test.go`, `app_integration_test.go`) |
 | `pos.session.closed` | a cashier's session was counted and closed (the variance posted to books) | `session_id, register_id, branch_id, currency, opening_float_minor, expected_cash_minor, counted_cash_minor, variance_minor, sales_count, sales_total_minor, refunds_minor, oversold_sales, variance_entry_id?, opened_at, closed_at, closed_by?` | — | implemented (asserted by `pos_integration_test.go`) |
 
 ## 4. Consumption matrix

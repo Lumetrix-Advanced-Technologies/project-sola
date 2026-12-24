@@ -24,7 +24,9 @@ import (
 // A counter sale (kb/architecture/modules/pos.md §3). One transaction does it all, so the till's client_id either
 // names a complete sale or nothing:
 //
-//  1. the register is locked (its sales are serialised; the receipt numbers stay gapless) and its open session read;
+//  1. the register is locked (its sales are serialised; the receipt numbers stay gapless) and the sale's session read:
+//     the one the till names (session_id, an offline sale: B4) or else the open one, sold_at within its time; a sale
+//     replayed after its session closed is recorded in it as late and the session's cash is restated;
 //  2. a sale already recorded under the client_id is returned as it is (the till sent it again: a retry, an offline
 //     replay);
 //  3. the sales order is created through the Orders port — channel pos, the register's branch, every line from the
@@ -52,7 +54,20 @@ type SaleInput struct {
 	DiscountMinor int64              `json:"discount_minor"` // order-level discount
 	Payments      []TenderInput      `json:"payments"`
 	SoldAt        *time.Time         `json:"sold_at"` // the till's clock (default now)
-	Notes         string             `json:"notes"`
+	// SessionID is the session the till rang the sale up in (the POS app always sends it; an offline sale replayed
+	// later keeps its own). Omitted = the register's open session. Either way sold_at must fall within the session
+	// (422 sold_outside_session); a session of another register is 422 session_mismatch.
+	SessionID *uuid.UUID `json:"session_id"`
+	Notes     string     `json:"notes"`
+	// ProvisionalNumber is the number the till printed on the receipt it gave the customer before the server answered
+	// (an offline sale: <code>-P<device>-00001). It is kept with the sale, shown on its receipt and found by
+	// GET /sales?number=, so a provisional receipt always leads to the sale in the books (B4 review).
+	ProvisionalNumber string `json:"provisional_number"`
+	// PricedAt prices the sale at an earlier instant than sold_at: the manager ringing a held offline sale up again
+	// in the open session at the price the customer paid (pos.register.manage only, the branch manager's and not the
+	// cashier's: 403 priced_at_forbidden otherwise; not after sold_at, not older than max_offline_hours). Omitted =
+	// sold_at.
+	PricedAt *time.Time `json:"priced_at"`
 }
 
 // SaleLineInput is a line rung up at the till.
@@ -81,6 +96,7 @@ type saleRecordedEvent struct {
 	Payments           []eventPayment `json:"payments"`
 	Oversold           bool           `json:"oversold"`
 	OversoldProductIDs []uuid.UUID    `json:"oversold_product_ids"`
+	Late               bool           `json:"late"` // replayed after its session closed (the session's cash was restated)
 	CashierID          *uuid.UUID     `json:"cashier_id"`
 	SoldAt             time.Time      `json:"sold_at"`
 }
@@ -141,6 +157,24 @@ func (in *SaleInput) normalize(cfg Settings, now time.Time) error {
 		in.Customer.Name = cfg.WalkInName
 	}
 	in.Notes = clean(in.Notes, 1000)
+	in.ProvisionalNumber = clean(in.ProvisionalNumber, 40)
+	if in.PricedAt != nil && in.PricedAt.After(*in.SoldAt) {
+		return fieldErr("priced_at", "after_sold_at", "a sale is priced at its sold_at or earlier")
+	}
+	return nil
+}
+
+// fresh refuses a sale older than the till may keep one offline (max_offline_hours): sold_at, and priced_at when the
+// manager names one. Checked after the client_id dedupe, so a sale already recorded is still answered when its till
+// sends it again later.
+func (in SaleInput) fresh(cfg Settings, now time.Time) error {
+	oldest := now.Add(-cfg.maxOffline())
+	if in.SoldAt.Before(oldest) {
+		return errTooOld.WithMeta("field", "sold_at").WithMeta("max_offline_hours", cfg.MaxOfflineHours)
+	}
+	if in.PricedAt != nil && in.PricedAt.Before(oldest) {
+		return errTooOld.WithMeta("field", "priced_at").WithMeta("max_offline_hours", cfg.MaxOfflineHours)
+	}
 	return nil
 }
 
@@ -156,6 +190,15 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 	// a replay is answered without locking the register (an offline till sends its queue again)
 	if sale, ok, err := s.saleByClient(ctx, tenantID, registerID, in.ClientID); err != nil || ok {
 		return sale, err
+	}
+	if err := in.fresh(cfg, s.now()); err != nil {
+		return Sale{}, err
+	}
+	if in.PricedAt != nil {
+		// an earlier price is the manager's call (a held sale rung up again), never the cashier's
+		if p, ok := httpx.PrincipalFrom(ctx); !ok || !p.Can(PermRegisterManage) {
+			return Sale{}, errPricedAt
+		}
 	}
 	orders, err := s.orders()
 	if err != nil {
@@ -183,10 +226,11 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 		if reg.ArchivedAt != nil {
 			return errRegisterArchive
 		}
-		ss, err := s.st.openSession(tctx, tx, reg.ID)
+		ss, err := s.saleSession(tctx, tx, reg, in, time.Duration(cfg.MaxClockSkewMinutes)*time.Minute)
 		if err != nil {
 			return err
 		}
+		late := ss.Status == SessionClosed
 		for i, p := range in.Payments {
 			if !slices.Contains(reg.PaymentMethods, p.Method) {
 				return errMethodOff.WithMeta("field", fmt.Sprintf("payments[%d].method", i)).WithMeta("method", p.Method)
@@ -218,7 +262,10 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 		oin := contracts.CreateOrderInput{IdempotencyKey: "pos:" + reg.ID.String() + ":" + in.ClientID, Channel: contracts.ChannelPOS,
 			ContactID: in.ContactID, Customer: in.Customer, Currency: ss.Currency, Discount: money.New(in.DiscountMinor, ss.Currency),
 			PaymentMethod: contracts.PayCash, Notes: in.Notes, Source: contracts.OrderSource{POSSaleID: &saleID}, Submit: true,
-			BranchID: &branch, AllowNegativeStock: reg.AllowNegative}
+			BranchID: &branch, AllowNegativeStock: reg.AllowNegative, PricedAt: in.SoldAt}
+		if in.PricedAt != nil {
+			oin.PricedAt = in.PricedAt
+		}
 		if len(in.Payments) > 0 {
 			oin.PaymentMethod = booksMethod(in.Payments[0].Method)
 		}
@@ -264,9 +311,15 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 			Currency: o.Currency, SubtotalMinor: o.Totals.Subtotal.Minor,
 			DiscountMinor: o.Totals.Discount.Minor, TaxMinor: o.Totals.Tax.Minor, TotalMinor: total, PaidMinor: total,
 			TenderedMinor: st.Tendered, ChangeMinor: st.Change, Oversold: len(oversold) > 0, OversoldProductIDs: oversold,
-			CashierID: by, CashierName: name, Notes: in.Notes, SoldAt: *in.SoldAt, CreatedAt: now, Payments: []Payment{}}
+			CashierID: by, CashierName: name, Notes: in.Notes, SoldAt: *in.SoldAt, CreatedAt: now, Late: late, Payments: []Payment{},
+			ProvisionalNumber: in.ProvisionalNumber}
 		if sale.OversoldProductIDs == nil {
 			sale.OversoldProductIDs = []uuid.UUID{}
+		}
+		if late { // counted and closed without this sale: its cash is the session's again (restated, posted)
+			if sale.LateEntryID, err = s.restateLate(tctx, tx, tenantID, cfg, ss, sale, cashApplied(in.Payments, st), now); err != nil {
+				return err
+			}
 		}
 		for i, l := range o.Lines {
 			sale.Lines = append(sale.Lines, SaleLine{ID: ids.New(), Position: i + 1, ProductID: l.ProductID, SKU: l.SKU, Name: l.Name, Qty: l.Qty,
@@ -326,7 +379,7 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 		ev := saleRecordedEvent{SaleID: sale.ID, Number: sale.Number, RegisterID: reg.ID, SessionID: ss.ID, BranchID: reg.BranchID, OrderID: o.ID,
 			OrderNumber: o.Number, ContactID: sale.ContactID, Currency: sale.Currency, TotalMinor: total, TaxMinor: sale.TaxMinor,
 			ChangeMinor: st.Change, Payments: []eventPayment{}, Oversold: sale.Oversold, OversoldProductIDs: sale.OversoldProductIDs,
-			CashierID: by, SoldAt: sale.SoldAt}
+			Late: late, CashierID: by, SoldAt: sale.SoldAt}
 		for _, p := range sale.Payments {
 			ev.Payments = append(ev.Payments, eventPayment{Method: p.Method, AmountMinor: p.AmountMinor})
 		}
@@ -335,7 +388,7 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 		}
 		if err := s.d.Audit.Record(tctx, tx, audit.Entry{Action: EventSaleRecorded, Resource: "pos.sale", ResourceID: sale.ID.String(),
 			After: map[string]any{"number": sale.Number, "order_id": o.ID, "total_minor": total, "change_minor": st.Change,
-				"oversold": sale.Oversold, "client_id": sale.ClientID}, At: now}); err != nil {
+				"oversold": sale.Oversold, "late": late, "session_id": ss.ID, "client_id": sale.ClientID}, At: now}); err != nil {
 			return err
 		}
 		if s.sales != nil {
@@ -349,6 +402,61 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 		return nil
 	})
 	return out, err
+}
+
+// saleSession reads, locked, the session a sale is recorded in: the one the till names, or else the register's open
+// one; sold_at must fall within it (soldWithin), so an offline sale replayed after its shift closed never lands in the
+// session open now (pos.md §3, B4).
+func (s *service) saleSession(ctx context.Context, tx pgx.Tx, reg Register, in SaleInput, skew time.Duration) (Session, error) {
+	var ss Session
+	var err error
+	if in.SessionID == nil {
+		if ss, err = s.st.openSession(ctx, tx, reg.ID); err != nil {
+			return Session{}, err
+		}
+	} else {
+		ss, err = s.st.getSession(ctx, tx, *in.SessionID, true)
+		if apperr.IsNotFound(err) || (err == nil && ss.RegisterID != reg.ID) {
+			return Session{}, errSessionMismatch.WithMeta("session_id", in.SessionID.String()).WithMeta("register_id", reg.ID.String())
+		}
+		if err != nil {
+			return Session{}, err
+		}
+	}
+	return ss, soldWithin(ss, *in.SoldAt, skew)
+}
+
+// restateLate records a late sale in its closed session (B4): the cash it took was not in the expected cash of the
+// close, so the session's expected cash grows by it and its variance shrinks by it. When the cash was in the drawer at
+// the count, the close posted it as over (Dr till / Cr variance) and the sale's payment posts it to the till again:
+// the correcting entry gives it back (Dr variance / Cr till), idempotently per sale; when it never reached the drawer,
+// the same entry leaves the session short by it, as it is.
+func (s *service) restateLate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, ss Session, sale Sale, cash int64,
+	now time.Time) (*uuid.UUID, error) {
+	if cash <= 0 || ss.ExpectedCashMinor == nil || ss.CountedCashMinor == nil {
+		return nil, nil // no cash: the session's figures stand
+	}
+	expected := *ss.ExpectedCashMinor + cash
+	v := variance(*ss.CountedCashMinor, expected)
+	ss.ExpectedCashMinor, ss.VarianceMinor, ss.UpdatedAt = &expected, &v, now
+	if err := s.st.restateSession(ctx, tx, ss); err != nil {
+		return nil, err
+	}
+	l, ok := s.ledger()
+	if !ok {
+		return nil, nil
+	}
+	amt := money.New(cash, ss.Currency)
+	branch := ss.BranchID
+	entry, err := l.Post(ctx, tenantID, contracts.JournalEntryInput{Date: now,
+		Memo:         "owlERP POS: sale " + sale.Number + " synced after its session closed (the till's cash restated)",
+		SourceModule: ModuleID, SourceRef: "pos:session:" + ss.ID.String() + ":late:" + sale.ID.String(), Currency: ss.Currency,
+		Lines: []contracts.JournalLine{{AccountCode: cfg.VarianceAccountCode, Debit: amt, Memo: "late sale " + sale.Number},
+			{AccountCode: cfg.TillAccountCode, Credit: amt, Memo: "late sale " + sale.Number}}, BranchID: &branch})
+	if err != nil {
+		return nil, err
+	}
+	return &entry, nil
 }
 
 // walkToDelivered is what is left of ready_for_dispatch → dispatched → delivered from an order's status (sales
@@ -463,7 +571,8 @@ func (s *service) getSale(ctx context.Context, tenantID, id uuid.UUID) (Sale, er
 	return out, httpx.BranchScopeFrom(ctx).Check(out.BranchID)
 }
 
-func (s *service) listSales(ctx context.Context, tenantID uuid.UUID, branchID, registerID, sessionID *uuid.UUID, oversold *bool, limit int) ([]Sale, error) {
+func (s *service) listSales(ctx context.Context, tenantID uuid.UUID, branchID, registerID, sessionID *uuid.UUID, oversold, late *bool,
+	number string, limit int) ([]Sale, error) {
 	scope, err := httpx.BranchScopeFrom(ctx).Narrow(branchID)
 	if err != nil {
 		return nil, err
@@ -471,7 +580,8 @@ func (s *service) listSales(ctx context.Context, tenantID uuid.UUID, branchID, r
 	var out []Sale
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		out, err = s.st.listSales(ctx, tx, saleFilter{BranchIDs: scope, RegisterID: registerID, SessionID: sessionID, Oversold: oversold, Limit: limit})
+		out, err = s.st.listSales(ctx, tx, saleFilter{BranchIDs: scope, RegisterID: registerID, SessionID: sessionID, Oversold: oversold, Late: late,
+			Number: number, Limit: limit})
 		return err
 	})
 	return out, err

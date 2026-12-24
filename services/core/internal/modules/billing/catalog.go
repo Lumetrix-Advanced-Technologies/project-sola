@@ -733,10 +733,10 @@ func catalogDefaults() map[string]any {
 				"Short lessons and quizzes for you and your staff, with progress for owners. Free on every plan; switch it off if you do not need it.",
 				[]string{"edu"}, nil, nil, nil, ModuleAvailable),
 			// Branches and warehouses are part of Owletly base since the public beta (track B1): this module is the point
-			// of sale alone (the pos module, track B3), and its copy says only what exists: no offline sales until the POS
-			// app ships them (B4; TestCatalogCopyMatchesWhatShipped).
+			// of sale alone (the pos module, track B3), and its copy says only what exists: the POS app sells offline
+			// since track B4 (TestCatalogCopyMatchesWhatShipped).
 			catModule("pos", "owlERP POS", "owlERP পিওএস", "owlERP", ModulePaid,
-				"Point of sale for your shops and outlets: counter sales per branch, cash sessions and returns, with counter payments recorded against your own accounts.",
+				"Point of sale for your shops and outlets: counter sales per branch that keep selling offline, cash sessions and returns, with counter payments recorded against your own accounts.",
 				[]string{"pos"}, nil, money3(199_000, 2_500, 3_900), nil, ModuleAvailable),
 		},
 		"bundles": []any{

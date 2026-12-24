@@ -1,20 +1,21 @@
 # pos — owlERP · POS (point of sale at the counter)
 
-> Status: Living · Owner: owlERP team · Created 2026-12-25 · Last reviewed 2026-12-25
+> Status: Living · Owner: owlERP team · Created 2026-12-25 · Last reviewed 2026-12-25 (the POS app, B4)
 > Manifest: `services/core/internal/modules/pos/module.go` · Version: 0.1.0 · Tier: suite
 > Decisions: D-587 (Owletly never holds the merchant's money), D-1679 (counter payments are record-only), D-1680 (POS on
 > Android, tablets and Chrome; offline replay and the oversell flag), D-1689 (no fiscal device; Mushak-6.3 fields on
 > the receipt), D-1120 (Nagad held) · [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md)
-> Code: `services/core/internal/modules/pos` · ports consumed: `Branches`, `Inventory`, `Catalog` (stock), `Orders`,
-> `OrderReturns` (sales), `Invoicing`, `Ledger`, `PaymentRefunds` (books), `Contacts` (crm), `Workspace` (identity)
+> Code: `services/core/internal/modules/pos`, the app `apps/console/src/pos` (§12) · ports consumed: `Branches`, `Inventory`,
+> `Catalog` and its `CatalogFeed` (stock), `Orders`, `OrderReturns`, `CounterPricing` (sales), `Invoicing`, `Ledger`, `PaymentRefunds`
+> (books), `Contacts` (crm), `Workspace` (identity) · Runbook: [`runbooks/pos.md`](../../runbooks/pos.md)
 
 ## 1. Purpose
 
 owlERP POS sells at the counter of a shop or outlet: a **register** per till of a branch, a cashier's **session** from
 the opening float to the counted cash, **counter sales** that a till may send again without selling twice, **cash paid
 in and out** with a reason, and **counter returns** with the refund paid out of the till. It is the public beta's
-track B3 ([beta plan](../../product/beta-plan.md)); the POS web app (offline queue, barcode, printing: B4) and the
-counter-payment screens (B5) build on this API.
+track B3 ([beta plan](../../product/beta-plan.md)); the POS web app (B4: offline queue, catalogue sync, barcode, printing, §12)
+is built on this API, and the counter-payment statement matching (B5) follows.
 
 A counter sale is not a second order system: it **is a sales order** (channel `pos`) rung up through the Orders port and
 walked to delivered at once, so stock, COGS, revenue and VAT post exactly as for every order. Counter payments are
@@ -31,7 +32,7 @@ fiscal devices (D-1689), credit sales (a counter sale is paid in full), cross-br
 | Colour | `#228041` (owlERP green) |
 | DependsOn | `identity` (the workspace's currency and name), `stock` (branches, the register's warehouse, availability), `sales` (the order of every sale, returns), `books` (payments, refunds, the variance), `crm` (customer lookup by phone) — every port resolved at call time |
 | Permissions | `pos.read` (registers, sessions, sales, receipts, reports), `pos.sell` (sell, customer lookup), `pos.return` (counter returns), `pos.register.manage` (registers), `pos.session.manage` (open a session, cash paid in and out, count the till and close). The `branch_manager` role holds `pos.*`; the `cashier` role every key but `pos.register.manage` — whether a register sells past its stock and which methods it takes are the manager's (rbac.Grants); both always within the branches of their membership; owners and admins hold everything. `pos.return` is a fifth key beside the four of the beta plan: a refund pays money out, so a custom role can sell without it |
-| Settings | `walk_in_name` ("Walk-in customer"), `till_account_code` (1101), `card_terminal_account_code` (1154, created when missing), `variance_account_code` (6990), `cash_transfer_account_codes` (1102, 1110, 1111), `max_clock_skew_minutes` (10) — §8 |
+| Settings | `walk_in_name` ("Walk-in customer"), `till_account_code` (1101), `card_terminal_account_code` (1154, created when missing), `variance_account_code` (6990), `cash_transfer_account_codes` (1102, 1110, 1111), `max_clock_skew_minutes` (10), `max_offline_hours` (72) — §8 |
 | Flags | `pos.nagad_counter` — record Nagad payments at the counter — default **off** (D-1679, D-1120) |
 | Actions | None: a stuck session is closed with `POST /sessions/{id}/close` by a manager; nothing needs an operator's hand yet |
 | Publishes | `pos.sale.recorded`, `pos.session.closed` (→ [event catalog](../event-catalog.md) §3.19) |
@@ -50,16 +51,35 @@ stateDiagram-v2
 ```
 
 - **Register**: one branch; sells from the branch's **default warehouse** as it was when the register was created
-  (`warehouse_id`); receipt header and footer; the payment methods it takes (`cash`, `merchant_bkash_qr`,
-  `merchant_card_terminal`, `merchant_nagad`; default the first three); `allow_negative` (sell past the stock on hand);
+  (`warehouse_id`); receipt header and footer, the receipt paper (`receipt_width_mm` 58 or 80, default 80) and the optional
+  "Owletly" footer (`receipt_owletly_footer`, default off, D-1081); the payment methods it takes (`cash`, `merchant_bkash_qr`,
+  `merchant_card_terminal`, `merchant_nagad`; default the first three); the merchant's **own** bKash merchant number
+  (`bkash_merchant_number`, stored `01XXXXXXXXX`) and the text of their own bKash QR (`bkash_qr_payload`, at most 1000 printable
+  characters), which the app shows the customer (record-only, D-1679); `allow_negative` (sell past the stock on hand);
   gapless receipt numbers `<code>-000001` under the register's row lock; archived only without an open session.
 - **Session**: at most **one open session per register** (unique index); opening float and currency (the workspace's);
   at the close the **expected cash** = float + cash taken on sales (after change) − cash paid back on returns + cash
   paid in − cash paid out, the **counted** cash and the **variance** = counted − expected (negative = short).
 - **Sale**: idempotent on `(register, client_id)` — the till's own id of the sale; the same id again answers the first
   sale (`replayed: true`, HTTP 200) whatever else the body says. One transaction (`sell.go`):
-  1. the register row is locked (its sales serialise; the number stays gapless) and its open session read (409
-     `no_open_session` otherwise);
+  1. the register row is locked (its sales serialise; the number stays gapless) and the sale's **session** read, locked:
+     the one the till names (`session_id`: the POS app always sends it, so an offline sale replayed later keeps its own) or
+     else the register's open one (409 `no_open_session` when none). A session of another register is 422 `session_mismatch`.
+     `sold_at` must fall within the session — not before it opened, not after it closed, give or take
+     `max_clock_skew_minutes` — or the sale is 422 `sold_outside_session` (`soldWithin`): an offline sale replayed after its
+     shift was counted and closed never lands in the session open now (closing B3's gap). A sale whose named session is
+     **closed** is recorded in it as **late** (`late: true`): the cash it took was not in the expected cash of the close, so
+     the session's expected cash grows by it and its variance shrinks by it (`restateLate`), and a correcting entry
+     (Dr `variance_account_code` / Cr till, `pos:session:<id>:late:<sale>`, the sale's `late_entry_id`) gives back the over the
+     close posted when the cash was in the drawer — or leaves the session short by it when it never reached the drawer.
+     **Bounds** (B4 review): a sale whose `sold_at` is older than `max_offline_hours` (72 by default) is 422
+     `sold_too_long_ago` — checked after the `client_id` dedupe, so a sale already recorded is still answered — so a till
+     (or a cashier calling the API) cannot reach back into a long-closed session nor take a long-ended price; the app holds
+     it and the manager rings it up again. A sale is priced at its `sold_at` (`PricedAt`, sales prices nothing more than 30
+     days back), or at an earlier `priced_at` only when the caller holds `pos.register.manage` (the branch manager ringing
+     a held sale up again at the price the customer paid; 403 `priced_at_forbidden` otherwise; never after `sold_at`, within
+     the same bound). The till's `provisional_number` (the number of the receipt it printed before the server answered) is
+     kept with the sale;
   2. methods are checked against the register (422 `method_unavailable`; `merchant_nagad` also needs the flag);
      every method but cash needs its reference;
   3. **oversell**: what the lines ask of a stock-tracked product beyond what the register's warehouse has available is
@@ -68,8 +88,9 @@ stateDiagram-v2
      the event, the session report and `GET /sales?oversold=true` carry the flag for the manager (D-1680: never
      silently accepted);
   4. `Orders.CreateOrder` — channel `pos`, `source.pos_sale_id`, the register's branch, every line from the register's
-     warehouse, `submit`, `allow_negative_stock` = the register's — prices, VAT, the voucher rules and the reservation
-     are sales' (a shown `unit_price_minor` must be the catalogue's: 422 `price_changed`). A counter sale has no
+     warehouse, `submit`, `allow_negative_stock` = the register's, `priced_at` = the sale's `sold_at` — prices, VAT, the
+     voucher rules and the reservation are sales' (a shown `unit_price_minor` must be the catalogue's **as of `sold_at`**: 422
+     `price_changed`; an Eid price that began between an offline sale and its replay does not refuse it, sales.md §3). A counter sale has no
      delivery charge, needs neither a shipping address nor a phone, and sales approves it at confirmation whatever
      `verification_mode` says — shield never assesses it (sales.md §3);
   4b. on an `allow_negative` register, the products the warehouse is **below zero** of once the reservation is held are
@@ -117,7 +138,9 @@ Invariants and the tests that check them: a sale's applied payments sum to its t
 (`TestRefundParts`, `TestRefundOverASplitSale`) and a split sale is refundable in full (`TestSplitSaleRefundedEveryWay`);
 a replayed `client_id` creates no second order and moves no stock again (`TestCounterSaleEffects`); an oversold sale
 exists only on an `allow_negative` register and the flag survives concurrent sales (`TestCounterSaleOversold`,
-`TestConcurrentOversellIsFlagged`); a posted cash movement names an allowed account (`TestMovementAccountAllowed`).
+`TestConcurrentOversellIsFlagged`); a posted cash movement names an allowed account (`TestMovementAccountAllowed`); a sale
+lands in its own session, never one it was not rung up in, and a late sale restates its closed session so the till account
+holds its cash once (`TestSoldWithin`, `TestOfflineSaleReplay`).
 
 **The receipt** (`GET /sales/{id}/receipt`): the register's header and footer, the seller (the workspace's name; the
 branch's name, address, BIN, trade licence and phone), the number and time, the cashier, each line with quantity, price,
@@ -129,16 +152,18 @@ receipt only as the optional footer of the POS app (B4, D-1081).
 
 | Table | Purpose | Notes (RLS enrolled? unique keys, volume) |
 |---|---|---|
-| `pos.registers` | Tills: branch, warehouse, receipt texts, methods, `allow_negative`, `next_sale_no` | forced RLS; unique `(tenant_id, code)`; a few per branch |
+| `pos.registers` | Tills: branch, warehouse, receipt texts, paper and footer, methods, the merchant's bKash number and QR text, `allow_negative`, `next_sale_no` | forced RLS; unique `(tenant_id, code)`; a few per branch |
 | `pos.sessions` | Shifts: float, expected / counted cash, variance, its journal entry | forced RLS; unique open session per register (partial index); one or two per register a day |
-| `pos.sales` | Counter sales: the order, the contact id (never the customer's name or phone), totals, tendered, change, refunded, oversold, cashier, the till's `sold_at` | forced RLS; unique `(tenant_id, register_id, client_id)` and `(…, number)`; one row per sale |
+| `pos.sales` | Counter sales: the order, the contact id (never the customer's name or phone), totals, tendered, change, refunded, oversold, cashier, the till's `sold_at`, `late` and its `late_entry_id`, the till's `provisional_number` | forced RLS; unique `(tenant_id, register_id, client_id)` and `(…, number)`; one row per sale |
 | `pos.sale_lines` | Lines as the order priced them | forced RLS; unique `(tenant_id, sale_id, position)` |
 | `pos.payments` | Money taken (`payment`) or paid back (`refund`, `refund_of` the payment) by method, with the reference and the books payment | forced RLS; unique `(tenant_id, books_method, books_ref)` |
 | `pos.returns` | Counter returns: the sales return, the refund and its method (`split` when it went back by several; the refund payments hold each part) | forced RLS; unique `(tenant_id, register_id, client_id)` |
 | `pos.cash_movements` | Cash paid in or out with a reason and an optional posting | forced RLS |
 
 Migrations: `0001_schema.sql` creates the schema; `0002_core.sql` the seven tables; `0003_split_refunds.sql` allows
-`refund_method = 'split'` and indexes the oversold sales. Ids of other modules (branch,
+`refund_method = 'split'` and indexes the oversold sales; `0004_app.sql` (B4) adds the register's bKash number and QR text,
+receipt paper and footer, and the sale's `late` and `late_entry_id` with an index of the late sales; `0005_provisional_numbers.sql`
+(B4 review) the sale's `provisional_number` with the indexes `?number=` reads. Ids of other modules (branch,
 warehouse, order, contact, product, user, journal entry, books payment, sales return) are soft references; foreign
 keys stay inside schema `pos`. Every timestamp comes from the application clock. Conventions:
 [data-model §3](../data-model.md); rows: [data-model](../data-model.md) §2 (pos). Volume: a busy outlet rings up a few
@@ -156,20 +181,21 @@ branch — checked before a replay is answered and before anything is written.
 | `POST /registers` | `pos.register.manage` | header | A register of a branch (`code`, `name`, receipt texts, `payment_methods`, `allow_negative`); the warehouse is the branch's default |
 | `GET /registers/{id}` · `PATCH /registers/{id}` | `pos.read` · `pos.register.manage` | n/a · header | Read; change name, receipt texts, methods, `allow_negative`, `archived` |
 | `POST /registers/{id}/sessions` | `pos.session.manage` | header | Open a session (`opening_float_minor`); 409 `session_open` |
-| `POST /registers/{id}/sales` | `pos.sell` | **by `client_id`** (201 new, 200 `replayed`) | Ring up a sale (§3) |
+| `POST /registers/{id}/sales` | `pos.sell` | **by `client_id`** (201 new, 200 `replayed`) | Ring up a sale (§3): `client_id`, `session_id` (the session it was rung up in), `sold_at` (within `max_offline_hours`), `lines` [{product_id, qty, unit_price_minor, discount_minor}], `discount_minor`, `payments`, `customer` or `contact_id`, `notes`, `provisional_number` (the till's offline receipt), `priced_at` (`pos.register.manage` only) |
+| `GET /registers/{id}/catalogue` (`?updated_since`, `?cursor`, `?limit` 1-500) | `pos.read` | n/a | The till's offline catalogue (§12): every sellable product with its price now (`price_minor`, `rule`, `event_name`, `valid_until`), the VAT rate sales applies, the register warehouse's `available`; with `updated_since` (the `as_of` of the last complete sync) only what changed and `stock` [{product_id, available}] for the stock that moved; `full: true` when a price event since made it everything again; `pricing` (sales' terms: `vat_inclusive`, `rounding`, `default_tax_bps`, `tax_forbidden`); `max_offline_hours` (the till warns before its queue gets that old) |
 | `GET /sessions` (`?branch_id`, `?register_id`, `?status`, `?limit`) · `GET /sessions/{id}` | `pos.read` | n/a | Sessions |
 | `POST /sessions/{id}/close` | `pos.session.manage` | header | Count the till (`counted_cash_minor`, `note`) and close |
 | `GET /sessions/{id}/report` | `pos.read` | n/a | Sales count and totals, VAT, discounts, oversold sales, returns, payments and refunds by method, the cash summary, counted and variance, the cash movements |
 | `GET /sessions/{id}/cash-movements` · `POST …` | `pos.read` · `pos.session.manage` | n/a · header | Cash paid in or out (`kind`, `amount_minor`, `reason`, `account_code`: an allowed account, §3) |
-| `GET /sales` (`?branch_id`, `?register_id`, `?session_id`, `?oversold`, `?limit`) · `GET /sales/{id}` | `pos.read` | n/a | Sales with lines and payments; `?oversold=true` is the manager's list of sales sold past the stock |
-| `GET /sales/{id}/receipt` | `pos.read` | n/a | The printable receipt (§3) |
+| `GET /sales` (`?branch_id`, `?register_id`, `?session_id`, `?oversold`, `?late`, `?number`, `?limit`) · `GET /sales/{id}` | `pos.read` | n/a | Sales with lines and payments; `?oversold=true` is the manager's list of sales sold past the stock, `?late=true` of sales synced after their session closed; `?number=` the sale a receipt names (its number, the till's provisional number or the order number; exact, any case) |
+| `GET /sales/{id}/receipt` | `pos.read` | n/a | The printable receipt (§3), with the `provisional_number` it replaces |
 | `GET /sales/{id}/returns` · `POST /sales/{id}/returns` | `pos.read` · `pos.return` | n/a · **by `client_id`** | Counter returns (`lines` [{product_id, qty}], `reason`, `restock`, `refunds` [{method, amount_minor}] or `refund_method`, `refund_minor`, `register_id`); the answer lists `refunds` by method |
 | `POST /customers/lookup` | `pos.sell` | n/a | The crm contact of a phone number (`{"phone"}` in the body, never in a URL; 404 when none) |
 
 No public routes or hooks. Error codes introduced: `no_open_session`, `session_open`, `session_closed`,
 `register_archived`, `register_code_taken`, `branch_without_warehouse`, `underpaid`, `change_without_cash`,
 `method_unavailable`, `refund_exceeds_method`, `refund_split_mismatch`, `insufficient_cash`, `account_not_allowed`,
-`other_branch`, `order_conflict`,
+`other_branch`, `order_conflict`, `session_mismatch`, `sold_outside_session`, `sold_too_long_ago`, `priced_at_forbidden` (B4),
 `dependency_unavailable`; sales', stock's and books' codes pass through (`insufficient_stock`, `price_changed`,
 `returns_disabled`, `exceeds_remaining`, …).
 
@@ -179,7 +205,9 @@ No public routes or hooks. Error codes introduced: `no_open_session`, `session_o
 |---|---|---|
 | `contracts.Branches` | consumes (stock) | the register's branch and default warehouse; the receipt's seller block |
 | `contracts.Inventory`, `contracts.Catalog` | consumes (stock) | availability at the register's warehouse (oversell); which products are stock-tracked |
-| `contracts.Orders` | consumes (sales) | `CreateOrder` (channel `pos`, `source.pos_sale_id`, `allow_negative_stock`), `RecordPayment`, `Transition`, `GetOrder`, `QuoteOrder` (seed) |
+| `contracts.CatalogFeed` | consumes (stock; new with B4, implemented by the Catalog port and type-asserted) | the till's catalogue: products changed since a sync, their quote and the warehouse's availability, the stock that moved, whether pricing changed |
+| `contracts.CounterPricing` | consumes (sales; new with B4) | the workspace's pricing terms, sent with the catalogue so the app prices offline exactly as sales will |
+| `contracts.Orders` | consumes (sales) | `CreateOrder` (channel `pos`, `source.pos_sale_id`, `allow_negative_stock`, `priced_at`), `RecordPayment`, `Transition`, `GetOrder`, `QuoteOrder` (seed) |
 | `contracts.OrderReturns` | consumes (sales; new with B3) | `ReturnAtCounter`: a return received and refunded in one step |
 | `contracts.Invoicing`, `contracts.Ledger`, `contracts.PaymentRefunds` | consumes (books) | the payments (`RecordPayment`), the card terminal's account (`EnsureAccount`), the variance and cash movements (`Post`), refunds (`RefundRecordedPayment`) |
 | `contracts.Contacts` | consumes (crm) | `FindByPhone` for the customer lookup |
@@ -192,7 +220,7 @@ pos provides no port. Every port is resolved at call time; without stock, sales 
 
 | Event | Meaning |
 |---|---|
-| `pos.sale.recorded` | a counter sale was recorded (published once, in the sale's transaction; a replay publishes nothing) |
+| `pos.sale.recorded` | a counter sale was recorded (published once, in the sale's transaction; a replay publishes nothing); `late: true` when it was synced after its session closed (the session's cash was restated) |
 | `pos.session.closed` | a session was counted and closed, with its expected and counted cash and the variance |
 
 Payloads: [event catalog](../event-catalog.md) §3.19 only. Neither carries the customer's name or phone. pos consumes
@@ -210,6 +238,7 @@ crm's purchase history — runs on sales', stock's and books' own events. shield
 | `variance_account_code` | setting | `6990` | where cash over and short is posted | an expense or income account |
 | `cash_transfer_account_codes` | setting | `1102`, `1110`, `1111` | the accounts a posted cash movement may move cash to (out) or from (in) besides an expense (out only) | cash and bank accounts only: anything listed here can be posted against the till by whoever holds `pos.session.manage` |
 | `max_clock_skew_minutes` | setting | 10 | how far ahead a till's `sold_at` may be | 0-1440 |
+| `max_offline_hours` | setting | 72 | how old a till's sale may be when it reaches the server (`sold_at`, and a manager's `priced_at`): older is 422 `sold_too_long_ago`, held on the till for the manager | 1-720; longer lets a replay restate an older closed session and take an older price |
 | `pos.nagad_counter` | flag | off | `merchant_nagad` is accepted at a register that lists it | keep off until decision 3 (D-1679, D-1120) |
 
 ## 9. Operations (runbook)
@@ -233,7 +262,12 @@ branches, cannot change a register (selling past the stock, its methods), and a 
 branch's register answers 403 like a new sale. Abuse: a tampered till cannot price a sale (prices are the catalogue's)
 nor take money (record-only); refunds are bounded by what each of the sale's methods took and the cash in the till; a
 posted cash movement reaches only an expense or a configured cash transfer account, so the counter is no way to post
-revenue, equity or receivables. The customer lookup takes the phone in the body (no phone in access logs). STRIDE: [security.md](../security.md) (POS rows with track B9).
+revenue, equity or receivables. The customer lookup takes the phone in the body (no phone in access logs). The POS app (§12) keeps the register's catalogue, the member's
+name and permissions and the queue of unsent sales in that browser's IndexedDB; a queued sale holds the customer's phone or name
+only when the cashier typed one, and leaves the device once sent (the till keeps the receipt of its last 100 sales for reprints).
+The console's `Permissions-Policy` allows the camera and WebUSB for its own origin only, for the till's barcode scanning
+and its receipt printer (B4); printer bytes go from the page to the device, never through Owletly. A late replay is bounded
+by `max_offline_hours`, and an earlier price than the sale's own instant is the branch manager's alone (§3). STRIDE: [security.md](../security.md) (POS rows with track B9).
 
 ## 11. Testing
 
@@ -246,29 +280,95 @@ COGS, the till account once despite books' echo, the replay, the split card/bKas
 (shield registered, `verification_mode` shield and manual: delivered at once, never assessed; the customer lookup),
 `TestSplitSaleRefundedEveryWay` (card + cash paid back in full, a planned split, the till's cash bound, cash transfers),
 `TestCounterReturnAndSessionClose` (sales return, restock, credit note, refund by method, cash movements and refused
-accounts, the report, the variance posting and the event), `TestPosBranchScope` (cashier and branch manager of CTG
+accounts, the report, the variance posting and the event), `TestCatalogueSync` (a full sync in pages, the delta of the stock a
+sale moved, a price event turning a delta into a full sync, the branch scope; B4), `TestOfflineSaleReplay` (the register's
+bKash number and QR, receipt paper and footer; an offline sale replayed after its shift closed lands in it as late with the
+session restated and the till account holding its cash once, priced as it was sold; refused outside its session or naming
+another register's; B4), `TestOfflineReplayBounds` (B4 review: `sold_too_long_ago` past `max_offline_hours` and the setting,
+a recorded sale still answered, `priced_at` refused to a cashier, after `sold_at` or past the bound and honoured for the
+owner and for the branch's own scoped branch manager, refused to another branch's manager by the branch scope, a manager's sale
+without `priced_at` priced now, the provisional number kept, on the receipt and found by `?number=`), `TestPosBranchScope` (cashier and branch manager of CTG
 against MAIN; the cashier cannot change a register, moves cash and closes), `TestPosRowLevelSecurity`,
-`TestPosSeedDemoIsIdempotent`. Also stock `TestReserveAllowNegativePerReservation`, sales `TestCounterReturnLines` and
-`TestCounterSalesThroughThePort` (approved at confirmation in every verification mode), shield
-`TestCounterSalesAreNeverBooked` (nor assessed). Run:
+`TestPosSeedDemoIsIdempotent`. Also stock `TestReserveAllowNegativePerReservation` and `TestCatalogFeed` (B4), sales `TestCounterReturnLines`,
+`TestCounterSalesThroughThePort` (approved at confirmation in every verification mode) and
+`TestCounterPricingTermsAndPricedAt` (B4), shield `TestCounterSalesAreNeverBooked` (nor assessed). The app's tests are §12. Run:
 `go test -p 1 ./internal/modules/pos/...`.
 
-## 12. Known limitations and open questions
+## 12. The POS app (track B4)
+
+The point of sale is the console's `/pos` route tree (`apps/console/src/pos`): full-screen, keyboard-first, outside the
+console's frame (no sidebar), on the console's sign-in, API client and design system, so no second web app is built, deployed
+or secured. Runbook: [`runbooks/pos.md`](../../runbooks/pos.md). Screens: the register picker (the registers of my branches,
+the active branch's when one is chosen; number keys open them), registers set-up (`/pos/setup`, `pos.register.manage`), and per
+register (`/pos/r/{id}`) open a session, sell, returns, the session report with cash in and out, close, and the manager's view.
+
+| Concern | How |
+|---|---|
+| Runs on | Chrome on Android, tablets and computers (D-1680); installable from the console's web manifest (its "Point of sale" shortcut opens `/pos`) |
+| Language | Bangla and English (`src/pos/lib/i18n.ts`): বাংলা / English on the register picker and the till's bar, remembered on the device; every screen, the receipt and the printed receipt follow it (the page's `lang`, the Bengali font); product names show their Bangla name too. Money keeps Latin digits; counts in Bangla sentences use Bangla digits |
+| Offline shell | `vite-plugin-pwa` (added to the console for B4) generates a Workbox service worker that precaches `index.html`, the styles, the icons and only the scripts the `/pos` tree needs (`src/pos/precache.ts` picks them from the bundle, the dynamic imports of POS chunks too, such as the zxing reader: not the whole console); other assets are cached as they are used. The worker answers **navigations under `/pos` only** (`navigateFallbackAllowlist`, no directory index): every other console page loads `index.html` from the network, so a deploy reaches it at once. A new version waits; it takes over when the POS app starts and finds one waiting (nothing is rung up yet) or when "Update now" is pressed (the register picker, the till's bar), never by itself mid-sale; the till looks for one hourly. A chunk of an older version that is gone after a deploy reloads the page once (`src/app/chunkRecovery.ts`, the whole console). API calls are never cached; the shareable demo registers none. Hosting notes: [web-hosting.md §6](../../runbooks/web-hosting.md) |
+| The till's data | IndexedDB `owletly-pos` (`src/pos/lib/db.ts`): the register, its branch (the receipt's seller block), the open session, the member (name, permissions), the catalogue with its meta (`as_of`, the pricing terms, `max_offline_hours`), the queue and the device's tag, keyed by register so one device can serve several. `PosStore.update` reads and writes a value in one transaction (atomic across the till's tabs) |
+| Catalogue | `GET /registers/{id}/catalogue`: a full sync first, once a day and when a held price's `valid_until` has passed, otherwise a delta from the last `as_of` (`src/pos/lib/catalogue.ts`); the server lags `as_of` by two minutes so a write in flight is fetched again, never missed. What synced sales took is a ledger beside the server's figures (`<register>:taken`), not written into them: a sync drops from it only the sales answered before the sync began, so a sync racing the queue's replay never overstates the stock (at worst it understates it until the next sync) |
+| Pricing offline | `src/pos/lib/pricing.ts` is sales' `computePricing` in TypeScript (BigInt; the order discount allocated by largest remainder; VAT inclusive or not; the regime's rounding), with the rate sales applies per item and the workspace's terms from the catalogue; `tender.ts` is the server's `settle` (change from cash only) |
+| The sale | Search by name (English or Bangla), SKU, barcode or live code; `3*` before a code adds three; quantities, line and sale discounts; the totals with the VAT split by rate when the branch has a BIN; F2 search, F4 discount, F8 clear, F9 pay |
+| Payments | Cash with change and quick notes; the merchant's own bKash QR (drawn from `bkash_qr_payload`) and merchant number, the TrxID required; the merchant's own card terminal, the approval code required; split payments; an optional customer phone looked up through crm: the contact found goes with the sale (its `contact_id` and name on the receipt) only while the phone is still the number looked up, so a cashier who types another number without "Find" sends that phone alone, and a lookup answered after the number changed is ignored (record-only: D-587, D-1679) |
+| The queue | Every sale is queued first (`src/pos/lib/queue.ts`) with its `client_id`, `session_id`, `sold_at` and `provisional_number`, under a sequence taken atomically (`PosStore.update`), then sent at once when online; offline it waits and is replayed **in order** on reconnect, every minute and on "Sync now". No answer, 401, 408, 429 or 5xx stops the replay there (the order is kept); any other refusal **holds** the sale for the manager and the replay goes on. The bar warns once the oldest waiting sale is half of `max_offline_hours` old |
+| Oversell | The till counts the last synced availability less the ledger of synced sales and what the queue still sends (`oversell.ts`): past it, a register without `allow_negative` refuses the sale; with it, the cashier confirms and the queued sale carries the flag; the server flags it `oversold` too. Never silently accepted (D-1680) |
+| Manager | Held sales with the server's code: send again; ring up again in the open session (its time becomes now, its note keeps when it was sold; a branch manager rings it up **at the price paid**, `priced_at` = when it was sold, so a price changed since does not refuse it again after the customer has a receipt at the old price; a cashier's re-ring is priced now); or give up by hand. The till's sales past the stock; what waits to be sent; the server's `?oversold=true` and `?late=true` lists |
+| Barcodes | A keyboard-wedge scanner first (`barcode.ts`: a burst of keys a few ms apart ended by Enter, caught outside text fields too); then the camera: the browser's `BarcodeDetector` where it reads the till's formats (Chrome on Android), **zxing** everywhere else (`lib/zxing.ts`, `@zxing/library`, pure JavaScript, loaded when the camera first opens and precached: desktop Chrome, Firefox, Safari, Windows tablets). The console's `Permissions-Policy` allows `camera=(self)` (web-hosting.md §1). Without a camera the button is not shown and the code is typed |
+| Receipt | `ReceiptView`: 58 or 80 mm (the register's paper), black on white; a Mushak-6.3 VAT invoice when the branch has a BIN (seller name, address, BIN, number and time, each item with its VAT rate and VAT, the split by rate, the total; D-1689), a cash memo otherwise; "Owletly" only as the register's optional footer (D-1081). Offline it is composed on the till with a **provisional number** `<code>-P<device>-00001` (the register's code, the device's four-character tag, the queue's sequence: two devices of one register never print the same one); the sale sends it, the server keeps it (`provisional_number`), the real receipt prints it beside its own number ("replaces the provisional receipt …") and `GET /sales?number=` and Returns find the sale by it, so a receipt the customer holds always leads to the sale in the books. A sale the server **refused** (held) has no receipt to print: the dialog says why and the manager settles it |
+| Printing | Through the system print dialog (`window.print`, only the receipt shows; D-1680) by default. Second step: an **ESC/POS** thermal printer connected to the till directly (`lib/printer.ts`, `lib/escpos.ts`; the printer button of the till's bar): over **WebUSB** (Chrome remembers the printer and the till reconnects by itself; the console allows `usb=(self)`) or **Web Bluetooth** (BLE printers; "Reconnect" after a browser restart), printing at once with no dialog, the receipt laid out on the paper's 32 or 48 columns, text as ASCII and any line in Bangla drawn with the Bengali font as a raster image (GS v 0). The **cash drawer** plugged into the printer opens after a cash sale (ESC p, when the cashier turns it on) and from "Open the drawer"; a printer that does not answer falls back to the dialog. The choice is the device's (localStorage), not the register's |
+| Returns, sessions, report | Online only: a return by receipt number (the provisional one too) with the quantities left to return and the refund the way the customer paid; open with the float; close only once the queue is sent (held sales warned); the report prints |
+
+Tests (vitest, `apps/console/src/pos`): `pages/Sell.test.tsx` (the sale flow: search, wedge scan, `2*`, the totals and the VAT
+split, the bKash QR and number, cash with change, the request with `session_id` and `sold_at`, the receipt and its print; the
+oversell refusal; the confirmed, flagged and queued oversell offline with its provisional number; a refused sale held with no
+receipt to print; two offline sales leaving in order on "Sync now"; the till in Bangla and back; the ESC/POS printer printing
+without the dialog and the drawer opened after a cash sale; the warning before a waiting sale gets too old; the customer a
+lookup found sent only while the phone is the number looked up), `pages/Manager.test.tsx` (a held sale rung up again: at the
+price paid by a branch manager, priced now by a cashier and for a sale held as `sold_too_long_ago`), `lib/db.browser.test.ts`
+(the IndexedDB store in a real Chromium, Playwright's own, skipped where it is not installed like the demo's walk test: the
+tables, prefixes and key order, cloning and a reload; `update` never losing a write nor repeating a value under concurrent
+updates in one tab and in two, where a get then a put does; a change that throws writing nothing),
+`lib/queue.test.ts` (replay order, stop and resume, the server's dedupe, held sales and the manager's actions, one replay at a
+time, provisional numbers by device and never twice under concurrent sales, the re-ring at the price paid),
+`lib/catalogue.test.ts` (full and delta sync, search, the oversell count, a sync racing the replay never overstating),
+`lib/pricing.test.ts` (sales' cases), `components/ReceiptView.test.tsx` (Mushak-6.3 fields, the provisional number and the one
+a real receipt replaces, the cash memo, the footer, the paper, printing, Bangla labels), `lib/escpos.test.ts` (the commands,
+raster bands, ASCII, the receipt's layout and columns, the drawer kick, Bangla lines drawn), `lib/printer.test.ts` (WebUSB
+endpoint and pieces, BLE writes, connect once and come back, a failing printer dropped), `lib/zxing.test.ts` (an EAN-13 and
+the bKash QR decoded, the native reader or zxing chosen), `lib/sw.test.ts` (a waiting version taking over at start, an update
+waiting for the cashier, hourly checks), `lib/barcode.test.ts`, `precache.test.ts` (the shell, a POS chunk's dynamic imports,
+`/pos` navigations only); `src/app/chunkRecovery.test.ts`; the SDK's `modules/pos.test.ts`.
+
+## 13. Known limitations and open questions
 
 | Limitation / question | Impact | Owner | Tracking (BUG-NNNN / issue / ADR) |
 |---|---|---|---|
-| No POS web app yet: offline queue, catalogue sync, barcode, printing | tills use the API (B4 builds the app on it) | owlERP | beta plan B4 |
+| A provisional receipt is a Mushak-6.3 VAT invoice under a serial the till makes (`<code>-P<device>-00001`); the books' receipt number comes when it syncs, and both are kept on the sale | whether the NBR accepts a provisional serial on a VAT invoice given offline is for D-1689 / track B8 to settle; until then the real receipt prints the provisional number it replaces | owlERP | beta plan B8 |
+| Web Bluetooth forgets the printer when Chrome restarts unless the browser keeps it (getDevices) | the cashier presses the bar's printer button and "Reconnect" once a day; receipts print through the dialog until then | owlERP | — |
+| A Bangla line on an ESC/POS printer is drawn with the page's Bengali font; offline, the web font may not be loaded | the device's own Bengali font is used (Android has Noto Sans Bengali); on a device without one the line prints in the fallback font | owlERP | — |
+| Silent printing through the system dialog (no dialog at all) is Chrome's kiosk mode, not the app's | a till that prints through the dialog confirms each receipt; ESC/POS printers print at once | owlERP | — |
+| Returns, opening and closing a session and cash in and out need the network | a till that is offline sells but cannot take a sale back | owlERP | — |
+| An offline sale is priced at its `sold_at`, but a list price changed in between (not an event) still refuses it (`price_changed`) | the branch manager rings it up again at the price paid (§12) | owlERP | — |
+| A sale older than `max_offline_hours` is refused even when the till was honestly offline that long | the manager rings it up again in the open session (at today's price: `priced_at` has the same bound) | owlERP | — |
+| A sale is priced at its own `sold_at`, and a cashier calling the API may state any `sold_at` within the open session (and within `max_offline_hours`) | in a session left open for long, a sale can be back-dated to a price that has risen since; the bound and the session limit it, and every sale keeps its `sold_at` beside the server's `created_at`. Whether an online sale should be priced at the server's time (only a replay at its `sold_at`) is open | owlERP | reported with the B4 review |
+| The till's queue lives in the browser's IndexedDB | clearing the site data of a till with sales waiting loses them (the bar says "N to sync"; runbook §3) | owlERP | — |
 | bKash and card payments are matched to the merchant's statements by hand; books settles the wallet and terminal receivables from the statement import | the 1150 / 1154 balances wait for the import | owlERP | beta plan B5 |
 | Returns only at a register of the selling branch; a refund only by the methods the sale was paid with | a customer who paid by card is refunded to the card terminal, not in cash | owlERP | — |
 | Branch prices: a counter sale takes the product price (no branch price yet) | branches with their own prices wait | owlERP | beta plan B7 |
 | The v2 POS outlet add-on (`pos_outlet`, per outlet; product "owlERP POS outlets") stays coming soon until outlets are counted | owlERP POS is sold as the v1 module and with ERP Pro's entitlement ("One POS outlet included") | billing | beta plan B9 |
-| A sale carries no session id and its sold_at is not checked against the session's opened_at | an offline sale replayed after its shift closed lands in the session open now (that till's expected cash is then off), or gets 409 `no_open_session` | owlERP | beta plan B4 (the offline replay) |
 | The receipt reads the branch's BIN and address at print time, not at sale time | a reprint after a BIN change shows other Mushak-6.3 seller data than the original | owlERP | beta plan B9 |
-| Nothing consumes `pos.sale.recorded`'s oversold flag yet (no notification) | the manager reads the session report or `GET /sales?oversold=true` | owlERP | beta plan B4 (the app's manager view) |
+| Nothing consumes `pos.sale.recorded`'s oversold or late flags (no notification) | the manager reads the app's Manager view, the session report or `GET /sales?oversold=true` / `?late=true` | owlERP | — |
+| A late sale restates its closed session's figures, but `pos.session.closed` was published with the figures of the close | a consumer of the event (none yet) would read the figures before the restatement | owlERP | — |
+| A till whose access token expired while it was offline signs the cashier out when it reconnects (the console's 401 handler) | the queue survives in IndexedDB and is sent after signing in again | owlERP | reported with B4 |
 
-## 13. Change history
+## 14. Change history
 
 | Date | Change | PR / ADR |
 |---|---|---|
 | 2026-12-25 | Created: registers, sessions, idempotent counter sales through the Orders port, record-only payments, counter returns, cash movements, the session report, the receipt and the demo seed (public beta track B3) | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
 | 2026-12-25 | Review of B3: `pos.session.manage` (open, cash, close) replaces `pos.session.close`, the cashier loses `pos.register.manage`; a split sale is refunded across its methods (`refunds`, `refund_method: split`, migration 0003) and a cash refund is bounded by the till; posted cash movements reach expense and cash transfer accounts only; oversold is decided after the reservation (concurrency-safe) and listed by `?oversold`; counter sales skip verification in every mode; the customer lookup is `POST /customers/lookup` | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-25 | The POS app (track B4, §12): the `/pos` route tree in the console with the precached shell, the till's IndexedDB catalogue synced by `updated_since` (`GET /registers/{id}/catalogue`, stock's `CatalogFeed`, sales' `CounterPricing`), the offline queue replayed in order, the oversell flag, barcodes and the printable receipt; a sale names its session (`session_id`, `sold_at` within it: `session_mismatch`, `sold_outside_session`) and a late one restates its closed session (migration 0004, `late`, `?late`); counter sales priced at `sold_at` (`priced_at`); the register's bKash number and QR, receipt paper and footer | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-25 | Review of B4: the zxing camera fallback, ESC/POS over WebUSB and Web Bluetooth with the cash-drawer kick (the console allows `usb=(self)`), the app in Bangla and English; the service worker answers `/pos` navigations only, a waiting version takes over at the app's start, and a gone chunk reloads once; a replay is bounded by `max_offline_hours` (`sold_too_long_ago`) and an earlier price (`priced_at`) is the branch manager's; the till's provisional receipt number is kept with the sale (migration 0005, `?number=`, on the receipt), a refused sale prints no receipt; the stock taken by synced sales is a ledger beside the server's figures; receipt numbers are taken atomically | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-25 | Second review of B4: the customer a phone lookup found goes with the sale only while the phone is the number looked up; tests of the IndexedDB store in a real browser (`db.browser.test.ts`), of the manager's re-ring and of `priced_at` for a scoped branch manager; back-dating within an open session recorded as open (§13) | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |

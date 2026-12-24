@@ -2,6 +2,7 @@ package pos
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -25,6 +26,10 @@ type Settings struct {
 	CashTransferAccountCodes []string `json:"cash_transfer_account_codes"`
 	// MaxClockSkewMinutes bounds how far in the future a till's sold_at may be (the till's clock).
 	MaxClockSkewMinutes int `json:"max_clock_skew_minutes"`
+	// MaxOfflineHours bounds how old a till's sale may be when it reaches the server (B4 review): an offline sale
+	// sold_at longer ago is refused (sold_too_long_ago) and the till holds it for the manager. It bounds what a late
+	// sale can restate (a closed session no older than this) and the instant a counter sale is priced at.
+	MaxOfflineHours int `json:"max_offline_hours"`
 }
 
 // Default account codes (books' chart, kb/architecture/modules/books.md).
@@ -60,6 +65,8 @@ var settingsSchema = map[string]any{
 			"description": "Books accounts cash may be paid into the till from, or out of it to, when posted (1102 Petty cash, 1110 and 1111 the bank). A posted paid-out may also name any expense account; no other account can be posted from the counter."},
 		"max_clock_skew_minutes": map[string]any{"type": "integer", "minimum": 0, "maximum": 1440,
 			"description": "How far in the future a till's sold_at may be (the till's clock) before the sale is refused."},
+		"max_offline_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 720,
+			"description": "How old an offline sale may be when the till sends it (sold_at): older, it is refused and held on the till for the manager, so a replay cannot restate a long-closed session or take a long-ended price."},
 	},
 }
 
@@ -71,6 +78,7 @@ func settingsDefaults() map[string]any {
 		"variance_account_code":       defaultVarianceAccount,
 		"cash_transfer_account_codes": []any{"1102", "1110", "1111"},
 		"max_clock_skew_minutes":      10,
+		"max_offline_hours":           72,
 	}
 }
 
@@ -79,5 +87,11 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 	if err := s.d.Settings.Decode(ctx, tenantID, ModuleID, &cfg); err != nil {
 		return Settings{}, err
 	}
+	if cfg.MaxOfflineHours <= 0 { // a tenant override written before the setting existed
+		cfg.MaxOfflineHours = 72
+	}
 	return cfg, nil
 }
+
+// maxOffline is how old a sale may be when it reaches the server.
+func (c Settings) maxOffline() time.Duration { return time.Duration(c.MaxOfflineHours) * time.Hour }

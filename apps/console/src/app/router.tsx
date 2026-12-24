@@ -11,6 +11,7 @@ import { VerifyPage } from '../pages/VerifyPage'
 import { SignupPage } from '../pages/SignupPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { RequireAuth } from './RequireAuth'
+import { posRoutes } from '../pos/routes'
 
 const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
@@ -31,6 +32,8 @@ const routes: RouteObject[] = [
     hydrateFallbackElement: <OwlLoader variant="page" label="Opening Owletly…" />,
     children: [{ path: '/oauth/consent', lazy: () => import('../pages/OAuthConsent') }],
   },
+  // the point of sale (owlERP POS, beta B4): full-screen and offline-capable, outside the console frame (src/pos)
+  posRoutes,
   {
     path: '/',
     element: (

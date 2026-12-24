@@ -70,8 +70,23 @@ Chosen option: **A**.
    reservation holds the warehouse's stock locked, so concurrent registers cannot slip past the flag — and flagged in
    its event, the session report and `GET /v1/pos/sales?oversold=true` for the manager. A register that does not is
    refused before anything is written.
+   **Added with the POS app (B4, 2026-12-25).** A sale names the session it was rung up in (`session_id`) and its
+   `sold_at` must fall within that session: a sale replayed after its shift was counted and closed is recorded in that
+   session as *late* — its expected cash and variance restated, a correcting entry giving back the over the close posted
+   — and never in the session open now; outside its session's time it is refused (422 `sold_outside_session`) and the
+   till holds it for the manager, who rings it up again in the open session. A counter sale is priced as of its
+   `sold_at` (sales' `PricedAt`). The till queues every sale before sending it, replays the queue in order, stops at an
+   unreachable server and holds what the server refuses, and counts its last synced stock less what it queued, so an
+   oversell is refused or, on an `allow_negative` register, confirmed by the cashier and flagged
+   ([modules/pos.md](../architecture/modules/pos.md) §3, §12). The review of B4 bounded the replay: a sale older than
+   the pos setting `max_offline_hours` (72) is refused (`sold_too_long_ago`), so a replay cannot restate a long-closed
+   session nor reach a long-ended price, and pricing a sale at an instant before its own (`priced_at`: a held sale rung
+   up again at the price the customer paid) is the branch manager's alone (`pos.register.manage`).
 5. **Receipts (D-1689).** The receipt carries the Mushak-6.3 fields (seller, address, BIN, number, time, items, VAT
-   split) whenever the branch has a BIN; no fiscal-device port is built until the question pack is answered (B8).
+   split) whenever the branch has a BIN; no fiscal-device port is built until the question pack is answered (B8). A
+   receipt given offline carries the till's provisional number (`<code>-P<device>-00001`), which the sale keeps and its
+   real receipt prints beside its own (B4 review); whether that serial is acceptable on an offline VAT invoice is one of
+   B8's questions.
 
 ### Consequences
 
@@ -88,7 +103,9 @@ Chosen option: **A**.
 ### Confirmation
 
 `services/core/internal/modules/pos/pos_integration_test.go` (the order, stock and books effects of a sale, the replay,
-oversell, returns, the close, branch scope, RLS), `httpx` branch-scope tests, `kb_contract_test.go` (the 19 modules).
+oversell, returns, the close, branch scope, RLS), `httpx` branch-scope tests, `kb_contract_test.go` (the 19 modules). With B4:
+`app_integration_test.go` (the catalogue sync, the offline replay and the late restatement) and the app's vitest suite
+(`apps/console/src/pos`: the sale flow, the receipt, the queue's replay order, the oversell flag).
 
 ## More Information
 

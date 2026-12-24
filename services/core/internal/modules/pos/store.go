@@ -27,20 +27,23 @@ func isUnique(err error, constraint string) bool {
 // --- registers ------------------------------------------------------------------------------------------------------
 
 const registerCols = `r.id, r.branch_id, r.warehouse_id, r.code, r.name, r.receipt_header, r.receipt_footer, r.allow_negative,
-	r.payment_methods, r.version, r.created_at, r.updated_at, r.archived_at, r.next_sale_no,
+	r.payment_methods, r.bkash_merchant_number, r.bkash_qr_payload, r.receipt_width_mm, r.receipt_owletly_footer, r.version,
+	r.created_at, r.updated_at, r.archived_at, r.next_sale_no,
 	(SELECT s.id FROM pos.sessions s WHERE s.register_id = r.id AND s.status = 'open')`
 
 func scanRegister(row pgx.Row) (Register, error) {
 	var r Register
 	err := row.Scan(&r.ID, &r.BranchID, &r.WarehouseID, &r.Code, &r.Name, &r.ReceiptHeader, &r.ReceiptFooter, &r.AllowNegative,
-		&r.PaymentMethods, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.ArchivedAt, &r.nextSaleNo, &r.OpenSessionID)
+		&r.PaymentMethods, &r.BkashMerchantNumber, &r.BkashQRPayload, &r.ReceiptWidthMM, &r.ReceiptOwletlyFooter, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.ArchivedAt, &r.nextSaleNo, &r.OpenSessionID)
 	return r, err
 }
 
 func (store) insertRegister(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, r Register) error {
 	_, err := tx.Exec(ctx, `INSERT INTO pos.registers (id, tenant_id, branch_id, warehouse_id, code, name, receipt_header, receipt_footer,
-		allow_negative, payment_methods, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)`,
-		r.ID, tenantID, r.BranchID, r.WarehouseID, r.Code, r.Name, r.ReceiptHeader, r.ReceiptFooter, r.AllowNegative, r.PaymentMethods, r.CreatedAt)
+		allow_negative, payment_methods, bkash_merchant_number, bkash_qr_payload, receipt_width_mm, receipt_owletly_footer, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15)`,
+		r.ID, tenantID, r.BranchID, r.WarehouseID, r.Code, r.Name, r.ReceiptHeader, r.ReceiptFooter, r.AllowNegative, r.PaymentMethods,
+		r.BkashMerchantNumber, r.BkashQRPayload, r.ReceiptWidthMM, r.ReceiptOwletlyFooter, r.CreatedAt)
 	if isUnique(err, "registers_tenant_code_uq") {
 		return apperr.Conflict("register_code_taken", "a register with this code exists").WithMeta("code", r.Code)
 	}
@@ -80,8 +83,10 @@ func (store) listRegisters(ctx context.Context, tx pgx.Tx, branchIDs []uuid.UUID
 
 func (store) updateRegister(ctx context.Context, tx pgx.Tx, r Register) error {
 	_, err := tx.Exec(ctx, `UPDATE pos.registers SET name = $2, receipt_header = $3, receipt_footer = $4, allow_negative = $5,
-		payment_methods = $6, archived_at = $7, updated_at = $8, version = version + 1 WHERE id = $1`,
-		r.ID, r.Name, r.ReceiptHeader, r.ReceiptFooter, r.AllowNegative, r.PaymentMethods, r.ArchivedAt, r.UpdatedAt)
+		payment_methods = $6, archived_at = $7, updated_at = $8, bkash_merchant_number = $9, bkash_qr_payload = $10, receipt_width_mm = $11,
+		receipt_owletly_footer = $12, version = version + 1 WHERE id = $1`,
+		r.ID, r.Name, r.ReceiptHeader, r.ReceiptFooter, r.AllowNegative, r.PaymentMethods, r.ArchivedAt, r.UpdatedAt,
+		r.BkashMerchantNumber, r.BkashQRPayload, r.ReceiptWidthMM, r.ReceiptOwletlyFooter)
 	return err
 }
 
@@ -222,6 +227,20 @@ func (store) salesTotals(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) (c
 	return
 }
 
+// lateSales counts a session's sales replayed after it closed.
+func (store) lateSales(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) (int64, error) {
+	var n int64
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM pos.sales WHERE session_id = $1 AND late`, sessionID).Scan(&n)
+	return n, err
+}
+
+// restateSession writes a closed session's expected cash and variance again (a late sale, B4).
+func (store) restateSession(ctx context.Context, tx pgx.Tx, s Session) error {
+	_, err := tx.Exec(ctx, `UPDATE pos.sessions SET expected_cash_minor = $2, variance_minor = $3, updated_at = $4 WHERE id = $1`,
+		s.ID, s.ExpectedCashMinor, s.VarianceMinor, s.UpdatedAt)
+	return err
+}
+
 func (store) returnTotals(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) (count, refunds int64, err error) {
 	err = tx.QueryRow(ctx, `SELECT count(*), coalesce(sum(refund_minor), 0) FROM pos.returns WHERE session_id = $1`, sessionID).
 		Scan(&count, &refunds)
@@ -232,25 +251,27 @@ func (store) returnTotals(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) (
 
 const saleCols = `id, register_id, session_id, branch_id, warehouse_id, client_id, number, order_id, order_number, contact_id,
 	currency, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, tendered_minor, change_minor,
-	refunded_minor, oversold, oversold_product_ids, cashier_id, cashier_name, notes, sold_at, created_at`
+	refunded_minor, oversold, oversold_product_ids, cashier_id, cashier_name, notes, sold_at, created_at, late, late_entry_id,
+	provisional_number`
 
 func scanSale(row pgx.Row) (Sale, error) {
 	var s Sale
 	err := row.Scan(&s.ID, &s.RegisterID, &s.SessionID, &s.BranchID, &s.WarehouseID, &s.ClientID, &s.Number, &s.OrderID, &s.OrderNumber,
 		&s.ContactID, &s.Currency, &s.SubtotalMinor, &s.DiscountMinor, &s.TaxMinor, &s.TotalMinor, &s.PaidMinor,
 		&s.TenderedMinor, &s.ChangeMinor, &s.RefundedMinor, &s.Oversold, &s.OversoldProductIDs, &s.CashierID, &s.CashierName,
-		&s.Notes, &s.SoldAt, &s.CreatedAt)
+		&s.Notes, &s.SoldAt, &s.CreatedAt, &s.Late, &s.LateEntryID, &s.ProvisionalNumber)
 	return s, err
 }
 
 func (store) insertSale(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, s Sale) error {
 	_, err := tx.Exec(ctx, `INSERT INTO pos.sales (id, tenant_id, register_id, session_id, branch_id, warehouse_id, client_id, number,
 		order_id, order_number, contact_id, currency, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor,
-		tendered_minor, change_minor, oversold, oversold_product_ids, cashier_id, cashier_name, notes, sold_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`,
+		tendered_minor, change_minor, oversold, oversold_product_ids, cashier_id, cashier_name, notes, sold_at, created_at, late, late_entry_id,
+		provisional_number)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`,
 		s.ID, tenantID, s.RegisterID, s.SessionID, s.BranchID, s.WarehouseID, s.ClientID, s.Number, s.OrderID, s.OrderNumber, s.ContactID,
 		s.Currency, s.SubtotalMinor, s.DiscountMinor, s.TaxMinor, s.TotalMinor, s.PaidMinor, s.TenderedMinor, s.ChangeMinor,
-		s.Oversold, s.OversoldProductIDs, s.CashierID, s.CashierName, s.Notes, s.SoldAt, s.CreatedAt)
+		s.Oversold, s.OversoldProductIDs, s.CashierID, s.CashierName, s.Notes, s.SoldAt, s.CreatedAt, s.Late, s.LateEntryID, s.ProvisionalNumber)
 	if err != nil {
 		return err
 	}
@@ -357,14 +378,20 @@ type saleFilter struct {
 	RegisterID *uuid.UUID
 	SessionID  *uuid.UUID
 	Oversold   *bool // true: only the sales sold past the stock (the manager's list, D-1680)
-	Limit      int
+	Late       *bool // true: only the sales replayed after their session closed (B4)
+	// Number finds a sale by the number on a receipt: its receipt number, the provisional number the till printed
+	// offline, or its order number (exact, any case).
+	Number string
+	Limit  int
 }
 
 func (st store) listSales(ctx context.Context, tx pgx.Tx, f saleFilter) ([]Sale, error) {
 	rows, err := tx.Query(ctx, `SELECT `+saleCols+` FROM pos.sales WHERE ($1::uuid[] IS NULL OR branch_id = ANY($1))
 		AND ($2::uuid IS NULL OR register_id = $2) AND ($3::uuid IS NULL OR session_id = $3) AND ($5::bool IS NULL OR oversold = $5)
+		AND ($6::bool IS NULL OR late = $6)
+		AND ($7 = '' OR lower(number) = lower($7) OR lower(provisional_number) = lower($7) OR lower(order_number) = lower($7))
 		ORDER BY created_at DESC, id DESC LIMIT $4`,
-		f.BranchIDs, f.RegisterID, f.SessionID, f.Limit, f.Oversold)
+		f.BranchIDs, f.RegisterID, f.SessionID, f.Limit, f.Oversold, f.Late, f.Number)
 	if err != nil {
 		return nil, err
 	}

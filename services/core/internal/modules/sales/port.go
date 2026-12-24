@@ -48,7 +48,7 @@ func fromContract(in contracts.CreateOrderInput, opts contracts.CreateOrderOptio
 		ShippingAddress: in.ShippingAddress, Currency: cur, ManualDiscount: in.Discount.Minor, PaymentMethod: in.PaymentMethod,
 		PrepaidMinor: in.PrepaidAmount.Minor, Notes: in.Notes, Source: sourceFromContract(in.Source), VoucherCode: opts.VoucherCode,
 		ReservationRef: opts.ReservationRef, Submit: in.Submit, DeliveryMethod: in.DeliveryMethod, BranchID: in.BranchID,
-		AllowNegative: in.AllowNegativeStock}
+		AllowNegative: in.AllowNegativeStock, PricedAt: in.PricedAt}
 	ci.Source.CampaignID = cleanText(opts.CampaignID, 120)
 	if in.DeliveryFee.Minor > 0 { // contract: DeliveryFee > 0 overrides the computed charge
 		v := in.DeliveryFee.Minor
@@ -187,4 +187,18 @@ func (p ordersPort) ImportOrder(ctx context.Context, tenantID uuid.UUID, in cont
 		return contracts.ImportOrderResult{}, err
 	}
 	return p.s.importOrder(ctx, tenantID, in)
+}
+
+var _ contracts.CounterPricing = ordersPort{}
+
+// PricingTerms implements contracts.CounterPricing: the terms computePricing runs with for the workspace (its VAT mode,
+// the regime's rounding, the default rate, a workspace that charges no tax), so the POS app prices an offline sale as
+// this module will when the sale is replayed (B4).
+func (p ordersPort) PricingTerms(ctx context.Context, tenantID uuid.UUID) (contracts.PricingTerms, error) {
+	cfg, err := p.s.settings(ctx, tenantID)
+	if err != nil {
+		return contracts.PricingTerms{}, err
+	}
+	return contracts.PricingTerms{VATInclusive: cfg.VATInclusive, Rounding: cfg.tax.roundingMode(), DefaultTaxBPS: cfg.DefaultTaxBPS,
+		TaxForbidden: cfg.tax.Forbidden}, nil
 }

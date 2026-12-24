@@ -11,7 +11,8 @@ import (
 // The public beta's track B1 shipped branches and warehouses to every workspace (stock.branches; nothing is gated by
 // plan — D-1059: limits are counted and warned about), and track B3 shipped the point of sale (the pos module). The copy
 // billing sells says exactly that (beta plan B1, "the entitlement fix"; B3): the legacy v1 module is the POS alone and
-// available, switching the pos module, and promises nothing still to come (offline sales are the POS app's, B4); the
+// available, switching the pos module, and promises nothing still to come; since track B4 the POS app sells offline and
+// the copy says so; the
 // ERP product sells branches and POS as shipped; and the "1 location" / "up to 3 locations" its tiers publish is a
 // limit billing knows and stock counts — so what ERP Pro lists as `branches_and_warehouses` is more locations, not a
 // feature the other tiers lack. The v2 POS outlet add-on stays coming soon until outlets are counted (B9).
@@ -27,8 +28,8 @@ func TestCatalogCopyMatchesWhatShipped(t *testing.T) {
 		}
 	}
 	if strings.Contains(pos.Description, "Phase 3") || !strings.Contains(pos.Description, "own accounts") ||
-		strings.Contains(pos.Description, "several branches") || strings.Contains(strings.ToLower(pos.Description), "offline") {
-		t.Errorf("the POS description sells what shipped, offline sales excepted (B4), with counter payments recorded against the merchant's own accounts (D-1679): %q", pos.Description)
+		strings.Contains(pos.Description, "several branches") || !strings.Contains(pos.Description, "keep selling offline") {
+		t.Errorf("the POS description sells what shipped, offline selling included (B4), with counter payments recorded against the merchant's own accounts (D-1679): %q", pos.Description)
 	}
 
 	p := defaultPricing(t)
@@ -58,15 +59,16 @@ func TestCatalogCopyMatchesWhatShipped(t *testing.T) {
 		}
 	}
 	// the v2 POS product is the outlet add-on: coming soon until outlets are counted (B9), and its card on the same
-	// pricing page as the ERP summary must not say POS itself is still to come
+	// pricing page as the ERP summary must not say POS itself is still to come; it says what POS does today, offline
+	// selling included (B4)
 	posP, ok := p.product("pos")
 	if !ok || posP.Availability != ModuleComingSoon || strings.Contains(posP.Summary, "when they ship") || !strings.Contains(posP.Name, "outlets") ||
-		strings.Contains(posP.Summary, "Phase 3") || strings.Contains(strings.ToLower(posP.Summary), "offline") {
-		t.Fatalf("the v2 POS outlet add-on stays coming soon and promises nothing unshipped: %+v", posP)
+		strings.Contains(posP.Summary, "Phase 3") || !strings.Contains(posP.Summary, "keep selling offline") {
+		t.Fatalf("the v2 POS outlet add-on stays coming soon and sells what POS does today: %+v", posP)
 	}
 	for _, tr := range posP.Tiers {
 		if slices.Contains(tr.Features, "offline_sales") {
-			t.Errorf("%s lists offline sales, which the POS app ships in B4", tr.Code)
+			t.Errorf("%s lists offline sales as an add-on feature: every POS outlet sells offline (B4), it is not sold apart", tr.Code)
 		}
 	}
 

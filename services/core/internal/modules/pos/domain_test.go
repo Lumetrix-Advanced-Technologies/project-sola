@@ -257,3 +257,65 @@ func TestSaleInputNormalize(t *testing.T) {
 		}
 	}
 }
+
+// An offline sale lands in its own session (B4): never before the session opened, never after it closed, give or take
+// the till's clock skew.
+func TestSoldWithin(t *testing.T) {
+	opened := time.Date(2026, 12, 25, 4, 0, 0, 0, time.UTC)
+	closed := opened.Add(8 * time.Hour)
+	skew := 10 * time.Minute
+	open := Session{ID: uuid.New(), OpenedAt: opened, Status: SessionOpen}
+	shut := Session{ID: uuid.New(), OpenedAt: opened, ClosedAt: &closed, Status: SessionClosed}
+	cases := []struct {
+		name string
+		ss   Session
+		at   time.Time
+		ok   bool
+	}{
+		{"during the open session", open, opened.Add(time.Hour), true},
+		{"a till a little behind at the opening", open, opened.Add(-5 * time.Minute), true},
+		{"before the open session opened", open, opened.Add(-time.Hour), false},
+		{"during the closed session", shut, closed.Add(-time.Minute), true},
+		{"a till a little ahead at the close", shut, closed.Add(5 * time.Minute), true},
+		{"after the session closed", shut, closed.Add(time.Hour), false},
+		{"before the closed session opened", shut, opened.Add(-time.Hour), false},
+	}
+	for _, c := range cases {
+		err := soldWithin(c.ss, c.at, skew)
+		if (err == nil) != c.ok || (err != nil && !apperr.HasCode(err, "sold_outside_session")) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestCashAppliedAndRegisterFields(t *testing.T) {
+	ps := []TenderInput{{Method: MethodCardTerminal, AmountMinor: 50_000, Reference: "A1"}, {Method: MethodCash, AmountMinor: 100_000}}
+	st, err := settle(120_000, ps)
+	if err != nil || cashApplied(ps, st) != 70_000 {
+		t.Fatalf("cash applied = %d (%v), want 70000: the cash the sale leaves in the till", cashApplied(ps, st), err)
+	}
+	for in, want := range map[string]string{"": "", "01712345678": "01712345678", "+880 1712-345678": "01712345678", "8801912345678": "01912345678"} {
+		if got, err := bkashNumber(in); err != nil || got != want {
+			t.Errorf("bkashNumber(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"0171234567", "01212345678", "0171234567a", "+61412345678"} {
+		if _, err := bkashNumber(in); err == nil {
+			t.Errorf("bkashNumber(%q) accepted", in)
+		}
+	}
+	for in, want := range map[int]int{0: 80, 58: 58, 80: 80} {
+		if got, err := receiptWidth(in); err != nil || got != want {
+			t.Errorf("receiptWidth(%d) = %d, %v", in, got, err)
+		}
+	}
+	if _, err := receiptWidth(76); err == nil {
+		t.Error("a 76 mm receipt accepted")
+	}
+	if _, err := qrPayload("00020101021226\n"); err != nil {
+		t.Errorf("a trailing newline is trimmed: %v", err)
+	}
+	if _, err := qrPayload("0002\x0101"); err == nil {
+		t.Error("a control character accepted in the QR text")
+	}
+}

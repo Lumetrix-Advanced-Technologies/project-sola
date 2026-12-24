@@ -531,9 +531,16 @@ type createInput struct {
 	// AllowNegative: a counter sale (channel pos with Source.POSSaleID) reserved past the stock on hand (B3); normalize
 	// clears it on every other order.
 	AllowNegative bool
+	// PricedAt: a counter sale (channel pos with Source.POSSaleID) priced at the instant the till sold it (B4: an
+	// offline sale replayed later; pos bounds it by the sale's session); normalize clears it on every other order.
+	PricedAt *time.Time
 
 	seed *seedMeta // demo data only
 }
+
+// counterPriceMaxAge is how far back a counter sale may be priced (CreateOrderInput.PricedAt): pos's
+// max_offline_hours is at most 720 h, so this only catches a caller that does not bound it.
+const counterPriceMaxAge = 30 * 24 * time.Hour
 
 // normalize cleans and validates the input for the workspace (cfg: its delivery model decides how a phone is read, the
 // country of an address that names none, and whether pickup exists).
@@ -556,6 +563,7 @@ func (in *createInput) normalize(cfg Settings) error {
 	}
 	if in.Source.POSSaleID == nil {
 		in.AllowNegative = false
+		in.PricedAt = nil
 	} else { // a counter sale (B3): handed over at the counter, never charged for delivery
 		zero := int64(0)
 		in.DeliveryOverride = &zero
@@ -672,9 +680,15 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 	if in.seed != nil {
 		now = in.seed.CreatedAt
 	}
+	pricedAt := now
+	// a counter sale priced as the till sold it: never ahead of now, never further back than counterPriceMaxAge (pos
+	// bounds it tighter by its max_offline_hours; an older instant is priced now)
+	if in.PricedAt != nil && in.PricedAt.Before(now) && !in.PricedAt.Before(now.Add(-counterPriceMaxAge)) {
+		pricedAt = *in.PricedAt
+	}
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
 		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
-		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: now})
+		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: pricedAt})
 	if err != nil {
 		return Order{}, err
 	}
