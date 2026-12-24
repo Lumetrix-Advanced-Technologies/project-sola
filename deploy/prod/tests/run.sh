@@ -2004,8 +2004,11 @@ install -d -o postgres -g postgres -m 750 /var/spool/pgbackrest /tmp/pgbackrest;
 # the database as compose starts it (archive_mode on, the wrapper as archive_command), in the background
 docker-entrypoint.sh postgres -c archive_mode=on -c "archive_command=$lib/pgbackrest-archive-push.sh %p" -c archive_timeout=60 \
   -c "listen_addresses=" >/tmp/pg.log 2>&1 &
-for _ in $(seq 90); do pg_isready -q -U postgres -d owletly 2>/dev/null && break; sleep 1; done
-pg_isready -q -U postgres -d owletly || { echo "postgres did not start"; tail -n 30 /tmp/pg.log; exit 1; }
+# pg_isready answers the temporary init server of the entrypoint before the init scripts have created owletly (a CI
+# flake, 2026-12-23): wait for the init to finish and for a real query on owletly, on the final server
+ready() { grep -q "PostgreSQL init process complete" /tmp/pg.log && psql -X -At -U postgres -d owletly -c "SELECT 1" >/dev/null 2>&1; }
+for _ in $(seq 120); do ready && break; sleep 1; done
+ready || { echo "postgres did not start"; tail -n 30 /tmp/pg.log; exit 1; }
 psql -X -q -v ON_ERROR_STOP=1 -U postgres -d owletly -c "CREATE TABLE public.orders (id serial PRIMARY KEY, note text); INSERT INTO public.orders (note) SELECT '"'"'order '"'"' || g FROM generate_series(1, 50) g; ALTER TABLE public.orders OWNER TO owletly_owner;" || exit 1
 mkdir -p /files/gate /files/caddy/caddy/certificates
 sqlite3 /files/gate/db.sqlite3 "CREATE TABLE totp_configurations (id int); INSERT INTO totp_configurations VALUES (1), (2);"
