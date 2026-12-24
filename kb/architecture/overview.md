@@ -892,7 +892,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `OrderReturns` | sales | pos (a return taken back at the counter, received and refunded in one step through sales' returns; [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md)) |
 | `CounterPricing` | sales | pos (the workspace's pricing terms — VAT inclusive, the regime's rounding, the default rate — sent with the till's catalogue so the POS app prices an offline sale as sales will; B4) |
 | `PaymentStatements` | books | pos (which counter wallet and card receipts a line of the merchant's own imported statement was matched to, for the POS day; counter payments are record-only, D-1679; B5) |
-| `POSDays` | pos | ops (a workspace's POS day on the tenant page — whether till cash plus the recorded receipts equal the sales, what awaits a statement — `/ops/v1/tenants/{tid}/pos/day`, audited; B5) |
+| `POSDays` | pos | ops (a workspace's POS day on the tenant page — whether till cash plus the recorded receipts equal the sales, what awaits a statement — `/ops/v1/tenants/{tid}/pos/day`, audited; B5), billing (the warn-first `pos_outlets` usage limit — branches with a register not archived — is counted through it, `contracts.UsageCounter`; B9) |
 
 `Vouchers` was not in the original contract (it carries play's voucher quote and redeem calls) and `Risk` is consumed by sales
 at order confirmation. Mutating port methods of a killed provider return 503 `module_killed` (`RefuseIfKilled`, D-064).

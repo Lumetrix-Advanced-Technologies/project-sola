@@ -306,7 +306,11 @@ and write only their shop.
   (list, get), manual postings and reversals (the entry's branch, the default one unnamed), the profit and loss
   (`One`), and the company-wide statements (trial balance, balance sheet, general ledger, summary, aged, VAT,
   integrity: `RequireUnscoped`); sales returns (`Check` on the single read, `Narrow` on the list, since the B2
-  review of 2026-12-24); pulse order economics (`Narrow`) and the overview (`One`). Not yet branch-aware
+  review of 2026-12-24); pulse order economics (`Narrow`) and the overview (`One`); stock's branch transfers (B6:
+  either side reads, the destination requests and receives, the source dispatches) and branch prices and promotions
+  (B7); owlERP POS (B3 to B5: registers, sessions, cash movements, sales, returns, receipts and the catalogue `Check`
+  the register's branch, every list and the POS day `Narrow`; a cashier sells only at a register of their branch,
+  [pos.md](pos.md) §5). Not yet branch-aware
   (workspace-wide for every reader who holds the permission): products, prices, quants and stock levels, stock
   locations (`GET /stock/locations`), purchase orders, books invoices, their print and payments, shield dispatch,
   pulse campaigns and attribution, crm.

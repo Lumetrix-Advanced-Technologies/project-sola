@@ -15,7 +15,7 @@ import { usePosCopy } from '../lib/i18n'
 import { shortfalls } from '../lib/oversell'
 import { PricingError, formatQty, parseQty, priceCart, rateLabel, type Pricing } from '../lib/pricing'
 import { enqueue, provisionalNumber } from '../lib/queue'
-import { receiptFromCart, receiptFromServer, type LocalReceipt } from '../lib/receipt'
+import { printedSeller, receiptFromCart, receiptFromServer, type LocalReceipt } from '../lib/receipt'
 import { settle } from '../lib/tender'
 import { useTill } from '../till'
 
@@ -198,6 +198,8 @@ export function SaleScreen() {
       discount_minor: orderDiscount,
       payments,
     }
+    // the seller block this till prints (its copy of the branch): the sale keeps it, so a reprint is the customer's receipt
+    input.seller = printedSeller(t.branch ?? undefined, t.me?.tenantName ?? '')
     if (customer.contactId) input.contact_id = customer.contactId
     if (customer.phone || customer.name) input.customer = { phone: customer.phone, name: customer.name }
     const p = pricing

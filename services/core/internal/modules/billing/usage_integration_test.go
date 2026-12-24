@@ -56,6 +56,10 @@ type (
 		contracts.Branches
 		*usageFake
 	}
+	posDaysCounter struct {
+		contracts.POSDays
+		*usageFake
+	}
 )
 
 func (h *harness) usageView(tid uuid.UUID) UsageView {
@@ -91,19 +95,21 @@ func TestUsageCountersWarnFirst(t *testing.T) {
 	bd := h.env.Tenant
 	// no counting module running: every count is unknown, never a guess (and nothing is notified)
 	v := h.usageView(bd)
-	if v.Enforced || v.Plan != "growth" || len(v.Items) != 5 || usageOf(v, LimitSeats).State != UsageUnknown ||
+	if v.Enforced || v.Plan != "growth" || len(v.Items) != 6 || usageOf(v, LimitSeats).State != UsageUnknown ||
 		usageOf(v, LimitOrdersPerMonth).State != UsageUnknown || usageOf(v, LimitShieldChecks).Limit == nil ||
-		usageOf(v, LimitLocations).State != UsageUnknown || usageOf(v, LimitLocations).Period != "now" {
+		usageOf(v, LimitLocations).State != UsageUnknown || usageOf(v, LimitLocations).Period != "now" ||
+		usageOf(v, LimitPOSOutlets).State != UsageUnknown || usageOf(v, LimitPOSOutlets).Period != "now" || usageOf(v, LimitPOSOutlets).Label != "POS outlets" {
 		t.Fatalf("usage without counters %+v", v)
 	}
 
-	f := &usageFake{n: map[string]int64{LimitSeats: 1, LimitOrdersPerMonth: 60, LimitAIConversations: 85, LimitShieldChecks: 10, LimitLocations: 2},
-		fail: map[string]bool{}}
+	f := &usageFake{n: map[string]int64{LimitSeats: 1, LimitOrdersPerMonth: 60, LimitAIConversations: 85, LimitShieldChecks: 10, LimitLocations: 2,
+		LimitPOSOutlets: 3}, fail: map[string]bool{}}
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, workspaceCounter{h.ws, f})
 	ports.Replace[contracts.Orders](h.env.Deps.Ports, ordersCounter{usageFake: f})
 	ports.Replace[contracts.Risk](h.env.Deps.Ports, riskCounter{usageFake: f})
 	ports.Replace[contracts.Messenger](h.env.Deps.Ports, messengerCounter{usageFake: f})
 	ports.Replace[contracts.Branches](h.env.Deps.Ports, branchesCounter{usageFake: f})
+	ports.Replace[contracts.POSDays](h.env.Deps.Ports, posDaysCounter{usageFake: f})
 
 	// the trial plan (growth): orders are unlimited (counted all the same), the rest well within; the legacy ladder
 	// never priced locations, so stock's count shows against no limit (the ERP tiers publish 1 or 3, B1)
@@ -113,6 +119,10 @@ func TestUsageCountersWarnFirst(t *testing.T) {
 	}
 	if l := usageOf(v, LimitLocations); l.State != UsageUnlimited || l.Used != 2 || l.Limit != nil {
 		t.Fatalf("locations on a ladder plan %+v", l)
+	}
+	// POS outlets (track B9): pos's count, shown against no limit on a ladder plan (ERP Pro publishes one included)
+	if o := usageOf(v, LimitPOSOutlets); o.State != UsageUnlimited || o.Used != 3 || o.Limit != nil {
+		t.Fatalf("POS outlets on a ladder plan %+v", o)
 	}
 	if a := usageOf(v, LimitAIConversations); a.State != UsageOK || a.Percent != 8 || *a.Limit != 1_000 {
 		t.Fatalf("ai on growth %+v", a)
@@ -211,5 +221,47 @@ func TestUsageState(t *testing.T) {
 		if s, p := usageState(c.used, c.limit, 80); s != c.state || p != c.pct {
 			t.Errorf("usageState(%d, %v) = %s %d, want %s %d", c.used, c.limit, s, p, c.state, c.pct)
 		}
+	}
+}
+
+// POS outlets are never "near" (track B9 review): ERP Pro includes one outlet, so a workspace running it is using its
+// plan, and the add-on that would cover more is coming soon. At the limit the row is ok at 100 % and the owner is told
+// nothing; an outlet past it is over and told once, warn-first as every limit.
+func TestUsagePOSOutletsAtTheLimitAreNoWarning(t *testing.T) {
+	h := newHarness(t)
+	bd := h.env.Tenant
+	plans := settingsDefaults()["plans"].([]any)
+	for _, p := range plans {
+		if pm := p.(map[string]any); pm["code"] == "free" {
+			pm["entitlements"].(map[string]any)["limits"].(map[string]any)[LimitPOSOutlets] = 1 // as ERP Pro grants
+		}
+	}
+	h.setSettings(map[string]any{"plans": plans})
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &bd, `{"plan_code":"free"}`)); err != nil {
+		t.Fatal(err)
+	}
+	f := &usageFake{n: map[string]int64{LimitPOSOutlets: 1}, fail: map[string]bool{}}
+	ports.Replace[contracts.POSDays](h.env.Deps.Ports, posDaysCounter{usageFake: f})
+
+	if o := usageOf(h.usageView(bd), LimitPOSOutlets); o.State != UsageOK || o.Percent != 100 || o.Limit == nil || *o.Limit != 1 {
+		t.Fatalf("the included outlet in use %+v, want ok at 100 %%", o)
+	}
+	if err := h.s.runUsageJob(h.ctx, jobs.Job{}); err != nil {
+		t.Fatal(err)
+	}
+	if k := h.notificationKinds(bd); k["usage_near"]+k["usage_over"] != 0 {
+		t.Fatalf("notices for the included outlet %+v", k)
+	}
+	f.mu.Lock()
+	f.n[LimitPOSOutlets] = 2
+	f.mu.Unlock()
+	if o := usageOf(h.usageView(bd), LimitPOSOutlets); o.State != UsageOver || o.Percent != 200 {
+		t.Fatalf("an outlet past the limit %+v", o)
+	}
+	if err := h.s.runUsageJob(h.ctx, jobs.Job{}); err != nil {
+		t.Fatal(err)
+	}
+	if k := h.notificationKinds(bd); k["usage_over"] != 1 || k["usage_near"] != 0 {
+		t.Fatalf("notices for an outlet past the limit %+v", k)
 	}
 }

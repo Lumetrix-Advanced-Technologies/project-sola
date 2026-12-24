@@ -19,7 +19,7 @@ import (
 // The warn-first limits (P2-14; billing usage.go) are counted by the modules that own the data, through
 // contracts.UsageCounter on the ports they already provide. This runs the real counters on the real schemas with every
 // module registered: each counts only its own key, applies its filters (disabled members, drafts, the demo seed,
-// customer and human messages, other months, archived warehouses) and billing's usage view rates every known limit
+// customer and human messages, other months, archived warehouses and registers) and billing's usage view rates every known limit
 // (never unknown).
 func TestUsageCountersOnTheRealModules(t *testing.T) {
 	env := testkit.New(t, Modules()...)
@@ -57,6 +57,17 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 		}{{"USG-LIVE", nil}, {"USG-GONE", &now}} {
 			exec(`INSERT INTO stock.warehouses (id, tenant_id, code, name, is_default, created_at, updated_at, archived_at, branch_id)
 				VALUES ($1,$2,$3,$3,false,now(),now(),$4,platform.default_branch_id($2))`, ids.New(), tid, w.code, w.archived)
+		}
+		// POS outlets: two registers at the default branch are one outlet; an archived register's branch is none
+		// (public beta, track B9)
+		gone := ids.New() // pos.registers.branch_id is a soft reference to stock.branches
+		for _, r := range []struct {
+			code     string
+			branch   any
+			archived *time.Time
+		}{{"USG-R1", nil, nil}, {"USG-R2", nil, nil}, {"USG-R3", gone, &now}} {
+			exec(`INSERT INTO pos.registers (id, tenant_id, branch_id, warehouse_id, code, name, created_at, updated_at, archived_at)
+				VALUES ($1,$2,coalesce($3::uuid, platform.default_branch_id($2)),$1,$4,$4,now(),now(),$5)`, ids.New(), tid, r.branch, r.code, r.archived)
 		}
 		// seats: two members, one disabled
 		for _, disabled := range []bool{false, true} {
@@ -107,7 +118,7 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 	}
 
 	want := map[string]int64{contracts.LimitSeats: 1, contracts.LimitOrdersPerMonth: 2, contracts.LimitShieldChecks: 2, contracts.LimitAIConversations: 2,
-		contracts.LimitLocations: 2}
+		contracts.LimitLocations: 2, contracts.LimitPOSOutlets: 1}
 	counters := map[string]any{}
 	for key, get := range map[string]func() (any, error){
 		contracts.LimitSeats:           func() (any, error) { return ports.Get[contracts.Workspace](env.Deps.Ports) },
@@ -115,6 +126,7 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 		contracts.LimitShieldChecks:    func() (any, error) { return ports.Get[contracts.Risk](env.Deps.Ports) },
 		contracts.LimitAIConversations: func() (any, error) { return ports.Get[contracts.Messenger](env.Deps.Ports) },
 		contracts.LimitLocations:       func() (any, error) { return ports.Get[contracts.Branches](env.Deps.Ports) },
+		contracts.LimitPOSOutlets:      func() (any, error) { return ports.Get[contracts.POSDays](env.Deps.Ports) },
 	} {
 		impl, err := get()
 		if err != nil {
@@ -152,7 +164,7 @@ func TestUsageCountersOnTheRealModules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(v.Items) < 5 || v.Enforced {
+	if len(v.Items) < 6 || v.Enforced {
 		t.Fatalf("usage %+v", v)
 	}
 	for _, it := range v.Items {

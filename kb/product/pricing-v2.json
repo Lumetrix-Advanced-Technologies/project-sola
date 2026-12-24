@@ -237,7 +237,7 @@
     },
     {
       "code": "pos", "name": "owlERP POS outlets", "suite": "owlERP", "availability": "coming_soon",
-      "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets go on sale once Owletly counts them.",
+      "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets are coming soon.",
       "tiers": [
         {"code": "pos_outlet", "kind": "add_on", "name": "POS outlet", "per": "outlet", "prices": {"BDT": 69000, "USD": 3900, "AUD": 5900},
          "tokens_per_period": 0, "seats": 0, "entitlements": ["pos"], "requires_tier": ["erp", "erp_pro"],

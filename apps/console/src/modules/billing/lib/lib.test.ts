@@ -175,6 +175,11 @@ describe('labels', () => {
     expect(limitRows({ seats: 1, ai_conversations: 100 }).map((r) => r.unit)).toEqual(['team seat', 'orders a month', 'AI conversations a month', 'order risk checks a month', 'branches and warehouses'])
     expect(limitRows({ locations: 1 }).at(-1)).toEqual({ key: 'locations', label: 'Branches and warehouses', value: 1, unit: 'branch or warehouse' })
   })
+  it('shows POS outlets only when the plan sets them (track B9)', () => {
+    expect(limitRows({ seats: 3 }).map((r) => r.key)).not.toContain('pos_outlets')
+    expect(limitRows({ locations: 3, pos_outlets: 1 }).at(-1)).toEqual({ key: 'pos_outlets', label: 'POS outlets', value: 1, unit: 'POS outlet' })
+    expect(limitRows({ pos_outlets: 4 }).at(-1)?.unit).toBe('POS outlets')
+  })
   it('prints the legal issuer line from the setting, and the interval', () => {
     expect(billedBy('Lumetrix · Owletly team')).toBe('Billed by Lumetrix · Owletly team')
     expect(billedBy('Lumetrix · Owletly team')).toBe('Billed by Lumetrix · Owletly team')

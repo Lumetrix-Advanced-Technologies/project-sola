@@ -163,6 +163,27 @@ every powerful feature off, HSTS, indexed. Nothing is added in dev (`deploy/web/
 are rendered from Markdown at build time with raw HTML dropped and drafting comments removed
 ([web-hosting §1.1](../runbooks/web-hosting.md)).
 
+#### 2.1.3 The POS till (`/pos` in the console, public beta B4; ADR-0029)
+
+The till is the console's `/pos` route tree on a shop's phone, tablet or PC: the console's sign-in and API client, a
+service worker that answers `/pos` navigations only, and an IndexedDB store (`owletly-pos`) holding the register, the
+branch's seller block, the open session, the member's name and permissions, the branch catalogue and the queue of sales
+not yet sent ([pos.md §12](modules/pos.md)). Counter payments are record-only (D-587, D-1679): the till moves no money.
+
+| | Threat | Mitigation |
+|---|---|---|
+| S | A cashier rings up sales at another branch's register, or a branch manager's key reaches another branch | `httpx.BranchScope` on every pos surface: a scoped caller sells, returns and reads only at registers of their branches (403 `branch_forbidden` before anything is written; `TestPosBranchScope`, §3.3) |
+| T | A replayed or forged queue sells twice, or a till back-dates a sale to an older, lower price | the sale is idempotent on the register's `client_id` in one transaction (`TestCounterSaleEffects`); `sold_at` must fall within the sale's own session and within `max_offline_hours` (72), and pricing at an earlier instant (`priced_at`) is the branch manager's only (`TestOfflineReplayBounds`); back-dating within an open session stays open (§13) |
+| T | A sale past the stock is accepted silently offline | the till counts its last synced stock less what it queued; a register without `allow_negative` refuses, one with it flags the sale `oversold` and the server decides the flag under the reservation's lock (D-1680; `TestConcurrentOversellIsFlagged`) |
+| T | A cashier records a wallet payment that never happened, or the same TrxID twice | record-only means nothing is captured at the counter: the receipt stays `awaiting` until the merchant's own statement confirms it in books (the POS day); a bKash or Nagad TrxID is recorded once per workspace under a transaction lock (`reference_taken`; `TestCounterReceiptsMatchTheMerchantStatement`) |
+| T | A cashier sends a forged seller block (another BIN or name) so the kept receipt says what the branch never had | the server cannot check a block against the branch's past (stock keeps no history beyond the audit log), so a block that is not the branch at recording is kept as printed and flagged `seller_differs` for the branch manager (`GET /sales?seller_differs=true`, the Manager view) and audited with the sale (`pos.sale.recorded`); the manager compares it with `stock.branch.updated` in the audit log. Detected, not prevented: residual risk, §13 |
+| R | A cashier denies a sale, a cash movement or a variance | every sale, return, cash movement and close is audited with the actor and published (`pos.sale.recorded`, `pos.session.closed`); the sale keeps the till's `sold_at` beside the server's `created_at` and the provisional receipt number it printed |
+| R | A reprint of a VAT invoice shows other seller data than the one given (an offline cash memo reprinting as a VAT invoice once the branch's BIN was added) | the till sends the seller block it printed and the sale keeps it (`pos.sales.seller`, track B9 and its review; `TestReceiptKeepsTheSellerTheTillPrinted`, `TestReceiptKeepsTheSellerItWasSoldUnder`) |
+| I | A lost or shared till device exposes the catalogue (prices, stock) and the queued sales, which may carry a customer's phone and name until sent, plus the last few sent receipts | the access token stays in memory as in the console (§3.1); the IndexedDB data is not encrypted at rest and stays until the browser's site data is cleared (the runbook says to clear it, once the queue is sent, on a device that leaves the shop). Residual risk, §13 |
+| I | A camera, USB or Bluetooth permission reaches beyond the till | `Permissions-Policy` allows `camera=(self)` and `usb=(self)` only ([web-hosting.md §1](../runbooks/web-hosting.md)); the browser asks the cashier for each device |
+| D | A till offline for days floods the server with a large queue | the queue is replayed one sale at a time in order and stops at the first unreachable answer; a sale older than `max_offline_hours` is refused and held for the manager |
+| E | A cashier changes what a register allows (selling past the stock, its payment methods) or prices a sale in the past | `pos.register.manage` is the branch manager's (rbac `TestBranchRoles`); the cashier role holds `pos.read`, `pos.sell`, `pos.return`, `pos.session.manage` |
+
 ### 2.2 `apps/ops` (operations control plane SPA)
 
 | | Threat | Mitigation |
@@ -848,6 +869,9 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | Audit log immutability | platform migration test | Platform |
 | KB path traversal | ops tests | Ops |
 | Secret scanning, dependency scanning, image scanning | CI | Platform |
+| Branch isolation inside a tenant: a scoped member or key reads and writes only its branches (orders, moves, entries, profit and loss, transfers, branch prices, the counter) | `TestBranchScoped*Isolation` (stock, sales, books, pulse), identity `TestBranchScopedMembers`, `TestBranchScopedAPIKeys`, platform `TestBranchScope`, stock `TestBranchTransferScope`, `TestBranchPricingScope`, pos `TestPosBranchScope` | Identity, module teams |
+| Counter payments are record-only: the pos package imports no payment or wallet integration and calls no provider; Nagad counter recording stays behind its flag | pos `TestPosCallsNoPaymentAPI` (`imports_test.go`), `TestNagadCounterRecordingIsBehindItsFlag` | owlERP |
+| A replayed counter sale is recorded once; an offline sale is bounded by its session and `max_offline_hours`; a TrxID is recorded once | pos `TestCounterSaleEffects`, `TestOfflineSaleReplay`, `TestOfflineReplayBounds`, `TestCounterReceiptsMatchTheMerchantStatement` | owlERP |
 | External penetration test | before H1 GA | Security |
 
 ## 13. Open risks
@@ -865,5 +889,9 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | The console trusts Meta's JS SDK bundle on its origin (CSP `script-src` path source) | accepted for live Meta connect; narrow by loading the SDK only on the Apps & channels pages (§2.1.1) |
 | `frame-ancestors` / COOP cannot be set by the console's meta-tag CSP | since 2026-12-05 generated for every host (`deploy/web`, §2.1.2; Netlify / Cloudflare Pages `_headers` in each build, `vercel.json` for the site and the demo); the console is served by Caddy on the server (ADR-0026): check a deploy with [web-hosting runbook](../runbooks/web-hosting.md) §4 |
 | No CSP violation reporting (`report-to`) | no collecting endpoint yet |
+| A POS sale keeps the seller block the till printed, which the server cannot verify against the branch's past (§2.1.3) | accepted for the beta: a block that is not the branch at recording is flagged `seller_differs` and audited, so a forged block is visible to the branch manager, never silent; refusing it would refuse a sale the customer has paid for (D-1680) |
+| The POS till's IndexedDB (catalogue, queued sales with a customer's phone and name until sent, the last receipts) is not encrypted at rest on the shop's device (§2.1.3) | accepted for the beta (D-1680: offline selling needs the data on the device); the runbook tells the shop to clear the site data of a device that leaves the shop ([`runbooks/pos.md`](../runbooks/pos.md)); a passphrase-wrapped store is a later option |
+| A sale may be back-dated within its open session to a price that has since risen ([pos.md §13](modules/pos.md)) | bounded by the session and `max_offline_hours`; every sale keeps its `sold_at` beside the server's `created_at` |
+| No fiscal device (EFD / SDC) is integrated (D-1689); whether an outlet must use one is unanswered | [retail VAT research](../legal/research/retail-vat-and-efd.md) Q1 to Q12 |
 | One Meta API version pin serves Graph (about 2 years) and Marketing API calls (about 12-13 months); settings accept any version | yearly move of the pin; a version-expiry guard is not built ([meta.md §2](integrations/meta.md)) |
 | `payments` card redaction is a module logger and request guard, not a platform-wide request / response log filter | paths are masked platform-wide since 2026-12-13 (`httpx.RedactPath`, BUG-0443); free text and module logs are not: a future module that handles card-like strings would need the same guard; revisit with the platform logger |

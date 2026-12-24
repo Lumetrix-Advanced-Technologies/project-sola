@@ -9,8 +9,9 @@ import { useTill } from '../till'
 /**
  * The manager's view of this till (D-1680: nothing sold offline is silently accepted): sales the server refused (held:
  * send again, ring up again in the open session, or give up by hand), sales sold past the last synced stock, sales
- * still waiting to be sent, and from the server the register's sales sold past the stock and those synced after their
- * session closed.
+ * still waiting to be sent, and from the server the register's sales sold past the stock, those synced after their
+ * session closed and those whose receipt shows another seller than the branch had when they synced (B9: printed before
+ * a BIN, name or address change reached the till).
  *
  * Ringing a held sale up again: a branch manager (pos.register.manage) rings it up at the price the customer paid
  * (`priced_at`: the instant it was sold, within max_offline_hours), so a price that changed since does not refuse it
@@ -40,6 +41,11 @@ export function Component() {
     enabled: t.online,
     retry: false,
   })
+  const sellerDiffers = useOwletlyQuery(
+    posKeys.sales({ register_id: t.registerId, seller_differs: true }),
+    (c, { signal }) => pos.listSales(c, { register_id: t.registerId, seller_differs: true, limit: 50 }, { signal }),
+    { enabled: t.online, retry: false },
+  )
   const m = (minor: number, cur = t.meta?.currency ?? 'BDT') => formatMoney(minor, { currency: cur })
   const act = async (fn: () => Promise<void>) => {
     await fn()
@@ -136,6 +142,7 @@ export function Component() {
         <>
           <ServerList title={c.serverOversold} sales={oversold.data?.data} failed={oversold.isError} m={m} />
           <ServerList title={c.serverLate} sales={late.data?.data} failed={late.isError} m={m} />
+          <ServerList title={c.serverSellerDiffers} sales={sellerDiffers.data?.data} failed={sellerDiffers.isError} m={m} />
         </>
       ) : (
         <EmptyState size="sm" title={c.serverNeedsNetwork} description={c.serverNeedsNetworkHelp} />

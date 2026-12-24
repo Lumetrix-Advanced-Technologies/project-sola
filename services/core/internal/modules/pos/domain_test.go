@@ -1,6 +1,7 @@
 package pos
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -377,5 +378,48 @@ func TestAggregateDay(t *testing.T) {
 	total, branches = aggregateDay(nil, nil, nil, nil)
 	if !total.Reconciled || total.Methods == nil || len(branches) != 0 {
 		t.Fatalf("empty day %+v %+v", total, branches)
+	}
+}
+
+// The seller block a sale keeps (B9 review): the one the till printed, flagged when it is not the branch as read at
+// recording (or the branch could not be read); without one, the branch as read; the till's fields are trimmed and
+// bounded.
+func TestSoldSeller(t *testing.T) {
+	branch := &ReceiptSeller{Name: "Counter Test Ltd.", Branch: "Mirpur 10", BIN: "000111222-0101", Address: contracts.Address{Line1: "Road 2"}}
+	same := *branch
+	memo := *branch
+	memo.BIN = ""
+	// stock keeps a branch's address as typed (only line1 is trimmed by the console): the till prints it so, and its
+	// block is cleaned on the way in, so the branch is compared cleaned too
+	typed := *branch
+	typed.Address.Area, typed.Address.Line2 = "Mirpur ", " Block C"
+	typed.Address.Upazila = strings.Repeat("প", 320)
+	printedTyped := typed
+	printedTyped.clean()
+	renamed := printedTyped
+	renamed.Address.Area = "Pallabi"
+	for _, c := range []struct {
+		name         string
+		printed, now *ReceiptSeller
+		want         *ReceiptSeller
+		differs      bool
+	}{
+		{"printed as the branch is", &same, branch, &same, false},
+		{"printed before the BIN", &memo, branch, &memo, true},
+		{"branch unreadable", &memo, nil, &memo, true},
+		{"branch saved with spaces and a long field", &printedTyped, &typed, &printedTyped, false},
+		{"printed under another area", &renamed, &typed, &renamed, true},
+		{"nothing printed", nil, branch, branch, false},
+		{"nothing at all", nil, nil, nil, false},
+	} {
+		got, differs := soldSeller(c.printed, c.now)
+		if got != c.want || differs != c.differs {
+			t.Errorf("%s: %+v %v, want %+v %v", c.name, got, differs, c.want, c.differs)
+		}
+	}
+	long := ReceiptSeller{Name: "  Counter Test Ltd.  ", Address: contracts.Address{Line1: string(make([]rune, 400))}}
+	long.clean()
+	if long.Name != "Counter Test Ltd." || len([]rune(long.Address.Line1)) != 300 {
+		t.Fatalf("cleaned %q, line1 %d runes", long.Name, len([]rune(long.Address.Line1)))
 	}
 }

@@ -30,6 +30,9 @@ async function heldSale(store: PosStore, code: string): Promise<QueuedSale> {
   return store.update<QueuedSale>('queue', q.key, (cur) => ({ ...cur!, status: 'held', attempts: 1, error: { status: 422, code, detail: code } }))
 }
 
+// Rung up offline as a cash memo, synced after the branch's BIN was added: the server keeps the printed seller and flags it.
+const PRINTED_BEFORE_BIN = { id: 'sale-memo', number: 'MIR-1-000005', sold_at: SOLD, total_minor: 120_000, currency: 'BDT', seller_differs: true }
+
 function renderManager(store: PosStore, permissions: string[]) {
   const posted: SaleInput[] = []
   const handlers: Handler[] = [
@@ -37,7 +40,10 @@ function renderManager(store: PosStore, permissions: string[]) {
     ({ path }) => (path === `/v1/pos/registers/${REG}` ? { body: REGISTER } : undefined),
     ({ path }) => (path === '/v1/pos/sessions/s1' ? { body: SESSION } : undefined),
     ({ path }) => (path === '/v1/stock/branches/b-main' ? { body: BRANCH } : undefined),
-    ({ path, method }) => (method === 'GET' && path === '/v1/pos/sales' ? { body: { data: [], next_cursor: null } } : undefined),
+    ({ path, method, url }) =>
+      method === 'GET' && path === '/v1/pos/sales'
+        ? { body: { data: url.searchParams.get('seller_differs') === 'true' ? [PRINTED_BEFORE_BIN] : [], next_cursor: null } }
+        : undefined,
     ({ method, path, body }) => {
       if (method !== 'POST' || path !== `/v1/pos/registers/${REG}/sales`) return undefined
       posted.push(body as SaleInput)
@@ -122,5 +128,14 @@ describe('the manager re-rings a held sale (B4, D-1680)', () => {
     await user.click(within(held).getByRole('button', { name: 'Send again' }))
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0]).toMatchObject({ client_id: 'held-1', session_id: 's0', sold_at: SOLD })
+  })
+})
+
+describe('the manager sees what the server flagged (D-1680, B9)', () => {
+  it('lists the sales whose receipt shows the branch as it was when the till printed it', async () => {
+    await setup(MANAGER, 'insufficient_stock')
+    const list = (await screen.findByRole('heading', { name: 'Receipt shows the branch as it was (server)' })).closest('section')!
+    await waitFor(() => expect(within(list as HTMLElement).getByText(/MIR-1-000005/)).toBeInTheDocument())
+    expect(screen.queryAllByText(/MIR-1-000005/)).toHaveLength(1) // in that list only
   })
 })

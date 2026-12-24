@@ -1,6 +1,6 @@
 # Owletly — Architecture Contract (binding)
 
-> Status: **Accepted** · Owner: Platform · Created 2026-11-17 · Last amended 2026-12-19 ([ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md): the `notify` module in the §1 product map and the §4 tier table, its three ports in §7; the manifest names quoted in §1 as the manifests write them since D-1081; BUG-1057, BUG-1060) · before that 2026-12-05 (ADR-0025 Owletly connect: product map, tiers, the connect ports of §7, the `commerce` kind, official APIs only and the vault in §8, secrets never replayed by `Idempotency-Key` in §10, channel-fulfilled marketplace orders)
+> Status: **Accepted** · Owner: Platform · Created 2026-11-17 · Last amended 2026-12-25 ([ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md): `pos` in the §1 product map and the §4 tier table, the port it provides); 2026-12-19 ([ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md): the `notify` module in the §1 product map and the §4 tier table, its three ports in §7; the manifest names quoted in §1 as the manifests write them since D-1081; BUG-1057, BUG-1060) · before that 2026-12-05 (ADR-0025 Owletly connect: product map, tiers, the connect ports of §7, the `commerce` kind, official APIs only and the vault in §8, secrets never replayed by `Idempotency-Key` in §10, channel-fulfilled marketplace orders)
 > This document is the single source of truth every engineer (human or agent) builds against.
 > Changing anything here requires a new ADR in `kb/adr/` and an entry in `kb/decisions/decision-log.md`.
 
@@ -205,7 +205,8 @@ registered 2026-12-07) depends on `identity` and provides `contracts.Notifier`, 
 `contracts.FeedbackDesk` (§7); it is the one module that sends email or SMS for Owletly, through its own mail server and
 licensed SMS aggregators, with a simulator for every transport ([`modules/notify.md`](modules/notify.md)). `pos`
 (owlERP · POS, suite, [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md), registered 2026-12-25) depends on
-`identity`, `stock`, `sales`, `books` and `crm` and provides no port: a counter sale is a sales order rung up through
+`identity`, `stock`, `sales`, `books` and `crm` and provides `contracts.POSDays` (the POS day for ops; billing counts POS
+outlets through its `UsageCounter` extension): a counter sale is a sales order rung up through
 `contracts.Orders` (channel `pos`, `source.pos_sale_id`), returns go through `contracts.OrderReturns`, and counter
 payments are recorded through books' `Invoicing` and `PaymentRefunds`, never initiated (D-587, D-1679;
 [`modules/pos.md`](modules/pos.md)).

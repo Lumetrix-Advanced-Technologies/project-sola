@@ -121,6 +121,8 @@ describe('the sale screen (owlERP POS app, B4)', () => {
     })
     expect(body.client_id).toMatch(/^[0-9a-f-]{36}$/)
     expect(Date.parse(body.sold_at!)).not.toBeNaN()
+    // the seller block the till printed from its copy of the branch goes with the sale (B9)
+    expect(body.seller).toMatchObject({ branch: 'Dhaka Mirpur', address: BRANCH.address, bin: '004512789-0101', trade_licence: 'TRAD/DNCC/045812/2026' })
     expect(within(receipt).getByText('VAT invoice (Mushak-6.3)')).toBeInTheDocument()
     expect(within(receipt).getAllByText('৳800.00').length).toBeGreaterThan(0) // the change
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
@@ -168,6 +170,10 @@ describe('the sale screen (owlERP POS app, B4)', () => {
     await waitFor(async () => expect((await queued(store, REG)).map((q) => [q.status, q.oversold, q.attempts])).toEqual([['pending', ['pnj'], 1]]))
     const [q] = await queued(store, REG)
     expect(q!.input.provisional_number).toBe(q!.receipt.number) // the server keeps it with the sale
+    // and the seller block it printed: the sale keeps it, so a reprint after the branch changed is this receipt (B9)
+    expect(q!.input.seller).toEqual({ name: q!.receipt.seller.name, branch: 'Dhaka Mirpur', address: BRANCH.address, bin: '004512789-0101',
+      trade_licence: 'TRAD/DNCC/045812/2026', phone: '+8801711000001' })
+    expect(q!.receipt.seller.bin).toBe(q!.input.seller!.bin)
   })
 
   it('a sale the server refuses is held: no receipt can be printed for it (it is not in the books)', async () => {

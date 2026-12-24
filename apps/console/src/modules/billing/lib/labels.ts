@@ -83,6 +83,7 @@ export const LIMIT_LABEL: Record<LimitKey, string> = {
   ai_conversations: 'AI conversations a month',
   shield_checks: 'Order risk checks a month',
   locations: 'Branches and warehouses',
+  pos_outlets: 'POS outlets',
 }
 
 /** Units after a number in running text, singular and plural ("1 team seat", "500 AI conversations a month"). */
@@ -92,11 +93,16 @@ const LIMIT_UNIT: Record<LimitKey, [string, string]> = {
   ai_conversations: ['AI conversation a month', 'AI conversations a month'],
   shield_checks: ['order risk check a month', 'order risk checks a month'],
   locations: ['branch or warehouse', 'branches and warehouses'],
+  pos_outlets: ['POS outlet', 'POS outlets'],
 }
 
-/** The plan's limits in a fixed order; a missing key means unlimited (billing.md §3.1). */
+/**
+ * The plan's limits in a fixed order; a missing key means unlimited (billing.md §3.1). POS outlets show only when the
+ * plan sets them (an ERP tier with POS, track B9): a plan without POS has no outlets, not unlimited ones.
+ */
 export function limitRows(limits: Partial<Record<string, number>>): { key: string; label: string; value: number | null; unit: string }[] {
   const keys: LimitKey[] = ['seats', 'orders_per_month', 'ai_conversations', 'shield_checks', 'locations']
+  if (typeof limits.pos_outlets === 'number') keys.push('pos_outlets')
   return keys.map((k) => {
     const value = typeof limits[k] === 'number' ? limits[k]! : null
     return { key: k, label: LIMIT_LABEL[k], value, unit: LIMIT_UNIT[k][value === 1 ? 0 : 1] }

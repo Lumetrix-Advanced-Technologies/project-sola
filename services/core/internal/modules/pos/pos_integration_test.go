@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -230,6 +231,8 @@ func TestCounterSaleEffects(t *testing.T) {
 	body := map[string]any{"client_id": "till-0001", "lines": []any{line(a, 2), line(b, 1)}, "payments": []any{cash(300_000)}}
 	w.problem("POST", path, w.owner, body, 409, "no_open_session")
 	w.open(w.owner, reg, 200_000)
+	// a VAT-registered branch: its receipts are Mushak-6.3 invoices (checked below)
+	w.call("PATCH", "/v1/stock/branches/"+w.main.ID.String(), w.owner, map[string]any{"bin": "000123456-0101"}, 200)
 
 	cash1101 := w.balance("1101")
 	rec := w.call("POST", path, w.owner, body, 201)
@@ -286,7 +289,6 @@ func TestCounterSaleEffects(t *testing.T) {
 		t.Fatalf("pos.sale.recorded events %v", ev)
 	}
 	// a VAT-registered branch prints a Mushak-6.3 receipt: the seller's BIN and the VAT split of the order
-	w.call("PATCH", "/v1/stock/branches/"+w.main.ID.String(), w.owner, map[string]any{"bin": "000123456-0101"}, 200)
 	rc := testkit.JSON[pos.Receipt](t, w.call("GET", "/v1/pos/sales/"+sale.ID.String()+"/receipt", w.owner, nil, 200))
 	if !rc.Mushak63 || rc.Seller.BIN != "000123456-0101" || rc.Total != 290_000 || rc.Tax != sale.TaxMinor || len(rc.Taxes) == 0 ||
 		rc.Customer != "Walk-in customer" || len(rc.Lines) != 2 || rc.Change != 10_000 {
@@ -322,6 +324,163 @@ func TestCounterSaleEffects(t *testing.T) {
 	}
 	if n := w.count(`SELECT count(*) FROM pos.sales`); n != 2 {
 		t.Fatalf("%d pos sales", n)
+	}
+}
+
+// A receipt shows the seller the sale was rung up under (B9). Here no till sends the block it printed (an API client
+// that prints the server's receipt), so the sale keeps the branch as read at recording: a reprint after the branch's
+// BIN, name or address changed is still the Mushak-6.3 invoice the customer was given, a sale rung up before the branch
+// registered stays a cash memo, and a sale recorded before the sale kept its seller (migration 0007: seller NULL)
+// reads the branch now. The till's own path is TestReceiptKeepsTheSellerTheTillPrinted.
+func TestReceiptKeepsTheSellerItWasSoldUnder(t *testing.T) {
+	w := newWorld(t)
+	a := w.product("SEL-A", 100_000, 10, w.main.DefaultWarehouseID)
+	reg := w.register(w.owner, w.main, "SEL-1", nil)
+	w.open(w.owner, reg, 0)
+	path := "/v1/pos/registers/" + reg.ID.String() + "/sales"
+	sell := func(client string) pos.Sale {
+		return testkit.JSON[pos.Sale](t, w.call("POST", path, w.owner, map[string]any{"client_id": client, "lines": []any{line(a, 1)},
+			"payments": []any{cash(100_000)}}, 201))
+	}
+	receipt := func(id uuid.UUID) pos.Receipt {
+		return testkit.JSON[pos.Receipt](t, w.call("GET", "/v1/pos/sales/"+id.String()+"/receipt", w.owner, nil, 200))
+	}
+	memo := sell("sel-0001") // the branch has no BIN yet
+	branchPath := "/v1/stock/branches/" + w.main.ID.String()
+	w.call("PATCH", branchPath, w.owner, map[string]any{"bin": "000111222-0101", "name": "Mirpur 10",
+		"address": map[string]any{"line1": "Road 2, Mirpur 10", "district": "Dhaka", "division": "Dhaka"}}, 200)
+	vat := sell("sel-0002")
+	w.call("PATCH", branchPath, w.owner, map[string]any{"bin": "000999888-0101", "name": "Mirpur DOHS",
+		"address": map[string]any{"line1": "House 5, Mirpur DOHS", "district": "Dhaka", "division": "Dhaka"}}, 200)
+
+	if rc := receipt(memo.ID); rc.Mushak63 || rc.Seller.BIN != "" || len(rc.Taxes) != 0 || rc.Seller.Name != "Counter Test Ltd." {
+		t.Fatalf("a sale rung up before the branch registered reprints as %+v, want its cash memo", rc.Seller)
+	}
+	rc := receipt(vat.ID)
+	if !rc.Mushak63 || rc.Seller.BIN != "000111222-0101" || rc.Seller.Branch != "Mirpur 10" || rc.Seller.Address.Line1 != "Road 2, Mirpur 10" ||
+		rc.Seller.Name != "Counter Test Ltd." || len(rc.Taxes) == 0 {
+		t.Fatalf("a reprint after the branch changed shows %+v, want the seller it was sold under", rc.Seller)
+	}
+	if n := w.count(`SELECT count(*) FROM pos.sales WHERE seller ->> 'bin' = '000111222-0101' AND id = $1`, vat.ID); n != 1 {
+		t.Fatalf("the sale keeps no seller block (%d)", n)
+	}
+
+	// a sale recorded before migration 0007 has no seller block: its receipt reads the branch at print time
+	if err := w.env.DB.InTenantTx(w.ctx, w.tid, func(tx pgx.Tx) error {
+		_, err := tx.Exec(w.ctx, `UPDATE pos.sales SET seller = NULL WHERE id = $1`, vat.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rc := receipt(vat.ID); !rc.Mushak63 || rc.Seller.BIN != "000999888-0101" || rc.Seller.Branch != "Mirpur DOHS" {
+		t.Fatalf("a sale without a seller block prints %+v, want the branch as it is now", rc.Seller)
+	}
+
+	// identity failing (B9 review): a receipt read then still prints the branch's BIN and address, only the name is
+	// missing (a sale cannot be recorded then: sales refuses it, workspace_unavailable)
+	ws := ports.MustGet[contracts.Workspace](w.env.Deps.Ports)
+	ports.Replace[contracts.Workspace](w.env.Deps.Ports, failingWorkspace{ws})
+	defer ports.Replace[contracts.Workspace](w.env.Deps.Ports, ws)
+	if rc := receipt(vat.ID); !rc.Mushak63 || rc.Seller.BIN != "000999888-0101" || rc.Seller.Address.Line1 != "House 5, Mirpur DOHS" || rc.Seller.Name != "" {
+		t.Fatalf("with identity failing a sale without a seller block prints %+v (mushak %v), want the branch's BIN", rc.Seller, rc.Mushak63)
+	}
+}
+
+// failingWorkspace is identity's Workspace port with Profile failing (identity's database unreachable).
+type failingWorkspace struct{ contracts.Workspace }
+
+func (failingWorkspace) Profile(context.Context, uuid.UUID) (contracts.WorkspaceProfile, error) {
+	return contracts.WorkspaceProfile{}, fmt.Errorf("identity is unreachable")
+}
+
+// The till prints its own receipt before the server answers, online or offline (B4), and sends the seller block it
+// printed (B9 review): the sale keeps that block, so a sale rung up offline before the branch registered and synced
+// after its BIN was added reprints as the cash memo the customer holds, not as a VAT invoice. A printed block that is
+// not the branch as read at recording flags the sale for the manager (?seller_differs=true); a replay keeps the first.
+func TestReceiptKeepsTheSellerTheTillPrinted(t *testing.T) {
+	w := newWorld(t)
+	a := w.product("PRN-A", 100_000, 10, w.main.DefaultWarehouseID)
+	reg := w.register(w.owner, w.main, "PRN-1", nil)
+	w.open(w.owner, reg, 0)
+	path := "/v1/pos/registers/" + reg.ID.String() + "/sales"
+	branchPath := "/v1/stock/branches/" + w.main.ID.String()
+	// the till's copy of the branch (what it prints from): the branch as GET /stock/branches/{id} answered it
+	tillCopy := func() map[string]any {
+		b := testkit.JSON[map[string]any](t, w.call("GET", branchPath, w.owner, nil, 200))
+		return map[string]any{"name": "Counter Test Ltd.", "branch": b["name"], "address": b["address"], "bin": b["bin"],
+			"trade_licence": b["trade_licence"], "phone": b["phone"]}
+	}
+	sell := func(client string, seller map[string]any, soldAt time.Time) pos.Sale {
+		rec := w.env.Do(t, "POST", path, w.owner, map[string]any{"client_id": client, "lines": []any{line(a, 1)},
+			"payments": []any{cash(100_000)}, "seller": seller, "sold_at": soldAt})
+		if rec.Code != 201 && rec.Code != 200 {
+			t.Fatalf("sale %s = %d: %s", client, rec.Code, rec.Body)
+		}
+		return testkit.JSON[pos.Sale](t, rec)
+	}
+	receipt := func(id uuid.UUID) pos.Receipt {
+		return testkit.JSON[pos.Receipt](t, w.call("GET", "/v1/pos/sales/"+id.String()+"/receipt", w.owner, nil, 200))
+	}
+	flagged := func() []uuid.UUID {
+		var out []uuid.UUID
+		for _, s := range testkit.JSON[struct{ Data []pos.Sale }](t, w.call("GET", "/v1/pos/sales?seller_differs=true", w.owner, nil, 200)).Data {
+			out = append(out, s.ID)
+		}
+		return out
+	}
+
+	unregistered := tillCopy() // no BIN yet
+	online := sell("prn-0001", unregistered, w.env.Clock.Now())
+	if online.SellerDiffers {
+		t.Fatal("a till that printed the branch as it is flags its sale")
+	}
+	rungUpOffline := w.env.Clock.Now() // the till is offline: it prints a cash memo and queues the sale
+
+	w.call("PATCH", branchPath, w.owner, map[string]any{"bin": "000333444-0101", "name": "Mirpur 11"}, 200)
+	w.env.Clock.Advance(5 * time.Minute)
+	late := sell("prn-0002", unregistered, rungUpOffline) // synced after the BIN was added
+	if !late.SellerDiffers {
+		t.Fatal("a sale printed under another seller than the branch now is not flagged for the manager")
+	}
+	if rc := receipt(late.ID); rc.Mushak63 || rc.Seller.BIN != "" || len(rc.Taxes) != 0 || rc.Seller.Branch != unregistered["branch"] ||
+		rc.Seller.Name != "Counter Test Ltd." {
+		t.Fatalf("an offline cash memo synced after registration reprints as %+v (mushak %v), want the cash memo the customer holds",
+			rc.Seller, rc.Mushak63)
+	}
+	// the same sale sent again (the queue retried) answers the first, whatever the till sends now
+	if again := sell("prn-0002", tillCopy(), rungUpOffline); !again.Replayed || again.ID != late.ID || !again.SellerDiffers {
+		t.Fatalf("replay %+v", again)
+	}
+	if rc := receipt(late.ID); rc.Mushak63 || rc.Seller.BIN != "" {
+		t.Fatalf("a replay changed the kept seller: %+v", rc.Seller)
+	}
+
+	// a till that refreshed its copy prints the VAT invoice: kept, not flagged
+	vat := sell("prn-0003", tillCopy(), w.env.Clock.Now())
+	if rc := receipt(vat.ID); vat.SellerDiffers || !rc.Mushak63 || rc.Seller.BIN != "000333444-0101" || rc.Seller.Branch != "Mirpur 11" || len(rc.Taxes) == 0 {
+		t.Fatalf("a current till's sale %v prints %+v", vat.SellerDiffers, rc.Seller)
+	}
+	// an API client that sends no seller block keeps the branch as read now, unflagged
+	api := sell("prn-0004", nil, w.env.Clock.Now())
+	if rc := receipt(api.ID); api.SellerDiffers || rc.Seller.BIN != "000333444-0101" {
+		t.Fatalf("a sale without a printed seller %v prints %+v", api.SellerDiffers, rc.Seller)
+	}
+	// stock keeps a branch's address as typed (spaces, any length): the till prints it so and its block is trimmed and
+	// bounded on the way in, so a current till's sale is not flagged (B9 review)
+	w.call("PATCH", branchPath, w.owner, map[string]any{"address": map[string]any{"line1": "Road 2", "line2": " Block C ", "area": "Mirpur ",
+		"upazila": strings.Repeat("প", 320), "district": "Dhaka", "division": "Dhaka"}}, 200)
+	typed := tillCopy()
+	if addr, _ := typed["address"].(map[string]any); addr["area"] != "Mirpur " {
+		t.Fatalf("the branch's address is not kept as typed (%v): the case below tests nothing", addr)
+	}
+	if spaced := sell("prn-0005", typed, w.env.Clock.Now()); spaced.SellerDiffers {
+		t.Fatal("a current till's sale is flagged because the branch's address has spaces or a long field")
+	}
+	if f := flagged(); len(f) != 1 || f[0] != late.ID {
+		t.Fatalf("the manager's seller_differs list %v, want only %s", f, late.ID)
+	}
+	if n := w.count(`SELECT count(*) FROM platform.audit_log WHERE action = 'pos.sale.recorded' AND (after ->> 'seller_differs')::boolean`); n != 1 {
+		t.Fatalf("%d audited sales with seller_differs, want 1", n)
 	}
 }
 
@@ -712,5 +871,46 @@ func TestPosRowLevelSecurity(t *testing.T) {
 			WHERE n.nspname = 'pos' AND c.relkind = 'r'`).Scan(&forced)
 	}); err != nil || !forced {
 		t.Fatalf("every pos table forces RLS: %v %v", forced, err)
+	}
+}
+
+// POS outlets are counted for billing's warn-first limit (track B9): the branches with a register that is not
+// archived — two registers of one branch are one outlet, a branch whose registers are all archived is none, and
+// another workspace's registers never count. Other keys are not pos's to count.
+func TestPOSOutletsCounted(t *testing.T) {
+	w := newWorld(t)
+	counter, ok := ports.MustGet[contracts.POSDays](w.env.Deps.Ports).(contracts.UsageCounter)
+	if !ok {
+		t.Fatal("pos's POSDays port does not count usage")
+	}
+	outlets := func() int64 {
+		t.Helper()
+		n, ok, err := counter.CountUsage(w.ctx, w.tid, contracts.LimitPOSOutlets, time.Time{}, time.Time{})
+		if err != nil || !ok {
+			t.Fatalf("count: %v %v", ok, err)
+		}
+		return n
+	}
+	if n := outlets(); n != 0 {
+		t.Fatalf("%d outlets before any register", n)
+	}
+	w.register(w.owner, w.main, "OUT-1", nil)
+	w.register(w.owner, w.main, "OUT-2", nil)
+	if n := outlets(); n != 1 {
+		t.Fatalf("two registers of one branch count %d outlets, want 1", n)
+	}
+	ctg := w.register(w.owner, w.ctg, "OUT-3", nil)
+	if n := outlets(); n != 2 {
+		t.Fatalf("%d outlets with registers at two branches, want 2", n)
+	}
+	w.call("PATCH", "/v1/pos/registers/"+ctg.ID.String(), w.owner, map[string]any{"archived": true}, 200)
+	if n := outlets(); n != 1 {
+		t.Fatalf("%d outlets after the second branch's only register was archived, want 1", n)
+	}
+	if n, ok, err := counter.CountUsage(w.ctx, uuid.New(), contracts.LimitPOSOutlets, time.Time{}, time.Time{}); err != nil || !ok || n != 0 {
+		t.Fatalf("another workspace counts %d (%v %v)", n, ok, err)
+	}
+	if _, ok, err := counter.CountUsage(w.ctx, w.tid, contracts.LimitLocations, time.Time{}, time.Time{}); ok || err != nil {
+		t.Fatalf("pos counted locations (%v %v)", ok, err)
 	}
 }

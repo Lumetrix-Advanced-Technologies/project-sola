@@ -81,7 +81,8 @@ export type BillingReturnResult = ReturnResult | 'unapplied'
  * one was running; it was cancelled and its payment is being refunded to the card. A separate type for the same reason.
  */
 export type CheckoutReturnResult = BillingReturnResult | 'duplicate'
-export type LimitKey = 'seats' | 'orders_per_month' | 'ai_conversations' | 'shield_checks' | 'locations'
+/** `pos_outlets` (track B9): branches with a POS register; an ERP tier's included outlets plus the outlets bought. */
+export type LimitKey = 'seats' | 'orders_per_month' | 'ai_conversations' | 'shield_checks' | 'locations' | 'pos_outlets'
 
 /**
  * Settlement accounts that collect Owletly's own invoices (founders, 2026-12-02): Bangladeshi invoices are paid by
@@ -1007,10 +1008,10 @@ export type UsageState = 'ok' | 'near' | 'over' | 'unlimited' | 'unknown'
 
 /** One limit's use (`GET /v1/billing/usage`, from 2026-12-11). */
 export interface UsageItem {
-  /** seats | orders_per_month | ai_conversations | shield_checks | locations (branches and warehouses in use, from the public beta) — or a limit an operator added. */
+  /** seats | orders_per_month | ai_conversations | shield_checks | locations (branches and warehouses in use, from the public beta) | pos_outlets (branches with a POS register, from track B9) — or a limit an operator added. */
   key: string
   label: string
-  /** `month`: counted from the start of the month in the workspace's time zone; `now`: a point in time (seats, locations). */
+  /** `month`: counted from the start of the month in the workspace's time zone; `now`: a point in time (seats, locations, pos_outlets). */
   period: 'month' | 'now'
   used: number
   /** Absent: unlimited. */

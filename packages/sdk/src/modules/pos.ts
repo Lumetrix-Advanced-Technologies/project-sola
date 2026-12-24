@@ -153,6 +153,12 @@ export interface Sale {
   late_entry_id: ID | null
   /** The provisional receipt number the till printed offline ('' = none). */
   provisional_number: string
+  /**
+   * The till printed another seller block than the branch had when the sale was recorded (an offline sale synced after
+   * the branch's BIN, name or address changed, or a stale copy of the branch): the sale keeps the printed one, so its
+   * receipt is the customer's, and the manager reviews it (B9).
+   */
+  seller_differs: boolean
   lines: SaleLine[]
   payments: Payment[]
   /** The answer to a sale sent again with the same client_id (HTTP 200). */
@@ -194,6 +200,12 @@ export interface SaleInput {
    * held offline sale up again at the price the customer paid. `pos.register.manage` only (403 priced_at_forbidden).
    */
   priced_at?: Timestamp
+  /**
+   * The seller block the till printed on the customer's receipt (the workspace's name and its copy of the branch). The
+   * sale keeps it, so a reprint is the invoice the customer holds; one that is not the branch now flags the sale
+   * `seller_differs`. Omitted = the branch as the server reads it.
+   */
+  seller?: ReceiptSeller
 }
 
 export interface TaxLine {
@@ -488,7 +500,7 @@ export const pos = {
   listSales: (
     c: OwletlyClient,
     /** `number`: the sale a receipt names (its number, the till's provisional number or the order number; exact). */
-    params?: { branch_id?: ID; register_id?: ID; session_id?: ID; oversold?: boolean; late?: boolean; number?: string; limit?: number },
+    params?: { branch_id?: ID; register_id?: ID; session_id?: ID; oversold?: boolean; late?: boolean; seller_differs?: boolean; number?: string; limit?: number },
     opts?: Opts,
   ) => c.get<List<Sale>>(`${P}/sales`, { ...opts, query: params }),
   getSale: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Sale>(`${P}/sales/${enc(id)}`, opts),

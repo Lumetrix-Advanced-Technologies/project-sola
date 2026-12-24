@@ -79,15 +79,13 @@ func (s *service) receipt(ctx context.Context, tenantID, saleID uuid.UUID) (Rece
 			out.Payments = append(out.Payments, p)
 		}
 	}
-	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
-		if p, err := ws.Profile(ctx, tenantID); err == nil {
-			out.Seller.Name = p.Name
-		}
-	}
-	if bs, err := s.branches(); err == nil {
-		if b, err := bs.GetBranch(ctx, tenantID, sale.BranchID); err == nil {
-			out.Seller.Branch, out.Seller.Address, out.Seller.BIN = b.Name, b.Address, b.BIN
-			out.Seller.TradeLicence, out.Seller.Phone = b.TradeLicence, b.Phone
+	switch {
+	case sale.Seller != nil: // as printed: a reprint is the invoice the customer was given
+		out.Seller = *sale.Seller
+	default: // recorded before the sale kept its seller (migration 0007), or the branch could not be read then
+		// the branch as it is now, even without the workspace's name (identity failing): the BIN still prints
+		if seller, _ := s.sellerNow(ctx, tenantID, sale.BranchID); seller != nil {
+			out.Seller = *seller
 		}
 	}
 	out.Mushak63 = out.Seller.BIN != ""
@@ -104,4 +102,64 @@ func (s *service) receipt(ctx context.Context, tenantID, saleID uuid.UUID) (Rece
 		out.Taxes = snap.Taxes
 	}
 	return out, nil
+}
+
+// soldSeller is the seller block a sale keeps (B9): the one the till printed (the customer's receipt), flagged when it
+// is not the branch as read now (now nil: the branch could not be read, so the printed block is unchecked and flagged
+// too); without a printed block, the branch as read now (nil: the receipt reads it at print time). Both are compared
+// cleaned: stock keeps a branch's address as typed, and the till's block is trimmed and bounded, so a branch saved with
+// "Mirpur " or a field past 300 runes is still the block a current till printed.
+func soldSeller(printed, now *ReceiptSeller) (*ReceiptSeller, bool) {
+	if printed == nil {
+		return now, false
+	}
+	if now == nil {
+		return printed, true
+	}
+	p, n := *printed, *now
+	p.clean()
+	n.clean()
+	return printed, p != n
+}
+
+// clean trims the till's seller block and bounds its fields (a stored copy, never longer than a branch's own fields).
+func (r *ReceiptSeller) clean() {
+	for _, f := range []*string{&r.Name, &r.Branch, &r.BIN, &r.TradeLicence, &r.Phone, &r.Address.Line1, &r.Address.Line2,
+		&r.Address.Area, &r.Address.Upazila, &r.Address.District, &r.Address.Division, &r.Address.City, &r.Address.Region,
+		&r.Address.PostCode, &r.Address.Country} {
+		*f = clean(*f, 300)
+	}
+}
+
+// sellerNow is the receipt's seller block as the workspace and the branch read now: the workspace's name (empty when
+// identity is not running) and the branch's name, address, BIN, trade licence and phone. nil when the branch cannot be
+// read; complete is false when the workspace's profile could not be read either (the name is then empty). Recording
+// keeps only a complete block, so a sale never keeps an incomplete one (its receipt then reads them at print time);
+// printing takes what it has, so a reprint keeps the BIN when identity fails.
+func (s *service) sellerNow(ctx context.Context, tenantID, branchID uuid.UUID) (seller *ReceiptSeller, complete bool) {
+	bs, err := s.branches()
+	if err != nil {
+		return nil, false
+	}
+	b, err := bs.GetBranch(ctx, tenantID, branchID)
+	if err != nil {
+		return nil, false
+	}
+	out := &ReceiptSeller{Branch: b.Name, Address: b.Address, BIN: b.BIN, TradeLicence: b.TradeLicence, Phone: b.Phone}
+	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
+		p, err := ws.Profile(ctx, tenantID)
+		if err != nil {
+			return out, false
+		}
+		out.Name = p.Name
+	}
+	return out, true
+}
+
+// recordedSeller is the branch as read at recording, for soldSeller: nil unless the block is complete.
+func (s *service) recordedSeller(ctx context.Context, tenantID, branchID uuid.UUID) *ReceiptSeller {
+	if seller, complete := s.sellerNow(ctx, tenantID, branchID); complete {
+		return seller
+	}
+	return nil
 }

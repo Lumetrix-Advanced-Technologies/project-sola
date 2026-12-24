@@ -224,7 +224,7 @@ yearly plan costs **10 months** (tokens still arrive monthly).
 | owlXR · Free start | 0 | 0 | 0 | — | 1 | 3 products in 3D / try-on |
 | owlXR · **XR** | **790** | 29 | 45 | — | 3 | unlimited products, face and wrist AR when ready, conversion reports (no metered action yet, so no Pay as you go) |
 | owlEDU | free | free | free | — | — | lessons, quizzes, staff progress; on by default, switch off if not needed (B-10) |
-| owlERP POS outlets (more outlets on sale once Owletly counts them) | 690 per outlet | 39 | 59 | — | — | needs ERP or ERP Pro; the first outlet is included in ERP Pro |
+| owlERP POS outlets (more outlets coming soon; Owletly counts the outlets in use since the public beta, warn-first) | 690 per outlet | 39 | 59 | — | — | needs ERP or ERP Pro; the first outlet is included in ERP Pro |
 | Extra seat | 190 per seat | 4 | 6 | — | +1 | any plan (D-1134) |
 
 **Seats** are the highest of the workspace's tiers (not added up across products), plus extra seats. **Tokens** from

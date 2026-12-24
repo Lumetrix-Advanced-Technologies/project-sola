@@ -1,13 +1,15 @@
 # pos — owlERP · POS (point of sale at the counter)
 
-> Status: Living · Owner: owlERP team · Created 2026-12-25 · Last reviewed 2026-12-25 (counter payments end to end, B5)
+> Status: Living · Owner: owlERP team · Created 2026-12-25 · Last reviewed 2026-12-25 (track B9: the receipt keeps the seller as sold, POS outlets counted for billing, the retail VAT research of B8)
 > Manifest: `services/core/internal/modules/pos/module.go` · Version: 0.1.0 · Tier: suite
 > Decisions: D-587 (Owletly never holds the merchant's money), D-1679 (counter payments are record-only), D-1680 (POS on
 > Android, tablets and Chrome; offline replay and the oversell flag), D-1689 (no fiscal device; Mushak-6.3 fields on
-> the receipt), D-1120 (Nagad held) · [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md)
+> the receipt; the question pack: [retail VAT and fiscal devices](../../legal/research/retail-vat-and-efd.md)), D-1120 (Nagad
+> held) · [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md)
 > Code: `services/core/internal/modules/pos`, the app `apps/console/src/pos` (§12) · ports consumed: `Branches`, `Inventory`,
 > `Catalog` and its `CatalogFeed` (stock), `Orders`, `OrderReturns`, `CounterPricing` (sales), `Invoicing`, `Ledger`, `PaymentRefunds`,
-> `PaymentStatements` (books), `Contacts` (crm), `Workspace` (identity) · port provided: `POSDays` (ops) · Runbook:
+> `PaymentStatements` (books), `Contacts` (crm), `Workspace` (identity) · port provided: `POSDays` (ops; with the `UsageCounter`
+> extension for billing's `pos_outlets`, B9) · Runbook:
 > [`runbooks/pos.md`](../../runbooks/pos.md)
 
 ## 1. Purpose
@@ -49,7 +51,7 @@ full), cross-branch returns.
 stateDiagram-v2
     [*] --> open: POST /registers/{id}/sessions (float)
     open --> open: sales, returns, cash in/out
-    open --> closed: POST /sessions/{id}/close (counted cash; variance posted)
+    open --> closed: POST /sessions/{id}/close (counted cash, variance posted)
     closed --> [*]
 ```
 
@@ -198,8 +200,23 @@ Bangla QR research closes.
 **The receipt** (`GET /sales/{id}/receipt`): the register's header and footer, the seller (the workspace's name; the
 branch's name, address, BIN, trade licence and phone), the number and time, the cashier, each line with quantity, price,
 discount and VAT, the totals, the payments, tendered and change; with a BIN it is a Mushak-6.3 VAT invoice
-(`mushak_6_3: true`, the VAT split by rate from the order). There is no fiscal device (D-1689); "Owletly" appears on a
-receipt only as the optional footer of the POS app (B4, D-1081).
+(`mushak_6_3: true`, the VAT split by rate from the order), without one a cash memo. **The seller is the one on the
+customer's receipt** (track B9 and its review): the till prints its own receipt before the server answers, online or
+offline, from its copy of the branch, and sends that seller block with the sale (`seller`); the sale keeps it in
+`pos.sales.seller` (migration 0007). So a sale rung up offline as a cash memo and synced after the branch's BIN was added
+reprints as that cash memo, and a reprint after the branch's BIN, name or address changed is the receipt the customer
+holds. When the printed block is not the branch as read at recording (stock's Branches port and identity's profile, in
+the sale's transaction) — a sale synced after the branch changed, or a till whose copy was stale — the sale is flagged
+`seller_differs` for the manager (`GET /sales?seller_differs=true`, the app's Manager view), as an oversell is (D-1680):
+recorded, never refused, never silently accepted. The two blocks are compared cleaned (every field trimmed and cut to
+300 runes, as the till's block is on the way in), because stock keeps a branch's address as typed: a branch saved with
+"Mirpur " never flags a current till's sale. A sale sent without a seller block (an API client printing the server's
+receipt) keeps the branch as read at recording, and keeps none when the branch or identity's profile cannot be read; a
+sale without a block (or recorded before B9) reads the branch at print time, and that reprint keeps the BIN and address
+when identity fails (only the workspace's name is missing). There is no fiscal device
+(D-1689): what the receipt must carry, the per-register numbering, the provisional offline serial and whether an outlet
+needs an NBR device are the open questions of [the retail VAT research](../../legal/research/retail-vat-and-efd.md) (B8,
+Q1 to Q22). "Owletly" appears on a receipt only as the optional footer of the POS app (B4, D-1081).
 
 ## 4. Data
 
@@ -207,7 +224,7 @@ receipt only as the optional footer of the POS app (B4, D-1081).
 |---|---|---|
 | `pos.registers` | Tills: branch, warehouse, receipt texts, paper and footer, methods, the merchant's bKash number and QR text, `allow_negative`, `next_sale_no` | forced RLS; unique `(tenant_id, code)`; a few per branch |
 | `pos.sessions` | Shifts: float, expected / counted cash, variance, its journal entry | forced RLS; unique open session per register (partial index); one or two per register a day |
-| `pos.sales` | Counter sales: the order, the contact id (never the customer's name or phone), totals, tendered, change, refunded, oversold, cashier, the till's `sold_at`, `late` and its `late_entry_id`, the till's `provisional_number` | forced RLS; unique `(tenant_id, register_id, client_id)` and `(…, number)`; one row per sale |
+| `pos.sales` | Counter sales: the order, the contact id (never the customer's name or phone), totals, tendered, change, refunded, oversold, cashier, the till's `sold_at`, `late` and its `late_entry_id`, the till's `provisional_number`, the `seller` of the customer's receipt and `seller_differs` (B9) | forced RLS; unique `(tenant_id, register_id, client_id)` and `(…, number)`; one row per sale |
 | `pos.sale_lines` | Lines as the order priced them | forced RLS; unique `(tenant_id, sale_id, position)` |
 | `pos.payments` | Money taken (`payment`) or paid back (`refund`, `refund_of` the payment) by method, with the reference and the books payment | forced RLS; unique `(tenant_id, books_method, books_ref)` |
 | `pos.returns` | Counter returns: the sales return, the refund and its method (`split` when it went back by several; the refund payments hold each part) | forced RLS; unique `(tenant_id, register_id, client_id)` |
@@ -217,7 +234,8 @@ Migrations: `0001_schema.sql` creates the schema; `0002_core.sql` the seven tabl
 `refund_method = 'split'` and indexes the oversold sales; `0004_app.sql` (B4) adds the register's bKash number and QR text,
 receipt paper and footer, and the sale's `late` and `late_entry_id` with an index of the late sales; `0005_provisional_numbers.sql`
 (B4 review) the sale's `provisional_number` with the indexes `?number=` reads; `0006_counter_payments.sql` (B5) indexes the
-wallet TrxIDs (`reference_taken`) and the sessions by `opened_at` (the POS day). Ids of other modules (branch,
+wallet TrxIDs (`reference_taken`) and the sessions by `opened_at` (the POS day); `0007_receipt_seller.sql` (B9) the
+sale's `seller` (jsonb, NULL on older rows). Ids of other modules (branch,
 warehouse, order, contact, product, user, journal entry, books payment, sales return) are soft references; foreign
 keys stay inside schema `pos`. Every timestamp comes from the application clock. Conventions:
 [data-model §3](../data-model.md); rows: [data-model](../data-model.md) §2 (pos). Volume: a busy outlet rings up a few
@@ -235,13 +253,13 @@ branch — checked before a replay is answered and before anything is written.
 | `POST /registers` | `pos.register.manage` | header | A register of a branch (`code`, `name`, receipt texts, `payment_methods`, `allow_negative`); the warehouse is the branch's default |
 | `GET /registers/{id}` · `PATCH /registers/{id}` | `pos.read` · `pos.register.manage` | n/a · header | Read; change name, receipt texts, methods, `allow_negative`, `archived` |
 | `POST /registers/{id}/sessions` | `pos.session.manage` | header | Open a session (`opening_float_minor`); 409 `session_open` |
-| `POST /registers/{id}/sales` | `pos.sell` | **by `client_id`** (201 new, 200 `replayed`) | Ring up a sale (§3): `client_id`, `session_id` (the session it was rung up in), `sold_at` (within `max_offline_hours`), `lines` [{product_id, qty, unit_price_minor, discount_minor}], `discount_minor`, `payments`, `customer` or `contact_id`, `notes`, `provisional_number` (the till's offline receipt), `priced_at` (`pos.register.manage` only) |
+| `POST /registers/{id}/sales` | `pos.sell` | **by `client_id`** (201 new, 200 `replayed`) | Ring up a sale (§3): `client_id`, `session_id` (the session it was rung up in), `sold_at` (within `max_offline_hours`), `lines` [{product_id, qty, unit_price_minor, discount_minor}], `discount_minor`, `payments`, `customer` or `contact_id`, `notes`, `provisional_number` (the till's offline receipt), `priced_at` (`pos.register.manage` only), `seller` (the seller block the till printed: kept with the sale; one that is not the branch now flags it `seller_differs`; omitted = the branch as read now) |
 | `GET /registers/{id}/catalogue` (`?updated_since`, `?cursor`, `?limit` 1-500) | `pos.read` | n/a | The till's offline catalogue (§12): every sellable product with its price now at the register's branch (`price_minor`, `rule`, `event_name`, `valid_until`; stock's branch prices and branch promotions when `stock.branch_pricing` is on, B7 — the counter order sales records is priced at the same branch), the VAT rate sales applies, the register warehouse's `available`; with `updated_since` (the `as_of` of the last complete sync) only what changed and `stock` [{product_id, available}] for the stock that moved; `full: true` when a price event, a branch price of the register's branch or a switch of branch pricing since made it everything again; `pricing` (sales' terms: `vat_inclusive`, `rounding`, `default_tax_bps`, `tax_forbidden`); `max_offline_hours` (the till warns before its queue gets that old) |
 | `GET /sessions` (`?branch_id`, `?register_id`, `?status`, `?limit`) · `GET /sessions/{id}` | `pos.read` | n/a | Sessions |
 | `POST /sessions/{id}/close` | `pos.session.manage` | header | Count the till (`counted_cash_minor`, `note`) and close |
 | `GET /sessions/{id}/report` | `pos.read` | n/a | Sales count and totals, VAT, discounts, oversold sales, returns, payments and refunds by method, the cash summary, counted and variance, the cash movements |
 | `GET /sessions/{id}/cash-movements` · `POST …` | `pos.read` · `pos.session.manage` | n/a · header | Cash paid in or out (`kind`, `amount_minor`, `reason`, `account_code`: an allowed account, §3) |
-| `GET /sales` (`?branch_id`, `?register_id`, `?session_id`, `?oversold`, `?late`, `?number`, `?limit`) · `GET /sales/{id}` | `pos.read` | n/a | Sales with lines and payments; `?oversold=true` is the manager's list of sales sold past the stock, `?late=true` of sales synced after their session closed; `?number=` the sale a receipt names (its number, the till's provisional number or the order number; exact, any case) |
+| `GET /sales` (`?branch_id`, `?register_id`, `?session_id`, `?oversold`, `?late`, `?seller_differs`, `?number`, `?limit`) · `GET /sales/{id}` | `pos.read` | n/a | Sales with lines and payments; `?oversold=true` is the manager's list of sales sold past the stock, `?late=true` of sales synced after their session closed, `?seller_differs=true` of sales whose receipt shows another seller than the branch had when they were recorded (B9); `?number=` the sale a receipt names (its number, the till's provisional number or the order number; exact, any case) |
 | `GET /sales/{id}/receipt` | `pos.read` | n/a | The printable receipt (§3), with the `provisional_number` it replaces |
 | `GET /sales/{id}/returns` · `POST /sales/{id}/returns` | `pos.read` · `pos.return` | n/a · **by `client_id`** | Counter returns (`lines` [{product_id, qty}], `reason`, `restock`, `refunds` [{method, amount_minor}] or `refund_method`, `refund_minor`, `register_id`); the answer lists `refunds` by method |
 | `GET /day` (`?date` YYYY-MM-DD, default today in the workspace's time zone; `?branch_id`) | `pos.read` | n/a | The POS day (§3.1): the sessions opened that day, per branch of the caller's scope and in total — sales, refunds, till cash, recorded receipts, the difference and `reconciled`, by method what a statement confirmed and what awaits one, expected and counted cash, the variance |
@@ -271,7 +289,10 @@ No public routes or hooks. Error codes introduced: `no_open_session`, `session_o
 | `contracts.Workspace` | consumes (identity) | the currency and the seller's name |
 
 pos provides **`contracts.POSDays`** (B5): `POSDay(date, branch)`, the POS day of §3.1 for ops' tenant page
-(`GET /ops/v1/tenants/{id}/pos/day`, audited with the operator's reason). Every port pos consumes is resolved at call
+(`GET /ops/v1/tenants/{id}/pos/day`, audited with the operator's reason). The same port implements the
+**`contracts.UsageCounter`** extension (B9, `usage.go`): billing's warn-first `pos_outlets` limit is the branches with
+at least one register not archived — an outlet is a shop, not a till — against ERP Pro's one included outlet plus the
+outlets bought ([billing.md §3.11.8](billing.md)); nothing is refused. Every port pos consumes is resolved at call
 time; without stock, sales or books a sale is refused with 503 `dependency_unavailable` and Health reports degraded.
 
 ## 7. Events
@@ -356,7 +377,17 @@ code repeating, the replay still answered, a return by bKash keeping the day rec
 `TestNagadCounterRecordingIsBehindItsFlag`, unit `TestAggregateDay` and `TestPosCallsNoPaymentAPI`; books
 `TestScoreMatchStatementRef`, `TestStatementRefMatchesCounterReceipts`; ops `TestOpsTenantPOSDay`. Also stock `TestReserveAllowNegativePerReservation` and `TestCatalogFeed` (B4), sales `TestCounterReturnLines`,
 `TestCounterSalesThroughThePort` (approved at confirmation in every verification mode) and
-`TestCounterPricingTermsAndPricedAt` (B4), shield `TestCounterSalesAreNeverBooked` (nor assessed). The app's tests are §12. Run:
+`TestCounterPricingTermsAndPricedAt` (B4), shield `TestCounterSalesAreNeverBooked` (nor assessed). B9:
+`TestReceiptKeepsTheSellerItWasSoldUnder` (without a printed block: a reprint after the branch's BIN, name and address
+changed shows the seller as recorded, a sale rung up before the BIN stays a cash memo, a sale without a seller block reads
+the branch now), `TestReceiptKeepsTheSellerTheTillPrinted` (B9 review: a cash memo printed offline and synced after the
+BIN was added reprints as that cash memo and is flagged `seller_differs`, a replay keeps the first block, a till that
+refreshed its copy prints the VAT invoice unflagged, a branch whose address has spaces or a 320-rune field does not flag a
+current till's sale, the manager's list and the audit entry; and, in `TestReceiptKeepsTheSellerItWasSoldUnder`, a reprint
+with identity failing keeps the BIN), unit `TestSoldSeller` (compared cleaned),
+`TestPOSOutletsCounted` (two registers of a branch are one outlet, an archived register's branch none, another workspace's
+none, other keys not counted); billing `TestTierEntitlementsCountPOSOutlets`, `TestUsageCountersWarnFirst` and
+`modules/all` `TestUsageCountersOnTheRealModules`. The app's tests are §12. Run:
 `go test -p 1 ./internal/modules/pos/...`.
 
 ## 12. The POS app (track B4)
@@ -379,7 +410,7 @@ register (`/pos/r/{id}`) open a session, sell, returns, the session report with 
 | Payments | Cash with change and quick notes; the merchant's own bKash QR (drawn from `bkash_qr_payload`) and merchant number, the TrxID required; the merchant's own card terminal, the approval code required; split payments; an optional customer phone looked up through crm: the contact found goes with the sale (its `contact_id` and name on the receipt) only while the phone is still the number looked up, so a cashier who types another number without "Find" sends that phone alone, and a lookup answered after the number changed is ignored (record-only: D-587, D-1679) |
 | The queue | Every sale is queued first (`src/pos/lib/queue.ts`) with its `client_id`, `session_id`, `sold_at` and `provisional_number`, under a sequence taken atomically (`PosStore.update`), then sent at once when online; offline it waits and is replayed **in order** on reconnect, every minute and on "Sync now". No answer, 401, 408, 429 or 5xx stops the replay there (the order is kept); any other refusal **holds** the sale for the manager and the replay goes on. The bar warns once the oldest waiting sale is half of `max_offline_hours` old |
 | Oversell | The till counts the last synced availability less the ledger of synced sales and what the queue still sends (`oversell.ts`): past it, a register without `allow_negative` refuses the sale; with it, the cashier confirms and the queued sale carries the flag; the server flags it `oversold` too. Never silently accepted (D-1680) |
-| Manager | Held sales with the server's code: send again; ring up again in the open session (its time becomes now, its note keeps when it was sold; a branch manager rings it up **at the price paid**, `priced_at` = when it was sold, so a price changed since does not refuse it again after the customer has a receipt at the old price; a cashier's re-ring is priced now); or give up by hand. The till's sales past the stock; what waits to be sent; the server's `?oversold=true` and `?late=true` lists |
+| Manager | Held sales with the server's code: send again; ring up again in the open session (its time becomes now, its note keeps when it was sold; a branch manager rings it up **at the price paid**, `priced_at` = when it was sold, so a price changed since does not refuse it again after the customer has a receipt at the old price; a cashier's re-ring is priced now); or give up by hand. The till's sales past the stock; what waits to be sent; the server's `?oversold=true`, `?late=true` and `?seller_differs=true` lists |
 | Barcodes | A keyboard-wedge scanner first (`barcode.ts`: a burst of keys a few ms apart ended by Enter, caught outside text fields too); then the camera: the browser's `BarcodeDetector` where it reads the till's formats (Chrome on Android), **zxing** everywhere else (`lib/zxing.ts`, `@zxing/library`, pure JavaScript, loaded when the camera first opens and precached: desktop Chrome, Firefox, Safari, Windows tablets). The console's `Permissions-Policy` allows `camera=(self)` (web-hosting.md §1). Without a camera the button is not shown and the code is typed |
 | Receipt | `ReceiptView`: 58 or 80 mm (the register's paper), black on white; a Mushak-6.3 VAT invoice when the branch has a BIN (seller name, address, BIN, number and time, each item with its VAT rate and VAT, the split by rate, the total; D-1689), a cash memo otherwise; "Owletly" only as the register's optional footer (D-1081). Offline it is composed on the till with a **provisional number** `<code>-P<device>-00001` (the register's code, the device's four-character tag, the queue's sequence: two devices of one register never print the same one); the sale sends it, the server keeps it (`provisional_number`), the real receipt prints it beside its own number ("replaces the provisional receipt …") and `GET /sales?number=` and Returns find the sale by it, so a receipt the customer holds always leads to the sale in the books. A sale the server **refused** (held) has no receipt to print: the dialog says why and the manager settles it |
 | Printing | Through the system print dialog (`window.print`, only the receipt shows; D-1680) by default. Second step: an **ESC/POS** thermal printer connected to the till directly (`lib/printer.ts`, `lib/escpos.ts`; the printer button of the till's bar): over **WebUSB** (Chrome remembers the printer and the till reconnects by itself; the console allows `usb=(self)`) or **Web Bluetooth** (BLE printers; "Reconnect" after a browser restart), printing at once with no dialog, the receipt laid out on the paper's 32 or 48 columns, text as ASCII and any line in Bangla drawn with the Bengali font as a raster image (GS v 0). The **cash drawer** plugged into the printer opens after a cash sale (ESC p, when the cashier turns it on) and from "Open the drawer"; a printer that does not answer falls back to the dialog. The choice is the device's (localStorage), not the register's |
@@ -410,7 +441,9 @@ waiting for the cashier, hourly checks), `lib/barcode.test.ts`, `precache.test.t
 
 | Limitation / question | Impact | Owner | Tracking (BUG-NNNN / issue / ADR) |
 |---|---|---|---|
-| A provisional receipt is a Mushak-6.3 VAT invoice under a serial the till makes (`<code>-P<device>-00001`); the books' receipt number comes when it syncs, and both are kept on the sale | whether the NBR accepts a provisional serial on a VAT invoice given offline is for D-1689 / track B8 to settle; until then the real receipt prints the provisional number it replaces | owlERP | beta plan B8 |
+| A provisional receipt is a Mushak-6.3 VAT invoice under a serial the till makes (`<code>-P<device>-00001`); the books' receipt number comes when it syncs, and both are kept on the sale | whether the NBR accepts a provisional serial on a VAT invoice given offline is open (D-1689); until then the real receipt prints the provisional number it replaces | owlERP | [retail VAT research](../../legal/research/retail-vat-and-efd.md) Q18 |
+| Receipt numbers are one unbroken series per register, never reset; no buyer address or BIN is taken at the counter; a counter return prints no credit note of its own (books issues it) | whether a counter VAT invoice must be numbered per fiscal year, carry the buyer's BIN above Tk 25,000 or print a Mushak-6.7 at the till is open; the product keeps its default until an adviser answers (D-1678) | owlERP | retail VAT research Q16, Q17, Q20 |
+| No fiscal device (EFD / SDC) is supported, and owlERP POS is offered to outlets outside the NBR's EFD categories (D-1689) | the 2018 list of EFD business types covers most retail formats; an outlet that has an NBR device keeps it. An adapter behind a port with a simulator is sized at 8-10 days if integration is confirmed | owlERP / founders | retail VAT research §5, Q1 to Q12 |
 | Web Bluetooth forgets the printer when Chrome restarts unless the browser keeps it (getDevices) | the cashier presses the bar's printer button and "Reconnect" once a day; receipts print through the dialog until then | owlERP | — |
 | A Bangla line on an ESC/POS printer is drawn with the page's Bengali font; offline, the web font may not be loaded | the device's own Bengali font is used (Android has Noto Sans Bengali); on a device without one the line prints in the fallback font | owlERP | — |
 | Silent printing through the system dialog (no dialog at all) is Chrome's kiosk mode, not the app's | a till that prints through the dialog confirms each receipt; ESC/POS printers print at once | owlERP | — |
@@ -425,9 +458,10 @@ waiting for the cashier, hourly checks), `lib/barcode.test.ts`, `precache.test.t
 | The POS day counts a session in the day it opened | a shift left open over several days reports all its sales in its first day | owlERP | — |
 | Returns only at a register of the selling branch; a refund only by the methods the sale was paid with | a customer who paid by card is refunded to the card terminal, not in cash | owlERP | — |
 | Branch prices and promotions (stock B7) apply only while `stock.branch_pricing` is on (a beta flag, off by default) | with it off every counter sale takes the workspace's price; a switch either way makes every till's next delta a full sync (stock's `pricing_state`), so no held sale is refused for it | owlERP | beta flag |
-| The v2 POS outlet add-on (`pos_outlet`, per outlet; product "owlERP POS outlets") stays coming soon until outlets are counted | owlERP POS is sold as the v1 module and with ERP Pro's entitlement ("One POS outlet included") | billing | beta plan B9 |
-| The receipt reads the branch's BIN and address at print time, not at sale time | a reprint after a BIN change shows other Mushak-6.3 seller data than the original | owlERP | beta plan B9 |
-| Nothing consumes `pos.sale.recorded`'s oversold or late flags (no notification) | the manager reads the app's Manager view, the session report or `GET /sales?oversold=true` / `?late=true` | owlERP | — |
+| The v2 POS outlet add-on (`pos_outlet`, per outlet; product "owlERP POS outlets") stays coming soon although outlets are counted since B9 (`pos_outlets`, warn-first) | owlERP POS is sold as the v1 module (no outlet limit) and with ERP Pro's entitlement ("One POS outlet included"); a workspace over its outlets is warned, never refused; extra outlets go on sale when the founders put the add-on on sale | billing | founders |
+| A sale recorded before track B9 has no seller block (`seller` NULL) | its receipt still reads the branch's BIN and address at print time, so a reprint after a change shows the branch as it is now | owlERP | B9 (migration 0007) |
+| The server cannot check a printed seller block against the branch's past (stock keeps no history of a branch's BIN or address) | a block that is not the branch now is kept as printed and flagged `seller_differs`; the manager compares it with the branch's change in the audit log (`stock.branch.updated`), so a cashier's forged block is visible, not prevented (security.md §2.1.3) | owlERP | B9 review |
+| Nothing consumes `pos.sale.recorded`'s oversold or late flags (no notification), and `seller_differs` is not in the event | the manager reads the app's Manager view, the session report or `GET /sales?oversold=true` / `?late=true` / `?seller_differs=true` | owlERP | — |
 | A late sale restates its closed session's figures, but `pos.session.closed` was published with the figures of the close | a consumer of the event (none yet) would read the figures before the restatement | owlERP | — |
 | A till whose access token expired while it was offline signs the cashier out when it reconnects (the console's 401 handler) | the queue survives in IndexedDB and is sent after signing in again | owlERP | reported with B4 |
 
@@ -442,3 +476,5 @@ waiting for the cashier, hourly checks), `lib/barcode.test.ts`, `precache.test.t
 | 2026-12-25 | Second review of B4: the customer a phone lookup found goes with the sale only while the phone is the number looked up; tests of the IndexedDB store in a real browser (`db.browser.test.ts`), of the manager's re-ring and of `priced_at` for a scoped branch manager; back-dating within an open session recorded as open (§13) | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
 | 2026-12-25 | Counter payments end to end (track B5, §3.1): the TrxID or approval code is the books payment's statement reference, so the merchant's bKash statement and the acquirer's settlement report settle 1150 and 1154 line by line; a wallet TrxID is recorded once (`reference_taken`, migration 0006); the POS day (`GET /v1/pos/day`, `contracts.POSDays` for ops' tenant page) reconciles till cash + recorded receipts against the sales and shows what awaits a statement; Nagad tested behind its flag; the seed adds a card sale; a test asserts the package calls no payment API | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
 | 2026-12-25 | Review of B5: a wallet TrxID is locked for the sale's transaction, so concurrent replays record it once; a sale held for `reference_taken` offers only Give up in the app (a resend repeats the TrxID); the matcher also finds a reference joined by `- . _` (`TrxID-9KJ2M4X7Q1`); refunds are not followed to a statement (§13) | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-25 | Track B9: the sale keeps the receipt's seller block as it was rung up (`pos.sales.seller`, migration 0007), so a reprint after the branch's BIN, name or address changed is the invoice the customer was given; POS outlets are counted for billing's warn-first `pos_outlets` limit (`contracts.UsageCounter` on the POSDays port, `usage.go`); the retail VAT and fiscal-device research (B8) linked from §3 and §13 | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-25 | Review of B9: the seller kept is the one on the customer's receipt — the till sends the seller block it printed (`seller`), so an offline cash memo synced after the branch registered never reprints as a VAT invoice; a block that is not the branch at recording flags the sale `seller_differs` for the manager (`?seller_differs=true`, the Manager view; migration 0007 gains the column before its first release), the two blocks compared cleaned so a branch's address typed with spaces never flags a current till, and a reprint without a kept block keeps the BIN when identity fails; POS outlets are never "near" their limit (billing) | [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |

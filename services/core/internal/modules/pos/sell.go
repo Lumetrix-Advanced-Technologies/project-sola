@@ -69,6 +69,11 @@ type SaleInput struct {
 	// cashier's: 403 priced_at_forbidden otherwise; not after sold_at, not older than max_offline_hours). Omitted =
 	// sold_at.
 	PricedAt *time.Time `json:"priced_at"`
+	// Seller is the seller block the till printed on the customer's receipt (the POS app always sends it: the workspace's
+	// name and the branch as its copy had them). The sale keeps it, so a reprint is the invoice the customer holds; when
+	// it is not the branch as read now, the sale is flagged seller_differs for the manager. Omitted = the branch as read
+	// now (an API client that prints the server's receipt).
+	Seller *ReceiptSeller `json:"seller"`
 }
 
 // SaleLineInput is a line rung up at the till.
@@ -159,6 +164,9 @@ func (in *SaleInput) normalize(cfg Settings, now time.Time) error {
 	}
 	in.Notes = clean(in.Notes, 1000)
 	in.ProvisionalNumber = clean(in.ProvisionalNumber, 40)
+	if in.Seller != nil {
+		in.Seller.clean()
+	}
 	if in.PricedAt != nil && in.PricedAt.After(*in.SoldAt) {
 		return fieldErr("priced_at", "after_sold_at", "a sale is priced at its sold_at or earlier")
 	}
@@ -334,6 +342,7 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 			TenderedMinor: st.Tendered, ChangeMinor: st.Change, Oversold: len(oversold) > 0, OversoldProductIDs: oversold,
 			CashierID: by, CashierName: name, Notes: in.Notes, SoldAt: *in.SoldAt, CreatedAt: now, Late: late, Payments: []Payment{},
 			ProvisionalNumber: in.ProvisionalNumber}
+		sale.Seller, sale.SellerDiffers = soldSeller(in.Seller, s.recordedSeller(tctx, tenantID, reg.BranchID))
 		if sale.OversoldProductIDs == nil {
 			sale.OversoldProductIDs = []uuid.UUID{}
 		}
@@ -412,7 +421,7 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 		}
 		if err := s.d.Audit.Record(tctx, tx, audit.Entry{Action: EventSaleRecorded, Resource: "pos.sale", ResourceID: sale.ID.String(),
 			After: map[string]any{"number": sale.Number, "order_id": o.ID, "total_minor": total, "change_minor": st.Change,
-				"oversold": sale.Oversold, "late": late, "session_id": ss.ID, "client_id": sale.ClientID}, At: now}); err != nil {
+				"oversold": sale.Oversold, "late": late, "seller_differs": sale.SellerDiffers, "session_id": ss.ID, "client_id": sale.ClientID}, At: now}); err != nil {
 			return err
 		}
 		if s.sales != nil {
@@ -595,8 +604,9 @@ func (s *service) getSale(ctx context.Context, tenantID, id uuid.UUID) (Sale, er
 	return out, httpx.BranchScopeFrom(ctx).Check(out.BranchID)
 }
 
-func (s *service) listSales(ctx context.Context, tenantID uuid.UUID, branchID, registerID, sessionID *uuid.UUID, oversold, late *bool,
-	number string, limit int) ([]Sale, error) {
+// listSales lists the sales the caller's branches may see; f carries the flags, the number and the limit (its branches,
+// register and session are set here).
+func (s *service) listSales(ctx context.Context, tenantID uuid.UUID, branchID, registerID, sessionID *uuid.UUID, f saleFilter) ([]Sale, error) {
 	scope, err := httpx.BranchScopeFrom(ctx).Narrow(branchID)
 	if err != nil {
 		return nil, err
@@ -604,8 +614,8 @@ func (s *service) listSales(ctx context.Context, tenantID uuid.UUID, branchID, r
 	var out []Sale
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		out, err = s.st.listSales(ctx, tx, saleFilter{BranchIDs: scope, RegisterID: registerID, SessionID: sessionID, Oversold: oversold, Late: late,
-			Number: number, Limit: limit})
+		f.BranchIDs, f.RegisterID, f.SessionID = scope, registerID, sessionID
+		out, err = s.st.listSales(ctx, tx, f)
 		return err
 	})
 	return out, err

@@ -298,9 +298,10 @@ func (m *Module) listSales(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	// ?oversold=true: the sales sold past the stock (D-1680); ?late=true: replayed after their session closed (B4)
-	var flags [2]*bool
-	for i, k := range []string{"oversold", "late"} {
+	// ?oversold=true: the sales sold past the stock (D-1680); ?late=true: replayed after their session closed (B4);
+	// ?seller_differs=true: the receipt the till printed shows another seller than the branch had at recording (B9)
+	var flags [3]*bool
+	for i, k := range []string{"oversold", "late", "seller_differs"} {
 		if r.URL.Query().Has(k) {
 			v, err := httpx.QueryBool(r, k, false)
 			if err != nil {
@@ -318,7 +319,8 @@ func (m *Module) listSales(w http.ResponseWriter, r *http.Request) error {
 	if len(number) > 60 {
 		return apperr.Invalid("invalid number", apperr.Field("number", "too_long", "at most 60 characters"))
 	}
-	out, err := m.svc.listSales(r.Context(), tid, f[0], f[1], f[2], flags[0], flags[1], number, limit)
+	out, err := m.svc.listSales(r.Context(), tid, f[0], f[1], f[2], saleFilter{Oversold: flags[0], Late: flags[1], SellerDiffers: flags[2],
+		Number: number, Limit: limit})
 	if err != nil {
 		return err
 	}

@@ -175,9 +175,17 @@ type Sale struct {
 	LateEntryID *uuid.UUID `json:"late_entry_id"`
 	// ProvisionalNumber is the number of the receipt the till printed before the server answered (offline), "" when
 	// none: the customer's receipt leads to this sale.
-	ProvisionalNumber string     `json:"provisional_number"`
-	Lines             []SaleLine `json:"lines"`
-	Payments          []Payment  `json:"payments"`
+	ProvisionalNumber string `json:"provisional_number"`
+	// Seller is the seller block of the customer's receipt (B9): the one the till printed, or the branch as read when the
+	// sale was recorded for a sale sent without one. A reprint shows the invoice the customer was given. nil for a sale
+	// recorded before migration 0007 (its receipt reads the branch at print time).
+	Seller *ReceiptSeller `json:"-"`
+	// SellerDiffers: the till printed another seller block than the branch had when the sale was recorded (an offline
+	// sale synced after the branch's BIN, name or address changed, or a stale copy of the branch on the till). The sale
+	// keeps the printed one and is flagged for the manager (GET /sales?seller_differs=true), as an oversell is (D-1680).
+	SellerDiffers bool       `json:"seller_differs"`
+	Lines         []SaleLine `json:"lines"`
+	Payments      []Payment  `json:"payments"`
 	// Replayed is set on the answer to a sale sent again with the same client_id (the first sale, unchanged).
 	Replayed bool `json:"replayed,omitempty"`
 }

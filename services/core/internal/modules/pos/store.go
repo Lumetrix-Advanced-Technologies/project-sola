@@ -308,14 +308,14 @@ func (store) returnTotals(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) (
 const saleCols = `id, register_id, session_id, branch_id, warehouse_id, client_id, number, order_id, order_number, contact_id,
 	currency, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor, tendered_minor, change_minor,
 	refunded_minor, oversold, oversold_product_ids, cashier_id, cashier_name, notes, sold_at, created_at, late, late_entry_id,
-	provisional_number`
+	provisional_number, seller, seller_differs`
 
 func scanSale(row pgx.Row) (Sale, error) {
 	var s Sale
 	err := row.Scan(&s.ID, &s.RegisterID, &s.SessionID, &s.BranchID, &s.WarehouseID, &s.ClientID, &s.Number, &s.OrderID, &s.OrderNumber,
 		&s.ContactID, &s.Currency, &s.SubtotalMinor, &s.DiscountMinor, &s.TaxMinor, &s.TotalMinor, &s.PaidMinor,
 		&s.TenderedMinor, &s.ChangeMinor, &s.RefundedMinor, &s.Oversold, &s.OversoldProductIDs, &s.CashierID, &s.CashierName,
-		&s.Notes, &s.SoldAt, &s.CreatedAt, &s.Late, &s.LateEntryID, &s.ProvisionalNumber)
+		&s.Notes, &s.SoldAt, &s.CreatedAt, &s.Late, &s.LateEntryID, &s.ProvisionalNumber, &s.Seller, &s.SellerDiffers)
 	return s, err
 }
 
@@ -323,11 +323,12 @@ func (store) insertSale(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, s Sa
 	_, err := tx.Exec(ctx, `INSERT INTO pos.sales (id, tenant_id, register_id, session_id, branch_id, warehouse_id, client_id, number,
 		order_id, order_number, contact_id, currency, subtotal_minor, discount_minor, tax_minor, total_minor, paid_minor,
 		tendered_minor, change_minor, oversold, oversold_product_ids, cashier_id, cashier_name, notes, sold_at, created_at, late, late_entry_id,
-		provisional_number)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29)`,
+		provisional_number, seller, seller_differs)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)`,
 		s.ID, tenantID, s.RegisterID, s.SessionID, s.BranchID, s.WarehouseID, s.ClientID, s.Number, s.OrderID, s.OrderNumber, s.ContactID,
 		s.Currency, s.SubtotalMinor, s.DiscountMinor, s.TaxMinor, s.TotalMinor, s.PaidMinor, s.TenderedMinor, s.ChangeMinor,
-		s.Oversold, s.OversoldProductIDs, s.CashierID, s.CashierName, s.Notes, s.SoldAt, s.CreatedAt, s.Late, s.LateEntryID, s.ProvisionalNumber)
+		s.Oversold, s.OversoldProductIDs, s.CashierID, s.CashierName, s.Notes, s.SoldAt, s.CreatedAt, s.Late, s.LateEntryID, s.ProvisionalNumber, s.Seller,
+		s.SellerDiffers)
 	if err != nil {
 		return err
 	}
@@ -463,6 +464,9 @@ type saleFilter struct {
 	SessionID  *uuid.UUID
 	Oversold   *bool // true: only the sales sold past the stock (the manager's list, D-1680)
 	Late       *bool // true: only the sales replayed after their session closed (B4)
+	// SellerDiffers true: only the sales whose receipt shows another seller than the branch had when they were recorded
+	// (the manager's list, B9)
+	SellerDiffers *bool
 	// Number finds a sale by the number on a receipt: its receipt number, the provisional number the till printed
 	// offline, or its order number (exact, any case).
 	Number string
@@ -472,10 +476,10 @@ type saleFilter struct {
 func (st store) listSales(ctx context.Context, tx pgx.Tx, f saleFilter) ([]Sale, error) {
 	rows, err := tx.Query(ctx, `SELECT `+saleCols+` FROM pos.sales WHERE ($1::uuid[] IS NULL OR branch_id = ANY($1))
 		AND ($2::uuid IS NULL OR register_id = $2) AND ($3::uuid IS NULL OR session_id = $3) AND ($5::bool IS NULL OR oversold = $5)
-		AND ($6::bool IS NULL OR late = $6)
+		AND ($6::bool IS NULL OR late = $6) AND ($8::bool IS NULL OR seller_differs = $8)
 		AND ($7 = '' OR lower(number) = lower($7) OR lower(provisional_number) = lower($7) OR lower(order_number) = lower($7))
 		ORDER BY created_at DESC, id DESC LIMIT $4`,
-		f.BranchIDs, f.RegisterID, f.SessionID, f.Limit, f.Oversold, f.Late, f.Number)
+		f.BranchIDs, f.RegisterID, f.SessionID, f.Limit, f.Oversold, f.Late, f.Number, f.SellerDiffers)
 	if err != nil {
 		return nil, err
 	}

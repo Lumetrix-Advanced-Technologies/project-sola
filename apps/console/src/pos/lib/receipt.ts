@@ -5,7 +5,7 @@
  * a BIN — the seller's name, address and BIN, the number and time, each item with its quantity, price, VAT rate and
  * VAT, the VAT split and the total — and "Owletly" only as the register's optional footer.
  */
-import type { PosMethod, Receipt, Register } from '@owletly/sdk/modules/pos'
+import type { PosMethod, Receipt, ReceiptSeller, Register } from '@owletly/sdk/modules/pos'
 import type { Branch } from '@owletly/sdk/modules/stock'
 import type { Pricing } from './pricing'
 
@@ -99,6 +99,21 @@ export function receiptFromServer(r: Receipt, reg: Pick<Register, 'receipt_width
     mushak: r.mushak_6_3,
     widthMm: reg.receipt_width_mm === 58 ? 58 : 80,
     owletlyFooter: reg.receipt_owletly_footer,
+  }
+}
+
+/**
+ * The seller block the till prints from its copy of the branch, as the sale sends it (`seller`, B9): the server keeps it
+ * with the sale, so a reprint shows what the customer was given even when the branch changed before the sale synced.
+ */
+export function printedSeller(branch: Pick<Branch, 'name' | 'address' | 'bin' | 'trade_licence' | 'phone'> | undefined, sellerName: string): ReceiptSeller {
+  return {
+    name: sellerName,
+    branch: branch?.name ?? '',
+    address: { ...(branch?.address ?? {}) },
+    bin: branch?.bin ?? '',
+    trade_licence: branch?.trade_licence ?? '',
+    phone: branch?.phone ?? '',
   }
 }
 
