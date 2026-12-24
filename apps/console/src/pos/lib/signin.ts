@@ -24,8 +24,29 @@ import { useOnline } from './online'
 
 const MARK = 'owletly.pos.session-expires'
 
-/** How long after its sign-in lapsed a till keeps selling offline (the server's default max_offline_hours). */
+/** How long after its sign-in lapsed a till keeps selling offline at most (the server's default max_offline_hours). */
 export const LAPSED_GRACE_MS = 72 * 60 * 60 * 1000
+const MAX_OFFLINE = 'owletly.pos.max-offline-hours'
+
+/** Notes the register's max_offline_hours from a catalogue sync: the lapse grace never outlasts what the server accepts. */
+export function noteMaxOfflineHours(hours: number | undefined): void {
+  try {
+    if (hours && hours > 0) window.localStorage.setItem(MAX_OFFLINE, String(hours))
+    else window.localStorage.removeItem(MAX_OFFLINE)
+  } catch {
+    // storage blocked: the default grace applies
+  }
+}
+
+/** The lapse grace: the smaller of LAPSED_GRACE_MS and the register's max_offline_hours, when a sync noted one. */
+export function lapsedGraceMs(): number {
+  try {
+    const h = Number(window.localStorage.getItem(MAX_OFFLINE))
+    return Number.isFinite(h) && h > 0 ? Math.min(LAPSED_GRACE_MS, h * 60 * 60 * 1000) : LAPSED_GRACE_MS
+  } catch {
+    return LAPSED_GRACE_MS
+  }
+}
 
 /** Whether the session is due a renewal: a tenth of its life has passed and it has not expired. */
 export function renewDue(s: Session, now: number): boolean {
@@ -64,11 +85,11 @@ export function markTillSession(auth: AuthStore, s: Session | null): void {
   }
 }
 
-/** Whether the till's sign-in lapsed (expired, not signed out) less than LAPSED_GRACE_MS ago. */
+/** Whether the till's sign-in lapsed (expired, not signed out) less than lapsedGraceMs() ago. */
 export function tillSignInLapsed(now = Date.now()): boolean {
   try {
     const exp = Number(window.localStorage.getItem(MARK))
-    return Number.isFinite(exp) && exp > 0 && now >= exp && now < exp + LAPSED_GRACE_MS
+    return Number.isFinite(exp) && exp > 0 && now >= exp && now < exp + lapsedGraceMs()
   } catch {
     return false
   }

@@ -403,13 +403,13 @@ BIN was added reprints as that cash memo and is flagged `seller_differs`, a repl
 refreshed its copy prints the VAT invoice unflagged, a branch whose address has spaces or a 320-rune field does not flag a
 current till's sale, the manager's list and the audit entry; and, in `TestReceiptKeepsTheSellerItWasSoldUnder`, a reprint
 with identity failing keeps the BIN), unit `TestSoldSeller` (compared cleaned),
-Phase 3b follow-ups: `TestBackdatedSaleIsNeverCheaperThanNow` (a cashier's sale stated as sold during an ended flash price is
+`TestPOSOutletsCounted` (two registers of a branch are one outlet, an archived register's branch none, another workspace's
+none, other keys not counted); billing `TestTierEntitlementsCountPOSOutlets`, `TestUsageCountersWarnFirst` and
+`modules/all` `TestUsageCountersOnTheRealModules`. Phase 3b follow-ups: `TestBackdatedSaleIsNeverCheaperThanNow` (a cashier's sale stated as sold during an ended flash price is
 priced now — refused `price_changed` with the old price shown, into the open session and a closed one, nothing restated —,
 the manager's keeps its `sold_at`, a price that fell since keeps the `sold_at` price), `TestTillAccountIsBooksCashAccount`,
 the restatement event in `TestOfflineSaleReplay`, `by_method` counts in `TestCounterReturnAndSessionClose`; sales
-`TestCounterPricingTermsAndPricedAt` (the quote priced at `PricedAt` as the order is). `TestPOSOutletsCounted` (two registers of a branch are one outlet, an archived register's branch none, another workspace's
-none, other keys not counted); billing `TestTierEntitlementsCountPOSOutlets`, `TestUsageCountersWarnFirst` and
-`modules/all` `TestUsageCountersOnTheRealModules`. The app's tests are §12. Run:
+`TestCounterPricingTermsAndPricedAt` (the quote priced at `PricedAt` as the order is). The app's tests are §12. Run:
 `go test -p 1 ./internal/modules/pos/...`.
 
 ## 12. The POS app (track B4)

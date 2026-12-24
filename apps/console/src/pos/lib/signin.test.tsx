@@ -6,7 +6,7 @@ import { OwletlyProvider, createOwletlyQueryClient } from '@owletly/sdk/react'
 import { takeSignOutReason } from '../../app/signout'
 import { fakeApi } from '../../modules/connect/test/harness'
 import { RequireTillAuth } from '../RequireTillAuth'
-import { LAPSED_GRACE_MS, markTillSession, renewDue, renewTillSignIn, tillSignInLapsed, watchTillSession } from './signin'
+import { LAPSED_GRACE_MS, lapsedGraceMs, markTillSession, noteMaxOfflineHours, renewDue, renewTillSignIn, tillSignInLapsed, watchTillSession } from './signin'
 
 const HOUR = 60 * 60 * 1000
 const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
@@ -196,5 +196,18 @@ describe('<RequireTillAuth>', () => {
     expect(screen.getByText('the till')).toBeInTheDocument()
     // the store's end: the expiry less its 30 s skew
     expect(Number(window.localStorage.getItem('owletly.pos.session-expires'))).toBe(Math.floor((now + 12 * HOUR) / 1000) * 1000 - 30_000)
+  })
+})
+
+describe('the lapse grace follows the register', () => {
+  afterEach(() => noteMaxOfflineHours(undefined))
+  it('never outlasts max_offline_hours, and never exceeds 72 h', () => {
+    expect(lapsedGraceMs()).toBe(LAPSED_GRACE_MS)
+    noteMaxOfflineHours(12)
+    expect(lapsedGraceMs()).toBe(12 * 60 * 60 * 1000)
+    noteMaxOfflineHours(200)
+    expect(lapsedGraceMs()).toBe(LAPSED_GRACE_MS)
+    noteMaxOfflineHours(undefined)
+    expect(lapsedGraceMs()).toBe(LAPSED_GRACE_MS)
   })
 })

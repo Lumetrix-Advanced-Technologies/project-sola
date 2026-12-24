@@ -18,6 +18,7 @@ import type { OwletlyClient } from '@owletly/sdk'
 import { pos, type CatalogueItem, type PricingTerms } from '@owletly/sdk/modules/pos'
 import type { PosStore } from './db'
 import { formatQty, parseSignedQty } from './pricing'
+import { noteMaxOfflineHours } from './signin'
 
 export interface CatalogueMeta {
   registerId: string
@@ -156,6 +157,7 @@ export async function syncCatalogue(
     maxOfflineHours: first.max_offline_hours || undefined,
   }
   await store.put('kv', metaKey(registerId), next)
+  noteMaxOfflineHours(next.maxOfflineHours)
   return { full: first.full, changed: first.full ? fresh.size : upserts.length + removals.length + stock.length, meta: next }
 }
 
