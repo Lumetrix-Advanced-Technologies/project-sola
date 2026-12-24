@@ -262,6 +262,11 @@ check() { # file → prints problems, returns 1 if any
   local perm
   perm="$(stat -c %a "$f" 2>/dev/null || stat -f %Lp "$f")"
   [ "$perm" = 600 ] || problem "$f is mode $perm, want 600"
+  # every line is empty, a comment or KEY=value: a stray line is a value cut in two (compose would read half of it,
+  # or refuse the file at the next `up`); named by line number only, the line may be the rest of a secret
+  local stray
+  stray="$(grep -nvE '^[[:space:]]*($|#)|^[A-Za-z_][A-Za-z0-9_]*=' "$f" | cut -d: -f1 | head -n 5 | tr '\n' ' ' || true)"
+  [ -z "$stray" ] || problem "line(s) ${stray}are not KEY=value or a comment (a value broken across lines?)"
   for n in "${SECRETS[@]}"; do
     v="$(get "$n" "$f")"
     if [ -z "$v" ]; then problem "$n is missing"; continue; fi
@@ -372,17 +377,25 @@ case "$mode" in
     if [ -f "$env_file" ]; then
       keep="$env_file.rotated-$(date -u +%Y%m%dT%H%M%SZ)"
       cp -p "$env_file" "$keep"; chmod 600 "$keep"
-      # keep the per-server settings, replace every secret
+      # keep EVERY setting, replace every secret: the per-server settings above and whatever the operator added by
+      # hand or setup.sh wrote (core's SMTP, Alertmanager's mail and the escalation chain, the platform credentials of
+      # D-1676, the backup repositories, Postgres tuning, a workstation's binds). The graduation rehearsal of
+      # 2026-12-23 lost all of those when only the SETTINGS list was carried over, and its Caddy came up on the
+      # production defaults. A key the template knows is replaced in place; any other goes under the settings header.
       [ -n "$domain" ] || domain="$(get OWLETLY_DOMAIN "$env_file")"
       [ "$origin_port_set" = 1 ] || origin_port="$(get OWLETLY_ORIGIN_PORT "$env_file")"
       [ -n "$image_prefix" ] || image_prefix="$(get OWLETLY_IMAGE_PREFIX "$env_file")"
-      old_settings="$(grep -E "^($(printf '%s|' "${SETTINGS[@]%%=*}" | sed 's/|$//'))=" "$env_file" || true)"
+      old_settings="$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$env_file" | grep -vE "^($(printf '%s|' "${SECRETS[@]}" | sed 's/|$//'))=" || true)"
       write_new "$env_file"
       while IFS= read -r line; do
         [ -n "$line" ] || continue
         n="${line%%=*}"
         tmp="$(mktemp "$(dirname "$env_file")/.env.new.XXXXXX")"; chmod 600 "$tmp"
-        awk -v n="$n" -v l="$line" 'index($0, n "=") == 1 {print l; next} {print}' "$env_file" >"$tmp"
+        # the line goes in through the environment, never `-v`: awk interprets escapes in a -v value, and a carried
+        # value holding \n, \t or \\ (an SMTP password, a platform credential of D-1676) would be cut or corrupted
+        OLD_LINE="$line" OLD_KEY="$n" awk 'BEGIN {l = ENVIRON["OLD_LINE"]; n = ENVIRON["OLD_KEY"]}
+          index($0, n "=") == 1 {print l; seen = 1; next}
+          /^# --- generated secrets/ && !seen {print l; seen = 1} {print}' "$env_file" >"$tmp"
         mv "$tmp" "$env_file"
       done <<<"$old_settings"
       echo "gen-secrets.sh: every secret in $env_file is NEW; the old file is $keep (mode 600)."

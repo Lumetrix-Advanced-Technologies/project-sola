@@ -47,7 +47,7 @@ rehearsal=0; [ "$(get OWLETLY_CADDY_GLOBAL)" = local_certs ] && rehearsal=1
 [ -n "$ipv4" ] || ipv4="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"
 smtp_url="$(get OWLETLY_SMTP_URL)"
 own_mail=0; [[ "$smtp_url" == *"@mail.$domain:"* ]] && own_mail=1
-hosts=("" www. app. ops. pay. api. auth. mon. mta-sts.)
+hosts=("" www. app. ops. pay. api. auth. mon. mta-sts. status.)
 echo "Owletly doctor: $domain ($profile profile$([ "$rehearsal" = 1 ] && echo ', a rehearsal with Caddy'"'"'s own CA'))"
 
 # ───────────────────────── settings ─────────────────────────

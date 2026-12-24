@@ -25,7 +25,7 @@ ok() { printf 'ok    %s\n' "$*"; }
 bad() { printf 'FAIL  %s\n' "$*"; failed=1; }
 
 curl_opts=(-sS -m 20 -o "$body" -D "$hdrs" -w '%{http_code}' -b "$jar" -c "$jar")
-for h in "" www. app. ops. pay. api. auth. mon. mta-sts.; do curl_opts+=(--resolve "${h}${domain}:${port}:${addr}"); done
+for h in "" www. app. ops. pay. api. auth. mon. mta-sts. status.; do curl_opts+=(--resolve "${h}${domain}:${port}:${addr}"); done
 # a rehearsal's Caddy issues from its own CA (OWLETLY_CADDY_GLOBAL=local_certs): trust exactly that CA, read from Caddy
 if [ -z "${OWLETLY_SMOKE_CACERT:-}" ] && [ "$(get OWLETLY_CADDY_GLOBAL)" = local_certs ]; then
   OWLETLY_SMOKE_CACERT="$(mktemp)"
@@ -61,7 +61,17 @@ if [ "$(header strict-transport-security)" = "max-age=31536000; includeSubDomain
 expect "checkout reaches core's public API on its own origin" 404 "$(url pay.)/public/v1/no-such-route" '"type"'
 expect "gate sign-in page" 200 "$(url auth.)/" 'Authelia\|authelia'
 expect "MTA-STS policy for the mail server (RFC 8461)" 200 "$(url mta-sts.)/.well-known/mta-sts.txt" "mx: mail.$domain"
-for h in app. ops. mon.; do
+expect "status page (public, rendered by Caddy from the probes)" 200 "$(url status.)/" 'Owletly status'
+if [ "$(header cache-control)" = "no-store" ]; then ok "status page is never cached"; else bad "status page Cache-Control is '$(header cache-control)', want no-store"; fi
+# the console is behind the gate while OWLETLY_GATE_CONSOLE=on (the alpha) and served to everyone once it is off (the
+# public beta, deploy.md §5); ops. and mon. stay gated either way
+gated="ops. mon."
+if [ "$(get OWLETLY_GATE_CONSOLE)" = off ]; then
+  expect "console served ungated (OWLETLY_GATE_CONSOLE=off)" 200 "$(url app.)/" '<div id="root">'
+else
+  gated="app. $gated"
+fi
+for h in $gated; do
   code="$(fetch -H 'Accept: text/html' "$(url "$h")/")"
   loc="$(header location)"
   if [ "$code" = 302 ] && [[ "$loc" == "https://auth.$domain"* ]]; then ok "${h%.} is behind the gate (302 to auth.)"; else bad "${h%.}: anonymous visitor got $code (location '$loc'), want 302 to the gate"; fi

@@ -293,8 +293,10 @@ func TestConnectAlertsReachOwnersOnceWithPreferences(t *testing.T) {
 		t.Fatalf("sync alerts %d", got)
 	}
 	// billing: an open BDT invoice is announced; a Stripe-mirrored one is not
+	docEN, docBN := "https://api.example.test/public/v1/billing/document/tok?lang=en", "https://api.example.test/public/v1/billing/document/tok?lang=bn"
 	h.publish(tid, "billing.invoice.issued", map[string]any{"invoice_id": uuid.New(), "number": "OWL-BD-2026-000007", "rail": "bkash",
-		"status": "open", "currency": "BDT", "amount_minor": 150000, "due_at": time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)})
+		"status": "open", "currency": "BDT", "amount_minor": 150000, "due_at": time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC),
+		"document_url": docEN, "document_urls": map[string]string{"bn": docBN, "en": docEN}})
 	h.publish(tid, "billing.invoice.issued", map[string]any{"invoice_id": uuid.New(), "number": "OWL-INT-2026-000001", "rail": "stripe", "status": "open", "currency": "USD", "amount_minor": 900})
 	var inv []Message
 	for _, m := range h.messages() {
@@ -304,6 +306,13 @@ func TestConnectAlertsReachOwnersOnceWithPreferences(t *testing.T) {
 	}
 	if len(inv) != 2 || !strings.Contains(inv[0].Subject, "BDT 1,500.00") || !strings.Contains(inv[0].BodyText, "/billing") {
 		t.Fatalf("invoice mails %+v", inv)
+	}
+	// E13: the Mushak-6.3 PDF links of a Bangladesh invoice are in the invoice e-mail itself, both languages, HTML-safe
+	for _, m := range inv {
+		if !strings.Contains(m.BodyText, "Mushak-6.3") || !strings.Contains(m.BodyText, docEN) || !strings.Contains(m.BodyText, docBN) ||
+			!strings.Contains(m.BodyHTML, "document/tok?lang=bn") {
+			t.Fatalf("document links missing from the invoice mail %q", m.BodyText)
+		}
 	}
 }
 

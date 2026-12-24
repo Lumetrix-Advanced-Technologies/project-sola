@@ -3,7 +3,8 @@
  *
  *  - `vite build`: src/entry.ts brings site.css and its fonts through Vite (content-hashed under /assets/); the entry's
  *    JS chunk is then dropped (the pages carry no script, and the policy forbids one) and every page is emitted as an
- *    HTML file linking the hashed CSS: index.html, legal/index.html, legal/<page>/index.html and 404.html;
+ *    HTML file linking the hashed CSS: index.html, legal/index.html, legal/<page>/index.html, legal/security/index.html
+ *    and 404.html, plus security.txt at /.well-known/security.txt and /security.txt (RFC 9116);
  *  - `vite` (dev): the same pages rendered per request (an edit to a legal draft shows on reload), the CSS straight
  *    from src/site.css; any other path answers the 404 page with status 404, as the production host does.
  *
@@ -28,9 +29,11 @@ export function siteOptions(root: string, env: Record<string, string | undefined
   }
 }
 
-/** Content type of a dev-server response by the file's extension (the pages and the generated stylesheet). */
+/** Content type of a dev-server response by the file's extension (the pages, the generated stylesheet, security.txt). */
 export function contentTypeOf(path: string): string {
-  return path.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8'
+  if (path.endsWith('.css')) return 'text/css; charset=utf-8'
+  if (path.endsWith('.txt')) return 'text/plain; charset=utf-8'
+  return 'text/html; charset=utf-8'
 }
 
 export function owletlySite(): Plugin {

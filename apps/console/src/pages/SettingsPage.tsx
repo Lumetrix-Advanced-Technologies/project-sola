@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { ArrowRight, KeyRound, Landmark, Users, type LucideIcon } from 'lucide-react'
+import { ArrowRight, KeyRound, Landmark, ScrollText, ShieldCheck, Users, type LucideIcon } from 'lucide-react'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
@@ -24,6 +24,20 @@ const AREAS: Area[] = [
     linkLabel: 'Open Developer',
   },
   { icon: Landmark, title: 'Companies', text: 'Legal entities with their own VAT and trade licence numbers.' },
+  {
+    icon: ScrollText,
+    title: 'Activity',
+    text: 'Who did what in this workspace: sign-ins, invitations, keys, orders and settings (owners and admins).',
+    to: '/settings/activity',
+    linkLabel: 'Open Activity',
+  },
+  {
+    icon: ShieldCheck,
+    title: 'Privacy',
+    text: 'Export everything in this workspace, or close it for good (owners only).',
+    to: '/settings/privacy',
+    linkLabel: 'Open Privacy',
+  },
 ]
 
 /** Workspace settings (identity module). Lazy-loaded; the full screens land with the identity UI. */

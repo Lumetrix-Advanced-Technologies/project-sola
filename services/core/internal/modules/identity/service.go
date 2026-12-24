@@ -38,6 +38,10 @@ type service struct {
 	logins *prometheus.CounterVec
 	// cimdHTTP fetches OAuth client metadata documents (nil = the SSRF-guarded client; tests replace it)
 	cimdHTTP *http.Client
+	// bg is the work the public recovery endpoints finish after answering (recovery.go)
+	bg bgWaiter
+	// purge is the owner connection a workspace closure's purge runs on (close.go)
+	purge *purgeConn
 }
 
 // loginRate limits login attempts per email address (on top of the per-IP
@@ -130,10 +134,19 @@ func (s *service) passwordStep(ctx context.Context, in *LoginInput) error {
 	if err != nil {
 		return err
 	}
+	// too many wrong passwords (beta E6, lockout.go): refused before the password is looked at, nothing counts meanwhile
+	if now := s.d.Clock.Now(); passwordLocked(u, now) {
+		s.logins.WithLabelValues("password_locked_out").Inc()
+		return errAccountLocked(*u.PasswordLockedUntil, now)
+	}
 	if err := auth.VerifyPassword(in.Password, u.PasswordHash); err != nil {
 		s.logins.WithLabelValues("invalid").Inc()
+		if ferr := s.recordPasswordFailure(ctx, u); ferr != nil {
+			s.d.Log.Error("identity: wrong password not counted", "user", u.ID, "err", ferr)
+		}
 		return invalidCredentials()
 	}
+	s.clearPasswordFailures(ctx, u)
 	if u.DisabledAt != nil {
 		s.logins.WithLabelValues("disabled").Inc()
 		return apperr.Forbidden("account_disabled", "this account is disabled")
@@ -221,6 +234,14 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 	if chosen != nil {
 		tenantID, roles = chosen.ID, chosen.Roles
 	}
+	// beta E1: an owner whose address is not confirmed yet gets no console session (the authenticator refuses one
+	// issued before too); staff and operators are never unverified (insertUser), API keys and shopper pages unaffected
+	if u.EmailVerifiedAt == nil && slices.Contains(roles, rbac.Owner) {
+		s.logins.WithLabelValues("email_unverified").Inc()
+		return Session{}, errEmailUnverified(u.Email)
+	}
+	// beta E4: an owner without two-step login signing in under a required policy starts the 7-day grace
+	s.noteOwnerTwoStep(ctx, u, mems, tenantID)
 	st := s.settings(ctx, tenantID)
 	tok, exp, err := s.d.Platform.Tokens.Issue(auth.TokenInput{UserID: u.ID, TenantID: tenantID, Roles: roles,
 		PlatformAdmin: u.IsPlatformAdmin, Name: u.Name, TTL: time.Duration(st.SessionTTLHours) * time.Hour, MFA: mfa})
@@ -379,23 +400,40 @@ type SignupInput struct {
 	Password   string `json:"password"`
 	Name       string `json:"name"`
 	// Country is the workspace's ISO 3166-1 alpha-2 country (optional, default BD). It selects the country pack
-	// (ADR-0019), which sets the workspace currency, time zone and locale and its payment rails (ADR-0021).
+	// (ADR-0019), which sets the workspace currency, time zone and locale and its payment rails (ADR-0021). Sign-up is
+	// open to the countries of identity setting signup_countries only (D-1691; 403 signup_country_closed otherwise).
 	Country string `json:"country,omitempty"`
+	// AcceptedTermsVersion is the version of the terms of service and privacy policy the owner ticked (the console
+	// shows it next to the checkbox; GET /public/v1/identity/signup says which). Required, and equal to the version in
+	// force, while identity setting current_terms_version is set; stored on the membership and audited (E3).
+	AcceptedTermsVersion string `json:"accepted_terms_version,omitempty"`
 }
 
-func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
+// SignupResult is what a sign-up did: a session (201), or — while the console access list is on (A-14) — nothing but
+// a row on the waiting list for the operators (202; signup.go).
+type SignupResult struct {
+	Session    Session
+	Waitlisted bool
+}
+
+// SignupAccepted is the 202 answer of a sign-up that joined the waiting list.
+type SignupAccepted struct {
+	Accepted   bool   `json:"accepted"`
+	Waitlisted bool   `json:"waitlisted"`
+	Reason     string `json:"reason"` // access_allowlist
+}
+
+func (s *service) Signup(ctx context.Context, in SignupInput) (SignupResult, error) {
 	st := s.settings(ctx, uuid.Nil)
-	if s.allowlistOn(ctx) {
-		return Session{}, apperr.Forbidden("signup_disabled",
-			"sign-up is closed while Owletly is invite-only; ask the Owletly team for an invitation")
-	}
 	if !st.AllowSelfSignup {
-		return Session{}, apperr.Forbidden("signup_disabled", "self sign-up is disabled; ask Owletly to create your workspace")
+		return SignupResult{}, apperr.Forbidden("signup_disabled", "self sign-up is disabled; ask Owletly to create your workspace")
 	}
 	in.Email = normEmail(in.Email)
 	in.Name = strings.TrimSpace(in.Name)
 	in.TenantName = strings.TrimSpace(in.TenantName)
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
+	in.AcceptedTermsVersion = strings.TrimSpace(in.AcceptedTermsVersion)
+	termsVersion := strings.TrimSpace(st.CurrentTermsVersion)
 	var fes []apperr.FieldError
 	if !validEmail(in.Email) {
 		fes = append(fes, apperr.Field("email", "invalid_email", "a valid email address is required"))
@@ -416,20 +454,56 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 	if err != nil {
 		fes = append(fes, apperr.From(err).Fields...)
 	}
+	fes = append(fes, checkTermsVersion(in.AcceptedTermsVersion, termsVersion)...)
 	if len(fes) > 0 {
-		return Session{}, apperr.Invalid("invalid sign-up", fes...)
+		e := apperr.Invalid("invalid sign-up", fes...)
+		if termsVersion != "" {
+			e = e.WithMeta("current_terms_version", termsVersion) // the console reloads the terms on "outdated"
+		}
+		return SignupResult{}, e
+	}
+	// D-1691: the beta is open to Bangladesh and Australia; the console offers the waiting list to everyone else
+	if !countryOpen(st, country) {
+		s.logins.WithLabelValues("signup_country_closed").Inc()
+		return SignupResult{}, errSignupCountryClosed(st, country)
+	}
+	// A-14 stays the master switch: while the access list is on nothing is created; the address goes to the waiting
+	// list for the operators, and the answer is the same whether or not an account exists (no lookup happens here)
+	if s.allowlistOn(ctx) {
+		s.logins.WithLabelValues("signup_waitlisted").Inc()
+		s.waitlistInBackground(ctx, WaitlistEntry{Email: in.Email, Country: country, Reason: waitlistAccessAllowlist, TenantName: in.TenantName, Name: in.Name})
+		return SignupResult{Waitlisted: true}, nil
 	}
 	pack := countrypack.For(country)
 	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
-		return Session{}, err
+		return SignupResult{}, err
 	}
 	now := s.d.Clock.Now()
 	u := userRow{ID: ids.New(), Email: in.Email, Name: in.Name, PasswordHash: hash, CreatedAt: now}
+	// beta E1: the owner confirms the address with an emailed link before the first console session. A build without
+	// a notifications module (module tests, a reduced build) cannot send the link, so there the account counts as
+	// verified at once, as every account did before; production always has notify.
+	_, canEmail := s.notifier()
+	if !canEmail {
+		u.EmailVerifiedAt = &now
+	}
 	var t tenancy.Tenant
+	var existing *userRow // the address has an account already: nothing is created, the holder is told (signup.go)
 	err = s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		if _, err := s.st.userByEmail(ctx, tx, in.Email); err == nil {
-			return apperr.Conflict("email_taken", "an account with this email exists; log in instead")
+		// the slug is checked before the address so that a taken slug answers the same whether or not the address has
+		// an account (workspace slugs are public: a shop's address is in its links)
+		if taken, err := s.st.tenantSlugTaken(ctx, tx, in.Slug); err != nil {
+			return err
+		} else if taken {
+			return apperr.Conflict("slug_taken", fmt.Sprintf("tenant slug %q is taken", in.Slug))
+		}
+		if u, err := s.st.userByEmail(ctx, tx, in.Email); err == nil {
+			if !canEmail { // a build without email cannot tell the holder, so it tells the caller (dev and tests only)
+				return apperr.Conflict("email_taken", "an account with this email exists; log in instead")
+			}
+			existing = &u
+			return errSignupAddressInUse
 		} else if !apperr.IsNotFound(err) {
 			return err
 		}
@@ -445,14 +519,24 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 		if _, err := s.st.insertMembership(ctx, tx, ids.New(), t.ID, u.ID, []string{rbac.Owner}, now); err != nil {
 			return err
 		}
+		actor := audit.Actor{Type: audit.ActorUser, ID: u.ID.String(), Name: u.Name}
+		if in.AcceptedTermsVersion != "" { // the terms bind the workspace: kept on the owner's membership (E3)
+			if _, err := s.st.acceptTerms(ctx, tx, t.ID, u.ID, in.AcceptedTermsVersion, now); err != nil {
+				return err
+			}
+			if err := s.d.Audit.Record(ctx, tx, audit.Entry{TenantID: &t.ID, Actor: actor, Action: "identity.terms.accepted", Resource: "identity.membership",
+				ResourceID: u.ID.String(), After: map[string]any{"version": in.AcceptedTermsVersion, "accepted_at": now.UTC(), "by": "signup"}}); err != nil {
+				return err
+			}
+		}
 		c := Company{TenantID: t.ID, Name: t.Name, LegalName: t.Name, Country: t.Country, Currency: t.Currency,
 			FiscalYearStartMonth: 7, Timezone: t.Timezone}
 		if err := s.st.insertCompanyIfMissing(ctx, tx, ids.New(), c, now); err != nil {
 			return err
 		}
-		actor := audit.Actor{Type: audit.ActorUser, ID: u.ID.String(), Name: u.Name}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{TenantID: &t.ID, Actor: actor, Action: "identity.tenant.signed_up",
-			Resource: "platform.tenant", ResourceID: t.ID.String(), After: map[string]any{"slug": t.Slug, "name": t.Name, "owner": u.Email}}); err != nil {
+			Resource: "platform.tenant", ResourceID: t.ID.String(), After: map[string]any{"slug": t.Slug, "name": t.Name, "owner": u.Email,
+				"country": t.Country, "accepted_terms_version": in.AcceptedTermsVersion}}); err != nil {
 			return err
 		}
 		return s.publishAll(ctx, tx,
@@ -461,11 +545,35 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 			mustEvent(t.ID, EventMembershipCreated, u.ID.String(), map[string]any{"user_id": u.ID, "roles": []string{rbac.Owner}}),
 		)
 	})
-	if err != nil {
-		return Session{}, err
+	if errors.Is(err, errSignupAddressInUse) {
+		// the same 201 as a new account gets (no token, "check your inbox"), so the answer never says whether an
+		// address has an account; the holder learns of the attempt by email (signup.go)
+		s.logins.WithLabelValues("signup_address_in_use").Inc()
+		s.notifyExistingAccount(ctx, *existing)
+		return SignupResult{Session: signupPendingSession(u, TenantView{ID: ids.New(), Slug: in.Slug, Name: in.TenantName})}, nil
 	}
-	mems := []tenantMembership{{TenantID: t.ID, Slug: t.Slug, Name: t.Name, TenantStatus: t.Status, Roles: []string{rbac.Owner}, CreatedAt: now}}
-	return s.session(ctx, u, mems, t.ID, "", false)
+	if err != nil {
+		return SignupResult{}, err
+	}
+	if u.EmailVerifiedAt != nil {
+		mems := []tenantMembership{{TenantID: t.ID, Slug: t.Slug, Name: t.Name, TenantStatus: t.Status, Roles: []string{rbac.Owner}, CreatedAt: now,
+			AcceptedTermsVersion: in.AcceptedTermsVersion}}
+		sess, err := s.session(ctx, u, mems, t.ID, "", false)
+		return SignupResult{Session: sess}, err
+	}
+	// the address must be confirmed before the owner's first console session (E1): the link goes out in the
+	// background, the answer carries the new workspace and user (email_verified false) and no token
+	s.sendEmailVerification(ctx, u)
+	return SignupResult{Session: signupPendingSession(u, TenantView{ID: t.ID, Slug: t.Slug, Name: t.Name})}, nil
+}
+
+// signupPendingSession is the answer of a sign-up whose address is not confirmed yet: the workspace and the owner as
+// asked for, email_verified false and no token. An address that has an account already gets the same answer with
+// fresh ids nothing was created under (signup.go), so the two cannot be told apart.
+func signupPendingSession(u userRow, t TenantView) Session {
+	t.Roles = []string{rbac.Owner}
+	return Session{TokenType: "Bearer", User: u.view(), Tenant: &t,
+		Roles: []string{rbac.Owner}, Tenants: []TenantView{}, SuspendedWorkspaces: []TenantView{}, EmailVerificationRequired: true}
 }
 
 func tenantCreatedData(t tenancy.Tenant) map[string]any {
@@ -562,6 +670,12 @@ type Me struct {
 	// OperatorMFARequired: the account is a platform operator but this session has no two-step login while it is
 	// required, so platform_admin is false until the person sets it up and signs in again (A-13, added 2026-12-07).
 	OperatorMFARequired bool `json:"operator_mfa_required"`
+	// Terms: the terms version in force and the one the person accepted for this workspace; acceptance_required shows
+	// an owner the first-login banner after a change (beta E3, added 2026-12-23). Null for API keys and without a workspace.
+	Terms *TermsView `json:"terms,omitempty"`
+	// OwnerTwoStep: the owner two-step policy of this workspace and where the person stands under it (beta E4, added
+	// 2026-12-23). Set for owners only.
+	OwnerTwoStep *OwnerTwoStepView `json:"owner_two_step,omitempty"`
 }
 
 func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
@@ -570,6 +684,8 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 	if out.Roles == nil {
 		out.Roles = []string{}
 	}
+	var u userRow
+	var here *tenantMembership // the person's membership of the current workspace (nil for an operator's support access)
 	if p.IsAPIKey() {
 		err := s.d.DB.InTenantReadTx(ctx, p.TenantID, func(tx pgx.Tx) error {
 			k, err := scanKey(tx.QueryRow(ctx, `SELECT `+keyCols+` FROM identity.api_keys WHERE id=$1`, *p.APIKeyID))
@@ -585,8 +701,8 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 		}
 	} else {
 		err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-			u, err := s.st.userByID(ctx, tx, p.UserID)
-			if err != nil {
+			var err error
+			if u, err = s.st.userByID(ctx, tx, p.UserID); err != nil {
 				return err
 			}
 			v := u.view()
@@ -596,6 +712,11 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 				return err
 			}
 			out.Tenants, out.SuspendedWorkspaces = workspacesOf(mems)
+			for i := range mems {
+				if mems[i].TenantID == p.TenantID {
+					here = &mems[i]
+				}
+			}
 			return nil
 		})
 		if err != nil {
@@ -609,6 +730,12 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 		}
 		out.Tenant = &TenantInfo{ID: t.ID, Slug: t.Slug, Name: t.Name, Country: t.Country, Currency: t.Currency, Timezone: t.Timezone, Locale: t.Locale,
 			Pack: packSummary(countrypack.ForTenant(t.Country, t.Currency))}
+		if here != nil {
+			// the terms banner and the owner two-step policy (beta E3, E4); both read the membership, not the session's
+			// roles, which the authenticator withholds once the two-step grace is over
+			out.Terms = termsView(s.settings(ctx, uuid.Nil), here)
+			out.OwnerTwoStep = s.ownerTwoStepView(ctx, u, here, p.MFA)
+		}
 		enabled, err := s.d.Platform.Tenancy.Modules(ctx, p.TenantID)
 		if err != nil {
 			return out, err
@@ -694,7 +821,10 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 			if name == "" {
 				name = in.Email[:strings.IndexByte(in.Email, '@')]
 			}
-			u = userRow{ID: ids.New(), Email: in.Email, Name: name, PasswordHash: hash, CreatedAt: now, PasswordChangeRequired: temp != ""}
+			// invited by a member (or provisioned by an operator): the inviter vouches for the address and the one-time
+			// password reaches only that mailbox, so the account counts as verified (only a self sign-up starts unverified)
+			u = userRow{ID: ids.New(), Email: in.Email, Name: name, PasswordHash: hash, CreatedAt: now, PasswordChangeRequired: temp != "",
+				EmailVerifiedAt: &now}
 			if err := s.st.insertUser(ctx, tx, u); err != nil {
 				return err
 			}

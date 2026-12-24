@@ -1,5 +1,8 @@
-# Owletly CI (kb/runbooks/deploy.md §8): Go with Postgres + pgvector, Redis and NATS JetStream; the brain; the web
-# workspace; the deploy configs. Every job runs on pull requests and pushes; release.yml calls this workflow first.
+# Owletly CI (kb/runbooks/deploy.md §8): Go with Postgres + pgvector, Redis and NATS JetStream; the brain (with its
+# hashed requirements lock); the web workspace; the deploy configs (with every third-party image's digest checked
+# against its tag). Every job runs on pull requests and pushes; release.yml calls this workflow first.
+# Run by hand from the Actions tab (workflow_dispatch), it also runs the OWASP ZAP baseline against a rehearsal stack
+# (job zap, non-blocking; kb/runbooks/security-testing.md §2).
 name: ci
 
 on:
@@ -7,6 +10,7 @@ on:
     branches: [master, main, dev, "release/**", "feat/**", "fix/**", "chore/**"]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -64,6 +68,8 @@ jobs:
           cache-dependency-path: services/brain/pyproject.toml
       - name: ruff and pytest
         run: make test PY=python
+      - name: requirements.lock matches pyproject.toml (pip-compile --generate-hashes in the image's Python; supply chain, deploy.md §8)
+        run: make lock-check
 
   web:
     name: TypeScript (console, ops, checkout, ui, sdk, deploy/web)
@@ -111,3 +117,38 @@ jobs:
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -color
       - name: every action is pinned by commit SHA (supply chain)
         run: .github/scripts/check-pinned-actions.sh
+      - name: every third-party image is pinned by digest, and each digest is what its tag resolves to today (supply chain, deploy.md §8)
+        run: deploy/prod/images.sh check
+
+  # The OWASP ZAP baseline (beta E11, D-1692): the rehearsal stack of deploy.md §7 is built and started on the runner
+  # (owletly.test on 127.0.0.1, Caddy's own CA), zap-baseline.py spiders every public host and reports the passive
+  # alerts (deploy/prod/tests/zap). By hand only, and never a gate: the reports are the artefact, the people decide
+  # (kb/runbooks/security-testing.md §2).
+  zap:
+    name: OWASP ZAP baseline against a rehearsal stack (manual, non-blocking)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: the rehearsal stack (every image built here, then started and waited for)
+        run: deploy/prod/rehearse.sh up
+      - name: zap-baseline.py per public host (deploy/prod/tests/zap/zap-baseline.sh)
+        run: deploy/prod/tests/zap/zap-baseline.sh
+        env:
+          OWLETLY_ZAP_OUT: ${{ runner.temp }}/zap
+      - name: summary
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/zap/summary.md" ]; then cat "$RUNNER_TEMP/zap/summary.md" >>"$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zap-baseline
+          path: ${{ runner.temp }}/zap
+          retention-days: 30
+          if-no-files-found: ignore
+      - name: the rehearsal down (containers, volumes, files)
+        if: always()
+        run: deploy/prod/rehearse.sh down

@@ -23,17 +23,19 @@
 | Placeholder | Meaning | Built today? |
 |---|---|---|
 | `{shop_name}` | The business's name | Yes (workspace name; shield `merchant_name`) |
-| `{identity_type}` / `{identity_number}` | Trade licence, BIN, TIN, UBID/DBID or PRA number (`৩.১.১২`) | Yes, on the advance-fee page only (shield `merchant_identity_type`, `merchant_identity_number`); **to add** to checkout |
-| `{complaint_contact}` | Phone or email for questions and complaints | Yes, advance-fee page only (shield `complaint_contact`); **to add** to checkout |
-| `{terms_url}`, `{refund_policy_url}` (or text) | The shop's own terms and refund/return policy | **No: to build** |
-| `{days_city}`, `{city}`, `{days_elsewhere}` | Delivery promise; defaults 5 and 10 days, never longer than the law allows | **No: to build** |
-| `{shop_privacy_url}` | The shop's own privacy notice, if it has one | **No: to build** (optional) |
-| `show_powered_by` | "Powered by Owletly" line | Yes (checkout setting, any plan); **to change**: only paid plans may switch it off (B-08) |
+| `{identity_type}` / `{identity_number}` | Trade licence, BIN, TIN, UBID/DBID or PRA number (`৩.১.১২`) | Yes: the advance-fee page (shield `merchant_identity_type`, `merchant_identity_number`) and, since 2026-12-19, every checkout page (checkout.md §3.7, the shop's details and the checklist item `identity_number`) |
+| `{complaint_contact}` | Phone or email for questions and complaints | Yes: the advance-fee page (shield `complaint_contact`) and the checkout pages (the shop's phone and e-mail in its details, checkout.md §3.7) |
+| `{terms_url}`, `{refund_policy_url}` (or text) | The shop's own terms and refund/return policy | Yes (2026-12-19, BUG-0600): the shop publishes its terms, refund, privacy and delivery policies as text (plain starting templates with blanks, reviewed by the merchant), shown at the foot of every page; the shopper ticks an unticked box and `checkout.consents` records the policy versions agreed to |
+| `{days_city}`, `{city}`, `{days_elsewhere}` | Delivery promise; defaults 5 and 10 days, never longer than the law allows | Yes, as the delivery policy's text: the Bangladesh template names the inside-Dhaka and outside-Dhaka promises as blanks the merchant fills (checkout.md §3.7); not separate settings |
+| `{shop_privacy_url}` | The shop's own privacy notice, if it has one | Yes, as the shop's privacy policy text (template provided; the advertising platform, couriers, payment and messaging providers named, BUG-0600, BUG-1139) |
+| `show_powered_by` | "Powered by Owletly" line | Yes (checkout setting); since 2026-12-07 only a paid plan may switch it off (B-08, `403 paid_plan_required`; a lapsed plan shows it again) |
 
-<!-- NOTE (engineering, not done here): the checkout must also store, with each submitted order, which consent text and
-version the shopper accepted and when (the dispute record already keeps IP and browser), and refuse submission until the
-required box is ticked. If a required setting is missing (no identity number, no complaint contact), show the page with a
-warning to the owner, as shield already does on the advance-fee page. -->
+<!-- NOTE (engineering; done 2026-12-19, BUG-0600, review 2026-12-23): the checkout stores, with each submitted order,
+which policy versions the shopper accepted and when (`checkout.consents`, next to the IP and browser of the dispute
+record), refuses an online payment without the box ticked while a policy is published, and re-asks when a policy
+changed between page load and submit. A page whose shop has not filled its details shows the checklist to the owner in
+the console (not on the shopper page). The shield fraud-check notice of §3 is D-1686 (beta): the EN and BN text rendered
+on every shopper page, and network sharing only for workspaces whose shoppers have seen a recorded notice version. -->
 
 ## 2. Footer on every shopper page
 

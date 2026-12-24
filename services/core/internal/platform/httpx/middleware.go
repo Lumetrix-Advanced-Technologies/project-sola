@@ -12,10 +12,13 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
@@ -186,6 +189,7 @@ func Observe(base *slog.Logger, metrics *telemetry.Metrics) Middleware {
 			ri := &reqInfo{}
 			ctx := context.WithValue(r.Context(), infoKey, ri)
 			ctx = WithLog(ctx, base.With("request_id", RequestID(ctx)))
+			ctx = withMetrics(ctx, metrics)
 			r = r.WithContext(ctx)
 			sw := &statusWriter{ResponseWriter: w}
 			defer func() {
@@ -559,21 +563,116 @@ func CheckModuleFor(ctx context.Context, tenantID uuid.UUID) error {
 // Rate limiting
 // ---------------------------------------------------------------------------
 
-// RateLimitByIP applies a per-client-IP token bucket (Redis or memory cache).
-// Over the limit → 429 rate_limited with Retry-After. The limiter fails open
-// (logs) when the cache is unavailable.
-func RateLimitByIP(c cache.Cache, scope string, rate cache.Rate) Middleware {
+// RateLimitOption tunes RateLimitByIP.
+type RateLimitOption func(*rateLimitOpts)
+
+type rateLimitOpts struct {
+	log     *slog.Logger
+	metrics *telemetry.Metrics
+}
+
+// WithRateLimitLogger sets the logger of the fallback's engage / recover lines. Without it the lines go to the
+// request-scoped logger (Log(ctx): the router's JSON logger with the request id, or slog.Default() outside a router).
+func WithRateLimitLogger(l *slog.Logger) RateLimitOption {
+	return func(o *rateLimitOpts) {
+		if l != nil {
+			o.log = l
+		}
+	}
+}
+
+// WithRateLimitMetrics records http_rate_limit_fallback_total{scope} (requests decided by the in-memory fallback)
+// and http_rate_limit_fallback_engaged{scope} (1 while the cache is down). Without it the registry is the one Observe
+// put in the request context (Metrics(ctx)), found on the first request; none at all = no metrics.
+func WithRateLimitMetrics(m *telemetry.Metrics) RateLimitOption {
+	return func(o *rateLimitOpts) { o.metrics = m }
+}
+
+// logger is the logger of the engage / recover lines for the request in ctx.
+func (o rateLimitOpts) logger(ctx context.Context) *slog.Logger {
+	if o.log != nil {
+		return o.log
+	}
+	return Log(ctx)
+}
+
+// rateLimitMetrics are one scope's fallback counter and gauge.
+type rateLimitMetrics struct {
+	fallbackTotal prometheus.Counter
+	engagedGauge  prometheus.Gauge
+}
+
+func newRateLimitMetrics(m *telemetry.Metrics, scope string) *rateLimitMetrics {
+	rm := &rateLimitMetrics{
+		fallbackTotal: m.Counter("http", "rate_limit_fallback_total",
+			"Requests whose rate limit was decided by the per-replica in-memory fallback (cache unavailable).", "scope").WithLabelValues(scope),
+		engagedGauge: m.Gauge("http", "rate_limit_fallback_engaged",
+			"1 while the rate limiter of this scope runs on its in-memory fallback (cache unavailable).", "scope").WithLabelValues(scope),
+	}
+	rm.engagedGauge.Set(0)
+	return rm
+}
+
+// RateLimitByIP applies a per-client-IP token bucket (Redis or memory cache). Over the limit → 429 rate_limited with
+// Retry-After. When the cache errors (Redis down) the limit does NOT fail open: a per-replica in-memory bucket at the
+// same rate takes over (cache.Limiter), one warning is logged when it engages and one when the cache answers again,
+// and http_rate_limit_fallback_total / _engaged{scope} count what it decided (security.md §2.9; beta E5). The router
+// passes its logger and metrics explicitly (WithRateLimitLogger, WithRateLimitMetrics); a mount without the options
+// (the OAuth endpoints, mounted by the identity module) uses the request's logger and the registry Observe put in
+// the request context, so every mount logs and counts the same way. Every mount of this middleware is a public
+// surface (/public/v1, /hooks, the OAuth endpoints); the authenticated /v1 limits live in the modules and keep
+// failing open.
+func RateLimitByIP(c cache.Cache, scope string, rate cache.Rate, opts ...RateLimitOption) Middleware {
+	var o rateLimitOpts
+	for _, opt := range opts {
+		opt(&o)
+	}
 	return func(next http.Handler) http.Handler {
 		if c == nil || rate.Limit <= 0 {
 			return next
 		}
+		// the metrics are resolved once: at mount when given, else from the first request that carries a registry
+		var metrics atomic.Pointer[rateLimitMetrics]
+		var metricsMu sync.Mutex
+		if o.metrics != nil {
+			metrics.Store(newRateLimitMetrics(o.metrics, scope))
+		}
+		metricsFor := func(ctx context.Context) *rateLimitMetrics {
+			if rm := metrics.Load(); rm != nil {
+				return rm
+			}
+			reg := Metrics(ctx)
+			if reg == nil {
+				return nil
+			}
+			metricsMu.Lock()
+			defer metricsMu.Unlock()
+			if rm := metrics.Load(); rm != nil {
+				return rm
+			}
+			rm := newRateLimitMetrics(reg, scope)
+			metrics.Store(rm)
+			return rm
+		}
+		lim := cache.NewLimiter(c, nil)
+		lim.Engage = func(ctx context.Context, err error) {
+			o.logger(ctx).Warn("rate limiter cache unavailable; per-replica in-memory limits engaged", "scope", scope, "err", err)
+			if rm := metricsFor(ctx); rm != nil {
+				rm.engagedGauge.Set(1)
+			}
+		}
+		lim.Recover = func(ctx context.Context) {
+			o.logger(ctx).Info("rate limiter cache back; shared limits resumed", "scope", scope)
+			if rm := metricsFor(ctx); rm != nil {
+				rm.engagedGauge.Set(0)
+			}
+		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			key := "rl:" + scope + ":" + ClientIP(r.Context())
-			d, err := cache.RateLimit(r.Context(), c, key, rate)
-			if err != nil {
-				Log(r.Context()).Warn("rate limiter unavailable; allowing request", "err", err)
-				next.ServeHTTP(w, r)
-				return
+			rm := metricsFor(r.Context()) // before Take, so the gauge exists at 0 before it can be set to 1
+			d, fellBack := lim.Take(r.Context(), key, rate)
+			if fellBack && rm != nil {
+				rm.fallbackTotal.Inc()
 			}
 			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(rate.Limit))
 			if d.Remaining >= 0 {

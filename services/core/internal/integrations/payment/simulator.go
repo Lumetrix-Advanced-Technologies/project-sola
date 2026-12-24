@@ -1663,10 +1663,28 @@ func (s *Simulator) CreateCustomer(_ context.Context, req CustomerRequest) (Cust
 	} else if found {
 		return *s.customers[id], nil
 	}
-	c := &Customer{ID: s.id("simcus", req.IdempotencyKey), Name: req.Name, Email: req.Email, CreatedAt: s.clk.Now()}
+	c := &Customer{ID: s.id("simcus", req.IdempotencyKey), Name: req.Name, Email: req.Email, CreatedAt: s.clk.Now(), InvoiceFooter: req.InvoiceFooter}
 	s.customers[c.ID] = c
 	s.custOrder = append(s.custOrder, c.ID)
 	s.keys["customer|"+req.IdempotencyKey] = simKeyed{id: c.ID, fingerprint: fp}
+	return *c, nil
+}
+
+// UpdateCustomer implements Provider: the customer's invoice footer is replaced (Customers() shows it).
+func (s *Simulator) UpdateCustomer(_ context.Context, req UpdateCustomerRequest) (Customer, error) {
+	if err := s.requireRecurring("customers"); err != nil {
+		return Customer{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.failure("customer"); err != nil {
+		return Customer{}, err
+	}
+	c, ok := s.customers[req.CustomerID]
+	if !ok {
+		return Customer{}, apperr.NotFound("customer", req.CustomerID)
+	}
+	c.InvoiceFooter = req.InvoiceFooter
 	return *c, nil
 }
 

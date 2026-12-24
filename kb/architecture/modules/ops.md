@@ -403,3 +403,10 @@ the audit row).
 | 2026-12-11 | Action tokens in ops (§9.1, `apps/ops`, ADR-0027): Pricing → Plans and tokens (the v2 `pricing` setting: tier, pack and bundle prices, plan and action tokens, the founders' approval; the public-page card compares v2), a workspace's Action tokens (ledger, grants with a second approver above 50,000, adjustments), Billing desk → Token grants, Revenue → Prepaid action tokens (deferred revenue, usage, breakage, liability); no new ops endpoint | ADR-0027 |
 | 2026-12-18 | Operator override of a workspace's payment providers (BUG-0481, founders' default): `GET /integrations?tenant_id=` carries `payment_provider_override` over payments' optional `contracts.PaymentProviderOverrides`; the tenant page's Payment providers card shows it and sets or clears it through payments' tenant actions `payments.set_provider_override` / `payments.clear_provider_override` (a reason each, only providers of the workspace's country pack) | §5, §6, payments.md §15 |
 | 2026-12-18 | Tax summary voids (BUG-0990, the revenue report's rule P2-08 / D-1442): `GET /billing/tax-summary` rows carry `voids`, `voided_taxable_minor`, `voided_tax_minor` and net tax subtracts voided tax; an invoice voided in a later month stays in its issue month and is reversed in the month of the void; CSV columns `voids`, `voided_taxable`, `voided_tax` inserted before `net_tax`; the ops Tax page shows a Voids column | §5, billing.md §3.7, kb/runbooks/tax.md |
+
+### Privacy page (beta E7, 2026-12-23)
+
+`privacy.go`: `GET /ops/v1/privacy/closures?status=&limit=`, `GET /ops/v1/privacy/exports?limit=` (`ops.tenant.read`;
+ids only, so platform data) and `POST /ops/v1/privacy/closures/{wid}/cancel {reason}` (`ops.tenant.manage`; identity
+audits the operator and the ticket) over identity's `contracts.PrivacyOps`. The page shows the purges that are waiting
+and why. [runbooks/privacy.md](../../runbooks/privacy.md).

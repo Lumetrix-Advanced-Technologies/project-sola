@@ -166,12 +166,16 @@ type Subscription struct {
 	CancelledAt            *time.Time `json:"cancelled_at,omitempty"`
 	ProviderCustomerID     string     `json:"provider_customer_id,omitempty"`
 	ProviderSubscriptionID string     `json:"provider_subscription_id,omitempty"`
-	CheckoutRef            string     `json:"-"`
-	CheckoutPlanCode       string     `json:"-"`
-	PastDueSince           *time.Time `json:"past_due_since,omitempty"`
-	GraceUntil             *time.Time `json:"grace_until,omitempty"`
-	SuspendedAt            *time.Time `json:"suspended_at,omitempty"`
-	SuspendedByBilling     bool       `json:"suspended_by_billing"`
+	// ProviderInvoiceFooter is the seller's legal line as last sent for the provider customer's invoices (Stripe
+	// invoice_settings.footer); refreshed by the sweep when the issuer setting changes (legal_footer.go, beta E15).
+	// Added 2026-12-23.
+	ProviderInvoiceFooter string     `json:"-"`
+	CheckoutRef           string     `json:"-"`
+	CheckoutPlanCode      string     `json:"-"`
+	PastDueSince          *time.Time `json:"past_due_since,omitempty"`
+	GraceUntil            *time.Time `json:"grace_until,omitempty"`
+	SuspendedAt           *time.Time `json:"suspended_at,omitempty"`
+	SuspendedByBilling    bool       `json:"suspended_by_billing"`
 	// Contingency is "bd_card" for a Bangladeshi workspace whose subscription moved to the card rail (Stripe Billing on
 	// the team's Stripe account, issuer and holder Lumetrix) through the Bangladesh card contingency (D-586,
 	// contingency.go); "" otherwise. Added 2026-12-03.
@@ -325,8 +329,13 @@ type Invoice struct {
 	ActionRequired   bool       `json:"action_required"`
 	ActionRequiredAt *time.Time `json:"action_required_at,omitempty"`
 	ActionURL        string     `json:"action_url,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	// DocumentURL is the signed public download link of the invoice's Mushak-6.3 / tax-invoice PDF (English labels) and
+	// DocumentURLs the link per label language ({"bn": …, "en": …}); Bangladesh invoices only, response only, never
+	// stored (mushak.go; E13, 2026-12-23).
+	DocumentURL  string            `json:"document_url,omitempty"`
+	DocumentURLs map[string]string `json:"document_urls,omitempty"`
+	CreatedAt    time.Time         `json:"created_at"`
+	UpdatedAt    time.Time         `json:"updated_at"`
 }
 
 // Amount is the invoice total.

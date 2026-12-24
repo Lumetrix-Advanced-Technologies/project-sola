@@ -134,8 +134,16 @@ Operators cannot switch two-step login off themselves. Owners and staff may set 
 ## 5. The console access list (A-14)
 
 While `OWLETLY_ALPHA=1` the console admits only **emails on the access list and operators** (founders: "only
-allow-listed tester emails reach the console"), and sign-up is closed (`403 signup_disabled`). Shopper pages and the
-API (API keys) stay public. Someone taken off the list loses their console session within a minute.
+allow-listed tester emails reach the console"), and sign-up creates nothing. Shopper pages and the API (API keys)
+stay public. Someone taken off the list loses their console session within a minute. **Since 2026-12-23 (beta E3)** a
+sign-up while the list is on is no longer refused: the console's `/signup` page takes the details and
+`POST /public/v1/identity/auth/signup` answers `202 {waitlisted: true, reason: "access_allowlist"}`, putting the
+address on the **sign-up waiting list** for the operators (the same list a business from a country the beta is not
+open to joins through `POST /public/v1/identity/waitlist`; D-1691: Bangladesh and Australia are open, identity setting
+`signup_countries`). Nothing says whether an address has an account. Review it with
+`identity.waitlist_list` (ops → identity → actions), invite the people you want (`owletly allowlist add`, then tell
+them to sign up again or create their workspace for them, §6) and take them off with `identity.waitlist_remove`.
+`allow_self_signup=false` still closes sign-up outright (`403 signup_disabled`).
 
 ```bash
 owletly allowlist add mina@rangpur-crafts.example rafi@rangpur-crafts.example --note "Rangpur Crafts (friendly shop 1)"
@@ -147,6 +155,47 @@ The same as ops actions `identity.access_allowlist_add | _remove | _list`. Creat
 tester (§6) lists the email automatically. After graduation the list stops being forced; the identity setting
 `access_allowlist` keeps it on until people "register first" (A-14) — then switch it off and set
 `allow_self_signup`.
+
+**Since 2026-12-23 (beta E1, E2)** two self-service flows sit beside the access list, both public and both silent
+about whether an address has an account:
+
+* a self sign-up gets no session until the person opens the link Owletly emailed (24 hours; console `/verify`); an
+  owner who tries to sign in first is answered `403 email_unverified` and the console sends them to the inbox screen,
+  which can resend the link (`POST /public/v1/identity/auth/resend-verification`, 3 an hour per address and per
+  client). A sign-up with an address that **already has an account** gets the very same answer and inbox screen
+  (nothing is created): the holder is emailed `signup_existing_account` telling them to sign in or use "Forgot your
+  password?", and the attempt is audited on the account as `identity.signup.address_in_use` — so when someone says
+  "I signed up and never got the link", look for that row before resending anything. Every account that existed before 0007 (operators, testers, invited staff) counts as verified: nothing
+  changes for the alpha's people, and `owletly admin create`, an invitation and a tester workspace still vouch for
+  the address;
+* "Forgot your password?" on the sign-in page (`/forgot`) emails a 30-minute single-use link to `/reset`; the reset
+  ends every other sign-in of the account (`401 session_revoked` for an old token), clears a one-time password's
+  change request and is audited (`identity.password.reset_self`). An operator can still hand out a one-time password
+  with `identity.reset_password`; the person may replace it either way.
+
+**Owner two-step login (beta E4, D-1682).** Identity setting `owner_two_step` is `optional` by default (the console
+prompts owners strongly) and can be flipped to `required` globally or for one workspace (ops → identity → settings):
+owners without two-step login then get seven days with a banner, after which their password-only sessions keep no
+role in that workspace until they set it up (the console shows the set-up card in the page's place; staff and
+operators are untouched). An owner who lost their phone is reset with `identity.reset_two_step` as before, which now
+also restarts the seven days.
+
+**Locked out after wrong passwords (beta E6).** Ten wrong passwords within 15 minutes pause password sign-in to that
+account for 15 minutes (`429 account_locked`, the console says until when); every further wrong password after a lock
+ends doubles the next one, up to a day, and the holder was emailed at the first lock (notify `account_locked`). A
+person who cannot wait: check the lock (`SELECT password_failures, password_locked_until FROM identity.users WHERE
+email = …` on the runtime connection), make sure it is them (the email tells them to reset their own password from the
+sign-in page, which also lifts the lock), then if needed run the ops action `identity.reset_password` (ops → identity
+→ actions; for an operator's own account, `owletly admin create --email … --reset-password`): the one-time password
+lifts the lock and is replaced at the next sign-in.
+`identity.reset_two_step` does **not** lift a password lock. Each lock is audited as `identity.password.locked`; a
+burst of them across accounts is a credential-stuffing run — look at the client addresses in the ops audit view and
+consider the edge limiter (E5).
+
+**Settings → Activity (beta E17).** Owners and admins see their own workspace's audit rows (who, what, which
+resource, when; no payloads or client addresses) at `GET /v1/identity/audit`. When a merchant asks "who did this?",
+point them there first; the ops audit view (`GET /ops/v1/audit?tenant_id=…`, a support read that is itself audited)
+holds the payloads and addresses when the merchant's view is not enough.
 
 ## 6. Tester workspaces and the demo shop (A-27)
 
@@ -302,6 +351,8 @@ deploy/prod/compose.sh up -d core-api core-worker
 | `403 network_not_allowed` on `/ops/v1` | the client address is outside `OWLETLY_OPS_ALLOWED_CIDRS` (behind Caddy the forwarded address counts) |
 | `403 access_not_allowlisted` at sign-in | `owletly allowlist add <email>` |
 | `403 signup_disabled` | sign-up is closed during the alpha: create the workspace (§6) |
+| `403 email_unverified` at sign-in | a self sign-up has not opened its verification link: resend it from the console's `/verify` screen, or check `identity.users.email_verified_at` |
+| `401 session_revoked` | the account's password was reset by emailed link; every older session ended: sign in again |
 | `409 operator_limit_reached` | three operators exist: disable one or pass `--allow-over-limit` |
 | `alpha demo-shop: the demo shop loads only in simulator mode` | the configuration is live |
 | graduation refused: `not flagged as alpha` | `owletly alpha flag <slug>` or `--include-unflagged` |

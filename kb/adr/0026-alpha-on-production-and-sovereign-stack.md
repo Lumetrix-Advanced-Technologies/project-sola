@@ -219,8 +219,23 @@ The suite may run the business for the owner (NEW-27), within these rules:
   `TestStagingRefusesTheSimulatorMetaSecret`; `deploy/web/headers.test.ts` and `deploy/web/validate.sh`.
 * BUG-0015's start-up check (D-055) refuses a superuser or table-owner runtime login in `prod`.
 * The graduation runbook is rehearsed once on a disposable copy; the rehearsal and the alpha restore test are recorded
-  in the logbook with dates.
+  in the logbook with dates. *2026-12-23 (beta E9):* the rehearsal is a script, `deploy/prod/rehearse.sh graduate`
+  ([deploy runbook §7, §9](../runbooks/deploy.md#9-graduation-to-live-adr-0026-1)): checklist §10 steps 3-10 on the
+  workstation copy with every provider gate off, asserting the live gates, the epoch marker, the simulator webhooks
+  turning from 401 to 404 under their routing headers (a bare probe is a 404 in both epochs and proves nothing — the
+  same-day review of the first record; the TEST page's 404 is noted, not asserted), no alpha workspace, the smoke
+  test, a backup and a restore test of the new epoch; its assertions are each shown to bite by
+  `deploy/prod/tests/run.sh`. **Recorded run 2026-12-23 on a rebuilt copy: PASSED in 61 s**, every assertion green;
+  its first attempt found that `gen-secrets.sh --rotate` dropped every setting outside its template (Caddy came up on
+  the production defaults), fixed the same day, and the review found the fixed `--rotate` cutting a carried value at a
+  backslash (fixed, with `--check` refusing the stray half-line) — the record and the findings are in
+  [go-live checklist §9](../runbooks/alpha-go-live-checklist.md#9-what-the-rehearsals-proved-2026-12-07-2026-12-11-and-what-they-could-not).
 * CI refuses a release whose console build contains Meta's script while the deployment's `VITE` flag says "no Meta".
+* *2026-12-23 (beta E10, E14; D-1687):* the sovereign stack's secrets rest encrypted (sops + age, `deploy/prod/secrets/`,
+  the custodians' age identities in Bitwarden, the servers' on the servers; `OWLETLY_JWT_SECRET` and `OWLETLY_PII_PEPPER`
+  rotate with an overlap through key ids and pepper versions) and every third-party image it pulls is pinned by digest
+  with a CI check against the registries (`deploy/prod/images.sh`), the brain's packages by `pip-compile` hashes:
+  [deploy runbook §1.3, §2, §8.1](../runbooks/deploy.md), [accounts-and-secrets §5](../runbooks/accounts-and-secrets.md).
 * An external uptime check alerts the person on duty within 5 minutes of the API going down (drill recorded).
 
 ## Pros and Cons of the Options

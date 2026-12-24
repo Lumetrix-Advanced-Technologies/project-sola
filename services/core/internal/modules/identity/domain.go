@@ -54,7 +54,30 @@ type Settings struct {
 	AccessAllowlist bool `json:"access_allowlist"`
 	// OAuth configures AI-assistant sign-in (oauth.go; global only).
 	OAuth OAuthSettings `json:"oauth"`
+	// SignupCountries are the ISO countries sign-up is open to (D-1691: Bangladesh and Australia); everyone else leaves
+	// an address on the waiting list (signup.go). Global only.
+	SignupCountries []string `json:"signup_countries"`
+	// CurrentTermsVersion is the version of the merchant terms and privacy policy a sign-up must accept
+	// (SignupInput.AcceptedTermsVersion); a change shows every owner a banner until they accept the new one. Empty (the
+	// default, dev) asks for nothing. Global only.
+	CurrentTermsVersion string `json:"current_terms_version"`
+	// OwnerTwoStep is the owner two-step policy (D-1682): "optional" (the default, with a strong prompt in the console)
+	// or "required" (a 7-day grace, then owner sessions without two-step login lose their roles; twostep_policy.go).
+	// Global with a per-workspace override.
+	OwnerTwoStep string `json:"owner_two_step"`
 }
+
+// Owner two-step policies (Settings.OwnerTwoStep).
+const (
+	OwnerTwoStepOptional = "optional"
+	OwnerTwoStepRequired = "required"
+)
+
+// ownerTwoStepGrace is how long an owner may keep signing in with the password alone once the policy is required.
+const ownerTwoStepGrace = 7 * 24 * time.Hour
+
+// defaultSignupCountries is D-1691: the markets whose packs sign-up is open to.
+var defaultSignupCountries = []string{"BD", "AU"}
 
 // userRow is identity.users (never serialised: it holds the hash).
 type userRow struct {
@@ -71,6 +94,16 @@ type userRow struct {
 	// PasswordChangeRequired marks a one-time password (CLI, operator reset, tester workspace): the console asks the
 	// person to choose their own.
 	PasswordChangeRequired bool
+	// EmailVerifiedAt is set once the address is proven (the email_verify link, a password reset, or at creation for
+	// an account the Owletly team or an inviter made). nil only for a self sign-up that has not confirmed yet: no
+	// console session for an owner until then (recovery.go, beta E1).
+	EmailVerifiedAt *time.Time
+	// SessionsNotBefore refuses every token issued before it (a self-service password reset ended all sign-ins).
+	SessionsNotBefore *time.Time
+	// PasswordFailures and PasswordLockedUntil are the durable password lockout (lockout.go, beta E6): wrong passwords
+	// of the current series, and until when password sign-in is refused (nil or past: not locked).
+	PasswordFailures    int
+	PasswordLockedUntil *time.Time
 }
 
 // UserView is a user as returned by the API.
@@ -85,11 +118,14 @@ type UserView struct {
 	TwoStepEnabled bool `json:"two_step_enabled"`
 	// PasswordChangeRequired: the account signed in with a one-time password; ask for a new one (added 2026-12-07).
 	PasswordChangeRequired bool `json:"password_change_required"`
+	// EmailVerified: the address is confirmed. False only after a self sign-up until the email_verify link is opened;
+	// an owner gets no console session until then (403 email_unverified; added 2026-12-23, beta E1).
+	EmailVerified bool `json:"email_verified"`
 }
 
 func (u userRow) view() UserView {
 	return UserView{ID: u.ID, Email: u.Email, Name: u.Name, IsPlatformAdmin: u.IsPlatformAdmin, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt,
-		TwoStepEnabled: u.TOTPEnabledAt != nil, PasswordChangeRequired: u.PasswordChangeRequired}
+		TwoStepEnabled: u.TOTPEnabledAt != nil, PasswordChangeRequired: u.PasswordChangeRequired, EmailVerified: u.EmailVerifiedAt != nil}
 }
 
 // tenantMembership is a membership joined with its tenant.
@@ -101,6 +137,36 @@ type tenantMembership struct {
 	Roles        []string
 	CreatedAt    time.Time
 	DisabledAt   *time.Time
+	// AcceptedTermsVersion / AcceptedTermsAt: the terms the person accepted for this workspace (sign-up, or
+	// POST /v1/identity/terms/accept after a change; E3).
+	AcceptedTermsVersion string
+	AcceptedTermsAt      *time.Time
+	// TwoStepRequiredSince starts the owner two-step grace (twostep_policy.go; E4); nil until the policy first applied.
+	TwoStepRequiredSince *time.Time
+}
+
+// TermsView is GET /me "terms": the terms version in force and the one the person accepted for this workspace.
+type TermsView struct {
+	CurrentVersion  string     `json:"current_version"`
+	AcceptedVersion string     `json:"accepted_version"`
+	AcceptedAt      *time.Time `json:"accepted_at"`
+	// AcceptanceRequired: the person owns this workspace and has not accepted the version in force (the console shows
+	// the first-login banner until POST /v1/identity/terms/accept).
+	AcceptanceRequired bool `json:"acceptance_required"`
+}
+
+// OwnerTwoStepView is GET /me "owner_two_step" (set for owners only): the policy of this workspace and where the
+// person stands under it.
+type OwnerTwoStepView struct {
+	Policy string `json:"policy"` // optional | required
+	// Required: the policy is required and this person's two-step login is off.
+	Required bool `json:"required"`
+	// GraceUntil: when the grace ends (Required only). Enforced: it ended, so this session's roles are withheld until
+	// two-step login is set up (only GET /me, the two-step routes, change-password and sign-out still answer).
+	GraceUntil *time.Time `json:"grace_until,omitempty"`
+	Enforced   bool       `json:"enforced"`
+	// SessionMFA: this session passed two-step login (an older session of an account with it on may not have).
+	SessionMFA bool `json:"session_mfa"`
 }
 
 func (m tenantMembership) usable() bool { return m.TenantStatus == "active" && m.DisabledAt == nil }
@@ -149,6 +215,9 @@ type Session struct {
 	SuspendedWorkspaces []TenantView `json:"suspended_workspaces"`
 	// MFA reports that this session passed two-step login (added 2026-12-07).
 	MFA bool `json:"mfa"`
+	// EmailVerificationRequired: a sign-up's answer carries no token; the owner confirms the address with the emailed
+	// link (POST /public/v1/identity/auth/verify-email), then signs in (added 2026-12-23, beta E1).
+	EmailVerificationRequired bool `json:"email_verification_required,omitempty"`
 }
 
 // MFAChallenge is the login response for an account with two-step login: no session yet, a short-lived challenge

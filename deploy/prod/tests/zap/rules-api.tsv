@@ -1,0 +1,7 @@
+# zap-baseline.py rules for the API host (api.<domain>: JSON, no pages): <plugin id>	<IGNORE|WARN|FAIL>	(why)
+# Run by deploy/prod/tests/zap/zap-baseline.sh; read with kb/runbooks/security-testing.md §2. Everything not listed stays WARN.
+10015	IGNORE	(Re-examine Cache-control Directives: API answers are not cached by design)
+10049	IGNORE	(Storable and Cacheable Content: /healthz and the public catalogue are cacheable on purpose)
+10109	IGNORE	(Modern Web Application: informational)
+10020	WARN	(Anti-clickjacking Header: JSON is not framed; a page under api. would be a finding, hence WARN not IGNORE)
+10038	WARN	(Content Security Policy Header Not Set: JSON answers carry no policy; a page under api. would be a finding)

@@ -424,9 +424,16 @@ func (s *service) MFAStatusOf(ctx context.Context, p httpx.Principal) (MFAStatus
 	}); err != nil {
 		return MFAStatus{}, err
 	}
+	// required for operators (A-13) and for the owners of a workspace under the required policy (E4): the console then
+	// offers no "Turn off"
+	required := u.IsPlatformAdmin && s.d.Config.OperatorMFARequiredNow()
+	if !required {
+		if required, err = s.ownerTwoStepRequiredAnywhere(ctx, u.ID); err != nil {
+			return MFAStatus{}, err
+		}
+	}
 	return MFAStatus{TwoStepEnabled: u.TOTPEnabledAt != nil, EnabledAt: u.TOTPEnabledAt, SetupPending: pending,
-		RecoveryCodesLeft: s.recoveryCodesLeft(ctx, u.ID), SessionMFA: p.MFA,
-		Required: u.IsPlatformAdmin && s.d.Config.OperatorMFARequiredNow()}, nil
+		RecoveryCodesLeft: s.recoveryCodesLeft(ctx, u.ID), SessionMFA: p.MFA, Required: required}, nil
 }
 
 // SetupTOTP starts (or restarts) a set-up: a new secret, sealed and pending until EnableTOTP.
@@ -544,6 +551,12 @@ func (s *service) DisableTOTP(ctx context.Context, p httpx.Principal, in MFAPass
 	}
 	if u.IsPlatformAdmin && s.d.Config.OperatorMFARequiredNow() {
 		return apperr.Conflict("two_step_required", "operators keep two-step login; another operator can reset it (identity.reset_two_step)")
+	}
+	// E4: nor can the owner of a workspace whose policy requires it (twostep_policy.go)
+	if required, err := s.ownerTwoStepRequiredAnywhere(ctx, u.ID); err != nil {
+		return err
+	} else if required {
+		return apperr.Conflict("two_step_required", "two-step login is required for the owners of your workspace; the Owletly team can reset it after a lost phone")
 	}
 	if err := s.reauth(ctx, u, in.Password); err != nil {
 		return err

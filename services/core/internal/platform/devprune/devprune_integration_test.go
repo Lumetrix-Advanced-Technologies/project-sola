@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/modules/billing"
 	"github.com/patihash/owletly/core/internal/modules/books"
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/modules/sales"
@@ -174,5 +175,92 @@ func TestPruneDeletesThePostedLedger(t *testing.T) {
 		count(`SELECT count(*) FROM books.invoices WHERE tenant_id=$1`) + count(`SELECT count(*) FROM books.invoice_lines WHERE tenant_id=$1`) +
 		count(`SELECT count(*) FROM platform.tenants WHERE id=$1`); n != 0 {
 		t.Fatalf("%d rows of the pruned workspace's books left", n)
+	}
+}
+
+// A workspace closure (identity, E7) deletes every row of the workspace but Owletly's own billing records, which stay
+// for the statutory period with the tenant row they reference: KeepClosure adds the tables a kept table points at
+// (billing.invoices → billing.subscriptions), DeleteWorkspaceWith skips them and keeps the tenant, and another
+// workspace's rows are never touched.
+func TestDeleteWorkspaceKeepsTheStatutoryBillingRecords(t *testing.T) {
+	database := testkit.NewDB(t, identity.New(), billing.New())
+	ctx := context.Background()
+	now := time.Now()
+	mk := func(slug string) uuid.UUID {
+		id := uuid.New()
+		if err := database.InPlatformTx(ctx, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO platform.tenants (id, slug, name, created_at) VALUES ($1,$2,$3,$4)`, id, slug, slug, now); err != nil {
+				return err
+			}
+			uid := uuid.New()
+			if _, err := tx.Exec(ctx, `INSERT INTO identity.users (id, email, name, created_at, updated_at) VALUES ($1, $2, 'x', now(), now())`,
+				uid, slug+"@closure.test"); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO identity.memberships (id, tenant_id, user_id, roles, created_at, updated_at) VALUES ($1,$2,$3,'{owner}', now(), now())`,
+				uuid.New(), id, uid); err != nil {
+				return err
+			}
+			sub := uuid.New()
+			if _, err := tx.Exec(ctx, `INSERT INTO billing.subscriptions (id, tenant_id, plan_code, rail, collection, status, currency, amount_minor, "interval",
+				current_period_start, current_period_end, created_at, updated_at) VALUES ($1, $2, 'starter', 'simulator', 'owletly_managed', 'active', 'BDT', 1000, 'month', $3, $4, $3, $3)`,
+				sub, id, now, now.Add(24*time.Hour)); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO billing.invoices (id, tenant_id, subscription_id, number, rail, kind, plan_code, period_start, period_end, amount_minor, currency,
+				status, issued_at, due_at, paid_at, legal_issuer, provider, created_at, updated_at)
+				VALUES ($1, $2, $3, $4, 'simulator', 'subscribe', 'starter', $5, $5, 1000, 'BDT', 'paid', $5, $5, $5, '{}', 'simulator', $5, $5)`,
+				uuid.New(), id, sub, "OWL-2026-"+strings.ToUpper(slug[len(slug)-6:]), now)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	closing := mk("closing-shop-100001")
+	staying := mk("staying-shop-100002")
+	owner := ownerPool(t, database)
+
+	keep, err := devprune.KeepClosure(ctx, owner, []string{"billing.invoices", "billing.invoices", "billing.no_such_table", "identity.users"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// deduplicated, sorted, the unknown and the tenant-less table dropped, the referenced subscriptions added
+	if strings.Join(keep, ",") != "billing.invoices,billing.subscriptions" {
+		t.Fatalf("keep closure %v", keep)
+	}
+	// a keep list without the tenant row is refused: the kept rows would cascade away with it
+	if _, err := devprune.DeleteWorkspaceWith(ctx, owner, closing, devprune.PurgeOptions{Keep: keep}); err == nil {
+		t.Fatal("kept tables without KeepTenant accepted")
+	}
+	n, err := devprune.DeleteWorkspaceWith(ctx, owner, closing, devprune.PurgeOptions{Keep: keep, KeepTenant: true})
+	if err != nil || n < 1 {
+		t.Fatalf("purge %d %v", n, err)
+	}
+	count := func(q string, args ...any) (n int) {
+		if err := database.InPlatformReadTx(ctx, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q, args...).Scan(&n) }); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if count(`SELECT count(*) FROM identity.memberships WHERE tenant_id=$1`, closing) != 0 {
+		t.Fatal("memberships kept")
+	}
+	if count(`SELECT count(*) FROM billing.invoices WHERE tenant_id=$1`, closing) != 1 || count(`SELECT count(*) FROM billing.subscriptions WHERE tenant_id=$1`, closing) != 1 {
+		t.Fatal("the statutory billing records were deleted")
+	}
+	if count(`SELECT count(*) FROM platform.tenants WHERE id=$1`, closing) != 1 {
+		t.Fatal("the tenant row the kept rows reference was deleted")
+	}
+	// the other workspace is whole
+	if count(`SELECT count(*) FROM identity.memberships WHERE tenant_id=$1`, staying) != 1 || count(`SELECT count(*) FROM billing.invoices WHERE tenant_id=$1`, staying) != 1 {
+		t.Fatal("another workspace lost rows")
+	}
+	// the full purge (DeleteWorkspace) still removes everything, tenant included
+	if _, err := devprune.DeleteWorkspace(ctx, owner, staying); err != nil {
+		t.Fatal(err)
+	}
+	if count(`SELECT count(*) FROM platform.tenants WHERE id=$1`, staying) != 0 || count(`SELECT count(*) FROM billing.invoices WHERE tenant_id=$1`, staying) != 0 {
+		t.Fatal("full purge left rows")
 	}
 }

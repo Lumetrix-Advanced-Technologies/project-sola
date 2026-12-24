@@ -35,13 +35,19 @@ describe('the Caddy site body the single-server edge imports', () => {
     await expect(renderCaddySite(referenceTarget(app))).toMatchFileSnapshot(`./hosts/${app}/site.caddy`)
   })
 
-  it('the production Caddyfile imports every app body and gates the console, ops and monitoring', () => {
+  it('the production Caddyfile imports every app body, gates ops and monitoring and gates the console by OWLETLY_GATE_CONSOLE', () => {
     const caddyfile = readFileSync(fileURLToPath(new URL('../prod/caddy/Caddyfile', import.meta.url)), 'utf8')
     const site = (host: string) => caddyfile.match(new RegExp(`^${host.replace('.', '\\.')}\\{\\$OWLETLY_DOMAIN\\} \\{\\n([\\s\\S]*?)^\\}$`, 'm'))?.[1] ?? ''
     // the owletly.com site (apps/site) joins once deploy/prod builds it and its apex block imports site.caddy
     const apps: Record<Exclude<WebApp, 'site'>, string> = { console: 'app.', ops: 'ops.', checkout: 'pay.' }
     for (const [app, host] of Object.entries(apps)) expect(site(host), host).toContain(`import /etc/caddy/apps/${app}/site.caddy`)
-    for (const host of ['app.', 'ops.', 'mon.']) expect(site(host), host).toMatch(/^\timport gate$/m)
+    for (const host of ['ops.', 'mon.']) expect(site(host), host).toMatch(/^\timport gate$/m)
+    // app. sits behind the gate while OWLETLY_GATE_CONSOLE=on (the alpha, A-14) and opens with off (the public beta, E5);
+    // the on snippet is the gate itself, the off snippet is empty, any other value fails `caddy adapt`
+    expect(site('app.')).toMatch(/^\timport console_gate_\{\$OWLETLY_GATE_CONSOLE:on\}$/m)
+    expect(site('app.')).not.toMatch(/^\timport gate$/m)
+    expect(caddyfile).toMatch(/^\(console_gate_on\) \{\n\timport gate\n\}$/m)
+    expect(caddyfile).toMatch(/^\(console_gate_off\) \{\n\}$/m)
     // the shopper pages and the API are never gated (A-14)
     for (const host of ['pay.', 'api.']) expect(site(host), host).not.toMatch(/import gate/)
     // the ops API is reached only through ops. (behind the gate), never on api.

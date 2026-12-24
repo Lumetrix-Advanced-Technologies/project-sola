@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, CircleAlert, FileCheck2, Link2 } from 'lucide-react'
+import { ArrowLeft, CircleAlert, Download, FileCheck2, Link2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { billing, billingKeys, type Invoice } from '@owletly/sdk/modules/billing'
-import { Button, Dialog, Field, Input, Money, Skeleton, Wordmark, cn, copyText, useToast } from '@owletly/ui'
+import { Button, Dialog, Field, Input, Money, Skeleton, Wordmark, buttonClass, cn, copyText, useToast } from '@owletly/ui'
 import { BillingPage, InvoiceStatusPill } from '../components/bits'
 import { PayButton } from '../components/PayButton'
 import { INVOICE_KIND, RAIL_TEXT, billedBy } from '../lib/labels'
@@ -20,7 +20,8 @@ import { formatWhen } from '../../payments/lib/time'
  * invoice"), the seller (the public issuer line with Lumetrix's legal name, address, registration, ABN and email, and
  * on Bangladesh invoices the collection agent's legal line once recorded; ADR-0028), buyer, period, lines with tax,
  * totals, VAT withheld at source, credit notes (naming the same seller) and payment. Open invoices can be paid
- * (Bangladesh: bKash or Nagad, the payer's choice).
+ * (Bangladesh: bKash or Nagad, the payer's choice). A Bangladesh invoice is also downloadable as the NBR Mushak-6.3 PDF
+ * (`document_url`, English labels; `document_urls.bn` for the Bangla form), rendered by the server when it was issued.
  */
 export function Component() {
   const { invoiceId = '' } = useParams()
@@ -60,6 +61,19 @@ export function Component() {
       actions={
         inv ? (
           <>
+            {inv.document_url ? (
+              <>
+                <a href={inv.document_url} download className={buttonClass({ variant: 'secondary' })}>
+                  <Download className="size-4" aria-hidden="true" />
+                  Download PDF
+                </a>
+                {inv.document_urls?.bn ? (
+                  <a href={inv.document_urls.bn} download lang="bn" className={buttonClass({ variant: 'ghost' })} aria-label="Download the Bangla PDF (Mushak-6.3)">
+                    বাংলা PDF
+                  </a>
+                ) : null}
+              </>
+            ) : null}
             {inv.status === 'open' && inv.pay_url ? (
               <Button
                 variant="ghost"

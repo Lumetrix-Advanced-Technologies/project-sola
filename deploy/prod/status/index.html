@@ -1,0 +1,58 @@
+{{- /* status.<domain>, rendered by Caddy's templates on every request (deploy/prod/status/site.caddy). Two sub-requests
+       of this host: the fixed VictoriaMetrics query of the public probes, and the on-duty person's notice (empty when
+       there is none). No script: the meta tag refreshes the page every minute. */ -}}
+{{- $raw := httpInclude "/api/probes" -}}
+{{- $res := $raw | fromJson -}}
+{{- $rows := list -}}
+{{- if $res }}{{ if eq (index $res "status") "success" }}{{ $rows = index $res "data" "result" }}{{ end }}{{ end -}}
+{{- /* one line per public name: the first DNS label says what it is; the apex is the website */ -}}
+{{- $names := dict "api" "API" "app" "Merchant console" "pay" "Checkout (shopper pages)" "auth" "Sign-in" "ops" "Operations" "status" "This page" -}}
+{{- $up := 0 }}{{ $down := 0 }}{{ $items := list -}}
+{{- range $rows -}}
+  {{- $inst := index .metric "instance" -}}
+  {{- $host := regexReplaceAll "^https?://([^/]+).*$" $inst "${1}" -}}
+  {{- $label := regexReplaceAll "^([a-z0-9-]+)\\..*$" $host "${1}" -}}
+  {{- $name := "Website" -}}
+  {{- if gt (len (splitList "." $host)) 2 }}{{ $name = default (printf "%s." $label) (get $names $label) }}{{ end -}}
+  {{- $v := index .value 1 -}}
+  {{- $state := "down" }}{{ if eq $v "1" }}{{ $state = "ok" }}{{ $up = add1 $up }}{{ else }}{{ $down = add1 $down }}{{ end -}}
+  {{- $items = append $items (dict "name" $name "host" $host "state" $state) -}}
+{{- end -}}
+{{- $overall := "unknown" }}{{ $headline := "Status unknown: monitoring is not reporting" -}}
+{{- if gt (len $items) 0 }}{{ if eq $down 0 }}{{ $overall = "ok" }}{{ $headline = "All systems operational" }}{{ else }}{{ $overall = "down" }}{{ $headline = printf "%d of %d public services down" $down (len $items) }}{{ end }}{{ end -}}
+{{- $notice := httpInclude "/notice.html" -}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<meta name="robots" content="noindex">
+<title>Owletly status</title>
+<link rel="stylesheet" href="/status.css">
+</head>
+<body>
+<h1>Owletly status <small>{{ now | date "2006-01-02 15:04 MST" }}, refreshed every minute</small></h1>
+<p class="overall {{ $overall }}" data-state="{{ $overall }}">{{ $headline }}</p>
+{{- if $notice }}
+<section class="notice" aria-label="Notice from the Owletly team">
+{{ $notice }}
+</section>
+{{- end }}
+<table>
+<thead><tr><th>Service</th><th>Now</th></tr></thead>
+<tbody>
+{{- range $items }}
+<tr><td>{{ .name }}<span class="host">{{ .host }}</span></td><td class="state {{ .state }}">{{ if eq .state "ok" }}Operational{{ else }}Down{{ end }}</td></tr>
+{{- end }}
+{{- if eq (len $items) 0 }}
+<tr><td colspan="2">No probe results. The checks run from inside Owletly's own server every 30 seconds; when they stop reporting, the monitoring itself is down and the team's outside heartbeat alerts the person on duty.</td></tr>
+{{- end }}
+</tbody>
+</table>
+<footer>
+<p>Checked from Owletly's own infrastructure every 30 seconds (a shopper's phone or a merchant's browser reaches the same names). Incidents are announced here, in the merchant console and by email. Questions: <a href="mailto:support@owletly.com">support@owletly.com</a>.</p>
+<p>Owletly is a business name of Lumetrix.</p>
+</footer>
+</body>
+</html>

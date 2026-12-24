@@ -17,7 +17,6 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"time"
 
@@ -111,8 +110,7 @@ func (m *Module) Manifest() module.Manifest {
 				Scope: module.ScopeTenant, InputSchema: obj(map[string]any{"report_id": uuidProp}, "report_id")},
 			{Key: ActPurgeNetwork, Title: "Apply network retention now", Description: "Delete network rows older than network_max_age_days (global default) and expired reports. Runs daily anyway.",
 				Dangerous: true, Scope: module.ScopeGlobal, InputSchema: obj(map[string]any{})},
-			{Key: ActEraseNetworkPhn, Title: "Erase phone from the network", Description: "Verified data-subject request: delete every network row of one phone (all merchants).",
-				Dangerous: true, Scope: module.ScopeGlobal, InputSchema: obj(map[string]any{"phone": phoneProp}, "phone")},
+			networkEraseSpec, // shield.network_erase_phone (erase.go; the older shield.erase_network_phone key is its alias)
 			{Key: ActWithdrawPlatform, Title: "Withdraw platform orders from the network",
 				Description: "P2v (D-746): classify the orders shield learned from before provenance was recorded and withdraw the network rows (outcomes and placements) of every order imported from a platform channel (Shopify, Daraz, Amazon, the Meta catalog, Whop, Google, …) — what the hourly job shield.network_provenance does. dry_run (default false) only counts the unclassified orders. All workspaces, or one with tenant_id.",
 				Dangerous:   true, Scope: module.ScopeGlobal, InputSchema: obj(map[string]any{"dry_run": map[string]any{"type": "boolean"}, "tenant_id": uuidProp})},
@@ -252,8 +250,8 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		return m.svc.setReportStatus(ctx, tid, in.ReportID, action)
 	case ActPurgeNetwork:
 		return m.svc.purgeNow(ctx)
-	case ActEraseNetworkPhn:
-		return m.svc.eraseNetworkPhone(ctx, in.Phone)
+	case ActNetworkErasePhone, ActEraseNetworkPhn:
+		return m.runNetworkErase(ctx, call)
 	case ActWithdrawPlatform:
 		return m.svc.provenancePass(ctx, in.TenantID, in.DryRun != nil && *in.DryRun)
 	case ActMigrateAdvances:
@@ -423,21 +421,4 @@ func (s *service) purgeNow(ctx context.Context) (purgeResult, error) {
 		s.d.Log.Info("shield: network retention applied", "outcomes", r.Outcomes, "orders", r.Orders, "reports", r.Reports, "routes", r.Routes)
 	}
 	return r, err
-}
-
-func (s *service) eraseNetworkPhone(ctx context.Context, phone string) (map[string]any, error) {
-	e164, err := contracts.NormalizePhone(phone)
-	if err != nil {
-		return nil, err
-	}
-	var n int64
-	err = s.d.DB.InTenantTx(ctx, routingScope, func(tx pgx.Tx) error {
-		var err error
-		n, err = erasePhone(ctx, tx, s.phoneKey(e164))
-		return err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("shield: erase network phone: %w", err)
-	}
-	return map[string]any{"deleted_rows": n}, nil
 }

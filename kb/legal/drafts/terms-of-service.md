@@ -42,22 +42,21 @@ Corporations Act 2001 s 153 requires its legal name and ACN or ABN on its public
 this contract. That is why the legal name stays here even though the brand is "Owletly" and the issuer line is
 "Lumetrix · Owletly team" (B-01). An invoice reading only "Owletly team" (NEW-4) would not meet s 153 for a company. -->
 
-1.2 **If your workspace is registered in Bangladesh,** your subscription is sold, invoiced and collected in Bangladeshi
-taka by **[TODO: legal name, address and BIN of the Bangladeshi licensee]** ("**our Bangladesh licensee**"), which
-operates Owletly in Bangladesh under a licence from us. Your Bangladeshi VAT invoices (Mushak-6.3) are issued in its
-name. Our Bangladesh licensee is responsible for selling, invoicing and collecting your subscription in Bangladesh and for
-Bangladeshi tax on it; we are responsible for the software and the service. In these terms, "we" includes our Bangladesh
-licensee where the context is your Bangladeshi subscription.
+1.2 **If your workspace is registered in Bangladesh,** your subscription is still sold and invoiced by us, in
+Bangladeshi taka. Your VAT invoices (Mushak-6.3) are issued in our name and carry our registration, and you pay them
+through the bKash or Nagad payment link on the invoice. If a Bangladesh-registered business collects those payments for
+us, your invoice names it as our collection agent, with its BIN; it collects on our behalf and is not a party to this
+contract. [TODO: delete the last sentence if no collection agent is appointed before publishing.]
 
-<!-- NOTE (conflict B-01 / NEW-4 versus Bangladeshi law; needs the founders): B-01 says patiHash appears nowhere. But a
-valid Mushak-6.3 must carry the registered supplier's name, address and BIN, and only a Bangladeshi business can hold
-the bKash and Nagad merchant accounts that collect Bangladeshi subscriptions (Finance Act 2026; ADR-0021, D-508). So the
-Bangladeshi entity has to be named on its invoices and, in our view, in the contract with the merchants it bills. This
-is the minimum disclosure; the brand, the app and every other page stay "Owletly". The privacy policy can avoid the name
-(APP 8 asks for countries, not names). Ask the Bangladeshi lawyer, when engaged, whether the licensee can trade as
-"Owletly" in Bangladesh. If the founders instead want Lumetrix to bill Bangladeshi businesses directly by card, the
-Bangladesh card contingency rules apply (D-586: foreign-exchange limits, VAT on imported services, a possible
-Bangladeshi tax presence for Lumetrix) and this clause changes. -->
+<!-- NOTE (D-1675, 2026-12-22; ADR-0028; revised 2026-12-23, beta E15): Lumetrix is Owletly's sole owner, seller of
+record and invoice issuer in every market; billing's `issuer` setting prints its legal name and ABN on both rails
+(D-1697, D-1698). The earlier clause named a "Bangladesh licensee" selling and invoicing in its own name; nothing in the
+build does that any more. A Bangladesh-registered entity, if one is ever needed to hold the bKash or Nagad merchant
+account (ADR-0021: the wallets need a local entity), acts only as a licensed collection agent: billing's setting
+`bd_collection_agent` adds "Collected on behalf of the seller by <name>, BIN <bin>" to Bangladesh invoices and nothing
+else changes. How the wallets are held (CF-01) stays open and no Bangladesh money rail opens before it is answered
+(D-1694). The brand, the app and every other page stay "Owletly" (B-01); the privacy policy names countries, not
+companies (APP 8). -->
 
 1.3 **Contact us:** support [TODO: support@owletly.com] · privacy questions privacy@owletly.com · legal notices
 [TODO: legal@owletly.com] · post [TODO: address].
@@ -119,7 +118,11 @@ legal, tax or accounting advice.
 through your workspace by your users, by your API keys and by any AI assistant or tool you connect.
 
 4.2 Keep passwords and keys secret. Tell us at once at [TODO: support email] if you think someone has misused your
-account. We may require two-step sign-in for owners and admins once it is available.
+account. Two-step sign-in is available to every user, and we ask owners and admins to switch it on. We may make it
+mandatory for owners and admins; your workspace is told at least 7 days before that applies to it.
+
+<!-- NOTE (D-1682, beta E4): two-step login exists for everyone; the identity setting `owner_two_step` (optional, the
+default, or required; global with a per-workspace override) flips the requirement with a 7-day grace and a banner. -->
 
 4.3 **API keys and your own AI assistant.** You can create API keys and connect your own AI assistant (for example
 Claude or ChatGPT) or automation tool through Owletly's API, webhooks and MCP server. Keys you create are limited by the
@@ -130,7 +133,7 @@ actions. Your AI provider's own terms and privacy policy apply to what you send 
 ## 5. Modules, prices and tax
 
 5.1 **Pay for what you use.** Each module is priced and billed separately. You choose the modules you want, and Owletly
-shows the final price for your selection before you pay. Prices are set out at [TODO: pricing page URL] and in your
+shows the final price for your selection before you pay. Prices are set out at https://owletly.com/pricing and in your
 workspace. [TODO: the module price list, P2-05 and P2-14: "a premium experience, not cheap".]
 
 5.2 **Prices include tax.** Prices shown include any VAT or GST we must charge. In Bangladesh that is VAT at the rate
@@ -149,8 +152,12 @@ need not pay for owlEDU. The alpha plan (P2a, P2s, CF-31) reads both together as
 founders choose otherwise.]
 
 5.4 **Usage limits.** Some modules have usage limits (for example users, AI conversations or order risk checks). Your
-workspace shows your usage [TODO: true once usage counting is built (P2-14)]. If you go over a limit we will tell you and
+workspace shows your usage and tells you when you are close to a limit. If you go over a limit we will tell you and
 offer a larger allowance; we will not charge for extra usage without your agreement.
+
+<!-- NOTE (P2-14, as built): usage counts and the "near" and "over" notices are billing's `billing.usage.near` /
+`billing.usage.over` (billing.md); action tokens (ADR-0027) are shown with their balance. The TODO of 2026-12-07 is
+closed (review 2026-12-23). -->
 
 5.5 **Trials, early access and pilot prices.** We may offer a free trial, a free admin-managed plan during early testing,
 or a discounted price for pilot merchants. The offer tells you how long it lasts and what happens when it ends. Before a
@@ -165,8 +172,9 @@ increase applies to you. If you do not accept it, you may cancel before it appli
 6.1 **Billing period.** Subscriptions are billed monthly or yearly in advance, in the currency of your country's rail:
 Bangladeshi taka through bKash or Nagad (Bangladesh), or US or Australian dollars by card through Stripe (elsewhere).
 
-6.2 **Bangladesh.** For each billing period we issue an invoice and a payment link; you pay into our Bangladesh licensee's
-own bKash or Nagad merchant account. If you choose automatic renewal and the provider offers it, the provider debits
+6.2 **Bangladesh.** For each billing period we issue an invoice and a payment link; you pay through bKash or Nagad into
+the merchant account named on the invoice (ours, or our collection agent's, section 1.2). If you choose automatic
+renewal and the provider offers it, the provider debits
 the agreed amount on the agreed dates and sends you a message before each debit; you can cancel it in Owletly or in the
 provider's app. [TODO: delete the automatic-renewal sentence if bKash does not enable it (P1-14).]
 
@@ -177,18 +185,24 @@ only on Stripe's page; Owletly never sees or stores your full card number.
 you pay. An operator reviews it, and you must send us the withholding certificate (Mushak-6.6) within 30 days. If the
 certificate does not arrive, we will ask you to pay the amount withheld.
 
-6.5 **Late payment.** If an invoice is unpaid on its due date we send reminders (on the due date, and 3 and 7 days
-later). After the last reminder you have a further 7 days of grace. If it is still unpaid, we may suspend your workspace
-(about 14 days after the due date). While your workspace is suspended you cannot sign in, but you can still pay with the
-payment link in our reminders; your data is kept, and nothing is deleted because of non-payment within [TODO: 90] days.
+6.5 **Late payment.** If an invoice is unpaid on its due date we remind you in your workspace (on the due date, and 3
+and 7 days later). After the last reminder you have a further 7 days of grace. If it is still unpaid, we may suspend
+your workspace (about 14 days after the due date). While your workspace is suspended you cannot use it, but when you
+sign in we show you the unpaid invoice and its payment link; your data is kept, and nothing is deleted because of
+non-payment. A workspace is deleted only when one of its owners closes it (see our data deletion page) or asks us to.
 Paying restores the workspace at once.
 
-<!-- NOTE (review 2026-12-07): the reminders and the payment link reach a suspended merchant only by email or SMS, which
-Owletly cannot send yet (alpha-plan §4.9 E3, P2-12). Publish 6.5 only once E3 is live. -->
+<!-- NOTE (review 2026-12-23, beta E15): as built, the dunning reminders are notices in the console (billing.md §3.3)
+and a suspended owner is shown the invoice and its pay link at sign-in (`contracts.SuspendedPayment`, billing.md §10).
+Owletly's own mail exists since ADR-0026 (notify), and billing already mails invoice documents and token balances
+through it, but the dunning reminders do not go through notify yet (reported 2026-12-23): add "and by email" here once
+they do. "Within 90 days" went with the retention review: nothing deletes a workspace for non-payment; the owner's
+closure flow (E7, 30 days after confirmation) is the only deletion (privacy policy §9, data-deletion.md). -->
 
 ## 7. Changing modules, cancelling and refunds
 
-7.1 **Adding a module or upgrading** takes effect straight away. You pay a pro-rata amount for the rest of the current
+7.1 **Adding a module or upgrading** takes effect straight away (in Bangladesh, as soon as you pay the one-off
+pro-rata amount by bKash or Nagad; by card it is charged at once). You pay a pro-rata amount for the rest of the current
 billing period, and the new price applies from the next period.
 
 7.2 **Removing a module or downgrading** takes effect at the start of your next billing period. Until then you keep what
@@ -197,11 +211,11 @@ you paid for.
 7.3 **Cancelling.** You can cancel at any time in your workspace. Cancellation takes effect at the end of the current
 billing period; you are not charged again. You keep access until then.
 
-<!-- NOTE (P2-09 "plan upgrades work like Claude's"): 7.1 to 7.3 follow that model: immediate pro-rata upgrades,
-downgrades at the next period. As built, the Bangladesh rail applies every plan change at the next cycle and bills plans,
-not separate modules (billing.md §3.1, §3.2). Engineering must build per-module billing and the immediate pro-rata
-charge (a one-off pay link on bKash or Nagad) before this text is true; until then publish "changes apply from your next
-billing period". -->
+<!-- NOTE (P2-09 "plan upgrades work like Claude's"; as built since 2026-12-07, billing.md §3.11, review 2026-12-23):
+7.1 to 7.3 describe the modular plan as built: a module added to a paid plan starts at once with a prorated `upgrade`
+invoice for the rest of the period (on bKash or Nagad a one-off pay link; the module starts when it is paid, at once
+when nothing is due), a removed module stays until the period end and is not renewed, a cancellation ends with the
+paid period. The interim text ("changes apply from your next billing period") is no longer needed. -->
 
 7.4 **Refunds.** Fees for a billing period that has started are not refundable for unused time, except:
 

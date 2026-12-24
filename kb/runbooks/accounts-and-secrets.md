@@ -485,12 +485,15 @@ its access and refresh tokens are opaque random values stored hashed (identity `
 
 | When | What |
 |---|---|
-| Every 90 days | DB, Redis and NATS passwords; Cloudflare / registry / AI tokens; SMS route credentials |
+| Every 90 days | DB, Redis and NATS passwords; Cloudflare / registry / AI tokens; SMS route credentials; **`OWLETLY_JWT_SECRET`** with an overlap: `deploy/prod/secrets/secrets.sh rotate jwt` (the new key first in the ring, `k2:<new>,k1:<old>`; tokens carry the `kid`, every key verifies, sessions survive the restart), restart core-api and core-worker, after 12 h `secrets.sh retire jwt`, restart again; `secrets.sh encrypt` and Bitwarden after each step |
 | Every 180 days | **Amazon LWA client secret (mandatory)**; backup bucket key; mailbox passwords; SMTP login; admin passwords |
 | ≤ 200 days (≤ 100 days from 15 Mar 2027) | Daraz OV certificate reissue |
 | Yearly | vault key (§3 S4 procedure); DKIM selector; Nagad key pair; Stripe keys; Google client secret; Meta Marketing API version (NEW-26) |
 | At graduation to live (ADR-0026) | **every** §3 secret: JWT, pepper, link, vault key, database / Redis / NATS passwords, brain key, first admins; a new backup repository and key; the alpha set destroyed after the smoke test |
-| Never within an epoch (without a code change) | `OWLETLY_PII_PEPPER`; the backup key of an existing backup repository |
+| Yearly, or on compromise (SEV2) | `OWLETLY_PII_PEPPER` with an overlap (ADR-0010 §4, built 2026-12-23): `secrets.sh rotate pepper` (`2:<new>,1:<old>`: new pseudonyms with version 2, version 1 still readable), restart, crm's rewrap job moves every contact to the new version (hourly, or now with the ops action `crm.rewrap_pepper`, which reports `remaining` and `kept_old_version` — erased contacts have no phone to re-derive from and stay at the old version), then `secrets.sh retire pepper`. **Until shield's network ledger has its own rewrap (reported with beta E10) a rotation forfeits the network history derived before it: on compromise only, not yearly, for now** |
+| Monthly (first working day) | the supply-chain bump ([deploy](deploy.md) §8.1): third-party image digests (`deploy/prod/images.sh bump`), the brain's `requirements.lock` (`make lock`), the actions' SHAs, the sops release pin |
+| When a custodian or a server changes | the age recipients: `recipients.txt` → `secrets.sh recipe` → `secrets.sh updatekeys <file>` for every `.env.sops`; a leaver's identity is removed from Bitwarden and from the recipients the same day ([deploy](deploy.md) §1.3) |
+| Never within an epoch | the backup key of an existing backup repository |
 | On exposure, always | revoke at the provider first, then replace here, then audit (incident-response.md) |
 
 ---
@@ -599,7 +602,11 @@ satisfies ADR-0018. Whatever gate is used, core must also refuse non-allow-liste
   each backend reads `OWLETLY_BRAIN_<ID>_API_KEY` and `_BASE_URL` (`<ID>` = `SELFHOSTED`, `GEMINI`, `GROQ`, `OPENROUTER`,
   `DEEPSEEK`), the order is `OWLETLY_BRAIN_LLM_CHAIN`, and in `prod` the brain refuses training-tier backends unless
   `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`, which stays **false** whenever real merchant text can reach it (D-746).
-- **G7** No JWT key id and no pepper versioning in configuration (S1, S2).
+- **G7** *(closed 2026-12-23, beta E10)* `OWLETLY_JWT_SECRET` and `OWLETLY_PII_PEPPER` may be rings (`<kid>:<secret>,<old kid>:<old
+  secret>` / `<version>:<pepper>,<old version>:<old pepper>`; `internal/platform/keyring`): tokens carry the `kid` and verify with
+  any key of the ring, contacts carry the `pepper_version` and crm's rewrap job moves them to the current one; `secrets.sh rotate
+  | retire jwt|pepper` writes the rings (§5, [deploy](deploy.md) §1.3). Sales' events and shield's network ledger still label
+  version 1 (reported).
 - **G8** *(partly built)* BUG-0015's fix: production logs in as `owletly_app_login` (S8) and owletly-core refuses to start
   otherwise (`db.CheckRuntimeRole`; `owletly db create-runtime-role` / `check-role`, [alpha](alpha.md) §3); migrations and
   whole-workspace purges use the owner (S7). The graduation procedure is written ([deploy](deploy.md) §9: a fresh data plane and

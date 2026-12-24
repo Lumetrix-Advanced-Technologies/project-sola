@@ -23,6 +23,11 @@ export interface User {
   two_step_enabled?: boolean
   /** The account signed in with a one-time password: ask for a new one (identity.changePassword; added 2026-12-07). */
   password_change_required?: boolean
+  /**
+   * The address is confirmed. False only after a self sign-up until the emailed link is opened (identity.verifyEmail):
+   * an owner gets no console session until then (403 `email_unverified` at sign-in). Added 2026-12-23 (beta E1).
+   */
+  email_verified?: boolean
 }
 
 /** A workspace member (GET /v1/identity/users, PATCH /v1/identity/users/{id}). */
@@ -133,6 +138,29 @@ export interface AuthResult {
   mfa_required?: boolean
   mfa_token?: string
   mfa_methods?: Array<'totp' | 'recovery_code'>
+  /**
+   * Set (with no `access_token`) by a sign-up: the owner confirms the address with the link Owletly emailed
+   * (`identity.verifyEmail`), then signs in. Show "check your inbox" (`/verify`), never a console. Added 2026-12-23 (beta E1).
+   */
+  email_verification_required?: boolean
+  /**
+   * Set (202, with no `access_token` and no `user`) by a sign-up while Owletly is invite-only (the console access list,
+   * A-14): nothing was created; the address went to the waiting list for the Owletly team (`reason` "access_allowlist").
+   * Added 2026-12-23 (beta E3).
+   */
+  waitlisted?: boolean
+  accepted?: boolean
+  reason?: string
+}
+
+/** True when a sign-up answer asks for the emailed link rather than opening the console. */
+export function needsEmailVerification(r: Pick<AuthResult, 'email_verification_required' | 'access_token'>): boolean {
+  return r.email_verification_required === true && !r.access_token
+}
+
+/** True when a sign-up answer says the address joined the waiting list instead of a workspace being created. */
+export function signupWaitlisted(r: Pick<AuthResult, 'waitlisted' | 'access_token'>): boolean {
+  return r.waitlisted === true && !r.access_token
 }
 
 /** True when a login answer is a two-step challenge rather than a session. */
@@ -213,8 +241,73 @@ export interface MfaStatus {
   recovery_codes_left: number
   /** The current session passed two-step login. */
   session_mfa: boolean
-  /** The account is a platform operator and two-step login is required for operators. */
+  /**
+   * Two-step login cannot be switched off by this person: a platform operator while it is required for operators, or
+   * (since 2026-12-23, beta E4) the owner of a workspace whose `owner_two_step` policy is required.
+   */
   required: boolean
+}
+
+/** A country sign-up is open to (GET /public/v1/identity/signup). */
+export interface CountryOption {
+  code: string
+  name: string
+}
+
+/**
+ * GET /public/v1/identity/signup: what the sign-up page may offer (beta E3, D-1691). Nothing in it is about an account.
+ */
+export interface SignupInfo {
+  /** POST /auth/signup creates workspaces (identity setting allow_self_signup). */
+  open: boolean
+  /** The console access list is on (A-14): a sign-up joins the waiting list instead (202, `signupWaitlisted`). */
+  invite_only: boolean
+  /** Countries sign-up is open to; any other country leaves an address with `identity.joinWaitlist`. */
+  countries: CountryOption[]
+  /** The terms version a sign-up must accept (`SignupInput.accepted_terms_version`); empty = nothing to accept yet. */
+  terms_version: string
+  password_min_length: number
+}
+
+/**
+ * POST /public/v1/identity/waitlist: the address (and what the person had typed) of someone the beta is not open to.
+ * Always 202 `{accepted: true}`; 3 an hour per address and per connection (429); a malformed address answers 400.
+ */
+export interface WaitlistInput {
+  email: string
+  country?: string
+  tenant_name?: string
+  name?: string
+}
+
+/** POST /v1/identity/terms/accept: the version in force (GET /me `terms.current_version`). */
+export interface AcceptTermsInput {
+  version: string
+}
+
+/** GET /me `terms` (beta E3): the terms version in force and the one accepted for this workspace. */
+export interface TermsView {
+  current_version: string
+  accepted_version: string
+  accepted_at: Timestamp | null
+  /** The person owns this workspace and has not accepted the version in force: show the banner until `identity.acceptTerms`. */
+  acceptance_required: boolean
+}
+
+/** GET /me `owner_two_step` (beta E4, owners only): the workspace's policy and where the person stands under it. */
+export interface OwnerTwoStepView {
+  policy: 'optional' | 'required'
+  /** The policy is required and this person's two-step login is off. */
+  required: boolean
+  /** When the 7-day grace ends (required only). */
+  grace_until?: Timestamp
+  /**
+   * The grace ended: this session's roles are withheld until two-step login is set up (`identity.totpSetup` /
+   * `totpEnable` still work and answer a two-step session).
+   */
+  enforced: boolean
+  /** This session passed two-step login. */
+  session_mfa: boolean
 }
 
 /** POST /v1/identity/mfa/totp/setup: shown once. */
@@ -235,6 +328,42 @@ export interface TotpEnabled {
 export interface ChangePasswordInput {
   current_password: string
   new_password: string
+}
+
+// ── email verification and password reset by emailed link (public, no token; beta E1 and E2, 2026-12-23) ─────────
+
+/**
+ * POST /public/v1/identity/auth/forgot and /auth/resend-verification. Both answer 202 `{accepted: true}` for EVERY
+ * address (nothing says whether it has an account); each allows 3 requests an hour per address and per client
+ * (429 `rate_limited` with `Retry-After`); a malformed address answers 400.
+ */
+export interface EmailInput {
+  email: string
+}
+
+export interface Accepted {
+  accepted: true
+}
+
+/** POST /public/v1/identity/auth/verify-email: the token of the link (`/verify?token=…`). 401 `invalid_token` once used, after 24 hours, or when a newer link replaced it. */
+export interface VerifyEmailInput {
+  token: string
+}
+
+export interface VerifiedEmail {
+  verified: true
+  /** The address that was confirmed (prefill the sign-in). */
+  email: string
+}
+
+/**
+ * POST /public/v1/identity/auth/reset: the token of the link (`/reset?token=…`, 30 minutes, once) and the new password
+ * (the workspace's minimum length applies: 400 with a `password` field error). 204: every other sign-in of the account
+ * ended, a one-time password's change request is cleared, the address counts as confirmed. 401 `invalid_token` otherwise.
+ */
+export interface ResetPasswordInput {
+  token: string
+  password: string
 }
 
 export interface Me {
@@ -258,6 +387,10 @@ export interface Me {
    * is false until the person sets it up (identity.totpSetup / totpEnable) and signs in again (A-13).
    */
   operator_mfa_required?: boolean
+  /** The terms version in force and the one accepted here; absent for API keys and without a workspace (beta E3). */
+  terms?: TermsView
+  /** The owner two-step policy of this workspace; absent for anyone who does not own it (beta E4). */
+  owner_two_step?: OwnerTwoStepView
 }
 
 export interface LoginInput {
@@ -267,7 +400,14 @@ export interface LoginInput {
   tenant_slug?: string
 }
 
-/** POST /public/v1/identity/auth/signup (403 signup_disabled unless identity's allow_self_signup is on). */
+/**
+ * POST /public/v1/identity/auth/signup (403 `signup_disabled` unless identity's allow_self_signup is on; 403
+ * `signup_country_closed` with `countries` for a country the beta is not open to; 202 `waitlisted` while invite-only;
+ * 409 `slug_taken`; 400 with field errors, `accepted_terms_version` `required` or `terms_version_outdated` with
+ * `current_terms_version` when the terms changed under the page). An address that has an account already is answered
+ * like a new sign-up (201, `email_verification_required`, no token) and the holder is emailed instead: the endpoint
+ * never says whether an address has an account.
+ */
 export interface SignupInput {
   /** The business / workspace name. */
   tenant_name: string
@@ -280,9 +420,14 @@ export interface SignupInput {
   /**
    * The workspace's country, ISO 3166-1 alpha-2 (optional, default BD). It selects the country pack (ADR-0019): the
    * workspace's currency, time zone, locale and payment rails (ADR-0021). Anything else answers 400 with a `country`
-   * field error `invalid_country`.
+   * field error `invalid_country`. Sign-up is open to `SignupInfo.countries` only (D-1691).
    */
   country?: string
+  /**
+   * The terms version the owner ticked (`SignupInfo.terms_version`, shown next to the checkbox). Required, and equal to
+   * the version in force, while one is set; stored on the membership and audited. Added 2026-12-23 (beta E3).
+   */
+  accepted_terms_version?: string
 }
 
 export interface SwitchTenantInput {
@@ -443,6 +588,36 @@ export interface RoleInfo {
   permissions: string[]
 }
 
+/**
+ * One row of the workspace's activity log (GET /v1/identity/audit; beta E17, 2026-12-23): who did what to which
+ * resource, and when. Never the payloads, the client address or the request id (those stay with Owletly's operators).
+ */
+export interface AuditEvent {
+  id: ID
+  at: Timestamp
+  actor: AuditActor
+  /** The action key, "<module>.<entity>.<verb>", e.g. "identity.user.invited". */
+  action: string
+  /** "<module>.<entity>", e.g. "identity.api_key"; may be empty. */
+  resource: string
+  resource_id: string
+}
+
+/** Who acted: a member (`user`, id = user id), a key or connected assistant (`api_key`, id = key id), a job (`system`) or Owletly support (`platform_admin`, no id). */
+export interface AuditActor {
+  type: 'user' | 'api_key' | 'system' | 'platform_admin'
+  id: string
+  name: string
+}
+
+/** Filters of the activity log; owners and admins only (403 `owner_or_admin_required`; API keys: 403 `user_required`). */
+export type AuditListParams = ListParams & {
+  /** An actor id as the rows carry it: a member's user id or an API key's id. */
+  actor?: string
+  /** The action key or its prefix: "books." for one module, "identity.user.invited" for one action. */
+  action?: string
+}
+
 // A type literal (not an interface) so it is assignable to the client's Query index signature.
 export type ListParams = {
   limit?: number
@@ -460,13 +635,34 @@ export const identity = {
     session(c.post('/public/v1/identity/auth/login', input, { ...opts, auth: false })),
   signup: (c: OwletlyClient, input: SignupInput, opts?: Opts) =>
     session(c.post('/public/v1/identity/auth/signup', input, { ...opts, auth: false, idempotencyKey: true })),
+  /** What the sign-up page may offer: open countries, the terms version, the password rule (beta E3). */
+  signupInfo: (c: OwletlyClient, opts?: Opts) => c.get<SignupInfo>('/public/v1/identity/signup', { ...opts, auth: false }),
+  /** Leaves an address on the waiting list (a country the beta is not open to); 202 for every address. */
+  joinWaitlist: (c: OwletlyClient, input: WaitlistInput, opts?: Opts) =>
+    c.post<Accepted>('/public/v1/identity/waitlist', input, { ...opts, auth: false }),
 
   /** Second sign-in step for an account with two-step login (`login` answered `mfa_required`). */
   loginMfa: (c: OwletlyClient, input: MfaLoginInput, opts?: Opts) =>
     session(c.post('/public/v1/identity/auth/mfa', input, { ...opts, auth: false })),
 
+  // ── email verification and password reset (public; the console's /verify, /forgot and /reset pages) ──
+  /** Confirms the address of a sign-up with the emailed link's token. */
+  verifyEmail: (c: OwletlyClient, input: VerifyEmailInput, opts?: Opts) =>
+    c.post<VerifiedEmail>('/public/v1/identity/auth/verify-email', input, { ...opts, auth: false }),
+  /** A fresh verification link for an account that exists and is not confirmed yet; 202 for every address. */
+  resendVerification: (c: OwletlyClient, input: EmailInput, opts?: Opts) =>
+    c.post<Accepted>('/public/v1/identity/auth/resend-verification', input, { ...opts, auth: false }),
+  /** Emails a 30-minute link to choose a new password; 202 for every address. */
+  forgotPassword: (c: OwletlyClient, input: EmailInput, opts?: Opts) =>
+    c.post<Accepted>('/public/v1/identity/auth/forgot', input, { ...opts, auth: false }),
+  /** Sets the new password with the link's token (204); then sign in. */
+  resetPassword: (c: OwletlyClient, input: ResetPasswordInput, opts?: Opts) =>
+    c.post<void>('/public/v1/identity/auth/reset', input, { ...opts, auth: false }),
+
   // ── session ──
   me: (c: OwletlyClient, opts?: Opts) => c.get<Me>('/v1/identity/me', opts),
+  /** Records that the signed-in owner accepted the terms version in force (GET /me `terms`); 204. */
+  acceptTerms: (c: OwletlyClient, input: AcceptTermsInput, opts?: Opts) => c.post<void>('/v1/identity/terms/accept', input, opts),
   /** Replaces the signed-in person's password (and clears a one-time password's change request). */
   changePassword: (c: OwletlyClient, input: ChangePasswordInput, opts?: Opts) =>
     c.post<void>('/v1/identity/auth/change-password', input, opts),
@@ -522,6 +718,10 @@ export const identity = {
   // ── company (the workspace's legal entity) ──
   getCompany: (c: OwletlyClient, opts?: Opts) => c.get<Company>('/v1/identity/company', opts),
   updateCompany: (c: OwletlyClient, input: CompanyPatch, opts?: Opts) => c.patch<Company>('/v1/identity/company', input, opts),
+
+  // ── the workspace's activity log (Settings → Activity; owners and admins) ──
+  /** What was done in this workspace, newest first; `actor` and `action` narrow it, `cursor` pages it. */
+  listAudit: (c: OwletlyClient, params?: AuditListParams, opts?: Opts) => c.page<AuditEvent>('/v1/identity/audit', params, opts),
 }
 
 export type IdentityApi = typeof identity
@@ -531,9 +731,11 @@ export const identityKeys = {
   all: ['identity'] as const,
   me: () => ['identity', 'me'] as const,
   mfa: () => ['identity', 'mfa'] as const,
+  signupInfo: () => ['identity', 'signup-info'] as const,
   users: (params?: ListParams) => ['identity', 'users', params ?? {}] as const,
   roles: () => ['identity', 'roles'] as const,
   apiKeys: () => ['identity', 'api-keys'] as const,
   consent: (requestId: string) => ['identity', 'oauth-consent', requestId] as const,
   company: () => ['identity', 'company'] as const,
+  audit: (params?: AuditListParams) => ['identity', 'audit', params ?? {}] as const,
 }

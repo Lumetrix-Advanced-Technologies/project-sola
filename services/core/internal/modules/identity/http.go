@@ -14,6 +14,93 @@ func (m *Module) PublicRoutes(r chi.Router) {
 	r.Post("/auth/login", httpx.H(m.login))
 	r.Post("/auth/mfa", httpx.H(m.loginMFA))
 	r.Post("/auth/signup", httpx.H(m.signup))
+	// email verification and password reset by emailed link (recovery.go): nothing here says whether an address has
+	// an account, and the address-taking routes are limited per address and per client
+	r.Post("/auth/verify-email", httpx.H(m.verifyEmail))
+	r.Post("/auth/resend-verification", httpx.H(m.resendVerification))
+	r.Post("/auth/forgot", httpx.H(m.forgotPassword))
+	r.Post("/auth/reset", httpx.H(m.resetPassword))
+	// public sign-up (signup.go, E3): what the /signup page may offer, and the waiting list for countries the beta is
+	// not open to (202 for every address, limited per address and per client)
+	r.Get("/signup", httpx.H(m.signupInfo))
+	r.Post("/waitlist", httpx.H(m.joinWaitlist))
+	// the signed export link and the closure confirmation link (close.go)
+	m.privacyPublicRoutes(r)
+}
+
+func (m *Module) signupInfo(w http.ResponseWriter, r *http.Request) error {
+	return httpx.OK(w, m.svc.SignupInfo(r.Context()))
+}
+
+func (m *Module) joinWaitlist(w http.ResponseWriter, r *http.Request) error {
+	var in WaitlistInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	out, err := m.svc.JoinWaitlist(r.Context(), in)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusAccepted, out)
+}
+
+func (m *Module) acceptTerms(w http.ResponseWriter, r *http.Request) error {
+	var in AcceptTermsInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := m.svc.AcceptTerms(r.Context(), httpx.MustPrincipal(r.Context()), in); err != nil {
+		return err
+	}
+	return httpx.NoContent(w)
+}
+
+func (m *Module) verifyEmail(w http.ResponseWriter, r *http.Request) error {
+	var in VerifyEmailInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	out, err := m.svc.VerifyEmail(r.Context(), in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
+}
+
+func (m *Module) resendVerification(w http.ResponseWriter, r *http.Request) error {
+	var in EmailInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	out, err := m.svc.ResendVerification(r.Context(), in)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusAccepted, out)
+}
+
+func (m *Module) forgotPassword(w http.ResponseWriter, r *http.Request) error {
+	var in EmailInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	out, err := m.svc.ForgotPassword(r.Context(), in)
+	if err != nil {
+		return err
+	}
+	return httpx.JSON(w, http.StatusAccepted, out)
+}
+
+func (m *Module) resetPassword(w http.ResponseWriter, r *http.Request) error {
+	var in ResetPasswordInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	if err := m.svc.ResetPassword(r.Context(), in); err != nil {
+		return err
+	}
+	httpx.NoReplay(w, r) // a token is spent: a replay must not look like a second success
+	return httpx.NoContent(w)
 }
 
 // Routes is mounted at /v1/identity (authenticated). Platform admins without
@@ -32,6 +119,9 @@ func (m *Module) Routes(r chi.Router) {
 	r.Post("/mfa/recovery-codes", httpx.H(m.recoveryCodes))
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.RequireTenant)
+		// the first-login banner after a terms change (signup.go, E3): no permission, so an owner whose roles the
+		// two-step policy withholds can still accept
+		r.Post("/terms/accept", httpx.H(m.acceptTerms))
 		r.With(httpx.Require(PermUserRead)).Get("/users", httpx.H(m.listUsers))
 		r.With(httpx.Require(PermUserInvite)).Post("/users", httpx.H(m.inviteUser))
 		r.With(httpx.Require(PermUserManage)).Patch("/users/{user_id}", httpx.H(m.updateUser))
@@ -40,8 +130,12 @@ func (m *Module) Routes(r chi.Router) {
 		r.With(httpx.Require(PermAPIKeyManage)).Delete("/api-keys/{id}", httpx.H(m.revokeKey))
 		r.With(httpx.Require(PermCompanyRead)).Get("/company", httpx.H(m.getCompany))
 		r.With(httpx.Require(PermCompanyManage)).Patch("/company", httpx.H(m.updateCompany))
+		// the workspace's own activity log (auditlog.go, E17): owners and admins who are people, checked in the handler
+		r.Get("/audit", httpx.H(m.listAudit))
 		// the console's consent screen for AI-assistant sign-in (oauth_authorize.go)
 		m.consentRoutes(r)
+		// the owners' privacy requests: export and close the workspace (close.go)
+		m.privacyRoutes(r)
 	})
 }
 
@@ -152,12 +246,15 @@ func (m *Module) signup(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	s, err := m.svc.Signup(r.Context(), in)
+	res, err := m.svc.Signup(r.Context(), in)
 	if err != nil {
 		return err
 	}
+	if res.Waitlisted { // A-14: the access list is on; the address went to the waiting list for the operators
+		return httpx.JSON(w, http.StatusAccepted, SignupAccepted{Accepted: true, Waitlisted: true, Reason: waitlistAccessAllowlist})
+	}
 	httpx.NoReplay(w, r) // a session token: never kept for an idempotent replay
-	return httpx.Created(w, s)
+	return httpx.Created(w, res.Session)
 }
 
 func (m *Module) me(w http.ResponseWriter, r *http.Request) error {

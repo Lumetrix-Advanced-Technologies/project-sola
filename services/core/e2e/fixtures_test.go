@@ -398,13 +398,24 @@ func (e *Env) OpsTenantSettings(t *testing.T, module, tenantID string, values ma
 // ---------------------------------------------------------------------------------------------------------
 
 // SignUp creates a fresh workspace and signs its owner in, as POST /public/v1/identity/auth/signup does (body: tenant_name,
-// slug, email, password, name, optional country). Where sign-up is closed — the alpha's invite-only console
-// (OWLETLY_ALPHA=1, 403 signup_disabled), so a disposable copy of the production stack — the operator creates it the
-// way the alpha does (POST /ops/v1/tenants with the owner and the password, the owner on the console access list) and
-// the owner signs in. The answer is the session either way (tenant, access_token, roles).
+// slug, email, password, name, optional country). Since the public beta (E1) a sign-up answers without a token until
+// the owner confirms the address with the emailed link; the suite has no mailbox, so the operator vouches for it the
+// way support does when a link never arrives (identity.verify_email) and the owner signs in. Where sign-up is closed —
+// the alpha's invite-only console (OWLETLY_ALPHA=1, 403 signup_disabled), so a disposable copy of the production
+// stack — the operator creates it the way the alpha does (POST /ops/v1/tenants with the owner and the password, the
+// owner on the console access list) and the owner signs in. The answer is the session either way (tenant,
+// access_token, roles).
 func (e *Env) SignUp(t *testing.T, body map[string]any) *Res {
 	t.Helper()
 	r := e.Public.Post(t, "/public/v1/identity/auth/signup", body)
+	if r.Status == 201 && r.J.Get("email_verification_required").Bool() {
+		email, _ := body["email"].(string)
+		e.OpsAction(t, "identity", "identity.verify_email", "", map[string]any{"email": email, "note": "e2e run " + e.RunID})
+		pw, _ := body["password"].(string)
+		r = e.signIn(map[string]any{"email": email, "password": pw})
+		recordTrail(t, r)
+		return r.Expect(t, 200)
+	}
 	if r.Status != 403 || r.J.Get("code").Str() != "signup_disabled" {
 		return r.Expect(t, 201)
 	}

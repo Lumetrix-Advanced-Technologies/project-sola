@@ -1019,6 +1019,47 @@ not both (422 `tiers_and_modules`).
 * The v1 module selection stays available for existing module subscribers; retiring it from the console is a console change
   (pricing.md §9).
 
+### 3.15 Documents: the Mushak-6.3 PDF (E13, 2026-12-23)
+
+Every Owletly-collected invoice issued under the Bangladesh regime (the bKash / Nagad rail; never a provider invoice,
+which has Stripe's own PDF, nor the card contingency's international invoices) is rendered to the NBR's form
+**Mushak-6.3** as a PDF in both label languages (`mushak.go`; the renderer is `internal/platform/pdf` with its `mushak`
+layout package, pure Go, Bengali shaped by `go-text/typesetting` into embedded subset Noto fonts under the SIL OFL 1.1;
+[tax.md](../../runbooks/tax.md) §13). The document prints the invoice's **tax snapshot as issued** — seller (Lumetrix's
+legal name, registered address, the BIN under the regime's label, ABN and e-mail as extra lines, the collection agent's
+line when recorded; ADR-0028), buyer as declared, one row per line with its net value, VAT rate and amount, the service
+code (`S099.10` on `VAT5`, blank otherwise), totals, VAT withheld at source and the amount payable, payment / void state
+and the adviser line from `verified_by_adviser` — and never recomputes it (D-1678).
+
+* **Job `billing.document`** is queued with `EnqueueTx` in the issuing transaction (`issueLines`; unique per invoice)
+  and renders `bn` and `en` into `billing.invoice_documents` (0077: `(tenant_id, invoice_id, lang)`, bytea, `size_bytes
+  ≤ 2 MiB`, sha256, RLS). The bytes live in the database like notify's screenshots: the stack has no object store
+  (ADR-0026), a document is tens of kilobytes with subset fonts, and the backup covers it with its invoice. The job
+  sends nothing: the links were e-mailed with the invoice (below) and render on demand until it has run.
+* **E-mailed:** `issueLines` fills `document_url` / `document_urls` on the invoice before publishing
+  `billing.invoice.issued` (`InvoiceEvent.DocumentURL`, `DocumentURLs`; the issued event only), and notify's `onBilling`
+  prints both links in the `billing_invoice_issued` e-mail (`{{if .document_url}}` block, English and Bangla). No
+  second notice; the unit column is in the document's language (`lineUnit`: সেবা / একক / প্যাক).
+* **Links:** `decorate` adds `document_url` (English) and `document_urls` (`bn`, `en`) to every invoice response: signed
+  public links `GET /public/v1/billing/document/{token}?lang=` of token kind `doc` (token.go: tenant and invoice in the
+  claims, MAC checked before any read, `OWLETLY_LINK_SECRET` with rotation), valid seven years from issue; a link used
+  before the job ran renders the document on the spot and stores it. Signed-in readers have `GET
+  /v1/billing/invoices/{id}/document?lang=` (`billing.read` + owner / admin / accountant; RLS scopes it). Responses are
+  `application/pdf`, `Content-Disposition: attachment; filename="<number>-<lang>.pdf"`, `Cache-Control: private,
+  no-store`, no referrer. A forged, expired, wrong-kind or unknown link is the same 404; the platform rate-limits the
+  public routes per IP. The console's invoice page has **Download PDF** and **বাংলা PDF** (`document_urls.bn`).
+* **Books** reuses the renderer for a merchant's customer documents behind the Bangladesh pack
+  (`GET /v1/books/invoices/{id}/print?lang=`, `books/print.go`), from the document's `tax_document` block.
+* **Not yet:** the PDF reaches the owners as its signed links, not as a MIME attachment (`messaging.Email` has text and
+  HTML only; the links are MAC-checked, kind-bound and rate limited, and the invoice page keeps the buttons); credit
+  notes have no Mushak-6.7 PDF; a books document has no buyer address to print (books domain).
+* Tests: `platform/pdf` unit tests (ActualText round trip in reading order, Bengali shaping, font subset validity and
+  metrics, byte-identical re-renders, wrapping); `platform/pdf/mushak` golden files (text extraction, bn and en), size
+  cap, page footers and repeated table headers on a 120-line document; `mushak_integration_test.go` (job, storage, the
+  links on the issued event, RLS, token forgery / expiry / kind, on-demand render, idempotence, snapshot mapping, Bangla
+  units); notify's `TestConnectAlertsReachOwnersOnceWithPreferences` (the links in the invoice e-mail);
+  `books/print_integration_test.go`.
+
 ## 4. Data (schema `billing`)
 
 | Table | Notes |
@@ -1029,6 +1070,7 @@ not both (422 `tiers_and_modules`).
 | `notifications` | owner notices for the console (recipients = owner user ids from `contracts.Workspace.Owners`; no email infrastructure yet) |
 | `webhook_events` | verified provider events processed; `UNIQUE (provider, event_id)` (dedupe across tenants) |
 | `invoice_sequences` | `(prefix, year) → last_value`; platform-level counter, **no tenant_id and no RLS** (it holds no tenant data); also the credit-note sequences (`…-CN`) |
+| `invoice_documents` (0077) | the rendered Mushak-6.3 PDF per `(tenant_id, invoice_id, lang)`: `content_type`, `size_bytes` (≤ 2 MiB), `sha256`, `data` (bytea), `rendered_at`; RLS; §3.15 |
 | `invoices` (0003 columns) | `net_minor` (NULL = legacy), `tax_minor`, `tax_status` (legacy \| computed \| not_registered \| unconfigured \| provider), `tax_regime`, `tax_country`, `customer_country`, `tax_code`, `tax_rate_bps`, `tax_inclusive`, `tax` (snapshot jsonb), `vds_withheld_minor`, `vds_status`, `vds_certificate`, `vds_certificate_date`; CHECKs: net + tax = amount, withheld ≤ tax, received ⇒ certificate |
 | `credit_notes` | refunds: number (unique), invoice, rail, currency, amount = net + tax, reason, reference (unique per invoice), refunded_at, tax effect jsonb, created_by; tenant table, forced RLS |
 | `tax_profiles` | one per tenant: legal name, address, tax id, business status, withholding entity, Australian establishment, declared / operator-reviewed at, note |
@@ -1063,6 +1105,7 @@ Tenant (`/v1/billing`, read = `billing.read` + owner / admin / accountant, manag
 |---|---|---|
 | GET | `/subscription` | summary + rail, collection, issuer, next invoice, open invoice, **banner** (`state`, severity, message, pay URL, due / suspend dates), entitlements, notices, `provider_mode` (TEST badge), `has_provider_subscription` (a card plan is bought and Stripe renews it: during a trial the status stays `trialing` and the banner stays `trial` with "your card plan starts then", never `trial_ending` / "Choose a plan"; BUG-0462, 2026-12-12; once the card plan is cancelled the banner is `cancel_scheduled`, like any trial cancelled at its end date, BUG-0495). Starts the trial when the workspace has no subscription. |
 | GET | `/plans` | catalog priced in the billing currency (`current`, `pending`, `placeholder`) |
+| GET | `/invoices/{id}/document?lang=bn\|en` | the invoice's Mushak-6.3 PDF (Bangladesh invoices; 404 otherwise), §3.15; the public twin is `GET /public/v1/billing/document/{token}?lang=` |
 | POST | `/subscription/checkout` `{plan_code, provider?}` | → `{subscription, invoice?, next_action, scheduled}` (bKash / Nagad pay page — `provider` is the payer's choice, §3.9 — / Stripe Checkout URL, or a scheduled change) |
 | POST | `/subscription/change-plan` `{plan_code, provider?}` | same rules (§3.2, §6.2) |
 | POST | `/subscription/cancel` · `/subscription/resume` | at period end · undo (Stripe: in place, `next_action` none; the portal only for a provider without `SubscriptionResumer`) |
@@ -1129,6 +1172,14 @@ server).
 * `CreateCustomer` once per workspace on the team's account (receipts to the oldest owner's email), then
   `CreateSubscriptionCheckout` (mode=subscription, inline `price_data`, `trial_period_days` = the rest of the Owletly
   trial, metadata `owletly_tenant`, `owletly_plan`; success URL carries `{CHECKOUT_SESSION_ID}`).
+* **The seller's legal line** (beta E15, 2026-12-23): the customer is created with `invoice_settings.footer` = "Owletly is a
+  business name of <legal name>, ABN …" (`legal_footer.go`; the two templates are those of `brand/legal-entity.json`, which the
+  owletly.com footer reads too; the values are the `issuer` setting's, an empty ABN is never printed), so Stripe prints it
+  on every invoice it issues. The line last sent is kept on the subscription (`provider_invoice_footer`); when the `issuer`
+  setting changes (the ABN recorded in ops, the registered name) the sweep step `legal_footer` and the next checkout
+  (`ensureCustomer`) send the current line to every customer whose line differs (`payment.Provider.UpdateCustomer`,
+  `POST /v1/customers/{id}`), once, and record it; invoices already finalised keep theirs
+  [`TestLegalFooterFollowsTheIssuerSetting`, `TestLegalFooterMatchesTheSharedFile`].
 * State is **mirrored from verified webhooks**: the event only routes; the subscription is pulled
   (`RetrieveSubscription`) and copied (status, plan, price, period, cancel flag). The plan is the price actually
   charged (its `owletly_plan` metadata or lookup key) when that names a plan, else the subscription's `owletly_plan`
@@ -1195,7 +1246,7 @@ forged event, pulled link wins over the event's, replay, `not_waiting`, paid cle
 | `billing.subscription.suspended` | grace ended (flag on) | same (`reason: nonpayment`) |
 | `billing.subscription.reactivated` | a payment / ops lifted a billing suspension | same |
 | `billing.subscription.cancelled` | the paid plan ended (cancellation, Stripe deletion) | same |
-| `billing.invoice.issued` / `.paid` / `.voided` | invoice lifecycle (`.voided`: `reason` = `superseded`, `superseded_by_card`, `expired`, `ops: <reason>`…; payload asserted since 2026-12-13, BUG-0478) | `InvoiceEvent`: `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at, reason` |
+| `billing.invoice.issued` / `.paid` / `.voided` | invoice lifecycle (`.voided`: `reason` = `superseded`, `superseded_by_card`, `expired`, `ops: <reason>`…; payload asserted since 2026-12-13, BUG-0478) | `InvoiceEvent`: `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at, reason`; `.issued` of a Bangladesh invoice adds `document_url`, `document_urls` (§3.15) |
 | `billing.payment.failed` | a provider attempt failed / mismatched / a Stripe invoice failed | `invoice_id, subscription_id, rail, provider, failure_code, currency, amount_minor` |
 | `billing.credit_note.issued` | a refund was recorded | `credit_note_id, invoice_id, number, invoice_number, rail, currency, amount_minor, tax_minor, off_platform` |
 | `billing.tokens.granted` / `.expired` | a bucket of action tokens started / expired (§3.14) | `bucket_id, source, product, tier, pack, grant_kind, tokens, expires_at, reason` |
@@ -1472,7 +1523,7 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
 5. Tax is computed (§3.5) but **not adviser-verified**: the BD rate decision (VAT15 vs VAT5 vs VATEX), who the Bangladeshi authority
    treats as the supplier on the Bangladesh rail (Lumetrix or a collection agent, CF-01) and its BIN, Lumetrix's GST registration and
    the export evidence rules are open questions (kb/legal/tax-per-market.md §9).
-   Not built yet: a Mushak-6.3 / tax-invoice PDF (the API carries every field), electronic Mushak-6.3 / NBR-approved software,
+   Not built yet: electronic Mushak-6.3 / NBR-approved software (the PDF itself exists since 2026-12-23, §3.15),
    the customer country's own VAT / GST (reverse-charge wording per country needs an adviser), Stripe refunds mirrored
    automatically (refunds are recorded by ops), migrating existing Stripe subscriptions to a new tax rate (no
    `UpdateSubscription` in the port), a VDS-aware refund, credit notes executed on the provider, and VAT on a refund of an
@@ -1519,6 +1570,11 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
 
 ## 13. Change history
 
+* 2026-12-23 — **the Mushak-6.3 PDF** (E13, §3.15): job `billing.document` renders every Bangladesh invoice to the NBR form
+  in Bangla and English (`platform/pdf`, pure Go, embedded Noto fonts under the SIL OFL) into `billing.invoice_documents`
+  (0077), served under a signed public link and to signed-in readers, both links in the invoice e-mail through the
+  issued event; console download buttons; books prints a merchant's documents with the same renderer behind the
+  Bangladesh pack.
 * 2026-12-12 — **a suspended workspace's owner is told where to pay at sign-in** (BUG-0438, §10): port extension
   `contracts.SuspendedPayLink` (`SuspendedPayment`: pay link, 3-D Secure page or customer portal), used by identity's
   session answer (403 `tenant_suspended` with `pay_url`, no token); an owner signed in to another workspace finds the

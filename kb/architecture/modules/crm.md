@@ -24,7 +24,7 @@ sending (closer / play). crm only *reads* those through events and ports.
 | Permissions | `crm.read` (every role incl. viewer) · `crm.contact.manage` · `crm.deal.manage` · `crm.activity.manage` · `crm.segment.manage` (sales, admin, owner — rbac grants `crm.*` to sales) |
 | Settings | `default_pipeline` "Sales Pipeline" · `dedupe_by_phone` true · `auto_create_deal_from_conversation` false · `stale_deal_days` 14 · `risk_tagging` true · `risk_tag_min_score` 70 · `require_lost_reason` false · `default_currency` "BDT" · `max_merge_batch` 20 (§8) |
 | Flags | `crm.segments` (default on) · `crm.deal_automation` (default on) |
-| Actions | `crm.merge_contacts` (dangerous) · `crm.recompute_stats` · `crm.anonymize_contact` (dangerous) · `crm.ensure_default_pipeline` — all tenant-scoped |
+| Actions | `crm.merge_contacts` (dangerous) · `crm.recompute_stats` · `crm.anonymize_contact` (dangerous) · `crm.ensure_default_pipeline` — tenant-scoped; `crm.rewrap_pepper` — global (every workspace) |
 | Publishes | `crm.contact.created`, `crm.contact.updated`, `crm.contact.merged`, `crm.contact.archived`, `crm.channel_identity.linked`, `crm.deal.created`, `crm.deal.stage_changed`, `crm.deal.won`, `crm.deal.lost` ([catalog §3.3](../event-catalog.md)) |
 | Consumes | `sales.order.*` → `crm__order_stats` · `sales.quote.*` → `crm__quote_activity` · `shield.assessment.completed` → `crm__risk_tag` · `closer.conversation.started`, `closer.conversation.handed_off` → `crm__conversation_activity` · `identity.tenant.created`, `ops.tenant.created` → `crm__provision_tenant` |
 | Integrations | None (channels and couriers belong to closer / shield) |
@@ -38,6 +38,7 @@ sending (closer / play). crm only *reads* those through events and ports.
 |---|---|---|
 | At most one *live* contact per phone per tenant (E.164) | `UNIQUE (tenant_id, phone_e164) WHERE phone_e164 IS NOT NULL`; merges and erasure free the phone | `TestContactsCRUDSearchAndIsolation`, `TestContactsPortUpsertsIdentitiesAndDedupe` |
 | `phone_hmac = HMAC(OWLETLY_PII_PEPPER, phone_e164)` whenever a phone is set; kept after erasure | `service.setPhone`, `store.anonymize` | `TestMergeAndErasure` |
+| `pepper_version` is the version of the pepper `phone_hmac` was derived with (`config.PIIPepperVersion`; 1 for a plain `OWLETLY_PII_PEPPER`); after a rotation the rewrap job moves every contact with a phone to the current version, an erased contact keeps its old pseudonym | `service.setPhone`, `pepper.go` | `TestPepperRotationRewrapsContacts` |
 | Exactly one default address when the list is non-empty; `district` = district of the default | `normalizeAddresses` / `fixDefault` | `TestAddressesKeepExactlyOneDefault` |
 | Tags are lower-case, `-` for spaces, ≤ 50 chars, no commas/quotes, ≤ 50 per contact | `normalizeTags` | `TestNormalizeTags` |
 | Stats are a pure function of `crm.order_facts` (never incremented blindly) | `store.recomputeStats` (SQL) ≡ `statsFromFacts` (Go) | `TestStatsFromFactsAndLifecycle`, `TestOrderEventsDriveStatsLifecycleAndTimeline` |
@@ -172,7 +173,7 @@ that later reveals a phone belonging to another contact is **folded into that co
 ## 7. Events
 
 Payloads live only in the [event catalog §3.3](../event-catalog.md). Payloads carry ids and `phone_hmac` +
-`pepper_version`, never raw phones or names.
+`pepper_version` (the version the pseudonym was derived with, ADR-0010 §4), never raw phones or names.
 
 | Event | Meaning |
 |---|---|
@@ -217,6 +218,7 @@ Ordering: none assumed (facts are commutative; risk uses `occurred_at`).
 | `crm.recompute_stats {}` | action | — | rebuild every contact's stats from `crm.order_facts`; announces promotions | safe, repeatable |
 | `crm.anonymize_contact {contact_id}` | action | — | data-subject erasure (§10) | **dangerous, irreversible** |
 | `crm.ensure_default_pipeline {}` | action | — | provision the default pipeline if none | safe, repeatable |
+| `crm.rewrap_pepper {}` | action (global) | — | after a pepper rotation (`OWLETLY_PII_PEPPER=2:<new>,1:<old>`): re-derives `phone_hmac` of every contact still at an older `pepper_version`, all workspaces, in batches of 500; returns `current_version`, `rewrapped`, `remaining`, `kept_old_version` (erased contacts: no phone to derive from) | safe, repeatable; the hourly job does the same |
 
 ## 9. Operations (runbook)
 
@@ -226,7 +228,7 @@ Ordering: none assumed (facts are commutative; risk uses `occurred_at`).
 | Usual failure modes | Stats look wrong → run `crm.recompute_stats`. Contact "missing" after a merge → `GET /contacts/{id}` shows `merged_into_id`; the port follows it. Risk tag not applied → `crm__risk_tag` retries until the order is known (check `orders_port` and dead letters). Duplicate contacts for one person (chat-only + phone) → `dedupe_by_phone` on, or merge them. |
 | What does the kill switch do here? | `/v1/crm` returns `503 module_killed`; `crm__*` consumers and the `crm.deal_stale_check` job pause and resume from the inbox/queue on release (D-059). The `Contacts` port keeps serving other modules (D-064 open question). |
 | How do I replay or repair? | Replay `sales.order.*` via ops outbox replay — order facts converge; timeline keys prevent duplicates. Then `crm.recompute_stats`. |
-| Which jobs run? | `crm.deal_stale_check` — one per deal touch, scheduled at the stale time (unique key `crm:stale:<deal>:<unix>`), 5 attempts, 1 min timeout; superseded checks find the deal fresh and re-schedule. |
+| Which jobs run? | `crm.deal_stale_check` — one per deal touch, scheduled at the stale time (unique key `crm:stale:<deal>:<unix>`), 5 attempts, 1 min timeout; superseded checks find the deal fresh and re-schedule. `crm.pepper_rewrap` — global, at every worker start and hourly: moves contacts to the current pepper version in batches (a 5-minute budget per run, a follow-up enqueued when more remains), idle when every row carries it; a system write (no `version` bump, no event); metric `crm_pepper_rewrapped_total`, a log line per run that did something. |
 | What can wake someone up? | Dead letters on `crm__order_stats` (stats drift, SEV3); any cross-tenant read (SEV1, never expected — RLS forced). |
 
 ## 10. Security and privacy
@@ -276,7 +278,7 @@ Coordination keys for other seeders (`seed.go`):
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
 | No identity "directory" port: seeded tasks and deals are unassigned (team queue) because demo user ids are random | "My tasks" is empty for demo users unless `include_unassigned=true` | identity / platform | platform request in the crm report |
-| `pepper_version` is a constant 1 (config has no pepper version yet) | rotation needs a config field | platform | platform request |
+| ~~`pepper_version` is a constant 1 (config has no pepper version yet)~~ **Resolved 2026-12-23** (beta E10): `OWLETLY_PII_PEPPER` is a versioned ring, crm reads `config.PIIPepperVersion` and rewraps (`pepper.go`) | sales' events and shield's network ledger still label version 1 (reported) | sales / shield | beta E10 report |
 | `identity.tenant.created` is consumed but missing from catalog §3.2 (identity publishes it) | doc gap only | identity / architecture | crm report |
 | Assessment payload has no `contact_id` in catalog v1; crm accepts it as an optional additive field | faster mapping when shield adds it | shield | crm report |
 | ~~Contacts port does not refuse mutations while crm is killed~~ **Resolved 2026-12-01** (D-064, §12.1) | D-064 open question | platform | D-064 |
@@ -305,3 +307,13 @@ Coordination keys for other seeders (`seed.go`):
 | 2026-11-19 | Fix: explicit `user_id: null` keeps a task unassigned; erased contacts are never re-linked by `phone_hmac`; module doc and TS client | — |
 | 2026-12-01 | UI review: returns on timeline and LTV, segment capabilities on the port, timeline wording, D-064 | §12.1 |
 | 2026-12-04 | Port `contracts.ChannelContactErasure` (`EraseChannelContacts`): Owletly connect erases the contacts that came only from a disconnected channel (or a Shopify redact request): every order in the set, source `marketplace`, no identity, deal, activity or notes; erasure is `Anonymize` | [connect.md](connect.md), ADR-0025 |
+| 2026-12-23 | Pepper versions (beta E10, ADR-0010 §4): `pepper_version` from `config.PIIPepperVersion`, the rewrap job `crm.pepper_rewrap` and the global action `crm.rewrap_pepper`; `TestPepperRotationRewrapsContacts` | ADR-0010 |
+
+### Merchant-facing erasure (beta E7, 2026-12-23)
+
+`erase.go`: `POST /v1/crm/contacts/{id}/erase` (`crm.contact.manage`) is a shopper's erasure request handled by the
+shop: refused with the reason (409 `contact_in_use`, the orders and invoices named) while an order of the contact is
+not finished or an invoice is not settled (the invoicing port), otherwise `Anonymize` plus the `crm.contact.archived`
+reason=erasure event that closer and shield act on; the shop's reason is audited (`crm.contact.erased`), the person's
+details never. `crm.anonymize_contact` stays the operators' unconditional action.
+[security.md §6.7](../security.md#67-privacy-requests-as-built-beta-e7-2026-12-23), [runbooks/privacy.md §3](../../runbooks/privacy.md).

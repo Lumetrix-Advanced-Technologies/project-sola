@@ -269,6 +269,8 @@ func TestSignup(t *testing.T) {
 	if s.Tenant == nil || s.Tenant.Slug != "ctg-crafts" || s.Roles[0] != "owner" {
 		t.Fatalf("signup session %+v", s)
 	}
+	// without a notifier (this env) nobody could be told, so the caller is: 409. With one, production's case, a
+	// duplicate is answered like a new sign-up and the holder is emailed (TestSignupWithExistingAddressLooksLikeANewOne)
 	if rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body); rec.Code != 409 {
 		t.Fatalf("duplicate signup: %d %s", rec.Code, rec.Body)
 	}

@@ -1,0 +1,8 @@
+{
+  "$comment": "Owletly's legal footer line (alpha plan CF-02, D-1675 Lumetrix the sole owner; beta E15): the ONE source of the wording printed under the brand on the owletly.com site footer (apps/site/src/content.ts reads this file at build time) and on Stripe's invoices (services/core/internal/modules/billing/legal_footer.go holds the same two templates; TestLegalFooterMatchesTheSharedFile keeps them equal). legal_name and abn are the values the site prints; the invoices take theirs from the billing setting `issuer` (D-1697), which operators enter in ops. Founder facts (kb/legal/drafts/README.md, fact 1): the registered legal name (for example a Pty Ltd), the ABN as 11 digits (spaces allowed). No value here is a secret.",
+  "brand": "Owletly",
+  "legal_name": "Lumetrix",
+  "abn": "",
+  "footer_line": "Owletly is a business name of {legal_name}, ABN {abn}.",
+  "footer_line_without_abn": "Owletly is a business name of {legal_name}."
+}

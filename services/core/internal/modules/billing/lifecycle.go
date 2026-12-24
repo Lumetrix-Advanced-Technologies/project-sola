@@ -514,10 +514,11 @@ func (t *txn) voidInvoice(inv Invoice, reason string) error {
 // --- Stripe (provider_managed) -------------------------------------------------------------------------------------
 
 // ensureCustomer creates the workspace's customer on the team's Stripe account once (meta: extra customer metadata,
-// e.g. the card contingency's marker).
+// e.g. the card contingency's marker). An existing customer gets the current legal line when the issuer setting changed
+// since it was last sent (refreshLegalFooter, beta E15), so the invoice this checkout leads to prints it.
 func (s *service) ensureCustomer(ctx context.Context, cfg Settings, sub Subscription, p payment.Provider, meta map[string]string) (Subscription, error) {
 	if sub.ProviderCustomerID != "" {
-		return sub, nil
+		return s.refreshLegalFooter(ctx, cfg, sub, p)
 	}
 	prof, err := s.profile(ctx, sub.TenantID)
 	if err != nil {
@@ -533,8 +534,9 @@ func (s *service) ensureCustomer(ctx context.Context, cfg Settings, sub Subscrip
 	if err != nil {
 		return Subscription{}, err
 	}
+	footer := cfg.legalFooter()
 	c, err := p.CreateCustomer(ctx, payment.CustomerRequest{IdempotencyKey: key, TenantID: sub.TenantID,
-		Reference: sub.TenantID.String(), Name: prof.Name, Email: email, Metadata: meta})
+		Reference: sub.TenantID.String(), Name: prof.Name, Email: email, Metadata: meta, InvoiceFooter: footer})
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -549,7 +551,7 @@ func (s *service) ensureCustomer(ctx context.Context, cfg Settings, sub Subscrip
 			return nil
 		}
 		next := prev
-		next.ProviderCustomerID = c.ID
+		next.ProviderCustomerID, next.ProviderInvoiceFooter = c.ID, footer
 		out, err = t.save(prev, next)
 		return err
 	})

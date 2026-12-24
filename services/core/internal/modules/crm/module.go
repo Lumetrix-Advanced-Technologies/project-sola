@@ -121,6 +121,10 @@ func (m *Module) Manifest() module.Manifest {
 				Dangerous:   true, Scope: module.ScopeTenant,
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"contact_id"},
 					"properties": map[string]any{"contact_id": uuidSchema}}},
+			{Key: ActionRewrapPepper, Title: "Rewrap phone pseudonyms with the current pepper",
+				Description: "After a pepper rotation (OWLETLY_PII_PEPPER with a new first version): re-derives phone_hmac of every contact that still carries an older pepper_version, all workspaces, in batches. The hourly job does the same; this runs it now and reports what is left. Safe to repeat.",
+				Scope:       module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
 			{Key: ActionEnsureDefaultPipeline, Title: "Provision the default pipeline",
 				Description: "Creates the default pipeline (New → Qualified → Quoted → Negotiation → Won / Lost) when the workspace has none. Safe to repeat.",
 				Scope:       module.ScopeTenant,
@@ -130,7 +134,8 @@ func (m *Module) Manifest() module.Manifest {
 			EventDealCreated, EventDealStageChanged, EventDealWon, EventDealLost},
 		Consumes: []string{EvSalesOrderAll, EvSalesReturnAll, EvSalesQuoteAll, EvShieldAssessment, EvConversationStarted, EvConversationHandedOff,
 			EvIdentityTenantCreated, EvOpsTenantCreated},
-		Metrics: []string{"crm_contacts_created_total", "crm_contacts_merged_total", "crm_deal_stage_moves_total", "crm_events_consumed_total"},
+		Metrics: []string{"crm_contacts_created_total", "crm_contacts_merged_total", "crm_deal_stage_moves_total", "crm_events_consumed_total",
+			"crm_pepper_rewrapped_total"},
 	}
 }
 
@@ -143,6 +148,10 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
 	d.Jobs.Register(jobStaleDeal, m.svc.staleCheck, jobs.WithMaxAttempts(5), jobs.WithTimeout(time.Minute))
+	// the pepper rewrap (ADR-0010 §4): at every worker start, then hourly, it moves contacts to the current pepper
+	// version; idle when every row already carries it (pepper.go)
+	d.Jobs.Register(jobPepperRewrap, m.svc.pepperRewrapJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(pepperRewrapBudget+time.Minute))
+	d.Jobs.Every(jobPepperRewrap, time.Hour)
 	ports.ProvideAs[contracts.Contacts](d.Ports, ModuleID, contactsPort{s: m.svc})
 	ports.ProvideAs[contracts.ChannelContactErasure](d.Ports, ModuleID, erasurePort{s: m.svc})
 	return nil
@@ -164,6 +173,9 @@ type actionInput struct {
 // RunAction implements module.ActionRunner (inputs already schema-validated,
 // confirmation enforced and the call audited by the platform).
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
+	if call.Key == ActionRewrapPepper { // global: every workspace's contacts
+		return m.svc.RewrapPepper(ctx)
+	}
 	if call.TenantID == nil || *call.TenantID == uuid.Nil {
 		return nil, apperr.BadRequest("tenant_required", "crm actions are tenant-scoped")
 	}

@@ -63,6 +63,17 @@ const (
 	TplTest              = "test_message"
 )
 
+// Template ids of identity's self-service account flows (public beta, track E1, E2 and E6; identity/recovery.go).
+// email_verify and password_reset_request carry a link whose token is the secret: identity sends them through
+// contracts.Notifier (queued, so the stored copy keeps the link until a redacting path exists for notices).
+const (
+	TplEmailVerify          = "email_verify"
+	TplPasswordResetRequest = "password_reset_request"
+	TplPasswordChanged      = "password_changed"
+	TplAccountLocked        = "account_locked"
+	TplSignupExisting       = "signup_existing_account"
+)
+
 // Template ids of shield's advance-fee refund clock (BUG-0503).
 const (
 	TplAdvanceRefundDue     = "shield_advance_refund_due"
@@ -104,6 +115,34 @@ func init() {
 		Subject: both("Someone is trying to sign in to your Owletly account", "কেউ আপনার Owletly অ্যাকাউন্টে সাইন ইন করার চেষ্টা করছে"),
 		Body: both("Hello {{.name}},\n\nSomeone signed in to {{.email}} with the right password, then entered a wrong two-step login code {{.failures}} times. To protect the account, Owletly has paused sign-in to it until {{.locked_until}}.\n\nIf this was you, wait until then and use a fresh code from your authenticator app, or a recovery code.\n\nIf it was not you, someone knows your password: change it as soon as you can sign in, and tell us at once: {{.security_email}}.",
 			"প্রিয় {{.name}},\n\nকেউ সঠিক পাসওয়ার্ড দিয়ে {{.email}}-এ সাইন ইন করেছে, তারপর {{.failures}} বার ভুল দুই-ধাপের লগইন কোড দিয়েছে। অ্যাকাউন্টটি সুরক্ষিত রাখতে Owletly {{.locked_until}} পর্যন্ত এতে সাইন ইন বন্ধ রেখেছে।\n\nএটি আপনি হলে ততক্ষণ অপেক্ষা করে অথেনটিকেটর অ্যাপের নতুন কোড বা একটি রিকভারি কোড ব্যবহার করুন।\n\nএটি আপনি না হলে আপনার পাসওয়ার্ড অন্য কেউ জানে: সাইন ইন করতে পারলেই পাসওয়ার্ড বদলান এবং এখনই আমাদের জানান: {{.security_email}}।")})
+	// beta E1: a self sign-up confirms its address with this link (24 hours) before the owner's first console session
+	register(tmpl{ID: TplEmailVerify, Category: CatAccount, Channels: emailOnly, Required: []string{"email", "action_url"},
+		Subject: both("Confirm your email address for Owletly", "Owletly-র জন্য আপনার ইমেইল ঠিকানা নিশ্চিত করুন"),
+		Body: both("Hello {{.name}},\n\nConfirm that {{.email}} is yours to finish setting up your Owletly workspace. The link works for {{or .expires_hours \"24\"}} hours.\n\nIf you did not sign up for Owletly, you can ignore this email: nothing happens without the link.",
+			"প্রিয় {{.name}},\n\nআপনার Owletly ওয়ার্কস্পেস চালু করতে নিশ্চিত করুন যে {{.email}} আপনারই ঠিকানা। লিঙ্কটি {{or .expires_hours \"24\"}} ঘণ্টা কাজ করবে।\n\nআপনি Owletly-তে সাইন আপ না করে থাকলে এই ইমেইলটি উপেক্ষা করতে পারেন: লিঙ্ক ছাড়া কিছুই ঘটবে না।"),
+		Action: both("Confirm email address", "ইমেইল ঠিকানা নিশ্চিত করুন")})
+	// beta E2: the self-service password reset link (single use, 30 minutes)
+	register(tmpl{ID: TplPasswordResetRequest, Category: CatAccount, Urgent: true, Channels: emailOnly, Required: []string{"email", "action_url"},
+		Subject: both("Reset your Owletly password", "আপনার Owletly পাসওয়ার্ড রিসেট করুন"),
+		Body: both("Hello {{.name}},\n\nSomeone asked to reset the password of the Owletly account {{.email}}. If that was you, choose a new password with the link below: it works once, for {{or .expires_minutes \"30\"}} minutes.\n\nIf you did not ask for this, ignore this email: your password stays as it is. If it keeps happening, tell us: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\nকেউ Owletly অ্যাকাউন্ট {{.email}}-এর পাসওয়ার্ড রিসেট করতে চেয়েছে। এটি আপনি হলে নিচের লিঙ্ক দিয়ে নতুন পাসওয়ার্ড বেছে নিন: লিঙ্কটি একবার, {{or .expires_minutes \"30\"}} মিনিটের জন্য কাজ করবে।\n\nআপনি এটি না চাইলে এই ইমেইলটি উপেক্ষা করুন: আপনার পাসওয়ার্ড যেমন আছে তেমনই থাকবে। বারবার ঘটলে আমাদের জানান: {{.security_email}}।"),
+		Action: both("Choose a new password", "নতুন পাসওয়ার্ড বেছে নিন")})
+	// beta E2: after a reset by link every other sign-in ended; the holder is told whichever way it happened
+	register(tmpl{ID: TplPasswordChanged, Category: CatAccount, Urgent: true, Channels: emailOnly, Required: []string{"email"},
+		Subject: both("Your Owletly password was changed", "আপনার Owletly পাসওয়ার্ড বদলানো হয়েছে"),
+		Body: both("Hello {{.name}},\n\nThe password of {{.email}} was changed{{if .when}} on {{.when}}{{end}}, and every other sign-in to the account was ended.\n\nIf this was you, there is nothing to do. If it was not, someone had access to your email: secure your mailbox, reset the password again from the sign-in page, and tell us at once: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\n{{.email}}-এর পাসওয়ার্ড{{if .when}} {{.when}}-এ{{end}} বদলানো হয়েছে এবং অ্যাকাউন্টের অন্য সব সাইন ইন শেষ করা হয়েছে।\n\nএটি আপনি হলে কিছু করার নেই। আপনি না হলে অন্য কেউ আপনার ইমেইলে ঢুকতে পেরেছে: মেইলবক্স সুরক্ষিত করুন, সাইন ইন পাতা থেকে আবার পাসওয়ার্ড রিসেট করুন এবং এখনই আমাদের জানান: {{.security_email}}।")})
+	// beta E6: identity pauses password sign-in after repeated wrong passwords and tells the holder once per series of locks
+	register(tmpl{ID: TplAccountLocked, Category: CatAccount, Urgent: true, Channels: emailOnly, Required: []string{"email", "failures", "locked_until"},
+		Subject: both("Too many wrong passwords: sign-in to your Owletly account is paused", "অনেকবার ভুল পাসওয়ার্ড: আপনার Owletly অ্যাকাউন্টে সাইন ইন সাময়িক বন্ধ"),
+		Body: both("Hello {{.name}},\n\nSomeone entered a wrong password for {{.email}} {{.failures}} times. To protect the account, Owletly has paused sign-in to it until {{.locked_until}}.\n\nIf this was you, wait until then and try again, or reset your password from the sign-in page. If it was not you, nobody got in: your password still holds. Tell us if it keeps happening: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\nকেউ {{.email}}-এর জন্য {{.failures}} বার ভুল পাসওয়ার্ড দিয়েছে। অ্যাকাউন্টটি সুরক্ষিত রাখতে Owletly {{.locked_until}} পর্যন্ত এতে সাইন ইন বন্ধ রেখেছে।\n\nএটি আপনি হলে ততক্ষণ অপেক্ষা করে আবার চেষ্টা করুন, বা সাইন ইন পাতা থেকে পাসওয়ার্ড রিসেট করুন। আপনি না হলে কেউ ঢুকতে পারেনি: আপনার পাসওয়ার্ড এখনও ঠিক আছে। বারবার ঘটলে আমাদের জানান: {{.security_email}}।")})
+	// beta E3: a sign-up with an address that has an account is answered like a new one; the holder is told instead
+	register(tmpl{ID: TplSignupExisting, Category: CatAccount, Channels: emailOnly, Required: []string{"email", "action_url"},
+		Subject: both("You already have an Owletly account", "আপনার ইতিমধ্যে একটি Owletly অ্যাকাউন্ট আছে"),
+		Body: both("Hello {{.name}},\n\nSomeone just tried to create an Owletly workspace with {{.email}}, but this address already has an account, so nothing was created. If that was you, sign in with your password; if you have forgotten it, use \"Forgot your password?\" on the sign-in page.\n\nIf it was not you, nobody got in and there is nothing to do. Tell us if it keeps happening: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\nকেউ এইমাত্র {{.email}} দিয়ে একটি Owletly ওয়ার্কস্পেস তৈরি করতে চেয়েছে, কিন্তু এই ঠিকানায় ইতিমধ্যে একটি অ্যাকাউন্ট আছে, তাই কিছুই তৈরি হয়নি। এটি আপনি হলে আপনার পাসওয়ার্ড দিয়ে সাইন ইন করুন; পাসওয়ার্ড ভুলে গেলে সাইন ইন পাতায় \"পাসওয়ার্ড ভুলে গেছেন?\" ব্যবহার করুন।\n\nএটি আপনি না হলে কেউ ঢুকতে পারেনি এবং কিছু করার নেই। বারবার ঘটলে আমাদের জানান: {{.security_email}}।"),
+		Action: both("Sign in", "সাইন ইন করুন")})
 	register(tmpl{ID: TplPhoneCode, Category: CatAccount, Urgent: true, Channels: smsOnly, Secrets: []string{"code"}, Required: []string{"code"},
 		SMS: both("Owletly code: {{.code}}. It confirms this number for your notifications and expires in 10 minutes. Never share it.",
 			"Owletly কোড: {{.code}}। এটি নোটিফিকেশনের জন্য এই নম্বর নিশ্চিত করে, ১০ মিনিটে মেয়াদ শেষ। কাউকে জানাবেন না।")})
@@ -142,8 +181,8 @@ func init() {
 
 	register(tmpl{ID: TplInvoiceIssued, Category: CatBilling, Channels: emailOnly, Required: []string{"workspace", "number", "amount"},
 		Subject: both("Owletly invoice {{.number}}: {{.amount}}{{if .due_date}}, due {{.due_date}}{{end}}", "Owletly ইনভয়েস {{.number}}: {{.amount}}{{if .due_date}}, পরিশোধের তারিখ {{.due_date}}{{end}}"),
-		Body: both("A new Owletly invoice for {{.workspace}} is ready: {{.number}}, {{.amount}}{{if .due_date}}, due {{.due_date}}{{end}}. You can pay it from Billing in the console.",
-			"{{.workspace}}-এর নতুন Owletly ইনভয়েস তৈরি হয়েছে: {{.number}}, {{.amount}}{{if .due_date}}, পরিশোধের তারিখ {{.due_date}}{{end}}। কনসোলের Billing থেকে পরিশোধ করতে পারেন।"),
+		Body: both("A new Owletly invoice for {{.workspace}} is ready: {{.number}}, {{.amount}}{{if .due_date}}, due {{.due_date}}{{end}}. You can pay it from Billing in the console.{{if .document_url}}\n\nTax invoice (Mushak-6.3) as PDF, English: {{.document_url}}{{if .document_url_bn}}\nBangla: {{.document_url_bn}}{{end}}\nThe links work for as long as the invoice is kept.{{end}}",
+			"{{.workspace}}-এর নতুন Owletly ইনভয়েস তৈরি হয়েছে: {{.number}}, {{.amount}}{{if .due_date}}, পরিশোধের তারিখ {{.due_date}}{{end}}। কনসোলের Billing থেকে পরিশোধ করতে পারেন।{{if .document_url_bn}}\n\nকর চালানপত্র (মূসক-৬.৩) PDF, বাংলা: {{.document_url_bn}}{{if .document_url}}\nইংরেজি: {{.document_url}}{{end}}\nইনভয়েস যতদিন সংরক্ষিত থাকে লিংকগুলো ততদিন কাজ করে।{{end}}"),
 		Action: both("Open billing", "বিলিং খুলুন")})
 	register(tmpl{ID: TplPastDue, Category: CatBilling, Channels: emailSMS, Required: []string{"workspace"},
 		Subject: both("Your Owletly invoice is overdue ({{.workspace}})", "আপনার Owletly ইনভয়েসের মেয়াদ পেরিয়ে গেছে ({{.workspace}})"),

@@ -1,0 +1,31 @@
+Government of the People's Republic of Bangladesh
+National Board of Revenue
+Tax Invoice
+Mushak-6.3  [See clause (c) and clause (f) of sub-rule (1) of rule 40]
+Name of the registered person:  Lumetrix Pty Ltd  Invoice number:  OWL-BD-2026-000007
+BIN of the registered person:  —  Date of issue:  23/12/2026
+Address of invoice issue:  Level 2, 11 Example Street, Sydney NSW 2000,  Time of issue:  10:30
+Australia
+Lumetrix · Owletly team
+ABN 00 000 000 000
+billing@example.test
+Collected on behalf of the seller by Example Collections Ltd, BIN 000000000-0000 —
+House 1, Road 2, Dhaka 1212
+Buyer's name:  ঢাকা থ্রেডস লিমিটেড  Destination of supply:  বাড়ি ১২, সড়ক ৫, ধানমন্ডি, ঢাকা ১২০৯
+Buyer's BIN:  001234567-0101  Vehicle type and number:  Not applicable
+Buyer's address:  বাড়ি ১২, সড়ক ৫, ধানমন্ডি, ঢাকা ১২০৯
+Sl.  Description of goods or  Service  Unit  Quantity  Unit price  Total value  SD rate  SD  VAT rate  VAT amount  Value incl. all
+service  code  amount  duties and
+taxes
+1  Owletly suite: Growth (21  S099.10  service  1  4,339.13  4,339.13  —  0.00  15%  650.87  4,990.00
+Nov 2026 – 21 Dec 2026)
+2  ওলেটলি শিল্ড: অতিরিক্ত আসন  S099.10  seat  3  869.57  2,608.70  —  0.00  15%  391.30  3,000.00
+× ৩ (ডিসেম্বর ২০২৬)
+Total  6,947.83  0.00  1,042.17  7,990.00
+VAT deducted at source  -1,042.17
+Amount payable  6,947.83
+Prices are tax-inclusive: VAT 15% is carved out of the price.
+VAT deducted at source by the buyer under the VAT and SD Act 2012; a Mushak-6.6 certificate is due.
+Rate and treatment not yet confirmed by a tax adviser.
+Name, designation and signature of the person responsible
+OWL-BD-2026-000007 · Page 1/1
