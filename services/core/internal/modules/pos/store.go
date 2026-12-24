@@ -253,13 +253,15 @@ type MethodTotal struct {
 	PaymentsMinor int64  `json:"payments_minor"`
 	RefundsMinor  int64  `json:"refunds_minor"`
 	NetMinor      int64  `json:"net_minor"`
-	Count         int64  `json:"count"`
+	Count         int64  `json:"count"`        // the payments taken by the method (refunds are RefundCount: BUG-1345)
+	RefundCount   int64  `json:"refund_count"` // the refunds paid back by the method
 }
 
 func (store) methodTotals(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) ([]MethodTotal, error) {
 	rows, err := tx.Query(ctx, `SELECT method,
 		coalesce(sum(amount_minor) FILTER (WHERE kind = 'payment'), 0), coalesce(sum(amount_minor) FILTER (WHERE kind = 'refund'), 0),
-		count(*) FROM pos.payments WHERE session_id = $1 GROUP BY method ORDER BY method`, sessionID)
+		count(*) FILTER (WHERE kind = 'payment'), count(*) FILTER (WHERE kind = 'refund')
+		FROM pos.payments WHERE session_id = $1 GROUP BY method ORDER BY method`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +269,7 @@ func (store) methodTotals(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) (
 	out := []MethodTotal{}
 	for rows.Next() {
 		var m MethodTotal
-		if err := rows.Scan(&m.Method, &m.PaymentsMinor, &m.RefundsMinor, &m.Count); err != nil {
+		if err := rows.Scan(&m.Method, &m.PaymentsMinor, &m.RefundsMinor, &m.Count, &m.RefundCount); err != nil {
 			return nil, err
 		}
 		m.NetMinor = m.PaymentsMinor - m.RefundsMinor

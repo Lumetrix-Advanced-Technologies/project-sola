@@ -1648,7 +1648,7 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   "…branches and warehouses, and counter sales with owlERP POS" (pricing v2 JSON, the KB copy and the site snapshot).
   The review renamed the v2 add-on "owlERP POS outlets" (no "Phase 3", no `offline_sales` feature; extra outlets go
   on sale once outlets are counted, B9) and relabelled ERP Pro's `pos_one_outlet_when_available` "One POS outlet
-  included", as the §3 module table shows. The demo recordings (`apps/demo/fixtures`) still carry the earlier copy until they are recorded again.
+  included", as the §3 module table shows. The demo recordings (`apps/demo/fixtures`) carried the earlier copy until the phase 3b follow-ups refreshed their catalogue answers (BUG-1317, BUG-1375; `apps/demo/src/recorded-copy.test.ts`).
   Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`), `catalog_test.go`.
 * 2026-12-25 — public beta, track B4 (the POS app sells offline, [pos.md](pos.md) §12): the copy now says so — the v1
   module's description "counter sales per branch that keep selling offline, cash sessions and returns…" and the v2 outlet

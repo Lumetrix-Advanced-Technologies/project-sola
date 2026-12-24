@@ -60,6 +60,18 @@ describe('createAuthStore', () => {
     expect(localStorage.getItem('k2')).toBeNull()
   })
 
+  it('says when it stops counting a session as signed in: the expiry less the skew', () => {
+    let now = NOW
+    const s = createAuthStore({ storageKey: 'k', now: () => now, skewMs: 30_000 })
+    const session = s.setToken(jwt({ sub: 'u1', exp: NOW / 1000 + 60 }))!
+    expect(s.endsAt?.(session)).toBe(NOW + 30_000)
+    now = NOW + 30_000 - 1
+    expect(s.getSession()).not.toBeNull()
+    now = NOW + 30_000
+    expect(s.getSession()).toBeNull()
+    expect(s.endsAt?.(s.setToken(jwt({ sub: 'u1' }))!)).toBeNull() // no exp: never ends by itself
+  })
+
   it('works when localStorage throws (private mode)', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('QuotaExceededError')

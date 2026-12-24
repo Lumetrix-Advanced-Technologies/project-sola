@@ -87,3 +87,12 @@ type Invoicing interface {
 	// Added 2026-11-19 by books (additive).
 	InvoiceForOrder(ctx context.Context, tenantID, orderID uuid.UUID) (InvoiceRef, error)
 }
+
+// MethodAccounts is an optional extension of the Invoicing port (books implements it; callers type-assert, as with
+// CatalogFeed on Catalog): the code of the money account a payment method's receipts post to (books setting
+// payment_method_accounts, e.g. "cash" → 1101 Cash in hand). pos checks its till account against the cash method's,
+// so the till's variance and cash movements never post to another account than the cash sales (BUG-1320). Added
+// 2026-12-25 by books for pos (additive).
+type MethodAccounts interface {
+	MethodAccountCode(ctx context.Context, tenantID uuid.UUID, method string) (string, error)
+}

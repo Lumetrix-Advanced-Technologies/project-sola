@@ -63,7 +63,7 @@ func (m *Module) Manifest() module.Manifest {
 		Flags: []module.FlagSpec{
 			{Key: FlagNagadCounter, Description: "Record Nagad payments taken on the merchant's own Nagad number at the counter (built, off until decision 3 of the alpha plan, D-1679)", Default: false},
 		},
-		Publishes: []string{EventSaleRecorded, EventSessionClosed},
+		Publishes: []string{EventSaleRecorded, EventSessionClosed, EventSessionRestated},
 		Metrics:   []string{"pos_sales_recorded_total", "pos_sessions_closed_total"},
 	}
 }

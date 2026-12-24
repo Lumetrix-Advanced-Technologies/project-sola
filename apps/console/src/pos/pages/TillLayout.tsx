@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useParams } from 'react-router'
 import { ArrowLeft, CloudOff, Download, Printer, RefreshCw, TriangleAlert } from 'lucide-react'
+import { useSession } from '@owletly/sdk/react'
 import { Badge, ConfirmDialog, IconButton, cn, formatDateTime } from '@owletly/ui'
 import { PrinterDialog } from '../components/PrinterDialog'
 import { LanguageSwitch } from '../components/LanguageSwitch'
@@ -47,6 +48,7 @@ export function TillFrame({ children }: { children?: ReactNode }) {
   const pending = t.queue.filter((q) => q.status === 'pending').length
   const held = t.queue.filter((q) => q.status === 'held').length
   const stale = staleHours(t)
+  const signedIn = useSession() !== null // a sign-in that ran out offline keeps the till selling (RequireTillAuth)
   const base = `/pos/r/${t.registerId}`
   const tab = ({ isActive }: { isActive: boolean }) =>
     cn('rounded-md px-2.5 py-1 text-sm font-medium', isActive ? 'bg-inverse text-on-inverse' : 'text-fg-muted hover:bg-sunken')
@@ -131,6 +133,11 @@ export function TillFrame({ children }: { children?: ReactNode }) {
       {!t.store.durable && (
         <p role="alert" className="bg-degraded/10 px-4 py-2 text-sm text-degraded">
           {b.notDurable}
+        </p>
+      )}
+      {!signedIn && (
+        <p role="alert" className="bg-degraded/10 px-4 py-2 text-sm text-degraded">
+          {b.signInLapsed}
         </p>
       )}
       {stale > 0 && (

@@ -86,6 +86,29 @@ func (s *service) refunds() (contracts.PaymentRefunds, error) {
 	return r, nil
 }
 
+// checkTill refuses to post against the till while its account (setting till_account_code) is not books' account of
+// cash payments (books setting payment_method_accounts.cash): the cash sales are recorded in books under the cash method,
+// so the variance, cash movements and late-sale corrections must post to the same account (BUG-1320). Without books, or
+// a books that does not say (contracts.MethodAccounts is optional), nothing is posted to compare with.
+func (s *service) checkTill(ctx context.Context, tenantID uuid.UUID, cfg Settings) error {
+	inv, err := ports.Get[contracts.Invoicing](s.d.Ports)
+	if err != nil {
+		return nil
+	}
+	ma, ok := inv.(contracts.MethodAccounts)
+	if !ok {
+		return nil
+	}
+	code, err := ma.MethodAccountCode(ctx, tenantID, booksMethod(MethodCash))
+	if err != nil {
+		return err
+	}
+	if code != cfg.TillAccountCode {
+		return errTillAccount.WithMeta("till_account_code", cfg.TillAccountCode).WithMeta("cash_account_code", code)
+	}
+	return nil
+}
+
 // ledger is optional where only a posting depends on it (a missing books leaves the till's own records whole).
 func (s *service) ledger() (contracts.Ledger, bool) {
 	l, err := ports.Get[contracts.Ledger](s.d.Ports)
@@ -345,9 +368,13 @@ func (s *service) openSession(ctx context.Context, tenantID, registerID uuid.UUI
 	if in.OpeningFloatMinor < 0 {
 		return Session{}, fieldErr("opening_float_minor", "invalid", "the float is zero or more")
 	}
+	cfg, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return Session{}, err
+	}
 	cur := s.currency(ctx, tenantID)
 	var out Session
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		r, err := s.st.getRegister(ctx, tx, registerID, true)
 		if err != nil {
 			return err
@@ -360,6 +387,11 @@ func (s *service) openSession(ctx context.Context, tenantID, registerID uuid.UUI
 		}
 		if r.OpenSessionID != nil {
 			return errSessionOpen.WithMeta("session_id", r.OpenSessionID.String())
+		}
+		// said at the start of the shift, not at its close; after the register's own checks, so an unknown register or
+		// another branch's is 404/403 as anywhere, never a conflict naming the accounts
+		if err := s.checkTill(ctx, tenantID, cfg); err != nil {
+			return err
 		}
 		now := s.now()
 		by, name := who(ctx)
@@ -467,6 +499,9 @@ func (s *service) closeSession(ctx context.Context, tenantID, id uuid.UUID, in C
 		ss.CloseNote, ss.UpdatedAt = clean(in.Note, 1000), now
 		if v != 0 {
 			if l, ok := s.ledger(); ok {
+				if err := s.checkTill(tctx, tenantID, cfg); err != nil {
+					return err
+				}
 				entry, err := s.postVariance(tctx, l, tenantID, cfg, ss, v, now)
 				if err != nil {
 					return err
@@ -606,6 +641,9 @@ func (s *service) addMovement(ctx context.Context, tenantID, sessionID uuid.UUID
 			}
 			if !movementAccountAllowed(cfg, in.Kind, acc) {
 				return errAccountUse.WithMeta("field", "account_code").WithMeta("account_type", acc.Type)
+			}
+			if err := s.checkTill(tctx, tenantID, cfg); err != nil {
+				return err
 			}
 			amt := money.New(in.AmountMinor, ss.Currency)
 			till, other := contracts.JournalLine{AccountCode: cfg.TillAccountCode, Memo: reason}, contracts.JournalLine{AccountCode: code, Memo: reason}

@@ -560,6 +560,16 @@ type createInput struct {
 // max_offline_hours is at most 720 h, so this only catches a caller that does not bound it.
 const counterPriceMaxAge = 30 * 24 * time.Hour
 
+// pricedAt is the instant an order is priced at: now, or a counter sale's PricedAt when it is before now and not older
+// than counterPriceMaxAge. create and quote price alike (a quote is the order as create would price it: pos compares a
+// back-dated sale's price then and now through QuoteOrder, BUG-1343).
+func (in createInput) pricedAt(now time.Time) time.Time {
+	if in.PricedAt != nil && in.PricedAt.Before(now) && !in.PricedAt.Before(now.Add(-counterPriceMaxAge)) {
+		return *in.PricedAt
+	}
+	return now
+}
+
 // normalize cleans and validates the input for the workspace (cfg: its delivery model decides how a phone is read, the
 // country of an address that names none, and whether pickup exists).
 func (in *createInput) normalize(cfg Settings) error {
@@ -698,12 +708,9 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 	if in.seed != nil {
 		now = in.seed.CreatedAt
 	}
-	pricedAt := now
 	// a counter sale priced as the till sold it: never ahead of now, never further back than counterPriceMaxAge (pos
 	// bounds it tighter by its max_offline_hours; an older instant is priced now)
-	if in.PricedAt != nil && in.PricedAt.Before(now) && !in.PricedAt.Before(now.Add(-counterPriceMaxAge)) {
-		pricedAt = *in.PricedAt
-	}
+	pricedAt := in.pricedAt(now)
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
 		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
 		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: pricedAt, Branch: pricingBranch(in.Channel, branch.ID)})
@@ -832,7 +839,7 @@ func (s *service) quote(ctx context.Context, tenantID uuid.UUID, in createInput)
 	at := pricingBranch(in.Channel, branch.ID)
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
 		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
-		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: now, Branch: at})
+		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: in.pricedAt(now), Branch: at})
 	if err != nil {
 		return Order{}, err
 	}

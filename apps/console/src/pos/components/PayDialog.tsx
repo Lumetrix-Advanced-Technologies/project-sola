@@ -43,7 +43,9 @@ export function PayDialog({ open, onClose, totalMinor, currency, register, onlin
   // the contact a lookup found, with the number it was looked up by: it goes with the sale only while that number is
   // still the one in the field (a cashier who types another number has not looked that one up)
   const [customer, setCustomer] = useState<CustomerInfo & { query?: string }>({})
-  const [lookup, setLookup] = useState('')
+  // the lookup's answer (known, unknown, failed) with the number it answers for: it shows only while that number is the
+  // one in the field (BUG-1344: "unknown customer" stayed under a number nobody had looked up)
+  const [lookup, setLookup] = useState<{ text: string; query: string }>({ text: '', query: '' })
   const typed = useRef('')
   const client = useOwletlyClient()
 
@@ -64,24 +66,22 @@ export function PayDialog({ open, onClose, totalMinor, currency, register, onlin
   const changePhone = (v: string) => {
     setPhone(v)
     typed.current = v.trim()
-    if (customer.query !== undefined && customer.query !== v.trim()) {
-      setCustomer({})
-      setLookup('')
-    }
+    if (customer.query !== undefined && customer.query !== v.trim()) setCustomer({})
+    if (lookup.text && lookup.query !== v.trim()) setLookup({ text: '', query: '' })
   }
 
   const find = async () => {
     const query = phone.trim()
-    setLookup('')
+    setLookup({ text: '', query: '' })
     try {
       const found = await pos.findCustomer(client, query)
       if (typed.current !== query) return // the number changed while the lookup ran
       setCustomer({ contactId: found.contact_id, name: found.name, phone: found.phone, query })
-      setLookup(c.known(found.name))
+      setLookup({ text: c.known(found.name), query })
     } catch (err) {
       if (typed.current !== query) return
       setCustomer({})
-      setLookup(ProblemError.is(err) && err.status === 404 ? c.unknownCustomer : c.lookupFailed)
+      setLookup({ text: ProblemError.is(err) && err.status === 404 ? c.unknownCustomer : c.lookupFailed, query })
     }
   }
 
@@ -191,7 +191,7 @@ export function PayDialog({ open, onClose, totalMinor, currency, register, onlin
           </p>
         )}
         <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-          <Field label={c.phone} help={lookup || c.phoneHelp}>
+          <Field label={c.phone} help={lookup.text || c.phoneHelp}>
             <Input value={phone} onChange={(e) => changePhone(e.target.value)} inputMode="tel" autoComplete="off" />
           </Field>
           <Button type="button" disabled={!online || phone.trim().length < 6} onClick={() => void find()}>

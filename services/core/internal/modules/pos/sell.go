@@ -306,6 +306,9 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 			}
 			oin.Lines = append(oin.Lines, ol)
 		}
+		if in.PricedAt == nil {
+			oin.PricedAt = s.backdatedPrice(ctx, tctx, tenantID, orders, oin, cfg)
+		}
 		o, err := orders.CreateOrder(tctx, tenantID, oin)
 		if err != nil {
 			return err
@@ -437,6 +440,41 @@ func (s *service) sell(ctx context.Context, tenantID, registerID uuid.UUID, in S
 	return out, err
 }
 
+// backdatedPrice is the instant a counter sale without priced_at is priced at (BUG-1343): its sold_at, so an offline
+// sale replayed later keeps the price the till showed (an Eid price begun in between does not refuse it) — unless the
+// sale was sold earlier than now (beyond max_clock_skew_minutes), the caller does not hold pos.register.manage and the
+// sale would cost more now. Then it is priced now (nil): a cashier cannot back-date a sale to a promotion that has ended
+// or a price raised since, into the open session or a closed one. A till that showed the old price is refused
+// price_changed and holds the sale, and the branch manager rings it up again at the price the customer paid
+// (priced_at, theirs alone). Both quotes are sales' own (Orders.QuoteOrder, the till's shown prices left out); when
+// either cannot be had, the order prices at sold_at and refuses what it must, as before.
+func (s *service) backdatedPrice(ctx, tctx context.Context, tenantID uuid.UUID, orders contracts.Orders, oin contracts.CreateOrderInput,
+	cfg Settings) *time.Time {
+	soldAt := oin.PricedAt
+	if soldAt == nil || !soldAt.Before(s.now().Add(-time.Duration(cfg.MaxClockSkewMinutes)*time.Minute)) {
+		return soldAt
+	}
+	if p, ok := httpx.PrincipalFrom(ctx); ok && p.Can(PermRegisterManage) {
+		return soldAt // the manager's sale: priced as it was sold
+	}
+	q := oin
+	q.Lines = make([]contracts.OrderLineInput, len(oin.Lines))
+	for i, l := range oin.Lines {
+		l.UnitPrice = nil
+		q.Lines[i] = l
+	}
+	then, err := orders.QuoteOrder(tctx, tenantID, q, contracts.CreateOrderOptions{})
+	if err != nil {
+		return soldAt
+	}
+	q.PricedAt = nil
+	now, err := orders.QuoteOrder(tctx, tenantID, q, contracts.CreateOrderOptions{})
+	if err != nil || now.Totals.Total.Minor <= then.Totals.Total.Minor {
+		return soldAt
+	}
+	return nil
+}
+
 // saleSession reads, locked, the session a sale is recorded in: the one the till names, or else the register's open
 // one; sold_at must fall within it (soldWithin), so an offline sale replayed after its shift closed never lands in the
 // session open now (pos.md §3, B4).
@@ -463,7 +501,8 @@ func (s *service) saleSession(ctx context.Context, tx pgx.Tx, reg Register, in S
 // close, so the session's expected cash grows by it and its variance shrinks by it. When the cash was in the drawer at
 // the count, the close posted it as over (Dr till / Cr variance) and the sale's payment posts it to the till again:
 // the correcting entry gives it back (Dr variance / Cr till), idempotently per sale; when it never reached the drawer,
-// the same entry leaves the session short by it, as it is.
+// the same entry leaves the session short by it, as it is. pos.session.restated carries the session's new figures, so
+// a consumer of pos.session.closed never keeps the figures of the close (BUG-1334).
 func (s *service) restateLate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, ss Session, sale Sale, cash int64,
 	now time.Time) (*uuid.UUID, error) {
 	if cash <= 0 || ss.ExpectedCashMinor == nil || ss.CountedCashMinor == nil {
@@ -475,21 +514,44 @@ func (s *service) restateLate(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID
 	if err := s.st.restateSession(ctx, tx, ss); err != nil {
 		return nil, err
 	}
-	l, ok := s.ledger()
-	if !ok {
-		return nil, nil
+	var entryID *uuid.UUID
+	if l, ok := s.ledger(); ok {
+		if err := s.checkTill(ctx, tenantID, cfg); err != nil {
+			return nil, err
+		}
+		amt := money.New(cash, ss.Currency)
+		branch := ss.BranchID
+		entry, err := l.Post(ctx, tenantID, contracts.JournalEntryInput{Date: now,
+			Memo:         "owlERP POS: sale " + sale.Number + " synced after its session closed (the till's cash restated)",
+			SourceModule: ModuleID, SourceRef: "pos:session:" + ss.ID.String() + ":late:" + sale.ID.String(), Currency: ss.Currency,
+			Lines: []contracts.JournalLine{{AccountCode: cfg.VarianceAccountCode, Debit: amt, Memo: "late sale " + sale.Number},
+				{AccountCode: cfg.TillAccountCode, Credit: amt, Memo: "late sale " + sale.Number}}, BranchID: &branch})
+		if err != nil {
+			return nil, err
+		}
+		entryID = &entry
 	}
-	amt := money.New(cash, ss.Currency)
-	branch := ss.BranchID
-	entry, err := l.Post(ctx, tenantID, contracts.JournalEntryInput{Date: now,
-		Memo:         "owlERP POS: sale " + sale.Number + " synced after its session closed (the till's cash restated)",
-		SourceModule: ModuleID, SourceRef: "pos:session:" + ss.ID.String() + ":late:" + sale.ID.String(), Currency: ss.Currency,
-		Lines: []contracts.JournalLine{{AccountCode: cfg.VarianceAccountCode, Debit: amt, Memo: "late sale " + sale.Number},
-			{AccountCode: cfg.TillAccountCode, Credit: amt, Memo: "late sale " + sale.Number}}, BranchID: &branch})
-	if err != nil {
-		return nil, err
-	}
-	return &entry, nil
+	err := s.publish(ctx, tx, tenantID, EventSessionRestated, ss.ID, sessionRestatedEvent{SessionID: ss.ID, RegisterID: ss.RegisterID,
+		BranchID: ss.BranchID, Currency: ss.Currency, SaleID: sale.ID, SaleNumber: sale.Number, LateCashMinor: cash,
+		ExpectedCashMinor: expected, CountedCashMinor: *ss.CountedCashMinor, VarianceMinor: v, LateEntryID: entryID, RestatedAt: now})
+	return entryID, err
+}
+
+// sessionRestatedEvent is the pos.session.restated payload (event-catalog §3.19): a closed session's figures after a
+// late sale, superseding those of pos.session.closed.
+type sessionRestatedEvent struct {
+	SessionID         uuid.UUID  `json:"session_id"`
+	RegisterID        uuid.UUID  `json:"register_id"`
+	BranchID          uuid.UUID  `json:"branch_id"`
+	Currency          string     `json:"currency"`
+	SaleID            uuid.UUID  `json:"sale_id"`
+	SaleNumber        string     `json:"sale_number"`
+	LateCashMinor     int64      `json:"late_cash_minor"`
+	ExpectedCashMinor int64      `json:"expected_cash_minor"`
+	CountedCashMinor  int64      `json:"counted_cash_minor"`
+	VarianceMinor     int64      `json:"variance_minor"`
+	LateEntryID       *uuid.UUID `json:"late_entry_id"`
+	RestatedAt        time.Time  `json:"restated_at"`
 }
 
 // walkToDelivered is what is left of ready_for_dispatch → dispatched → delivered from an order's status (sales

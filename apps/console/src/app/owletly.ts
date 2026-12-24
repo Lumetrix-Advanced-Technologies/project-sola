@@ -2,6 +2,7 @@ import { createAuthStore, createClient } from '@owletly/sdk'
 import { createOwletlyQueryClient } from '@owletly/sdk/react'
 import { setSignOutReason } from './signout'
 import { errorTrail } from './errorTrail'
+import { watchTillSession } from '../pos/lib/signin'
 
 /** Console singletons: one session, one API client, one query cache. */
 export const auth = createAuthStore({ storageKey: 'owletly.console.session' })
@@ -21,5 +22,8 @@ export const client = createClient({
     queryClient.clear()
   },
 })
+
+// a till keeps selling offline once its sign-in has run out, never after a sign-out (BUG-1333, pos/lib/signin.ts)
+watchTillSession(auth)
 
 export const THEME_KEY = 'owletly.console.theme'

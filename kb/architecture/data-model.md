@@ -44,7 +44,7 @@ first four and, in dev, installs them in `template1` so throw-away test database
 | `billing` | 20 | 15 | forced (15), except the five platform-level tables without tenant data: `invoice_sequences`, `fx_rates`, `provider_tax_rates`, `fx_proposals`, `revenue_months` | **Flow A** (ADR-0021): subscriptions, invoices, dunning, notices, webhook events; **tax and revenue** (0003, ADR-0022): credit notes, buyer tax profiles, the FX table, provider tax-rate ids; **card contingency** (0004: `subscriptions.contingency`) and **renewals waiting for 3-D Secure** (0005: `invoices.action_required_at`, `action_url`) |
 | `notify` | 6 | 3 | forced on all 6; `suppressions` and `feedback_clusters` are global (no `tenant_id`) with a `platform_all` policy gated on `app.bypass_rls` | Owletly's own e-mail and SMS to owners and members, preferences, suppressions, in-app feedback and its clusters and screenshots ([modules/notify.md](modules/notify.md), §4.19) |
 | `pos` | 7 | 7 | forced | **owlERP POS** (beta B3, [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md)): registers, sessions, counter sales and their lines, payments and refunds, counter returns, cash movements (§4.18) |
-| **Total** | **238** | **153** | 204 forced · 6 fenced · 28 none | recounted 2026-12-05 from the migration files (the 2026-12-04 rows of closer and connect were stale); 2026-12-18: + `payments.provider_overrides`, and payments' migrations 0006–0008 counted; 2026-12-19: + `payments.ipn_subscriptions`, and payments' migrations 0009–0011 counted; 2026-12-25: + `stock.branches` and stock's 0003 / 0004, + pos's 7 tables and 3 migrations (the other rows not recounted since 2026-12-19); 2026-12-25 (B5): pos's 0004–0006 counted; 2026-12-25 (B6, B7): + `stock.transfers`, `stock.transfer_lines`, `stock.branch_prices` and stock's 0005 / 0006; + `stock.pricing_state` and stock's 0007; 2026-12-25 (B9): **every row's table and migration count recounted from the migration files** (`CREATE TABLE` per schema, `.sql` files per module: 238 tables in 20 schemas, 153 files, the `notify` row added); the same day (B9 review) the RLS split was read from a database migrated from those files (`pg_class.relrowsecurity` / `relforcerowsecurity` and the policies: 204 forced, 6 fenced, 28 without RLS, 12 of them `platform`), the RLS cells of identity, shield, closer, connect and billing corrected, and §4 rows written for the 30 tables that had none (billing, identity, notify §4.19, books and sales `payment_holds`, `books.tax_rate_changes`, `connect.mcp_confirmations`); the other rows' notes were not re-checked |
+| **Total** | **238** | **153** | 204 forced · 6 fenced · 28 none | recounted 2026-12-05 from the migration files (the 2026-12-04 rows of closer and connect were stale); 2026-12-18: + `payments.provider_overrides`, and payments' migrations 0006–0008 counted; 2026-12-19: + `payments.ipn_subscriptions`, and payments' migrations 0009–0011 counted; 2026-12-25: + `stock.branches` and stock's 0003 / 0004, + pos's 7 tables and 3 migrations (the other rows not recounted since 2026-12-19); 2026-12-25 (B5): pos's 0004–0006 counted; 2026-12-25 (B6, B7): + `stock.transfers`, `stock.transfer_lines`, `stock.branch_prices` and stock's 0005 / 0006; + `stock.pricing_state` and stock's 0007; 2026-12-25 (B9): **every row's table and migration count recounted from the migration files** (`CREATE TABLE` per schema, `.sql` files per module: 238 tables in 20 schemas, 153 files, the `notify` row added); the same day (B9 review) the RLS split was read from a database migrated from those files (`pg_class.relrowsecurity` / `relforcerowsecurity` and the policies: 204 forced, 6 fenced, 28 without RLS, 12 of them `platform`), the RLS cells of identity, shield, closer, connect and billing corrected, and §4 rows written for the 30 tables that had none (billing, identity, notify §4.19, books and sales `payment_holds`, `books.tax_rate_changes`, `connect.mcp_confirmations`); the other rows' notes were not re-checked; 2026-12-25 (phase 3b follow-ups, BUG-1347): `TestDataModelSchemaMapMatchesMigrations` (`internal/modules/all`) now compares every row's tables and migrations with the migration files and checks that the Total adds them up and that the RLS split sums to the tables |
 
 *"Fenced"* tables have RLS **enabled but not forced and no policy**: the runtime role `owletly_app` sees and writes zero rows,
 and only `SECURITY DEFINER` functions owned by the schema owner touch them (shield `net_*` and `route_*`, closer and live
@@ -62,23 +62,25 @@ are re-runnable by an operator: `payments.backfill_nagad_enabled()` and `checkou
 ```mermaid
 flowchart TB
     platform["platform<br/>tenants, tenant_modules, module_settings, feature_flags,<br/>kill_switches, outbox, inbox, jobs, audit_log,<br/>incidents, idempotency_keys, schema_migrations"]
-    identity["identity<br/>users, memberships, api_keys, companies"]
-    books["books<br/>18 tables: ledger, invoices, payments, bank, reports cache, country-locked taxes"]
-    stock["stock<br/>20 tables: products, price_events, moves, quants,<br/>reservations, purchase_orders"]
+    identity["identity<br/>15 tables: users, memberships, membership_branches, api_keys, companies,<br/>oauth_*, two-step and recovery, waitlist, closures, exports"]
+    books["books<br/>20 tables: ledger, invoices, payments, payment_holds, bank,<br/>reports cache, country-locked taxes, tax_rate_changes"]
+    stock["stock<br/>25 tables: products, price_events, moves, quants,<br/>reservations, purchase_orders, branches, transfers,<br/>branch_prices, pricing_state"]
     crm["crm<br/>11 tables: contacts, deals, timeline, order_facts"]
-    sales["sales<br/>9 tables: orders, order_lines, history, payments, returns, online_refunds"]
-    shield["shield<br/>14 tables: assessments, verifications, shipments,<br/>advance fees on payments, network_* (cross-tenant, HMAC keyed)"]
+    sales["sales<br/>10 tables: orders, order_lines, history, payments, payment_holds,<br/>returns, online_refunds"]
+    shield["shield<br/>15 tables: assessments, verifications, shipments,<br/>advance fees on payments, network_* (cross-tenant, HMAC keyed)"]
     checkout["checkout<br/>links, submissions, online_payments"]
     payments["payments<br/>9 tables: attempts, refunds, settlements, disputes,<br/>provider_accounts, webhook_events, provider_overrides,<br/>ipn_subscriptions"]
-    billing["billing<br/>10 tables: subscriptions, invoices, dunning_events, notifications,<br/>webhook_events, invoice_sequences, credit_notes, tax_profiles,<br/>fx_rates, provider_tax_rates"]
+    billing["billing<br/>20 tables: subscriptions, subscription_items, workspace_tiers, invoices,<br/>dunning_events, notifications, webhook_events, credit_notes, tax_profiles,<br/>fx_*, token_* (action tokens), revenue_months"]
     closer["closer<br/>15 tables: conversations, messages, broadcasts,<br/>Meta connect (meta_*), capi_events"]
-    live["live<br/>sessions, comments, claims, code_mappings"]
-    pulse["pulse<br/>16 tables: ad spend, attribution, order_economics, daily_kpis"]
+    live["live<br/>sessions, comments, claims, code_mappings, video_routes"]
+    pulse["pulse<br/>17 tables: ad spend, attribution, order_economics, daily_kpis"]
     tryx["try<br/>assets, share_links, sessions"]
     play["play<br/>campaigns, prizes, plays, vouchers"]
     ops["ops<br/>incident_meta"]
     edu["edu<br/>8 tables: courses, lessons, content_state (global),<br/>progress, quiz_attempts, course_completions, activity_days, tip_dismissals"]
     pos["pos<br/>7 tables: registers, sessions, sales, sale_lines,<br/>payments, returns, cash_movements"]
+    connect["connect<br/>28 tables: connections, credentials, listing links,<br/>order links, sync runs, payouts, webhooks, privacy requests"]
+    notify["notify<br/>6 tables: messages, preferences, suppressions,<br/>feedback, its clusters and screenshots"]
 
     identity --> platform
     books --> platform
@@ -97,10 +99,12 @@ flowchart TB
     billing --> platform
     edu --> platform
     pos --> platform
+    connect --> platform
+    notify --> platform
 ```
 
 Arrows mean "has `tenant_id` of `platform.tenants`" (a declared foreign key in most modules; see §3.1 for the schemas that
-enforce tenancy by RLS alone) or, for `ops.incident_meta`, `incident_id` referencing `platform.incidents`. Across the 17 schemas
+enforce tenancy by RLS alone) or, for `ops.incident_meta`, `incident_id` referencing `platform.incidents`. Across the 20 schemas
 there is **no** foreign key from one module's schema to another's (D-048; verified against `pg_constraint` on a database
 migrated from the 50 files, 2026-12-02): modules reference each other's entities by id through ports and events, and
 §5 lists every such reference.

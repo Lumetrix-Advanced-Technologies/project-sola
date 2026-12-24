@@ -1,6 +1,7 @@
 package pos
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -421,5 +422,52 @@ func TestSoldSeller(t *testing.T) {
 	long.clean()
 	if long.Name != "Counter Test Ltd." || len([]rune(long.Address.Line1)) != 300 {
 		t.Fatalf("cleaned %q, line1 %d runes", long.Name, len([]rune(long.Address.Line1)))
+	}
+}
+
+// capStatements is a books PaymentStatements that refuses more ids per call than its cap, as books does past 5000.
+type capStatements struct {
+	cap   int
+	calls int
+}
+
+func (c *capStatements) StatementMatches(_ context.Context, _ uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]contracts.StatementMatch, error) {
+	c.calls++
+	if len(ids) > c.cap {
+		return nil, apperr.Invalid("too many payments", apperr.Field("payment_ids", "too_many", "too many"))
+	}
+	out := map[uuid.UUID]contracts.StatementMatch{}
+	for i, id := range ids {
+		if i%2 == 0 {
+			out[id] = contracts.StatementMatch{PaymentID: id}
+		}
+	}
+	return out, nil
+}
+
+// A POS day with more non-cash receipts than books answers in one call is read in batches (BUG-1354: past 5000 the day
+// failed with 400 payment_ids too_many, a field the caller never sent).
+func TestStatementMatchedInBatches(t *testing.T) {
+	defer func(n int) { statementBatch = n }(statementBatch)
+	statementBatch = 3
+	ps := &capStatements{cap: 3}
+	ids := make([]uuid.UUID, 7)
+	for i := range ids {
+		ids[i] = uuid.New()
+	}
+	got, err := statementMatched(context.Background(), ps, uuid.New(), ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps.calls != 3 || len(got) != 5 { // batches of 3, 3 and 1; every other id of each batch confirmed
+		t.Fatalf("%d calls, %d confirmed", ps.calls, len(got))
+	}
+	for _, i := range []int{0, 2, 3, 5, 6} {
+		if !got[ids[i]] {
+			t.Errorf("id %d not confirmed", i)
+		}
+	}
+	if got, err := statementMatched(context.Background(), ps, uuid.New(), nil); err != nil || len(got) != 0 || ps.calls != 3 {
+		t.Fatalf("no ids: %v %v, %d calls", got, err, ps.calls)
 	}
 }

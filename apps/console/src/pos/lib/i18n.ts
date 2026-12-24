@@ -133,6 +133,7 @@ const en = {
     notDurable: 'This browser does not let the till keep data: sales cannot wait offline here. Use Chrome on the till, not a private window.',
     stale: (hours: number, max: number) =>
       `A sale has waited ${hours} h to be sent. Connect the till: after ${max} h the server refuses it and the manager has to ring it up again.`,
+    signInLapsed: 'Your sign-in has expired. Keep selling: the sales stay on this till, and once it is back online you sign in again to send them.',
     offlineProblem: 'Offline: selling from the last synced catalogue.',
     waitingProblem: 'Some sales are still waiting to be sent.',
     refreshProblem: 'Could not refresh the till.',
@@ -401,6 +402,7 @@ const en = {
       reference_taken: 'The bKash or Nagad TrxID is already recorded for another sale. Check it in the merchant’s bKash or Nagad app. The same payment: the sale is already recorded, give this one up. A TrxID typed wrong: give this one up and sell it again with the right TrxID.',
       branch_forbidden: 'The signed-in member cannot sell at this register’s branch.',
       register_archived: 'The register was archived.',
+      till_account_mismatch: 'The till’s books account (pos setting till_account_code) is not books’ account of cash payments, so nothing is posted against the till. Set the two to the same account in the module settings, then send it again.',
     } as Record<string, string>,
   },
   camera: {
@@ -535,6 +537,7 @@ const bn: PosCopy = {
     notDurable: 'এই ব্রাউজার টিলকে ডেটা রাখতে দেয় না: এখানে বিক্রি অফলাইনে অপেক্ষা করতে পারবে না। টিলে Chrome ব্যবহার করুন, প্রাইভেট উইন্ডো নয়।',
     stale: (hours, max) =>
       `একটি বিক্রি ${bnDigits(hours)} ঘণ্টা ধরে পাঠানোর অপেক্ষায়। টিল সংযুক্ত করুন: ${bnDigits(max)} ঘণ্টা পর সার্ভার তা নেবে না এবং ম্যানেজারকে আবার তুলতে হবে।`,
+    signInLapsed: 'আপনার সাইন-ইনের মেয়াদ শেষ হয়েছে। বিক্রি চালিয়ে যান: বিক্রিগুলো এই টিলেই থাকবে, টিল আবার অনলাইন হলে আবার সাইন ইন করে সেগুলো পাঠান।',
     offlineProblem: 'অফলাইন: শেষ সিঙ্ক করা ক্যাটালগ থেকে বিক্রি চলছে।',
     waitingProblem: 'কিছু বিক্রি এখনো পাঠানোর অপেক্ষায়।',
     refreshProblem: 'টিল হালনাগাদ করা গেল না।',
@@ -801,6 +804,7 @@ const bn: PosCopy = {
       reference_taken: 'এই বিকাশ বা নগদ TrxID আরেকটি বিক্রিতে আগেই রেকর্ড হয়েছে। মার্চেন্টের বিকাশ বা নগদ অ্যাপে মিলিয়ে দেখুন। একই পেমেন্ট হলে বিক্রিটি আগেই রেকর্ড হয়েছে, এটি বাদ দিন। TrxID ভুল লেখা হলে এটি বাদ দিয়ে সঠিক TrxID দিয়ে আবার বিক্রি করুন।',
       branch_forbidden: 'সাইন ইন করা সদস্য এই রেজিস্টারের শাখায় বিক্রি করতে পারেন না।',
       register_archived: 'রেজিস্টারটি আর্কাইভ করা হয়েছে।',
+      till_account_mismatch: 'টিলের হিসাব অ্যাকাউন্ট (pos সেটিং till_account_code) books-এর নগদ পেমেন্টের অ্যাকাউন্টের সাথে মেলে না, তাই টিলে কিছুই পোস্ট হয় না। মডিউল সেটিংসে দুটো একই অ্যাকাউন্টে সেট করুন, তারপর আবার পাঠান।',
     },
   },
   camera: {

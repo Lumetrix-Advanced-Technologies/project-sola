@@ -129,6 +129,16 @@ describe('the manager re-rings a held sale (B4, D-1680)', () => {
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0]).toMatchObject({ client_id: 'held-1', session_id: 's0', sold_at: SOLD })
   })
+
+  it('a late sale held while the till account is not books’ cash account says what to set, and is sent again as it was (BUG-1320)', async () => {
+    const user = userEvent.setup()
+    const { posted } = await setup(MANAGER, 'till_account_mismatch')
+    const held = await screen.findByRole('listitem', { name: 'Held sale MIR-1-PGGGG-00001' })
+    expect(within(held).getByText(/is not books’ account of cash payments/)).toBeInTheDocument()
+    await user.click(within(held).getByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({ client_id: 'held-1', session_id: 's0', sold_at: SOLD })
+  })
 })
 
 describe('the manager sees what the server flagged (D-1680, B9)', () => {

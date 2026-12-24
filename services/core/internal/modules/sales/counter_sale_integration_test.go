@@ -143,4 +143,20 @@ func TestCounterPricingTermsAndPricedAt(t *testing.T) {
 	if len(cat.ats) != 4 || !cat.ats[0].Equal(sold) || !cat.ats[1].Equal(now) || !cat.ats[2].Equal(now) || !cat.ats[3].Equal(now) {
 		t.Fatalf("priced at %v, want the sale's instant, then now (a future instant, an instant 31 days back), then now (not a counter sale)", cat.ats)
 	}
+
+	// QuoteOrder prices as CreateOrder would, PricedAt included (BUG-1343: pos compares a back-dated sale's price then
+	// and now through the quote, which priced every order now)
+	cat.ats = nil
+	fourth := uuid.New()
+	in.Source.POSSaleID, in.PricedAt, in.Channel = &fourth, &sold, contracts.ChannelPOS
+	if _, err := orders.QuoteOrder(ctx, h.env.Tenant, in, contracts.CreateOrderOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	in.PricedAt = nil
+	if _, err := orders.QuoteOrder(ctx, h.env.Tenant, in, contracts.CreateOrderOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.ats) != 2 || !cat.ats[0].Equal(sold) || !cat.ats[1].Equal(now) {
+		t.Fatalf("quoted at %v, want the sale's instant, then now", cat.ats)
+	}
 }

@@ -113,6 +113,16 @@ const CONTROL =
   'aria-invalid:border-down aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down ' +
   'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-70 read-only:bg-surface-2/60'
 
+// A width utility of the caller's (`w-16`, `sm:w-40`, `w-[7ch]`, `w-auto!`). cn never resolves conflicts, so a control
+// given one drops its own `w-full`: which of two widths wins would otherwise depend on the order of the generated CSS
+// (BUG-1332: `<Input className="w-16" />` stayed full width).
+const WIDTH = /(?:^|\s)!?(?:[a-z0-9-]+:)*!?w-\S+/
+
+/** The control's classes for a caller's className: without `w-full` when the caller sets a width. */
+function controlClass(className?: string): string {
+  return className && WIDTH.test(className) ? CONTROL.replace('w-full ', '') : CONTROL
+}
+
 export type ControlSize = 'sm' | 'md' | 'lg'
 const INPUT_SIZE: Record<ControlSize, string> = {
   sm: 'h-7 px-2 text-xs',
@@ -131,7 +141,7 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
 
 export function Input({ size = 'md', leading, trailing, className, ...props }: InputProps) {
   const p = useFieldControl(props)
-  if (!leading && !trailing) return <input className={cn(CONTROL, INPUT_SIZE[size], className)} {...p} />
+  if (!leading && !trailing) return <input className={cn(controlClass(className), INPUT_SIZE[size], className)} {...p} />
   return (
     <div className={cn('relative flex items-center', className)}>
       {leading ? (
@@ -152,7 +162,7 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
 
 export function Textarea({ className, rows = 4, ...props }: TextareaProps) {
   const p = useFieldControl(props)
-  return <textarea rows={rows} className={cn(CONTROL, 'min-h-20 px-3 py-2 text-sm leading-relaxed', className)} {...p} />
+  return <textarea rows={rows} className={cn(controlClass(className), 'min-h-20 px-3 py-2 text-sm leading-relaxed', className)} {...p} />
 }
 
 export interface SelectOption {

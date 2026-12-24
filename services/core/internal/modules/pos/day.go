@@ -216,14 +216,8 @@ func (s *service) day(ctx context.Context, tenantID uuid.UUID, date string, bran
 				books = append(books, *p.BooksPaymentID)
 			}
 		}
-		if len(books) > 0 {
-			m, err := ps.StatementMatches(ctx, tenantID, books)
-			if err != nil {
-				return out, err
-			}
-			for id := range m {
-				confirmed[id] = true
-			}
+		if confirmed, err = statementMatched(ctx, ps, tenantID, books); err != nil {
+			return out, err
 		}
 	}
 	names := map[uuid.UUID]string{}
@@ -235,6 +229,27 @@ func (s *service) day(ctx context.Context, tenantID uuid.UUID, date string, bran
 		}
 	}
 	out.Total, out.Branches = aggregateDay(sessions, pays, confirmed, names)
+	return out, nil
+}
+
+// statementBatch is how many payment ids one PaymentStatements call carries: books takes at most 5000 per call, and a
+// workspace's day across its branches can hold more non-cash receipts than that (BUG-1354). A variable for the test.
+var statementBatch = 5000
+
+// statementMatched asks books which of the payments a statement confirmed, statementBatch ids at a time.
+func statementMatched(ctx context.Context, ps contracts.PaymentStatements, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	for len(ids) > 0 {
+		n := min(len(ids), statementBatch)
+		m, err := ps.StatementMatches(ctx, tenantID, ids[:n])
+		if err != nil {
+			return nil, err
+		}
+		for id := range m {
+			out[id] = true
+		}
+		ids = ids[n:]
+	}
 	return out, nil
 }
 

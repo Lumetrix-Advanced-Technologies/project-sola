@@ -182,6 +182,16 @@ func TestOfflineSaleReplay(t *testing.T) {
 	if ev := w.outbox(pos.EventSaleRecorded); len(ev) != 1 || ev[0]["late"] != true || ev[0]["session_id"] != s1.ID.String() {
 		t.Fatalf("pos.sale.recorded %v", ev)
 	}
+	// pos.session.closed carried the figures of the close; pos.session.restated carries the restated ones (BUG-1334),
+	// once per late sale: the replay publishes nothing again
+	if ev := w.outbox(pos.EventSessionClosed); len(ev) != 1 || ev[0]["expected_cash_minor"] != float64(100_000) || ev[0]["variance_minor"] != float64(120_000) {
+		t.Fatalf("pos.session.closed %v", ev)
+	}
+	if ev := w.outbox(pos.EventSessionRestated); len(ev) != 1 || ev[0]["session_id"] != s1.ID.String() || ev[0]["sale_id"] != sale.ID.String() ||
+		ev[0]["late_cash_minor"] != float64(120_000) || ev[0]["expected_cash_minor"] != float64(220_000) || ev[0]["counted_cash_minor"] != float64(220_000) ||
+		ev[0]["variance_minor"] != float64(0) || ev[0]["late_entry_id"] != sale.LateEntryID.String() {
+		t.Fatalf("pos.session.restated %v", ev)
+	}
 
 	// now, in the open session, the event's price stands: the old price shown is refused
 	w.problem("POST", sales, w.owner, map[string]any{"client_id": "on-1", "session_id": s2.ID, "lines": []any{map[string]any{"product_id": a, "qty": 1,
@@ -287,4 +297,69 @@ func TestOfflineReplayBounds(t *testing.T) {
 	}
 	w.problem("POST", sales, cashier, map[string]any{"client_id": "bnd-4", "session_id": ss.ID, "sold_at": now.Add(-2 * time.Hour),
 		"lines": []any{line(a, 1)}, "payments": []any{cash(200_000)}}, 422, "sold_too_long_ago")
+}
+
+// A back-dated sale is never cheaper than now unless a manager rings it (BUG-1343, BUG-1337): a sale is priced at its
+// sold_at, but when a caller without pos.register.manage states a sold_at earlier than now and the sale costs more now
+// (a flash price ended, a price raised), it is priced now, in the open session and in a closed one alike. A till that
+// showed the old price is refused price_changed and holds the sale (nothing written, nothing restated); the manager's
+// own sale keeps its sold_at, and a price that fell since (an Eid price begun after the sale) still takes the sold_at.
+func TestBackdatedSaleIsNeverCheaperThanNow(t *testing.T) {
+	w := newWorld(t)
+	a := w.product("BKD-A", 120_000, 20, w.main.DefaultWarehouseID)
+	reg := w.register(w.owner, w.main, "MIR-1", nil)
+	cashier := w.member("cashier-backdated@counter.test", []string{"cashier"}, w.main.ID)
+	t0 := w.env.Clock.Now()
+	ss := w.open(w.owner, reg, 0)
+	sales := "/v1/pos/registers/" + reg.ID.String() + "/sales"
+	shown := func(price int64) []any {
+		return []any{map[string]any{"product_id": a, "qty": 1, "unit_price_minor": price}}
+	}
+	w.call("POST", "/v1/stock/price-events", w.owner, map[string]any{"code": "bkd_flash", "name": "Flash", "kind": "flash",
+		"starts_at": t0.Add(time.Minute), "ends_at": t0.Add(30 * time.Minute), "percent_off_bps": 1000, "scope": "product", "product_id": a}, 201)
+
+	w.env.Clock.Set(t0.Add(10 * time.Minute))
+	if s := testkit.JSON[pos.Sale](t, w.call("POST", sales, cashier, map[string]any{"client_id": "bkd-1", "session_id": ss.ID,
+		"lines": shown(108_000), "payments": []any{cash(108_000)}}, 201)); s.TotalMinor != 108_000 {
+		t.Fatalf("the flash price while it runs %+v", s)
+	}
+
+	// the flash price has ended: a cashier's sale stated as sold during it is priced now
+	w.env.Clock.Set(t0.Add(40 * time.Minute))
+	w.problem("POST", sales, cashier, map[string]any{"client_id": "bkd-2", "session_id": ss.ID, "sold_at": t0.Add(15 * time.Minute),
+		"lines": shown(108_000), "payments": []any{cash(108_000)}}, 422, "price_changed")
+	if n := w.count(`SELECT count(*) FROM pos.sales`); n != 1 {
+		t.Fatalf("%d sales after the refusal", n)
+	}
+	if s := testkit.JSON[pos.Sale](t, w.call("POST", sales, cashier, map[string]any{"client_id": "bkd-3", "session_id": ss.ID,
+		"sold_at": t0.Add(15 * time.Minute), "lines": []any{line(a, 1)}, "payments": []any{cash(120_000)}}, 201)); s.TotalMinor != 120_000 {
+		t.Fatalf("a back-dated cashier's sale priced now %+v", s)
+	}
+	// the manager's (the owner's) offline sale keeps the price it was sold at
+	if s := testkit.JSON[pos.Sale](t, w.call("POST", sales, w.owner, map[string]any{"client_id": "bkd-4", "session_id": ss.ID,
+		"sold_at": t0.Add(16 * time.Minute), "lines": shown(108_000), "payments": []any{cash(108_000)}}, 201)); s.TotalMinor != 108_000 {
+		t.Fatalf("the manager's sale at its sold_at %+v", s)
+	}
+
+	// into the closed session: refused the same way, and the session is not restated
+	w.env.Clock.Set(t0.Add(50 * time.Minute))
+	w.call("POST", "/v1/pos/sessions/"+ss.ID.String()+"/close", w.owner, map[string]any{"counted_cash_minor": 336_000}, 200)
+	w.env.Clock.Set(t0.Add(55 * time.Minute))
+	w.problem("POST", sales, cashier, map[string]any{"client_id": "bkd-5", "session_id": ss.ID, "sold_at": t0.Add(20 * time.Minute),
+		"lines": shown(108_000), "payments": []any{cash(108_000)}}, 422, "price_changed")
+	if ev := w.outbox(pos.EventSessionRestated); len(ev) != 0 {
+		t.Fatalf("a refused late sale restated the session %v", ev)
+	}
+
+	// a price that fell after the sale (an Eid price begun since): the cashier's replay takes the price it was sold at
+	w.env.Clock.Set(t0.Add(70 * time.Minute))
+	s2 := w.open(w.owner, reg, 0)
+	w.env.Clock.Set(t0.Add(80 * time.Minute))
+	w.call("POST", "/v1/stock/price-events", w.owner, map[string]any{"code": "bkd_eid", "name": "Eid", "kind": "festival",
+		"starts_at": t0.Add(81 * time.Minute), "ends_at": t0.Add(48 * time.Hour), "percent_off_bps": 2000, "scope": "product", "product_id": a}, 201)
+	w.env.Clock.Set(t0.Add(90 * time.Minute))
+	if s := testkit.JSON[pos.Sale](t, w.call("POST", sales, cashier, map[string]any{"client_id": "bkd-6", "session_id": s2.ID,
+		"sold_at": t0.Add(75 * time.Minute), "lines": shown(120_000), "payments": []any{cash(120_000)}}, 201)); s.TotalMinor != 120_000 {
+		t.Fatalf("a replay priced at its sold_at when the price fell since %+v", s)
+	}
 }

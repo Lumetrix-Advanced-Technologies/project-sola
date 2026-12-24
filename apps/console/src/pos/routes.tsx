@@ -1,7 +1,7 @@
 import { Outlet, type RouteObject } from 'react-router'
 import { OwlLoader } from '@owletly/ui'
-import { RequireAuth } from '../app/RequireAuth'
 import { RouteError } from '../shell/RouteError'
+import { RequireTillAuth } from './RequireTillAuth'
 
 /**
  * The POS app (owlERP POS, public beta B4): a full-screen route tree beside the console's frame, not inside it — a
@@ -19,9 +19,9 @@ import { RouteError } from '../shell/RouteError'
 export const posRoutes: RouteObject = {
   path: '/pos',
   element: (
-    <RequireAuth>
+    <RequireTillAuth>
       <Outlet />
-    </RequireAuth>
+    </RequireTillAuth>
   ),
   errorElement: <RouteError />,
   hydrateFallbackElement: <OwlLoader variant="page" label="Opening the till…" />,

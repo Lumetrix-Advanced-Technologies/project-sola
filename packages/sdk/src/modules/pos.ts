@@ -326,7 +326,10 @@ export interface MethodTotal {
   payments_minor: number
   refunds_minor: number
   net_minor: number
+  /** The payments the method took (refunds are refund_count; BUG-1345: count included them). */
   count: number
+  /** The refunds paid back by the method. */
+  refund_count: number
 }
 
 export interface CashSummary {

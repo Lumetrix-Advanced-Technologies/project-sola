@@ -348,8 +348,13 @@ are regression tests from the 2026-11-27 adversarial review; each failed before 
   to end (engage → `/v1/<module>` 503 `module_killed` → release → 200, draft incident and timeline), maintenance mode
   (`/v1` and `/public` 503, `/ops` and health pass), tenant lifecycle (create + owner, suspend → 403
   `tenant_suspended`, reactivate), flags CRUD, actions, incidents CRUD, jobs, outbox and replay, overview, audit, KB
-  traversal attempts, seed idempotency. Ops consumes no `contracts` ports, so there are no port fakes; identity is
-  replaced by `fakeIdentity`, a fake module that serves `POST /users` (and can be told to fail, to test the tenant
+  traversal attempts, seed idempotency. Ops resolves `contracts` ports at call time (`Billing`, `Payments`, `ConnectOps`,
+  `MetaChannels`, `MetaPrivacy`, `APIKeyDirectory`, `PrivacyOps`, `FeedbackDesk`, `Academy`, `POSDays`, `Workspace`), and
+  the tests that read through them replace the real provider with a fake (`ports.Replace`): `Payments` (provider
+  statuses, the operator's override, the contingency), `Billing` (revenue and payment statistics, the contingency),
+  `ConnectOps`, `MetaChannels`, `MetaPrivacy` and `APIKeyDirectory` (`connect_reads_integration_test.go`), `PrivacyOps`,
+  `FeedbackDesk`, `POSDays` (`pos_reads_integration_test.go`) and `Workspace` (BUG-1346: this paragraph said ops consumed
+  no ports). Identity is replaced by `fakeIdentity`, a fake module that serves `POST /users` (and can be told to fail, to test the tenant
   rollback), and a `probe` module stands in for any business module behind the guard.
 
 Bangladesh contingency (2026-12-03, `contingency_integration_test.go`, with manifest-only stand-ins of payments and billing and fake
@@ -411,6 +416,8 @@ methods and branches; the refusal without a reason; POS off) and `src/lib/posDay
 | 2026-12-11 | Action tokens in ops (§9.1, `apps/ops`, ADR-0027): Pricing → Plans and tokens (the v2 `pricing` setting: tier, pack and bundle prices, plan and action tokens, the founders' approval; the public-page card compares v2), a workspace's Action tokens (ledger, grants with a second approver above 50,000, adjustments), Billing desk → Token grants, Revenue → Prepaid action tokens (deferred revenue, usage, breakage, liability); no new ops endpoint | ADR-0027 |
 | 2026-12-18 | Operator override of a workspace's payment providers (BUG-0481, founders' default): `GET /integrations?tenant_id=` carries `payment_provider_override` over payments' optional `contracts.PaymentProviderOverrides`; the tenant page's Payment providers card shows it and sets or clears it through payments' tenant actions `payments.set_provider_override` / `payments.clear_provider_override` (a reason each, only providers of the workspace's country pack) | §5, §6, payments.md §15 |
 | 2026-12-18 | Tax summary voids (BUG-0990, the revenue report's rule P2-08 / D-1442): `GET /billing/tax-summary` rows carry `voids`, `voided_taxable_minor`, `voided_tax_minor` and net tax subtracts voided tax; an invoice voided in a later month stays in its issue month and is reversed in the month of the void; CSV columns `voids`, `voided_taxable`, `voided_tax` inserted before `net_tax`; the ops Tax page shows a Voids column | §5, billing.md §3.7, kb/runbooks/tax.md |
+| 2026-12-25 | Public beta B5: `GET /tenants/{tid}/pos/day` (audited, reason required) over pos' new port `contracts.POSDays`; apps/ops tenant page card **POS day** (read on request: reconciled or off by an amount, receipts awaiting the merchant's statement, by method and branch); SDK `ops.tenantPOSDay`. Test: `TestOpsTenantPOSDay` | [pos.md §3.1](pos.md) |
+| 2026-12-25 | §11 names the `contracts` ports ops resolves and the fakes its tests put in their place (BUG-1346) | — |
 
 ### Privacy page (beta E7, 2026-12-23)
 
@@ -418,4 +425,3 @@ methods and branches; the refusal without a reason; POS off) and `src/lib/posDay
 ids only, so platform data) and `POST /ops/v1/privacy/closures/{wid}/cancel {reason}` (`ops.tenant.manage`; identity
 audits the operator and the ticket) over identity's `contracts.PrivacyOps`. The page shows the purges that are waiting
 and why. [runbooks/privacy.md](../../runbooks/privacy.md).
-| 2026-12-25 | Public beta B5: `GET /tenants/{tid}/pos/day` (audited, reason required) over pos' new port `contracts.POSDays`; apps/ops tenant page card **POS day** (read on request: reconciled or off by an amount, receipts awaiting the merchant's statement, by method and branch); SDK `ops.tenantPOSDay`. Test: `TestOpsTenantPOSDay` | [pos.md §3.1](pos.md) |

@@ -756,6 +756,19 @@ func TestCounterReturnAndSessionClose(t *testing.T) {
 	if rep.Cash.ExpectedMinor != 165_000 || rep.SalesCount != 1 || rep.ReturnsCount != 1 || rep.RefundsMinor != 100_000 || len(rep.ByMethod) != 2 {
 		t.Fatalf("report %+v", rep)
 	}
+	// by method, count is the payments and refund_count the refunds (BUG-1345: a cash payment and a cash refund were count 2)
+	for _, m := range rep.ByMethod {
+		want := pos.MethodTotal{Method: m.Method, Count: 1}
+		switch m.Method {
+		case "cash":
+			want.PaymentsMinor, want.RefundsMinor, want.NetMinor, want.RefundCount = 150_000, 100_000, 50_000, 1
+		case "merchant_card_terminal":
+			want.PaymentsMinor, want.NetMinor = 50_000, 50_000
+		}
+		if m != want {
+			t.Errorf("by method %+v, want %+v", m, want)
+		}
+	}
 	before := w.balance("6990")
 	closed := testkit.JSON[pos.Session](t, w.call("POST", "/v1/pos/sessions/"+sess.ID.String()+"/close", w.owner,
 		map[string]any{"counted_cash_minor": 160_000, "note": "short by 50"}, 200))
@@ -912,5 +925,79 @@ func TestPOSOutletsCounted(t *testing.T) {
 	}
 	if _, ok, err := counter.CountUsage(w.ctx, w.tid, contracts.LimitLocations, time.Time{}, time.Time{}); ok || err != nil {
 		t.Fatalf("pos counted locations (%v %v)", ok, err)
+	}
+}
+
+// The till's account is books' account of cash payments (BUG-1320): cash sales post to books' cash method account
+// (books payment_method_accounts.cash), the variance, cash movements and late-sale corrections to pos's
+// till_account_code. While they differ nothing is posted against the till: a session does not open, a posted cash
+// movement, a close with a variance and a late sale's correction are refused (409 till_account_mismatch, naming both;
+// the till holds the late sale and nothing of it is written); set alike, the till posts to that account. The register's
+// own checks come first: an unknown register is 404, another branch's 403, as anywhere.
+func TestTillAccountIsBooksCashAccount(t *testing.T) {
+	w := newWorld(t)
+	a := w.product("MIR-A", 1_000, 10, w.main.DefaultWarehouseID)
+	reg := w.register(w.owner, w.main, "MIR-1", nil)
+	sales := "/v1/pos/registers/" + reg.ID.String() + "/sales"
+	// a shift counted and closed without the sale an offline device made in it, then the next shift
+	t0 := w.env.Clock.Now()
+	first := w.open(w.owner, reg, 0)
+	w.env.Clock.Set(t0.Add(time.Hour))
+	w.call("POST", "/v1/pos/sessions/"+first.ID.String()+"/close", w.owner, map[string]any{"counted_cash_minor": 0}, 200)
+	w.env.Clock.Set(t0.Add(2 * time.Hour))
+	ss := w.open(w.owner, reg, 50_000)
+	late := map[string]any{"client_id": "mir-late", "session_id": first.ID, "sold_at": t0.Add(30 * time.Minute), "lines": []any{line(a, 1)},
+		"payments": []any{cash(1_000)}}
+	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, "books", map[string]any{"payment_method_accounts": map[string]any{"cash": "1102"}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	mv := "/v1/pos/sessions/" + ss.ID.String() + "/cash-movements"
+	rec := w.call("POST", mv, w.owner, map[string]any{"kind": "out", "amount_minor": 1_000, "reason": "tea", "account_code": "6900"}, 409)
+	if p := testkit.JSON[map[string]any](t, rec); p["code"] != "till_account_mismatch" || p["till_account_code"] != "1101" || p["cash_account_code"] != "1102" {
+		t.Fatalf("problem %v", p)
+	}
+	w.call("POST", mv, w.owner, map[string]any{"kind": "in", "amount_minor": 1_000, "reason": "from the safe"}, 201) // not posted: allowed
+	w.problem("POST", "/v1/pos/sessions/"+ss.ID.String()+"/close", w.owner, map[string]any{"counted_cash_minor": 0}, 409, "till_account_mismatch")
+	other := w.register(w.owner, w.main, "MIR-2", nil)
+	w.problem("POST", "/v1/pos/registers/"+other.ID.String()+"/sessions", w.owner, map[string]any{"opening_float_minor": 0}, 409, "till_account_mismatch")
+	w.problem("POST", "/v1/pos/registers/"+uuid.NewString()+"/sessions", w.owner, map[string]any{"opening_float_minor": 0}, 404, "not_found")
+	cashier := w.member("ctg-cashier@counter.test", []string{"cashier"}, w.ctg.ID)
+	w.problem("POST", "/v1/pos/registers/"+other.ID.String()+"/sessions", cashier, map[string]any{"opening_float_minor": 0}, 403, "branch_forbidden")
+	// the late sale's correction would post to the till: refused whole, the till holds the sale
+	w.problem("POST", sales, w.owner, late, 409, "till_account_mismatch")
+	if n := w.count(`SELECT count(*) FROM pos.sales`); n != 0 {
+		t.Fatalf("%d sales after the late sale was refused", n)
+	}
+	if n := w.count(`SELECT count(*) FROM sales.orders`); n != 0 {
+		t.Fatalf("%d orders after the late sale was refused", n)
+	}
+	if r := testkit.JSON[pos.SessionReport](t, w.call("GET", "/v1/pos/sessions/"+first.ID.String()+"/report", w.owner, nil, 200)); r.Cash.ExpectedMinor != 0 ||
+		r.LateSales != 0 {
+		t.Fatalf("the closed session was restated %+v", r)
+	}
+	if ev := w.outbox(pos.EventSessionRestated); len(ev) != 0 {
+		t.Fatalf("pos.session.restated %v", ev)
+	}
+
+	if _, err := w.env.Deps.Settings.Set(w.ctx, &w.tid, pos.ModuleID, map[string]any{"till_account_code": "1102",
+		"cash_transfer_account_codes": []any{"1101", "1110", "1111"}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	w.settle()
+	petty := w.balance("1102")
+	w.call("POST", mv, w.owner, map[string]any{"kind": "out", "amount_minor": 1_000, "reason": "tea", "account_code": "6900"}, 201)
+	w.settle()
+	if got := petty - w.balance("1102"); got != 1_000 {
+		t.Fatalf("the cash paid out left 1102 by %d, want 1000", got)
+	}
+	w.open(w.owner, other, 0)
+	// the held late sale goes through once they agree: its correction posts to the till's account, 1102
+	sale := testkit.JSON[pos.Sale](t, w.call("POST", sales, w.owner, late, 201))
+	if sale.SessionID != first.ID || !sale.Late || sale.LateEntryID == nil {
+		t.Fatalf("late sale %+v", sale)
+	}
+	if n := w.count(`SELECT count(*) FROM books.journal_lines l JOIN books.accounts a ON a.id = l.account_id
+		WHERE l.entry_id = $1 AND a.code = '1102' AND l.credit_minor = 1000`, *sale.LateEntryID); n != 1 {
+		t.Fatalf("the late sale's correction credits 1102 on %d lines, want 1", n)
 	}
 }

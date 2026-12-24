@@ -242,6 +242,19 @@ describe('the sale screen (owlERP POS app, B4)', () => {
     expect(body.contact_id).toBe('c-karim')
     expect(body.customer).toEqual({ phone: '01711111111', name: 'Karim Uddin' })
     expect(within(receipt).getByText('Karim Uddin')).toBeInTheDocument()
+    await user.click(within(receipt).getByRole('button', { name: 'New sale' }))
+
+    // a number nobody is a customer under: the answer shows under that number only, not under the next one typed
+    // (BUG-1344), and the field's own help comes back
+    await sell(async (pay) => {
+      const phone = within(pay).getByRole('textbox', { name: 'Customer phone (optional)' })
+      await user.type(phone, '01933333333')
+      await user.click(within(pay).getByRole('button', { name: 'Find' }))
+      expect(await within(pay).findByText(/No customer with this number yet/)).toBeInTheDocument()
+      await user.type(phone, '4')
+      expect(within(pay).queryByText(/No customer with this number yet/)).toBeNull()
+      expect(within(pay).getByText('For the receipt and the customer’s history.')).toBeInTheDocument()
+    })
   })
 })
 

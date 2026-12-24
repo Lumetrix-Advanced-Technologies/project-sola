@@ -33,6 +33,9 @@ const FlagNagadCounter = "pos.nagad_counter"
 const (
 	EventSaleRecorded  = "pos.sale.recorded"
 	EventSessionClosed = "pos.session.closed"
+	// EventSessionRestated: a late sale (synced after its session closed) restated the closed session's expected cash
+	// and variance, so the figures pos.session.closed carried are superseded (BUG-1334)
+	EventSessionRestated = "pos.session.restated"
 )
 
 // Counter payment methods (D-587, D-1679: Owletly never initiates, holds or settles a counter payment; the cashier
@@ -299,6 +302,10 @@ var (
 	errPricedAt   = apperr.Forbidden("priced_at_forbidden", "only a manager (pos.register.manage) prices a sale at an earlier instant")
 	errAccountUse = apperr.Unprocessable("account_not_allowed",
 		"cash is paid out to an expense or a cash transfer account, and paid in from a cash transfer account (pos setting cash_transfer_account_codes)")
+	// the till's account (pos setting till_account_code) must be the one books posts cash sales to (books setting
+	// payment_method_accounts.cash), or the cash sales and the till's variance and movements land on two accounts
+	errTillAccount = apperr.Conflict("till_account_mismatch",
+		"the till's books account (pos setting till_account_code) is not books' account of cash payments (books setting payment_method_accounts.cash): set them to the same account")
 )
 
 func fieldErr(field, code, msg string) error {

@@ -7,6 +7,13 @@ import { discardHeld, reringHeld, retryHeld, type QueuedSale } from '../lib/queu
 import { useTill } from '../till'
 
 /**
+ * Refusals a resend cannot cure, because the sale itself carries the cause: a wallet TrxID already recorded for another
+ * sale (B5). Sending it again or ringing it up again sends the same TrxID, so the manager can only give it up and sell
+ * it again with the right one (runbook §5).
+ */
+const GIVE_UP_ONLY = new Set(['reference_taken'])
+
+/**
  * The manager's view of this till (D-1680: nothing sold offline is silently accepted): sales the server refused (held:
  * send again, ring up again in the open session, or give up by hand), sales sold past the last synced stock, sales
  * still waiting to be sent, and from the server the register's sales sold past the stock, those synced after their
@@ -17,13 +24,6 @@ import { useTill } from '../till'
  * (`priced_at`: the instant it was sold, within max_offline_hours), so a price that changed since does not refuse it
  * again; a cashier's re-ring is priced now.
  */
-/**
- * Refusals a resend cannot cure, because the sale itself carries the cause: a wallet TrxID already recorded for another
- * sale (B5). Sending it again or ringing it up again sends the same TrxID, so the manager can only give it up and sell
- * it again with the right one (runbook §5).
- */
-const GIVE_UP_ONLY = new Set(['reference_taken'])
-
 export function Component() {
   const t = useTill()
   const copy = usePosCopy()

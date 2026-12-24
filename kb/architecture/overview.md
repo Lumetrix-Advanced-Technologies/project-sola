@@ -784,35 +784,36 @@ flowchart LR
 [document](modules/billing.md)), since ADR-0023 `edu` (owlEDU, suite tier, [document](modules/edu.md)), since ADR-0025 `connect` (Owletly connect, suite tier, [document](modules/connect.md))
 since ADR-0026 `notify` (Owletly parent, platform tier: Owletly's own email and SMS, owners' alerts, in-app feedback, [document](modules/notify.md))
 and since ADR-0029 `pos` (owlERP · POS, suite tier: counter sales per branch as sales orders, cash sessions, record-only counter payments, [document](modules/pos.md)).
-Counts are from the manifests, re-derived on 2026-12-13 from `go run ./cmd/owletly modules --json`; the
+Counts are from the manifests, re-derived on 2026-12-25 from `go run ./cmd/owletly modules --json` and checked by
+`TestOverviewModuleTableMatchesManifests` (`internal/modules/all`; Settings is the settings schema's properties); the
 Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `keeper` owlKEEPER, `live` owlLIVE, `edu` owlEDU, `xr` owlXR, [contract §1](00-architecture-contract.md)).
 
 | Module | Product | Tier | Ver | DependsOn | Perms | Settings | Flags | Actions | Publishes | Consumes |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---:|
-| `identity` | owletly | platform | 0.1.0 | — | 9 | 5 | 2 | 12 | 6 | 0 |
-| `books` | erp | core | 0.2.0 | identity | 7 | 40 | 2 | 6 | 10 | 18 |
-| `stock` | erp | core | 0.1.0 | identity | 5 | 13 | 3 | 7 | 13 | 6 |
-| `crm` | keeper | core | 0.2.0 | identity | 5 | 9 | 2 | 4 | 9 | 8 |
-| `sales` | keeper | core | 0.2.0 | stock, books, crm | 4 | 20 | 2 | 3 | 16 | 14 |
+| `identity` | owletly | platform | 0.1.0 | — | 9 | 8 | 2 | 15 | 6 | 0 |
+| `books` | erp | core | 0.2.0 | identity | 7 | 40 | 2 | 6 | 10 | 19 |
+| `stock` | erp | core | 0.1.0 | identity | 6 | 13 | 5 | 7 | 17 | 6 |
+| `crm` | keeper | core | 0.2.0 | identity | 5 | 9 | 2 | 5 | 9 | 8 |
+| `sales` | keeper | core | 0.2.0 | stock, books, crm | 5 | 24 | 2 | 3 | 16 | 15 |
 | `checkout` | keeper | suite | 0.2.0 | sales | 3 | 20 | 1 | 2 | 6 | 9 |
-| `payments` | owletly | core | 0.1.0 | identity | 3 | 8 | 7 | 6 | 11 | 0 |
-| `shield` | erp | suite | 0.4.0 | sales, crm | 6 | 76 | 4 | 12 | 21 | 14 |
-| `closer` | keeper | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 46 | 6 | 9 | 11 | 11 |
-| `live` | live | suite | 0.2.0 | stock, sales, checkout, closer | 2 | 20 | 2 | 3 | 6 | 5 |
-| `pulse` | erp | suite | 0.2.0 | sales, books | 2 | 22 | 2 | 3 | 4 | 27 |
+| `payments` | owletly | core | 0.1.0 | identity | 3 | 8 | 7 | 10 | 11 | 0 |
+| `shield` | erp | suite | 0.4.0 | sales, crm | 6 | 76 | 4 | 12 | 22 | 15 |
+| `closer` | keeper | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 44 | 7 | 9 | 11 | 11 |
+| `live` | live | suite | 0.2.0 | stock, sales, checkout, closer | 2 | 18 | 2 | 3 | 6 | 5 |
+| `pulse` | erp | suite | 0.2.0 | sales, books | 2 | 21 | 2 | 3 | 4 | 27 |
 | `try` | xr | extension | 0.2.0 | stock | 3 | 20 | 2 | 2 | 4 | 4 |
 | `play` | keeper | extension | 0.2.0 | crm | 2 | 11 | 2 | 3 | 7 | 5 |
 | `ops` | owletly | platform | 1.0.0 | identity | 24 | 24 | 3 | 7 | 13 | 0 |
-| `billing` | owletly | platform | 0.4.1 | identity | 2 | 31 | 18 | 33 | 15 | 3 |
+| `billing` | owletly | platform | 0.4.1 | identity | 2 | 33 | 18 | 33 | 15 | 3 |
 | `edu` | edu | suite | 0.1.0 | identity | 2 | 5 | 2 | 2 | 2 | 0 |
 | `connect` | owletly | suite | 0.6.0 | identity, stock, sales, books | 4 | 26 | 14 | 17 | 18 | 44 |
 | `notify` | owletly | platform | 0.1.0 | identity | 1 | 12 | 4 | 16 | 4 | 11 |
-| `pos` | erp | suite | 0.1.0 | identity, stock, sales, books, crm | 5 | 6 | 1 | 0 | 2 | 0 |
-| **Total** | | | | | **93** | **414** | **79** | **147** | **178** | **179** |
+| `pos` | erp | suite | 0.1.0 | identity, stock, sales, books, crm | 5 | 7 | 1 | 0 | 3 | 0 |
+| **Total** | | | | | **95** | **419** | **82** | **155** | **184** | **182** |
 
-*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 414 tunables,
-79 flags and 147 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
-counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116; v0.3 78 / 338 / 40 / 72, 147 and 121; v0.4 (re-derived 2026-12-03 from `go run ./cmd/owletly modules --json`) 78 / 341 / 43 / 73, 147 and 121: it added 3 settings (books `capture_fee_providers`, billing `bd_card_contingency_counsel_cleared` and `bd_card_contingency_currency`) and 3 flags (`payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `billing.bd_card_contingency`); the one action more than the v0.3 count is shield's `shield.expire_advances` (D-581), not a v0.4 addition. v0.5 Owletly rebrand (re-derived 2026-12-04) 83 / 346 / 45 / 75, 149 and 121: the new `edu` module (2 permissions, 4 settings, 2 flags, 2 actions, 2 events), checkout's permission `checkout.settings.manage` and setting `show_powered_by`, and ops's permissions `ops.edu.read` and `ops.edu.manage`; the rebrand changed no other count. v0.6 Owletly connect (re-derived 2026-12-05) 87 / 376 / 58 / 92, 167 and 170: the new `connect` module (4 permissions, 19 settings, 11 flags — one per platform plus `connect.open_platform.webhooks`, `connect.open_platform.mcp` and `connect.listing_ai` —, 12 actions, 18 events; it consumes 48 type patterns because outbound webhooks subscribe to the events they relay), sales' setting `marketplace_cod_verification`, payments' action `payments.seal_credentials`, and closer's Meta connect (10 settings such as `meta_app_id`, `meta_login_config_id`, `whatsapp_signup_config_id`, `meta_public_base_url` and the `capi_*` ones; flags `closer.meta_connect` and `closer.capi`; actions `closer.meta_resubscribe`, `closer.meta_refresh_tokens`, `closer.meta_disconnect` and `closer.capi_resend`; one more consumed pattern). v0.7 alpha (re-derived 2026-12-13) 88 / 408 / 78 / 147, 176 and 179: the new `notify` module (1 permission, 12 settings, 4 flags, 16 actions, 4 events, 11 consumed patterns), and the alpha's additions elsewhere, mostly billing's v2 pricing and action tokens (now 31 settings, 18 flags, 33 actions, 15 events), connect (0.6.0: 26 settings, 14 flags, 17 actions) and identity's access list, two-step login and OAuth clients (12 actions). Public beta track B3 (2026-12-25): the new `pos` row (5 permissions, 6 settings, 1 flag, no action, 2 events, nothing consumed) is added to the 2026-12-13 totals; the other rows are as re-derived on 2026-12-13 (the branch events and roles of B1 and B2 are not in them yet).*
+*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 419 tunables,
+82 flags and 155 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
+counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116; v0.3 78 / 338 / 40 / 72, 147 and 121; v0.4 (re-derived 2026-12-03 from `go run ./cmd/owletly modules --json`) 78 / 341 / 43 / 73, 147 and 121: it added 3 settings (books `capture_fee_providers`, billing `bd_card_contingency_counsel_cleared` and `bd_card_contingency_currency`) and 3 flags (`payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `billing.bd_card_contingency`); the one action more than the v0.3 count is shield's `shield.expire_advances` (D-581), not a v0.4 addition. v0.5 Owletly rebrand (re-derived 2026-12-04) 83 / 346 / 45 / 75, 149 and 121: the new `edu` module (2 permissions, 4 settings, 2 flags, 2 actions, 2 events), checkout's permission `checkout.settings.manage` and setting `show_powered_by`, and ops's permissions `ops.edu.read` and `ops.edu.manage`; the rebrand changed no other count. v0.6 Owletly connect (re-derived 2026-12-05) 87 / 376 / 58 / 92, 167 and 170: the new `connect` module (4 permissions, 19 settings, 11 flags — one per platform plus `connect.open_platform.webhooks`, `connect.open_platform.mcp` and `connect.listing_ai` —, 12 actions, 18 events; it consumes 48 type patterns because outbound webhooks subscribe to the events they relay), sales' setting `marketplace_cod_verification`, payments' action `payments.seal_credentials`, and closer's Meta connect (10 settings such as `meta_app_id`, `meta_login_config_id`, `whatsapp_signup_config_id`, `meta_public_base_url` and the `capi_*` ones; flags `closer.meta_connect` and `closer.capi`; actions `closer.meta_resubscribe`, `closer.meta_refresh_tokens`, `closer.meta_disconnect` and `closer.capi_resend`; one more consumed pattern). v0.7 alpha (re-derived 2026-12-13) 88 / 408 / 78 / 147, 176 and 179: the new `notify` module (1 permission, 12 settings, 4 flags, 16 actions, 4 events, 11 consumed patterns), and the alpha's additions elsewhere, mostly billing's v2 pricing and action tokens (now 31 settings, 18 flags, 33 actions, 15 events), connect (0.6.0: 26 settings, 14 flags, 17 actions) and identity's access list, two-step login and OAuth clients (12 actions). Public beta track B3 (2026-12-25): the new `pos` row (5 permissions, 6 settings, 1 flag, no action, 2 events, nothing consumed) is added to the 2026-12-13 totals; the other rows were as re-derived on 2026-12-13. Phase 3b follow-ups (2026-12-25, BUG-1319): every row re-derived from the manifests, 95 / 419 / 82 / 155, 184 and 182 — the branch events, transfers and pricing switch of B1, B6 and B7 (stock 17 events, 5 flags, `stock.branch_price.manage`), the roles, settings and actions the alpha's fix rounds added since 2026-12-13 (identity 8 settings and 15 actions, sales 24 settings, payments 10 actions; closer and live gave up the settings that moved to the server `.env`, D-1676), pos's `max_offline_hours` and `pos.session.restated`; a test now compares the table with the manifests, so a manifest change without its row fails.*
 
 ### 10.3 Ports: provided and consumed
 
@@ -837,7 +838,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `Messenger` | closer | live, shield, billing (the AI-conversation usage count) |
 | `Risk` | shield | sales, billing (the shield-check usage count) |
 | `Vouchers` | play | sales, closer |
-| `Ledger`, `Invoicing` | books | connect (since ADR-0025: clearing accounts, channel payouts and platform-collected payments), crm (an erasure request's blockers: unpaid invoices of the contact's recent orders, Track E), pos (counter payments, the card terminal's account, the session variance and posted cash movements; B3); other modules use events |
+| `Ledger`, `Invoicing` | books | connect (since ADR-0025: clearing accounts, channel payouts and platform-collected payments), crm (an erasure request's blockers: unpaid invoices of the contact's recent orders, Track E), pos (counter payments, the card terminal's account, the session variance and posted cash movements, B3; and books' optional `MethodAccounts`, which the Invoicing port implements: the cash method's account, which pos's till account must be before anything is posted against the till, BUG-1320); other modules use events |
 | `Workspace` | identity | payments, billing, checkout, connect, books, crm (its time zone, for the tasks' today and segment dates; BUG-1043), edu, live (its time zone, for the stats' dates; BUG-1043), notify, ops, play, pos (the currency and the receipt's seller name), pulse, sales, shield, stock, try: the tenant's profile (country, currency, plan, status) and **country pack**, plus its owners, so no module reads `platform.tenants` |
 | `Payments` | payments | checkout (pay-first orders), sales (refunds of paid returns), ops (provider state per tenant), **shield (advance fees, since 2026-12-02)** |
 | `Billing` | billing | ops (a tenant's subscription and entitlements, MRR in the overview; **revenue and tax reports**, platform-wide, `/ops/v1/billing/revenue` and `/tax-summary`), identity (how the owner pays what a billing suspension is for), checkout (whether the plan is paid, for hiding "Powered by Owletly", B-08) |
