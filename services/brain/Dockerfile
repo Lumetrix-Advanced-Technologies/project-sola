@@ -15,7 +15,7 @@
 # tag resolves to; the monthly bump is deploy.md §8).
 # Two stages: the virtualenv is built with pip in the first and copied alone into a clean slim image, so the runtime
 # carries no pip cache, no build tools and no source tree. Runs as uid 10001, read-only root filesystem friendly.
-ARG PYTHON_IMAGE=python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+ARG PYTHON_IMAGE=python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 FROM ${PYTHON_IMAGE} AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
