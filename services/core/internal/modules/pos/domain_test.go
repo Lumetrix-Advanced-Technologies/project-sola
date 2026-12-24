@@ -1,0 +1,259 @@
+package pos
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+)
+
+// The change rule: cash covers what card and wallet payments leave and its surplus is given back, from the last cash
+// payment first; a card or wallet payment never exceeds what is due (no change from a terminal); short is refused.
+func TestSettleChange(t *testing.T) {
+	cases := []struct {
+		name    string
+		total   int64
+		ps      []TenderInput
+		applied []int64
+		change  int64
+		code    string
+	}{
+		{"exact cash", 85_000, []TenderInput{{Method: MethodCash, AmountMinor: 85_000}}, []int64{85_000}, 0, ""},
+		{"cash with change", 85_000, []TenderInput{{Method: MethodCash, AmountMinor: 100_000}}, []int64{85_000}, 15_000, ""},
+		{"split card and cash", 250_000, []TenderInput{{Method: MethodCardTerminal, AmountMinor: 200_000, Reference: "A1"},
+			{Method: MethodCash, AmountMinor: 100_000}}, []int64{200_000, 50_000}, 50_000, ""},
+		{"change from the last note first", 120_000, []TenderInput{{Method: MethodCash, AmountMinor: 100_000},
+			{Method: MethodCash, AmountMinor: 50_000}}, []int64{100_000, 20_000}, 30_000, ""},
+		{"a whole note given back", 100_000, []TenderInput{{Method: MethodCash, AmountMinor: 100_000},
+			{Method: MethodCash, AmountMinor: 20_000}}, []int64{100_000, 0}, 20_000, ""},
+		{"wallet exact", 99_000, []TenderInput{{Method: MethodBkashQR, AmountMinor: 99_000, Reference: "TRX"}}, []int64{99_000}, 0, ""},
+		{"free sale", 0, nil, []int64{}, 0, ""},
+		{"wallet over the total", 99_000, []TenderInput{{Method: MethodBkashQR, AmountMinor: 100_000, Reference: "TRX"}}, nil, 0, "change_without_cash"},
+		{"underpaid", 99_000, []TenderInput{{Method: MethodCash, AmountMinor: 50_000}}, nil, 0, "underpaid"},
+		{"nothing paid", 1, nil, nil, 0, "underpaid"},
+		{"zero amount", 10, []TenderInput{{Method: MethodCash, AmountMinor: 0}}, nil, 0, "validation_failed"},
+	}
+	for _, c := range cases {
+		got, err := settle(c.total, c.ps)
+		if c.code != "" {
+			if !apperr.HasCode(err, c.code) {
+				t.Errorf("%s: err %v, want %s", c.name, err, c.code)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if got.Change != c.change || len(got.Applied) != len(c.applied) {
+			t.Errorf("%s: change %d applied %v, want %d %v", c.name, got.Change, got.Applied, c.change, c.applied)
+			continue
+		}
+		var sum, tendered int64
+		for i := range c.applied {
+			if got.Applied[i] != c.applied[i] {
+				t.Errorf("%s: applied %v, want %v", c.name, got.Applied, c.applied)
+			}
+			sum += got.Applied[i]
+			tendered += c.ps[i].AmountMinor
+		}
+		if sum != c.total || got.Tendered != tendered || got.Tendered-got.Change != c.total {
+			t.Errorf("%s: applied sum %d, tendered %d, change %d for a total of %d", c.name, sum, got.Tendered, got.Change, c.total)
+		}
+	}
+}
+
+// The till's expected cash and the variance: float + cash sales − cash refunds + paid in − paid out; counted − expected.
+func TestCashVariance(t *testing.T) {
+	c := CashSummary{OpeningFloatMinor: 200_000, CashSalesMinor: 535_000, CashRefundsMinor: 35_000, PaidInMinor: 50_000, PaidOutMinor: 20_000}
+	if got := c.expected(); got != 730_000 {
+		t.Fatalf("expected cash %d, want 730000", got)
+	}
+	for counted, want := range map[int64]int64{730_000: 0, 725_000: -5_000, 731_000: 1_000, 0: -730_000} {
+		if v := variance(counted, c.expected()); v != want {
+			t.Errorf("counted %d: variance %d, want %d", counted, v, want)
+		}
+		if l := varianceLabel(want); (want < 0 && l != "short") || (want > 0 && l != "over") || (want == 0 && l != "none") {
+			t.Errorf("variance %d labelled %s", want, l)
+		}
+	}
+}
+
+// A refund goes back the way the customer paid: newest payment of the method first, each up to what earlier refunds
+// left of it; more than the method took is refused.
+func TestRefundParts(t *testing.T) {
+	cashA, cashB, card := uuid.New(), uuid.New(), uuid.New()
+	ps := []Payment{
+		{ID: cashA, Kind: KindPayment, Method: MethodCash, AmountMinor: 30_000},
+		{ID: card, Kind: KindPayment, Method: MethodCardTerminal, AmountMinor: 50_000},
+		{ID: cashB, Kind: KindPayment, Method: MethodCash, AmountMinor: 20_000},
+		{ID: uuid.New(), Kind: KindRefund, Method: MethodCash, AmountMinor: 15_000, RefundOf: &cashB},
+	}
+	parts, err := refundParts(ps, MethodCash, 25_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parts) != 2 || parts[0].pay.ID != cashB || parts[0].amount != 5_000 || parts[1].pay.ID != cashA || parts[1].amount != 20_000 {
+		t.Fatalf("parts %+v", parts)
+	}
+	if _, err := refundParts(ps, MethodCash, 35_001); !apperr.HasCode(err, "refund_exceeds_method") {
+		t.Fatalf("over the cash taken: %v", err)
+	}
+	if _, err := refundParts(ps, MethodBkashQR, 1); !apperr.HasCode(err, "refund_exceeds_method") {
+		t.Fatalf("a method the sale was not paid with: %v", err)
+	}
+	if parts, err := refundParts(ps, MethodCash, 0); err != nil || parts != nil {
+		t.Fatalf("a zero refund moves no money: %v %v", parts, err)
+	}
+	// "" = any method, newest first: the remaining 5,000 of cashB, then the card, then cashA
+	if parts, err := refundParts(ps, "", 60_000); err != nil || len(parts) != 3 || parts[0].pay.ID != cashB || parts[1].pay.ID != card ||
+		parts[1].amount != 50_000 || parts[2].amount != 5_000 {
+		t.Fatalf("over every method: %+v %v", parts, err)
+	}
+}
+
+// A sale paid by more than one method is paid back by all of them: with no plan over every method newest first, with
+// a plan each method's own amount (adding up to the refund); one method with no amount takes the whole refund.
+func TestRefundOverASplitSale(t *testing.T) {
+	card, cash := uuid.New(), uuid.New()
+	ps := []Payment{
+		{ID: card, Kind: KindPayment, Method: MethodCardTerminal, AmountMinor: 50_000},
+		{ID: cash, Kind: KindPayment, Method: MethodCash, AmountMinor: 150_000},
+	}
+	parts, err := refundOver(ps, nil, 200_000)
+	if err != nil || len(parts) != 2 || parts[0].pay.ID != cash || parts[0].amount != 150_000 || parts[1].pay.ID != card || parts[1].amount != 50_000 {
+		t.Fatalf("a full refund of a card + cash sale: %+v %v", parts, err)
+	}
+	plan := []RefundAmount{{Method: MethodCardTerminal, AmountMinor: 50_000}, {Method: MethodCash, AmountMinor: 50_000}}
+	if parts, err := refundOver(ps, plan, 100_000); err != nil || len(parts) != 2 || parts[0].pay.ID != card || parts[1].amount != 50_000 {
+		t.Fatalf("a planned split: %+v %v", parts, err)
+	}
+	if _, err := refundOver(ps, plan, 90_000); !apperr.HasCode(err, "refund_split_mismatch") {
+		t.Fatalf("a plan that is not the refund: %v", err)
+	}
+	if _, err := refundOver(ps, []RefundAmount{{Method: MethodCardTerminal}}, 60_000); !apperr.HasCode(err, "refund_exceeds_method") {
+		t.Fatalf("all of it by card: %v", err)
+	}
+	if _, err := refundOver(ps, nil, 200_001); !apperr.HasCode(err, "refund_exceeds_method") {
+		t.Fatalf("more than the sale took: %v", err)
+	}
+
+	for name, in := range map[string]ReturnInput{
+		"both":         {RefundMethod: "cash", Refunds: []RefundAmount{{Method: "cash", AmountMinor: 1}}},
+		"unknown":      {Refunds: []RefundAmount{{Method: "bkash", AmountMinor: 1}}},
+		"twice":        {Refunds: []RefundAmount{{Method: "cash", AmountMinor: 1}, {Method: " CASH ", AmountMinor: 1}}},
+		"zero":         {Refunds: []RefundAmount{{Method: "cash"}}},
+		"not the sum":  {Refunds: []RefundAmount{{Method: "cash", AmountMinor: 1}}, RefundMinor: ptr(int64(2))},
+		"bad method":   {RefundMethod: "wire"},
+		"three, dup'd": {Refunds: []RefundAmount{{Method: "cash", AmountMinor: 1}, {Method: "merchant_nagad", AmountMinor: 1}, {Method: "cash", AmountMinor: 1}}},
+	} {
+		if _, _, err := in.refundPlan(); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	in := ReturnInput{Refunds: []RefundAmount{{Method: " Cash ", AmountMinor: 30_000}, {Method: MethodBkashQR, AmountMinor: 20_000}}}
+	if plan, sum, err := in.refundPlan(); err != nil || len(plan) != 2 || plan[0].Method != MethodCash || sum == nil || *sum != 50_000 {
+		t.Fatalf("plan %+v %v %v", plan, sum, err)
+	}
+	if plan, sum, err := (&ReturnInput{RefundMethod: "CASH"}).refundPlan(); err != nil || len(plan) != 1 || plan[0].AmountMinor != 0 || sum != nil {
+		t.Fatalf("one method %+v %v %v", plan, sum, err)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// A posted cash movement names an allowed account: paid out to an expense or a cash transfer account, paid in from a
+// cash transfer account only; never the till, an archived account, revenue, equity or a receivable.
+func TestMovementAccountAllowed(t *testing.T) {
+	cfg := Settings{TillAccountCode: "1101", CashTransferAccountCodes: []string{"1102", "1110"}}
+	acc := func(code, typ string) contracts.Account {
+		return contracts.Account{Code: code, Type: typ, Active: true}
+	}
+	cases := []struct {
+		kind string
+		acc  contracts.Account
+		want bool
+	}{
+		{CashOut, acc("6900", contracts.AccountExpense), true},
+		{CashIn, acc("6900", contracts.AccountExpense), false},
+		{CashOut, acc("1110", contracts.AccountAsset), true},
+		{CashIn, acc("1110", contracts.AccountAsset), true},
+		{CashIn, acc("1101", contracts.AccountAsset), false},
+		{CashIn, acc("4100", contracts.AccountIncome), false},
+		{CashOut, acc("4100", contracts.AccountIncome), false},
+		{CashIn, acc("3100", contracts.AccountEquity), false},
+		{CashOut, acc("1120", contracts.AccountAsset), false},
+		{CashOut, contracts.Account{Code: "6901", Type: contracts.AccountExpense}, false}, // archived
+	}
+	for _, c := range cases {
+		if got := movementAccountAllowed(cfg, c.kind, c.acc); got != c.want {
+			t.Errorf("%s %s (%s) = %v, want %v", c.kind, c.acc.Code, c.acc.Type, got, c.want)
+		}
+	}
+}
+
+// The walk to delivered starts where sales left the order (approved at confirmation: ready_for_dispatch).
+func TestWalkToDelivered(t *testing.T) {
+	if got := walkToDelivered(contracts.StatusReadyForDispatch); len(got) != 2 || got[0] != contracts.StatusDispatched {
+		t.Fatalf("from ready_for_dispatch %v", got)
+	}
+	if got := walkToDelivered(contracts.StatusPendingVerification); len(got) != 3 || got[0] != contracts.StatusReadyForDispatch {
+		t.Fatalf("from pending_verification %v", got)
+	}
+	if got := walkToDelivered(contracts.StatusDelivered); len(got) != 0 {
+		t.Fatalf("from delivered %v", got)
+	}
+}
+
+func TestRegisterRulesAndBooksMethods(t *testing.T) {
+	if got := receiptNumber("mir-1", 42); got != "MIR-1-000042" {
+		t.Fatalf("receipt number %s", got)
+	}
+	if ms, err := validMethods([]string{" Cash ", "merchant_bkash_qr"}); err != nil || len(ms) != 2 || ms[0] != MethodCash {
+		t.Fatalf("methods %v %v", ms, err)
+	}
+	for _, bad := range [][]string{nil, {"cash", "cash"}, {"bkash"}} {
+		if _, err := validMethods(bad); err == nil {
+			t.Errorf("methods %v accepted", bad)
+		}
+	}
+	want := map[string]string{MethodCash: "cash", MethodBkashQR: "bkash", MethodCardTerminal: "card", MethodNagad: "nagad"}
+	for m, b := range want {
+		if got := booksMethod(m); got != b {
+			t.Errorf("books method of %s = %s, want %s", m, got, b)
+		}
+	}
+}
+
+// A sale names its till's client_id; card and wallet payments need their reference; the till's clock may not run
+// ahead; a walk-in gets the setting's name.
+func TestSaleInputNormalize(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	cfg := Settings{WalkInName: "Walk-in customer", MaxClockSkewMinutes: 10}
+	line := []SaleLineInput{{ProductID: uuid.New(), Qty: qty.Int(1)}}
+	ok := SaleInput{ClientID: " t-1 ", Lines: line, Payments: []TenderInput{{Method: " CASH ", AmountMinor: 1}}}
+	if err := ok.normalize(cfg, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok.ClientID != "t-1" || ok.Customer.Name != "Walk-in customer" || ok.Payments[0].Method != MethodCash || !ok.SoldAt.Equal(now) {
+		t.Fatalf("normalized %+v", ok)
+	}
+	later := now.Add(11 * time.Minute)
+	for name, in := range map[string]SaleInput{
+		"no client id":    {Lines: line},
+		"no lines":        {ClientID: "x"},
+		"wallet, no ref":  {ClientID: "x", Lines: line, Payments: []TenderInput{{Method: MethodBkashQR, AmountMinor: 1}}},
+		"unknown method":  {ClientID: "x", Lines: line, Payments: []TenderInput{{Method: "bkash", AmountMinor: 1}}},
+		"clock ahead":     {ClientID: "x", Lines: line, SoldAt: &later},
+		"zero qty":        {ClientID: "x", Lines: []SaleLineInput{{ProductID: uuid.New()}}},
+		"negative charge": {ClientID: "x", Lines: line, DiscountMinor: -1},
+	} {
+		if err := in.normalize(cfg, now); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

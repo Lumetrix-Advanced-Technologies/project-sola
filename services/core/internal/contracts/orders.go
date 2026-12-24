@@ -41,6 +41,11 @@ type OrderSource struct {
 	// Marketplace is set on orders imported from a connected channel (channel "marketplace", ADR-0025 §2).
 	// Added 2026-12-04 by sales for connect (additive).
 	Marketplace *MarketplaceRef `json:"marketplace,omitempty"`
+	// POSSaleID is the owlERP POS sale (pos.sales) a counter order was rung up as. With channel ChannelPOS it makes the
+	// order a counter sale: handed over at the counter (no delivery charge, no shipping address, the phone optional) and
+	// walked to delivered by pos itself. Set only through the Orders port (the sales API drops it). Added 2026-12-25 by
+	// sales for pos (public beta, track B3; additive).
+	POSSaleID *uuid.UUID `json:"pos_sale_id,omitempty"`
 }
 
 // MarketplaceRef identifies where a marketplace order came from. (Connection, ExternalOrderID) is unique per
@@ -97,6 +102,10 @@ type CreateOrderInput struct {
 	// Lines that name no warehouse ship from the branch's default warehouse when the branch is not the default one.
 	// Additive 2026-12-23 (public beta, track B1).
 	BranchID *uuid.UUID `json:"branch_id,omitempty"`
+	// AllowNegativeStock reserves a counter sale (ChannelPOS with Source.POSSaleID) past the stock on hand
+	// (ReserveRequest.AllowNegative): the register sells past its stock and pos flags the sale oversold (D-1680).
+	// Ignored on every other order. Additive 2026-12-25 (public beta, track B3).
+	AllowNegativeStock bool `json:"allow_negative_stock,omitempty"`
 }
 
 // Delivery methods (CreateOrderInput.DeliveryMethod, OrderSnapshot.DeliveryMethod). Added 2026-12-18 (BUG-0490).

@@ -473,7 +473,7 @@ Health shows `bd_card_contingency {switch_global, currency, live, counsel_cleare
 | Kind | Meaning | Default modules |
 |---|---|---|
 | `core` | what every workspace needs: always included, never removable, priced once | `base` (books, stock, crm, sales, payments; 3 seats) |
-| `paid` | billed per module; `requires` adds dependencies (closer → checkout, live → closer) | checkout, closer, shield, connect, pulse, live, play, try; `pos` ("owlERP POS": the point of sale alone — branches and warehouses are part of base since the public beta's track B1 and counted as the `locations` limit, §3.11.8) listed `coming_soon` (Phase 3) |
+| `paid` | billed per module; `requires` adds dependencies (closer → checkout, live → closer) | checkout, closer, shield, connect, pulse, live, play, try; `pos` ("owlERP POS": the point of sale alone — branches and warehouses are part of base since the public beta's track B1 and counted as the `locations` limit, §3.11.8) **available** since track B3 (2026-12-25), switching the `pos` module ([pos.md](pos.md)); the v2 POS outlet add-on (`pos_outlet`, product "owlERP POS outlets": extra outlets, no offline sales promised) stays `coming_soon` until outlets are counted (B9), and ERP Pro's `pos_one_outlet_when_available` reads "One POS outlet included" (`TestCatalogCopyMatchesWhatShipped`) |
 | `free` | free and optional: on unless the owner switches it off (B-10) | `edu` (owlEDU) |
 
 Each module names the platform modules it switches on (`modules`), its limits (summed over the workspace's modules: base
@@ -1640,6 +1640,15 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   nothing is gated by plan (D-1059). The committed site snapshot (`apps/site/src/pricing/catalog.snapshot.json`) and the
   demo recordings carry the same text. Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`),
   `usage_integration_test.go`, `modules/all/usage_integration_test.go`, stock's `TestBranchesCountLocations`.
+* 2026-12-25 — public beta, track B3 (owlERP POS shipped, [pos.md](pos.md), [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md)):
+  the legacy v1 module `pos` is **available** and switches the `pos` module (it listed `stock` while POS did not exist);
+  its copy sells counter sales per branch, cash sessions and returns with counter payments recorded against the
+  merchant's own accounts — no "Phase 3", and no offline sales until the POS app (B4); the ERP product's summary reads
+  "…branches and warehouses, and counter sales with owlERP POS" (pricing v2 JSON, the KB copy and the site snapshot).
+  The review renamed the v2 add-on "owlERP POS outlets" (no "Phase 3", no `offline_sales` feature; extra outlets go
+  on sale once outlets are counted, B9) and relabelled ERP Pro's `pos_one_outlet_when_available` "One POS outlet
+  included", as the §3 module table shows. The demo recordings (`apps/demo/fixtures`) still carry the earlier copy until they are recorded again.
+  Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`), `catalog_test.go`.
 * 2026-12-01 — 0.1.0: first version (ADR-0021 Flow A): plans, subscriptions, invoices, dunning, suspension through
   `tenant_suspended`, entitlements, bKash and Stripe rails, ops actions, demo seed.
 * 2026-12-02 — 0.2.0 (founders' request: tax per market, revenue by holder account, bKash terms): country-locked VAT / GST on

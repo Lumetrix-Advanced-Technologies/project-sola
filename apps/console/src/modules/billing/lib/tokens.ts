@@ -565,7 +565,7 @@ export const FEATURE_LABEL: Record<string, string> = {
   suppliers_and_purchases: 'Suppliers and purchases',
   branches_and_warehouses: 'Several branches and warehouses',
   approvals: 'Approvals',
-  pos_one_outlet_when_available: 'One POS outlet when POS ships',
+  pos_one_outlet_when_available: 'One POS outlet included',
   stock_sync: 'Stock sync',
   order_import: 'Order import',
   ai_drafts_per_draft: 'AI listing drafts (per draft, coming soon)',

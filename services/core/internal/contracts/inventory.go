@@ -38,6 +38,11 @@ type ReserveRequest struct {
 	Ref   string        `json:"ref"`
 	Lines []ReserveLine `json:"lines"`
 	TTL   time.Duration `json:"ttl"`
+	// AllowNegative holds what the stock cannot cover anyway (the quant goes below zero at the commit), as the tenant's
+	// allow_negative_stock setting does for every reservation: a POS register that sells past its stock (owlERP POS,
+	// pos.registers.allow_negative; the sale is flagged oversold to the manager, D-1680). Added 2026-12-25 by stock
+	// (public beta, track B3; additive).
+	AllowNegative bool `json:"allow_negative,omitempty"`
 }
 
 // ReservedLine is the resolved allocation.

@@ -899,8 +899,8 @@ func (s *service) assessOrder(ctx context.Context, tenantID, orderID uuid.UUID) 
 		}
 		return err
 	}
-	if o.Status != contracts.StatusPendingVerification {
-		return nil // moved on (cancelled, verified manually)
+	if o.Status != contracts.StatusPendingVerification || counterSale(o) {
+		return nil // moved on (cancelled, verified manually); a counter sale is paid at the till: nothing to verify (B3)
 	}
 	ev, err := s.evaluate(ctx, tenantID, cfg, requestFromOrder(o, "order"), nil)
 	if err != nil {

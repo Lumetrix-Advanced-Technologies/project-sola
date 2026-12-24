@@ -124,9 +124,10 @@ func (c *fakeCatalog) UnitCost(_ context.Context, _ uuid.UUID, id uuid.UUID) (mo
 // --- inventory -------------------------------------------------------------------
 
 type fakeRes struct {
-	lines  []contracts.ReserveLine
-	status string
-	ttl    time.Duration
+	lines    []contracts.ReserveLine
+	status   string
+	ttl      time.Duration
+	allowNeg bool // ReserveRequest.AllowNegative (a POS register selling past its stock, B3)
 }
 
 type fakeInventory struct {
@@ -174,11 +175,11 @@ func (f *fakeInventory) Reserve(_ context.Context, _ uuid.UUID, req contracts.Re
 		need[l.ProductID] = need[l.ProductID].Add(l.Qty)
 	}
 	for id, q := range need {
-		if f.onHand[id].Sub(f.reservedLocked(id)) < q {
+		if f.onHand[id].Sub(f.reservedLocked(id)) < q && !req.AllowNegative {
 			return contracts.Reservation{}, contracts.ErrInsufficientStock
 		}
 	}
-	f.res[req.Ref] = &fakeRes{lines: req.Lines, status: contracts.ReservationActive, ttl: req.TTL}
+	f.res[req.Ref] = &fakeRes{lines: req.Lines, status: contracts.ReservationActive, ttl: req.TTL, allowNeg: req.AllowNegative}
 	return contracts.Reservation{ID: uuid.New(), Ref: req.Ref, Status: contracts.ReservationActive}, nil
 }
 

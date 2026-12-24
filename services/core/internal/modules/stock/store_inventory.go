@@ -740,12 +740,12 @@ func (store) setMoveCost(ctx context.Context, tx pgx.Tx, moveID uuid.UUID, cost 
 // ---------------------------------------------------------------------------
 
 const reservationCols = `id, ref, state, expires_at, release_reason, committed_operation_id, returned_operation_id,
-	created_at, updated_at, committed_at, released_at`
+	created_at, updated_at, committed_at, released_at, allow_negative`
 
 func scanReservation(row pgx.Row) (Reservation, error) {
 	var r Reservation
 	err := row.Scan(&r.ID, &r.Ref, &r.State, &r.ExpiresAt, &r.ReleaseReason, &r.CommittedOperationID, &r.ReturnedOperationID,
-		&r.CreatedAt, &r.UpdatedAt, &r.CommittedAt, &r.ReleasedAt)
+		&r.CreatedAt, &r.UpdatedAt, &r.CommittedAt, &r.ReleasedAt, &r.AllowNegative)
 	return r, err
 }
 
@@ -802,9 +802,9 @@ func (store) reservationLines(ctx context.Context, tx pgx.Tx, reservationID uuid
 
 // insertReservation inserts the header; inserted=false when the ref already exists (concurrent reserve).
 func (store) insertReservation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, r Reservation) (bool, error) {
-	tag, err := tx.Exec(ctx, `INSERT INTO stock.reservations (id, tenant_id, ref, state, expires_at, created_at, updated_at)
-		VALUES ($1, $2, $3, 'active', $4, $5, $5) ON CONFLICT (tenant_id, ref) DO NOTHING`,
-		r.ID, tenantID, r.Ref, r.ExpiresAt, r.CreatedAt)
+	tag, err := tx.Exec(ctx, `INSERT INTO stock.reservations (id, tenant_id, ref, state, expires_at, created_at, updated_at, allow_negative)
+		VALUES ($1, $2, $3, 'active', $4, $5, $5, $6) ON CONFLICT (tenant_id, ref) DO NOTHING`,
+		r.ID, tenantID, r.Ref, r.ExpiresAt, r.CreatedAt, r.AllowNegative)
 	if err != nil {
 		return false, mapErr(err)
 	}
@@ -812,12 +812,12 @@ func (store) insertReservation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 }
 
 // reviveReservation turns a released/expired reservation back into an active one (same ref, new lines).
-func (store) reviveReservation(ctx context.Context, tx pgx.Tx, id uuid.UUID, expiresAt *time.Time, now time.Time) error {
+func (store) reviveReservation(ctx context.Context, tx pgx.Tx, id uuid.UUID, expiresAt *time.Time, allowNegative bool, now time.Time) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM stock.reservation_lines WHERE reservation_id = $1`, id); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE stock.reservations SET state = 'active', expires_at = $2, release_reason = '',
-		released_at = NULL, updated_at = $3 WHERE id = $1`, id, expiresAt, now)
+		released_at = NULL, updated_at = $3, allow_negative = $4 WHERE id = $1`, id, expiresAt, now, allowNegative)
 	return err
 }
 

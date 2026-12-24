@@ -138,6 +138,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.MarketplaceReservations](d.Ports, ModuleID, marketplaceReservePort{s: m.svc}) // connect: the last unit's tie-break winner (P2g)
 	ports.ProvideAs[contracts.OrderDelivery](d.Ports, ModuleID, ordersPort{s: m.svc})                       // shield: the parcel's COD at delivery (BUG-1010)
 	ports.ProvideAs[contracts.Shipping](d.Ports, ModuleID, shippingPort{s: m.svc})                          // checkout: the delivery policy (BUG-0490)
+	ports.ProvideAs[contracts.OrderReturns](d.Ports, ModuleID, returnsPort{s: m.svc})                       // pos: returns at the counter (B3)
 	d.Jobs.Register(JobStaleSweep, m.svc.runSweepJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobRefundOnline, m.svc.runRefundOnlineJob, jobs.WithMaxAttempts(refundOnlineAttempts), jobs.WithTimeout(2*time.Minute))
 	return nil

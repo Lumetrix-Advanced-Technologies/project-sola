@@ -1,0 +1,78 @@
+package sales_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+)
+
+// A counter sale of owlERP POS (channel pos with source.pos_sale_id, public beta track B3) is handed over at the
+// counter: through the Orders port it confirms without a phone or an address, is approved at once whatever
+// verification_mode says, is never charged for delivery and, when the register sells past its stock, reserves with
+// AllowNegative. The sales API cannot make one: POST /orders drops
+// source.pos_sale_id, so a pos-channel order taken there is an ordinary order (address, delivery charge, stock check).
+func TestCounterSalesThroughThePort(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	orders := ports.MustGet[contracts.Orders](h.env.Deps.Ports)
+	sale := uuid.New()
+	in := contracts.CreateOrderInput{Channel: contracts.ChannelPOS, Customer: contracts.Customer{Name: "Walk-in customer"}, Currency: "BDT",
+		Lines: []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(12), Discount: money.BDT(0)}}, Submit: true,
+		Source: contracts.OrderSource{POSSaleID: &sale}, AllowNegativeStock: true}
+	// nothing to verify at the counter: approved at confirmation in shield mode with shield installed and in manual
+	// mode, while an ordinary order waits as before
+	ports.Replace[contracts.Risk](h.env.Deps.Ports, fakeRisk{})
+	for _, mode := range []string{"shield", "manual"} {
+		h.setSettings(t, map[string]any{"verification_mode": mode})
+		other := uuid.New()
+		vin := in
+		vin.Source.POSSaleID, vin.AllowNegativeStock = &other, false
+		vin.Lines = []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1), Discount: money.BDT(0)}}
+		v, err := orders.CreateOrder(ctx, h.env.Tenant, vin)
+		if err != nil || v.Status != contracts.StatusReadyForDispatch {
+			t.Fatalf("verification_mode %s: a counter sale is %s (%v), want ready_for_dispatch", mode, v.Status, err)
+		}
+		body := orderBody(ln(h.panjabi.ID, "1"))
+		body["submit"] = true
+		if got := h.create(t, body); got.Status != contracts.StatusPendingVerification {
+			t.Fatalf("verification_mode %s: an ordinary order is %s, want pending_verification", mode, got.Status)
+		}
+	}
+	h.setSettings(t, map[string]any{"verification_mode": "shield"})
+	o, err := orders.CreateOrder(ctx, h.env.Tenant, in)
+	if err != nil {
+		t.Fatalf("a counter sale past the stock: %v", err)
+	}
+	if o.Status != contracts.StatusReadyForDispatch || o.Totals.Delivery.Minor != 0 || o.Source.POSSaleID == nil || *o.Source.POSSaleID != sale ||
+		o.Totals.Total.Minor != 12*250000 {
+		t.Fatalf("counter order %+v", o)
+	}
+	if r := h.inv.res[o.ReservationRef]; r == nil || !r.allowNeg {
+		t.Fatalf("the reservation of a register selling past its stock: %+v", r)
+	}
+	// AllowNegativeStock means nothing without a pos sale: an ordinary pos-channel order is checked against the stock
+	in.Source.POSSaleID, in.Customer.Phone = nil, "01711000101"
+	in.ShippingAddress = contracts.Address{Line1: "House 12, Road 7", Area: "Dhanmondi", District: "Dhaka"}
+	if _, err := orders.CreateOrder(ctx, h.env.Tenant, in); err == nil {
+		t.Fatal("AllowNegativeStock reserved past the stock for an order that is not a counter sale")
+	}
+
+	body := orderBody(ln(h.panjabi.ID, "1"))
+	body["channel"] = "pos"
+	body["source"] = map[string]any{"pos_sale_id": uuid.New()}
+	got := h.create(t, body)
+	if got.Source.POSSaleID != nil || got.DeliveryChargeMinor == 0 {
+		t.Fatalf("POST /orders made a counter sale: source %+v, delivery %d", got.Source, got.DeliveryChargeMinor)
+	}
+	delete(body, "shipping_address")
+	if rec := h.do(t, "POST", "/orders", "sales", map[string]any{"channel": "pos", "customer": body["customer"], "lines": body["lines"],
+		"submit": true, "source": map[string]any{"pos_sale_id": uuid.New()}}); rec.Code < 400 {
+		t.Fatalf("a submitted pos-channel order without an address through the API: %d %s", rec.Code, rec.Body)
+	}
+}

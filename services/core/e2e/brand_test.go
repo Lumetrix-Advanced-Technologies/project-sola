@@ -33,6 +33,7 @@ func TestOwletlyBrand(t *testing.T) {
 			"identity": {"owletly", "#0E2E32"}, "ops": {"owletly", "#0E2E32"}, "payments": {"owletly", "#0E2E32"}, "billing": {"owletly", "#0E2E32"},
 			"connect": {"owletly", "#0E2E32"}, // owletly connect, Apps & channels (ADR-0025, 2026-12-04)
 			"notify":  {"owletly", "#0E2E32"}, // Owletly's own email, SMS and feedback (P2-12, A-19, 2026-12-07)
+			"pos":     {"erp", "#228041"},     // owlERP POS, the counter (public beta track B3, ADR-0029, 2026-12-25)
 		}
 		me := e.Owner.Get(t, "/v1/identity/me").Expect(t, 200)
 		seen := map[string]bool{}

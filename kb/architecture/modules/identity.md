@@ -278,10 +278,12 @@ and write only their shop.
   (`rbac.BranchUnscoped`). Owners and admins are never narrowed: branches named for them are refused (422
   `branch_scope_not_applicable`) and a promotion to owner or admin that names no `branch_ids` drops the rows. Any
   role may be scoped (a scoped `sales` or `warehouse` member is fine); the two **branch roles** were added for it:
-  `branch_manager` (everything a branch does — stock and its transfers, orders and returns, the counter once POS
-  lands, customers, dispatch, the branch's staff through `identity.user.*` — plus every read, minus the workspace's
-  knobs: prices, module settings, billing, ownership, API keys) and `cashier` (`pos.*`, `stock.read`, `sales.read`,
-  `crm.read` and **not** the viewer rule: a cashier sees no books, ad spend or members). The catalogue is
+  `branch_manager` (everything a branch does — stock and its transfers, orders and returns, the counter (owlERP
+  POS, `pos.*`, since track B3), customers, dispatch, the branch's staff through `identity.user.*` — plus every read, minus the workspace's
+  knobs: prices, module settings, billing, ownership, API keys) and `cashier` (the counter: `pos.read`, `pos.sell`, `pos.return`, `pos.session.manage` —
+  not `pos.register.manage`: whether a register sells past its stock and which methods it takes are the manager's,
+  [pos.md](pos.md) — `stock.read`, `sales.read`, `crm.read` and **not** the viewer rule: a cashier sees no books, ad
+  spend or members). The catalogue is
   `platform/rbac`; `GET /roles` lists nine roles.
 * **The principal.** The authenticator puts the membership's branches on `Principal.BranchIDs` (nil = every branch)
   from the same cached state as the roles, so an assignment takes effect within 30 s. An API key carries its own

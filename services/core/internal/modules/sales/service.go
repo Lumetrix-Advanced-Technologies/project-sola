@@ -528,6 +528,9 @@ type createInput struct {
 	pickup         bool
 	// BranchID is the branch the order is taken for; nil = the workspace's default branch (beta B1).
 	BranchID *uuid.UUID
+	// AllowNegative: a counter sale (channel pos with Source.POSSaleID) reserved past the stock on hand (B3); normalize
+	// clears it on every other order.
+	AllowNegative bool
 
 	seed *seedMeta // demo data only
 }
@@ -548,6 +551,15 @@ func (in *createInput) normalize(cfg Settings) error {
 		return fieldErr("channel", "import_only", "marketplace orders are imported by Owletly connect")
 	}
 	in.Source.Marketplace = nil
+	if in.Channel != contracts.ChannelPOS {
+		in.Source.POSSaleID = nil
+	}
+	if in.Source.POSSaleID == nil {
+		in.AllowNegative = false
+	} else { // a counter sale (B3): handed over at the counter, never charged for delivery
+		zero := int64(0)
+		in.DeliveryOverride = &zero
+	}
 	in.Customer.Name = cleanText(in.Customer.Name, 200)
 	in.Customer.Email = cleanText(in.Customer.Email, 200)
 	in.ShippingAddress = normAddressFor(cfg, in.ShippingAddress)
@@ -682,6 +694,7 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 	if in.ReservationRef != "" {
 		o.ReservationRef, o.ReservationStatus = in.ReservationRef, ResAdopted
 	}
+	o.allowNegative = in.AllowNegative
 	o.finalize()
 
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -1173,10 +1186,11 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if len(o.Lines) == 0 {
 		return apperr.Unprocessable("order_empty", "add at least one line before confirming")
 	}
-	if o.Customer.Phone == "" && cfg.delivery.phoneRequired() { // outside Bangladesh the phone is optional (BUG-0490)
+	// outside Bangladesh the phone is optional (BUG-0490); a counter sale is paid and handed over at once (B3)
+	if o.Customer.Phone == "" && cfg.delivery.phoneRequired() && !o.counterSale() {
 		return apperr.Invalid("phone required", apperr.Field("customer.phone", "required", "a phone number is required to confirm a COD order"))
 	}
-	if !o.pickup() { // a pickup order is collected: it needs no shipping address
+	if !o.pickup() && !o.counterSale() { // a pickup order is collected, a counter sale handed over: no shipping address
 		if err := o.ShippingAddress.Validate("shipping_address"); err != nil {
 			return err
 		}
@@ -1252,8 +1266,12 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if err != nil {
 		return err
 	}
+	why := "auto_approved"
+	if o.counterSale() { // paid and handed over at the counter (B3): nothing to verify, whatever verification_mode says
+		approve, why = true, "counter_sale"
+	}
 	if !o.seeding && approve { // the seeder drives demo statuses explicitly
-		if err := s.applyTransition(ctx, tx, tenantID, o, contracts.StatusReadyForDispatch, "auto_approved", audit.System("sales"), false, now); err != nil {
+		if err := s.applyTransition(ctx, tx, tenantID, o, contracts.StatusReadyForDispatch, why, audit.System("sales"), false, now); err != nil {
 			return err
 		}
 	}
@@ -1335,7 +1353,8 @@ func (s *service) reserve(ctx context.Context, tenantID uuid.UUID, cfg Settings,
 	if err != nil {
 		return err
 	}
-	res, err := inv.Reserve(ctx, tenantID, contracts.ReserveRequest{Ref: ref, Lines: lines, TTL: cfg.reservationTTL()})
+	res, err := inv.Reserve(ctx, tenantID, contracts.ReserveRequest{Ref: ref, Lines: lines, TTL: cfg.reservationTTL(),
+		AllowNegative: o.allowNegative && o.counterSale()})
 	if err != nil {
 		return err
 	}

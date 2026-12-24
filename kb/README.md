@@ -112,7 +112,8 @@ The template and rules are in [`architecture/modules/README.md`](architecture/mo
 | `ops` | [`modules/ops.md`](architecture/modules/ops.md) | Owletly ops · platform |
 | `connect` | [`modules/connect.md`](architecture/modules/connect.md) | Owletly (parent, "Owletly connect") · suite (new in v0.6) |
 | `identity` | [`modules/identity.md`](architecture/modules/identity.md) | Owletly (parent) · platform |
-| `notify` | [`modules/notify.md`](architecture/modules/notify.md) (Owletly's own email and SMS, owners' alerts, in-app feedback; 18 modules are registered in all) | Owletly (parent) · platform (new in v0.7) |
+| `notify` | [`modules/notify.md`](architecture/modules/notify.md) (Owletly's own email and SMS, owners' alerts, in-app feedback) | Owletly (parent) · platform (new in v0.7) |
+| `pos` | [`modules/pos.md`](architecture/modules/pos.md) (counter sales per branch, cash sessions, record-only counter payments, returns; 19 modules are registered in all) | owlERP · suite (new in the public beta, [ADR-0029](adr/0029-branches-branch-scoped-roles-and-pos.md)) |
 
 The product column follows the family map of [ADR-0023](adr/0023-rebrand-to-owletly.md) and [contract §1](architecture/00-architecture-contract.md) (D-662). Module ids never change with the brand, so a module document is named after its id, not its product. `connect` was added by [ADR-0025](adr/0025-owletly-connect-commerce-platforms.md). `payments` and `billing` were added by [ADR-0021](adr/0021-payment-providers.md) and carry no product brand of their own (functional names inside the parent family, [brand guidelines §3.1](brand/brand-guidelines.md)).
 
@@ -120,7 +121,7 @@ The product column follows the family map of [ADR-0023](adr/0023-rebrand-to-owle
 
 | File | Contents | Owner | Status |
 |---|---|---|---|
-| [`adr/`](adr/) | 28 files: template [`0000`](adr/0000-template.md) and ADRs 0001–0027 (MADR 4), indexed in §3 | Architecture | see §3 |
+| [`adr/`](adr/) | 30 files: template [`0000`](adr/0000-template.md) and ADRs 0001–0029 (MADR 4), indexed in §3 | Architecture | see §3 |
 | [`decisions/decision-log.md`](decisions/decision-log.md) | One row per decision, large (→ ADR) or small (D-NNN) | Architecture (orchestrator) | living |
 | [`decisions/decision-log-renumbering-2026-12-12.md`](decisions/decision-log-renumbering-2026-12-12.md) | The old-to-new table for the 283 decision rows renumbered D-1138 to D-1420 on 2026-12-12 (D-1421) | Architecture | historical |
 | [`logbook/bugs.md`](logbook/bugs.md) | Every bug found, by anyone, including by tests and review (BUG-NNNN) | everyone (orchestrator) | living |
@@ -228,8 +229,10 @@ All ADRs follow [MADR 4](adr/0000-template.md). Every file in `kb/adr/` must app
 | [0025](adr/0025-owletly-connect-commerce-platforms.md) | Owletly connect: one cockpit over every platform a small business sells on — a `connect` module and `commerce` integration kind (Shopify, WooCommerce, Daraz, Amazon, Whop, Meta, Google Merchant, AliExpress), Owletly as system of record for catalog and stock, sealed credentials (vault), Meta one-click connect, and the open platform (scoped API keys, outbound webhooks, MCP) | Accepted (built in simulator mode on `feat/owletly-connect`, as-built note 2026-12-05; every live platform gated, F-1..F-6) | 2026-12-04 | — (extends ADR-0012 and ADR-0013) |
 | [0026](adr/0026-alpha-on-production-and-sovereign-stack.md) | The alpha runs on the production deployment (simulator integrations, `OWLETLY_ALPHA=1`) on one self-managed VPS in Singapore, then graduates to live by a one-shot procedure; a self-managed (sovereign) stack; Lumetrix the only public entity; per-module billing; branches; the owner-as-proxy direction | Accepted | 2026-12-07 | — |
 | [0027](adr/0027-action-tokens.md) | Usage-based billing with prepaid action tokens: one token balance per workspace, every metered action tracked, Free start / Pay as you go / monthly plans per product, packs, buckets and an append-only ledger, modes off / shadow / enforce, never blocking a sale; tokens are not money or stored value (D-587) | Accepted (prices approved D-1130 to D-1136; founders' fixes 2026-12-12) | 2026-12-11 | — |
+| [0028](adr/0028-lumetrix-sole-owner.md) | Lumetrix is Owletly's sole owner, seller of record and invoice issuer; settlement accounts hang off one holder | Accepted (D-1675) | 2026-12-22 | — (replaces the two-holder model of D-545 to D-548) |
+| [0029](adr/0029-branches-branch-scoped-roles-and-pos.md) | Branches as a dimension owned by stock, branch-scoped roles (`httpx.BranchScope`) and owlERP POS as a sales channel: counter sales are sales orders, counter payments record-only, offline replay by the till's `client_id` with oversells flagged; the 19th module `pos` | Accepted (built in the public beta's track B1-B3) | 2026-12-25 | — |
 
-Next free number: **0028**.
+Next free number: **0030**.
 
 ## 4. Conventions
 

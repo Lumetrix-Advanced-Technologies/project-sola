@@ -109,10 +109,12 @@ type CreateOrderInput struct {
 }
 
 func (in CreateOrderInput) toCreate() createInput {
+	src := in.Source
+	src.POSSaleID = nil // counter sales are rung up by pos through the Orders port, never through this API (B3)
 	return createInput{IdempotencyKey: in.IdempotencyKey, Channel: in.Channel, ContactID: in.ContactID, Customer: in.Customer,
 		ShippingAddress: in.ShippingAddress, Lines: toLineRequests(in.Lines, in.Currency), Currency: in.Currency,
 		DeliveryOverride: in.DeliveryChargeOverrideMinor, ManualDiscount: in.DiscountMinor, PaymentMethod: in.PaymentMethod,
-		PrepaidMinor: in.PrepaidMinor, Notes: in.Notes, Source: in.Source, VoucherCode: in.VoucherCode, Submit: in.Submit,
+		PrepaidMinor: in.PrepaidMinor, Notes: in.Notes, Source: src, VoucherCode: in.VoucherCode, Submit: in.Submit,
 		DeliveryMethod: in.DeliveryMethod, BranchID: in.BranchID}
 }
 

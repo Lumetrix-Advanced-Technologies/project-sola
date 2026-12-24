@@ -90,7 +90,7 @@ func TestBranchRoles(t *testing.T) {
 	m := Build([]string{
 		"stock.read", "stock.move.manage", "stock.pricing.manage", "stock.product.manage",
 		"sales.read", "sales.order.manage", "sales.settings.manage",
-		"pos.read", "pos.sell", "pos.return", "pos.register.manage",
+		"pos.read", "pos.sell", "pos.return", "pos.register.manage", "pos.session.manage",
 		"books.read", "books.reports.read", "books.journal.post", "books.settings.manage", "books.period.lock",
 		"pulse.read", "pulse.settings.manage", "crm.read", "crm.contact.manage", "shield.dispatch.book", "shield.rule.write",
 		"identity.user.read", "identity.user.invite", "identity.user.manage", "identity.api_key.read", "identity.api_key.manage",
@@ -125,7 +125,11 @@ func TestBranchRoles(t *testing.T) {
 		{BranchManager, "connect.webhook.manage", false},
 		{Cashier, "pos.sell", true},
 		{Cashier, "pos.return", true},
-		{Cashier, "pos.register.manage", true}, // pos.* until B3 splits the counter keys
+		{Cashier, "pos.register.manage", false}, // selling past the stock and the methods are the manager's (B3)
+		{Cashier, "pos.session.manage", true},
+		{Cashier, "pos.read", true},
+		{BranchManager, "pos.session.manage", true},
+		{BranchManager, "pos.return", true},
 		{Cashier, "stock.read", true},
 		{Cashier, "sales.read", true},
 		{Cashier, "crm.read", true},

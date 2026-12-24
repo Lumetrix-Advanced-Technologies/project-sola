@@ -1,0 +1,366 @@
+package pos
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+)
+
+// ModuleID is the module id (schema pos, permissions pos.*, events pos.*).
+const ModuleID = "pos"
+
+// Permissions (rbac.Grants: branch_manager holds pos.*, cashier every key but pos.register.manage; always within their
+// branches).
+const (
+	PermRead           = "pos.read"
+	PermSell           = "pos.sell"
+	PermReturn         = "pos.return"
+	PermRegisterManage = "pos.register.manage"
+	PermSessionManage  = "pos.session.manage" // open and close a session, cash paid in and out
+)
+
+// FlagNagadCounter turns the Nagad counter method on (built, off: decision 3 of the alpha plan, D-1120 / D-1679).
+const FlagNagadCounter = "pos.nagad_counter"
+
+// Published events (kb/architecture/event-catalog.md §3.19).
+const (
+	EventSaleRecorded  = "pos.sale.recorded"
+	EventSessionClosed = "pos.session.closed"
+)
+
+// Counter payment methods (D-587, D-1679: Owletly never initiates, holds or settles a counter payment; the cashier
+// takes it on the merchant's own QR, number or card terminal and records it here).
+const (
+	MethodCash         = "cash"
+	MethodBkashQR      = "merchant_bkash_qr"      // the merchant's own bKash QR or merchant number
+	MethodCardTerminal = "merchant_card_terminal" // the merchant's own card terminal (its acquirer settles)
+	MethodNagad        = "merchant_nagad"         // built, off (FlagNagadCounter)
+)
+
+// Methods lists every counter method.
+var Methods = []string{MethodCash, MethodBkashQR, MethodCardTerminal, MethodNagad}
+
+// RefundSplit is the refund_method of a return paid back by more than one method (Return.Refunds has each part).
+const RefundSplit = "split"
+
+// DefaultMethods are a new register's methods.
+var DefaultMethods = []string{MethodCash, MethodBkashQR, MethodCardTerminal}
+
+// booksMethod is the books payment method a counter method is recorded under (its money account: 1101 cash in hand,
+// 1150 bKash merchant wallet, the card terminal's clearing account, 1151 Nagad merchant wallet).
+func booksMethod(m string) string {
+	switch m {
+	case MethodBkashQR:
+		return contracts.PayBkash
+	case MethodCardTerminal:
+		return contracts.PayCard
+	case MethodNagad:
+		return contracts.PayNagad
+	}
+	return contracts.PayCash
+}
+
+// Session statuses.
+const (
+	SessionOpen   = "open"
+	SessionClosed = "closed"
+)
+
+// Payment kinds (pos.payments.kind).
+const (
+	KindPayment = "payment"
+	KindRefund  = "refund"
+)
+
+// Cash movement kinds.
+const (
+	CashIn  = "in"
+	CashOut = "out"
+)
+
+// Register is a till of a branch.
+type Register struct {
+	ID             uuid.UUID  `json:"id"`
+	BranchID       uuid.UUID  `json:"branch_id"`
+	WarehouseID    uuid.UUID  `json:"warehouse_id"`
+	Code           string     `json:"code"`
+	Name           string     `json:"name"`
+	ReceiptHeader  string     `json:"receipt_header"`
+	ReceiptFooter  string     `json:"receipt_footer"`
+	AllowNegative  bool       `json:"allow_negative"`
+	PaymentMethods []string   `json:"payment_methods"`
+	Version        int        `json:"version"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+	ArchivedAt     *time.Time `json:"archived_at"`
+	// OpenSessionID is the register's open session, if any (read model).
+	OpenSessionID *uuid.UUID `json:"open_session_id"`
+
+	nextSaleNo int64
+}
+
+// Session is a cashier's shift on a register.
+type Session struct {
+	ID                uuid.UUID  `json:"id"`
+	RegisterID        uuid.UUID  `json:"register_id"`
+	BranchID          uuid.UUID  `json:"branch_id"`
+	Status            string     `json:"status"`
+	Currency          string     `json:"currency"`
+	OpeningFloatMinor int64      `json:"opening_float_minor"`
+	OpenedBy          *uuid.UUID `json:"opened_by"`
+	OpenedByName      string     `json:"opened_by_name"`
+	OpenedAt          time.Time  `json:"opened_at"`
+	ClosedBy          *uuid.UUID `json:"closed_by"`
+	ClosedByName      string     `json:"closed_by_name"`
+	ClosedAt          *time.Time `json:"closed_at"`
+	ExpectedCashMinor *int64     `json:"expected_cash_minor"`
+	CountedCashMinor  *int64     `json:"counted_cash_minor"`
+	VarianceMinor     *int64     `json:"variance_minor"`
+	CloseNote         string     `json:"close_note"`
+	VarianceEntryID   *uuid.UUID `json:"variance_entry_id"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+}
+
+// Sale is a counter sale (one sales order, channel pos, delivered at the counter).
+type Sale struct {
+	ID                 uuid.UUID   `json:"id"`
+	RegisterID         uuid.UUID   `json:"register_id"`
+	SessionID          uuid.UUID   `json:"session_id"`
+	BranchID           uuid.UUID   `json:"branch_id"`
+	WarehouseID        uuid.UUID   `json:"warehouse_id"`
+	ClientID           string      `json:"client_id"`
+	Number             string      `json:"number"`
+	OrderID            uuid.UUID   `json:"order_id"`
+	OrderNumber        string      `json:"order_number"`
+	ContactID          *uuid.UUID  `json:"contact_id"` // the customer's name and phone are the order's (never copied here)
+	Currency           string      `json:"currency"`
+	SubtotalMinor      int64       `json:"subtotal_minor"`
+	DiscountMinor      int64       `json:"discount_minor"`
+	TaxMinor           int64       `json:"tax_minor"`
+	TotalMinor         int64       `json:"total_minor"`
+	PaidMinor          int64       `json:"paid_minor"`
+	TenderedMinor      int64       `json:"tendered_minor"`
+	ChangeMinor        int64       `json:"change_minor"`
+	RefundedMinor      int64       `json:"refunded_minor"`
+	Oversold           bool        `json:"oversold"`
+	OversoldProductIDs []uuid.UUID `json:"oversold_product_ids"`
+	CashierID          *uuid.UUID  `json:"cashier_id"`
+	CashierName        string      `json:"cashier_name"`
+	Notes              string      `json:"notes"`
+	SoldAt             time.Time   `json:"sold_at"`
+	CreatedAt          time.Time   `json:"created_at"`
+	Lines              []SaleLine  `json:"lines"`
+	Payments           []Payment   `json:"payments"`
+	// Replayed is set on the answer to a sale sent again with the same client_id (the first sale, unchanged).
+	Replayed bool `json:"replayed,omitempty"`
+}
+
+// SaleLine is a line of a counter sale, as the order priced it.
+type SaleLine struct {
+	ID             uuid.UUID `json:"id"`
+	Position       int       `json:"position"`
+	ProductID      uuid.UUID `json:"product_id"`
+	SKU            string    `json:"sku"`
+	Name           string    `json:"name"`
+	Qty            qty.Qty   `json:"qty"`
+	UnitPriceMinor int64     `json:"unit_price_minor"`
+	DiscountMinor  int64     `json:"discount_minor"`
+	LineTotalMinor int64     `json:"line_total_minor"`
+	TaxRateBP      int64     `json:"tax_rate_bp"`
+	TaxMinor       int64     `json:"tax_minor"`
+}
+
+// Payment is money taken at the till (kind payment) or paid back (kind refund). Record-only (D-587).
+type Payment struct {
+	ID             uuid.UUID  `json:"id"`
+	SaleID         uuid.UUID  `json:"sale_id"`
+	ReturnID       *uuid.UUID `json:"return_id,omitempty"`
+	RefundOf       *uuid.UUID `json:"refund_of,omitempty"` // kind refund: the payment it pays back
+	SessionID      uuid.UUID  `json:"session_id"`
+	RegisterID     uuid.UUID  `json:"register_id"`
+	Position       int        `json:"position"`
+	Kind           string     `json:"kind"`
+	Method         string     `json:"method"`
+	Currency       string     `json:"currency"`
+	AmountMinor    int64      `json:"amount_minor"`
+	TenderedMinor  int64      `json:"tendered_minor"`
+	Reference      string     `json:"reference"`
+	BooksMethod    string     `json:"books_method"`
+	BooksRef       string     `json:"books_ref"`
+	BooksPaymentID *uuid.UUID `json:"books_payment_id"`
+	CreatedAt      time.Time  `json:"created_at"`
+}
+
+// Return is a counter return: a sales return received and refunded at once, and the till's refund.
+type Return struct {
+	ID            uuid.UUID                     `json:"id"`
+	SaleID        uuid.UUID                     `json:"sale_id"`
+	RegisterID    uuid.UUID                     `json:"register_id"`
+	SessionID     uuid.UUID                     `json:"session_id"`
+	BranchID      uuid.UUID                     `json:"branch_id"`
+	ClientID      string                        `json:"client_id"`
+	SalesReturnID uuid.UUID                     `json:"sales_return_id"`
+	ReturnNumber  string                        `json:"return_number"`
+	Currency      string                        `json:"currency"`
+	RefundMinor   int64                         `json:"refund_minor"`
+	RefundMethod  string                        `json:"refund_method"` // the method it went back by, or "split"
+	Refunds       []RefundAmount                `json:"refunds"`       // what went back by each method
+	Restock       bool                          `json:"restock"`
+	Reason        string                        `json:"reason"`
+	Lines         []contracts.CounterReturnLine `json:"lines"`
+	CashierID     *uuid.UUID                    `json:"cashier_id"`
+	CashierName   string                        `json:"cashier_name"`
+	CreatedAt     time.Time                     `json:"created_at"`
+	Replayed      bool                          `json:"replayed,omitempty"`
+}
+
+// RefundAmount is what a return paid back by one method.
+type RefundAmount struct {
+	Method      string `json:"method"`
+	AmountMinor int64  `json:"amount_minor"`
+}
+
+// CashMovement is cash paid into or out of the till.
+type CashMovement struct {
+	ID            uuid.UUID  `json:"id"`
+	SessionID     uuid.UUID  `json:"session_id"`
+	RegisterID    uuid.UUID  `json:"register_id"`
+	BranchID      uuid.UUID  `json:"branch_id"`
+	Kind          string     `json:"kind"`
+	Currency      string     `json:"currency"`
+	AmountMinor   int64      `json:"amount_minor"`
+	Reason        string     `json:"reason"`
+	AccountCode   string     `json:"account_code"`
+	EntryID       *uuid.UUID `json:"entry_id"`
+	CreatedBy     *uuid.UUID `json:"created_by"`
+	CreatedByName string     `json:"created_by_name"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+// --- errors -----------------------------------------------------------------------------------------------------
+
+var (
+	errNoOpenSession   = apperr.Conflict("no_open_session", "open a session on this register first")
+	errSessionOpen     = apperr.Conflict("session_open", "this register already has an open session")
+	errSessionClosed   = apperr.Conflict("session_closed", "the session is closed")
+	errRegisterArchive = apperr.Unprocessable("register_archived", "the register is archived")
+	errUnderpaid       = apperr.Unprocessable("underpaid", "the payments do not cover the sale")
+	errNoChange        = apperr.Unprocessable("change_without_cash", "only cash gives change: a card or wallet payment cannot exceed what is due")
+	errMethodOff       = apperr.Unprocessable("method_unavailable", "this payment method is not taken at this register")
+	errRefundMethod    = apperr.Unprocessable("refund_exceeds_method",
+		"a refund goes back the way the customer paid: at most what the sale took by this method")
+	errRefundSplit = apperr.Unprocessable("refund_split_mismatch", "the refunds by method must add up to the refund")
+	errTillShort   = apperr.Unprocessable("insufficient_cash", "the till does not hold that much cash")
+	errAccountUse  = apperr.Unprocessable("account_not_allowed",
+		"cash is paid out to an expense or a cash transfer account, and paid in from a cash transfer account (pos setting cash_transfer_account_codes)")
+)
+
+func fieldErr(field, code, msg string) error {
+	return apperr.Invalid("invalid input", apperr.Field(field, code, msg))
+}
+
+func clean(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > n {
+		s = string(r[:n])
+	}
+	return s
+}
+
+// validMethods checks a register's payment methods: known, not repeated, at least one.
+func validMethods(ms []string) ([]string, error) {
+	if len(ms) == 0 {
+		return nil, fieldErr("payment_methods", "required", "at least one payment method")
+	}
+	out := make([]string, 0, len(ms))
+	for i, m := range ms {
+		m = strings.ToLower(strings.TrimSpace(m))
+		if !slices.Contains(Methods, m) {
+			return nil, fieldErr(fmt.Sprintf("payment_methods[%d]", i), "invalid", "one of "+strings.Join(Methods, ", "))
+		}
+		if slices.Contains(out, m) {
+			return nil, fieldErr(fmt.Sprintf("payment_methods[%d]", i), "duplicate", "listed twice")
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// --- pure money rules ---------------------------------------------------------------------------------------------
+
+// TenderInput is one payment as the cashier entered it: for cash, what the customer handed over.
+type TenderInput struct {
+	Method      string `json:"method"`
+	AmountMinor int64  `json:"amount_minor"`
+	Reference   string `json:"reference"` // bKash TrxID, card approval code (required for every method but cash)
+}
+
+// Settlement is how the payments of a sale settle its total.
+type Settlement struct {
+	Applied  []int64 // per payment, what it pays of the total (cash: net of the change)
+	Tendered int64   // everything handed over
+	Change   int64   // cash given back
+}
+
+// settle applies the payments to a total (pure): card and wallet payments count at their face amount and may not
+// exceed what is due (they give no change); cash covers the rest and its surplus is the change, taken from the last
+// cash payments first. Fewer payments than the total = 422 underpaid; a zero total needs none.
+func settle(total int64, ps []TenderInput) (Settlement, error) {
+	out := Settlement{Applied: make([]int64, len(ps))}
+	var nonCash, cash int64
+	for i, p := range ps {
+		if p.AmountMinor <= 0 {
+			return Settlement{}, fieldErr(fmt.Sprintf("payments[%d].amount_minor", i), "invalid", "a payment is a positive amount")
+		}
+		out.Tendered += p.AmountMinor
+		if p.Method == MethodCash {
+			cash += p.AmountMinor
+			continue
+		}
+		nonCash += p.AmountMinor
+		out.Applied[i] = p.AmountMinor
+	}
+	if nonCash > total {
+		return Settlement{}, errNoChange.WithMeta("due_minor", total).WithMeta("non_cash_minor", nonCash)
+	}
+	if nonCash+cash < total {
+		return Settlement{}, errUnderpaid.WithMeta("due_minor", total).WithMeta("paid_minor", nonCash+cash)
+	}
+	out.Change = nonCash + cash - total
+	left := out.Change
+	for i := len(ps) - 1; i >= 0; i-- {
+		if ps[i].Method != MethodCash {
+			continue
+		}
+		give := min(left, ps[i].AmountMinor)
+		out.Applied[i] = ps[i].AmountMinor - give
+		left -= give
+	}
+	return out, nil
+}
+
+// CashSummary is what a session's cash should be.
+type CashSummary struct {
+	OpeningFloatMinor int64 `json:"opening_float_minor"`
+	CashSalesMinor    int64 `json:"cash_sales_minor"`   // cash applied to sales (after change)
+	CashRefundsMinor  int64 `json:"cash_refunds_minor"` // cash paid back on returns
+	PaidInMinor       int64 `json:"paid_in_minor"`
+	PaidOutMinor      int64 `json:"paid_out_minor"`
+	ExpectedMinor     int64 `json:"expected_minor"`
+}
+
+// expected computes the cash that should be in the till (pure).
+func (c CashSummary) expected() int64 {
+	return c.OpeningFloatMinor + c.CashSalesMinor - c.CashRefundsMinor + c.PaidInMinor - c.PaidOutMinor
+}
+
+// variance is counted − expected: negative = the till is short.
+func variance(counted, expected int64) int64 { return counted - expected }

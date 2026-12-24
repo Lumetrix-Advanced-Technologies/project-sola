@@ -54,8 +54,8 @@ func TestDefaultCatalogIsValidAndAProposal(t *testing.T) {
 		t.Fatalf("connect is a billable module (P2-14): %+v", connect)
 	}
 	pos, ok := c.module("pos")
-	if !ok || pos.Availability != ModuleComingSoon {
-		t.Fatalf("future suites are listed as their own modules (NEW-7): %+v", pos)
+	if !ok || pos.Availability != ModuleAvailable || !slices.Equal(pos.Modules, []string{"pos"}) {
+		t.Fatalf("owlERP POS is its own module (NEW-7), on sale since the public beta's track B3: %+v", pos)
 	}
 	for _, m := range c.Modules {
 		if m.Kind == ModuleFree {
@@ -185,7 +185,17 @@ func TestQuoteSwitchOffFreeModuleOnly(t *testing.T) {
 	if _, err := c.quote(QuoteInput{SwitchOff: []string{"base"}, Currency: "USD"}); apperr.From(err).Code != "module_not_optional" {
 		t.Fatalf("core switched off: %v", err)
 	}
-	if _, err := c.quote(QuoteInput{Modules: []string{"pos"}, Currency: "USD"}); apperr.From(err).Code != "module_not_available" {
+	if q, err := c.quote(QuoteInput{Modules: []string{"pos"}, Currency: "USD"}); err != nil || !slices.Contains(q.Entitled, "pos") {
+		t.Fatalf("owlERP POS bought (B3): %+v %v", q, err)
+	}
+	soon := c
+	soon.Modules = slices.Clone(c.Modules)
+	for i := range soon.Modules {
+		if soon.Modules[i].Code == "pos" {
+			soon.Modules[i].Availability = ModuleComingSoon // the rule for a module still to come
+		}
+	}
+	if _, err := soon.quote(QuoteInput{Modules: []string{"pos"}, Currency: "USD"}); apperr.From(err).Code != "module_not_available" {
 		t.Fatalf("coming soon bought: %v", err)
 	}
 	if _, err := c.quote(QuoteInput{Modules: []string{"nope"}, Currency: "USD"}); apperr.From(err).Kind != apperr.KindInvalid {

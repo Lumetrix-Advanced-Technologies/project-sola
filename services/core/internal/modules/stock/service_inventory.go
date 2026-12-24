@@ -1518,7 +1518,11 @@ func (s *service) reserve(ctx context.Context, tenantID uuid.UUID, req contracts
 				return contracts.ErrReservationNotActive.WithMessage("reservation %q is already committed", req.Ref)
 			}
 		}
-		lines, short, err := s.allocate(ctx, tx, tenantID, cfg, req.Lines)
+		acfg := cfg
+		if req.AllowNegative { // a counter sale of a POS register that sells past the stock (ReserveRequest.AllowNegative)
+			acfg.AllowNegativeStock = true
+		}
+		lines, short, err := s.allocate(ctx, tx, tenantID, acfg, req.Lines)
 		if err != nil {
 			return err
 		}
@@ -1546,10 +1550,10 @@ func (s *service) reserve(ctx context.Context, tenantID uuid.UUID, req contracts
 			return insufficient(short, nil)
 		}
 		r := Reservation{ID: newID(), Ref: req.Ref, State: contracts.ReservationActive, ExpiresAt: exp, CreatedAt: now,
-			UpdatedAt: now, Lines: lines}
+			UpdatedAt: now, Lines: lines, AllowNegative: req.AllowNegative}
 		if found {
 			r.ID, r.CreatedAt = existing.ID, existing.CreatedAt
-			if err := s.st.reviveReservation(ctx, tx, r.ID, exp, now); err != nil {
+			if err := s.st.reviveReservation(ctx, tx, r.ID, exp, r.AllowNegative, now); err != nil {
 				return err
 			}
 		} else {
@@ -1954,6 +1958,9 @@ func (s *service) Commit(ctx context.Context, tenantID uuid.UUID, ref string) (R
 			return contracts.ErrReservationNotActive.WithMessage("reservation %q was released", ref)
 		case contracts.ReservationExpired:
 			return contracts.ErrReservationExpired.WithMessage("reservation %q expired before it was committed", ref)
+		}
+		if r.AllowNegative { // reserved past the stock: the outgoing moves may take the quants below zero too
+			cfg.AllowNegativeStock = true
 		}
 		out, err = s.commitLocked(ctx, tx, tenantID, cfg, r)
 		return err

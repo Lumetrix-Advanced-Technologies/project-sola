@@ -78,7 +78,10 @@ describe('owletly.com/pricing (v2: products, tiers, Pay as you go, token packs)'
     expect(rowOf('edu', 'Free')).toContain('<span class="c-bdt">Free</span>')
     // owlXR has no metered action, so no Pay as you go
     expect(rowOf('xr', 'Pay as you go')).toBe('')
-    expect(doc).toMatch(/<ul class="soon-list" aria-label="Coming soon"><li><span class="soon">Coming soon<\/span> <strong>owlERP POS<\/strong>[\s\S]*?POS outlet: <span class="c-bdt">Tk 690 a month per outlet<\/span>/)
+    expect(doc).toMatch(/<ul class="soon-list" aria-label="Coming soon"><li><span class="soon">Coming soon<\/span> <strong>owlERP POS outlets<\/strong>[\s\S]*?POS outlet: <span class="c-bdt">Tk 690 a month per outlet<\/span>/)
+    // owlERP POS sells at the counter since track B3: only extra outlets are still to come, and nothing promises what
+    // has not shipped (offline sales are the POS app's, B4)
+    expect(doc).not.toMatch(/Phase 3|[Oo]ffline sales|when POS ships|POS when it ships/)
   })
 
   it('prices in taka, US dollars and Australian dollars: a currency switch, each price in its currency’s class', () => {

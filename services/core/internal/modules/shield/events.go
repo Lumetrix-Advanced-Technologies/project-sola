@@ -150,8 +150,9 @@ func (s *service) onReadyForDispatch(ctx context.Context, e events.Event) error 
 		return err
 	}
 	ctx = sysCtx(ctx)
-	// never book a courier for an order the marketplace ships itself (Daraz logistics, Amazon FBA)
-	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded && !channelFulfilled(p.Snapshot)
+	// never book a courier for an order the marketplace ships itself (Daraz logistics, Amazon FBA), nor for a counter
+	// sale of owlERP POS, handed over at the counter (B3)
+	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded && !channelFulfilled(p.Snapshot) && !counterSale(p.Snapshot)
 	if auto {
 		// P2j (NEW-20): an imported order is booked automatically only when the merchant switched it on for its
 		// connection (off by default: no courier booked or charged unexpectedly)

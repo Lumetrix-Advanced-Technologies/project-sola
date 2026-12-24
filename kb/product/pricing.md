@@ -128,7 +128,7 @@ amounts are quoted as shown):
 
 ## 2. The model in brief (full design: [ADR-0027](../adr/0027-action-tokens.md))
 
-* **Products and tiers.** owlKEEPER, owlERP, Owletly connect, owlLIVE, owlXR, owlEDU (free) and POS (coming soon) each
+* **Products and tiers.** owlKEEPER, owlERP, Owletly connect, owlLIVE, owlXR, owlEDU (free) and owlERP POS each
   have Free start, Pay as you go (where the product has a metered action) and plans. Each tier switches on catalogue
   modules (entitlements), so **modules say what you may use and tokens pay for what you do** (NEW-7: every new suite is
   a product with its own tiers).
@@ -208,7 +208,7 @@ yearly plan costs **10 months** (tokens still arrive monthly).
 | Free start | 0 | 0 | 0 | 500 once (62 SMS) | 1 | orders, stock, customers, books, payments into your own accounts, basic fraud check; 100 products, 1 location |
 | Pay as you go | 0 | 0 | 0 | buy packs | 2 | as Free start, plus full Shield Tk 1 per routed order, shopper SMS |
 | **ERP** ★ | **990** | 39 | 59 | 2,000 a month | 3 | unlimited products, full Shield, profit per order/product/channel, VAT reports, suppliers and purchases |
-| **ERP Pro** | **2,490** | 99 | 149 | 5,000 a month | 10 | + up to 3 branches or warehouses, approvals, 1 POS outlet when POS ships, priority support |
+| **ERP Pro** | **2,490** | 99 | 149 | 5,000 a month | 10 | + up to 3 branches or warehouses, approvals, one POS outlet included, priority support |
 
 ### 3.3 Owletly connect, owlLIVE, owlXR, owlEDU, POS
 
@@ -224,7 +224,7 @@ yearly plan costs **10 months** (tokens still arrive monthly).
 | owlXR · Free start | 0 | 0 | 0 | — | 1 | 3 products in 3D / try-on |
 | owlXR · **XR** | **790** | 29 | 45 | — | 3 | unlimited products, face and wrist AR when ready, conversion reports (no metered action yet, so no Pay as you go) |
 | owlEDU | free | free | free | — | — | lessons, quizzes, staff progress; on by default, switch off if not needed (B-10) |
-| POS outlet (coming soon, Phase 3) | 690 per outlet | 39 | 59 | — | — | needs ERP or ERP Pro; the first outlet is included in ERP Pro |
+| owlERP POS outlets (more outlets on sale once Owletly counts them) | 690 per outlet | 39 | 59 | — | — | needs ERP or ERP Pro; the first outlet is included in ERP Pro |
 | Extra seat | 190 per seat | 4 | 6 | — | +1 | any plan (D-1134) |
 
 **Seats** are the highest of the workspace's tiers (not added up across products), plus extra seats. **Tokens** from
@@ -313,7 +313,7 @@ cost on purpose: merchants compare them with the aggregator's own price.
 
 Keeper Pro instead of Keeper (no bundle: Tk 2,990 + 990 + 990 = Tk 4,970) is worth it from about 2,500 chats a month.
 
-**C. Store with branches (later, when POS ships)** (3 branches with a till each, 12 staff, 2,000 chats, 150 calls).
+**C. Store with branches** (3 branches with a till each, 12 staff, 2,000 chats, 150 calls).
 
 | Line | Monthly |
 |---|---|

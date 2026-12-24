@@ -15,8 +15,10 @@
 //	sales       crm.*, sales.*, closer.*, checkout.*, live.*, try.link.* + viewer
 //	warehouse   stock.*, shield.dispatch.*                   + viewer
 //	marketer    pulse.*, play.*, try.*                       + viewer
-//	cashier     pos.*, stock.read, sales.read, crm.read — and NOT the viewer rule: a cashier sees the counter, the
-//	            shelf and the orders of their branch, nothing else (NoViewerReads)
+//	cashier     pos.read, pos.sell, pos.return, pos.session.manage, stock.read, sales.read, crm.read — not
+//	            pos.register.manage (a register's payment methods and selling past the stock are the manager's) and
+//	            NOT the viewer rule: a cashier sees the counter, the shelf and the orders of their branch, nothing else
+//	            (NoViewerReads)
 //	viewer      every permission whose last segment is read/list/view/export
 //	            or ends in "_read" (e.g. "books.report.read"), except the
 //	            keys in ReadExempt (billing.read)
@@ -67,12 +69,14 @@ var Grants = map[string][]string{
 	Sales:     {"crm.*", "sales.*", "closer.*", "checkout.*", "live.*", "try.link.*"},
 	Warehouse: {"stock.*", "shield.dispatch.*"},
 	Marketer:  {"pulse.*", "play.*", "try.*"},
-	// branch_manager (B2): everything a branch does — stock and its transfers, orders and returns, the counter (pos.*
-	// lands with B3), customers, courier dispatch, the branch's staff — plus every read (reports of the branch); the
+	// branch_manager (B2): everything a branch does — stock and its transfers, orders and returns, the counter (pos.*,
+	// owlERP POS since B3), customers, courier dispatch, the branch's staff — plus every read (reports of the branch); the
 	// branch dimension itself is enforced by httpx.BranchScope on every branch-aware surface, not by these keys
 	BranchManager: {"stock.*", "sales.*", "pos.*", "crm.*", "shield.dispatch.*", "identity.user.*"},
-	// cashier (B2): the counter (pos.* lands with B3) and the reads a counter needs; no viewer rule (NoViewerReads)
-	Cashier: {"pos.*", "stock.read", "sales.read", "crm.read"},
+	// cashier (B2): the counter (owlERP POS since B3: selling, returns, the session and its cash) and the reads a counter
+	// needs; not pos.register.manage — whether a register sells past the stock (D-1680) and which methods it takes are
+	// the branch manager's; no viewer rule (NoViewerReads)
+	Cashier: {"pos.read", "pos.sell", "pos.return", "pos.session.manage", "stock.read", "sales.read", "crm.read"},
 }
 
 // Denies are removed from a role after grants (admin may not act as owner; buying, changing or cancelling the

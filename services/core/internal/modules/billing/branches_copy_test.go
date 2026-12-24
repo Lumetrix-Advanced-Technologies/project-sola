@@ -9,25 +9,26 @@ import (
 )
 
 // The public beta's track B1 shipped branches and warehouses to every workspace (stock.branches; nothing is gated by
-// plan — D-1059: limits are counted and warned about), while the point of sale is still to come (B3-B5). Until POS
-// ships, the copy billing sells must say exactly that (beta plan B1, "the entitlement fix"): the legacy v1 module is
-// the POS alone, the ERP product no longer promises branches "when they ship", and the "1 location" / "up to 3
-// locations" its tiers publish is a limit billing knows and stock counts — so what ERP Pro lists as
-// `branches_and_warehouses` is more locations, not a feature the other tiers lack.
+// plan — D-1059: limits are counted and warned about), and track B3 shipped the point of sale (the pos module). The copy
+// billing sells says exactly that (beta plan B1, "the entitlement fix"; B3): the legacy v1 module is the POS alone and
+// available, switching the pos module, and promises nothing still to come (offline sales are the POS app's, B4); the
+// ERP product sells branches and POS as shipped; and the "1 location" / "up to 3 locations" its tiers publish is a
+// limit billing knows and stock counts — so what ERP Pro lists as `branches_and_warehouses` is more locations, not a
+// feature the other tiers lack. The v2 POS outlet add-on stays coming soon until outlets are counted (B9).
 func TestCatalogCopyMatchesWhatShipped(t *testing.T) {
 	cfg := defaultSettings(t)
 	pos, ok := cfg.Catalog.module("pos")
-	if !ok || pos.Availability != ModuleComingSoon {
-		t.Fatalf("the v1 POS module stays listed as coming soon until B3-B5: %+v", pos)
+	if !ok || pos.Availability != ModuleAvailable || !slices.Equal(pos.Modules, []string{"pos"}) {
+		t.Fatalf("the v1 POS module is available since B3 and switches the pos module: %+v", pos)
 	}
 	for _, name := range []string{pos.Name, pos.NameBN} {
 		if strings.Contains(strings.ToLower(name), "branch") || strings.Contains(name, "শাখা") || strings.Contains(name, "&") {
 			t.Errorf("the v1 POS module is the point of sale alone, branches being part of base: %q", name)
 		}
 	}
-	if !strings.Contains(pos.Description, "Phase 3") || !strings.Contains(pos.Description, "own accounts") ||
-		strings.Contains(pos.Description, "several branches") {
-		t.Errorf("the POS description says it is to come and that counter payments are recorded against the merchant's own accounts (D-1679): %q", pos.Description)
+	if strings.Contains(pos.Description, "Phase 3") || !strings.Contains(pos.Description, "own accounts") ||
+		strings.Contains(pos.Description, "several branches") || strings.Contains(strings.ToLower(pos.Description), "offline") {
+		t.Errorf("the POS description sells what shipped, offline sales excepted (B4), with counter payments recorded against the merchant's own accounts (D-1679): %q", pos.Description)
 	}
 
 	p := defaultPricing(t)
@@ -35,8 +36,8 @@ func TestCatalogCopyMatchesWhatShipped(t *testing.T) {
 	if !ok {
 		t.Fatal("no erp product")
 	}
-	if strings.Contains(erp.Summary, "when they ship") || !strings.Contains(erp.Summary, "branches") || !strings.Contains(erp.Summary, "POS when it ships") {
-		t.Errorf("the ERP summary sells branches as shipped and POS as to come: %q", erp.Summary)
+	if strings.Contains(erp.Summary, "when") || !strings.Contains(erp.Summary, "branches") || !strings.Contains(erp.Summary, "owlERP POS") {
+		t.Errorf("the ERP summary sells branches and owlERP POS as shipped: %q", erp.Summary)
 	}
 	if len(erp.Tiers) == 0 {
 		t.Fatal("erp has no tiers")
@@ -56,9 +57,17 @@ func TestCatalogCopyMatchesWhatShipped(t *testing.T) {
 			t.Fatalf("%s is a one-location tier: %+v", code, tier)
 		}
 	}
+	// the v2 POS product is the outlet add-on: coming soon until outlets are counted (B9), and its card on the same
+	// pricing page as the ERP summary must not say POS itself is still to come
 	posP, ok := p.product("pos")
-	if !ok || posP.Availability != ModuleComingSoon || strings.Contains(posP.Summary, "when they ship") {
-		t.Fatalf("the v2 POS product stays coming soon: %+v", posP)
+	if !ok || posP.Availability != ModuleComingSoon || strings.Contains(posP.Summary, "when they ship") || !strings.Contains(posP.Name, "outlets") ||
+		strings.Contains(posP.Summary, "Phase 3") || strings.Contains(strings.ToLower(posP.Summary), "offline") {
+		t.Fatalf("the v2 POS outlet add-on stays coming soon and promises nothing unshipped: %+v", posP)
+	}
+	for _, tr := range posP.Tiers {
+		if slices.Contains(tr.Features, "offline_sales") {
+			t.Errorf("%s lists offline sales, which the POS app ships in B4", tr.Code)
+		}
 	}
 
 	// billing shows locations as a limit it knows (a point in time, like seats), counted by stock through

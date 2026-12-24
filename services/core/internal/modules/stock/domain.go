@@ -538,18 +538,21 @@ type ReservationLine struct {
 
 // Reservation is the API view of a stock hold.
 type Reservation struct {
-	ID                   uuid.UUID         `json:"id"`
-	Ref                  string            `json:"ref"`
-	State                string            `json:"state"`
-	ExpiresAt            *time.Time        `json:"expires_at"`
-	ReleaseReason        string            `json:"release_reason"`
-	CommittedOperationID *uuid.UUID        `json:"committed_operation_id"`
-	ReturnedOperationID  *uuid.UUID        `json:"returned_operation_id"`
-	CreatedAt            time.Time         `json:"created_at"`
-	UpdatedAt            time.Time         `json:"updated_at"`
-	CommittedAt          *time.Time        `json:"committed_at"`
-	ReleasedAt           *time.Time        `json:"released_at"`
-	Lines                []ReservationLine `json:"lines"`
+	ID                   uuid.UUID  `json:"id"`
+	Ref                  string     `json:"ref"`
+	State                string     `json:"state"`
+	ExpiresAt            *time.Time `json:"expires_at"`
+	ReleaseReason        string     `json:"release_reason"`
+	CommittedOperationID *uuid.UUID `json:"committed_operation_id"`
+	ReturnedOperationID  *uuid.UUID `json:"returned_operation_id"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	CommittedAt          *time.Time `json:"committed_at"`
+	ReleasedAt           *time.Time `json:"released_at"`
+	// AllowNegative: held past the stock on hand (contracts.ReserveRequest.AllowNegative, a POS register that sells
+	// past its stock; public beta, track B3); its commit may take the quants below zero.
+	AllowNegative bool              `json:"allow_negative"`
+	Lines         []ReservationLine `json:"lines"`
 }
 
 // toContract maps the reservation to contracts.Reservation (lines summed per product × warehouse).
