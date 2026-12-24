@@ -1352,8 +1352,26 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1295](#bug-1295) | 2026-12-23 | identity | S4 | Public sign-up unverifiable without a mailbox: no operator path to confirm an owner's address (E1) | Fixed |
 | [BUG-1296](#bug-1296) | 2026-12-23 | kb / tests | S4 | KB drift after Track E: §10.3 port table, backups.md casing, migrate count, Caddy gate test | Fixed |
 | [BUG-1297](#bug-1297) | 2026-12-23 | deploy/prod/standby (standby.sh) | S2 | Standby drill abort tore down a standby that was never promoted when postgres was unreachable | Fixed |
+| [BUG-1298](#bug-1298) | 2026-12-24 | all, books, platform/migrate | S4 | Raw-SQL fixtures in other packages' tests silently depend on the sales.orders / books.journal_entries column lists | Open |
+| [BUG-1299](#bug-1299) | 2026-12-24 | pulse | S4 | pulse Campaigns, Funnel and Channels reports have no branch dimension | Open |
+| [BUG-1300](#bug-1300) | 2026-12-24 | sales | S4 | The demo seed only takes an order at CTG when the outlet can serve it at seed time | Open |
+| [BUG-1301](#bug-1301) | 2026-12-24 | stock | S4 | POST /moves branch_mismatch guard checks only the first line's warehouse | Open |
+| [BUG-1302](#bug-1302) | 2026-12-24 | books | S4 | Return fee from shield.parcel.returned posts under the default branch regardless of the order's branch | Open |
+| [BUG-1303](#bug-1303) | 2026-12-24 | billing | S3 | B1 entitlement/billing-copy fix not done | Open |
+| [BUG-1304](#bug-1304) | 2026-12-24 | stock, books, sales | S4 | A branch P&L can carry revenue without its cost of sales when an order line ships from another branch's warehouse | Open |
+| [BUG-1305](#bug-1305) | 2026-12-24 | site | S4 | The site's pricing catalogue snapshot was edited by hand to the server's new copy | Open |
+| [BUG-1306](#bug-1306) | 2026-12-24 | stock, sales, billing | S4 | An archived branch's warehouses stay live: operations and order lines that name them directly are still accepted, and they still count as locations | Open |
+| [BUG-1307](#bug-1307) | 2026-12-24 | books | S4 | books accepts an unvalidated branch_id on manual entries, invoices and the Ledger port | Open |
+| [BUG-1308](#bug-1308) | 2026-12-24 | console/developer | S4 | Console API-key dialog cannot limit a key to branches | Open |
+| [BUG-1309](#bug-1309) | 2026-12-24 | ops (apps/ops/src/lib/alpha.ts) | S4 | ops tester-workspace role list omits the branch roles | Open |
+| [BUG-1310](#bug-1310) | 2026-12-24 | console/developer | S4 | Console API-key dialog role list omits branch_manager and cashier | Open |
+| [BUG-1311](#bug-1311) | 2026-12-24 | console/home (apps/console/src/pages/HomePage.tsx) | S4 | Console home page sales tile ignores the active branch | Open |
+| [BUG-1312](#bug-1312) | 2026-12-24 | sales | S3 | Sales returns read paths ignore the branch scope | Open |
+| [BUG-1313](#bug-1313) | 2026-12-24 | books | S4 | Books invoices and payments are workspace-wide for branch-scoped readers and undocumented as such | Open |
+| [BUG-1314](#bug-1314) | 2026-12-24 | stock / shield (KB) | S4 | Stock locations and shield dispatch are not branch-aware and not listed as such | Open |
+| [BUG-1315](#bug-1315) | 2026-12-24 | sales | S2 | Sales returns were readable across branches: GET /sales/returns and /sales/returns/{id} joined the order but never checked its branch | Fixed |
 
-Next free number: **BUG-1298**.
+Next free number: **BUG-1316**.
 
 ---
 
@@ -14777,6 +14795,186 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** 'unknown/down' was collapsed into 'promoted'; the trap was never disarmed on the direct promote path.
 * **Fix:** Fixed 2026-12-23 (found by the E8 reviewer): a drill_promoted flag set right before pg_ctl promote; teardown only when promoted or the database answers out of recovery; 'down' before promotion keeps the standby and its volume with a start-it-again message; cmd_promote disarms the trap unless cmd_drill drives it; the test fake drops pg.running on a failed up and the suite asserts KEPT and the direct-promote case (deploy/prod/tests/run.sh standby cases 3/3).
 * **Links:** module `deploy/prod/standby (standby.sh)`
+
+### BUG-1298
+
+**Raw-SQL fixtures in other packages' tests silently depend on the sales.orders / books.journal_entries column lists** · 2026-12-24 · all, books, platform/migrate · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Adding a NOT NULL column to sales.orders and books.journal_entries broke TestUsageCountersOnTheRealModules (all), TestBalanceTriggerRejectsUnbalancedEntryAtCommit and the locked-period raw insert (books), and the platform migration count in TestMigrationsIdempotent, none of which the stock/sales/books branch tests surface.
+* **Root cause:** Those tests write rows with hand-written INSERTs (and a hard-coded migration count) instead of the modules' own write paths or helpers.
+* **Fix:** Updated in this batch (branch_id = platform.default_branch_id($2); platform count 15 → 16). Longer term a shared test helper for seeding orders/entries would stop the drift.
+* **Links:** module `all, books, platform/migrate`
+
+### BUG-1299
+
+**pulse Campaigns, Funnel and Channels reports have no branch dimension** · 2026-12-24 · pulse · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Only GET /orders and GET /overview take branch_id (as the plan asked); /campaigns, /funnel and /channels always report the whole workspace, and the daily KPI cache keeps no branch split.
+* **Root cause:** The plan scoped the branch filter to orders and profit; ad spend, chats and carts are not attributable to an outlet.
+* **Fix:** Out of scope for B1; if an outlet-level campaign view is wanted, aggregate from order_economics by branch like branchKPIRange does.
+* **Links:** module `pulse`
+
+### BUG-1300
+
+**The demo seed only takes an order at CTG when the outlet can serve it at seed time** · 2026-12-24 · sales · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Every fourth demo order goes to the CTG branch only if the picked products are available at the CTG warehouse when the seed runs; otherwise it quietly falls back to the main branch, so the number of CTG demo orders varies with the stock seed's opening quantities.
+* **Root cause:** Seeded orders are reserved and shipped at seed time whatever their backdated date, and insufficient stock at the branch warehouse would fail the walk.
+* **Fix:** Acceptable for the demo (the branch filters still have data); raise the CTG opening stock in stock/seed.go if more outlet orders are wanted.
+* **Links:** module `sales`
+
+### BUG-1301
+
+**POST /moves branch_mismatch guard checks only the first line's warehouse** · 2026-12-24 · stock · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/stock/moves with branch_id=CTG and two lines, the second naming MAIN's warehouse, is accepted (201) and the whole operation plus its moves are recorded under CTG; the docs and SDK comment say the line is refused with 422 branch_mismatch.
+* **Root cause:** CreateOperation compares the branch only with the single `wh` planManual returns, and planManual's setWH keeps the first stock location's warehouse it sees (services/core/internal/modules/stock/service_inventory.go, CreateOperation and planManual).
+* **Fix:** Collect every planned move's from/to warehouse (via Location.WarehouseID) in planManual and refuse any that belongs to a branch other than the explicit one; add a two-line case to TestOperationsCarryTheirBranch.
+* **Links:** module `stock`
+
+### BUG-1302
+
+**Return fee from shield.parcel.returned posts under the default branch regardless of the order's branch** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A CTG order whose return is reported by shield.parcel.returned before sales.order.returned books its courier return charge (Dr RTO loss) under the default branch, so the CTG P&L understates its cost and MAIN's overstates it; the same order returned via the sales event lands in CTG.
+* **Root cause:** onParcelReturned (services/core/internal/modules/books/events.go:482) passes nil as the branch to bookReturnFee while orderClosed passes f.BranchID; both postings share refReturnFee(orderID) as idempotency key so the first one wins.
+* **Fix:** Resolve the branch in onParcelReturned from the order's invoice (books.invoices.branch_id, already looked up there for the label) and pass it; cover with a case in TestEntriesCarryTheirBranch.
+* **Links:** module `books`
+
+### BUG-1303
+
+**B1 entitlement/billing-copy fix not done** · 2026-12-24 · billing · **S3** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** After B1, branches exist for every workspace without a plan gate, yet pricing_v2.json:176 lists `branches_and_warehouses` only on erp_pro, catalog.go:735-737 sells "owlERP POS & branches" as coming soon with "several branches" copy, and site/console show "Branches and warehouses" as a plan feature; the plan's B1 row required the copy to match what exists and a billing copy test. Not mentioned in the builder's report.
+* **Root cause:** Sub-task of the B1 row ("Plus the entitlement fix") was skipped.
+* **Fix:** Decide whether branches are a paid entitlement (then gate POST /v1/stock/branches on it) or free (then drop `branches_and_warehouses` from erp_pro / reword), reword the pos module's description to POS only, and add the billing copy test the plan asked for.
+* **Links:** module `billing`
+
+### BUG-1304
+
+**A branch P&L can carry revenue without its cost of sales when an order line ships from another branch's warehouse** · 2026-12-24 · stock, books, sales · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /orders with branch_id CTG and a line naming MAIN's warehouse ships from MAIN; stock records the commit under MAIN (operationBranch takes the warehouse's branch) and books posts the COGS under MAIN while the invoice revenue posts under CTG.
+* **Root cause:** Order-driven operations are reported where the goods physically move (the warehouse's branch), which is correct for stock, while revenue follows the order; the two differ only when a line overrides the branch's default warehouse.
+* **Fix:** Documented this round (stock.md §3, books.md 0045 note, sales.md POST /orders) and offered as a decision row; B6 branch transfers are the way to sell another branch's stock with COGS in the selling branch. No code change.
+* **Links:** module `stock, books, sales`
+
+### BUG-1305
+
+**The site's pricing catalogue snapshot was edited by hand to the server's new copy** · 2026-12-24 · site · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** apps/site/src/pricing/catalog.snapshot.json carries the new ERP and POS summaries typed in rather than recorded from GET /public/v1/billing/catalog.
+* **Root cause:** The runbook regenerates the snapshot from a running API (npm run pricing:snapshot -w @owletly/site), which this batch may not start.
+* **Fix:** At the next release run `OWLETLY_PRICING_API=… npm run pricing:snapshot -w @owletly/site` and `pricing:check`; the text is identical to pricing_v2.json so the diff should be empty.
+* **Links:** module `site`
+
+### BUG-1306
+
+**An archived branch's warehouses stay live: operations and order lines that name them directly are still accepted, and they still count as locations** · 2026-12-24 · stock, sales, billing · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** PATCH /v1/stock/branches/{id} {archived:true} archives the branch but not its warehouses. POST /v1/stock/moves with warehouse_id of that warehouse (and no branch_id) succeeds and recordOperation stamps the archived branch (operationBranch takes w.BranchID with no archived check); a sales order line with that warehouse_id ships from it; CountUsage(locations) still counts the warehouse. stock.md §Branches promises "an archived branch takes no new warehouse, operation or order (branch_archived)", which only holds for an explicit branch_id.
+* **Root cause:** resolveBranch (422 branch_archived) runs only when the caller names a branch; the warehouse → branch path (operationBranch, stockLocation) and sales' explicit line warehouse never consult the branch's archived_at, and UpdateBranch's archive step does not archive or refuse live warehouses.
+* **Fix:** Either refuse archiving a branch while it has live warehouses (mirror branch_has_stock with a branch_has_warehouses check, or archive its warehouses in the same transaction once empty), or make operationBranch / stockLocation / sales line resolution return 422 branch_archived when the warehouse's branch is archived; then extend TestBranchCRUD and TestBranchesCountLocations with the archived-branch case, and align the stock.md sentence with whichever rule is chosen.
+* **Links:** module `stock, sales, billing`
+
+### BUG-1307
+
+**books accepts an unvalidated branch_id on manual entries, invoices and the Ledger port** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/books/entries (ManualEntryInput.branch_id), POST /v1/books/invoices (InvoiceInput.branch_id) and contracts.JournalEntryInput.BranchID take any UUID, including one that is no branch of the workspace; the entry and its lines carry it, so the company P&L includes them but no branch P&L ever shows them.
+* **Root cause:** branchOr(in.BranchID, tid) only substitutes the default branch for nil/uuid.Nil; books resolves no contracts.Branches port, so there is no existence or archived check (stock and sales both validate the explicit id).
+* **Fix:** Resolve contracts.Branches lazily in books (ports.Get, optional like elsewhere) and, when present, validate an explicit branch_id on the HTTP inputs and the port (400 branch_id not_found / 422 branch_archived), keeping the nil → default fallback; add a case to TestEntriesCarryTheirBranch with a fake port.
+* **Links:** module `books`
+
+### BUG-1308
+
+**Console API-key dialog cannot limit a key to branches** · 2026-12-24 · console/developer · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/identity/api-keys and the SDK (`CreateScopedKey.branch_ids`, `CreateApiKeyInput.branch_ids`) accept a branch limit, but `apps/console/src/modules/developer/components/CreateKeyDialog.tsx` offers no branch picker, so a branch-limited key can only be created through the API or SDK; a branch-scoped member with `identity.api_key.manage` (none exists today: branch_manager is denied `identity.api_key.*`) would be refused by the server for an unlimited key.
+* **Root cause:** B2 wired the key limit server-side and in the SDK; the dialog was left for a follow-up to keep the batch bounded.
+* **Fix:** Add a branch checklist to CreateKeyDialog shown when the workspace has a second branch (pre-ticked to the caller's own branches when /me carries `branch_ids`), send `branch_ids`, show the limit on the Keys page.
+* **Links:** module `console/developer`
+
+### BUG-1309
+
+**ops tester-workspace role list omits the branch roles** · 2026-12-24 · ops (apps/ops/src/lib/alpha.ts) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** `ROLES` in apps/ops/src/lib/alpha.ts is a static seven-role list; the ops create-tester-workspace form cannot give a tester member `branch_manager` or `cashier`, while the server (`ops/alpha.go`, which iterates `rbac.Roles`) accepts them.
+* **Root cause:** The ops app duplicates the role catalogue instead of reading GET /v1/identity/roles or the SDK `Role` type's members.
+* **Fix:** Either extend the static list (and give the tester-workspace action a `branch_ids` field) or derive the choices from the roles endpoint; tester workspaces are single-branch today so this is cosmetic until POS pilots need a scoped tester.
+* **Links:** module `ops (apps/ops/src/lib/alpha.ts)`
+
+### BUG-1310
+
+**Console API-key dialog role list omits branch_manager and cashier** · 2026-12-24 · console/developer · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** apps/console/src/modules/developer/lib/scopes.ts ROLE_CHOICES is a static seven-role list, so an owner cannot mint a key carrying the new branch roles from the console (the server, SDK Role union and GET /v1/identity/roles accept them); roleLabel() also falls back to the raw string for keys that carry them.
+* **Root cause:** B2 extended rbac.Roles and the SDK Role type but the developer module keeps its own role catalogue with help text.
+* **Fix:** Add branch_manager and cashier entries (with help text matching rbac.Descriptions) to ROLE_CHOICES, or derive the list from GET /v1/identity/roles; pairs naturally with the already-reported missing branch picker in CreateKeyDialog.
+* **Links:** module `console/developer`
+
+### BUG-1311
+
+**Console home page sales tile ignores the active branch** · 2026-12-24 · console/home (apps/console/src/pages/HomePage.tsx) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** `HomePage` calls `sales.stats(c, undefined, …)` so its Orders-today and channel-mix tiles are the workspace's even when the shell's branch switcher names a branch; the sales Orders page and Dashboard now follow the switcher. A branch-scoped member is unaffected (the server narrows their stats to their branches regardless).
+* **Root cause:** The home page mixes several modules' tiles and B2 only wired the branch into the five B1 pages plus the sales dashboard; the home tiles were left workspace-wide deliberately until the other modules' tiles (pulse overview, books) can follow the same selection together.
+* **Fix:** Pass the shell's active branch (`useBranchFilter('branch')`) into the home page's sales stats query (and the pulse overview tile, which already accepts `branch_id`), and label the tiles with the branch name.
+* **Links:** module `console/home (apps/console/src/pages/HomePage.tsx)`
+
+### BUG-1312
+
+**Sales returns read paths ignore the branch scope** · 2026-12-24 · sales · **S3** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A branch-scoped member or key (e.g. a CTG cashier with sales.read) can GET /v1/sales/returns/{id} for a MAIN order's return (200 with return/order numbers, refund_minor, reason, notes, lines) and GET /v1/sales/returns lists every branch's returns; only the return write paths (create, PATCH, receive, refund, reject) are refused with 403 branch_forbidden.
+* **Root cause:** services/core/internal/modules/sales/returns.go getReturn (:337) and listReturns (:347) call store.getReturn/listReturns (store.go:601, :669), which join sales.orders but never apply httpx.BranchScope.Check/Narrow; B2 put the check in the order loaders only, and returns are loaded through their own queries.
+* **Fix:** In store.getReturn return httpx.BranchScopeFrom(ctx).Check(o.branch_id) after scanning (select o.branch_id alongside returnCols), and in service.listReturns run Narrow(nil) and add `o.branch_id = ANY($n)` to store.listReturns; extend TestBranchScopedOrdersIsolation (cashier GET /returns and /returns/{id} of MAIN's return → 403 branch_forbidden, CTG's → 200, owner sees both) and update identity.md §8 / sales.md §11 ("returns" instead of "returns lists" in the covered list).
+* **Links:** module `sales`
+
+### BUG-1313
+
+**Books invoices and payments are workspace-wide for branch-scoped readers and undocumented as such** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A branch_manager (books.read via the viewer rule) lists and reads every branch's invoices (customer names, amounts, Mushak print) and payments through GET /v1/books/invoices, /invoices/{id}, /invoices/{id}/print, /payments although books.invoices.branch_id exists since B1 (migration 0045); identity.md §8 and books.md §11 do not list invoices/payments among the surfaces that are not yet branch-aware.
+* **Root cause:** B2 scoped journal entries, the P&L and the company-wide statements but left the invoice and payment documents untouched and out of the KB's not-yet list.
+* **Fix:** Either apply Narrow/Check on invoices (branch_id is on the row) and payments (through their invoice/order), with a case in TestBranchScopedLedgerIsolation, or add invoices and payments to the not-yet-branch-aware list in identity.md §8 and books.md until the books track picks them up.
+* **Links:** module `books`
+
+### BUG-1314
+
+**Stock locations and shield dispatch are not branch-aware and not listed as such** · 2026-12-24 · stock / shield (KB) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** GET /v1/stock/locations returns every warehouse's locations to a branch-scoped caller, and shield dispatch (shield.dispatch.* granted to branch_manager) is not narrowed to the branch's orders; neither appears in the not-yet-branch-aware lists of identity.md §8 / stock.md §10.
+* **Root cause:** B2's documentation of the unscoped surfaces covered products, prices, quants, stock levels, purchase orders, returns lists, pulse campaigns/attribution and crm only.
+* **Fix:** Narrow /stock/locations by the warehouse's branch (warehouses already carry branch_id) or document it, and add dispatch to the not-yet list until shield follows the order's branch.
+* **Links:** module `stock / shield (KB)`
+
+### BUG-1315
+
+**Sales returns were readable across branches: GET /sales/returns and /sales/returns/{id} joined the order but never checked its branch** · 2026-12-24 · sales · **S2** · Fixed
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A cashier scoped to the CTG branch could list and open MAIN's returns.
+* **Root cause:** B2 applied BranchScope to orders and stats but not to the returns read paths.
+* **Fix:** returns now carry the order's branch_id; the single read Checks it and the list Narrows by it; TestBranchScopedReturnsIsolation.
+* **Links:** module `sales`
 
 ---
 

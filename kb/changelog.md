@@ -42,6 +42,23 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.3a Beta phase 3a: branches and branch-scoped roles — 2026-12-24
+
+The first half of the beta's stores-and-POS work ([beta plan](product/beta-plan.md) Track B, B1 and B2), built one batch at
+a time, each checked by an independent reviewer and committed when green. Decisions D-1862 to D-1885; bugs BUG-1298 to
+BUG-1315.
+
+### Added
+* (stock) Branches: `stock.branches` with one default branch per workspace, `branch_id` on warehouses and operations,
+  the `contracts.Branches` port; console Branches page.
+* (sales, books, pulse) The branch dimension on orders, journal lines and invoices; per-branch P&L and order economics.
+* (identity) Branch-scoped roles: `cashier` and `branch_manager`, allowed branches on memberships and API-key grants,
+  the shared `httpx.BranchScope` helper (403 `branch_forbidden`), Team-page branch assignment, a branch switcher.
+
+### Fixed
+* (sales) Returns were readable across branches; the single read now checks the order's branch and the list narrows by
+  it ([BUG-1315](logbook/bugs.md#bug-1315)).
+
 ## v0.8.0-beta.2 Beta phase 2: platform readiness — 2026-12-23
 
 The public beta's platform work ([beta plan](product/beta-plan.md) Track E), built in six parallel tracks, each item
