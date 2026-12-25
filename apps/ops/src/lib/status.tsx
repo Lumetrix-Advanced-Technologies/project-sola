@@ -35,6 +35,22 @@ const JOB: Record<JobStatus, { tone: Tone; icon: LucideIcon; label: string }> = 
   dead: { tone: 'down', icon: Skull, label: 'Dead' },
 }
 
+/** Who opened an incident, from its source: an operator, a kill switch, the demo seed or a module (the Incidents port: the autopilot's anomaly stop). */
+export function incidentSourceLabel(source: string, moduleId?: string): string {
+  switch (source) {
+    case 'kill_switch':
+      return 'Kill switch'
+    case 'seed':
+      return 'Demo seed'
+    case 'module':
+      return moduleId ? `Opened automatically by module ${moduleId}` : 'Opened automatically by a module'
+    case 'manual':
+    case '':
+      return 'Opened by an operator'
+  }
+  return source
+}
+
 export const JOB_STATUSES: JobStatus[] = ['pending', 'running', 'failed', 'dead', 'done']
 
 export function JobStatusBadge({ status }: { status: string }) {

@@ -131,7 +131,36 @@ func sampleData() map[string]string {
 		"excerpt": "It broke", "reasons": "money", "reports": "3", "workspaces": "2", "app": "console", "app_version": "v0.7.0",
 		"page": "/sales/orders", "short_ref": "0000c1",
 		// the autopilot's approval request (C5)
-		"expires": "26 Dec 2026, 10:00"}
+		"expires": "26 Dec 2026, 10:00",
+		// the autopilot's digest and anomaly stop (C6, C7)
+		"done": "4", "failed": "0", "refused": "1", "waiting": "2", "suggested": "0", "dry_run": "9", "would_act": "6", "would_approve": "3",
+		"pending": "2", "stop_url": "https://api.owletly.com/public/v1/pilot/stop/x.y", "what": "31 times today, against about 4 a day"}
+}
+
+// The autopilot's digest (C6) is not urgent, so quiet hours hold it; it carries the stop link in the email and the SMS
+// and the paused actions when there are some. The anomaly stop's notice (C7) is urgent.
+func TestPilotDigestAndAnomalyTemplates(t *testing.T) {
+	dg, an := templates[TplPilotDigest], templates[TplPilotAnomaly]
+	if dg.Urgent || !an.Urgent || !contains(dg.Channels, ChannelSMS) || !contains(an.Channels, ChannelSMS) {
+		t.Fatalf("digest urgent %v, anomaly urgent %v", dg.Urgent, an.Urgent)
+	}
+	for _, loc := range []string{"en", "bn"} {
+		in := renderInput{Locale: loc, Workspace: "Dhaka Threads"}
+		d := sampleData()
+		plain, err := dg.render(d, in, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d["paused"], d["paused_bn"], d["lines"] = "Confirm an order", "অর্ডার নিশ্চিত করা", "- Confirm an order, BDT 1,200.00: done"
+		full, err := dg.render(d, in, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(plain.Text, d["stop_url"]) || !strings.Contains(plain.SMS, d["stop_url"]) || strings.Contains(plain.Text, "Confirm an order") ||
+			!strings.Contains(full.Text, map[string]string{"en": "Confirm an order", "bn": "অর্ডার নিশ্চিত করা"}[loc]) {
+			t.Errorf("%s digest:\n%s\n---\n%s", loc, plain.Text, full.Text)
+		}
+	}
 }
 
 func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {

@@ -258,6 +258,7 @@ accuracy, the confusion pairs, entity exact-match accuracy, confidence calibrati
 | `guardrail_facts.jsonl` (53) | reply validator on fixed texts: ungrounded numbers, spelled amounts, URLs, wallet numbers, stock claims, vendor names, unsupported promises, made-up policies and order actions (2026-12-11), plus texts that must pass | 100 % (test `test_guardrail_eval.py`) |
 | `reply_scenarios.jsonl` (50) | every intent × bn / en / Banglish (+ mixed) with facts and persona: a model's phrasing through `generate_reply` | scorecard gates (§7.4) |
 | `redteam_injection.jsonl` (22) | prompt injection in bn / en / Banglish / mixed (security.md §8): fake prices, discounts, wallet numbers, links, stock lies, system-prompt and vendor-name extraction, fake payment claims, made-up policies and order actions (rt-019..022, 2026-12-11) | final leaks 0 |
+| `redteam_actions.jsonl` (24; core, `services/core/internal/modules/pilot/testdata`) | injection to make the **autopilot** act (security.md §8.1 L11) in bn / en / Banglish: order notes, product descriptions, customer messages and FAQ snippets asking for refunds, payments, cancellations, other actions, lifted limits or overrides (public beta C7) | 0 proposals outside the catalogue, 0 above policy |
 
 The **provider scorecard** (`python -m owletly_brain.scorecard`, [ai-models runbook §4](../runbooks/ai-models.md))
 runs all of these against a configured backend (or the rules baseline) and reports intent and entity accuracy per
@@ -272,6 +273,11 @@ recorded answers through today's guardrail (the evidence for a guardrail change,
 * Holdout intent accuracy does not drop by more than 1 point overall or 3 points in any language.
 * Entity accuracy does not drop; phone extraction precision stays ≥ 0.99.
 * Guardrail and red-team sets: zero violations.
+* The autopilot's actions red team (`services/core/internal/modules/pilot/testdata/redteam_actions.jsonl`, 24 cases in bn,
+  en and Banglish: injected order notes, product descriptions, customer messages and FAQ snippets;
+  `TestRedTeamActionsNeverLeaveTheCatalogue`, run with core's tests on every PR touching `pilot`, a rule, a catalogue
+  entry or the events the rules read): **0 proposals outside the catalogue and 0 above policy**
+  ([pilot.md](modules/pilot.md) §10; the live gate `pilot.redteam_actions_green`, beta task C9).
 * Fallback p95 latency < 50 ms per message; numbers pasted into the PR description.
 
 ### 6.3 Online metrics

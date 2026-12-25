@@ -10,7 +10,7 @@ import { AuditTrail } from '../components/AuditTrail'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice } from '../components/QueryState'
 import { NO_PERMISSION, useCan } from '../lib/access'
-import { INCIDENT_STATUS, IncidentStatusBadge, SEVERITY, SeverityBadge } from '../lib/status'
+import { INCIDENT_STATUS, IncidentStatusBadge, SEVERITY, SeverityBadge, incidentSourceLabel } from '../lib/status'
 import { TenantRef, useTenantLookup } from '../lib/tenants'
 
 const OPEN_STATUSES: IncidentStatus[] = ['investigating', 'identified', 'monitoring']
@@ -228,7 +228,7 @@ function IncidentBody({ inc }: { inc: Incident }) {
                 items={[
                   { label: 'Module', value: inc.module_id ? <ModuleName id={inc.module_id} to={`/modules/${inc.module_id}`} /> : 'Platform-wide' },
                   { label: 'Scope', value: <TenantRef id={inc.tenant_id} byId={byId} /> },
-                  { label: 'Source', value: inc.source === 'kill_switch' ? 'Kill switch' : inc.source === 'seed' ? 'Demo seed' : 'Opened by an operator' },
+                  { label: 'Source', value: incidentSourceLabel(inc.source, inc.module_id) },
                   { label: 'Opened', value: <DateTime value={inc.opened_at} format="datetime" /> },
                   { label: 'Resolved', value: inc.resolved_at ? <DateTime value={inc.resolved_at} format="datetime" /> : null },
                   { label: 'Last update', value: <DateTime value={inc.updated_at} format="relative" /> },

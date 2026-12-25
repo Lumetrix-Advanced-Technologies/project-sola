@@ -62,21 +62,24 @@ type Proposal struct {
 	Mode            string         `json:"mode"`    // the policy's mode when it was decided
 	Outcome         string         `json:"outcome"` // the decision: act, approve, suggest or refused (in dry run: what would have happened)
 	DryRun          bool           `json:"dry_run"`
-	TwoStep         bool           `json:"two_step"`
-	Reasons         []string       `json:"reasons"`
-	NotBefore       *time.Time     `json:"not_before,omitempty"`
-	PolicyID        *uuid.UUID     `json:"policy_id,omitempty"`
-	PolicyVersion   int            `json:"policy_version"`
-	AgentID         *uuid.UUID     `json:"agent_id,omitempty"`
-	HTTPStatus      *int           `json:"http_status,omitempty"`
-	Replayed        bool           `json:"replayed"`
-	Error           *CallError     `json:"error,omitempty"`
-	Attempts        int            `json:"attempts"`
-	StartedAt       *time.Time     `json:"started_at,omitempty"`
-	ExecutedAt      *time.Time     `json:"executed_at,omitempty"`
-	Version         int            `json:"version"`
-	CreatedAt       time.Time      `json:"created_at"`
-	UpdatedAt       time.Time      `json:"updated_at"`
+	// WouldHave is a dry run's outcome (act, approve, suggest or refused: what it would have done; task C6's shadow
+	// log); empty for a live proposal.
+	WouldHave     string     `json:"would_have,omitempty"`
+	TwoStep       bool       `json:"two_step"`
+	Reasons       []string   `json:"reasons"`
+	NotBefore     *time.Time `json:"not_before,omitempty"`
+	PolicyID      *uuid.UUID `json:"policy_id,omitempty"`
+	PolicyVersion int        `json:"policy_version"`
+	AgentID       *uuid.UUID `json:"agent_id,omitempty"`
+	HTTPStatus    *int       `json:"http_status,omitempty"`
+	Replayed      bool       `json:"replayed"`
+	Error         *CallError `json:"error,omitempty"`
+	Attempts      int        `json:"attempts"`
+	StartedAt     *time.Time `json:"started_at,omitempty"`
+	ExecutedAt    *time.Time `json:"executed_at,omitempty"`
+	Version       int        `json:"version"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
 const proposalCols = `id, action, rule, dedupe_key, source_event_id, source_event_type, subject, branch_id, input, amount_minor, currency,
@@ -109,6 +112,9 @@ func scanProposal(row pgx.Row) (Proposal, error) {
 	}
 	if p.Reasons == nil {
 		p.Reasons = []string{}
+	}
+	if p.DryRun {
+		p.WouldHave = p.Outcome
 	}
 	if a, ok := ActionByCode(p.Action); ok {
 		p.Title, p.MoneyOut = a.Title, a.MoneyOut

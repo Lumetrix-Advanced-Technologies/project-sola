@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -83,4 +84,28 @@ func (m *Module) ExpireApprovals(ctx context.Context) error {
 // DecideToken is the token of an approver's link (signed with the link secret).
 func (m *Module) DecideToken(tenantID, linkID uuid.UUID, expiresAt time.Time) string {
 	return m.svc.decideToken(tenantID, linkID, expiresAt)
+}
+
+// SetRates replaces the execution rates (task C7) until the returned restore runs.
+func SetRates(action, global cache.Rate) (restore func()) {
+	pa, pg := actionRate, globalRate
+	actionRate, globalRate = action, global
+	return func() { actionRate, globalRate = pa, pg }
+}
+
+// FanOutDigests is the digest's hourly fan-out at the clock's now: how many workspaces' digests it enqueued.
+func (m *Module) FanOutDigests(ctx context.Context) (int, error) {
+	return m.svc.fanOutDigests(ctx, m.svc.d.Clock.Now())
+}
+
+// StopToken is the token of a person's stop link (the digest's).
+func (m *Module) StopToken(tenantID, userID uuid.UUID, expiresAt time.Time) string {
+	return m.svc.signedToken(purposeStopLink, tenantID, userID, expiresAt)
+}
+
+// RunAnomaly runs the job pilot.anomaly for one paused policy (as a retry of its job would).
+func (m *Module) RunAnomaly(ctx context.Context, tenantID, policyID, proposalID uuid.UUID) error {
+	tid := tenantID
+	return m.svc.runAnomaly(ctx, jobs.Job{Kind: JobAnomaly, TenantID: &tid, Payload: jobs.MustJSON(anomalyJob{PolicyID: policyID, ProposalID: proposalID}),
+		Attempts: 2, MaxAttempts: 6})
 }

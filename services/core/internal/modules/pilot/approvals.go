@@ -119,19 +119,22 @@ type Approval struct {
 	DecidedVia    *string    `json:"decided_via,omitempty"`
 	Reason        string     `json:"reason,omitempty"`
 	NotifiedAt    *time.Time `json:"notified_at,omitempty"`
-	Version       int        `json:"version"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	// PolicyBy: the last writer of the workspace policy that let the autopilot ask (task C7). With two or more owners
+	// and admins, a two-step approval is approved by someone else (maker and checker).
+	PolicyBy  *uuid.UUID `json:"policy_by,omitempty"`
+	Version   int        `json:"version"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 const approvalCols = `id, proposal_id, action, branch_id, money_out, two_step, amount_minor, currency, status, expires_at, decided_at,
-	decided_by, decided_by_name, decided_via, reason, notified_at, version, created_at, updated_at`
+	decided_by, decided_by_name, decided_via, reason, notified_at, version, created_at, updated_at, policy_by`
 
 func scanApproval(row pgx.Row) (Approval, error) {
 	var a Approval
 	var cur *string
 	err := row.Scan(&a.ID, &a.ProposalID, &a.Action, &a.BranchID, &a.MoneyOut, &a.TwoStep, &a.AmountMinor, &cur, &a.Status, &a.ExpiresAt,
-		&a.DecidedAt, &a.DecidedBy, &a.DecidedByName, &a.DecidedVia, &a.Reason, &a.NotifiedAt, &a.Version, &a.CreatedAt, &a.UpdatedAt)
+		&a.DecidedAt, &a.DecidedBy, &a.DecidedByName, &a.DecidedVia, &a.Reason, &a.NotifiedAt, &a.Version, &a.CreatedAt, &a.UpdatedAt, &a.PolicyBy)
 	if err != nil {
 		return Approval{}, err
 	}
@@ -150,9 +153,10 @@ func scanApproval(row pgx.Row) (Approval, error) {
 // insertApproval writes a new approval unless the proposal has one (ok false).
 func (store) insertApproval(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Approval) (bool, error) {
 	tag, err := tx.Exec(ctx, `INSERT INTO pilot.approvals (id, tenant_id, proposal_id, action, branch_id, money_out, two_step, amount_minor,
-			currency, status, expires_at, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12) ON CONFLICT (tenant_id, proposal_id) DO NOTHING`,
-		a.ID, tenantID, a.ProposalID, a.Action, a.BranchID, a.MoneyOut, a.TwoStep, a.AmountMinor, a.Currency, a.Status, a.ExpiresAt, a.CreatedAt)
+			currency, status, expires_at, created_at, updated_at, policy_by)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$13) ON CONFLICT (tenant_id, proposal_id) DO NOTHING`,
+		a.ID, tenantID, a.ProposalID, a.Action, a.BranchID, a.MoneyOut, a.TwoStep, a.AmountMinor, a.Currency, a.Status, a.ExpiresAt, a.CreatedAt,
+		a.PolicyBy)
 	if err != nil {
 		return false, err
 	}
@@ -204,15 +208,17 @@ func clip(s string, n int) string {
 
 // --- opening an approval (the runtime) -------------------------------------------------------------------------------
 
-// openApproval records the approval of a proposal decided "approve" and schedules telling its approvers, inside the
-// proposal's transaction (once per proposal).
-func (s *service) openApproval(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p Proposal, now time.Time) error {
+// openApproval records the approval of a proposal decided "approve" by policy pol and schedules telling its approvers,
+// inside the proposal's transaction (once per proposal). The workspace policy's last writer is kept (PolicyBy): the
+// maker of a two-step approval, who does not check it alone (task C7).
+func (s *service) openApproval(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p Proposal, pol Policy, now time.Time) error {
 	a, ok := ActionByCode(p.Action)
 	if !ok {
 		return errUnknownAction(p.Action)
 	}
 	ap := Approval{ID: ids.New(), ProposalID: p.ID, Action: p.Action, BranchID: p.BranchID, MoneyOut: a.MoneyOut, TwoStep: p.TwoStep,
-		AmountMinor: p.AmountMinor, Currency: p.Currency, Status: ApprovalPending, ExpiresAt: now.Add(ApprovalTTL), CreatedAt: now, UpdatedAt: now}
+		AmountMinor: p.AmountMinor, Currency: p.Currency, Status: ApprovalPending, ExpiresAt: now.Add(ApprovalTTL), CreatedAt: now, UpdatedAt: now,
+		PolicyBy: workspacePolicy(pol).UpdatedBy}
 	inserted, err := s.st.insertApproval(ctx, tx, tenantID, ap)
 	if err != nil || !inserted {
 		return err
@@ -252,7 +258,9 @@ type ApprovalView struct {
 	Proposal Proposal `json:"proposal"`
 	// CallerCanDecide: the approval is pending and the caller may approve or reject it now. Blocked says why not:
 	// person_required (an API key), permission_denied (pilot.approve or the action's permission, Permission names it),
-	// mfa_required (money out above the two-step threshold needs a session with two-step login), expired, decided.
+	// mfa_required (money out above the two-step threshold needs a session with two-step login), different_approver
+	// (that money out is approved by someone other than the policy's writer while the workspace has two or more owners
+	// and admins; rejecting it is still possible), expired, decided.
 	CallerCanDecide bool   `json:"caller_can_decide"`
 	Blocked         string `json:"blocked,omitempty"`
 	Permission      string `json:"permission,omitempty"`
@@ -270,8 +278,10 @@ type ApprovalsView struct {
 var approvalStatuses = []string{ApprovalPending, ApprovalApproved, ApprovalRejected, ApprovalExpired}
 
 // blockedFor is why p cannot decide a (""): an approval that is still open (pending, not past its time) and a person
-// holding pilot.approve and the action's permission in a two-step session when the money-out rule asks for one.
-func blockedFor(p httpx.Principal, a Approval, now time.Time) (string, string) {
+// holding pilot.approve and the action's permission in a two-step session when the money-out rule asks for one — and,
+// for that money out, someone other than the policy's writer while the workspace has two or more owners and admins
+// (approvers: their count; task C7's maker and checker). mfa_required and different_approver block approving only.
+func blockedFor(p httpx.Principal, a Approval, now time.Time, approvers int) (string, string) {
 	switch {
 	case a.Status != ApprovalPending:
 		return "decided", ""
@@ -290,7 +300,28 @@ func blockedFor(p httpx.Principal, a Approval, now time.Time) (string, string) {
 	if a.TwoStep && !p.MFA {
 		return "mfa_required", ""
 	}
+	if a.TwoStep && approvers >= 2 && a.PolicyBy != nil && *a.PolicyBy == p.UserID {
+		return "different_approver", ""
+	}
 	return "", ""
+}
+
+// approverCount is how many people may approve: the workspace's active owners and admins.
+func (s *service) approverCount(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	people, err := s.approvers(ctx, tenantID)
+	return len(people), err
+}
+
+// shownApproverCount is approverCount for the inbox's reads: when the members cannot be read it assumes another
+// approver exists (the stricter reading: the policy's writer sees it blocked), so the inbox still lists; deciding
+// reads the count again and fails closed (decideApproval).
+func (s *service) shownApproverCount(ctx context.Context, tenantID uuid.UUID) int {
+	n, err := s.approverCount(ctx, tenantID)
+	if err != nil {
+		s.d.Log.Warn("pilot: the approvers could not be counted; the inbox assumes another approver", "tenant_id", tenantID, "err", err)
+		return 2
+	}
+	return n
 }
 
 // listApprovals is GET /v1/pilot/approvals?status=pending|approved|rejected|expired|all (pending by default): newest
@@ -304,6 +335,7 @@ func (s *service) listApprovals(ctx context.Context, tenantID uuid.UUID, p httpx
 	}
 	scope := p.BranchScope()
 	now := s.d.Clock.Now()
+	n := s.shownApproverCount(ctx, tenantID)
 	v := ApprovalsView{Data: []ApprovalView{}, Enabled: s.d.Flags.Enabled(ctx, tenantID, FlagEnabled), TTLHours: int(ApprovalTTL / time.Hour)}
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		args := []any{tenantID, status}
@@ -360,7 +392,7 @@ func (s *service) listApprovals(ctx context.Context, tenantID uuid.UUID, p httpx
 			return err
 		}
 		for _, a := range list {
-			v.Data = append(v.Data, s.approvalView(p, a, byID[a.ProposalID], now))
+			v.Data = append(v.Data, s.approvalView(p, a, byID[a.ProposalID], now, n))
 		}
 		return nil
 	})
@@ -370,8 +402,8 @@ func (s *service) listApprovals(ctx context.Context, tenantID uuid.UUID, p httpx
 	return v, nil
 }
 
-func (s *service) approvalView(p httpx.Principal, a Approval, pr Proposal, now time.Time) ApprovalView {
-	blocked, perm := blockedFor(p, a, now)
+func (s *service) approvalView(p httpx.Principal, a Approval, pr Proposal, now time.Time, approvers int) ApprovalView {
+	blocked, perm := blockedFor(p, a, now, approvers)
 	return ApprovalView{Approval: a, Proposal: pr, CallerCanDecide: blocked == "", Blocked: blocked, Permission: perm}
 }
 
@@ -393,7 +425,7 @@ func (s *service) getApproval(ctx context.Context, tenantID uuid.UUID, p httpx.P
 	if scope := p.BranchScope(); !scope.Unscoped() && (a.BranchID == nil || !scope.Allows(*a.BranchID)) {
 		return ApprovalView{}, apperr.NotFound("pilot.approval", id.String())
 	}
-	return s.approvalView(p, a, pr, s.d.Clock.Now()), nil
+	return s.approvalView(p, a, pr, s.d.Clock.Now(), s.shownApproverCount(ctx, tenantID)), nil
 }
 
 // --- deciding ---------------------------------------------------------------------------------------------------------
@@ -421,7 +453,11 @@ func (s *service) decideApproval(ctx context.Context, tenantID uuid.UUID, p http
 		return ApprovalView{}, err
 	}
 	now := s.d.Clock.Now()
-	blocked, perm := blockedFor(p, cur.Approval, now)
+	n, err := s.approverCount(ctx, tenantID)
+	if err != nil {
+		return ApprovalView{}, err
+	}
+	blocked, perm := blockedFor(p, cur.Approval, now, n)
 	switch blocked {
 	case "decided":
 		return ApprovalView{}, errDecided(cur.Status)
@@ -438,6 +474,9 @@ func (s *service) decideApproval(ctx context.Context, tenantID uuid.UUID, p http
 	case d.approve && blocked == "mfa_required": // rejecting never needs the second step
 		return ApprovalView{}, apperr.Forbidden("mfa_required",
 			"money going out above the two-step amount is approved only in a session with two-step login: sign in with it and try again")
+	case d.approve && blocked == "different_approver": // maker and checker: the policy's writer may still reject it
+		return ApprovalView{}, apperr.Forbidden("different_approver_required",
+			"you set the policy that lets the autopilot ask for this: another owner or admin approves money going out above the two-step amount")
 	}
 	var out ApprovalView
 	expired := false
@@ -503,7 +542,7 @@ func (s *service) decideApproval(ctx context.Context, tenantID uuid.UUID, p http
 			RequestID: RequestIDOf(pr.ID), After: after}); err != nil {
 			return err
 		}
-		out = s.approvalView(p, a, pr, now)
+		out = s.approvalView(p, a, pr, now, n)
 		return nil
 	})
 	if err != nil {

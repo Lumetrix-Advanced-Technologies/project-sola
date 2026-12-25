@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Bot } from 'lucide-react'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyQuery, useSession } from '@owletly/sdk/react'
-import { pilot, pilotKeys, type PilotProposal, type PilotProposalQuery, type PilotProposalStatus } from '@owletly/sdk/modules/pilot'
+import { pilot, pilotKeys, type PilotProposal, type PilotProposalQuery, type PilotProposalStatus, type PilotShadow } from '@owletly/sdk/modules/pilot'
 import { Badge, Button, Card, CardBody, EmptyState, Field, PageContainer, PageHeader, Select, Skeleton, type Tone } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { LangSwitch, PilotTabs } from '../components/LangSwitch'
@@ -29,7 +29,9 @@ const STATUSES: PilotProposalStatus[] = ['executed', 'failed', 'refused', 'await
  * Autopilot → Activity (public beta C4; kb/architecture/modules/pilot.md §7): what the autopilot proposed from its
  * deterministic rules, what the owner's policy decided and what became of it — done, failed with the command's own
  * answer, not done (a limit, or refused before the call), waiting for an approval, suggested, a dry run's "would
- * have", or skipped. Read only: nothing here runs an action. A branch manager sees its own branches' proposals.
+ * have", or skipped. Read only: nothing here runs an action. A branch manager sees its own branches' proposals. Above
+ * them, the dry run's shadow log (C6, pilot.md §9): per action what it would have done over the last seven days and for
+ * how much.
  */
 export function Component() {
   const session = useSession()
@@ -41,6 +43,7 @@ export function Component() {
   const [cursors, setCursors] = useState<string[]>([])
   const q: PilotProposalQuery = { limit: 50, ...(status ? { status } : {}), ...(cursors.length ? { before: cursors[cursors.length - 1] } : {}) }
   const list = useOwletlyQuery(pilotKeys.proposals(q), (c, { signal }) => pilot.listProposals(c, q, { signal }), { staleTime: 10_000 })
+  const shadow = useOwletlyQuery(pilotKeys.shadow({ days: 7 }), (c, { signal }) => pilot.shadow(c, { days: 7 }, { signal }), { staleTime: 30_000 })
   const v = list.data
 
   return (
@@ -63,6 +66,7 @@ export function Component() {
             ) : null
           }
         />
+        {shadow.data && shadow.data.actions.length > 0 ? <ShadowLog s={shadow.data} lang={lang} /> : null}
         <div className="mb-4 max-w-xs">
           <Field label={t.filter}>
             <Select
@@ -110,6 +114,43 @@ export function Component() {
         )}
       </PageContainer>
     </div>
+  )
+}
+
+/** The dry run's shadow log (C6): per action what it would have done, how many times and for how much. */
+function ShadowLog({ s, lang }: { s: PilotShadow; lang: PilotLang }) {
+  const t = ACTIVITY[lang]
+  return (
+    <section className="mb-4" aria-label={t.shadow}>
+      <Card>
+        <CardBody className="flex flex-col gap-3">
+          <div>
+            <p className="text-sm font-medium text-fg">{t.shadow}</p>
+            <p className="text-xs text-fg-muted">{t.shadowHelp}</p>
+          </div>
+          <ul className="flex flex-col gap-2">
+            {s.actions.map((a) => (
+              <li key={a.action} className="border-t border-line pt-2 first:border-t-0 first:pt-0">
+                <p className="flex flex-wrap items-center gap-1.5 text-sm text-fg">
+                  <span>{lang === 'bn' ? (ACTION_TITLE_BN[a.action] ?? a.title) : a.title}</span>
+                  {a.money_out ? <Badge tone="degraded">{COPY[lang].moneyOut}</Badge> : null}
+                  <span className="text-xs text-fg-muted">{a.act_ready ? t.shadowReady : t.shadowDays(digits(a.dry_run_days, lang))}</span>
+                </p>
+                <p className="text-xs text-fg-muted">
+                  {(['act', 'approve', 'suggest', 'refused'] as const)
+                    .filter((o) => a.would_have[o])
+                    .map((o) => {
+                      const w = a.would_have[o]!
+                      return t.shadowLine(digits(w.count, lang), OUTCOME_TEXT[lang][o] ?? o, w.amount_minor ? formatMoney(w.amount_minor, s.currency, lang) : '')
+                    })
+                    .join(' · ')}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </CardBody>
+      </Card>
+    </section>
   )
 }
 

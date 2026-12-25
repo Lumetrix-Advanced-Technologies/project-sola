@@ -21,7 +21,7 @@ describe('pilot client (owlKEEPER autopilot, C1/C2)', () => {
     expect(m.calls.every((x) => (x.init.method ?? 'GET') === 'GET')).toBe(true)
     expect(list.agent.principal).toBeNull()
     expect(Object.keys(pilot).sort()).toEqual(['approve', 'getAgent', 'getApproval', 'getProposal', 'listActions', 'listApprovals', 'listPolicies',
-      'listProposals', 'reject', 'removeBranchPolicy', 'setPolicy'])
+      'listProposals', 'reject', 'release', 'removeBranchPolicy', 'resumePolicy', 'setPolicy', 'shadow', 'stop'])
     expect(pilotKeys.actions()).toEqual(['pilot', 'actions'])
   })
 
@@ -95,5 +95,27 @@ describe('pilot approvals (C5)', () => {
     expect(JSON.parse(String(m.calls[4]!.init.body))).toEqual({ reason: 'the customer cancelled' })
     expect(pilotKeys.approvals()).toEqual(['pilot', 'approvals', 'pending'])
     expect(pilotKeys.approval('a1')).toEqual(['pilot', 'approval', 'a1'])
+  })
+})
+
+describe('pilot dry run and safety (C6, C7)', () => {
+  it('reads the shadow log, stops, releases and resumes a paused action', async () => {
+    const m = mockFetch({ stop: null, enabled: false })
+    const c = createClient({ baseUrl: 'https://api.test', fetch: m.fetch })
+    await pilot.shadow(c, { days: 7, action: 'sales.order.confirm' })
+    await pilot.stop(c, 'it confirmed the wrong orders')
+    await pilot.stop(c)
+    await pilot.release(c)
+    await pilot.resumePolicy(c, 'sales.order.confirm')
+    expect(m.calls.map((x) => [x.init.method ?? 'GET', x.url])).toEqual([
+      ['GET', 'https://api.test/v1/pilot/shadow?days=7&action=sales.order.confirm'],
+      ['POST', 'https://api.test/v1/pilot/stop'],
+      ['POST', 'https://api.test/v1/pilot/stop'],
+      ['POST', 'https://api.test/v1/pilot/release'],
+      ['POST', 'https://api.test/v1/pilot/policies/sales.order.confirm/resume'],
+    ])
+    expect(JSON.parse(String(m.calls[1]!.init.body))).toEqual({ reason: 'it confirmed the wrong orders' })
+    expect(m.calls[2]!.init.body).toBeUndefined()
+    expect(pilotKeys.shadow({ days: 7 })).toEqual(['pilot', 'shadow', { days: 7 }])
   })
 })

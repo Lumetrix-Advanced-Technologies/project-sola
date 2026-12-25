@@ -107,6 +107,11 @@ type PoliciesView struct {
 	CanOverrideDryRun  bool        `json:"can_override_dry_run"` // the caller is an owner
 	Enabled            bool        `json:"enabled"`              // the flag pilot.enabled
 	BranchIDs          []uuid.UUID `json:"branch_ids"`           // the caller's branches (null: every branch)
+	// Stopped: the open one-tap stop (task C7; null: not stopped). CanStop: the caller holds pilot.stop; CanRelease:
+	// the caller is an owner (who releases a stop).
+	Stopped    *Stop `json:"stopped"`
+	CanStop    bool  `json:"can_stop"`
+	CanRelease bool  `json:"can_release"`
 }
 
 // --- reads -----------------------------------------------------------------------------------------------------
@@ -199,7 +204,11 @@ func (s *service) listPolicies(ctx context.Context, tenantID uuid.UUID, p httpx.
 	now := s.d.Clock.Now()
 	v := PoliciesView{Data: []PolicyView{}, Currency: cur, Zone: zone, TwoStepThresholdMinor: th, ActAvailable: act,
 		DryRunDaysRequired: DryRunDays, CanOverrideDryRun: p.HasRole(rbac.Owner) && p.UserID != uuid.Nil,
-		Enabled: s.d.Flags.Enabled(ctx, tenantID, FlagEnabled), BranchIDs: scope.IDs()}
+		Enabled: s.d.Flags.Enabled(ctx, tenantID, FlagEnabled), BranchIDs: scope.IDs(),
+		CanStop: p.UserID != uuid.Nil && p.Can(PermStop), CanRelease: p.UserID != uuid.Nil && p.HasRole(rbac.Owner)}
+	if v.Stopped, err = s.currentStop(ctx, tenantID); err != nil {
+		return PoliciesView{}, err
+	}
 	view := func(a *Action, pol Policy, def bool) PolicyView {
 		inScope := (pol.BranchID == nil && scope.Unscoped()) || (pol.BranchID != nil && scope.Allows(*pol.BranchID))
 		return PolicyView{Policy: pol, Default: def, Title: a.Title, MoneyOut: a.MoneyOut,
@@ -584,6 +593,12 @@ func policyAudit(p Policy, exists bool) any {
 	}
 	if p.ActOverrideAt != nil {
 		m["act_override_at"] = p.ActOverrideAt
+	}
+	if p.DryRunStartedAt != nil {
+		m["dry_run_started_at"], m["dry_run_ended_at"] = p.DryRunStartedAt, p.DryRunEndedAt
+	}
+	if p.PausedAt != nil {
+		m["paused_at"], m["paused_reason"] = p.PausedAt, p.PausedReason
 	}
 	return m
 }

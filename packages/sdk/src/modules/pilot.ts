@@ -15,6 +15,12 @@
  * needs a session with two-step login). Every owner and admin also gets it by email and SMS with a signed, single-use
  * link (`/public/v1/pilot/decide/{token}`, no session: one tap, except money out, which is approved signed in only).
  *
+ * Dry run and safety (C6, C7): a dry run records what it would have done (`would_have`) and `GET /v1/pilot/shadow` sums it
+ * with its amounts; a daily digest (email and SMS) carries each owner's and admin's own stop link; `POST /v1/pilot/stop`
+ * switches every policy and the flag off in one tap (an owner releases it, every policy staying off); the anomaly stop
+ * pauses an action after an unusual day until a person resumes it; money out above the two-step threshold is approved by
+ * someone other than the policy's writer when the workspace has two or more owners and admins.
+ *
  * Permissions: `pilot.read` (catalogue, principal, policies, proposals, approvals), `pilot.policy.manage` (the owner policies, C3; a branch
  * manager its own branches'), `pilot.approve` (C5), `pilot.stop` (C7). The flag `pilot.enabled` is off at launch and
  * every action ships `off`; `act` needs the ERP tier and seven dry-run days (or an owner's audited override), and money
@@ -120,6 +126,13 @@ export interface PilotPolicy {
   act_override_by?: ID
   /** Last written by an owner or admin: a branch manager may only make it stricter and may not remove it. */
   owner_held: boolean
+  /** The anomaly stop paused the action after an unusual day (C7): it runs at off until a person resumes it. */
+  paused_at?: Timestamp
+  paused_reason?: PilotAnomalyReason
+  /** The numbers behind the pause (baseline, today's count or amount, the threshold). */
+  paused_detail?: Record<string, number | string>
+  /** The ops incident it opened ("INC-NNNN"). */
+  paused_incident?: string
   /** 0 until the first write; send it back on PUT (409 version_conflict when it moved). */
   version: number
   updated_by?: ID
@@ -160,6 +173,65 @@ export interface PilotPolicies {
   enabled: boolean
   /** The caller's branches (null: every branch). */
   branch_ids: ID[] | null
+  /** The open one-tap stop (C7); null when not stopped. */
+  stopped: PilotStop | null
+  /** The caller holds pilot.stop. */
+  can_stop: boolean
+  /** The caller is an owner (who releases a stop). */
+  can_release: boolean
+}
+
+/** The anomaly stop's triggers (C7). */
+export type PilotAnomalyReason = 'anomaly_single_amount' | 'anomaly_day_count' | 'anomaly_day_amount'
+
+/** One one-tap stop (C7): every policy and the flag switched off. */
+export interface PilotStop {
+  id: ID
+  stopped_by: ID
+  stopped_by_name: string
+  via: 'console' | 'link'
+  reason?: string
+  /** The workspace's own override of `pilot.enabled` before it (a release restores it). */
+  flag_before: 'on' | 'off' | 'unset'
+  policies_off: number
+  released_at?: Timestamp
+  released_by?: ID
+  created_at: Timestamp
+}
+
+export interface PilotStopView {
+  stop: PilotStop | null
+  /** The flag `pilot.enabled` now. */
+  enabled: boolean
+}
+
+/** One would-have of a dry run: how many and their amount (in the workspace's currency). */
+export interface PilotShadowOutcome {
+  count: number
+  amount_minor: number
+  largest_minor: number
+}
+
+export interface PilotShadowAction {
+  action: string
+  title: string
+  money_out: boolean
+  /** The workspace policy's mode now. */
+  mode: PilotMode
+  dry_run_days: number
+  act_ready: boolean
+  would_have: Partial<Record<'act' | 'approve' | 'suggest' | 'refused', PilotShadowOutcome>>
+  total: number
+}
+
+/** GET /v1/pilot/shadow (C6): the dry run's shadow log over the last days. */
+export interface PilotShadow {
+  days: number
+  since: Timestamp
+  currency: string
+  actions: PilotShadowAction[]
+  /** The period's newest dry-run proposals (at most 50). */
+  items: PilotProposal[]
 }
 
 /** PUT /v1/pilot/policies/{action}: the whole policy (a limit left out or null is none). */
@@ -191,6 +263,8 @@ export type PilotReason =
   | 'outcome_unknown'
   | 'rejected_by_approver'
   | 'approval_expired'
+  | 'action_paused'
+  | PilotAnomalyReason
 
 /** Where a proposal is (C4). Every outcome is recorded on the proposal. */
 export type PilotProposalStatus =
@@ -243,6 +317,8 @@ export interface PilotProposal {
   /** What was decided; in dry run what would have happened. */
   outcome: 'act' | 'approve' | 'suggest' | 'refused'
   dry_run: boolean
+  /** A dry run's outcome: what it would have done (C6). */
+  would_have?: 'act' | 'approve' | 'suggest' | 'refused'
   two_step: boolean
   reasons: (PilotReason | (string & {}))[]
   /** An `act` inside the quiet hours runs then. */
@@ -315,13 +391,15 @@ export interface PilotApproval {
   reason?: string
   /** The approvers were sent their links. */
   notified_at?: Timestamp
+  /** The last writer of the workspace policy that let the autopilot ask: with two or more owners and admins, not the one who approves money out above the threshold (C7). */
+  policy_by?: ID
   version: number
   created_at: Timestamp
   updated_at: Timestamp
 }
 
 /** Why the caller cannot decide an approval. */
-export type PilotApprovalBlock = 'decided' | 'expired' | 'person_required' | 'permission_denied' | 'mfa_required'
+export type PilotApprovalBlock = 'decided' | 'expired' | 'person_required' | 'permission_denied' | 'mfa_required' | 'different_approver'
 
 export interface PilotApprovalView extends PilotApproval {
   proposal: PilotProposal
@@ -368,6 +446,16 @@ export const pilot = {
   /** Rejects it: nothing runs, and the day's budget it held is released. */
   reject: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<PilotApprovalView>(`${P}/approvals/${encodeURIComponent(id)}/reject`, reason ? { reason } : undefined, opts),
+  /** The dry run's shadow log (C6): per action what it would have done and for how much, and the newest entries. */
+  shadow: (c: OwletlyClient, q: { days?: number; action?: string } = {}, opts?: Opts) =>
+    c.get<PilotShadow>(`${P}/shadow`, { ...opts, query: { ...q } }),
+  /** Stops the autopilot at once (pilot.stop): every policy off and the flag off. */
+  stop: (c: OwletlyClient, reason?: string, opts?: Opts) => c.post<PilotStopView>(`${P}/stop`, reason ? { reason } : undefined, opts),
+  /** Releases a stop (an owner): the flag back as it was; every policy stays off. */
+  release: (c: OwletlyClient, opts?: Opts) => c.post<PilotStopView>(`${P}/release`, undefined, opts),
+  /** Resumes an action the anomaly stop paused (as for switching it on). */
+  resumePolicy: (c: OwletlyClient, action: string, opts?: Opts) =>
+    c.post<PilotPolicyView>(`${P}/policies/${encodeURIComponent(action)}/resume`, undefined, opts),
 }
 
 export const pilotKeys = {
@@ -379,4 +467,5 @@ export const pilotKeys = {
   proposal: (id: ID) => ['pilot', 'proposal', id] as const,
   approvals: (status: PilotApprovalStatus | 'all' = 'pending') => ['pilot', 'approvals', status] as const,
   approval: (id: ID) => ['pilot', 'approval', id] as const,
+  shadow: (q: { days?: number; action?: string } = {}) => ['pilot', 'shadow', q] as const,
 }

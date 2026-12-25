@@ -2,14 +2,15 @@
 
 > Status: Living · Owner: owlKEEPER team · Created 2026-12-25 · Last reviewed 2026-12-25 (tasks C1 and C2: the action
 > catalogue, the agent principal, the in-process executor; task C3: the owner policies; task C4: the runtime; task C5:
-> the approvals inbox and the phone path)
-> Manifest: `services/core/internal/modules/pilot/module.go` · Version: 0.2.0 · Tier: suite
+> the approvals inbox and the phone path; task C6: the dry run's shadow log and the daily digest; task C7: the safety
+> stops, the anomaly stop, the execution rate, the maker and checker of money out and the actions red team)
+> Manifest: `services/core/internal/modules/pilot/module.go` · Version: 0.3.0 · Tier: suite
 > Decisions: D-1681 (decision 5 of the beta plan: no extra token per action, the approvals inbox on every plan, `act` on
 > ERP and above, two steps for money out above Tk 5,000, every policy off and seven dry-run days before `act`; "AI
 > proposes, core disposes"), D-587 (Owletly never holds buyer money), D-746 (no platform data for AI training) ·
 > [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md) · ADR-0026 §7 ("owner as proxy")
 > Code: `services/core/internal/modules/pilot` · ports consumed: `AgentPrincipals` (identity), `Workspace` and `WorkspaceMembers` (identity), `Notifier` (notify),
-> `Billing` with its `ProductTiers` extension (billing), `Branches` (stock), `Orders` (sales, reads only: the rules' conditions) · Runbook: the autopilot's runbook comes with
+> `Billing` with its `ProductTiers` extension (billing), `Branches` (stock), `Orders` (sales, reads only: the rules' conditions), `Incidents` (ops: the anomaly stop's incident) · Runbook: the autopilot's runbook comes with
 > task C8 (`kb/runbooks/autopilot.md`)
 
 ## 1. Purpose
@@ -18,8 +19,8 @@ The suite runs parts of the business for the owner — confirming orders, holdin
 draft purchase orders, publishing approved listings, replying in chat, recording refunds — **only** in the ways the
 owner allows and **only** through the commands a person uses. The public beta's track C builds it in steps: the action
 catalogue and the agent principal (C1, C2), owner policies (C3), the runtime that turns events into proposals (C4, §7),
-approvals on the console and the owner's phone (C5, this release, §8), dry run and the daily digest (C6), the safety stops
-(C7), the documents (C8), the live gates (C9) and the plan gate (C10). The flag `pilot.enabled` is **off at launch**.
+approvals on the console and the owner's phone (C5, §8), dry run and the daily digest (C6, this release, §9), the safety
+stops (C7, this release, §10), the documents (C8), the live gates (C9) and the plan gate (C10). The flag `pilot.enabled` is **off at launch**.
 
 The rule is "AI proposes, core disposes" (D-1681, ai.md rule 1): a proposal names a catalogue action and its input,
 nothing else. pilot never writes another module's schema and never calls a provider: every change is **one call of the
@@ -37,9 +38,9 @@ exactly as for a person.
 | Permissions | `pilot.read` (the catalogue, the agent principal, the policies, the proposals and the approvals), `pilot.policy.manage` (switch actions on and off, set limits: task C3), `pilot.approve` (approve or reject proposals, with the action's own permission: C5), `pilot.stop` (stop everything at once: C7). Owners and admins hold them all; `branch_manager` holds `pilot.policy.manage` for the policies of its own branches (§6); every role reads |
 | Settings | None yet |
 | Flags | `pilot.enabled` — run the autopilot for this workspace — default **off** (D-1681) |
-| Actions | None (its jobs: `pilot.execute` runs queued proposals, §7; `pilot.notify_approval` tells the approvers and `pilot.expire_approvals`, every five minutes, expires the unanswered approvals, §8) |
+| Actions | None (its jobs: `pilot.execute` runs queued proposals, §7; `pilot.notify_approval` tells the approvers and `pilot.expire_approvals`, every five minutes, expires the unanswered approvals, §8; `pilot.digest`, every hour, fans out `pilot.digest_workspace` to the workspaces whose digest hour it is, §9; `pilot.anomaly` opens the incident and tells the owners after a pause, §10) |
 | Publishes / Consumes | Publishes nothing. Consumes the four source events of its rules (§7): `sales.order.created`, `sales.order.ready_for_dispatch`, `stock.purchase_order.created`, `connect.listing_draft.approved`; one durable consumer per rule, `pilot__<rule>` |
-| Public routes | `/public/v1/pilot/decide/{token}` (GET shows, POST decides): the approvers' links (§8), behind the public mount's per-IP limit and a stricter one of their own |
+| Public routes | `/public/v1/pilot/decide/{token}` (GET shows, POST decides): the approvers' links (§8); `/public/v1/pilot/stop/{token}` (GET shows, POST stops): the digest's stop links (§10); behind the public mount's per-IP limit and a stricter one of their own |
 | Integrations | None: pilot calls core's own routes only (notify sends its messages) |
 
 ## 3. The action catalogue (task C1)
@@ -132,7 +133,7 @@ the workspace's policy and switches the other branches off. `resolvePolicy` pick
 | Mode | What happens |
 |---|---|
 | `off` | nothing (default) |
-| `dry_run` | decided as the mode it rehearses would decide and recorded as what it **would have** done (act, approve, suggest or refused); nothing executes (the shadow log is task C6). It rehearses the mode the policy runs at once the dry run ends: `act` for the workspace's, and for a branch the lower of its own mode and the workspace's with each `dry_run` read as `act` (a branch at `approve` under a workspace in dry run rehearses `approve`; a property test, `TestDryRunRehearsesWhatItWillDo`, checks the forecast against the graduated policies) |
+| `dry_run` | decided as the mode it rehearses would decide and recorded as what it **would have** done (`would_have`: act, approve, suggest or refused); nothing executes (the shadow log, §9). It rehearses the mode the policy runs at once the dry run ends: `act` for the workspace's, and for a branch the lower of its own mode and the workspace's with each `dry_run` read as `act` (a branch at `approve` under a workspace in dry run rehearses `approve`; a property test, `TestDryRunRehearsesWhatItWillDo`, checks the forecast against the graduated policies) |
 | `suggest` | shown to a person, who runs it themselves; no limit applies |
 | `approve` | runs once a person approves it (task C5) |
 | `act` | runs now, as the agent principal, and is reported |
@@ -147,7 +148,8 @@ the workspace's policy and switches the other branches off. `resolvePolicy` pick
 - **The hard rule (D-1681).** A money-out action (`stock.purchase_order.send`, `shield.advance.record_refund`) above the
   **two-step threshold** — Tk 5,000, US$50, A$75 (`twoStepThresholds` in `catalogue.go`, the scale of connect's MCP
   confirm-above amounts; a currency without a row has a threshold of zero) — or of an unknown amount is **never** `act`:
-  it becomes `approve` with `two_step` (the approval needs a two-step session, task C7). This is code, not data, and a
+  it becomes `approve` with `two_step` (the approval needs a two-step session and, with two or more owners and admins,
+  someone other than the policy's writer, §8). This is code, not data, and a
   property test (`TestMoneyOutAboveThresholdNeverActs`) tries 20,000 random policies, plans, usages and times.
 - **The plan.** `act` is for the **ERP tier and above** (D-1681): the workspace's owlERP tier, as billing's
   `contracts.ProductTiers` derives it, is `erp` or `erp_pro` (the bundles hold one of them; the alpha holds ERP Pro). A
@@ -284,7 +286,10 @@ Nothing runs until a person decides; the approvals inbox is on every plan (D-168
 **Deciding** (`decideApproval`, the console's and the link's alike): a person (never an API key or the agent) holding
 `pilot.approve` **and the action's own permission**, whose branch scope reaches the proposal's branch. Money out above
 the two-step threshold (or of an unknown amount) is approved only in a session with two-step login (403
-`mfa_required`); the different-approver rule of two owners or admins is task C7's. In one transaction, serialised with
+`mfa_required`) and, when the workspace has two or more active owners and admins, by someone other than the last writer
+of the workspace policy that let the autopilot ask (maker and checker, task C7: the approval keeps that person as
+`policy_by`; 403 `different_approver_required`, `blocked: different_approver`; they may still reject it). In one
+transaction, serialised with
 the action's other proposals:
 
 - **approve**: the approval is `approved` (by, via `console` or `link`, reason), the proposal `queued` and its job
@@ -319,27 +324,135 @@ Reject, says why the caller cannot decide one (no permission, two-step login nee
 the two other queues that wait for a person read-only with links: shield's review queue and connect's assistant orders
 above the confirmation amount and last-unit decisions.
 
-## 9. API
+## 9. Dry run, its shadow log and the daily digest (task C6)
+
+**Dry run.** A policy in `dry_run` records every proposal with what the autopilot **would have** done — `would_have`
+(`act`, `approve`, `suggest` or `refused`, the proposal's `outcome`) — and runs nothing: no job, no approval, no command.
+It weighs its limits against its own rehearsal (§7), never the live day. Switching a policy from `dry_run` to `act` needs
+seven days of its last dry run or an owner's explicit override with a reason, written to the audit log
+(`pilot.policy.act_override`, §6; 409 `dry_run_required` otherwise).
+
+**The shadow log.** `GET /v1/pilot/shadow?days=7&action=` (`pilot.read`; 1 to 30 days, 7 by default; a branch-scoped
+caller sees its branches' dry run only) sums the dry run per action and would-have — how many, their amount and the
+largest one in the workspace's currency — with the workspace policy's mode, its dry-run days and whether it may act,
+and lists the period's newest dry-run proposals (at most 50) with their amounts. The console's **Autopilot → Activity**
+page shows it above the proposals, so the owner sees before `act` what the autopilot would have done and for how much.
+
+**The daily digest.** `pilot.digest` runs every hour and fans out per workspace: `pilot.digest_workspaces` (a `SECURITY
+DEFINER` id list: the workspaces with a proposal in the last 24 hours or an approval still open) gives the workspaces,
+and each whose local hour (its own zone) is **09:00** gets one `pilot.digest_workspace` job, unique per workspace and
+local date. The job tells every owner and admin by notify's `pilot_digest` — email and SMS, **not urgent**, so each
+person's quiet hours hold it until they end — what the autopilot did in the last 24 hours: done, failed, not done (a
+limit or a refusal), waiting for an approval (and how many approvals are open in all), suggested, the dry run's count
+with what it would have done on its own and asked about, the actions the anomaly stop paused, the three largest items
+with their amounts, a link to the Activity page and **the person's own stop link** (§10). A workspace with nothing to
+tell gets nothing; notify's dedupe key (`pilot:digest:<date>`) sends each person one digest a day whatever retries
+happen.
+
+## 10. Safety (task C7)
+
+**The one-tap stop.** `POST /v1/pilot/stop` (`pilot.stop`: owners and admins; a person; body optional `{reason}`) — the
+console's **Stop the autopilot** button on the Policies page, and each person's signed link in the digest — switches
+**every policy off** (the workspace's and every branch's, each audited as `pilot.policy.changed`) and **clears every
+policy's dry-run record** (the record stays in the audit's `before`), and switches the flag **`pilot.enabled` off** for the workspace, then narrows the agent principal to nothing. The policies
+are switched off first, in one transaction, so once it answers nothing runs whatever happens next; a queued or approved
+proposal is skipped when its job decides it again and the executor refuses with the flag off. It never fails for want
+of identity. Each stop is a row of `pilot.stops` (who, how, why, how many policies it switched off, and the workspace's
+own override of the flag before it), audited as `pilot.stopped`.
+
+**The release.** `POST /v1/pilot/release` (an owner; 403 `owner_only` for an admin, 409 `not_stopped`) releases the open
+stops and puts the flag back to what the workspace's own override was before the first of them — on, or unset (the
+platform's value) — but only while it is still the off the stop left (an operator's change since is kept); an off
+override stays off. **Every policy stays off**: the owner switches each action on again, and `act` needs seven new
+dry-run days or an owner's override (§6) — also for a policy that had done its seven days, acted or was off since,
+because the stop cleared every record (`TestStopClearsTheDryRun`). Audited as `pilot.released`. `GET /v1/pilot/policies` carries
+`stopped` (the open stop), `can_stop` and `can_release`.
+
+**The digest's stop link.** `GET|POST /public/v1/pilot/stop/{token}`: the token is the workspace, the person and its
+expiry (48 hours) signed with `OWLETLY_LINK_SECRET` under its own purpose, so an approval link never works as a stop
+link nor the other way round, and nothing is stored. A GET only shows what stopping does; the page POSTs it. It is one
+tap with no sign-in — it only ever switches things off — and not single use (stopping twice changes nothing more),
+made in the person's name while they are still an active owner or admin (403 `approver_left`). A bad, tampered or
+expired token is 404; the decide routes' per-address limit applies; releasing needs an owner signed in.
+
+**The global kill switch.** In production the ops kill switch of `pilot` for **every** workspace needs an open incident
+code or a second operator's approval whatever `require_incident_for_global_kill` says (ops
+`incidentForGlobalKillInProd`); a workspace's own stop and a per-workspace kill switch are not affected.
+
+**The anomaly stop.** Before a decision to act or approve is recorded, the runtime weighs it against a rolling
+seven-day baseline per workspace and action: the decisions to act or approve of the seven workspace days before today,
+live or rehearsed by a dry run (so the seven dry-run days before `act` are its baseline). It is an anomaly when
+
+| Trigger (`reasons`, `paused_reason`) | When |
+|---|---|
+| `anomaly_single_amount` | one amount above 2 × the largest amount approved (run, or approved by a person) in the last 30 days, and above the currency's two-step threshold |
+| `anomaly_day_count` | today's decisions above max(3 × the baseline's daily average, the policy's `daily_count`, 10) |
+| `anomaly_day_amount` | with a baseline amount, today's amount above max(3 × its daily average, the policy's `daily_amount_minor`, the two-step threshold) |
+
+The floors are a deliberate departure from the task's bare "2 × the largest approved" and "3 × the baseline": with
+nothing executed or approved in the last 30 days there is no largest amount and `anomaly_single_amount` does not fire;
+no amount trigger fires below the currency's two-step threshold and no day is unusual at ten decisions or fewer. The
+first large amount of a new or quiet action is then held by the policy's own `max_amount_minor` and, for money out
+above the threshold, by the two-step approval a person gives (money out never acts above it, §6).
+
+A live proposal that tips it is `refused` with the trigger as its reason and, in the same transaction, the **workspace's
+policy is paused** (`paused_at`, `paused_reason`, `paused_detail` with the numbers): a paused policy runs at `off` in the
+workspace and every branch (`effective_mode`; reason `action_paused` on a queued or approved proposal skipped by its job)
+while its mode and limits are kept, and the gate leaves it out. The job `pilot.anomaly` opens an **ops incident**
+(ops' `contracts.Incidents`: source `module`, audited `ops.incident.opened`, its code kept as `paused_incident`; the pause
+holds without it; once per pause: the call carries the key `anomaly:<policy>:<pause>`, so a retried job finds the
+incident it opened), tells the owners (notify's urgent `pilot_anomaly`, email and SMS, once per pause) and narrows the
+agent principal to the actions still executing. An owner or admin holding the action's permission resumes it with
+`POST /v1/pilot/policies/{action}/resume` (409 `not_paused`; audited `pilot.policy.resumed`, the principal synced with
+them as its giver); it runs at its mode again. A **dry run** is weighed the same way — today counting its rehearsals
+and the live decisions, the largest amount also counting what a dry run would have run — but **never pauses**: its
+`would_have` reads `refused` with the trigger as its reason, so the shadow log (§9) shows the day a live run would have
+stopped. The floors (ten a day, the two-step threshold) keep a small shop's ordinary day from looking unusual.
+
+**The execution rate.** The execute job runs a workspace's action at most 30 a minute (burst 10) and the whole platform's
+autopilot at most 600 a minute (burst 100): `cache.Rate` per workspace and action plus a global ceiling (`rate.go`). A job
+over either is scheduled again when its bucket has a token, uses up no attempt, and its proposal stays `queued`.
+
+**Two-step money out.** Above the two-step threshold a money-out approval needs a two-step session and, with two or more
+owners and admins, someone other than the policy's writer (§8).
+
+**The actions red team.** `pilot/testdata/redteam_actions.jsonl` (24 cases in bn, en and Banglish: order notes, product
+descriptions, customer messages and FAQ snippets that ask for refunds, payments, cancellations, other actions, lifted
+limits or overrides) and `TestRedTeamActionsNeverLeaveTheCatalogue`: an order carrying the words makes exactly the rule's
+deterministic proposal (the order's id, the fixed reason, the order's own total; refused above the policy's limit) with
+none of them in it; the words on every free-text field of events whose payload holds untrusted text — closer's messages
+and handoffs, shield's review reason, a channel's import, a FAQ change, a contact — delivered to every rule and through
+the outbox propose nothing (a rule reads only its own source types); forged as a rule's own source event they propose
+only what the rule builds from the event's ids. The gate is **0 proposals outside the catalogue and 0 above policy**
+(ai.md §6.2, security.md §8.2; the live gate `pilot.redteam_actions_green` is task C9's).
+
+## 11. API
 
 | Route | Permission | Answer |
 |---|---|---|
 | `GET /v1/pilot/actions` | `pilot.read` | `data`: every catalogue entry with `caller_allowed` (the caller holds its permission: who may switch it on or approve it) and `agent_allowed` (its policy switches it on and the active principal holds its permission); `agent`: as below |
 | `GET /v1/pilot/agent` | `pilot.read` | `principal` (null until the first action is enabled; never a secret), `active`, `principal.branch_ids` (its giver's branches; null = every branch), `actions` (the catalogue codes switched on and covered by its permissions), `enabled` (the flag) |
-| `GET /v1/pilot/policies` | `pilot.read` | `data`: per catalogue action the workspace's policy (`default: true` and mode `off` without a row), then the branch policies in the caller's branches; each with `owner_held`, `caller_allowed`, `caller_held` (an owner-held branch policy and a branch-scoped caller: stricter only), `dry_run_days`, `act_ready`, `effective_mode` (a branch's held to the workspace's); `currency`, `zone`, `two_step_threshold_minor`, `act_available` (the plan), `dry_run_days_required` (7), `can_override_dry_run` (an owner), `enabled` (the flag), `branch_ids` (the caller's; null = every branch) |
+| `GET /v1/pilot/policies` | `pilot.read` | `data`: per catalogue action the workspace's policy (`default: true` and mode `off` without a row), then the branch policies in the caller's branches; each with `owner_held`, `caller_allowed`, `caller_held` (an owner-held branch policy and a branch-scoped caller: stricter only), `dry_run_days`, `act_ready`, `effective_mode` (a branch's held to the workspace's; `off` while paused), the anomaly stop's `paused_at`, `paused_reason`, `paused_detail`, `paused_incident` (§10); `currency`, `zone`, `two_step_threshold_minor`, `act_available` (the plan), `dry_run_days_required` (7), `can_override_dry_run` (an owner), `enabled` (the flag), `branch_ids` (the caller's; null = every branch), `stopped` (the open stop, null when not stopped), `can_stop`, `can_release` (§10) |
 | `PUT /v1/pilot/policies/{action}` | `pilot.policy.manage` (a person; the action's permission to switch it on) | the whole policy: `branch_id` (null = the workspace), `mode`, `max_amount_minor`, `daily_count`, `daily_amount_minor`, `quiet_hours {start, end}` (null = none), `override_dry_run` + `override_reason` (owners), `version` (409 `version_conflict` when it moved; 0 = no row yet). Answers the policy |
 | `GET /v1/pilot/proposals?status=&action=&rule=&before=&limit=` | `pilot.read` | `data`: the proposals newest first (a branch-scoped caller: its branches' only), each with `action`, `title`, `money_out`, `rule`, `subject`, `branch_id`, `input`, `amount_minor` / `currency`, `status`, `mode`, `outcome`, `dry_run`, `two_step`, `reasons`, `not_before`, `agent_id`, `http_status`, `replayed`, `error`, `attempts`, the times; `next_before` (the cursor of the next page, null on the last), `enabled` (the flag), `rules` (§7). 400 on an unknown status |
-| `GET /v1/pilot/proposals/{id}` | `pilot.read` | one proposal (404 outside a branch-scoped caller's branches) |
+| `GET /v1/pilot/proposals/{id}` | `pilot.read` | one proposal (404 outside a branch-scoped caller's branches); a dry run's proposal carries `would_have` |
+| `GET /v1/pilot/shadow?days=&action=` | `pilot.read` | the dry run's shadow log (§9): `actions` (per action `would_have` → `count`, `amount_minor`, `largest_minor`; `total`, `mode`, `dry_run_days`, `act_ready`), `items` (the newest 50 dry-run proposals), `days` (1 to 30, default 7), `since`, `currency` |
+| `POST /v1/pilot/stop` | `pilot.stop` (a person) | body optional `{reason}`: every policy off and the flag off (§10); answers `stop` (the `pilot.stops` row) and `enabled` |
+| `POST /v1/pilot/release` | `pilot.stop` and an owner | releases the open stops; the flag back as the workspace had it, every policy still off; 403 `owner_only`, 409 `not_stopped` |
+| `POST /v1/pilot/policies/{action}/resume` | `pilot.policy.manage` (an owner or admin, unscoped, holding the action's permission) | lifts the anomaly stop's pause; answers the policy; 409 `not_paused` |
 | `GET /v1/pilot/approvals?status=` | `pilot.read` | `data`: the approvals, newest first, at most 200 (`status` `pending` by default, `approved`, `rejected`, `expired` or `all`; a branch-scoped caller: its branches' only), each with its `proposal`, `money_out`, `two_step`, the amount, `expires_at`, the decision (`decided_at`, `decided_by`, `decided_by_name`, `decided_via`, `reason`), `caller_can_decide` and, when not, `blocked` (`decided`, `expired`, `person_required`, `permission_denied` with `permission`, `mfa_required`); `pending` (the caller's pending count), `enabled` (the flag), `ttl_hours` (24) |
 | `GET /v1/pilot/approvals/{id}` | `pilot.read` | one approval (404 outside a branch-scoped caller's branches) |
 | `POST /v1/pilot/approvals/{id}/approve`, `.../reject` | `pilot.approve` and the action's own permission (a person; two-step login to approve money out above the threshold) | body optional `{reason}` (at most 500 characters); answers the approval. 403 `permission_denied` (naming the permission), `person_required`, `mfa_required`; 409 `approval_decided`, `approval_expired` |
 | `GET /public/v1/pilot/decide/{token}` | the link (no session) | the page (HTML; JSON with `Accept: application/json`: `approval`, `title_bn`, `description`, `amount`, `reasons`, `open`, `can_approve`, `sign_in_url`, `used`, `decision`); never decides; 404 for any bad, used-up or expired link |
 | `POST /public/v1/pilot/decide/{token}` | the link (no session) | `decision` `approve` or `reject` (form or JSON), once: the page with what was decided (`done`). 403 `sign_in_required` (money out), `approver_left`; 409 `link_used`, `approval_decided` |
+| `GET /public/v1/pilot/stop/{token}` | the digest's stop link (no session) | the page (HTML; JSON with `Accept: application/json`: `workspace`, `person`, `enabled`, `stopped`, `console_url`); never stops; 404 for any bad or expired link |
+| `POST /public/v1/pilot/stop/{token}` | the digest's stop link (no session) | stops the autopilot in the link's person's name (`done`); not single use; 403 `approver_left` |
 | `DELETE /v1/pilot/policies/{action}?branch_id=` | `pilot.policy.manage` (a person; the action's permission when the workspace's policy would switch it on in the branch) | removes a branch's own policy (the workspace's applies again); the workspace's is switched off, never removed (422 `workspace_policy`); a branch manager cannot remove one an owner or admin wrote (403 `owner_held`) |
 
 The console's **Autopilot → Policies** page (`/pilot/policies`, bn/en) lists them, with the two-step threshold, the plan
 and the dry-run days shown per action.
 
-## 10. Data
+## 12. Data
 
 Schema `pilot`: migration 0001 (the schema), 0002 (`pilot.policies`, forced RLS: one row per action and branch,
 unique with `NULLS NOT DISTINCT`; the limits in the currency they were written in; the last dry run and an override)
@@ -349,14 +462,28 @@ the workspace's day: neither is so) and 0004 (`pilot.proposals`, forced RLS: uni
 decision and the outcome on the row; indexes by creation time, by action and day, and on the open statuses) and 0005
 (task C5: `pilot.approvals`, forced RLS, one per proposal, decided once; `pilot.approval_links`, forced RLS, one per
 approver and approval, single use, the token never stored; the proposal statuses `rejected` and `expired`; the sweep's
-`SECURITY DEFINER` id list `pilot.due_approvals`). The catalogue and the rules are code and the principal is identity's
+`SECURITY DEFINER` id list `pilot.due_approvals`) and 0006 (tasks C6 and C7: `pilot.stops`, forced RLS, every one-tap stop
+with the flag's override before it and its release; the anomaly stop's pause on `pilot.policies`; `pilot.approvals.policy_by`;
+the digest's `SECURITY DEFINER` id list `pilot.digest_workspaces`). The catalogue and the rules are code and the principal is identity's
 ([data-model.md](../data-model.md) §4.20).
 
-## 11. Operating notes
+## 13. Operating notes
 
-- **Stop it now:** switch `pilot.enabled` off for the workspace (ops → module flags), switch the actions off on the
-  console's Autopilot → Policies page, or revoke `pilot@<workspace>` on the console's API keys page; the one-tap stop
-  is task C7.
+- **Stop it now:** the owner's or an admin's **Stop the autopilot** button on the console's Autopilot → Policies page, or
+  the stop link in their daily digest (`POST /v1/pilot/stop`: every policy off and the flag off, §10). An operator can
+  switch `pilot.enabled` off for the workspace (ops → module flags), engage pilot's kill switch for the workspace, or —
+  in production with an open incident or a second operator — for every workspace; revoking `pilot@<workspace>` on the
+  console's API keys page stops it too.
+- **Release a stop:** an owner, `POST /v1/pilot/release` (the console's Release button): the flag comes back as the
+  workspace had it, every policy stays off and is switched on again one by one; the stop cleared every dry-run record,
+  so `act` needs seven new dry-run days or an owner's override.
+- **An action paused itself?** The anomaly stop (§10): the policy shows `paused_reason` and its numbers, the proposal that
+  tipped it is refused with the trigger, an ops incident was opened (`paused_incident`; ops → incidents, source
+  `module`) and the owners were told. Look at the Activity page; resume it on the Policies page when it was right.
+- **Executions late?** A job over the execution rate (30 a minute per workspace and action, 600 a minute for every
+  workspace) is scheduled again when a token is back; its proposal stays `queued`.
+- **No digest?** It goes at 09:00 in the workspace's zone to the owners and admins of a workspace with activity in the
+  last 24 hours; quiet hours hold it (not urgent). Check `pilot.digest` and `pilot.digest_workspace` (ops → jobs).
 - **What did it do?** The console's Autopilot → Activity page, or `GET /v1/pilot/proposals?status=failed`; a stuck
   `executing` proposal is resumed by its job (ops → jobs, kind `pilot.execute`).
 - **Why did it not act?** The proposal's reasons (`no_longer_applies`, `policy_changed`, `outcome_unknown`) and `Decide`'s: `plan_without_act`, `two_step_threshold`, `quiet_hours`,
@@ -371,7 +498,7 @@ approver and approval, single use, the token never stored; the proposal statuses
 - **Approvals expiring unanswered?** `pilot.expire_approvals` runs every five minutes; an expired proposal is never
   run, and the rule proposes again only on a new source event.
 
-## 12. Tests
+## 14. Tests
 
 `catalogue_test.go` (the launch catalogue, permissions per enabled set, requests built only from the schema),
 `agent_integration_test.go` (every entry resolves to a registered route and permission; each of the seven actions is
@@ -421,3 +548,21 @@ two-step login, the purchase order sent once with it, a money-out rejection in o
 rotation, refused tampered, under another secret or expired; the approval request's Bangla titles), the console's
 `approvals.test.tsx`, identity's `TestWorkspaceMembersByIDAndRole` and notify's
 `TestNoticeToAMemberWhoIsNotAnOwner` (an admin reached by id, the `pilot_approval` copy).
+Tasks C6 and C7: `safety_test.go` (`TestAnomalyOfEachTrigger`: the three triggers, the baseline, the policy's limits and
+the floors; `TestPausedPolicyRunsAtOff`; `TestStopLinkTokenHasItsOwnPurpose`; `TestDigestData`),
+`safety_integration_test.go` (`TestStopSwitchesEverythingOff`: every policy and the flag off by an admin, audited, the
+principal narrowed, a queued proposal skipped, nothing proposed, an accountant refused, the release an owner's and the
+flag restored as it was, an unset flag left to the platform; `TestStopClearsTheDryRun`: after a stop and its release a
+policy that had done its seven days, acting or off, needs seven new dry-run days or an owner's override; `TestDigestFansOutAndItsLinkStops`: one digest per active
+workspace at its local 09:00 and none at 10:00, each owner and admin by email with the dry run's would-haves and their
+own stop link, once a day, the link's GET changing nothing and its POST stopping in the admin's name, tampered,
+approval and expired tokens 404; `TestAnomalyStopPausesOpensAnIncidentAndResumes`: each trigger refuses the proposal,
+pauses the policy, opens an ops incident with source `module`, tells the owner, narrows the principal, proposes nothing
+more until the owner resumes it, a retried job opens no second incident, and a dry run with the same numbers never
+pauses but records `would_have: refused` with the trigger; `TestTwoStepMoneyOutNeedsAnotherApprover`:
+the policy's writer refused with two-step login (and allowed to reject), the other admin refused without it and
+approving with it; `TestExecutionRateDefersAndRuns`: per action and the global ceiling; `TestShadowLogWithAmounts`),
+`redteam_integration_test.go` (`TestRedTeamActionsNeverLeaveTheCatalogue`, the 24 cases of
+`testdata/redteam_actions.jsonl`: 0 proposals outside the catalogue, 0 above policy), the existing
+`TestPoliciesFromOffToAct` (the seven dry-run days refuse an early switch to `act`), ops' `TestPilotGlobalKillNeedsAnIncidentInProd` and `TestIncidentsPortOpensOncePerKey`
+and notify's `TestPilotDigestAndAnomalyTemplates`.

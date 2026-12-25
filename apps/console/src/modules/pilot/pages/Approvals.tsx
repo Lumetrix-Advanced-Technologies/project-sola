@@ -135,8 +135,8 @@ function ApprovalCard({ a, lang, highlighted }: { a: PilotApprovalView; lang: Pi
   const title = lang === 'bn' ? (ACTION_TITLE_BN[a.action] ?? a.title) : a.title
   const reasons = a.proposal.reasons.map((r) => REASON_TEXT[lang][r] ?? r)
   const pending = a.status === 'pending'
-  // rejecting never needs the second step: only approving money out above the threshold does
-  const canReject = a.caller_can_decide || a.blocked === 'mfa_required'
+  // rejecting never needs the second step nor another approver: only approving money out above the threshold does
+  const canReject = a.caller_can_decide || a.blocked === 'mfa_required' || a.blocked === 'different_approver'
   const via = a.decided_via === 'link' ? t.viaLink : ''
   return (
     <Card className={cn(highlighted && 'ring-2 ring-focus')}>

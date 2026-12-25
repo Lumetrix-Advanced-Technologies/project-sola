@@ -80,6 +80,15 @@ const (
 // The link is the capability, kept in the stored copy like email_verify's (it works once, and only until expires).
 const TplPilotApproval = "pilot_approval"
 
+// Template ids of the autopilot's daily digest and its anomaly stop (public beta C6 and C7, pilot/digest.go and
+// pilot/anomaly.go). pilot_digest is NOT urgent: the person's quiet hours hold it until they end. It carries the
+// person's own signed stop link (stop_url, one tap stops the autopilot: it only ever switches things off) and the
+// console's activity page. pilot_anomaly is urgent: an action was paused after an unusual day and waits for an owner.
+const (
+	TplPilotDigest  = "pilot_digest"
+	TplPilotAnomaly = "pilot_anomaly"
+)
+
 // Template ids of shield's advance-fee refund clock (BUG-0503).
 const (
 	TplAdvanceRefundDue     = "shield_advance_refund_due"
@@ -241,6 +250,26 @@ func init() {
 		SMS: both("Owletly autopilot asks: {{.title}}{{if .amount}} {{.amount}}{{end}} ({{.workspace}}). Approve or reject by {{.expires}}: {{.action_url}}",
 			"Owletly অটোপাইলট জানতে চায়: {{or .title_bn .title}}{{if .amount}} {{.amount}}{{end}} ({{.workspace}})। {{.expires}}-এর মধ্যে অনুমোদন বা বাতিল করুন: {{.action_url}}"),
 		Action: both("See it and decide", "দেখে সিদ্ধান্ত নিন")})
+
+	// public beta C6: once a day, what the autopilot did, with the person's own stop link
+	register(tmpl{ID: TplPilotDigest, Category: CatAlerts, Channels: emailSMS,
+		Required: []string{"workspace", "date", "done", "failed", "refused", "waiting", "suggested", "dry_run", "would_act", "would_approve", "pending", "stop_url"},
+		Subject: both("Autopilot, {{.date}}: {{.done}} done, {{.waiting}} waiting for you ({{.workspace}})",
+			"অটোপাইলট, {{.date}}: {{.done}}টি সম্পন্ন, {{.waiting}}টি আপনার অপেক্ষায় ({{.workspace}})"),
+		Body: both("Hello {{.name}},\n\nWhat the autopilot of {{.workspace}} did in the 24 hours to {{.date}}:\n\nDone: {{.done}}\nFailed: {{.failed}}\nNot done (a limit or a refusal): {{.refused}}\nWaiting for an approval: {{.waiting}} ({{.pending}} open in all)\nSuggested to a person: {{.suggested}}\nDry run, nothing ran: {{.dry_run}} (it would have done {{.would_act}} on its own and asked about {{.would_approve}})\n{{if .paused}}\nPaused after an unusual day: {{.paused}}. Look at what it did, then resume them on the Autopilot policies page.\n{{end}}{{if .lines}}\nThe largest:\n{{.lines}}\n{{end}}\nTo stop the autopilot at once, every action off for the whole workspace, open: {{.stop_url}}",
+			"প্রিয় {{.name}},\n\n{{.date}} পর্যন্ত ২৪ ঘণ্টায় {{.workspace}}-এর অটোপাইলট যা করেছে:\n\nসম্পন্ন: {{.done}}\nব্যর্থ: {{.failed}}\nকরা হয়নি (সীমা বা প্রত্যাখ্যান): {{.refused}}\nঅনুমোদনের অপেক্ষায়: {{.waiting}} (মোট খোলা {{.pending}})\nকাউকে প্রস্তাব করা হয়েছে: {{.suggested}}\nড্রাই রান, কিছুই চালানো হয়নি: {{.dry_run}} (নিজে করত {{.would_act}}টি, জিজ্ঞেস করত {{.would_approve}}টি)\n{{if .paused}}\nঅস্বাভাবিক দিনের পর থামানো হয়েছে: {{or .paused_bn .paused}}। কী করেছে দেখে অটোপাইলটের নীতির পাতায় আবার চালু করুন।\n{{end}}{{if .lines}}\nসবচেয়ে বড়গুলো:\n{{or .lines_bn .lines}}\n{{end}}\nএখনই অটোপাইলট বন্ধ করতে, পুরো ওয়ার্কস্পেসে সব কাজ বন্ধ, খুলুন: {{.stop_url}}"),
+		SMS: both("Owletly autopilot ({{.workspace}}), 24h: {{.done}} done, {{.failed}} failed, {{.waiting}} waiting, {{.dry_run}} dry run. Stop it: {{.stop_url}}",
+			"Owletly অটোপাইলট ({{.workspace}}), ২৪ ঘণ্টা: {{.done}} সম্পন্ন, {{.failed}} ব্যর্থ, {{.waiting}} অপেক্ষায়, {{.dry_run}} ড্রাই রান। বন্ধ করুন: {{.stop_url}}"),
+		Action: both("Open the activity", "কার্যকলাপ দেখুন")})
+	// public beta C7: the anomaly stop paused an action; an owner looks and resumes it
+	register(tmpl{ID: TplPilotAnomaly, Category: CatAlerts, Urgent: true, Channels: emailSMS, Required: []string{"workspace", "title", "what"},
+		Subject: both("The autopilot paused \"{{.title}}\" after an unusual day ({{.workspace}})",
+			"অস্বাভাবিক দিনের পর অটোপাইলট \"{{or .title_bn .title}}\" থামিয়েছে ({{.workspace}})"),
+		Body: both("Hello {{.name}},\n\nThe autopilot of {{.workspace}} paused \"{{.title}}\" on its own: {{.what}}. It does nothing more with it until an owner or admin resumes it; the rest of the autopilot runs as before.\n\nLook at what it did on the activity page. If it was right, resume the action on the Autopilot policies page; if not, keep it paused, or stop the autopilot.{{if .incident}} Owletly's operators were told too ({{.incident}}).{{end}}",
+			"প্রিয় {{.name}},\n\n{{.workspace}}-এর অটোপাইলট নিজে থেকেই \"{{or .title_bn .title}}\" থামিয়েছে: {{or .what_bn .what}}। কোনো মালিক বা অ্যাডমিন আবার চালু না করা পর্যন্ত এটি এ কাজ আর করবে না; অটোপাইলটের বাকিটা আগের মতোই চলবে।\n\nকার্যকলাপের পাতায় দেখুন কী করেছে। ঠিক থাকলে অটোপাইলটের নীতির পাতায় কাজটি আবার চালু করুন; না হলে থামিয়ে রাখুন বা অটোপাইলট বন্ধ করুন।{{if .incident}} Owletly-র অপারেটরদেরও জানানো হয়েছে ({{.incident}})।{{end}}"),
+		SMS: both("Owletly: the autopilot of {{.workspace}} paused \"{{.title}}\" after an unusual day. Check it in Owletly before resuming it.",
+			"Owletly: অস্বাভাবিক দিনের পর {{.workspace}}-এর অটোপাইলট \"{{or .title_bn .title}}\" থামিয়েছে। আবার চালুর আগে Owletly-তে দেখে নিন।"),
+		Action: both("Open the policies", "নীতি খুলুন")})
 
 	register(tmpl{ID: TplGeneric, Category: CatAlerts, Channels: emailSMS, Required: []string{"title", "body"},
 		Subject: both("{{.title}}", "{{or .title_bn .title}}"),

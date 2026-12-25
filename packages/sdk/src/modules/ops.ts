@@ -727,7 +727,8 @@ export interface Incident {
   updated_at: Timestamp
   /** Auto-opened by a kill switch and not confirmed yet. */
   draft: boolean
-  source: 'manual' | 'kill_switch' | 'seed' | (string & {})
+  /** Who opened it: an operator, a kill switch, the demo seed, or a module through ops' Incidents port (module_id names it; the autopilot's anomaly stop). */
+  source: 'manual' | 'kill_switch' | 'seed' | 'module' | (string & {})
 }
 
 export interface CreateIncidentInput {

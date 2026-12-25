@@ -2,6 +2,7 @@ package pilot
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/google/uuid"
@@ -12,16 +13,24 @@ import (
 type store struct{}
 
 const policyCols = `id, action, branch_id, mode, currency, max_amount_minor, daily_count, daily_amount_minor, quiet_start, quiet_end,
-	dry_run_started_at, dry_run_ended_at, act_override_at, act_override_by, owner_held, version, updated_by, created_at, updated_at`
+	dry_run_started_at, dry_run_ended_at, act_override_at, act_override_by, owner_held, version, updated_by, created_at, updated_at,
+	paused_at, paused_reason, paused_detail, paused_incident`
 
 func scanPolicy(row pgx.Row) (Policy, error) {
 	var p Policy
 	var id uuid.UUID
 	var qs, qe *string
+	var detail []byte
 	err := row.Scan(&id, &p.Action, &p.BranchID, &p.Mode, &p.Currency, &p.MaxAmountMinor, &p.DailyCount, &p.DailyAmountMinor, &qs, &qe,
-		&p.DryRunStartedAt, &p.DryRunEndedAt, &p.ActOverrideAt, &p.ActOverrideBy, &p.OwnerHeld, &p.Version, &p.UpdatedBy, &p.CreatedAt, &p.UpdatedAt)
+		&p.DryRunStartedAt, &p.DryRunEndedAt, &p.ActOverrideAt, &p.ActOverrideBy, &p.OwnerHeld, &p.Version, &p.UpdatedBy, &p.CreatedAt, &p.UpdatedAt,
+		&p.PausedAt, &p.PausedReason, &detail, &p.PausedIncident)
 	if err != nil {
 		return Policy{}, err
+	}
+	if len(detail) > 0 && string(detail) != "null" {
+		if err := json.Unmarshal(detail, &p.PausedDetail); err != nil {
+			return Policy{}, err
+		}
 	}
 	p.ID = &id
 	if qs != nil && qe != nil {
@@ -81,15 +90,25 @@ func (store) insertPolicy(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p 
 	return err
 }
 
-// updatePolicy rewrites a row read FOR UPDATE.
+// updatePolicy rewrites a row read FOR UPDATE (the anomaly stop's pause included: a write keeps it, a resume clears it).
 func (store) updatePolicy(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p Policy, by *uuid.UUID) error {
 	qs, qe := quietCols(p)
+	var detail []byte
+	if p.PausedDetail != nil {
+		b, err := json.Marshal(p.PausedDetail)
+		if err != nil {
+			return err
+		}
+		detail = b
+	}
 	_, err := tx.Exec(ctx, `UPDATE pilot.policies SET mode=$3, currency=$4, max_amount_minor=$5, daily_count=$6, daily_amount_minor=$7,
 			quiet_start=$8, quiet_end=$9, dry_run_started_at=$10, dry_run_ended_at=$11, act_override_at=$12, act_override_by=$13,
-			owner_held=$14, version=$15, updated_by=$16, updated_at=$17
+			owner_held=$14, version=$15, updated_by=$16, updated_at=$17, paused_at=$18, paused_reason=$19, paused_detail=$20,
+			paused_incident=$21
 		WHERE tenant_id=$1 AND id=$2`,
 		tenantID, *p.ID, p.Mode, p.Currency, p.MaxAmountMinor, p.DailyCount, p.DailyAmountMinor, qs, qe,
-		p.DryRunStartedAt, p.DryRunEndedAt, p.ActOverrideAt, p.ActOverrideBy, p.OwnerHeld, p.Version, by, *p.UpdatedAt)
+		p.DryRunStartedAt, p.DryRunEndedAt, p.ActOverrideAt, p.ActOverrideBy, p.OwnerHeld, p.Version, by, *p.UpdatedAt,
+		p.PausedAt, p.PausedReason, detail, p.PausedIncident)
 	return err
 }
 

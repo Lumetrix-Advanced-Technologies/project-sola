@@ -5,7 +5,7 @@ import { defineModule } from '../types'
  * pilot — the owlKEEPER autopilot (public beta track C, ADR-0030; kb/architecture/modules/pilot.md). Its first page is
  * the owner policies (C3): what the autopilot may do per action and branch; then the approvals inbox (C5): what it asks
  * a person first, with the other queues that wait for one; then its activity (C4): what it proposed and what became of
- * it. The dry-run log (C6) joins it here. Screens use
+ * it, with the dry run's shadow log above it (C6); the policies page carries the one-tap stop (C7). Screens use
  * @owletly/sdk pilot.ts.
  */
 export default defineModule({

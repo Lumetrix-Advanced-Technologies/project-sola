@@ -31,6 +31,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -102,6 +103,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	guard := &Guard{inner: d.Platform.Tenancy, svc: m.svc}
 	m.svc.guard = guard
 	ports.ProvideAs[httpx.ModuleChecker](d.Ports, ModuleID, guard)
+	ports.ProvideAs[contracts.Incidents](d.Ports, ModuleID, incidentsPort{s: m.svc}) // modules open incidents (pilot's anomaly stop, C7)
 	if err := ports.Decorate(d.Ports, ModuleID, func(inner httpx.Authenticator) httpx.Authenticator {
 		return maintenanceAuthenticator{inner: inner, guard: guard}
 	}); err != nil {

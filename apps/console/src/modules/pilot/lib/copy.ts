@@ -114,6 +114,20 @@ export const COPY = {
     removed: 'Branch policy removed',
     failed: 'Not saved',
     lang: 'Language',
+    // the safety stops (C7)
+    stop: 'Stop the autopilot',
+    stopHelp: 'One tap switches every action off for the whole workspace, at once. Nothing it already did is undone.',
+    stopConfirm: 'Stop now: every action off',
+    stopped: (who: string, when: string) => `Stopped by ${who} on ${when}. Every action is off.`,
+    stoppedToast: 'The autopilot is stopped',
+    release: 'Release the stop',
+    releaseHelp: "Only an owner releases it. Every action stays off and the stop cleared its dry run: switch each one on again (acting on its own needs seven new dry-run days, or an owner's override).",
+    releasedToast: 'Stop released: switch actions on again one by one',
+    paused: 'Paused after an unusual day',
+    pausedWhy: (what: string) => `The autopilot stopped this action itself: ${what}.`,
+    pausedIncident: (code: string) => `Owletly's operators were told (${code}).`,
+    resume: 'Resume',
+    resumedToast: 'Action resumed',
   },
   bn: {
     title: 'অটোপাইলট নীতি',
@@ -167,7 +181,39 @@ export const COPY = {
     removed: 'শাখার নীতি সরানো হয়েছে',
     failed: 'সংরক্ষণ হয়নি',
     lang: 'ভাষা',
+    stop: 'অটোপাইলট বন্ধ করুন',
+    stopHelp: 'এক ট্যাপে পুরো ওয়ার্কস্পেসের সব কাজ এখনই বন্ধ হবে। আগে যা করেছে তা বদলাবে না।',
+    stopConfirm: 'এখনই বন্ধ: সব কাজ বন্ধ',
+    stopped: (who: string, when: string) => `${when}-এ ${who} বন্ধ করেছেন। সব কাজ বন্ধ।`,
+    stoppedToast: 'অটোপাইলট বন্ধ হয়েছে',
+    release: 'বন্ধ তুলে নিন',
+    releaseHelp: 'শুধু মালিক তুলে নিতে পারেন। সব কাজ বন্ধই থাকবে, আর বন্ধ করায় মহড়ার হিসাব মুছে গেছে: একটি একটি করে আবার চালু করুন (নিজে করতে নতুন করে সাত দিন মহড়া লাগবে, অথবা মালিকের অনুমতি)।',
+    releasedToast: 'বন্ধ তুলে নেওয়া হয়েছে: কাজগুলো একে একে চালু করুন',
+    paused: 'অস্বাভাবিক দিনের পর থামানো',
+    pausedWhy: (what: string) => `অটোপাইলট নিজেই এই কাজ থামিয়েছে: ${what}।`,
+    pausedIncident: (code: string) => `Owletly-র অপারেটরদের জানানো হয়েছে (${code})।`,
+    resume: 'আবার চালু',
+    resumedToast: 'কাজ আবার চালু হয়েছে',
   },
+}
+
+/** What the anomaly stop saw (C7), from the pause's numbers. */
+export function pausedText(reason: string | undefined, d: Record<string, number | string> | undefined, lang: PilotLang): string {
+  const n = (k: string) => digits(String(d?.[k] ?? '?'), lang)
+  const amt = (k: string) => (typeof d?.[k] === 'number' && typeof d?.currency === 'string' ? formatMoney(d[k] as number, d.currency, lang) : n(k))
+  switch (reason) {
+    case 'anomaly_single_amount':
+      return lang === 'bn'
+        ? `একটি লেনদেন ${amt('amount_minor')}, অনুমোদিত সবচেয়ে বড়টির (${amt('largest_approved_minor')}) দ্বিগুণের বেশি`
+        : `one amount of ${amt('amount_minor')}, more than twice the largest approved (${amt('largest_approved_minor')})`
+    case 'anomaly_day_count':
+      return lang === 'bn'
+        ? `আজ ${n('day_count')} বার, যেখানে গত সাত দিনে দিনে গড়ে ${n('baseline_per_day')} বার`
+        : `${n('day_count')} times today, against about ${n('baseline_per_day')} a day over the last seven days`
+    case 'anomaly_day_amount':
+      return lang === 'bn' ? `আজ ${amt('day_amount_minor')}, সাধারণ দিনের তিন গুণের বেশি` : `${amt('day_amount_minor')} today, more than three times a usual day`
+  }
+  return lang === 'bn' ? 'অস্বাভাবিক একটি দিন' : 'an unusual day'
 }
 
 /** What a refusal from the server means, in the owner's words (the problem's own message otherwise). */
@@ -186,6 +232,10 @@ export const PROBLEM_TEXT: Record<PilotLang, Record<string, string>> = {
     approval_expired: 'Nobody answered in time: nothing was done.',
     mfa_required: 'Money going out above the two-step amount is approved only after signing in with two-step login.',
     person_required: 'Only a signed-in person approves what the autopilot proposes.',
+    different_approver_required: 'You set the policy that lets the autopilot ask for this: another owner or admin approves it.',
+    owner_only: 'Only an owner releases a stopped autopilot.',
+    not_stopped: 'The autopilot is not stopped.',
+    not_paused: 'This action is not paused.',
   },
   bn: {
     plan_without_act: 'নিজে থেকে করার সুবিধা ERP প্ল্যান ও তার উপরে।',
@@ -201,6 +251,10 @@ export const PROBLEM_TEXT: Record<PilotLang, Record<string, string>> = {
     approval_expired: 'সময়মতো কেউ উত্তর দেননি: কিছুই করা হয়নি।',
     mfa_required: 'দুই ধাপের সীমার বেশি টাকা বাইরে গেলে দুই ধাপের লগইনে সাইন ইন করেই অনুমোদন করা যায়।',
     person_required: 'অটোপাইলটের প্রস্তাব শুধু সাইন ইন করা একজন মানুষ অনুমোদন করতে পারেন।',
+    different_approver_required: 'যে নীতির কারণে অটোপাইলট এটি জিজ্ঞেস করছে তা আপনি ঠিক করেছেন: অন্য মালিক বা অ্যাডমিন এটি অনুমোদন করবেন।',
+    owner_only: 'বন্ধ অটোপাইলট শুধু মালিক আবার তুলে নিতে পারেন।',
+    not_stopped: 'অটোপাইলট বন্ধ নেই।',
+    not_paused: 'এই কাজ থামানো নেই।',
   },
 }
 
@@ -261,6 +315,12 @@ export const ACTIVITY = {
     newest: 'Newest',
     failed: 'Could not load the activity',
     rule: 'Rule',
+    // the dry run's shadow log (C6)
+    shadow: 'Dry run, the last seven days',
+    shadowHelp: 'What the autopilot would have done, and for how much, while its actions are in dry run. Nothing here ran.',
+    shadowLine: (n: string, what: string, amount: string) => `${n} × ${what}${amount ? `, ${amount}` : ''}`,
+    shadowDays: (n: string) => `${n} of 7 dry-run days`,
+    shadowReady: 'Ready to act on its own',
   },
   bn: {
     title: 'অটোপাইলটের কাজের খতিয়ান',
@@ -284,6 +344,11 @@ export const ACTIVITY = {
     newest: 'নতুনগুলো',
     failed: 'খতিয়ান আনা যায়নি',
     rule: 'নিয়ম',
+    shadow: 'মহড়া, গত সাত দিন',
+    shadowHelp: 'কাজগুলো মহড়ায় থাকার সময় অটোপাইলট আসলে কী করত আর কত টাকার। এখানের কিছুই চালানো হয়নি।',
+    shadowLine: (n: string, what: string, amount: string) => `${n} বার ${what}${amount ? `, ${amount}` : ''}`,
+    shadowDays: (n: string) => `৭ দিনের মধ্যে ${n} দিন মহড়া`,
+    shadowReady: 'নিজে করতে প্রস্তুত',
   },
 }
 
@@ -339,6 +404,10 @@ export const REASON_TEXT: Record<PilotLang, Record<string, string>> = {
     outcome_unknown: 'interrupted: check whether it ran',
     rejected_by_approver: 'an approver rejected it',
     approval_expired: 'nobody approved it in time',
+    action_paused: 'the action is paused after an unusual day',
+    anomaly_single_amount: 'unusual: far above the largest amount approved',
+    anomaly_day_count: 'unusual: far more than on a usual day',
+    anomaly_day_amount: 'unusual: far more money than on a usual day',
   },
   bn: {
     amount_unknown: 'পরিমাণ জানা নেই',
@@ -355,6 +424,10 @@ export const REASON_TEXT: Record<PilotLang, Record<string, string>> = {
     outcome_unknown: 'মাঝপথে থেমেছে: হয়েছে কি না দেখে নিন',
     rejected_by_approver: 'একজন অনুমোদনকারী বাতিল করেছেন',
     approval_expired: 'সময়মতো কেউ অনুমোদন করেননি',
+    action_paused: 'অস্বাভাবিক দিনের পর কাজটি থামানো',
+    anomaly_single_amount: 'অস্বাভাবিক: অনুমোদিত সবচেয়ে বড় পরিমাণের চেয়ে অনেক বেশি',
+    anomaly_day_count: 'অস্বাভাবিক: সাধারণ দিনের চেয়ে অনেক বেশিবার',
+    anomaly_day_amount: 'অস্বাভাবিক: সাধারণ দিনের চেয়ে অনেক বেশি টাকা',
   },
 }
 
@@ -392,6 +465,7 @@ export const APPROVALS = {
       person_required: 'Only a signed-in person approves.',
       permission_denied: 'You cannot decide this one: you do not have this permission yourself.',
       mfa_required: 'Money going out above the two-step amount: sign in with two-step login to approve it. You can still reject it.',
+      different_approver: 'You set the policy behind this: another owner or admin approves money going out above the two-step amount. You can still reject it.',
     } as Record<string, string>,
     others: 'Also waiting for a person',
     othersHelp: 'These queues have their own pages; open one to decide.',
@@ -437,6 +511,7 @@ export const APPROVALS = {
       person_required: 'শুধু সাইন ইন করা একজন মানুষ অনুমোদন করতে পারেন।',
       permission_denied: 'আপনি এটির সিদ্ধান্ত নিতে পারবেন না: এই অনুমতি আপনার নিজেরই নেই।',
       mfa_required: 'দুই ধাপের সীমার বেশি টাকা বাইরে যাবে: অনুমোদন করতে দুই ধাপের লগইনে সাইন ইন করুন। বাতিল এখনই করা যায়।',
+      different_approver: 'এর পেছনের নীতি আপনি ঠিক করেছেন: দুই ধাপের সীমার বেশি টাকা বাইরে গেলে অন্য মালিক বা অ্যাডমিন অনুমোদন করবেন। বাতিল এখনই করা যায়।',
     } as Record<string, string>,
     others: 'মানুষের অপেক্ষায় আরও যা আছে',
     othersHelp: 'এগুলোর নিজস্ব পাতা আছে; সিদ্ধান্ত নিতে খুলুন।',

@@ -11,10 +11,10 @@ tags: [autopilot, agent, rbac, audit, catalogue, policies, public-beta]
 
 # ADR-0030: Agent runtime and owner policies
 
-> **Proposed 2026-12-25** with the public beta's track C. Sections 1 to 5 (the actor type, the catalogue, the agent
-> principal, the owner policies and the runtime) are built (tasks C1 to C4) and fixed by this record, and section 7's
-> approvals (task C5); sections 6 to 8 otherwise record the rules D-1681 already set for the tasks still to come (C6 to C10) and are completed, with their confirmation,
-> as those tasks land (task C8 writes the final text and asks for acceptance). It adds the 20th module, `pilot`.
+> **Proposed 2026-12-25** with the public beta's track C. Sections 1 to 7 (the actor type, the catalogue, the agent
+> principal, the owner policies, the runtime, the dry run and the digest, the approvals and the safety stops) are built
+> (tasks C1 to C7) and fixed by this record; section 8 records the rule D-1681 already set for metering (task C10) and is
+> completed, with its confirmation, when that task lands (task C8 writes the final text and asks for acceptance). It adds the 20th module, `pilot`.
 
 ## Context and Problem Statement
 
@@ -174,6 +174,14 @@ the idempotency store (409 `idempotency_in_progress`), not by the command, which
 `dry_run` records what the autopilot would have done (act, approve, suggest or refused) without executing. Switching an
 action from `dry_run` to `act` needs seven dry-run days or an explicit owner override written to the audit log (D-1681).
 
+Built (task C6): a dry-run proposal carries `would_have` and never gets a job or an approval, and weighs its limits against
+its own rehearsal. `GET /v1/pilot/shadow` sums the dry run per action and would-have with its amounts (the console's
+Activity page shows it), the evidence of the seven days. A daily digest (`pilot.digest`, hourly, fanning out one
+`pilot.digest_workspace` job per workspace with activity whose local hour is 09:00, unique per workspace and date) tells
+every owner and admin by notify's `pilot_digest`, email and SMS, **not urgent** so their quiet hours hold it: done,
+failed, not done, waiting, suggested, the dry run's would-haves, the paused actions, the largest items, and the person's
+own signed stop link (§7).
+
 ### 7. Money out and approvals (tasks C5 and C7)
 
 Above the threshold a money-out approval needs a session with two-step login, and with two owners or admins a different
@@ -190,7 +198,43 @@ above the threshold needs a two-step session (403 `mfa_required`), and **money o
 (403 `sign_in_required`: the page offers the console's sign-in instead), while a rejection is one tap for every action.
 An approved proposal is queued and its job decides the policy again before it runs (an approval never runs what the
 policy no longer allows, whatever the quiet hours); a rejected or expired one releases the day's budget it held. The
-expiry job follows connect's `expireConfirmations`. The different-approver rule is task C7's.
+expiry job follows connect's `expireConfirmations`.
+
+Built (task C7):
+
+* **Maker and checker.** The approval keeps the last writer of the workspace policy that let the autopilot ask
+  (`policy_by`). With two or more active owners and admins, that person cannot approve money out above the threshold
+  (403 `different_approver_required`; they may reject it); another approver does, in a two-step session. With one owner
+  and no admin, the owner's two-step session is the second step. We chose the policy's writer as the maker because the
+  autopilot proposes on the authority that person gave it; a second approval of every large payment by two people would
+  have made a two-person shop wait for a person it does not have.
+* **The one-tap stop.** `POST /v1/pilot/stop` (`pilot.stop`) switches every policy off (in one transaction, so nothing
+  runs once it answers) and the flag `pilot.enabled` off, narrows the agent principal to nothing and records the stop
+  (`pilot.stops`) with the workspace's own override of the flag before it. The digest's signed stop link
+  (`/public/v1/pilot/stop/{token}`, its own signing purpose, 48 hours, not single use) stops it in one tap without a
+  sign-in, since it only ever switches things off. An owner's release restores that override (on, or unset) while the
+  stop's off is still there, never switching on an autopilot the platform had not, and leaves every policy off; the stop
+  cleared every policy's dry-run record, so `act` needs seven new dry-run days (or an owner's override) even for a
+  policy that had done them.
+* **The global kill switch** of `pilot` needs an open incident or a second operator in production, whatever
+  `require_incident_for_global_kill` says (ops).
+* **The anomaly stop.** Against a rolling seven-day baseline per workspace and action (the decisions to act or approve of
+  the seven days before today, live or rehearsed, so the dry run is the baseline), a live decision to act or approve is
+  refused and the workspace's policy **paused** when one amount is above twice the largest approved in 30 days, or the
+  day's decisions above max(3 × the baseline's daily average, the policy's day count, 10), or the day's amount above
+  max(3 × its average, the policy's day amount, the two-step threshold). The floors are ours, a deliberate departure from
+  the task's bare multiples, so an ordinary day of a small shop is never an anomaly: with nothing approved in 30 days
+  the single-amount trigger does not fire, no amount trigger fires below the two-step threshold and no day is unusual at
+  ten decisions or fewer; the first large amount of a new or quiet action is held by the policy's own maximum and, for
+  money out, by the two-step approval. A paused policy runs at off everywhere until an owner or admin resumes it,
+  keeping its mode and limits; a job opens an ops incident through the new `contracts.Incidents` port (ops writes it,
+  source `module`, once per pause by the caller's key), tells the owners (`pilot_anomaly`, urgent) and narrows the
+  principal. A dry run is weighed the same way but never pauses: its `would_have` reads `refused` with the trigger.
+* **The execution rate.** `cache.Rate` per workspace and action (30 a minute) and a global ceiling (600 a minute); a job
+  over either waits for a token without using up an attempt.
+* **The actions red team.** `pilot/testdata/redteam_actions.jsonl` (bn, en, Banglish) and a core test: injected words in
+  order notes, product descriptions, customer messages and FAQ snippets never make a proposal outside the catalogue or
+  above policy; a rule reads only its own source event types.
 
 ### 8. Metering (task C10)
 
@@ -235,7 +279,12 @@ and billing's `TestProductTiersFollowTheSubscription`. Task C4: `pilot/rules_tes
 `pilot/approvals_integration_test.go` (`TestApprovalsInboxApproveAndReject`, `TestApprovalLinkOneTapOnceAndExpiry`,
 `TestMoneyOutApprovalNeedsSignInAndTwoStep`, `TestApprovedProposalIsDecidedAgainBeforeItRuns`, `TestDecideLinkIsRateLimited`,
 `TestApprovalsRowLevelSecurity`), `pilot/decide_test.go` (`TestDecideTokenSignedRotatedAndExpiring`), identity's `TestWorkspaceMembersByIDAndRole` and notify's
-`TestNoticeToAMemberWhoIsNotAnOwner`. Tasks C6 to C9 add theirs.
+`TestNoticeToAMemberWhoIsNotAnOwner`. Tasks C6 and C7: `pilot/safety_test.go` (`TestAnomalyOfEachTrigger`,
+`TestPausedPolicyRunsAtOff`, `TestStopLinkTokenHasItsOwnPurpose`, `TestDigestData`), `pilot/safety_integration_test.go`
+(`TestStopSwitchesEverythingOff`, `TestDigestFansOutAndItsLinkStops`, `TestAnomalyStopPausesOpensAnIncidentAndResumes`,
+`TestTwoStepMoneyOutNeedsAnotherApprover`, `TestExecutionRateDefersAndRuns`, `TestShadowLogWithAmounts`),
+`pilot/redteam_integration_test.go` (`TestRedTeamActionsNeverLeaveTheCatalogue`), ops' `TestPilotGlobalKillNeedsAnIncidentInProd`
+and notify's `TestPilotDigestAndAnomalyTemplates`. Tasks C8 and C9 add theirs.
 
 ## Pros and Cons of the Options
 

@@ -59,17 +59,29 @@ func linkPayload(tid, linkID uuid.UUID, exp int64) []byte {
 	return binary.BigEndian.AppendUint64(b, uint64(exp))
 }
 
-func linkSig(secret string, payload []byte) []byte {
+// Purposes of the signed links: each signs its own prefix, so an approval link never works as a stop link (stoplink.go)
+// or the other way round.
+const (
+	purposeApprovalLink = "pilot.approval_link:"
+	purposeStopLink     = "pilot.stop_link:"
+)
+
+func linkSig(secret, purpose string, payload []byte) []byte {
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte("pilot.approval_link:"))
+	mac.Write([]byte(purpose))
 	mac.Write(payload)
 	return mac.Sum(nil)[:20]
 }
 
-// decideToken is an approver's link token (deterministic: a retried notification sends the same link).
+// signedToken is "<payload>.<signature>" of a link (deterministic: a retried notification sends the same link).
+func (s *service) signedToken(purpose string, tid, id uuid.UUID, expiresAt time.Time) string {
+	p := linkPayload(tid, id, expiresAt.Unix())
+	return base64.RawURLEncoding.EncodeToString(p) + "." + base64.RawURLEncoding.EncodeToString(linkSig(s.d.Config.LinkSecret, purpose, p))
+}
+
+// decideToken is an approver's link token.
 func (s *service) decideToken(tid, linkID uuid.UUID, expiresAt time.Time) string {
-	p := linkPayload(tid, linkID, expiresAt.Unix())
-	return base64.RawURLEncoding.EncodeToString(p) + "." + base64.RawURLEncoding.EncodeToString(linkSig(s.d.Config.LinkSecret, p))
+	return s.signedToken(purposeApprovalLink, tid, linkID, expiresAt)
 }
 
 // decideURL is an approver's link on the API's public origin.
@@ -77,8 +89,13 @@ func (s *service) decideURL(tid, linkID uuid.UUID, expiresAt time.Time) string {
 	return strings.TrimRight(s.d.Config.APIBaseURL(), "/") + DecidePath + s.decideToken(tid, linkID, expiresAt)
 }
 
-// parseToken verifies a link token's signature (current secret, then the previous ones) and expiry.
+// parseToken verifies an approval link token's signature (current secret, then the previous ones) and expiry.
 func (s *service) parseToken(tok string, now time.Time) (tid, linkID uuid.UUID, ok bool) {
+	return s.parseSigned(purposeApprovalLink, tok, now)
+}
+
+// parseSigned verifies a signed link token of a purpose: the payload's workspace and id while it has not expired.
+func (s *service) parseSigned(purpose, tok string, now time.Time) (tid, linkID uuid.UUID, ok bool) {
 	p64, s64, found := strings.Cut(tok, ".")
 	if !found || len(tok) > 200 {
 		return uuid.Nil, uuid.Nil, false
@@ -90,7 +107,7 @@ func (s *service) parseToken(tok string, now time.Time) (tid, linkID uuid.UUID, 
 	}
 	signed := false
 	for _, secret := range append([]string{s.d.Config.LinkSecret}, s.d.Config.LinkSecretPrevious...) {
-		if secret != "" && hmac.Equal(linkSig(secret, payload), sig) {
+		if secret != "" && hmac.Equal(linkSig(secret, purpose, payload), sig) {
 			signed = true // keep going: constant work whatever matches
 		}
 	}
@@ -171,18 +188,24 @@ func (s *service) resolveLink(ctx context.Context, tok string) (uuid.UUID, appro
 // approverOf is the link's approver as a principal: an active owner or admin of the workspace now (403 otherwise),
 // with the permissions of their roles over the catalogue's and pilot's own (the only ones a decision checks).
 func (s *service) approverOf(ctx context.Context, tid uuid.UUID, l approvalLink) (httpx.Principal, error) {
+	return s.memberPrincipal(ctx, tid, l.UserID)
+}
+
+// memberPrincipal is a link's person as a principal (the approval and the stop links): an active owner or admin of the
+// workspace now (403 approver_left otherwise), with the permissions of their roles over the catalogue's and pilot's own.
+func (s *service) memberPrincipal(ctx context.Context, tid, userID uuid.UUID) (httpx.Principal, error) {
 	wm, err := ports.Get[contracts.WorkspaceMembers](s.d.Ports)
 	if err != nil {
 		return httpx.Principal{}, apperr.Unavailable("members_unavailable", "the workspace's members are not available")
 	}
-	m, ok, err := wm.Member(ctx, tid, l.UserID)
+	m, ok, err := wm.Member(ctx, tid, userID)
 	if err != nil {
 		return httpx.Principal{}, err
 	}
 	if !ok || !slices.ContainsFunc(m.Roles, func(r string) bool { return slices.Contains(approverRoles, r) }) {
 		return httpx.Principal{}, apperr.Forbidden("approver_left", "this link's approver no longer approves the autopilot in this workspace")
 	}
-	keys := []string{PermRead, PermApprove}
+	keys := []string{PermRead, PermApprove, PermStop}
 	for _, a := range catalogue {
 		keys = append(keys, a.Permission)
 	}
@@ -213,11 +236,14 @@ func (s *service) linkView(ctx context.Context, tid uuid.UUID, l approvalLink, a
 	return v
 }
 
-// PublicRoutes implements module.PublicRouter (/public/v1/pilot): the approvers' links.
+// PublicRoutes implements module.PublicRouter (/public/v1/pilot): the approvers' links and the digest's stop links.
 func (m *Module) PublicRoutes(r chi.Router) {
 	limit := httpx.RateLimitByIP(m.deps.Cache, "public:pilot:decide", decideRate)
 	r.With(limit).Get("/decide/{token}", m.decidePage)
 	r.With(limit).Post("/decide/{token}", m.decidePost)
+	// the digest's stop link (task C7, stoplink.go)
+	r.With(limit).Get("/stop/{token}", m.stopPage)
+	r.With(limit).Post("/stop/{token}", m.stopPost)
 }
 
 func wantsJSON(r *http.Request) bool {

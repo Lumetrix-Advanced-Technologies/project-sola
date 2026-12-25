@@ -1,6 +1,6 @@
 # ops — Owletly ops module (control plane backend)
 
-> Status: Living · Owner: ops team · Created 2026-11-21 · Last reviewed 2026-12-03 (Bangladesh contingency panel)
+> Status: Living · Owner: ops team · Created 2026-11-21 · Last reviewed 2026-12-25 (public beta C7: the `Incidents` port, the autopilot's global kill in production; earlier 2026-12-03, Bangladesh contingency panel)
 > Manifest: `services/core/internal/modules/ops/module.go` · Version: 1.0.0 · Tier: platform
 > Binding: [contract §11](../00-architecture-contract.md), [ADR-0014](../../adr/0014-manifest-driven-ops-control-plane.md)
 > (manifest-driven console), [ADR-0020](../../adr/0020-knowledge-base-as-code.md) (KB served read-only),
@@ -45,6 +45,7 @@ Ops has no business aggregate of its own. It applies rules on top of the platfor
 | `identity`, `ops` and every module in `kill_switch_protected_modules` can never be killed or disabled | `validateKill`, `enablementProblem` → 422 `kill_switch_forbidden` / `module_protected` | `TestValidateKill`, `TestEnablementProblem` |
 | A reason is required (≤ 500 chars) | `validateKill` → 422 field `reason` | `TestValidateKill` |
 | With `require_incident_for_global_kill` on, a global kill needs an **open** incident (`incident_code`, or `INC-NNNN` in the reason) or `approved_by` naming a *different* operator — not the operator's own user id, display name or email (case-insensitive) | `validateKill`, `engageKill`, `selfApproval` → 422 `global_kill_needs_approval` | `TestKillSwitchLinksExistingIncidentAndTwoPersonRule`, `TestReviewSelfApprovalByEmailRefused` |
+| In production (`OWLETLY_ENV=prod`) the rule above always holds for the **autopilot**'s global kill switch (`pilot`), whatever the setting says: it stops every workspace's owner-controlled autopilot at once (public beta C7, [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md) §7); per-workspace switches are not affected | `incidentForGlobalKillInProd`, `killPolicyFor` | `TestPilotGlobalKillNeedsAnIncidentInProd` |
 | Engaging a new switch with no incident and `auto_incident_on_kill_switch` on opens exactly one DRAFT incident linked to the switch (`ops.incident_meta`), also under concurrent engages (engage and release of one switch take a transaction advisory lock `kill:<module>:<scope>`) | `engageKill` | `TestKillSwitchEndToEnd`, `TestReviewConcurrentKillSwitchOpensOneDraft` |
 | Kill-switch policy (protected modules, two-person rule) is read with `policySettings`: 503 `settings_unavailable` when the settings store fails, never the permissive defaults | `engageKill`, `setTenantModule`, `createTenant` | `TestReviewStaleOpsSettingFailsSafe` |
 | Re-engaging updates the reason and appends to the linked incident; it never opens a second draft | `engageKill` | `TestKillSwitchLinksExistingIncidentAndTwoPersonRule` |
@@ -100,7 +101,7 @@ platform admin on `/v1` and `maintenance_allow_platform_admins` is on, or the te
 
 | Table | Purpose | Notes |
 |---|---|---|
-| `ops.incident_meta` | Annotates `platform.incidents`: draft flag, source (`manual` / `kill_switch` / `seed`), the kill switch (module + tenant) that opened or is linked to the incident | Not tenant-owned (incidents are platform records). Row-level security admits only platform transactions (policy `platform_only`: `app.bypass_rls = 'on'`), so module code in `db.InTenantTx` sees and changes nothing (`TestReviewIncidentMetaIsPlatformOnly`). PK `incident_id` → `platform.incidents` ON DELETE CASCADE. Low volume. |
+| `ops.incident_meta` | Annotates `platform.incidents`: draft flag, source (`manual` / `kill_switch` / `seed` / `module`: opened by a module through `contracts.Incidents`, migration 0005), `source_key` (a module's caller key under the module, unique where set: one incident per key, migration 0006), the kill switch (module + tenant) that opened or is linked to the incident | Not tenant-owned (incidents are platform records). Row-level security admits only platform transactions (policy `platform_only`: `app.bypass_rls = 'on'`), so module code in `db.InTenantTx` sees and changes nothing (`TestReviewIncidentMetaIsPlatformOnly`). PK `incident_id` → `platform.incidents` ON DELETE CASCADE. Low volume. |
 
 Platform tables ops reads and writes (always in `db.InPlatformTx` / `InPlatformReadTx`, through the platform stores
 where one exists): `tenants`, `tenant_modules`, `kill_switches`, `module_settings`, `feature_flags`, `incidents`,
@@ -111,7 +112,9 @@ two partial indexes; `0003_incident_meta_rls.sql` enables and forces RLS with th
 `0004_audit_retention_floor.sql` (settings data only, BUG-0132) raises a stored `audit_retention_days` below 2555 to
 2555, keeping the old value in the audit log (`ops.settings.audit_retention_raised`; re-runnable:
 `SELECT ops.raise_audit_retention_floor();`), since a layer holding a value the new schema refuses would fail every
-later write of the ops layer, `PUT /ops/v1/maintenance` included. Retention: `platform.audit_log` rows older than `audit_retention_days` are removed by the daily
+later write of the ops layer, `PUT /ops/v1/maintenance` included. `0005_incident_source_module.sql` adds the source
+`module` and `0006_incident_source_key.sql` the column `source_key` with its partial unique index (public beta C7).
+Retention: `platform.audit_log` rows older than `audit_retention_days` are removed by the daily
 `ops.audit_retention` job through `platform.prune_audit_log(cutoff)` (platform migration `0004_audit_prune.sql`,
 BUG-0132, 2026-12-12). The function is the runtime's only way to delete audit rows: it runs as the table owner and
 caps the cutoff at 7 years (security.md §6.3). The table's trigger lets a DELETE through only for the table owner, with
@@ -186,6 +189,7 @@ meta), `settings_invalid`, `settings_version_conflict`, `global_only`, `confirma
 
 | Port / integration | Direction | Notes |
 |---|---|---|
+| `contracts.Incidents` | provides | `OpenIncident`: a business module opens an incident for the operators — validated as an operator's, written with source `module` and author `system:<module>`, audited `ops.incident.opened`, the `ops.incident.opened` event published, in one platform transaction (public beta C7: the autopilot's anomaly stop, [pilot.md](pilot.md) §10). With a `Key` (at most 200 characters) it is idempotent: the same module and key return the incident already opened, with no second audit row or event (a transaction advisory lock on the key; `TestIncidentsPortOpensOncePerKey`) |
 | `httpx.ModuleChecker` | provides | `Guard`: maintenance check, then the tenancy checks (killed / disabled / suspended). Effective on every surface once Platform passes it as `RouterConfig.Guard` (§12). |
 | `httpx.Authenticator` | decorates | `maintenanceAuthenticator` wraps identity's authenticator so that authenticated `/v1` requests honour maintenance today |
 | identity users API (`POST /v1/identity/users`) | consumes (in-process) | Creates a new tenant's owner through identity's own router, as a synthetic owner principal carrying the operator's identity, so identity audits it. No identity package is imported. |
@@ -418,6 +422,7 @@ methods and branches; the refusal without a reason; POS off) and `src/lib/posDay
 | 2026-12-18 | Tax summary voids (BUG-0990, the revenue report's rule P2-08 / D-1442): `GET /billing/tax-summary` rows carry `voids`, `voided_taxable_minor`, `voided_tax_minor` and net tax subtracts voided tax; an invoice voided in a later month stays in its issue month and is reversed in the month of the void; CSV columns `voids`, `voided_taxable`, `voided_tax` inserted before `net_tax`; the ops Tax page shows a Voids column | §5, billing.md §3.7, kb/runbooks/tax.md |
 | 2026-12-25 | Public beta B5: `GET /tenants/{tid}/pos/day` (audited, reason required) over pos' new port `contracts.POSDays`; apps/ops tenant page card **POS day** (read on request: reconciled or off by an amount, receipts awaiting the merchant's statement, by method and branch); SDK `ops.tenantPOSDay`. Test: `TestOpsTenantPOSDay` | [pos.md §3.1](pos.md) |
 | 2026-12-25 | §11 names the `contracts` ports ops resolves and the fakes its tests put in their place (BUG-1346) | — |
+| 2026-12-25 | Public beta C7: `contracts.Incidents` (source `module`, migration 0005), idempotent on a module's caller key since the C7 review (`source_key`, migration 0006; `TestIncidentsPortOpensOncePerKey`); the autopilot's global kill needs an incident in production; the apps/ops incident page names the module that opened an incident instead of "Opened by an operator" (`incidentSourceLabel`) and the SDK's `Incident.source` lists `module` | [pilot.md](pilot.md) §10 |
 
 ### Privacy page (beta E7, 2026-12-23)
 

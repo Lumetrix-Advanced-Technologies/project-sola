@@ -186,7 +186,7 @@ the module guard reads kill switches, module enablement and tenant status from t
 | `ops.action.executed` | an ops action ran | `module_id, action_key, scope, tenant_id?, dangerous, actor, outcome ("ok"\|"failed")` | — (audit) | implemented |
 | `ops.tenant.created` | tenant provisioned by an operator (once per tenant; if the process died before announcing it, `ops.finish_tenant_creation` publishes it about 15 minutes later, BUG-0133) | `tenant_id, slug, country, currency, timezone, plan` | stock, crm (`provision_tenant`: default warehouse, default pipeline) | implemented |
 | `ops.tenant.status_changed` | suspended / reactivated / archived | `tenant_id, from, to, reason` | — (guard reads `tenant_status`); *planned: closer stop replies, checkout invalidate links* | implemented |
-| `ops.incident.opened` / `ops.incident.updated` / `ops.incident.resolved` | incident lifecycle | `code, severity, status, module_id?, draft+, dismissed+` | — *planned: notifications integration* | implemented |
+| `ops.incident.opened` / `ops.incident.updated` / `ops.incident.resolved` | incident lifecycle (opened by an operator, a kill switch's draft, or a module through `contracts.Incidents`: the autopilot's anomaly stop, public beta C7) | `code, severity, status, module_id?, draft+, dismissed+` | — *planned: notifications integration* | implemented |
 | `ops.tenant_data.viewed` | an operator read tenant data through ops | `tenant_id, actor, resource, resource_id?, reason` | — (audit, security.md §2.2, §10) | implemented |
 
 ### 3.2 identity (`identity.*`)

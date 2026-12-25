@@ -2,7 +2,9 @@ package pilot
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -131,6 +133,11 @@ func (s *service) onEvent(ctx context.Context, r *rule, e events.Event) error {
 	if e.TenantID == uuid.Nil || !s.d.Flags.Enabled(ctx, e.TenantID, FlagEnabled) {
 		return nil
 	}
+	// only the rule's own source types (the bus filters by type; a rule never reads another event's payload, so a
+	// customer's words in a closer message never reach one, whatever ids they carry: the actions red team, task C7)
+	if !slices.Contains(r.Types, e.Type) {
+		return nil
+	}
 	c, ok, err := r.propose(ctx, s, e)
 	if err != nil || !ok {
 		return err
@@ -168,15 +175,33 @@ func (s *service) onEvent(ctx context.Context, r *rule, e events.Event) error {
 			return err
 		}
 		applyDecision(&p, d, pol)
+		// the anomaly stop (task C7, anomaly.go): a decision to act or approve on an unusual day is refused; a live one
+		// pauses the action, a dry run's only records that it would have been refused (its would_have)
+		var hit *anomalyHit
+		if d.Outcome == OutcomeAct || d.Outcome == OutcomeApprove {
+			if hit, err = s.checkAnomaly(ctx, tx, e.TenantID, a, pol, c.Amount, in.loc, now, d.DryRun); err != nil {
+				return err
+			}
+			if hit != nil {
+				p.Outcome, p.NotBefore = OutcomeRefused, nil
+				if !d.DryRun {
+					p.Status = StatusRefused
+				}
+				p.Reasons = appendReason(p.Reasons, hit.Reason)
+			}
+		}
 		inserted, err := s.st.insertProposal(ctx, tx, e.TenantID, p)
 		if err != nil || !inserted { // not inserted: this rule already proposed it (a redelivery)
 			return err
+		}
+		if hit != nil && !d.DryRun {
+			return s.pauseForAnomaly(ctx, tx, e.TenantID, pol, p, *hit, now)
 		}
 		switch p.Status {
 		case StatusQueued:
 			return s.enqueue(ctx, tx, p, now)
 		case StatusAwaitingApproval: // its approval, and telling the approvers (task C5, approvals.go)
-			return s.openApproval(ctx, tx, e.TenantID, p, now)
+			return s.openApproval(ctx, tx, e.TenantID, p, pol, now)
 		}
 		return nil
 	})
@@ -201,6 +226,13 @@ func (s *service) runExecute(ctx context.Context, j jobs.Job) error {
 	}
 	tid := *j.TenantID
 	p, run, err := s.claim(ctx, tid, in.ProposalID)
+	var limited *errRateLimited
+	if errors.As(err, &limited) { // the workspace's action, or every workspace, is at its rate (task C7): run it later
+		at := s.d.Clock.Now().Add(limited.retryAfter)
+		_, err := s.d.Jobs.Enqueue(ctx, jobs.Job{Kind: JobExecute, TenantID: &tid, RunAt: at,
+			Payload: jobs.MustJSON(executeJob{ProposalID: in.ProposalID}), UniqueKey: fmt.Sprintf("pilot:execute:%s:%d", in.ProposalID, at.Unix())})
+		return err
+	}
 	if err != nil || !run {
 		return err
 	}
@@ -233,6 +265,9 @@ func (s *service) claim(ctx context.Context, tid, id uuid.UUID) (Proposal, bool,
 	a, ok := ActionByCode(p.Action)
 	if !ok {
 		return p, false, jobs.Permanent(errUnknownAction(p.Action))
+	}
+	if err := s.takeRate(ctx, tid, a.Code); err != nil {
+		return p, false, err
 	}
 	// read before the transaction (ports): the rule's condition and the decision's inputs
 	applies := true
@@ -302,6 +337,9 @@ func (s *service) claim(ctx context.Context, tid, id uuid.UUID) (Proposal, bool,
 				if cur.Status != StatusQueued {
 					cur.Reasons = appendReason(cur.Reasons, ReasonPolicyChanged)
 				}
+				if pol.paused() { // the anomaly stop paused the action meanwhile (task C7)
+					cur.Reasons = appendReason(cur.Reasons, ReasonPaused)
+				}
 				cur.UpdatedAt = now
 				if err := s.st.updateProposal(ctx, tx, tid, cur); err != nil {
 					return err
@@ -310,7 +348,7 @@ func (s *service) claim(ctx context.Context, tid, id uuid.UUID) (Proposal, bool,
 				case StatusQueued: // still inside the quiet hours: run when they end
 					return s.enqueue(ctx, tx, cur, now)
 				case StatusAwaitingApproval: // an "act" the policy now asks about first
-					return s.openApproval(ctx, tx, tid, cur, now)
+					return s.openApproval(ctx, tx, tid, cur, pol, now)
 				}
 				return nil
 			}

@@ -49,6 +49,7 @@ const (
 	ReasonPlanWithoutAct   = "plan_without_act"   // the workspace's plan is below the ERP tier: "act" asks for an approval
 	ReasonQuietHours       = "quiet_hours"        // inside the policy's quiet hours: "act" waits until they end
 	ReasonWorkspaceCeiling = "workspace_ceiling"  // a branch's policy held to the lower mode of the workspace's
+	ReasonPaused           = "action_paused"      // the anomaly stop paused the action (task C7): off until a person resumes it
 )
 
 // modeRank orders the modes from doing nothing to acting alone; a branch runs at the lower of its own mode and the
@@ -93,22 +94,38 @@ type Policy struct {
 	ActOverrideBy *uuid.UUID `json:"act_override_by,omitempty"`
 	// OwnerHeld: last written by an owner or admin (an unscoped caller; the workspace's policy always is). A branch
 	// manager may then only make it stricter and may not remove it (policies.go checkHeld).
-	OwnerHeld bool       `json:"owner_held"`
-	Version   int        `json:"version"`
-	UpdatedBy *uuid.UUID `json:"updated_by,omitempty"`
-	CreatedAt *time.Time `json:"created_at,omitempty"`
-	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	OwnerHeld bool `json:"owner_held"`
+	// PausedAt / PausedReason / PausedDetail / PausedIncident: the anomaly stop (task C7, anomaly.go) paused the
+	// action after an unusual day (the workspace's policy only): it runs at off, in every branch too, until an owner or
+	// admin resumes it; the mode and limits are kept. PausedIncident is the ops incident it opened ("INC-NNNN").
+	PausedAt       *time.Time     `json:"paused_at,omitempty"`
+	PausedReason   *string        `json:"paused_reason,omitempty"`
+	PausedDetail   map[string]any `json:"paused_detail,omitempty"`
+	PausedIncident *string        `json:"paused_incident,omitempty"`
+	Version        int            `json:"version"`
+	UpdatedBy      *uuid.UUID     `json:"updated_by,omitempty"`
+	CreatedAt      *time.Time     `json:"created_at,omitempty"`
+	UpdatedAt      *time.Time     `json:"updated_at,omitempty"`
 	// Ceiling is the workspace's policy bounding a branch's own (set by resolvePolicy, never stored; nil for the
 	// workspace's policy): the lower mode, its limits and its quiet hours apply too.
 	Ceiling *Policy `json:"ceiling,omitempty"`
 }
 
-// EffectiveMode is the mode the policy runs at: its own, held to its ceiling's (the workspace's) when it has one.
+// EffectiveMode is the mode the policy runs at: its own, held to its ceiling's (the workspace's) when it has one; off
+// while the anomaly stop has the action paused (its own row or its ceiling).
 func (p Policy) EffectiveMode() string {
+	if p.paused() {
+		return ModeOff
+	}
 	if p.Ceiling == nil {
 		return p.Mode
 	}
 	return lowerMode(p.Mode, p.Ceiling.Mode)
+}
+
+// paused reports whether the anomaly stop paused the action: the policy's own row, or the workspace's above it.
+func (p Policy) paused() bool {
+	return p.PausedAt != nil || (p.Ceiling != nil && p.Ceiling.PausedAt != nil)
 }
 
 // rehearsedMode is the mode a dry run rehearses: the mode the policy runs at once its dry run ends, i.e. its
@@ -234,6 +251,7 @@ type Decision struct {
 // It is pure. A branch's policy runs at its EffectiveMode (held to the workspace's, reason workspace_ceiling), and the
 // workspace's limits and quiet hours apply to it as well as its own. In order:
 //
+//  0. a paused action (the anomaly stop, task C7): off, reason action_paused.
 //  1. off: nothing. suggest: a suggestion (no limit applies: a person runs it). dry_run decides as the mode it
 //     rehearses would (rehearsedMode: "act", or a branch's own lower mode under a workspace in dry run) and marks the
 //     decision a dry run, so the shadow log (task C6) shows what the policy would have done.
@@ -246,6 +264,10 @@ type Decision struct {
 func (p Policy) Decide(a *Action, amount *money.Amount, now time.Time, env Env) Decision {
 	mode := p.EffectiveMode()
 	d := Decision{Action: a.Code, Mode: mode, Reasons: []string{}}
+	if p.paused() { // the anomaly stop: nothing until a person resumes it
+		d.Mode, d.Outcome, d.Reasons = ModeOff, OutcomeOff, []string{ReasonPaused}
+		return d
+	}
 	if mode != p.Mode {
 		d.Reasons = append(d.Reasons, ReasonWorkspaceCeiling)
 	}

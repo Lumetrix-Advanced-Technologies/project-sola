@@ -11,8 +11,9 @@
 // owner policies and Decide, task C3) · rules.go (the deterministic rules that propose, task C4) · runtime.go (the
 // subscriptions, the decision step and the execute job, task C4) · proposals.go (pilot.proposals and their reads) ·
 // approvals.go (pilot.approvals: the inbox, deciding, telling the approvers and the expiry, task C5) · decide.go (the
-// approvers' signed links, /public/v1/pilot/decide, task C5) · store.go (schema pilot) · http.go (/v1/pilot). Dry
-// run's shadow log and the safety stops are tasks C6 and C7.
+// approvers' signed links, /public/v1/pilot/decide, task C5) · shadow.go and digest.go (the dry run's shadow log and
+// the daily digest, task C6) · safety.go, stoplink.go, anomaly.go and rate.go (the one-tap stop and its release, the
+// digest's stop link, the anomaly stop, the execution rate, task C7) · store.go (schema pilot) · http.go (/v1/pilot).
 // Module doc: kb/architecture/modules/pilot.md.
 package pilot
 
@@ -53,7 +54,7 @@ func (m *Module) Manifest() module.Manifest {
 		Name:      "owlKEEPER · Autopilot",
 		Tagline:   "Runs what you allow, the way you allow it: every action from a closed list, audited, stoppable",
 		Color:     "#239588",
-		Version:   "0.2.0",
+		Version:   "0.3.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"identity"},
 		Permissions: []module.Permission{
@@ -83,6 +84,12 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobNotifyApproval, m.svc.runNotifyApproval, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	d.Jobs.Register(JobExpireApprovals, m.svc.runExpireApprovals, jobs.WithMaxAttempts(3), jobs.WithTimeout(2*time.Minute))
 	d.Jobs.Every(JobExpireApprovals, expireEvery)
+	// the daily digest (task C6, digest.go): an hourly fan-out to the workspaces whose digest hour it is
+	d.Jobs.Register(JobDigest, m.svc.runDigest, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
+	d.Jobs.Every(JobDigest, digestEvery)
+	d.Jobs.Register(JobDigestWorkspace, m.svc.runDigestWorkspace, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
+	// the anomaly stop's incident, owners told and principal narrowed (task C7, anomaly.go)
+	d.Jobs.Register(JobAnomaly, m.svc.runAnomaly, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	return nil
 }
 

@@ -35,6 +35,76 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/approvals/{id}", httpx.H(m.getApproval))
 	r.With(approve).Post("/approvals/{id}/approve", httpx.H(m.decideApproval(true)))
 	r.With(approve).Post("/approvals/{id}/reject", httpx.H(m.decideApproval(false)))
+	// the dry run's shadow log (task C6, shadow.go)
+	r.With(read).Get("/shadow", httpx.H(m.getShadow))
+	// the safety stops (task C7, safety.go): the one-tap stop (pilot.stop), its release (an owner) and resuming an
+	// action the anomaly stop paused (as for switching it on)
+	r.With(httpx.Require(PermStop)).Post("/stop", httpx.H(m.postStop))
+	r.With(httpx.Require(PermStop)).Post("/release", httpx.H(m.postRelease))
+	r.With(manage).Post("/policies/{action}/resume", httpx.H(m.resumePolicy))
+}
+
+func (m *Module) getShadow(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	days := 0
+	if v := r.URL.Query().Get("days"); v != "" {
+		if days, err = strconv.Atoi(v); err != nil || days < 1 {
+			return apperr.Invalid("invalid filter", apperr.Field("days", "invalid", "1 to 30"))
+		}
+	}
+	v, err := m.svc.shadow(r.Context(), tid, httpx.MustPrincipal(r.Context()), days, r.URL.Query().Get("action"))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) postStop(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in StopInput
+	if r.ContentLength > 0 {
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+	}
+	if len(in.Reason) > 500 {
+		return apperr.Invalid("invalid input", apperr.Field("reason", "too_long", "at most 500 characters"))
+	}
+	v, err := m.svc.stop(r.Context(), tid, httpx.MustPrincipal(r.Context()), StopViaConsole, in.Reason)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) postRelease(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.release(r.Context(), tid, httpx.MustPrincipal(r.Context()))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) resumePolicy(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.resumePolicy(r.Context(), tid, httpx.MustPrincipal(r.Context()), chi.URLParam(r, "action"))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
 }
 
 func (m *Module) listApprovals(w http.ResponseWriter, r *http.Request) error {

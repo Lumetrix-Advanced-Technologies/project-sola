@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { PilotProposal, PilotProposals } from '@owletly/sdk/modules/pilot'
+import type { PilotProposal, PilotProposals, PilotShadow } from '@owletly/sdk/modules/pilot'
 import { fakeApi, me, renderAt } from '../../connect/test/harness'
 import { Component as Activity } from './Activity'
 
@@ -111,5 +111,26 @@ describe('Autopilot activity', () => {
     renderAt(<Activity />, { path: '/pilot/activity', client, roles: OWNER.roles })
     expect(await screen.findByText('Nothing yet')).toBeInTheDocument()
     expect(screen.getByText(/switched off: it proposes nothing/)).toBeInTheDocument()
+  })
+})
+
+describe('Autopilot dry run (C6)', () => {
+  it('shows the shadow log: what it would have done per action, how often and for how much', async () => {
+    window.localStorage.setItem('owletly.console.pilot.lang', 'en')
+    const shadow: PilotShadow = {
+      days: 7, since: '2026-12-18T04:00:00Z', currency: 'BDT', items: [],
+      actions: [{ action: 'sales.order.confirm', title: 'Confirm an order', money_out: false, mode: 'dry_run', dry_run_days: 3, act_ready: false, total: 5,
+        would_have: { act: { count: 4, amount_minor: 480000, largest_minor: 120000 }, refused: { count: 1, amount_minor: 360000, largest_minor: 360000 } } }],
+    }
+    const { client } = fakeApi([
+      ({ path }) => (path === '/v1/identity/me' ? { body: me({ ...OWNER, pack: 'BD' }) } : undefined),
+      ({ path }) => (path === '/v1/pilot/shadow' ? { body: shadow } : undefined),
+      ({ path }) => (path === '/v1/pilot/proposals' ? { body: page([proposal({ status: 'dry_run', dry_run: true, would_have: 'act' })]) } : undefined),
+    ])
+    renderAt(<Activity />, { path: '/pilot/activity', client, roles: OWNER.roles })
+    const log = await screen.findByRole('region', { name: 'Dry run, the last seven days' })
+    expect(within(log).getByText('Confirm an order')).toBeInTheDocument()
+    expect(within(log).getByText('3 of 7 dry-run days')).toBeInTheDocument()
+    expect(within(log).getByText('4 × done it, ৳4,800 · 1 × not done it (a limit), ৳3,600')).toBeInTheDocument()
   })
 })

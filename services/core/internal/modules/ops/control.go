@@ -51,6 +51,7 @@ func (s *service) engageKill(ctx context.Context, moduleID string, in KillSwitch
 	if err != nil {
 		return KillSwitchView{}, false, err
 	}
+	st = killPolicyFor(moduleID, s.d.Config.Env, st)
 	actor := actorString(ctx)
 	me, ok := httpx.PrincipalFrom(ctx)
 	if !ok { // not an HTTP call: judge self-approval by the audit actor

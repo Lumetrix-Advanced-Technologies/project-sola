@@ -41,6 +41,9 @@ const view = (over: Partial<PilotPolicies> = {}, rows: PilotPolicyView[] = [row(
   can_override_dry_run: true,
   enabled: false,
   branch_ids: null,
+  stopped: null,
+  can_stop: false,
+  can_release: false,
   ...over,
 })
 
@@ -198,5 +201,57 @@ describe('Autopilot policies', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Save policy' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent("An owner or admin set this branch's policy: you can only make it stricter")
     expect(calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ branch_id: 'b-ctg', mode: 'suggest', version: 1 })
+  })
+})
+
+describe('Autopilot safety stops (C7)', () => {
+  it('stops the autopilot in one tap, says who stopped it, and an owner releases it', async () => {
+    window.localStorage.setItem('owletly.console.pilot.lang', 'en')
+    let stopped: PilotPolicies['stopped'] = null
+    const user = userEvent.setup()
+    const { client, calls } = fakeApi([
+      ({ path }) => (path === '/v1/identity/me' ? { body: me({ ...OWNER, pack: 'BD' }) } : undefined),
+      ({ path, method }) => {
+        if (path === '/v1/pilot/stop' && method === 'POST') {
+          stopped = { id: 's1', stopped_by: 'u1', stopped_by_name: 'Rahim', via: 'console', flag_before: 'on', policies_off: 2,
+            created_at: '2026-12-25T04:00:00Z' }
+          return { body: { stop: stopped, enabled: false } }
+        }
+        if (path === '/v1/pilot/release' && method === 'POST') {
+          stopped = null
+          return { body: { stop: null, enabled: true } }
+        }
+        return undefined
+      },
+      ({ path, method }) => (path === '/v1/pilot/policies' && method === 'GET' ? { body: view({ can_stop: true, can_release: true, stopped }) } : undefined),
+      ({ path }) => (path === '/v1/pilot/actions' ? { body: ACTIONS } : undefined),
+      ({ path }) => (path === '/v1/stock/branches' ? { body: BRANCHES } : undefined),
+    ])
+    renderAt(<Policies />, { path: '/pilot/policies', client, roles: OWNER.roles })
+    await user.click(await screen.findByRole('button', { name: 'Stop the autopilot' }))
+    expect(await screen.findByText(/Stopped by Rahim/)).toBeInTheDocument()
+    expect(calls.filter((c) => c.path === '/v1/pilot/stop' && c.method === 'POST')).toHaveLength(1)
+    // the stop cleared every dry run: acting on its own needs seven new days (core TestStopClearsTheDryRun)
+    expect(screen.getByText(/needs seven new dry-run days, or an owner's override/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Release the stop' }))
+    expect(await screen.findByRole('button', { name: 'Stop the autopilot' })).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/v1/pilot/release' && c.method === 'POST')).toBe(true)
+  })
+
+  it('shows why the anomaly stop paused an action, with its incident, and resumes it', async () => {
+    window.localStorage.setItem('owletly.console.pilot.lang', 'en')
+    const user = userEvent.setup()
+    const paused = row({ id: 'p1', mode: 'act', effective_mode: 'off', default: false, version: 4, paused_at: '2026-12-25T05:00:00Z',
+      paused_reason: 'anomaly_day_count', paused_detail: { day_count: 31, baseline_per_day: 4.29, baseline_days: 7 }, paused_incident: 'INC-0042' })
+    const { client, calls } = api(OWNER, view({}, [paused]), [
+      ({ path, method }) => (path === '/v1/pilot/policies/sales.order.confirm/resume' && method === 'POST' ? { body: { ...paused, paused_at: undefined } } : undefined),
+    ])
+    renderAt(<Policies />, { path: '/pilot/policies', client, roles: OWNER.roles })
+    expect(await screen.findByText('Paused after an unusual day')).toBeInTheDocument()
+    expect(screen.getByText(/31 times today, against about 4.29 a day/)).toBeInTheDocument()
+    expect(screen.getByText(/INC-0042/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop the autopilot' })).not.toBeInTheDocument() // no pilot.stop in this view
+    await user.click(screen.getByRole('button', { name: 'Resume' }))
+    await waitFor(() => expect(calls.some((c) => c.path === '/v1/pilot/policies/sales.order.confirm/resume' && c.method === 'POST')).toBe(true))
   })
 })

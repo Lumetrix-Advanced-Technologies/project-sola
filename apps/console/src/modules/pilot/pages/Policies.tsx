@@ -1,16 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Bot, Lock, ShieldAlert } from 'lucide-react'
+import { Bot, Lock, OctagonX, CirclePause, ShieldAlert } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyMutation, useOwletlyQuery, useSession } from '@owletly/sdk/react'
-import { pilot, pilotKeys, type PilotPolicyView } from '@owletly/sdk/modules/pilot'
+import { pilot, pilotKeys, type PilotPolicies, type PilotPolicyView } from '@owletly/sdk/modules/pilot'
 import { stock, stockKeys } from '@owletly/sdk/modules/stock'
 import { Badge, Button, Card, CardBody, EmptyState, PageContainer, PageHeader, Skeleton, cn, useToast, type Tone } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { hasPermission } from '../../connect/lib/access'
 import { LangSwitch, PilotTabs } from '../components/LangSwitch'
 import { PolicyDialog, type PolicyTarget } from '../components/PolicyDialog'
-import { ACTION_TITLE_BN, COPY, MODE_LABEL, PROBLEM_TEXT, digits, formatMoney, usePilotLang, type PilotLang } from '../lib/copy'
+import { ACTION_TITLE_BN, COPY, MODE_LABEL, PROBLEM_TEXT, digits, formatMoney, pausedText, usePilotLang, type PilotLang } from '../lib/copy'
 
 const MODE_TONE: Record<string, Tone> = { off: 'neutral', dry_run: 'info', suggest: 'info', approve: 'product', act: 'ok' }
 
@@ -18,7 +18,9 @@ const MODE_TONE: Record<string, Tone> = { off: 'neutral', dry_run: 'info', sugge
  * Autopilot → Policies (public beta C3; kb/architecture/modules/pilot.md §6): per catalogue action what the autopilot
  * may do — off, dry run, suggest, ask first, act on its own — with its limits and quiet hours, for the whole workspace
  * and per branch. Every action starts off. The server decides who may change what (`caller_allowed`): owners and admins
- * the workspace's policies, a branch manager its own branches'; "act" needs the plan and seven dry-run days.
+ * the workspace's policies, a branch manager its own branches'; "act" needs the plan and seven dry-run days. The
+ * safety stops (C7, §10): one tap stops the autopilot (every action off and the flag off; an owner releases it), and an
+ * action the anomaly stop paused shows why and can be resumed.
  */
 export function Component() {
   const session = useSession()
@@ -90,6 +92,7 @@ export function Component() {
           </div>
         ) : (
           <div className="flex flex-col gap-4">
+            <StopCard v={v} lang={lang} />
             <Card>
               <CardBody className="flex flex-col gap-1.5 text-sm text-fg-muted">
                 <p className="flex items-start gap-2">
@@ -160,6 +163,61 @@ export function Component() {
   )
 }
 
+/** The one-tap stop and, once stopped, who stopped it and the owner's release (C7). */
+function StopCard({ v, lang }: { v: PilotPolicies; lang: PilotLang }) {
+  const t = COPY[lang]
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const fail = (e: { code: string; message: string }) => toast({ tone: 'down', title: t.failed, description: PROBLEM_TEXT[lang][e.code] ?? e.message })
+  const stop = useOwletlyMutation((c) => pilot.stop(c), {
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: pilotKeys.all })
+      toast({ tone: 'neutral', title: t.stoppedToast })
+    },
+    onError: fail,
+  })
+  const release = useOwletlyMutation((c) => pilot.release(c), {
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: pilotKeys.all })
+      toast({ tone: 'neutral', title: t.releasedToast })
+    },
+    onError: fail,
+  })
+  if (v.stopped) {
+    const at = new Date(v.stopped.created_at).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+    return (
+      <Card>
+        <CardBody className="flex flex-col gap-2 text-sm" role="status">
+          <p className="flex items-start gap-2 font-medium text-down">
+            <OctagonX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{t.stopped(v.stopped.stopped_by_name || '—', at)}</span>
+          </p>
+          <p className="text-fg-muted">{t.releaseHelp}</p>
+          {v.can_release ? (
+            <div>
+              <Button size="sm" variant="secondary" loading={release.isPending} onClick={() => release.mutate()}>
+                {t.release}
+              </Button>
+            </div>
+          ) : null}
+        </CardBody>
+      </Card>
+    )
+  }
+  if (!v.can_stop) return null
+  return (
+    <Card>
+      <CardBody className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <p className="min-w-0 flex-1 text-fg-muted">{t.stopHelp}</p>
+        <Button size="sm" variant="danger" loading={stop.isPending} onClick={() => stop.mutate()}>
+          <OctagonX className="size-4" aria-hidden="true" />
+          {t.stop}
+        </Button>
+      </CardBody>
+    </Card>
+  )
+}
+
 function PolicyRow({
   p,
   lang,
@@ -185,6 +243,13 @@ function PolicyRow({
     },
     onError: (e) => toast({ tone: 'down', title: t.failed, description: PROBLEM_TEXT[lang][e.code] ?? e.message }),
   })
+  const resume = useOwletlyMutation((c) => pilot.resumePolicy(c, p.action), {
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: pilotKeys.all })
+      toast({ tone: 'neutral', title: t.resumedToast })
+    },
+    onError: (e) => toast({ tone: 'down', title: t.failed, description: PROBLEM_TEXT[lang][e.code] ?? e.message }),
+  })
   const limits: string[] = []
   if (p.max_amount_minor !== null) limits.push(t.perAction(formatMoney(p.max_amount_minor, p.currency, lang)))
   if (p.daily_count !== null) limits.push(t.perDayCount(digits(p.daily_count, lang)))
@@ -207,9 +272,24 @@ function PolicyRow({
         </p>
         <p className="mt-1 text-xs text-fg-subtle">{limits.length ? limits.join(' · ') : t.noLimits}</p>
         {p.caller_held ? <p className="mt-1 text-xs text-fg-muted">{t.held}</p> : null}
+        {p.paused_at ? (
+          <div className="mt-2 flex flex-col gap-1 text-xs" role="note">
+            <p className="flex items-center gap-1.5 font-medium text-degraded">
+              <CirclePause className="size-3.5" aria-hidden="true" />
+              {t.paused}
+            </p>
+            <p className="text-fg-muted">{t.pausedWhy(pausedText(p.paused_reason, p.paused_detail, lang))}</p>
+            {p.paused_incident ? <p className="text-fg-subtle">{t.pausedIncident(p.paused_incident)}</p> : null}
+          </div>
+        ) : null}
       </div>
       {p.caller_allowed ? (
         <div className="flex gap-2">
+          {p.paused_at && p.branch_id === null ? (
+            <Button size="sm" variant="secondary" onClick={() => resume.mutate()} loading={resume.isPending}>
+              {t.resume}
+            </Button>
+          ) : null}
           <Button size="sm" onClick={onEdit} aria-label={`${t.edit}: ${p.title}`}>
             {t.edit}
           </Button>
