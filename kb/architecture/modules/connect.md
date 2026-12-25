@@ -183,7 +183,9 @@ Published (payloads in `internal/contracts/connect.go`; never tokens or buyer PI
 [event-catalog.md §3.17](../event-catalog.md)): `connect.connection.connected | disconnected | paused | resumed | errored`,
 `connect.order.imported`, `connect.listing.linked | paused | resumed | push_failed`, `connect.oversell.detected`,
 `connect.sync.failed`, `connect.payout.recorded | reversed`, `connect.privacy.completed`,
-`connect.sourcing.order_updated`, `connect.order.ready_to_ship`.
+`connect.sourcing.order_updated`, `connect.order.ready_to_ship`, and `connect.listing_draft.approved` (a person
+approved an AI listing draft: ids and the language only, never its text; the autopilot's rule `publish_approved_draft`
+reads it, public beta track C4, [pilot.md](pilot.md) §7).
 
 Consumed: `stock.reservation.created | released | expired`, `stock.move.completed` (→ dirty links, debounced push;
 channel-held links never become dirty), `stock.product.updated` (→ re-publish), `sales.order.dispatched`,

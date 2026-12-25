@@ -7,10 +7,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
-// Execute runs one catalogue action as the agent principal (the runtime of task C4 calls execute itself).
+// Execute runs one catalogue action as the agent principal (the runtime, runtime.go, calls execute itself).
 func (m *Module) Execute(ctx context.Context, tenantID uuid.UUID, req ExecRequest) (Outcome, error) {
 	return m.svc.execute(ctx, tenantID, req)
 }
@@ -48,3 +50,27 @@ func ResolvePolicy(rows []Policy, action string, branchID *uuid.UUID, currency s
 
 // DryRunDone is Policy.dryRunDone.
 func (p Policy) DryRunDone(now time.Time) bool { return p.dryRunDone(now) }
+
+// HandleEvent delivers one event to a rule's handler directly, as a redelivery would (no inbox in between).
+func (m *Module) HandleEvent(ctx context.Context, ruleName string, e events.Event) error {
+	r, ok := ruleByName(ruleName)
+	if !ok {
+		return errUnknownAction(ruleName)
+	}
+	return m.svc.onEvent(ctx, r, e)
+}
+
+// RunExecute runs the job pilot.execute for one proposal (as its job would, first attempt of six).
+func (m *Module) RunExecute(ctx context.Context, tenantID, proposalID uuid.UUID) error {
+	tid := tenantID
+	return m.svc.runExecute(ctx, jobs.Job{Kind: JobExecute, TenantID: &tid, Payload: jobs.MustJSON(executeJob{ProposalID: proposalID}),
+		Attempts: 1, MaxAttempts: 6})
+}
+
+// Claim is the execute job's first step alone: a crash right after it leaves the proposal executing.
+func (m *Module) Claim(ctx context.Context, tenantID, proposalID uuid.UUID) (Proposal, bool, error) {
+	return m.svc.claim(ctx, tenantID, proposalID)
+}
+
+// ReplayWindow is how long an interrupted execution may be resumed.
+const ReplayWindow = replayWindow

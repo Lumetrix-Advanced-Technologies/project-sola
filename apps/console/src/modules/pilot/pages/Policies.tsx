@@ -8,6 +8,7 @@ import { stock, stockKeys } from '@owletly/sdk/modules/stock'
 import { Badge, Button, Card, CardBody, EmptyState, PageContainer, PageHeader, Skeleton, cn, useToast, type Tone } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { hasPermission } from '../../connect/lib/access'
+import { LangSwitch, PilotTabs } from '../components/LangSwitch'
 import { PolicyDialog, type PolicyTarget } from '../components/PolicyDialog'
 import { ACTION_TITLE_BN, COPY, MODE_LABEL, PROBLEM_TEXT, digits, formatMoney, usePilotLang, type PilotLang } from '../lib/copy'
 
@@ -60,7 +61,12 @@ export function Component() {
         <PageHeader
           title={t.title}
           description={t.description}
-          actions={<LangSwitch lang={lang} onChange={setLang} label={t.lang} />}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <PilotTabs lang={lang} />
+              <LangSwitch lang={lang} onChange={setLang} label={t.lang} />
+            </div>
+          }
           meta={
             v ? (
               <>
@@ -214,30 +220,6 @@ function PolicyRow({
           ) : null}
         </div>
       ) : null}
-    </div>
-  )
-}
-
-function LangSwitch({ lang, onChange, label }: { lang: PilotLang; onChange: (l: PilotLang) => void; label: string }) {
-  return (
-    <div role="radiogroup" aria-label={label} className="inline-flex h-8.5 items-center rounded-full border border-line bg-surface p-0.5 shadow-xs">
-      {(['bn', 'en'] as const).map((l) => (
-        <button
-          key={l}
-          type="button"
-          role="radio"
-          aria-checked={lang === l}
-          lang={l}
-          onClick={() => onChange(l)}
-          className={cn(
-            'owl-press h-7 rounded-full px-3 text-sm outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-focus',
-            l === 'bn' && 'font-bengali',
-            lang === l ? 'bg-product-soft font-medium text-[var(--product-ink)]' : 'text-fg-muted hover:text-fg',
-          )}
-        >
-          {l === 'bn' ? 'বাংলা' : 'English'}
-        </button>
-      ))}
     </div>
   )
 }

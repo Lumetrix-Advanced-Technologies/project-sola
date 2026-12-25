@@ -7,7 +7,10 @@
  * the enabled actions, never a role), through the same routes and permission checks a person uses. The principal is
  * listed and revocable on the API keys page (`kind: "agent"`). There is no route that runs an action.
  *
- * Permissions: `pilot.read` (catalogue, principal, policies), `pilot.policy.manage` (the owner policies, C3; a branch
+ * Proposals (C4): deterministic core rules turn source events into proposals of catalogue actions; the owner policy
+ * decides and the runtime records every outcome on the proposal (`GET /v1/pilot/proposals`, the Activity page).
+ *
+ * Permissions: `pilot.read` (catalogue, principal, policies, proposals), `pilot.policy.manage` (the owner policies, C3; a branch
  * manager its own branches'), `pilot.approve`, `pilot.stop` (tasks C5-C7). The flag `pilot.enabled` is off at launch and
  * every action ships `off`; `act` needs the ERP tier and seven dry-run days (or an owner's audited override), and money
  * out above the two-step threshold is never `act` (D-1681).
@@ -177,6 +180,104 @@ export type PilotReason =
   | 'two_step_threshold'
   | 'plan_without_act'
   | 'quiet_hours'
+  | 'workspace_ceiling'
+  | 'no_longer_applies'
+  | 'policy_changed'
+  | 'outcome_unknown'
+
+/** Where a proposal is (C4). Every outcome is recorded on the proposal. */
+export type PilotProposalStatus =
+  | 'queued'
+  | 'executing'
+  | 'executed'
+  | 'failed'
+  | 'refused'
+  | 'awaiting_approval'
+  | 'suggested'
+  | 'dry_run'
+  | 'skipped'
+
+/** A refused or failed command as its module answered it (never an internal detail). */
+export interface PilotCallError {
+  status: number
+  code: string
+  message: string
+  errors?: { field: string; code: string; message: string }[]
+  /** The permission a 403 named (the agent principal does not hold it). */
+  permission?: string
+}
+
+/** One proposal: a rule turned a source event into one catalogue action; the policy decided; the runtime recorded the outcome. */
+export interface PilotProposal {
+  id: ID
+  action: string
+  title: string
+  money_out: boolean
+  /** The deterministic rule that proposed it (e.g. `confirm_new_draft`). */
+  rule: string
+  dedupe_key: string
+  source_event_id: ID
+  source_event_type: string
+  /** The entity it is about: an order, a purchase order, a listing draft, a conversation. */
+  subject: string
+  branch_id: ID | null
+  /** The action's input: ids and fixed text only. */
+  input: Record<string, unknown>
+  /** null: the proposal carries no amount (money out is then never `act`). */
+  amount_minor: number | null
+  currency: string | null
+  status: PilotProposalStatus
+  /** The policy's mode when it was decided. */
+  mode: Exclude<PilotMode, 'off'>
+  /** What was decided; in dry run what would have happened. */
+  outcome: 'act' | 'approve' | 'suggest' | 'refused'
+  dry_run: boolean
+  two_step: boolean
+  reasons: (PilotReason | (string & {}))[]
+  /** An `act` inside the quiet hours runs then. */
+  not_before?: Timestamp
+  policy_id?: ID
+  policy_version: number
+  agent_id?: ID
+  /** The command's HTTP status. */
+  http_status?: number
+  /** The command had already run under this proposal's idempotency key (a resumed execution). */
+  replayed: boolean
+  error?: PilotCallError
+  attempts: number
+  started_at?: Timestamp
+  executed_at?: Timestamp
+  version: number
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/** A deterministic rule that makes proposals. */
+export interface PilotRule {
+  name: string
+  action: string
+  events: string[]
+  when: string
+  does: string
+}
+
+export interface PilotProposals {
+  /** Newest first; a branch manager sees its own branches' only. */
+  data: PilotProposal[]
+  /** Pass as `before` for the next (older) page; null on the last. */
+  next_before: string | null
+  /** The flag `pilot.enabled`. */
+  enabled: boolean
+  rules: PilotRule[]
+}
+
+export interface PilotProposalQuery {
+  status?: PilotProposalStatus
+  action?: string
+  rule?: string
+  before?: string
+  limit?: number
+}
 
 export const pilot = {
   /** The catalogue with the caller's permission per action, and the agent principal. */
@@ -190,6 +291,10 @@ export const pilot = {
   /** Removes a branch's own policy: the workspace's applies to the branch again. */
   removeBranchPolicy: (c: OwletlyClient, action: string, branchId: ID, opts?: Opts) =>
     c.delete<void>(`${P}/policies/${encodeURIComponent(action)}`, { ...opts, query: { branch_id: branchId } }),
+  /** What the autopilot proposed and what became of it, newest first (C4). */
+  listProposals: (c: OwletlyClient, q: PilotProposalQuery = {}, opts?: Opts) =>
+    c.get<PilotProposals>(`${P}/proposals`, { ...opts, query: { ...q } }),
+  getProposal: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<PilotProposal>(`${P}/proposals/${encodeURIComponent(id)}`, opts),
 }
 
 export const pilotKeys = {
@@ -197,4 +302,6 @@ export const pilotKeys = {
   actions: () => ['pilot', 'actions'] as const,
   agent: () => ['pilot', 'agent'] as const,
   policies: () => ['pilot', 'policies'] as const,
+  proposals: (q: PilotProposalQuery = {}) => ['pilot', 'proposals', q] as const,
+  proposal: (id: ID) => ['pilot', 'proposal', id] as const,
 }

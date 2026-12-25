@@ -1,14 +1,14 @@
 # pilot — owlKEEPER · Autopilot (the owner-controlled autopilot)
 
 > Status: Living · Owner: owlKEEPER team · Created 2026-12-25 · Last reviewed 2026-12-25 (tasks C1 and C2: the action
-> catalogue, the agent principal, the in-process executor; task C3: the owner policies)
+> catalogue, the agent principal, the in-process executor; task C3: the owner policies; task C4: the runtime)
 > Manifest: `services/core/internal/modules/pilot/module.go` · Version: 0.1.0 · Tier: suite
 > Decisions: D-1681 (decision 5 of the beta plan: no extra token per action, the approvals inbox on every plan, `act` on
 > ERP and above, two steps for money out above Tk 5,000, every policy off and seven dry-run days before `act`; "AI
 > proposes, core disposes"), D-587 (Owletly never holds buyer money), D-746 (no platform data for AI training) ·
 > [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md) · ADR-0026 §7 ("owner as proxy")
 > Code: `services/core/internal/modules/pilot` · ports consumed: `AgentPrincipals` (identity), `Workspace` (identity),
-> `Billing` with its `ProductTiers` extension (billing), `Branches` (stock) · Runbook: the autopilot's runbook comes with
+> `Billing` with its `ProductTiers` extension (billing), `Branches` (stock), `Orders` (sales, reads only: the rules' conditions) · Runbook: the autopilot's runbook comes with
 > task C8 (`kb/runbooks/autopilot.md`)
 
 ## 1. Purpose
@@ -16,8 +16,8 @@
 The suite runs parts of the business for the owner — confirming orders, holding risky ones, booking couriers, sending
 draft purchase orders, publishing approved listings, replying in chat, recording refunds — **only** in the ways the
 owner allows and **only** through the commands a person uses. The public beta's track C builds it in steps: the action
-catalogue and the agent principal (C1, C2), owner policies (C3, this release), the runtime that turns events into
-proposals (C4), approvals on the console and the owner's phone (C5), dry run and the daily digest (C6), the safety stops
+catalogue and the agent principal (C1, C2), owner policies (C3), the runtime that turns events into proposals (C4, this
+release, §7), approvals on the console and the owner's phone (C5), dry run and the daily digest (C6), the safety stops
 (C7), the documents (C8), the live gates (C9) and the plan gate (C10). The flag `pilot.enabled` is **off at launch**.
 
 The rule is "AI proposes, core disposes" (D-1681, ai.md rule 1): a proposal names a catalogue action and its input,
@@ -36,8 +36,8 @@ exactly as for a person.
 | Permissions | `pilot.read` (the catalogue, the agent principal, the policies; later proposals and approvals), `pilot.policy.manage` (switch actions on and off, set limits: task C3), `pilot.approve` (approve or reject proposals, with the action's own permission: C5), `pilot.stop` (stop everything at once: C7). Owners and admins hold them all; `branch_manager` holds `pilot.policy.manage` for the policies of its own branches (§6); every role reads |
 | Settings | None yet |
 | Flags | `pilot.enabled` — run the autopilot for this workspace — default **off** (D-1681) |
-| Actions | None yet |
-| Publishes / Consumes | None yet (the runtime's subscriptions are task C4) |
+| Actions | None (its job `pilot.execute` runs queued proposals, §7) |
+| Publishes / Consumes | Publishes nothing. Consumes the four source events of its rules (§7): `sales.order.created`, `sales.order.ready_for_dispatch`, `stock.purchase_order.created`, `connect.listing_draft.approved`; one durable consumer per rule, `pilot__<rule>` |
 | Integrations | None: pilot calls core's own routes only |
 
 ## 3. The action catalogue (task C1)
@@ -188,7 +188,88 @@ to that branch (403 `agent_giver_required` guards the rule).
 Every write is audited (`pilot.policy.changed`, `pilot.policy.removed`, before and after). The two existing approval
 queues (the MCP confirm-above amount, the last unit of a listing) are folded into these policies in beta.1.
 
-## 7. API
+## 7. The runtime (task C4)
+
+"AI proposes, core disposes" (D-1681), and at launch core itself proposes. `rules.go` holds **at most one
+deterministic rule per catalogue action** (four of the seven have one); each is a durable subscription to one source
+event, builds the action's input from the event's ids and **fixed text only** (never a customer's words or a free-text
+field of the event, so nothing a customer writes can steer the autopilot), and gives a dedupe key. A rule may ask an
+owning module's read port whether its condition holds; it never writes.
+
+| Rule (`pilot__…`) | Source event | When | Proposes | Amount | Dedupe key |
+|---|---|---|---|---|---|
+| `confirm_new_draft` | `sales.order.created` | a new draft (not seeded or forced, not a counter sale, not a channel import), still a draft (`Orders.GetOrder`) | `sales.order.confirm` with a fixed reason | the order's total | the order |
+| `book_ready_order` | `sales.order.ready_for_dispatch` | shield's own `shield.auto_dispatch` is off (else shield books it), not seeded, not shipped by the channel, not a counter sale, no parcel yet | `shield.courier.book` (the default courier) | the order's total | the order |
+| `send_reorder_po` | `stock.purchase_order.created` | origin `reorder` (stock's reorder rules drafted it) | `stock.purchase_order.send` | **none**: the event carries the first line's total and the reorder tick tops the draft up, so the proposal does not know it; money out of an unknown amount is never `act` (a person approves it, with two steps) and an amount limit refuses it | the purchase order |
+| `publish_approved_draft` | `connect.listing_draft.approved` (connect, added for this rule) | a person approved an AI listing draft | `connect.listing_draft.publish` | none | the draft |
+
+Three actions have **no rule** (`rules_test.go` pins them):
+
+- `shield.advance.record_refund`: its input is the provider's transaction id of a refund the merchant made from their
+  own account (D-587), which no event carries; a rule that made one up would record a refund that never happened.
+- `shield.order.hold`: shield asks for a review (`shield.verification.review_requested`) only when its own flow could not
+  settle the order ([fraud-scoring](../fraud-scoring.md) §10): a call is impossible (no callable phone, telephony not
+  configured, no action tokens for the call, voice confirmation off), the merchant chose a person after the last
+  unanswered call (`voice_exhausted_action = manual_review`), or the order waits for its advance (`advance_required`,
+  where shield refuses `voice_confirm` with 409 `invalid_transition`). A fixed `voice_confirm` hold would fail, call a
+  customer the merchant chose not to call again, or — queued through the quiet hours — override a person's decision
+  and schedule a second call; approving, cancelling or asking for an advance is a person's call. (The review's
+  `reason` is shield's free text, with amounts and a provider transaction id for an unallocated advance; no rule copies
+  it.)
+- `closer.conversation.reply`: every `closer.conversation.handed_off` is a person taking the conversation over from the
+  inbox (`detail: "inbox"`; they answer) or an AI turn whose own message, sent in the same transaction, already tells
+  the customer that a person will answer (at zero tokens, the fixed holding reply of ADR-0027 §5), so a fixed
+  acknowledgement would only say it twice.
+
+They are proposed by a person or, later, by an approval (C5) or the brain. The beta plan's other sources need no rule
+of their own: a channel order (`connect.order.imported`) is imported by sales straight into `ready_for_dispatch` (no
+confirmation, `Orders.ImportOrder`), so `book_ready_order` reads its `sales.order.ready_for_dispatch` like any other
+(one shipped by the channel is skipped) and `confirm_new_draft` skips it; `books.invoice.overdue` and
+`payments.payout.*` are published by no module and no launch action follows from them, so no rule reads them. A brain proposer (`/v1/propose`) comes later and stays inside
+the same closed catalogue. `GET /v1/pilot/proposals` lists the rules (`rules`).
+
+**From event to outcome.** Nothing happens while `pilot.enabled` is off or the action's policy is off (no row at all).
+Otherwise, in one transaction serialised per workspace and action, the policy decides (`Policy.Decide`, §6) with the
+day's usage counted from the proposals — those executed, executing, queued or waiting for an approval (an approval's
+budget is held until task C5 decides it); a dry run counts its own rehearsal instead, so it weighs the limits as the live
+policy will without using up the live day — and the proposal is written, unique per rule and dedupe key, so **a
+redelivered event proposes nothing more**. Its status:
+
+| Status | Meaning |
+|---|---|
+| `queued` | `act`: its job `pilot.execute` runs it now, or at `not_before` when inside the quiet hours |
+| `executing` | the command call is under way, or was interrupted (resumed by its job, below) |
+| `executed` | the command answered 2xx (`http_status`, `agent_id`, `executed_at`) |
+| `failed` | the command refused or failed: its status and problem (`error`: code, message, the permission a 403 named); **never retried** |
+| `refused` | a limit refused it (`reasons`), or the executor refused before the call (`error`: `pilot_disabled`, `action_not_enabled`, `agent_revoked`, …) |
+| `awaiting_approval` | `approve` (or `act` held back: below the ERP tier, money out above the two-step threshold or of an unknown amount, `two_step`); task C5 decides it |
+| `suggested` | `suggest`: a person runs it |
+| `dry_run` | `dry_run`: `outcome` is what would have happened (act, approve, suggest, refused); nothing runs |
+| `skipped` | before it ran, the rule's condition no longer held (`no_longer_applies`: a person confirmed the order meanwhile) or the policy no longer acted (`policy_changed`) |
+
+**The job.** `pilot.execute` decides a queued proposal again (a policy, plan or day changed since is recorded as what it
+now is, with `policy_changed`; still inside the quiet hours, it waits for their end), re-checks the rule's condition,
+marks it `executing` and runs it through the executor (§5) as the agent principal with `Idempotency-Key: pilot:<proposal
+id>`, then writes the outcome. A proposal with an outcome is never run again; a new attempt is a new proposal. The only
+retry is a proposal left `executing` (a crash, or an error writing the outcome, or a 5xx refusal of the platform such
+as the agent principals being unavailable): its job resumes it under the same key, which replays a command that already
+ran (`replayed`), within 23 hours of its first attempt (`started_at`; the idempotency store keeps the answer 24 hours).
+Older, it is `failed` with `outcome_unknown` and never run; a resumed proposal the executor now refuses is `failed` with
+`outcome_unknown` too (the interrupted attempt may have run it), and so is one whose job runs out of attempts. A crash
+*during* the call leaves the key in progress (the idempotency middleware stores the answer only after the command), so
+the resume is answered by the idempotency store (409 `idempotency_in_progress`, or `idempotency_key_reused` /
+`idempotent_secret_not_replayable`), not by the command, which may have committed: `failed` with `outcome_unknown`,
+never recorded as the command's own failure and never run again. The key's scope is the workspace and the agent
+(`agent:pilot`), not the principal's id, so a principal revoked and created again between two attempts still replays.
+
+**Branches.** A proposal carries its order's branch (`branch_id`): the branch's policy (bounded by the workspace's)
+decides it, the branch's day counts it, and a branch manager reads only its own branches' proposals. The agent
+principal's own branch scope (its giver's, §4) still applies to the command.
+
+The console's **Autopilot → Activity** page (`/pilot/activity`, bn/en) lists the proposals, newest first, with their
+status, amount, reasons and error, filtered by status.
+
+## 8. API
 
 | Route | Permission | Answer |
 |---|---|---|
@@ -196,33 +277,38 @@ queues (the MCP confirm-above amount, the last unit of a listing) are folded int
 | `GET /v1/pilot/agent` | `pilot.read` | `principal` (null until the first action is enabled; never a secret), `active`, `principal.branch_ids` (its giver's branches; null = every branch), `actions` (the catalogue codes switched on and covered by its permissions), `enabled` (the flag) |
 | `GET /v1/pilot/policies` | `pilot.read` | `data`: per catalogue action the workspace's policy (`default: true` and mode `off` without a row), then the branch policies in the caller's branches; each with `owner_held`, `caller_allowed`, `caller_held` (an owner-held branch policy and a branch-scoped caller: stricter only), `dry_run_days`, `act_ready`, `effective_mode` (a branch's held to the workspace's); `currency`, `zone`, `two_step_threshold_minor`, `act_available` (the plan), `dry_run_days_required` (7), `can_override_dry_run` (an owner), `enabled` (the flag), `branch_ids` (the caller's; null = every branch) |
 | `PUT /v1/pilot/policies/{action}` | `pilot.policy.manage` (a person; the action's permission to switch it on) | the whole policy: `branch_id` (null = the workspace), `mode`, `max_amount_minor`, `daily_count`, `daily_amount_minor`, `quiet_hours {start, end}` (null = none), `override_dry_run` + `override_reason` (owners), `version` (409 `version_conflict` when it moved; 0 = no row yet). Answers the policy |
+| `GET /v1/pilot/proposals?status=&action=&rule=&before=&limit=` | `pilot.read` | `data`: the proposals newest first (a branch-scoped caller: its branches' only), each with `action`, `title`, `money_out`, `rule`, `subject`, `branch_id`, `input`, `amount_minor` / `currency`, `status`, `mode`, `outcome`, `dry_run`, `two_step`, `reasons`, `not_before`, `agent_id`, `http_status`, `replayed`, `error`, `attempts`, the times; `next_before` (the cursor of the next page, null on the last), `enabled` (the flag), `rules` (§7). 400 on an unknown status |
+| `GET /v1/pilot/proposals/{id}` | `pilot.read` | one proposal (404 outside a branch-scoped caller's branches) |
 | `DELETE /v1/pilot/policies/{action}?branch_id=` | `pilot.policy.manage` (a person; the action's permission when the workspace's policy would switch it on in the branch) | removes a branch's own policy (the workspace's applies again); the workspace's is switched off, never removed (422 `workspace_policy`); a branch manager cannot remove one an owner or admin wrote (403 `owner_held`) |
 
 The console's **Autopilot → Policies** page (`/pilot/policies`, bn/en) lists them, with the two-step threshold, the plan
 and the dry-run days shown per action.
 
-## 8. Data
+## 9. Data
 
 Schema `pilot`: migration 0001 (the schema), 0002 (`pilot.policies`, forced RLS: one row per action and branch,
 unique with `NULLS NOT DISTINCT`; the limits in the currency they were written in; the last dry run and an override)
 and 0003 (`owner_held`; rows from before it are held, the fail-closed reading; its table and column comments correct
 0002's header, which still says a branch's policy overrides the workspace's and that a branch row's day limits count
-the workspace's day: neither is so).
-The catalogue is code and the principal is identity's. The proposals and approvals of tasks C4 and C5 come next
+the workspace's day: neither is so) and 0004 (`pilot.proposals`, forced RLS: unique per rule and dedupe key; the
+decision and the outcome on the row; indexes by creation time, by action and day, and on the open statuses).
+The catalogue and the rules are code and the principal is identity's. The approvals of task C5 come next
 ([data-model.md](../data-model.md) §4.20).
 
-## 9. Operating notes
+## 10. Operating notes
 
 - **Stop it now:** switch `pilot.enabled` off for the workspace (ops → module flags), switch the actions off on the
   console's Autopilot → Policies page, or revoke `pilot@<workspace>` on the console's API keys page; the one-tap stop
   is task C7.
-- **Why did it not act?** `Decide`'s reasons: `plan_without_act`, `two_step_threshold`, `quiet_hours`,
+- **What did it do?** The console's Autopilot → Activity page, or `GET /v1/pilot/proposals?status=failed`; a stuck
+  `executing` proposal is resumed by its job (ops → jobs, kind `pilot.execute`).
+- **Why did it not act?** The proposal's reasons (`no_longer_applies`, `policy_changed`, `outcome_unknown`) and `Decide`'s: `plan_without_act`, `two_step_threshold`, `quiet_hours`,
   `workspace_ceiling` (a branch held to the workspace's mode), a limit (`over_amount_limit`, `over_daily_count`,
   `over_daily_amount`, `amount_unknown`, `currency_mismatch`).
 - **Who did this?** Filter the ops audit page by actor type `agent`; the request id `pilot:<proposal id>` names the
   proposal behind every row.
 
-## 10. Tests
+## 11. Tests
 
 `catalogue_test.go` (the launch catalogue, permissions per enabled set, requests built only from the schema),
 `agent_integration_test.go` (every entry resolves to a registered route and permission; each of the seven actions is
@@ -245,3 +331,18 @@ is held to the workspace's mode and limits even after its own seven dry-run days
 switched off stops every branch; an archived branch's policy can be switched off; forced RLS and another workspace's
 transaction; validation; people only), billing's `product_tiers_integration_test.go` (no subscription, the alpha, an
 operator's tier, the ERP plan bought alone, the Business and Business Pro bundles), `platform/clock`'s `quiet_test.go` and rbac's branch manager rows.
+Task C4: `rules_test.go` (one rule per action but recording a refund, the hold and the reply, and no consumer of a
+shield review, a closer handoff or a channel import; every rule's input valid against its action's
+schema, its dedupe key and amount, the events it ignores; the statuses a decision gives), `runtime_integration_test.go`
+(`TestRuntimeModesDoWhatTheySay`: off records nothing, dry run records what would have happened and runs nothing,
+suggest and approve wait, act runs through its job as the agent principal and the audit rows are the agent's, the day's
+count refuses with an approval counted, quiet hours hold an act until they end, an order a person confirmed meanwhile
+is skipped, a policy changed before the job is recorded as what it is now; `TestRuntimeProposesOnceAndRunsOnce`: an
+event delivered four times and a second event about the same order make one proposal and one execution, a crash after
+the command ran is resumed and replayed (under a principal revoked and created again in between, too), one interrupted
+during the call (its key still in progress) and one too old are failed with `outcome_unknown` and never run; `TestRuntimeFailureIsRecordedNeverRetried`
+(publishing a draft that does not exist): the command's refusal recorded with its status and problem and never run again, the flag switched off before the job is
+a refusal before the call, and nothing is proposed while it is off; `TestRuntimeBooksTheCourierOfAReadyOrder`;
+`TestProposalsRowLevelSecurityAndBranchScope`: forced RLS against another workspace, a branch manager sees its branch's
+proposals only, the page cursor) and connect's `TestListingAIDrafts` (`connect.listing_draft.approved`, without the
+draft's text).

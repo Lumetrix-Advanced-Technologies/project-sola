@@ -8,8 +8,9 @@
 //
 // Layout: domain.go (constants, modes, the execution types) · catalogue.go (the action catalogue, task C1) ·
 // service.go (the agent principal, task C2) · execute.go (the in-process executor) · policy.go and policies.go (the
-// owner policies and Decide, task C3) · store.go (schema pilot) · http.go (/v1/pilot).
-// The runtime, approvals, dry run's shadow log and the safety stops are tasks C4 to C7.
+// owner policies and Decide, task C3) · rules.go (the deterministic rules that propose, task C4) · runtime.go (the
+// subscriptions, the decision step and the execute job, task C4) · proposals.go (pilot.proposals and their reads) ·
+// store.go (schema pilot) · http.go (/v1/pilot). Approvals, dry run's shadow log and the safety stops are tasks C5 to C7.
 // Module doc: kb/architecture/modules/pilot.md.
 package pilot
 
@@ -19,6 +20,9 @@ import (
 	"io/fs"
 	"net/http"
 	"time"
+
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 
 	"github.com/go-chi/chi/v5"
 
@@ -56,6 +60,8 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermApprove, Description: "Approve or reject what the autopilot proposes (the action's own permission is needed too)"},
 			{Key: PermStop, Description: "Stop the autopilot at once: every action off"},
 		},
+		// the rules' source events (rules.go): each is a durable consumer pilot__<rule>
+		Consumes: consumedTypes(),
 		Flags: []module.FlagSpec{
 			{Key: FlagEnabled, Description: "Run the owner-controlled autopilot for this workspace (off at launch, D-1681; every action also ships off)", Default: false},
 		},
@@ -65,11 +71,23 @@ func (m *Module) Manifest() module.Manifest {
 // Migrations implements module.Module.
 func (m *Module) Migrations() fs.FS { return migrationsFS }
 
-// Init implements module.Module: builds the service. identity's AgentPrincipals port is resolved at call time.
+// Init implements module.Module: builds the service and registers the runtime's execute job. identity's
+// AgentPrincipals port (and the ports the rules read) are resolved at call time.
 func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
+	d.Jobs.Register(JobExecute, m.svc.runExecute, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
 	return nil
+}
+
+// Subscriptions implements module.Subscriber: one durable consumer per deterministic rule (task C4, runtime.go).
+func (m *Module) Subscriptions() []events.Subscription {
+	out := make([]events.Subscription, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, events.Subscription{Name: r.Name, Types: r.Types, MaxAttempts: 8,
+			Handler: func(ctx context.Context, e events.Event) error { return m.svc.onEvent(ctx, r, e) }})
+	}
+	return out
 }
 
 // Routes implements module.Router (mounted at /v1/pilot).
@@ -93,6 +111,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		"agent_principals": ports.Has[contracts.AgentPrincipals](d.Ports),
 		"router":           m.svc.self != nil,
 		"catalogue":        len(catalogue),
+		"rules":            len(rules),
 		"note":             "the autopilot acts only through its catalogue, as its agent principal (D-1681)",
 	}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)

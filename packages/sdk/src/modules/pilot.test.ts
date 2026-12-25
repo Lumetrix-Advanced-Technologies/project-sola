@@ -20,7 +20,7 @@ describe('pilot client (owlKEEPER autopilot, C1/C2)', () => {
     expect(m.calls.map((x) => x.url)).toEqual(['https://api.test/v1/pilot/actions', 'https://api.test/v1/pilot/agent'])
     expect(m.calls.every((x) => (x.init.method ?? 'GET') === 'GET')).toBe(true)
     expect(list.agent.principal).toBeNull()
-    expect(Object.keys(pilot).sort()).toEqual(['getAgent', 'listActions', 'listPolicies', 'removeBranchPolicy', 'setPolicy'])
+    expect(Object.keys(pilot).sort()).toEqual(['getAgent', 'getProposal', 'listActions', 'listPolicies', 'listProposals', 'removeBranchPolicy', 'setPolicy'])
     expect(pilotKeys.actions()).toEqual(['pilot', 'actions'])
   })
 
@@ -52,5 +52,23 @@ describe('pilot policies (C3)', () => {
     expect(JSON.parse(String(m.calls[1]!.init.body))).toEqual({ mode: 'dry_run', branch_id: 'b1', daily_count: 20,
       quiet_hours: { start: '22:00', end: '08:00' }, version: 0 })
     expect(pilotKeys.policies()).toEqual(['pilot', 'policies'])
+  })
+})
+
+describe('pilot proposals (C4)', () => {
+  it('lists the proposals with filters and a page cursor, and reads one; both only read', async () => {
+    const m = mockFetch({ data: [], next_before: null, enabled: true, rules: [] })
+    const c = createClient({ baseUrl: 'https://api.test', fetch: m.fetch })
+    const v = await pilot.listProposals(c, { status: 'failed', before: '2026-12-25T10:00:00Z,p1', limit: 20 })
+    await pilot.listProposals(c)
+    await pilot.getProposal(c, 'p1')
+    expect(v.next_before).toBeNull()
+    expect(m.calls.map((x) => [x.init.method ?? 'GET', x.url])).toEqual([
+      ['GET', 'https://api.test/v1/pilot/proposals?status=failed&before=2026-12-25T10%3A00%3A00Z%2Cp1&limit=20'],
+      ['GET', 'https://api.test/v1/pilot/proposals'],
+      ['GET', 'https://api.test/v1/pilot/proposals/p1'],
+    ])
+    expect(pilotKeys.proposals({ status: 'failed' })).toEqual(['pilot', 'proposals', { status: 'failed' }])
+    expect(pilotKeys.proposal('p1')).toEqual(['pilot', 'proposal', 'p1'])
   })
 })

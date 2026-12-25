@@ -11,10 +11,10 @@ tags: [autopilot, agent, rbac, audit, catalogue, policies, public-beta]
 
 # ADR-0030: Agent runtime and owner policies
 
-> **Proposed 2026-12-25** with the public beta's track C. Sections 1 to 4 (the actor type, the catalogue, the agent
-> principal and the owner policies) are built (tasks C1 to C3) and fixed by this record; sections 5 to 7 record the
-> rules D-1681 already set for the tasks still to come (C4 to C10) and are completed, with their confirmation, as those tasks land (task C8
-> writes the final text and asks for acceptance). It adds the 20th module, `pilot`.
+> **Proposed 2026-12-25** with the public beta's track C. Sections 1 to 5 (the actor type, the catalogue, the agent
+> principal, the owner policies and the runtime) are built (tasks C1 to C4) and fixed by this record; sections 6 to 8
+> record the rules D-1681 already set for the tasks still to come (C5 to C10) and are completed, with their confirmation,
+> as those tasks land (task C8 writes the final text and asks for acceptance). It adds the 20th module, `pilot`.
 
 ## Context and Problem Statement
 
@@ -127,17 +127,59 @@ wait until they end. `Policy.Decide(action, amount, now, env)` is pure and is th
   executing set, so a branch manager never becomes the giver, which would narrow the workspace's one principal to that
   manager's branches (`agent_giver_required` guards it).
 
-### 5. Dry run before `act` (task C6)
+### 5. The runtime (task C4)
+
+"AI proposes, core disposes", and at launch core itself proposes: **deterministic rules** (`pilot/rules.go`), at most
+one per catalogue action, each a durable subscription (`pilot__<rule>`) to one source event of its owning module, build
+the action's input from the event's ids and fixed text only — never a customer's words or an event's free text, so
+nothing a customer writes steers what the autopilot does — and may ask an owning module's read port whether their
+condition holds (sales' `Orders`: the order is still a draft, ready without a parcel). The four launch rules: a new
+draft order → confirm it; an order ready for dispatch while shield's own auto-dispatch is off → book its courier;
+stock's reorder rules drafted a purchase order → send it (money out of an amount the proposal does not know, so never
+`act`); a person approved an AI listing draft (connect's new `connect.listing_draft.approved`) → publish it.
+
+Three actions have **no rule**. Recording a refund: its input is the provider's transaction id of a refund the merchant
+made from their own account (D-587), which no event carries, and a rule that invented one would record a refund that
+never happened. Holding an order: shield asks for a review only when its own flow could not settle the order by a call
+(no callable phone, telephony not configured, no action tokens, voice off, the merchant's `voice_exhausted_action =
+manual_review`) or the order waits for its advance (where shield refuses `voice_confirm`), so a fixed hold would fail,
+call a customer the merchant chose not to call again, or override a person's decision taken while it waited out the
+quiet hours. Replying in chat: every handoff is either a person taking over from the inbox or an AI turn whose own
+message already tells the customer a person will answer, so a fixed acknowledgement would say it twice. The plan's
+other sources need no rule: a channel order (`connect.order.imported`) is imported straight into `ready_for_dispatch`
+and reaches the courier rule through `sales.order.ready_for_dispatch`; `books.invoice.overdue` and `payments.payout.*`
+are not published by any module and no launch action would follow from them. A brain proposer
+(`/v1/propose`) comes later and stays inside the same closed catalogue.
+
+Each proposal is a row of `pilot.proposals`, unique per rule and dedupe key (the entity the rule is about),
+so a redelivered event never proposes twice. In one transaction, serialised per workspace and action so the day's
+usage (from the proposals: those run, running, queued or waiting for an approval; a dry run counts its own rehearsal)
+counts every earlier one, the owner policy decides (§4) and the proposal is written with the decision, the amount and
+the reasons: `queued` (act), `awaiting_approval`, `suggested`, `dry_run` or `refused`. A policy that is off, or the flag
+`pilot.enabled` off, writes nothing. A queued proposal's job (`pilot.execute`, enqueued in the same transaction, at the
+end of the quiet hours when inside them) decides it again — a policy, plan or day changed since is recorded as what it
+now is (`policy_changed`) — re-checks the rule's condition (`skipped`, `no_longer_applies`), marks it `executing` and
+runs it through the executor (§3) as the agent principal with `Idempotency-Key: pilot:<proposal id>`. The outcome is
+written on the proposal: `executed`, `failed` (the command's own status and problem) or `refused` (the executor before
+the call). **A failure is final**: a proposal with an outcome is never run again, and a new attempt is a new proposal.
+The one retry is a proposal left `executing` (a crash, or its outcome could not be written): its job resumes it under
+the same key, which replays a command that already ran, within 23 hours of its first attempt; after that it is
+`failed` with `outcome_unknown` and never run, and a resumed proposal the executor now refuses is `failed` with
+`outcome_unknown` too, since the interrupted attempt may have run it. So is one interrupted *during* its call: the key
+stays in progress (the idempotency middleware stores an answer only after the command), so the resume is answered by
+the idempotency store (409 `idempotency_in_progress`), not by the command, which may have committed.
+
+### 6. Dry run before `act` (task C6)
 
 `dry_run` records what the autopilot would have done (act, approve, suggest or refused) without executing. Switching an
 action from `dry_run` to `act` needs seven dry-run days or an explicit owner override written to the audit log (D-1681).
 
-### 6. Money out and approvals (tasks C5 and C7)
+### 7. Money out and approvals (tasks C5 and C7)
 
 Above the threshold a money-out approval needs a session with two-step login, and with two owners or admins a different
 approver; approvals reach the owner in the console and by email and SMS with a signed, single-use, expiring link.
 
-### 7. Metering (task C10)
+### 8. Metering (task C10)
 
 No token per autopilot action (D-1681): the commands keep their own channel costs (ADR-0027 §2); the approvals inbox is
 on every plan and `act` mode on the ERP tier and above.
@@ -151,11 +193,15 @@ on every plan and `act` mode on the ERP tier and above.
 * Bad, because an in-process REST call costs a request's middleware per action (acceptable at the autopilot's volume).
 * Bad, because a proposal's execution is final under its idempotency key: a call refused (4xx) is replayed for 24 hours,
   so the runtime makes a new proposal instead of retrying a refused one.
-* Binding for C4: the idempotency store keeps a response for 24 hours only, so it is not what makes an action run at
-  most once. The runtime persists every outcome on its proposal (`pilot.proposals`) and never executes a proposal
-  that has one; a retry is allowed only for a proposal whose execution did not answer (a crash before the outcome was
-  stored), and then only under the same proposal id, which the agent-wide subject (§1) replays even across a revoke
-  and re-sync.
+* Binding for C4, and built so (§5): the idempotency store keeps a response for 24 hours only, so it is not what makes
+  an action run at most once. The runtime persists every outcome on its proposal (`pilot.proposals`) and never executes
+  a proposal that has one; a retry is allowed only for a proposal whose execution did not answer (a crash before the
+  outcome was stored; one whose key is still in progress has an unknown outcome and is failed), and then only under
+  the same proposal id, which the agent-wide subject (§1) replays even across a revoke and re-sync, and only within 23
+  hours of its first attempt.
+* Bad, because a reorder purchase order's proposal carries no amount (stock's `stock.purchase_order.created` carries
+  the first line's total and the reorder tick tops the draft up), so sending it always asks a person, with two steps,
+  until a read port gives the order's real total.
 * Neutral, because an agent principal is an `identity.api_keys` row: the key list, revocation, `revoke_all_api_keys` and
   the API-key event already cover it.
 
@@ -169,7 +215,11 @@ Tasks C1 and C2: `pilot/catalogue_test.go`, `pilot/agent_integration_test.go` (`
 `TestMoneyOutAboveThresholdNeverActs`, `TestBranchPolicyHeldToTheWorkspace`, `TestBranchNeverLooserThanTheWorkspace`),
 `pilot/policies_integration_test.go` (`TestPoliciesFromOffToAct`, `TestActOverrideIsTheOwnersAndMoneyOutStaysTwoStep`,
 `TestBranchManagerEditsOwnBranchPolicies`, `TestArchivedBranchPolicyCanBeSwitchedOff`, `TestPoliciesRowLevelSecurity`)
-and billing's `TestProductTiersFollowTheSubscription`. Tasks C4 to C9 add theirs.
+and billing's `TestProductTiersFollowTheSubscription`. Task C4: `pilot/rules_test.go` (`TestEveryActionHasOneRuleButThree`,
+`TestRulesProposeValidInput`, `TestStatusOfDecision`), `pilot/runtime_integration_test.go` (`TestRuntimeModesDoWhatTheySay`,
+`TestRuntimeProposesOnceAndRunsOnce`, `TestRuntimeFailureIsRecordedNeverRetried`, `TestRuntimeBooksTheCourierOfAReadyOrder`,
+`TestProposalsRowLevelSecurityAndBranchScope`) and connect's `TestListingAIDrafts` (the approval's event). Tasks C5 to C9
+add theirs.
 
 ## Pros and Cons of the Options
 

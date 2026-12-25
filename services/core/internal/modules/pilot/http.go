@@ -3,16 +3,20 @@ package pilot
 import (
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // routes mounts /v1/pilot. There is no route that executes an action: the autopilot acts only on its own proposals
-// (task C4) and their approvals (task C5), never on a request naming an action. The owner policies (task C3) are read
-// with pilot.read and written with pilot.policy.manage by a person (policies.go).
+// (task C4, made by its rules from events) and their approvals (task C5), never on a request naming an action. The
+// owner policies (task C3) are read with pilot.read and written with pilot.policy.manage by a person (policies.go);
+// the proposals are read with pilot.read (proposals.go).
 func (m *Module) routes(r chi.Router) {
 	read := httpx.Require(PermRead)
 	r.With(read).Get("/actions", httpx.H(m.listActions))
@@ -21,6 +25,52 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/policies", httpx.H(m.listPolicies))
 	r.With(manage).Put("/policies/{action}", httpx.H(m.putPolicy))
 	r.With(manage).Delete("/policies/{action}", httpx.H(m.deletePolicy))
+	r.With(read).Get("/proposals", httpx.H(m.listProposals))
+	r.With(read).Get("/proposals/{id}", httpx.H(m.getProposal))
+}
+
+func (m *Module) listProposals(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	q := r.URL.Query()
+	f := ProposalFilter{Status: q.Get("status"), Action: q.Get("action"), Rule: q.Get("rule")}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 200 {
+			return apperr.Invalid("invalid filter", apperr.Field("limit", "invalid", "1 to 200"))
+		}
+		f.Limit = n
+	}
+	if v := q.Get("before"); v != "" {
+		c, ok := ParseCursor(v)
+		if !ok {
+			return apperr.Invalid("invalid filter", apperr.Field("before", "invalid", "a page's next_before"))
+		}
+		f.Before = &c
+	}
+	v, err := m.svc.listProposals(r.Context(), tid, httpx.MustPrincipal(r.Context()), f)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) getProposal(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return apperr.NotFound("pilot.proposal", chi.URLParam(r, "id"))
+	}
+	v, err := m.svc.getProposal(r.Context(), tid, httpx.MustPrincipal(r.Context()), id)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
 }
 
 func (m *Module) listPolicies(w http.ResponseWriter, r *http.Request) error {

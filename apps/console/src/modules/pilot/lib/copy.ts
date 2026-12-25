@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { safeStorage } from '@owletly/ui'
-import type { PilotMode } from '@owletly/sdk/modules/pilot'
+import type { PilotMode, PilotProposalStatus } from '@owletly/sdk/modules/pilot'
 
 /**
  * The Autopilot pages' copy in Bangla and English (the owner picks; kept in this browser). Bangla is written for a
@@ -227,4 +227,115 @@ export function formatMoney(minor: number, currency: string, lang: PilotLang): s
   const major = (minor / 100).toLocaleString('en-IN', { minimumFractionDigits: minor % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 })
   const sym = currency === 'BDT' ? '৳' : `${currency} `
   return sym + digits(major, lang)
+}
+
+/** The Activity page (C4): what the autopilot proposed and what became of it. */
+export const ACTIVITY = {
+  en: {
+    title: 'Autopilot activity',
+    description:
+      'Everything the autopilot proposed, newest first: what it saw, what your policy decided and what happened. It only proposes from fixed rules, never from what a customer writes.',
+    policies: 'Policies',
+    activity: 'Activity',
+    filter: 'Show',
+    all: 'Everything',
+    empty: 'Nothing yet',
+    emptyHelp: 'Switch an action on (a dry run is a good start) and its proposals appear here.',
+    flagOff: 'The autopilot is switched off: it proposes nothing until it is on.',
+    wouldHave: (o: string) => `Dry run: it would have ${o}`,
+    amount: 'Amount',
+    noAmount: 'No amount',
+    runsAt: (t: string) => `Runs at ${t}`,
+    replayed: 'Resumed after an interruption: the command had already run',
+    attempts: (n: string) => `${n} attempts`,
+    older: 'Older',
+    newest: 'Newest',
+    failed: 'Could not load the activity',
+    rule: 'Rule',
+  },
+  bn: {
+    title: 'অটোপাইলটের কাজের খতিয়ান',
+    description:
+      'অটোপাইলট যা যা প্রস্তাব করেছে, নতুনগুলো আগে: কী দেখেছে, আপনার নীতি কী ঠিক করেছে আর কী হয়েছে। এটি শুধু নির্দিষ্ট নিয়ম থেকে প্রস্তাব করে, গ্রাহক কী লিখল তা থেকে কখনো নয়।',
+    policies: 'নীতি',
+    activity: 'খতিয়ান',
+    filter: 'দেখান',
+    all: 'সব',
+    empty: 'এখনও কিছু নেই',
+    emptyHelp: 'কোনো কাজ চালু করুন (মহড়া দিয়ে শুরু করা ভালো), তার প্রস্তাবগুলো এখানে দেখাবে।',
+    flagOff: 'অটোপাইলট এখন বন্ধ: চালু না হওয়া পর্যন্ত কিছু প্রস্তাব করবে না।',
+    wouldHave: (o: string) => `মহড়া: আসলে হলে ${o}`,
+    amount: 'পরিমাণ',
+    noAmount: 'পরিমাণ নেই',
+    runsAt: (t: string) => `${t}-এ করবে`,
+    replayed: 'থেমে যাওয়ার পর আবার চালানো হয়েছে: কাজটি আগেই হয়ে গিয়েছিল',
+    attempts: (n: string) => `${n} বার চেষ্টা`,
+    older: 'আগের',
+    newest: 'নতুনগুলো',
+    failed: 'খতিয়ান আনা যায়নি',
+    rule: 'নিয়ম',
+  },
+}
+
+export const STATUS_LABEL: Record<PilotLang, Record<PilotProposalStatus, string>> = {
+  en: {
+    queued: 'Waiting to run',
+    executing: 'Running',
+    executed: 'Done',
+    failed: 'Failed',
+    refused: 'Not done',
+    awaiting_approval: 'Waiting for approval',
+    suggested: 'Suggested',
+    dry_run: 'Dry run',
+    skipped: 'Skipped',
+  },
+  bn: {
+    queued: 'করার অপেক্ষায়',
+    executing: 'চলছে',
+    executed: 'হয়েছে',
+    failed: 'ব্যর্থ',
+    refused: 'করা হয়নি',
+    awaiting_approval: 'অনুমোদনের অপেক্ষায়',
+    suggested: 'পরামর্শ',
+    dry_run: 'মহড়া',
+    skipped: 'বাদ পড়েছে',
+  },
+}
+
+/** What a dry run would have done ("it would have …"). */
+export const OUTCOME_TEXT: Record<PilotLang, Record<string, string>> = {
+  en: { act: 'done it', approve: 'asked for approval', suggest: 'suggested it', refused: 'not done it (a limit)' },
+  bn: { act: 'নিজেই করত', approve: 'অনুমোদন চাইত', suggest: 'পরামর্শ দিত', refused: 'করত না (সীমা)' },
+}
+
+/** Why a proposal went the way it did, in the owner's words (the code otherwise). */
+export const REASON_TEXT: Record<PilotLang, Record<string, string>> = {
+  en: {
+    amount_unknown: 'the amount is not known',
+    currency_mismatch: 'another currency than the limits',
+    over_amount_limit: 'above the limit per action',
+    over_daily_count: "the day's number is reached",
+    over_daily_amount: "above the day's amount",
+    two_step_threshold: 'money out above the two-step amount',
+    plan_without_act: 'your plan asks first',
+    quiet_hours: 'quiet hours',
+    workspace_ceiling: "held to the workspace's policy",
+    no_longer_applies: 'no longer needed (it changed meanwhile)',
+    policy_changed: 'the policy changed before it ran',
+    outcome_unknown: 'interrupted: check whether it ran',
+  },
+  bn: {
+    amount_unknown: 'পরিমাণ জানা নেই',
+    currency_mismatch: 'সীমার মুদ্রা আলাদা',
+    over_amount_limit: 'প্রতিবারের সীমার বেশি',
+    over_daily_count: 'দিনের সংখ্যা পূর্ণ',
+    over_daily_amount: 'দিনের মোট সীমার বেশি',
+    two_step_threshold: 'দুই ধাপের সীমার বেশি টাকা বাইরে',
+    plan_without_act: 'আপনার প্ল্যানে আগে জিজ্ঞেস করে',
+    quiet_hours: 'নীরব সময়',
+    workspace_ceiling: 'ওয়ার্কস্পেসের নীতি অনুযায়ী',
+    no_longer_applies: 'আর দরকার নেই (এর মধ্যে বদলে গেছে)',
+    policy_changed: 'করার আগেই নীতি বদলেছে',
+    outcome_unknown: 'মাঝপথে থেমেছে: হয়েছে কি না দেখে নিন',
+  },
 }
