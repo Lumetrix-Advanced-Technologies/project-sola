@@ -62,7 +62,7 @@ sign-off is "Lumetrix · Owletly team"; patiHash never appears (tested). Data ke
 (`temporary_password`, `code`) are masked (`••••••`) in the stored copy; messages carrying one are sent synchronously
 and never retried from storage. Data keys listed as **links** carry a capability link that a queued message must
 still send (the autopilot's approve link `pilot_approval.action_url` and stop link `pilot_digest.stop_url`, identity's
-`email_verify` and `password_reset_request` links): the stored copy — what the delivery log shows — holds a placeholder
+`email_verify`, `password_reset_request` and `identity_closure_confirm` links): the stored copy — what the delivery log shows — holds a placeholder
 (`https://link-removed.invalid/<key>`), the link waits in `notify.messages.links` (never listed, never exported) and
 is put into the copy that leaves only when it is sent; a final status drops it (migration 0072, BUG-1416). The footer
 of an alert, billing or privacy message tells an owner they own the workspace and a member reached by id (an admin
@@ -141,7 +141,7 @@ the data-loss rule; `TestBanglaTermsMatchInEitherUnicodeForm`).
    an SMS to `feedback.oncall_phones` (the alpha's Android route, D-1126). Never the tester's address. A report sent
    more than a day before it is triaged (the sweep's backfill of reports from before automatic triage, or sent while
    it was off) never pages on-call: the board and the digest show it (`TestFeedbackBackfillDoesNotPageOnCall`).
-4. **Daily digest** at `digest_hour_dhaka`: the clusters that appeared since the last digest, to each team's
+4. **Daily digest** at `digest_hour_dhaka` (or a run within the 3 hours after it, never past midnight: the hourly job drifts, and the per-date dedupe keys send it once): the clusters that appeared since the last digest, to each team's
    `queue_to` (its clusters) and to `digest_to` (all, by team), with the open counts.
 5. **Status flow and testers**: a person moves a cluster (every report in it) or one report through in_progress →
    fixed → released (`released_in`); each change is the tester's in-app update; fixed and released are also emailed
@@ -286,7 +286,7 @@ are the full reports (2026-12-11).
 | feedback triaged (sent since automatic triage) | `feedback_received` → the tester (acknowledgement) | feedback | email | report |
 | feedback triaged | `feedback_forward` → `feedback.forward_to` (+ chat), with how it was sorted | team | email | report |
 | a cluster reaches high or blocker | `feedback_escalation` → the team's on-call / `oncall_to` / `forward_to` (+ on-call chat); critical: SMS to `oncall_phones` | team (urgent) | email, SMS | cluster and severity (and phone) |
-| daily at `feedback.digest_hour_dhaka` | `feedback_digest` → each team's `queue_to` (its new clusters) and `feedback.digest_to` (all) | team | email | team and Dhaka date |
+| daily at `feedback.digest_hour_dhaka` (catch-up 3 h) | `feedback_digest` → each team's `queue_to` (its new clusters) and `feedback.digest_to` (all) | team | email | team and Dhaka date |
 | a report or cluster becomes fixed or released; resolved, wont_fix, duplicate with `notify_submitter` / `notify_testers` | `feedback_resolved` | feedback | email | report and status |
 | `notify.send_test` | `test_message` | account | email or SMS (sync) | — |
 

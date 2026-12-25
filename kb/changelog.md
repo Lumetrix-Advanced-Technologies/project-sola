@@ -42,6 +42,33 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.4 Beta phase 4: the autopilot — 2026-12-25
+
+The owner-controlled autopilot ([beta plan](product/beta-plan.md) Track C, C1 to C10), six batches one at a time, each
+checked by an independent reviewer, repaired where refuted and committed when green; then a follow-up batch that
+checked every bug still open against the code. Decisions D-1966 to D-2040
+([ADR-0030](adr/0030-agent-runtime-and-owner-policies.md)); bugs BUG-1396 to BUG-1444, all fixed.
+
+### Added
+* (pilot) A new module, behind `pilot.enabled` (off at launch): a closed action catalogue that executes only through
+  the same REST paths and permission checks a person uses; a revocable agent principal `pilot@<workspace>` holding
+  exactly the enabled actions' permissions, narrowed to the branches and rights of the person who gave them, never
+  Owner; audit rows with actor type `agent`.
+* (pilot) Owner policies per action (off, dry run, suggest, approve, act) with amount and daily limits, quiet hours and
+  branch rows; every policy ships off; `act` needs seven dry-run days or an audited owner override, `act` only on the
+  ERP tier and above, money out above Tk 5,000 always two-step (D-1681).
+* (pilot) The runtime: durable subscriptions turn events into proposals from deterministic rules, each outcome kept on
+  the proposal; the approvals inbox with single-use signed approve and reject links by email and SMS; the dry-run
+  shadow log and the daily digest with a one-tap stop; the anomaly stop that pauses an action and opens an ops
+  incident; a red-team suite; three live gates for graduation.
+* (kb) ADR-0030, the pilot module doc and the autopilot runbook.
+
+### Fixed
+* (pilot) Lifting a limit on an acting policy needs a new dry run or the owner's override.
+* (notify, identity) The workspace-closure confirmation link no longer sits in the delivery log other admins read;
+  failed messages that carried a capability link are never re-sent with a placeholder; the operators' feedback digest
+  no longer skips a day when the hourly job drifts.
+
 ## v0.8.0-beta.3 Beta phase 3: stores and POS — 2026-12-25
 
 The rest of the beta's stores-and-POS work ([beta plan](product/beta-plan.md) Track B, B3 to B9), one batch at a time,

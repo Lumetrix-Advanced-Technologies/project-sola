@@ -491,3 +491,19 @@ func TestMailDNSCheck(t *testing.T) {
 		t.Fatalf("want PTR and DMARC failing: %v", bad)
 	}
 }
+
+// The feedback digest sends at its hour or a later run within the catch-up hours (the hourly job drifts past the exact
+// hour), never before it and never wrapped past midnight into the next Dhaka date.
+func TestFeedbackDigestWindow(t *testing.T) {
+	for _, c := range []struct {
+		hour, at int
+		want     bool
+	}{
+		{10, 10, true}, {11, 10, true}, {12, 10, true}, {13, 10, false}, {9, 10, false},
+		{23, 23, true}, {0, 23, false}, {1, 23, false}, {22, 23, false},
+	} {
+		if got := inDigestWindow(c.hour, c.at); got != c.want {
+			t.Errorf("hour %d, digest at %d: %v, want %v", c.hour, c.at, got, c.want)
+		}
+	}
+}

@@ -83,8 +83,11 @@ const (
 
 // Template ids of identity's self-service account flows (public beta, track E1, E2 and E6; identity/recovery.go).
 // email_verify and password_reset_request carry a link whose token is the secret: identity sends them through
-// contracts.Notifier (queued), so the link is a Links key, never in the stored copy.
+// contracts.Notifier (queued), so the link is a Links key, never in the stored copy. identity_closure_confirm is the
+// owner's workspace-closure confirmation: its link is a single-use token too, so it is a Links key and the delivery
+// log other admins can read never holds it (it used to go through generic_alert, whose action_url is plain data).
 const (
+	TplClosureConfirm       = "identity_closure_confirm"
 	TplEmailVerify          = "email_verify"
 	TplPasswordResetRequest = "password_reset_request"
 	TplPasswordChanged      = "password_changed"
@@ -290,6 +293,13 @@ func init() {
 		SMS: both("Owletly: the autopilot of {{.workspace}} paused \"{{.title}}\" after an unusual day. Check it in Owletly before resuming it.",
 			"Owletly: অস্বাভাবিক দিনের পর {{.workspace}}-এর অটোপাইলট \"{{or .title_bn .title}}\" থামিয়েছে। আবার চালুর আগে Owletly-তে দেখে নিন।"),
 		Action: both("Open the policies", "নীতি খুলুন")})
+
+	register(tmpl{ID: TplClosureConfirm, Category: CatAccount, Urgent: true, Channels: emailOnly, Links: []string{"action_url"},
+		Required: []string{"workspace", "expires", "action_url"},
+		Subject:  both("Confirm closing your Owletly workspace", "আপনার Owletly ওয়ার্কস্পেস বন্ধ করা নিশ্চিত করুন"),
+		Body: both("You asked to close the workspace {{.workspace}}. Confirm it with the button below (the link works until {{.expires}}). Once confirmed, everything in the workspace is deleted 30 days later; until then any owner can cancel from Settings → Privacy. Owletly keeps its invoices to you for the statutory period.",
+			"আপনি {{.workspace}} ওয়ার্কস্পেসটি বন্ধ করতে চেয়েছেন। নিচের বোতামে নিশ্চিত করুন (লিংকটি {{.expires}} পর্যন্ত কাজ করবে)। নিশ্চিত করার ৩০ দিন পরে ওয়ার্কস্পেসের সবকিছু মুছে যাবে; তার আগে যেকোনো মালিক Settings → Privacy থেকে বাতিল করতে পারেন।"),
+		Action: both("Confirm closing the workspace", "ওয়ার্কস্পেস বন্ধ করা নিশ্চিত করুন")})
 
 	register(tmpl{ID: TplGeneric, Category: CatAlerts, Channels: emailSMS, Required: []string{"title", "body"},
 		Subject: both("{{.title}}", "{{or .title_bn .title}}"),
