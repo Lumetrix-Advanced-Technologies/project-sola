@@ -189,6 +189,35 @@ func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {
 					t.Errorf("%s/%s: secret %s in the stored copy", id, loc, sec)
 				}
 			}
+			// a capability link (Links) never in the stored copy, and the copy that is sent exactly the full one (BUG-1416)
+			links := map[string]string{}
+			for _, k := range tp.Links {
+				v := sampleData()[k]
+				links[k] = v
+				if v == "" || !strings.Contains(full.Text+full.SMS, v) {
+					t.Errorf("%s/%s: link %s missing from the sent copy", id, loc, k)
+				}
+				if strings.Contains(stored.Subject+stored.Text+stored.HTML+stored.SMS, v) {
+					t.Errorf("%s/%s: link %s in the stored copy", id, loc, k)
+				}
+			}
+			if len(links) > 0 {
+				if sent := stored.withLinks(links); sent != full {
+					t.Errorf("%s/%s: the stored copy with its links is not the full copy:\n%+v\n%+v", id, loc, sent, full)
+				}
+			}
+			// an owner reads that they own the workspace; a member reached by id (an admin) that they are a member
+			if tp.Category == CatAlerts || tp.Category == CatBilling || tp.Category == CatPrivacy {
+				mem, err := tp.render(sampleData(), renderInput{Locale: loc, Workspace: "Dhaka Threads", Member: true}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				own := map[string]string{"en": "because you own Dhaka Threads", "bn": "Dhaka Threads-এর মালিক"}[loc]
+				member := map[string]string{"en": "because you are a member of Dhaka Threads", "bn": "Dhaka Threads-এর একজন সদস্য"}[loc]
+				if contains(tp.Channels, ChannelEmail) && (!strings.Contains(full.Text, own) || strings.Contains(mem.Text, own) || !strings.Contains(mem.Text, member)) {
+					t.Errorf("%s/%s: footer for an owner %q, for a member %q", id, loc, full.Text, mem.Text)
+				}
+			}
 			for _, ch := range tp.Channels {
 				if ch == ChannelEmail && (full.Subject == "" || !strings.Contains(full.Text, signOff) || !strings.Contains(full.HTML, "Owletly")) {
 					t.Errorf("%s/%s: email incomplete", id, loc)

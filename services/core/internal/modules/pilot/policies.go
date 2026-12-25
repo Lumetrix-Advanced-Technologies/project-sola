@@ -42,9 +42,11 @@ import (
 //     a branch runs nothing its workspace policy does not — the agent principal is synced to exactly their
 //     permissions. The sync runs inside the policy's transaction window, after the row is written and before the audit
 //     row, so a refused sync rolls the policy back; identity commits it in its own transaction, though, so a policy
-//     transaction failing after the sync leaves the principal synced to the refused change until the next sync (it
-//     fails closed: the executor's gate reads the policies, not the permissions). An owner or admin becomes its giver
-//     (ADR-0030 §3); a branch manager's change never changes the set, so never the giver.
+//     transaction failing after the sync is followed by a sync back to the committed policies, under the policy lock
+//     and with the giver the refused change replaced (reconcileAgent); only
+//     if that fails too is the principal left synced to the refused change until the next sync (it fails closed: the
+//     executor's gate reads the policies, not the permissions). An owner or admin becomes its giver (ADR-0030 §3); a
+//     branch manager's change never changes the set, so never the giver.
 //
 // Every change is audited (pilot.policy.changed / pilot.policy.removed, before and after).
 
@@ -378,6 +380,7 @@ func (s *service) setPolicy(ctx context.Context, tenantID uuid.UUID, p httpx.Pri
 	now := s.d.Clock.Now()
 	var out Policy
 	var effective string
+	var synced *agentBefore
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if err := s.st.lockPolicies(ctx, tx, tenantID); err != nil {
 			return err
@@ -415,10 +418,16 @@ func (s *service) setPolicy(ctx context.Context, tenantID uuid.UUID, p httpx.Pri
 		if in.MaxAmountMinor != nil || in.DailyAmountMinor != nil || !found {
 			next.Currency = cur // the limits are written in the workspace's currency now
 		}
-		// the dry run's record: started when it enters dry run, ended when it leaves it
+		// the dry run's record: started when it enters dry run, ended when it leaves it. It counts for "act" only while
+		// the policy kept the trust it earned (BUG-1410): switching the policy off clears it, as a stop does, and so
+		// does lifting a limit it rehearsed under (a running dry run starts again under the new limits)
+		lifted := found && (looser(prev.MaxAmountMinor, in.MaxAmountMinor) || looser(prev.DailyCount, in.DailyCount) ||
+			looser(prev.DailyAmountMinor, in.DailyAmountMinor))
 		switch {
-		case next.Mode == ModeDryRun && prev.Mode != ModeDryRun:
+		case next.Mode == ModeDryRun && (prev.Mode != ModeDryRun || lifted):
 			next.DryRunStartedAt, next.DryRunEndedAt = &now, nil
+		case next.Mode == ModeOff || lifted:
+			next.DryRunStartedAt, next.DryRunEndedAt = nil, nil
 		case next.Mode != ModeDryRun && prev.Mode == ModeDryRun:
 			next.DryRunEndedAt = &now
 		}
@@ -426,13 +435,15 @@ func (s *service) setPolicy(ctx context.Context, tenantID uuid.UUID, p httpx.Pri
 		switch {
 		case next.Mode != ModeAct:
 			next.ActOverrideAt, next.ActOverrideBy = nil, nil
-		case prev.Mode == ModeAct:
-			// stays "act": already allowed
-		case prev.dryRunDone(now):
+		case prev.Mode == ModeAct && !lifted:
+			// stays "act" under the limits it already acts with: already allowed. A policy that acts and lifts a limit
+			// acts beyond what it rehearsed, so it needs the seven days or the owner's override again (F2 review)
+		case next.dryRunDone(now):
 		case !in.OverrideDryRun:
-			days := int(prev.dryRunFor(now) / (24 * time.Hour))
+			days := int(next.dryRunFor(now) / (24 * time.Hour))
 			return apperr.Conflict("dry_run_required", "the autopilot runs an action in dry run for seven days before it acts on its own; "+
-				"an owner can override this").WithMeta("dry_run_days", days).WithMeta("dry_run_days_required", DryRunDays)
+				"an owner can override this").WithMeta("dry_run_days", days).WithMeta("dry_run_days_required", DryRunDays).
+				WithMeta("limits_lifted", lifted)
 		case !p.HasRole(rbac.Owner):
 			return apperr.Forbidden("owner_override_only", "only an owner can let the autopilot act without its seven dry-run days")
 		default:
@@ -452,8 +463,13 @@ func (s *service) setPolicy(ctx context.Context, tenantID uuid.UUID, p httpx.Pri
 			return err
 		}
 		after := replacePolicy(rows, next)
-		if err := s.syncForPolicies(ctx, tenantID, p, executingActions(rows), executingActions(after)); err != nil {
+		if synced, err = s.syncForPolicies(ctx, tenantID, p, executingActions(rows), executingActions(after)); err != nil {
 			return err
+		}
+		if s.afterPolicySync != nil {
+			if err := s.afterPolicySync(); err != nil {
+				return err
+			}
 		}
 		res := policyResource(next)
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: AuditPolicyChanged, Resource: "pilot.policy", ResourceID: res,
@@ -463,7 +479,7 @@ func (s *service) setPolicy(ctx context.Context, tenantID uuid.UUID, p httpx.Pri
 		if override {
 			if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: AuditActOverride, Resource: "pilot.policy", ResourceID: res,
 				After: map[string]any{"action": code, "branch_id": next.BranchID, "reason": in.OverrideReason,
-					"dry_run_days": int(prev.dryRunFor(now) / (24 * time.Hour)), "dry_run_days_required": DryRunDays}, At: now}); err != nil {
+					"dry_run_days": int(next.dryRunFor(now) / (24 * time.Hour)), "dry_run_days_required": DryRunDays}, At: now}); err != nil {
 				return err
 			}
 		}
@@ -471,6 +487,7 @@ func (s *service) setPolicy(ctx context.Context, tenantID uuid.UUID, p httpx.Pri
 		return nil
 	})
 	if err != nil {
+		s.reconcileAgent(ctx, tenantID, synced)
 		return PolicyView{}, err
 	}
 	return PolicyView{Policy: out, Title: a.Title, MoneyOut: a.MoneyOut, CallerAllowed: true,
@@ -527,7 +544,8 @@ func (s *service) removePolicy(ctx context.Context, tenantID uuid.UUID, p httpx.
 		return err
 	}
 	now := s.d.Clock.Now()
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var synced *agentBefore
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if err := s.st.lockPolicies(ctx, tx, tenantID); err != nil {
 			return err
 		}
@@ -554,12 +572,21 @@ func (s *service) removePolicy(ctx context.Context, tenantID uuid.UUID, p httpx.
 		if err := s.st.deletePolicy(ctx, tx, tenantID, code, *branchID); err != nil {
 			return err
 		}
-		if err := s.syncForPolicies(ctx, tenantID, p, executingActions(rows), executingActions(after)); err != nil {
+		if synced, err = s.syncForPolicies(ctx, tenantID, p, executingActions(rows), executingActions(after)); err != nil {
 			return err
+		}
+		if s.afterPolicySync != nil {
+			if err := s.afterPolicySync(); err != nil {
+				return err
+			}
 		}
 		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: AuditPolicyRemoved, Resource: "pilot.policy", ResourceID: policyResource(prev),
 			Before: policyAudit(prev, true), At: now})
 	})
+	if err != nil {
+		s.reconcileAgent(ctx, tenantID, synced)
+	}
+	return err
 }
 
 // replacePolicy is rows with next in place of the row of its action and branch (or added).
@@ -618,14 +645,89 @@ var errAgentGiverRequired = apperr.Forbidden("agent_giver_required",
 // syncForPolicies keeps the agent principal at exactly the permissions of the executing actions after a change
 // (before → after). Nothing changed: nothing to do. An owner or admin (unscoped) syncs as its giver; a branch-scoped
 // caller never changes the set (errAgentGiverRequired otherwise), so never becomes the giver of the workspace's one
-// principal (C2's ActiveAgent would narrow it to their branches).
-func (s *service) syncForPolicies(ctx context.Context, tenantID uuid.UUID, p httpx.Principal, before, after []string) error {
+// principal (C2's ActiveAgent would narrow it to their branches). It answers what the sync replaced (nil: no sync),
+// for reconcileAgent should the write roll back.
+func (s *service) syncForPolicies(ctx context.Context, tenantID uuid.UUID, p httpx.Principal, before, after []string) (*agentBefore, error) {
 	if slices.Equal(before, after) {
-		return nil
+		return nil, nil
 	}
 	if !p.BranchScope().Unscoped() {
-		return errAgentGiverRequired
+		return nil, errAgentGiverRequired
 	}
-	_, err := s.syncAgent(ctx, tenantID, p.UserID, after, "")
-	return err
+	prev, err := s.latestAgent(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	was := &agentBefore{}
+	if prev != nil && prev.RevokedAt == nil {
+		was.active, was.giver = true, prev.CreatedBy
+	}
+	if was.synced, err = s.syncAgent(ctx, tenantID, p.UserID, after, ""); err != nil {
+		return nil, err
+	}
+	return was, nil
+}
+
+// agentBefore is what a policy write's sync replaced of the agent principal: whether an active one existed and who
+// had given it its rights, and the principal as the sync left it (nil: none was made).
+type agentBefore struct {
+	active bool
+	giver  *uuid.UUID
+	synced *contracts.AgentPrincipal
+}
+
+// reconcileAgent syncs the agent principal back to the committed policies after a policy write that had synced it
+// failed later and rolled back (BUG-1401): identity committed the sync in its own transaction, so without this the
+// principal would hold the refused change's permissions until the next sync. It holds the policy lock and reads the
+// policies inside it, so a write committed meanwhile is never synced back to an older set; and when another sync has
+// changed the principal since (it synced from the committed policies), there is nothing to undo. It puts back the
+// giver the refused change replaced (contracts.AgentSync.Giver) and, when no principal was active before, leaves the
+// one the refused change made without any permission. It never fails the caller: the executor's gate reads the
+// policies anyway, so a failed reconcile still fails closed.
+func (s *service) reconcileAgent(ctx context.Context, tenantID uuid.UUID, was *agentBefore) {
+	if was == nil || was.synced == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if err := s.st.lockPolicies(ctx, tx, tenantID); err != nil {
+			return err
+		}
+		cur, err := s.latestAgent(ctx, tenantID)
+		if err != nil || cur == nil || !untouched(*cur, *was.synced) {
+			return err
+		}
+		on := []string{}
+		if was.active {
+			rows, err := s.st.policies(ctx, tx, tenantID)
+			if err != nil {
+				return err
+			}
+			on = executingActions(rows)
+		}
+		perms, err := PermissionsFor(on)
+		if err != nil {
+			return err
+		}
+		ap, err := s.agents()
+		if err != nil {
+			return err
+		}
+		_, _, err = ap.SyncAgent(ctx, tenantID, contracts.AgentSync{Agent: Agent, Permissions: perms, Giver: was.giver,
+			Reason: "a policy change was rolled back"})
+		return err
+	})
+	if err != nil {
+		s.d.Log.Error("pilot: the agent principal could not be synced back to the policies", "tenant_id", tenantID, "err", err)
+	}
+}
+
+// untouched reports whether the principal is still as a sync left it (no other sync since).
+func untouched(cur, synced contracts.AgentPrincipal) bool {
+	if cur.ID != synced.ID || cur.RevokedAt != nil || !slices.Equal(cur.Permissions, synced.Permissions) ||
+		(cur.CreatedBy == nil) != (synced.CreatedBy == nil) || (cur.CreatedBy != nil && *cur.CreatedBy != *synced.CreatedBy) ||
+		(cur.UpdatedAt == nil) != (synced.UpdatedAt == nil) {
+		return false
+	}
+	return cur.UpdatedAt == nil || cur.UpdatedAt.Sub(*synced.UpdatedAt).Abs() < time.Millisecond // stored to the microsecond
 }

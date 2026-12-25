@@ -2,6 +2,7 @@ package pilot_test
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/pilot"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
@@ -206,8 +208,10 @@ func TestPoliciesFromOffToAct(t *testing.T) {
 		t.Fatalf("the day's count: %+v", d)
 	}
 	now := w.env.Clock.Now().In(clock.Dhaka)
-	w.put(w.owner, confirm, map[string]any{"mode": "act", "quiet_hours": map[string]string{"start": now.Add(-time.Hour).Format("15:04"),
-		"end": now.Add(time.Hour).Format("15:04")}}, 200, "")
+	quiet := map[string]string{"start": now.Add(-time.Hour).Format("15:04"), "end": now.Add(time.Hour).Format("15:04")}
+	// quiet hours on an acting policy keep it acting; leaving out its day's count would lift that limit (a new dry run)
+	w.put(w.owner, confirm, map[string]any{"mode": "act", "quiet_hours": quiet}, 409, "dry_run_required")
+	w.put(w.owner, confirm, map[string]any{"mode": "act", "daily_count": 50, "quiet_hours": quiet}, 200, "")
 	d, _, _ = w.pilot.Decide(w.ctx, w.tid, confirm, nil, nil, pilot.Usage{}, pilot.Usage{})
 	if d.Outcome != pilot.OutcomeAct || d.Execute || d.NotBefore == nil || !d.NotBefore.After(w.env.Clock.Now()) {
 		t.Fatalf("inside the quiet hours %+v", d)
@@ -225,6 +229,200 @@ func TestPoliciesFromOffToAct(t *testing.T) {
 	if n := w.auditCount(pilot.AuditPolicyChanged); n != 4 {
 		t.Fatalf("%d pilot.policy.changed rows, want 4", n)
 	}
+	// off cleared the dry run (BUG-1410): the seven days of a month ago do not let it act again
+	if v := w.policies(w.owner); v.Data[1].DryRunDays != 0 || v.Data[1].ActReady || v.Data[1].DryRunStartedAt != nil {
+		t.Fatalf("after off %+v", v.Data[1])
+	}
+	w.env.Clock.Advance(30 * 24 * time.Hour)
+	w.signIn()
+	w.put(w.owner, confirm, map[string]any{"mode": "act"}, 409, "dry_run_required")
+}
+
+// A policy write that synced the agent principal and then failed (its audit row, say) rolls back, and the principal is
+// synced back to the committed policies (BUG-1401): it never keeps the rolled-back change's permissions, whether the
+// change switched an action on or off.
+func TestRolledBackPolicyWriteSyncsTheAgentBack(t *testing.T) {
+	w := newWorld(t)
+	const confirm, book = "sales.order.confirm", "shield.courier.book"
+	w.put(w.owner, confirm, map[string]any{"mode": "approve"}, 200, "")
+	perms := func() []string {
+		a := w.agentView()
+		if a.Principal == nil {
+			return nil
+		}
+		return a.Principal.Permissions
+	}
+	if got := perms(); !slices.Equal(got, []string{"sales.order.manage"}) {
+		t.Fatalf("after approve %v", got)
+	}
+	restore := w.pilot.FailAfterPolicySync(errors.New("the audit log is unavailable"))
+	rec := w.env.Do(t, "PUT", "/v1/pilot/policies/"+book, w.owner, map[string]any{"mode": "approve"})
+	if rec.Code < 500 {
+		t.Fatalf("a failed write answered %d %s", rec.Code, rec.Body)
+	}
+	if got := perms(); !slices.Equal(got, []string{"sales.order.manage"}) {
+		t.Fatalf("the rolled-back switch-on left the principal with %v", got)
+	}
+	if rec := w.env.Do(t, "PUT", "/v1/pilot/policies/"+confirm, w.owner, map[string]any{"mode": "off"}); rec.Code < 500 {
+		t.Fatalf("a failed write answered %d %s", rec.Code, rec.Body)
+	}
+	restore()
+	if got := perms(); !slices.Equal(got, []string{"sales.order.manage"}) || w.workspacePolicy(confirm).Mode != pilot.ModeApprove {
+		t.Fatalf("the rolled-back switch-off: principal %v, policy %+v", got, w.workspacePolicy(confirm))
+	}
+	if pol := w.workspacePolicy(book); pol.Mode != pilot.ModeOff {
+		t.Fatalf("the failed write was kept: %+v", pol)
+	}
+}
+
+// The sync back after a rolled-back policy write (F2 review of BUG-1401): it puts back the giver the refused change
+// replaced, leaves a principal the refused change made without a permission, reads the policies under the policy
+// lock (a write holding it is waited for, never synced back to the older set) and undoes nothing a later sync changed.
+func TestRolledBackSyncPutsBackTheGiverUnderTheLock(t *testing.T) {
+	w := newWorld(t)
+	const confirm, book, hold = "sales.order.confirm", "shield.courier.book", "shield.order.hold"
+	_, adminID := w.member("admin@pilot.test", []string{"admin"})
+	agent := func() contracts.AgentPrincipal {
+		a := w.agentView()
+		if a.Principal == nil {
+			t.Fatal("no agent principal")
+		}
+		return *a.Principal
+	}
+	giver := func(a contracts.AgentPrincipal) uuid.UUID {
+		if a.CreatedBy == nil {
+			return uuid.Nil
+		}
+		return *a.CreatedBy
+	}
+	// no principal before: the one the refused change made keeps no permission
+	reconcile, err := w.pilot.RolledBackSync(w.ctx, w.tid, w.ownerID, confirm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := agent(); !slices.Equal(a.Permissions, []string{"sales.order.manage"}) {
+		t.Fatalf("the refused change's sync %v", a.Permissions)
+	}
+	reconcile()
+	if a := agent(); len(a.Permissions) != 0 {
+		t.Fatalf("a principal made by a rolled-back write kept %v", a.Permissions)
+	}
+	w.put(w.owner, confirm, map[string]any{"mode": "approve"}, 200, "")
+	if a := agent(); giver(a) != w.ownerID || !slices.Equal(a.Permissions, []string{"sales.order.manage"}) {
+		t.Fatalf("after the owner's approve %+v", a)
+	}
+	// an admin's refused change: the permissions and the owner as giver come back
+	if reconcile, err = w.pilot.RolledBackSync(w.ctx, w.tid, adminID, confirm, book); err != nil {
+		t.Fatal(err)
+	}
+	if a := agent(); giver(a) != adminID {
+		t.Fatalf("the admin's sync kept the giver %v", giver(a))
+	}
+	reconcile()
+	if a := agent(); giver(a) != w.ownerID || !slices.Equal(a.Permissions, []string{"sales.order.manage"}) {
+		t.Fatalf("after the sync back: giver %v (owner %v), %v", giver(a), w.ownerID, a.Permissions)
+	}
+	// a write holding the policy lock when the sync back starts: the sync back waits for it and undoes nothing of it
+	if reconcile, err = w.pilot.RolledBackSync(w.ctx, w.tid, adminID, confirm, book); err != nil {
+		t.Fatal(err)
+	}
+	inside, release := make(chan struct{}), make(chan struct{})
+	restore := w.pilot.PauseAfterPolicySync(inside, release)
+	put := make(chan int, 1)
+	go func() {
+		put <- w.env.Do(t, "PUT", "/v1/pilot/policies/"+hold, w.owner, map[string]any{"mode": "approve"}).Code
+	}()
+	<-inside
+	done := make(chan struct{})
+	go func() {
+		reconcile()
+		close(done)
+	}()
+	waited := true
+	select {
+	case <-done:
+		waited = false
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if code := <-put; code != 200 {
+		t.Fatalf("the concurrent write answered %d", code)
+	}
+	<-done
+	restore()
+	if !waited {
+		t.Fatal("the sync back did not wait for the policy write holding the lock")
+	}
+	if a := agent(); giver(a) != w.ownerID || !slices.Equal(a.Permissions, []string{"sales.order.manage", "shield.override"}) {
+		t.Fatalf("the concurrent write's sync was undone: giver %v, %v", giver(a), a.Permissions)
+	}
+}
+
+// The dry run's seven days count for "act" only while the policy keeps the limits it rehearsed (BUG-1410): lifting a
+// limit after the dry run clears its record, and lifting one during the dry run starts it again. Approving in between
+// keeps the record (a person watched every action).
+func TestDryRunCountsOnlyUnderItsLimits(t *testing.T) {
+	w := newWorld(t)
+	const confirm = "sales.order.confirm"
+	w.plan("alpha")
+	w.put(w.owner, confirm, map[string]any{"mode": "dry_run", "daily_count": 5}, 200, "")
+	w.env.Clock.Advance(7 * 24 * time.Hour)
+	w.signIn()
+	w.put(w.owner, confirm, map[string]any{"mode": "approve", "daily_count": 5}, 200, "")
+	w.env.Clock.Advance(20 * 24 * time.Hour)
+	w.signIn()
+	if v := w.policies(w.owner); !v.Data[1].ActReady || v.Data[1].DryRunDays != 7 {
+		t.Fatalf("approving after the dry run keeps it: %+v", v.Data[1])
+	}
+	// a stricter limit keeps it too
+	w.put(w.owner, confirm, map[string]any{"mode": "approve", "daily_count": 3}, 200, "")
+	if v := w.policies(w.owner); !v.Data[1].ActReady {
+		t.Fatalf("a stricter limit cleared the dry run: %+v", v.Data[1])
+	}
+	// lifting it in the same write as "act" is refused, and clears the record for good
+	w.put(w.owner, confirm, map[string]any{"mode": "act", "daily_count": 50}, 409, "dry_run_required")
+	w.put(w.owner, confirm, map[string]any{"mode": "approve", "daily_count": 50}, 200, "")
+	w.put(w.owner, confirm, map[string]any{"mode": "act", "daily_count": 50}, 409, "dry_run_required")
+	if v := w.policies(w.owner); v.Data[1].ActReady || v.Data[1].DryRunStartedAt != nil {
+		t.Fatalf("a lifted limit kept the dry run: %+v", v.Data[1])
+	}
+	// a dry run whose limit is lifted while it runs starts again
+	w.put(w.owner, confirm, map[string]any{"mode": "dry_run", "daily_count": 50}, 200, "")
+	w.env.Clock.Advance(5 * 24 * time.Hour)
+	w.signIn()
+	w.put(w.owner, confirm, map[string]any{"mode": "dry_run"}, 200, "") // no count limit at all
+	w.env.Clock.Advance(3 * 24 * time.Hour)
+	w.signIn()
+	w.put(w.owner, confirm, map[string]any{"mode": "act"}, 409, "dry_run_required")
+	w.env.Clock.Advance(4 * 24 * time.Hour)
+	w.signIn()
+	if p := w.put(w.owner, confirm, map[string]any{"mode": "act"}, 200, ""); p.Mode != pilot.ModeAct || p.ActOverrideAt != nil {
+		t.Fatalf("seven days under the limits it acts with: %+v", p)
+	}
+	// a policy already acting keeps acting under a stricter limit, but lifting one needs the seven days again or the
+	// owner's audited override (F2 review: it would otherwise act under limits it never rehearsed)
+	w.put(w.owner, confirm, map[string]any{"mode": "act", "daily_count": 5}, 200, "")
+	w.put(w.owner, confirm, map[string]any{"mode": "act", "daily_count": 5, "max_amount_minor": 100000}, 200, "")
+	for _, lift := range []map[string]any{
+		{"mode": "act", "max_amount_minor": 100000},                   // the count limit removed
+		{"mode": "act", "daily_count": 6, "max_amount_minor": 100000}, // raised
+		{"mode": "act", "daily_count": 5, "max_amount_minor": 100001}, // the amount limit raised
+	} {
+		w.put(w.owner, confirm, lift, 409, "dry_run_required")
+	}
+	if v := w.policies(w.owner); v.Data[1].Mode != pilot.ModeAct || *v.Data[1].DailyCount != 5 || *v.Data[1].MaxAmountMinor != 100000 {
+		t.Fatalf("a refused lift changed the policy: %+v", v.Data[1])
+	}
+	admin, _ := w.member("admin@pilot.test", []string{"admin"})
+	w.put(admin, confirm, map[string]any{"mode": "act", "override_dry_run": true, "override_reason": "busy season"}, 403, "owner_override_only")
+	before := w.auditCount(pilot.AuditActOverride)
+	p := w.put(w.owner, confirm, map[string]any{"mode": "act", "override_dry_run": true, "override_reason": "busy season"}, 200, "")
+	if p.Mode != pilot.ModeAct || p.DailyCount != nil || p.ActOverrideAt == nil || w.auditCount(pilot.AuditActOverride) != before+1 {
+		t.Fatalf("the owner's override for the lifted limits %+v", p)
+	}
+	// dropping to approve with the lifted limits is always allowed
+	w.put(w.owner, confirm, map[string]any{"mode": "act", "daily_count": 2}, 200, "")
+	w.put(w.owner, confirm, map[string]any{"mode": "approve"}, 200, "")
 }
 
 // An owner may let an action act without its seven dry-run days, with a reason, in the audit log; an admin may not.

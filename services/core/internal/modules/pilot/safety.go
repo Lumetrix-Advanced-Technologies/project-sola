@@ -263,6 +263,7 @@ func (s *service) resumePolicy(ctx context.Context, tenantID uuid.UUID, p httpx.
 	now := s.d.Clock.Now()
 	var out Policy
 	var effective string
+	var synced *agentBefore
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if err := s.st.lockPolicies(ctx, tx, tenantID); err != nil {
 			return err
@@ -285,7 +286,7 @@ func (s *service) resumePolicy(ctx context.Context, tenantID uuid.UUID, p httpx.
 			return err
 		}
 		after := replacePolicy(rows, next)
-		if err := s.syncForPolicies(ctx, tenantID, p, executingActions(rows), executingActions(after)); err != nil {
+		if synced, err = s.syncForPolicies(ctx, tenantID, p, executingActions(rows), executingActions(after)); err != nil {
 			return err
 		}
 		before := policyAudit(prev, true).(map[string]any)
@@ -298,6 +299,7 @@ func (s *service) resumePolicy(ctx context.Context, tenantID uuid.UUID, p httpx.
 		return nil
 	})
 	if err != nil {
+		s.reconcileAgent(ctx, tenantID, synced) // the principal was synced to a resume that rolled back (BUG-1401)
 		return PolicyView{}, err
 	}
 	return PolicyView{Policy: out, Title: a.Title, MoneyOut: a.MoneyOut, CallerAllowed: true,

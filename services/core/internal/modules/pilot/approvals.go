@@ -268,9 +268,11 @@ type ApprovalView struct {
 
 // ApprovalsView is GET /v1/pilot/approvals.
 type ApprovalsView struct {
-	Data    []ApprovalView `json:"data"`
-	Pending int            `json:"pending"` // the caller's pending approvals (their branches)
-	Enabled bool           `json:"enabled"` // the flag pilot.enabled
+	Data []ApprovalView `json:"data"`
+	// Pending is how many pending approvals wait for the caller: unexpired, in their branches, of actions they may
+	// decide (pilot.approve and the action's permission); 0 for someone who cannot decide any
+	Pending int  `json:"pending"`
+	Enabled bool `json:"enabled"` // the flag pilot.enabled
 	// TTLHours: how long an approval waits for a person.
 	TTLHours int `json:"ttl_hours"`
 }
@@ -304,6 +306,21 @@ func blockedFor(p httpx.Principal, a Approval, now time.Time, approvers int) (st
 		return "different_approver", ""
 	}
 	return "", ""
+}
+
+// decidableActions are the catalogue codes whose approvals p may decide (blockedFor's person and permission rules):
+// none for an API key, the agent or someone without pilot.approve.
+func decidableActions(p httpx.Principal) []string {
+	out := []string{}
+	if p.UserID == uuid.Nil || p.IsAPIKey() || !p.Can(PermApprove) {
+		return out
+	}
+	for _, a := range catalogue {
+		if p.Can(a.Permission) {
+			out = append(out, a.Code)
+		}
+	}
+	return out
 }
 
 // approverCount is how many people may approve: the workspace's active owners and admins.
@@ -340,13 +357,16 @@ func (s *service) listApprovals(ctx context.Context, tenantID uuid.UUID, p httpx
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		args := []any{tenantID, status}
 		where := ` WHERE tenant_id=$1 AND ($2 = 'all' OR status = $2)`
-		pendingWhere := ` WHERE tenant_id=$1 AND status = 'pending'`
-		pargs := []any{tenantID}
+		// pending is what waits for the CALLER's decision (BUG-1419): not past its time (the sweep may not have reached
+		// it yet), in their branches, and of an action they may decide — a person holding pilot.approve and the
+		// action's own permission (approving money out may still need a two-step session; rejecting never does)
+		pendingWhere := ` WHERE tenant_id=$1 AND status = 'pending' AND expires_at > $2 AND action = ANY($3)`
+		pargs := []any{tenantID, now, decidableActions(p)}
 		if !scope.Unscoped() {
 			args = append(args, scope.IDs())
 			where += ` AND branch_id = ANY($3)`
 			pargs = append(pargs, scope.IDs())
-			pendingWhere += ` AND branch_id = ANY($2)`
+			pendingWhere += ` AND branch_id = ANY($4)`
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM pilot.approvals`+pendingWhere, pargs...).Scan(&v.Pending); err != nil {
 			return err

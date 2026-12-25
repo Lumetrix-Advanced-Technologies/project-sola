@@ -179,6 +179,36 @@ describe('Autopilot policies', () => {
     expect(screen.getByText(/can only be stricter than the whole workspace's/)).toBeInTheDocument()
   })
 
+  it('asks an acting policy that lifts a limit for a new dry run or the owner\'s override; a stricter limit saves as it is', async () => {
+    window.localStorage.setItem('owletly.console.pilot.lang', 'en')
+    const user = userEvent.setup()
+    const current = row({ id: 'p1', mode: 'act', version: 5, default: false, effective_mode: 'act', act_ready: true, daily_count: 5 })
+    const { client, calls } = api(OWNER, view({ act_available: true }, [current]), [
+      ({ path, method }) => (path === '/v1/pilot/policies/sales.order.confirm' && method === 'PUT' ? { body: row({ id: 'p1', mode: 'act', version: 6 }) } : undefined),
+    ])
+    renderAt(<Policies />, { path: '/pilot/policies', client, roles: OWNER.roles })
+    await user.click(await screen.findByRole('button', { name: 'Change: Confirm an order' }))
+    const dialog = await screen.findByRole('dialog')
+    const count = within(dialog).getByLabelText('Most actions a day')
+    const save = within(dialog).getByRole('button', { name: 'Save policy' })
+    await user.clear(count)
+    await user.type(count, '3')
+    expect(within(dialog).queryByText(/seven new days of dry run/)).not.toBeInTheDocument()
+    expect(save).toBeEnabled()
+    await user.clear(count)
+    await user.type(count, '6')
+    expect(within(dialog).getByText(/Lifting a limit means seven new days of dry run/)).toBeInTheDocument()
+    expect(save).toBeDisabled()
+    await user.clear(count)
+    expect(save).toBeDisabled()
+    await user.click(within(dialog).getByLabelText('Let it act now, without the seven dry-run days'))
+    await user.type(within(dialog).getByLabelText(/Why \(kept in the audit log\)/), 'busy season')
+    expect(save).toBeEnabled()
+    await user.click(save)
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    expect(calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ mode: 'act', daily_count: null, override_dry_run: true, override_reason: 'busy season', version: 5 })
+  })
+
   it('keeps an acting policy editable after a downgrade, saying it asks first until the plan has act', async () => {
     window.localStorage.setItem('owletly.console.pilot.lang', 'en')
     const user = userEvent.setup()

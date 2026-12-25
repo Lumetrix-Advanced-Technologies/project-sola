@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -532,6 +533,46 @@ func TestRetriesThenFailurePublishesEvent(t *testing.T) {
 	res, err := h.m.svc.retryFailed(h.ctx, 48*time.Hour, "", true)
 	if err != nil || res["would_requeue"] != 2 {
 		t.Fatalf("retry dry run %v %v", res, err)
+	}
+}
+
+// A failed message with a capability link is never re-sent by the operator retry: the link was dropped when it
+// failed, so the copy would carry its placeholder (F2 review of BUG-1416).
+func TestRetryFailedSkipsMessagesWithLinks(t *testing.T) {
+	h := newHarness(t)
+	n := notifier{h.m.svc}
+	if _, err := n.Notify(h.ctx, h.env.Tenant, contracts.Notice{Template: TplGeneric, Audience: contracts.NoticeEmail, Email: "g@bounce.test",
+		Data: map[string]string{"title": "T", "body": "B"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Notify(h.ctx, h.env.Tenant, contracts.Notice{Template: TplPilotApproval, Audience: contracts.NoticeEmail, Email: "p@bounce.test",
+		Data: map[string]string{"workspace": "Dhaka Threads", "title": "Confirm an order", "amount": "BDT 1,200.00", "expires": "26 Dec 2026, 10:00",
+			"action_url": "https://api.example.test/public/v1/pilot/decide/tok"}}); err != nil {
+		t.Fatal(err)
+	}
+	h.env.RunJobs(t, JobDeliver)
+	for _, m := range h.messages() {
+		if m.Status != StatusFailed || m.links != nil {
+			t.Fatalf("after the bounce %+v (links %v)", m, m.links)
+		}
+	}
+	if lt := linkTemplates(); !slices.Contains(lt, TplPilotApproval) || !slices.Contains(lt, TplPilotDigest) || slices.Contains(lt, TplGeneric) {
+		t.Fatalf("link templates %v", lt)
+	}
+	res, err := h.m.svc.retryFailed(h.ctx, 48*time.Hour, "", false)
+	if err != nil || res["requeued"] != 1 {
+		t.Fatalf("retry %v %v", res, err)
+	}
+	for _, m := range h.messages() {
+		if want := map[string]string{TplGeneric: StatusQueued, TplPilotApproval: StatusFailed}[m.Template]; m.Status != want {
+			t.Fatalf("%s after the retry: %s, want %s", m.Template, m.Status, want)
+		}
+	}
+	h.m.svc.tr.mailSim.Reset()
+	h.env.Clock.Advance(time.Minute)
+	h.env.RunJobs(t, JobDeliver)
+	if sent := h.m.svc.tr.mailSim.To("p@bounce.test"); len(sent) != 0 {
+		t.Fatalf("a pilot approval re-sent: %s", sent[0].Text)
 	}
 }
 

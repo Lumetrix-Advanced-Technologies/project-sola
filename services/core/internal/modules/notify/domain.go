@@ -94,6 +94,19 @@ type Message struct {
 	SentAt          *time.Time `json:"sent_at,omitempty"`
 	DeliveredAt     *time.Time `json:"delivered_at,omitempty"`
 	recipientHash   string
+	// links are the template's Links values (notify.messages.links): never listed, put into the body when it is sent
+	// (sendable) and dropped once the message is final.
+	links map[string]string
+}
+
+// sendable is m as it leaves: its Links values in place of the stored copy's placeholders.
+func (m Message) sendable() Message {
+	if len(m.links) == 0 {
+		return m
+	}
+	r := rendered{Subject: m.Subject, Text: m.BodyText, HTML: m.BodyHTML, SMS: m.BodyText}.withLinks(m.links)
+	m.Subject, m.BodyText, m.BodyHTML = r.Subject, r.Text, r.HTML
+	return m
 }
 
 // final reports a status the delivery job never touches again.

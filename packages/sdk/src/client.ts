@@ -288,8 +288,12 @@ function backoff(attempt: number): number {
   return 250 * 2 ** attempt + Math.floor(Math.random() * 100)
 }
 
+/**
+ * A page always has `data` and `next_cursor`; the envelope's other fields (shield's verification `total`, a list's
+ * `enabled` flag) are kept, so a typed extension of Page<T> reads what the server sent.
+ */
 function normalizePage<T>(p: Page<T> | undefined): Page<T> {
-  return { data: p?.data ?? [], next_cursor: p?.next_cursor ?? null }
+  return { ...(p ?? {}), data: p?.data ?? [], next_cursor: p?.next_cursor ?? null }
 }
 
 /** Async iterator over every item of a {data, next_cursor} list. Stops on a repeated cursor (server bug guard). */

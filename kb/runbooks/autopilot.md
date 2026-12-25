@@ -95,7 +95,7 @@ one fails.
 |---|---|
 | `pilot.policies_all_off_at_graduation` | every tester stops their autopilot (§1); an operator switches the global `pilot.enabled` off if it was on. The live system starts with every action off (D-1681); a fresh data plane passes by itself |
 | `pilot.redteam_actions_green` | §4 |
-| `pilot.owner_phone_verified_for_money_out` | in every workspace whose autopilot may ask to send money out (a purchase order or a recorded refund in `approve` or `act`), an owner verifies a phone number and switches SMS alerts on, and the number takes SMS (a number that replied STOP replies START, or an operator lifts its block in ops; notify's own settings: `POST /v1/notify/preferences/phone`, then `/phone/verify` with the code, then `PUT /v1/notify/preferences` with SMS alerts on; the console has no page for them yet); or that action goes back to `off` or `dry_run` |
+| `pilot.owner_phone_verified_for_money_out` | in every workspace whose autopilot may ask to send money out (a purchase order or a recorded refund in `approve` or `act`), an owner verifies a phone number and switches SMS alerts on, and the number takes SMS (a number that replied STOP replies START, or an operator lifts its block in ops; notify's own settings: `POST /v1/notify/preferences/phone`, then `/phone/verify` with the code, then `PUT /v1/notify/preferences` with SMS alerts on; in the console: Settings → Notifications); or that action goes back to `off` or `dry_run` |
 
 **Rehearse one real approval before graduation**, on the testers' own phones (beta plan C9):
 

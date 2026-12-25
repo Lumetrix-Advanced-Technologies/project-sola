@@ -134,16 +134,18 @@ func (p Policy) paused() bool {
 // workspace acts; a branch in dry run under a workspace at approve rehearses approve. So the shadow log and the seven
 // days of evidence (task C6) show what the policy would really do.
 func (p Policy) rehearsedMode() string {
-	rehearse := func(m string) string {
-		if m == ModeDryRun {
-			return ModeAct
-		}
-		return m
-	}
 	if p.Ceiling == nil {
 		return rehearse(p.Mode)
 	}
 	return lowerMode(rehearse(p.Mode), rehearse(p.Ceiling.Mode))
+}
+
+// rehearse is the mode a dry run stands in for: "act" (its graduation); every other mode is itself.
+func rehearse(m string) string {
+	if m == ModeDryRun {
+		return ModeAct
+	}
+	return m
 }
 
 // defaultPolicy is an action's policy before anyone wrote one: off (D-1681).
@@ -281,6 +283,11 @@ func (p Policy) Decide(a *Action, amount *money.Amount, now time.Time, env Env) 
 		return d
 	case ModeDryRun:
 		d.DryRun, target = true, p.rehearsedMode()
+		// a branch dry run held down by the workspace (a dry run under a workspace that asks or suggests rehearses the
+		// workspace's mode, not "act"): the shadow log says why it would not have acted
+		if p.Ceiling != nil && modeRank[target] < modeRank[rehearse(p.Mode)] && !slices.Contains(d.Reasons, ReasonWorkspaceCeiling) {
+			d.Reasons = append(d.Reasons, ReasonWorkspaceCeiling)
+		}
 		if target == ModeSuggest { // a branch that only suggests under a workspace in dry run: so would it then
 			d.Outcome = OutcomeSuggest
 			return d

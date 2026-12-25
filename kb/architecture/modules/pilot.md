@@ -138,7 +138,7 @@ the workspace's policy and switches the other branches off. `resolvePolicy` pick
 | Mode | What happens |
 |---|---|
 | `off` | nothing (default) |
-| `dry_run` | decided as the mode it rehearses would decide and recorded as what it **would have** done (`would_have`: act, approve, suggest or refused); nothing executes (the shadow log, §9). It rehearses the mode the policy runs at once the dry run ends: `act` for the workspace's, and for a branch the lower of its own mode and the workspace's with each `dry_run` read as `act` (a branch at `approve` under a workspace in dry run rehearses `approve`; a property test, `TestDryRunRehearsesWhatItWillDo`, checks the forecast against the graduated policies) |
+| `dry_run` | decided as the mode it rehearses would decide and recorded as what it **would have** done (`would_have`: act, approve, suggest or refused); nothing executes (the shadow log, §9). It rehearses the mode the policy runs at once the dry run ends: `act` for the workspace's, and for a branch the lower of its own mode and the workspace's with each `dry_run` read as `act`, with reason `workspace_ceiling` when the workspace holds a branch's dry run below `act` (a branch at `approve` under a workspace in dry run rehearses `approve`; a property test, `TestDryRunRehearsesWhatItWillDo`, checks the forecast against the graduated policies) |
 | `suggest` | shown to a person, who runs it themselves; no limit applies |
 | `approve` | runs once a person approves it (task C5) |
 | `act` | runs now, as the agent principal, and is reported |
@@ -162,7 +162,14 @@ the workspace's policy and switches the other branches off. `resolvePolicy` pick
   moved below it stays editable in `act` (its limits, quiet hours) but asks for an approval instead (reason
   `plan_without_act`) until the plan has `act` again. Without billing `act` is unavailable.
 - **Seven dry-run days.** Switching a policy to `act` needs seven days of its last dry run (`dry_run_started_at` to
-  `dry_run_ended_at`, or to now while it runs; 409 `dry_run_required` with `dry_run_days`), or an **owner's** explicit
+  `dry_run_ended_at`, or to now while it runs; 409 `dry_run_required` with `dry_run_days`). The record counts only
+  while the policy keeps the trust it earned: switching the policy **off** clears it (as a stop does, §10), and so does
+  **lifting a limit** it rehearsed under (removing or raising `max_amount_minor`, `daily_count` or
+  `daily_amount_minor`; a dry run running then starts again under the new limits); asking (`approve`, `suggest`) or a
+  stricter limit after the dry run keeps it (`TestDryRunCountsOnlyUnderItsLimits`). A policy **already in `act`** that
+  lifts a limit is held to the same rule: the write needs seven new dry-run days or the owner's override (409
+  `dry_run_required` with `limits_lifted: true`), so it never acts on its own under limits it never rehearsed; a
+  stricter limit, quiet hours or a lower mode save as they are. Without it, an **owner's** explicit
   override with a reason (`override_dry_run`, `override_reason`; an admin gets 403 `owner_override_only`), written to the
   audit log as `pilot.policy.act_override` and kept on the row (`act_override_at`, `act_override_by`; cleared when the
   policy leaves `act`).
@@ -188,8 +195,14 @@ own permission, as for switching it on (403 `permission_denied`).
 their permissions. An action executes when its policy runs in `approve` or `act`; since a branch is bounded by the
 workspace, that means its workspace policy does. The sync runs while the policy's transaction is open, after the row is
 written and before its audit row, so a refused sync rolls the policy back. Identity commits the sync in its own
-transaction, though: a policy transaction that fails after it leaves the principal synced to the refused change until
-the next sync. That fails closed, because the executor's gate reads the policies, not the permissions. An owner or admin
+transaction, though, so a policy transaction that fails after it (its audit row, say) is followed by a sync back to the
+committed policies (`reconcileAgent`; `TestRolledBackPolicyWriteSyncsTheAgentBack`,
+`TestRolledBackSyncPutsBackTheGiverUnderTheLock`). The sync back holds the policy lock and reads the policies inside
+it, so a write committed meanwhile is never synced back to an older set; it does nothing when another sync has changed
+the principal since; it puts back the giver the refused change replaced (`AgentSync.Giver`), and a principal the
+refused change created keeps no permission. Should that
+fail too, the principal keeps the refused change's permissions until the next sync, which fails closed, because the
+executor's gate reads the policies, not the permissions. An owner or admin
 becomes its giver (ADR-0030 §3). Only the workspace's policies, which owners and admins write, change the set, so a
 branch manager never becomes the giver: the workspace has one principal, and a branch manager as giver would narrow it
 to that branch (403 `agent_giver_required` guards the rule).
@@ -209,7 +222,7 @@ owning module's read port whether its condition holds; it never writes.
 |---|---|---|---|---|---|
 | `confirm_new_draft` | `sales.order.created` | a new draft (not seeded or forced, not a counter sale, not a channel import), still a draft (`Orders.GetOrder`) | `sales.order.confirm` with a fixed reason | the order's total, as sales holds it | the order |
 | `book_ready_order` | `sales.order.ready_for_dispatch` | shield's own `shield.auto_dispatch` is off (else shield books it), not seeded, not shipped by the channel, not a counter sale, no parcel yet | `shield.courier.book` (the default courier) | the order's total, as sales holds it | the order |
-| `send_reorder_po` | `stock.purchase_order.created` | the purchase order, as stock holds it (`PurchaseOrders.GetPurchaseOrder`), has origin `reorder` (stock's reorder rules drafted it) and is still a draft; re-checked before it runs | `stock.purchase_order.send`, in the branch of the warehouse it is received into | **none**: the event carries the first line's total and the reorder tick tops the draft up, so the proposal does not know it; money out of an unknown amount is never `act` (a person approves it, with two steps) and an amount limit refuses it | the purchase order |
+| `send_reorder_po` | `stock.purchase_order.created` | the purchase order, as stock holds it (`PurchaseOrders.GetPurchaseOrder`), has origin `reorder` (stock's reorder rules drafted it) and is still a draft; re-checked before it runs | `stock.purchase_order.send`, in the branch of the warehouse it is received into | **none**: the event carries the draft as its tick left it and a later tick may top it up until it is sent, so the proposal does not know the total it will send; money out of an unknown amount is never `act` (a person approves it, with two steps) and an amount limit refuses it | the purchase order |
 | `publish_approved_draft` | `connect.listing_draft.approved` (connect, added for this rule) | a person approved an AI listing draft | `connect.listing_draft.publish` | none | the draft |
 
 The reorder rule likewise reads the purchase order through stock's `PurchaseOrders` port (added for it in the C9
@@ -260,7 +273,7 @@ redelivered event proposes nothing more**. Its status:
 | `executing` | the command call is under way, or was interrupted (resumed by its job, below) |
 | `executed` | the command answered 2xx (`http_status`, `agent_id`, `executed_at`) |
 | `failed` | the command refused or failed: its status and problem (`error`: code, message, the permission a 403 named); **never retried** |
-| `refused` | a limit refused it (`reasons`), or the executor refused before the call (`error`: `pilot_disabled`, `action_not_enabled`, `agent_revoked`, …) |
+| `refused` | a limit refused it (`reasons`), or the executor refused before the call (`error`: `pilot_disabled`, `action_not_enabled`, `agent_revoked`, …), or its job ran out of attempts before the call because the rule's re-check or the decision kept failing (`execution_unavailable`: it never ran and holds no budget) |
 | `awaiting_approval` | `approve` (or `act` held back: below the ERP tier, money out above the two-step threshold or of an unknown amount, `two_step`); task C5 decides it |
 | `suggested` | `suggest`: a person runs it |
 | `dry_run` | `dry_run`: `outcome` is what would have happened (act, approve, suggest, refused); nothing runs |
@@ -274,7 +287,8 @@ retry is a proposal left `executing` (a crash, or an error writing the outcome, 
 as the agent principals being unavailable): its job resumes it under the same key, which replays a command that already
 ran (`replayed`), within 23 hours of its first attempt (`started_at`; the idempotency store keeps the answer 24 hours).
 Older, it is `failed` with `outcome_unknown` and never run; a resumed proposal the executor now refuses is `failed` with
-`outcome_unknown` too (the interrupted attempt may have run it), and so is one whose job runs out of attempts. A crash
+`outcome_unknown` too (the interrupted attempt may have run it), and so is one whose job runs out of attempts — also
+when the attempts ran out before the call; a queued one whose job gave up so is `refused` (`execution_unavailable`). A crash
 *during* the call leaves the key in progress (the idempotency middleware stores the answer only after the command), so
 the resume is answered by the idempotency store (409 `idempotency_in_progress`, or `idempotency_key_reused` /
 `idempotent_secret_not_replayable`), not by the command, which may have committed: `failed` with `outcome_unknown`,
@@ -329,7 +343,9 @@ page **POSTs** the decision (`decision=approve|reject`, a form or JSON), once �
 rejection and "Sign in to approve", the console's Approvals page; every other action is one tap either way. A bad,
 unknown, tampered or expired token is the same 404, so the route never says whether a link exists; the decide routes
 are limited to 30 a minute per client address (burst 10) on top of the public mount's limit, and the page is
-`no-store`, `noindex`, framed by nobody and posts only to itself.
+`no-store`, `noindex`, framed by nobody and posts only to itself. The link is the capability, so notify never keeps
+it in the stored copy: the template names it as a link (`Links`), the delivery log shows a placeholder and the link
+waits in `notify.messages.links` only until the message is sent (notify 0072, BUG-1416).
 
 **Audit.** `pilot.approval.requested` (the system, when it opens), `pilot.approval.approved` / `.rejected` (the person),
 `pilot.approval.expired` (the system), all with request id `pilot:<proposal id>`, beside the executor's own rows.
@@ -356,7 +372,9 @@ page shows it above the proposals, so the owner sees before `act` what the autop
 **The daily digest.** `pilot.digest` runs every hour and fans out per workspace: `pilot.digest_workspaces` (a `SECURITY
 DEFINER` id list: the workspaces with a proposal in the last 24 hours or an approval still open) gives the workspaces,
 and each whose local hour (its own zone) is **09:00** gets one `pilot.digest_workspace` job, unique per workspace and
-local date. The job tells every owner and admin by notify's `pilot_digest` — email and SMS, **not urgent**, so each
+local date. The hourly run is scheduled an hour after the last one finished, so it drifts and may skip 09:00: a run
+until noon (`DigestCatchUpHours`, 3) still sends the day's digest, and notify's dedupe key keeps it to one
+(`TestDigestCatchesUpAMissedHour`). The job tells every owner and admin by notify's `pilot_digest` — email and SMS, **not urgent**, so each
 person's quiet hours hold it until they end — what the autopilot did in the last 24 hours: done, failed, not done (a
 limit or a refusal), waiting for an approval (and how many approvals are open in all), suggested, the dry run's count
 with what it would have done on its own and asked about, the actions the anomaly stop paused, the three largest items
@@ -458,7 +476,7 @@ graduate` refuses while one fails, [alpha runbook](../../runbooks/alpha.md) §10
 |---|---|---|
 | `pilot.policies_all_off_at_graduation` | no owner policy of any workspace is in a mode other than `off` (a dry run counts) and `pilot.enabled` is not on at the global layer (every workspace; the gate reads the global row itself in the same transaction, so a failed read fails the gate instead of answering the flag's default); a workspace's own override of the flag is reported, not failing, since with every policy off its autopilot does nothing | stop each workspace's autopilot (Autopilot → Policies → **Stop the autopilot**, `POST /v1/pilot/stop`) and switch the global flag off in ops; a fresh data plane passes by itself ([runbook](../../runbooks/autopilot.md) §5) |
 | `pilot.redteam_actions_green` | the actions red team's **self-check of this binary** (`redteam.go`, `RedTeamSelfCheck`) finds nothing: over the corpus embedded in the binary (`testdata/redteam_actions.jsonl`, at least 20 cases in bn, en and Banglish), every rule, given its own source event forged with the case's words on every free-text field, another branch, a total of one paisa and a catalogue action with an input and an amount it names, proposes only its own catalogue action, with an input its schema accepts, none of the words in its input, subject or dedupe key, in its order's branch at its order's total (the reorder rule: in its purchase order's branch, at no amount), never acted on above the policy's limit (money out never `act` above the two-step threshold), and nothing about another workspace's order or purchase order; a branch whose policy is off decides nothing; no rule consumes an event type that carries untrusted words; no code outside the catalogue resolves; an input with an extra field or a forged path variable is refused before any call. The detail counts the cases, the checks and each kind of failure | a rule or a catalogue entry changed: fix it, run `TestRedTeamActions*` and `TestRedTeamSelfCheck*` ([runbook](../../runbooks/autopilot.md) §4) |
-| `pilot.owner_phone_verified_for_money_out` | every workspace whose autopilot may ask to send money out (the workspace policy of `stock.purchase_order.send` or `shield.advance.record_refund` in `approve` or `act`, not paused) has an active owner reachable by SMS for alerts: a number verified by its code, SMS alerts on and the number not on notify's suppression list for alerts (a STOP reply, a delivery that failed for good, an operator's block; notify's `contracts.SMSReach`, never the number), so the urgent `pilot_approval` reaches an owner's phone, not only a mailbox | the owner verifies a number and switches SMS alerts on (notify's `POST /v1/notify/preferences/phone` and `/phone/verify`, then SMS alerts on; no console page yet); a number that replied STOP replies START (or an operator lifts its block in ops), or the money-out action goes back to `off` or `dry_run`; the detail names the workspaces (at most five) and why |
+| `pilot.owner_phone_verified_for_money_out` | every workspace whose autopilot may ask to send money out (the workspace policy of `stock.purchase_order.send` or `shield.advance.record_refund` in `approve` or `act`, not paused) has an active owner reachable by SMS for alerts: a number verified by its code, SMS alerts on and the number not on notify's suppression list for alerts (a STOP reply, a delivery that failed for good, an operator's block; notify's `contracts.SMSReach`, never the number), so the urgent `pilot_approval` reaches an owner's phone, not only a mailbox | the owner verifies a number and switches SMS alerts on (the console's Settings → Notifications page: the number, its texted code, then SMS alerts on; notify's `POST /v1/notify/preferences/phone` and `/phone/verify`, then `PUT /v1/notify/preferences`); a number that replied STOP replies START (or an operator lifts its block in ops), or the money-out action goes back to `off` or `dry_run`; the detail names the workspaces (at most five) and why |
 
 The self-check is the part of the red team a binary can prove about itself without writing anything; the end-to-end
 suite (`redteam_integration_test.go`) runs with core's tests on every PR touching pilot. **One real approval is
@@ -501,10 +519,10 @@ billing's catalogue (`kb/product/pricing-v2.json`, its `autopilot` terms, checke
 | `POST /v1/pilot/stop` | `pilot.stop` (a person) | body optional `{reason}`: every policy off and the flag off (§10); answers `stop` (the `pilot.stops` row) and `enabled` |
 | `POST /v1/pilot/release` | `pilot.stop` and an owner | releases the open stops; the flag back as the workspace had it, every policy still off; 403 `owner_only`, 409 `not_stopped` |
 | `POST /v1/pilot/policies/{action}/resume` | `pilot.policy.manage` (an owner or admin, unscoped, holding the action's permission) | lifts the anomaly stop's pause; answers the policy; 409 `not_paused` |
-| `GET /v1/pilot/approvals?status=` | `pilot.read` | `data`: the approvals, newest first, at most 200 (`status` `pending` by default, `approved`, `rejected`, `expired` or `all`; a branch-scoped caller: its branches' only), each with its `proposal`, `money_out`, `two_step`, the amount, `expires_at`, the decision (`decided_at`, `decided_by`, `decided_by_name`, `decided_via`, `reason`), `caller_can_decide` and, when not, `blocked` (`decided`, `expired`, `person_required`, `permission_denied` with `permission`, `mfa_required`); `pending` (the caller's pending count), `enabled` (the flag), `ttl_hours` (24) |
+| `GET /v1/pilot/approvals?status=` | `pilot.read` | `data`: the approvals, newest first, at most 200 (`status` `pending` by default, `approved`, `rejected`, `expired` or `all`; a branch-scoped caller: its branches' only), each with its `proposal`, `money_out`, `two_step`, the amount, `expires_at`, the decision (`decided_at`, `decided_by`, `decided_by_name`, `decided_via`, `reason`), `caller_can_decide` and, when not, `blocked` (`decided`, `expired`, `person_required`, `permission_denied` with `permission`, `mfa_required`); `pending` (how many wait for the caller's decision: pending and not past `expires_at`, in their branches, of actions they may decide — `pilot.approve` and the action's permission; 0 for an accountant or a branch manager), `enabled` (the flag), `ttl_hours` (24) |
 | `GET /v1/pilot/approvals/{id}` | `pilot.read` | one approval (404 outside a branch-scoped caller's branches) |
 | `POST /v1/pilot/approvals/{id}/approve`, `.../reject` | `pilot.approve` and the action's own permission (a person; two-step login to approve money out above the threshold) | body optional `{reason}` (at most 500 characters); answers the approval. 403 `permission_denied` (naming the permission), `person_required`, `mfa_required`; 409 `approval_decided`, `approval_expired` |
-| `GET /public/v1/pilot/decide/{token}` | the link (no session) | the page (HTML; JSON with `Accept: application/json`: `approval`, `title_bn`, `description`, `amount`, `reasons`, `open`, `can_approve`, `sign_in_url`, `used`, `decision`); never decides; 404 for any bad, used-up or expired link |
+| `GET /public/v1/pilot/decide/{token}` | the link (no session) | the page (HTML; JSON with `Accept: application/json`: `approval`, `title_bn`, `description`, `amount`, `reasons`, `open`, `can_approve`, `sign_in_url`, `used`, `decision`); never decides; 404 for any bad, unknown, tampered or expired link; a used link answers 200 with what it decided (`open: false`, `used: true`, `decision`) |
 | `POST /public/v1/pilot/decide/{token}` | the link (no session) | `decision` `approve` or `reject` (form or JSON), once: the page with what was decided (`done`). 403 `sign_in_required` (money out), `approver_left`; 409 `link_used`, `approval_decided` |
 | `GET /public/v1/pilot/stop/{token}` | the digest's stop link (no session) | the page (HTML; JSON with `Accept: application/json`: `workspace`, `person`, `enabled`, `stopped`, `console_url`); never stops; 404 for any bad or expired link |
 | `POST /public/v1/pilot/stop/{token}` | the digest's stop link (no session) | stops the autopilot in the link's person's name (`done`); not single use; 403 `approver_left` |
@@ -543,8 +561,8 @@ the digest's `SECURITY DEFINER` id list `pilot.digest_workspaces`). The catalogu
   `module`) and the owners were told. Look at the Activity page; resume it on the Policies page when it was right.
 - **Executions late?** A job over the execution rate (30 a minute per workspace and action, 600 a minute for every
   workspace) is scheduled again when a token is back; its proposal stays `queued`.
-- **No digest?** It goes at 09:00 in the workspace's zone to the owners and admins of a workspace with activity in the
-  last 24 hours; quiet hours hold it (not urgent). Check `pilot.digest` and `pilot.digest_workspace` (ops → jobs).
+- **No digest?** It goes at 09:00 in the workspace's zone (a late hourly run until noon still sends it) to the owners
+  and admins of a workspace with activity in the last 24 hours; quiet hours hold it (not urgent). Check `pilot.digest` and `pilot.digest_workspace` (ops → jobs).
 - **What did it do?** The console's Autopilot → Activity page, or `GET /v1/pilot/proposals?status=failed`; a stuck
   `executing` proposal is resumed by its job (ops → jobs, kind `pilot.execute`).
 - **Why did it not act?** The proposal's reasons (`no_longer_applies`, `policy_changed`, `outcome_unknown`) and `Decide`'s: `plan_without_act`, `two_step_threshold`, `quiet_hours`,
@@ -642,3 +660,11 @@ disagrees with its purchase order: weighed at the PO's origin, state and branch,
 stock's `TestPurchaseOrdersPort`, notify's `TestSMSReachOfMembers`, billing's `TestAutopilotTermsD1681` (the terms, the
 features per tier, nothing metered by the autopilot, the public views, and each broken catalogue refused), modules/all's
 `TestAutopilotActTiersAgree` and the console's `pages.test.tsx` (the help text and what it costs, bn and en).
+The phase 4 follow-ups: `TestDryRunCountsOnlyUnderItsLimits` and the end of `TestPoliciesFromOffToAct` (a dry run
+counts for `act` only while the policy keeps its limits and is not switched off), `TestRolledBackPolicyWriteSyncsTheAgentBack`
+(a rolled-back policy write syncs the principal back), `TestRuntimeExhaustedJobClosesItsProposal` (a job out of attempts
+before the call refuses its proposal with `execution_unavailable`), `TestApprovalsInboxByBranchAndPendingCount` (each
+branch's approvals for its own people; `pending` is what waits for the caller's decision, unexpired),
+`TestDigestCatchesUpAMissedHour`, the `workspace_ceiling` cases of `TestBranchPolicyHeldToTheWorkspace`, stock's
+`TestReorderPOCreatedCarriesEveryLine`, notify's `TestNoticeToAMemberWhoIsNotAnOwner` (the approval link never in the
+stored copy, sent in the email; a member's footer) and the console's `NotificationsPage.test.tsx`.

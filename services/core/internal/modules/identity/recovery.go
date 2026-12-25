@@ -38,9 +38,8 @@ import (
 //     way for every address, before any lookup — the lookup and the sending run in the background — and both are
 //     limited to 3 an hour per address and per client address (429 with Retry-After), counted whether or not the
 //     account exists. Tokens are random (256 bits) and only their SHA-256 digests are stored.
-//   - The links carry a secret, which notify keeps in the stored copy of a queued message (contracts.Notifier has
-//     no redacting path; the one that redacts, sendNow, is reachable only for contracts.Invitations). Reading
-//     notify.messages needs database access, which already allows more; reported for notify to close.
+//   - The links carry a secret: notify's templates name them as Links, so the stored copy of the queued message holds
+//     a placeholder and the link is kept apart only until the message is sent (notify.md, BUG-1416).
 
 const (
 	emailVerifyTTL   = 24 * time.Hour

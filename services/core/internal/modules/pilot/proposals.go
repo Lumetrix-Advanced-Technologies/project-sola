@@ -41,6 +41,9 @@ const (
 	ReasonNoLongerApplies = "no_longer_applies" // the rule's condition no longer held when it was about to run (e.g. the order moved on)
 	ReasonPolicyChanged   = "policy_changed"    // the policy no longer acts on it (switched off, or to another mode) before it ran
 	ReasonOutcomeUnknown  = "outcome_unknown"   // an interrupted execution that cannot be replayed (too old, or the key still in progress): never run again
+	// ReasonExecutionUnavailable: its job ran out of attempts before the call (the rule's re-check or the decision kept
+	// failing): refused, it never ran (BUG-1413)
+	ReasonExecutionUnavailable = "execution_unavailable"
 )
 
 // Proposal is one row of pilot.proposals.

@@ -143,10 +143,13 @@ func (a agentPrincipals) SyncAgent(ctx context.Context, tenantID uuid.UUID, in c
 			out, ok = cur, true
 			// the giver becomes the person the principal is narrowed to: the last one to give it its rights (who holds
 			// every one of them now, checked above), so a principal whose earlier giver left works again and an action
-			// a later owner switched on is not cut back to the first giver's role. An operator tool keeps the giver.
+			// a later owner switched on is not cut back to the first giver's role. An operator tool keeps the giver; a
+			// sync back after a rolled-back change puts back the giver it had (in.Giver).
 			giver := cur.CreatedBy
 			if in.By != nil {
 				giver = in.By
+			} else if in.Giver != nil {
+				giver = in.Giver
 			}
 			sameGiver := (giver == nil) == (cur.CreatedBy == nil) && (giver == nil || *giver == *cur.CreatedBy)
 			if slices.Equal(cur.AgentPermissions, perms) && sameGiver {

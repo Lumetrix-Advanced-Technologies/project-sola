@@ -3,6 +3,7 @@ import { bindingCredentials, buildQuery, createClient, isCrossOrigin, newIdempot
 import { describeError, ProblemError } from './problem'
 import { identity } from './modules/identity'
 import { ops } from './modules/ops'
+import { shield } from './modules/shield'
 
 type Call = { url: string; init: RequestInit }
 
@@ -202,6 +203,13 @@ describe('createClient', () => {
   it('page() normalises missing fields', async () => {
     const c = createClient({ fetch: mockFetch(json({ data: [{ id: 'a' }] })).fetch })
     await expect(c.page('/v1/x')).resolves.toEqual({ data: [{ id: 'a' }], next_cursor: null })
+  })
+
+  it("page() keeps the envelope's other fields, such as shield's verification total", async () => {
+    const c = createClient({ fetch: mockFetch(json({ data: [{ id: 'v1' }], next_cursor: 'n2', total: 37 })).fetch })
+    const page = await shield.listVerifications(c, { state: 'manual_review', limit: 1 })
+    expect(page).toEqual({ data: [{ id: 'v1' }], next_cursor: 'n2', total: 37 })
+    expect(page.total).toBe(37)
   })
 
   it('ops helpers build the documented paths', async () => {

@@ -54,12 +54,13 @@ func (w *world) decide(token string, id uuid.UUID, verb string, body any, want i
 
 var linkRe = regexp.MustCompile(`/public/v1/pilot/decide/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`)
 
-// linksSent are the decide links notify queued for an approval request, by recipient address.
+// linksSent are the decide links notify queued for an approval request, by recipient address: kept apart from the
+// stored body (notify.messages.links, BUG-1416) until the message is sent.
 func (w *world) linksSent() map[string]string {
 	w.t.Helper()
 	out := map[string]string{}
 	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(w.ctx, `SELECT recipient, body_text FROM notify.messages WHERE template=$1 AND channel='email' ORDER BY created_at`,
+		rows, err := tx.Query(w.ctx, `SELECT recipient, coalesce(links->>'action_url', '') FROM notify.messages WHERE template=$1 AND channel='email' ORDER BY created_at`,
 			pilot.NotifyTemplate)
 		if err != nil {
 			return err
@@ -153,6 +154,9 @@ func TestApprovalsInboxApproveAndReject(t *testing.T) {
 	if v := w.approvals(accountant, "pending"); len(v.Data) != 1 || v.Data[0].CallerCanDecide || v.Data[0].Blocked != "permission_denied" ||
 		v.Data[0].Permission != pilot.PermApprove {
 		t.Fatalf("accountant's view %+v", v.Data)
+	}
+	if v := w.approvals(accountant, "pending"); v.Pending != 0 {
+		t.Fatalf("an accountant who cannot decide counts %d pending", v.Pending)
 	}
 	w.decide(accountant, a.ID, "approve", nil, 403, "permission_denied")
 	w.runJobs()
@@ -362,7 +366,7 @@ func (w *world) linksSentAll() map[string][]string {
 	w.t.Helper()
 	out := map[string][]string{}
 	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(w.ctx, `SELECT recipient, body_text FROM notify.messages WHERE template=$1 AND channel='email' ORDER BY created_at`,
+		rows, err := tx.Query(w.ctx, `SELECT recipient, coalesce(links->>'action_url', '') FROM notify.messages WHERE template=$1 AND channel='email' ORDER BY created_at`,
 			pilot.NotifyTemplate)
 		if err != nil {
 			return err
@@ -532,6 +536,83 @@ func TestApprovalsRowLevelSecurity(t *testing.T) {
 	mgr, _ := w.member("mgr@pilot.test", []string{"branch_manager"}, b)
 	if v := w.approvals(mgr, "all"); len(v.Data) != 0 || v.Pending != 0 {
 		t.Fatalf("branch manager's inbox %+v", v)
+	}
+}
+
+// The inbox keeps each branch's approvals to the people of that branch (BUG-1418), and its pending count is what waits
+// for the caller's own decision (BUG-1419): a branch-A approval is listed for A's manager and hidden from B's (its GET
+// by id 404), a manager without pilot.approve counts none pending, an accountant neither, and an approval past its
+// time stops counting before the sweep reaches it; the sweep then expires it.
+func TestApprovalsInboxByBranchAndPendingCount(t *testing.T) {
+	w := newWorld(t)
+	const confirm = "sales.order.confirm"
+	pid := w.product("AP-BRANCH")
+	type branch struct {
+		ID                 uuid.UUID `json:"id"`
+		DefaultWarehouseID uuid.UUID `json:"default_warehouse_id"`
+	}
+	mk := func(code, district string) branch {
+		b := testkit.JSON[branch](t, w.env.Do(t, "POST", "/v1/stock/branches", w.owner, map[string]any{"code": code, "name": "Branch " + code,
+			"address": map[string]any{"line1": "1 Main Road", "district": district, "division": district}}))
+		if b.ID == uuid.Nil || b.DefaultWarehouseID == uuid.Nil {
+			t.Fatalf("branch %+v", b)
+		}
+		w.call("POST", "/v1/stock/moves", map[string]any{"kind": "receipt", "ref": "RCPT-" + code, "lines": []map[string]any{{"product_id": pid,
+			"qty": 10, "warehouse_id": b.DefaultWarehouseID, "unit_cost_minor": 60000}}}, 201)
+		return b
+	}
+	a, b := mk("BRA", "Chattogram"), mk("BRB", "Sylhet")
+	mgrA, _ := w.member("mgr-a@pilot.test", []string{"branch_manager"}, a.ID)
+	mgrB, _ := w.member("mgr-b@pilot.test", []string{"branch_manager"}, b.ID)
+	accountant, _ := w.member("books-br@pilot.test", []string{"accountant"})
+	w.put(w.owner, confirm, map[string]any{"mode": "approve"}, 200, "")
+	rec := w.env.Do(t, "POST", "/v1/sales/orders", w.owner, map[string]any{"channel": "manual", "branch_id": a.ID,
+		"customer":         map[string]any{"name": "Karim Uddin", "phone": "01812345678"},
+		"shipping_address": map[string]any{"line1": "House 3, Road 1", "area": "Agrabad", "district": "Chattogram"},
+		"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
+	testkit.Status(t, rec, 201)
+	o := testkit.JSON[idOnly](t, rec).ID
+	w.env.Drain(t)
+	p := w.theProposal(pilot.RuleConfirmNewDraft, o)
+	if p.Status != pilot.StatusAwaitingApproval || p.BranchID == nil || *p.BranchID != a.ID {
+		t.Fatalf("a branch-A proposal %+v", p)
+	}
+	ap := w.approvalOf(p.ID)
+
+	// A's manager sees it (pilot.read) and cannot decide it (no pilot.approve): listed, not pending for them
+	if v := w.approvals(mgrA, "pending"); len(v.Data) != 1 || v.Data[0].ID != ap.ID || v.Data[0].CallerCanDecide || v.Pending != 0 {
+		t.Fatalf("A's inbox %+v", v)
+	}
+	testkit.Status(t, w.env.Do(t, "GET", "/v1/pilot/approvals/"+ap.ID.String(), mgrA, nil), 200)
+	// B's manager sees nothing of it
+	if v := w.approvals(mgrB, "all"); len(v.Data) != 0 || v.Pending != 0 {
+		t.Fatalf("B's inbox %+v", v)
+	}
+	testkit.Status(t, w.env.Do(t, "GET", "/v1/pilot/approvals/"+ap.ID.String(), mgrB, nil), 404)
+	// the owner may decide it: pending 1; the accountant sees it, may not decide it: pending 0
+	if v := w.approvals(w.owner, "pending"); v.Pending != 1 {
+		t.Fatalf("owner's pending %+v", v)
+	}
+	if v := w.approvals(accountant, "pending"); len(v.Data) != 1 || v.Pending != 0 {
+		t.Fatalf("accountant's pending %+v", v)
+	}
+
+	// past its time, before the sweep: no longer pending for anyone, and refused if decided
+	w.env.Clock.Advance(pilot.ApprovalTTL + time.Minute)
+	w.signIn()
+	owner := w.owner
+	if v := w.approvals(owner, "pending"); v.Pending != 0 || len(v.Data) != 1 || v.Data[0].Blocked != "expired" {
+		t.Fatalf("past its time %+v", v)
+	}
+	w.decide(owner, ap.ID, "approve", nil, 409, "approval_expired")
+	if err := w.pilot.ExpireApprovals(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.proposal(p.ID); got.Status != pilot.StatusExpired || !containsReason(got.Reasons, pilot.ReasonApprovalExpired) {
+		t.Fatalf("after the sweep %+v", got)
+	}
+	if s := w.order(o).Status; s != "draft" {
+		t.Fatalf("an expired approval ran: %s", s)
 	}
 }
 

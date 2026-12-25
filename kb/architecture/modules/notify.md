@@ -60,12 +60,22 @@ once.
 the text with one layout, every value escaped, links limited to http(s)), SMS, and an optional action button. The
 sign-off is "Lumetrix · Owletly team"; patiHash never appears (tested). Data keys listed as **secrets**
 (`temporary_password`, `code`) are masked (`••••••`) in the stored copy; messages carrying one are sent synchronously
-and never retried from storage. Optional categories carry a signed one-click unsubscribe link (RFC 8058).
+and never retried from storage. Data keys listed as **links** carry a capability link that a queued message must
+still send (the autopilot's approve link `pilot_approval.action_url` and stop link `pilot_digest.stop_url`, identity's
+`email_verify` and `password_reset_request` links): the stored copy — what the delivery log shows — holds a placeholder
+(`https://link-removed.invalid/<key>`), the link waits in `notify.messages.links` (never listed, never exported) and
+is put into the copy that leaves only when it is sent; a final status drops it (migration 0072, BUG-1416). The footer
+of an alert, billing or privacy message tells an owner they own the workspace and a member reached by id (an admin
+approver) that they are a member of it (BUG-1420). Optional categories carry a signed one-click unsubscribe link (RFC
+8058).
 
 **Preferences** (`notify.preferences`, per workspace and member): email categories on by default; SMS off until a
 number is verified by a 6-digit code (HMAC-hashed, 10 minutes, 5 tries, 3 requests an hour); quiet hours (default
 22:00-09:00, the workspace's time zone) hold SMS — and alert/billing email when the member asks — until they end;
 urgent alerts (oversell) break through unless the member says otherwise; language (`en`/`bn`, default the workspace's).
+Each person sets them on the console's **Settings → Notifications** page (`/settings/notifications`, bn/en): the email
+categories, a phone verified by its texted code with SMS alerts and billing, quiet hours and the language of their
+messages (BUG-1428).
 
 **Suppressions** (`notify.suppressions`, platform-wide): hard bounces, spam complaints, SMS STOP replies and operator
 blocks. Addresses are stored as HMAC-SHA256 (`OWLETLY_PII_PEPPER`) plus a masked hint, never in clear. An opt-out
@@ -244,7 +254,8 @@ are the full reports (2026-12-11).
    outcome. Waits are re-scheduled follow-ups (coalesced job), so they never burn attempts.
 3. Temporary failure: the job retries with exponential backoff (2 s … 1 h) up to `max_attempts` (8), then `failed` +
    `notify.message.failed`. Permanent failure: `failed` at once. `notify.retry_failed` re-queues recent failures
-   (never account messages).
+   (never account messages, nor a template with capability Links such as `pilot_approval` and `pilot_digest`: the
+   link is dropped when the message fails, so a retry would send its placeholder).
 4. Receipts move `sent` → `delivered` / `failed` (never backwards); bounces move `sent` → `bounced` / `complained` and
    suppress the address.
 

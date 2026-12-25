@@ -44,7 +44,11 @@ type AgentSync struct {
 	Agent       string     // the agent's id, e.g. "pilot" (^[a-z][a-z0-9_]{1,31}$)
 	Permissions []string   // exactly what the principal holds afterwards
 	By          *uuid.UUID // the person whose change this is; the principal is narrowed to them from now on (nil: an operator tool, the giver is kept)
-	Reason      string     // why (audited), e.g. "actions enabled: sales.order.confirm"
+	// Giver, with By nil, puts back the giver an earlier sync replaced, without checking their access (ActiveAgent
+	// narrows the principal to it on every use anyway): a sync back to what identity held before a change that rolled
+	// back. nil keeps the current giver.
+	Giver  *uuid.UUID
+	Reason string // why (audited), e.g. "actions enabled: sales.order.confirm"
 }
 
 // AgentPrincipal is an agent's principal. Never a secret: none exists.

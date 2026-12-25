@@ -30,6 +30,9 @@ type service struct {
 	// purchaseOrders replaces stock's PurchaseOrders port for the reorder rule in the same way (nil: resolved at call
 	// time).
 	purchaseOrders contracts.PurchaseOrders
+	// afterPolicySync runs in a policy write right after the agent principal was synced (nil in the app): the tests make
+	// the rest of the write fail there, as an audit row that could not be written would (BUG-1401).
+	afterPolicySync func() error
 }
 
 // enabledActions answers which catalogue actions a workspace's owner policies switch on for EXECUTION: those whose

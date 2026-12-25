@@ -261,6 +261,8 @@ export type PilotReason =
   | 'no_longer_applies'
   | 'policy_changed'
   | 'outcome_unknown'
+  /** Its job ran out of attempts before the call: refused, it never ran. */
+  | 'execution_unavailable'
   | 'rejected_by_approver'
   | 'approval_expired'
   | 'action_paused'
@@ -413,7 +415,8 @@ export interface PilotApprovalView extends PilotApproval {
 export interface PilotApprovals {
   /** Newest first, at most 200; a branch manager sees its own branches' only. */
   data: PilotApprovalView[]
-  /** The caller's pending approvals. */
+  /** How many wait for the caller's own decision: pending, not past `expires_at`, in their branches, of actions they may
+   * decide (`pilot.approve` and the action's permission); 0 for someone who can decide none. */
   pending: number
   /** The flag `pilot.enabled`. */
   enabled: boolean

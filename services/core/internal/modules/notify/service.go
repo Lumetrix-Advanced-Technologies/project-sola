@@ -136,6 +136,7 @@ type outgoing struct {
 	Workspace   string
 	DedupeKey   string
 	SourceEvent string
+	Member      bool           // a member who is not an owner (the footer says so)
 	Prefs       *Preferences   // the member's quiet hours (nil: none)
 	TZ          *time.Location // the workspace's time zone (quiet hours)
 	Defaults    Settings
@@ -178,15 +179,23 @@ func (s *service) prepare(ctx context.Context, tx pgx.Tx, o outgoing, redact boo
 	if optOutable(t.Category) && o.UserID != nil && o.TenantID != nil && o.Channel == ChannelEmail {
 		unsub = s.unsubscribeURL(*o.TenantID, *o.UserID, t.Category, o.Channel)
 	}
-	in := renderInput{Locale: m.Locale, Workspace: o.Workspace, UnsubscribeURL: unsub}
+	in := renderInput{Locale: m.Locale, Workspace: o.Workspace, UnsubscribeURL: unsub, Member: o.Member}
 	full, err := t.render(data, in, false)
 	if err != nil {
 		return Message{}, rendered{}, apperr.Internal(err)
 	}
 	stored := full
-	if redact || len(t.Secrets) > 0 {
+	if redact || len(t.Secrets) > 0 || len(t.Links) > 0 {
 		if stored, err = t.render(data, in, true); err != nil {
 			return Message{}, rendered{}, apperr.Internal(err)
+		}
+	}
+	for _, k := range t.Links { // kept apart until the message is sent (a redacted copy is never sent: sendNow)
+		if v := data[k]; v != "" && !redact {
+			if m.links == nil {
+				m.links = map[string]string{}
+			}
+			m.links[k] = v
 		}
 	}
 	if o.Channel == ChannelEmail {
@@ -364,8 +373,10 @@ type attemptResult struct {
 	real                  bool
 }
 
-// transmit sends a stored message (its body was rendered at enqueue time; it never holds a secret).
+// transmit sends a stored message (its body was rendered at enqueue time; it never holds a secret, and its Links
+// values are put back only here, in the copy that leaves).
 func (s *service) transmit(ctx context.Context, m Message, cfg Settings) (attemptResult, error) {
+	m = m.sendable()
 	if m.Channel == ChannelEmail {
 		e := s.buildEmail(m, cfg)
 		res, err := s.tr.mailer.Send(ctx, e)
@@ -764,6 +775,7 @@ func (s *service) notifyMembers(ctx context.Context, tenantID uuid.UUID, only *u
 			people = append(people, o)
 		}
 	}
+	member := false // the one person is not an owner: the footer must not say they own the workspace
 	if only != nil && len(people) == 0 {
 		// a member who is not an owner (an admin who approves the autopilot's proposals, public beta C5): identity's
 		// WorkspaceMembers port resolves any active member by id; without it only owners are reachable
@@ -779,6 +791,7 @@ func (s *service) notifyMembers(ctx context.Context, tenantID uuid.UUID, only *u
 			return res, apperr.NotFound("member", *only)
 		}
 		people = append(people, m.WorkspaceUser)
+		member = true
 	}
 	cfg := s.settings(ctx, tenantID)
 	tz := loadTZ(prof.Timezone)
@@ -815,7 +828,7 @@ func (s *service) notifyMembers(ctx context.Context, tenantID uuid.UUID, only *u
 			}
 			p := prefs
 			_, created, err := s.enqueue(ctx, outgoing{TenantID: &tid, Channel: ch, Template: tpl, Data: d,
-				Locale: localeFor(prefs.Locale, prof.Locale), Recipient: rcpt, UserID: &uid, Workspace: prof.Name,
+				Locale: localeFor(prefs.Locale, prof.Locale), Recipient: rcpt, UserID: &uid, Workspace: prof.Name, Member: member,
 				DedupeKey: dk, SourceEvent: sourceEvent, Prefs: &p, TZ: tz})
 			if err != nil && apperr.From(err).Code == "validation_failed" {
 				res.Skipped++ // an owner without a valid address

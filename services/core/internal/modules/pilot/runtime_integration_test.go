@@ -1,9 +1,11 @@
 package pilot_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -219,7 +221,7 @@ func TestRuntimeModesDoWhatTheySay(t *testing.T) {
 	now := w.env.Clock.Now().In(clock.Dhaka)
 	quiet := map[string]any{"mode": "act", "quiet_hours": map[string]string{"start": now.Add(-time.Hour).Format("15:04"),
 		"end": now.Add(time.Hour).Format("15:04")}}
-	w.put(w.owner, confirm, quiet, 200, "")
+	w.actNow(confirm, quiet) // lifting the day's count again needs the owner's override
 	held, another, moved := draft(), draft(), draft()
 	ph := w.theProposal(pilot.RuleConfirmNewDraft, held)
 	if ph.Status != pilot.StatusQueued || ph.NotBefore == nil || !ph.NotBefore.After(w.env.Clock.Now()) || !slices.Contains(ph.Reasons, pilot.ReasonQuietHours) {
@@ -428,6 +430,59 @@ func TestRuntimeFailureIsRecordedNeverRetried(t *testing.T) {
 	}
 	if ps := w.proposalsAbout(pilot.RulePublishApprovedDraft, draft3); len(ps) != 0 {
 		t.Fatalf("proposed while the autopilot is off: %+v", ps)
+	}
+}
+
+// failingOrders is sales' Orders port answering every read with an error (sales unavailable).
+type failingOrders struct{ contracts.Orders }
+
+func (failingOrders) GetOrder(context.Context, uuid.UUID, uuid.UUID) (contracts.OrderSnapshot, error) {
+	return contracts.OrderSnapshot{}, errors.New("sales is unavailable")
+}
+
+// A job that runs out of attempts before the call (BUG-1413: the rule's re-check kept failing) never leaves its
+// proposal queued for good: it is refused with execution_unavailable, frees the day's budget, and never runs, also not
+// when sales answers again. An attempt before the last leaves it queued for the retry.
+func TestRuntimeExhaustedJobClosesItsProposal(t *testing.T) {
+	w := newWorld(t)
+	w.plan("alpha")
+	const confirm = "sales.order.confirm"
+	w.actNow(confirm, map[string]any{"daily_count": 1})
+	pid := w.product("RT-EXHAUST")
+	o := w.draftOrder(pid)
+	w.env.Drain(t)
+	p := w.theProposal(pilot.RuleConfirmNewDraft, o)
+	if p.Status != pilot.StatusQueued {
+		t.Fatalf("queued %+v", p)
+	}
+	restore := w.pilot.SetOrders(failingOrders{})
+	if err := w.pilot.RunExecuteAttempt(w.ctx, w.tid, p.ID, 1, 6); err == nil {
+		t.Fatal("the first attempt hid sales' error")
+	}
+	if got := w.proposal(p.ID); got.Status != pilot.StatusQueued {
+		t.Fatalf("after a failed attempt that is not the last: %+v", got)
+	}
+	if err := w.pilot.RunExecuteAttempt(w.ctx, w.tid, p.ID, 6, 6); err == nil {
+		t.Fatal("the last attempt hid sales' error")
+	}
+	restore()
+	got := w.proposal(p.ID)
+	if got.Status != pilot.StatusRefused || !slices.Contains(got.Reasons, pilot.ReasonExecutionUnavailable) || got.Error == nil ||
+		got.Error.Code != pilot.ReasonExecutionUnavailable || got.Attempts != 0 || w.executions(p.ID) != 0 {
+		t.Fatalf("exhausted %+v %+v", got, got.Error)
+	}
+	if strings.Contains(got.Error.Message, "unavailable\"") || strings.Contains(got.Error.Message, "sales is unavailable") {
+		t.Fatalf("the platform's error leaked into the proposal: %q", got.Error.Message)
+	}
+	// never run again, and the day's count of one is free for the next order
+	w.runJobs()
+	if again := w.proposal(p.ID); again.Status != pilot.StatusRefused || w.executions(p.ID) != 0 || w.order(o).Status != "draft" {
+		t.Fatalf("an abandoned proposal ran: %+v", again)
+	}
+	o2 := w.draftOrder(pid)
+	w.env.Drain(t)
+	if p2 := w.theProposal(pilot.RuleConfirmNewDraft, o2); p2.Status != pilot.StatusQueued {
+		t.Fatalf("the abandoned proposal still holds the day's count: %+v", p2)
 	}
 }
 

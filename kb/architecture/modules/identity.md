@@ -341,8 +341,10 @@ acts as an **agent principal**, which identity provides through `contracts.Agent
 * **Sync** (`SyncAgent`, called by pilot when an action is switched on or off): the permissions must be declared and
   not owner-only (`identity.owner.*`, `billing.manage`: 422), and the person on whose behalf it is synced must hold each
   of them now (403 `permission_denied`). That person becomes the principal's **giver** (`created_by`: every sync by a
-  person rewrites it, an operator tool's sync keeps it), so a principal whose giver left works again once a current
-  owner or admin syncs it, and a later owner's action is not cut back to the first giver's role. The active principal
+  person rewrites it, an operator tool's sync keeps it, and pilot's sync back after a rolled-back policy write puts
+  back the giver it replaced, `AgentSync.Giver`, unchecked since resolution narrows to the giver anyway), so a
+  principal whose giver left works again once a current owner or admin syncs it, and a later owner's action is not cut
+  back to the first giver's role. The active principal
   is updated in place when its permissions or its giver change (`identity.agent.permissions_changed`, before and after,
   with `given_by`); with none active a new one is created (`identity.agent.created`, the `identity.api_key.created`
   event with `kind: "agent"`). Nothing enabled and no principal: none is created.

@@ -69,7 +69,8 @@ function api(who: { roles: string[]; permissions: string[] }, handlers: Handler[
   return fakeApi([
     ...handlers,
     ({ path }) => (path === '/v1/identity/me' ? { body: me({ ...who, pack: 'BD' }) } : undefined),
-    ({ path }) => (path === '/v1/shield/verifications' ? { body: { data: [{ id: 'v1' }, { id: 'v2' }, { id: 'v3' }], next_cursor: null, total: 3 } } : undefined),
+    // one page of the review queue, and its whole count in `total` (the SDK keeps the envelope's fields, BUG-1414)
+    ({ path }) => (path === '/v1/shield/verifications' ? { body: { data: [{ id: 'v1' }], next_cursor: 'n2', total: 3 } } : undefined),
     ({ path }) => (path === '/v1/connect/mcp/confirmations' ? { body: { data: [{ id: 'mc1' }] } } : undefined),
     ({ path }) => (path === '/v1/connect/last-unit' ? { body: { data: [] } } : undefined),
   ])

@@ -236,7 +236,7 @@ function OtherQueues({ lang, perms }: { lang: PilotLang; perms: readonly string[
       icon: <ShieldAlert />,
       title: t.shieldReview,
       text: t.shieldReviewText,
-      // the page's `total` is not carried through the SDK's page envelope: count the page (at most 200)
+      // shield's `total` is the whole queue (the page holds at most 200)
       n: review.isError ? undefined : (review.data?.total ?? review.data?.data.length),
       failed: review.isError,
     },

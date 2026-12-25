@@ -209,4 +209,17 @@ func TestAgentPrincipalFollowsItsGiver(t *testing.T) {
 	}); err != nil || givers != 2 {
 		t.Fatalf("audited giver changes %d %v", givers, err)
 	}
+	// a sync back after a rolled-back change (pilot's reconcile) puts back the giver it replaced, unchecked: here the
+	// disabled branch manager, so the agent stops again, as it was before the owner's sync
+	back, ok, err := ap.SyncAgent(ctx, tid, contracts.AgentSync{Agent: "pilot", Permissions: []string{identity.PermUserRead}, Giver: &acct, Reason: "rolled back"})
+	if err != nil || !ok || back.ID != first.ID || back.CreatedBy == nil || *back.CreatedBy != acct {
+		t.Fatalf("sync back %+v %v %v", back, ok, err)
+	}
+	_, err = ap.ActiveAgent(ctx, tid, "pilot")
+	wantCode(t, err, "agent_creator_lost_access")
+	// a person's sync wins over a Giver
+	if p, _, err := ap.SyncAgent(ctx, tid, contracts.AgentSync{Agent: "pilot", Permissions: []string{identity.PermUserRead}, By: &ownerID, Giver: &acct}); err != nil ||
+		p.CreatedBy == nil || *p.CreatedBy != ownerID {
+		t.Fatalf("By and Giver %+v %v", p, err)
+	}
 }

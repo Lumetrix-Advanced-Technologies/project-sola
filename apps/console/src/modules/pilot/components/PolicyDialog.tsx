@@ -40,11 +40,14 @@ export function PolicyDialog({ target, meta, lang, onClose }: { target: PolicyTa
   const [error, setError] = useState<string | null>(null)
 
   const alreadyActs = cur?.mode === 'act'
-  const ready = alreadyActs || Boolean(cur?.act_ready)
-  const needsOverride = mode === 'act' && !ready
   const max = toMinor(maxAmount)
   const dayAmount = toMinor(dailyAmount)
   const count = dailyCount.trim() ? Number(dailyCount) : null
+  // lifting a limit (removing or raising it) needs a new dry run, even for a policy that already acts: as the server
+  const lifted =
+    cur?.id != null && (looser(cur.max_amount_minor, max) || looser(cur.daily_count, count) || looser(cur.daily_amount_minor, dayAmount))
+  const ready = !lifted && (alreadyActs || Boolean(cur?.act_ready))
+  const needsOverride = mode === 'act' && !ready
   const quiet = quietStart && quietEnd ? { start: quietStart, end: quietEnd } : null
   const invalid =
     Number.isNaN(max) ||
@@ -126,7 +129,7 @@ export function PolicyDialog({ target, meta, lang, onClose }: { target: PolicyTa
         {cur?.caller_held ? <p className="text-sm text-fg-muted">{t.held}</p> : null}
         {needsOverride ? (
           <div className="rounded-lg border border-line bg-surface-2 p-3 text-sm">
-            <p className="text-fg-muted">{t.actNotReady(digits(cur?.dry_run_days ?? 0, lang))}</p>
+            <p className="text-fg-muted">{lifted ? t.actLimitsLifted : t.actNotReady(digits(cur?.dry_run_days ?? 0, lang))}</p>
             {meta.can_override_dry_run ? (
               <div className="mt-3 flex flex-col gap-3">
                 <Checkbox label={t.override} checked={override} onChange={(e) => setOverride(e.target.checked)} />
@@ -173,4 +176,9 @@ export function PolicyDialog({ target, meta, lang, onClose }: { target: PolicyTa
       </div>
     </Dialog>
   )
+}
+
+/** A limit is lifted when it was set and is now removed or raised (pilot's looser). */
+function looser(prev: number | null | undefined, next: number | null): boolean {
+  return prev != null && (next === null || next > prev)
 }

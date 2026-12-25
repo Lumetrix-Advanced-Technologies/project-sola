@@ -26,8 +26,8 @@ import (
 //
 // pilot.digest runs every hour and fans out per workspace: it lists the active workspaces (pilot.digest_workspaces, a
 // SECURITY DEFINER id list like due_approvals) and enqueues one pilot.digest_workspace job for each whose local hour is
-// DigestHour, unique per workspace and local date; notify's dedupe key ("pilot:digest:<date>") sends each person one
-// digest a day whatever retries happen.
+// DigestHour (or, when the drifting hourly run skipped it, up to DigestCatchUpHours later), unique per workspace and
+// local date; notify's dedupe key ("pilot:digest:<date>") sends each person one digest a day whatever retries happen.
 
 // Jobs of the digest.
 const (
@@ -40,6 +40,9 @@ const DigestTemplate = "pilot_digest"
 
 // DigestHour is the local hour (the workspace's zone) the digest is sent at.
 const DigestHour = 9
+
+// DigestCatchUpHours is how long after DigestHour a late fan-out still sends the day's digest (09:00 to noon).
+const DigestCatchUpHours = 3
 
 // digestEvery is how often the fan-out runs.
 const digestEvery = time.Hour
@@ -54,7 +57,8 @@ func (s *service) runDigest(ctx context.Context, _ jobs.Job) error {
 	return err
 }
 
-// fanOutDigests enqueues the digest of every active workspace whose local hour is DigestHour at now (how many).
+// fanOutDigests enqueues the digest of every active workspace whose local time at now is in its digest hours (how
+// many).
 func (s *service) fanOutDigests(ctx context.Context, now time.Time) (int, error) {
 	var list []uuid.UUID
 	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
@@ -78,7 +82,10 @@ func (s *service) fanOutDigests(ctx context.Context, now time.Time) (int, error)
 	for _, tid := range list {
 		_, loc, _ := contracts.WorkspaceZone(ctx, s.d.Ports, tid) // Asia/Dhaka when the profile names none
 		local := now.In(loc)
-		if local.Hour() != DigestHour {
+		// DigestHour or a later run within DigestCatchUpHours (BUG-1427): the hourly fan-out is scheduled an hour after the
+		// last run finished, so it drifts and may skip the digest hour; the unique key and notify's dedupe key send the
+		// day's digest once whichever run enqueues it
+		if h := local.Hour(); h < DigestHour || h >= DigestHour+DigestCatchUpHours {
 			continue
 		}
 		date := local.Format(time.DateOnly)

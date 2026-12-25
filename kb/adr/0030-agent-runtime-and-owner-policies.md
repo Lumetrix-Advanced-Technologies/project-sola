@@ -112,7 +112,12 @@ wait until they end. `Policy.Decide(action, amount, now, env)` is pure and is th
   Billing port) says which owlERP tier the workspace holds, `erp` or `erp_pro` allow it (fail closed without billing).
   Below it a policy cannot be switched to `act`; one already acting stays editable and asks instead.
 * **Seven dry-run days (D-1681, §5).** A policy goes to `act` only after seven days of its last dry run, or with an
-  owner's explicit override and reason, written to the audit log (`pilot.policy.act_override`).
+  owner's explicit override and reason, written to the audit log (`pilot.policy.act_override`). The dry run counts only
+  while the policy keeps what it rehearsed: switching the policy off clears its record (as a stop does, §7), and so does
+  lifting one of its limits (a running dry run starts again); asking in between, or a stricter limit, keeps it. So a
+  dry run of months ago, or one under limits the owner has since lifted, never lets it act. The same holds for a
+  policy that already acts: lifting one of its limits needs seven new dry-run days or the owner's audited override,
+  and until then it can only be saved in a mode that asks or under the limits it had.
 * **Who.** Only a person with `pilot.policy.manage`, holding the action's own permission to switch it on; the
   workspace's policy is for owners and admins, a branch manager writes its own branches' (`httpx.BranchScope`). A
   branch policy an owner or admin wrote is **owner-held**: its branch manager may only make it stricter (a lower mode,
@@ -121,8 +126,9 @@ wait until they end. `Policy.Decide(action, amount, now, env)` is pure and is th
   permission. An archived branch's policy can still be switched off or removed.
 * **The principal follows.** A change of the executing set syncs the principal (§3) while the policy's transaction is
   open, after the row is written and before its audit row, so a refused sync rolls the policy back. Identity commits the
-  sync in its own transaction, though: if the policy's transaction fails after it, the principal holds the refused
-  change's permissions until the next sync. That fails closed, since the executor's gate reads the policies, not the
+  sync in its own transaction, though: if the policy's transaction fails after it, pilot syncs the principal back to
+  the committed policies at once (keeping its giver); only if that fails too does it hold the refused change's
+  permissions until the next sync, which fails closed, since the executor's gate reads the policies, not the
   permissions. An owner or admin becomes its giver. Only the workspace's policies (owners' and admins') change the
   executing set, so a branch manager never becomes the giver, which would narrow the workspace's one principal to that
   manager's branches (`agent_giver_required` guards it).

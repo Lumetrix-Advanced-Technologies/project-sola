@@ -74,13 +74,14 @@ func (w *world) workspacePolicy(action string) policyRow {
 
 type sentMessage struct{ to, channel, subject, body string }
 
-// sent are the messages notify queued with a template, oldest first.
+// sent are the messages notify queued with a template, oldest first; body is the stored copy and the stop link notify
+// keeps apart from it until the message is sent (BUG-1416).
 func (w *world) sent(template string) []sentMessage {
 	w.t.Helper()
 	var out []sentMessage
 	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(w.ctx, `SELECT recipient, channel, subject, body_text FROM notify.messages WHERE tenant_id=$1 AND template=$2
-			ORDER BY created_at, id`, w.tid, template)
+		rows, err := tx.Query(w.ctx, `SELECT recipient, channel, subject, body_text || coalesce(' ' || (links->>'stop_url'), '') FROM notify.messages
+			WHERE tenant_id=$1 AND template=$2 ORDER BY created_at, id`, w.tid, template)
 		if err != nil {
 			return err
 		}
@@ -209,7 +210,8 @@ func TestStopSwitchesEverythingOff(t *testing.T) {
 }
 
 // A stop clears every policy's dry-run record: after the release, "act" needs seven new dry-run days or an owner's
-// override, for a policy that had done its seven days and acted, and for one that had done them and was off since.
+// override, for a policy that had done its seven days and acted, and for one that had done them and asked since
+// (switching a policy off clears its record by itself, BUG-1410).
 func TestStopClearsTheDryRun(t *testing.T) {
 	w := newWorld(t)
 	w.plan("alpha")
@@ -219,13 +221,13 @@ func TestStopClearsTheDryRun(t *testing.T) {
 	w.env.Clock.Advance(7 * 24 * time.Hour)
 	w.signIn()
 	w.put(w.owner, confirm, map[string]any{"mode": "act"}, 200, "") // seven days done: act without an override
-	if p := w.put(w.owner, publish, map[string]any{"mode": "off"}, 200, ""); p.DryRunStartedAt == nil || !p.DryRunDone(w.env.Clock.Now()) {
+	if p := w.put(w.owner, publish, map[string]any{"mode": "approve"}, 200, ""); p.DryRunStartedAt == nil || !p.DryRunDone(w.env.Clock.Now()) {
 		t.Fatalf("the dry run's record before the stop %+v", p)
 	}
 
 	rec := w.env.Do(t, "POST", "/v1/pilot/stop", w.owner, nil)
 	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[pilot.StopView](t, rec); v.Stop == nil || v.Stop.PoliciesOff != 1 {
+	if v := testkit.JSON[pilot.StopView](t, rec); v.Stop == nil || v.Stop.PoliciesOff != 2 {
 		t.Fatalf("stop %+v", v)
 	}
 	for _, code := range []string{confirm, publish} {
@@ -274,9 +276,11 @@ func TestDigestFansOutAndItsLinkStops(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 10:00 in Dhaka: not the digest hour
+	// 13:00 in Dhaka: past the digest's hours (09:00, or a late run until noon)
+	w.env.Clock.Set(clock.StartOfDayIn(w.env.Clock.Now(), clock.Dhaka).Add(13 * time.Hour))
+	w.signIn()
 	if n, err := w.pilot.FanOutDigests(w.ctx); err != nil || n != 0 {
-		t.Fatalf("fan-out at 10:00: %d %v", n, err)
+		t.Fatalf("fan-out at 13:00: %d %v", n, err)
 	}
 	// the next morning at 09:15 in Dhaka: one digest per active workspace
 	w.env.Clock.Set(clock.StartOfDayIn(w.env.Clock.Now(), clock.Dhaka).AddDate(0, 0, 1).Add(9*time.Hour + 15*time.Minute))
@@ -346,6 +350,42 @@ func TestDigestFansOutAndItsLinkStops(t *testing.T) {
 	}
 	if rec := w.link("POST", adminLink, "", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), "Stopped") {
 		t.Fatalf("a second tap %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The hourly fan-out drifts (each run is scheduled an hour after the last one finished), so it may skip 09:00 (BUG-1427):
+// a run until noon still sends the day's digest, once, and later runs that day send nothing more.
+func TestDigestCatchesUpAMissedHour(t *testing.T) {
+	w := newWorld(t)
+	day := clock.StartOfDayIn(w.env.Clock.Now(), clock.Dhaka)
+	w.env.Clock.Set(day.Add(14 * time.Hour))
+	w.signIn()
+	w.put(w.owner, "sales.order.confirm", map[string]any{"mode": "dry_run"}, 200, "")
+	w.draftOrder(w.product("DIGEST-LATE"))
+	w.env.Drain(t)
+	at := func(d time.Duration) int {
+		t.Helper()
+		w.env.Clock.Set(day.AddDate(0, 0, 1).Add(d))
+		n, err := w.pilot.FanOutDigests(w.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.env.RunJobs(t, pilot.JobDigestWorkspace)
+		return n
+	}
+	if n := at(8*time.Hour + 59*time.Minute + 55*time.Second); n != 0 {
+		t.Fatalf("fan-out at 08:59:55: %d", n)
+	}
+	// the next run lands just after 10:00: hour 9 never ran, the digest still goes
+	if n := at(10*time.Hour + 5*time.Second); n != 1 || countTo(w.sent(pilot.DigestTemplate), "owner@pilot.test", "email") != 1 {
+		t.Fatalf("fan-out at 10:00:05: %d, digests %+v", n, w.sent(pilot.DigestTemplate))
+	}
+	at(11*time.Hour + 10*time.Second)
+	if n := countTo(w.sent(pilot.DigestTemplate), "owner@pilot.test", "email"); n != 1 {
+		t.Fatalf("%d digests after a second late run, want 1", n)
+	}
+	if n := at(12*time.Hour + 10*time.Second); n != 0 {
+		t.Fatalf("fan-out at 12:00: %d", n)
 	}
 }
 

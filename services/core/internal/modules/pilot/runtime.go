@@ -233,8 +233,14 @@ func (s *service) runExecute(ctx context.Context, j jobs.Job) error {
 			Payload: jobs.MustJSON(executeJob{ProposalID: in.ProposalID}), UniqueKey: fmt.Sprintf("pilot:execute:%s:%d", in.ProposalID, at.Unix())})
 		return err
 	}
-	if err != nil || !run {
+	if err != nil {
+		if j.IsLastAttempt() || jobs.IsPermanent(err) { // no job is left to run it: never left queued or executing for good
+			s.abandon(ctx, tid, in.ProposalID, err)
+		}
 		return err
+	}
+	if !run {
+		return nil
 	}
 	out, xerr := s.execute(ctx, tid, ExecRequest{ProposalID: p.ID, Action: p.Action, Input: p.Input})
 	if err := s.record(ctx, tid, p, out, xerr); err != nil {
@@ -432,6 +438,39 @@ func (s *service) giveUp(ctx context.Context, tid, id uuid.UUID, cause error) {
 	})
 	if err != nil {
 		s.d.Log.Error("pilot: fail an unrecorded proposal", "proposal_id", id, "cause", cause, "err", err)
+	}
+}
+
+// abandon closes a proposal whose job ran out of attempts (or failed for good) before the call (BUG-1413): the claim
+// kept failing — the rule's re-check, the decision's inputs or its transaction. A queued proposal never ran: refused
+// (execution_unavailable), so it no longer holds the day's budget; one left executing by an earlier attempt may have
+// run: failed with outcome_unknown (giveUp). Either way it is never run again.
+func (s *service) abandon(ctx context.Context, tid, id uuid.UUID, cause error) {
+	ctx = context.WithoutCancel(ctx)
+	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		cur, err := s.st.proposal(ctx, tx, tid, id, true)
+		if err != nil {
+			if apperr.IsNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		now := s.d.Clock.Now()
+		switch cur.Status {
+		case StatusQueued:
+			cur.Status, cur.Reasons, cur.UpdatedAt = StatusRefused, appendReason(cur.Reasons, ReasonExecutionUnavailable), now
+			cur.Error = &CallError{Code: ReasonExecutionUnavailable,
+				Message: "the autopilot could not prepare this action before its job ran out of attempts; it did not run"}
+		case StatusExecuting:
+			cur.Status, cur.Reasons, cur.UpdatedAt = StatusFailed, appendReason(cur.Reasons, ReasonOutcomeUnknown), now
+			cur.Error = &CallError{Code: ReasonOutcomeUnknown, Message: "the action's resumption could not be prepared; check whether it ran"}
+		default:
+			return nil
+		}
+		return s.st.updateProposal(ctx, tx, tid, cur)
+	})
+	if err != nil {
+		s.d.Log.Error("pilot: close a proposal its job gave up on", "proposal_id", id, "cause", cause, "err", err)
 	}
 }
 

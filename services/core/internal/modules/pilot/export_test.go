@@ -9,6 +9,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
@@ -69,6 +70,52 @@ func (m *Module) RunExecute(ctx context.Context, tenantID, proposalID uuid.UUID)
 	tid := tenantID
 	return m.svc.runExecute(ctx, jobs.Job{Kind: JobExecute, TenantID: &tid, Payload: jobs.MustJSON(executeJob{ProposalID: proposalID}),
 		Attempts: 1, MaxAttempts: 6})
+}
+
+// RunExecuteAttempt runs the job pilot.execute for one proposal as its attempt of max would.
+func (m *Module) RunExecuteAttempt(ctx context.Context, tenantID, proposalID uuid.UUID, attempt, max int) error {
+	tid := tenantID
+	return m.svc.runExecute(ctx, jobs.Job{Kind: JobExecute, TenantID: &tid, Payload: jobs.MustJSON(executeJob{ProposalID: proposalID}),
+		Attempts: attempt, MaxAttempts: max})
+}
+
+// SetOrders replaces sales' Orders port for the rules until the returned restore runs.
+func (m *Module) SetOrders(o contracts.Orders) (restore func()) {
+	prev := m.svc.orders
+	m.svc.orders = o
+	return func() { m.svc.orders = prev }
+}
+
+// FailAfterPolicySync makes every policy write fail right after it synced the agent principal (as a failed audit row
+// would) until the returned restore runs.
+func (m *Module) FailAfterPolicySync(err error) (restore func()) {
+	m.svc.afterPolicySync = func() error { return err }
+	return func() { m.svc.afterPolicySync = nil }
+}
+
+// PauseAfterPolicySync makes the next policy writes wait right after they synced the agent principal (holding the
+// policy lock): each says so on inside, then waits for release. restore puts the hook back.
+func (m *Module) PauseAfterPolicySync(inside chan<- struct{}, release <-chan struct{}) (restore func()) {
+	m.svc.afterPolicySync = func() error {
+		inside <- struct{}{}
+		<-release
+		return nil
+	}
+	return func() { m.svc.afterPolicySync = nil }
+}
+
+// RolledBackSync syncs the agent principal as a policy write by by enabling exactly enabled would, as if that write
+// then rolled back (no policy changes); reconcile is what the write does next (reconcileAgent).
+func (m *Module) RolledBackSync(ctx context.Context, tenantID, by uuid.UUID, enabled ...string) (reconcile func(), err error) {
+	cur, err := m.svc.policyActions(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	was, err := m.svc.syncForPolicies(ctx, tenantID, httpx.Principal{TenantID: tenantID, UserID: by}, cur, enabled)
+	if err != nil {
+		return nil, err
+	}
+	return func() { m.svc.reconcileAgent(ctx, tenantID, was) }, nil
 }
 
 // Claim is the execute job's first step alone: a crash right after it leaves the proposal executing.

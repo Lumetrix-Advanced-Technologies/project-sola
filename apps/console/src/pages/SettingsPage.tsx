@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { ArrowRight, KeyRound, Landmark, ScrollText, ShieldCheck, Store, Users, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Bell, KeyRound, Landmark, ScrollText, ShieldCheck, Store, Users, type LucideIcon } from 'lucide-react'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
@@ -21,6 +21,13 @@ const AREAS: Area[] = [
     text: 'The people who can sign in, what each role lets them do, and which branches each person works in.',
     to: '/settings/team',
     linkLabel: 'Open Team',
+  },
+  {
+    icon: Bell,
+    title: 'Notifications',
+    text: 'Your own emails and SMS alerts: verify your phone, choose what reaches you and set quiet hours. In Bangla or English.',
+    to: '/settings/notifications',
+    linkLabel: 'Open Notifications',
   },
   {
     icon: KeyRound,
