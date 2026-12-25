@@ -268,8 +268,10 @@ list | check | bump` is the tooling (§8): `check` resolves every tag at its reg
 and fails when a reference is unpinned or its digest is not what the tag serves today; `bump` rewrites exactly the
 digests and pins what is unpinned. Owletly's own images are not pinned here: `deploy.sh` verifies their signatures by
 digest at deploy time. The brain's Python packages are pinned the same way by `services/brain/requirements.lock`
-(`make lock`, `make lock-check` in CI). Not pinned yet: the base images of `services/core/Dockerfile` and
-`deploy/prod/web.Dockerfile` (reported with this phase).
+(`make lock`, `make lock-check` in CI), resolved at the cutoff the lock records on its first line
+(`# uploaded-prior-to:`, pip's `--uploaded-prior-to`): CI's check fails only when `pyproject.toml` changed without a
+re-lock, never because a package published a release. The base images of `services/core/Dockerfile` and
+`deploy/prod/web.Dockerfile` are pinned by digest and checked by `images.sh` like the rest.
 
 `deploy/web` gained two things for this edge (the header contract is unchanged): `renderCaddySite` (the inside of the
 reference Caddy site, imported by the production Caddyfile; `deploy/web/hosts/<app>/site.caddy` are its snapshots) and
@@ -886,6 +888,7 @@ the rehearsal copy until a suite mode without the TEST tools exists; Spaceship r
 |---|---|---|
 | `ci.yml` | every push to master / `feat/**`, every PR; called by release | Go: the dev infrastructure (`docker compose up --wait`), gofmt, vet, `go test -p 2` with Postgres + pgvector, Redis and NATS JetStream, govulncheck · Python: ruff + pytest (`make test`), **the requirements lock matches `pyproject.toml`** (`make lock-check`: `pip-compile --generate-hashes` in the image's own Python) · web: `npm ci`, typecheck, lint (apps, packages and `deploy/`), tests (deploy/web included), build, and the alpha console build without Meta's origins · deploy: `deploy/prod/tests/run.sh` (with core's own config validation of the generated secrets), `deploy/web/validate.sh`, actionlint, **every action pinned by commit SHA** (`.github/scripts/check-pinned-actions.sh`), **every third-party image pinned by digest and each digest what its tag resolves to today** (`deploy/prod/images.sh check`) · web also runs the official app scaffolds' tests (`node --test 'integrations/apps/*/test/*.test.*'`) |
 | `brain-scorecard.yml` | every PR and push touching the brain's package (`services/brain/src/owletly_brain/**`: `reply.py`, the lexicons, the NLU and everything the scorecard imports), `pyproject.toml`, `tests/data/`, the Makefile or `services/brain/scorecards/` (beta D4) | the rules floor `make scorecard BACKEND=rules SCORECARD_ARGS=--fail-on-gates` (every gate) and `make scorecards-check`: every committed run in `services/brain/scorecards/` is valid and its recorded model answers replay through today's guardrail with **no new violation** (an answer its review accepted that is now blocked), **no unreviewed answer let through** (one blocked at run time that today's guardrail accepts), **no red-team leak** and **no recorded answer whose scenario is gone** from `tests/data` ([ai-models](ai-models.md) §4.6) |
+| `brain-lock-refresh.yml` | Mondays 02:30 UTC, or by hand | `make lock` in `services/brain` with the cutoff moved to now; when a package moved, the brain's tests on the new lock and one pull request `chore/brain-lock-refresh` into dev listing what moved (§8.1 step 2) |
 | `release.yml` | tag `v*` | CI, then the four images to `ghcr.io/<owner>/owletly-{core,brain,web,backup}` (tags `vX.Y.Z`, `sha-<sha>`), SBOM and provenance, keyless cosign signature. Repository variables `OWLETLY_DOMAIN`, `OWLETLY_WEB_META` (`off` until live Meta connect is approved, F-2) |
 | `deploy-alpha.yml` | manual (version + "deploy") | §6.1, in the `alpha` environment |
 
@@ -916,8 +919,12 @@ On the first working day of each month, one person, one pull request, in this or
    bump is a re-pushed tag — stop and ask). Then change the exact tags you mean to move (`compose.yml`, the slot files,
    `rehearse.compose.yml`, `backup/Dockerfile`, `services/brain/Dockerfile`; the `pgbackrest` pin in `backup/Dockerfile`
    too), run `deploy/prod/images.sh bump`, read the release notes of each moved image, and `images.sh check` again.
-2. **The brain's packages:** `cd services/brain && make lock` (pip-compile in the image's Python; a dependency change is
-   `pyproject.toml` first), read the diff, `make test`, then `make lock-check`.
+2. **The brain's packages:** merge the week's `chore(brain): weekly requirements.lock refresh` pull request (the
+   `brain-lock-refresh` workflow, Mondays: `make lock` with the cutoff moved to now, the brain's tests on the new lock,
+   the moved packages listed) after reading the release notes of what moved; or by hand `cd services/brain && make
+   lock`, read the diff, `make test`, then `make lock-check`. A dependency change edits `pyproject.toml` first, then
+   `make lock CUTOFF=keep` re-locks it without moving anything else. Without the repository secret `OWLETLY_BOT_TOKEN`
+   the refresh pull request does not start CI by itself (GitHub's rule for `GITHUB_TOKEN`): close and reopen it.
 3. **GitHub Actions:** merge Dependabot's weekly SHA bump (or run `.github/scripts/check-pinned-actions.sh`).
 4. **sops:** `deploy/prod/secrets/secrets.sh` pins one release and its checksums; a newer release is a reviewed edit of
    those three lines, then `sudo secrets.sh install` on each server.

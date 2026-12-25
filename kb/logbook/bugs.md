@@ -1577,8 +1577,9 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1520](#bug-1520) | 2026-12-26 | shield | S3 | Shield order view answers 403 branch_forbidden to a branch manager for an order of their own branch that has no labelled assessment or verification | Fixed |
 | [BUG-1521](#bug-1521) | 2026-12-26 | notify | S4 | notify TestUnsubscribeTokens fails about once in a thousand runs | Fixed |
 | [BUG-1522](#bug-1522) | 2026-12-26 | play | S4 | play TestGenerateCodeUsesOnlyUnambiguousSymbolsUniformly fails about once in two thousand runs | Fixed |
+| [BUG-1523](#bug-1523) | 2026-12-26 | brain / CI | S3 | The brain's lock check failed every pull request whenever a dependency published a release | Fixed |
 
-Next free number: **BUG-1523**.
+Next free number: **BUG-1524**.
 
 ---
 
@@ -17377,6 +17378,16 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The chi-square threshold of 60 at 29 degrees of freedom is p ≈ 0.0005, so the fair rejection-sampling generator fails it now and then.
 * **Fix:** Threshold 85 (p ≈ 1e-6); a byte%30 modulo bias still gives chi² ≈ 110 and fails.
 * **Links:** module `play`
+
+### BUG-1523
+
+**The brain's lock check failed every pull request whenever a dependency published a release** · 2026-12-26 · brain / CI · **S3** · Fixed
+
+* **Found by:** orchestrator (CI drift)
+* **Symptom:** CI's 'requirements.lock matches pyproject.toml' step failed on unchanged code three times in two days (httpx2 and httpcore2 2.18.2 on 2026-12-24, a transient index answer, fastapi 0.168.5 on 2026-12-26), blocking every pull request until someone re-locked.
+* **Root cause:** make lock-check re-resolved pyproject.toml's version ranges against today's PyPI, so a new upload anywhere in the tree changed the resolution.
+* **Fix:** The resolution is frozen at the cutoff the lock records on its first line (pip 26.3.1's --uploaded-prior-to through pip-tools 7.7.0): lock-check resolves at that cutoff and fails only when pyproject.toml changed without a re-lock; make lock moves the cutoff to now (CUTOFF=keep re-locks without moving it); the weekly brain-lock-refresh workflow re-locks, tests the new lock and opens a pull request into dev. Tests in test_supply_chain.py; checked that an earlier cutoff fails the check on fastapi.
+* **Links:** module `brain / CI`
 
 ---
 
