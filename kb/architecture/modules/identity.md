@@ -311,10 +311,16 @@ and write only their shop.
   either side reads, the destination requests and receives, the source dispatches) and branch prices and promotions
   (B7); owlERP POS (B3 to B5: registers, sessions, cash movements, sales, returns, receipts and the catalogue `Check`
   the register's branch, every list and the POS day `Narrow`; a cashier sells only at a register of their branch,
-  [pos.md](pos.md) §5). Not yet branch-aware
-  (workspace-wide for every reader who holds the permission): products, prices, quants and stock levels, stock
-  locations (`GET /stock/locations`), purchase orders, books invoices, their print and payments, shield dispatch,
-  pulse campaigns and attribution, crm.
+  [pos.md](pos.md) §5); shield's assessments, verifications (and the review queue's count), voice calls and advance
+  payments (`Narrow` on the lists, `Check` on the single reads and an order's shield view, by the order's branch kept
+  on shield's rows, else asked of sales as the caller for a single read; a row not yet labelled is left out of a
+  scoped caller's lists; BUG-1460) and its dashboard and calibration
+  (`GET /v1/shield/stats`, `/calibration`: `RequireUnscoped`, BUG-1502; the console does not ask for them for a scoped
+  member and hides the Calibration tab; [shield.md](shield.md)). Not yet branch-aware (workspace-wide for every reader
+  who holds the permission): products, prices, quants and stock levels, stock locations (`GET /stock/locations`),
+  purchase orders, books invoices, their print and payments, shield dispatch, pulse campaigns and attribution, crm.
+  Workspace-wide by design: shield's customer reports (`GET /v1/shield/blacklist`: one active report per phone
+  number for the whole workspace, weighing on every branch's orders from that number, like crm's contacts).
 * **Staff of own branch.** A branch-scoped caller with `identity.user.*` lists only members narrowed to branches
   within their own (never owners, admins or members without branches), changes only those, and may grant only
   `branch_manager`, `cashier`, `sales`, `warehouse`, `viewer`; every member they invite or change must keep at least

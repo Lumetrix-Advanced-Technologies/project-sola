@@ -71,7 +71,7 @@ func (s *service) voiceScript(ctx context.Context, tenantID uuid.UUID, cfg Setti
 		vs = brain.VoiceScript{Turns: []string{
 			fmt.Sprintf("This is an automated call from %s about order %s.", spoken, o.Number),
 			fmt.Sprintf("The amount due on delivery is %s.", taka(o.Totals.Due.Minor, o.Currency)),
-			"Press 1 to confirm, 2 to cancel, 3 to change the address."}}
+			"Press 1 to confirm, press 2 to cancel, or press 3 to speak to a representative."}} // the brain's keys (BUG-1508)
 	}
 	return vs
 }
@@ -179,6 +179,9 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 		Script: scriptTurns(script), CallbackURL: strings.TrimRight(cfg.WebhookBaseURL, "/") + "/hooks/shield/telephony",
 		MaxDurationSec: cfg.VoiceMaxDurationSeconds}
 	call, perr2 := prov.PlaceCall(ctx, req)
+	if at, ok := telephony.QuietUntil(perr2); ok { // the gateway's own quiet hours: not an attempt (BUG-1509)
+		return s.deferForGatewayQuiet(ctx, tenantID, p, at)
+	}
 	if perr2 != nil && !j.IsLastAttempt() {
 		return perr2 // provider outage: the job retries with backoff
 	}
@@ -225,6 +228,62 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 	})
 	if err == nil && rejected != nil {
 		s.meterCall(ctx, tenantID, *rejected)
+	}
+	return err
+}
+
+// maxGatewayQuietDeferrals bounds how often one attempt waits for the gateway's quiet hours: a gateway whose quiet
+// hours never end (misconfigured) leaves the order to staff instead of postponing it day after day.
+const maxGatewayQuietDeferrals = 3
+
+// gatewayQuietDelay is when a call the gateway refused for its quiet hours is placed again: its retry_at, at least a
+// minute and at most a day ahead (a retry_at in the past or years away is the gateway's clock, not a plan).
+func gatewayQuietDelay(retryAt, now time.Time) time.Time {
+	switch {
+	case retryAt.Before(now.Add(time.Minute)):
+		return now.Add(time.Minute)
+	case retryAt.After(now.Add(24 * time.Hour)):
+		return now.Add(24 * time.Hour)
+	}
+	return retryAt
+}
+
+// deferForGatewayQuiet handles a gateway's quiet-hours refusal (BUG-1509; Owletly's gateway keeps its own
+// OWLETLY_VOICE_QUIET_HOURS, which a workspace's voice_quiet_hours or timezone may not match). Nobody was called, so
+// no attempt is counted and no call row written: the same attempt is scheduled again at the gateway's retry_at
+// (gatewayQuietDelay) under its own job key. The token hold stays (it is the same attempt; the hold's TTL or the
+// next result settles it). After maxGatewayQuietDeferrals refusals of one attempt the order waits in manual review,
+// and the attempt's hold is freed once that commits (releaseCall; BUG-1509 review): no call of it will be placed.
+func (s *service) deferForGatewayQuiet(ctx context.Context, tenantID uuid.UUID, p voiceJob, retryAt time.Time) error {
+	capped := false
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		capped = false // a retried transaction decides again
+		lv, err := s.st.verification(ctx, tx, p.OrderID, true)
+		if err != nil || (lv.State != StVoicePending && lv.State != StRetryWait) || lv.VoiceAttempts >= p.Attempt {
+			return err
+		}
+		if p.QuietDeferrals >= maxGatewayQuietDeferrals {
+			capped = true
+			return s.manualReview(ctx, tx, tenantID, &lv, "the voice gateway refused the call for its quiet hours "+
+				fmt.Sprint(p.QuietDeferrals+1)+" times (its OWLETLY_VOICE_QUIET_HOURS): call the customer and mark the result, or approve or cancel")
+		}
+		now := s.now()
+		at := gatewayQuietDelay(retryAt, now)
+		lv.NextAttemptAt = &at
+		if err := s.st.updateVerification(ctx, tx, &lv, now); err != nil {
+			return err
+		}
+		tid := tenantID
+		next := voiceJob{OrderID: p.OrderID, Attempt: p.Attempt, QuietDeferrals: p.QuietDeferrals + 1}
+		if _, err := s.d.Jobs.EnqueueTx(ctx, tx, jobs.Job{Kind: JobVoiceCall, TenantID: &tid, RunAt: at, Payload: jobs.MustJSON(next),
+			UniqueKey: fmt.Sprintf("shield:voice:%s:%d:quiet:%d", p.OrderID, p.Attempt, next.QuietDeferrals)}); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, tenantID, EvVoiceCallScheduled, lv.OrderID.String(),
+			callScheduledEvent{VerificationID: lv.ID, OrderID: lv.OrderID, Attempt: p.Attempt, ScheduledFor: at})
+	})
+	if err == nil && capped {
+		s.releaseCall(ctx, tenantID, p.OrderID, p.Attempt)
 	}
 	return err
 }

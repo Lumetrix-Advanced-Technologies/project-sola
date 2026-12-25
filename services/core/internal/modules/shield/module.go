@@ -167,6 +167,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Every(JobPurgeNetwork, 24*time.Hour)
 	d.Jobs.Register(JobNetworkProvenance, m.svc.runNetworkProvenance, jobs.WithMaxAttempts(5), jobs.WithTimeout(10*time.Minute))
 	d.Jobs.Every(JobNetworkProvenance, time.Hour) // also once at start-up: withdraws platform orders contributed before P2v
+	d.Jobs.Register(JobLabelBranches, m.svc.runLabelBranches, jobs.WithMaxAttempts(5), jobs.WithTimeout(10*time.Minute))
 	d.Jobs.Register(JobCalibration, m.svc.runCalibration, jobs.WithMaxAttempts(3), jobs.WithTimeout(15*time.Minute))
 	d.Jobs.Every(JobCalibration, 24*time.Hour) // fraud-scoring §9 (beta D6)
 	return nil

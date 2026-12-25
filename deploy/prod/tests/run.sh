@@ -34,7 +34,7 @@ gen="$prod/gen-secrets.sh"
 secrets=(OWLETLY_JWT_SECRET OWLETLY_PII_PEPPER OWLETLY_LINK_SECRET OWLETLY_VAULT_KEY OWLETLY_BRAIN_API_KEY
   OWLETLY_PG_SUPERUSER_PASSWORD OWLETLY_DB_OWNER_PASSWORD OWLETLY_DB_APP_PASSWORD OWLETLY_DB_BACKUP_PASSWORD
   OWLETLY_DB_MONITOR_PASSWORD OWLETLY_REDIS_PASSWORD OWLETLY_NATS_PASSWORD OWLETLY_GATE_SESSION_SECRET
-  OWLETLY_GATE_STORAGE_KEY OWLETLY_GATE_RESET_SECRET OWLETLY_GRAFANA_SECRET_KEY RESTIC_PASSWORD)
+  OWLETLY_GATE_STORAGE_KEY OWLETLY_GATE_RESET_SECRET OWLETLY_GRAFANA_SECRET_KEY OWLETLY_VOICE_ARI_PASSWORD RESTIC_PASSWORD)
 
 test_gen_creates_valid_private_file() {
   local f="$work/g1.env" out
@@ -74,6 +74,22 @@ test_gen_is_idempotent_and_fills_missing() {
   out="$("$gen" --env-file "$f")"
   grep -q OWLETLY_NATS_PASSWORD <<<"$out" || { echo "did not report the added key"; return 1; }
   [ -n "$(get OWLETLY_NATS_PASSWORD "$f")" ] && [ "$(get OWLETLY_JWT_SECRET "$f")" = "$jwt" ] || return 1
+}
+# BUG-1510: the voice project's ARI password is generated like the other internal secrets (compose.voice.yml requires
+# it) and --check holds it to what the Asterisk entrypoint takes, so a bad hand-typed value fails before `voice up`
+test_gen_voice_ari_password() {
+  local f="$work/g-ari.env" v out
+  "$gen" --env-file "$f" >/dev/null
+  [[ "$(get OWLETLY_VOICE_ARI_PASSWORD "$f")" =~ ^[0-9a-f]{64}$ ]] || { echo "OWLETLY_VOICE_ARI_PASSWORD not generated as 64 hex"; return 1; }
+  grep -q '^OWLETLY_VOICE_ARI_PASSWORD=$' "$prod/.env.example" || { echo "not in .env.example"; return 1; }
+  grep -q '^OWLETLY_VOICE_ARI_PASSWORD=$' <<<"$(sed -n '/^# 3\. /,/^# 4\. /p' "$prod/.env.example")" || { echo "not in .env.example §3"; return 1; }
+  cp -p "$f" "$f.ok"; set_kv OWLETLY_VOICE_ARI_PASSWORD 'Ab.c_d~e-f0123456789' "$f.ok"
+  "$gen" --env-file "$f.ok" --check >/dev/null || { "$gen" --env-file "$f.ok" --check; return 1; }
+  for v in "short-1234" 'has space in it 0123' 'quote"d0123456789abcdef' "$(printf 'a%.0s' $(seq 129))"; do
+    cp -p "$f" "$f.case"; set_kv OWLETLY_VOICE_ARI_PASSWORD "$v" "$f.case"
+    if out="$("$gen" --env-file "$f.case" --check 2>&1)"; then echo "accepted ARI password '$v'"; return 1; fi
+    grep -q 'OWLETLY_VOICE_ARI_PASSWORD must be 16-128' <<<"$out" || { echo "no reason given: $out"; return 1; }
+  done
 }
 # beta D5: the training export's own pepper is optional (unset = no export); when set it is checked like a secret and
 # must differ from the JWT secret, the PII pepper and the link secret; the template lists it and compose passes it
@@ -468,8 +484,9 @@ test_voice_compose_config() {
   local f="$work/v.env" out
   "$gen" --env-file "$f" --domain owletly.com >/dev/null
   if out="$(OWLETLY_ENV_FILE="$f" "$prod/compose.sh" voice config 2>&1)"; then echo "the voice slot started without its secrets"; return 1; fi
-  want_all "$out" 'OWLETLY_VOICE_ARI_PASSWORD' || return 1
-  set_kv OWLETLY_VOICE_ARI_PASSWORD "$(openssl rand -hex 32)" "$f"
+  # gen-secrets makes the ARI password (BUG-1510); the gateway's platform credentials are the operator's to set
+  want_all "$out" 'OWLETLY_VOICE_GATEWAY_API_KEY' || return 1
+  [[ "$(get OWLETLY_VOICE_ARI_PASSWORD "$f")" =~ ^[0-9a-f]{64}$ ]] || { echo "gen-secrets made no ARI password"; return 1; }
   set_kv OWLETLY_VOICE_GATEWAY_URL http://voice-gateway:8070 "$f"
   set_kv OWLETLY_VOICE_GATEWAY_API_KEY "$(openssl rand -hex 32)" "$f"
   set_kv OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET "$(openssl rand -hex 32)" "$f"
@@ -503,6 +520,8 @@ assert ge["OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET"] == stack["core-worker"]["envir
 assert ge["OWLETLY_VOICE_ARI_PASSWORD"] == ae["OWLETLY_VOICE_ARI_PASSWORD"], "ARI passwords differ"
 assert ae["OWLETLY_SIP_HOST"] == "" and ae["OWLETLY_VOICE_ROLE"] == "gateway", "a trunk out of nowhere"
 assert ge["OWLETLY_VOICE_ALLOWED_PREFIXES"] == "+8801" and ge["OWLETLY_VOICE_QUIET_HOURS"] == "21:00-09:00", "the defaults"
+# BUG-1511: results go to core's public API host only (shield's callback in prod), never to any host
+assert ge["OWLETLY_VOICE_CALLBACK_HOSTS"] == "api.owletly.com", ge["OWLETLY_VOICE_CALLBACK_HOSTS"]
 assert ge["OWLETLY_VOICE_TTS"] == "brain,espeak" and ge["OWLETLY_BRAIN_URL"] == "http://brain:8090", "the brain's voice first (A13 part 2)"
 assert all(t.split(":")[0].startswith(("/run", "/tmp", "/var")) for t in d["voice-asterisk"]["tmpfs"]), d["voice-asterisk"]["tmpfs"]
 # the prompts: a tmpfs volume the gateway writes and Asterisk only reads
@@ -2539,6 +2558,7 @@ EOF
   if ! { grep -q '^deploy/prod/compose.yml:' <<<"$list" && grep -q '^deploy/prod/mail/compose.yml:' <<<"$list" \
     && grep -q '^deploy/prod/rehearse.compose.yml:' <<<"$list" && grep -q '^deploy/prod/backup/Dockerfile:' <<<"$list" \
     && grep -q '^services/brain/Dockerfile:.* python ' <<<"$list" \
+    && grep -q '^services/core/Dockerfile:[0-9]* golang 1.27.5-alpine ' <<<"$list" && grep -q '^services/core/Dockerfile:[0-9]* alpine ' <<<"$list" \
     && grep -q '^services/telephony-gateway/Dockerfile:[0-9]* golang ' <<<"$list" && grep -q '^services/telephony-gateway/asterisk/Dockerfile:[0-9]* alpine ' <<<"$list" \
     && grep -q '^deploy/ai/compose.ai.yml:[0-9]* ghcr.io/ggml-org/llama.cpp server-v' <<<"$list"; }; then echo "a file is missing from the list"; echo "$list"; return 1; fi
   # the llama.cpp server is pinned literally (beta D4): no variable lets an env file swap the image that answers shoppers
@@ -3122,6 +3142,7 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "gen-secrets: formats owletly-core and the services accept" test_gen_formats
   t "gen-secrets: idempotent, fills only what is missing" test_gen_is_idempotent_and_fills_missing
   t "gen-secrets --check: refuses dev, short, malformed, equal and unsafe values" test_gen_check_refuses_bad_values
+  t "gen-secrets: OWLETLY_VOICE_ARI_PASSWORD is generated (64 hex), listed in .env.example §3 and checked against the Asterisk entrypoint's 16-128 of A-Z a-z 0-9 . _ ~ -" test_gen_voice_ari_password
   t "gen-secrets --check: the optional training-export pepper (beta D5) is its own secret; template and compose carry it" test_gen_check_training_export_pepper
   t "the Hugging Face read token (beta D5, own model) is fetch-model.sh's only: in the template, generated by nothing, in no container" test_huggingface_token_is_fetch_only
   t "gen-secrets --rotate: every secret new, every setting kept (the template's and the hand-added, a backslash value byte for byte), old file kept 600; --check refuses a stray line without printing it" test_gen_rotate_replaces_every_secret_keeps_settings
@@ -3129,7 +3150,7 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "secrets.sh (fake sops, age-keygen): keygen 600 and never the secret key; recipe needs both custodians; encrypt keeps every key and no readable value, refuses a world-readable file; check catches a plaintext value and stale recipients, updatekeys re-wraps; decrypt byte for byte to a 600 file passing gen-secrets --check, keeps .env.previous, refuses a stranger, a 644 identity and a failing file; rotate/retire write the JWT kid and pepper version rings" test_secrets_sops_age
   t "GitHub Actions: every action pinned by commit SHA" test_actions_pinned_by_sha
   t "D7: OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN stays unset — not in the brain's env template, the server template, a compose file or this checkout's .env.brain; doctor.sh fails a .env.brain that turns it on and warns on a written false" test_env_brain_never_allows_training
-  t "images.sh: every third-party image (compose, the slots, the llama.cpp server written literally, the rehearsal, the backup, brain and voice gateway Dockerfiles) pinned to an exact tag and a digest; check against a fake registry passes, names a moved tag with both digests and an unresolvable one; bump pins, rewrites exactly the digest, leaves a variable default alone, one image on request" test_images_pinned_by_digest
+  t "images.sh: every third-party image (compose, the slots, the llama.cpp server written literally, the rehearsal, the backup, core, brain and voice gateway Dockerfiles) pinned to an exact tag and a digest; check against a fake registry passes, names a moved tag with both digests and an unresolvable one; bump pins, rewrites exactly the digest, leaves a variable default alone, one image on request" test_images_pinned_by_digest
   t "web.Dockerfile.dockerignore: every file the web apps import from outside their own directory is in the build context" test_web_dockerignore_covers_imports
   t "GitHub Actions: every workflow parses and passes actionlint" test_workflows_lint
   t "owletly-web: pricing page from the committed snapshot; the release checks it before building images" test_pricing_page_from_committed_snapshot
@@ -3170,7 +3191,7 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "alerts: the escalation chain — critical → on duty, backup after 15m, sponsor after 30m (amtool routes test); delays validated; each step needs its address" test_alerts_render_escalation
   t "compose: config resolves; only Caddy publishes; runtime role; brain key toggle" test_compose_config
   t "compose: the staging set resolves in live mode, api + worker, loopback only" test_staging_compose_config
-  t "compose: the voice slot (beta A13) is its own project, hardened, publishes nothing, holds core's key; the e2e softphone stays private" test_voice_compose_config
+  t "compose: the voice slot (beta A13) is its own project, hardened, publishes nothing, holds core's key, sends results only to core's API host; the e2e softphone stays private" test_voice_compose_config
   t "voice: Asterisk's entrypoint renders the trunk from the environment (escaped password, host:port), refuses multi-line values and a missing ARI password" test_voice_asterisk_entrypoint
   t "server profiles: small fits an 8 GB VPS with the vps-8gb model, large a 24 GB one; .env beats the profile" test_profiles_fit_their_servers
   t "Caddyfile: caddy fmt and adapt with the generated app bodies (the owletly-web binary)" test_caddyfile_valid

@@ -15,7 +15,10 @@ import (
 )
 
 // plainScript is owletly-core's heuristic script for a sample order (a plain list of turns: read in order, the last
-// asks for one key) — the call the recorded-call fixture holds.
+// asks for one key) as it was when the recorded-call fixture was made (2026-12-26, the customer pressed 1). Its last
+// turn still offers 3 for an address change: core's script now offers 3 for a person, the key owletly-brain's script
+// gives it (BUG-1508), and a re-recording of the fixture picks that wording up with the audio; the fixture and this
+// text change together, never one without the other.
 var plainScript = []string{"আসসালামু আলাইকুম রহিম, রং বাজার থেকে একটি স্বয়ংক্রিয় কল।", "আপনার এক হাজার পাঁচশো টাকার অর্ডারটি মিরপুর ঠিকানায় পাঠানো হবে।",
 	"অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, ঠিকানা পরিবর্তন করতে ৩ চাপুন।"}
 

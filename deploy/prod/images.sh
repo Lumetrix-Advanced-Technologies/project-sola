@@ -16,7 +16,8 @@
 #
 # Files: compose.yml, the slot files (mail/, sms/, deploy/ai/compose.ai.yml: the llama.cpp server, beta D4;
 # deploy/voice/compose.voice.yml: the voice gateway, beta A13), rehearse.compose.yml, backup/Dockerfile,
-# services/brain/Dockerfile and the voice gateway's two Dockerfiles (services/telephony-gateway/Dockerfile: the official
+# services/core/Dockerfile (owletly-core's golang build image and Alpine base, BUG-1507), services/brain/Dockerfile and
+# the voice gateway's two Dockerfiles (services/telephony-gateway/Dockerfile: the official
 # golang build image, the one image A13 added; asterisk/Dockerfile: the stack's Alpine) (OWLETLY_IMAGES_FILES overrides
 # the list; the tests do). The owletly images (${OWLETLY_IMAGE_PREFIX}/…, signed and verified by digest at deploy time,
 # deploy.sh) and the locally built SMS tunnel, voice gateway and brain (the AI slot's llm-fake) are not references to
@@ -37,7 +38,7 @@ if [ -n "${OWLETLY_IMAGES_FILES:-}" ]; then
 else
   files=("$here/compose.yml" "$here/mail/compose.yml" "$here/sms/compose.yml" "$repo/deploy/ai/compose.ai.yml"
     "$repo/deploy/voice/compose.voice.yml" "$here/rehearse.compose.yml" "$here/backup/Dockerfile"
-    "$repo/services/brain/Dockerfile" "$repo/services/telephony-gateway/Dockerfile" "$repo/services/telephony-gateway/asterisk/Dockerfile")
+    "$repo/services/core/Dockerfile" "$repo/services/brain/Dockerfile" "$repo/services/telephony-gateway/Dockerfile" "$repo/services/telephony-gateway/asterisk/Dockerfile")
 fi
 for f in "${files[@]}"; do [ -f "$f" ] || { echo "images.sh: no such file: $f" >&2; exit 2; }; done
 

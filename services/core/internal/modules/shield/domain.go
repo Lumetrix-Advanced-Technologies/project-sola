@@ -241,8 +241,9 @@ type Assessment struct {
 
 	phoneHMAC   string
 	placedAt    time.Time
-	deviceHMAC  string    // the order's device pseudonym (srs-2.1; "" none, never in the API)
-	deviceSince time.Time // when checkout's consent recorded it (the 30 days run from here; never in the API)
+	branchID    *uuid.UUID // the order's branch (BUG-1460; nil: no order, or not labelled yet; never in the API)
+	deviceHMAC  string     // the order's device pseudonym (srs-2.1; "" none, never in the API)
+	deviceSince time.Time  // when checkout's consent recorded it (the 30 days run from here; never in the API)
 }
 
 // MarshalJSON adds "summary": one merchant-facing sentence explaining the decision. The reasons list only the
@@ -391,6 +392,8 @@ type Verification struct {
 	Version          int                `json:"version"`
 	CreatedAt        time.Time          `json:"created_at"`
 	UpdatedAt        time.Time          `json:"updated_at"`
+
+	branchID *uuid.UUID // the order's branch (BUG-1460; nil until labelled; never in the API)
 }
 
 // VoiceCall is one call attempt.

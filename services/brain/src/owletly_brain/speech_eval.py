@@ -63,6 +63,11 @@ DEFAULT_PER_CATEGORY = 60
 DEFAULT_SET = Path(__file__).resolve().parents[2] / "tests" / "data" / "speech_bn.jsonl"
 REPORTS_DIR = Path(__file__).resolve().parents[2] / "speech-evals"
 MAX_REPORT_BYTES = 2 << 20
+# The committed evaluation sets a report may be scored on, by SHA-256 → their row count (BUG-1515): only a run on a
+# whole listed set decides anything, never one on an easier, partial or home-made file of 100 rows. Today the set is
+# tests/data/speech_bn.jsonl as its manifest records it; a regenerated set adds its digest here
+# (test_the_committed_set_is_a_listed_set). The image carries no tests/, so the digests live in the code.
+SETS: dict[str, int] = {"4cda08edf5f4e48ea5fadcb3262bfe8f4ec0be9c3c9b81627bc16edb7b667973": 180}
 
 # ======================================================================================= scoring =====
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿"))
@@ -531,6 +536,50 @@ def report_problems(card: dict[str, Any]) -> list[str]:
         problems.append("its 'passed' does not follow from its totals")
     if card["set"].get("rows", 0) < 100:
         problems.append("a run of fewer than 100 rows (--limit) decides nothing")
+    listed = SETS.get(str(card["set"].get("sha256") or ""))
+    if listed is None:
+        problems.append(
+            "the run was not scored on a committed evaluation set (set.sha256 is not one of speech_eval.SETS: "
+            "tests/data/speech_bn.jsonl as its manifest records it)"
+        )
+    elif card["set"].get("rows") != listed:
+        problems.append(
+            f"the run scored {card['set'].get('rows')} of the set's {listed} rows: score the whole set"
+        )
+    missing = [c for c in CATEGORIES if c not in card["by_category"]]
+    if missing:
+        problems.append(f"the run has no word accuracy for every kind of row ({', '.join(missing)} missing)")
+    return problems
+
+
+def serving_problems(kind: str, provider: str, model: str, root: Path = REPORTS_DIR) -> list[str]:
+    """Why ``provider``/``model`` may not speak to (TTS) or listen to (STT) customers in production (empty: it may;
+    ADR-0032, kb/runbooks/voice.md §9.3, BUG-1514): the newest committed report that ran it in that role must be a
+    valid one (:func:`report_problems`) that passed its gates. ``kind`` is ``tts`` or ``stt``."""
+    key = kind.lower()
+    found: list[tuple[str, str, dict[str, Any]]] = []
+    files = sorted(root.rglob("*.json")) if root.is_dir() else []
+    for f in files:
+        try:
+            if f.stat().st_size > MAX_REPORT_BYTES:
+                continue
+            card = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(card, dict):
+            continue
+        p = (card.get("providers") or {}).get(key) or {}
+        if card.get("kind") == KIND and p.get("name") == provider and (p.get("model") or "") == model:
+            found.append((str(card.get("date") or ""), str(f.relative_to(root)), card))
+    if not found:
+        return [
+            f"no committed speech evaluation ran {key.upper()} {provider} {model!r} "
+            f"({root}; kb/runbooks/voice.md §9: a server run must pass before customers hear or are heard by it)"
+        ]
+    _, rel, card = max(found, key=lambda x: (x[0], x[1]))
+    problems = [f"{rel}: {p}" for p in report_problems(card)]
+    if not problems and not (card.get("gates") or {}).get("passed"):
+        problems.append(f"{rel}: the newest run of it failed its gates")
     return problems
 
 

@@ -44,8 +44,8 @@ import (
 // ends exported, too_large or failed (audited ops.training.export_failed), so the full scan cannot be repeated
 // without bound.
 
-// PermTrainingExport lets an operator run the training-data export. Not "….export": rbac counts that verb as a read,
-// which every read-only operator holds.
+// PermTrainingExport lets an operator run the training-data export. Named before rbac stopped counting the verb
+// "export" as a read (BUG-1479); either way no read-only operator holds it.
 const PermTrainingExport = "ops.training_export.run"
 
 const (

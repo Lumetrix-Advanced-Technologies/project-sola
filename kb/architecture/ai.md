@@ -479,7 +479,7 @@ sequenceDiagram
     B-->>SH: turns[] + SSML (disclosure, order summary, DTMF prompts)
     SH->>TEL: PlaceCall(script, callback, idempotency key order:attempt)
     TEL->>C: call (outside quiet hours)
-    TEL->>C: TTS: disclosure, merchant name, items, total due, "press 1 to confirm, 2 to cancel, 3 to change address"
+    TEL->>C: TTS: disclosure, merchant name, items, total due, "press 1 to confirm, 2 to cancel, 3 to speak to a representative"
     C-->>TEL: DTMF 1 / 2 / 3, or speech
     opt speech or address change (STT configured)
         TEL->>B: POST /v1/stt (audio)

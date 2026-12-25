@@ -49,6 +49,15 @@ func TestBuildRoleGrants(t *testing.T) {
 	if !IsReadOnly("books.report.read") || !IsReadOnly("stock.item.list") || !IsReadOnly("books.ledger_read") || IsReadOnly("books.journal.post") {
 		t.Fatal("IsReadOnly")
 	}
+	// BUG-1479: an export hands data out of Owletly; the viewer rule and read-only operators never get one
+	for _, k := range []string{"ops.training.export", "books.report.export", "crm.contact.export"} {
+		if IsReadOnly(k) {
+			t.Errorf("%s counts as a read", k)
+		}
+	}
+	if Build([]string{"crm.contact.export"}).ForRoles([]string{Viewer}).Allows("crm.contact.export") {
+		t.Error("the viewer rule grants an export")
+	}
 }
 
 // BUG-0439: billing.read belongs to owner, admin and accountant only (not through the viewer rule), billing.manage to

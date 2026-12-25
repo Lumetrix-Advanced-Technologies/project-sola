@@ -17,6 +17,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -395,6 +396,9 @@ class Settings:
     ai_profile: str = ""
     # The committed scorecards (services/brain/scorecards; the image copies them to /opt/brain/scorecards).
     scorecards_dir: str | None = None
+    # The committed speech evaluations (services/brain/speech-evals; the image copies them to /opt/brain/speech-evals):
+    # in prod a self-hosted TTS or STT starts only on a passing run of it (speech_eval.serving_problems, BUG-1514).
+    speech_evals_dir: str | None = None
     # Owletly's own model (beta D5 M4): OWLETLY_BRAIN_SELFHOSTED_OWN_* (None = not served). Used only for a request
     # with variant "own" and only while the committed scorecards open the adapter gate (owletly_brain.ownmodel).
     own_backend: BackendSpec | None = None
@@ -493,6 +497,7 @@ class Settings:
             llm_languages=_intent_list(_env("OWLETLY_BRAIN_LLM_LANGUAGES", "bn,en,mixed")),
             ai_profile=_env("OWLETLY_BRAIN_AI_PROFILE", "").strip(),
             scorecards_dir=os.environ.get("OWLETLY_BRAIN_SCORECARDS_DIR") or None,
+            speech_evals_dir=os.environ.get("OWLETLY_BRAIN_SPEECH_EVALS_DIR") or None,
             own_backend=backend_from_env(OWN_BACKEND),
             own_model_sha256=_env("OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256", "").strip().lower(),
             embed_provider=_env("OWLETLY_BRAIN_EMBED_PROVIDER", "hash").lower(),
@@ -563,6 +568,19 @@ class Settings:
                 raise ValueError(
                     f"OWLETLY_BRAIN_{kind}_MODEL is required with OWLETLY_BRAIN_{kind}_PROVIDER=selfhosted"
                 )
+            if self.env == "prod":
+                # ADR-0032, voice.md §9.3 (BUG-1514): no voice speaks to customers, and no recogniser hears them,
+                # before a committed word-accuracy run of exactly that provider and model passed its gates
+                # lazy: speech_eval imports the providers
+                from .speech_eval import REPORTS_DIR, serving_problems
+
+                root = Path(self.speech_evals_dir) if self.speech_evals_dir else REPORTS_DIR
+                if problems := serving_problems(kind.lower(), provider, model, root):
+                    raise ValueError(
+                        f"OWLETLY_BRAIN_{kind}_PROVIDER=selfhosted ({model}) has no passing committed speech "
+                        f"evaluation: {'; '.join(problems)}. Leave it none until a server run passes "
+                        "(kb/runbooks/voice.md §9)"
+                    )
         if self.tts_timeout_s <= 0 or self.stt_timeout_s <= 0:
             raise ValueError("OWLETLY_BRAIN_TTS_TIMEOUT_S and OWLETLY_BRAIN_STT_TIMEOUT_S must be > 0")
         bad = [lang for lang in self.tts_languages if lang not in ("bn", "en")]

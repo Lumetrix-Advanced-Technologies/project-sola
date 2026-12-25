@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 )
 
 // Settings are the shield module settings. The SRS-2 keys and defaults are
@@ -277,7 +278,7 @@ func settingsDefaults() map[string]any {
 
 		"savings_return_cost_minor": 15000,
 
-		"webhook_base_url": "http://localhost:8080",
+		"webhook_base_url": devWebhookBaseURL,
 		"credentials":      map[string]any{},
 	}
 }
@@ -523,7 +524,24 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 		return Settings{}, apperr.Unprocessable("invalid_settings", fmt.Sprintf("shield settings are invalid for this workspace: %v", apperr.From(err).Fields))
 	}
 	cfg.Timezone = strings.TrimSpace(cfg.Timezone)
+	cfg.WebhookBaseURL = webhookBase(cfg.WebhookBaseURL, s.d.Config)
 	return cfg, nil
+}
+
+// devWebhookBaseURL is webhook_base_url's default: owletly-core on a developer's machine.
+const devWebhookBaseURL = "http://localhost:8080"
+
+// webhookBase is the origin shield's callback and shopper URLs start with (the advance page, its payment callbacks,
+// the voice gateway's result webhook): the setting, except that a prod server left at the development default uses
+// owletly-core's public API origin (config.APIBaseURL, https://api.<domain>; BUG-1511). Otherwise every result
+// webhook and every advance link of a fresh install would point at localhost inside the caller's own container.
+func webhookBase(setting string, c config.Config) string {
+	if strings.TrimRight(strings.TrimSpace(setting), "/") == devWebhookBaseURL && c.Env == config.EnvProd {
+		if u := strings.TrimRight(c.APIBaseURL(), "/"); u != "" {
+			return u
+		}
+	}
+	return setting
 }
 
 // maskedCredentials renders configured credentials with secrets masked.

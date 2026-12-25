@@ -20,9 +20,10 @@
 //	            pos.register.manage (a register's payment methods and selling past the stock are the manager's) and
 //	            NOT the viewer rule: a cashier sees the counter, the shelf and the orders of their branch, nothing else
 //	            (NoViewerReads)
-//	viewer      every permission whose last segment is read/list/view/export
+//	viewer      every permission whose last segment is read/list/view
 //	            or ends in "_read" (e.g. "books.report.read"), except the
-//	            keys in ReadExempt (billing.read)
+//	            keys in ReadExempt (billing.read). Never "export": an export
+//	            hands data out of Owletly, so it is a write (BUG-1479)
 package rbac
 
 import (
@@ -121,14 +122,16 @@ func ValidRole(r string) bool {
 	return false
 }
 
-// IsReadOnly reports whether a permission key is a read permission (granted to viewer).
+// IsReadOnly reports whether a permission key is a read permission (granted to viewer, and to ops' read-only
+// operators). "export" is not a read verb (BUG-1479): a permission that exports data (a CSV, the training export) is
+// granted only by role or explicitly, never by the viewer rule.
 func IsReadOnly(key string) bool {
 	last := key
 	if i := strings.LastIndexByte(key, '.'); i >= 0 {
 		last = key[i+1:]
 	}
 	switch last {
-	case "read", "list", "view", "export":
+	case "read", "list", "view":
 		return true
 	}
 	return strings.HasSuffix(last, "_read")

@@ -115,5 +115,17 @@ func (s *service) meterCall(ctx context.Context, tenantID uuid.UUID, vc VoiceCal
 	}
 }
 
+// releaseCall frees the hold of a call attempt that will never be placed (the gateway's quiet hours refused it too
+// often: deferForGatewayQuiet). Best effort, like meterCall: the hold's TTL frees it otherwise.
+func (s *service) releaseCall(ctx context.Context, tenantID, orderID uuid.UUID, attempt int) {
+	tok := s.tokensPort()
+	if tok == nil {
+		return
+	}
+	if _, err := tok.Release(ctx, tenantID, contracts.ActionConfirmationCall, callActionID(orderID, attempt)); err != nil {
+		s.d.Log.Warn("shield: release call tokens", "order_id", orderID, "attempt", attempt, "err", err)
+	}
+}
+
 // tokensReviewReason is the manual-review reason of a call paused for want of action tokens.
 const tokensReviewReason = "no action tokens left for the confirmation call: call the customer yourself, or buy a token pack in Billing"

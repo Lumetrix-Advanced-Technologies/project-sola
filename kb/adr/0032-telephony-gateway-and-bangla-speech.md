@@ -104,8 +104,10 @@ words); the word error rate is over the whole set. **Gates: word accuracy at lea
 kind of row.** The round trip judges the pair: a voice the recogniser cannot follow fails as surely as a recogniser
 that does not hear Bangla. A provider is switched on in production only after a run of Owletly's own servers passed
 and was committed under `services/brain/speech-evals/` (checked by `speech_eval check-reports`: a real provider, the
-phone channel, the whole set, the gates not lowered, `passed` following from the totals). The run itself is a server
-step: no model weights on the development machine.
+phone channel, the whole committed set by its SHA-256 with every kind of row, the gates not lowered, `passed` following
+from the totals). The brain holds that rule at start-up too: in production a `selfhosted` TTS or STT is refused unless
+the newest committed report of exactly that provider and model is valid and passed (`speech_eval.serving_problems`;
+BUG-1514, BUG-1515). The run itself is a server step: no model weights on the development machine.
 
 ### 4. One recorded end-to-end call
 

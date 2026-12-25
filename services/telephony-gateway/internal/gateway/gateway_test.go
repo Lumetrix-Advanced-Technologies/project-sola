@@ -49,7 +49,7 @@ func brainScript() []ScriptTurn {
 
 // linearTurns is owletly-core's heuristic script (integrations/brain/heuristic.go).
 var linearTurns = []string{"আসসালামু আলাইকুম Rahim, Rong Bazar থেকে একটি স্বয়ংক্রিয় কল।", "আপনার ১,৫০০ টাকার অর্ডারটি Mirpur ঠিকানায় পাঠানো হবে।",
-	"অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, ঠিকানা পরিবর্তন করতে ৩ চাপুন।"}
+	"অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।"}
 
 func (h *harness) post(key string, body any, auth string) (*http.Response, Call, problem) {
 	h.t.Helper()
@@ -191,11 +191,11 @@ func TestScriptWithoutAnswerRepromptsThenEndsUnclear(t *testing.T) {
 	}
 }
 
-// A plain list of turns (core's heuristic script): read, then one key; 1/2/3 confirm, cancel, change the address;
-// no key twice is unclear.
+// A plain list of turns (core's heuristic script): read, then one key; 1/2/3 confirm, cancel, a person (the brain's
+// keys, BUG-1508); no key twice is unclear.
 func TestPlainTurns(t *testing.T) {
 	h := newHarness(t, nil)
-	for to, want := range map[string]string{"+8801711000001": OutcomeConfirmed, "+8801711000003": OutcomeAddressChanged,
+	for to, want := range map[string]string{"+8801711000001": OutcomeConfirmed, "+8801711000003": OutcomeAgent,
 		"+8801711000002": OutcomeDeclined, "+8801711000009": OutcomeUnclear, "+8801711000005": OutcomeUnclear} {
 		call := h.place(to, nil, linearTurns)
 		got := h.final(call.ID)

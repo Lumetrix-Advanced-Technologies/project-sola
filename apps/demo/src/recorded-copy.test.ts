@@ -60,3 +60,37 @@ describe.each(['console', 'ops'])('the %s recording', (app) => {
     }
   })
 })
+
+/**
+ * BUG-1449: the recordings show shield's permissions and flags as owletly-core declares them (its manifest,
+ * services/core/internal/modules/shield/module.go): a manifest change is re-recorded with it (kb/runbooks/demo.md §5).
+ * Read from the Go source, so a description or a default that moves without a new recording fails here.
+ */
+describe("shield's manifest in the recordings", () => {
+  const root = fileURLToPath(new URL('../../../services/core/internal/modules/shield/', import.meta.url))
+  const consts = new Map<string, string>()
+  for (const m of readFileSync(`${root}domain.go`, 'utf8').matchAll(/^\s*(\w+)\s*=\s*"(shield\.[a-z_.]+)"/gm)) consts.set(m[1] ?? '', m[2] ?? '')
+  consts.set('FlagDeviceReuse', 'shield.device_reuse') // contracts.FlagShieldDeviceReuse
+  const declared = new Map<string, { description: string; default?: boolean }>()
+  for (const m of readFileSync(`${root}module.go`, 'utf8').matchAll(/\{Key: (\w+), Description: "((?:[^"\\]|\\.)*)"(?:, Default: (true|false))?\}/g)) {
+    const key = consts.get(m[1] ?? '')
+    if (key) declared.set(key, { description: (m[2] ?? '').replace(/\\"/g, '"'), default: m[3] === undefined ? undefined : m[3] === 'true' })
+  }
+
+  it('reads the manifest', () => {
+    expect(declared.get('shield.voice_enabled')?.default).toBe(false)
+    expect(declared.get('shield.verification.manage')?.description).toContain('mark a call made by hand')
+  })
+
+  it.each(['console', 'ops'])('the %s recording agrees with it', (app) => {
+    let seen = 0
+    each(load(app).responses, (o) => {
+      const want = typeof o.key === 'string' ? declared.get(o.key) : undefined
+      if (!want || typeof o.description !== 'string') return
+      seen++
+      expect(o.description, String(o.key)).toBe(want.description)
+      if (want.default !== undefined && 'default' in o) expect(o.default, String(o.key)).toBe(want.default)
+    })
+    if (app === 'ops') expect(seen).toBeGreaterThan(0)
+  })
+})

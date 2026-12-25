@@ -21,8 +21,9 @@ var (
 )
 
 // linearKeys are the keys of a plain list of turns (owletly-core's heuristic script and its fallback: "press 1 to
-// confirm, 2 to cancel, 3 to change the address").
-var linearKeys = map[string]string{"1": OutcomeConfirmed, "2": OutcomeDeclined, "3": OutcomeAddressChanged}
+// confirm, press 2 to cancel, or press 3 to speak to a representative"): the same keys as owletly-brain's structured
+// script (1 yes, 2 no, 3 a person; BUG-1508), so a customer's 3 means one thing whichever script the call read.
+var linearKeys = map[string]string{"1": OutcomeConfirmed, "2": OutcomeDeclined, "3": OutcomeAgent}
 
 // thanks closes a plain list of turns once the customer answered.
 var thanks = map[string]string{"bn": "ধন্যবাদ।", "en": "Thank you."}
@@ -200,10 +201,21 @@ func (r *run) hangup() {
 }
 
 // render speaks every prompt of the call before it is placed: no customer waits for a synthesiser.
+// speechBudget is what the providers before the last (owletly-brain's voice) may take over one call's prompts, and
+// renderTimeout bounds the whole rendering (BUG-1512): a brain that accepts connections but never answers delays the
+// dial by at most the budget, then espeak-ng speaks the rest, while the call holds one of the concurrency slots.
+const (
+	speechBudget  = 30 * time.Second
+	renderTimeout = 2 * time.Minute
+)
+
 func (r *run) render(ctx context.Context) error {
 	lang := r.req.Language
+	ctx, cancel := context.WithTimeout(ctx, renderTimeout)
+	defer cancel()
+	sess := speech.NewSession(r.g.tts, speechBudget)
 	add := func(key string, p speech.Prompt) error {
-		s, who, err := speech.SynthesizeWith(ctx, r.g.tts, p)
+		s, who, err := sess.Synthesize(ctx, p)
 		if err != nil {
 			return fmt.Errorf("%s: %w", key, err)
 		}

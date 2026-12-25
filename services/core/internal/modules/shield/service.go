@@ -124,7 +124,8 @@ type assessRequest struct {
 	Prepaid       bool
 	PlacedAt      time.Time
 	Trigger       string
-	Origin        string // where the order was taken (networkOrigin; P2v)
+	Origin        string     // where the order was taken (networkOrigin; P2v)
+	BranchID      *uuid.UUID // the order's branch (orderBranch; nil: no order, BUG-1460)
 }
 
 func requestFromOrder(o contracts.OrderSnapshot, trigger string) assessRequest {
@@ -139,7 +140,24 @@ func requestFromOrder(o contracts.OrderSnapshot, trigger string) assessRequest {
 	return assessRequest{OrderID: o.ID, Number: o.Number, ContactID: o.ContactID, Phone: o.Customer.Phone,
 		AmountMinor: o.Totals.Due.Minor, DueKnown: true, TotalMinor: o.Totals.Total.Minor, DeliveryMinor: o.Totals.Delivery.Minor, Currency: cur,
 		Channel: o.Channel, Address: o.ShippingAddress, Note: o.Notes, Prepaid: o.IsPrepaid(), PlacedAt: placed, Trigger: trigger,
-		Origin: networkOrigin(o)}
+		Origin: networkOrigin(o), BranchID: orderBranch(o)}
+}
+
+// orderBranch is the branch an order's shield rows are listed under (BUG-1460): the order's; uuid.Nil (a snapshot
+// that names none, an event older than branches) is written as the workspace's default branch (rowBranch), as pulse
+// does.
+func orderBranch(o contracts.OrderSnapshot) *uuid.UUID {
+	b := o.BranchID
+	return &b
+}
+
+// rowBranch is the branch_id a row is written with: nil stays nil (no order), uuid.Nil is the default branch.
+func rowBranch(tenantID uuid.UUID, b *uuid.UUID) *uuid.UUID {
+	if b == nil || *b != uuid.Nil {
+		return b
+	}
+	d := contracts.DefaultBranchID(tenantID)
+	return &d
 }
 
 func requestFromInput(in contracts.AssessInput, trigger string, at time.Time) assessRequest {
@@ -362,7 +380,7 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	a := Assessment{ID: ids.New(), OrderID: req.OrderID, ContactID: req.ContactID, Trigger: req.Trigger, ModelVersion: modelVersion(in.DeviceReuse),
 		Score: res.Score, Decision: res.Decision, DecisionBasis: res.DecisionBasis, Probability: res.Probability,
 		Confidence: res.Confidence, Reasons: res.Reasons, AmountMinor: req.AmountMinor, Currency: cur, SettingsHash: cfg.Hash(),
-		CreatedAt: asOf, phoneHMAC: phoneHMAC, placedAt: req.PlacedAt, deviceHMAC: dev.key, deviceSince: dev.since}
+		CreatedAt: asOf, phoneHMAC: phoneHMAC, placedAt: req.PlacedAt, branchID: req.BranchID, deviceHMAC: dev.key, deviceSince: dev.since}
 	if a.placedAt.IsZero() {
 		a.placedAt = asOf
 	}
@@ -643,7 +661,9 @@ func (s *service) Assess(ctx context.Context, tenantID uuid.UUID, in contracts.A
 	if err != nil {
 		return contracts.Assessment{}, err
 	}
-	ev, err := s.evaluate(ctx, tenantID, cfg, requestFromInput(in, "port", s.now()), nil)
+	req := requestFromInput(in, "port", s.now())
+	req.BranchID = s.portBranch(ctx, tenantID, in.OrderID)
+	ev, err := s.evaluate(ctx, tenantID, cfg, req, nil)
 	if err != nil {
 		return contracts.Assessment{}, err
 	}
@@ -652,6 +672,18 @@ func (s *service) Assess(ctx context.Context, tenantID uuid.UUID, in contracts.A
 		return contracts.Assessment{}, err
 	}
 	return ev.Assessment.Contract(), nil
+}
+
+// portBranch is the branch a "port" assessment is written with (BUG-1460 review): its order's, read through sales as
+// the caller, so a branch-scoped reader sees it at once rather than after the next hourly labelling pass. Best effort:
+// an order sales cannot hand over yet (not committed, not found, outside the caller's scope, sales absent) leaves it
+// nil, for the labelling pass (branch.go) to label from the order later.
+func (s *service) portBranch(ctx context.Context, tenantID, orderID uuid.UUID) *uuid.UUID {
+	o, err := s.orderOf(ctx, tenantID, orderID)
+	if err != nil {
+		return nil
+	}
+	return orderBranch(o)
 }
 
 // Simulate is the what-if assessment (nothing persisted except the courier cache).

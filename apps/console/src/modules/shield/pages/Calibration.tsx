@@ -11,6 +11,7 @@ import {
 } from '@owletly/sdk/modules/shield'
 import { Badge, Card, CardBody, CardHeader, DateTime, Skeleton, StatTile } from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
+import { WorkspaceFiguresNotice, useWorkspaceFigures } from '../components/WorkspaceFigures'
 import { ProblemNotice } from '../lib/problem'
 import { DECISION } from '../lib/labels'
 import { count, pct } from '../lib/format'
@@ -154,24 +155,34 @@ function Report({ r }: { r: CalibrationReport }) {
 }
 
 export function Component() {
-  const q = useOwletlyQuery(shieldKeys.calibration(), (c, { signal }) => shield.calibration(c, { history: 30 }, { signal }))
+  // the whole workspace's outcomes: refused to a branch-scoped member (BUG-1502), who is not asked for them
+  const figures = useWorkspaceFigures()
+  const q = useOwletlyQuery(shieldKeys.calibration(), (c, { signal }) => shield.calibration(c, { history: 30 }, { signal }), {
+    enabled: figures.allowed,
+  })
   return (
     <ShieldPage
       title="Calibration"
       description="How well the refusal risk Order risk gives matched what came back, from a daily snapshot of the last 90 days of finished cash-on-delivery orders."
     >
-      {q.error ? <ProblemNotice error={q.error} title="The calibration did not load" onRetry={() => void q.refetch()} /> : null}
-      {q.isPending ? (
-        <Skeleton className="h-40" />
-      ) : q.data && q.data.latest ? (
-        <Report r={q.data.latest} />
-      ) : q.data ? (
-        <Card>
-          <CardBody>
-            <p className="text-sm text-fg-muted">No snapshot yet. Owletly computes one every day once an order has come back delivered or refused.</p>
-          </CardBody>
-        </Card>
-      ) : null}
+      {figures.ready && !figures.allowed ? (
+        <WorkspaceFiguresNotice what="The calibration figures" />
+      ) : (
+        <>
+          {q.error ? <ProblemNotice error={q.error} title="The calibration did not load" onRetry={() => void q.refetch()} /> : null}
+          {q.isPending ? (
+            <Skeleton className="h-40" />
+          ) : q.data && q.data.latest ? (
+            <Report r={q.data.latest} />
+          ) : q.data ? (
+            <Card>
+              <CardBody>
+                <p className="text-sm text-fg-muted">No snapshot yet. Owletly computes one every day once an order has come back delivered or refused.</p>
+              </CardBody>
+            </Card>
+          ) : null}
+        </>
+      )}
     </ShieldPage>
   )
 }

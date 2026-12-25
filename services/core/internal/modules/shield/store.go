@@ -41,7 +41,7 @@ func jsonb(v any) []byte {
 
 const assessmentCols = `id, order_id, contact_id, trigger, model_version, score, decision, decision_basis, probability, confidence,
 	reasons, advance_fee_minor, amount_minor, currency, inputs, coalesce(settings_hash,''), overridden_by, override_decision,
-	override_reason, overridden_at, created_at, coalesce(phone_hmac,''), placed_at`
+	override_reason, overridden_at, created_at, coalesce(phone_hmac,''), placed_at, branch_id`
 
 func scanAssessment(row pgx.Row) (Assessment, error) {
 	var a Assessment
@@ -49,7 +49,7 @@ func scanAssessment(row pgx.Row) (Assessment, error) {
 	var dec string
 	err := row.Scan(&a.ID, &a.OrderID, &a.ContactID, &a.Trigger, &a.ModelVersion, &a.Score, &dec, &a.DecisionBasis,
 		&a.Probability, &a.Confidence, &reasons, &a.AdvanceFeeMinor, &a.AmountMinor, &a.Currency, &inputs, &a.SettingsHash,
-		&a.OverriddenBy, &a.OverrideDecision, &a.OverrideReason, &a.OverriddenAt, &a.CreatedAt, &a.phoneHMAC, &a.placedAt)
+		&a.OverriddenBy, &a.OverrideDecision, &a.OverrideReason, &a.OverriddenAt, &a.CreatedAt, &a.phoneHMAC, &a.placedAt, &a.branchID)
 	if err != nil {
 		return a, err
 	}
@@ -76,11 +76,11 @@ func (store) insertAssessment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO shield.assessments (id, tenant_id, order_id, contact_id, phone_hmac, pepper_version, trigger,
 		model_version, score, decision, decision_basis, probability, confidence, reasons, inputs, amount_minor, currency,
-		advance_fee_minor, placed_at, settings_hash, created_at, device_hmac, device_recorded_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
+		advance_fee_minor, placed_at, settings_hash, created_at, device_hmac, device_recorded_at, branch_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
 		a.ID, tenantID, a.OrderID, a.ContactID, phone, pepperVersion, a.Trigger, a.ModelVersion, a.Score, string(a.Decision),
 		a.DecisionBasis, a.Probability, a.Confidence, jsonb(a.Reasons), []byte(a.Inputs), a.AmountMinor, a.Currency,
-		a.AdvanceFeeMinor, a.placedAt, a.SettingsHash, a.CreatedAt, device, deviceSince)
+		a.AdvanceFeeMinor, a.placedAt, a.SettingsHash, a.CreatedAt, device, deviceSince, rowBranch(tenantID, a.branchID))
 	return err
 }
 
@@ -105,6 +105,9 @@ type assessmentFilter struct {
 	AfterAt  *time.Time
 	AfterID  uuid.UUID
 	Limit    int
+	// Branches narrows to rows of these branches (a branch-scoped caller's, httpx.BranchScope; nil = every row,
+	// empty = none). A row without a branch is never in a narrowed list (BUG-1460).
+	Branches []uuid.UUID
 }
 
 func (store) listAssessments(ctx context.Context, tx pgx.Tx, f assessmentFilter) ([]Assessment, error) {
@@ -116,6 +119,9 @@ func (store) listAssessments(ctx context.Context, tx pgx.Tx, f assessmentFilter)
 	}
 	if f.OrderID != nil {
 		add("order_id = $%d", *f.OrderID)
+	}
+	if f.Branches != nil {
+		add("branch_id = ANY($%d)", f.Branches)
 	}
 	if f.Decision != "" {
 		add("decision = $%d", f.Decision)
@@ -184,13 +190,13 @@ func (store) hasEarlierOrder(ctx context.Context, tx pgx.Tx, phoneHMAC string, e
 // ---------------------------------------------------------------------------------------------
 
 const verificationCols = `id, order_id, contact_id, assessment_id, decision, state, voice_attempts, voice_attempt_base, next_attempt_at, review_reason,
-	advance_due_at, advance_paid_at, outcome_reason, last_voice_outcome, version, created_at, updated_at`
+	advance_due_at, advance_paid_at, outcome_reason, last_voice_outcome, version, created_at, updated_at, branch_id`
 
 func scanVerification(row pgx.Row) (Verification, error) {
 	var v Verification
 	var dec string
 	err := row.Scan(&v.ID, &v.OrderID, &v.ContactID, &v.AssessmentID, &dec, &v.State, &v.VoiceAttempts, &v.VoiceAttemptBase, &v.NextAttemptAt,
-		&v.ReviewReason, &v.AdvanceDueAt, &v.AdvancePaidAt, &v.OutcomeReason, &v.LastVoiceResult, &v.Version, &v.CreatedAt, &v.UpdatedAt)
+		&v.ReviewReason, &v.AdvanceDueAt, &v.AdvancePaidAt, &v.OutcomeReason, &v.LastVoiceResult, &v.Version, &v.CreatedAt, &v.UpdatedAt, &v.branchID)
 	v.Decision = contracts.Decision(dec)
 	return v, err
 }
@@ -219,9 +225,9 @@ func (store) verificationByID(ctx context.Context, tx pgx.Tx, id uuid.UUID, lock
 func (store) insertVerification(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, v Verification) error {
 	_, err := tx.Exec(ctx, `INSERT INTO shield.verifications (id, tenant_id, order_id, contact_id, assessment_id, decision, state,
 		voice_attempts, voice_attempt_base, next_attempt_at, review_reason, advance_due_at, advance_paid_at, outcome_reason,
-		last_voice_outcome, version, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,1,$16,$16)`,
+		last_voice_outcome, version, created_at, updated_at, branch_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,1,$16,$16,$17)`,
 		v.ID, tenantID, v.OrderID, v.ContactID, v.AssessmentID, string(v.Decision), v.State, v.VoiceAttempts, v.VoiceAttemptBase,
-		v.NextAttemptAt, v.ReviewReason, v.AdvanceDueAt, v.AdvancePaidAt, v.OutcomeReason, v.LastVoiceResult, v.CreatedAt)
+		v.NextAttemptAt, v.ReviewReason, v.AdvanceDueAt, v.AdvancePaidAt, v.OutcomeReason, v.LastVoiceResult, v.CreatedAt, rowBranch(tenantID, v.branchID))
 	return err
 }
 
@@ -236,12 +242,18 @@ func (store) updateVerification(ctx context.Context, tx pgx.Tx, v *Verification,
 	return err
 }
 
-func (store) listVerifications(ctx context.Context, tx pgx.Tx, states []string, afterAt *time.Time, afterID uuid.UUID, limit int) ([]Verification, error) {
+// listVerifications lists verifications (newest change first); branches narrows to rows of those branches (nil =
+// every row; BUG-1460).
+func (store) listVerifications(ctx context.Context, tx pgx.Tx, states []string, branches []uuid.UUID, afterAt *time.Time, afterID uuid.UUID, limit int) ([]Verification, error) {
 	q := `SELECT ` + verificationCols + ` FROM shield.verifications WHERE true`
 	var args []any
 	if len(states) > 0 {
 		args = append(args, states)
 		q += fmt.Sprintf(" AND state = ANY($%d)", len(args))
+	}
+	if branches != nil {
+		args = append(args, branches)
+		q += fmt.Sprintf(" AND branch_id = ANY($%d)", len(args))
 	}
 	if afterAt != nil {
 		args = append(args, *afterAt, afterID)
@@ -263,6 +275,16 @@ func (store) listVerifications(ctx context.Context, tx pgx.Tx, states []string, 
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+// orderBranch is the branch shield lists an order's rows under (BUG-1460): its verification's, else its newest
+// labelled assessment's; nil when none is labelled yet.
+func (store) orderBranch(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) (*uuid.UUID, error) {
+	var b *uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT branch_id FROM shield.verifications WHERE order_id = $1),
+		(SELECT branch_id FROM shield.assessments WHERE order_id = $1 AND branch_id IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1))`,
+		orderID).Scan(&b)
+	return b, err
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -319,12 +341,18 @@ func (store) updateCall(ctx context.Context, tx pgx.Tx, c *VoiceCall, now time.T
 	return err
 }
 
-func (store) listCalls(ctx context.Context, tx pgx.Tx, orderID *uuid.UUID, status string, afterAt *time.Time, afterID uuid.UUID, limit int) ([]VoiceCall, error) {
+// listCalls lists voice calls (newest first); branches narrows to calls of verifications of those branches (nil =
+// every call; BUG-1460).
+func (store) listCalls(ctx context.Context, tx pgx.Tx, orderID *uuid.UUID, status string, branches []uuid.UUID, afterAt *time.Time, afterID uuid.UUID, limit int) ([]VoiceCall, error) {
 	q := `SELECT ` + callCols + ` FROM shield.voice_calls WHERE true`
 	var args []any
 	if orderID != nil {
 		args = append(args, *orderID)
 		q += fmt.Sprintf(" AND order_id = $%d", len(args))
+	}
+	if branches != nil {
+		args = append(args, branches)
+		q += fmt.Sprintf(" AND verification_id IN (SELECT id FROM shield.verifications WHERE branch_id = ANY($%d))", len(args))
 	}
 	if status != "" {
 		args = append(args, status)
@@ -603,12 +631,18 @@ func (store) walletPaymentsOf(ctx context.Context, tx pgx.Tx, adv AdvancePayment
 	return out, rows.Err()
 }
 
-func (store) listAdvances(ctx context.Context, tx pgx.Tx, orderID *uuid.UUID, status string, afterAt *time.Time, afterID uuid.UUID, limit int) ([]AdvancePayment, error) {
+// listAdvances lists advance payments (newest first); branches narrows to those of verifications of those branches
+// (nil = every payment; BUG-1460).
+func (store) listAdvances(ctx context.Context, tx pgx.Tx, orderID *uuid.UUID, status string, branches []uuid.UUID, afterAt *time.Time, afterID uuid.UUID, limit int) ([]AdvancePayment, error) {
 	q := `SELECT ` + advanceCols + ` FROM shield.advance_payments WHERE true`
 	var args []any
 	if orderID != nil {
 		args = append(args, *orderID)
 		q += fmt.Sprintf(" AND order_id = $%d", len(args))
+	}
+	if branches != nil {
+		args = append(args, branches)
+		q += fmt.Sprintf(" AND verification_id IN (SELECT id FROM shield.verifications WHERE branch_id = ANY($%d))", len(args))
 	}
 	if status != "" {
 		args = append(args, status)

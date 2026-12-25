@@ -7,6 +7,7 @@ import asyncio
 import base64
 import json
 import math
+import os
 from array import array
 from pathlib import Path
 
@@ -430,9 +431,52 @@ def test_speech_settings_are_validated(kw: dict, message: str) -> None:
         Settings(**kw).validate()
 
 
-def test_prod_takes_a_speech_server_on_the_private_network() -> None:
+def _passing_run(root: Path, tts_model: str, stt_model: str) -> None:
+    """A committed speech evaluation of selfhosted TTS ``tts_model`` and STT ``stt_model`` that passed (the
+    simulators' scores under the real providers' names, on the committed set)."""
+    from owletly_brain import speech_eval as se
+
+    data = Path(__file__).parent / "data" / "speech_bn.jsonl"
+    sha = json.loads(se.manifest_path(data).read_text(encoding="utf-8"))["sha256"]
+    report = asyncio.run(
+        se.run_eval(
+            se.read_set(data), SimulatedTTS(), SimulatedSTT(), channel="phone", label="ok", set_sha256=sha
+        )
+    )
+    card = report.as_dict()
+    card["providers"] = {
+        "tts": {"name": "selfhosted", "model": tts_model},
+        "stt": {"name": "selfhosted", "model": stt_model},
+    }
+    (root / "2027-01-10-ok").mkdir(parents=True, exist_ok=True)
+    (root / "2027-01-10-ok" / "ok.json").write_text(json.dumps(card), encoding="utf-8")
+
+
+def test_prod_takes_a_speech_server_on_the_private_network(tmp_path: Path) -> None:
+    _passing_run(tmp_path, "m", "w")
     for url in ("http://tts:8000/v1", "http://10.8.0.7:8000/v1", "https://speech.owletly.internal/v1"):
-        Settings(**PROD, tts_provider="selfhosted", tts_url=url, tts_model="m").validate()
+        Settings(
+            **PROD, tts_provider="selfhosted", tts_url=url, tts_model="m", speech_evals_dir=str(tmp_path)
+        ).validate()
+
+
+def test_prod_refuses_a_speech_server_without_a_passing_committed_run(tmp_path: Path) -> None:
+    """BUG-1514 (ADR-0032, voice.md §9.3): with no committed run of exactly that provider and model, or only a failing
+    one, a self-hosted voice or recogniser never starts in prod; dev and test are free to try one."""
+    tts = {"tts_provider": "selfhosted", "tts_url": "http://tts:8000/v1", "tts_model": "m"}
+    stt = {"stt_provider": "selfhosted", "stt_url": "http://stt:9000/v1", "stt_model": "w"}
+    for kw in (tts, stt):
+        with pytest.raises(ValueError, match="no passing committed speech evaluation"):
+            Settings(**PROD, **kw, speech_evals_dir=str(tmp_path)).validate()
+        Settings(**kw, speech_evals_dir=str(tmp_path)).validate()
+    with pytest.raises(
+        ValueError, match="no passing committed speech evaluation"
+    ):  # the shipped folder holds none
+        Settings(**PROD, **tts).validate()
+    _passing_run(tmp_path, "other-voice", "w")
+    with pytest.raises(ValueError, match="no passing committed speech evaluation"):
+        Settings(**PROD, **tts, speech_evals_dir=str(tmp_path)).validate()
+    Settings(**PROD, **stt, speech_evals_dir=str(tmp_path)).validate()
 
 
 # -------------------------------------------------------------------------------------------- API -----
@@ -500,8 +544,9 @@ def test_the_app_closes_the_speech_clients(make_client) -> None:
     assert closed == ["tts"]
 
 
-def test_the_documented_speech_examples_are_valid(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The commented OWLETLY_BRAIN_TTS_* / _STT_* lines of .env.example, switched on, are a valid prod set-up."""
+def test_the_documented_speech_examples_are_valid(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The commented OWLETLY_BRAIN_TTS_* / _STT_* lines of .env.example, switched on, are a valid prod set-up once a
+    passing run of those models is committed (BUG-1514)."""
     env_example = Path(__file__).resolve().parents[1] / ".env.example"
     seen = []
     for line in env_example.read_text(encoding="utf-8").splitlines():
@@ -519,5 +564,9 @@ def test_the_documented_speech_examples_are_valid(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("OWLETLY_BRAIN_API_KEY", "p" * 32)
     monkeypatch.setenv("OWLETLY_BRAIN_TTS_PROVIDER", "selfhosted")
     monkeypatch.setenv("OWLETLY_BRAIN_STT_PROVIDER", "selfhosted")
+    monkeypatch.setenv("OWLETLY_BRAIN_SPEECH_EVALS_DIR", str(tmp_path))
+    with pytest.raises(ValueError, match="no passing committed speech evaluation"):
+        Settings.from_env()
+    _passing_run(tmp_path, os.environ["OWLETLY_BRAIN_TTS_MODEL"], os.environ["OWLETLY_BRAIN_STT_MODEL"])
     s = Settings.from_env()
     assert build_tts_provider(s).name == build_stt_provider(s).name == "selfhosted"

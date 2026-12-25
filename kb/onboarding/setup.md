@@ -57,7 +57,7 @@ half hour. You also need at least 10 GB of free disk for the images, `node_modul
 | Git, GNU make, curl, jq | any recent | none (the root README's API examples use `jq`) | `make --version` |
 | GitHub CLI (`gh`), signed in | any recent | none; [first tasks](first-tasks.md) uses `gh pr list`, `gh pr create`, `gh pr checks` and `gh pr ready` | `gh auth status` names your account |
 | Docker with the Compose plugin | Compose v2 or newer: `docker compose`, not the old `docker-compose` | images in `docker-compose.yml`: `pgvector/pgvector:pg17`, `redis:7-alpine`, `nats:2-alpine` | `docker compose version` |
-| Go | 1.27 | `services/core/go.mod` (`go 1.27`); CI reads its Go version from that file; `services/core/Dockerfile` (`GO_VERSION=1.27`) | `go version` prints `go1.27.x` |
+| Go | 1.27 | `services/core/go.mod` (`go 1.27`); CI reads its Go version from that file; `services/core/Dockerfile` (`FROM golang:1.27.5-alpine@sha256:…`, pinned by digest) | `go version` prints `go1.27.x` |
 | Node.js with npm | 24 (22 or newer is accepted) | CI (`node-version: 24`), `netlify.toml` (`NODE_VERSION = "24"`), `deploy/prod/web.Dockerfile` (`NODE_VERSION=24`); the root `package.json` `engines` says `>=22`. There is no `.nvmrc` | `node --version` prints `v24.x` |
 | Python with `venv` | 3.12 or newer | `services/brain/pyproject.toml` (`requires-python = ">=3.12"`); CI and `services/brain/Dockerfile` use 3.12 | `python3 --version` |
 

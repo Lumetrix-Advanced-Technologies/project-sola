@@ -188,3 +188,77 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+// BUG-1509: Owletly's gateway keeps its own quiet hours (OWLETLY_VOICE_QUIET_HOURS), which a workspace's
+// voice_quiet_hours may not match. Its refusal (422 quiet_hours with retry_at) calls nobody, so it is no attempt: the
+// same attempt is placed again at retry_at and no failed call is recorded. A gateway that keeps refusing leaves the
+// order to staff after three postponements instead of burning attempts toward voice_exhausted_action.
+func TestGatewayQuietHoursIsNoAttempt(t *testing.T) {
+	h := newHarness(t)
+	tok := &fakeTokens{}
+	ports.Replace[contracts.Tokens](h.env.Deps.Ports, tok)
+	releasesOf := func(o contracts.OrderSnapshot) int {
+		_, _, rel := tok.snapshot()
+		n := 0
+		for _, id := range rel {
+			if id == "call:"+o.ID.String()+":1" {
+				n++
+			}
+		}
+		return n
+	}
+	sf := h.courierSim(t, "steadfast")
+	tel := h.phoneSim(t)
+	waiting := func(phone string) contracts.OrderSnapshot {
+		t.Helper()
+		sf.SetHistory(phone, courier.History{Delivered: 6, Returned: 4}) // score 32: voice
+		o := h.newOrder(t, phone, 150000, 12000)
+		h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
+		h.settle(t)
+		return o
+	}
+	retryAt := h.env.Clock.Now().Add(3 * time.Hour)
+	tel.FailWith("place", &telephony.QuietHoursError{RetryAt: retryAt})
+	o := waiting("+8801711000671")
+	v := h.view(t, o.ID)
+	if len(v.Calls) != 0 || v.Verification.VoiceAttempts != 0 || v.Verification.State != shield.StVoicePending ||
+		v.Verification.NextAttemptAt == nil || !v.Verification.NextAttemptAt.Equal(retryAt) {
+		t.Fatalf("after the gateway's quiet-hours refusal: %d calls, attempts %d, %s, next %v", len(v.Calls),
+			v.Verification.VoiceAttempts, v.Verification.State, v.Verification.NextAttemptAt)
+	}
+	h.advance(t, time.Hour) // not due yet: nothing is tried
+	if v := h.view(t, o.ID); len(v.Calls) != 0 || v.Verification.VoiceAttempts != 0 {
+		t.Fatalf("called before retry_at: %+v", v.Calls)
+	}
+	tel.FailWith("place", nil) // the gateway's quiet hours end
+	h.advance(t, 2*time.Hour+time.Minute)
+	if v := h.view(t, o.ID); len(v.Calls) != 1 || v.Calls[0].Attempt != 1 || v.Verification.VoiceAttempts != 1 ||
+		v.Calls[0].Status == shield.CallFailed {
+		t.Fatalf("after retry_at: %+v, attempts %d", v.Calls, v.Verification.VoiceAttempts)
+	}
+
+	// a gateway that never stops refusing: three postponements, then the manual call queue (no attempt counted)
+	tel.FailWith("place", &telephony.QuietHoursError{RetryAt: h.env.Clock.Now().Add(time.Hour)})
+	stuck := waiting("+8801711000672")
+	if n := releasesOf(stuck); n != 0 { // a postponed attempt keeps its hold
+		t.Fatalf("a postponed attempt's hold was freed %d times", n)
+	}
+	for range 3 {
+		tel.FailWith("place", &telephony.QuietHoursError{RetryAt: h.env.Clock.Now().Add(2 * time.Hour)})
+		h.advance(t, time.Hour+time.Minute)
+	}
+	h.advance(t, 2*time.Hour)
+	v = h.view(t, stuck.ID)
+	if len(v.Calls) != 0 || v.Verification.VoiceAttempts != 0 || v.Verification.State != shield.StManualReview ||
+		v.Verification.ReviewReason == nil || !strings.Contains(*v.Verification.ReviewReason, "quiet hours") {
+		t.Fatalf("a gateway that keeps refusing: %d calls, attempts %d, %s (%s)", len(v.Calls), v.Verification.VoiceAttempts,
+			v.Verification.State, deref(v.Verification.ReviewReason))
+	}
+	if h.orders.status(stuck.ID) != contracts.StatusVoiceConfirming {
+		t.Fatalf("the order moved: %s", h.orders.status(stuck.ID))
+	}
+	// the attempt will never be placed: its hold is freed at once, not by the 2 h sweeper (BUG-1509 review)
+	if n := releasesOf(stuck); n != 1 {
+		t.Fatalf("the capped attempt's hold was freed %d times, want 1", n)
+	}
+}

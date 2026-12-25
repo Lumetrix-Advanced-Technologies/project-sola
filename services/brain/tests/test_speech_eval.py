@@ -115,7 +115,12 @@ def test_a_failing_provider_fails_the_run() -> None:
 
 
 def good_card() -> dict:
-    report = run(se.run_eval(se.read_set(SET), SimulatedTTS(), SimulatedSTT(), channel="phone", label="x"))
+    sha = json.loads(se.manifest_path(SET).read_text(encoding="utf-8"))["sha256"]
+    report = run(
+        se.run_eval(
+            se.read_set(SET), SimulatedTTS(), SimulatedSTT(), channel="phone", label="x", set_sha256=sha
+        )
+    )
     card = report.as_dict()
     card["providers"] = {
         "tts": {"name": "selfhosted", "model": "owletly-bn-voice"},
@@ -147,6 +152,60 @@ def test_committed_reports_are_checked(tmp_path: Path) -> None:
     assert se.check_reports(tmp_path) == [
         "audio.wav: only speech-eval JSON reports and Markdown notes belong here"
     ]
+
+
+def test_the_committed_set_is_a_listed_set() -> None:
+    manifest = json.loads(se.manifest_path(SET).read_text(encoding="utf-8"))
+    assert se.SETS.get(manifest["sha256"]) == manifest["rows"], (
+        "tests/data/speech_bn.jsonl changed: add its manifest's sha256 and row count to speech_eval.SETS"
+    )
+
+
+def test_a_report_counts_only_on_the_whole_committed_set() -> None:
+    """BUG-1515: an easier, partial or home-made set of 100 rows or more decides nothing, nor a run whose by_category
+    leaves a kind of row out."""
+    card = good_card()
+    assert not se.report_problems(card)
+    foreign = {**card, "set": {**card["set"], "sha256": "0" * 64}}
+    assert any("not scored on a committed evaluation set" in p for p in se.report_problems(foreign))
+    unnamed = {**card, "set": {k: v for k, v in card["set"].items() if k != "sha256"}}
+    assert any("not scored on a committed evaluation set" in p for p in se.report_problems(unnamed))
+    partial = {**card, "set": {**card["set"], "rows": 120}}
+    assert any("scored 120 of the set's 180 rows" in p for p in se.report_problems(partial))
+    messages_only = {**card, "by_category": {"message": card["by_category"]["message"]}}
+    assert any("reply, script missing" in p for p in se.report_problems(messages_only))
+
+
+def test_a_speech_provider_serves_only_on_its_newest_passing_run(tmp_path: Path) -> None:
+    """BUG-1514: in prod a self-hosted voice or recogniser needs a committed, valid, passing run of exactly it; the
+    newest run of it decides (a later failing run takes it off again)."""
+    assert se.serving_problems("tts", "selfhosted", "owletly-bn-voice", tmp_path / "none")
+    assert (
+        "no committed speech evaluation ran TTS selfhosted"
+        in se.serving_problems("tts", "selfhosted", "owletly-bn-voice", tmp_path)[0]
+    )
+    card = good_card()
+    (tmp_path / "2027-01-10-ok").mkdir()
+    (tmp_path / "2027-01-10-ok" / "run.json").write_text(json.dumps(card), encoding="utf-8")
+    assert se.serving_problems("tts", "selfhosted", "owletly-bn-voice", tmp_path) == []
+    assert se.serving_problems("stt", "selfhosted", "whisper-bn", tmp_path) == []
+    assert se.serving_problems("tts", "selfhosted", "another-voice", tmp_path), "another model's run counts"
+    assert se.serving_problems("stt", "selfhosted", "owletly-bn-voice", tmp_path), (
+        "the TTS run counts for STT"
+    )
+    failed = {**card, "date": "2027-02-01", "totals": {**card["totals"], "word_accuracy": 0.7}}
+    failed["gates"] = {**card["gates"], "passed": False, "failures": ["word accuracy 0.700 < 0.85"]}
+    (tmp_path / "2027-02-01-worse").mkdir()
+    (tmp_path / "2027-02-01-worse" / "run.json").write_text(json.dumps(failed), encoding="utf-8")
+    assert "failed its gates" in " ".join(
+        se.serving_problems("tts", "selfhosted", "owletly-bn-voice", tmp_path)
+    )
+    partial = {**card, "date": "2027-03-01", "set": {**card["set"], "rows": 120}}
+    (tmp_path / "2027-03-01-partial").mkdir()
+    (tmp_path / "2027-03-01-partial" / "run.json").write_text(json.dumps(partial), encoding="utf-8")
+    assert "of the set's 180 rows" in " ".join(
+        se.serving_problems("tts", "selfhosted", "owletly-bn-voice", tmp_path)
+    )
 
 
 def test_the_committed_server_runs_are_valid() -> None:

@@ -322,3 +322,23 @@ func TestTrainingConsentIsNotASetting(t *testing.T) {
 		t.Fatal("not opted in after the owner's consent")
 	}
 }
+
+// BUG-1483: a send records the channel it went out on in delivery_provider and leaves provider naming who wrote the
+// text, so a delivered AI reply still says its writer (closer's own fixed reply, a template) and a person's reply
+// still says "human".
+func TestADeliveredMessageKeepsItsWriter(t *testing.T) {
+	h := newHarness(t)
+	img := map[string]any{"attachments": []any{map[string]any{"type": "image", "url": "https://cdn.test/p.jpg"}}}
+	r := h.sandbox(t, "messenger", "SB-DELIVERED", "", img)
+	m := reply(t, r)
+	var provider, delivered, status string
+	if err := h.env.DB.InTenantReadTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
+		return tx.QueryRow(h.ctx, `SELECT coalesce(provider, ''), coalesce(delivery_provider, ''), status FROM closer.messages WHERE id = $1`,
+			m.ID).Scan(&provider, &delivered, &status)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if status == "queued" || delivered == "" || provider != "closer" {
+		t.Fatalf("a sent AI reply: status %s, provider %q (want its writer, closer), delivery_provider %q", status, provider, delivered)
+	}
+}

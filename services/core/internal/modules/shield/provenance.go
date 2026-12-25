@@ -203,13 +203,25 @@ type ProvenanceResult struct {
 }
 
 // runNetworkProvenance is the job: every workspace with unclassified orders, one batch each; re-queued while work is left.
+// The same pass labels shield's rows written before migration 0047 with their order's branch (labelBranches,
+// BUG-1460) and queues shield.label_branches for what one run could not finish.
 func (s *service) runNetworkProvenance(ctx context.Context, _ jobs.Job) error {
 	r, err := s.provenancePass(ctx, nil, false)
 	if err == nil && (r.Withdrawn > 0 || r.Classified > 0) {
 		s.d.Log.Info("shield: network provenance", "workspaces", r.Workspaces, "classified", r.Classified,
 			"platform_orders", r.Platform, "withdrawn", r.Withdrawn, "pending", r.Pending)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	n, left, err := s.labelBranches(ctx, nil)
+	if n > 0 {
+		s.d.Log.Info("shield: rows labelled with their order's branch", "orders", n, "workspaces_left", len(left))
+	}
+	if err != nil {
+		return err
+	}
+	return s.continueLabelling(ctx, left) // a backlog is finished by shield.label_branches, not by the next hour
 }
 
 // provenancePass classifies up to provenanceBatch orders per workspace (one workspace when tenantID is set).

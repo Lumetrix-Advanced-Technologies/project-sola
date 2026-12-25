@@ -5,13 +5,16 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/patihash/owletly/telephony-gateway/internal/speech"
 )
@@ -287,4 +290,65 @@ type fakeSynth struct{ n int }
 func (fakeSynth) Name() string { return "fake" }
 func (f fakeSynth) Synthesize(context.Context, speech.Prompt) ([]int16, error) {
 	return make([]int16, f.n), nil
+}
+
+// BUG-1512: owletly-brain accepting connections but never answering delays a call's rendering by at most the
+// session's budget, not a request timeout per prompt: a provider that hung or could not be reached is not asked again
+// on the call, and the last provider (espeak-ng in the image) speaks the remaining prompts. A brain that answers 501
+// for one prompt is still asked for the next (it may speak another language).
+func TestASessionStopsAskingAHangingBrain(t *testing.T) {
+	var hits atomic.Int32
+	release := make(chan struct{})
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer hang.Close()
+	defer close(release)
+	prompts := func(s *speech.Session) time.Duration {
+		t.Helper()
+		start := time.Now()
+		for i := range 12 {
+			out, who, err := s.Synthesize(context.Background(), speech.Prompt{Text: fmt.Sprint("turn ", i), Language: "bn"})
+			if err != nil || len(out) != 800 || who != "fake" {
+				t.Fatalf("prompt %d: %d %q %v", i, len(out), who, err)
+			}
+		}
+		return time.Since(start)
+	}
+	// the request's own timeout (the brain's client: 20 s in production) ends the first ask; no prompt asks again
+	brain := speech.Brain{URL: hang.URL, HTTP: &http.Client{Timeout: 200 * time.Millisecond}}
+	if took := prompts(speech.NewSession(speech.Chain{brain, fakeSynth{n: 800}}, time.Minute)); took > 2*time.Second || hits.Load() != 1 {
+		t.Fatalf("12 prompts took %s and asked the hanging brain %d times", took, hits.Load())
+	}
+	// the budget ends an ask that has no timeout of its own, and nothing after it waits
+	hits.Store(0)
+	brain = speech.Brain{URL: hang.URL, HTTP: &http.Client{}}
+	if took := prompts(speech.NewSession(speech.Chain{brain, fakeSynth{n: 800}}, 300*time.Millisecond)); took > 2*time.Second || hits.Load() != 1 {
+		t.Fatalf("12 prompts took %s and asked the hanging brain %d times", took, hits.Load())
+	}
+	// an unreachable brain (nothing listens): asked once
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	if took := prompts(speech.NewSession(speech.Chain{speech.Brain{URL: gone.URL}, fakeSynth{n: 800}}, time.Minute)); took > 2*time.Second {
+		t.Fatalf("an unreachable brain: %s", took)
+	}
+	// 501 (no voice for this language) is an answer, not a hang: the brain is asked for every prompt
+	var asked atomic.Int32
+	none := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		w.WriteHeader(http.StatusNotImplemented)
+	}))
+	defer none.Close()
+	prompts(speech.NewSession(speech.Chain{speech.Brain{URL: none.URL}, fakeSynth{n: 800}}, time.Minute))
+	if asked.Load() != 12 {
+		t.Fatalf("a brain answering 501 was asked %d times, want 12", asked.Load())
+	}
+	// the last provider is never skipped, whatever the budget
+	if out, _, err := speech.NewSession(fakeSynth{n: 800}, 0).Synthesize(context.Background(), speech.Prompt{Text: "x"}); err != nil || len(out) != 800 {
+		t.Fatalf("the only provider was skipped: %v", err)
+	}
 }

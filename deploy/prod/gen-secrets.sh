@@ -13,6 +13,8 @@
 #   OWLETLY_JWT_SECRET, OWLETLY_PII_PEPPER, OWLETLY_LINK_SECRET   48 random bytes, base64 (64 characters), all different
 #   OWLETLY_VAULT_KEY                                             "v1:" + base64 of 32 random bytes (platform/vault)
 #   passwords that go inside URLs (database, Redis, NATS)         32 random bytes, hex (no escaping needed)
+#   OWLETLY_VOICE_ARI_PASSWORD (the voice gateway's Asterisk ARI)  32 random bytes, hex; the Asterisk entrypoint takes
+#                                                                 16-128 of A-Z a-z 0-9 . _ ~ - (BUG-1510)
 #   gate (Authelia) session, storage and reset secrets             48 random bytes, hex
 #   RESTIC_PASSWORD                                               48 random bytes, hex: a ROOT key, also kept offline
 #   Owletly's own credentials at providers (.env.example §5.7)    OWLETLY_<PROVIDER>_<FIELD>, typed by hand, never generated:
@@ -52,7 +54,7 @@ SECRETS=(
   OWLETLY_PG_SUPERUSER_PASSWORD OWLETLY_DB_OWNER_PASSWORD OWLETLY_DB_APP_PASSWORD OWLETLY_DB_BACKUP_PASSWORD
   OWLETLY_DB_MONITOR_PASSWORD OWLETLY_REDIS_PASSWORD OWLETLY_NATS_PASSWORD
   OWLETLY_GATE_SESSION_SECRET OWLETLY_GATE_STORAGE_KEY OWLETLY_GATE_RESET_SECRET OWLETLY_GRAFANA_SECRET_KEY
-  RESTIC_PASSWORD
+  OWLETLY_VOICE_ARI_PASSWORD RESTIC_PASSWORD
 )
 generate() {
   case "$1" in
@@ -282,6 +284,7 @@ check() { # file → prints problems, returns 1 if any
         local key="${v#*:}" bytes
         bytes="$(printf '%s' "$key" | openssl base64 -d -A 2>/dev/null | wc -c | tr -d ' ')"
         [ "$bytes" = 32 ] || problem "OWLETLY_VAULT_KEY must be [<kid>:]base64 of 32 bytes" ;;
+      OWLETLY_VOICE_ARI_PASSWORD) [[ "$v" =~ ^[A-Za-z0-9._~-]{16,128}$ ]] || problem "$n must be 16-128 of A-Z a-z 0-9 . _ ~ - (the voice gateway's Asterisk refuses anything else; openssl rand -hex 32)" ;;
       *) [[ "$v" =~ ^[0-9a-f]{40,}$ ]] || problem "$n must be lowercase hex, at least 40 characters (it goes inside URLs)" ;;
     esac
   done

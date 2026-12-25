@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -216,5 +218,33 @@ func TestHTTPClientSTTAndVoiceTurns(t *testing.T) {
 	var plain VoiceScript
 	if err := json.Unmarshal([]byte(`{"turns":["a","b"],"ssml":"s"}`), &plain); err != nil || len(plain.Turns) != 2 {
 		t.Fatalf("string turns: %+v %v", plain, err)
+	}
+}
+
+// BUG-1508: core's fallback script (the heuristic, used when owletly-brain does not answer) gives the keys the meaning
+// owletly-brain's structured script gives them (owletly_brain.voice: 1 yes, 2 no, 3 a person), in the same words, so a
+// customer's 3 never means "change the address" on one call and "a person" on the next.
+func TestFallbackVoiceScriptKeysMatchTheBrains(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "brain", "src", "owletly_brain", "voice.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	brainPy := string(src)
+	if !strings.Contains(brainPy, `DTMF = {"1": "yes", "2": "no", "3": "agent"}`) {
+		t.Fatal("owletly-brain's DTMF map moved: align core's fallback script with it")
+	}
+	h := NewHeuristic()
+	for lang, phrase := range map[string]string{"bn": "আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।", "en": "press 3 to speak to a representative."} {
+		vs, err := h.VoiceScript(context.Background(), VoiceScriptRequest{Language: lang, Order: map[string]any{"customer_name": "Rahim"}})
+		if err != nil || len(vs.Turns) == 0 {
+			t.Fatalf("%s: %v %v", lang, vs, err)
+		}
+		last := vs.Turns[len(vs.Turns)-1]
+		if !strings.Contains(last, phrase) || !strings.Contains(brainPy, phrase) {
+			t.Errorf("%s: core's key prompt %q and the brain's do not both say %q", lang, last, phrase)
+		}
+		if strings.Contains(last, "address") || strings.Contains(last, "ঠিকানা") {
+			t.Errorf("%s: key prompt still offers an address change: %q", lang, last)
+		}
 	}
 }

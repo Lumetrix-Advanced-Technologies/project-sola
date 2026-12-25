@@ -30,6 +30,10 @@ import (
 // ErrUnavailable means a provider cannot speak (not configured, or this language): the chain tries the next.
 var ErrUnavailable = errors.New("speech: provider unavailable")
 
+// ErrUnreachable (with ErrUnavailable) means the provider could not be reached or did not answer in time: a Session
+// stops asking it for the rest of the call (BUG-1512).
+var ErrUnreachable = errors.New("speech: provider unreachable")
+
 // MaxText bounds one turn's text in characters (a script turn is one or two sentences).
 const MaxText = 1200
 
@@ -120,6 +124,65 @@ func (c Chain) synthesize(ctx context.Context, p Prompt) ([]int16, string, error
 			err = errors.New("no audio")
 		}
 		errs = append(errs, fmt.Errorf("%s: %w", s.Name(), err))
+	}
+	if len(errs) == 0 {
+		return nil, "", errors.New("speech: no provider configured (OWLETLY_VOICE_TTS)")
+	}
+	return nil, "", errors.Join(errs...)
+}
+
+// Session renders the prompts of one call (BUG-1512). The providers before the chain's last share one budget: none
+// is asked after it ran out, and one that could not be reached or did not answer in time (ErrUnreachable, a passed
+// deadline) is not asked again for this call. So owletly-brain accepting connections but never answering delays a
+// call by at most the budget (and never a request's full timeout per prompt): the last provider, espeak-ng in the
+// image (offline), then speaks every remaining prompt. The last provider is never skipped.
+type Session struct {
+	chain Chain
+	until time.Time
+	skip  []bool
+	now   func() time.Time
+}
+
+// NewSession starts a call's rendering with s (a Chain, or one provider) and the budget of the providers before the
+// last.
+func NewSession(s Synth, budget time.Duration) *Session {
+	c, ok := s.(Chain)
+	if !ok {
+		c = Chain{s}
+	}
+	return &Session{chain: c, until: time.Now().Add(budget), skip: make([]bool, len(c)), now: time.Now}
+}
+
+// Synthesize renders p and names the provider that spoke.
+func (s *Session) Synthesize(ctx context.Context, p Prompt) ([]int16, string, error) {
+	var errs []error
+	last := len(s.chain) - 1
+	for i, prov := range s.chain {
+		if s.skip[i] {
+			continue
+		}
+		pctx, cancel := ctx, context.CancelFunc(func() {})
+		if i < last {
+			if !s.now().Before(s.until) {
+				s.skip[i] = true
+				errs = append(errs, fmt.Errorf("%s: skipped for this call: the speech budget is spent", prov.Name()))
+				continue
+			}
+			pctx, cancel = context.WithDeadline(ctx, s.until)
+		}
+		out, who, err := speak(pctx, prov, p)
+		late := pctx.Err() != nil
+		cancel()
+		if err == nil && len(out) > 0 {
+			return out, who, nil
+		}
+		if err == nil {
+			err = errors.New("no audio")
+		}
+		if i < last && (late || errors.Is(err, ErrUnreachable) || errors.Is(err, context.DeadlineExceeded)) {
+			s.skip[i] = true // a hanging or unreachable provider is not asked again on this call
+		}
+		errs = append(errs, fmt.Errorf("%s: %w", prov.Name(), err))
 	}
 	if len(errs) == 0 {
 		return nil, "", errors.New("speech: no provider configured (OWLETLY_VOICE_TTS)")
@@ -239,7 +302,7 @@ func (b Brain) synthesize(ctx context.Context, p Prompt) ([]int16, string, error
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, "", fmt.Errorf("%w: %w: %v", ErrUnavailable, ErrUnreachable, err)
 	}
 	defer resp.Body.Close()
 	audio, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))

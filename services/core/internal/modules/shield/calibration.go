@@ -518,6 +518,10 @@ func (m *Module) getCalibration(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// the workspace's labelled orders and Brier figures have no branch form (BUG-1502; security.md §3.3)
+	if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the fraud-score calibration"); err != nil {
+		return err
+	}
 	history := 30
 	if v := r.URL.Query().Get("history"); v != "" {
 		n, err := strconv.Atoi(v)

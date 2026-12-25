@@ -56,6 +56,13 @@ func (f *fakeOrders) put(o contracts.OrderSnapshot) {
 	}
 }
 
+// drop forgets an order, as if sales no longer held it.
+func (f *fakeOrders) drop(id uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.orders, id)
+}
+
 // GetOrder applies the caller's branch scope as sales does (403 branch_forbidden for another branch's order).
 func (f *fakeOrders) GetOrder(ctx context.Context, _ uuid.UUID, id uuid.UUID) (contracts.OrderSnapshot, error) {
 	f.mu.Lock()

@@ -132,3 +132,33 @@ func TestGatewayAdapterAgainstTheVoiceGateway(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 }
+
+// BUG-1509: the gateway's quiet-hours refusal (422 quiet_hours with retry_at) reaches shield as a QuietHoursError with
+// its time, not as a rejected call; any other 422, or one without a usable retry_at, stays call_rejected.
+func TestGatewayQuietHoursRefusal(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	f, _ := Lookup("gateway")
+	p, err := f(ikit.Config{Name: "gateway", Credentials: map[string]string{"base_url": srv.URL, "api_key": "gk"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := CallRequest{Ref: "o:voice:1", To: "+8801711000001", Language: "bn", Turns: []string{"hello"}}
+	body = `{"code":"quiet_hours","message":"no calls during quiet hours","retry_at":"2026-12-27T03:00:00Z"}`
+	_, err = p.PlaceCall(context.Background(), req)
+	if at, ok := QuietUntil(err); !ok || !at.Equal(time.Date(2026, 12, 27, 3, 0, 0, 0, time.UTC)) {
+		t.Fatalf("quiet hours: %v (%v %v)", err, at, ok)
+	}
+	for _, b := range []string{`{"code":"invalid_number","message":"x"}`, `{"code":"quiet_hours"}`, `not json`} {
+		body = b
+		_, err = p.PlaceCall(context.Background(), req)
+		if _, ok := QuietUntil(err); ok || !apperr.HasCode(err, "call_rejected") {
+			t.Fatalf("%s: %v", b, err)
+		}
+	}
+}

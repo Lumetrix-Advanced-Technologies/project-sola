@@ -21,5 +21,7 @@ stay `none` in production and owletly-voice-gateway speaks with espeak-ng's Beng
 
 **Rules** (`python -m owletly_brain.speech_eval check-reports`, run by the brain's tests): only report JSON (at most
 2 MB) and Markdown; a report is a real provider's run (never a simulator's) through the phone channel, of the whole
-set (100 rows or more), its gates at least the module's (word accuracy 0.85 over the set, 0.80 in every kind of row),
-and its `passed` follows from its totals.
+committed set (its `set.sha256` one of `speech_eval.SETS`, every one of its rows, every kind of row in `by_category`),
+its gates at least the module's (word accuracy 0.85 over the set, 0.80 in every kind of row), and its `passed` follows
+from its totals. In production the brain starts a `selfhosted` TTS or STT only on the newest valid, passing report of
+exactly that provider and model (`speech_eval.serving_problems`; the image copies this folder).

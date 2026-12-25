@@ -94,7 +94,7 @@ plus procedural failures (checkout link / order creation failed, cancel after di
 | Table | Purpose | Notes |
 |---|---|---|
 | `closer.conversations` | threads, stage, agent memory, attribution | RLS; `UNIQUE (tenant_id, channel, account_id, external_thread_id)`; `turn_lease_until` serialises agent turns without holding locks across I/O; trigram index on `customer_name` |
-| `closer.messages` | chat messages (PII) | RLS; unique inbound `(tenant_id, channel, provider_message_id)`, unique AI reply per inbound, unique `idempotency_key`; trigram index on `body`; high volume (monthly partitions planned at ~50M rows) |
+| `closer.messages` | chat messages (PII); `provider` is who wrote the text (an AI reply's writer, `human`, an inbound message's channel), `delivery_provider` the channel an outbound message was handed to (0014, BUG-1483) | RLS; unique inbound `(tenant_id, channel, provider_message_id)`, unique AI reply per inbound, unique `idempotency_key`; trigram index on `body`; high volume (monthly partitions planned at ~50M rows) |
 | `closer.quick_replies` | canned answers | RLS; `UNIQUE (tenant_id, shortcut)` |
 | `closer.broadcasts` / `closer.broadcast_recipients` | opt-in campaigns and per-contact outcome | RLS; `source_ref` unique (idempotent automatic drafts); recipients unique per broadcast |
 | `closer.channel_accounts` | connected page / IG account / WA phone number id | RLS; mirrored into `closer.channel_routes` |
@@ -281,6 +281,7 @@ SVG or HTML) with `nosniff` and a sandboxing CSP (BUG-1044).
 
 | Date | Change | PR / ADR |
 |---|---|---|
+| 2026-12-26 | Phase-5 follow-ups (BUG-1483): a send no longer overwrites `closer.messages.provider` with the delivery channel; the channel goes to the new `delivery_provider` (migration 0014, filled from `provider` for messages sent before it), so a delivered AI reply keeps its writer. Test `TestADeliveredMessageKeepsItsWriter` | BUG-1483 |
 | 2026-12-22 | CRED-2 (D-1676): `meta_app_secret` and `meta_verify_token` are no settings: the schema refuses them on any layer (400 `validation_failed`), migration 0012 cleared stored values, `applyPlatformMeta` fills both from the integrations hub (`OWLETLY_META_*`) and `overlayMetaApp` takes only the public configuration ids from connect (`connect.set_app_extras`); `TestApplyPlatformMeta`, `TestMetaSecretsClearedByMigration` | §4, §8, [security.md](../security.md) §7 |
 | 2026-12-25 | Beta D5 part 2 second review: a reply owletly-brain's routing answered with the template before any model was asked (`variant_fallback_reason: template_path`: template mode, a fast-path intent, a register the model does not phrase) carries no variant flag and is not counted in `closer_llm_variant_replies_total`, so fast-path turns never read as the adapter failing; a reason the brain gave is kept when core's guardrail replaces a non-own text (`core_guardrail` only replaces an own outcome); the metric is in the manifest's declared metrics. Tests `TestTheVariantMetricCountsOnlyRepliesAModelWasAskedFor`, brain `test_a_template_path_reply_is_not_the_own_model_failing` | §8, [ai.md](../ai.md) §7.5 |
 | 2026-12-25 | Beta D5 part 2 review: a reply that asked for the own model records which variant phrased it: flag `llm_variant_own` or `llm_variant_fallback` on the message and `closer_llm_variant_replies_total{variant,reason}` (own only when owletly-brain says the own model wrote the text and core's guardrail kept it); `selfhosted_own` is one of Owletly's own writers (`contracts.WriterProvenance`; migration 0013's backfill predates the backend, so no row needs it). Tests `TestRepliesRecordWhichVariantPhrasedThem`, contracts `TestProvenanceRules` | §8, [ai.md](../ai.md) §7.5 |
@@ -404,9 +405,11 @@ flag `closer.llm_variant`) lives in owletly-brain and `training/` ([ai.md](../ai
   migration 0013 hold the rule in the database too: consent only on `owletly` rows, and a conversation outside the
   sandbox is never `owletly`. The column defaults (`unknown`, `never`) fail closed. The backfill marked every
   existing sandbox row `withheld` and every other row `never` (nobody could have opted in before). It mirrors the
-  writer rule, with one difference: once a message is delivered its `provider` column names the channel it went out on
-  (`simulator`, `messenger`, ...), so an older AI reply whose provider is not an Owletly writer is `model:unknown`. A
-  "human" message without a `sender_user_id` is `model:api`.
+  writer rule, with one difference: a message delivered before migration 0014 had its `provider` column overwritten
+  with the channel it went out on (`simulator`, `messenger`, ...), so an older AI reply whose provider is not an
+  Owletly writer is `model:unknown`. Since 0014 (BUG-1483) a send writes the channel to `delivery_provider` and
+  `provider` keeps who wrote the text (`TestADeliveredMessageKeepsItsWriter`). A "human" message without a
+  `sender_user_id` is `model:api`.
 * **The source** (`contracts.ConversationTrainingSource`): the consented sandbox messages (text and buttons) of an
   opted-in workspace, oldest first, with the conversation's customer name, phone and address removed and every other
   phone-like number, e-mail, link and code replaced (`platform/deid.Text`). Nothing while the workspace is not opted

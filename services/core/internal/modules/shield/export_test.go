@@ -50,6 +50,26 @@ func MarkCalledForTest(m module.Module, ctx context.Context, tenantID, orderID u
 	return m.(*Module).svc.markCalled(ctx, tenantID, orderID, in)
 }
 
+// LabelBranchesForTest runs the labelling of rows without a branch (BUG-1460), as the hourly provenance pass does
+// (one run; it queues no follow-up), and returns the orders labelled and the workspaces it left unfinished.
+func LabelBranchesForTest(m module.Module, ctx context.Context) (int, int, error) {
+	n, left, err := m.(*Module).svc.labelBranches(ctx, nil)
+	return n, len(left), err
+}
+
+// ContinueLabellingForTest queues the labelling follow-up for left, as a run that leaves workspaces does.
+func ContinueLabellingForTest(m module.Module, ctx context.Context, left map[uuid.UUID]uuid.UUID) error {
+	return m.(*Module).svc.continueLabelling(ctx, left)
+}
+
+// SetLabelBranchLimitsForTest shrinks one labelling run (orders per page, pages per workspace) until the test ends.
+func SetLabelBranchLimitsForTest(t testing.TB, batch, pages int) {
+	t.Helper()
+	b, p := labelBranchBatch, labelBranchPages
+	labelBranchBatch, labelBranchPages = batch, pages
+	t.Cleanup(func() { labelBranchBatch, labelBranchPages = b, p })
+}
+
 // CaptureLogForTest sends shield's log to the returned function's text until the test ends.
 func CaptureLogForTest(t testing.TB, m module.Module) func() string {
 	t.Helper()

@@ -447,10 +447,11 @@ func (store) setUnderstanding(ctx context.Context, tx pgx.Tx, m Message) error {
 }
 
 // setDelivery records the send outcome and returns the row's updated_at (messages_touch trigger), so the message
-// returned to the caller carries it instead of a zero time.
+// returned to the caller carries it instead of a zero time. The channel provider goes to delivery_provider: provider
+// keeps who wrote the text (BUG-1483).
 func (store) setDelivery(ctx context.Context, tx pgx.Tx, id uuid.UUID, status, provider, providerID, errText string) (time.Time, error) {
 	var at time.Time
-	err := tx.QueryRow(ctx, `UPDATE closer.messages SET status=$2, provider=coalesce(nullif($3,''), provider),
+	err := tx.QueryRow(ctx, `UPDATE closer.messages SET status=$2, delivery_provider=coalesce(nullif($3,''), delivery_provider),
 		provider_message_id=coalesce(nullif($4,''), provider_message_id), error=nullif($5,'') WHERE id = $1 RETURNING updated_at`,
 		id, status, provider, providerID, errText).Scan(&at)
 	return at, err

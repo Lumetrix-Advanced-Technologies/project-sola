@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import type { CalibrationReport, CalibrationView } from '@owletly/sdk/modules/shield'
 import { fakeApi, me, renderAt } from '../../payments/test/harness'
 import { Component as Calibration, binRange, metric } from './Calibration'
@@ -49,6 +49,21 @@ describe('the calibration page', () => {
     const { client } = page({ latest: null, history: [] })
     renderAt(<Calibration />, { path: '/shield/calibration', client, roles: ['owner'] })
     expect(await screen.findByText(/No snapshot yet/)).toBeInTheDocument()
+  })
+
+  // BUG-1502 review: the calibration is the whole workspace's and core refuses it to a branch-scoped member: the page
+  // does not ask, and says why instead of showing a load that fails
+  it('does not ask a branch-scoped member for the workspace’s calibration', async () => {
+    const body = { ...me({ roles: ['branch_manager'], permissions: ['shield.read'], pack: 'BD' }), branch_ids: ['b-ctg'] }
+    const { client, calls } = fakeApi([
+      ({ path }) => (path === '/v1/identity/me' ? { body } : undefined),
+      ({ path }) => (path === '/v1/shield/calibration' ? { status: 403, body: { status: 403, code: 'branch_forbidden', title: 'Forbidden' } } : undefined),
+    ])
+    renderAt(<Calibration />, { path: '/shield/calibration', client, roles: ['branch_manager'] })
+    expect(await screen.findByText(/The calibration figures cover every branch of the workspace/)).toBeInTheDocument()
+    await waitFor(() => expect(calls.some((c) => c.path === '/v1/identity/me')).toBe(true))
+    expect(calls.some((c) => c.path.startsWith('/v1/shield/calibration'))).toBe(false)
+    expect(screen.queryByText('The calibration did not load')).not.toBeInTheDocument()
   })
 
   it('formats', () => {

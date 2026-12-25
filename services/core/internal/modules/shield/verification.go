@@ -149,7 +149,7 @@ func (s *service) manualReview(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 func (s *service) applyDecision(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, o contracts.OrderSnapshot, a Assessment) error {
 	now := s.now()
 	v := Verification{ID: ids.New(), OrderID: o.ID, ContactID: o.ContactID, AssessmentID: a.ID, Decision: a.Decision, State: StAssessing,
-		CreatedAt: now, UpdatedAt: now}
+		CreatedAt: now, UpdatedAt: now, branchID: orderBranch(o)}
 	if err := s.st.insertVerification(ctx, tx, tenantID, v); err != nil {
 		return err
 	}
@@ -197,6 +197,8 @@ type callScheduledEvent struct {
 type voiceJob struct {
 	OrderID uuid.UUID `json:"order_id"`
 	Attempt int       `json:"attempt"`
+	// QuietDeferrals counts how often the gateway refused this attempt for its own quiet hours (deferForGatewayQuiet).
+	QuietDeferrals int `json:"quiet_deferrals,omitempty"`
 }
 
 func (s *service) scheduleCall(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, v *Verification, attempt int, at time.Time, state string) error {
@@ -750,7 +752,7 @@ func (s *service) override(ctx context.Context, tenantID, orderID uuid.UUID, in 
 		if apperr.IsNotFound(err) {
 			now := s.now()
 			v = Verification{ID: ids.New(), OrderID: orderID, ContactID: snap.ContactID, AssessmentID: a.ID, Decision: a.Decision,
-				State: StManualReview, CreatedAt: now, UpdatedAt: now}
+				State: StManualReview, CreatedAt: now, UpdatedAt: now, branchID: orderBranch(snap)}
 			err = s.st.insertVerification(ctx, tx, tenantID, v)
 		}
 		if err != nil {
