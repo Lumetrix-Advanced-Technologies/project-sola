@@ -233,7 +233,9 @@ invitation timeout, attempts, feedback addresses and digest hour, retention. Fla
   (globally or for one workspace). Queued messages wait and resume when it is back on; nothing is lost. Invitations then
   show passwords to operators. The module kill switch stops everything, including new feedback.
 * **Failures**: after fixing the server or a route, `notify.retry_failed {since_hours: 24}` (dry run first). Account
-  messages are never re-sent (their passwords and codes were not stored): re-run the invitation instead.
+  messages are never re-sent (their passwords and codes were not stored): re-run the invitation instead. Nor are the
+  autopilot's approval and digest messages (their signed link is dropped when they fail): the approval stays in the
+  console's Approvals inbox, and the next digest carries a fresh stop link.
 * **Bounces and complaints** come back to `no-reply@` and are read every 2 minutes; hard bounces and complaints block the
   address (`notify.suppression_list`). Unblock only when you know why (`notify.suppression_remove`, dangerous).
 * **Retention**: delivery records 180 days, screenshots 90, closed reports 365 (job `notify.maintenance`; action

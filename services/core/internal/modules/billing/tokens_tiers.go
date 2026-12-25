@@ -319,6 +319,58 @@ func planCovering(p Product, held []string) (Tier, bool) {
 	return plans[len(plans)-1], true
 }
 
+// productTiers is contracts.ProductTiers: the tiers syncTiers would derive now (product → tier), without writing
+// anything, with a tier an operator set kept as applyTiers keeps it. A workspace without a subscription row holds the
+// Free start tiers (deriveTiers of a subscription that pays nothing).
+func (s *service) productTiers(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
+	cfg, err := s.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tc, err := s.tokenSettings(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := s.read(ctx, tenantID)
+	if apperr.IsNotFound(err) {
+		sub, err = Subscription{TenantID: tenantID}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	now := s.clock(ctx)
+	var items []Item
+	var stored []WorkspaceTier
+	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		if sub.modular() {
+			if items, err = s.st.items(ctx, tx, tenantID); err != nil {
+				return err
+			}
+		}
+		stored, err = s.st.tiers(ctx, tx, tenantID, false)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	var want []WorkspaceTier
+	if sub.modular() && anyTierItem(codesOf(items, ItemActive, ItemRemoving)) {
+		want = tiersFromItems(tc.Pricing, sub, items, now)
+	} else {
+		want = deriveTiers(tc.Pricing, sub, s.heldModules(cfg, sub, items), now)
+	}
+	out := map[string]string{}
+	for _, w := range withDroppedProducts(tc.Pricing, stored, want, now) {
+		out[w.Product] = w.Tier
+	}
+	for _, t := range stored {
+		if t.Source == TierSourceOperator {
+			out[t.Product] = t.Tier
+		}
+	}
+	return out, nil
+}
+
 // TierChange is one product's tier change made by a sync or an operator.
 type TierChange struct {
 	Product string `json:"product"`

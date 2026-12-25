@@ -593,8 +593,9 @@ func writeJSONEntry(zw *zip.Writer, name string, v any, at time.Time) error {
 }
 
 // excludedTables never go into an export: operational rows, session material, and the stored copies of the emails
-// and SMS Owletly sent (notify.messages keeps every emailed capability link in its body: closure confirmations,
-// password resets, verification links of staff accounts; identity.md §3).
+// and SMS Owletly sent (notify.messages: the capability links of a queued message wait in its links column until it is
+// sent, and older rows kept them in the body: closure confirmations, password resets, verification links of staff
+// accounts; identity.md §3).
 var excludedTables = map[string]bool{
 	"identity.workspace_exports": true, "identity.oauth_codes": true, "identity.oauth_tokens": true,
 	"notify.messages": true,

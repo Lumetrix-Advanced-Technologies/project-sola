@@ -1,6 +1,6 @@
 // Package stock is the "owletly stock" module: catalog (with seasonal / event pricing), branches, warehouses and
 // locations, Odoo-style double-entry stock moves, race-safe reservations, lots/serials, reorder rules and
-// purchase orders. It provides contracts.Catalog, contracts.Inventory and contracts.Branches.
+// purchase orders. It provides contracts.Catalog, contracts.Inventory, contracts.Branches and contracts.PurchaseOrders.
 //
 // Files: domain.go (types, validation) · pricing.go (pure pricing engine) · store*.go (SQL) ·
 // service.go (catalog + pricing use-cases) · service_branch.go (branches) · service_inventory.go (warehouses, moves, reservations) ·
@@ -174,8 +174,9 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobEmbedProduct, m.svc.jobEmbedProduct, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	ports.ProvideAs[contracts.Catalog](d.Ports, ModuleID, catalogPort{s: m.svc})
 	ports.ProvideAs[contracts.Inventory](d.Ports, ModuleID, inventoryPort{s: m.svc})
-	ports.ProvideAs[contracts.ProductTaxRates](d.Ports, ModuleID, taxRatePort{s: m.svc}) // books' tax-rate switch (P2-11)
-	ports.ProvideAs[contracts.Branches](d.Ports, ModuleID, branchesPort{s: m.svc})       // the branch dimension (beta B1)
+	ports.ProvideAs[contracts.ProductTaxRates](d.Ports, ModuleID, taxRatePort{s: m.svc})       // books' tax-rate switch (P2-11)
+	ports.ProvideAs[contracts.Branches](d.Ports, ModuleID, branchesPort{s: m.svc})             // the branch dimension (beta B1)
+	ports.ProvideAs[contracts.PurchaseOrders](d.Ports, ModuleID, purchaseOrdersPort{s: m.svc}) // pilot's reorder rule (beta C9)
 	return nil
 }
 

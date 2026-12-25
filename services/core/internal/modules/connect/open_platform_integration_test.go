@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/modules/books"
@@ -762,6 +763,15 @@ func TestListingAIDrafts(t *testing.T) {
 		t.Fatalf("publish before approval: %d", rec.Code)
 	}
 	w.call("POST", "/v1/connect/listing-drafts/"+en.ID.String()+"/approve", nil, 200)
+	// the approval is announced (ids and the language only: the autopilot's rule publish_approved_draft, track C4)
+	var approved contracts.ListingDraftEvent
+	var approvedRaw []byte
+	if err := w.env.DB.InPlatformReadTx(w.ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(w.ctx, `SELECT data FROM platform.outbox WHERE type=$1 AND tenant_id=$2`, contracts.EventConnectListingDraftApproved, w.tid).Scan(&approvedRaw)
+	}); err != nil || json.Unmarshal(approvedRaw, &approved) != nil || approved.DraftID != en.ID || approved.ConnectionID != shop ||
+		approved.Language != "en" || strings.Contains(string(approvedRaw), "Panjabi") {
+		t.Fatalf("connect.listing_draft.approved %s %v", approvedRaw, err)
+	}
 	pub := testkit.JSON[connect.ListingDraft](t, w.call("POST", "/v1/connect/listing-drafts/"+en.ID.String()+"/publish", nil, 200))
 	if pub.Status != "published" || pub.PublishedAt == nil {
 		t.Fatalf("published %+v", pub)

@@ -23,12 +23,12 @@ COD fraud defence, live commerce and operations. It **never takes a buyer's paym
 |---|---|---|
 | **Owletly** (parent) | `identity`, `ops`, `payments`, `billing`, `connect`, `notify` | workspaces, users, roles, API keys, the operations control plane ("Owletly ops"); online payments from shoppers straight to merchants (`payments`) and merchants' Owletly subscriptions (`billing`); stores, marketplaces and catalogs through official APIs (`connect`, *Apps & channels*); Owletly's own email and SMS, owners' alerts and in-app feedback (`notify`) |
 | **owlERP** — business, stock and accounts | `books`, `stock`, `shield`, `pulse`, `pos` | double-entry ledger, VAT and Mushak invoices; catalog, seasonal pricing, branches and warehouses, reservations, purchasing; delivery and COD safety (fraud scoring, Bengali voice confirmation, advance fees, courier dispatch); ad attribution and net realised profit; the counter: registers per branch, cash sessions, counter sales and returns with counter payments recorded, never taken (`pos`, [module doc](kb/architecture/modules/pos.md)) |
-| **owlKEEPER** — AI sales agent, "your AI shopkeeper that never sleeps" | `crm`, `sales`, `closer`, `checkout`, `play` | contacts, orders and returns, AI sales agent and omnichannel inbox, mobile checkout, in-chat games and vouchers |
+| **owlKEEPER** — AI sales agent, "your AI shopkeeper that never sleeps" | `crm`, `sales`, `closer`, `checkout`, `play`, `pilot` | contacts, orders and returns, AI sales agent and omnichannel inbox, mobile checkout, in-chat games and vouchers; the owner-controlled autopilot, which does only what its closed action list and the owner's policies allow, as an audited agent principal (`pilot`, off at launch, [module doc](kb/architecture/modules/pilot.md)) |
 | **owlLIVE** — live selling | `live` | live-stream selling with timed stock locks |
 | **owlXR** — AR try-on and 3D | `try` | 3D / AR product viewers and try-on |
 | **owlEDU** — learning | `edu` | the merchant academy: short lessons in Bangla and English, contextual tips, per-user progress ([module doc](kb/architecture/modules/edu.md)) |
 
-Nineteen modules in all; module ids never change with the brand, and the map above is binding in [contract §1](kb/architecture/00-architecture-contract.md).
+Twenty modules in all; module ids never change with the brand, and the map above is binding in [contract §1](kb/architecture/00-architecture-contract.md).
 Since 2026-12-04 the internal identifiers carry the name too (D-738, [ADR-0024](kb/adr/0024-full-rename-to-owletly.md)): the Go module path,
 the `OWLETLY_` settings prefix, `owletly-core` / `owletly-brain`, the `owletly` CLI, the `@owletly/*` packages, the database, roles and event names.
 
@@ -221,7 +221,7 @@ flowchart LR
         ops["Owletly ops :5174"]
         checkout["shopper pages :5175<br/>checkout, status, play, try"]
     end
-    core["owletly-core :8080<br/>Go modular monolith<br/>19 modules, api + worker"]
+    core["owletly-core :8080<br/>Go modular monolith<br/>20 modules, api + worker"]
     brain["owletly-brain :8090<br/>Python FastAPI"]
     pg[("PostgreSQL 17 + pgvector<br/>schema per module, forced RLS")]
     nats[["NATS JetStream<br/>transactional outbox"]]
@@ -235,7 +235,7 @@ flowchart LR
     core -.-> ext
 ```
 
-* **One Go binary, nineteen modules** (`identity`, `ops`, `payments`, `billing`, `connect`, `notify`, `books`, `stock`, `crm`, `sales`, `checkout`, `shield`, `closer`, `live`, `pulse`, `try`, `play`, `edu`, `pos`), grouped into the five products in the table above and the Owletly parent (`connect` is Owletly connect, *Apps & channels*: stores, marketplaces and catalogs through official APIs, [ADR-0025](kb/adr/0025-owletly-connect-commerce-platforms.md); `notify` is Owletly's own email and SMS, owners' alerts and in-app feedback, [ADR-0026](kb/adr/0026-alpha-on-production-and-sovereign-stack.md); `pos` is owlERP POS at the counter, [ADR-0029](kb/adr/0029-branches-branch-scoped-roles-and-pos.md)).
+* **One Go binary, twenty modules** (`identity`, `ops`, `payments`, `billing`, `connect`, `notify`, `books`, `stock`, `crm`, `sales`, `checkout`, `shield`, `closer`, `live`, `pulse`, `try`, `play`, `edu`, `pos`, `pilot`), grouped into the five products in the table above and the Owletly parent (`connect` is Owletly connect, *Apps & channels*: stores, marketplaces and catalogs through official APIs, [ADR-0025](kb/adr/0025-owletly-connect-commerce-platforms.md); `notify` is Owletly's own email and SMS, owners' alerts and in-app feedback, [ADR-0026](kb/adr/0026-alpha-on-production-and-sovereign-stack.md); `pos` is owlERP POS at the counter, [ADR-0029](kb/adr/0029-branches-branch-scoped-roles-and-pos.md); `pilot` is the owlKEEPER autopilot, [ADR-0030](kb/adr/0030-agent-runtime-and-owner-policies.md)).
   A module owns its Postgres schema and its migrations, never imports another module, and talks to others through typed ports
   (`internal/contracts`) and events ([ADR-0002](kb/adr/0002-go-modular-monolith.md)).
 * **Tenancy by row-level security**: every tenant table has `tenant_id` and *forced* RLS; the runtime role is not a superuser
@@ -257,7 +257,7 @@ Details: [architecture overview](kb/architecture/overview.md) (§10 is the as-bu
 
 | Path | What is in it |
 |---|---|
-| `services/core/` | **owletly-core**: Go API and workers; `cmd/owletly` (CLI), `cmd/owletly-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 19 modules). Guide: [`services/core/README.md`](services/core/README.md) |
+| `services/core/` | **owletly-core**: Go API and workers; `cmd/owletly` (CLI), `cmd/owletly-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 20 modules). Guide: [`services/core/README.md`](services/core/README.md) |
 | `services/brain/` | **owletly-brain**: Python FastAPI NLU, replies, embeddings and voice scripts. Guide: [`services/brain/README.md`](services/brain/README.md) |
 | `apps/console` | the merchant console: every Owletly product, plus the owlEDU academy |
 | `apps/ops` | Owletly ops, the operations control plane (also where the Owletly team writes the academy) |

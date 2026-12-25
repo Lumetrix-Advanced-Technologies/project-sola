@@ -358,19 +358,28 @@ type APIKeyView struct {
 	// FullAccess marks a key to re-issue (NEW-18): every scope at once, or an assistant key with the owner role.
 	FullAccess       bool   `json:"full_access"`
 	FullAccessReason string `json:"full_access_reason,omitempty"`
+	// Agent names the agent of an "agent" principal (the owner-controlled autopilot, "pilot"; public beta, track C2,
+	// agents.go): no secret exists, it holds exactly AgentPermissions and no role; revoking it stops the agent.
+	Agent            string     `json:"agent,omitempty"`
+	AgentPermissions []string   `json:"agent_permissions,omitempty"`
+	AgentUpdatedAt   *time.Time `json:"agent_updated_at,omitempty"`
 }
 
 // Key kinds (APIKeyView.Kind).
 const (
 	KeyKindAPIKey = "api_key"
 	KeyKindOAuth  = "oauth"
+	KeyKindAgent  = "agent"
 )
 
 // decorate fills the derived fields.
 func (k *APIKeyView) decorate() {
 	k.Kind = KeyKindAPIKey
-	if k.OAuthClientID != nil {
+	switch {
+	case k.OAuthClientID != nil:
 		k.Kind = KeyKindOAuth
+	case k.Agent != "":
+		k.Kind = KeyKindAgent
 	}
 	if k.Kind == KeyKindAPIKey {
 		k.FullAccessReason = FullAccessReason(k.Roles, k.Scopes)

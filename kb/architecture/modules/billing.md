@@ -63,7 +63,7 @@ kind's simulator; live credentials additionally need settings `mode=live` **and*
 | | |
 |---|---|
 | Depends on | `identity` (`contracts.Workspace`: profile + country pack, owners) |
-| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`, and since 2026-12-03 `CardContingencyGate` / `CardContingencyDetail` for ops' Bangladesh contingency panel; since 2026-12-12 `SuspendedPayment` (`contracts.SuspendedPayLink`, identity's sign-in of a suspended workspace's owner, §10) and `RecentInvoices` (`contracts.BillingInvoices`, ops' tenant billing view)); since 2026-12-11 the optional **`contracts.Tokens`** (`Charge`, `Reserve`, `Settle`, `Release`, `Balance`; §3.14) |
+| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`, and since 2026-12-03 `CardContingencyGate` / `CardContingencyDetail` for ops' Bangladesh contingency panel; since 2026-12-12 `SuspendedPayment` (`contracts.SuspendedPayLink`, identity's sign-in of a suspended workspace's owner, §10) and `RecentInvoices` (`contracts.BillingInvoices`, ops' tenant billing view); since 2026-12-25 `ProductTiers` (`contracts.ProductTiers`: the v2 product tiers a workspace holds, derived as token metering derives them without writing, an operator's tier kept; pilot gates the autopilot's `act` mode on the owlERP tier, D-1681, public beta C3)); since 2026-12-11 the optional **`contracts.Tokens`** (`Charge`, `Reserve`, `Settle`, `Release`, `Balance`; §3.14) |
 | Uses (optional) | `contracts.TaxRegimes` (books: the effective tax registry with operator overrides); falls back to `taxpack.Builtin()` |
 | Consumes | `identity.tenant.created` (starts the trial), `shield.assessment.completed` (meters a full Shield check, §3.14) |
 | Publishes | `billing.subscription.{started,updated,past_due,suspended,reactivated,cancelled}`, `billing.invoice.{issued,paid,voided}`, `billing.payment.failed`, `billing.credit_note.issued`, `billing.tokens.{granted,low,empty,expired}` |
@@ -1021,6 +1021,23 @@ not both (422 `tiers_and_modules`).
 * The v1 module selection stays available for existing module subscribers; retiring it from the console is a console change
   (pricing.md §9).
 
+**The autopilot's terms** (2026-12-25, D-1681, public beta task C10; [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md)
+§8, [pilot.md](pilot.md) §12). The catalogue's `autopilot` block (`AutopilotTerms`, required: the default carries it and a
+stored override keeps it through the layer merge unless it deletes it with a null, which validation refuses) says: `tokens_per_action` 0 (the autopilot meters nothing of its own; a command it runs keeps its own cost,
+ADR-0027 §2), `approvals_inbox: every_plan`, and `act_tiers` `erp` and `erp_pro`, the plan tiers that list the feature
+`act_feature`, fixed to `autopilot_act` (`AutopilotActFeature`; "Autopilot that acts on its own, within your rules" on the
+pricing page and the console). The
+autopilot's own work is listed under `never_metered`, and ERP Pro's former feature line `approvals` is gone (the inbox is on
+every plan). Validation refuses a token per action, an inbox on fewer plans, an act tier that is not an owlERP plan tier or
+does not list the feature, `act_tiers` other than exactly `erp` and `erp_pro` (`AutopilotActTiers()`: a stored override
+can neither narrow nor widen them, C9 review), another act feature, the feature on a tier that may not act, a catalogue
+without the block, and any action `metered_by: pilot` (`TestAutopilotTermsD1681`). The tiers listing `autopilot_act` are
+checked against `AutopilotActTiers()` whether or not the block is there, so an override that deletes the block cannot sell
+`act` on Keeper or Pay as you go, nor drop it from ERP (`TestAutopilotTermsOverride`). An invalid catalogue is never served
+(503 `billing_settings_invalid`; the public catalogue leaves its token part out). pilot gates `act` on
+the owlERP tier `ProductTiers` reports, and `TestAutopilotActTiersAgree` (modules/all) keeps `AutopilotActTiers()` and
+pilot's tiers equal, so no catalogue billing accepts can show other tiers than the ones pilot lets act. No price changed.
+
 ### 3.15 Documents: the Mushak-6.3 PDF (E13, 2026-12-23)
 
 Every Owletly-collected invoice issued under the Bangladesh regime (the bKash / Nagad rail; never a provider invoice,
@@ -1571,6 +1588,12 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
    before `enforce` with real money.
 
 ## 13. Change history
+
+* 2026-12-25 — **the autopilot's terms** (D-1681, public beta C10, §3.14): the catalogue's `autopilot` block, the feature
+  `autopilot_act` on the ERP and ERP Pro plans (ERP Pro's `approvals` line removed: the inbox is on every plan), a
+  `never_metered` line for the autopilot's own work, validation of the rule; no price changed. Review: the act tiers are
+  fixed (`AutopilotActTiers()`), the act feature is fixed (`AutopilotActFeature`), the block is required and the tiers
+  listing `autopilot_act` are checked even without it (an override deleting the block used to skip every check).
 
 * 2026-12-23 — **the Mushak-6.3 PDF** (E13, §3.15): job `billing.document` renders every Bangladesh invoice to the NBR form
   in Bangla and English (`platform/pdf`, pure Go, embedded Noto fonts under the SIL OFL) into `billing.invoice_documents`

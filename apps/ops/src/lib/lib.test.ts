@@ -4,6 +4,7 @@ import { patchFromChanges } from '../pages/module/SettingsTab'
 import { count, goDuration, humanPath, seconds, shortId } from './format'
 import { kbHref, kbImagePath, kbLabel, markdownImageSources, resolveKbPath } from './kbPaths'
 import { markSecrets, settingCount } from './schema'
+import { incidentSourceLabel } from './status'
 
 describe('kb paths', () => {
   it('resolves relative links against the document directory', () => {
@@ -88,5 +89,16 @@ describe('format', () => {
     expect(goDuration(60_000_000_000)).toBe('1 min')
     expect(humanPath('credentials.steadfast.api_key')).toBe('credentials › steadfast › api key')
     expect(shortId('01a21b99-f650-7e9f-bb2e-963f84cd79f2')).toBe('01a21b99…79f2')
+  })
+})
+
+describe('incident source', () => {
+  it('names a module that opened the incident through the Incidents port, never an operator', () => {
+    expect(incidentSourceLabel('module', 'pilot')).toBe('Opened automatically by module pilot')
+    expect(incidentSourceLabel('module')).toBe('Opened automatically by a module')
+    expect(incidentSourceLabel('manual', 'pilot')).toBe('Opened by an operator')
+    expect(incidentSourceLabel('kill_switch', 'pilot')).toBe('Kill switch')
+    expect(incidentSourceLabel('seed')).toBe('Demo seed')
+    expect(incidentSourceLabel('something_new')).toBe('something_new')
   })
 })

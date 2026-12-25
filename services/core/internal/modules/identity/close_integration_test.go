@@ -63,7 +63,7 @@ func count(t *testing.T, env *testkit.Env, q string, args ...any) int {
 // closureToken is the token of the confirmation email sent to one person.
 func closureToken(t *testing.T, notes *recordingNotifier) string {
 	t.Helper()
-	for _, n := range notes.of("generic_alert") {
+	for _, n := range notes.of("identity_closure_confirm") {
 		if n.Audience != contracts.NoticeUser {
 			continue
 		}
@@ -129,7 +129,7 @@ func TestWorkspaceClosureFlow(t *testing.T) {
 	if !v.Closure.ScheduledFor.Equal(env.Clock.Now().Add(30 * 24 * time.Hour)) {
 		t.Fatalf("scheduled_for %v, now %v", v.Closure.ScheduledFor, env.Clock.Now())
 	}
-	if len(notes.of("generic_alert")) < 2 {
+	if len(notes.of("generic_alert")) < 1 || len(notes.of("identity_closure_confirm")) < 1 {
 		t.Fatalf("owners not told of the schedule: %+v", notes.sent)
 	}
 	// a second request while one is scheduled is refused
@@ -303,7 +303,7 @@ func TestWorkspaceClosureCancelledByOperator(t *testing.T) {
 	rec = env.Do(t, "POST", "/v1/identity/privacy/closure", owner.AccessToken, nil)
 	testkit.Status(t, rec, 202)
 	tokens := 0
-	for _, n := range notes.of("generic_alert") {
+	for _, n := range notes.of("identity_closure_confirm") {
 		if n.Audience == contracts.NoticeUser {
 			tokens++
 		}
@@ -311,7 +311,7 @@ func TestWorkspaceClosureCancelledByOperator(t *testing.T) {
 	if tokens != 2 {
 		t.Fatalf("confirmation emails %d", tokens)
 	}
-	fresh := notes.of("generic_alert")[len(notes.of("generic_alert"))-1]
+	fresh := notes.of("identity_closure_confirm")[len(notes.of("identity_closure_confirm"))-1]
 	u, _ := url.Parse(fresh.Data["action_url"])
 	rec = env.Do(t, "POST", "/public/v1/identity/privacy/closure/confirm", "", map[string]string{"token": u.Query().Get("closure")})
 	testkit.Status(t, rec, 200)

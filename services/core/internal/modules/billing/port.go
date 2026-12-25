@@ -21,6 +21,7 @@ var (
 	_ contracts.Billing          = port{}
 	_ contracts.SuspendedPayLink = port{}
 	_ contracts.BillingInvoices  = port{}
+	_ contracts.ProductTiers     = port{}
 )
 
 // Subscription implements contracts.Billing.
@@ -54,6 +55,11 @@ func (p port) Entitlements(ctx context.Context, tenantID uuid.UUID) (contracts.E
 		return contracts.Entitlements{}, err
 	}
 	return p.s.entitlementsOf(ctx, cfg, sub)
+}
+
+// ProductTiers implements contracts.ProductTiers (productTiers).
+func (p port) ProductTiers(ctx context.Context, tenantID uuid.UUID) (map[string]string, error) {
+	return p.s.productTiers(ctx, tenantID)
 }
 
 // Revenue implements contracts.Billing (platform-wide; callers authorise platform administrators).

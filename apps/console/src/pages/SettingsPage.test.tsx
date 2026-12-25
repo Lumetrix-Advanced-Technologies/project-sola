@@ -14,5 +14,6 @@ describe('Workspace settings', () => {
     // API keys and Team (public beta, B2) are no longer "coming online"; Companies still is
     expect(screen.getAllByText('Coming online')).toHaveLength(1)
     expect(screen.getByRole('link', { name: 'Open Team: Team' })).toHaveAttribute('href', '/settings/team')
+    expect(screen.getByRole('link', { name: 'Open Notifications: Notifications' })).toHaveAttribute('href', '/settings/notifications')
   })
 })

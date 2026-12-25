@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -836,6 +837,9 @@ func (m *Module) listAudit(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := r.URL.Query()
 	f := auditFilter(q, tid, limit, cur)
+	if f.ActorType != "" && !slices.Contains(audit.ActorTypes, f.ActorType) {
+		return apperr.Invalid("invalid actor_type", apperr.Field("actor_type", "invalid", "one of "+strings.Join(audit.ActorTypes, ", ")))
+	}
 	if v := strings.TrimSpace(q.Get("from")); v != "" {
 		if f.From, err = time.Parse(time.RFC3339, v); err != nil {
 			return apperr.Invalid("invalid from", apperr.Field("from", "invalid_time", "RFC 3339"))
@@ -865,8 +869,9 @@ func auditFilter(q map[string][]string, tid *uuid.UUID, limit int, cur string) a
 		}
 		return ""
 	}
-	f := audit.Filter{TenantID: tid, ActorID: get("actor"), Resource: get("resource"), ResourceID: get("resource_id"),
-		Limit: limit, Cursor: cur}
+	// actor_type: user, api_key, agent (the autopilot, ADR-0030), system or platform_admin
+	f := audit.Filter{TenantID: tid, ActorType: get("actor_type"), ActorID: get("actor"), Resource: get("resource"),
+		ResourceID: get("resource_id"), Limit: limit, Cursor: cur}
 	switch {
 	case get("action") != "":
 		f.ActionPrefix = get("action")

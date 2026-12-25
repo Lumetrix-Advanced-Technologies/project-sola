@@ -41,8 +41,13 @@ type Principal struct {
 	Roles         []string   `json:"roles"`
 	PlatformAdmin bool       `json:"platform_admin"`
 	APIKeyID      *uuid.UUID `json:"api_key_id,omitempty"`
-	Name          string     `json:"name"`
-	Email         string     `json:"email,omitempty"`
+	// Agent names the agent of an agent principal (public beta, track C2; ADR-0030): "pilot", the owner-controlled
+	// autopilot. Such a principal is an identity.api_keys row with no secret (APIKeyID is its id): it is never
+	// authenticated from a credential, only built in process by the agent's module for one catalogue action, holds
+	// exactly the permissions of its enabled actions and never a role. Audit rows name it as actor type "agent".
+	Agent string `json:"agent,omitempty"`
+	Name  string `json:"name"`
+	Email string `json:"email,omitempty"`
 	// Permissions is the resolved permission set for Roles (identity fills it).
 	Permissions rbac.Set `json:"-"`
 	// BranchIDs are the branches this caller may see and write (public beta, track B2; identity fills it from
@@ -73,8 +78,11 @@ func (p Principal) Can(perm string) bool {
 	return p.Permissions.Allows(perm)
 }
 
-// IsAPIKey reports whether the caller used an API key.
+// IsAPIKey reports whether the caller used an API key (an agent principal is an API-key row too: never a person).
 func (p Principal) IsAPIKey() bool { return p.APIKeyID != nil }
+
+// IsAgent reports whether the caller is an agent principal (Agent).
+func (p Principal) IsAgent() bool { return p.APIKeyID != nil && p.Agent != "" }
 
 // BranchScope is the branch scope of the caller (branchscope.go).
 func (p Principal) BranchScope() BranchScope { return ScopeBranches(p.BranchIDs) }
@@ -82,6 +90,8 @@ func (p Principal) BranchScope() BranchScope { return ScopeBranches(p.BranchIDs)
 // Actor converts the principal for audit records.
 func (p Principal) Actor() audit.Actor {
 	switch {
+	case p.IsAgent():
+		return audit.Actor{Type: audit.ActorAgent, ID: p.APIKeyID.String(), Name: p.Name}
 	case p.APIKeyID != nil:
 		return audit.Actor{Type: audit.ActorAPIKey, ID: p.APIKeyID.String(), Name: p.Name}
 	case p.PlatformAdmin:
@@ -91,8 +101,13 @@ func (p Principal) Actor() audit.Actor {
 	}
 }
 
-// Subject is a stable string for idempotency/rate-limit scoping.
+// Subject is a stable string for idempotency/rate-limit scoping. An agent's is the agent ("agent:pilot"), not its
+// principal's id: the scope is per workspace, and a proposal retried after the principal was revoked and synced
+// again (a new id) must still replay under its Idempotency-Key rather than run its command twice (ADR-0030 §3).
 func (p Principal) Subject() string {
+	if p.IsAgent() {
+		return "agent:" + p.Agent
+	}
 	if p.APIKeyID != nil {
 		return "key:" + p.APIKeyID.String()
 	}

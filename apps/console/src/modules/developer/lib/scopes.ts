@@ -162,6 +162,17 @@ export function reissueReason(k: Pick<ScopedApiKey, 'full_access' | 'full_access
 
 /** An AI assistant connected through the consent screen (OAuth): no secret; revoking it disconnects the assistant. */
 export const isConnectedAssistant = (k: Pick<ScopedApiKey, 'kind'>) => k.kind === 'oauth'
+/**
+ * The autopilot's agent principal ("pilot@<workspace>", ADR-0030): no secret, no role, exactly the permissions of the
+ * autopilot's enabled actions. Revoking it stops the autopilot at once.
+ */
+export const isAgentPrincipal = (k: Pick<ScopedApiKey, 'kind'>) => k.kind === 'agent'
+
+/** "1 permission" / "3 permissions": what an agent principal holds, for its row. */
+export function agentPermissionsLabel(k: Pick<ScopedApiKey, 'agent_permissions'>): string {
+  const n = k.agent_permissions?.length ?? 0
+  return n === 0 ? 'No permissions (no action enabled)' : n === 1 ? '1 permission' : `${n} permissions`
+}
 
 /** Client-side check of a key name (the API allows 1-100 characters). */
 export function keyNameError(name: string): string | null {

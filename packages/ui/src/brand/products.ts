@@ -174,6 +174,7 @@ export const MODULE_PRODUCT: Record<string, BrandProductId> = {
   closer: 'keeper',
   checkout: 'keeper',
   play: 'keeper',
+  pilot: 'keeper', // the owlKEEPER autopilot (public beta track C)
   live: 'live',
   edu: 'edu',
   try: 'xr',

@@ -395,7 +395,18 @@ func (s *service) runForwardFeedback(ctx context.Context, j jobs.Job) error {
 	return s.inScope(ctx, f.TenantID, func(tx pgx.Tx) error { return s.st.markForwarded(ctx, tx, f.ID, s.now()) })
 }
 
-// runDigest emails the day's digest once a day, at digest_hour_dhaka: the clusters that appeared since the last
+// feedbackDigestCatchUpHours is how long after digest_hour_dhaka a run still sends the day's digest: jobs.Every
+// schedules the next run an hour after the last one finished, so run times creep and the exact hour can be skipped
+// (as pilot's BUG-1427). The per-date dedupe keys send it once.
+const feedbackDigestCatchUpHours = 3
+
+// inDigestWindow reports whether a local hour is the digest hour or one of the catch-up hours after it. The window
+// never wraps past midnight: the dedupe key is the Dhaka date, so a wrapped run would send the next day's digest early.
+func inDigestWindow(hour, digestHour int) bool {
+	return hour >= digestHour && hour < digestHour+feedbackDigestCatchUpHours
+}
+
+// runDigest emails the day's digest once a day, at digest_hour_dhaka or within the catch-up hours after it: the clusters that appeared since the last
 // digest (D-1127: no person sorts reports, so the teams read what is new), to each team's queue (feedback.teams.<team>
 // .queue_to, that team's clusters) and to feedback.digest_to (all of them, by team), with the open counts.
 func (s *service) runDigest(ctx context.Context, _ jobs.Job) error {
@@ -410,7 +421,7 @@ func (s *service) runDigest(ctx context.Context, _ jobs.Job) error {
 		return nil
 	}
 	now := s.now()
-	if clock.InDhaka(now).Hour() != cfg.Feedback.DigestHourDhaka {
+	if !inDigestWindow(clock.InDhaka(now).Hour(), cfg.Feedback.DigestHourDhaka) {
 		return nil
 	}
 	ctx = audit.WithActor(ctx, audit.System(JobDigest))

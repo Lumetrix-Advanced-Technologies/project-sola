@@ -53,6 +53,8 @@ const routes: RouteObject[] = [
       { path: 'settings/privacy', lazy: () => import('../pages/settings/PrivacyPage') },
       // the workspace's activity log for owners and admins (beta E17)
       { path: 'settings/activity', lazy: () => import('../pages/settings/ActivityPage') },
+      // each person's own notifications: email categories, a verified SMS phone, quiet hours (BUG-1428)
+      { path: 'settings/notifications', lazy: () => import('../pages/settings/NotificationsPage') },
       // Every module's pages, from src/modules/<id>/routes.tsx.
       ...MODULES.flatMap((m) => m.routes.map((r) => ({ ...r, errorElement: r.errorElement ?? <RouteError /> }))),
       { path: '*', element: <NotFoundPage /> },

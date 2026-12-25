@@ -8,7 +8,8 @@
 //
 //	owner       everything (always; also implies permissions added later)
 //	admin       everything except identity.owner.* and billing.manage
-//	branch_manager  stock.*, sales.*, pos.*, crm.*, shield.dispatch.*, members (identity.user.*) + viewer, minus the
+//	branch_manager  stock.*, sales.*, pos.*, crm.*, shield.dispatch.*, members (identity.user.*), the autopilot's branch
+//	            policies (pilot.policy.manage) + viewer, minus the
 //	            workspace-wide knobs (pricing, module settings, billing, ownership); always within the branches the
 //	            membership is scoped to (httpx.BranchScope, public beta track B2)
 //	accountant  books.*, billing.read                        + viewer
@@ -72,7 +73,9 @@ var Grants = map[string][]string{
 	// branch_manager (B2): everything a branch does — stock and its transfers, orders and returns, the counter (pos.*,
 	// owlERP POS since B3), customers, courier dispatch, the branch's staff — plus every read (reports of the branch); the
 	// branch dimension itself is enforced by httpx.BranchScope on every branch-aware surface, not by these keys
-	BranchManager: {"stock.*", "sales.*", "pos.*", "crm.*", "shield.dispatch.*", "identity.user.*"},
+	// pilot.policy.manage (C3): the autopilot's policies of their own branches only (pilot checks the branch scope; it
+	// switches on only actions whose permission the manager holds and never makes the manager the autopilot's giver)
+	BranchManager: {"stock.*", "sales.*", "pos.*", "crm.*", "shield.dispatch.*", "identity.user.*", "pilot.policy.manage"},
 	// cashier (B2): the counter (owlERP POS since B3: selling, returns, the session and its cash) and the reads a counter
 	// needs; not pos.register.manage — whether a register sells past the stock (D-1680) and which methods it takes are
 	// the branch manager's; no viewer rule (NoViewerReads)

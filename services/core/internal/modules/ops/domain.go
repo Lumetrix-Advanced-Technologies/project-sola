@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/incidents"
@@ -204,6 +205,21 @@ func selfApproval(approver string, me httpx.Principal) bool {
 		}
 	}
 	return me.UserID != uuid.Nil && strings.EqualFold(approver, me.UserID.String())
+}
+
+// incidentForGlobalKillInProd are the modules whose GLOBAL kill switch needs an open incident (or a second operator's
+// approval) in production whatever require_incident_for_global_kill says: the autopilot (public beta C7, ADR-0030 §7),
+// since a global kill stops the owner-controlled autopilot of every workspace at once and must be traceable to an
+// incident. A workspace's own stop (pilot's POST /v1/pilot/stop) and a per-tenant kill switch are not affected.
+var incidentForGlobalKillInProd = []string{"pilot"}
+
+// killPolicyFor is the kill-switch policy for one module in the environment env: the settings, with
+// require_incident_for_global_kill on for the modules of incidentForGlobalKillInProd in production.
+func killPolicyFor(moduleID, env string, st Settings) Settings {
+	if env == config.EnvProd && slices.Contains(incidentForGlobalKillInProd, moduleID) {
+		st.RequireIncidentForGlobalKill = true
+	}
+	return st
 }
 
 // validateKill checks a kill-switch request against policy. me is the

@@ -129,7 +129,38 @@ func sampleData() map[string]string {
 		// automatic feedback triage (feedback_templates.go)
 		"severity": "HIGH", "team": "owlKEEPER", "area": "Orders and sales", "cluster_id": "c1", "message": "Thanks, we got your report.",
 		"excerpt": "It broke", "reasons": "money", "reports": "3", "workspaces": "2", "app": "console", "app_version": "v0.7.0",
-		"page": "/sales/orders", "short_ref": "0000c1"}
+		"page": "/sales/orders", "short_ref": "0000c1",
+		// the autopilot's approval request (C5)
+		"expires": "26 Dec 2026, 10:00",
+		// the autopilot's digest and anomaly stop (C6, C7)
+		"done": "4", "failed": "0", "refused": "1", "waiting": "2", "suggested": "0", "dry_run": "9", "would_act": "6", "would_approve": "3",
+		"pending": "2", "stop_url": "https://api.owletly.com/public/v1/pilot/stop/x.y", "what": "31 times today, against about 4 a day"}
+}
+
+// The autopilot's digest (C6) is not urgent, so quiet hours hold it; it carries the stop link in the email and the SMS
+// and the paused actions when there are some. The anomaly stop's notice (C7) is urgent.
+func TestPilotDigestAndAnomalyTemplates(t *testing.T) {
+	dg, an := templates[TplPilotDigest], templates[TplPilotAnomaly]
+	if dg.Urgent || !an.Urgent || !contains(dg.Channels, ChannelSMS) || !contains(an.Channels, ChannelSMS) {
+		t.Fatalf("digest urgent %v, anomaly urgent %v", dg.Urgent, an.Urgent)
+	}
+	for _, loc := range []string{"en", "bn"} {
+		in := renderInput{Locale: loc, Workspace: "Dhaka Threads"}
+		d := sampleData()
+		plain, err := dg.render(d, in, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d["paused"], d["paused_bn"], d["lines"] = "Confirm an order", "অর্ডার নিশ্চিত করা", "- Confirm an order, BDT 1,200.00: done"
+		full, err := dg.render(d, in, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(plain.Text, d["stop_url"]) || !strings.Contains(plain.SMS, d["stop_url"]) || strings.Contains(plain.Text, "Confirm an order") ||
+			!strings.Contains(full.Text, map[string]string{"en": "Confirm an order", "bn": "অর্ডার নিশ্চিত করা"}[loc]) {
+			t.Errorf("%s digest:\n%s\n---\n%s", loc, plain.Text, full.Text)
+		}
+	}
 }
 
 func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {
@@ -156,6 +187,35 @@ func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {
 				}
 				if strings.Contains(stored.Subject+stored.Text+stored.HTML+stored.SMS, v) {
 					t.Errorf("%s/%s: secret %s in the stored copy", id, loc, sec)
+				}
+			}
+			// a capability link (Links) never in the stored copy, and the copy that is sent exactly the full one (BUG-1416)
+			links := map[string]string{}
+			for _, k := range tp.Links {
+				v := sampleData()[k]
+				links[k] = v
+				if v == "" || !strings.Contains(full.Text+full.SMS, v) {
+					t.Errorf("%s/%s: link %s missing from the sent copy", id, loc, k)
+				}
+				if strings.Contains(stored.Subject+stored.Text+stored.HTML+stored.SMS, v) {
+					t.Errorf("%s/%s: link %s in the stored copy", id, loc, k)
+				}
+			}
+			if len(links) > 0 {
+				if sent := stored.withLinks(links); sent != full {
+					t.Errorf("%s/%s: the stored copy with its links is not the full copy:\n%+v\n%+v", id, loc, sent, full)
+				}
+			}
+			// an owner reads that they own the workspace; a member reached by id (an admin) that they are a member
+			if tp.Category == CatAlerts || tp.Category == CatBilling || tp.Category == CatPrivacy {
+				mem, err := tp.render(sampleData(), renderInput{Locale: loc, Workspace: "Dhaka Threads", Member: true}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				own := map[string]string{"en": "because you own Dhaka Threads", "bn": "Dhaka Threads-এর মালিক"}[loc]
+				member := map[string]string{"en": "because you are a member of Dhaka Threads", "bn": "Dhaka Threads-এর একজন সদস্য"}[loc]
+				if contains(tp.Channels, ChannelEmail) && (!strings.Contains(full.Text, own) || strings.Contains(mem.Text, own) || !strings.Contains(mem.Text, member)) {
+					t.Errorf("%s/%s: footer for an owner %q, for a member %q", id, loc, full.Text, mem.Text)
 				}
 			}
 			for _, ch := range tp.Channels {
@@ -429,5 +489,21 @@ func TestMailDNSCheck(t *testing.T) {
 	}
 	if out["ok"] != false || !bad["PTR"] || !bad["DMARC"] || len(bad) != 2 {
 		t.Fatalf("want PTR and DMARC failing: %v", bad)
+	}
+}
+
+// The feedback digest sends at its hour or a later run within the catch-up hours (the hourly job drifts past the exact
+// hour), never before it and never wrapped past midnight into the next Dhaka date.
+func TestFeedbackDigestWindow(t *testing.T) {
+	for _, c := range []struct {
+		hour, at int
+		want     bool
+	}{
+		{10, 10, true}, {11, 10, true}, {12, 10, true}, {13, 10, false}, {9, 10, false},
+		{23, 23, true}, {0, 23, false}, {1, 23, false}, {22, 23, false},
+	} {
+		if got := inDigestWindow(c.hour, c.at); got != c.want {
+			t.Errorf("hour %d, digest at %d: %v, want %v", c.hour, c.at, got, c.want)
+		}
 	}
 }

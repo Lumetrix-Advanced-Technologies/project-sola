@@ -129,10 +129,10 @@ const (
 	StateDone      = "done"
 	StateCancelled = "cancelled"
 
-	POStateDraft     = "draft"
-	POStateSent      = "sent"
-	POStateReceived  = "received"
-	POStateCancelled = "cancelled"
+	POStateDraft     = contracts.POStateDraft // the PO states are the contract's (contracts.PurchaseOrders)
+	POStateSent      = contracts.POStateSent
+	POStateReceived  = contracts.POStateReceived
+	POStateCancelled = contracts.POStateCancelled
 )
 
 // Price event kinds / scopes.

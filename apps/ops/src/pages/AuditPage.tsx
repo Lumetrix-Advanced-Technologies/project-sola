@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { FilterX } from 'lucide-react'
-import { ops, opsKeys, type AuditEntry } from '@owletly/sdk/modules/ops'
+import { AUDIT_ACTOR_TYPES, ops, opsKeys, type AuditActorType, type AuditEntry } from '@owletly/sdk/modules/ops'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, Button, DataTable, DateTime, Drawer, Field, Input, KeyValue, PageContainer, PageHeader, Select, type Column } from '@owletly/ui'
 import { AuditDiff, actionLabel, actorLabel, auditReason } from '../components/AuditTrail'
@@ -17,6 +17,17 @@ const TEXT_FILTERS = [
   { key: 'resource', label: 'Resource', placeholder: 'platform.tenant' },
   { key: 'resource_id', label: 'Resource id', placeholder: 'shield:global' },
 ] as const
+
+/** Who an entry's actor is, in words: the filter's options. `agent` is the owlKEEPER autopilot (ADR-0030). */
+const ACTOR_TYPE_LABEL: Record<AuditActorType, string> = {
+  user: 'People',
+  api_key: 'API keys and assistants',
+  agent: 'Autopilot (agent)',
+  system: 'System (jobs and events)',
+  platform_admin: 'Owletly operators',
+}
+
+const isActorType = (v: string): v is AuditActorType => (AUDIT_ACTOR_TYPES as readonly string[]).includes(v)
 
 /** datetime-local value (read as Asia/Dhaka wall time) ⇄ RFC 3339 with +06:00. */
 function toRfc3339(local: string): string | undefined {
@@ -48,6 +59,7 @@ export function AuditPage() {
     action: get('action') || undefined,
     module: get('module') || undefined,
     actor: get('actor') || undefined,
+    actor_type: isActorType(get('actor_type')) ? (get('actor_type') as AuditActorType) : undefined,
     resource: get('resource') || undefined,
     resource_id: get('resource_id') || undefined,
     tenant_id: tenantId ?? undefined,
@@ -104,6 +116,13 @@ export function AuditPage() {
             value={get('module')}
             onChange={(e) => set('module', e.target.value || null)}
             options={[{ value: '', label: 'Every module' }, ...(modules.data?.data ?? []).map((m) => ({ value: m.manifest.id, label: m.manifest.name }))]}
+          />
+        </Field>
+        <Field label="Actor type">
+          <Select
+            value={isActorType(get('actor_type')) ? get('actor_type') : ''}
+            onChange={(e) => set('actor_type', e.target.value || null)}
+            options={[{ value: '', label: 'Every actor' }, ...AUDIT_ACTOR_TYPES.map((a) => ({ value: a, label: ACTOR_TYPE_LABEL[a] }))]}
           />
         </Field>
         {TEXT_FILTERS.map((f) => (

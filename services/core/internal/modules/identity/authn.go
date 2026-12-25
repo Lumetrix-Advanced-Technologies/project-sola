@@ -203,7 +203,7 @@ func (a authenticator) resolveKey(ctx context.Context, secret string) (keyState,
 			_ = a.s.d.Cache.Set(ctx, keyCacheKey(hash), b, keyTTL)
 		}
 	}
-	if !k.Found || k.Revoked || k.OAuth {
+	if !k.Found || k.Revoked || k.OAuth || k.Agent { // an agent principal has no secret (agents.go)
 		return keyState{}, apperr.Unauthorized("invalid or revoked API key")
 	}
 	if !a.s.d.Flags.Enabled(ctx, k.TenantID, FlagAPIKeys) {

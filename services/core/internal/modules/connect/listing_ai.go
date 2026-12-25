@@ -627,6 +627,11 @@ func (s *service) SetDraftStatus(ctx context.Context, tid, id uuid.UUID, to, act
 				version=version+1 WHERE id=$1`, id, actor, now); err != nil {
 				return err
 			}
+			// ids and the language only, never the draft's text (the autopilot's rule publish_approved_draft, track C4)
+			if err := s.publish(ctx, tx, tid, contracts.EventConnectListingDraftApproved, id.String(), contracts.ListingDraftEvent{DraftID: id,
+				ConnectionID: d.ConnectionID, Platform: d.Platform, ProductID: d.ProductID, Language: d.Language}); err != nil {
+				return err
+			}
 		case draftRejected:
 			if d.Status != draftDraft && d.Status != draftApproved {
 				return apperr.Conflict("draft_not_rejectable", "only drafts and approved drafts can be rejected")

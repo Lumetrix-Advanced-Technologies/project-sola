@@ -344,14 +344,12 @@ func (s *service) RequestClosure(ctx context.Context, p httpx.Principal, in Clos
 	}
 	if n, ok := s.notifier(); ok {
 		when := expires.UTC().Format("2006-01-02 15:04") + " UTC"
-		if _, err := n.Notify(ctx, p.TenantID, contracts.Notice{Template: "generic_alert", Audience: contracts.NoticeUser, UserID: p.UserID,
+		// its own template: the link is a Links key, so the delivery log other admins read never holds the token
+		if _, err := n.Notify(ctx, p.TenantID, contracts.Notice{Template: "identity_closure_confirm", Audience: contracts.NoticeUser, UserID: p.UserID,
 			Data: map[string]string{
-				"title":        "Confirm closing your Owletly workspace",
-				"title_bn":     "আপনার Owletly ওয়ার্কস্পেস বন্ধ করা নিশ্চিত করুন",
-				"body":         "You asked to close the workspace " + t.Name + ". Confirm it with the button below (the link works until " + when + "). Once confirmed, everything in the workspace is deleted 30 days later; until then any owner can cancel from Settings → Privacy. Owletly keeps its invoices to you for the statutory period.",
-				"body_bn":      "আপনি " + t.Name + " ওয়ার্কস্পেসটি বন্ধ করতে চেয়েছেন। নিচের বোতামে নিশ্চিত করুন (লিংকটি " + when + " পর্যন্ত কাজ করবে)। নিশ্চিত করার ৩০ দিন পরে ওয়ার্কস্পেসের সবকিছু মুছে যাবে; তার আগে যেকোনো মালিক Settings → Privacy থেকে বাতিল করতে পারেন।",
-				"action_url":   s.consoleURL(ctx) + consolePrivacyPath + "?closure=" + token,
-				"action_label": "Confirm closing the workspace",
+				"workspace":  t.Name,
+				"expires":    when,
+				"action_url": s.consoleURL(ctx) + consolePrivacyPath + "?closure=" + token,
 			}}); err != nil {
 			s.d.Log.Warn("identity: closure confirmation not emailed", "tenant", p.TenantID, "code", apperr.From(err).Code)
 		}

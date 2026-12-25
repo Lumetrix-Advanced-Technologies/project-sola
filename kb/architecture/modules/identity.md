@@ -12,7 +12,7 @@
 identity knows who is calling: workspaces (tenants), people and their memberships with roles, the platform operators,
 API keys and the AI assistants an owner connected. It provides the request authenticator every other module relies on
 (`httpx.Authenticator`), the role → permission map built from every module's manifest, and the ports
-`contracts.Workspace`, `contracts.APIKeyDirectory`, `contracts.IdentitySealedSecrets` and the API-key resolution the MCP
+`contracts.Workspace`, `contracts.WorkspaceMembers` (§10), `contracts.APIKeyDirectory`, `contracts.IdentitySealedSecrets` and the API-key resolution the MCP
 server uses (`APIKeyScopesFunc`). It is platform tier: it may read across workspaces (sign-in, key resolution).
 `contracts.Workspace` also counts `seats` for billing's warn-first limits (`contracts.UsageCounter`, `usage.go`: memberships not
 disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
@@ -279,7 +279,8 @@ and write only their shop.
   `branch_scope_not_applicable`) and a promotion to owner or admin that names no `branch_ids` drops the rows. Any
   role may be scoped (a scoped `sales` or `warehouse` member is fine); the two **branch roles** were added for it:
   `branch_manager` (everything a branch does — stock and its transfers, orders and returns, the counter (owlERP
-  POS, `pos.*`, since track B3), customers, dispatch, the branch's staff through `identity.user.*` — plus every read, minus the workspace's
+  POS, `pos.*`, since track B3), customers, dispatch, the branch's staff through `identity.user.*`, the autopilot's
+  policies of its branches (`pilot.policy.manage`, track C3, [pilot.md](pilot.md) §6) — plus every read, minus the workspace's
   knobs: prices, module settings, billing, ownership, API keys) and `cashier` (the counter: `pos.read`, `pos.sell`, `pos.return`, `pos.session.manage` —
   not `pos.register.manage`: whether a register sells past its stock and which methods it takes are the manager's,
   [pos.md](pos.md) — `stock.read`, `sales.read`, `crm.read` and **not** the viewer rule: a cashier sees no books, ad
@@ -326,3 +327,44 @@ and write only their shop.
   selection (`shell/branch.ts`: the URL's `?branch=` wins while present). `GET /me` carries `branch_ids`.
 * **Events.** `identity.membership.created / updated` and `identity.api_key.created` carry `branch_ids`
   ([event-catalog.md](../event-catalog.md)).
+
+## 9. Agent principals (public beta, track C2, 2026-12-25)
+
+The owner-controlled autopilot ([pilot.md](pilot.md), [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md))
+acts as an **agent principal**, which identity provides through `contracts.AgentPrincipals` (`agents.go`).
+
+* **Data.** A row of `identity.api_keys` with `agent = 'pilot'` (migration 0023), named `pilot@<workspace slug>`,
+  prefix `owletly_agent`, `agent_permissions` (exactly what it holds) and `agent_updated_at`. It has **no usable
+  secret** (`key_hash` is `agent:` + a random digest nobody holds; `resolveKey` refuses the row anyway), **no role**,
+  no OAuth client and no parent key (CHECK `api_keys_agent_shape`), and at most one is active per workspace and agent
+  (unique partial index).
+* **Sync** (`SyncAgent`, called by pilot when an action is switched on or off): the permissions must be declared and
+  not owner-only (`identity.owner.*`, `billing.manage`: 422), and the person on whose behalf it is synced must hold each
+  of them now (403 `permission_denied`). That person becomes the principal's **giver** (`created_by`: every sync by a
+  person rewrites it, an operator tool's sync keeps it, and pilot's sync back after a rolled-back policy write puts
+  back the giver it replaced, `AgentSync.Giver`, unchecked since resolution narrows to the giver anyway), so a
+  principal whose giver left works again once a current owner or admin syncs it, and a later owner's action is not cut
+  back to the first giver's role. The active principal
+  is updated in place when its permissions or its giver change (`identity.agent.permissions_changed`, before and after,
+  with `given_by`); with none active a new one is created (`identity.agent.created`, the `identity.api_key.created`
+  event with `kind: "agent"`). Nothing enabled and no principal: none is created.
+* **Resolution** (`ActiveAgent`, before every action): its permissions narrowed to its giver's current role
+  permissions, and `branch_ids` its giver's current branches (B2, `keyBranches`: never a branch the giver cannot reach;
+  pilot puts them on the REST principal); 409 `agent_not_set_up`, 403 `agent_revoked`, 403 `agent_creator_lost_access`
+  (the giver left, was disabled or taken off the access list). `LatestAgent` returns the newest, active or revoked,
+  with its stored permissions and its giver's branches.
+* **Keys page.** `GET /v1/identity/api-keys` lists it with `kind: "agent"`, `agent` and `agent_permissions`; revoking
+  it (`DELETE /v1/identity/api-keys/{id}`, also `identity.revoke_all_api_keys`) stops the autopilot at once, and a
+  revoked principal is never revived: the next sync creates a new one with a new id.
+* **Audit.** pilot builds the REST principal with `Agent = "pilot"`, so the rows its calls write carry actor type
+  `agent` (`agent:<id>`) and request id `pilot:<proposal id>`. Tests: `agents_integration_test.go`
+  (`TestAgentPrincipals`, `TestAgentPrincipalFollowsItsGiver`).
+
+## 10. Workspace members by id or role (public beta, track C5, 2026-12-25)
+
+`contracts.WorkspaceMembers` (`workspace.go`) answers who the active members of a workspace are — membership and account
+not disabled — with their roles and branches (owners and admins: every branch): `Member(tenant, user)` (ok false for a
+member of another workspace, a disabled one or nobody) and `MembersWithRole(tenant, roles…)`, oldest membership first.
+notify uses it to reach one member who is not an owner (`Audience: user`, an admin approver), and pilot to find the
+approvers of an approval (owners and admins) and to check a link's approver when the link is used. Never a password
+or a phone number. Test: `workspace_test.go` (`TestWorkspaceMembersByIDAndRole`).

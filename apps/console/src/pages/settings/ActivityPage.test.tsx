@@ -33,7 +33,7 @@ describe('Settings → Activity (beta E17)', () => {
         if (cursor === 'c2') return { body: { data: [row('a3', 'ops.tenant.data_viewed', { type: 'platform_admin', id: '', name: 'Owletly support' }, 'platform.audit_log')], next_cursor: null } }
         return {
           body: {
-            data: [row('a1', 'identity.api_key.created', { type: 'api_key', id: 'k1', name: 'Zapier' }), row('a2', 'identity.user.invited', { type: 'user', id: 'u1', name: 'Nusrat Jahan' }, 'identity.user')],
+            data: [row('a1', 'identity.api_key.created', { type: 'api_key', id: 'k1', name: 'Zapier' }), row('a2', 'identity.user.invited', { type: 'user', id: 'u1', name: 'Nusrat Jahan' }, 'identity.user'), row('a3', 'sales.order.confirmed', { type: 'agent', id: 'k9', name: 'pilot@dhaka-threads' }, 'sales.order')],
             next_cursor: 'c2',
           },
         }
@@ -45,6 +45,7 @@ describe('Settings → Activity (beta E17)', () => {
     expect(within(table).getByText('User invited')).toBeInTheDocument()
     expect(within(table).getByText('Zapier')).toBeInTheDocument()
     expect(within(table).getByText('Key')).toBeInTheDocument()
+    expect(within(table).getByText('Autopilot')).toBeInTheDocument() // the autopilot's agent principal (beta C2)
     // the first read asks for a page of 50 and nothing else
     const first = api.calls.find((c) => c.path.startsWith('/v1/identity/audit'))!
     expect(first.path).toBe('/v1/identity/audit?limit=50')

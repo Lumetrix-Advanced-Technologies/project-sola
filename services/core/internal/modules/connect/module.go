@@ -56,7 +56,7 @@ func publishedEvents() []string {
 		contracts.EventConnectResumed, contracts.EventConnectErrored, contracts.EventConnectOrderImport, contracts.EventConnectListingLink,
 		contracts.EventConnectListingPause, contracts.EventConnectListingResum, contracts.EventConnectOversell,
 		contracts.EventConnectSyncFailed, contracts.EventConnectPayout, contracts.EventConnectPayoutReversed, contracts.EventConnectPushFailed,
-		contracts.EventConnectPrivacy, contracts.EventConnectSourcing, contracts.EventConnectShipmentReady}
+		contracts.EventConnectPrivacy, contracts.EventConnectSourcing, contracts.EventConnectShipmentReady, contracts.EventConnectListingDraftApproved}
 }
 
 func platformFlags(liveDefault bool) []module.FlagSpec {

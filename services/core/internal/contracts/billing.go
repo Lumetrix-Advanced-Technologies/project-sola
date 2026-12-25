@@ -117,6 +117,16 @@ type UsageCounter interface {
 	CountUsage(ctx context.Context, tenantID uuid.UUID, key string, from, to time.Time) (n int64, ok bool, err error)
 }
 
+// ProductTiers is an optional extension of the Billing port, asserted at call time (test fakes of Billing need not
+// implement it): the v2 product tiers a workspace holds (ADR-0027 §3), product code → tier code ("erp" → "erp_pro"),
+// derived from its subscription the way token metering derives them (a bought tier selection: its tiers; a v1
+// subscription: the plan tier its modules map to when it pays, the alpha the top plans, any other workspace the Free
+// starts), with a tier an operator set kept. Every workspace holds an owlERP and an owlEDU tier. It only reads.
+// pilot gates the autopilot's "act" mode on it (D-1681: the ERP tier and above, public beta track C3).
+type ProductTiers interface {
+	ProductTiers(ctx context.Context, tenantID uuid.UUID) (map[string]string, error)
+}
+
 // SuspendedPayLink is an optional extension of the Billing port, asserted at call time (test fakes of Billing need not
 // implement it). The owner of a workspace that billing suspended for non-payment cannot get a session for it, and the
 // guard answers 403 tenant_suspended on every /v1 route, billing's included; identity uses this at sign-in to tell the

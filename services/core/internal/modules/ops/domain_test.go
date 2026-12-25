@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/incidents"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
@@ -409,5 +410,35 @@ func TestSecretMatchesProvider(t *testing.T) {
 		if got := secretMatchesProvider(c[0], c[1]); got != want {
 			t.Errorf("%v = %v, want %v", c, got, want)
 		}
+	}
+}
+
+// The autopilot's GLOBAL kill switch needs an open incident (or a second operator) in production whatever
+// require_incident_for_global_kill says (public beta C7); elsewhere, for other modules and per workspace the setting
+// decides as before.
+func TestPilotGlobalKillNeedsAnIncidentInProd(t *testing.T) {
+	tid := uuid.New()
+	loose := Settings{RequireIncidentForGlobalKill: false}
+	for _, c := range []struct {
+		module, env string
+		in          KillSwitchInput
+		code        string
+	}{
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "acting oddly"}, "global_kill_needs_approval"},
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "acting oddly", ApprovedBy: "me"}, "global_kill_needs_approval"},
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "INC-0042: acting oddly"}, ""},
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "acting oddly", ApprovedBy: "rafiq@owletly"}, ""},
+		{"pilot", config.EnvProd, KillSwitchInput{Reason: "one workspace", TenantID: &tid}, ""},
+		{"pilot", config.EnvDev, KillSwitchInput{Reason: "acting oddly"}, ""},
+		{"closer", config.EnvProd, KillSwitchInput{Reason: "loops"}, ""},
+	} {
+		st := killPolicyFor(c.module, c.env, loose)
+		err := validateKill(c.module, c.in, st, httpx.Principal{Name: "me"})
+		if c.code == "" && err != nil || c.code != "" && (err == nil || apperr.From(err).Code != c.code) {
+			t.Errorf("%s in %s %+v: %v, want %q", c.module, c.env, c.in, err, c.code)
+		}
+	}
+	if loose.RequireIncidentForGlobalKill {
+		t.Fatal("killPolicyFor changed the settings it was given")
 	}
 }

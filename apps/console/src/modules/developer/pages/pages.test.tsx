@@ -353,6 +353,25 @@ describe('Developer: the key policy (NEW-18, P2p)', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/identity/api-keys/k2')).toBe(true))
   })
 
+  it('lists the autopilot’s agent principal with what it holds, and revoking it says the autopilot stops', async () => {
+    const user = userEvent.setup()
+    const pilotKey = key({ id: 'k3', name: 'pilot@dhaka-threads', prefix: 'owletly_agent', roles: [], scopes: ['read', 'write'], kind: 'agent', agent: 'pilot',
+      agent_permissions: ['sales.order.manage', 'shield.override'], last_used_at: null })
+    const { client, calls } = api(OWNER, [
+      ({ path, method }) => (path === '/v1/identity/api-keys' && method === 'GET' ? { body: { data: [pilotKey] } } : undefined),
+      ({ path, method }) => (path === '/v1/identity/api-keys/k3' && method === 'DELETE' ? { status: 204, body: null } : undefined),
+    ])
+    renderAt(<Keys />, { path: '/developer', client, roles: OWNER.roles })
+    expect(await screen.findByText('Autopilot · no secret · 2 permissions')).toBeInTheDocument()
+    expect(screen.queryByText('owletly_agent')).not.toBeInTheDocument() // no key hint: no secret exists
+    expect(screen.getAllByText('Autopilot')[0]).toHaveAttribute('title', 'sales.order.manage, shield.override')
+    await user.click(screen.getByRole('button', { name: 'Revoke pilot@dhaka-threads' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Revoke the autopilot’s access?' })
+    expect(within(confirm).getByText(/The autopilot stops at once/)).toBeInTheDocument()
+    await user.click(within(confirm).getByRole('button', { name: 'Revoke key' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/identity/api-keys/k3')).toBe(true))
+  })
+
   it('shows assistant orders above the confirmation amount; a person confirms or rejects them', async () => {
     const user = userEvent.setup()
     const pending = {

@@ -2711,7 +2711,8 @@ case "$*" in
   "run --rm -T cli alpha status --json")
     ws='[]'; [ -z "${FAKE_WORKSPACES_LEFT:-}" ] || ws='[{"slug":"left-over","name":"Left over"}]'
     gates=""
-    for k in env.prod env.live_mode env.alpha_unset env.operator_mfa db.runtime_role identity.operators_two_step db.epoch platform.not_graduated payments.no_simulated_accounts brain.no_training_backends; do
+    for k in env.prod env.live_mode env.alpha_unset env.operator_mfa db.runtime_role identity.operators_two_step db.epoch platform.not_graduated payments.no_simulated_accounts brain.no_training_backends \
+      pilot.policies_all_off_at_graduation pilot.redteam_actions_green pilot.owner_phone_verified_for_money_out; do
       ok=true; live || ok=false; [ "$k" = "${FAKE_GATE_FAIL:-}" ] && ok=false
       gates="$gates{\"key\":\"$k\",\"ok\":$ok,\"blocking\":true,\"detail\":\"\"},"
     done
