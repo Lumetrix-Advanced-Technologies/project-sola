@@ -77,14 +77,15 @@ func TestGenerateCodeUsesOnlyUnambiguousSymbolsUniformly(t *testing.T) {
 			counts[code[j]]++
 		}
 	}
-	// chi-square against uniform over 30 symbols (29 dof): 60 is far beyond p = 0.0005
+	// chi-square against uniform over 30 symbols (29 dof): 85 is beyond p = 1e-6, so a fair generator fails about once
+	// in a million runs (60, p ≈ 0.0005, failed a full-suite run now and then); a byte%30 modulo bias gives chi² ≈ 110
 	exp := float64(n*length) / float64(len(codeAlphabet))
 	var chi float64
 	for i := 0; i < len(codeAlphabet); i++ {
 		d := float64(counts[codeAlphabet[i]]) - exp
 		chi += d * d / exp
 	}
-	if chi > 60 {
+	if chi > 85 {
 		t.Fatalf("symbol distribution is not uniform: chi² = %.1f", chi)
 	}
 	for _, bad := range []int{0, 5, 17, -1} {

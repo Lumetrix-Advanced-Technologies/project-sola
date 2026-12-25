@@ -1575,8 +1575,10 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1518](#bug-1518) | 2026-12-26 | console (apps/console/src/modules/shield/pages/Overview.tsx, Calibration.tsx) | S4 | Console shield Overview and Calibration pages call /v1/shield/stats and /calibration for branch-scoped members, who are now refused (403) | Fixed |
 | [BUG-1519](#bug-1519) | 2026-12-26 | shield (branch.go labelBranches / labelTenantBranches) | S4 | shield's branch labelling pass for pre-0047 rows is capped at 2,000 orders per workspace per hour and does not re-queue | Fixed |
 | [BUG-1520](#bug-1520) | 2026-12-26 | shield | S3 | Shield order view answers 403 branch_forbidden to a branch manager for an order of their own branch that has no labelled assessment or verification | Fixed |
+| [BUG-1521](#bug-1521) | 2026-12-26 | notify | S4 | notify TestUnsubscribeTokens fails about once in a thousand runs | Fixed |
+| [BUG-1522](#bug-1522) | 2026-12-26 | play | S4 | play TestGenerateCodeUsesOnlyUnambiguousSymbolsUniformly fails about once in two thousand runs | Fixed |
 
-Next free number: **BUG-1521**.
+Next free number: **BUG-1523**.
 
 ---
 
@@ -17355,6 +17357,26 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** checkOrderBranch (http.go) takes the order's branch only from shield.verifications and assessments (store.orderBranch). With no labelled row it calls scope.Check(uuid.Nil), which fails closed for single reads too. It never asks sales, which knows the branch.
 * **Fix:** Fixed in the batch's review round: checkOrderBranch asks sales as the caller when shield has no labelled row, TestOrderViewOfAnUnassessedOrderKeepsToTheCallersBranches.
 * **Links:** module `shield`
+
+### BUG-1521
+
+**notify TestUnsubscribeTokens fails about once in a thousand runs** · 2026-12-26 · notify · **S4** · Fixed
+
+* **Found by:** phase 5 full gate
+* **Symptom:** A full Go suite run failed with 'tampered signature accepted'; 3 of 3000 repeated runs failed.
+* **Root cause:** The test tampered with the signature by writing "AA" over the token's last two characters, which leaves the token unchanged when they already are "AA" (and the last base64url symbol of a 32-byte HMAC carries only 4 bits).
+* **Fix:** The test changes the last full symbol to a different character; 3000 runs pass.
+* **Links:** module `notify`
+
+### BUG-1522
+
+**play TestGenerateCodeUsesOnlyUnambiguousSymbolsUniformly fails about once in two thousand runs** · 2026-12-26 · play · **S4** · Fixed
+
+* **Found by:** phase 5 full gate
+* **Symptom:** A full Go suite run failed with 'symbol distribution is not uniform'.
+* **Root cause:** The chi-square threshold of 60 at 29 degrees of freedom is p ≈ 0.0005, so the fair rejection-sampling generator fails it now and then.
+* **Fix:** Threshold 85 (p ≈ 1e-6); a byte%30 modulo bias still gives chi² ≈ 110 and fails.
+* **Links:** module `play`
 
 ---
 
