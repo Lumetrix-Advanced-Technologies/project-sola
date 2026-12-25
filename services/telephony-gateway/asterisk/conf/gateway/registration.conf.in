@@ -1,0 +1,10 @@
+; registration to the trunk (OWLETLY_SIP_REGISTER=1), for trunks that send nothing to an unregistered account
+[trunk-registration]
+type = registration
+transport = transport-udp
+outbound_auth = trunk-auth
+server_uri = sip:@SIP_HOST@
+client_uri = sip:@SIP_USERNAME@@@SIP_DOMAIN@
+retry_interval = 60
+forbidden_retry_interval = 600
+expiration = 3600

@@ -1,0 +1,266 @@
+[
+ {
+  "id": "greeting",
+  "kind": "say",
+  "text": "আসসালামু আলাইকুম। রং বাজার থেকে আপনার অর্ডার কনফার্ম করার জন্য এটি একটি স্বয়ংক্রিয় কল।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">আসসালামু আলাইকুম। <break time=\"300ms\"/> রং বাজার থেকে আপনার অর্ডার কনফার্ম করার জন্য এটি একটি স্বয়ংক্রিয় কল।</speak>",
+  "expect": null,
+  "next": {
+   "default": "identity_check"
+  },
+  "reprompt": null,
+  "outcome": null
+ },
+ {
+  "id": "identity_check",
+  "kind": "ask",
+  "text": "আমি কি রহিম-এর সাথে কথা বলছি? হ্যাঁ হলে ১ চাপুন, না হলে ২ চাপুন, আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">আমি কি রহিম-এর সাথে কথা বলছি? <break time=\"300ms\"/> হ্যাঁ হলে ১ চাপুন, না হলে ২ চাপুন, আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।</speak>",
+  "expect": {
+   "type": "yes_no",
+   "dtmf": {
+    "1": "yes",
+    "2": "no",
+    "3": "agent"
+   },
+   "speech": {
+    "yes": [
+     "হ্যাঁ",
+     "হ্যা",
+     "জি",
+     "জ্বি",
+     "ঠিক আছে",
+     "সঠিক",
+     "কনফার্ম",
+     "yes",
+     "ji",
+     "ha",
+     "hae",
+     "thik ache",
+     "confirm"
+    ],
+    "no": [
+     "না",
+     "নাহ",
+     "ভুল",
+     "বাতিল",
+     "no",
+     "na",
+     "vul",
+     "bhul",
+     "cancel"
+    ],
+    "agent": [
+     "প্রতিনিধি",
+     "মানুষ",
+     "এজেন্ট",
+     "agent",
+     "manush",
+     "representative"
+    ]
+   },
+   "timeout_s": 6,
+   "max_retries": 1
+  },
+  "next": {
+   "yes": "read_order",
+   "no": "closing_wrong_person",
+   "agent": "closing_agent",
+   "no_input": "closing_no_response"
+  },
+  "reprompt": "দুঃখিত, আপনার উত্তর বুঝতে পারিনি।",
+  "outcome": null
+ },
+ {
+  "id": "read_order",
+  "kind": "say",
+  "text": "আপনার অর্ডার নম্বর DT-000123। আপনি অর্ডার করেছেন: ১টি শাড়ি। সর্বমোট ১,৫০০ টাকা, ক্যাশ অন ডেলিভারি।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">আপনার অর্ডার নম্বর <say-as interpret-as=\"characters\">DT-000123</say-as>। <break time=\"300ms\"/> আপনি অর্ডার করেছেন: একটি শাড়ি। <break time=\"250ms\"/> সর্বমোট এক হাজার পাঁচশো টাকা, ক্যাশ অন ডেলিভারি।</speak>",
+  "expect": null,
+  "next": {
+   "default": "confirm_address"
+  },
+  "reprompt": null,
+  "outcome": null
+ },
+ {
+  "id": "confirm_address",
+  "kind": "ask",
+  "text": "আপনার ডেলিভারি ঠিকানা: বাড়ি ১২, মিরপুর, ঢাকা। ঠিকানা সঠিক হলে ১ চাপুন, ভুল হলে ২ চাপুন, আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">আপনার ডেলিভারি ঠিকানা: বাড়ি ১২, মিরপুর, ঢাকা। <break time=\"300ms\"/> ঠিকানা সঠিক হলে ১ চাপুন, ভুল হলে ২ চাপুন, আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।</speak>",
+  "expect": {
+   "type": "yes_no",
+   "dtmf": {
+    "1": "yes",
+    "2": "no",
+    "3": "agent"
+   },
+   "speech": {
+    "yes": [
+     "হ্যাঁ",
+     "হ্যা",
+     "জি",
+     "জ্বি",
+     "ঠিক আছে",
+     "সঠিক",
+     "কনফার্ম",
+     "yes",
+     "ji",
+     "ha",
+     "hae",
+     "thik ache",
+     "confirm"
+    ],
+    "no": [
+     "না",
+     "নাহ",
+     "ভুল",
+     "বাতিল",
+     "no",
+     "na",
+     "vul",
+     "bhul",
+     "cancel"
+    ],
+    "agent": [
+     "প্রতিনিধি",
+     "মানুষ",
+     "এজেন্ট",
+     "agent",
+     "manush",
+     "representative"
+    ]
+   },
+   "timeout_s": 6,
+   "max_retries": 1
+  },
+  "next": {
+   "yes": "confirm_order",
+   "no": "closing_address_change",
+   "agent": "closing_agent",
+   "no_input": "closing_no_response"
+  },
+  "reprompt": "দুঃখিত, আপনার উত্তর বুঝতে পারিনি।",
+  "outcome": null
+ },
+ {
+  "id": "confirm_order",
+  "kind": "ask",
+  "text": "আপনি কি অর্ডারটি নিশ্চিত করছেন? নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">আপনি কি অর্ডারটি নিশ্চিত করছেন? <break time=\"300ms\"/> নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, আমাদের প্রতিনিধির সাথে কথা বলতে ৩ চাপুন।</speak>",
+  "expect": {
+   "type": "yes_no",
+   "dtmf": {
+    "1": "yes",
+    "2": "no",
+    "3": "agent"
+   },
+   "speech": {
+    "yes": [
+     "হ্যাঁ",
+     "হ্যা",
+     "জি",
+     "জ্বি",
+     "ঠিক আছে",
+     "সঠিক",
+     "কনফার্ম",
+     "yes",
+     "ji",
+     "ha",
+     "hae",
+     "thik ache",
+     "confirm"
+    ],
+    "no": [
+     "না",
+     "নাহ",
+     "ভুল",
+     "বাতিল",
+     "no",
+     "na",
+     "vul",
+     "bhul",
+     "cancel"
+    ],
+    "agent": [
+     "প্রতিনিধি",
+     "মানুষ",
+     "এজেন্ট",
+     "agent",
+     "manush",
+     "representative"
+    ]
+   },
+   "timeout_s": 6,
+   "max_retries": 1
+  },
+  "next": {
+   "yes": "closing_confirmed",
+   "no": "closing_cancelled",
+   "agent": "closing_agent",
+   "no_input": "closing_no_response"
+  },
+  "reprompt": "দুঃখিত, আপনার উত্তর বুঝতে পারিনি।",
+  "outcome": null
+ },
+ {
+  "id": "closing_confirmed",
+  "kind": "end",
+  "text": "ধন্যবাদ! আপনার অর্ডারটি নিশ্চিত করা হয়েছে, খুব শিগগিরই পাঠানো হবে। পণ্য হাতে পেয়ে ১,৫০০ টাকা পরিশোধ করবেন। ভালো থাকবেন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">ধন্যবাদ! আপনার অর্ডারটি নিশ্চিত করা হয়েছে, খুব শিগগিরই পাঠানো হবে। পণ্য হাতে পেয়ে এক হাজার পাঁচশো টাকা পরিশোধ করবেন। ভালো থাকবেন।</speak>",
+  "expect": null,
+  "next": {},
+  "reprompt": null,
+  "outcome": "confirmed"
+ },
+ {
+  "id": "closing_cancelled",
+  "kind": "end",
+  "text": "ঠিক আছে, আপনার অর্ডারটি বাতিলের জন্য নোট করা হয়েছে। ধন্যবাদ, ভালো থাকবেন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">ঠিক আছে, আপনার অর্ডারটি বাতিলের জন্য নোট করা হয়েছে। ধন্যবাদ, ভালো থাকবেন।</speak>",
+  "expect": null,
+  "next": {},
+  "reprompt": null,
+  "outcome": "cancelled"
+ },
+ {
+  "id": "closing_address_change",
+  "kind": "end",
+  "text": "ধন্যবাদ। ঠিকানা সংশোধনের জন্য আমাদের একজন প্রতিনিধি শিগগিরই আপনার সাথে যোগাযোগ করবেন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">ধন্যবাদ। ঠিকানা সংশোধনের জন্য আমাদের একজন প্রতিনিধি শিগগিরই আপনার সাথে যোগাযোগ করবেন।</speak>",
+  "expect": null,
+  "next": {},
+  "reprompt": null,
+  "outcome": "address_change"
+ },
+ {
+  "id": "closing_wrong_person",
+  "kind": "end",
+  "text": "দুঃখিত, বিরক্ত করার জন্য ক্ষমা চাইছি। ভালো থাকবেন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">দুঃখিত, বিরক্ত করার জন্য ক্ষমা চাইছি। ভালো থাকবেন।</speak>",
+  "expect": null,
+  "next": {},
+  "reprompt": null,
+  "outcome": "wrong_person"
+ },
+ {
+  "id": "closing_agent",
+  "kind": "end",
+  "text": "আপনাকে আমাদের একজন প্রতিনিধির সাথে যুক্ত করা হচ্ছে, অনুগ্রহ করে লাইনে থাকুন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">আপনাকে আমাদের একজন প্রতিনিধির সাথে যুক্ত করা হচ্ছে, অনুগ্রহ করে লাইনে থাকুন।</speak>",
+  "expect": null,
+  "next": {},
+  "reprompt": null,
+  "outcome": "agent"
+ },
+ {
+  "id": "closing_no_response",
+  "kind": "end",
+  "text": "আমরা আপনার উত্তর পাইনি। আমাদের একজন প্রতিনিধি পরে আবার যোগাযোগ করবেন।",
+  "ssml": "<speak version=\"1.1\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"bn-BD\">আমরা আপনার উত্তর পাইনি। আমাদের একজন প্রতিনিধি পরে আবার যোগাযোগ করবেন।</speak>",
+  "expect": null,
+  "next": {},
+  "reprompt": null,
+  "outcome": "no_response"
+ }
+]

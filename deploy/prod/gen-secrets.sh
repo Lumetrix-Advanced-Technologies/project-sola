@@ -127,11 +127,12 @@ PLATFORM_CREDENTIALS=(
   "sms_alphasms:OWLETLY_SMS_ALPHASMS_API_KEY:OWLETLY_SMS_ALPHASMS_SENDER_ID"
   "sms_twilio:OWLETLY_SMS_TWILIO_ACCOUNT_SID,OWLETLY_SMS_TWILIO_AUTH_TOKEN:OWLETLY_SMS_TWILIO_FROM"
   "sip:OWLETLY_SIP_HOST,OWLETLY_SIP_USERNAME,OWLETLY_SIP_PASSWORD:"
+  "voice_gateway:OWLETLY_VOICE_GATEWAY_URL,OWLETLY_VOICE_GATEWAY_API_KEY,OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET:OWLETLY_VOICE_GATEWAY_CALLER_ID"
 )
 # public identifiers (never judged as test values): app ids, client ids, publishable key, merchant and store ids, account
 # SIDs, senders — exactly the fields config/credentials.go marks `public` (TestCredentialEnvNamesMatchTheDeployTemplate
 # holds the two lists together, so a live file --check passes is never refused at the container's start)
-PLATFORM_PUBLIC="OWLETLY_META_APP_ID OWLETLY_STRIPE_PUBLISHABLE_KEY OWLETLY_BKASH_API_VERSION OWLETLY_NAGAD_MERCHANT_ID OWLETLY_NAGAD_PG_PUBLIC_KEY OWLETLY_SSLCOMMERZ_STORE_ID OWLETLY_SHOPIFY_CLIENT_ID OWLETLY_DARAZ_APP_KEY OWLETLY_AMAZON_APP_ID OWLETLY_AMAZON_CLIENT_ID OWLETLY_WHOP_CLIENT_ID OWLETLY_GOOGLE_CLIENT_ID OWLETLY_ALIEXPRESS_APP_KEY OWLETLY_SMS_SSLWIRELESS_SID OWLETLY_SMS_ALPHASMS_SENDER_ID OWLETLY_SMS_TWILIO_ACCOUNT_SID OWLETLY_SMS_TWILIO_FROM OWLETLY_SIP_HOST OWLETLY_SIP_USERNAME"
+PLATFORM_PUBLIC="OWLETLY_META_APP_ID OWLETLY_STRIPE_PUBLISHABLE_KEY OWLETLY_BKASH_API_VERSION OWLETLY_NAGAD_MERCHANT_ID OWLETLY_NAGAD_PG_PUBLIC_KEY OWLETLY_SSLCOMMERZ_STORE_ID OWLETLY_SHOPIFY_CLIENT_ID OWLETLY_DARAZ_APP_KEY OWLETLY_AMAZON_APP_ID OWLETLY_AMAZON_CLIENT_ID OWLETLY_WHOP_CLIENT_ID OWLETLY_GOOGLE_CLIENT_ID OWLETLY_ALIEXPRESS_APP_KEY OWLETLY_SMS_SSLWIRELESS_SID OWLETLY_SMS_ALPHASMS_SENDER_ID OWLETLY_SMS_TWILIO_ACCOUNT_SID OWLETLY_SMS_TWILIO_FROM OWLETLY_SIP_HOST OWLETLY_SIP_USERNAME OWLETLY_VOICE_GATEWAY_URL OWLETLY_VOICE_GATEWAY_CALLER_ID"
 platform_credential_names() { # every variable of every block, in order
   local entry req opt
   for entry in "${PLATFORM_CREDENTIALS[@]}"; do
@@ -188,7 +189,8 @@ provider_off() { # provider → what stays off without its credentials (the live
     woocommerce) echo "WooCommerce webhooks (connect.ensure_webhooks)" ;;
     sms_sslwireless|sms_alphasms) echo "the Bangladesh SMS route ${1#sms_} (email-and-sms.md §4)" ;;
     sms_twilio) echo "the international SMS route twilio (email-and-sms.md §4)" ;;
-    sip) echo "Owletly's voice calls (no adapter reads it yet)" ;;
+    sip) echo "Owletly's automated voice calls (the voice gateway has no trunk; kb/runbooks/voice.md)" ;;
+    voice_gateway) echo "automated voice confirmation calls through Owletly's voice gateway (orders wait in the manual call queue)" ;;
     *) echo "that provider" ;;
   esac
 }
@@ -229,6 +231,9 @@ check_platform_credentials() { # file mode(simulator|live|staging) → prints pr
         OWLETLY_NAGAD_PRIVATE_KEY) nagad_key private "$v" || problem "$n must be the key as the base64 of its DER on one line (openssl pkey -in key.pem -outform DER | base64 -w0; an RSA key, never base64 of the PEM text)" ;;
         OWLETLY_NAGAD_PG_PUBLIC_KEY) nagad_key public "$v" || problem "$n must be the key as the base64 of its DER on one line (openssl pkey -pubin -in key.pem -outform DER | base64 -w0; Nagad's RSA X.509 public key, never base64 of the PEM text)" ;;
         OWLETLY_SIP_HOST) [[ "$v" =~ ^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$ ]] || problem "$n must be host, host:port or [ipv6]:port" ;;
+        OWLETLY_VOICE_GATEWAY_URL) [[ "$v" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$ ]] || problem "$n must be the gateway's http(s)://host:port" ;;
+        OWLETLY_VOICE_GATEWAY_API_KEY|OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET) [[ "$v" =~ ^[[:graph:]]{32,256}$ ]] || problem "$n must be at least 32 characters (openssl rand -hex 32)" ;;
+        OWLETLY_VOICE_GATEWAY_CALLER_ID) [[ "$v" =~ ^\+?[0-9]{3,20}$ ]] || problem "$n must be a number (digits, an optional leading +)" ;;
       esac
       if [ "$mode" = live ] && ! grep -qw -- "$n" <<<"$PLATFORM_PUBLIC" && looks_dev "$v"; then
         problem "$n holds a test, sandbox or template value; refused in live mode"

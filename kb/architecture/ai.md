@@ -4,7 +4,7 @@
 
 > Status: **Living** · Owner: AI lead (owletly-brain) with Closer and Shield leads · Created 2026-11-18 ·
 > Provider chain, budgets, scorecard 2026-12-07 (§6.1, §7, §9; [ai-models runbook](../runbooks/ai-models.md)) ·
-> Own model: synthetic corpus, recipe, adapter gate 2026-12-25 (§7.5)
+> Own model: synthetic corpus, recipe, adapter gate 2026-12-25 (§7.5) · Voice gateway (Asterisk, ARI) 2026-12-26 (§8)
 > Binding: contract §9 (API, closed intent set, facts-only guardrail) and ADR-0011. This document explains
 > the design, the guardrails, evaluation, provider and cost strategy, and the Bengali voice pipeline.
 > Implementation lives in `services/brain/` (Python package `owletly_brain`) and in owletly-core
@@ -490,6 +490,14 @@ sequenceDiagram
     SH->>SH: advance verification state machine (fraud-scoring.md §10)
 ```
 
+* **The gateway (beta A13 part 1, 2026-12-26):** `services/telephony-gateway`, Asterisk 22 LTS driven over ARI by
+  `owletly-voice-gateway` ([runbook](../runbooks/voice.md)). It renders every prompt before dialling (owletly-brain's
+  `/v1/tts` when a provider is configured, espeak-ng's Bengali voice in its image otherwise), walks the structured
+  script (say / ask / end; keys mapped to answers, one reprompt, then `no_input`), enforces quiet hours, the maximum
+  duration, destination prefixes and call caps itself, and signs each result (HMAC-SHA256). Built and tested against a
+  softphone on a private network; no trunk exists (gate G2) and `shield.voice_enabled` stays off (D-1683). Speech
+  recognition (`/v1/stt`) is not wired into the call yet: an address change ends the call with `address_changed` and
+  no address, and shield sends the order to the manual queue.
 * **DTMF first:** keypresses are robust on noisy lines and low-end phones; speech is optional and only used
   when STT is configured and the customer speaks.
 * **Disclosure:** every call opens with an automated-call disclosure naming the merchant (PRD v2 §8.6;

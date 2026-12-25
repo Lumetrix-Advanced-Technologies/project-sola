@@ -18,8 +18,9 @@ import (
 )
 
 // Generic HTTP telephony gateway ("gateway"): any SIP/PSTN provider fronted by a small adapter
-// service that speaks this contract. Credentials: base_url (required), api_key, webhook_secret,
-// caller_id.
+// service that speaks this contract — Owletly's own is services/telephony-gateway (Asterisk + owletly-voice-gateway,
+// beta A13). Credentials: base_url (required), api_key, webhook_secret, caller_id. A workspace without a base_url of
+// its own gets Owletly's gateway: the hub hands the adapter the platform credentials OWLETLY_VOICE_GATEWAY_* (D-1676).
 //
 //	POST {base}/calls        Authorization: Bearer <api_key>   body = CallRequest   → Call (status queued)
 //	GET  {base}/calls/{id}   Authorization: Bearer <api_key>                       → Call
@@ -27,6 +28,15 @@ import (
 //	                 X-Owletly-Signature: sha256=hex(HMAC-SHA256(webhook_secret, body))
 //
 // PlaceCall is idempotent per CallRequest.Ref on the gateway side (Idempotency-Key header).
+// Name and credential keys of the gateway adapter.
+const (
+	NameGateway       = "gateway"
+	CredBaseURL       = "base_url"
+	CredAPIKey        = "api_key"
+	CredWebhookSecret = "webhook_secret"
+	CredCallerID      = "caller_id"
+)
+
 type gateway struct {
 	cfg    ikit.Config
 	base   string
@@ -36,8 +46,8 @@ type gateway struct {
 }
 
 func init() {
-	Register("gateway", func(cfg ikit.Config) (Provider, error) {
-		base, err := cfg.Cred("base_url")
+	Register(NameGateway, func(cfg ikit.Config) (Provider, error) {
+		base, err := cfg.Cred(CredBaseURL)
 		if err != nil {
 			return nil, err
 		}
@@ -49,7 +59,7 @@ func init() {
 		if clk == nil {
 			clk = clock.Real{}
 		}
-		return &gateway{cfg: cfg, base: strings.TrimRight(base, "/"), key: cfg.Credentials["api_key"], secret: cfg.Credentials["webhook_secret"], clk: clk}, nil
+		return &gateway{cfg: cfg, base: strings.TrimRight(base, "/"), key: cfg.Credentials[CredAPIKey], secret: cfg.Credentials[CredWebhookSecret], clk: clk}, nil
 	})
 }
 
@@ -111,7 +121,7 @@ func (g *gateway) PlaceCall(ctx context.Context, req CallRequest) (Call, error) 
 		return Call{}, apperr.Invalid("invalid call", apperr.Field("to", "required", "callee number is required"))
 	}
 	if req.From == "" {
-		req.From = g.cfg.Credentials["caller_id"]
+		req.From = g.cfg.Credentials[CredCallerID]
 	}
 	var c Call
 	if err := g.do(ctx, http.MethodPost, "/calls", req.Ref, req, &c); err != nil {

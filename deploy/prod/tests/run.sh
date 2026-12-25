@@ -91,6 +91,7 @@ test_gen_check_training_export_pepper() {
   cp -p "$f" "$f.case"; set_kv OWLETLY_TRAINING_EXPORT_PEPPER "$(openssl rand -base64 48 | tr -d '\n')" "$f.case"
   "$gen" --env-file "$f.case" --check >/dev/null || { echo "refused an own pepper"; return 1; }
   grep -q '^# OWLETLY_TRAINING_EXPORT_PEPPER=$' "$prod/.env.example" || { echo "not in .env.example"; return 1; }
+  # shellcheck disable=SC2016 # compose's literal line, not a shell expansion
   grep -qF 'OWLETLY_TRAINING_EXPORT_PEPPER: ${OWLETLY_TRAINING_EXPORT_PEPPER:-}' "$prod/compose.yml" || { echo "compose does not pass it"; return 1; }
 }
 # beta D5 (own model): the Hugging Face read token is for fetch-model.sh on the server only: documented commented in
@@ -98,7 +99,7 @@ test_gen_check_training_export_pepper() {
 test_huggingface_token_is_fetch_only() {
   local f="$work/g-hf.env"
   grep -q '^# OWLETLY_HUGGINGFACE_TOKEN=$' "$prod/.env.example" || { echo "not in .env.example"; return 1; }
-  sed -n '/^# 5.6 /,/^# 5.7 /p' "$prod/.env.example" | grep -q '^# OWLETLY_HUGGINGFACE_TOKEN=$' || { echo "not in §5.6"; return 1; }
+  grep -q '^# OWLETLY_HUGGINGFACE_TOKEN=$' <<<"$(sed -n '/^# 5.6 /,/^# 5.7 /p' "$prod/.env.example")" || { echo "not in §5.6"; return 1; }
   if grep -n 'OWLETLY_HUGGINGFACE_TOKEN' "$prod/compose.yml" "$repo/deploy/ai/compose.ai.yml"; then
     echo "a compose file passes the Hugging Face token to a container"; return 1; fi
   "$gen" --env-file "$f" >/dev/null
@@ -457,6 +458,103 @@ assert d["core-api"]["command"] == ["--role=api"] and d["core-worker"]["command"
 assert d["core-worker"]["deploy"]["replicas"] == 1, d["core-worker"]["deploy"]
 ' || { echo "live mode does not split the api and the worker"; return 1; }
 }
+# ───────────────────────── beta A13: the voice gateway (deploy/voice/compose.voice.yml) ─────────────────────────
+# `compose.sh voice` runs it as its own project on the stack's backend network with the same env file; both
+# containers are hardened and publish nothing; Asterisk alone reaches the trunk, the gateway alone reaches core, and
+# the two meet on an internal network. The gateway gets exactly the key and secret core holds (D-1676). Without the
+# ARI password or the gateway's credentials it does not start. The e2e override keeps the softphone on a private
+# network and the gateway's API on loopback.
+test_voice_compose_config() {
+  local f="$work/v.env" out
+  "$gen" --env-file "$f" --domain owletly.com >/dev/null
+  if out="$(OWLETLY_ENV_FILE="$f" "$prod/compose.sh" voice config 2>&1)"; then echo "the voice slot started without its secrets"; return 1; fi
+  want_all "$out" 'OWLETLY_VOICE_ARI_PASSWORD' || return 1
+  set_kv OWLETLY_VOICE_ARI_PASSWORD "$(openssl rand -hex 32)" "$f"
+  set_kv OWLETLY_VOICE_GATEWAY_URL http://voice-gateway:8070 "$f"
+  set_kv OWLETLY_VOICE_GATEWAY_API_KEY "$(openssl rand -hex 32)" "$f"
+  set_kv OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET "$(openssl rand -hex 32)" "$f"
+  chmod 600 "$f"
+  "$gen" --env-file "$f" --check >/dev/null || { "$gen" --env-file "$f" --check; return 1; }
+  OWLETLY_ENV_FILE="$f" "$prod/compose.sh" voice config --format json >"$work/voice.json" 2>&1 || { cat "$work/voice.json"; return 1; }
+  OWLETLY_ENV_FILE="$f" "$prod/compose.sh" config --format json >"$work/stack.json" 2>&1 || { cat "$work/stack.json"; return 1; }
+  VOICE_KEY="$(get OWLETLY_VOICE_GATEWAY_API_KEY "$f")" python3 - "$work/voice.json" "$work/stack.json" <<'PY' || return 1
+import json, os, sys
+c = json.load(open(sys.argv[1])); stack = json.load(open(sys.argv[2]))["services"]
+d = c["services"]
+assert c["name"] == "owletly-voice", c["name"]
+assert sorted(d) == ["voice-asterisk", "voice-gateway"], sorted(d)
+for n, s in d.items():
+    assert s.get("read_only") is True, f"{n}: root filesystem writable"
+    assert s.get("cap_drop") == ["ALL"] and not s.get("cap_add"), f"{n}: capabilities {s.get('cap_add')}"
+    assert "no-new-privileges:true" in (s.get("security_opt") or []), f"{n}: new privileges allowed"
+    assert not s.get("ports"), f"{n} publishes {s.get('ports')}"
+    assert s["image"].startswith("owletly-local/"), f"{n}: {s['image']} (built here, never pulled)"
+    assert s.get("deploy", {}).get("resources", {}).get("limits", {}).get("memory"), f"{n}: no memory limit"
+nets = lambda n: set(d[n].get("networks") or {})
+assert nets("voice-asterisk") == {"voice_ctl", "voice_sip"}, nets("voice-asterisk")
+assert nets("voice-gateway") == {"owletly", "voice_ctl"}, nets("voice-gateway")
+assert c["networks"]["voice_ctl"].get("internal") is True, "voice_ctl must be internal"
+assert c["networks"]["owletly"].get("external") is True and c["networks"]["owletly"]["name"] == "owletly", c["networks"]["owletly"]
+assert "voice-gateway" in (d["voice-gateway"]["networks"]["owletly"] or {}).get("aliases", []), "core cannot reach voice-gateway"
+ge, ae = d["voice-gateway"]["environment"], d["voice-asterisk"]["environment"]
+key = os.environ["VOICE_KEY"]
+assert ge["OWLETLY_VOICE_GATEWAY_API_KEY"] == key == stack["core-api"]["environment"]["OWLETLY_VOICE_GATEWAY_API_KEY"], "core and the gateway hold different keys"
+assert ge["OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET"] == stack["core-worker"]["environment"]["OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET"], "different webhook secrets"
+assert ge["OWLETLY_VOICE_ARI_PASSWORD"] == ae["OWLETLY_VOICE_ARI_PASSWORD"], "ARI passwords differ"
+assert ae["OWLETLY_SIP_HOST"] == "" and ae["OWLETLY_VOICE_ROLE"] == "gateway", "a trunk out of nowhere"
+assert ge["OWLETLY_VOICE_ALLOWED_PREFIXES"] == "+8801" and ge["OWLETLY_VOICE_QUIET_HOURS"] == "21:00-09:00", "the defaults"
+assert all(t.split(":")[0].startswith(("/run", "/tmp", "/var")) for t in d["voice-asterisk"]["tmpfs"]), d["voice-asterisk"]["tmpfs"]
+# the prompts: a tmpfs volume the gateway writes and Asterisk only reads
+media = lambda n: [v for v in d[n].get("volumes", []) if v.get("source") == "voice_media"]
+assert media("voice-asterisk") and media("voice-asterisk")[0].get("read_only") is True, d["voice-asterisk"].get("volumes")
+assert media("voice-gateway") and not media("voice-gateway")[0].get("read_only"), d["voice-gateway"].get("volumes")
+assert c["volumes"]["voice_media"]["driver_opts"]["type"] == "tmpfs", c["volumes"]["voice_media"]
+PY
+  # the e2e override: a private SIP network, the softphone on it alone, the API on loopback only
+  docker compose --project-name owletly-voice-cfg --env-file "$f" -f "$repo/deploy/voice/compose.voice.yml" \
+    -f "$repo/deploy/voice/tests/compose.e2e.yml" config --format json 2>/dev/null | python3 -c '
+import json, sys
+c = json.load(sys.stdin); d = c["services"]
+assert c["networks"]["voice_sip"].get("internal") is True, "voice_sip is not private in the test"
+assert set(d["softphone"]["networks"]) == {"voice_sip"}, d["softphone"]["networks"]
+ports = d["voice-gateway"]["ports"]
+assert len(ports) == 1 and ports[0]["host_ip"] == "127.0.0.1", ports
+assert not d["voice-asterisk"].get("ports") and not d["softphone"].get("ports")
+' || { echo "the e2e override exposes more than the API on loopback"; return 1; }
+}
+# The voice gateway's Asterisk entrypoint (services/telephony-gateway/asterisk/entrypoint.sh) renders the trunk from
+# the environment: a `;` in the password is escaped (it starts a comment in Asterisk's files), a host with a port is
+# dialled as written, a value spanning lines or a malformed host is refused without echoing it, no host means no trunk
+# section at all, and the gateway role demands its ARI password. Run in the stack's pinned Alpine with a stand-in for
+# the asterisk binary that prints what it would load.
+test_voice_asterisk_entrypoint() {
+  local d="$work/voice-ep" out img="alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+  mkdir -p "$d"
+  printf '#!/bin/sh\ncat /run/asterisk/etc/pjsip_trunk.conf /run/asterisk/etc/pjsip_registration.conf /run/asterisk/etc/ari.conf\n' >"$d/asterisk"
+  chmod 0755 "$d/asterisk"
+  run_ep() { # env assignments...
+    local args=() kv
+    for kv in "$@"; do args+=(-e "$kv"); done
+    docker run --rm --network none --read-only --tmpfs /run --tmpfs /var/lib/asterisk --tmpfs /var/spool/asterisk --tmpfs /var/log/asterisk \
+      --tmpfs /var/cache/asterisk -v "$repo/services/telephony-gateway/asterisk/conf:/usr/share/owletly-voice/conf:ro" \
+      -v "$repo/services/telephony-gateway/asterisk/entrypoint.sh:/ep.sh:ro" -v "$d/asterisk:/usr/local/bin/asterisk:ro" \
+      "${args[@]}" "$img" sh /ep.sh 2>&1
+  }
+  local ari=OWLETLY_VOICE_ARI_PASSWORD=0123456789abcdef0123456789abcdef
+  out="$(run_ep "$ari" OWLETLY_SIP_HOST=sip.iptsp.example:5070 OWLETLY_SIP_USERNAME=owletly-bd 'OWLETLY_SIP_PASSWORD=pa;ss' OWLETLY_SIP_REGISTER=1)" || { echo "$out"; return 1; }
+  want_all "$out" 'password = pa\;ss' 'contact = sip:sip.iptsp.example:5070' 'from_domain = sip.iptsp.example' 'match = sip.iptsp.example' \
+    'client_uri = sip:owletly-bd@sip.iptsp.example' 'qualify_frequency = 0' 'password = 0123456789abcdef0123456789abcdef' || return 1
+  out="$(run_ep "$ari")" || { echo "$out"; return 1; }
+  grep -q 'no trunk, every call will fail' <<<"$out" || { echo "$out"; return 1; }
+  if grep -q 'type = endpoint' <<<"$out"; then echo "a trunk without OWLETLY_SIP_HOST"; return 1; fi
+  if out="$(run_ep "$ari" OWLETLY_SIP_HOST=sip.iptsp.example OWLETLY_SIP_USERNAME=owletly-bd "$(printf 'OWLETLY_SIP_PASSWORD=x\n[evil]\ntype=endpoint')")"; then
+    echo "a password spanning lines was rendered: $out"; return 1; fi
+  grep -q 'OWLETLY_SIP_PASSWORD must be set, on one line' <<<"$out" || { echo "$out"; return 1; }
+  if grep -q 'evil' <<<"$out"; then echo "the refused value was echoed"; return 1; fi
+  if out="$(run_ep "$ari" 'OWLETLY_SIP_HOST=sip://x' OWLETLY_SIP_USERNAME=u OWLETLY_SIP_PASSWORD=p)"; then echo "a URL as the host"; return 1; fi
+  if out="$(run_ep)"; then echo "the gateway role started without its ARI password"; return 1; fi
+  grep -q 'OWLETLY_VOICE_ARI_PASSWORD must be' <<<"$out" || { echo "$out"; return 1; }
+}
 # The owletly-web Caddy binary: Caddy plus caddy-ratelimit (web.Dockerfile's `edge` stage). The Caddyfile's rate_limit
 # is refused by the stock image, so every Caddyfile check runs the binary the server runs. Built once per run from the
 # stage alone (the docker layer cache keeps it to seconds afterwards); OWLETLY_EDGE_IMAGE names a prebuilt one. A
@@ -769,7 +867,7 @@ test_shellcheck() {
   local files
   files="$(cd "$repo" && ls deploy/prod/*.sh deploy/prod/backup/*.sh deploy/prod/standby/*.sh deploy/prod/secrets/*.sh deploy/prod/gate/user.sh deploy/prod/tests/*.sh \
     deploy/prod/load/*.sh deploy/prod/monitoring/heartbeat.sh deploy/prod/monitoring/alertmanager/render.sh deploy/prod/postgres/grants.sh \
-    deploy/prod/postgres/init/*.sh)"
+    deploy/prod/postgres/init/*.sh deploy/voice/tests/*.sh services/telephony-gateway/asterisk/entrypoint.sh)"
   # shellcheck disable=SC2086
   docker run --rm --network none -v "$repo:/r:ro" -w /r koalaman/shellcheck:stable -x -P SCRIPTDIR -S style $files
 }
@@ -871,6 +969,8 @@ test_gen_check_platform_credentials() {
   for kv in OWLETLY_META_APP_ID=123456789012 OWLETLY_META_APP_SECRET=test-app-secret-0001 OWLETLY_STRIPE_SECRET_KEY=sk_test_Qm9ndXNLZXlGb3JUZXN0cw \
     OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET=whsec_Qm9ndXNDb25uZWN0,whsec_Qm9ndXNPbGQ OWLETLY_SHOPIFY_CLIENT_ID=shp-id OWLETLY_SHOPIFY_CLIENT_SECRET=shpss-9f8e7d \
     "OWLETLY_SIP_HOST=[2001:db8::1]:5060" OWLETLY_SIP_USERNAME=owletly-sip OWLETLY_SIP_PASSWORD=sip-pass-9f8e7d \
+    OWLETLY_VOICE_GATEWAY_URL=http://voice-gateway:8070 OWLETLY_VOICE_GATEWAY_API_KEY=a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4 \
+    OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET=f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3 OWLETLY_VOICE_GATEWAY_CALLER_ID=+8809610000000 \
     OWLETLY_WHOP_CLIENT_ID=app_9f8e7d OWLETLY_WHOP_CLIENT_SECRET=whop-9f8e7d OWLETLY_WHOP_WEBHOOK_SECRET=ws_Qm9ndXNXaG9wOWY4ZTdk; do
     set_kv "${kv%%=*}" "${kv#*=}" "$f.case"
   done
@@ -879,6 +979,7 @@ test_gen_check_platform_credentials() {
   # half a block, malformed keys, a retired name: refused, each naming the variable and never its value
   for bad in "OWLETLY_BKASH_APP_KEY=9z4k2m" "OWLETLY_STRIPE_SECRET_KEY=not-a-key" "OWLETLY_META_APP_ID=my-app" "OWLETLY_STRIPE_CONNECT_WEBHOOK_SECRET=nothing-signed" \
     "OWLETLY_BKASH_API_VERSION=v3" "OWLETLY_SIP_HOST=sip://x" "OWLETLY_SIP_HOST=2001:db8::1:5060" "OWLETLY_WHOP_WEBHOOK_SECRET=not-a-whop-secret" \
+    "OWLETLY_VOICE_GATEWAY_URL=voice-gateway:8070/calls" "OWLETLY_VOICE_GATEWAY_API_KEY=short-key-9f8e7d" "OWLETLY_VOICE_GATEWAY_CALLER_ID=Owletly" \
     "OWLETLY_CONNECT_META_APP_SECRET=sealed-flow-leftover"; do
     cp -p "$f.case" "$f.bad"; set_kv "${bad%%=*}" "${bad#*=}" "$f.bad"; chmod 600 "$f.bad"
     if out="$("$gen" --env-file "$f.bad" --check 2>&1)"; then echo "accepted $bad"; return 1; fi
@@ -989,11 +1090,11 @@ test_gen_check_nagad_keys_and_live_warnings() {
   out="$("$gen" --env-file "$f" --check 2>"$work/g10.err")" || { echo "live mode with one whole provider was refused: $out"; cat "$work/g10.err"; return 1; }
   grep -q 'is valid' <<<"$out" || { echo "$out"; return 1; }
   if grep -q warning <<<"$out"; then echo "warnings went to stdout"; return 1; fi
-  for p in meta stripe bkash sslcommerz shopify woocommerce daraz amazon whop google aliexpress sms_sslwireless sms_alphasms sms_twilio sip; do
+  for p in meta stripe bkash sslcommerz shopify woocommerce daraz amazon whop google aliexpress sms_sslwireless sms_alphasms sms_twilio sip voice_gateway; do
     grep -q "warning: $p is not configured" "$work/g10.err" || { echo "no warning for $p:"; cat "$work/g10.err"; return 1; }
   done
   if grep -q 'warning: nagad' "$work/g10.err"; then echo "warned about the configured provider"; return 1; fi
-  [ "$(grep -c 'warning: ' "$work/g10.err")" = 15 ] || { echo "$(grep -c 'warning: ' "$work/g10.err") warnings, want 15"; cat "$work/g10.err"; return 1; }
+  [ "$(grep -c 'warning: ' "$work/g10.err")" = 16 ] || { echo "$(grep -c 'warning: ' "$work/g10.err") warnings, want 16"; cat "$work/g10.err"; return 1; }
   want_all "$(cat "$work/g10.err")" 'OWLETLY_STRIPE_SECRET_KEY' 'Stripe Connect' 'OWLETLY_META_APP_ID, OWLETLY_META_APP_SECRET' 'stays off in live mode' \
     'connect.shopify.enabled' 'connect.google_merchant.enabled' || return 1
   if grep -q 'connect\.google\.enabled' "$work/g10.err"; then echo "named a flag that does not exist (connect's platform id is google_merchant)"; return 1; fi
@@ -2436,6 +2537,7 @@ EOF
   if ! { grep -q '^deploy/prod/compose.yml:' <<<"$list" && grep -q '^deploy/prod/mail/compose.yml:' <<<"$list" \
     && grep -q '^deploy/prod/rehearse.compose.yml:' <<<"$list" && grep -q '^deploy/prod/backup/Dockerfile:' <<<"$list" \
     && grep -q '^services/brain/Dockerfile:.* python ' <<<"$list" \
+    && grep -q '^services/telephony-gateway/Dockerfile:[0-9]* golang ' <<<"$list" && grep -q '^services/telephony-gateway/asterisk/Dockerfile:[0-9]* alpine ' <<<"$list" \
     && grep -q '^deploy/ai/compose.ai.yml:[0-9]* ghcr.io/ggml-org/llama.cpp server-v' <<<"$list"; }; then echo "a file is missing from the list"; echo "$list"; return 1; fi
   # the llama.cpp server is pinned literally (beta D4): no variable lets an env file swap the image that answers shoppers
   if grep -nE '^[[:space:]]*image:.*\$\{[^}]*llama' "$repo/deploy/ai/compose.ai.yml"; then echo "the llama.cpp image goes through a variable"; return 1; fi
@@ -3025,7 +3127,7 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "secrets.sh (fake sops, age-keygen): keygen 600 and never the secret key; recipe needs both custodians; encrypt keeps every key and no readable value, refuses a world-readable file; check catches a plaintext value and stale recipients, updatekeys re-wraps; decrypt byte for byte to a 600 file passing gen-secrets --check, keeps .env.previous, refuses a stranger, a 644 identity and a failing file; rotate/retire write the JWT kid and pepper version rings" test_secrets_sops_age
   t "GitHub Actions: every action pinned by commit SHA" test_actions_pinned_by_sha
   t "D7: OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN stays unset — not in the brain's env template, the server template, a compose file or this checkout's .env.brain; doctor.sh fails a .env.brain that turns it on and warns on a written false" test_env_brain_never_allows_training
-  t "images.sh: every third-party image (compose, the slots, the llama.cpp server written literally, the rehearsal, the backup and brain Dockerfiles) pinned to an exact tag and a digest; check against a fake registry passes, names a moved tag with both digests and an unresolvable one; bump pins, rewrites exactly the digest, leaves a variable default alone, one image on request" test_images_pinned_by_digest
+  t "images.sh: every third-party image (compose, the slots, the llama.cpp server written literally, the rehearsal, the backup, brain and voice gateway Dockerfiles) pinned to an exact tag and a digest; check against a fake registry passes, names a moved tag with both digests and an unresolvable one; bump pins, rewrites exactly the digest, leaves a variable default alone, one image on request" test_images_pinned_by_digest
   t "web.Dockerfile.dockerignore: every file the web apps import from outside their own directory is in the build context" test_web_dockerignore_covers_imports
   t "GitHub Actions: every workflow parses and passes actionlint" test_workflows_lint
   t "owletly-web: pricing page from the committed snapshot; the release checks it before building images" test_pricing_page_from_committed_snapshot
@@ -3066,6 +3168,8 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "alerts: the escalation chain — critical → on duty, backup after 15m, sponsor after 30m (amtool routes test); delays validated; each step needs its address" test_alerts_render_escalation
   t "compose: config resolves; only Caddy publishes; runtime role; brain key toggle" test_compose_config
   t "compose: the staging set resolves in live mode, api + worker, loopback only" test_staging_compose_config
+  t "compose: the voice slot (beta A13) is its own project, hardened, publishes nothing, holds core's key; the e2e softphone stays private" test_voice_compose_config
+  t "voice: Asterisk's entrypoint renders the trunk from the environment (escaped password, host:port), refuses multi-line values and a missing ARI password" test_voice_asterisk_entrypoint
   t "server profiles: small fits an 8 GB VPS with the vps-8gb model, large a 24 GB one; .env beats the profile" test_profiles_fit_their_servers
   t "Caddyfile: caddy fmt and adapt with the generated app bodies (the owletly-web binary)" test_caddyfile_valid
   t "Caddyfile: OWLETLY_GATE_CONSOLE on|off renders app. gated or not, ops. and mon. always; a typo stops the edge" test_caddyfile_console_gate

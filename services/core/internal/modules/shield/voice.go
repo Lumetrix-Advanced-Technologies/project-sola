@@ -76,6 +76,19 @@ func (s *service) voiceScript(ctx context.Context, tenantID uuid.UUID, cfg Setti
 	return vs
 }
 
+// scriptTurns is owletly-brain's structured script for a gateway that walks it (beta A13: say / ask / end, the keys
+// mapped to answers): nil for the heuristic's plain turns, which every gateway reads in order.
+func scriptTurns(vs brain.VoiceScript) []telephony.ScriptTurn {
+	if len(vs.TurnDetails) == 0 {
+		return nil
+	}
+	out := make([]telephony.ScriptTurn, 0, len(vs.TurnDetails))
+	for _, t := range vs.TurnDetails {
+		out = append(out, telephony.ScriptTurn{ID: t.ID, Text: t.Text, SSML: t.SSML, Expect: t.Expect, Next: t.Next, Reprompt: t.Reprompt, Outcome: t.Outcome})
+	}
+	return out
+}
+
 // runVoiceCall places attempt n of the confirmation call (job shield.voice_call).
 func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 	var p voiceJob
@@ -160,8 +173,10 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 		})
 	}
 	ref := fmt.Sprintf("%s:voice:%d", p.OrderID, p.Attempt)
-	req := telephony.CallRequest{Ref: ref, To: phone, From: cfg.Credentials.Provider(cfg.TelephonyProvider)["caller_id"],
-		Language: cfg.VoiceLanguage, Turns: script.Turns, SSML: script.SSML, CallbackURL: strings.TrimRight(cfg.WebhookBaseURL, "/") + "/hooks/shield/telephony",
+	// No From: the adapter shows the caller id of the gateway it was built for (the workspace's own gateway's, or the
+	// number of Owletly's trunk, which a workspace setting must never replace; integrations.platformCredentialsFor).
+	req := telephony.CallRequest{Ref: ref, To: phone, Language: cfg.VoiceLanguage, Turns: script.Turns, SSML: script.SSML,
+		Script: scriptTurns(script), CallbackURL: strings.TrimRight(cfg.WebhookBaseURL, "/") + "/hooks/shield/telephony",
 		MaxDurationSec: cfg.VoiceMaxDurationSeconds}
 	call, perr2 := prov.PlaceCall(ctx, req)
 	if perr2 != nil && !j.IsLastAttempt() {
@@ -367,6 +382,9 @@ func (s *service) afterCall(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 		return s.st.updateVerification(ctx, tx, v, s.now()) // an override (or an answer) superseded this call
 	}
 	byStaff := vc.Provider == ProviderManual
+	if reason := callNeedsStaff(vc); reason != "" {
+		return s.manualReview(ctx, tx, tenantID, v, reason)
+	}
 	switch vc.Status {
 	case CallConfirmed:
 		reason := "shield: customer confirmed on the voice call"
@@ -399,6 +417,24 @@ func (s *service) afterCall(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 		return s.scheduleCall(ctx, tx, tenantID, v, vc.Attempt+1, at, StRetryWait)
 	}
 	return s.exhausted(ctx, tx, tenantID, cfg, v)
+}
+
+// callNeedsStaff is why an answered call needs the shop rather than another automated call or an approval (beta A13,
+// owletly-brain's script on Owletly's gateway): the customer confirmed but wants another address the call could not
+// take down (no speech recognition yet), asked for a person, or was not the customer. "" for every other result.
+func callNeedsStaff(vc *VoiceCall) string {
+	if vc.Outcome == nil {
+		return ""
+	}
+	switch {
+	case *vc.Outcome == telephony.OutcomeAddressChanged && vc.NewAddress == nil && vc.Status == CallConfirmed:
+		return "the customer confirmed on the call but asked to change the delivery address: call them for the new address, then approve"
+	case *vc.Outcome == telephony.OutcomeAgent && vc.Status == CallAnswered:
+		return "the customer asked on the confirmation call to speak to someone from the shop: call them back, then approve or cancel"
+	case *vc.Outcome == telephony.OutcomeWrongPerson && vc.Status == CallAnswered:
+		return "the person who answered the confirmation call said they are not the customer: check the phone number, then approve or cancel"
+	}
+	return ""
 }
 
 // correctAddress applies an address the customer gave on the call (sales emits sales.order.amended).

@@ -1,6 +1,6 @@
 # shield — owlERP · Shield module
 
-> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-25 (the shopper fraud-check notice, §10.2; voice off by default and the manual call queue, §3.2)
+> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-26 (the shopper fraud-check notice, §10.2; voice off by default and the manual call queue, §3.2; Owletly's voice gateway, §3.3)
 > Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.4.0 · Tier: suite
 
 ## 1. Purpose
@@ -299,6 +299,36 @@ event outcome as an automated confirmation), `TestScheduledCallWaitsForStaffOnce
 `TestCallScriptForTheManualQueue` (the facts sent to owletly-brain included), `TestManualQueueKeepsToTheCallersBranches`;
 the console's `manualCall.test.tsx`.
 
+### 3.3 Owletly's voice gateway (public beta A13 part 1, 2026-12-26)
+
+The automated call now has a real gateway to go through: `services/telephony-gateway` (Asterisk 22 and
+`owletly-voice-gateway`, `deploy/voice/compose.voice.yml`; [runbook](../../runbooks/voice.md)). It speaks the
+`telephony.gateway` contract this module always used, so shield's adapter, state machine and webhook are unchanged; what
+changed around it:
+
+- **Platform credentials.** A workspace without a gateway of its own (no `base_url` in shield's `telephony_provider`
+  credentials) calls through Owletly's, with `OWLETLY_VOICE_GATEWAY_URL`, `_API_KEY`, `_WEBHOOK_SECRET`, `_CALLER_ID`
+  from the server's `.env` (D-1676; the hub's `platformCredentialsFor`). All of them or none: a workspace's own
+  `base_url` never receives Owletly's key, and the call request carries no `from`, so no workspace setting changes the
+  number shown on Owletly's trunk. The result webhook verifies with the same platform secret.
+- **The structured script.** The call request carries owletly-brain's turns as `script` (`telephony.ScriptTurn`: say,
+  ask with keys mapped to answers, reprompts, closings with an outcome) besides the plain `turns`; the gateway walks it
+  (key 1 yes, 2 no, 3 a person). Core's heuristic script stays three plain turns (1 confirm, 2 cancel, 3 change the
+  address).
+- **Outcomes that need the shop** (`callNeedsStaff`): an answered call ending `agent` (the customer asked for a person),
+  `wrong_person`, or `address_changed` without a new address (confirmed, but the call could not take an address down:
+  no speech recognition yet) puts the verification in `manual_review` with that reason; the order stays in
+  `voice_confirming`, nothing is approved and no further call is scheduled. A corrected address the gateway did capture
+  is applied as before.
+- **Voice stays off** (D-1683): `shield.voice_enabled` defaults to false and the gateway refuses every call while no trunk
+  is configured (`503 trunk_not_configured`), so the manual queue of §3.2 is what workspaces use until G2.
+
+Tests: `TestAnsweredCallsThatNeedTheShopWaitForStaff` (the three outcomes, then nothing more happens; a corrected
+address still approves); integrations `TestHubTelephonyGatewayFallsBackToOwletlysVoiceGateway`; against the real gateway
+and a softphone (`deploy/voice/tests/e2e.sh`, skipped without it): telephony `TestGatewayAdapterAgainstTheVoiceGateway`
+and `TestVoiceGatewayEndToEnd` (two voice-confirm orders, the brain's Bangla script, DTMF answers, the signed webhooks
+applied by `applyCallResult`: one ready for dispatch, one cancelled).
+
 ## 4. Data
 
 | Table | Purpose | Notes |
@@ -458,7 +488,7 @@ pass through.
 | `courier.redx` | owns | access token; area lookup by district, create, info, cancel; no history (`ErrUnsupported`) |
 | `wallet.bkash` | owns (**deprecated** for advance fees: in-flight wallet attempts only; still wrapped by `payment.bkash`) | tokenized checkout v1.2.0-beta: grant (cached), create, execute, status, refund; since 2026-12-18 also v2 (`bkash_v2.go`, credential `api_version`, used only through `payment.bkash`: Auth & Capture, Void, Refund Status; a preview until its sandbox run, BUG-0501, payments.md §16). Shield's hold-until-dispatch advance (legal research A16) is not built |
 | `wallet.nagad` | owns (**deprecated** for advance fees; wrapped by `payment.nagad`) | check-out v-0.2.0: RSA-encrypted initialize + complete, verify; refunds in the Nagad panel |
-| `telephony.gateway` | owns | generic HTTP gateway contract (see `integrations/telephony/gateway.go`) |
+| `telephony.gateway` | owns | generic HTTP gateway contract (see `integrations/telephony/gateway.go`); Owletly's own gateway (`services/telephony-gateway`, §3.3) with the platform credentials `OWLETLY_VOICE_GATEWAY_*` for every workspace without a gateway of its own |
 | simulators | dev/test | deterministic by the phone's last digit: courier history 0-1 none · 2-6 good · 7 6/4 · 8 3/7 · 9 2/8, parcels delivered 36 h after booking (9 → refused); calls 0-4 confirm · 5 decline · 6 new address · 7 no answer · 8 busy · 9 failed; wallet 0-6 paid · 7 failed · 8 cancelled · 9 expired. Ids are self-describing so any process can track them. |
 
 ## 7. Events
@@ -890,6 +920,7 @@ request, and `payment_url` is absent only while checkout still cannot issue it (
 | 2026-12-25 | Public beta D1 / D2 review: the graduation flip is code, not an operator step — `StartLiveEpoch` (`module.LiveEpochStarter`, run by the first live migrate and by a confirmed in-place graduation) switches `shield.network_sharing` off unless the pages' notice version is recorded; `shield.network_notice_recorded` no longer blocks and the rehearsal asserts it. WooCommerce orders are shared on per-order evidence (the snippet writes `_owletly_network_notice_version`, connect carries it to `source.marketplace.notice_version`), not on the merchant's switch alone. The manual call names the attempt it marks (409 `attempt_already_marked`; the SDK adds an Idempotency-Key); review rows carry the server-normalised number (`GET /verifications?include=call`); the console call drawer keeps a note per order. Tests: `TestLiveEpochSwitchesNetworkSharingOffWithoutTheNotice`, `TestReviewRowsCarryTheNormalisedNumber`, `TestManualCallMovesTheVerificationLikeAnAutomatedOne` (a repeated mark, a replayed key), the WooCommerce cases of `TestOrderWithoutTheNoticeNeverReachesTheNetwork`; console `manualCall.test.tsx` | D-1686, D-1683, beta plan D1, D2 |
 | 2026-12-25 | Public beta D1 / D2 second review: a WooCommerce order's notice meta counts only when it is a version the shopper pages have shown (`contracts.KnownShopperNotice`, in sales' import and in `noticeOf`): a merchant value such as `V2` no longer violates `order_origins.notice_version`'s CHECK and dead-letters the order's assessment or fails the backfill. The review list treats another branch's order (403 `branch_forbidden`) as expected, without a warning; the console reloads the queue after a refused mark and the drawer follows the fresh row. Tests: the malformed-meta cases of `TestOrderWithoutTheNoticeNeverReachesTheNetwork`, `TestManualQueueKeepsToTheCallersBranches`, connect `TestWooOrderCarriesItsShopperNotice`, console `manualCall.test.tsx` (a refused mark) | D-1686, D-1683, beta plan D1, D2 |
 | 2026-12-25 | Public beta, track B3: auto-dispatch never books a courier for a counter sale of owlERP POS (channel `pos` with `source.pos_sale_id`; it passes `ready_for_dispatch` on its way to delivered at the counter), and shield never assesses one (sales approves it at confirmation; a counter sale seen `pending_verification` gets no score, call or SMS). Test `TestCounterSalesAreNeverBooked` | [pos.md](pos.md), [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
+| 2026-12-26 | Public beta A13 part 1: Owletly's voice gateway as the `telephony.gateway` provider for workspaces without their own (platform credentials, all or none; no `from` in the request), owletly-brain's structured script in the call request, `agent` / `wrong_person` / an address change without an address to the manual queue; voice still off by default | §3.3, D-1683, D-1676 |
 
 ### Network erasure (beta E7, 2026-12-23)
 

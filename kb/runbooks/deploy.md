@@ -365,6 +365,15 @@ BTRC-licensed aggregator (ADR-0026 §3, CF-10): owletly-core refuses the phone r
 --check` refuses it with live mode before a deploy changes anything, and `owletly alpha graduate` refuses while it is
 configured — `setup.sh sms-phone --remove` takes it away before graduation (§9).
 
+### 3.3a The voice slot (`deploy/voice/`, beta A13)
+
+Owletly's voice gateway (Asterisk and owletly-voice-gateway) is its **own compose project** too, on the same backend
+network and with the same `.env`: `deploy/prod/compose.sh voice build` then `deploy/prod/compose.sh voice up -d`, after
+setting its secrets ([voice.md](voice.md) §3). deploy.sh does not start or update it: both images are built on the server
+from the checkout (`owletly-local/…`, never pulled; their base images are pinned by digest in images.sh), so a change to
+`services/telephony-gateway` is `compose.sh voice build && compose.sh voice up -d`. Without a SIP trunk (gate G2) it is
+optional: shield's voice confirmation is off by default (D-1683) and nothing calls it.
+
 ### 3.4 The AI slot (the AI engineer's `deploy/ai/`)
 
 The model server is its **own compose project** on this stack's backend network: set `OWLETLY_AI_PROFILE=vps-8gb`

@@ -39,6 +39,7 @@ const (
 	ProviderSMSAlphaSMS    = "sms_alphasms"    // Alpha SMS (sms.net.bd)
 	ProviderSMSTwilio      = "sms_twilio"      // Twilio Programmable Messaging (international route)
 	ProviderSIP            = "sip"             // the SIP trunk of Owletly's voice calls (telephony, Q-8)
+	ProviderVoiceGateway   = "voice_gateway"   // Owletly's voice gateway (services/telephony-gateway; telephony.gateway, beta A13)
 )
 
 // MetaApp is Owletly's one Meta app (OWLETLY_META_*): Facebook Login for Business, WhatsApp Embedded Signup, the
@@ -151,12 +152,24 @@ type SMSTwilio struct {
 	From       string // OWLETLY_SMS_TWILIO_FROM (a number or sender id; or messaging's service SID, which messaging reads itself)
 }
 
-// SIPTrunk is the SIP trunk Owletly's AI voice calls will leave through (OWLETLY_SIP_*; telephony, Q-8). No adapter
-// consumes it yet: it is read and validated so the one template holds every platform credential (D-1676).
+// SIPTrunk is the SIP trunk Owletly's AI voice calls leave through (OWLETLY_SIP_*; telephony, Q-8). The voice
+// gateway's Asterisk logs in with it (deploy/voice/compose.voice.yml, beta A13); owletly-core reads and validates it so
+// the one template holds every platform credential (D-1676) and ops shows whether a trunk is there.
 type SIPTrunk struct {
 	Host     string // OWLETLY_SIP_HOST (host[:port])
 	Username string // OWLETLY_SIP_USERNAME
 	Password string // OWLETLY_SIP_PASSWORD
+}
+
+// VoiceGateway is Owletly's own voice gateway (services/telephony-gateway, OWLETLY_VOICE_GATEWAY_*; beta A13): the
+// telephony "gateway" adapter places calls through it for every workspace that has no gateway of its own (the hub
+// hands these to the adapter, integrations.platformCredentialsFor). The gateway reads the same variables, so the key it
+// accepts and the secret it signs results with are the ones core holds.
+type VoiceGateway struct {
+	URL           string // OWLETLY_VOICE_GATEWAY_URL (http://voice-gateway:8070 on the backend network)
+	APIKey        string // OWLETLY_VOICE_GATEWAY_API_KEY (core's bearer key at the gateway)
+	WebhookSecret string // OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET (signs the call results)
+	CallerID      string // OWLETLY_VOICE_GATEWAY_CALLER_ID (the trunk number the customer sees; optional)
 }
 
 // PlatformCredentials are every platform-level credential (see the package comment above). The zero value is
@@ -177,6 +190,7 @@ type PlatformCredentials struct {
 	AliExpress  OAuthApp // OWLETLY_ALIEXPRESS_APP_KEY / APP_SECRET
 	SMS         SMSAggregators
 	SIP         SIPTrunk
+	Voice       VoiceGateway
 }
 
 // Credential field names of PlatformCredentials.Map (the adapters' own key words where the kinds agree:
@@ -208,6 +222,8 @@ const (
 	FieldAuthToken            = "auth_token"
 	FieldFrom                 = "from"
 	FieldHost                 = "host"
+	FieldBaseURL              = "base_url"
+	FieldCallerID             = "caller_id"
 )
 
 // credField is one OWLETLY_<PROVIDER>_<FIELD> variable.
@@ -234,6 +250,9 @@ var (
 	whopWebhookRe      = regexp.MustCompile(`^(ws_|whsec_)[A-Za-z0-9+/=_-]{8,}$`) // Whop's ws_… as shown, or a Standard Webhooks whsec_… (base64)
 	metaAppIDRe        = regexp.MustCompile(`^[0-9]{5,32}$`)
 	sipHostRe          = regexp.MustCompile(`^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$`) // host, IPv4 or [IPv6], optional :port
+	voiceURLRe         = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?$`)           // the gateway's base URL, no path
+	voiceSecretRe      = regexp.MustCompile(`^[\x21-\x7E]{32,256}$`)                               // openssl rand -hex 32
+	callerIDRe         = regexp.MustCompile(`^\+?[0-9]{3,20}$`)
 )
 
 func matches(re *regexp.Regexp, want string) func(string) error {
@@ -398,6 +417,12 @@ func providers() []credProvider {
 			{env: "OWLETLY_SIP_HOST", key: FieldHost, ptr: func(c *PlatformCredentials) *string { return &c.SIP.Host }, public: true, check: matches(sipHostRe, "must be host, host:port or [ipv6]:port")},
 			{env: "OWLETLY_SIP_USERNAME", key: FieldUsername, ptr: func(c *PlatformCredentials) *string { return &c.SIP.Username }, public: true},
 			{env: "OWLETLY_SIP_PASSWORD", key: FieldPassword, ptr: func(c *PlatformCredentials) *string { return &c.SIP.Password }},
+		}},
+		{ProviderVoiceGateway, []credField{
+			{env: "OWLETLY_VOICE_GATEWAY_URL", key: FieldBaseURL, ptr: func(c *PlatformCredentials) *string { return &c.Voice.URL }, public: true, check: matches(voiceURLRe, "must be the gateway's http(s)://host:port")},
+			{env: "OWLETLY_VOICE_GATEWAY_API_KEY", key: FieldAPIKey, ptr: func(c *PlatformCredentials) *string { return &c.Voice.APIKey }, check: matches(voiceSecretRe, "must be at least 32 characters (openssl rand -hex 32)")},
+			{env: "OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET", key: FieldWebhookSecret, ptr: func(c *PlatformCredentials) *string { return &c.Voice.WebhookSecret }, check: matches(voiceSecretRe, "must be at least 32 characters (openssl rand -hex 32)")},
+			{env: "OWLETLY_VOICE_GATEWAY_CALLER_ID", key: FieldCallerID, ptr: func(c *PlatformCredentials) *string { return &c.Voice.CallerID }, optional: true, public: true, check: matches(callerIDRe, "must be a number (digits, an optional leading +)")},
 		}},
 	}
 }

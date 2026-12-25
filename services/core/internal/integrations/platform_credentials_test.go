@@ -2,7 +2,11 @@ package integrations
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,6 +16,8 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/integrations/telephony"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
 )
 
@@ -141,5 +147,60 @@ func TestHubWarnsAboutRetiredConnectVariables(t *testing.T) {
 	FromConfig(config.Default(), nil, slog.New(slog.NewTextHandler(&buf, nil)))
 	if strings.Contains(buf.String(), "retired") {
 		t.Errorf("a clean environment was warned about:\n%s", buf.String())
+	}
+}
+
+// Beta A13: a workspace without a telephony gateway of its own calls through Owletly's voice gateway with the platform
+// credentials (OWLETLY_VOICE_GATEWAY_*), all of them or none: a workspace's own gateway never receives Owletly's key,
+// and a workspace's caller_id never rides on Owletly's trunk.
+func TestHubTelephonyGatewayFallsBackToOwletlysVoiceGateway(t *testing.T) {
+	type seen struct{ auth, from, path string }
+	got := make(chan seen, 4)
+	serve := func() *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var in telephony.CallRequest
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			got <- seen{r.Header.Get("Authorization"), in.From, r.URL.Path}
+			_, _ = w.Write([]byte(`{"id":"ovc-1","status":"queued"}`))
+		}))
+	}
+	owletly, merchant := serve(), serve()
+	defer owletly.Close()
+	defer merchant.Close()
+	pc := config.PlatformCredentials{Voice: config.VoiceGateway{URL: owletly.URL, APIKey: strings.Repeat("k", 40),
+		WebhookSecret: strings.Repeat("s", 40), CallerID: "+8809610000000"}}
+	h := NewHub(Options{Mode: config.ModeLive, Platform: pc})
+	ctx := context.Background()
+	place := func(creds Credentials) (seen, error) {
+		t.Helper()
+		p, err := h.Telephony(telephony.NameGateway, creds)
+		if err != nil {
+			return seen{}, err
+		}
+		if _, err := p.PlaceCall(ctx, telephony.CallRequest{Ref: "o:voice:1", To: "+8801711000001", Turns: []string{"হ্যালো"}}); err != nil {
+			return seen{}, err
+		}
+		return <-got, nil
+	}
+	for name, creds := range map[string]Credentials{"none": nil, "a caller id only": {telephony.CredCallerID: "+8801999999999"},
+		"a blank base url and a key": {telephony.CredBaseURL: " ", telephony.CredAPIKey: "merchant-key"}} {
+		s, err := place(creds)
+		if err != nil || s.auth != "Bearer "+pc.Voice.APIKey || s.from != pc.Voice.CallerID || s.path != "/calls" {
+			t.Errorf("%s: %+v %v (want Owletly's gateway with its key and number)", name, s, err)
+		}
+	}
+	s, err := place(Credentials{telephony.CredBaseURL: merchant.URL, telephony.CredCallerID: "+8801999999999"})
+	if err != nil || s.auth != "" || s.from != "+8801999999999" {
+		t.Fatalf("the workspace's own gateway: %+v %v (Owletly's key must never reach it)", s, err)
+	}
+	// the webhook of Owletly's gateway verifies with the platform secret
+	p, _ := h.Telephony(telephony.NameGateway, nil)
+	body := []byte(`{"id":"ovc-1","status":"completed","outcome":"confirmed","dtmf":"111"}`)
+	if c, err := p.ParseResultWebhook(body, http.Header{ikit.SignatureHeader: {"sha256=" + ikit.SignHex(pc.Voice.WebhookSecret, body)}}); err != nil || c.DTMF != "111" {
+		t.Fatalf("platform-signed result: %+v %v", c, err)
+	}
+	h.SetPlatformCredentials(config.PlatformCredentials{})
+	if _, err := h.Telephony(telephony.NameGateway, nil); !apperr.HasCode(err, "integration_not_configured") {
+		t.Fatalf("no gateway anywhere: %v", err)
 	}
 }

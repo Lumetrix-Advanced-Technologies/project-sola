@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -86,5 +87,48 @@ func TestTelephonySimulator(t *testing.T) {
 		if _, err := s.ParseResultWebhook(body, h); err != nil {
 			t.Fatalf("signed result rejected: %v", err)
 		}
+	}
+}
+
+// TestGatewayAdapterAgainstTheVoiceGateway runs this adapter against Owletly's real voice gateway (beta A13:
+// services/telephony-gateway with Asterisk and a softphone, deploy/voice/tests/e2e.sh sets OWLETLY_VOICE_E2E_*; skipped
+// without it): a Bangla call placed, idempotent per ref, read back by GetCall until the softphone's key 1 confirms it.
+func TestGatewayAdapterAgainstTheVoiceGateway(t *testing.T) {
+	url := os.Getenv("OWLETLY_VOICE_E2E_URL")
+	if url == "" {
+		t.Skip("OWLETLY_VOICE_E2E_URL is not set: run deploy/voice/tests/e2e.sh")
+	}
+	f, _ := Lookup(NameGateway)
+	p, err := f(ikit.Config{Name: NameGateway, Credentials: map[string]string{CredBaseURL: url, CredAPIKey: os.Getenv("OWLETLY_VOICE_E2E_API_KEY"),
+		CredWebhookSecret: os.Getenv("OWLETLY_VOICE_E2E_WEBHOOK_SECRET"), CredCallerID: os.Getenv("OWLETLY_VOICE_E2E_CALLER_ID")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	req := CallRequest{Ref: "adapter-e2e:" + time.Now().Format("150405.000"), To: "+8801711000001", Language: "bn", MaxDurationSec: 120,
+		Turns: []string{"আসসালামু আলাইকুম, রং বাজার থেকে একটি স্বয়ংক্রিয় কল।", "অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন।"}}
+	c, err := p.PlaceCall(ctx, req)
+	if err != nil || c.Status != StatusQueued || c.ID == "" {
+		t.Fatalf("place: %+v %v", c, err)
+	}
+	if again, err := p.PlaceCall(ctx, req); err != nil || again.ID != c.ID {
+		t.Fatalf("a retry placed another call: %+v %v", again, err)
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		got, err := p.GetCall(ctx, c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != StatusQueued && got.Status != StatusRinging {
+			if got.Status != StatusCompleted || got.Outcome != OutcomeConfirmed || got.DTMF != "1" || got.DurationSec <= 0 {
+				t.Fatalf("result %+v", got)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("still %s", got.Status)
+		}
+		time.Sleep(time.Second)
 	}
 }

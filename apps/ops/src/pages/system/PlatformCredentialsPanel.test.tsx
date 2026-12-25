@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fakeCore, opsMe, renderOps, type Handler } from '../../test/alphaHarness'
-import { PlatformCredentialsPanel, providerState, variableState } from './PlatformCredentialsPanel'
+import { PROVIDER_LABEL, PlatformCredentialsPanel, providerState, variableState } from './PlatformCredentialsPanel'
 
 // D-1676: the System page shows the presence of Owletly's own credentials at providers as the server environment
 // holds them — never a secret value.
@@ -63,6 +63,14 @@ describe('ops → System: platform credentials (D-1676)', () => {
     expect(screen.getByText('missing')).toBeInTheDocument()
     // only the presence endpoint was read, never a settings or secrets route
     expect(core.calls.map((c) => c.path)).toEqual(['/ops/v1/credentials'])
+  })
+
+  it('names every provider config.CredentialProviders lists in plain words', () => {
+    // services/core/internal/platform/config/credentials.go, sorted (the voice gateway joined with beta A13)
+    const providers = ['aliexpress', 'amazon', 'bkash', 'daraz', 'google', 'meta', 'nagad', 'shopify', 'sip', 'sms_alphasms',
+      'sms_sslwireless', 'sms_twilio', 'sslcommerz', 'stripe', 'voice_gateway', 'whop', 'woocommerce']
+    expect(Object.keys(PROVIDER_LABEL).sort()).toEqual(providers)
+    expect(PROVIDER_LABEL.voice_gateway).toBe('Voice gateway (automated confirmation calls)')
   })
 
   it('words a provider and a variable the same way the Go view does', () => {

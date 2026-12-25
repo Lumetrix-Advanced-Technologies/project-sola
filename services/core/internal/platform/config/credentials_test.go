@@ -54,6 +54,8 @@ func fullCredentials() map[string]string {
 		"OWLETLY_SMS_ALPHASMS_API_KEY": "alpha-9f8e7d", "OWLETLY_SMS_ALPHASMS_SENDER_ID": "Owletly",
 		"OWLETLY_SMS_TWILIO_ACCOUNT_SID": "AC9f8e7d", "OWLETLY_SMS_TWILIO_AUTH_TOKEN": "tw-9f8e7d", "OWLETLY_SMS_TWILIO_FROM": "+61400000000",
 		"OWLETLY_SIP_HOST": "sip.example.net:5061", "OWLETLY_SIP_USERNAME": "owletly", "OWLETLY_SIP_PASSWORD": "sip-9f8e7d",
+		"OWLETLY_VOICE_GATEWAY_URL": "http://voice-gateway:8070", "OWLETLY_VOICE_GATEWAY_API_KEY": "7f3a9c" + strings.Repeat("e1", 16),
+		"OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET": "9c7f3a" + strings.Repeat("d2", 16), "OWLETLY_VOICE_GATEWAY_CALLER_ID": "+8809610000000",
 	}
 }
 
@@ -91,7 +93,8 @@ func TestCredentialsParsing(t *testing.T) {
 	}
 	if pc.Bkash.APIVersion != "v2" || pc.Nagad.MerchantID != "683002007104225" || pc.Amazon.AppID != "amzn1.sp.solution.9f8e7d" ||
 		pc.Daraz.ClientID != "500123" || pc.AliExpress.ClientSecret != "ali-9f8e7d" || pc.WooCommerce.WebhookSecret != "woo-master-9f8e7d" ||
-		pc.SMS.Twilio.From != "+61400000000" || pc.SIP.Host != "sip.example.net:5061" {
+		pc.SMS.Twilio.From != "+61400000000" || pc.SIP.Host != "sip.example.net:5061" || pc.Voice.URL != "http://voice-gateway:8070" ||
+		pc.Map(ProviderVoiceGateway)[FieldCallerID] != "+8809610000000" || pc.Map(ProviderVoiceGateway)[FieldBaseURL] != pc.Voice.URL {
 		t.Fatalf("%+v", pc)
 	}
 	if got := pc.ConfiguredProviders(); !reflect.DeepEqual(got, CredentialProviders()) {
@@ -162,6 +165,14 @@ func TestCredentialsCompletenessAndFormats(t *testing.T) {
 		"meta: set OWLETLY_META_APP_ID too":                                                {"OWLETLY_META_APP_SECRET": "a1b2c3d4e5f60718293a4b5c6d7e8f90", "OWLETLY_META_VERIFY_TOKEN": "owl-verify-7f3a9c"},
 		"OWLETLY_SIP_HOST must be host, host:port or [ipv6]:port":                          {"OWLETLY_SIP_HOST": "sip://x", "OWLETLY_SIP_USERNAME": "user-9f8e7d", "OWLETLY_SIP_PASSWORD": "pass-9f8e7d"},
 		"OWLETLY_WHOP_WEBHOOK_SECRET must be the ws_":                                      {"OWLETLY_WHOP_CLIENT_ID": "app_9f8e7d", "OWLETLY_WHOP_CLIENT_SECRET": "whop-9f8e7d", "OWLETLY_WHOP_WEBHOOK_SECRET": "not-a-whop-secret"},
+		// the voice gateway (beta A13): its base URL, keys long enough to be generated ones, a numeric caller id
+		"voice_gateway: set OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET too": {"OWLETLY_VOICE_GATEWAY_URL": "http://voice-gateway:8070", "OWLETLY_VOICE_GATEWAY_API_KEY": strings.Repeat("a1", 16)},
+		"OWLETLY_VOICE_GATEWAY_URL must be the gateway's http(s)://host:port": {"OWLETLY_VOICE_GATEWAY_URL": "voice-gateway:8070/calls",
+			"OWLETLY_VOICE_GATEWAY_API_KEY": strings.Repeat("a1", 16), "OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET": strings.Repeat("b2", 16)},
+		"OWLETLY_VOICE_GATEWAY_API_KEY must be at least 32 characters": {"OWLETLY_VOICE_GATEWAY_URL": "http://voice-gateway:8070",
+			"OWLETLY_VOICE_GATEWAY_API_KEY": "short-9f8e7d", "OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET": strings.Repeat("b2", 16)},
+		"OWLETLY_VOICE_GATEWAY_CALLER_ID must be a number": {"OWLETLY_VOICE_GATEWAY_URL": "http://voice-gateway:8070", "OWLETLY_VOICE_GATEWAY_API_KEY": strings.Repeat("a1", 16),
+			"OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET": strings.Repeat("b2", 16), "OWLETLY_VOICE_GATEWAY_CALLER_ID": "Owletly"},
 	}
 	for want, env := range cases {
 		_, err := FromLookup(lookup(env))

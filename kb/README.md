@@ -151,6 +151,7 @@ The product column follows the family map of [ADR-0023](adr/0023-rebrand-to-owle
 | [`runbooks/backups.md`](runbooks/backups.md) | run, check and restore the restic backups, and read the automated restore test |
 | [`runbooks/monitoring.md`](runbooks/monitoring.md) | read the VictoriaMetrics / vmalert / Alertmanager / VictoriaLogs / Grafana stack and answer its alerts |
 | [`runbooks/email-and-sms.md`](runbooks/email-and-sms.md) | run Owletly's own mail server and SMS routes, bounces and opt-outs, and the in-app feedback queue |
+| [`runbooks/voice.md`](runbooks/voice.md) | run Owletly's voice gateway (Asterisk and owletly-voice-gateway, beta A13): its secrets, settings and network, the trunk questions for gate G2, the softphone end-to-end test, turning automated calls on once a trunk exists, troubleshooting |
 | [`runbooks/ai-models.md`](runbooks/ai-models.md) | choose, serve and score the self-hosted model and the cheap API fallbacks (budgets, breakers, may-train policy) |
 | [`runbooks/accounts-and-secrets.md`](runbooks/accounts-and-secrets.md) | list every account, key and secret the alpha and the public launch need (no values), who holds each, and how to rotate it |
 | [`runbooks/web-hosting.md`](runbooks/web-hosting.md) | host the console, ops and checkout builds with their security headers (CSP, `frame-ancestors`, COOP, HSTS) on Vercel (the owletly.com site, §3.2), Netlify / Cloudflare Pages, nginx, Caddy or Envoy, and verify a deploy |

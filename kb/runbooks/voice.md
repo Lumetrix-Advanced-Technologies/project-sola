@@ -1,0 +1,170 @@
+# Runbook: the voice gateway (automated confirmation calls)
+
+> Status: **Living** · Owner: Shield lead with Platform · Created 2026-12-26 (beta A13 part 1)
+> Code: [`services/telephony-gateway/`](../../services/telephony-gateway/README.md) · Compose: `deploy/voice/compose.voice.yml` ·
+> Design: [ai.md §8](../architecture/ai.md) · Module: [shield](../architecture/modules/shield.md) · Decisions: D-1683 (voice off by
+> default, the manual call queue ships), D-1676 (platform credentials in `.env`)
+
+Owletly's voice gateway places shield's Bengali confirmation calls: Asterisk (the SIP engine) and `owletly-voice-gateway`
+(the small control service owletly-core's telephony `gateway` adapter calls). It is built and tested against a softphone;
+**no SIP trunk exists yet** (gate G2: a BTRC-licensed IPTSP), so `shield.voice_enabled` stays **off** by default and every
+voice-confirm order waits in the manual call queue (click-to-call, "mark as called"). Nothing in this runbook turns voice
+on for a workspace; §7 says what does, once a trunk is contracted.
+
+Contents: 1 What runs where · 2 The trunk (G2) · 3 Secrets and first start · 4 Settings · 5 Network, NAT and a real trunk ·
+6 Tests (the softphone) · 7 Turning voice on · 8 Operations and troubleshooting
+
+## 1. What runs where
+
+```mermaid
+flowchart LR
+    core["owletly-core<br/>shield voice job<br/>telephony gateway adapter"]
+    gw["voice-gateway :8070<br/>owletly-voice-gateway<br/>POST /calls, GET /calls/{id}"]
+    ast["voice-asterisk<br/>Asterisk 22 LTS (PJSIP, ARI)"]
+    trunk["IPTSP SIP trunk<br/>(gate G2)"]
+    phone["customer's phone"]
+    brain["owletly-brain<br/>/v1/tts (when configured)"]
+    core -->|"Bearer OWLETLY_VOICE_GATEWAY_API_KEY<br/>Idempotency-Key = order:voice:n"| gw
+    gw -->|"ARI REST + events<br/>(network voice_ctl, internal)"| ast
+    media[("voice_media (tmpfs)<br/>the call's rendered prompts")]
+    gw -->|"writes"| media
+    media -->|"read-only"| ast
+    gw -->|"TTS, optional"| brain
+    ast -->|"SIP + RTP (network voice_sip)"| trunk --> phone
+    gw -->|"signed result webhook<br/>X-Owletly-Signature"| core
+```
+
+| Container | Image | Networks | Writes |
+|---|---|---|---|
+| `voice-asterisk` | `owletly-local/owletly-voice-asterisk:1`, built here from `services/telephony-gateway/asterisk` (Alpine's Asterisk 22 on the stack's pinned Alpine) | `voice_ctl` (internal), `voice_sip` (egress to the trunk) | tmpfs only |
+| `voice-gateway` | `owletly-local/owletly-voice-gateway:1`, built here from `services/telephony-gateway` (Go, standard library only; espeak-ng) | backend (`owletly`, alias `voice-gateway`), `voice_ctl` | `voice_state`: one 0600 JSON record per call, 7 days; `voice_media` (tmpfs, read-only in Asterisk): each call's prompts, removed when it ends |
+
+Both run as non-root users, with read-only root filesystems, every capability dropped and no new privileges; **no port is
+published**. The project is its own (`owletly-voice`), on the stack's backend network, like the AI slot.
+
+A call, step by step: shield asks owletly-brain for the script (`/v1/voice/script`: greeting, identity, order, address,
+confirmation, closings; Bangla), posts it to the gateway with the order's idempotency key; the gateway renders every
+prompt to 8 kHz audio first (owletly-brain's `/v1/tts` when it has a voice, espeak-ng's Bengali voice otherwise) into
+`voice_media`, dials
+through the trunk, and once the customer answers walks the script: each question waits for a key (1 yes, 2 no, 3 a
+person), repeats once with the reprompt, and ends in the closing turn's outcome. It hangs up, stores the result and posts
+it, signed, to `/hooks/shield/telephony`; shield's `applyCallResult` moves the order on (`confirmed` → ready for dispatch,
+`declined` → cancelled, `address_changed` without an address, `agent`, `wrong_person` → the manual queue with the reason,
+no answer / busy / unclear → the next attempt). Core also polls `GET /calls/{id}` when no webhook arrives.
+
+## 2. The trunk (G2)
+
+Automated calls need a SIP trunk from a BTRC-licensed IPTSP (accounts-and-secrets.md, the SIP trunk row; only ISP
+licensees can hold the licence, KYC may need a local customer, D-1675). Until it is contracted:
+
+* `OWLETLY_SIP_HOST` stays empty: Asterisk starts without a trunk, `GET /readyz` says `"trunk":"not_configured"` and
+  `POST /calls` answers `503 trunk_not_configured`;
+* `shield.voice_enabled` stays off (D-1683) and orders wait in the manual queue.
+
+What to ask the IPTSP for, besides the login: the host and port (a port skips the NAPTR/SRV lookups), whether the trunk
+wants a REGISTER (`OWLETLY_SIP_REGISTER=1`), whether it answers OPTIONS pings without a challenge (`OWLETLY_SIP_QUALIFY`),
+the caller id it will present, the number format it dials (`OWLETLY_VOICE_DIAL_FORMAT`: `e164` or `national`), its codecs
+(G.711 a-law / µ-law), whether it needs our public address in SDP (`OWLETLY_VOICE_EXTERNAL_ADDRESS`), its source IPs for
+the firewall, and its written calling rules (hours, disclosure, consent) for the decision log.
+
+## 3. Secrets and first start
+
+Every value goes in `deploy/prod/.env` (D-1676); the template lists them empty (`.env.example` §5.7 for the credentials).
+
+| Variable | What | How |
+|---|---|---|
+| `OWLETLY_VOICE_GATEWAY_URL` | the gateway as core reaches it | `http://voice-gateway:8070` |
+| `OWLETLY_VOICE_GATEWAY_API_KEY` | core's bearer key at the gateway | `openssl rand -hex 32` |
+| `OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET` | signs the results (HMAC-SHA256) | `openssl rand -hex 32`, different from the key |
+| `OWLETLY_VOICE_GATEWAY_CALLER_ID` | the trunk number the customer sees (optional) | from the IPTSP |
+| `OWLETLY_VOICE_ARI_PASSWORD` | the gateway's login at Asterisk's ARI (never leaves `voice_ctl`) | `openssl rand -hex 32` |
+| `OWLETLY_SIP_HOST`, `_USERNAME`, `_PASSWORD` | the trunk's login | from the IPTSP (G2) |
+
+```sh
+deploy/prod/gen-secrets.sh --check                 # the voice gateway's block is all or nothing, formats checked
+deploy/prod/compose.sh voice build                 # both images, from this checkout
+deploy/prod/compose.sh voice up -d
+deploy/prod/compose.sh voice ps                    # both healthy
+deploy/prod/compose.sh restart core-api core-worker   # core reads OWLETLY_VOICE_GATEWAY_* at start
+```
+
+Core's telephony `gateway` adapter uses the platform credentials for every workspace with no gateway of its own (no
+`base_url` in shield's credentials): all of them or none, so a workspace's own gateway never receives Owletly's key and
+no workspace setting can change the caller id on Owletly's trunk (`integrations.platformCredentialsFor`). Rotation: set a
+new key or secret in `.env`, then restart the voice project and core together (the gateway accepts one key at a time).
+
+## 4. Settings
+
+Defaults are in `deploy/voice/compose.voice.yml`; set a variable in `.env` to change one.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OWLETLY_VOICE_QUIET_HOURS` / `_TIMEZONE` | `21:00-09:00` / `Asia/Dhaka` | no call starts inside (`422 quiet_hours` with `retry_at`); shield's own quiet hours apply first |
+| `OWLETLY_VOICE_MAX_DURATION_SECONDS` | 180 | the cap on any answered call (shield's `voice_max_duration_seconds` may lower it, never raise it; Asterisk's `TIMEOUT(absolute)` backs it up) |
+| `OWLETLY_VOICE_RING_SECONDS` | 30 | ringing before `no_answer` |
+| `OWLETLY_VOICE_ALLOWED_PREFIXES` | `+8801` | destinations the gateway dials (Bangladeshi mobiles only: no premium or international number, whatever core sends) |
+| `OWLETLY_VOICE_MAX_CONCURRENT` | 4 | lines at once (`429 busy` beyond) |
+| `OWLETLY_VOICE_MAX_CALLS_PER_DAY` / `_PER_NUMBER` | 500 / 6 | rolling 24 hours (`429 daily_limit` / `callee_limit`): a runaway job never floods a number or the bill |
+| `OWLETLY_VOICE_CALLBACK_HOSTS` | (any) | hosts the result webhook may go to; set it to core's public API host |
+| `OWLETLY_VOICE_TTS` | `brain,espeak` | speech providers in order |
+| `OWLETLY_VOICE_RETENTION_DAYS` | 7 | call records (number, outcome, keys; never the script: its name, items and address are dropped when the call ends) |
+| `OWLETLY_SIP_REGISTER`, `OWLETLY_SIP_QUALIFY` | 0, 0 | REGISTER to the trunk; seconds between OPTIONS pings (only for a trunk that answers them unchallenged: an unanswered ping marks the trunk unavailable) |
+| `OWLETLY_VOICE_EXTERNAL_ADDRESS` | (none) | the public address in SDP and Contact, when the trunk needs one (§5) |
+
+## 5. Network, NAT and a real trunk
+
+Calls are outbound: Asterisk sends INVITE and RTP to the trunk from `voice_sip`, and the trunk's answers return through
+the egress's connection tracking (symmetric RTP, `rtp_symmetric` and `force_rport` on the trunk endpoint). That is why the
+slot publishes nothing. Many IPTSPs work so. If the trunk sends media to the address in our SDP instead, or must reach the
+server first (inbound media without a prior packet, an allow-list of our IP), activating the trunk is a G2 decision to
+record in the decision log: set `OWLETLY_VOICE_EXTERNAL_ADDRESS`, publish `5060/udp` and the RTP range
+(`OWLETLY_VOICE_RTP_START`-`_END`, 10000-10199) bound to the trunk's source IPs only, and allow them in the host firewall
+for those IPs only. Inbound calls are refused in any case (the dialplan hangs up every one with cause 21).
+
+## 6. Tests (the softphone)
+
+`deploy/voice/tests/e2e.sh` builds both images and starts the slot with `deploy/voice/tests/compose.e2e.yml`: a
+**softphone** (the same Asterisk image in its softphone role) takes the trunk's place on `voice_sip`, made internal (a
+private network: nothing else on it, no route out), and the gateway's API is on `127.0.0.1:18070` for the test driver.
+The softphone demands the trunk login (so the gateway's digest authentication runs), answers, records what it hears and
+presses the keys its dialled number names (the digits after `+8801711`, zeros dropped: `+8801711000111` presses 1, 1, 1;
+a first key 7 never answers, 8 is busy, 9 answers and stays silent).
+
+```sh
+deploy/voice/tests/e2e.sh              # everything, then tears it down (CI job `voice`)
+deploy/voice/tests/e2e.sh up           # start it and print the variables; then run a suite by hand
+eval "$(deploy/voice/tests/e2e.sh env)"
+deploy/voice/tests/e2e.sh down
+```
+
+| Suite | Proves |
+|---|---|
+| `services/telephony-gateway/e2e` | real SIP calls with owletly-brain's Bangla script: confirmed (1 1 1), declined (1 1 2), core's plain three-turn script (1), busy, no answer; every result signed; the softphone's recording holds seconds of speech, not silence |
+| core `TestGatewayAdapterAgainstTheVoiceGateway` | the telephony adapter against the real gateway: placed, idempotent per ref, read back until confirmed |
+| core `TestVoiceGatewayEndToEnd` | the whole chain: shield (live mode, only the platform credentials) places two voice-confirm orders through the gateway with the brain's structured script; the signed webhooks reach `/hooks/shield/telephony` and `applyCallResult` approves one order and cancels the other |
+
+The unit tests (`go test ./...` in `services/telephony-gateway`) cover the same paths against a fake Asterisk, plus
+max duration, hang-ups, quiet hours, caps, idempotency, webhook retries and the restart recovery. As built on
+2026-12-26 a confirmed call through the softphone takes about 75 seconds (espeak-ng reads the six turns slowly);
+owletly-brain's Bangla voice (A13 part 2) will shorten it.
+
+## 7. Turning voice on
+
+Only once G2 is done: the trunk contracted, its calling rules recorded, a test call to a team phone made through it
+(`deploy/voice/tests/e2e.sh` proves the software, not the trunk). Then, per workspace, an operator turns
+`shield.voice_enabled` on (the flag's default stays off, D-1683). A workspace with its own gateway sets shield's
+`telephony_provider` credentials instead; everyone else uses Owletly's.
+
+## 8. Operations and troubleshooting
+
+| Symptom | Look at | Usually |
+|---|---|---|
+| `POST /calls` → 503 `not_ready` | `compose.sh voice logs voice-gateway` ("ARI event stream unavailable") | Asterisk is starting or down; the gateway reconnects by itself |
+| 503 `trunk_not_configured` | `GET /readyz` | `OWLETLY_SIP_HOST` empty (expected before G2) |
+| Every call `no_answer` within the ring time, nothing reaches the trunk | `compose.sh voice exec voice-asterisk asterisk -C /run/asterisk/etc/asterisk.conf -rx 'pjsip show contacts'` | the trunk's contact is `Unavail` (qualify pings unanswered: set `OWLETLY_SIP_QUALIFY=0`), or DNS: a host without a port is looked up as NAPTR and SRV first; give the port |
+| Calls connect, no key is ever heard | `-rx 'pjsip set logger on'` | the trunk sends DTMF in-band or as SIP INFO: ask for RFC 4733 (`dtmf_mode`) |
+| Results arrive late | core's `shield.voice_poll` jobs; the gateway's "result webhook failed" lines | the callback host is unreachable from the gateway (`OWLETLY_VOICE_CALLBACK_HOSTS`, core's `webhook_base_url`); core's poll still collects every result |
+| A call ended `failed` / `gateway_restart` | the gateway was restarted mid-call | shield retries the attempt as for any failed call |
+
+Logs never carry a whole phone number (`+88017******11`) or the script's text. `GET /readyz` reports the ARI connection,
+the trunk's state and the calls in progress; the container health checks cover liveness.
