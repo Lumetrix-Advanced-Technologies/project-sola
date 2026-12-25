@@ -93,6 +93,7 @@ const FEATURE: Record<string, string> = {
   suppliers_and_purchases: 'Suppliers and purchases',
   branches_and_warehouses: 'Several branches and warehouses',
   approvals: 'Approvals',
+  autopilot_act: 'Autopilot that acts on its own, within your rules',
   pos_one_outlet_when_available: 'One POS outlet included',
   stock_sync: 'Stock sync between channels',
   order_import: 'Order import',

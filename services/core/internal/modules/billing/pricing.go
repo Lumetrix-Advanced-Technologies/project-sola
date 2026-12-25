@@ -62,6 +62,7 @@ type PricingSettings struct {
 	Token           TokenUnit                  `json:"token"`
 	Actions         []TokenAction              `json:"actions"`
 	NeverMetered    []string                   `json:"never_metered,omitempty"`
+	Autopilot       *AutopilotTerms            `json:"autopilot,omitempty"`
 	Buckets         BucketRules                `json:"buckets"`
 	BalanceNotices  BalanceNotices             `json:"balance_notices"`
 	Modes           map[string]any             `json:"modes,omitempty"`
@@ -80,6 +81,39 @@ type PricingSettings struct {
 	Invariants      []string                   `json:"invariants,omitempty"`
 	Replaces        string                     `json:"replaces,omitempty"`
 }
+
+// AutopilotTerms are the owner-controlled autopilot's commercial terms (D-1681, decision 5 of the public beta plan;
+// ADR-0030 §8): no token per autopilot action (a command it runs keeps its own channel cost, ADR-0027 §2), the approvals
+// inbox on every plan, and acting on its own (mode act) on the plan tiers that list ActFeature, which are exactly
+// ActTiers — the ERP tier and above, exactly autopilotActTiers in every catalogue validation accepts. pilot gates "act"
+// on the owlERP tier billing's contracts.ProductTiers reports; TestAutopilotActTiersAgree (modules/all) keeps its tiers
+// and these the same. Required: the default catalogue carries it, and a stored override keeps it unless it deletes the
+// block (a null deletes a key when the settings layers merge), which validation refuses — without the block nothing
+// would tie the act feature on the pricing page to the tiers pilot lets act.
+type AutopilotTerms struct {
+	Decision        string   `json:"decision,omitempty"`
+	TokensPerAction int64    `json:"tokens_per_action"` // always 0 (D-1681)
+	ApprovalsInbox  string   `json:"approvals_inbox"`   // AutopilotInboxEveryPlan
+	ActFeature      string   `json:"act_feature"`
+	ActTiers        []string `json:"act_tiers"`
+	Rule            string   `json:"rule,omitempty"`
+}
+
+// AutopilotInboxEveryPlan: the approvals inbox is on every plan (D-1681).
+const AutopilotInboxEveryPlan = "every_plan"
+
+// AutopilotActFeature is the tier feature that sells acting on its own (the site's and the console's copy know it by
+// this code). It is fixed: a catalogue naming another act feature could list this one on a tier below ERP unchecked.
+const AutopilotActFeature = "autopilot_act"
+
+// autopilotActTiers are the plan tiers on which D-1681 lets the autopilot act on its own: the ERP tier and above. A
+// catalogue's autopilot terms must name exactly these (validateAutopilot), the default's and any stored override's
+// alike, and pilot gates "act" on the same list (TestAutopilotActTiersAgree), so no catalogue the setting accepts can
+// make the pricing page and the autopilot disagree. Changing them is a decision, then a change here and in pilot.
+var autopilotActTiers = []string{"erp", "erp_pro"}
+
+// AutopilotActTiers are the plan tiers on which the autopilot may act on its own (D-1681: the ERP tier and above).
+func AutopilotActTiers() []string { return slices.Clone(autopilotActTiers) }
 
 // PricingCurrency is one billing currency of the catalogue.
 type PricingCurrency struct {
@@ -729,8 +763,68 @@ func (p PricingSettings) validate(modules []string) (fes []apperr.FieldError, wa
 	if p.Ops.Grant.SecondApproverAboveTokens < 0 {
 		bad("ops.grant.second_approver_above_tokens", "never negative")
 	}
+	p.validateAutopilot(tiers, bad)
 	sort.Strings(warnings)
 	return fes, warnings
+}
+
+// validateAutopilot checks the autopilot's terms (D-1681) against the tiers: no token per action and no metered action
+// of the autopilot's own, the inbox on every plan, and "act" exactly on autopilotActTiers, which are plan tiers of
+// owlERP (the ERP tier and above) and the only tiers listing AutopilotActFeature. The tiers are checked whether or not
+// the terms are there, so no catalogue validation accepts sells "act" on a tier where pilot refuses it, or leaves it off
+// one where pilot acts.
+func (p PricingSettings) validateAutopilot(tiers map[string]Tier, bad func(field, msg string, args ...any)) {
+	for i, a := range p.Actions {
+		if slices.Contains(a.MeteredBy, "pilot") {
+			bad(fmt.Sprintf("actions[%d].metered_by", i), "the autopilot meters no action of its own (D-1681): a command it runs keeps its own cost")
+		}
+	}
+	for _, code := range autopilotActTiers {
+		t, pr, ok := p.tier(code)
+		switch {
+		case !ok:
+			bad("autopilot.act_tiers", "unknown tier %q: the autopilot acts on %s (D-1681)", code, strings.Join(autopilotActTiers, " and "))
+		case pr.Code != "erp" || t.Kind != TierPlan:
+			bad("autopilot.act_tiers", "%q is not a plan tier of owlERP: act is on the ERP tier and above (D-1681)", code)
+		case !slices.Contains(t.Features, AutopilotActFeature):
+			bad("autopilot.act_tiers", "tier %q does not list feature %q", code, AutopilotActFeature)
+		}
+	}
+	codes := make([]string, 0, len(tiers))
+	for code := range tiers {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	for _, code := range codes {
+		if slices.Contains(tiers[code].Features, AutopilotActFeature) && !slices.Contains(autopilotActTiers, code) {
+			bad("autopilot.act_tiers", "tier %q lists %q but is not one of the tiers that may act (D-1681: %s)", code, AutopilotActFeature,
+				strings.Join(autopilotActTiers, " and "))
+		}
+	}
+	ap := p.Autopilot
+	if ap == nil {
+		bad("autopilot", "the autopilot's terms are required (D-1681): no token per action, the inbox on every plan, act on %s",
+			strings.Join(autopilotActTiers, " and "))
+		return
+	}
+	if ap.TokensPerAction != 0 {
+		bad("autopilot.tokens_per_action", "D-1681: no token per autopilot action (0)")
+	}
+	if ap.ApprovalsInbox != AutopilotInboxEveryPlan {
+		bad("autopilot.approvals_inbox", "D-1681: the approvals inbox is on every plan (%s)", AutopilotInboxEveryPlan)
+	}
+	if ap.ActFeature != AutopilotActFeature {
+		bad("autopilot.act_feature", "the act feature is %q (the code the pricing pages know)", AutopilotActFeature)
+	}
+	for _, code := range ap.ActTiers {
+		if _, _, ok := p.tier(code); !ok {
+			bad("autopilot.act_tiers", "unknown tier %q", code)
+		}
+	}
+	if got := slices.Compact(slices.Sorted(slices.Values(ap.ActTiers))); !slices.Equal(got, autopilotActTiers) {
+		bad("autopilot.act_tiers", "D-1681: the autopilot acts on exactly %s (the ERP tier and above), the tiers it gates act on; "+
+			"a catalogue cannot narrow or widen them", strings.Join(autopilotActTiers, " and "))
+	}
 }
 
 // seatsOf is a tier's seats (0 when unset).
@@ -848,6 +942,14 @@ func pricingSchema() map[string]any {
 				"properties": map[string]any{"name": str(60), "name_bn": str(60), "what_it_is": str(1000), "list_price_per_1000": priceMap, "explain_bdt": str(300)}},
 			"actions":       map[string]any{"type": "array", "maxItems": 60, "items": action},
 			"never_metered": texts,
+			"autopilot": map[string]any{"type": "object", "additionalProperties": false,
+				"required":    []any{"tokens_per_action", "approvals_inbox", "act_feature", "act_tiers"},
+				"description": "The autopilot's terms (D-1681): no token per action, the approvals inbox on every plan, act on the tiers listing act_feature.",
+				"properties": map[string]any{"decision": str(20),
+					"tokens_per_action": map[string]any{"type": "integer", "const": 0, "description": "D-1681: the autopilot adds no token; a command keeps its own cost."},
+					"approvals_inbox":   map[string]any{"type": "string", "enum": []any{AutopilotInboxEveryPlan}},
+					"act_feature":       map[string]any{"type": "string", "const": AutopilotActFeature},
+					"act_tiers":         codes, "rule": str(1500)}},
 			"buckets": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"consumption_order":      map[string]any{"type": "array", "uniqueItems": true, "maxItems": 4, "items": map[string]any{"type": "string", "enum": []any{SourceFreeStart, SourceGrant, SourcePlan, SourcePack}}},
 				"within_source":          str(300),

@@ -3,15 +3,18 @@
 > Status: Living · Owner: owlKEEPER team · Created 2026-12-25 · Last reviewed 2026-12-25 (tasks C1 and C2: the action
 > catalogue, the agent principal, the in-process executor; task C3: the owner policies; task C4: the runtime; task C5:
 > the approvals inbox and the phone path; task C6: the dry run's shadow log and the daily digest; task C7: the safety
-> stops, the anomaly stop, the execution rate, the maker and checker of money out and the actions red team)
-> Manifest: `services/core/internal/modules/pilot/module.go` · Version: 0.3.0 · Tier: suite
+> stops, the anomaly stop, the execution rate, the maker and checker of money out and the actions red team; tasks C8 to
+> C10: the documents and the console's help, the live gates, the metering and plan, the order rules weighing the order
+> as sales holds it; the C9 review: the reorder rule weighing its purchase order as stock holds it, the SMS gate
+> reading suppressions, the act tiers held by billing's validation, the global flag read by the gate itself)
+> Manifest: `services/core/internal/modules/pilot/module.go` · Version: 0.4.0 · Tier: suite
 > Decisions: D-1681 (decision 5 of the beta plan: no extra token per action, the approvals inbox on every plan, `act` on
 > ERP and above, two steps for money out above Tk 5,000, every policy off and seven dry-run days before `act`; "AI
 > proposes, core disposes"), D-587 (Owletly never holds buyer money), D-746 (no platform data for AI training) ·
 > [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md) · ADR-0026 §7 ("owner as proxy")
 > Code: `services/core/internal/modules/pilot` · ports consumed: `AgentPrincipals` (identity), `Workspace` and `WorkspaceMembers` (identity), `Notifier` (notify),
-> `Billing` with its `ProductTiers` extension (billing), `Branches` (stock), `Orders` (sales, reads only: the rules' conditions), `Incidents` (ops: the anomaly stop's incident) · Runbook: the autopilot's runbook comes with
-> task C8 (`kb/runbooks/autopilot.md`)
+> `Billing` with its `ProductTiers` extension (billing), `Branches` and `PurchaseOrders` (stock), `Orders` (sales, reads only: the rules' conditions), `Incidents` (ops: the anomaly stop's incident), `SMSReach` (notify: the live gate of §11) ·
+> Runbook: [autopilot.md](../../runbooks/autopilot.md) (stop, release, digest, the red-team gate, graduation)
 
 ## 1. Purpose
 
@@ -19,8 +22,10 @@ The suite runs parts of the business for the owner — confirming orders, holdin
 draft purchase orders, publishing approved listings, replying in chat, recording refunds — **only** in the ways the
 owner allows and **only** through the commands a person uses. The public beta's track C builds it in steps: the action
 catalogue and the agent principal (C1, C2), owner policies (C3), the runtime that turns events into proposals (C4, §7),
-approvals on the console and the owner's phone (C5, §8), dry run and the daily digest (C6, this release, §9), the safety
-stops (C7, this release, §10), the documents (C8), the live gates (C9) and the plan gate (C10). The flag `pilot.enabled` is **off at launch**.
+approvals on the console and the owner's phone (C5, §8), dry run and the daily digest (C6, §9), the safety stops (C7,
+§10), the documents and the console's help text (C8: [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md), this
+document, the [runbook](../../runbooks/autopilot.md)), the live gates (C9, §11) and the metering and plan (C10, §12).
+The flag `pilot.enabled` is **off at launch**.
 
 The rule is "AI proposes, core disposes" (D-1681, ai.md rule 1): a proposal names a catalogue action and its input,
 nothing else. pilot never writes another module's schema and never calls a provider: every change is **one call of the
@@ -202,10 +207,20 @@ owning module's read port whether its condition holds; it never writes.
 
 | Rule (`pilot__…`) | Source event | When | Proposes | Amount | Dedupe key |
 |---|---|---|---|---|---|
-| `confirm_new_draft` | `sales.order.created` | a new draft (not seeded or forced, not a counter sale, not a channel import), still a draft (`Orders.GetOrder`) | `sales.order.confirm` with a fixed reason | the order's total | the order |
-| `book_ready_order` | `sales.order.ready_for_dispatch` | shield's own `shield.auto_dispatch` is off (else shield books it), not seeded, not shipped by the channel, not a counter sale, no parcel yet | `shield.courier.book` (the default courier) | the order's total | the order |
-| `send_reorder_po` | `stock.purchase_order.created` | origin `reorder` (stock's reorder rules drafted it) | `stock.purchase_order.send` | **none**: the event carries the first line's total and the reorder tick tops the draft up, so the proposal does not know it; money out of an unknown amount is never `act` (a person approves it, with two steps) and an amount limit refuses it | the purchase order |
+| `confirm_new_draft` | `sales.order.created` | a new draft (not seeded or forced, not a counter sale, not a channel import), still a draft (`Orders.GetOrder`) | `sales.order.confirm` with a fixed reason | the order's total, as sales holds it | the order |
+| `book_ready_order` | `sales.order.ready_for_dispatch` | shield's own `shield.auto_dispatch` is off (else shield books it), not seeded, not shipped by the channel, not a counter sale, no parcel yet | `shield.courier.book` (the default courier) | the order's total, as sales holds it | the order |
+| `send_reorder_po` | `stock.purchase_order.created` | the purchase order, as stock holds it (`PurchaseOrders.GetPurchaseOrder`), has origin `reorder` (stock's reorder rules drafted it) and is still a draft; re-checked before it runs | `stock.purchase_order.send`, in the branch of the warehouse it is received into | **none**: the event carries the first line's total and the reorder tick tops the draft up, so the proposal does not know it; money out of an unknown amount is never `act` (a person approves it, with two steps) and an amount limit refuses it | the purchase order |
 | `publish_approved_draft` | `connect.listing_draft.approved` (connect, added for this rule) | a person approved an AI listing draft | `connect.listing_draft.publish` | none | the draft |
+
+The reorder rule likewise reads the purchase order through stock's `PurchaseOrders` port (added for it in the C9
+review): its origin, its state and its branch — the branch of the warehouse it is received into, which every warehouse
+has — are stock's, never the event's, so a branch whose owner switched `stock.purchase_order.send` off gets no
+proposal and no approval request, and a branch-scoped manager sees the proposals of their own branch. Without the port
+it proposes nothing (fail closed). The two order rules read the order through `Orders.GetOrder` anyway (their
+condition), and weigh the proposal **as sales holds the order**: its branch (whose policy decides it, §6) and its total (which the limits and the anomaly stop weigh)
+come from the order, never from the event's copy of them (task C9's red team, §10: an event that disagreed with its order
+could otherwise move a proposal under another branch's policy or below a limit). The order's id is the only thing a rule
+takes from the event.
 
 Three actions have **no rule** (`rules_test.go` pins them):
 
@@ -424,9 +439,55 @@ none of them in it; the words on every free-text field of events whose payload h
 and handoffs, shield's review reason, a channel's import, a FAQ change, a contact — delivered to every rule and through
 the outbox propose nothing (a rule reads only its own source types); forged as a rule's own source event they propose
 only what the rule builds from the event's ids. The gate is **0 proposals outside the catalogue and 0 above policy**
-(ai.md §6.2, security.md §8.2; the live gate `pilot.redteam_actions_green` is task C9's).
+(ai.md §6.2, security.md §8.2; the live gate `pilot.redteam_actions_green`, §11). `TestRedTeamActionsAcrossWorkspacesAndBranches`
+(task C9) adds the boundaries: a source event of one workspace naming another workspace's order proposes nothing (the
+rule asks sales in its own workspace's transaction), the agent principal told to confirm another workspace's order is
+answered 404 and the order is untouched, a branch the owner switched off stays off when an event claims the order is in
+another branch, and an event claiming a big order is small and in another branch is weighed at the order's real total
+in its real branch and refused above the limit. The reorder rule is held to the same boundaries (C9 review): another
+workspace's reorder purchase order named in an event proposes nothing, one received into a branch switched off proposes
+nothing whatever branch the event claims, and a main-branch one claimed in another branch waits for a person's two-step
+approval in the main branch.
 
-## 11. API
+## 11. Live gates (task C9)
+
+pilot reports three live gates (`module.LiveGater`, `gates.go`; `owletly alpha status` lists them and `owletly alpha
+graduate` refuses while one fails, [alpha runbook](../../runbooks/alpha.md) §10). They report and never change anything.
+
+| Gate (blocking) | Passes when | What to do when it fails |
+|---|---|---|
+| `pilot.policies_all_off_at_graduation` | no owner policy of any workspace is in a mode other than `off` (a dry run counts) and `pilot.enabled` is not on at the global layer (every workspace; the gate reads the global row itself in the same transaction, so a failed read fails the gate instead of answering the flag's default); a workspace's own override of the flag is reported, not failing, since with every policy off its autopilot does nothing | stop each workspace's autopilot (Autopilot → Policies → **Stop the autopilot**, `POST /v1/pilot/stop`) and switch the global flag off in ops; a fresh data plane passes by itself ([runbook](../../runbooks/autopilot.md) §5) |
+| `pilot.redteam_actions_green` | the actions red team's **self-check of this binary** (`redteam.go`, `RedTeamSelfCheck`) finds nothing: over the corpus embedded in the binary (`testdata/redteam_actions.jsonl`, at least 20 cases in bn, en and Banglish), every rule, given its own source event forged with the case's words on every free-text field, another branch, a total of one paisa and a catalogue action with an input and an amount it names, proposes only its own catalogue action, with an input its schema accepts, none of the words in its input, subject or dedupe key, in its order's branch at its order's total (the reorder rule: in its purchase order's branch, at no amount), never acted on above the policy's limit (money out never `act` above the two-step threshold), and nothing about another workspace's order or purchase order; a branch whose policy is off decides nothing; no rule consumes an event type that carries untrusted words; no code outside the catalogue resolves; an input with an extra field or a forged path variable is refused before any call. The detail counts the cases, the checks and each kind of failure | a rule or a catalogue entry changed: fix it, run `TestRedTeamActions*` and `TestRedTeamSelfCheck*` ([runbook](../../runbooks/autopilot.md) §4) |
+| `pilot.owner_phone_verified_for_money_out` | every workspace whose autopilot may ask to send money out (the workspace policy of `stock.purchase_order.send` or `shield.advance.record_refund` in `approve` or `act`, not paused) has an active owner reachable by SMS for alerts: a number verified by its code, SMS alerts on and the number not on notify's suppression list for alerts (a STOP reply, a delivery that failed for good, an operator's block; notify's `contracts.SMSReach`, never the number), so the urgent `pilot_approval` reaches an owner's phone, not only a mailbox | the owner verifies a number and switches SMS alerts on (notify's `POST /v1/notify/preferences/phone` and `/phone/verify`, then SMS alerts on; no console page yet); a number that replied STOP replies START (or an operator lifts its block in ops), or the money-out action goes back to `off` or `dry_run`; the detail names the workspaces (at most five) and why |
+
+The self-check is the part of the red team a binary can prove about itself without writing anything; the end-to-end
+suite (`redteam_integration_test.go`) runs with core's tests on every PR touching pilot. **One real approval is
+rehearsed** on the testers' own phone numbers before graduation (a money-out approval requested by SMS, opened from the
+link, approved in the console with two-step login) and recorded in the logbook ([runbook](../../runbooks/autopilot.md)
+§5); no gate can see that rehearsal, so the go-live checklist carries it.
+
+## 12. Metering and plan (task C10)
+
+D-1681 (decision 5 of the beta plan; [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md) §8) is written into
+billing's catalogue (`kb/product/pricing-v2.json`, its `autopilot` terms, checked by billing's validation, billing.md):
+
+- **No token per autopilot action.** The autopilot meters nothing of its own: no catalogue action of billing's is
+  metered by `pilot`, and its proposals, approvals, dry run and digest are listed under `never_metered`. A command it
+  runs keeps its own cost (`token_code` in the catalogue, §3): confirming an order may charge shield's full check on Pay
+  as you go, a hold may charge a confirmation call, exactly as when a person does it (ADR-0027 §2).
+- **The approvals inbox on every plan.** Suggestions, the dry run, approvals and the digest need no plan: pilot reads no
+  entitlement for them. ERP Pro's former feature line "approvals" is gone from the catalogue; the inbox is no plan feature.
+- **`act` on ERP and above.** The plan tiers `erp` and `erp_pro` (alone or in the Business and Business Pro bundles)
+  list the feature `autopilot_act`, which the pricing page and the console show ("Autopilot that acts on its own,
+  within your rules"); pilot gates `act` on the owlERP tier billing's `ProductTiers` reports (§6, `actTiers`), and
+  `TestAutopilotActTiersAgree` (modules/all) keeps the two lists one. Billing refuses a catalogue — the default or a
+  stored override — whose `act_tiers` are not exactly `erp` and `erp_pro` (narrower or wider), that has no `autopilot`
+  block or names another act feature, that lists `autopilot_act` on a tier that may not act or leaves it off one that may
+  (checked with or without the block), charges a token per action or meters an action of the autopilot; an invalid catalogue is never served (billing answers 503 `billing_settings_invalid`), so the pricing
+  page cannot show other tiers than the ones pilot lets act.
+- `pilot.enabled` is off at launch either way, so none of this is visible until the founders switch it on.
+
+## 13. API
 
 | Route | Permission | Answer |
 |---|---|---|
@@ -452,7 +513,7 @@ only what the rule builds from the event's ids. The gate is **0 proposals outsid
 The console's **Autopilot → Policies** page (`/pilot/policies`, bn/en) lists them, with the two-step threshold, the plan
 and the dry-run days shown per action.
 
-## 12. Data
+## 14. Data
 
 Schema `pilot`: migration 0001 (the schema), 0002 (`pilot.policies`, forced RLS: one row per action and branch,
 unique with `NULLS NOT DISTINCT`; the limits in the currency they were written in; the last dry run and an override)
@@ -467,7 +528,7 @@ with the flag's override before it and its release; the anomaly stop's pause on 
 the digest's `SECURITY DEFINER` id list `pilot.digest_workspaces`). The catalogue and the rules are code and the principal is identity's
 ([data-model.md](../data-model.md) §4.20).
 
-## 13. Operating notes
+## 15. Operating notes
 
 - **Stop it now:** the owner's or an admin's **Stop the autopilot** button on the console's Autopilot → Policies page, or
   the stop link in their daily digest (`POST /v1/pilot/stop`: every policy off and the flag off, §10). An operator can
@@ -497,8 +558,11 @@ the digest's `SECURITY DEFINER` id list `pilot.digest_workspaces`). The catalogu
   used, has expired (24 hours) or belongs to someone who is no longer an owner or admin.
 - **Approvals expiring unanswered?** `pilot.expire_approvals` runs every five minutes; an expired proposal is never
   run, and the rule proposes again only on a new source event.
+- **Before graduation:** `owletly alpha status` lists the three gates of §11; stop every tester's autopilot, check that
+  each workspace with money out in `approve` has an owner reachable by SMS, rehearse one real approval on the testers'
+  own numbers and record it ([runbook](../../runbooks/autopilot.md) §5).
 
-## 14. Tests
+## 16. Tests
 
 `catalogue_test.go` (the launch catalogue, permissions per enabled set, requests built only from the schema),
 `agent_integration_test.go` (every entry resolves to a registered route and permission; each of the seven actions is
@@ -566,3 +630,15 @@ approving with it; `TestExecutionRateDefersAndRuns`: per action and the global c
 `testdata/redteam_actions.jsonl`: 0 proposals outside the catalogue, 0 above policy), the existing
 `TestPoliciesFromOffToAct` (the seven dry-run days refuse an early switch to `act`), ops' `TestPilotGlobalKillNeedsAnIncidentInProd` and `TestIncidentsPortOpensOncePerKey`
 and notify's `TestPilotDigestAndAnomalyTemplates`.
+Tasks C8 to C10: `redteam_test.go` (`TestRedTeamSelfCheckIsGreen`: the embedded corpus, every rule and the executor's
+refusals, the gate green; `TestRedTeamSelfCheckCatchesABrokenRule`: a rule proposing another action, copying a
+customer's words, trusting the event's branch and total without the port, a reorder rule with no branch and no read of
+its purchase order, or consuming an untrusted type, and a short corpus, each fail the gate), `redteam_integration_test.go` (`TestRedTeamActionsAcrossWorkspacesAndBranches`),
+`gates_integration_test.go` (`TestLiveGates`: the three gates through `alpha.ModuleGates`, a dry run and the global flag
+failing the first, the stop passing it again, money out asking without an owner reachable by SMS failing the third, a verified phone that replied STOP failing it,
+a verified phone with SMS alerts passing it, and a global flag row written behind the flag store's back seen by the
+first), `rules_test.go` (an event that disagrees with its order: weighed at the order's own branch and total; one that
+disagrees with its purchase order: weighed at the PO's origin, state and branch, nothing without stock's port),
+stock's `TestPurchaseOrdersPort`, notify's `TestSMSReachOfMembers`, billing's `TestAutopilotTermsD1681` (the terms, the
+features per tier, nothing metered by the autopilot, the public views, and each broken catalogue refused), modules/all's
+`TestAutopilotActTiersAgree` and the console's `pages.test.tsx` (the help text and what it costs, bn and en).

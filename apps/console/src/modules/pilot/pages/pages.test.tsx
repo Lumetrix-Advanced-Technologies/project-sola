@@ -79,6 +79,24 @@ describe('Autopilot policies', () => {
     expect(screen.getByText(/Money going out above ৳5,000/)).toBeInTheDocument()
   })
 
+  it('explains how the autopilot works and what it costs, in Bangla and English (no token of its own, D-1681)', async () => {
+    const { client } = api(OWNER, view())
+    renderAt(<Policies />, { path: '/pilot/policies', client, roles: OWNER.roles })
+    const summary = await screen.findByText('অটোপাইলট কীভাবে কাজ করে')
+    const help = summary.closest('details')!
+    expect(help).not.toHaveAttribute('open')
+    await userEvent.setup().click(summary)
+    expect(help).toHaveAttribute('open')
+    expect(within(help).getByText(/নিজের জন্য কোনো অ্যাকশন টোকেন নেয় না/)).toBeInTheDocument()
+    expect(within(help).getByText(/ERP ও ERP Pro প্ল্যানে/)).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('radio', { name: 'English' }))
+    const en = (await screen.findByText('How the autopilot works')).closest('details')!
+    expect(within(en).getByText(/uses no action tokens of its own/)).toBeInTheDocument()
+    expect(within(en).getByText(/approvals inbox and the digest are on every plan; acting on its own comes with the ERP and ERP Pro plans/)).toBeInTheDocument()
+    expect(within(en).getByText(/closed list of actions/)).toBeInTheDocument()
+    expect(within(en).getByText(/seven days of dry run/)).toBeInTheDocument()
+  })
+
   it('sets a dry run with limits and quiet hours; "act" is locked below the ERP plan', async () => {
     window.localStorage.setItem('owletly.console.pilot.lang', 'en')
     const user = userEvent.setup()

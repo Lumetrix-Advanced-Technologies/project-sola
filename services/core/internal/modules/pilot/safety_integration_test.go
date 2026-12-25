@@ -488,10 +488,8 @@ func TestTwoStepMoneyOutNeedsAnotherApprover(t *testing.T) {
 	const send = "stock.purchase_order.send"
 	adminToken, adminID := w.member("admin@pilot.test", []string{"admin"})
 	w.put(w.owner, send, map[string]any{"mode": "approve"}, 200, "")
-	pid := w.product("TWO-PO")
 	newPO := func() pilot.Proposal {
-		po := testkit.JSON[idOnly](t, w.env.Do(t, "POST", "/v1/stock/purchase-orders", w.owner, map[string]any{"vendor_name": "Rangpur Karkhana",
-			"lines": []map[string]any{{"product_id": pid, "qty": 5, "unit_cost_minor": 60000}}}))
+		po := idOnly{ID: w.reorderPOAs(w.owner, nil)}
 		if err := w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created",
 			map[string]any{"po_id": po.ID, "origin": "reorder"})); err != nil {
 			t.Fatal(err)

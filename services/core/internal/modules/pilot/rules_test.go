@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
@@ -29,9 +30,24 @@ func (f fakeOrders) GetOrder(_ context.Context, _, id uuid.UUID) (contracts.Orde
 	return o, nil
 }
 
-func ruleService(orders map[uuid.UUID]contracts.OrderSnapshot) *service {
+type fakePOs map[uuid.UUID]contracts.PurchaseOrderSnapshot
+
+func (f fakePOs) GetPurchaseOrder(_ context.Context, _, id uuid.UUID) (contracts.PurchaseOrderSnapshot, error) {
+	po, ok := f[id]
+	if !ok {
+		return po, contracts.ErrPurchaseOrderNotFound
+	}
+	return po, nil
+}
+
+func ruleService(orders map[uuid.UUID]contracts.OrderSnapshot, pos ...contracts.PurchaseOrderSnapshot) *service {
 	reg := ports.NewRegistry()
 	ports.Provide[contracts.Orders](reg, fakeOrders{orders: orders})
+	f := fakePOs{}
+	for _, po := range pos {
+		f[po.ID] = po
+	}
+	ports.Provide[contracts.PurchaseOrders](reg, f)
 	return &service{d: &module.Deps{Ports: reg}}
 }
 
@@ -109,11 +125,16 @@ func TestRulesProposeValidInput(t *testing.T) {
 	ctx := context.Background()
 	branch := ids.New()
 	draft, done := ids.New(), ids.New()
+	total := contracts.OrderTotals{Total: money.New(240000, "BDT")}
 	orders := map[uuid.UUID]contracts.OrderSnapshot{
-		draft: {ID: draft, Status: contracts.StatusDraft, Currency: "BDT", BranchID: branch},
-		done:  {ID: done, Status: contracts.StatusDelivered, Currency: "BDT", BranchID: branch},
+		draft: {ID: draft, Status: contracts.StatusDraft, Currency: "BDT", BranchID: branch, Totals: total},
+		done:  {ID: done, Status: contracts.StatusDelivered, Currency: "BDT", BranchID: branch, Totals: total},
 	}
-	s := ruleService(orders)
+	po, manualPO, sentPO := ids.New(), ids.New(), ids.New()
+	s := ruleService(orders,
+		contracts.PurchaseOrderSnapshot{ID: po, State: contracts.POStateDraft, Origin: contracts.POOriginReorder, BranchID: branch, Currency: "BDT", TotalMinor: 60000},
+		contracts.PurchaseOrderSnapshot{ID: manualPO, State: contracts.POStateDraft, Origin: "manual", BranchID: branch, Currency: "BDT"},
+		contracts.PurchaseOrderSnapshot{ID: sentPO, State: contracts.POStateSent, Origin: contracts.POOriginReorder, BranchID: branch, Currency: "BDT"})
 	type tc struct {
 		rule    string
 		data    any
@@ -122,7 +143,7 @@ func TestRulesProposeValidInput(t *testing.T) {
 		amount  *int64
 	}
 	n := func(v int64) *int64 { return &v }
-	po, draftID := ids.New(), ids.New()
+	draftID := ids.New()
 	imported := contracts.OrderSnapshot{Source: contracts.OrderSource{Marketplace: &contracts.MarketplaceRef{ConnectionID: ids.New(), Platform: "daraz"}}}
 	order := func(id uuid.UUID, extra map[string]any) map[string]any {
 		m := map[string]any{"order_id": id, "to_status": "draft", "branch_id": branch, "currency": "BDT", "total_minor": 240000, "channel": "messenger"}
@@ -132,14 +153,22 @@ func TestRulesProposeValidInput(t *testing.T) {
 		return m
 	}
 	for name, c := range map[string]tc{
-		"confirm a draft":           {rule: RuleConfirmNewDraft, data: order(draft, nil), propose: true, key: draft.String(), amount: n(240000)},
+		"confirm a draft": {rule: RuleConfirmNewDraft, data: order(draft, nil), propose: true, key: draft.String(), amount: n(240000)},
+		// an event that disagrees with its order (another branch, a smaller total): weighed as sales holds the order
+		"confirm: the order's own branch and total": {rule: RuleConfirmNewDraft, data: order(draft, map[string]any{"branch_id": ids.New(), "total_minor": 1}),
+			propose: true, key: draft.String(), amount: n(240000)},
 		"confirm: seeded":           {rule: RuleConfirmNewDraft, data: order(draft, map[string]any{"seeded": true})},
 		"confirm: no longer draft":  {rule: RuleConfirmNewDraft, data: order(done, nil)},
 		"confirm: a counter sale":   {rule: RuleConfirmNewDraft, data: order(draft, map[string]any{"channel": "pos"})},
 		"confirm: not a draft":      {rule: RuleConfirmNewDraft, data: order(draft, map[string]any{"to_status": "pending_verification"})},
 		"confirm: a channel import": {rule: RuleConfirmNewDraft, data: order(draft, map[string]any{"snapshot": imported})},
 		"send a reorder PO":         {rule: RuleSendReorderPO, data: map[string]any{"po_id": po, "origin": "reorder", "total_minor": 60000, "currency": "BDT"}, propose: true, key: po.String()},
-		"send: a person's PO":       {rule: RuleSendReorderPO, data: map[string]any{"po_id": po, "origin": "manual"}},
+		// the origin, the state and the branch are stock's: an event that disagrees with its PO changes nothing
+		"send: the PO's own origin and branch": {rule: RuleSendReorderPO, data: map[string]any{"po_id": po, "origin": "manual", "branch_id": ids.New()},
+			propose: true, key: po.String()},
+		"send: a person's PO":       {rule: RuleSendReorderPO, data: map[string]any{"po_id": manualPO, "origin": "reorder"}},
+		"send: already sent":        {rule: RuleSendReorderPO, data: map[string]any{"po_id": sentPO, "origin": "reorder"}},
+		"send: another workspace's": {rule: RuleSendReorderPO, data: map[string]any{"po_id": ids.New(), "origin": "reorder"}},
 		"publish an approved draft": {rule: RulePublishApprovedDraft, data: contracts.ListingDraftEvent{DraftID: draftID, ConnectionID: ids.New(), Platform: "shopify"}, propose: true, key: draftID.String()},
 		"malformed":                 {rule: RuleSendReorderPO, data: map[string]any{"po_id": "not-a-uuid"}},
 	} {
@@ -160,6 +189,9 @@ func TestRulesProposeValidInput(t *testing.T) {
 		if _, _, err := a.request(got.Input); err != nil {
 			t.Errorf("%s: input %v outside the schema: %v", name, got.Input, err)
 		}
+		if (a.Code == "sales.order.confirm" || a.Code == "stock.purchase_order.send") && (got.BranchID == nil || *got.BranchID != branch) {
+			t.Errorf("%s: branch %v, the source's is %s", name, got.BranchID, branch)
+		}
 		if got.DedupeKey != c.key {
 			t.Errorf("%s: dedupe key %s, want %s", name, got.DedupeKey, c.key)
 		}
@@ -175,6 +207,19 @@ func TestRulesProposeValidInput(t *testing.T) {
 	}
 	if ok, _ := r.still(ctx, s, ids.New(), Proposal{Subject: draft.String()}); !ok {
 		t.Error("still: the draft is still a draft")
+	}
+	// and a reorder PO sent by a person in the meantime is skipped
+	r, _ = ruleByName(RuleSendReorderPO)
+	if ok, err := r.still(ctx, s, ids.New(), Proposal{Subject: sentPO.String()}); ok || err != nil {
+		t.Errorf("still (sent PO): %v %v", ok, err)
+	}
+	if ok, err := r.still(ctx, s, ids.New(), Proposal{Subject: po.String()}); !ok || err != nil {
+		t.Errorf("still (draft PO): %v %v", ok, err)
+	}
+	// without stock's port the reorder rule proposes nothing (fail closed)
+	bare := &service{d: &module.Deps{Ports: ports.NewRegistry()}}
+	if _, ok, err := r.propose(ctx, bare, event(t, evPOCreated, map[string]any{"po_id": po, "origin": "reorder"})); ok || err != nil {
+		t.Errorf("no port: %v %v", ok, err)
 	}
 }
 

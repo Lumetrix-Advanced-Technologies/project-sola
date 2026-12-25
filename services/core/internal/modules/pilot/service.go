@@ -24,6 +24,12 @@ type service struct {
 	st      store
 	self    func() http.Handler
 	enabled enabledActions
+	// orders replaces sales' Orders port for the rules (nil: resolved at call time); only the actions red team's
+	// self-check sets it, to its own orders (redteam.go).
+	orders contracts.Orders
+	// purchaseOrders replaces stock's PurchaseOrders port for the reorder rule in the same way (nil: resolved at call
+	// time).
+	purchaseOrders contracts.PurchaseOrders
 }
 
 // enabledActions answers which catalogue actions a workspace's owner policies switch on for EXECUTION: those whose

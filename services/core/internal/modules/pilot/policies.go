@@ -55,8 +55,14 @@ const (
 	AuditActOverride   = "pilot.policy.act_override"
 )
 
-// actTiers are the owlERP tiers with "act" (D-1681: the ERP tier and above; the bundles hold one of them).
+// actTiers are the owlERP tiers with "act" (D-1681: the ERP tier and above; the bundles hold one of them). billing's
+// catalogue lists the same tiers with feature autopilot_act, and its validation refuses any catalogue (a stored override
+// included) whose autopilot terms name other tiers (billing.AutopilotActTiers; TestAutopilotActTiersAgree in modules/all
+// keeps the two lists equal).
 var actTiers = []string{"erp", "erp_pro"}
+
+// ActTiers are the owlERP tiers on which the autopilot may act on its own.
+func ActTiers() []string { return slices.Clone(actTiers) }
 
 // PolicyInput is PUT /v1/pilot/policies/{action}: the whole policy of the action for the workspace (branch_id null) or
 // one branch. A limit left out (or null) is none.

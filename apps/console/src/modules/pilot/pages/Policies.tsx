@@ -104,6 +104,7 @@ export function Component() {
                 {!canManage ? <p>{t.readOnly}</p> : null}
               </CardBody>
             </Card>
+            <HelpCard lang={lang} />
             <ul className="flex flex-col gap-3">
               {groups.map((g) => {
                 const action = actions.data?.data.find((a) => a.code === g.ws.action)
@@ -160,6 +161,28 @@ export function Component() {
         {editing && v ? <PolicyDialog target={editing} meta={v} lang={lang} onClose={() => setEditing(null)} /> : null}
       </PageContainer>
     </div>
+  )
+}
+
+/** How the autopilot works and what it costs (C8, C10: no token of its own, D-1681), folded away until opened. */
+function HelpCard({ lang }: { lang: PilotLang }) {
+  const t = COPY[lang]
+  return (
+    <Card>
+      <CardBody className="text-sm">
+        <details>
+          <summary className="cursor-pointer font-medium text-fg">{t.helpTitle}</summary>
+          <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-fg-muted">
+            {t.help.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+          <h3 className="mt-3 font-medium text-fg">{t.costTitle}</h3>
+          <p className="mt-1 text-fg-muted">{t.cost}</p>
+          <p className="mt-2 text-xs text-fg-subtle">{t.helpMore}</p>
+        </details>
+      </CardBody>
+    </Card>
   )
 }
 

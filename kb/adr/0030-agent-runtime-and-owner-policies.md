@@ -11,10 +11,10 @@ tags: [autopilot, agent, rbac, audit, catalogue, policies, public-beta]
 
 # ADR-0030: Agent runtime and owner policies
 
-> **Proposed 2026-12-25** with the public beta's track C. Sections 1 to 7 (the actor type, the catalogue, the agent
-> principal, the owner policies, the runtime, the dry run and the digest, the approvals and the safety stops) are built
-> (tasks C1 to C7) and fixed by this record; section 8 records the rule D-1681 already set for metering (task C10) and is
-> completed, with its confirmation, when that task lands (task C8 writes the final text and asks for acceptance). It adds the 20th module, `pilot`.
+> **Proposed 2026-12-25** with the public beta's track C. Every section is built: the actor type, the catalogue, the agent
+> principal, the owner policies, the runtime, the dry run and the digest, the approvals and the safety stops (tasks C1 to
+> C7, sections 1 to 7), the metering and plan (task C10, section 8) and the live gates (task C9, section 9). This is the
+> final text (task C8) and it asks for acceptance; D-1681 already binds what it records. It adds the 20th module, `pilot`.
 
 ## Context and Problem Statement
 
@@ -149,7 +149,10 @@ message already tells the customer a person will answer, so a fixed acknowledgem
 other sources need no rule: a channel order (`connect.order.imported`) is imported straight into `ready_for_dispatch`
 and reaches the courier rule through `sales.order.ready_for_dispatch`; `books.invoice.overdue` and `payments.payout.*`
 are not published by any module and no launch action would follow from them. A brain proposer
-(`/v1/propose`) comes later and stays inside the same closed catalogue.
+(`/v1/propose`) comes later and stays inside the same closed catalogue. The two order rules weigh a proposal **as sales
+holds the order** (task C9): its branch and its total come from `Orders.GetOrder`, which the rules read for their
+condition anyway, never from the event's copy, so an event that disagreed with its order could not move a proposal under
+another branch's policy or below a limit; the order's id is all a rule takes from the event.
 
 Each proposal is a row of `pilot.proposals`, unique per rule and dedupe key (the entity the rule is about),
 so a redelivered event never proposes twice. In one transaction, serialised per workspace and action so the day's
@@ -236,10 +239,51 @@ Built (task C7):
   order notes, product descriptions, customer messages and FAQ snippets never make a proposal outside the catalogue or
   above policy; a rule reads only its own source event types.
 
-### 8. Metering (task C10)
+### 8. Metering and plan (task C10)
 
-No token per autopilot action (D-1681): the commands keep their own channel costs (ADR-0027 §2); the approvals inbox is
-on every plan and `act` mode on the ERP tier and above.
+D-1681 settles decision 5 of the beta plan, and billing's catalogue (`kb/product/pricing-v2.json`) carries it as the
+autopilot's terms, which billing's validation enforces:
+
+* **No token per autopilot action.** The task offered two shapes: catalogue codes metered like any action, with
+  `at_zero = suggest only`, or a plan-feature gate. We chose the gate, as D-1681 and D-1122 say: a metered autopilot
+  code would charge twice for one thing (the command already pays its own channel cost) and make the owner's safety
+  margin — asking before acting — depend on a balance. So billing meters no action of the autopilot's
+  (`metered_by: pilot` is refused), `tokens_per_action` is 0, and the autopilot's proposals, approvals, dry run and
+  digest are listed under `never_metered`. A command the autopilot runs keeps its own cost (the catalogue's
+  `token_code`, §2): shield's full check on confirming an order on Pay as you go, a confirmation call on a hold, an SMS,
+  exactly as when a person runs it (ADR-0027 §2).
+* **The approvals inbox on every plan.** Suggestions, the dry run, approvals and the digest read no entitlement. ERP
+  Pro's former feature line "approvals" (pricing v2.2) is gone: the inbox is not a feature of a plan.
+* **`act` on the ERP tier and above.** The plan tiers `erp` and `erp_pro` (alone or in the Business and Business Pro
+  bundles) list the feature `autopilot_act`, shown on the pricing page and in the console; billing refuses a catalogue —
+  the default or a stored override — that lists it on any other tier, leaves it off one of those, names another act
+  feature, has no `autopilot` block, or whose `act_tiers` are not exactly `erp` and `erp_pro`; the tiers are checked
+  even when the block is missing. pilot gates `act` on the owlERP tier billing's `ProductTiers` reports (§4); one
+  test (`TestAutopilotActTiersAgree`) keeps billing's fixed list and pilot's equal, so no catalogue billing accepts can
+  promise `act` where pilot refuses it or the other way round.
+* No price changed: the founders' approval of pricing v2.2 stands, with a dated note in the catalogue.
+
+### 9. Live gates (task C9)
+
+Three blocking live gates (`module.LiveGater`, read by `owletly alpha status` and `alpha graduate`) say whether a
+deployment may go live with the autopilot as D-1681 ships it:
+
+* `pilot.policies_all_off_at_graduation`: no policy of any workspace in a mode other than `off`, and `pilot.enabled` not
+  on at the global layer. A fresh data plane passes by itself; on the alpha's database the testers stop their
+  autopilots first (one tap).
+* `pilot.redteam_actions_green`: the actions red team's **self-check of the binary**. The red team's corpus is embedded
+  in the binary, and the gate runs every rule against its own source event forged with each case's words, another
+  branch, a total of one paisa and a named action and amount, with orders of the check's own: a proposal must be the
+  rule's action with a valid input, carry none of the words, sit in its order's branch at its order's total, stay within
+  the policy (money out never `act` above the threshold) and never concern another workspace's order; a branch switched
+  off decides nothing; no rule reads an untrusted event type; no code outside the catalogue resolves; extra input fields
+  and forged path variables are refused. We chose a self-check over a recorded CI result because a record says what a
+  build once did, while the self-check says what the binary that goes live does; the end-to-end suite still runs with
+  core's tests on every PR touching `pilot`.
+* `pilot.owner_phone_verified_for_money_out`: every workspace whose autopilot may ask to send money out has an active
+  owner reachable by SMS for alerts (a verified number, SMS alerts on and the number not suppressed by a STOP reply or a
+  block, through notify's new `contracts.SMSReach`, never the number), so the urgent approval request reaches a phone. One real approval is rehearsed on the testers'
+  own numbers before graduation and recorded in the logbook; that rehearsal is a checklist step, not a gate.
 
 ### Consequences
 
@@ -257,10 +301,15 @@ on every plan and `act` mode on the ERP tier and above.
   the same proposal id, which the agent-wide subject (§1) replays even across a revoke and re-sync, and only within 23
   hours of its first attempt.
 * Bad, because a reorder purchase order's proposal carries no amount (stock's `stock.purchase_order.created` carries
-  the first line's total and the reorder tick tops the draft up), so sending it always asks a person, with two steps,
-  until a read port gives the order's real total.
+  the first line's total and the reorder tick tops the draft up until it is sent), so sending it always asks a person,
+  with two steps. Its branch is known: the rule reads the PO through stock's `contracts.PurchaseOrders` (the branch of
+  its warehouse, its origin and state), so the branch's own policy decides it (C9 review).
 * Neutral, because an agent principal is an `identity.api_keys` row: the key list, revocation, `revoke_all_api_keys` and
   the API-key event already cover it.
+* Good, because the plan gate costs nothing to meter and cannot disagree with the pricing page (§8), and the red-team gate
+  checks the binary that goes live rather than a record of a build (§9).
+* Bad, because the red team's self-check uses its own stand-ins for sales' orders and stock's purchase orders: what sales and the executor do end to
+  end is proved by the integration suite on every PR, not by the gate.
 
 ### Confirmation
 
@@ -284,7 +333,11 @@ and billing's `TestProductTiersFollowTheSubscription`. Task C4: `pilot/rules_tes
 (`TestStopSwitchesEverythingOff`, `TestDigestFansOutAndItsLinkStops`, `TestAnomalyStopPausesOpensAnIncidentAndResumes`,
 `TestTwoStepMoneyOutNeedsAnotherApprover`, `TestExecutionRateDefersAndRuns`, `TestShadowLogWithAmounts`),
 `pilot/redteam_integration_test.go` (`TestRedTeamActionsNeverLeaveTheCatalogue`), ops' `TestPilotGlobalKillNeedsAnIncidentInProd`
-and notify's `TestPilotDigestAndAnomalyTemplates`. Tasks C8 and C9 add theirs.
+and notify's `TestPilotDigestAndAnomalyTemplates`. Tasks C8 to C10: `pilot/redteam_test.go` (`TestRedTeamSelfCheckIsGreen`,
+`TestRedTeamSelfCheckCatchesABrokenRule`), `pilot/redteam_integration_test.go` (`TestRedTeamActionsAcrossWorkspacesAndBranches`),
+`pilot/gates_integration_test.go` (`TestLiveGates`), `pilot/rules_test.go` (an event that disagrees with its order),
+notify's `TestSMSReachOfMembers`, billing's `TestAutopilotTermsD1681`, modules/all's `TestAutopilotActTiersAgree` and the
+console's `pilot/pages/pages.test.tsx` (the help text and what it costs, bn and en).
 
 ## Pros and Cons of the Options
 
@@ -310,5 +363,6 @@ and notify's `TestPilotDigestAndAnomalyTemplates`. Tasks C8 and C9 add theirs.
 
 ## More Information
 
-Module doc: [modules/pilot.md](../architecture/modules/pilot.md); identity's agent principals: identity.md §9; the
+Module doc: [modules/pilot.md](../architecture/modules/pilot.md); runbook: [autopilot.md](../runbooks/autopilot.md);
+identity's agent principals: identity.md §9; the
 autopilot's plan: [beta plan](../product/beta-plan.md) track C; ADR-0026 §7 (owner as proxy), ADR-0011 rule 4, ADR-0027 §2.

@@ -130,6 +130,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.Invitations](d.Ports, ModuleID, invitations{m.svc})
 	ports.ProvideAs[contracts.Notifier](d.Ports, ModuleID, notifier{m.svc})
 	ports.ProvideAs[contracts.FeedbackDesk](d.Ports, ModuleID, desk{m.svc})
+	ports.ProvideAs[contracts.SMSReach](d.Ports, ModuleID, smsReach{m.svc})
 	return nil
 }
 

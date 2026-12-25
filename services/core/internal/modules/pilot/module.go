@@ -13,7 +13,8 @@
 // approvals.go (pilot.approvals: the inbox, deciding, telling the approvers and the expiry, task C5) · decide.go (the
 // approvers' signed links, /public/v1/pilot/decide, task C5) · shadow.go and digest.go (the dry run's shadow log and
 // the daily digest, task C6) · safety.go, stoplink.go, anomaly.go and rate.go (the one-tap stop and its release, the
-// digest's stop link, the anomaly stop, the execution rate, task C7) · store.go (schema pilot) · http.go (/v1/pilot).
+// digest's stop link, the anomaly stop, the execution rate, task C7) · redteam.go and gates.go (the actions red team's
+// self-check and the live gates, task C9) · store.go (schema pilot) · http.go (/v1/pilot).
 // Module doc: kb/architecture/modules/pilot.md.
 package pilot
 
@@ -54,7 +55,7 @@ func (m *Module) Manifest() module.Manifest {
 		Name:      "owlKEEPER · Autopilot",
 		Tagline:   "Runs what you allow, the way you allow it: every action from a closed list, audited, stoppable",
 		Color:     "#239588",
-		Version:   "0.3.0",
+		Version:   "0.4.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"identity"},
 		Permissions: []module.Permission{

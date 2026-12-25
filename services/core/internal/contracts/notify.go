@@ -1,5 +1,6 @@
 // Owned by module notify (P2-12 self-managed email and SMS, A-27 sending, A-19 in-app feedback; founders
-// 2026-12-07). Added 2026-12-07; additive. notify also provides contracts.Invitations (invitations.go).
+// 2026-12-07). Added 2026-12-07; additive. notify also provides contracts.Invitations (invitations.go) and, since
+// 2026-12-25, contracts.SMSReach.
 
 package contracts
 
@@ -49,6 +50,27 @@ type Notice struct {
 type NoticeResult struct {
 	Queued  int `json:"queued"`
 	Skipped int `json:"skipped"` // opted out, suppressed, channel off or a duplicate
+}
+
+// SMSReach is provided by notify (added 2026-12-25, public beta track C9; additive): whether members of a workspace can
+// be reached by SMS for alerts — a verified number, SMS alerts switched on in their notification settings and the number
+// not suppressed (a STOP reply), which is what an urgent alert such as the autopilot's approval request needs to reach a
+// phone. pilot's live gate
+// pilot.owner_phone_verified_for_money_out reads it for the owners of every workspace whose autopilot may ask to send
+// money out. Never the number itself.
+type SMSReach interface {
+	// SMSReachable answers for each of userIDs (a member without notification settings: neither verified nor on).
+	SMSReachable(ctx context.Context, tenantID uuid.UUID, userIDs []uuid.UUID) (map[uuid.UUID]SMSReachability, error)
+}
+
+// SMSReachability is one member's SMS reach: Verified, a number verified by a code; Alerts, SMS alerts switched on
+// (they need the verified number) and the number not suppressed; Suppressed, the verified number is on notify's
+// suppression list for alerts (the person replied STOP, a delivery failed for good, an operator blocked it), so no
+// alert SMS reaches it whatever the settings say (added 2026-12-25 in the C9 review; additive).
+type SMSReachability struct {
+	Verified   bool `json:"verified"`
+	Alerts     bool `json:"alerts"`
+	Suppressed bool `json:"suppressed,omitempty"`
 }
 
 // FeedbackDesk is the ops view of the in-app feedback (A-19): every workspace's reports, their screenshots and

@@ -128,6 +128,17 @@ export const COPY = {
     pausedIncident: (code: string) => `Owletly's operators were told (${code}).`,
     resume: 'Resume',
     resumedToast: 'Action resumed',
+    // help (C8) and what it costs (C10, D-1681)
+    helpTitle: 'How the autopilot works',
+    help: [
+      'It only does what is on its closed list of actions, with the same buttons and permissions a person on your team uses. Nothing a customer writes in a note, a chat or a product description can make it do anything else.',
+      'Every action starts off. Try it in dry run first: it records what it would have done, and for how much, on the Activity page. Acting on its own needs seven days of dry run (or an owner’s reason, kept in the audit log).',
+      '“Ask me first” sends you and your admins an urgent email and SMS with a link. Money going out above the two-step amount is approved only after signing in with two-step login, and by someone other than the person who set the policy when you have two owners or admins.',
+      'An unusual day (far more actions or a much bigger amount than usual) pauses the action by itself and tells you. Stop the autopilot here, or with the link in your daily digest: one tap switches every action off.',
+    ],
+    costTitle: 'What it costs',
+    cost: 'The autopilot uses no action tokens of its own. An action it takes costs only what the same action costs when a person takes it (an SMS or a confirmation call still uses its tokens). Suggestions, dry run, the approvals inbox and the digest are on every plan; acting on its own comes with the ERP and ERP Pro plans.',
+    helpMore: 'Every step it takes is in the audit log under “agent”, with the proposal it came from.',
   },
   bn: {
     title: 'অটোপাইলট নীতি',
@@ -194,6 +205,16 @@ export const COPY = {
     pausedIncident: (code: string) => `Owletly-র অপারেটরদের জানানো হয়েছে (${code})।`,
     resume: 'আবার চালু',
     resumedToast: 'কাজ আবার চালু হয়েছে',
+    helpTitle: 'অটোপাইলট কীভাবে কাজ করে',
+    help: [
+      'এটি শুধু নির্দিষ্ট তালিকার কাজগুলোই করে, আপনার টিমের একজন মানুষ যে বোতাম আর অনুমতি ব্যবহার করেন সেগুলো দিয়েই। কাস্টমার নোটে, চ্যাটে বা পণ্যের বিবরণে যা-ই লিখুক, তাতে এটি অন্য কিছু করবে না।',
+      'শুরুতে সব কাজ বন্ধ। আগে মহড়ায় চালিয়ে দেখুন: কী করত আর কত টাকার, তা কার্যকলাপ পাতায় লিখে রাখে। নিজে থেকে করতে সাত দিনের মহড়া লাগে (অথবা মালিকের কারণসহ অনুমতি, যা অডিট লগে থাকে)।',
+      '“আগে আমাকে জিজ্ঞেস করবে” হলে আপনাকে ও অ্যাডমিনদের লিংকসহ জরুরি ইমেইল আর এসএমএস যায়। দুই ধাপের সীমার বেশি টাকা বাইরে গেলে অনুমোদন দিতে দুই ধাপের লগইন লাগে, আর দুজন মালিক বা অ্যাডমিন থাকলে নীতি যিনি ঠিক করেছেন তিনি ছাড়া অন্য কেউ অনুমোদন দেবেন।',
+      'অস্বাভাবিক দিনে (স্বাভাবিকের চেয়ে অনেক বেশি কাজ বা অনেক বড় অঙ্ক) কাজটি নিজেই থেমে যায় আর আপনাকে জানায়। এখান থেকে বা প্রতিদিনের সারাংশের লিংক থেকে অটোপাইলট বন্ধ করুন: এক ট্যাপে সব কাজ বন্ধ।',
+    ],
+    costTitle: 'খরচ কত',
+    cost: 'অটোপাইলট নিজের জন্য কোনো অ্যাকশন টোকেন নেয় না। এটি যে কাজ করে, একজন মানুষ সেই কাজ করলে যা খরচ হতো শুধু তা-ই লাগে (এসএমএস বা নিশ্চিতকরণ কলে তার টোকেন লাগবেই)। পরামর্শ, মহড়া, অনুমোদনের তালিকা আর সারাংশ সব প্ল্যানে আছে; নিজে থেকে করার সুবিধা ERP ও ERP Pro প্ল্যানে।',
+    helpMore: 'এর প্রতিটি ধাপ অডিট লগে “agent” নামে থাকে, কোন প্রস্তাব থেকে এসেছে তা-সহ।',
   },
 }
 

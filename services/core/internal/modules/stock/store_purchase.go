@@ -203,12 +203,17 @@ func scanPO(row pgx.Row) (PurchaseOrder, error) {
 	return p, err
 }
 
-func (st store) getPO(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (PurchaseOrder, error) {
+// poHeader reads a purchase order without its lines (pgx.ErrNoRows when it is not there or not the tenant's).
+func (store) poHeader(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (PurchaseOrder, error) {
 	q := `SELECT ` + poCols + ` FROM stock.purchase_orders WHERE id = $1`
 	if forUpdate {
 		q += ` FOR UPDATE`
 	}
-	p, err := scanPO(tx.QueryRow(ctx, q, id))
+	return scanPO(tx.QueryRow(ctx, q, id))
+}
+
+func (st store) getPO(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (PurchaseOrder, error) {
+	p, err := st.poHeader(ctx, tx, id, forUpdate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, apperr.NotFound("purchase order", id)
 	}

@@ -282,6 +282,9 @@ step 3). After the fresh data plane is up, `owletly alpha status` must show the 
 | `payments.stripe_connect_secret` | with a platform key, the Connect endpoint secret of `POST /hooks/payments/stripe` is present (webhooks are verified before they are parsed) |
 | `payments.no_simulated_accounts` | no `payments.provider_accounts` row with `mode = simulator` is left (graduation purges them with their alpha workspaces; one left afterwards is a workspace that connected on the simulator and must connect again) |
 | `brain.no_training_backends` | owletly-brain reports no AI backend that may train on prompts and `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` off (`GET /v1/info` → `data_policy`; passes without a brain). Remove the switch from `.env.brain` and restart brain first ([ai-models](ai-models.md) §2.2; D-746; review 2026-12-08) |
+| `pilot.policies_all_off_at_graduation` | no autopilot policy of any workspace is in a mode other than `off` and `pilot.enabled` is not on at the global layer (D-1681: the live system starts with every action off); testers stop their autopilots first ([autopilot](autopilot.md) §1, §5) |
+| `pilot.redteam_actions_green` | the actions red team's self-check of the binary finds nothing outside the catalogue, above policy, in a proposal or across workspaces and branches ([autopilot](autopilot.md) §4) |
+| `pilot.owner_phone_verified_for_money_out` | every workspace whose autopilot may ask to send money out has an owner with a verified phone and SMS alerts on; one real approval is rehearsed on the testers' own numbers and recorded before graduation ([autopilot](autopilot.md) §5) |
 | `platform.not_graduated` | graduation has never completed on this database |
 | `db.epoch` | the database's epoch marker exists (ADR-0026 §1; written by the first `migrate up`): `live`, or `simulator` that graduation is about to flip; missing = run `owletly migrate up` |
 

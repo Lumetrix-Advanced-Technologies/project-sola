@@ -367,7 +367,8 @@ graduate() {
   if [ -n "$secret" ]; then gok "operator grad-ops created, own password, two-step login enrolled"; else gbad "two-step enrolment failed"; fi
   status="$("$compose" run --rm -T cli alpha status --json 2>/dev/null)"
   printf '%s\n' "$status" | jq -r '.gates[] | "  \(if .ok then "ok" elif .blocking then "BLOCKS" else "warn" end)\t\(.key)\t\(.detail // "")"' >>"$grad_report" 2>/dev/null || gbad "alpha status --json did not parse"
-  for key in env.prod env.live_mode env.alpha_unset env.operator_mfa db.runtime_role identity.operators_two_step db.epoch platform.not_graduated payments.no_simulated_accounts brain.no_training_backends; do
+  for key in env.prod env.live_mode env.alpha_unset env.operator_mfa db.runtime_role identity.operators_two_step db.epoch platform.not_graduated payments.no_simulated_accounts brain.no_training_backends \
+    pilot.policies_all_off_at_graduation pilot.redteam_actions_green pilot.owner_phone_verified_for_money_out; do
     if jq -e --arg k "$key" '.gates[] | select(.key == $k) | .ok' <<<"$status" >/dev/null 2>&1; then gok "live gate $key passes"; else gbad "live gate $key does not pass: $(jq -r --arg k "$key" '.gates[] | select(.key == $k) | .detail // "missing"' <<<"$status" 2>/dev/null)"; fi
   done
   out="$(jq -r '[.gates[] | select(.blocking and (.ok | not)) | .key] | join(" ")' <<<"$status" 2>/dev/null)"

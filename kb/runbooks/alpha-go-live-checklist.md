@@ -372,7 +372,9 @@ the dry run refuses on the alpha's configuration, the tester gate accounts are g
 Caddy's certificates kept, every secret rotated, live mode with api + worker, the console gate off, the fresh data
 plane's epoch `live`, a new operator with two-step login, the live gates `env.prod`, `env.live_mode`, `env.alpha_unset`,
 `env.operator_mfa`, `db.runtime_role`, `identity.operators_two_step`, `db.epoch`, `platform.not_graduated`,
-`payments.no_simulated_accounts` and `brain.no_training_backends` passing, both simulator webhooks turning from 401
+`payments.no_simulated_accounts`, `brain.no_training_backends` and (since 2026-12-25) the autopilot's
+`pilot.policies_all_off_at_graduation`, `pilot.redteam_actions_green` and `pilot.owner_phone_verified_for_money_out`
+([autopilot](autopilot.md) §5) passing, both simulator webhooks turning from 401
 to 404 under their routing headers (below), no alpha workspace, `smoke.sh` with `app.` ungated and `ops.`/`mon.`
 gated, the status page, a backup and the restore test of the new epoch — `graduate.txt` is the record, exit 1 on any
 failed assertion.

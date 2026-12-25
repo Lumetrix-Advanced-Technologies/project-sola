@@ -139,11 +139,12 @@ var rules = []*rule{
 			if p.ToStatus != contracts.StatusDraft || p.Seeded || p.Forced || p.counter() || p.Snapshot.Source.Marketplace != nil {
 				return candidate{}, false, nil
 			}
-			if ok, err := s.orderIn(ctx, e.TenantID, p.OrderID, contracts.StatusDraft); err != nil || !ok {
+			o, ok, err := s.order(ctx, e.TenantID, p.OrderID)
+			if err != nil || !ok || o.Status != contracts.StatusDraft {
 				return candidate{}, false, err
 			}
-			return candidate{Action: "sales.order.confirm", DedupeKey: p.OrderID.String(), Subject: p.OrderID.String(), BranchID: p.branch(),
-				Amount: amountOf(p.TotalMinor, p.Currency),
+			return candidate{Action: "sales.order.confirm", DedupeKey: p.OrderID.String(), Subject: p.OrderID.String(), BranchID: orderBranch(o),
+				Amount: orderAmount(o),
 				Input:  map[string]any{"order_id": p.OrderID.String(), "reason": "Confirmed by the autopilot (rule " + RuleConfirmNewDraft + ")"}}, true, nil
 		},
 		still: func(ctx context.Context, s *service, tid uuid.UUID, p Proposal) (bool, error) {
@@ -161,29 +162,39 @@ var rules = []*rule{
 				s.d.Flags.Enabled(ctx, e.TenantID, flagShieldAutoDispatch) {
 				return candidate{}, false, nil
 			}
-			if ok, err := s.unbookedReady(ctx, e.TenantID, p.OrderID); err != nil || !ok {
+			o, ok, err := s.order(ctx, e.TenantID, p.OrderID)
+			if err != nil || !ok || !unbooked(o) {
 				return candidate{}, false, err
 			}
-			return candidate{Action: "shield.courier.book", DedupeKey: p.OrderID.String(), Subject: p.OrderID.String(), BranchID: p.branch(),
-				Amount: amountOf(p.TotalMinor, p.Currency), Input: map[string]any{"order_id": p.OrderID.String()}}, true, nil
+			return candidate{Action: "shield.courier.book", DedupeKey: p.OrderID.String(), Subject: p.OrderID.String(), BranchID: orderBranch(o),
+				Amount: orderAmount(o), Input: map[string]any{"order_id": p.OrderID.String()}}, true, nil
 		},
 		still: func(ctx context.Context, s *service, tid uuid.UUID, p Proposal) (bool, error) {
 			return s.unbookedReady(ctx, tid, uuidOf(p.Subject))
 		}},
 	{Name: RuleSendReorderPO, Action: "stock.purchase_order.send", Types: []string{evPOCreated},
-		When: "stock's reorder rules drafted a purchase order (origin reorder)",
-		Doc: "send it to its supplier. Money out of an amount the proposal does not know (the event carries the first line's " +
-			"total; the reorder tick tops the draft up), so it is never \"act\": a person approves it with two steps",
-		propose: func(_ context.Context, _ *service, e events.Event) (candidate, bool, error) {
+		When: "stock's reorder rules drafted a purchase order (origin reorder), still a draft",
+		Doc: "send it to its supplier, in the branch of the warehouse it is received into. Money out of an amount the " +
+			"proposal does not know (the reorder tick tops the draft up until it is sent), so it is never \"act\": a person " +
+			"approves it with two steps",
+		propose: func(ctx context.Context, s *service, e events.Event) (candidate, bool, error) {
 			var p struct {
-				POID   uuid.UUID `json:"po_id"`
-				Origin string    `json:"origin"`
+				POID uuid.UUID `json:"po_id"`
 			}
-			if err := e.Decode(&p); err != nil || p.POID == uuid.Nil || p.Origin != "reorder" {
+			if err := e.Decode(&p); err != nil || p.POID == uuid.Nil {
 				return candidate{}, false, nil
 			}
+			// the origin, the state and the branch are stock's, never the event's copy
+			po, ok, err := s.purchaseOrder(ctx, e.TenantID, p.POID)
+			if err != nil || !ok || po.Origin != contracts.POOriginReorder || po.State != contracts.POStateDraft {
+				return candidate{}, false, err
+			}
 			return candidate{Action: "stock.purchase_order.send", DedupeKey: p.POID.String(), Subject: p.POID.String(),
-				Input: map[string]any{"po_id": p.POID.String()}}, true, nil
+				BranchID: nonNil(po.BranchID), Input: map[string]any{"po_id": p.POID.String()}}, true, nil
+		},
+		still: func(ctx context.Context, s *service, tid uuid.UUID, p Proposal) (bool, error) {
+			po, ok, err := s.purchaseOrder(ctx, tid, uuidOf(p.Subject))
+			return ok && po.State == contracts.POStateDraft, err
 		}},
 	{Name: RulePublishApprovedDraft, Action: "connect.listing_draft.publish", Types: []string{contracts.EventConnectListingDraftApproved},
 		When: "a person approved an AI listing draft",
@@ -198,24 +209,34 @@ var rules = []*rule{
 		}},
 }
 
-// orderEvent is the part of sales' common order payload (event-catalog §3.5) the rules read.
+// orderEvent is the part of sales' common order payload (event-catalog §3.5) the rules read to pick their events. What a
+// proposal is weighed at — the order's branch and total — comes from the order as sales holds it (Orders.GetOrder,
+// orderBranch and orderAmount), never from the event's copy, so an event that disagreed with its order (the actions red
+// team forges them, task C9) could not move a proposal to another branch's policy or under a limit.
 type orderEvent struct {
-	OrderID    uuid.UUID               `json:"order_id"`
-	ToStatus   contracts.OrderStatus   `json:"to_status"`
-	Channel    contracts.Channel       `json:"channel"`
-	BranchID   uuid.UUID               `json:"branch_id"`
-	Currency   string                  `json:"currency"`
-	TotalMinor int64                   `json:"total_minor"`
-	Seeded     bool                    `json:"seeded"`
-	Forced     bool                    `json:"forced"`
-	Snapshot   contracts.OrderSnapshot `json:"snapshot"`
+	OrderID  uuid.UUID               `json:"order_id"`
+	ToStatus contracts.OrderStatus   `json:"to_status"`
+	Channel  contracts.Channel       `json:"channel"`
+	Seeded   bool                    `json:"seeded"`
+	Forced   bool                    `json:"forced"`
+	Snapshot contracts.OrderSnapshot `json:"snapshot"`
 }
 
 func (p orderEvent) counter() bool {
 	return p.Channel == contracts.ChannelPOS || p.Snapshot.Source.POSSaleID != nil
 }
 
-func (p orderEvent) branch() *uuid.UUID { return nonNil(p.BranchID) }
+// orderBranch is the branch an order belongs to (nil: none recorded, the workspace's policy decides).
+func orderBranch(o contracts.OrderSnapshot) *uuid.UUID { return nonNil(o.BranchID) }
+
+// orderAmount is an order's total (nil without a currency: an amount limit then refuses, fail closed).
+func orderAmount(o contracts.OrderSnapshot) *money.Amount {
+	cur := o.Currency
+	if cur == "" {
+		cur = o.Totals.Total.Currency
+	}
+	return amountOf(o.Totals.Total.Minor, cur)
+}
 
 func nonNil(id uuid.UUID) *uuid.UUID {
 	if id == uuid.Nil {
@@ -244,9 +265,12 @@ func (s *service) order(ctx context.Context, tenantID, id uuid.UUID) (contracts.
 	if id == uuid.Nil {
 		return contracts.OrderSnapshot{}, false, nil
 	}
-	orders, err := ports.Get[contracts.Orders](s.d.Ports)
-	if err != nil {
-		return contracts.OrderSnapshot{}, false, nil
+	orders := s.orders
+	if orders == nil {
+		var err error
+		if orders, err = ports.Get[contracts.Orders](s.d.Ports); err != nil {
+			return contracts.OrderSnapshot{}, false, nil
+		}
 	}
 	o, err := orders.GetOrder(ctx, tenantID, id)
 	if err != nil {
@@ -258,6 +282,29 @@ func (s *service) order(ctx context.Context, tenantID, id uuid.UUID) (contracts.
 	return o, true, nil
 }
 
+// purchaseOrder reads a purchase order through stock's PurchaseOrders port (ok false: no such PO in the workspace).
+// Without the port the reorder rule proposes nothing (fail closed).
+func (s *service) purchaseOrder(ctx context.Context, tenantID, id uuid.UUID) (contracts.PurchaseOrderSnapshot, bool, error) {
+	if id == uuid.Nil {
+		return contracts.PurchaseOrderSnapshot{}, false, nil
+	}
+	pos := s.purchaseOrders
+	if pos == nil {
+		var err error
+		if pos, err = ports.Get[contracts.PurchaseOrders](s.d.Ports); err != nil {
+			return contracts.PurchaseOrderSnapshot{}, false, nil
+		}
+	}
+	po, err := pos.GetPurchaseOrder(ctx, tenantID, id)
+	if err != nil {
+		if apperr.IsNotFound(err) {
+			return contracts.PurchaseOrderSnapshot{}, false, nil
+		}
+		return contracts.PurchaseOrderSnapshot{}, false, err
+	}
+	return po, true, nil
+}
+
 // orderIn reports whether the order exists and is in status st.
 func (s *service) orderIn(ctx context.Context, tenantID, id uuid.UUID, st contracts.OrderStatus) (bool, error) {
 	o, ok, err := s.order(ctx, tenantID, id)
@@ -267,5 +314,9 @@ func (s *service) orderIn(ctx context.Context, tenantID, id uuid.UUID, st contra
 // unbookedReady reports whether the order is ready for dispatch without a parcel (no tracking id yet).
 func (s *service) unbookedReady(ctx context.Context, tenantID, id uuid.UUID) (bool, error) {
 	o, ok, err := s.order(ctx, tenantID, id)
-	return ok && o.Status == contracts.StatusReadyForDispatch && o.TrackingID == "", err
+	return ok && unbooked(o), err
+}
+
+func unbooked(o contracts.OrderSnapshot) bool {
+	return o.Status == contracts.StatusReadyForDispatch && o.TrackingID == ""
 }

@@ -32,6 +32,9 @@ func (m *Module) SetEnabled(codes ...string) {
 	m.svc.enabled = func(context.Context, uuid.UUID) ([]string, error) { return codes, nil }
 }
 
+// ResetEnabled puts the owner policies' gate back after SetEnabled.
+func (m *Module) ResetEnabled() { m.svc.enabled = m.svc.policyActions }
+
 // Request is the call an action's input becomes (path, body).
 func (a *Action) Request(input map[string]any) (string, map[string]any, error) {
 	return a.request(input)
@@ -108,4 +111,12 @@ func (m *Module) RunAnomaly(ctx context.Context, tenantID, policyID, proposalID 
 	tid := tenantID
 	return m.svc.runAnomaly(ctx, jobs.Job{Kind: JobAnomaly, TenantID: &tid, Payload: jobs.MustJSON(anomalyJob{PolicyID: policyID, ProposalID: proposalID}),
 		Attempts: 2, MaxAttempts: 6})
+}
+
+// BreakGlobalFlagRead makes the policies-off gate's read of pilot.enabled's global row fail (a query on a column that
+// does not exist, in the gate's own transaction, after the policies were counted); the returned func puts it back.
+func BreakGlobalFlagRead() (restore func()) {
+	q := globalFlagQuery
+	globalFlagQuery = `SELECT no_such_column FROM platform.feature_flags WHERE key = $1 AND tenant_id IS NULL`
+	return func() { globalFlagQuery = q }
 }

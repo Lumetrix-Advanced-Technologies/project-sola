@@ -629,6 +629,54 @@ func (i invitations) SendInvitation(ctx context.Context, tenantID uuid.UUID, in 
 	return contracts.InvitationResult{Sent: true, Channel: ChannelEmail}, nil
 }
 
+// --- SMS reach (contracts.SMSReach) ---------------------------------------------------------------------------
+
+type smsReach struct{ s *service }
+
+// SMSReachable implements contracts.SMSReach: per member, a verified number and SMS alerts on (Preferences.wants), read
+// in the workspace's own transaction, and the number not suppressed for alerts (a STOP reply, a failed delivery, an
+// operator's block: blocks), read in a platform transaction because suppressions are platform-wide; never the number.
+func (r smsReach) SMSReachable(ctx context.Context, tenantID uuid.UUID, userIDs []uuid.UUID) (map[uuid.UUID]contracts.SMSReachability, error) {
+	out := make(map[uuid.UUID]contracts.SMSReachability, len(userIDs))
+	if tenantID == uuid.Nil || len(userIDs) == 0 {
+		return out, nil
+	}
+	hashes := map[uuid.UUID]string{} // the verified numbers' suppression hashes
+	err := r.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		for _, id := range userIDs {
+			p, _, err := r.s.st.preferences(ctx, tx, tenantID, id)
+			if err != nil {
+				return err
+			}
+			verified := p.SMSPhone != "" && p.SMSPhoneVerifiedAt != nil
+			out[id] = contracts.SMSReachability{Verified: verified, Alerts: verified && p.wants(ChannelSMS, CatAlerts)}
+			if verified {
+				hashes[id] = addressHash(r.s.pepper, ChannelSMS, normAddr(ChannelSMS, p.SMSPhone))
+			}
+		}
+		return nil
+	})
+	if err != nil || len(hashes) == 0 {
+		return out, err
+	}
+	now := r.s.now()
+	err = r.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		for id, h := range hashes {
+			reason, sup, err := r.s.st.suppressed(ctx, tx, ChannelSMS, h, now)
+			if err != nil {
+				return err
+			}
+			if sup && blocks(reason, CatAlerts) {
+				got := out[id]
+				got.Suppressed, got.Alerts = true, false
+				out[id] = got
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
 // --- notifier (contracts.Notifier) ---------------------------------------------------------------------------
 
 type notifier struct{ s *service }

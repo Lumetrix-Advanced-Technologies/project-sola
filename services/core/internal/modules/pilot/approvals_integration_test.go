@@ -390,11 +390,9 @@ func TestMoneyOutApprovalNeedsSignInAndTwoStep(t *testing.T) {
 	w := newWorld(t)
 	const send = "stock.purchase_order.send"
 	w.put(w.owner, send, map[string]any{"mode": "approve"}, 200, "")
-	pid := w.product("AP-PO")
 	newPO := func() (uuid.UUID, pilot.Proposal) {
-		po := testkit.JSON[idOnly](t, w.env.Do(t, "POST", "/v1/stock/purchase-orders", w.owner, map[string]any{"vendor_name": "Rangpur Karkhana",
-			"lines": []map[string]any{{"product_id": pid, "qty": 5, "unit_cost_minor": 60000}}}))
-		// as stock's reorder tick would announce it (origin reorder)
+		po := idOnly{ID: w.reorderPOAs(w.owner, nil)}
+		// drafted by stock's reorder rules (origin reorder), announced as its tick would
 		if err := w.pilot.HandleEvent(w.ctx, pilot.RuleSendReorderPO, w.sameEvent(ids.New(), "stock.purchase_order.created",
 			map[string]any{"po_id": po.ID, "origin": "reorder"})); err != nil {
 			t.Fatal(err)
