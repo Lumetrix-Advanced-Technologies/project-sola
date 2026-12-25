@@ -557,11 +557,6 @@ func (store) upsertTier(ctx context.Context, tx pgx.Tx, t WorkspaceTier) error {
 	return err
 }
 
-func (store) deleteTier(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, product string) error {
-	_, err := tx.Exec(ctx, `DELETE FROM billing.workspace_tiers WHERE tenant_id=$1 AND product=$2`, tenantID, product)
-	return err
-}
-
 // --- grant requests -----------------------------------------------------------------------------------------------------
 
 const grantReqCols = `id, tenant_id, tokens, kind, reason, expires_at, status, requested_by, requested_at, coalesce(decided_by,''),

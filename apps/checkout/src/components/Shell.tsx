@@ -97,7 +97,7 @@ function MerchantPlaceholder({ label }: { label: string }) {
   )
 }
 
-export function MerchantMark({ merchant }: { merchant: Merchant }) {
+function MerchantMark({ merchant }: { merchant: Merchant }) {
   const fill = merchant.color && labelOn(merchant.color) ? merchant.color : undefined
   const label = fill ? labelOn(fill) : null
   const initials = (merchant.initials || initialsOf(merchant.name)).slice(0, 2)
@@ -124,7 +124,6 @@ export function MerchantMark({ merchant }: { merchant: Merchant }) {
   )
 }
 
-export { initialsOf }
 
 export function LangToggle({ lang, onLang }: { lang: Lang; onLang: (l: Lang) => void }) {
   return (

@@ -26,7 +26,7 @@ export interface TaxRateChange {
   cancelled_at?: string
 }
 
-export interface TaxSchedule {
+interface TaxSchedule {
   changes: TaxRateChange[]
   noticeDays: number
   /** Overrides that change a rate without an effective date: the switch cannot move stored codes for them. */
@@ -47,7 +47,7 @@ export function parseTaxSchedule(result: unknown): TaxSchedule {
   return { changes, noticeDays: typeof r.notice_days === 'number' ? r.notice_days : 30, undated }
 }
 
-export type ChangeState = 'cancelled' | 'applied' | 'noticed' | 'notice_due' | 'scheduled'
+type ChangeState = 'cancelled' | 'applied' | 'noticed' | 'notice_due' | 'scheduled'
 
 export const CHANGE_LOOK: Record<ChangeState, { label: string; tone: 'neutral' | 'ok' | 'info' | 'degraded' }> = {
   cancelled: { label: 'Cancelled', tone: 'neutral' },

@@ -11,7 +11,7 @@ import type { CatalogueItem } from '@owletly/sdk/modules/pos'
 import { formatQty, parseQty, parseSignedQty } from './pricing'
 import type { QueuedSale } from './queue'
 
-export interface Shortfall {
+interface Shortfall {
   productId: string
   name: string
   wanted: string
@@ -20,12 +20,12 @@ export interface Shortfall {
 }
 
 /** Stock is enforced for stockable products only (consumables are recorded, never enforced; services hold none). */
-export function enforced(item: Pick<CatalogueItem, 'type' | 'tracked'>): boolean {
+function enforced(item: Pick<CatalogueItem, 'type' | 'tracked'>): boolean {
   return item.tracked && item.type === 'stockable'
 }
 
 /** What the queue's unsent sales still take of each product. */
-export function pendingTake(queue: readonly QueuedSale[]): Map<string, bigint> {
+function pendingTake(queue: readonly QueuedSale[]): Map<string, bigint> {
   const out = new Map<string, bigint>()
   for (const q of queue) {
     if (q.status !== 'pending') continue

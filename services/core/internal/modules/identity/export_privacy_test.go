@@ -33,9 +33,6 @@ func RunExpireExports(ctx context.Context, m module.Module) error {
 	return m.(*Module).svc.runExpireExports(ctx, jobs.Job{})
 }
 
-// ClosureKeep is the list of tables a closed workspace leaves behind.
-func ClosureKeep() []string { return append([]string(nil), closureKeep...) }
-
 // BuildExportArchive builds a workspace's archive (the large object) without an export row, for the test of a build
 // whose row cannot be recorded afterwards.
 func BuildExportArchive(ctx context.Context, m module.Module, tenantID uuid.UUID) (uint32, error) {

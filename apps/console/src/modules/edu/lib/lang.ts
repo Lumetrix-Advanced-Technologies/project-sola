@@ -9,16 +9,16 @@ import type { EduLanguage } from '@owletly/sdk/modules/edu'
 const KEY = 'owletly.console.edu.lang'
 const listeners = new Set<() => void>()
 
-export function isEduLanguage(v: unknown): v is EduLanguage {
+function isEduLanguage(v: unknown): v is EduLanguage {
   return v === 'bn' || v === 'en'
 }
 
-export function storedLanguage(): EduLanguage | null {
+function storedLanguage(): EduLanguage | null {
   const v = safeStorage.get(KEY)
   return isEduLanguage(v) ? v : null
 }
 
-export function setStoredLanguage(lang: EduLanguage): void {
+function setStoredLanguage(lang: EduLanguage): void {
   safeStorage.set(KEY, lang)
   for (const l of listeners) l()
 }

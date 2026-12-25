@@ -36,17 +36,8 @@ const PayOnlinePrefix = "online:"
 // AllPaymentMethods is the closed set of the payment_methods setting.
 var AllPaymentMethods = []string{PayCOD, PayBkash, PayCard}
 
-// walletMethods are the legacy advance-fee wallets (shield's advance flow).
-var walletMethods = []string{PayBkash}
-
 // IsAdvanceMethod reports whether m is a legacy advance (wallet) method.
 func IsAdvanceMethod(m string) bool { return m == PayBkash }
-
-// OnlineProvider returns the payments provider of an online choice ("online:bkash" → "bkash", true).
-func OnlineProvider(m string) (string, bool) {
-	p, ok := strings.CutPrefix(m, PayOnlinePrefix)
-	return p, ok && p != ""
-}
 
 // Settings are the checkout module settings (manifest schema below; ops edits them globally or per
 // tenant). Every runtime-tunable behaviour lives here, nothing is hard-coded in the service.

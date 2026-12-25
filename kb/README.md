@@ -407,7 +407,7 @@ Review checklist (copy into PR descriptions):
     changelog and the logbook cites an existing ADR as "to be written", and that the root `README.md` and
     [`architecture/overview.md`](architecture/overview.md) §10.2 count and list the modules `all.go` registers.
   * **Ports** (automated 2026-12-19, BUG-1063): `services/core/internal/modules/all/kb_ports_test.go` reads the modules'
-    `ports.Provide` / `ProvideAs` and `ports.Get` / `MustGet` / `Has` / `Lazy` calls (tests left out) and checks that
+    `ports.Provide` / `ProvideAs` and `ports.Get` / `MustGet` / `Has` calls (tests left out) and checks that
     [`architecture/overview.md`](architecture/overview.md) §10.3 has a row for every provided port, names its provider and every
     module that resolves it, lists no port that nothing provides and counts the `internal/contracts` ports as they are.
   * **How the name is written** (automated 2026-12-19, BUG-0651): `kb_docs_test.go` (`TestLivingDocsWriteTheNameAsDecided`)

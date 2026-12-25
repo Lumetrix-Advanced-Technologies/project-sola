@@ -8,12 +8,8 @@ package cache
 
 import (
 	"context"
-	"errors"
 	"time"
 )
-
-// ErrMiss is never returned by Get (it returns ok=false); exported for adapters.
-var ErrMiss = errors.New("cache: miss")
 
 // Cache is implemented by Memory and Redis.
 type Cache interface {

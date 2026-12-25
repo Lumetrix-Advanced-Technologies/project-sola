@@ -321,12 +321,6 @@ func (store) call(ctx context.Context, tx pgx.Tx, id uuid.UUID, lock bool) (Voic
 	return c, notFound(err, "voice call", id)
 }
 
-func (store) callByProviderID(ctx context.Context, tx pgx.Tx, provider, callID string) (VoiceCall, error) {
-	c, err := scanCall(tx.QueryRow(ctx, `SELECT `+callCols+` FROM shield.voice_calls WHERE provider=$1 AND provider_call_id=$2 FOR UPDATE`,
-		provider, callID))
-	return c, notFound(err, "voice call", callID)
-}
-
 func (store) callByProviderIDRead(ctx context.Context, tx pgx.Tx, provider, callID string) (VoiceCall, error) {
 	c, err := scanCall(tx.QueryRow(ctx, `SELECT `+callCols+` FROM shield.voice_calls WHERE provider=$1 AND provider_call_id=$2`,
 		provider, callID))

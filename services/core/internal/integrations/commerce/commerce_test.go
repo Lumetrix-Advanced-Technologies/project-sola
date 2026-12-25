@@ -404,14 +404,11 @@ func TestWebhookVerification(t *testing.T) {
 	if _, err := s.VerifyWebhook(WebhookRequest{Body: body, Header: http.Header{}, Now: clk.Now()}); !errors.Is(err, ErrInvalidSignature) {
 		t.Fatal("missing signature")
 	}
-	// base64 and hex helpers (Shopify / WooCommerce style)
+	// the base64 helper (Shopify / WooCommerce style)
 	b := []byte(`{"id":1}`)
 	sig := SignHMACBase64("whsec", b)
 	if !VerifyHMACBase64(b, sig, "other", "whsec") || VerifyHMACBase64(b, sig, "other") || VerifyHMACBase64(b, "!!", "whsec") {
 		t.Fatal("base64 hmac")
-	}
-	if !VerifyHMACHex(b, "sha256="+ikit.SignHex("k", b), "k") || VerifyHMACHex(b, "00", "k") {
-		t.Fatal("hex hmac")
 	}
 	if !WithinWindow(clk.Now(), clk.Now().Add(time.Minute), 0) || WithinWindow(clk.Now(), clk.Now().Add(time.Hour), 0) {
 		t.Fatal("window")
@@ -633,4 +630,9 @@ func TestValidators(t *testing.T) {
 	if o.Validate() == nil {
 		t.Fatal("total mismatch accepted")
 	}
+}
+
+// SignHMACBase64 is the signer for VerifyHMACBase64.
+func SignHMACBase64(secret string, body []byte) string {
+	return base64.StdEncoding.EncodeToString(mac(secret, body))
 }

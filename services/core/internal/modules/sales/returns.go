@@ -25,15 +25,6 @@ type returnLineRequest struct {
 	Qty         qty.Qty   `json:"qty"`
 }
 
-type createReturnInput struct {
-	OrderID     uuid.UUID           `json:"order_id"`
-	Lines       []returnLineRequest `json:"lines"` // empty = every remaining unit
-	Reason      string              `json:"reason"`
-	Restock     *bool               `json:"restock"`      // default true
-	RefundMinor *int64              `json:"refund_minor"` // default: proportional to the lines' paid amounts (incl. VAT)
-	Notes       string              `json:"notes"`
-}
-
 // lineRefund is the refundable amount of q units of l: what the customer paid
 // for those units (after line and order discounts, VAT included when added on top).
 func lineRefund(l Line, q qty.Qty, vatInclusive bool, cur string) (int64, error) {
@@ -68,7 +59,7 @@ func (s *service) returnsEnabled(ctx context.Context, tenantID uuid.UUID) error 
 	return nil
 }
 
-func (s *service) createReturn(ctx context.Context, tenantID uuid.UUID, in createReturnInput) (Return, error) {
+func (s *service) createReturn(ctx context.Context, tenantID uuid.UUID, in CreateReturnInput) (Return, error) {
 	if err := s.returnsEnabled(ctx, tenantID); err != nil {
 		return Return{}, err
 	}

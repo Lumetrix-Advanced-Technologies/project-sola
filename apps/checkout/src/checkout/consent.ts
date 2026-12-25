@@ -35,7 +35,7 @@ export function isConsentStale(e: unknown): boolean {
 }
 
 /** How a press of the advance page's pay button ended (`payAfterConsent`). */
-export type AdvanceConsentStep = { kind: 'paying' } | { kind: 'required' } | { kind: 'changed' } | { kind: 'failed'; error: unknown }
+type AdvanceConsentStep = { kind: 'paying' } | { kind: 'required' } | { kind: 'changed' } | { kind: 'failed'; error: unknown }
 
 /**
  * The advance-fee page's pay button (BUG-0600): when the shop published policies to agree to, the shopper ticks the

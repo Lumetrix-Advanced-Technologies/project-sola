@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -131,7 +132,7 @@ func wooWebhookSecret(master, account string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-func wooMaster(app AppCredentials) string { return orDefault(app.WebhookSecret, app.ClientSecret) }
+func wooMaster(app AppCredentials) string { return cmp.Or(app.WebhookSecret, app.ClientSecret) }
 
 // --- authorization ----------------------------------------------------------------------------------------------
 
@@ -145,7 +146,7 @@ func newWooAuth(cfg Config) (Authorizer, error) {
 }
 
 func (a *wooAuth) AuthorizeURL(req AuthRequest) (string, error) {
-	shop, err := wooShop(context.Background(), orDefault(req.ShopDomain, a.cfg.ShopDomain))
+	shop, err := wooShop(context.Background(), cmp.Or(req.ShopDomain, a.cfg.ShopDomain))
 	if err != nil {
 		return "", err
 	}
@@ -161,8 +162,8 @@ func (a *wooAuth) AuthorizeURL(req AuthRequest) (string, error) {
 	rq.Set("state", req.State) // WooCommerce appends success= and user_id=; connect finds the state here
 	ret.RawQuery = rq.Encode()
 	// app_name is the name WooCommerce shows the shop owner on the key-grant screen (D-1081: "Owletly", BUG-1142)
-	q := url.Values{"app_name": {orDefault(strings.TrimSpace(a.cfg.App.ClientID), wooAppName)}, "scope": {"read_write"},
-		"user_id": {orDefault(req.UserRef, req.State)}, "return_url": {ret.String()}, "callback_url": {req.RedirectURI}}
+	q := url.Values{"app_name": {cmp.Or(strings.TrimSpace(a.cfg.App.ClientID), wooAppName)}, "scope": {"read_write"},
+		"user_id": {cmp.Or(req.UserRef, req.State)}, "return_url": {ret.String()}, "callback_url": {req.RedirectURI}}
 	return shop.String() + "/wc-auth/v1/authorize?" + q.Encode(), nil
 }
 
@@ -195,7 +196,7 @@ func (a *wooAuth) Exchange(ctx context.Context, cb Callback) (Grant, error) {
 	if k.KeyPermissions != "read_write" {
 		return Grant{}, apperr.Unprocessable("insufficient_permissions", "Owletly needs read/write access to the shop")
 	}
-	shop, err := wooShop(ctx, orDefault(a.cfg.ShopDomain, cb.ShopDomain))
+	shop, err := wooShop(ctx, cmp.Or(a.cfg.ShopDomain, cb.ShopDomain))
 	if err != nil {
 		return Grant{}, err
 	}
@@ -236,7 +237,7 @@ func newWooProvider(cfg Config) (Provider, error) {
 	if ck == "" || cs == "" {
 		return nil, ikit.NotConfigured("commerce.woocommerce", "the connection has no API keys")
 	}
-	shop, err := wooShop(context.Background(), orDefault(cfg.ShopDomain, cfg.Grant.ShopDomain))
+	shop, err := wooShop(context.Background(), cmp.Or(cfg.ShopDomain, cfg.Grant.ShopDomain))
 	if err != nil {
 		return nil, err
 	}
@@ -301,7 +302,7 @@ func (p *wooProvider) call(ctx context.Context, method, path string, q url.Value
 		case res.Status == http.StatusNotFound || strings.HasSuffix(e.Code, "_invalid_id"):
 			return res, ErrNotFound.WithMessage("the WooCommerce object does not exist")
 		}
-		return res, unprocessable("woo_error", "WooCommerce refused the request: "+orDefault(e.Message, "HTTP "+strconv.Itoa(res.Status)))
+		return res, unprocessable("woo_error", "WooCommerce refused the request: "+cmp.Or(e.Message, "HTTP "+strconv.Itoa(res.Status)))
 	}
 	if out != nil {
 		if err := json.Unmarshal(res.Body, out); err != nil {
@@ -454,7 +455,7 @@ func wooVariantID(productID, variationID string) string {
 }
 
 func (w wooProduct) variant(id, cur string) Variant {
-	v := Variant{ExternalID: id, SKU: w.SKU, Title: w.Name, Price: mustMinor(orDefault(w.Price, w.RegularPrice), cur)}
+	v := Variant{ExternalID: id, SKU: w.SKU, Title: w.Name, Price: mustMinor(cmp.Or(w.Price, w.RegularPrice), cur)}
 	if reg := mustMinor(w.RegularPrice, cur); w.SalePrice != "" && reg.Minor > v.Price.Minor {
 		v.CompareAt = &reg
 	}
@@ -954,7 +955,7 @@ func wooMetaString(ms []wooMeta, key string) string {
 
 func (w wooOrder) order() ExternalOrder {
 	cur := strings.ToUpper(w.Currency)
-	o := ExternalOrder{ExternalID: w.ID.String(), Number: orDefault(w.Number, w.ID.String()), Currency: cur, Status: wooStatus(w.Status),
+	o := ExternalOrder{ExternalID: w.ID.String(), Number: cmp.Or(w.Number, w.ID.String()), Currency: cur, Status: wooStatus(w.Status),
 		PaymentMethod: strings.ToLower(w.PaymentMethod), Shipping: mustMinor(w.ShippingTotal, cur), Tax: mustMinor(w.TotalTax, cur),
 		Total: mustMinor(w.Total, cur), Discount: money.New(0, cur), Note: w.CustomerNote, PlacedAt: wooTime(w.DateCreatedGMT),
 		UpdatedAt: wooTime(w.DateModifiedGMT)}
@@ -1008,9 +1009,9 @@ func (w wooOrder) order() ExternalOrder {
 		ship = w.Billing
 	}
 	o.ShippingAddress = Address{Name: strings.TrimSpace(ship.FirstName + " " + ship.LastName), Line1: ship.Address1, Line2: ship.Address2,
-		City: ship.City, Region: ship.State, PostCode: ship.Postcode, Country: strings.ToUpper(ship.Country), Phone: orDefault(ship.Phone, w.Billing.Phone)}
+		City: ship.City, Region: ship.State, PostCode: ship.Postcode, Country: strings.ToUpper(ship.Country), Phone: cmp.Or(ship.Phone, w.Billing.Phone)}
 	o.Customer = Customer{ExternalID: w.CustomerID.String(), Name: strings.TrimSpace(w.Billing.FirstName + " " + w.Billing.LastName),
-		Email: w.Billing.Email, Phone: orDefault(w.Billing.Phone, ship.Phone)}
+		Email: w.Billing.Email, Phone: cmp.Or(w.Billing.Phone, ship.Phone)}
 	if o.Customer.ExternalID == "0" {
 		o.Customer.ExternalID = "" // guest checkout
 	}
@@ -1082,7 +1083,7 @@ func (p *wooProvider) CreateFulfillment(ctx context.Context, in FulfillmentInput
 			return fs[0], nil
 		}
 	}
-	f := Fulfillment{ExternalID: orDefault(in.Ref, "wc-"+id+"-"+in.TrackingNumber), ExternalOrderID: id, Status: "shipped",
+	f := Fulfillment{ExternalID: cmp.Or(in.Ref, "wc-"+id+"-"+in.TrackingNumber), ExternalOrderID: id, Status: "shipped",
 		Carrier: strings.TrimSpace(in.Carrier), TrackingNumber: strings.TrimSpace(in.TrackingNumber), CreatedAt: p.now()}
 	if strings.HasPrefix(in.TrackingURL, "https://") {
 		f.TrackingURL = in.TrackingURL
@@ -1257,7 +1258,7 @@ func (wooWebhooks) VerifyWebhook(req WebhookRequest) (WebhookEvent, error) {
 		now = time.Now().UTC()
 	}
 	occurred := now
-	if t := wooTime(orDefault(b.DateModifiedGMT, b.DateCreatedGMT)); !t.IsZero() {
+	if t := wooTime(cmp.Or(b.DateModifiedGMT, b.DateCreatedGMT)); !t.IsZero() {
 		if !WithinWindow(t, now, max(req.Tolerance, wooWebhookHorizon)) {
 			return WebhookEvent{}, ErrSignatureExpired
 		}

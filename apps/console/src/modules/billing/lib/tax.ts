@@ -14,7 +14,7 @@ export function pct(bps: number | undefined | null): string {
   return `${Number.isInteger(v) ? v : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}%`
 }
 
-export interface InvoiceTaxView {
+interface InvoiceTaxView {
   /** "Tax Invoice" (BD), "Tax invoice" (AU), "Invoice". */
   title: string
   titleLocal?: string
@@ -99,7 +99,7 @@ export function invoiceTax(inv: Invoice): InvoiceTaxView {
 }
 
 /** The collection agent's legal line as printed (ADR-0028), with its address when recorded. */
-export interface CollectionAgentLine {
+interface CollectionAgentLine {
   /** "Collected on behalf of the seller by Test Collections Ltd, BIN 123456789". */
   text: string
   address?: string

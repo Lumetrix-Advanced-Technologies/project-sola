@@ -5,7 +5,7 @@ import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
  * Permission check against the effective list from /v1/identity/me. Owners carry `*`; a module-wide grant may
  * arrive as `play.*`; `*.read` grants every module's read permission.
  */
-export function hasPermission(perms: readonly string[] | undefined, permission: string): boolean {
+function hasPermission(perms: readonly string[] | undefined, permission: string): boolean {
   if (!perms || perms.length === 0) return false
   if (perms.includes('*') || perms.includes(permission)) return true
   const parts = permission.split('.')
@@ -22,7 +22,7 @@ export const PERM = {
   manage: 'play.campaign.manage',
 } as const
 
-export interface Permissions {
+interface Permissions {
   /** True until /me has answered: render actions disabled, not hidden, so the layout does not jump. */
   loading: boolean
   can: (permission: string) => boolean

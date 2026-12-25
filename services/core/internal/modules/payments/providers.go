@@ -283,7 +283,7 @@ func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, c
 		return s.d.Integr.Payment(name, nil)
 	}
 	live := s.modeOf(name, cfg) == contracts.PaymentModeLive && s.liveAllowed(ctx, tenantID)
-	creds := map[string]string{}
+	var creds map[string]string
 	switch name {
 	case countrypack.ProviderBkash:
 		b := cfg.Credentials.Bkash

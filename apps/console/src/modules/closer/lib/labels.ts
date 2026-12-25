@@ -20,9 +20,6 @@ export const CHANNEL_LABEL: Record<CloserChannel, string> = {
   whatsapp: 'WhatsApp',
 }
 
-/** The stage machine in the order a sale moves through it (support and handoff sit outside the line). */
-export const SALE_PATH: ConversationStage[] = ['browsing', 'quoting', 'collecting_details', 'checkout_sent', 'ordered']
-
 export const STAGE_LABEL: Record<ConversationStage, string> = {
   browsing: 'Browsing',
   quoting: 'Quoting',
@@ -45,7 +42,7 @@ export const STAGE_TONE: Record<ConversationStage, Tone> = {
   handoff: 'degraded',
 }
 
-export const INTENT_LABEL: Record<Intent, string> = {
+const INTENT_LABEL: Record<Intent, string> = {
   greeting: 'Greeting',
   product_inquiry: 'Product question',
   price_inquiry: 'Price question',
@@ -129,7 +126,7 @@ export function flagLabel(flag: MessageFlag): string {
 // the seller sees what they paid for. No price here: the inbox is read by roles without billing.
 
 /** The flags billing sets on the agent's replies: the reply that opened a conversation, an upgrade, a holding reply. */
-export const BILLING_FLAGS: readonly string[] = ['auto_reply', 'ai_chat', 'ai_chat_upgrade', 'tokens_exhausted']
+const BILLING_FLAGS: readonly string[] = ['auto_reply', 'ai_chat', 'ai_chat_upgrade', 'tokens_exhausted']
 
 /** "Auto-reply" or "AI chat" for a conversation charged as one, else undefined (never metered). */
 export function billedTypeLabel(c: Pick<Conversation, 'billed_type'>): string | undefined {

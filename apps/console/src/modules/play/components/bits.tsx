@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { Badge, cn } from '@owletly/ui'
 import type { CampaignPhase, PrizeType, VoucherStatus } from '@owletly/sdk/modules/play'
 import { PHASE, PRIZE_TYPE, VOUCHER_STATUS, type StateMeta } from '../lib/labels'
@@ -60,16 +59,6 @@ export function Bn({ children, className, as: As = 'span' }: { children: string 
     <As lang={bn ? 'bn' : undefined} className={cn(bn && 'text-[14px] leading-[1.6] tracking-normal', className)}>
       {children}
     </As>
-  )
-}
-
-/** Small "label / value" pair for dense headers. */
-export function Fact({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <div className={cn('flex min-w-0 flex-col', className)}>
-      <span className="text-xs text-fg-subtle">{label}</span>
-      <span className="truncate text-sm text-fg">{children}</span>
-    </div>
   )
 }
 

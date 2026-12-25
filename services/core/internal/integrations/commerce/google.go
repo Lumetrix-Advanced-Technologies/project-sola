@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -282,10 +283,10 @@ func newGoogleMerchant(cfg Config) (Provider, error) {
 	}
 	api, _, revoke := gmcURLs(cfg)
 	// the connection's platform settings win over what was recorded at connect time
-	lang := orDefault(cfg.Setting("content_language"), g.Extra["content_language"])
-	label := orDefault(cfg.Setting("feed_label"), orDefault(strings.ToUpper(cfg.Setting("country")), g.Extra["feed_label"]))
+	lang := cmp.Or(cfg.Setting("content_language"), g.Extra["content_language"])
+	label := cmp.Or(cfg.Setting("feed_label"), cmp.Or(strings.ToUpper(cfg.Setting("country")), g.Extra["feed_label"]))
 	dl, dlabel := gmcLocale("")
-	lang, label = orDefault(strings.ToLower(lang), dl), orDefault(label, dlabel)
+	lang, label = cmp.Or(strings.ToLower(lang), dl), cmp.Or(label, dlabel)
 	prof, _ := ProfileOf(PlatformGoogleMerchant)
 	return &gmcProvider{c: gmcClient{http: newLVHTTP(PlatformGoogleMerchant, cfg.Config), api: api, token: g.AccessToken},
 		account: strings.TrimSpace(g.AccountID), dataSource: g.Extra["data_source"], lang: lang, label: label, refresh: g.RefreshToken,
@@ -303,7 +304,7 @@ func (p *gmcProvider) Account(ctx context.Context) (AccountInfo, error) {
 	if err := p.c.call(ctx, http.MethodGet, "/accounts/v1"+p.acct(), nil, nil, &a); err != nil {
 		return AccountInfo{}, err
 	}
-	info := AccountInfo{ExternalID: orDefault(a.AccountID, p.account), Name: lvClean(a.AccountName, 200)}
+	info := AccountInfo{ExternalID: cmp.Or(a.AccountID, p.account), Name: lvClean(a.AccountName, 200)}
 	if u, err := url.Parse(a.HomePageURI); err == nil && u.Host != "" {
 		info.Domain = u.Host
 	}
@@ -441,7 +442,7 @@ func (g gmcProduct) issues() []ListingIssue {
 	var dis, rest []ListingIssue
 	for _, is := range g.ProductStatus.ItemLevelIssues {
 		x := ListingIssue{ExternalVariantID: g.id(), Code: lvClean(is.Code, 100), Attribute: lvClean(is.Attribute, 100),
-			Message: lvClean(orDefault(is.Description, is.Detail), 300), Resolution: lvClean(is.Detail, 500), Countries: is.ApplicableCountries}
+			Message: lvClean(cmp.Or(is.Description, is.Detail), 300), Resolution: lvClean(is.Detail, 500), Countries: is.ApplicableCountries}
 		switch strings.ToUpper(is.Severity) {
 		case "DISAPPROVED":
 			x.Severity = IssueDisapproved
@@ -582,13 +583,13 @@ func (p *gmcProvider) UpsertListing(ctx context.Context, in ListingInput) (Listi
 	out := Listing{Title: in.Title, Description: in.Description, Status: ListingDraft, Images: in.Images, URL: link, UpdatedAt: p.c.http.now()}
 	var ids []string
 	for _, v := range in.Variants {
-		offer := strings.TrimSpace(orDefault(v.SKU, v.Ref))
+		offer := strings.TrimSpace(cmp.Or(v.SKU, v.Ref))
 		if offer == "" || len(offer) > 50 || strings.Contains(offer, ",") {
 			return Listing{}, apperr.Invalid("Google needs an offer id (the SKU, at most 50 characters, no commas) for every variant")
 		}
-		attrs := gmcAttributes{Title: lvClean(in.Title, 150), Description: lvStripHTML(in.Description, 5000), Link: orDefault(strings.TrimSpace(v.CheckoutURL), orDefault(link, v.Options["link"])),
+		attrs := gmcAttributes{Title: lvClean(in.Title, 150), Description: lvStripHTML(in.Description, 5000), Link: cmp.Or(strings.TrimSpace(v.CheckoutURL), cmp.Or(link, v.Options["link"])),
 			Availability: gmcAvailability(v.Quantity), Condition: "NEW", Color: v.Options["color"], Size: v.Options["size"],
-			Brand: orDefault(in.Attributes["brand"], v.Options["brand"]), GoogleCategory: lvClean(in.Category, 250)}
+			Brand: cmp.Or(in.Attributes["brand"], v.Options["brand"]), GoogleCategory: lvClean(in.Category, 250)}
 		if c := strings.ToUpper(strings.TrimSpace(in.Attributes["condition"])); c == "NEW" || c == "USED" || c == "REFURBISHED" {
 			attrs.Condition = c
 		}

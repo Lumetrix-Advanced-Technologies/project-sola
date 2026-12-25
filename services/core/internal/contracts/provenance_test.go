@@ -68,8 +68,13 @@ func TestProvenanceRules(t *testing.T) {
 		{ProvenanceOwletly, "human", "human", false, "model:api"},
 		{ProvenanceOwletly, "system", "closer", false, ProvenanceOwletly},
 	} {
-		if got := MessageProvenance(c.conv, c.sender, c.provider, c.byPerson); got != c.want {
-			t.Errorf("MessageProvenance(%q, %q, %q, %v) = %q, want %q", c.conv, c.sender, c.provider, c.byPerson, got, c.want)
+		// a message's provenance is its writer's, else its conversation's (closer's store.insertMessage)
+		got := MessageWriterProvenance(c.sender, c.provider, c.byPerson)
+		if got == "" {
+			got = c.conv
+		}
+		if got != c.want {
+			t.Errorf("message provenance (%q, %q, %q, %v) = %q, want %q", c.conv, c.sender, c.provider, c.byPerson, got, c.want)
 		}
 	}
 	if EditedProvenance(ProvenanceOwletly, true) != ProvenanceOwletly || EditedProvenance(ProvenanceOwletly, false) != "model:api" ||

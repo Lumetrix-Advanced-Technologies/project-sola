@@ -109,11 +109,6 @@ func Has[T any](r *Registry) bool {
 	return err == nil
 }
 
-// Lazy returns a resolver func for T to keep in a struct and call when needed.
-func Lazy[T any](r *Registry) func() (T, error) {
-	return func() (T, error) { return Get[T](r) }
-}
-
 // Info describes a provided port.
 type Info struct {
 	Port        string   `json:"port"`

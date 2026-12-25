@@ -14,7 +14,7 @@ import { cn } from '@owletly/ui'
  * Reduced motion (CSS): no glance, blink, bob or hop; "happy" still smiles.
  * Decorative: the words next to it carry the meaning (wrap a waiting face in a role="status" with a label).
  */
-export type FaceMood = 'wait' | 'happy' | 'still'
+type FaceMood = 'wait' | 'happy' | 'still'
 
 const EYE_X = 18.5
 const EYE_Y = -2.9

@@ -17,7 +17,7 @@ export function isOverlay(k: AssetKind): boolean {
   return k === 'face_overlay' || k === 'wrist_overlay' || k === 'ear_overlay'
 }
 
-export const ANCHOR_LABEL: Record<string, string> = {
+const ANCHOR_LABEL: Record<string, string> = {
   floor: 'On the floor',
   wall: 'On a wall',
   face: 'Whole face',

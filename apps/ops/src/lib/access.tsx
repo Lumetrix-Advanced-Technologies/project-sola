@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import { ops, opsKeys, type OpsMe } from '@owletly/sdk/modules/ops'
+import { ops, opsKeys } from '@owletly/sdk/modules/ops'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 
 /** Ops permission keys (services/core/internal/modules/ops, GET /ops/v1/me). */
-export type OpsPermission =
+type OpsPermission =
   | 'ops.overview.read'
   | 'ops.maintenance.manage'
   | 'ops.module.read'
@@ -43,10 +43,6 @@ export function useCan(): (perm: OpsPermission) => boolean {
   const me = useOpsMe()
   const perms = me.data?.permissions
   return useCallback((perm: OpsPermission) => Boolean(perms?.includes(perm)), [perms])
-}
-
-export function isReadOnly(me: OpsMe | undefined): boolean {
-  return Boolean(me?.read_only)
 }
 
 /** Shown as a tooltip / help on controls an operator cannot use. */

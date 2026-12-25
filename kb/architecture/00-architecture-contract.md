@@ -101,7 +101,7 @@ with the owl-face `o` filled in the product colour. App icon: rounded square in 
 | Metrics | Prometheus (`github.com/prometheus/client_golang`) at `/metrics` |
 | Logs | `log/slog` JSON |
 | AI service | Python 3.12+ FastAPI + uvicorn + pydantic v2; Anthropic Claude (optional, via `ANTHROPIC_API_KEY`) |
-| Frontend | React 19 + Vite + TypeScript (strict) + Tailwind CSS v4 + TanStack Query v5 + React Router v7 + lucide-react + recharts; npm workspaces |
+| Frontend | React 19 + Vite + TypeScript (strict) + Tailwind CSS v4 + TanStack Query v5 + React Router v7 + lucide-react; npm workspaces (recharts, never used, was dropped in compaction K1) |
 
 Only the Go deps above (plus `github.com/pgvector/pgvector-go`, `github.com/stretchr/testify`) are pre-approved.
 Prefer stdlib. Do not add others without an ADR.

@@ -129,8 +129,6 @@ export function fieldError(error: unknown, ...fields: string[]): string | undefi
 function sentence(s: string | undefined): string | undefined {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s
 }
-
-export const isForbidden = (e: unknown) => e instanceof ProblemError && e.status === 403
 export const isNotFound = (e: unknown) => e instanceof ProblemError && e.status === 404
 
 /** Inline error block: the plain sentence, the HTTP status and code (quoted to support) and a retry. */

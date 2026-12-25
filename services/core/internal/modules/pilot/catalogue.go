@@ -222,9 +222,6 @@ func containsAny(list []any, s string) bool {
 	return false
 }
 
-// Catalogue returns the catalogue in its order (the entries are shared: never change them).
-func Catalogue() []*Action { return append([]*Action(nil), catalogue...) }
-
 // ActionByCode finds a catalogue entry.
 func ActionByCode(code string) (*Action, bool) {
 	a, ok := byCode[code]

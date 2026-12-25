@@ -3,14 +3,14 @@ import { ProblemError, type FieldError } from '@owletly/sdk'
 import type { JsonSchema } from '@owletly/sdk/modules/ops'
 import { Card, CardBody, CardHeader, ConfirmDialog, DiffPreview, Field, SchemaForm, Textarea, type Change, type JSONSchema } from '@owletly/ui'
 
-export interface SaveSettingsInput {
+interface SaveSettingsInput {
   /** The full override document for this layer. */
   values: Record<string, unknown>
   changes: Change[]
   reason: string
 }
 
-export interface SettingsPanelProps {
+interface SettingsPanelProps {
   /** The module's settings JSON Schema (manifest.settings.schema). */
   schema: JsonSchema
   /** Current values for this layer (e.g. SettingsView.effective). Schema defaults fill the gaps. */

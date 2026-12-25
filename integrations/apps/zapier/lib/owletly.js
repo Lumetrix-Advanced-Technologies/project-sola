@@ -58,4 +58,4 @@ function idempotencyKey(bundle) {
   return (bundle.inputData && bundle.inputData.idempotency_key) || 'zapier-' + crypto.randomUUID()
 }
 
-module.exports = { DEFAULT_API, apiBase, addAuth, handleErrors, verifySignature, idempotencyKey }
+module.exports = { addAuth, handleErrors, verifySignature, idempotencyKey }

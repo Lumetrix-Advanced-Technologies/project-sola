@@ -166,14 +166,6 @@ func (store) metaLoginByRef(ctx context.Context, tx pgx.Tx, kind, externalID str
 	return l, err == nil, err
 }
 
-func (store) metaLogin(ctx context.Context, tx pgx.Tx, id uuid.UUID) (metaLogin, error) {
-	l, err := scanMetaLogin(tx.QueryRow(ctx, `SELECT `+metaLoginCols+` FROM closer.meta_logins WHERE id = $1`, id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return l, apperr.NotFound("meta_login", id)
-	}
-	return l, err
-}
-
 func (store) metaLogins(ctx context.Context, tx pgx.Tx, includeDisconnected bool) ([]metaLogin, error) {
 	q := `SELECT ` + metaLoginCols + ` FROM closer.meta_logins`
 	if !includeDisconnected {

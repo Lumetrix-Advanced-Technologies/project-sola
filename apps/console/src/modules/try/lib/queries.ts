@@ -4,7 +4,7 @@ import type { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { stock, stockKeys, type Product } from '@owletly/sdk/modules/stock'
 import { crm, crmKeys } from '@owletly/sdk/modules/crm'
-import { tryOn, tryKeys, type ListAssetsParams, type ListShareLinksParams, type ShareLink } from '@owletly/sdk/modules/try'
+import { tryOn, tryKeys, type ListAssetsParams, type ListShareLinksParams } from '@owletly/sdk/modules/try'
 import type { DayRange } from '../../pulse/lib/range'
 
 export function useTryMeta() {
@@ -52,7 +52,7 @@ export function useInvalidateTry() {
 
 const CATALOG_CAP = 1000
 
-export interface Catalog {
+interface Catalog {
   byId: Map<string, Product>
   /** Sellable, not archived, top-level products (variants are tried on through their template). */
   list: Product[]
@@ -108,4 +108,3 @@ export function useContactName(id: string | null | undefined) {
   return q.data?.name || (q.data?.phone ?? null)
 }
 
-export type { ShareLink }

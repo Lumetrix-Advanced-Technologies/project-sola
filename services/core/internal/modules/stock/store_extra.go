@@ -154,14 +154,6 @@ func (st store) embedCandidates(ctx context.Context, tx pgx.Tx, after uuid.UUID,
 	return collectProducts(rows)
 }
 
-// countEmbeddings returns (products eligible, products with an embedding of model).
-func (store) countEmbeddings(ctx context.Context, tx pgx.Tx, model string) (int, int, error) {
-	var total, have int
-	err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM stock.products WHERE archived_at IS NULL AND parent_id IS NULL),
-		(SELECT count(*) FROM stock.product_embeddings WHERE embedding_model = $1)`, model).Scan(&total, &have)
-	return total, have, err
-}
-
 // searchHit is one scored search row.
 type searchHit struct {
 	ID       uuid.UUID
@@ -246,15 +238,6 @@ func (store) setTick(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, next, r
 		ON CONFLICT (tenant_id) DO UPDATE SET tick_next_at = EXCLUDED.tick_next_at, last_tick_at = EXCLUDED.last_tick_at`,
 		tenantID, next, ranAt)
 	return err
-}
-
-// tenantState is the tick bookkeeping of a tenant (health / ops).
-func (store) tenantState(ctx context.Context, tx pgx.Tx) (next, last *time.Time, err error) {
-	err = tx.QueryRow(ctx, `SELECT tick_next_at, last_tick_at FROM stock.tenant_state`).Scan(&next, &last)
-	if err == pgx.ErrNoRows {
-		return nil, nil, nil
-	}
-	return next, last, err
 }
 
 // sellableLeaves lists active products that can be ordered directly (standalone products and variants, never a

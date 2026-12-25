@@ -1,7 +1,7 @@
 /** Bengali script block (U+0980–U+09FF). */
 const BENGALI = /[ঀ-৿]/
 
-export function hasBengali(s: string | null | undefined): boolean {
+function hasBengali(s: string | null | undefined): boolean {
   return Boolean(s && BENGALI.test(s))
 }
 

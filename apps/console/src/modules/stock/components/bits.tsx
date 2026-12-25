@@ -121,22 +121,6 @@ export function CodeChips({ codes, max = 3, className }: { codes: string[] | nul
   )
 }
 
-/** A labelled section inside a card or form. */
-export function Section({ title, description, aside, children, className }: { title: ReactNode; description?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={cn('flex flex-col gap-4', className)}>
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="font-display text-md font-medium text-fg">{title}</h2>
-          {description ? <p className="mt-0.5 text-sm text-fg-muted">{description}</p> : null}
-        </div>
-        {aside}
-      </div>
-      {children}
-    </section>
-  )
-}
-
 /** Small segmented control (filters): buttons with aria-pressed. */
 export function Segmented<T extends string>({
   value,

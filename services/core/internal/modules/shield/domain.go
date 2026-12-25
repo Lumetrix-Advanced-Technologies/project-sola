@@ -535,11 +535,7 @@ type BlacklistReport struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
-// Errors.
-var (
-	errVerificationNotFound = apperr.NotFound("verification", nil)
-	errNoRisk               = apperr.Unprocessable("phone_required", "the order has no valid customer phone to assess")
-)
+var errVerificationNotFound = apperr.NotFound("verification", nil)
 
 // callStatusFor maps a telephony transport status + outcome to a voice call status.
 func callStatusFor(status, outcome string) string {

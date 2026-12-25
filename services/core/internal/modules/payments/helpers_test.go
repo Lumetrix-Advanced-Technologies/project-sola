@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -318,15 +317,4 @@ func problem(t *testing.T, rec *httptest.ResponseRecorder, status int, code stri
 	if rec.Code != status || testkit.ProblemCode(rec) != code {
 		t.Fatalf("want %d %s, got %d %s: %s", status, code, rec.Code, testkit.ProblemCode(rec), rec.Body.String())
 	}
-}
-
-func eventually(t *testing.T, fn func() bool) {
-	t.Helper()
-	for i := 0; i < 50; i++ {
-		if fn() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("condition not met")
 }

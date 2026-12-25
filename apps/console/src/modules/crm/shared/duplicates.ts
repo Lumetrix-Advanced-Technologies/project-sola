@@ -16,7 +16,7 @@ export function nameKey(name: string | null | undefined): string {
 type Rankable = Pick<Contact, 'phone' | 'stats' | 'first_seen_at'>
 
 /** The record to keep comes first: has a phone, then more orders, more value, then the oldest. */
-export function keepOrder(a: Rankable, b: Rankable): number {
+function keepOrder(a: Rankable, b: Rankable): number {
   return (
     Number(Boolean(b.phone)) - Number(Boolean(a.phone)) ||
     b.stats.orders_count - a.stats.orders_count ||
@@ -25,7 +25,7 @@ export function keepOrder(a: Rankable, b: Rankable): number {
   )
 }
 
-export interface DuplicateGroup {
+interface DuplicateGroup {
   key: string
   /** Sorted with the suggested keeper first. */
   contacts: Contact[]

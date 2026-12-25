@@ -383,21 +383,6 @@ func (s *service) configureTiers(ctx context.Context, cfg Settings, tenantID uui
 	return withDetail(s.modulesResult(ctx, cfg, tenantID, q, chg, &pay.Invoice, pay.NextAction))
 }
 
-// sameSelection reports whether items (active and removing) are exactly the wanted codes and quantities.
-func sameSelection(items []Item, want []string, qty map[string]int) bool {
-	held := codesOf(items, ItemActive, ItemRemoving)
-	if len(held) != len(want) || len(minus(want, held)) > 0 {
-		return false
-	}
-	have := quantities(items)
-	for _, c := range want {
-		if have[c] != max(qty[c], 1) {
-			return false
-		}
-	}
-	return true
-}
-
 // changeTiers changes a paid tier selection: dearer at once with a prorated charge, otherwise from the next period.
 func (s *service) changeTiers(ctx context.Context, cfg Settings, sub Subscription, items []Item, q Quote, chg ModuleChange, provider string) (ModulesResult, error) {
 	now := s.now()

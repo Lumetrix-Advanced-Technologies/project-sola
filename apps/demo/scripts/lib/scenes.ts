@@ -211,7 +211,7 @@ function expectFlag(who: Customer, t: { flags: string[]; trail: string }, want: 
 }
 
 /** AI replies off (the seed's default): the agent answers with rules and templates, an auto-reply conversation. */
-export async function autoReply(ctx: SceneContext): Promise<string[]> {
+async function autoReply(ctx: SceneContext): Promise<string[]> {
   expectFlag(TANVIR, await turn(ctx, TANVIR, 'Puffer Jacket er dam koto?'), 'auto_reply')
   return [`${TANVIR.name}: auto-reply`]
 }
@@ -292,7 +292,7 @@ async function packBucket(ctx: SceneContext, invoiceId: string): Promise<Bucket>
   )
 }
 
-export async function tokenPacks(ctx: SceneContext): Promise<string[]> {
+async function tokenPacks(ctx: SceneContext): Promise<string[]> {
   const owner = api(ctx, ctx.owner)
   const view = await owner.ok<TokensView>('GET', '/v1/billing/tokens')
   const packs = [...(view.packs ?? [])].sort((a, b) => a.price_minor - b.price_minor)
@@ -332,7 +332,7 @@ const REPORTS = [
   },
 ]
 
-export async function feedback(ctx: SceneContext): Promise<string[]> {
+async function feedback(ctx: SceneContext): Promise<string[]> {
   const owner = api(ctx, ctx.owner)
   const done: string[] = []
   for (const r of REPORTS) {
@@ -350,7 +350,7 @@ export async function feedback(ctx: SceneContext): Promise<string[]> {
 
 // ── API key ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-export async function apiKey(ctx: SceneContext): Promise<string[]> {
+async function apiKey(ctx: SceneContext): Promise<string[]> {
   // read only: the key could not change anything even if its secret were kept (it is not: the answer is dropped here)
   await api(ctx, ctx.owner).ok('POST', '/v1/identity/api-keys', { name: 'Spreadsheet export (sample)', scopes: ['read'] })
   return ['a read-only API key (its secret not kept)']

@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -414,7 +415,7 @@ func (p *mcProvider) Account(ctx context.Context) (AccountInfo, error) {
 	if k.Business != nil && k.Business.Name != "" {
 		name = lvClean(k.Business.Name+" · "+k.Name, 200)
 	}
-	return AccountInfo{ExternalID: orDefault(k.ID, p.catalog), Name: name}, nil
+	return AccountInfo{ExternalID: cmp.Or(k.ID, p.catalog), Name: name}, nil
 }
 
 // Revoke removes only the catalog_management permission (DELETE /me/permissions/catalog_management): the same
@@ -471,7 +472,7 @@ var mcGTINRe = regexp.MustCompile(`^[0-9]{8,14}$`)
 
 // itemData builds one PRODUCT_ITEM data map for a variant.
 func (p *mcProvider) itemData(in ListingInput, v VariantInput, link string) (map[string]any, error) {
-	rid := strings.TrimSpace(orDefault(v.SKU, v.Ref))
+	rid := strings.TrimSpace(cmp.Or(v.SKU, v.Ref))
 	if rid == "" || len(rid) > 100 || strings.Contains(rid, ",") {
 		return nil, apperr.Invalid("Meta needs a retailer id (the SKU, at most 100 characters, no commas) for every variant")
 	}
@@ -483,7 +484,7 @@ func (p *mcProvider) itemData(in ListingInput, v VariantInput, link string) (map
 	if desc == "" {
 		desc = title
 	}
-	brand := lvClean(orDefault(v.Options["brand"], p.brand), 100)
+	brand := lvClean(cmp.Or(v.Options["brand"], p.brand), 100)
 	if brand == "" {
 		brand = title
 	}
@@ -806,7 +807,7 @@ func (p *mcProvider) ListListings(ctx context.Context, q ListingQuery) (Page[Lis
 	out := Page[Listing]{Next: q.Cursor}
 	idx := map[string]int{}
 	for _, it := range resp.Data {
-		rid := orDefault(it.RetailerID, it.ID)
+		rid := cmp.Or(it.RetailerID, it.ID)
 		v := Variant{ExternalID: rid, SKU: it.RetailerID, Barcode: it.GTIN, Price: mcParsePrice(it.Price, it.Currency), Available: it.Inventory}
 		if it.SalePrice != "" {
 			if sp := mcParsePrice(it.SalePrice, it.Currency); sp.Minor > 0 && sp.Minor < v.Price.Minor {
@@ -899,7 +900,7 @@ func (p *mcProvider) UpsertProductSet(ctx context.Context, existingID, name stri
 	if err := p.c.call(ctx, http.MethodPost, path, nil, body, &got); err != nil {
 		return MetaProductSet{}, err
 	}
-	id := orDefault(got.ID, existingID)
+	id := cmp.Or(got.ID, existingID)
 	if id == "" {
 		return MetaProductSet{}, apperr.Unprocessable("channel_bad_response", "Meta returned no product set id")
 	}

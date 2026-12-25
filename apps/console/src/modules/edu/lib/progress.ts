@@ -1,6 +1,5 @@
 import type { ProductId } from '@owletly/ui'
 import type { Course, CourseDetail, EduLanguage, EduProduct, LessonSummary, Streak } from '@owletly/sdk/modules/edu'
-import { bnDigits } from './lang'
 
 /** Academy product → owletly brand product (the parent and its payment rails both wear the owl teal). */
 export function brandProduct(p: EduProduct): ProductId {
@@ -8,7 +7,7 @@ export function brandProduct(p: EduProduct): ProductId {
 }
 
 /** Family order for the course shelves: the parent first (getting started), then the five products, then payments. */
-export const SHELF_ORDER: readonly EduProduct[] = ['owletly', 'erp', 'keeper', 'live', 'edu', 'xr', 'payments']
+const SHELF_ORDER: readonly EduProduct[] = ['owletly', 'erp', 'keeper', 'live', 'edu', 'xr', 'payments']
 
 export const SHELF_TITLE: Record<EduProduct, { en: string; bn: string }> = {
   owletly: { en: 'Getting started', bn: 'শুরু করা' },
@@ -20,7 +19,7 @@ export const SHELF_TITLE: Record<EduProduct, { en: string; bn: string }> = {
   payments: { en: 'Payments', bn: 'পেমেন্ট' },
 }
 
-export interface Shelf {
+interface Shelf {
   product: EduProduct
   courses: Course[]
 }
@@ -74,17 +73,6 @@ export function lessonAfter(course: Pick<CourseDetail, 'lesson_list'> | undefine
 export function courseAction(c: Pick<Course, 'status'>, lang: EduLanguage): string {
   if (lang === 'bn') return c.status === 'completed' ? 'আবার দেখুন' : c.status === 'in_progress' ? 'চালিয়ে যান' : 'কোর্স শুরু করুন'
   return c.status === 'completed' ? 'Review' : c.status === 'in_progress' ? 'Continue' : 'Start course'
-}
-
-/** The streak in words. A streak counts while the last learning day is today or yesterday (server rule). */
-export function streakLabel(s: Pick<Streak, 'current' | 'active_today'> | undefined, lang: EduLanguage): string {
-  const n = s?.current ?? 0
-  if (lang === 'bn') {
-    if (n === 0) return 'আজ একটি পাঠ দিয়ে ধারা শুরু করুন'
-    return `${bnDigits(n)} দিনের ধারা${s?.active_today ? '' : '। আজ একটি পাঠ পড়লে চালু থাকবে'}`
-  }
-  if (n === 0) return 'Start a streak with one lesson today'
-  return `${n}-day streak${s?.active_today ? '' : '. One lesson today keeps it going'}`
 }
 
 /** The line under the streak number: what keeps it going (the number itself is shown beside the words). */

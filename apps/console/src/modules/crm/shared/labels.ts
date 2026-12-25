@@ -1,9 +1,9 @@
 import type { Tone } from '@owletly/ui'
 
 /** Every channel a contact or order can come from (crm Channel ≡ sales SalesChannel). */
-export type AnyChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
+type AnyChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
 
-export const CHANNEL_LABEL: Record<AnyChannel, string> = {
+const CHANNEL_LABEL: Record<AnyChannel, string> = {
   messenger: 'Messenger',
   instagram: 'Instagram',
   whatsapp: 'WhatsApp',

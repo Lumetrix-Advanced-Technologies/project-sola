@@ -51,9 +51,6 @@ var products = []string{"owletly", "erp", "keeper", "live", "edu", "xr", "paymen
 // Difficulties.
 var difficulties = []string{"beginner", "intermediate", "advanced"}
 
-// Languages of the academy (every lesson has both).
-var languages = []string{"bn", "en"}
-
 var (
 	slugRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,79}$`)
 	contextRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
@@ -229,14 +226,6 @@ type Tips struct {
 }
 
 // --- validation ------------------------------------------------------------------------------------------------
-
-func trimPtr(p *string) *string {
-	if p == nil {
-		return nil
-	}
-	v := strings.TrimSpace(*p)
-	return &v
-}
 
 func checkText(fes *[]apperr.FieldError, field, v string, minLen, maxLen int) {
 	n := utf8.RuneCountInString(v)

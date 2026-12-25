@@ -8,7 +8,7 @@ import type { OwletlyClient } from '@owletly/sdk'
 import { ops } from '@owletly/sdk/modules/ops'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 
-export interface RunOptions {
+interface RunOptions {
   tenantId?: string | null
   reason?: string
   /** Dangerous actions are refused without it (the operator confirmed in a dialog). */

@@ -115,4 +115,11 @@ func (e *testEnv) count(t *testing.T, sql string, args ...any) int {
 	return n
 }
 
-func i64(v int64) *int64 { return &v }
+// MustDate parses or panics.
+func MustDate(s string) Date {
+	d, err := ParseDate(s)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}

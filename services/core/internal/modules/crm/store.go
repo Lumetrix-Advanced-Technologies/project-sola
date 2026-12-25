@@ -27,13 +27,6 @@ func nullStr(s string) any {
 	return s
 }
 
-func nullInt(p *int) any {
-	if p == nil {
-		return nil
-	}
-	return *p
-}
-
 func mustJSON(v any) []byte {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -332,10 +325,7 @@ func searchConds(f contactFilter, a *sqlArgs) []string {
 		if e164, err := contracts.NormalizePhone(q); err == nil {
 			conds = append(conds, "c.phone_e164 = "+a.add(e164))
 		} else if d, ok := phoneDigits(q); ok {
-			if strings.HasPrefix(d, "880") {
-				d = d[3:]
-			}
-			d = strings.TrimPrefix(d, "0")
+			d = strings.TrimPrefix(strings.TrimPrefix(d, "880"), "0")
 			conds = append(conds, "c.phone_e164 LIKE "+a.add("%"+d+"%"))
 		} else {
 			pat := a.add("%" + escapeLike(q) + "%")

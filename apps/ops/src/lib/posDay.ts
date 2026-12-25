@@ -7,7 +7,7 @@
 import type { PosDay, PosDayFigures, PosMethod } from '@owletly/sdk/modules/pos'
 import { formatMoney } from '@owletly/ui'
 
-export const POS_DAY_METHOD: Record<PosMethod, string> = {
+const POS_DAY_METHOD: Record<PosMethod, string> = {
   cash: 'Cash in the tills',
   merchant_bkash_qr: 'bKash (merchant’s own QR)',
   merchant_card_terminal: 'Card (merchant’s own terminal)',
@@ -16,7 +16,7 @@ export const POS_DAY_METHOD: Record<PosMethod, string> = {
 
 export const posMethodLabel = (m: string): string => POS_DAY_METHOD[m as PosMethod] ?? m
 
-export type Tone = 'ok' | 'degraded' | 'down' | 'neutral'
+type Tone = 'ok' | 'degraded' | 'down' | 'neutral'
 
 /**
  * The verdict of a day (or a branch's day): no session; off by an amount (till cash + recorded receipts ≠ sales, a

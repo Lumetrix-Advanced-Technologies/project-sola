@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -363,12 +364,12 @@ func newAmazon(cfg Config) (Provider, error) {
 		return nil, lvNotConfigured(PlatformAmazon, "the connection has no Amazon credentials; reconnect it")
 	}
 	// the connection's platform settings (owner / operator) win over what was discovered at connect
-	region := strings.ToLower(orDefault(cfg.Setting("region"), strings.TrimSpace(g.Extra["region"])))
+	region := strings.ToLower(cmp.Or(cfg.Setting("region"), strings.TrimSpace(g.Extra["region"])))
 	if _, ok := amzRegions[region]; !ok {
 		return nil, lvNotConfigured(PlatformAmazon, "the connection has no selling region; reconnect it")
 	}
 	var mps []string
-	for _, id := range strings.Split(orDefault(cfg.Setting("marketplace_ids"), g.Extra["marketplace_ids"]), ",") {
+	for _, id := range strings.Split(cmp.Or(cfg.Setting("marketplace_ids"), g.Extra["marketplace_ids"]), ",") {
 		if id = strings.TrimSpace(id); id != "" {
 			mps = append(mps, id)
 		}
@@ -915,7 +916,7 @@ func (p *amzProvider) CreateFulfillment(ctx context.Context, in FulfillmentInput
 	pkg := map[string]any{"packageReferenceId": strconv.Itoa(len(o.Packages) + 1), "carrierCode": carrier,
 		"trackingNumber": strings.TrimSpace(in.TrackingNumber), "shipDate": p.http.now().Format(time.RFC3339), "orderItems": items}
 	if carrier == "Other" {
-		pkg["carrierName"] = lvClean(orDefault(name, "Courier"), 60)
+		pkg["carrierName"] = lvClean(cmp.Or(name, "Courier"), 60)
 	}
 	mp := o.SalesChannel.MarketplaceID
 	if mp == "" {
@@ -926,6 +927,6 @@ func (p *amzProvider) CreateFulfillment(ctx context.Context, in FulfillmentInput
 		return Fulfillment{}, err
 	}
 	return Fulfillment{ExternalID: pkg["packageReferenceId"].(string), ExternalOrderID: o.OrderID, Status: "shipped",
-		Carrier: orDefault(name, carrier), TrackingNumber: strings.TrimSpace(in.TrackingNumber), TrackingURL: in.TrackingURL,
+		Carrier: cmp.Or(name, carrier), TrackingNumber: strings.TrimSpace(in.TrackingNumber), TrackingURL: in.TrackingURL,
 		CreatedAt: p.http.now()}, nil
 }

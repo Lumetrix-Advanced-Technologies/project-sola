@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -371,7 +372,7 @@ func (s *Simulator) seedCatalog(a *simAccount) {
 		lid := a.id + "-L-s" + strconv.Itoa(n)
 		l := &Listing{ExternalID: lid, Title: p.title, Description: "Seeded " + profiles[a.platform].Name + " listing (simulator)",
 			Status: ListingActive, Images: []Image{{URL: "https://cdn.owletly.test/sim/" + strconv.Itoa(n) + ".jpg"}}, UpdatedAt: a.created,
-			URL: "https://" + orDefault(a.shop, a.platform+".sim.owletly.test") + "/products/" + lid}
+			URL: "https://" + cmp.Or(a.shop, a.platform+".sim.owletly.test") + "/products/" + lid}
 		sizes := p.sizes
 		if len(sizes) == 0 {
 			sizes = []string{""}
@@ -579,8 +580,8 @@ func (p *simProvider) UpsertListing(_ context.Context, in ListingInput) (Listing
 		a.listingRef[in.Ref] = lid
 	}
 	l.Title, l.Description, l.Images, l.UpdatedAt = in.Title, in.Description, append([]Image(nil), in.Images...), now
-	l.Status = orDefault(in.Status, ListingActive)
-	l.URL = "https://" + orDefault(a.shop, a.platform+".sim.owletly.test") + "/products/" + lid
+	l.Status = cmp.Or(in.Status, ListingActive)
+	l.URL = "https://" + cmp.Or(a.shop, a.platform+".sim.owletly.test") + "/products/" + lid
 	l.Issues = nil
 	if in.CheckoutURL != "" {
 		l.URL = in.CheckoutURL
@@ -596,8 +597,8 @@ func (p *simProvider) UpsertListing(_ context.Context, in ListingInput) (Listing
 		if vid == "" {
 			vid = a.id + "-V-" + short(a.id, "ref", vi.Ref, vi.SKU)
 		}
-		v := Variant{ExternalID: vid, InventoryItemID: "inv-" + vid, SKU: vi.SKU, Barcode: vi.Barcode, Title: orDefault(vi.Title, "Default"),
-			Options: vi.Options, Price: money.New(vi.Price.Minor, orDefault(vi.Price.Currency, a.currency)), CompareAt: vi.CompareAt}
+		v := Variant{ExternalID: vid, InventoryItemID: "inv-" + vid, SKU: vi.SKU, Barcode: vi.Barcode, Title: cmp.Or(vi.Title, "Default"),
+			Options: vi.Options, Price: money.New(vi.Price.Minor, cmp.Or(vi.Price.Currency, a.currency)), CompareAt: vi.CompareAt}
 		sv, ok := a.variants[vid]
 		if !ok {
 			sv = &simVariant{}
@@ -1135,12 +1136,12 @@ func (s *Simulator) newOrder(a *simAccount, spec SimOrderSpec) (*simOrder, error
 	if prof.Platform != PlatformWhop {
 		ship = 6000
 	}
-	name := orDefault(spec.Name, buyerNames[h%uint64(len(buyerNames))])
+	name := cmp.Or(spec.Name, buyerNames[h%uint64(len(buyerNames))])
 	phone := spec.Phone
 	if phone == "" {
 		phone = fmt.Sprintf("+88017%08d", h%100000000)
 	}
-	dist := orDefault(spec.District, districts[(h>>8)%uint64(len(districts))])
+	dist := cmp.Or(spec.District, districts[(h>>8)%uint64(len(districts))])
 	status := OrderPaid
 	if pay == PaymentCOD && !collected {
 		status = OrderPending
@@ -1680,8 +1681,8 @@ func (p *simProvider) RestoreListings(_ context.Context, listings []Listing, qua
 			}
 			l, ok := a.listings[in.ExternalID]
 			if !ok {
-				l = &Listing{ExternalID: in.ExternalID, Title: in.Title, Status: orDefault(in.Status, ListingActive), UpdatedAt: p.s.now(),
-					URL: "https://" + orDefault(a.shop, a.platform+".sim.owletly.test") + "/products/" + in.ExternalID}
+				l = &Listing{ExternalID: in.ExternalID, Title: in.Title, Status: cmp.Or(in.Status, ListingActive), UpdatedAt: p.s.now(),
+					URL: "https://" + cmp.Or(a.shop, a.platform+".sim.owletly.test") + "/products/" + in.ExternalID}
 				a.listings[in.ExternalID] = l
 				a.order = append(a.order, in.ExternalID)
 			} else if a.stubListing(l.ExternalID) && l.Title == SimStubTitle && strings.TrimSpace(in.Title) != "" {
@@ -1689,7 +1690,7 @@ func (p *simProvider) RestoreListings(_ context.Context, listings []Listing, qua
 				// name it): it takes the published title, so orders on it are no longer "Rehydrated listing"
 				l.Title, l.UpdatedAt = in.Title, p.s.now()
 				if l.URL == "" {
-					l.URL = "https://" + orDefault(a.shop, a.platform+".sim.owletly.test") + "/products/" + in.ExternalID
+					l.URL = "https://" + cmp.Or(a.shop, a.platform+".sim.owletly.test") + "/products/" + in.ExternalID
 				}
 			}
 			nv := v

@@ -103,13 +103,3 @@ export function StockMeter({ available, reserved, onHand, className }: { availab
     </div>
   )
 }
-
-/** Small "label / value" pair for dense headers. */
-export function Fact({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <div className={cn('flex min-w-0 flex-col', className)}>
-      <span className="text-xs text-fg-subtle">{label}</span>
-      <span className="truncate text-sm text-fg">{children}</span>
-    </div>
-  )
-}

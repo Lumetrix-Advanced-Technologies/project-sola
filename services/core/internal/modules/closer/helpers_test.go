@@ -85,16 +85,6 @@ func (c *fakeCatalog) byCode(code string) contracts.Product {
 	return p
 }
 
-func (c *fakeCatalog) setPrice(code string, minor int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for id, p := range c.products {
-		if strings.EqualFold(p.Code, code) || (p.ParentID != nil && strings.EqualFold(c.products[*p.ParentID].Code, code)) {
-			c.prices[id] = minor
-		}
-	}
-}
-
 func (c *fakeCatalog) GetProduct(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.Product, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

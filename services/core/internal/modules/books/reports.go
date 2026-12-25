@@ -17,12 +17,6 @@ import (
 // account, maintained in the posting transaction) and journal_lines, and cached for report_cache_ttl_seconds
 // keyed by a per-tenant epoch that every posting bumps.
 
-// ReportPeriod is a date range.
-type ReportPeriod struct {
-	From Date `json:"from"`
-	To   Date `json:"to"`
-}
-
 func (s *service) reportTTL(ctx context.Context, tid uuid.UUID) time.Duration {
 	st, err := s.settings(ctx, tid)
 	if err != nil {

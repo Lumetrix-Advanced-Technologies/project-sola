@@ -48,7 +48,7 @@ export function useBooksWritten() {
   return () => void qc.invalidateQueries({ queryKey: booksKeys.all })
 }
 
-export interface CursorList<T> {
+interface CursorList<T> {
   rows: T[] | undefined
   isPending: boolean
   isError: boolean
@@ -93,7 +93,7 @@ export function useCursorList<T>(
 }
 
 /** The workspace's country-locked tax regime, registration and code states (GET /v1/books/tax-regime). */
-export const taxRegimeKey = [...booksKeys.all, 'tax-regime'] as const
+const taxRegimeKey = [...booksKeys.all, 'tax-regime'] as const
 export function useTaxRegime() {
   return useOwletlyQuery(taxRegimeKey, (c, { signal }) => books.getTaxRegime(c, { signal }), { staleTime: 5 * 60_000 })
 }

@@ -16,12 +16,6 @@ func TestSettlementAccountsBelongToLumetrix(t *testing.T) {
 	if HolderOfAccount("paypal") != "" || HolderOfAccount("") != "" || HolderOfAccount("lumetrix") != "" {
 		t.Fatal("an unknown account (or a holder id) has no holder")
 	}
-	if got := AccountsOf(HolderLumetrix); !slices.Equal(got, []string{AccountBkash, AccountNagad, AccountStripe}) {
-		t.Fatalf("accounts of lumetrix = %v (fixed order: bkash, nagad, stripe)", got)
-	}
-	if got := AccountsOf("patihash"); len(got) != 0 {
-		t.Fatalf("patihash is not a holder since D-1675, yet holds %v", got)
-	}
 	if !slices.Equal(Holders, []string{HolderLumetrix}) {
 		t.Fatalf("Holders = %v, want the one holder", Holders)
 	}

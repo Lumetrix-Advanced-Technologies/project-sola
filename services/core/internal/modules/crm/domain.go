@@ -594,46 +594,6 @@ func factEqual(a, b orderFact) bool {
 		eqT(a.PlacedAt, b.PlacedAt) && eqT(a.DeliveredAt, b.DeliveredAt)
 }
 
-// statsFromFacts computes contact stats from its order facts (the SQL
-// recompute in store.go implements the same rules; tests assert both agree).
-func statsFromFacts(facts []orderFact, currency string) Stats {
-	st := Stats{Currency: currency}
-	for _, f := range facts {
-		if f.Status == contracts.StatusDraft {
-			continue
-		}
-		st.OrdersCount++
-		switch f.Status {
-		case contracts.StatusDelivered:
-			st.DeliveredCount++
-			if f.Currency == currency {
-				st.LTVMinor += f.TotalMinor
-			}
-		case contracts.StatusRefused:
-			st.RefusedCount++
-		case contracts.StatusReturned:
-			st.ReturnedCount++
-		case contracts.StatusCancelled:
-			st.CancelledCount++
-		}
-		if f.PlacedAt != nil && (st.LastOrderAt == nil || f.PlacedAt.After(*st.LastOrderAt)) {
-			t := *f.PlacedAt
-			st.LastOrderAt = &t
-		}
-	}
-	st.fillRate()
-	return st
-}
-
-// promoteLifecycle applies "first delivered order → customer" (leads only;
-// vendors and blocked contacts are never changed by order outcomes).
-func promoteLifecycle(cur Lifecycle, delivered int) Lifecycle {
-	if cur == LifecycleLead && delivered > 0 {
-		return LifecycleCustomer
-	}
-	return cur
-}
-
 // ---------------------------------------------------------------------------
 // contact diff (crm.contact.updated changed_fields)
 // ---------------------------------------------------------------------------

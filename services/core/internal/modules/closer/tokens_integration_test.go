@@ -78,12 +78,6 @@ func (f *fakeTokens) Release(_ context.Context, _ uuid.UUID, action, actionID st
 	return contracts.TokenResult{Action: action, ActionID: actionID, Metered: true}, nil
 }
 
-func (f *fakeTokens) count() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.charges)
-}
-
 // conversationCalls are the holds and settlements of customer conversations (auto_reply, ai_chat), in order.
 func (f *fakeTokens) conversationCalls() (reserves []contracts.TokenCharge, settles []contracts.TokenSettle, releases []string) {
 	f.mu.Lock()

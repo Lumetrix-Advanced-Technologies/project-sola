@@ -6,7 +6,6 @@ import { connectionVerdict } from './connect'
 import {
   actorName,
   appCredentialTone,
-  fromEnvironment,
   connectReads,
   connectionAsRow,
   globalAsRow,
@@ -110,8 +109,6 @@ describe('app credentials (masked)', () => {
     expect(c.byPlatform.get('meta_catalog')?.extras.config_id).toMatchObject({ set: true, hint: '••••g-01', source: 'db', env: null })
     expect(c.byPlatform.get('meta_catalog')?.extras.verify_token).toMatchObject({ set: true, hint: '••••oken', source: 'platform_env', env: 'OWLETLY_META_VERIFY_TOKEN' })
     expect(c.byPlatform.get('amazon')?.client_id).toBeNull()
-    expect(fromEnvironment(c.byPlatform.get('daraz'))).toBe(true)
-    expect(fromEnvironment(c.byPlatform.get('amazon'))).toBe(false)
     expect(appCredentialTone(c.byPlatform.get('daraz')!)).toBe('ok')
     expect(appCredentialTone(c.byPlatform.get('aliexpress')!)).toBe('degraded')
     expect(appCredentialTone(c.byPlatform.get('amazon')!)).toBe('neutral')

@@ -35,9 +35,6 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-var sessionIDInput = map[string]any{"type": "object", "additionalProperties": false, "required": []any{"session_id"},
-	"properties": map[string]any{"session_id": map[string]any{"type": "string", "format": "uuid"}}}
-
 // Manifest implements module.Module.
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{

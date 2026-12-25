@@ -94,7 +94,7 @@ export function normalizeCode(raw: string): string {
     .toUpperCase()
 }
 
-export interface DraftErrors {
+interface DraftErrors {
   [field: string]: string
 }
 

@@ -429,8 +429,3 @@ func All() []Pack {
 	}
 	return append(out, intl.clone())
 }
-
-// Codes returns every pack code (dedicated packs sorted, then INTL).
-func Codes() []string {
-	return append(slices.Sorted(maps.Keys(packs)), CodeINTL)
-}

@@ -23,7 +23,7 @@ import { DEMO_APPS, filterRules, isListBody, isObject, keyParts, listQuery, matc
 type Obj = Record<string, unknown>
 
 /** What the overlay answers: like a recorded answer; `kept` when the tab's changes made it. */
-export interface Answer extends RecordedResponse {
+interface Answer extends RecordedResponse {
   kept?: boolean
 }
 
@@ -234,7 +234,7 @@ const ACTIVITY_NUMBER = /(?:^|_)(?:count|counts|total|totals|spent|spend|uses|vi
 const ACTIVITY_GROUP = /^(?:stats|statistics|counts|totals|metrics|usage|health|summary|progress|performance)$/
 
 /** Finds a record of the recording (or of this tab) by its id: what a reference to it shows (a name, a phone). */
-export type Resolve = (id: string) => Obj | null
+type Resolve = (id: string) => Obj | null
 
 interface BuildContext {
   depth: number
@@ -389,7 +389,7 @@ function given(key: string, t: unknown, g: unknown, seen: unknown[], ctx: BuildC
  * have not) is left out too. An element of a nested list (a prize) the body does not give an id gets a new one, and a
  * count named after a list the body gives (`variant_count` for `variants`) is that list's length.
  */
-export function build(template: Obj, samples: Obj[], input: Obj | undefined, ctx: BuildContext = { depth: 0, activity: false }, extras = true): Obj {
+function build(template: Obj, samples: Obj[], input: Obj | undefined, ctx: BuildContext = { depth: 0, activity: false }, extras = true): Obj {
   const out: Obj = {}
   const body = input ? withReferences(template, input, ctx.resolve) : undefined
   for (const [k, t] of Object.entries(template)) {
@@ -416,7 +416,7 @@ export function build(template: Obj, samples: Obj[], input: Obj | undefined, ctx
 }
 
 /** A record with the edited fields laid over it, each kept in the record's type (secrets never). */
-export function applyPatch(record: Obj, patch: Obj, depth = 0): Obj {
+function applyPatch(record: Obj, patch: Obj, depth = 0): Obj {
   const out: Obj = { ...record }
   for (const [k, g] of Object.entries(patch)) {
     if (g === undefined || SECRET_NAME.test(k)) continue
@@ -600,7 +600,7 @@ function notFound(pathname: string): Answer {
 
 const SAMPLES = 300
 
-export interface OverlayOptions {
+interface OverlayOptions {
   app: string
   /** The recording (FixtureFile.responses). */
   responses: Record<string, RecordedResponse>

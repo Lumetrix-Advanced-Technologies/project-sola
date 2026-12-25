@@ -108,7 +108,7 @@ export async function enqueue(
 }
 
 /** Whether a failed send should be tried again later (keeping the order) rather than held for the manager. */
-export function retryable(err: unknown): boolean {
+function retryable(err: unknown): boolean {
   if (!ProblemError.is(err)) return true
   const s = err.status
   return s === 0 || s === 401 || s === 408 || s === 429 || s >= 500

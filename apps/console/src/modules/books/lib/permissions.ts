@@ -26,9 +26,9 @@ export const PERM = {
   lock: 'books.period.lock',
 } as const
 
-export type BooksPermission = (typeof PERM)[keyof typeof PERM]
+type BooksPermission = (typeof PERM)[keyof typeof PERM]
 
-export interface Permissions {
+interface Permissions {
   /** True until /me has answered: render actions disabled, not hidden, so the layout does not jump. */
   loading: boolean
   can: (permission: BooksPermission) => boolean

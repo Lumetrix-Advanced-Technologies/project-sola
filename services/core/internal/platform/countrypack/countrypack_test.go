@@ -143,10 +143,7 @@ func TestPacksAreCopies(t *testing.T) {
 	}
 }
 
-func TestAllAndCodes(t *testing.T) {
-	if got := Codes(); !slices.Equal(got, []string{"BD", "INTL"}) {
-		t.Fatalf("codes %v", got)
-	}
+func TestAll(t *testing.T) {
 	all := All()
 	if len(all) != 2 || all[0].Code != "BD" || all[0].Country != "BD" || all[1].Code != CodeINTL || all[1].Country != "" {
 		t.Fatalf("all %+v", all)

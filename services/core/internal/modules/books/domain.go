@@ -66,7 +66,6 @@ const (
 	EvParcelReturned    = "shield.parcel.returned"
 	EvParcelSettled     = "shield.parcel.settled"
 	EvCompanyCreated    = "identity.company.created"
-	JobIntegrityCheck   = "books.integrity_check"
 	JobIntegrityDaily   = "books.integrity_daily"
 	sourceBooks         = "books"
 	defaultJournalMisc  = "MISC"
@@ -262,15 +261,6 @@ func ParseDate(s string) (Date, error) {
 		return Date{}, fmt.Errorf("invalid date %q (want YYYY-MM-DD)", s)
 	}
 	return Date{t}, nil
-}
-
-// MustDate parses or panics (tests, seed).
-func MustDate(s string) Date {
-	d, err := ParseDate(s)
-	if err != nil {
-		panic(err)
-	}
-	return d
 }
 
 // IsZero reports an unset date.

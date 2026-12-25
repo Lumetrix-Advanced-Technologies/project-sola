@@ -28,7 +28,7 @@ export const PAYMENTS_PERM = {
  * §10): billing.read is granted to the owner, admin and accountant roles, billing.manage to the OWNER only. The role
  * check repeats it so a stale permission list never shows billing to another role.
  */
-export const BILLING_READ_ROLES = ['owner', 'admin', 'accountant'] as const
+const BILLING_READ_ROLES = ['owner', 'admin', 'accountant'] as const
 
 export function canReadBilling(roles: readonly string[] | undefined, perms?: readonly string[]): boolean {
   if (!roles?.some((r) => (BILLING_READ_ROLES as readonly string[]).includes(r))) return false
@@ -40,7 +40,7 @@ export function canManageBilling(roles: readonly string[] | undefined, perms?: r
   return perms === undefined || hasPermission(perms, 'billing.manage')
 }
 
-export interface Workspace {
+interface Workspace {
   /** True until /me answered: render actions disabled (not hidden) so the layout does not jump. */
   loading: boolean
   me: Me | undefined

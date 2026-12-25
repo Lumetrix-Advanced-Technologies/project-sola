@@ -349,7 +349,7 @@ func (s *service) seedReturns(ctx context.Context, tenantID uuid.UUID, plan []se
 		if slices.ContainsFunc(existing, func(r Return) bool { return r.Origin == ReturnOriginCustomer }) {
 			continue
 		}
-		r, err := s.createReturn(ctx, tenantID, createReturnInput{OrderID: id, Reason: reasons[k],
+		r, err := s.createReturn(ctx, tenantID, CreateReturnInput{OrderID: id, Reason: reasons[k],
 			Lines: []returnLineRequest{{OrderLineID: o.Lines[0].ID, Qty: qty.Int(1)}}})
 		if err != nil {
 			return created, err

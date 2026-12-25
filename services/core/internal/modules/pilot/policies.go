@@ -243,36 +243,6 @@ func (s *service) listPolicies(ctx context.Context, tenantID uuid.UUID, p httpx.
 	return v, nil
 }
 
-// --- decide ----------------------------------------------------------------------------------------------------
-
-// decide applies the policy that governs action in branch (resolvePolicy) to one proposal (task C4 calls it; the
-// day's usage comes from its proposals: usage the whole workspace's, branchUsage the proposal's branch's, which a
-// branch policy's own limits count; ignored without a branch). It does not look at the flag pilot.enabled: the
-// runtime does not run while it is off, and the executor refuses anyway.
-func (s *service) decide(ctx context.Context, tenantID uuid.UUID, code string, branchID *uuid.UUID, amount *money.Amount,
-	usage, branchUsage Usage) (Decision, Policy, error) {
-	a, ok := ActionByCode(code)
-	if !ok {
-		return Decision{}, Policy{}, errUnknownAction(code)
-	}
-	cur, _, loc, err := s.workspace(ctx, tenantID)
-	if err != nil {
-		return Decision{}, Policy{}, err
-	}
-	rows, err := s.policyRows(ctx, tenantID)
-	if err != nil {
-		return Decision{}, Policy{}, err
-	}
-	pol := resolvePolicy(rows, code, branchID, cur)
-	env := Env{Loc: loc, Usage: usage, BranchUsage: branchUsage}
-	if m := pol.EffectiveMode(); m == ModeAct || m == ModeDryRun { // the modes whose outcome may be "act"
-		if env.ActEntitled, err = s.actEntitled(ctx, tenantID); err != nil {
-			return Decision{}, Policy{}, err
-		}
-	}
-	return pol.Decide(a, amount, s.d.Clock.Now(), env), pol, nil
-}
-
 // --- writes ----------------------------------------------------------------------------------------------------
 
 // validate checks an input's shape (422 with the fields at fault).

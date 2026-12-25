@@ -42,7 +42,7 @@ export interface PendingCertificate {
   customer_name: string
 }
 
-export interface WithholdingQueue {
+interface WithholdingQueue {
   reviews: WithholdingReview[]
   late: PendingCertificate[]
   upcoming: PendingCertificate[]

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 	"time"
 
@@ -236,17 +235,6 @@ func (h *harness) queryInt(t *testing.T, sql string, args ...any) int {
 }
 
 func (h *harness) advance(d time.Duration) { h.env.Clock.Advance(d) }
-
-// tokenFromURL returns the last path segment of a share URL.
-func tokenFromURL(t *testing.T, raw string) string {
-	t.Helper()
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := u.Path
-	return p[len("/try/"):]
-}
 
 func hashHex(s string) string {
 	sum := sha256.Sum256([]byte(s))

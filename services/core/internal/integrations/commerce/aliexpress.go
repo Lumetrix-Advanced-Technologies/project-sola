@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -132,7 +133,7 @@ func aliError(body []byte) (code, msg string, isErr bool) {
 	}
 	c := strings.Trim(string(e.Code), `"`)
 	if c != "" && c != "0" && c != "null" && e.Type != "" {
-		return c, orDefault(e.Message, e.Msg), true
+		return c, cmp.Or(e.Message, e.Msg), true
 	}
 	return "", "", false
 }
@@ -325,7 +326,7 @@ func (a *aliAuth) grant(t aliToken) (Grant, error) {
 	g := Grant{AccessToken: t.AccessToken, RefreshToken: t.RefreshToken, AccountID: string(t.UserID), AccountName: lvClean(t.UserNick, 200),
 		Extra: map[string]string{"account_platform": t.AccountPlatform}}
 	if g.AccountID == "" {
-		g.AccountID = orDefault(string(t.HavanaID), string(t.SellerID))
+		g.AccountID = cmp.Or(string(t.HavanaID), string(t.SellerID))
 	}
 	if n, err := strconv.ParseInt(string(t.ExpiresIn), 10, 64); err == nil && n > 0 {
 		at := now.Add(time.Duration(n) * time.Second)
@@ -404,7 +405,7 @@ func (p *aliProvider) Capabilities() Capabilities { return p.caps }
 
 // Account is the authorised AliExpress account (no API call: the token carries it).
 func (p *aliProvider) Account(context.Context) (AccountInfo, error) {
-	return AccountInfo{ExternalID: p.account, Name: orDefault(p.name, "AliExpress"), Currency: p.c.curr, Country: p.c.shipTo}, nil
+	return AccountInfo{ExternalID: p.account, Name: cmp.Or(p.name, "AliExpress"), Currency: p.c.curr, Country: p.c.shipTo}, nil
 }
 
 // SearchOffers runs aliexpress.ds.text.search (cursor = page index).
@@ -451,7 +452,7 @@ func (p *aliProvider) SearchOffers(ctx context.Context, q OfferQuery) (Page[Sour
 		if price == "" {
 			price, cur = it.SalePrice, it.SalePriceCurrency
 		}
-		cur = strings.ToUpper(orDefault(cur, p.c.curr))
+		cur = strings.ToUpper(cmp.Or(cur, p.c.curr))
 		amt, err := lvAmount(price, cur)
 		if err != nil {
 			continue
@@ -537,8 +538,8 @@ func (p *aliProvider) GetOffer(ctx context.Context, id string) (SourcingOffer, e
 	if string(res.BaseInfo.ProductID) == "" && len(res.SKUs) == 0 {
 		return SourcingOffer{}, ErrNotFound
 	}
-	o := SourcingOffer{ExternalID: orDefault(string(res.BaseInfo.ProductID), id), Title: lvClean(res.BaseInfo.Subject, 300),
-		Description: lvStripHTML(orDefault(res.BaseInfo.Detail, res.BaseInfo.MobileDetail), 5000), Supplier: lvClean(res.Store.StoreName, 200),
+	o := SourcingOffer{ExternalID: cmp.Or(string(res.BaseInfo.ProductID), id), Title: lvClean(res.BaseInfo.Subject, 300),
+		Description: lvStripHTML(cmp.Or(res.BaseInfo.Detail, res.BaseInfo.MobileDetail), 5000), Supplier: lvClean(res.Store.StoreName, 200),
 		ShipsFrom: strings.ToUpper(res.Store.StoreCountryCode), URL: "https://www.aliexpress.com/item/" + id + ".html"}
 	if n, err := strconv.Atoi(string(res.Logistics.DeliveryTime)); err == nil {
 		o.DeliveryDays = n
@@ -549,17 +550,17 @@ func (p *aliProvider) GetOffer(ctx context.Context, id string) (SourcingOffer, e
 		}
 	}
 	best := int64(-1)
-	cur := strings.ToUpper(orDefault(res.BaseInfo.CurrencyCode, p.c.curr))
+	cur := strings.ToUpper(cmp.Or(res.BaseInfo.CurrencyCode, p.c.curr))
 	firstSKU := ""
 	for _, s := range res.SKUs {
-		scur := strings.ToUpper(orDefault(s.CurrencyCode, cur))
-		price := orDefault(s.OfferSalePrice, s.SKUPrice)
+		scur := strings.ToUpper(cmp.Or(s.CurrencyCode, cur))
+		price := cmp.Or(s.OfferSalePrice, s.SKUPrice)
 		amt, err := lvAmount(price, scur)
 		if err != nil {
 			continue
 		}
-		v := Variant{ExternalID: orDefault(s.SKUAttr, string(s.ID)), InventoryItemID: string(s.SKUID), SKU: s.SKUAttr,
-			Barcode: orDefault(s.EANCode, s.Barcode), Price: amt}
+		v := Variant{ExternalID: cmp.Or(s.SKUAttr, string(s.ID)), InventoryItemID: string(s.SKUID), SKU: s.SKUAttr,
+			Barcode: cmp.Or(s.EANCode, s.Barcode), Price: amt}
 		if firstSKU == "" {
 			firstSKU = string(s.SKUID)
 		}
@@ -568,7 +569,7 @@ func (p *aliProvider) GetOffer(ctx context.Context, id string) (SourcingOffer, e
 			if v.Options == nil {
 				v.Options = map[string]string{}
 			}
-			val := orDefault(pd.Definition, pd.Value)
+			val := cmp.Or(pd.Definition, pd.Value)
 			v.Options[lvClean(pd.Name, 60)] = lvClean(val, 120)
 			title = append(title, val)
 		}
@@ -622,7 +623,7 @@ func (p *aliProvider) freight(ctx context.Context, productID, skuID, cur string)
 	}
 	best, days, bestCur := int64(-1), 0, cur
 	for _, d := range r.Result.DeliveryOptions {
-		c := strings.ToUpper(orDefault(d.ShippingCurrency, cur))
+		c := strings.ToUpper(cmp.Or(d.ShippingCurrency, cur))
 		fee := int64(0)
 		if !d.FreeShipping {
 			v, err := lvMinor(string(d.ShippingFeeCent)+"e-2", c)
@@ -667,7 +668,7 @@ func (p *aliProvider) PlaceSourcingOrder(ctx context.Context, in SourcingOrderIn
 	}
 	country := strings.ToUpper(strings.TrimSpace(a.Country))
 	addr := map[string]any{"address": lvClean(a.Line1, 200), "city": lvClean(a.City, 100), "country": country,
-		"province": lvClean(orDefault(a.Region, orDefault(a.District, a.City)), 100), "full_name": lvClean(a.Name, 100),
+		"province": lvClean(cmp.Or(a.Region, cmp.Or(a.District, a.City)), 100), "full_name": lvClean(a.Name, 100),
 		"contact_person": lvClean(a.Name, 100), "locale": "en_US"}
 	if a.Line2 != "" || a.Area != "" {
 		addr["address2"] = lvClean(strings.TrimSpace(a.Line2+" "+a.Area), 200)
@@ -794,7 +795,7 @@ func (p *aliProvider) GetSourcingOrder(ctx context.Context, id string) (Sourcing
 	res := r.Result
 	out := SourcingOrder{ExternalID: id, UpdatedAt: p.c.http.now(), Total: money.New(0, p.c.curr)}
 	if res.OrderAmount != nil {
-		cur := strings.ToUpper(orDefault(res.OrderAmount.CurrencyCode, p.c.curr))
+		cur := strings.ToUpper(cmp.Or(res.OrderAmount.CurrencyCode, p.c.curr))
 		if amt, err := lvAmount(res.OrderAmount.Amount, cur); err == nil {
 			out.Total = amt
 		}
@@ -820,7 +821,7 @@ func (p *aliProvider) GetSourcingOrder(ctx context.Context, id string) (Sourcing
 	if err := p.c.call(ctx, "aliexpress.ds.order.tracking.get", "", url.Values{"ae_order_id": {id}, "language": {p.c.lang}}, true, &t); err == nil {
 		for _, l := range t.Result.Data.Lines {
 			if l.MailNo != "" {
-				out.TrackingNumber, out.Carrier = lvClean(l.MailNo, 120), lvClean(orDefault(l.CarrierName, out.Carrier), 60)
+				out.TrackingNumber, out.Carrier = lvClean(l.MailNo, 120), lvClean(cmp.Or(l.CarrierName, out.Carrier), 60)
 				break
 			}
 		}

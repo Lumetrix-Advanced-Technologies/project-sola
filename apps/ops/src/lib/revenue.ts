@@ -26,7 +26,7 @@ import {
 
 // ── holders and settlement accounts ─────────────────────────────────────────────────────────
 
-export interface AccountInfo {
+interface AccountInfo {
   account: SettlementAccount
   /** "bKash" */
   label: string
@@ -47,7 +47,7 @@ export const ACCOUNTS: Record<SettlementAccount, AccountInfo> = {
 
 export const ACCOUNT_ORDER: SettlementAccount[] = ['bkash', 'nagad', 'stripe']
 
-export interface HolderInfo {
+interface HolderInfo {
   holder: RevenueHolder
   /** Fallback when the report has no row for the holder yet. */
   entity: string
@@ -57,11 +57,11 @@ export interface HolderInfo {
 }
 
 /** ADR-0028 (D-1675): Lumetrix, an Australian company, holds the bKash, Nagad and Stripe settlement accounts. */
-export const HOLDERS: Record<RevenueHolder, HolderInfo> = {
+const HOLDERS: Record<RevenueHolder, HolderInfo> = {
   lumetrix: { holder: 'lumetrix', entity: 'Lumetrix', country: 'AU', countryName: 'Australia', accounts: HOLDER_ACCOUNTS.lumetrix },
 }
 
-export const HOLDER_ORDER: RevenueHolder[] = ['lumetrix']
+const HOLDER_ORDER: RevenueHolder[] = ['lumetrix']
 
 /**
  * The rail a currency is collected on (ADR-0028, ADR-0022): bKash and Nagad settle BDT only, so a BDT row is the
@@ -130,7 +130,7 @@ export function normaliseRow<T extends Pick<RevenueRow, 'holder' | 'account'>>(r
 
 // ── figures ──────────────────────────────────────────────────────────────────────────────────
 
-export const FIGURE_KEYS = [
+const FIGURE_KEYS = [
   'invoiced_minor',
   'invoiced_net_minor',
   'invoiced_tax_minor',
@@ -154,10 +154,6 @@ export function addFigures(a: RevenueFigures, b: RevenueFigures): RevenueFigures
   const out = zeroFigures()
   for (const k of FIGURE_KEYS) out[k] = (a[k] ?? 0) + (b[k] ?? 0)
   return out
-}
-
-export function isEmptyFigures(f: RevenueFigures): boolean {
-  return FIGURE_KEYS.every((k) => !f[k])
 }
 
 /** One settlement account of a holder in one currency. */
@@ -309,7 +305,7 @@ export function share(part: number, whole: number): number {
   return Math.min(1, part / whole)
 }
 
-export function pickFigures(r: RevenueFigures): RevenueFigures {
+function pickFigures(r: RevenueFigures): RevenueFigures {
   const out = zeroFigures()
   for (const k of FIGURE_KEYS) out[k] = r[k] ?? 0
   return out

@@ -8,7 +8,7 @@ import type { Tone } from '@owletly/ui'
  */
 
 /** Platforms whose listing copy owletly writes (connect's channel limits; AliExpress is sourcing, it has no listings). */
-export const LISTING_PLATFORMS: ReadonlySet<string> = new Set(['shopify', 'woocommerce', 'daraz', 'amazon', 'meta_catalog', 'google_merchant', 'whop'])
+const LISTING_PLATFORMS: ReadonlySet<string> = new Set(['shopify', 'woocommerce', 'daraz', 'amazon', 'meta_catalog', 'google_merchant', 'whop'])
 
 /** A connection the product could be published to now, or the reason it cannot (in the owner's words). */
 export function publishBlock(c: Pick<Connection, 'status' | 'capabilities' | 'settings' | 'ops_killed'>): string | null {
@@ -158,7 +158,7 @@ export function warningText(w: string): string {
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&#34;').replace(/'/g, '&#39;')
 
 /** Characters, as the server counts them (code points, not UTF-16 units: Bangla and emoji count once). */
-export const charCount = (s: string) => [...s].length
+const charCount = (s: string) => [...s].length
 
 /**
  * The description as the channel receives it (mirrors connect's renderDescription): on HTML channels each line becomes
@@ -183,7 +183,7 @@ export function renderedDescription(platform: string, html: boolean, description
 
 const tooLong = (n: number) => `${n} ${n === 1 ? 'character' : 'characters'} too long.`
 
-export interface DraftCheck {
+interface DraftCheck {
   title: number
   titleError?: string
   bulletErrors: (string | undefined)[]
@@ -212,7 +212,7 @@ export function checkDraft(platform: string, limits: ListingLimits, d: { title: 
 
 /** The API's rules for a draft's channel attributes (listing_ai.go cleanDraftAttributes). */
 export const MAX_DRAFT_ATTRIBUTES = 30
-export const MAX_ATTRIBUTE_VALUE = 500
+const MAX_ATTRIBUTE_VALUE = 500
 const ATTR_NAME = /^[A-Za-z][A-Za-z0-9_ .-]{0,60}$/
 
 export interface AttrRow {
@@ -233,7 +233,7 @@ export function attrsFromRows(rows: readonly AttrRow[]): Record<string, string> 
   return out
 }
 
-export interface AttrCheck {
+interface AttrCheck {
   /** Per row: what is wrong with its name or value. */
   rows: (string | undefined)[]
   /** The list as a whole (too many). */
@@ -267,7 +267,7 @@ const sameAttrs = (a: Record<string, string>, b: Record<string, string>) => {
   return ka.length === Object.keys(b).length && ka.every((k) => a[k] === b[k])
 }
 
-export interface DraftEdit {
+interface DraftEdit {
   title: string
   bullets: readonly string[]
   description: string
@@ -276,7 +276,7 @@ export interface DraftEdit {
   attributes?: readonly AttrRow[]
 }
 
-export type DraftPatchBody = { title?: string; bullets?: string[]; description?: string; category_hint?: string; attributes?: Record<string, string> }
+type DraftPatchBody = { title?: string; bullets?: string[]; description?: string; category_hint?: string; attributes?: Record<string, string> }
 
 /** What changed between the saved draft and the editor (absent = unchanged), for PATCH. Attributes go whole (the API replaces them). */
 export function draftDiff(saved: Pick<ListingDraft, 'title' | 'bullets' | 'description' | 'category_hint'> & Partial<Pick<ListingDraft, 'attributes'>>, edit: DraftEdit): DraftPatchBody {

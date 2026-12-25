@@ -29,7 +29,7 @@ export const PERM = {
   crmRead: 'crm.read',
 } as const
 
-export interface Permissions {
+interface Permissions {
   /** True until /me has answered: render actions disabled, not hidden, so the layout does not jump. */
   loading: boolean
   can: (permission: string) => boolean

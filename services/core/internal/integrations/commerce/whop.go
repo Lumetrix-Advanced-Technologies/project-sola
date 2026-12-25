@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -132,9 +133,9 @@ func (a *whopAuth) whopToken(ctx context.Context, body map[string]string) (Grant
 	case r.Status >= 500:
 		return Grant{}, ikit.Unavailable("whop oauth", errors.New("HTTP "+strconv.Itoa(r.Status)))
 	case tr.Error == "invalid_grant" || tr.Error == "invalid_client" || r.Status == http.StatusUnauthorized:
-		return Grant{}, ErrUnauthorized.WithMessage("Whop refused the authorization (%s); reconnect", lvClean(orDefault(tr.Error, "unauthorized"), 40))
+		return Grant{}, ErrUnauthorized.WithMessage("Whop refused the authorization (%s); reconnect", lvClean(cmp.Or(tr.Error, "unauthorized"), 40))
 	case r.Status >= 400 || tr.Error != "":
-		return Grant{}, apperr.Unprocessable("oauth_error", "Whop refused the token request: "+lvClean(orDefault(tr.Error, "HTTP "+strconv.Itoa(r.Status)), 60))
+		return Grant{}, apperr.Unprocessable("oauth_error", "Whop refused the token request: "+lvClean(cmp.Or(tr.Error, "HTTP "+strconv.Itoa(r.Status)), 60))
 	case tr.AccessToken == "":
 		return Grant{}, apperr.Unprocessable("oauth_bad_response", "Whop returned no access token")
 	}
@@ -469,7 +470,7 @@ func (p *whopProvider) ListListings(ctx context.Context, q ListingQuery) (Page[L
 		}
 		for _, pr := range resp.Data {
 			l := Listing{ExternalID: pr.ID, Title: lvClean(pr.Title, 200), Description: lvClean(pr.Description, 1500),
-				Status: whopListingStatus(pr.Visibility), Variants: byProduct[pr.ID], UpdatedAt: lvTime(orDefault(pr.UpdatedAt, pr.CreatedAt))}
+				Status: whopListingStatus(pr.Visibility), Variants: byProduct[pr.ID], UpdatedAt: lvTime(cmp.Or(pr.UpdatedAt, pr.CreatedAt))}
 			if pr.Route != "" {
 				l.URL = "https://whop.com/" + pr.Route
 			}
@@ -491,7 +492,7 @@ func (p *whopProvider) UpsertListing(ctx context.Context, in ListingInput) (List
 	if err := in.Validate(); err != nil {
 		return Listing{}, apperr.Invalid(err.Error())
 	}
-	status := orDefault(in.Status, ListingActive)
+	status := cmp.Or(in.Status, ListingActive)
 	prodBody := map[string]any{"title": lvClean(in.Title, 80), "visibility": whopVisibility(status)}
 	if in.Description != "" {
 		prodBody["description"] = lvClean(in.Description, 1500)
@@ -514,9 +515,9 @@ func (p *whopProvider) UpsertListing(ctx context.Context, in ListingInput) (List
 		out.URL = "https://whop.com/" + pr.Route
 	}
 	for _, v := range in.Variants {
-		cur := strings.ToLower(orDefault(v.Price.Currency, "USD"))
+		cur := strings.ToLower(cmp.Or(v.Price.Currency, "USD"))
 		body := map[string]any{"initial_price": json.Number(lvDecimal(v.Price.Minor, cur)), "currency": cur}
-		if t := lvClean(orDefault(v.Title, in.Title), 30); t != "" {
+		if t := lvClean(cmp.Or(v.Title, in.Title), 30); t != "" {
 			body["title"] = t
 		}
 		if v.SKU != "" {
@@ -527,7 +528,7 @@ func (p *whopProvider) UpsertListing(ctx context.Context, in ListingInput) (List
 			body["account_id"], body["product_id"], body["billing_type"] = p.account, pr.ID, "one_time"
 			body["unlimited_stock"], body["visibility"] = true, "visible"
 			body["metadata"] = map[string]string{"owletly_ref": v.Ref}
-			if err := p.c.call(ctx, http.MethodPost, "/variants", nil, body, "owletly-variant-"+orDefault(v.Ref, v.SKU), &got); err != nil {
+			if err := p.c.call(ctx, http.MethodPost, "/variants", nil, body, "owletly-variant-"+cmp.Or(v.Ref, v.SKU), &got); err != nil {
 				return Listing{}, err
 			}
 		} else if err := p.c.call(ctx, http.MethodPatch, "/variants/"+url.PathEscape(v.ExternalID), nil, body, "", &got); err != nil {
@@ -635,7 +636,7 @@ func (p *whopProvider) mapPayment(w whopPayment) ExternalOrder {
 	physical := w.ShippingAddress != nil && w.ShippingAddress.Line1 != ""
 	st, pay := whopOrderStatus(w, physical)
 	o := ExternalOrder{ExternalID: w.ID, Number: w.ID, Status: st, PaymentStatus: pay, PaymentMethod: "whop", PlatformCollected: true,
-		Currency: cur, FulfilledByChannel: !physical, PlacedAt: lvTime(orDefault(w.PaidAt, w.CreatedAt)), UpdatedAt: lvTime(orDefault(w.UpdatedAt, w.CreatedAt)),
+		Currency: cur, FulfilledByChannel: !physical, PlacedAt: lvTime(cmp.Or(w.PaidAt, w.CreatedAt)), UpdatedAt: lvTime(cmp.Or(w.UpdatedAt, w.CreatedAt)),
 		Shipping: z(0), Discount: z(0)}
 	if w.PaymentMethod != "" {
 		o.PaymentMethod = "whop:" + w.PaymentMethod
@@ -689,7 +690,7 @@ func (p *whopProvider) mapPayment(w whopPayment) ExternalOrder {
 		o.Customer = Customer{Email: lvClean(w.CustomerEmail, 200), Phone: lvClean(w.CustomerPhone, 40)}
 		if w.User != nil {
 			o.Customer.ExternalID = w.User.ID
-			o.Customer.Name = lvClean(orDefault(w.User.Name, w.User.Username), 200)
+			o.Customer.Name = lvClean(cmp.Or(w.User.Name, w.User.Username), 200)
 		}
 	} else {
 		o.Customer = Customer{Masked: true}
@@ -877,7 +878,7 @@ func (w whopPayout) payout() (Payout, error) {
 	}
 	m := func(v int64) money.Amount { return money.New(v, cur) }
 	po := Payout{ExternalID: w.ID, Status: PayoutPaidOut, Currency: cur, Gross: m(gross), Fees: m(fees), Shipping: m(0), Refunds: m(0),
-		Adjustments: m(net - (gross - fees)), Net: m(net), PaidAt: lvTimePtr(orDefault(w.ArrivalEst, w.CreatedAt))}
+		Adjustments: m(net - (gross - fees)), Net: m(net), PaidAt: lvTimePtr(cmp.Or(w.ArrivalEst, w.CreatedAt))}
 	po.Lines = []PayoutLine{{Type: PayoutSale, Amount: m(gross), Description: "Whop balance withdrawn"}}
 	if fees > 0 {
 		po.Lines = append(po.Lines, PayoutLine{Type: PayoutFee, Amount: m(-fees), Description: "Whop payout fee"})
@@ -998,14 +999,6 @@ func whopKey(secret string) []byte {
 	return []byte(secret)
 }
 
-// whopSign returns the webhook-signature value of a delivery (tests, docs).
-func whopSign(secret, id string, ts int64, body []byte) string {
-	m := hmac.New(sha256.New, whopKey(secret))
-	m.Write([]byte(id + "." + strconv.FormatInt(ts, 10) + "."))
-	m.Write(body)
-	return "v1," + base64.StdEncoding.EncodeToString(m.Sum(nil))
-}
-
 // whopTopics maps Whop event types to normalised topics (unknown types stay "whop.<type>": stored, not acted on).
 var whopTopics = map[string]string{
 	"payment.succeeded": TopicOrderCreated, "payment.created": TopicOrderUpdated, "payment.pending": TopicOrderUpdated,
@@ -1079,7 +1072,7 @@ func (whopWebhooks) VerifyWebhook(req WebhookRequest) (WebhookEvent, error) {
 		return WebhookEvent{}, apperr.BadRequest("invalid_webhook", "unreadable Whop webhook body")
 	}
 	ev := WebhookEvent{ID: id, Platform: PlatformWhop, Topic: whopTopics[env.Type], ObjectID: env.Data.ID, OccurredAt: at, Verified: true,
-		AccountID: orDefault(env.AccountID, orDefault(env.CompanyID, orDefault(env.Data.AccountID, env.Data.CompanyID)))}
+		AccountID: cmp.Or(env.AccountID, cmp.Or(env.CompanyID, cmp.Or(env.Data.AccountID, env.Data.CompanyID)))}
 	if ev.Topic == "" {
 		ev.Topic = "whop." + lvClean(env.Type, 60)
 	}

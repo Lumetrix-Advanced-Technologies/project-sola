@@ -93,9 +93,9 @@ export const rtsDone = (l: Pick<OrderLink, 'rts_at' | 'channel_tracking'> | unde
  * why it waits ("waiting for Daraz: …"); a request the channel refused, or that the job gave up on, has no
  * `rts_requested_at` any more and `rts_error` says why ("not ready to ship: …", "gave up after retries: …").
  */
-export type RtsFields = Pick<OrderLink, 'rts_at' | 'channel_tracking' | 'rts_requested_at' | 'rts_error'>
+type RtsFields = Pick<OrderLink, 'rts_at' | 'channel_tracking' | 'rts_requested_at' | 'rts_error'>
 
-export type RtsState =
+type RtsState =
   | { kind: 'done' }
   /**
    * Asked, the channel has not confirmed yet: `since` is the server's request time, else this tab's marker; `reason`

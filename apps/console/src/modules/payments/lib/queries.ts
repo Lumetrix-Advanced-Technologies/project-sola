@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useInfiniteQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query'
 import type { Page, ProblemError, OwletlyClient } from '@owletly/sdk'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type PaymentProvider } from '@owletly/sdk/modules/payments'
@@ -21,12 +21,6 @@ export function withheldProviders(list: readonly PaymentProvider[] | undefined):
 
 export function usePaymentSettings(enabled = true) {
   return useOwletlyQuery(paymentsKeys.settings(), (c, { signal }) => payments.getSettings(c, { signal }), { staleTime: 60_000, enabled })
-}
-
-/** Invalidate everything payments shows after a change (cheap: a handful of queries). */
-export function useRefreshPayments() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: paymentsKeys.all })
 }
 
 /**

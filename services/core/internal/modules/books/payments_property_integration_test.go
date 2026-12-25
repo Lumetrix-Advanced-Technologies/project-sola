@@ -65,14 +65,6 @@ type propAttempt struct {
 	disputed                 bool                    // one dispute per payment
 }
 
-// held is what the open dispute holds.
-func (a *propAttempt) held() int64 {
-	if a.open == nil {
-		return 0
-	}
-	return a.open.Amount.Minor
-}
-
 // refundable is what can still be refunded or disputed: nothing while a dispute is open (providers refuse a refund
 // of a disputed payment).
 func (a *propAttempt) refundable() int64 {

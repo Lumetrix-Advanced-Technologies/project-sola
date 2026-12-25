@@ -4,7 +4,7 @@ import type { ID } from '@owletly/sdk'
 import { Select, cn } from '@owletly/ui'
 import { LOOKUP_MAX, useTenantLookup } from '../lib/tenants'
 
-export interface ScopePickerProps {
+interface ScopePickerProps {
   /** null = global (all tenants). */
   value: ID | null
   onChange: (tenantId: ID | null) => void

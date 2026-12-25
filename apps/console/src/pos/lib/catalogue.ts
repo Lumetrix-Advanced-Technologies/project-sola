@@ -38,14 +38,14 @@ export interface CatalogueMeta {
 }
 
 /** A synced sale's take of a product, until a sync brings a figure that counts it. */
-export interface Take {
+interface Take {
   productId: string
   qty: string
   /** When the server recorded it, by the till's clock (the answer came back). */
   at: string
 }
 
-export interface SyncResult {
+interface SyncResult {
   full: boolean
   changed: number
   meta: CatalogueMeta
@@ -53,8 +53,8 @@ export interface SyncResult {
 
 const DAY = 24 * 60 * 60 * 1000
 
-export const metaKey = (registerId: string) => `${registerId}:catalogue-meta`
-export const takenKey = (registerId: string) => `${registerId}:taken`
+const metaKey = (registerId: string) => `${registerId}:catalogue-meta`
+const takenKey = (registerId: string) => `${registerId}:taken`
 const itemKey = (registerId: string, productId: string) => `${registerId}:${productId}`
 
 export async function catalogueMeta(store: PosStore, registerId: string): Promise<CatalogueMeta | undefined> {
@@ -165,11 +165,6 @@ export async function syncCatalogue(
 export async function takeStock(store: PosStore, registerId: string, lines: readonly { product_id: string; qty: string | number }[], at: Date = new Date()) {
   const takes = lines.map((l) => ({ productId: l.product_id, qty: String(l.qty), at: at.toISOString() }))
   if (takes.length) await store.update<Take[]>('kv', takenKey(registerId), (cur) => [...(cur ?? []), ...takes])
-}
-
-/** a − b of two decimal quantities (a may be negative: stock sold past zero). */
-export function subQty(a: string, b: string | number): string {
-  return formatQty((parseSignedQty(a) ?? 0n) - (parseSignedQty(b) ?? 0n))
 }
 
 const norm = (s: string) => s.normalize('NFKC').toLowerCase().trim()

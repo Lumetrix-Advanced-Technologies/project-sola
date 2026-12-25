@@ -28,7 +28,7 @@ import {
   type TokenStatementResult,
 } from '../../lib/tokens'
 
-export const tokensKey = (tid: string) => [...opsKeys.tenant(tid), 'tokens'] as const
+const tokensKey = (tid: string) => [...opsKeys.tenant(tid), 'tokens'] as const
 const pendingKey = ['ops', 'desk', 'token-grants', 'pending'] as const
 
 const MODE: Record<string, { label: string; tone: 'neutral' | 'info' | 'ok' }> = {

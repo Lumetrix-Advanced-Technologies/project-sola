@@ -2,7 +2,7 @@ import { identity, identityKeys, type Me } from '@owletly/sdk'
 import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 
 /** connect manifest permissions (kb/architecture/modules/connect.md §5). Reads: every role. Changes: owner, admin. */
-export const CONNECT_PERM = { read: 'connect.read', manage: 'connect.manage' } as const
+const CONNECT_PERM = { read: 'connect.read', manage: 'connect.manage' } as const
 
 /**
  * Permission check against the effective list from /v1/identity/me. Owners carry `*`; a module-wide grant may
@@ -18,7 +18,7 @@ export function hasPermission(perms: readonly string[] | undefined, permission: 
   return parts.length === 2 && parts[1] === 'read' && perms.includes('*.read')
 }
 
-export interface ConnectAccess {
+interface ConnectAccess {
   /** True until /me answered: render actions disabled (not hidden) so the layout does not jump. */
   loading: boolean
   me: Me | undefined

@@ -323,9 +323,9 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 	h.env.Drain(t)
 
 	type tbl struct {
-		name           string
-		rls, forced    bool
-		policies, rows int
+		name        string
+		rls, forced bool
+		policies    int
 	}
 	var tables []tbl
 	err := h.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {

@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -103,7 +104,7 @@ func newShopifyAuth(cfg Config) (Authorizer, error) {
 }
 
 func (a *shopifyAuth) AuthorizeURL(req AuthRequest) (string, error) {
-	shop, err := shopifyShop(orDefault(req.ShopDomain, a.cfg.ShopDomain))
+	shop, err := shopifyShop(cmp.Or(req.ShopDomain, a.cfg.ShopDomain))
 	if err != nil {
 		return "", err
 	}
@@ -229,7 +230,7 @@ func (a *shopifyAuth) Refresh(ctx context.Context, g Grant) (Grant, error) {
 	if strings.TrimSpace(g.RefreshToken) == "" {
 		return Grant{}, ErrUnsupported // non-expiring offline token
 	}
-	shop, err := shopifyShop(orDefault(g.ShopDomain, orDefault(a.cfg.ShopDomain, g.AccountID)))
+	shop, err := shopifyShop(cmp.Or(g.ShopDomain, cmp.Or(a.cfg.ShopDomain, g.AccountID)))
 	if err != nil {
 		return Grant{}, ErrUnauthorized.WithMessage("the connection has no valid shop domain; reconnect it")
 	}
@@ -279,7 +280,7 @@ func (a *shopifyAuth) token(ctx context.Context, shop string, body map[string]an
 	var tr shopifyTokenResponse
 	_ = json.Unmarshal(res.Body, &tr)
 	if res.Status >= 400 || tr.Error != "" || tr.AccessToken == "" {
-		code := orDefault(tr.Error, "http_"+strconv.Itoa(res.Status))
+		code := cmp.Or(tr.Error, "http_"+strconv.Itoa(res.Status))
 		if res.Status == http.StatusUnauthorized || res.Status == http.StatusForbidden || res.Status == http.StatusBadRequest ||
 			code == "invalid_grant" || code == "invalid_client" || code == "invalid_request" {
 			return shopifyTokenResponse{}, ErrUnauthorized.WithMessage("Shopify refused the authorization (%s)", platformMessage(truncate(code, 60)))
@@ -321,7 +322,7 @@ func newShopifyProvider(cfg Config) (Provider, error) {
 	if strings.TrimSpace(cfg.Grant.AccessToken) == "" {
 		return nil, ikit.NotConfigured("commerce.shopify", "the connection has no access token")
 	}
-	shop, err := shopifyShop(orDefault(cfg.ShopDomain, orDefault(cfg.Grant.ShopDomain, cfg.Grant.AccountID)))
+	shop, err := shopifyShop(cmp.Or(cfg.ShopDomain, cmp.Or(cfg.Grant.ShopDomain, cfg.Grant.AccountID)))
 	if err != nil {
 		return nil, ikit.NotConfigured("commerce.shopify", "the connection has no valid shop domain")
 	}
@@ -502,7 +503,7 @@ type shopifyMoney struct {
 }
 
 func (m shopifyMoney) amount(cur string) money.Amount {
-	return mustMinor(m.ShopMoney.Amount, orDefault(m.ShopMoney.CurrencyCode, cur))
+	return mustMinor(m.ShopMoney.Amount, cmp.Or(m.ShopMoney.CurrencyCode, cur))
 }
 
 type shopifyMoneyV2 struct {
@@ -530,7 +531,7 @@ func (p *shopifyProvider) Account(ctx context.Context) (AccountInfo, error) {
 	p.mu.Lock()
 	p.currency = d.Shop.CurrencyCode
 	p.mu.Unlock()
-	return AccountInfo{ExternalID: p.shop, Name: d.Shop.Name, Domain: orDefault(d.Shop.MyshopifyDomain, p.shop),
+	return AccountInfo{ExternalID: p.shop, Name: d.Shop.Name, Domain: cmp.Or(d.Shop.MyshopifyDomain, p.shop),
 		Currency: d.Shop.CurrencyCode, Country: d.Shop.BillingAddress.CountryCodeV2, Timezone: d.Shop.IanaTimezone}, nil
 }
 
@@ -791,7 +792,7 @@ func shopifyOptionValues(names []string, v VariantInput, i int) []map[string]any
 		val := strings.TrimSpace(v.Options[n])
 		if val == "" {
 			if n == "Variant" {
-				val = orDefault(strings.TrimSpace(v.Title), orDefault(v.SKU, "Option "+strconv.Itoa(i+1)))
+				val = cmp.Or(strings.TrimSpace(v.Title), cmp.Or(v.SKU, "Option "+strconv.Itoa(i+1)))
 			} else {
 				val = "Default"
 			}
@@ -938,12 +939,12 @@ func (p *shopifyProvider) createProduct(ctx context.Context, in ListingInput) (s
 		m["optionValues"] = shopifyOptionValues(names, v, i)
 		m["sku"] = strings.TrimSpace(v.SKU)
 		m["inventoryItem"] = map[string]any{"tracked": true}
-		m["metafields"] = []map[string]any{{"namespace": "owletly", "key": "ref", "type": "single_line_text_field", "value": orDefault(v.Ref, v.SKU)}}
+		m["metafields"] = []map[string]any{{"namespace": "owletly", "key": "ref", "type": "single_line_text_field", "value": cmp.Or(v.Ref, v.SKU)}}
 		variants = append(variants, m)
 	}
 	input := map[string]any{"title": strings.TrimSpace(in.Title), "descriptionHtml": shopifyDescriptionHTML(in.Description),
 		"status": shopifyProductStatus(in.Status), "productOptions": opts, "variants": variants,
-		"metafields": []map[string]any{{"namespace": "owletly", "key": "ref", "type": "single_line_text_field", "value": orDefault(in.Ref, in.Title)}}}
+		"metafields": []map[string]any{{"namespace": "owletly", "key": "ref", "type": "single_line_text_field", "value": cmp.Or(in.Ref, in.Title)}}}
 	var files []map[string]any
 	for _, im := range in.Images {
 		if strings.HasPrefix(im.URL, "https://") {
@@ -1378,7 +1379,7 @@ func (f shopifyFulfillmentNode) fulfillment(orderID string) Fulfillment {
 
 // order maps a Shopify order (status table: kb/architecture/integrations/shopify.md §6).
 func (n shopifyOrderNode) order() ExternalOrder {
-	cur := strings.ToUpper(orDefault(n.CurrencyCode, n.TotalPriceSet.ShopMoney.CurrencyCode))
+	cur := strings.ToUpper(cmp.Or(n.CurrencyCode, n.TotalPriceSet.ShopMoney.CurrencyCode))
 	o := ExternalOrder{ExternalID: n.ID, Number: n.Name, Currency: cur, Note: n.Note, PlacedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt,
 		Shipping: n.TotalShippingPriceSet.amount(cur), Tax: n.TotalTaxSet.amount(cur), Total: n.TotalPriceSet.amount(cur),
 		Discount: money.New(0, cur), Refunded: n.TotalRefundedSet.amount(cur)}
@@ -1994,9 +1995,9 @@ func (shopifyWebhooks) VerifyWebhook(req WebhookRequest) (WebhookEvent, error) {
 	obj := ""
 	switch topic {
 	case TopicOrderCreated, TopicOrderUpdated, TopicOrderCancelled:
-		obj = orDefault(b.AdminGraphqlAPI, shopifyGID("Order", b.ID.String()))
+		obj = cmp.Or(b.AdminGraphqlAPI, shopifyGID("Order", b.ID.String()))
 	case TopicListingUpdated, TopicListingDeleted:
-		obj = orDefault(b.AdminGraphqlAPI, shopifyGID("Product", b.ID.String()))
+		obj = cmp.Or(b.AdminGraphqlAPI, shopifyGID("Product", b.ID.String()))
 	case TopicInventoryUpdated:
 		obj = shopifyGID("InventoryItem", b.InventoryItemID.String())
 	case TopicCustomerRedact, TopicCustomerDataRequest:

@@ -28,7 +28,7 @@ export const PERM = {
   segmentManage: 'crm.segment.manage',
 } as const
 
-export interface Permissions {
+interface Permissions {
   /** True until /me has answered: render actions disabled, not hidden, so the layout does not jump. */
   loading: boolean
   can: (permission: string) => boolean
@@ -52,12 +52,6 @@ export function usePermissions(): Permissions {
 
 /** Tooltip text for a disabled action the role cannot perform. */
 export const NO_PERMISSION = 'Your role cannot do this. Ask the workspace owner for access.'
-
-export interface TeamMember {
-  id: ID
-  name: string
-  email: string
-}
 
 /**
  * Workspace users (owners of deals, assignees of tasks). owletly-core answers `user_id` where the SDK type

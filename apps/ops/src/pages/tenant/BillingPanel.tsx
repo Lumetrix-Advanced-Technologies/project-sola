@@ -45,7 +45,7 @@ import {
 import { count } from '../../lib/format'
 
 /** billing's manifest action keys (services/core/internal/modules/billing/domain.go). */
-export const BILLING_ACTION = {
+const BILLING_ACTION = {
   setPlan: 'billing.set_plan',
   extendTrial: 'billing.extend_trial',
   markPaid: 'billing.mark_invoice_paid',
@@ -64,7 +64,7 @@ type Pending =
   | { kind: 'sync' }
   | null
 
-export const billingKey = (tid: string) => [...opsKeys.tenant(tid), 'billing'] as const
+const billingKey = (tid: string) => [...opsKeys.tenant(tid), 'billing'] as const
 
 /**
  * The workspace's owletly subscription (ADR-0021 Flow A) and the operator levers for it. Every button runs one of

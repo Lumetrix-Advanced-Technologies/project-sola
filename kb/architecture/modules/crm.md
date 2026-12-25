@@ -41,7 +41,7 @@ sending (closer / play). crm only *reads* those through events and ports.
 | `pepper_version` is the version of the pepper `phone_hmac` was derived with (`config.PIIPepperVersion`; 1 for a plain `OWLETLY_PII_PEPPER`); after a rotation the rewrap job moves every contact with a phone to the current version, an erased contact keeps its old pseudonym | `service.setPhone`, `pepper.go` | `TestPepperRotationRewrapsContacts` |
 | Exactly one default address when the list is non-empty; `district` = district of the default | `normalizeAddresses` / `fixDefault` | `TestAddressesKeepExactlyOneDefault` |
 | Tags are lower-case, `-` for spaces, ≤ 50 chars, no commas/quotes, ≤ 50 per contact | `normalizeTags` | `TestNormalizeTags` |
-| Stats are a pure function of `crm.order_facts` (never incremented blindly) | `store.recomputeStats` (SQL) ≡ `statsFromFacts` (Go) | `TestStatsFromFactsAndLifecycle`, `TestOrderEventsDriveStatsLifecycleAndTimeline` |
+| Stats are a pure function of `crm.order_facts` (never incremented blindly) | `store.recomputeStats` (SQL) | `TestOrderEventsDriveStatsLifecycleAndTimeline` |
 | `marketing_opt_in` ⇒ `opted_in_at` set | `CHECK contacts_opt_in_time` | `TestDiffContactAndOptional` |
 | A merged duplicate is a tombstone (`merged_into_id`, archived, no phone); every lookup follows the chain (≤ 10 hops) | `mergeTx`, `store.resolveContactID` | `TestMergeAndErasure` |
 
@@ -86,8 +86,8 @@ Won 100 % / Lost 0 %) is provisioned lazily on first use, on tenant creation and
 `tags_none`, `lifecycle`, `kinds`, `districts`, `source_channels`, `last_order_before|after` (dates of the workspace's zone, BUG-1043),
 `last_order_before_days|after_days` (relative to now — "Lapsed 90d" never goes stale), `min_ltv_minor`, `min_orders`,
 `opt_in_only`. Merged, archived and erased contacts never match; blocked contacts only when `lifecycle` lists
-`blocked`. `compileRules` emits SQL from constants only, every value is a `$N` parameter; `matchRules` implements the
-same semantics in Go and `TestCompileRulesIsParameterisedAndMatchesGoSemantics` cross-checks them on random data.
+`blocked`. `compileRules` emits SQL from constants only, every value is a `$N` parameter
+(`TestCompileRulesIsParameterised`).
 
 ## 4. Data
 

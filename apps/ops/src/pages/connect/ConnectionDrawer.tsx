@@ -389,7 +389,7 @@ function Body({ ctx, entry, rows, tenantName, tenantSlug }: { ctx: ConnectCtx; e
  * sign in to ANOTHER account of the same platform. The connection keeps its id, links, orders, payouts and books; the
  * old account is kept as moved_from_account. Typed confirmation with the workspace's address.
  */
-export function AccountMoveDialog({
+function AccountMoveDialog({
   open,
   onClose,
   platform,

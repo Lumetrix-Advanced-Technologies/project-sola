@@ -58,7 +58,7 @@ export interface FlagView {
 }
 
 /** One platform profile as GET /ops/v1/connect/platforms answers it. */
-export interface OpsPlatform {
+interface OpsPlatform {
   platform: string
   name: string
   /** store | marketplace | catalog | sourcing */
@@ -248,10 +248,7 @@ export interface AppCredentialView {
   meta_app: boolean
 }
 
-/** The environment holds this platform's app: secrets are set in deploy/prod/.env, never in the database. */
-export const fromEnvironment = (a: AppCredentialView | null | undefined): boolean => a?.source === 'platform_env'
-
-export interface AppCredentials {
+interface AppCredentials {
   data: AppCredentialView[]
   byPlatform: Map<string, AppCredentialView>
 }
@@ -404,7 +401,7 @@ function privacyReviewFlag(o: unknown): PrivacyReviewFlag | null {
   return { reason: str(o.reason), ref: str(o.ref), at: optStr(o.at), due_at: optStr(o.due_at), disconnected_at: optStr(o.disconnected_at) }
 }
 
-export function parseConnection(o: Obj, tenantId: string): OpsConnection {
+function parseConnection(o: Obj, tenantId: string): OpsConnection {
   const settings = isObj(o.settings) ? o.settings : {}
   const sync: Record<string, boolean> = {}
   if (isObj(settings.sync)) for (const [k, v] of Object.entries(settings.sync)) if (typeof v === 'boolean') sync[k] = v
@@ -493,7 +490,7 @@ export interface ConnectionCounts {
   failed_runs_24h: number
 }
 
-export interface ConnectionDetail {
+interface ConnectionDetail {
   connection: OpsConnection
   counts: ConnectionCounts
 }
@@ -681,7 +678,7 @@ export function replayBlockedText(code: string | null): string {
 
 // ───────────────────────────── dead letters ─────────────────────────────
 
-export interface DeadLettersView {
+interface DeadLettersView {
   webhooks: InboxRow[]
   /** More dead webhooks exist than the first page shows. */
   moreWebhooks: boolean
@@ -913,7 +910,7 @@ export interface MetaAssetView {
   reauth_required: boolean
 }
 
-export interface TenantMetaView {
+interface TenantMetaView {
   mode: string
   enabled: boolean
   app_ready: boolean
@@ -1061,7 +1058,7 @@ export interface MetaDeletionView {
   catalog_reviews: PrivacyReviewRow[]
 }
 
-export interface MetaDeletionPage {
+interface MetaDeletionPage {
   data: MetaDeletionView[]
   /** Pass as `before` for the next page (the server's next_before). */
   next_cursor: string | null

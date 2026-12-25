@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -154,7 +155,7 @@ func (p *wooProvider) refundOrder(ctx context.Context, orderPath string, body ma
 		return nil
 	case strings.Contains(e.Code, "refund"):
 		return ErrUnsupported.WithMessage("WooCommerce could not refund the buyer through the order's payment gateway (%s)",
-			platformMessage(orDefault(e.Message, e.Code)))
+			platformMessage(cmp.Or(e.Message, e.Code)))
 	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests:
 		return ikit.Unavailable(PlatformWooCommerce, fmt.Errorf("HTTP %d", resp.StatusCode))
 	case resp.StatusCode == http.StatusUnauthorized:
@@ -162,7 +163,7 @@ func (p *wooProvider) refundOrder(ctx context.Context, orderPath string, body ma
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNotFound.WithMessage("the WooCommerce order does not exist")
 	}
-	return unprocessable("woo_error", "WooCommerce refused the refund: "+orDefault(e.Message, "HTTP "+strconv.Itoa(resp.StatusCode)))
+	return unprocessable("woo_error", "WooCommerce refused the refund: "+cmp.Or(e.Message, "HTTP "+strconv.Itoa(resp.StatusCode)))
 }
 
 // CancelOrder implements OrderCanceller (Shopify orderCancel: refund to the original payment, restock, notify the

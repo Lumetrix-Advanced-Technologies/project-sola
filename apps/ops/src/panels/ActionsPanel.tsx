@@ -7,7 +7,7 @@ import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Emp
 import { ProblemNotice } from '../components/QueryState'
 import { hasInputFields, markSecrets } from '../lib/schema'
 
-export interface ActionScope {
+interface ActionScope {
   /** Tenant chosen for tenant-scoped actions (null = none chosen yet). */
   tenantId: string | null
   /** Display name and slug of that tenant, for confirmations. */
@@ -15,7 +15,7 @@ export interface ActionScope {
   tenantSlug?: string
 }
 
-export interface ActionsPanelProps {
+interface ActionsPanelProps {
   moduleId: string
   actions: ActionView[]
   scope: ActionScope

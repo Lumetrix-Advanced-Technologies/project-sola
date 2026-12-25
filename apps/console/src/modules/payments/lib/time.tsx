@@ -41,12 +41,6 @@ export function When({
   )
 }
 
-/** YYYY-MM-DD of an instant in a time zone (the value of a date input). */
-export function isoDay(d: Date, timeZone: string): string {
-  const p = wallClock(d, timeZone)
-  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
-}
-
 function wallClock(d: Date, timeZone: string) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {

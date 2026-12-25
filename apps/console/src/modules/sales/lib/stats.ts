@@ -28,7 +28,7 @@ export function valueByCurrency(w: StatsWindow, currency: string): CurrencyAmoun
 }
 
 /** A channel's confirmed orders in every currency: `orders` added up, `value` one amount per currency. */
-export interface ChannelVolume {
+interface ChannelVolume {
   channel: SalesChannel
   orders: number
   value: CurrencyAmount[]

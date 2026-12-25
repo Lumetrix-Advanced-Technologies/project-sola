@@ -1,6 +1,7 @@
 package commerce
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
@@ -58,7 +59,7 @@ func (s *Simulator) ConsentPage(q url.Values, sameOrigin string) (ConsentView, e
 	}
 	v := ConsentView{Platform: platform, Name: prof.Name, Kind: prof.Kind, Auth: prof.Auth, Capabilities: prof.Capabilities.Strings(),
 		State: q.Get("state"), RedirectURI: q.Get("redirect_uri"), CodeChallenge: q.Get("code_challenge"), Shop: q.Get("shop"),
-		Currency: strings.ToUpper(orDefault(q.Get("currency"), "BDT")), LiveGate: prof.LiveGate, Account: strings.TrimSpace(q.Get("account"))}
+		Currency: strings.ToUpper(cmp.Or(q.Get("currency"), "BDT")), LiveGate: prof.LiveGate, Account: strings.TrimSpace(q.Get("account"))}
 	if sc := strings.TrimSpace(q.Get("scope")); sc != "" {
 		v.Scopes = strings.Fields(sc)
 	}

@@ -29,13 +29,13 @@ export const PRODUCTION_DOMAINS: Record<WebApp, string> = {
  * `static`: pre-rendered pages (apps/site): a path is a file or a directory with an index.html, anything else is the
  * site's 404.html with status 404 (never the landing page with 200).
  */
-export type Serving = 'spa' | 'static'
+type Serving = 'spa' | 'static'
 export const SERVING: Record<WebApp, Serving> = { console: 'spa', ops: 'spa', checkout: 'spa', site: 'static' }
 /** A static app's not-found page (apps/site writes it into dist/). */
 export const NOT_FOUND_PAGE = '/404.html'
-export const PRODUCTION_API = 'https://api.owletly.com'
+const PRODUCTION_API = 'https://api.owletly.com'
 
-export interface HostTarget {
+interface HostTarget {
   app: WebApp
   /** The public host name, e.g. app.owletly.com. */
   domain: string
@@ -289,7 +289,7 @@ ${headerOption('    ', 'Cache-Control', HTML_CACHE)}
 }
 
 /** How Vercel builds one project of this monorepo (Root Directory `apps/<app>`; npm workspaces install from the repo root). */
-export interface VercelBuild {
+interface VercelBuild {
   installCommand: string
   buildCommand: string
   /** Relative to the project's Root Directory. */
@@ -297,9 +297,9 @@ export interface VercelBuild {
 }
 
 /** One `headers` entry of vercel.json. */
-export type VercelHeaderRule = { source: string; headers: { key: string; value: string }[] }
+type VercelHeaderRule = { source: string; headers: { key: string; value: string }[] }
 
-export const vercelRule = (source: string, headers: [string, string][]): VercelHeaderRule => ({
+const vercelRule = (source: string, headers: [string, string][]): VercelHeaderRule => ({
   source,
   headers: headers.map(([key, value]) => ({ key, value })),
 })
@@ -308,7 +308,7 @@ export const vercelRule = (source: string, headers: [string, string][]): VercelH
  * The vercel.json common to every project: the build, then the rules. JSON has no comments and Vercel refuses unknown
  * keys, so the "generated, do not edit" note lives in the test that pins the file (vercel.test.ts) and the runbook.
  */
-export function renderVercelJson(build: VercelBuild, rules: Record<string, unknown>): string {
+function renderVercelJson(build: VercelBuild, rules: Record<string, unknown>): string {
   return `${JSON.stringify(
     {
       $schema: 'https://openapi.vercel.sh/vercel.json',

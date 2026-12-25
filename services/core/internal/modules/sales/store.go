@@ -239,12 +239,6 @@ func (store) getOrderByIdempotencyKey(ctx context.Context, tx pgx.Tx, key string
 	return o, true, httpx.BranchScopeFrom(ctx).Check(o.BranchID) // B2: a replay never hands over another branch's order
 }
 
-func (store) orderExists(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
-	var ok bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sales.orders WHERE id = $1)`, id).Scan(&ok)
-	return ok, err
-}
-
 // orderFilter narrows listOrders.
 type orderFilter struct {
 	Statuses  []string

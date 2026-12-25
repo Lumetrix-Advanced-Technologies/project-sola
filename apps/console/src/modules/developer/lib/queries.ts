@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import type { ID } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys } from '@owletly/sdk/modules/connect'
@@ -57,9 +56,4 @@ export function useMcpTools(enabled = true) {
 export function useIntegrationsMode(enabled = true) {
   const q = useOwletlyQuery(connectKeys.platforms(), (c, { signal }) => connect.listPlatforms(c, { signal }), { staleTime: 60_000, enabled, retry: false })
   return q.data?.mode
-}
-
-export function useRefreshDeveloper() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: developerKeys.all })
 }

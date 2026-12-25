@@ -61,7 +61,7 @@ func (p returnsPort) ReturnAtCounter(ctx context.Context, tenantID uuid.UUID, in
 			refund = &v
 		}
 		restock := in.Restock
-		r, err := p.s.createReturn(tctx, tenantID, createReturnInput{OrderID: o.ID, Lines: reqs, Reason: orDefault(in.Reason, "returned at the counter"),
+		r, err := p.s.createReturn(tctx, tenantID, CreateReturnInput{OrderID: o.ID, Lines: reqs, Reason: orDefault(in.Reason, "returned at the counter"),
 			Restock: &restock, RefundMinor: refund, Notes: "owlERP POS counter return"})
 		if err != nil {
 			return err

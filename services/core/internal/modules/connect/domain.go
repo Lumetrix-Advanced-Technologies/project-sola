@@ -503,16 +503,6 @@ type Link struct {
 	UpdatedAt time.Time               `json:"updated_at"`
 }
 
-// disapproved reports whether an issue keeps the listing off the channel.
-func (l Link) disapproved() bool {
-	for _, is := range l.Issues {
-		if is.Severity == commerce.IssueDisapproved {
-			return true
-		}
-	}
-	return false
-}
-
 // LinkPatch edits a link.
 type LinkPatch struct {
 	BufferQty   *qty.Qty   `json:"buffer_qty,omitempty"`

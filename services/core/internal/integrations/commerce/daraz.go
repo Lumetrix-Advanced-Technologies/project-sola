@@ -2,6 +2,7 @@ package commerce
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -233,7 +234,7 @@ func newDarazAuth(cfg Config) (Authorizer, error) {
 }
 
 func (a *darazAuth) AuthorizeURL(req AuthRequest) (string, error) {
-	region, v, err := darazRegion(orDefault(req.Region, a.cfg.Region))
+	region, v, err := darazRegion(cmp.Or(req.Region, a.cfg.Region))
 	if err != nil {
 		return "", err
 	}
@@ -310,7 +311,7 @@ func (a *darazAuth) fetchToken(ctx context.Context, apiPath string, params map[s
 				return darazToken{}, cerr
 			}
 		}
-		return darazToken{}, ErrUnauthorized.WithMessage("Daraz refused the authorization (%s)", platformMessage(truncate(orDefault(code, "no_token"), 40)))
+		return darazToken{}, ErrUnauthorized.WithMessage("Daraz refused the authorization (%s)", platformMessage(truncate(cmp.Or(code, "no_token"), 40)))
 	}
 	return t, nil
 }
@@ -343,7 +344,7 @@ func (a *darazAuth) grant(t darazToken, prev Grant) (Grant, error) {
 		return Grant{}, apperr.Unprocessable("account_unknown", "Daraz did not identify the seller")
 	}
 	now := a.c.now()
-	g := Grant{AccessToken: t.AccessToken, AccountID: strings.ToLower(country) + ":" + seller, AccountName: orDefault(short, prev.AccountName),
+	g := Grant{AccessToken: t.AccessToken, AccountID: strings.ToLower(country) + ":" + seller, AccountName: cmp.Or(short, prev.AccountName),
 		Extra: map[string]string{"country": country, "seller_id": seller}}
 	if n, err := strconv.ParseInt(t.ExpiresIn.String(), 10, 64); err == nil && n > 0 {
 		at := now.Add(time.Duration(n) * time.Second).UTC()
@@ -464,7 +465,7 @@ func (p *darazProvider) Account(ctx context.Context) (AccountInfo, error) {
 	if id == "" && d.SellerID != "" {
 		id = strings.ToLower(p.region) + ":" + d.SellerID.String()
 	}
-	return AccountInfo{ExternalID: id, Name: orDefault(d.Name, d.ShortCode), Currency: p.venture.currency, Country: p.region,
+	return AccountInfo{ExternalID: id, Name: cmp.Or(d.Name, d.ShortCode), Currency: p.venture.currency, Country: p.region,
 		Timezone: map[string]string{"BD": "Asia/Dhaka", "PK": "Asia/Karachi", "LK": "Asia/Colombo", "NP": "Asia/Kathmandu"}[p.region]}, nil
 }
 
@@ -859,7 +860,7 @@ func (p *darazProvider) createProduct(ctx context.Context, in ListingInput) (Lis
 	if d := strings.TrimSpace(in.Description); d != "" {
 		b.WriteString("<description>" + xmlText(d) + "</description>")
 	}
-	b.WriteString("<brand>" + xmlText(orDefault(strings.TrimSpace(in.Attributes["brand"]), "No Brand")) + "</brand>")
+	b.WriteString("<brand>" + xmlText(cmp.Or(strings.TrimSpace(in.Attributes["brand"]), "No Brand")) + "</brand>")
 	darazAttrXML(&b, in.Attributes, "name", "description", "brand")
 	b.WriteString("</Attributes><Skus>")
 	for _, v := range in.Variants {
@@ -1098,12 +1099,12 @@ func darazOrderStatus(items []darazItem) string {
 func (p *darazProvider) order(o darazOrder, items []darazItem) ExternalOrder {
 	cur := p.venture.currency
 	id := o.OrderID.String()
-	out := ExternalOrder{ExternalID: id, Number: orDefault(o.OrderNumber.String(), id), Currency: cur, PlatformCollected: true,
+	out := ExternalOrder{ExternalID: id, Number: cmp.Or(o.OrderNumber.String(), id), Currency: cur, PlatformCollected: true,
 		FulfilledByChannel: true, Note: o.BuyerNote, PlacedAt: p.darazTime(o.CreatedAt), UpdatedAt: p.darazTime(o.UpdatedAt),
 		Discount: money.New(0, cur), Tax: money.New(0, cur), Shipping: mustMinor(o.ShippingFee.String(), cur)}
 	out.Status = darazOrderStatus(items)
 	method := strings.ToLower(strings.TrimSpace(o.PaymentMethod))
-	out.PaymentMethod = "daraz_" + orDefault(strings.ReplaceAll(method, " ", "_"), "unknown")
+	out.PaymentMethod = "daraz_" + cmp.Or(strings.ReplaceAll(method, " ", "_"), "unknown")
 	switch {
 	case out.Status == OrderPending:
 		out.PaymentStatus = PaymentPending
@@ -1160,7 +1161,7 @@ func (p *darazProvider) order(o darazOrder, items []darazItem) ExternalOrder {
 			case OrderCancelled:
 				st = "cancelled"
 			}
-			out.Fulfillments = append(out.Fulfillments, Fulfillment{ExternalID: orDefault(it.PackageID, it.TrackingCode), ExternalOrderID: id,
+			out.Fulfillments = append(out.Fulfillments, Fulfillment{ExternalID: cmp.Or(it.PackageID, it.TrackingCode), ExternalOrderID: id,
 				Status: st, Carrier: it.ShipmentProvider, TrackingNumber: it.TrackingCode, ByChannel: it.DeliveryOptionSOF.String() != "1",
 				CreatedAt: p.darazTime(it.UpdatedAt)})
 		}
@@ -1185,7 +1186,7 @@ func (p *darazProvider) order(o darazOrder, items []darazItem) ExternalOrder {
 		phone = ""
 	}
 	out.ShippingAddress = Address{Name: strings.TrimSpace(a.FirstName + " " + a.LastName), Line1: a.Address1, Line2: a.Address2,
-		Area: a.Address5, City: orDefault(a.Address4, a.City), Region: a.Address3, PostCode: a.PostCode, Country: p.region, Phone: phone}
+		Area: a.Address5, City: cmp.Or(a.Address4, a.City), Region: a.Address3, PostCode: a.PostCode, Country: p.region, Phone: phone}
 	out.Customer = Customer{Name: strings.TrimSpace(o.CustomerFirstName + " " + o.CustomerLastName), Phone: phone, Masked: masked || phone == ""}
 	return out
 }
@@ -1315,7 +1316,7 @@ func (p *darazProvider) CreateFulfillment(ctx context.Context, in FulfillmentInp
 			todo = append(todo, iid)
 		case OrderProcessing, OrderShipped, OrderDelivered:
 			if track == "" || it.TrackingCode == track {
-				f := Fulfillment{ExternalID: orDefault(it.PackageID, it.TrackingCode), ExternalOrderID: oid, Status: "pending",
+				f := Fulfillment{ExternalID: cmp.Or(it.PackageID, it.TrackingCode), ExternalOrderID: oid, Status: "pending",
 					Carrier: it.ShipmentProvider, TrackingNumber: it.TrackingCode, ByChannel: track == "", CreatedAt: p.c.now()}
 				done = &f
 			}
@@ -1368,7 +1369,7 @@ func (p *darazProvider) CreateFulfillment(ctx context.Context, in FulfillmentInp
 	for _, po := range pr.Data.PackOrderList {
 		for _, it := range po.OrderItemList {
 			if c := it.ItemErrCode.String(); c != "" && c != "0" {
-				return Fulfillment{}, unprocessable("daraz_pack_refused", "Daraz refused to pack the item: "+orDefault(it.Msg, c))
+				return Fulfillment{}, unprocessable("daraz_pack_refused", "Daraz refused to pack the item: "+cmp.Or(it.Msg, c))
 			}
 			if it.PackageID != "" {
 				pkgs[it.PackageID] = true
@@ -1378,7 +1379,7 @@ func (p *darazProvider) CreateFulfillment(ctx context.Context, in FulfillmentInp
 		}
 	}
 	if len(pkgs) == 0 {
-		return Fulfillment{}, unprocessable("daraz_pack_refused", "Daraz did not create a package: "+orDefault(pr.ErrorMsg, pr.ErrorCode.String()))
+		return Fulfillment{}, unprocessable("daraz_pack_refused", "Daraz did not create a package: "+cmp.Or(pr.ErrorMsg, pr.ErrorCode.String()))
 	}
 	var list []map[string]string
 	for id := range pkgs {
@@ -1402,7 +1403,7 @@ func (p *darazProvider) CreateFulfillment(ctx context.Context, in FulfillmentInp
 	_ = json.Unmarshal(env.Result, &rr)
 	for _, pk := range rr.Data.Packages {
 		if c := pk.ItemErrCode.String(); c != "" && c != "0" {
-			return Fulfillment{}, unprocessable("daraz_rts_refused", "Daraz refused ready-to-ship: "+orDefault(pk.Msg, c))
+			return Fulfillment{}, unprocessable("daraz_rts_refused", "Daraz refused ready-to-ship: "+cmp.Or(pk.Msg, c))
 		}
 	}
 	return f, nil
@@ -1577,7 +1578,7 @@ func (darazWebhooks) VerifyWebhook(req WebhookRequest) (WebhookEvent, error) {
 		return WebhookEvent{}, apperr.BadRequest("invalid_body", "the Daraz webhook names an unknown venture")
 	}
 	topic, obj := "unhandled.daraz_"+truncate(b.MessageType.String(), 10), ""
-	if oid := orDefault(b.Data.TradeOrderID.String(), b.Data.OrderID.String()); oid != "" {
+	if oid := cmp.Or(b.Data.TradeOrderID.String(), b.Data.OrderID.String()); oid != "" {
 		topic, obj = TopicOrderUpdated, oid
 	} else if b.Data.ItemID != "" {
 		topic, obj = TopicListingUpdated, b.Data.ItemID.String()

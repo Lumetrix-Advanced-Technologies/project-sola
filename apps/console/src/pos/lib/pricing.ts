@@ -17,9 +17,9 @@
 import type { PricingTerms } from '@owletly/sdk/modules/pos'
 
 /** Quantities carry four decimals (services/core/internal/platform/qty). */
-export const QTY_SCALE = 10_000n
+const QTY_SCALE = 10_000n
 
-export interface PriceLineInput {
+interface PriceLineInput {
   productId: string
   /** Decimal string or number ("2", "1.5"). */
   qty: string | number

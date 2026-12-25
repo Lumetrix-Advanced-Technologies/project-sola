@@ -53,7 +53,7 @@ export const REFUND_STATUS: Record<BillingRefund['status'], { tone: Tone; label:
   failed: { tone: 'down', label: 'Refund failed', text: 'The provider refused the refund. Owletly’s team is on it and will contact you.' },
 }
 
-export const REFUND_REASON: Record<BillingRefund['reason'], string> = {
+const REFUND_REASON: Record<BillingRefund['reason'], string> = {
   duplicate_subscription: 'Second subscription paid by mistake',
   closed_invoice: 'Invoice paid twice',
   // D-1133 (2026-12-11): an untouched token pack, refunded on the owner's request within the catalogue's window
@@ -77,7 +77,7 @@ export function intervalText(interval: BillingInterval | string, count = 1): str
   return count > 1 ? `every ${count} ${unit}s` : `a ${unit}`
 }
 
-export const LIMIT_LABEL: Record<LimitKey, string> = {
+const LIMIT_LABEL: Record<LimitKey, string> = {
   seats: 'Team seats',
   orders_per_month: 'Orders a month',
   ai_conversations: 'AI conversations a month',

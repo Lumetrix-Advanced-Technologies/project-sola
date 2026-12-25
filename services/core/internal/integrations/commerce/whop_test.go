@@ -2,6 +2,9 @@ package commerce
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -463,4 +466,12 @@ func TestWhopWebhookVerification(t *testing.T) {
 	if ev.Topic != "whop.chat.message.created" {
 		t.Fatalf("unknown topic %q", ev.Topic)
 	}
+}
+
+// whopSign returns the webhook-signature value of a delivery.
+func whopSign(secret, id string, ts int64, body []byte) string {
+	m := hmac.New(sha256.New, whopKey(secret))
+	m.Write([]byte(id + "." + strconv.FormatInt(ts, 10) + "."))
+	m.Write(body)
+	return "v1," + base64.StdEncoding.EncodeToString(m.Sum(nil))
 }

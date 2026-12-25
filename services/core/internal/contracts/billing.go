@@ -234,17 +234,6 @@ var accountHolders = map[string]string{AccountBkash: HolderLumetrix, AccountNaga
 // HolderOfAccount returns the holder entity id of a settlement account ("" for an unknown account).
 func HolderOfAccount(account string) string { return accountHolders[account] }
 
-// AccountsOf returns the settlement accounts of a holder entity in a fixed order (bkash, nagad, stripe).
-func AccountsOf(holder string) []string {
-	out := []string{}
-	for _, a := range []string{AccountBkash, AccountNagad, AccountStripe} {
-		if accountHolders[a] == holder {
-			out = append(out, a)
-		}
-	}
-	return out
-}
-
 // RevenueQuery selects a reporting period. Invoiced figures follow the invoice issue date, collected figures the
 // payment date, refunds the refund date (all in [From, To)); outstanding is measured at To.
 type RevenueQuery struct {

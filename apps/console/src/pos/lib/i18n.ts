@@ -65,7 +65,7 @@ export function usePosCopy(): PosCopy {
 const BN_DIGITS = '০১২৩৪৫৬৭৮৯'
 
 /** Latin digits → Bengali digits (counts in Bangla sentences). */
-export function bnDigits(v: number | string): string {
+function bnDigits(v: number | string): string {
   return String(v).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]!)
 }
 

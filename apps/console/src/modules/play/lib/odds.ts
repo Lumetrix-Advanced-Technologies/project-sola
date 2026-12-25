@@ -12,7 +12,7 @@ export interface OddsPrize {
   expected_cost_minor: number
 }
 
-export interface Odds {
+interface Odds {
   /** Chance of each prize on the next play (0 when it cannot come up), by id. */
   chance: Map<string, number>
   /** Why a prize cannot come up right now. */
@@ -96,7 +96,7 @@ export function gammaQ(a: number, x: number): number {
   return Math.min(1, Math.exp(-x + a * Math.log(x) - gammaln(a)) * h)
 }
 
-export interface FitResult {
+interface FitResult {
   /** Pearson χ² statistic. */
   chi2: number
   df: number

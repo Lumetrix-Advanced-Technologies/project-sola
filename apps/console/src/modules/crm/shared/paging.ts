@@ -2,7 +2,7 @@ import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query'
 import type { Page, ProblemError, OwletlyClient } from '@owletly/sdk'
 import { useOwletlyClient } from '@owletly/sdk/react'
 
-export interface CursorList<T> {
+interface CursorList<T> {
   rows: T[] | undefined
   isPending: boolean
   isError: boolean

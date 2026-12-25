@@ -6,7 +6,7 @@ import { hasPermission } from '../../connect/lib/access'
  * Permissions behind the Developer page (kb/architecture/open-platform.md §2-§3): API keys are identity's, webhook
  * endpoints connect's. Owners and admins manage both; other roles may be allowed to look.
  */
-export const DEV_PERM = {
+const DEV_PERM = {
   keyRead: 'identity.api_key.read',
   keyManage: 'identity.api_key.manage',
   hookRead: 'connect.webhook.read',
@@ -16,7 +16,7 @@ export const DEV_PERM = {
   orderManage: 'sales.order.manage',
 } as const
 
-export interface DeveloperAccess {
+interface DeveloperAccess {
   /** True until /me answered: render actions disabled (not hidden) so the layout does not jump. */
   loading: boolean
   me: Me | undefined

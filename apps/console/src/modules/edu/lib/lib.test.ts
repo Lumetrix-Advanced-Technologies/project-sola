@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Course, LessonSummary, QuizQuestion, QuizResult } from '@owletly/sdk/modules/edu'
 import { bnDigits, minutesLabel, pick } from './lang'
-import { brandProduct, courseAction, lessonAfter, percentOf, resumeLesson, ring, shelves, streakHint, streakLabel } from './progress'
+import { brandProduct, courseAction, lessonAfter, percentOf, resumeLesson, ring, shelves, streakHint } from './progress'
 import { gradedQuestion, initialQuiz, optionMark, quizReducer, readyToSubmit } from './quiz'
 import { TIP_PLACES, tipPlaceFor } from './tips'
 import { MODULES } from '../../index'
@@ -97,14 +97,10 @@ describe('academy progress', () => {
     expect(lessonAfter(undefined, 'a')).toBeUndefined()
   })
 
-  it('names the course action and the streak', () => {
+  it('names the course action and the streak hint', () => {
     expect(courseAction({ status: 'not_started' }, 'en')).toBe('Start course')
     expect(courseAction({ status: 'in_progress' }, 'en')).toBe('Continue')
     expect(courseAction({ status: 'completed' }, 'bn')).toBe('আবার দেখুন')
-    expect(streakLabel({ current: 0, active_today: false }, 'en')).toBe('Start a streak with one lesson today')
-    expect(streakLabel({ current: 3, active_today: true }, 'en')).toBe('3-day streak')
-    expect(streakLabel({ current: 3, active_today: false }, 'en')).toContain('One lesson today keeps it going')
-    expect(streakLabel({ current: 12, active_today: true }, 'bn')).toBe('১২ দিনের ধারা')
     expect(streakHint({ current: 0, active_today: false }, 'en')).toBe('Start a streak with one lesson today.')
     expect(streakHint({ current: 2, active_today: true }, 'en')).toMatch(/^You learned today/)
     expect(streakHint({ current: 2, active_today: false }, 'bn')).toBe('আজ একটি পাঠ পড়লে ধারা চালু থাকবে।')

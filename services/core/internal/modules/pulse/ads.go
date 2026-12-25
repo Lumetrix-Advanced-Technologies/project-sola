@@ -1,6 +1,7 @@
 package pulse
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -532,7 +533,7 @@ func (s *service) ConnectAccount(ctx context.Context, tenantID uuid.UUID, in Con
 			return err
 		}
 		if !ok {
-			a = AdAccount{ID: ids.New(), TenantID: tenantID, ExternalID: ext, Name: orDefault(name, ext), Provider: "meta",
+			a = AdAccount{ID: ids.New(), TenantID: tenantID, ExternalID: ext, Name: cmp.Or(name, ext), Provider: "meta",
 				Currency: cfg.ReportingCurrency, Status: "active", CreatedAt: now}
 			if err := s.st.insertAdAccount(ctx, tx, a); err != nil {
 				return err
@@ -555,13 +556,6 @@ func (s *service) ConnectAccount(ctx context.Context, tenantID uuid.UUID, in Con
 			After: map[string]any{"external_id": ext, "name": acct.Name, "token_updated": strings.TrimSpace(in.AccessToken) != ""}})
 	})
 	return acct, err
-}
-
-func orDefault(s, d string) string {
-	if s == "" {
-		return d
-	}
-	return s
 }
 
 // DisconnectAccount removes the account from the sync set (history is kept; the account is paused).

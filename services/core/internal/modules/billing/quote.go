@@ -10,7 +10,6 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
-	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
 // Quotes and the catalogue view (P2b backend): the configurator in the console and the public pricing page price a
@@ -505,6 +504,3 @@ func (s *service) tenantCatalog(ctx context.Context, tenantID uuid.UUID) (Catalo
 	}
 	return v, nil
 }
-
-// percentLabel formats basis points for messages (5 %).
-func percentLabel(bps int) string { return taxpack.PercentLabel(bps) }

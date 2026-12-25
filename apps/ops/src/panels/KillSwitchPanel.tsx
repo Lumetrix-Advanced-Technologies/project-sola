@@ -5,7 +5,7 @@ import type { ID } from '@owletly/sdk'
 import type { KillSwitch, KillSwitchInput, ReleaseResult } from '@owletly/sdk/modules/ops'
 import { Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Input, Textarea } from '@owletly/ui'
 
-export interface KillSwitchPanelProps {
+interface KillSwitchPanelProps {
   moduleId: string
   moduleName: string
   /** Engaged switches for this module (global has tenant_id null). */

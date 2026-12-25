@@ -316,8 +316,8 @@ type lifecycleChange struct {
 
 // recomputeStats rebuilds the stats columns of ids (nil = every live contact)
 // from crm.order_facts and promotes leads with a delivered order to
-// customer. Same rules as statsFromFacts/promoteLifecycle. Rows whose stats
-// did not change are not written.
+// customer (drafts never count; the lifetime value counts delivered orders in the
+// contact's currency; vendors and blocked contacts keep their lifecycle). Rows whose stats did not change are not written.
 func (store) recomputeStats(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, now time.Time) (int, []lifecycleChange, error) {
 	rows, err := tx.Query(ctx, `WITH target AS (
 			SELECT id, lifecycle, currency FROM crm.contacts

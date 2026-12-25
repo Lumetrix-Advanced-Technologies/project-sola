@@ -20,7 +20,7 @@ import { SettingsTab } from './SettingsTab'
 import { TenantsTab } from './TenantsTab'
 
 const TABS = ['overview', 'settings', 'flags', 'actions', 'kill-switch', 'events', 'jobs', 'tenants'] as const
-export type ModuleTab = (typeof TABS)[number]
+type ModuleTab = (typeof TABS)[number]
 
 export interface ModuleTabProps {
   module: ModuleDetail

@@ -49,9 +49,3 @@ export function shortId(id: string | null | undefined): string {
   if (!id) return '—'
   return id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id
 }
-
-/** Split a namespaced key: "shield.voice_ai" → ["shield", "voice_ai"]. */
-export function splitKey(key: string): [string, string] {
-  const i = key.indexOf('.')
-  return i < 0 ? ['', key] : [key.slice(0, i), key.slice(i + 1)]
-}

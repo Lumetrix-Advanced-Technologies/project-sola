@@ -21,7 +21,7 @@ import { join } from 'node:path'
 import { PLACEHOLDER } from '../../src/fixtures.ts'
 
 export const ROOT = join(import.meta.dirname, '../../../..')
-export const CORE_DIR = join(ROOT, 'services/core')
+const CORE_DIR = join(ROOT, 'services/core')
 
 export interface StackConfig {
   /** Scratch database name (dropped at the end). Default owletly_demo_rec. */
@@ -42,12 +42,12 @@ export interface StackConfig {
 export type AppName = keyof StackConfig['ports']
 
 /** The brain package's virtualenv (`make -C services/brain venv`), or OWLETLY_DEMO_BRAIN_PYTHON. */
-export const BRAIN_PYTHON = process.env.OWLETLY_DEMO_BRAIN_PYTHON || join(ROOT, 'services/brain/.venv/bin/python')
+const BRAIN_PYTHON = process.env.OWLETLY_DEMO_BRAIN_PYTHON || join(ROOT, 'services/brain/.venv/bin/python')
 /** The model id the fake model server answers with (owletly_brain.fakellm's default). */
 const FAKE_MODEL = 'fake-local-1'
 
 /** OWLETLY_DEMO_LLM=gemma: the model file (deploy/ai/profiles/vps-16gb.env) and the name llama.cpp serves it under. */
-export const GEMMA_FILE = 'gemma-4-E2B-it-Q4_0.gguf'
+const GEMMA_FILE = 'gemma-4-E2B-it-Q4_0.gguf'
 const LOCAL_MODEL = 'owletly-local'
 /** The llama.cpp image deploy/ai/compose.ai.yml pins; used only when it is already pulled (`docker run --pull never`). */
 const LLAMA_IMAGE = process.env.OWLETLY_LLM_IMAGE || 'ghcr.io/ggml-org/llama.cpp:server-v1.1.1'
@@ -74,7 +74,7 @@ asyncio.run(main())
 `
 
 /** Which model phrases the AI chat examples: the brain's fake model server (no model), or Gemma (a real one). */
-export type DemoLlm = 'fake' | 'gemma'
+type DemoLlm = 'fake' | 'gemma'
 
 /** OWLETLY_DEMO_LLM as a DemoLlm ('' or unset: fake); anything else is refused. */
 export function demoLlm(value: string | undefined): DemoLlm {

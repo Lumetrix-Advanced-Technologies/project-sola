@@ -33,7 +33,7 @@ export function headersOf(text: string): Header[] {
 const rule = (paths: string[], headers: Header[]) => paths.map((p) => `${p}\n${headers.map(([n, v]) => `  ${n}: ${v}`).join('\n')}`).join('\n')
 const withoutRobots = (h: Header[]) => h.filter(([n]) => n.toLowerCase() !== 'x-robots-tag')
 
-export interface HeadersInput {
+interface HeadersInput {
   /** The site's production headers and every path its files answer on. */
   site: { headers: Header[]; paths: string[] }
   /** Each app's production headers (its build's `_headers`), by app. */
@@ -95,7 +95,7 @@ export const VERCEL_BUILD = {
   outputDirectory: 'dist',
 } as const
 
-export interface VercelInput {
+interface VercelInput {
   /** The site's production headers (deploy/web/headers.ts, app `site`). */
   site: Header[]
   /** Each app's production headers as the demo builds it (same-origin API, no live Meta). */

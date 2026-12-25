@@ -80,15 +80,6 @@ func NewRegistryWith(opts Options, mods ...Module) (*Registry, error) {
 	return r, nil
 }
 
-// MustRegistry is NewRegistry that panics (static module lists).
-func MustRegistry(mods ...Module) *Registry {
-	r, err := NewRegistry(mods...)
-	if err != nil {
-		panic(err)
-	}
-	return r
-}
-
 // TopoSort orders ids so that every id comes after its deps. Among nodes that
 // are ready at the same time the input order is kept (deterministic). A cycle
 // is reported with its path, e.g. "a -> b -> a".

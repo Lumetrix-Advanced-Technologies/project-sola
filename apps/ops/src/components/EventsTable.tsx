@@ -5,14 +5,14 @@ import { ModuleName } from './ModuleName'
 import { TenantRef, useTenantLookup } from '../lib/tenants'
 
 /** Delivery state of an outbox row, or the consume state of an inbox row. */
-export function DeliveryBadge({ e }: { e: EventRecord }) {
+function DeliveryBadge({ e }: { e: EventRecord }) {
   if (e.consume_status) return e.consume_status === 'dead' ? <Badge tone="down">Dead letter</Badge> : <Badge tone="ok">Processed</Badge>
   if (e.published_at) return <Badge tone="ok">Published</Badge>
   if (e.last_error) return <Badge tone="degraded">Retrying ({e.attempts})</Badge>
   return <Badge>Pending</Badge>
 }
 
-export interface EventsTableProps {
+interface EventsTableProps {
   rows: EventRecord[] | undefined
   loading?: boolean
   hasMore?: boolean

@@ -5,7 +5,7 @@ import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
  * Permission check against the effective list from /v1/identity/me. Owners carry `*`; a module-wide
  * grant may arrive as `closer.*`. Anything else must match exactly.
  */
-export function hasPermission(perms: readonly string[] | undefined, permission: string): boolean {
+function hasPermission(perms: readonly string[] | undefined, permission: string): boolean {
   if (!perms || perms.length === 0) return false
   if (perms.includes('*') || perms.includes(permission)) return true
   const parts = permission.split('.')

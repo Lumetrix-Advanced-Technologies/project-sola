@@ -169,7 +169,7 @@ export function pair(left: string, right: string, cols: number): string {
   return l + ' '.repeat(Math.max(1, cols - l.length - right.length)) + right
 }
 
-export interface ReceiptPrintOptions {
+interface ReceiptPrintOptions {
   /** Characters per line in the printer's font A: 32 on 58 mm paper, 48 on 80 mm (42 on some 80 mm printers). */
   columns: number
   /** Opens the drawer once the receipt is out. */
@@ -178,7 +178,7 @@ export interface ReceiptPrintOptions {
 }
 
 /** The dots across the paper for a number of font-A columns (12 dots each). */
-export const dotsFor = (columns: number) => Math.ceil((columns * 12) / 8) * 8
+const dotsFor = (columns: number) => Math.ceil((columns * 12) / 8) * 8
 
 /**
  * The receipt as ESC/POS: the same fields as ReceiptView (a Mushak-6.3 VAT invoice when the branch has a BIN, a cash

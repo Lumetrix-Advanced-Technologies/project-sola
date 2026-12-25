@@ -147,8 +147,6 @@ export const VERIFICATION_STATE: Record<VerificationState, Label> = {
 }
 
 export const VOICE_STATES: VerificationState[] = ['voice_pending', 'calling', 'retry_wait', 'exhausted']
-export const ADVANCE_STATES: VerificationState[] = ['advance_pending', 'awaiting_payment', 'expired', 'paid']
-
 export const CALL_STATUS: Record<CallStatus, Label> = {
   queued: { label: 'Queued', icon: Clock, tone: 'neutral' },
   ringing: { label: 'Ringing', icon: PhoneCall, tone: 'info' },
@@ -269,7 +267,7 @@ export const REPORT_STATUS: Record<ReportStatus, Label> = {
   expired: { label: 'Expired', icon: Clock, tone: 'neutral' },
 }
 
-export const CHANNEL: Record<string, string> = {
+const CHANNEL: Record<string, string> = {
   messenger: 'Messenger',
   whatsapp: 'WhatsApp',
   instagram: 'Instagram',

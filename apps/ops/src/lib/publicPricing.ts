@@ -21,7 +21,7 @@ import { formatMoney } from '@owletly/ui'
 import snapshot from '../../../site/src/pricing/catalog.snapshot.json'
 import type { PricingStatus, PricingV2 } from './pricingV2'
 
-export interface PublishedTier {
+interface PublishedTier {
   code: string
   name: string
   product: string
@@ -44,7 +44,7 @@ export interface PublishedView {
   pack_refund_business_days: number
 }
 
-export interface Rollover {
+interface Rollover {
   enabled: boolean
   cap_months: number
 }
@@ -102,7 +102,7 @@ export function parsePublished(raw: unknown): PublishedPricing | null {
 /** The snapshot this release of owletly.com was built from (null if it cannot be read: the page then says so). */
 export const PUBLISHED_PRICING: PublishedPricing | null = parsePublished(snapshot)
 
-export interface DriftLine {
+interface DriftLine {
   kind: 'status' | 'price' | 'added' | 'removed' | 'tokens' | 'annual' | 'rules'
   text: string
 }

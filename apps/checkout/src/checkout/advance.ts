@@ -12,10 +12,10 @@ import { appPathOf } from '../lib/route'
  */
 
 /** Wallets a shopper is never offered (founders, 2026-12-07: Nagad pays Owletly's own subscriptions only). */
-export const NOT_FOR_SHOPPERS: readonly string[] = ['nagad']
+const NOT_FOR_SHOPPERS: readonly string[] = ['nagad']
 
 /** The card contingency's provider: the shop's own SSLCommerz store (cards). */
-export const CARD_PROVIDER = 'sslcommerz'
+const CARD_PROVIDER = 'sslcommerz'
 
 export interface AdvanceChoice {
   provider: AdvanceProvider
@@ -89,7 +89,7 @@ export function isSimulatorUrl(url: string | undefined | null): boolean {
   }
 }
 
-export interface DisclosureLine {
+interface DisclosureLine {
   key: string
   /** Bangla governs (DCOG 2021): always shown, first. */
   bn: string

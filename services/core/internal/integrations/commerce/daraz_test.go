@@ -12,6 +12,7 @@ package commerce
 // real endpoint.
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -193,7 +194,7 @@ func TestDarazAuthorizeTokenAndRefresh(t *testing.T) {
 		}
 		u, _ := url.Parse(raw)
 		q := u.Query()
-		want := strings.ToLower(orDefault(region, "bd"))
+		want := strings.ToLower(cmp.Or(region, "bd"))
 		if u.Scheme != "https" || u.Host != host || u.Path != "/oauth/authorize" || q.Get("response_type") != "code" || q.Get("force_auth") != "true" ||
 			q.Get("client_id") != darazTestKey || q.Get("state") != "st-d" || q.Get("country") != want ||
 			q.Get("redirect_uri") != "https://app.owletly.com/public/v1/connect/oauth/callback" {

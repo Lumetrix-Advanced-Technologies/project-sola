@@ -17,7 +17,7 @@ export const ALPHA_ACTIONS = {
   resetTwoStep: { module: 'identity', key: 'identity.reset_two_step', dangerous: true },
 } as const
 
-export type AlphaAction = keyof typeof ALPHA_ACTIONS
+type AlphaAction = keyof typeof ALPHA_ACTIONS
 
 /** Runs one of the alpha's actions; a dangerous one carries the operator's confirmation and reason. */
 export async function runAlpha<T>(c: OwletlyClient, action: AlphaAction, input: unknown, opts: { tenantId?: string | null; reason?: string } = {}): Promise<T> {

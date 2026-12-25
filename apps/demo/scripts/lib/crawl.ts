@@ -28,7 +28,7 @@ import { WRITE_METHODS, bodyHash, fixtureKey, isApiPath, writeKey, type Recorded
  * shield's what-if score. The agent's sandbox is not one of them: it runs a real turn, and every visitor's sandbox
  * body differs. ops' read-type actions are below (OPS_READ_ACTION): their body decides.
  */
-export const READ_ONLY_WRITES: readonly RegExp[] = [
+const READ_ONLY_WRITES: readonly RegExp[] = [
   /^\/v1\/billing\/quote$/,
   /^\/public\/v1\/billing\/quote$/,
   /^\/public\/v1\/checkout\/links\/[^/]+\/quote$/,
@@ -107,9 +107,6 @@ export function recordedAs(status: number, contentType: string, text: string): R
 
 /** The page's question to the recorder before it sends a write (Capture.attach). */
 export const HOLD_BINDING = '__owletlyWalkHold'
-/** The header of the answer a held write gets in the page (never on the network, never recorded). */
-export const HELD_HEADER = 'x-owletly-walk-held'
-
 /**
  * The write guard, installed in every page before its own scripts (addInitScript, so it is written for the browser
  * and uses nothing outside itself): every write the app sends with fetch first asks the recorder (`binding`) whether to
@@ -140,7 +137,7 @@ export function installWalkGuard(binding: string): void {
 }
 
 /** A write's request as sent, kept to name its answer by the scrubbed body when the fixture is written (keyFor). */
-export interface SentWrite {
+interface SentWrite {
   method: string
   pathname: string
   search: string
@@ -285,7 +282,7 @@ export class Capture {
 }
 
 /** The scrubber as keyFor uses it (src/scrub.ts's Scrubber). */
-export interface KeyScrubber {
+interface KeyScrubber {
   string(text: string): string
   value(v: unknown): unknown
 }
@@ -411,7 +408,7 @@ export async function timeboxed<T>(ms: number, work: Promise<T>): Promise<{ time
   }
 }
 
-export type Settled<T> = { kind: 'done'; value: T } | { kind: 'failed'; error: Error } | { kind: 'timedOut' }
+type Settled<T> = { kind: 'done'; value: T } | { kind: 'failed'; error: Error } | { kind: 'timedOut' }
 
 /** How a piece of work ended within `ms`: its value, its error or no end in time (timeboxed, failures included). */
 export async function settled<T>(ms: number, work: Promise<T>): Promise<Settled<T>> {
@@ -430,7 +427,7 @@ export function firstLine(err: Error): string {
   return err.message.split('\n')[0] ?? ''
 }
 
-export interface CrawlOptions {
+interface CrawlOptions {
   /** The app's origin (the Vite dev server). */
   origin: string
   /** The path the app is served under ('' on its dev server; '/app' for the console on the demo site). */
@@ -458,7 +455,7 @@ export interface CrawlOptions {
   log: (line: string) => void
 }
 
-export interface CrawlResult {
+interface CrawlResult {
   visited: string[]
   /** What went wrong on the way (screens given up, the deadline), one line each. */
   warnings: string[]
@@ -711,7 +708,7 @@ async function tryRows(x: ExploreContext, scope: Locator): Promise<void> {
  * on that tab, then its rows get `budgetMs` and its filters, chips and popups another `budgetMs`. Writes stay held when
  * it returns (until the next screen opens). Screens it led to are handed to `found`.
  */
-export async function explore(
+async function explore(
   page: Page,
   cap: Capture,
   app: AppAt,

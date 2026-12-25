@@ -317,7 +317,7 @@ func (store) insertMessage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m
 	}
 	// training provenance and consent (beta D5): the conversation's provenance, unless a model Owletly does not run
 	// wrote the text, or a "human" message came from no signed-in person (an API key, an OAuth or MCP client:
-	// contracts.MessageProvenance; never consented); a first-party message is consented when the workspace was opted
+	// contracts.MessageWriterProvenance; never consented); a first-party message is consented when the workspace was opted
 	// in as it was written (m.trainingOptIn)
 	writer := contracts.MessageWriterProvenance(m.Sender, deref(m.Provider), m.SenderUserID != nil)
 	q := `INSERT INTO closer.messages (id, tenant_id, conversation_id, channel, direction, sender, sender_user_id, type, body,
@@ -361,15 +361,6 @@ func (store) messageByIdempotencyKey(ctx context.Context, tx pgx.Tx, key string)
 	return m, err == nil, err
 }
 
-func (store) inboundByProviderID(ctx context.Context, tx pgx.Tx, ch, providerID string) (Message, bool, error) {
-	m, err := scanMessage(tx.QueryRow(ctx, `SELECT `+msgCols+` FROM closer.messages
-		WHERE channel = $1 AND provider_message_id = $2 AND direction = 'in'`, ch, providerID))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return m, false, nil
-	}
-	return m, err == nil, err
-}
-
 // aiReplyFor returns the AI reply that answers inbound message id (one per inbound).
 func (store) aiReplyFor(ctx context.Context, tx pgx.Tx, inboundID uuid.UUID) (Message, bool, error) {
 	m, err := scanMessage(tx.QueryRow(ctx, `SELECT `+msgCols+` FROM closer.messages
@@ -397,25 +388,6 @@ func (store) listMessages(ctx context.Context, tx pgx.Tx, convID uuid.UUID, befo
 	}
 	q += ` ORDER BY created_at DESC, id DESC LIMIT $2`
 	rows, err := tx.Query(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Message
-	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
-}
-
-// recentTurns returns the last n text messages of a conversation in chronological order (reply context).
-func (store) recentTurns(ctx context.Context, tx pgx.Tx, convID uuid.UUID, n int) ([]Message, error) {
-	rows, err := tx.Query(ctx, `SELECT `+msgCols+` FROM (SELECT * FROM closer.messages WHERE conversation_id = $1
-		ORDER BY created_at DESC, id DESC LIMIT $2) x ORDER BY created_at, id`, convID, n)
 	if err != nil {
 		return nil, err
 	}

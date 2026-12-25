@@ -37,7 +37,7 @@ import { inScopeUrl } from './parts'
 import { fakeJwt } from './session'
 import { markChanged, showBanner, toast } from './ui'
 
-export interface StartOptions {
+interface StartOptions {
   app: DemoApp
   /** The app's fixture file (a content-hashed asset of the build). */
   fixturesUrl: string
@@ -45,7 +45,7 @@ export interface StartOptions {
   base: string
 }
 
-export interface DemoRuntime {
+interface DemoRuntime {
   fixtures: FixtureFile
   /** The fake session token (null for the public checkout). */
   token: string | null

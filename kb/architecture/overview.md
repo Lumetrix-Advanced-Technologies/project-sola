@@ -826,7 +826,7 @@ the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round o
 from the public beta (`PrivacyOps`, 2026-12-23; `Branches`, track B1, 2026-12-23; `OrderReturns`, track B3, 2026-12-25; `CounterPricing`, track B4, 2026-12-25; `PaymentStatements` and `POSDays`, track B5, 2026-12-25; `AgentPrincipals`, track C2, 2026-12-25; `WorkspaceMembers`, track C5, 2026-12-25; `Incidents`, track C7, 2026-12-25; `SMSReach`, track C9, 2026-12-25; `PurchaseOrders`, the C9 review, 2026-12-25; `ShopperNotices`, track D1, 2026-12-25; `RiskCalibration`, track D6, 2026-12-25; `TrainingPolicy`, `ConversationTrainingSource`, `OrderTrainingSource` and `ListingTrainingSource`, track D5, 2026-12-25), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
 module resolves a port it does not declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of
 failing start-up. Re-derived on 2026-12-19 (BUG-1063) from the `ports.ProvideAs` calls and every module's `ports.Get` / `MustGet` /
-`Has` / `Lazy` callers outside tests; `TestOverviewListsEveryProvidedPort` (`services/core/internal/modules/all`) fails when a
+`Has` callers outside tests; `TestOverviewListsEveryProvidedPort` (`services/core/internal/modules/all`) fails when a
 provided port has no row here, a row names a port no module provides, a row leaves out a provider or a module that resolves the port
 (asides in parentheses do not count), or the count above is wrong.
 

@@ -270,15 +270,6 @@ const LiveDataHeader = "X-Owletly-Data"
 // when OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN was left on from the alpha.
 func WithLiveData(live bool) Option { return func(c *HTTPClient) { c.liveData = live } }
 
-// WithReplyTimeout overrides DefaultReplyTimeout for POST /v1/reply (<= 0 keeps the default).
-func WithReplyTimeout(d time.Duration) Option {
-	return func(c *HTTPClient) {
-		if d > 0 {
-			c.replyHTTP = &http.Client{Timeout: d}
-		}
-	}
-}
-
 // HTTPClient calls owletly-brain and falls back to heuristics on any error.
 type HTTPClient struct {
 	baseURL   string
@@ -295,8 +286,8 @@ type HTTPClient struct {
 }
 
 // New returns a client for baseURL ("" = heuristics only). timeout bounds
-// every call except POST /v1/reply (default 4s); replies use DefaultReplyTimeout
-// (or WithReplyTimeout), never less than timeout.
+// every call except POST /v1/reply (default 4s); replies use DefaultReplyTimeout,
+// never less than timeout.
 func New(baseURL string, timeout time.Duration, log *slog.Logger, opts ...Option) *HTTPClient {
 	if timeout <= 0 {
 		timeout = 4 * time.Second

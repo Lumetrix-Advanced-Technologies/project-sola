@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AttemptDetail, PaymentSettings, ProviderStats } from '@owletly/sdk/modules/payments'
+import type { AttemptDetail, ProviderStats } from '@owletly/sdk/modules/payments'
 import { canManageBilling, canReadBilling, hasPermission } from './access'
-import { bkashPatch, credentialRows } from './credentials'
 import { activeFilterCount, rangeError, readFilters, toAttemptFilter, writeFilters } from './filters'
 import {
   ACCOUNT_ERROR_FALLBACK,
@@ -19,7 +18,7 @@ import {
 import { checkRefund, moneySplit, orderCurrencies, pctText, totalsByCurrency } from './money'
 import { problemMessage } from './problem'
 import { buildTimeline, createdByText } from './timeline'
-import { formatWhen, isoDay, zoneCity, zonedDayEnd, zonedDayStart } from './time'
+import { formatWhen, zoneCity, zonedDayEnd, zonedDayStart } from './time'
 import { ProblemError } from '@owletly/sdk'
 
 const bdt = (minor: number) => ({ minor, currency: 'BDT' })
@@ -259,7 +258,6 @@ describe('time zones', () => {
   it('formats in the workspace zone and names it', () => {
     expect(formatWhen('2026-11-30T19:00:00Z', 'date', 'Asia/Dhaka')).toBe('1 Dec 2026')
     expect(formatWhen('2026-11-30T19:00:00Z', 'date', 'America/New_York')).toBe('30 Nov 2026')
-    expect(isoDay(new Date('2026-11-30T19:00:00Z'), 'Asia/Dhaka')).toBe('2026-12-01')
     expect(zoneCity('America/Los_Angeles')).toBe('Los Angeles')
   })
 })
@@ -278,24 +276,6 @@ describe('transaction filters', () => {
   it('flags an end date before the start date', () => {
     expect(rangeError({ status: '', provider: '', purpose: '', from: '2026-12-02', to: '2026-12-01' })).toMatch(/before the start/)
     expect(rangeError({ status: '', provider: '', purpose: '', from: '2026-12-01', to: '2026-12-01' })).toBeUndefined()
-  })
-})
-
-describe('bKash credentials', () => {
-  const stored: PaymentSettings['credentials']['bkash'] = { app_key: '••••••••1234', app_secret: '', username: '', password: '', base_url: '', mode: 'test', complete: false }
-  it('sends only the boxes typed in (trimmed) and a changed mode; nothing when untouched', () => {
-    expect(bkashPatch({ app_key: '', app_secret: '', username: '', password: '', mode: 'test' }, stored)).toBeNull()
-    expect(bkashPatch({ app_key: '', app_secret: ' s3cret ', username: 'merchant', password: '', mode: 'live' }, stored)).toEqual({
-      credentials: { bkash: { app_secret: 's3cret', username: 'merchant', mode: 'live' } },
-    })
-  })
-  it('lists the four credentials with their masked state', () => {
-    expect(credentialRows(stored).map((r) => [r.key, r.masked])).toEqual([
-      ['app_key', '••••••••1234'],
-      ['app_secret', null],
-      ['username', null],
-      ['password', null],
-    ])
   })
 })
 

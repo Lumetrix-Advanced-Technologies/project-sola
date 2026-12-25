@@ -27,7 +27,7 @@ function useInvalidateJobs() {
   }
 }
 
-export interface JobsTableProps {
+interface JobsTableProps {
   rows: Job[] | undefined
   loading?: boolean
   hasMore?: boolean

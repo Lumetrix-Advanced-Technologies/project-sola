@@ -520,19 +520,6 @@ func (store) insertOperation(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 	return mapErr(err)
 }
 
-// operationByIdem returns the operation created with idemKey (found=false when none).
-func (st store) operationByIdem(ctx context.Context, tx pgx.Tx, idemKey string) (Operation, bool, error) {
-	o, err := scanOperation(tx.QueryRow(ctx, `SELECT `+operationCols+` FROM stock.operations WHERE idem_key = $1`, idemKey))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return o, false, nil
-	}
-	if err != nil {
-		return o, false, err
-	}
-	o.Moves, err = st.movesOf(ctx, tx, o.ID)
-	return o, true, err
-}
-
 func (st store) getOperation(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (Operation, error) {
 	q := `SELECT ` + operationCols + ` FROM stock.operations WHERE id = $1`
 	if forUpdate {
@@ -547,13 +534,6 @@ func (st store) getOperation(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUp
 	}
 	o.Moves, err = st.movesOf(ctx, tx, id)
 	return o, err
-}
-
-func (store) setOperationState(ctx context.Context, tx pgx.Tx, id uuid.UUID, state string, now time.Time) error {
-	_, err := tx.Exec(ctx, `UPDATE stock.operations SET state = $2, updated_at = $3,
-		done_at = CASE WHEN $2 = 'done' THEN $3 ELSE done_at END,
-		cancelled_at = CASE WHEN $2 = 'cancelled' THEN $3 ELSE cancelled_at END WHERE id = $1`, id, state, now)
-	return err
 }
 
 type opCursor struct {
@@ -722,17 +702,6 @@ func (store) insertMove(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, m Mo
 		m.ID, tenantID, m.OperationID, m.ProductID, m.Qty, m.FromLocationID, m.ToLocationID, m.State, m.Kind, m.Ref, m.LotID,
 		m.UnitCostMinor, m.Currency, m.DoneAt, m.CreatedAt)
 	return mapErr(err)
-}
-
-func (store) setMovesState(ctx context.Context, tx pgx.Tx, operationID uuid.UUID, state string, now time.Time) error {
-	_, err := tx.Exec(ctx, `UPDATE stock.moves SET state = $2, updated_at = $3,
-		done_at = CASE WHEN $2 = 'done' THEN $3 ELSE done_at END WHERE operation_id = $1`, operationID, state, now)
-	return err
-}
-
-func (store) setMoveCost(ctx context.Context, tx pgx.Tx, moveID uuid.UUID, cost int64) error {
-	_, err := tx.Exec(ctx, `UPDATE stock.moves SET unit_cost_minor = $2 WHERE id = $1`, moveID, cost)
-	return err
 }
 
 // ---------------------------------------------------------------------------

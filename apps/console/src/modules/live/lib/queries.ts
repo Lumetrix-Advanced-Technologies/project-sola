@@ -1,15 +1,6 @@
 import { useInfiniteQuery, useQueries, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import type { Page, ProblemError } from '@owletly/sdk'
-import {
-  live,
-  liveKeys,
-  type LiveClaim,
-  type LiveClaimListParams,
-  type LiveCommentListParams,
-  type LiveFeatured,
-  type LiveSession,
-  type LiveSessionListParams,
-} from '@owletly/sdk/modules/live'
+import { live, liveKeys, type LiveClaim, type LiveClaimListParams, type LiveFeatured, type LiveSession, type LiveSessionListParams } from '@owletly/sdk/modules/live'
 import { stock, type StockLevel } from '@owletly/sdk/modules/stock'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import { qtyNumber } from './format'
@@ -44,14 +35,6 @@ export function useClaims(params: LiveClaimListParams) {
   })
 }
 
-export function useOlderComments(sessionId: string, params: LiveCommentListParams) {
-  return useOwletlyQuery(
-    [...liveKeys.comments(sessionId, params)],
-    (c, { signal }) => live.listComments(c, sessionId, params, { signal }),
-    { enabled: Boolean(params.cursor) },
-  )
-}
-
 export interface FeaturedStock {
   /** Sellable now across warehouses (on hand − held). */
   available: number
@@ -71,7 +54,7 @@ function sumLevels(levels: StockLevel[] | null | undefined): FeaturedStock {
   }
 }
 
-export const featuredStockKey = (productId: string) => ['live', 'stock', productId] as const
+const featuredStockKey = (productId: string) => ['live', 'stock', productId] as const
 
 /**
  * Stock left for each featured product (Stock: template products aggregate their variants). Needs

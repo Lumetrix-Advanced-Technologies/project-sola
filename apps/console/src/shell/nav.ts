@@ -5,7 +5,7 @@ export interface NavEntry extends ConsoleNavItem {
   moduleId: string
 }
 
-export interface NavGroup {
+interface NavGroup {
   product: ProductId
   items: NavEntry[]
 }

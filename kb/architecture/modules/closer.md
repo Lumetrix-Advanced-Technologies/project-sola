@@ -388,7 +388,7 @@ flag `closer.llm_variant`) lives in owletly-brain and `training/` ([ai.md](../ai
   with every message in it, never consented (`contracts.ConversationProvenance(channel, sandbox, byPerson)`). The
   backfill cannot tell who drove an older sandbox chat; those stay `withheld` for good. Every Messenger and Instagram conversation is `meta` and every WhatsApp one `whatsapp`, whoever answered
   it (Meta Platform Terms §3.a.v, WhatsApp Business terms §4.7, privacy policy draft §6.3). A message has its
-  conversation's provenance (`contracts.MessageProvenance`), except an AI reply written by a model Owletly does not
+  conversation's provenance unless `contracts.MessageWriterProvenance` gives its writer's: an AI reply written by a model Owletly does not
   run (`model:<writer>`, CF-06) and a "human" message that no signed-in person sent (no `sender_user_id`: an API key,
   an OAuth or MCP client, which may well be another model; `model:api`). Owletly's own writers are its templates,
   owletly-core's heuristics, closer's own fixed replies (provider `closer`: the image or voice ask, out of stock, an

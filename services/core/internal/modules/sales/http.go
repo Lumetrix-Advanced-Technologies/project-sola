@@ -466,8 +466,8 @@ type CreateReturnInput struct {
 	OrderID     uuid.UUID           `json:"order_id"`
 	Lines       []returnLineRequest `json:"lines"` // empty = every unit still returnable
 	Reason      string              `json:"reason"`
-	Restock     *bool               `json:"restock"`
-	RefundMinor *int64              `json:"refund_minor"`
+	Restock     *bool               `json:"restock"`      // default true
+	RefundMinor *int64              `json:"refund_minor"` // default: proportional to the lines' paid amounts (incl. VAT)
 	Notes       string              `json:"notes"`
 }
 
@@ -488,8 +488,7 @@ func (m *Module) createReturn(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	ret, err := m.svc.createReturn(r.Context(), tid, createReturnInput{OrderID: in.OrderID, Lines: in.Lines, Reason: in.Reason,
-		Restock: in.Restock, RefundMinor: in.RefundMinor, Notes: in.Notes})
+	ret, err := m.svc.createReturn(r.Context(), tid, in)
 	if err != nil {
 		return err
 	}

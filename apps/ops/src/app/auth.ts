@@ -1,4 +1,4 @@
-import { ProblemError, decodeJwt, describeError, identity, type AuthResult, type OwletlyClient, type RequestOptions } from '@owletly/sdk'
+import { ProblemError, decodeJwt, describeError, identity, type OwletlyClient, type RequestOptions } from '@owletly/sdk'
 
 /**
  * Operator sign-in (founders A-13, kb/runbooks/alpha.md §4): password, then two-step login. owletly-core admits an
@@ -34,4 +34,3 @@ export function opsSignInMessage(err: unknown): string | null {
   return describeError(err)
 }
 
-export type { AuthResult }

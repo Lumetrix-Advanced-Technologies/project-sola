@@ -229,18 +229,6 @@ func (a Amount) Allocate(weights ...int64) ([]Amount, error) {
 	return out, nil
 }
 
-// Sum adds amounts that must all be in currency.
-func Sum(currency string, xs ...Amount) (Amount, error) {
-	acc := Zero(currency)
-	var err error
-	for _, x := range xs {
-		if acc, err = acc.Add(x); err != nil {
-			return Amount{}, err
-		}
-	}
-	return acc, nil
-}
-
 // divRoundHalfEven computes n/d rounded half-to-even.
 func divRoundHalfEven(n, d *big.Int) (int64, bool) {
 	if d.Sign() < 0 {

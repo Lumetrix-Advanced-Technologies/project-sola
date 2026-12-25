@@ -47,14 +47,14 @@ export async function setQuoteBudget(core: string, operatorToken: string, tenant
   if (!res.ok) throw new Error(`PATCH checkout settings: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`)
 }
 
-export interface Choice {
+interface Choice {
   /** The elements to try, each one in turn. */
   sel: string
   /** radio: picked, then the one picked before again; toggle: pressed twice; step: pressed up to twice, then reopened. */
   kind: 'radio' | 'toggle' | 'step'
 }
 
-export interface ChoiceScreen {
+interface ChoiceScreen {
   path: string
   /** A choice that frames the others (the billing period): each of its values is a fresh start. */
   frame?: string

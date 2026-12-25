@@ -2,7 +2,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 
 /** The operations of the Owletly node: method, path and body builder. */
-export interface Operation {
+interface Operation {
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE'
   path: (p: Record<string, unknown>) => string
   query?: (p: Record<string, unknown>) => Record<string, string | number>

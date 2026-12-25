@@ -17,9 +17,9 @@ import type { AuditEntry, Job } from '@owletly/sdk/modules/ops'
 
 /** The eight commerce platforms, in the console's gallery order (stores, marketplaces, catalogs, sourcing). */
 export const PLATFORMS = ['shopify', 'woocommerce', 'daraz', 'amazon', 'whop', 'google_merchant', 'meta_catalog', 'aliexpress'] as const
-export type PlatformKey = (typeof PLATFORMS)[number]
+type PlatformKey = (typeof PLATFORMS)[number]
 
-export interface PlatformLook {
+interface PlatformLook {
   /** Short name for tables. The manifest's own name (from the flag) is used where it exists. */
   short: string
   /** Two letters on a colour: a plain tile, never the platform's logo (as in the console). */
@@ -32,7 +32,7 @@ export interface PlatformLook {
   clientIdLabel: string
 }
 
-export const PLATFORM_LOOK: Record<PlatformKey, PlatformLook> = {
+const PLATFORM_LOOK: Record<PlatformKey, PlatformLook> = {
   shopify: { short: 'Shopify', monogram: 'Sh', bg: '#2F6B2A', fg: '#FFFFFF', doc: 'architecture/integrations/shopify.md', clientIdLabel: 'Client id (API key)' },
   woocommerce: { short: 'WooCommerce', monogram: 'Wo', bg: '#6B3FA0', fg: '#FFFFFF', doc: 'architecture/integrations/woocommerce.md', clientIdLabel: 'App name or client id' },
   daraz: { short: 'Daraz', monogram: 'Da', bg: '#C2410C', fg: '#FFFFFF', doc: 'architecture/integrations/daraz.md', clientIdLabel: 'App key' },
@@ -379,7 +379,7 @@ export function summarizePlatforms(rows: readonly ConnectionRow[], opts: { now: 
 
 // ───────────────────────────── filters ─────────────────────────────
 
-export interface ConnectionFilter {
+interface ConnectionFilter {
   tenant?: string | null
   platform?: string | null
   status?: string | null
@@ -417,7 +417,7 @@ export function filterConnections<R extends VerdictedRow>(rows: readonly R[], f:
 
 // ───────────────────────────── jobs: runs, dead letters, webhook inbox ─────────────────────────────
 
-export const JOB_LABEL: Record<string, string> = {
+const JOB_LABEL: Record<string, string> = {
   'connect.pull_orders': 'Pull orders',
   'connect.pull_payouts': 'Pull payouts',
   'connect.pull_catalog': 'Read listings',
@@ -484,7 +484,7 @@ export function mcpCallsFromAudit(entries: readonly AuditEntry[]): McpCall[] {
 
 // ───────────────────────────── Meta (closer) ─────────────────────────────
 
-export interface MetaWorkspaceHealth {
+interface MetaWorkspaceHealth {
   tenant_id: string
   assets: number
   invalid_tokens: number
@@ -496,7 +496,7 @@ export interface MetaWorkspaceHealth {
   capi_sent_24h: number
 }
 
-export interface MetaHealth {
+interface MetaHealth {
   status: string
   mode: string
   graphVersion: string | null
@@ -568,7 +568,7 @@ export interface ChannelWorkspaceHealth {
   needs_attention: number
 }
 
-export interface ChannelHealth {
+interface ChannelHealth {
   workspaces: ChannelWorkspaceHealth[]
   /** closer capped the list (1,500 workspace × channel rows, closer.channel_health) and left out the workspaces past
    *  the cap: one missing from it is unread there, never "none connected" (BUG-1028) */
@@ -657,9 +657,9 @@ export const dataDeletionStatusPath = (code: string) => `/public/v1/closer/meta/
 
 // ───────────────────────────── app extras form ─────────────────────────────
 
-export const EXTRA_KEY_RE = /^[a-z][a-z0-9_]{0,40}$/
+const EXTRA_KEY_RE = /^[a-z][a-z0-9_]{0,40}$/
 
-export interface ExtraSpec {
+interface ExtraSpec {
   key: string
   label: string
   help?: string
@@ -762,7 +762,7 @@ export function rewrapClean(r: RewrapResult): boolean {
  * What connect.replay_webhook answered (`{webhook, outcome, note}`, run 4): the inbox row after it processed the webhook
  * again, `outcome` = that row's state and `note` = why it was ignored or what went wrong ("order not imported: …").
  */
-export interface ReplayedWebhook {
+interface ReplayedWebhook {
   id: string
   status: string
   error: string | null

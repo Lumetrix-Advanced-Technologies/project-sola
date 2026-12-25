@@ -963,6 +963,7 @@ func (s *service) postInvoiceTx(ctx context.Context, tx pgx.Tx, tid, id uuid.UUI
 				}
 			}
 			out, _, err = s.loadInvoice(ctx, tx, id)
+			return out, err
 		}
 	}
 	return out, err

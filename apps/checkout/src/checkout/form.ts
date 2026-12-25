@@ -96,7 +96,7 @@ export const FIELD_ORDER: FieldKey[] = ['lines', 'delivery', 'name', 'phone', 'd
 // ── parsing ─────────────────────────────────────────────────────────────────────────────────
 
 /** Quantities travel as decimal strings ("2"); the page edits whole units. */
-export function toQty(v: string | number | undefined): number {
+function toQty(v: string | number | undefined): number {
   const n = typeof v === 'number' ? v : Number.parseFloat(v ?? '')
   return Number.isFinite(n) && n > 0 ? n : 1
 }

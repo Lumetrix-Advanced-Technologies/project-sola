@@ -8,7 +8,7 @@
  */
 import type { PosMethod, TenderInput } from '@owletly/sdk/modules/pos'
 
-export interface Settlement {
+interface Settlement {
   /** Per payment, what it pays of the total (cash: net of the change). */
   applied: number[]
   tendered: number
@@ -45,11 +45,6 @@ export function settle(total: number, payments: readonly TenderInput[]): Settlem
     left -= give
   }
   return out
-}
-
-/** The cash the sale leaves in the till (its cash payments after the change). */
-export function cashApplied(payments: readonly TenderInput[], s: Settlement): number {
-  return payments.reduce((n, p, i) => (p.method === 'cash' ? n + (s.applied[i] ?? 0) : n), 0)
 }
 
 /** Notes a customer is likely to hand over for a total (৳): the exact amount, then round notes above it. */
