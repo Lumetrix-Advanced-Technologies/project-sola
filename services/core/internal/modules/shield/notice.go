@@ -52,15 +52,20 @@ const (
 	noticeHeadingEN = "How your information is used"
 	noticeHeadingBN = "আপনার তথ্য কীভাবে ব্যবহার হয়"
 	noticeTextEN    = "{shop} uses Owletly to manage its orders. Your name, phone number and address are used to deliver your order " +
-		"and to contact you about it, and are shared with the courier that delivers it. To prevent fake orders, your order is " +
-		"checked for risk using your phone number in a protected (pseudonymised) form and past delivery results from shops that " +
-		"use Owletly; no other shop sees your number, name or address. Questions about your information: ask {shop}, or write to " +
-		"privacy@owletly.com."
-	noticeTextBN = "{shop} অর্ডার পরিচালনার জন্য Owletly ব্যবহার করে। আপনার নাম, ফোন নম্বর ও ঠিকানা আপনার অর্ডার পৌঁছে দিতে " +
-		"এবং এ বিষয়ে আপনার সঙ্গে যোগাযোগ করতে ব্যবহার করা হয়, আর যে কুরিয়ার অর্ডারটি পৌঁছে দেবে তাকে দেওয়া হয়। ভুয়া অর্ডার " +
-		"ঠেকাতে আপনার অর্ডারটির ঝুঁকি যাচাই করা হয়; এতে আপনার ফোন নম্বর সুরক্ষিত (ছদ্মনাম) আকারে এবং Owletly ব্যবহারকারী " +
-		"দোকানগুলোর আগের ডেলিভারির ফলাফল ব্যবহার করা হয়। অন্য কোনো দোকান আপনার নম্বর, নাম বা ঠিকানা দেখতে পায় না। আপনার তথ্য " +
-		"নিয়ে প্রশ্ন থাকলে {shop}-কে জিজ্ঞেস করুন, অথবা privacy@owletly.com-এ লিখুন।"
+		"and to contact you about it, and are shared with the courier that delivers it. To prevent fake orders, your " +
+		"order is checked for risk using your phone number in a protected (pseudonymised) form, past delivery results " +
+		"from shops that use Owletly and, if {shop} has turned on the device check of its Owletly checkout page, a " +
+		"random code that page keeps in your browser to recognise the device (also in a protected form, kept for 30 " +
+		"days); no other shop sees your number, name, address or this code. Questions about your information: ask " +
+		"{shop}, or write to privacy@owletly.com."
+	noticeTextBN = "{shop} অর্ডার পরিচালনার জন্য Owletly ব্যবহার করে। আপনার নাম, ফোন নম্বর ও ঠিকানা আপনার অর্ডার " +
+		"পৌঁছে দিতে এবং এ বিষয়ে আপনার সঙ্গে যোগাযোগ করতে ব্যবহার করা হয়, আর যে কুরিয়ার অর্ডারটি পৌঁছে " +
+		"দেবে তাকে দেওয়া হয়। ভুয়া অর্ডার ঠেকাতে আপনার অর্ডারটির ঝুঁকি যাচাই করা হয়; এতে আপনার ফোন " +
+		"নম্বর সুরক্ষিত (ছদ্মনাম) আকারে, Owletly ব্যবহারকারী দোকানগুলোর আগের ডেলিভারির ফলাফল এবং {shop} " +
+		"তার Owletly চেকআউট পেজে ডিভাইস যাচাই চালু রাখলে ডিভাইসটি চেনার জন্য সেই পেজ আপনার ব্রাউজারে যে " +
+		"এলোমেলো কোড রাখে তা (এটিও সুরক্ষিত আকারে, ৩০ দিন রাখা হয়) ব্যবহার করা হয়। অন্য কোনো দোকান " +
+		"আপনার নম্বর, নাম, ঠিকানা বা এই কোড দেখতে পায় না। আপনার তথ্য নিয়ে প্রশ্ন থাকলে {shop}-কে " +
+		"জিজ্ঞেস করুন, অথবা privacy@owletly.com-এ লিখুন।"
 	noticeLinkEN = "Owletly privacy policy"
 	noticeLinkBN = "Owletly গোপনীয়তা নীতি"
 )

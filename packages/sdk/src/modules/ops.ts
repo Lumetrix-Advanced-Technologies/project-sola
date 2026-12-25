@@ -15,6 +15,7 @@
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, List, Page, Timestamp } from '../types'
 import type { PosDay } from './pos'
+import type { CalibrationReport, CalibrationView } from './shield'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
@@ -898,6 +899,38 @@ export interface TrainingExport {
   data_jsonl: string
 }
 
+/**
+ * GET /ops/v1/shield/calibration (beta D6): the network's calibration and the workspaces counted by verdict. It names no
+ * workspace: one workspace's figures are `tenantShieldCalibration`, which needs an access reason and is audited. Below
+ * `min_workspaces` (3) workspaces with labelled orders it is `suppressed`: the sums would be one workspace's own figures
+ * (or one audited read away from them), so `combined` is null and `spread` carries only `workspaces`.
+ */
+export interface NetworkCalibration {
+  /** Every workspace's latest snapshot added up (sums added, metrics recomputed); null before any snapshot or while suppressed. */
+  combined: CalibrationReport | null
+  /** The workspaces with a snapshot, by what their latest one says (the verdicts of `calibrationVerdict`); only `workspaces` while suppressed. */
+  spread: CalibrationSpread
+  /** Fewer than `min_workspaces` workspaces have labelled orders. */
+  suppressed: boolean
+  /** Workspaces whose latest snapshot has labelled orders. */
+  contributing: number
+  /** The view's threshold (contracts.CalibrationMinWorkspaces). */
+  min_workspaces: number
+}
+
+/** How many workspaces stand where (beta D6, the network calibration view). */
+export interface CalibrationSpread {
+  workspaces: number
+  /** No labelled order in the window. */
+  none: number
+  /** Labelled orders, fewer than `min_labels`. */
+  gathering: number
+  /** Ready, Brier skill above 0. */
+  skilled: number
+  /** Ready, Brier skill 0 or below. */
+  unskilled: number
+}
+
 /** GET /ops/v1/system → ai: owletly-brain's deployment report (GET /v1/info → deployment), or why there is none. */
 export interface AIDeployment {
   brain_configured: boolean
@@ -1610,6 +1643,17 @@ export const ops = {
     return c.get<PosDay>(`/ops/v1/tenants/${enc(id)}/pos/day`, { ...rest, query: { ...params, reason } })
   },
   /**
+   * shield's calibration across the network (beta D6, fraud-scoring §9): every workspace's latest snapshot added up and
+   * the workspaces counted by verdict, from three workspaces with labelled orders (suppressed below; aggregates only,
+   * no workspace named). 503 `shield_unavailable` without shield.
+   */
+  shieldCalibration: (c: OwletlyClient, opts?: Opts) => c.get<NetworkCalibration>('/ops/v1/shield/calibration', opts),
+  /** One workspace's calibration (its latest snapshot and 30 days). Audited read; the reason is required. */
+  tenantShieldCalibration: (c: OwletlyClient, id: ID, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<CalibrationView>(`/ops/v1/tenants/${enc(id)}/shield/calibration`, { ...rest, query: { reason } })
+  },
+  /**
    * Owletly's own revenue per settlement account and holder entity, currency, plan and month, with a reporting-currency
    * total and a reconciliation of the levels (ops.billing.read).
    */
@@ -1768,4 +1812,6 @@ export const opsKeys = {
   billingTaxSummary: (params?: object) => ['ops', 'billing', 'tax-summary', params ?? {}] as const,
   paymentsContingency: (tenantId?: ID | null) => ['ops', 'payments', 'contingency', tenantId ?? 'all'] as const,
   tenantPOSDay: (tenantId: ID, date?: string) => ['ops', 'tenants', 'detail', tenantId, 'pos-day', date ?? 'today'] as const,
+  shieldCalibration: () => ['ops', 'shield', 'calibration'] as const,
+  tenantShieldCalibration: (tenantId: ID) => ['ops', 'tenants', 'detail', tenantId, 'shield-calibration'] as const,
 }

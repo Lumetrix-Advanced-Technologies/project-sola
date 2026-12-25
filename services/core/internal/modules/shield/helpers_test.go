@@ -200,6 +200,32 @@ type fakeNotices struct {
 	mu      sync.Mutex
 	version string
 	orders  map[uuid.UUID]string
+	devices map[uuid.UUID]string    // order → device pseudonym (beta D6; none unless a test sets one)
+	at      map[uuid.UUID]time.Time // order → when the consent recorded it
+	now     func() time.Time
+}
+
+// DeviceKey answers like checkout's: nothing once contracts.DeviceKeyRetention has passed since the consent.
+func (f *fakeNotices) DeviceKey(_ context.Context, _ uuid.UUID, orderID uuid.UUID) (string, time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d, at := f.devices[orderID], f.at[orderID]
+	if d == "" || at.Before(f.now().Add(-contracts.DeviceKeyRetention)) {
+		return "", time.Time{}, nil
+	}
+	return d, at, nil
+}
+
+// setDevice says which device pseudonym the order's checkout consent recorded now ("" none).
+func (f *fakeNotices) setDevice(orderID uuid.UUID, device string) {
+	f.setDeviceAt(orderID, device, f.now())
+}
+
+// setDeviceAt says which device pseudonym the order's checkout consent recorded, and when.
+func (f *fakeNotices) setDeviceAt(orderID uuid.UUID, device string, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.devices[orderID], f.at[orderID] = device, at
 }
 
 func (f *fakeNotices) NoticeVersion(_ context.Context, _ uuid.UUID, orderID uuid.UUID) (string, error) {
@@ -236,7 +262,8 @@ func recordNotice(t *testing.T, env *testkit.Env, v string) {
 // run as they do in a workspace with both.
 func harnessDefaults(t *testing.T, h *harness) {
 	t.Helper()
-	h.notices = &fakeNotices{version: contracts.ShopperNoticeVersion, orders: map[uuid.UUID]string{}}
+	h.notices = &fakeNotices{version: contracts.ShopperNoticeVersion, orders: map[uuid.UUID]string{}, devices: map[uuid.UUID]string{},
+		at: map[uuid.UUID]time.Time{}, now: h.env.Clock.Now}
 	ports.Replace[contracts.ShopperNotices](h.env.Deps.Ports, h.notices)
 	recordNotice(t, h.env, contracts.ShopperNoticeVersion)
 	h.setFlag(t, h.env.Tenant, shield.FlagVoice, true)

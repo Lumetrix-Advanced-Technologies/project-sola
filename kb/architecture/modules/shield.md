@@ -26,10 +26,10 @@ it; shield serves the payment step), accounting (books consumes shield's money e
 | Colour | `#2563EB` |
 | DependsOn | `sales` (orders to verify and move), `crm` (contacts for reports / seed). closer (`Messenger`) and checkout (`Links`) are resolved lazily — shield works without them. |
 | Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, mark a call staff made, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via the `shield.dispatch.*` grant, which expands to `shield.dispatch.manage`; `/v1/identity/me` lists it with the viewer's `shield.read`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
-| Settings | All SRS-2 keys of fraud-scoring §4 with their binding defaults, plus operational keys (§8). |
-| Flags | `shield.voice_enabled` (**off** since 2026-12-25 until a SIP trunk is contracted, D-1683: voice decisions wait in the manual call queue, §3.2), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on; contributes only orders taken under the recorded shopper notice, and graduation switches it off unless that notice is recorded, §10.2), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads) |
-| Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous), `shield.migrate_advance_payments` (dangerous; `dry_run` default true; one-off, §3.1), `shield.withdraw_platform_contributions` (dangerous; P2v, §10.1) (global); `shield.expire_advances {order_id?, as_of?}` (tenant; applies `advance_fee_expired_action` now to unpaid advances past their deadline — what the job `shield.advance_expire` does; `as_of` is a dev/test time lever refused in production, used by the E2E suite; 2026-12-02) |
-| Publishes | `shield.assessment.completed`, `shield.voice_call.scheduled`, `shield.voice_call.completed`, `shield.verification.review_requested`, `shield.verification.overridden`, `shield.advance_fee.requested`, `shield.advance_fee.paid`, `shield.advance_fee.expired`, `shield.advance_fee.refunded`, `shield.advance_fee.refund_due` (additive 2026-12-02), `shield.advance_fee.refund_overdue` (additive 2026-12-02), `shield.dispatch_sla.breached`, `shield.parcel.booked`, `shield.parcel.status_changed`, `shield.parcel.delivered` (additive), `shield.parcel.returned`, `shield.parcel.settled`, `shield.blacklist.reported`, `shield.blacklist.verified`, `shield.blacklist.rejected`, `shield.blacklist.withdrawn` (→ [event catalog](../event-catalog.md) §3.8) |
+| Settings | All SRS-2 keys of fraud-scoring §4 with their binding defaults (the srs-2.1 `device_reuse_*` and the calibration keys since 2026-12-25), plus operational keys (§8). |
+| Flags | `shield.voice_enabled` (**off** since 2026-12-25 until a SIP trunk is contracted, D-1683: voice decisions wait in the manual call queue, §3.2), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on; contributes only orders taken under the recorded shopper notice, and graduation switches it off unless that notice is recorded, §10.2), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads), `shield.device_reuse` (off; on scores `srs-2.1` with `DEVICE_REUSE`, §10.3) |
+| Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous), `shield.migrate_advance_payments` (dangerous; `dry_run` default true; one-off, §3.1), `shield.withdraw_platform_contributions` (dangerous; P2v, §10.1), `shield.calibration_snapshot {tenant_id?}` (calibration now, §10.3) (global); `shield.expire_advances {order_id?, as_of?}` (tenant; applies `advance_fee_expired_action` now to unpaid advances past their deadline — what the job `shield.advance_expire` does; `as_of` is a dev/test time lever refused in production, used by the E2E suite; 2026-12-02) |
+| Publishes | `shield.assessment.completed`, `shield.voice_call.scheduled`, `shield.voice_call.completed`, `shield.verification.review_requested`, `shield.verification.overridden`, `shield.advance_fee.requested`, `shield.advance_fee.paid`, `shield.advance_fee.expired`, `shield.advance_fee.refunded`, `shield.advance_fee.refund_due` (additive 2026-12-02), `shield.advance_fee.refund_overdue` (additive 2026-12-02), `shield.dispatch_sla.breached`, `shield.parcel.booked`, `shield.parcel.status_changed`, `shield.parcel.delivered` (additive), `shield.parcel.returned`, `shield.parcel.settled`, `shield.blacklist.reported`, `shield.blacklist.verified`, `shield.blacklist.rejected`, `shield.blacklist.withdrawn`, `shield.calibration.snapshot_computed` (2026-12-25, §10.3) (→ [event catalog](../event-catalog.md) §3.8) |
 | Consumes | `sales.order.pending_verification` → `shield__assess_order`; `sales.order.amended` → `shield__reassess_amended`; `sales.order.ready_for_dispatch` → `shield__book_parcel`; `sales.order.delivered\|refused\|returned` → `shield__record_outcome`; `sales.order.cancelled` → `shield__close_verification` (and the advance refund, §3.1); `crm.contact.merged` → `shield__repoint_contact`; `crm.contact.archived` → `shield__erase_contact`; `payments.payment.{captured,failed,expired,cancelled,refunded}` → `shield__advance_payment_result` (attempts shield created only); `ops.setting.updated` (shield's settings, a not-ready cap key changed) → `shield__advance_recheck_settings` (BUG-1014) |
 | Integrations | `courier.steadfast`, `courier.pathao`, `courier.redx`, `wallet.bkash`, `wallet.nagad` (**deprecated**, in-flight advances only), `telephony.gateway` (simulators in dev/test); advance fees go through `contracts.Payments` (payments module: `payment.bkash`, `payment.nagad` off by default) |
 | Metrics | `shield_assessments_total{decision,basis}`, `shield_score`, `shield_assess_duration_seconds`, `shield_courier_history_errors_total{provider}`, `shield_voice_calls_total{outcome}`, `shield_advance_fee_total{state}`, `shield_parcels_total{status}`, `shield_webhooks_total{kind,result}` |
@@ -303,7 +303,8 @@ the console's `manualCall.test.tsx`.
 
 | Table | Purpose | Notes |
 |---|---|---|
-| `shield.assessments` | one row per SRS-2 assessment (order, port, re-assessment, seed) with reasons, inputs snapshot, override fields | RLS forced; `(tenant, order_id, created_at)`, `(tenant, phone_hmac, placed_at)` for own velocity |
+| `shield.assessments` | one row per SRS-2 assessment (order, port, re-assessment, seed) with reasons, inputs snapshot, override fields; since 0045 `device_hmac`, the order's device pseudonym where `shield.device_reuse` is on (forgotten after 30 days, §10.3) | RLS forced; `(tenant, order_id, created_at)`, `(tenant, phone_hmac, placed_at)` for own velocity, `(tenant, device_hmac, placed_at)` for own device reuse |
+| `shield.calibration_snapshots` | 0045 (beta D6): the day's calibration sums per workspace — labelled, refused, Σp, Σ(p − y)², Σ log loss, ten bins, per decision band, per model version, a 100-bin histogram of p (fraud-scoring §9); aggregates only | FORCED RLS; `UNIQUE (tenant, day)` |
 | `shield.verifications` | verification state machine per order | RLS; `UNIQUE (tenant, order_id)` |
 | `shield.voice_calls` | call attempts: provider (`gateway`, or `manual` for a call staff marked, §3.2), provider call id, status, script (owletly-brain VoiceScript), DTMF, transcript (a manual call's note), corrected address | RLS; `UNIQUE (tenant, order_id, attempt)`, `(tenant, provider, provider_call_id)` |
 | `shield.advance_payments` | advance attempts: `rail` (payments · wallet, deprecated), provider, amount, `payment_attempt_id`, payment URL, link, status, trx id, refunds (`refund_started_at` claim, `refunded_amount_minor`), unallocated flag, refund clock (`refund_due_at`, `refund_due_reason`) | RLS; one allocated paid row per order; `payment_attempt_id` unique |
@@ -314,15 +315,18 @@ the console's `manualCall.test.tsx`.
 | `shield.local_outcomes` | merchant-local ledger (Dl, Rl), projected from sales outcome events | RLS; `UNIQUE (tenant, order_id)` |
 | `shield.order_origins` | P2v (2026-12-07): each order shield learned from (an outcome or a network-recorded assessment) — `origin` (`owletly` or the platform id; `unknown` when sales no longer has it), `network` (may reach the network), `classified_by`, `withdrawn` (network rows withdrawn by the provenance pass); since 0044 `notice_version`, the shopper notice the order was taken under (§10.2) | FORCED RLS; PK (tenant, order_id) |
 | `shield.blacklist_reports` | tenant-local view of what this merchant reported; `status` active · withdrawn · rejected · expired (past `blacklist_report_ttl_days`; closed when the merchant reports the customer again, shown as expired by `GET /blacklist`) | RLS; one active report per phone |
-| `shield.network_outcomes`, `network_orders`, `network_blacklist` | **network tables** (D-049): `phone_hmac`, `contributor_hmac = HMAC(pepper, 'tenant:'+id)`, `order_key = HMAC(pepper, 'order:'+id)`; no PII, no tenant ids | RLS **enabled, not forced, no policies** — the runtime role sees nothing; only `SECURITY DEFINER` functions (owner) read/write |
+| `shield.network_outcomes`, `network_orders`, `network_blacklist`, `network_devices` (0045: device, phone and contributor pseudonyms and the placement time of orders that may reach the network, kept 30 days) | **network tables** (D-049): `phone_hmac`, `contributor_hmac = HMAC(pepper, 'tenant:'+id)`, `order_key = HMAC(pepper, 'order:'+id)`; no PII, no tenant ids | RLS **enabled, not forced, no policies** — the runtime role sees nothing; only `SECURITY DEFINER` functions (owner) read/write |
 | `shield.hook_routes` | provider reference → tenant for webhooks (same fence) | purged with network retention |
 
 Functions (`0002_core.sql`, `SECURITY DEFINER`, `search_path` pinned, `EXECUTE` granted to `owletly_app` by the
 runner): `net_signals` (aggregates of §3.1/§3.4/§3.5 with exclusion, k-threshold, recency, participation),
 `net_record_outcome`, `net_record_order`, `net_blacklist_add`, `net_blacklist_update`, `net_erase_contribution`,
 `net_erase_phone`, `net_purge`, `net_stats`, `route_put`, `route_get`; since `0008_network_provenance.sql`
-`net_withdraw_orders(contributor, order_keys[])` and `provenance_due()` (tenant ids and counts). Go never SELECTs a
-network table.
+`net_withdraw_orders(contributor, order_keys[])` and `provenance_due()` (tenant ids and counts); since
+`0045_device_reuse_calibration.sql` `net_record_device`, `net_device_signals` (counts only, the k-threshold floored at
+2), `net_purge_devices`, `net_device_stats`, and `net_erase_phone`, `net_erase_contribution` and `net_withdraw_orders`
+take the device sightings too; since `0046_device_recorded_at.sql` `net_record_device` also takes the consent's time
+(`recorded_at`) and `net_purge_devices` deletes by it. Go never SELECTs a network table.
 
 Migrations: `0001_schema.sql` (schema), `0002_core.sql` (everything above), `0003_review_fixes.sql` (`wallet_payments`,
 refund claim columns, `net_signals` enforces `min_merchants ≥ 2` itself), `0004_review2_fixes.sql` (report status
@@ -332,8 +336,12 @@ refund claim columns, `net_signals` enforces `min_merchants ≥ 2` itself), `000
 `net_withdraw_orders`, `provenance_due`), `0041_legacy_wallet_removal.sql`, `0042_seeded_advances_off_wallet_rail.sql`
 (BUG-0523: seeded paid advances off the wallet rail), `0043_open_advance_tenants.sql` (BUG-1014: `open_advance_tenants()`,
 the workspaces holding an open advance, ids only, for a cap tightened on the global settings layer), `0044_network_notice.sql`
-(D-1686: `order_origins.notice_version`; the network flag of earlier rows cleared). Retention: network rows older than
-`network_max_age_days` (730) and expired reports are deleted daily (`shield.purge_network`).
+(D-1686: `order_origins.notice_version`; the network flag of earlier rows cleared), `0045_device_reuse_calibration.sql`
+(beta D6: `assessments.device_hmac`, `network_devices` and its functions, `calibration_snapshots`),
+`0046_device_recorded_at.sql` (D6 review: `assessments.device_recorded_at` and `network_devices.recorded_at`, the
+consent's time from which a device pseudonym's 30 days run). Retention: network
+rows older than `network_max_age_days` (730) and expired reports are deleted daily (`shield.purge_network`), and so are
+device sightings whose consent is older than 30 days, whose pseudonyms the same job blanks on the assessments (§10.3).
 
 Demo seed (`seed.go`, idempotent, deterministic UUIDv5 ids): anonymous network history for crm's demo contacts
 (regulars delivered elsewhere; risky contacts 6/10/16/34 refused elsewhere; contact 40 with two verified network
@@ -359,7 +367,7 @@ All `/v1/shield` routes are tenant-scoped (credential) and behind the listed per
 
 | Method and path | Permission | Purpose |
 |---|---|---|
-| `POST /simulate` | `shield.read` | what-if assessment `{phone?, amount_minor, total_minor?, delivery_charge_minor?, district?, address?, note?, prepaid?, channel?, evidence{dnet_w,rnet_w,dc,rc,dl,rl,b,v,q}?, settings{…}?}` → full assessment + derived numbers; nothing stored |
+| `POST /simulate` | `shield.read` | what-if assessment `{phone?, amount_minor, total_minor?, delivery_charge_minor?, district?, address?, note?, prepaid?, channel?, evidence{dnet_w,rnet_w,dc,rc,dl,rl,b,v,q,device_phones}?, settings{…}?}` → full assessment + derived numbers; nothing stored (`device_phones` scores `srs-2.1` even with `shield.device_reuse` off) |
 | `GET /assessments` (`order_id, decision, basis, min_score, max_score, from, to`, cursor), `GET /assessments/{id}` | `shield.read` | assessments |
 | `GET /orders/{order_id}` | `shield.read` | one-stop order view: assessment history, verification, calls, advances, parcels |
 | `POST /orders/{order_id}/override` `{decision: auto_approve\|voice_confirm\|advance_fee\|cancel, reason, amount_minor?}` | `shield.override` | audited override (D-046 merchant decision) |
@@ -379,6 +387,7 @@ All `/v1/shield` routes are tenant-scoped (credential) and behind the listed per
 | `POST /shipments/{id}/cancel`, `POST /shipments/{id}/refresh` | `shield.dispatch.manage` | cancel before pickup / poll now |
 | `POST /settlements` `{courier, settlement_id, settled_at?, bank_ref?, parcels[{tracking_code, cod_fee_minor, delivery_fee_minor?}]}` | `shield.dispatch.manage` | courier payout → one `shield.parcel.settled` per delivered parcel |
 | `GET /blacklist`, `POST /blacklist` `{order_id\|contact_id\|phone, reason_code, note?}`, `POST /blacklist/{id}/withdraw` | read / `shield.blacklist.manage` | reports |
+| `GET /calibration?history=30` | `shield.read` | the workspace's latest calibration snapshot (`latest`: Brier, Brier skill, log loss, ECE, ROC-AUC, the ten reliability bins with Wilson intervals, per decision band and per model version, `ready` from `calibration_min_labels`) and up to `history` (0–366) earlier days; `latest` is null before the first snapshot (§10.3) |
 | `GET /stats?from&to` | `shield.read` | decisions, outcomes, refusal rate per decision, funnel, savings estimate (default: last 30 days); `currency` is the workspace's (`contracts.Workspace`, BDT when identity is unreachable), which the money figures are in (BUG-1048) |
 | `GET /settings`, `PUT /settings` (partial) | read / `shield.settings.manage` | tenant settings; credentials write-only (masked — secrets under 16 characters fully, longer ones keep their last 4; a masked value sent back keeps the stored secret). `webhook_base_url` and every `credentials.*.base_url` are **operator-only**: a merchant PUT that changes them answers 403 `setting_operator_only` (SSRF guard; the ops console sets them). `network_notice_version` is **global only** (400 `global_only`; `POST /simulate` refuses it too) |
 
@@ -436,6 +445,8 @@ pass through.
 |---|---|---|
 | `contracts.Risk` | provides | `Assess`, `LatestAssessment`, `Simulate`, `CustomerRisk` (risk badge for crm/closer) |
 | `contracts.UsageCounter` | provides (extension of `Risk`, 2026-12-11) | `CountUsage(shield_checks)`: assessments in the month, re-assessments included, the demo seed's excluded — billing's warn-first limit ([billing.md](billing.md) §3.11.8; `usage.go`) |
+| `contracts.RiskCalibration` | provides (2026-12-25, beta D6) | `Calibration(tenant, history)` and `NetworkCalibration()` for ops (§10.3): the snapshots' metrics, aggregates only |
+| `contracts.ShopperNotices` | consumes (checkout, lazy, optional) | `NoticeVersion` (§10.2) and, where `shield.device_reuse` is on, `DeviceKey` (the order's device pseudonym, §10.3); without checkout no order carries either |
 | `contracts.Orders` | consumes (sales, lazy `ports.Get`) | `GetOrder`, `Transition` / `AttachTracking` / `UpdateShippingAddress` **inside shield's transaction** (`db.WithTx`), `ListOrdersByContact` (seed) |
 | `contracts.Contacts` | consumes (crm, lazy) | blacklist report by contact; seed |
 | `contracts.Messenger` | consumes (closer, lazy, optional) | payment link + one reminder (`send_advance_link`); idempotency keys `shield:advance:<id>[:reminder]` |
@@ -467,7 +478,9 @@ since 2026-12-19 `refund_due` with `failure_code: refund_manual_required` adds `
 `parcel.booked` adds `consignment_id, delivery_fee_minor, source`; `parcel.status_changed` adds `at`;
 `parcel.returned` adds `tracking_id, delivery_fee_minor, reason`; new `shield.parcel.delivered`
 `{parcel_id, order_id, courier, tracking_id, cod_amount_minor, cod_collected_minor, delivery_fee_minor, currency, delivered_at}`;
-`blacklist.reported` adds `verified`.
+`blacklist.reported` adds `verified`; new 2026-12-25 `shield.calibration.snapshot_computed {snapshot_id, day, window_start,
+window_end, labelled, refused, brier, brier_skill, ece, auc, ready}` (aggregates only, §10.3); `assessment.completed`'s
+`model_version` is `srs-2.1` where `shield.device_reuse` is on.
 
 Consumers are idempotent and commutative: `assess_order` skips orders that already have a verification or left
 `pending_verification`; outcomes use `UNIQUE (tenant, order_id)` and network `order_key`; parcels never move
@@ -497,15 +510,19 @@ SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter
 | `savings_return_cost_minor` | 15000 | average cost of one refused parcel for the savings estimate, in minor units of the workspace currency |
 | `webhook_base_url` | `http://localhost:8080` | public base URL for provider callbacks — **operator-only** (ops console) |
 | `network_share_woocommerce` | `false` | the merchant's own WooCommerce shop shows the fraud-check notice (the snippet of `GET /network-notice`), so its orders that record the current notice version (order meta `_owletly_network_notice_version`) may be shared (§10.1, §10.2) |
+| `device_reuse_window_hours`, `device_reuse_min_phones`, `device_reuse_points_per_phone`, `device_reuse_points_cap` | 168, 2, 5, 15 | srs-2.1 `DEVICE_REUSE` (fraud-scoring §3.8; scored only with `shield.device_reuse` on); the window is at most 720 hours (the device pseudonym's 30 days) and `min_phones ≥ 2` |
+| `calibration_window_days`, `calibration_min_labels` | 90, 400 | the calibration snapshot's trailing window and the labels it needs to be ready (§10.3) |
 | `network_notice_version` | `""` | **global only** (`x-global-only`): the shopper fraud-check notice version recorded as current (D-1686). Only orders taken under it reach the network; empty = nothing is shared. Owletly's team records `contracts.ShopperNoticeVersion` (the pages' version, `GET /network-notice` → `shown_version`) once the text is approved ([alpha runbook](../../runbooks/alpha.md) §10) |
 | `credentials.{steadfast,pathao,redx,bkash,nagad,gateway}` | — | write-only provider secrets (masked); `base_url` of each is **operator-only** |
 
 Cross-field rules checked by shield (400 on `PUT /settings`): `low_threshold < high_threshold`, `0 < μ0 < 1`,
-`min_merchants ≥ 2`, `loyal_points ≤ 0`, valid `timezone`, `default_courier ∈ enabled_couriers`; for a Bangladeshi
+`min_merchants ≥ 2`, `loyal_points ≤ 0`, `device_reuse_min_phones ≥ 2`, `1 ≤ device_reuse_window_hours ≤ 720`, valid
+`timezone`, `default_courier ∈ enabled_couriers`; for a Bangladeshi
 workspace also the advance-fee bounds of §3.1 (`out_of_legal_range`).
 Flags: `voice_enabled` off (the default, D-1683) → voice decisions go to manual review, where staff call and mark the result (§3.2); an inconclusive manual or automated call never schedules an automated one while it is off; `advance_fee_enabled` off → advance decisions go to
 manual review; `network_sharing` off → `network_participation = false` (neither contributes nor receives);
-`auto_dispatch` on → book the default courier on `ready_for_dispatch`.
+`auto_dispatch` on → book the default courier on `ready_for_dispatch`; `device_reuse` on → `srs-2.1` (§10.3; off: `srs-2`, no
+device code collected by the workspace's checkout pages, no device pseudonym read or kept).
 
 ## 9. Operations (runbook)
 
@@ -516,7 +533,8 @@ manual review; `network_sharing` off → `network_participation = false` (neithe
 | Legacy wallet advances | `Health().legacy_wallet_advances` (open / paid_refundable); run `shield.migrate_advance_payments` with `dry_run` first. |
 | Kill switch | API 503, consumers and jobs pause; orders wait in `pending_verification` and are processed on release. Hooks answer 503 so providers retry (they are not persisted while killed — platform request). |
 | Replay / repair | Dead letters replay safely (idempotent). `shield.reassess_order`, override, `POST /shipments/{id}/refresh`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (after enabling sharing). |
-| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.advance_close_attempts`, `shield.advance_refund` (8 attempts), `shield.advance_refund_overdue`, `shield.advance_refund_check` (self-rescheduling while payments holds the refund pending; unique per refund and check), `shield.advance_recheck` (re-checks a workspace's open advances after its not-ready cap was tightened; one per workspace, coalesced; BUG-1014), `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily), `shield.network_provenance` (hourly and at start-up; P2v §10.1). |
+| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.advance_close_attempts`, `shield.advance_refund` (8 attempts), `shield.advance_refund_overdue`, `shield.advance_refund_check` (self-rescheduling while payments holds the refund pending; unique per refund and check), `shield.advance_recheck` (re-checks a workspace's open advances after its not-ready cap was tightened; one per workspace, coalesced; BUG-1014), `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily; also the device pseudonyms' 30 days), `shield.network_provenance` (hourly and at start-up; P2v §10.1), `shield.calibration_snapshot` (daily; §10.3). |
+| Calibration and weight changes | Read the snapshot first (console Shield → Calibration; ops module page → calibration card, the network and the workspaces counted by verdict; one workspace's figures through `GET /ops/v1/tenants/{id}/shield/calibration?reason=`, audited). Change an SRS-2 weight or switch `shield.device_reuse` on for a workspace only with a **ready** snapshot (≥ `calibration_min_labels` labels) as the baseline, and compare Brier skill per model version afterwards (fraud-scoring §9; ADR-0031). A Brier skill at or below 0 means the model does no better than the constant base rate: investigate before widening anything. |
 | What can wake someone up? | Mass advance-fee / review decisions (SEV2, fraud-scoring §13): raise `high_threshold`, set `voice_exhausted_action = manual_review` or engage the kill switch. |
 
 ## 10. Security and privacy
@@ -568,7 +586,9 @@ verified but unshared; one citing a native order is shared).
 `shield.network_sharing` was on by default with no notice shown to shoppers. The notice is now the EN and BN text of the
 legal footer draft §3 ([shopper-page-footer.md](../../legal/drafts/shopper-page-footer.md), "How your information is
 used"), and an order reaches the network only when its shopper was shown it in the version recorded as current
-(`notice.go`):
+(`notice.go`). The pages show version `2026-12-25` since beta D6 (it also names the checkout page's device code, §10.3);
+`2026-12-07` stays a known version, so orders taken under it keep their record, but only the version an operator
+records as current is shared, and the WooCommerce snippet must be replaced by the current one:
 
 - **Where it is shown.** Every shopper page: the checkout app's page frame (`Shell`, `lib/networkNotice.ts`) on
   checkout, advance-fee, order-tracking, try and play pages, whatever the shop's "Powered by" choice (the notice is
@@ -639,6 +659,56 @@ endpoints (`*.base_url`, `webhook_base_url`) are operator-only so a merchant can
 host (SSRF). Cached provider tokens (bKash id_token, Pathao access token) are keyed by a hash of the complete
 credential set, so only the credentials that obtained a token reuse it. What-if simulations may narrow network
 access but never widen it (a non-participating workspace reads nothing, whatever the simulated settings).
+
+### 10.3 Device reuse and calibration (public beta D6, 2026-12-25; ADR-0031)
+
+**DEVICE_REUSE (srs-2.1).** The checkout page keeps one random code per browser (apps/checkout `lib/deviceKey.ts`: 128
+random bits in `localStorage`, nothing read from the device) and sends it with the order while it shows a notice version
+that names it (legal footer draft §3, version 2026-12-25), and only for a workspace with `shield.device_reuse` on: the
+flag (`contracts.FlagShieldDeviceReuse`) also decides collection, so the page payload's `rules.device_check` tells the
+page to make and send a code there and nowhere else, and checkout drops a code sent otherwise (the notice's sentence is
+conditional to match; 2026-12-26, the D6 review). Checkout keeps only the pseudonym `contracts.DeviceHMAC`
+(HMAC with the PII pepper and the label `owletly:device:v1`) on the order's consent record. Where `shield.device_reuse` is
+on (`device.go`), an assessment of an Owletly-native order reads it (`contracts.ShopperNotices.DeviceKey`, only under
+such a notice) and counts the distinct other phone numbers the device placed orders with in
+`device_reuse_window_hours`: the merchant's own (`assessments.device_hmac`) always, other merchants' through
+`net_device_signals` only from ≥ `min_merchants` of them, the two sets united. Each of the merchant's own orders counts
+with its latest assessment only (`ownDevicePhones`): an order whose phone number was corrected on an amended
+re-assessment is one number, the corrected one; the network keeps one sighting per order (its placement). From `device_reuse_min_phones` numbers
+on, `DEVICE_REUSE` adds `device_reuse_points_per_phone` per number (the first qualifying one included), capped at
+`device_reuse_points_cap`; it follows `VELOCITY` in the reasons, the detail reads "this device placed orders with 3 other
+phone numbers in 7 days", and the assessment's `inputs.device` carries the counts, never the pseudonym. The order's own
+sighting reaches `network_devices` only where its placement reaches `network_orders` (provenance, the recorded notice,
+participation). The workspace's assessments say `model_version = srs-2.1`; with the flag off shield reads and keeps
+nothing and scores `srs-2`. Privacy: the code never leaves the browser except to checkout, which hashes it at once;
+every copy of the pseudonym is forgotten 30 days after checkout's consent recorded it, when the order was taken (`DeviceKey`
+answers that time with the pseudonym and shield keeps it on both copies, so a re-assessment does not restart the 30
+days; `contracts.DeviceKeyRetention`: checkout's
+`checkout.forget_device_keys`, shield's `shield.purge_network`; retention schedule R34); a phone's erasure, a contact's
+erasure (the assessments' column here, and checkout's consents at once through `checkout__forget_erased_devices`, so a
+re-assessment of the erased contact's order finds no pseudonym to copy back) and a withdrawn contribution take it too.
+
+**Calibration (fraud-scoring §9 as built, `calibration.go`).** The daily job `shield.calibration_snapshot` (and the ops
+action of the same key) computes, for every workspace with a recorded outcome, today's snapshot of the trailing
+`calibration_window_days`: each finished order labelled with its last assessment before the outcome (prepaid orders and
+seeded rows left out), stored as sums in `shield.calibration_snapshots` (one row per workspace and day; recomputing
+replaces it) and announced by `shield.calibration.snapshot_computed`. The metrics are derived on read, so the network
+view adds workspaces up exactly: Brier, its skill against μ(1 − μ), log loss, ECE over ten bins with Wilson intervals,
+mean p against the observed rate, ROC-AUC, per decision band (the selective-labels caveat) and per model version.
+`ready` from `calibration_min_labels`. Console: Shield → Calibration (`GET /v1/shield/calibration`). Ops: the shield
+module page's calibration card (`GET /ops/v1/shield/calibration`: every workspace's latest added up and the
+workspaces counted by verdict — none, gathering, skilled, unskilled — naming none, since one workspace's figures are
+business data, and only from `contracts.CalibrationMinWorkspaces` (3) workspaces with labelled orders: below it the view
+is `suppressed` and says only how many workspaces have a snapshot, because the sums of one or two would be theirs or one
+audited read away from them) and a workspace's own figures (`GET /ops/v1/tenants/{id}/shield/calibration?reason=`, audited
+`ops.tenant_data.viewed` with resource `shield.calibration`), both through `contracts.RiskCalibration`.
+
+| Guarantee | Enforced by | Test |
+|---|---|---|
+| Off by default: srs-2, no device collected, read or kept; on: srs-2.1, own count (each order's latest assessment), the network count under the k-threshold, bounded points, the reason after VELOCITY | `evaluate`, `deviceSignalsTx`, `ownDevicePhones`, `net_device_signals`, `Score`; checkout `deviceCheck` | `TestDeviceReuseSignal`, checkout `TestDeviceKeyOnTheOrdersConsent`, `TestSRS2Vectors` (T34–T41, every srs-2 row under srs-2.1), `TestSRS2Invariants`, `TestReasonDetailsAndOrder` |
+| The device is read only under a notice that names it, reaches the network only with the placement, never appears in the inputs, goes with an erasure and 30 days after the order was taken (also a re-assessment's copy) | `deviceKeyOf`, `persist`, `net_erase_phone`, `purgeNow`, `forgetDeviceKeys`, `net_purge_devices` | `TestDeviceReuseSignal`, `TestDeviceKeyRetentionRunsFromTheOrder`; checkout `TestDeviceKeyOnTheOrdersConsent` |
+| The what-if takes `device_phones` | `evidenceOverride` | `TestDeviceReuseWhatIf` |
+| Calibration labels, sums, metrics, readiness, one row per day, own workspace only, the network view (aggregates and counts by verdict, no workspace named, suppressed below 3 workspaces with labelled orders) | `calibrateTenant`, `calSnapshot.report`, `NetworkCalibration`, `CalibrationSpread.Add` | `TestCalibrationMetrics`, `TestCalibrationSnapshot`; ops `TestOpsShieldCalibration` |
 
 ## 11. Testing
 
@@ -814,6 +884,9 @@ request, and `payment_url` is absent only while checkout still cannot issue it (
 | 2026-12-19 | BUG-0600 (review): the advance page follows checkout's rules for the shop's pages through `contracts.ShopSite`: the SSLCommerz card is offered and paid only while the shop's setup checklist is complete, and `…/pay` refuses with 422 `consent_required` until the order's payer agreed to the shop's published terms, refund and privacy policies (the versions published now). Second review: a closed advance answers 409 `payment_closed` before `consent_required`, and the refusal names the checkout page to agree on (`payment_url`), issued then for an advance sent on shield's own `sa1.` link. Tests: `TestAdvancePageFollowsTheShopsSite`, `TestAdvanceConsentIsAskedWhereItCanBeGiven` | BUG-0600 |
 | 2026-12-22 | BUG-1092 / BUG-1108: on the deprecated wallet rail a bKash refund whose answer was lost (`wallet.ErrRefundOutcomeUnknown`, maybeSent) is never sent again: `refundAdvance` keeps the refund claim, marks the advance `failure_code = refund_outcome_unknown` and publishes `refund_due` as `refund_manual_required` with `refund_mode: api` (notify's look-in-the-panel wording); `transient()` no longer retries it (the `shield.advance_refund` job stops at one bKash call); every further `…/refund` answers 422 `refund_outside_owletly` with `refund_outside: refund_outcome_unknown`, and `record-refund` records what the panel shows at once (the claim does not block it); the SDK's `AdvanceRefundOutside` and the console's `refundOutsideText`, the card's refund-clock line and the record dialog carry the reason with look-first wording (never "refund the customer from your bKash merchant panel", a second refund). BUG-1136: shield's own `sa1.` link renders a shopper page for browsers (`advance_page.go`); the wallet-rail view carries the disclosures too. Tests: `TestBUG1092WalletRefundWithLostAnswerIsNeverSentTwice`, `TestBUG1108AutomaticWalletRefundWithLostAnswerIsNotRetried`, `TestBUG1136ShieldsOwnAdvanceLinkIsAShopperPage`, wallet `TestWalletSimulatorLosesTheRefundAnswer`; console `labels.test.ts` (refund outside Owletly), `advanceRefundLost.test.tsx` (a wallet-rail refund whose answer was lost) | BUG-1092, BUG-1108, BUG-1136 |
 | 2026-12-25 | Public beta, tracks D1 and D2 (D-1686, D-1683): the shopper fraud-check notice (§10.2) — `networkEligible` also requires an order taken under the notice version recorded as current (global-only setting `network_notice_version`, read from checkout's consent record through `contracts.ShopperNotices`; migration 0044 `order_origins.notice_version`), shield's own advance page shows it, `GET /network-notice` with the WooCommerce snippet, live gate `shield.network_notice_recorded`; `shield.voice_enabled` defaults to off and the manual call queue (§3.2): `POST /orders/{id}/manual-call`, `GET /orders/{id}/call-script`, no automated retry while voice is off, manual calls unmetered. The call script's facts now use owletly-brain's field names (`shop_name`, `items[].quantity`, `cod_amount_minor`, `address`), so the script names the shop and reads the order. Tests in §3.2 and §10.2 | D-1686, D-1683, beta plan D1, D2 |
+| 2026-12-25 | Public beta, track D6 (ADR-0031): the device-reuse signal `DEVICE_REUSE` of `srs-2.1` behind `shield.device_reuse` (off by default; settings `device_reuse_*`; `device.go`; the device pseudonym from checkout's consent through `contracts.ShopperNotices.DeviceKey`; `assessments.device_hmac`, `network_devices`, `net_device_signals` with the k-threshold; kept 30 days) and the calibration programme (`calibration.go`: daily `shield.calibration_snapshot`, `calibration_snapshots`, `shield.calibration.snapshot_computed`, `GET /calibration`, `contracts.RiskCalibration` for ops; settings `calibration_*`); migration `0045_device_reuse_calibration.sql`; the erasures, the provenance withdrawal and the alpha purge take the device sightings. Tests in §10.3 | ADR-0031, beta plan D6 |
+| 2026-12-26 | D6 review: the workspace's checkout pages collect the device code only while `shield.device_reuse` is on (`contracts.FlagShieldDeviceReuse`, checkout's `rules.device_check`; the notice's device sentence is conditional); an erased contact's device pseudonyms go from checkout's consents at once (`checkout__forget_erased_devices`); the own device count takes each order's latest assessment only (a corrected phone is one number); the ops network calibration view counts workspaces by verdict and names none (`contracts.CalibrationSpread`). Tests: `TestDeviceReuseSignal` (the corrected phone), `TestCalibrationSnapshot` (no workspace named), checkout `TestDeviceKeyOnTheOrdersConsent`, ops `TestOpsShieldCalibration` | ADR-0031, D-1686 |
+| 2026-12-26 | D6 second review: a device pseudonym's 30 days run from the order's consent on every copy — `contracts.ShopperNotices.DeviceKey` also returns when the consent recorded it, the assessment keeps it (`device_recorded_at`) and so does the network sighting (`recorded_at`, `net_record_device` takes it), and `shield.purge_network` blanks and deletes by it (migration `0046_device_recorded_at.sql`), so an order re-assessed on day 29 no longer keeps its copy until day 59; the ops network calibration view shows its sums and verdict counts only from `contracts.CalibrationMinWorkspaces` (3) workspaces with labelled orders (`suppressed`, `contributing`, `min_workspaces`). Tests: `TestDeviceKeyRetentionRunsFromTheOrder`, `TestCalibrationSnapshot` (suppressed with one and two workspaces), checkout `TestDeviceKeyOnTheOrdersConsent`, ops `TestOpsShieldCalibration`, apps/ops `ShieldCalibrationCard.test.tsx` | ADR-0031, R34 |
 | 2026-12-25 | Public beta D1 / D2 review: the graduation flip is code, not an operator step — `StartLiveEpoch` (`module.LiveEpochStarter`, run by the first live migrate and by a confirmed in-place graduation) switches `shield.network_sharing` off unless the pages' notice version is recorded; `shield.network_notice_recorded` no longer blocks and the rehearsal asserts it. WooCommerce orders are shared on per-order evidence (the snippet writes `_owletly_network_notice_version`, connect carries it to `source.marketplace.notice_version`), not on the merchant's switch alone. The manual call names the attempt it marks (409 `attempt_already_marked`; the SDK adds an Idempotency-Key); review rows carry the server-normalised number (`GET /verifications?include=call`); the console call drawer keeps a note per order. Tests: `TestLiveEpochSwitchesNetworkSharingOffWithoutTheNotice`, `TestReviewRowsCarryTheNormalisedNumber`, `TestManualCallMovesTheVerificationLikeAnAutomatedOne` (a repeated mark, a replayed key), the WooCommerce cases of `TestOrderWithoutTheNoticeNeverReachesTheNetwork`; console `manualCall.test.tsx` | D-1686, D-1683, beta plan D1, D2 |
 | 2026-12-25 | Public beta D1 / D2 second review: a WooCommerce order's notice meta counts only when it is a version the shopper pages have shown (`contracts.KnownShopperNotice`, in sales' import and in `noticeOf`): a merchant value such as `V2` no longer violates `order_origins.notice_version`'s CHECK and dead-letters the order's assessment or fails the backfill. The review list treats another branch's order (403 `branch_forbidden`) as expected, without a warning; the console reloads the queue after a refused mark and the drawer follows the fresh row. Tests: the malformed-meta cases of `TestOrderWithoutTheNoticeNeverReachesTheNetwork`, `TestManualQueueKeepsToTheCallersBranches`, connect `TestWooOrderCarriesItsShopperNotice`, console `manualCall.test.tsx` (a refused mark) | D-1686, D-1683, beta plan D1, D2 |
 | 2026-12-25 | Public beta, track B3: auto-dispatch never books a courier for a counter sale of owlERP POS (channel `pos` with `source.pos_sale_id`; it passes `ready_for_dispatch` on its way to delivered at the counter), and shield never assesses one (sales approves it at confirmation; a counter sale seen `pending_verification` gets no score, call or SMS). Test `TestCounterSalesAreNeverBooked` | [pos.md](pos.md), [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |

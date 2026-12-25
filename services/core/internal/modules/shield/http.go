@@ -35,6 +35,7 @@ func (m *Module) routes(r chi.Router) {
 	read.Get("/shipments/{id}", httpx.H(m.getShipment))
 	read.Get("/blacklist", httpx.H(m.listReports))
 	read.Get("/stats", httpx.H(m.getStats))
+	read.Get("/calibration", httpx.H(m.getCalibration))
 	read.Get("/settings", httpx.H(m.getSettings))
 	read.Get("/compliance", httpx.H(m.getCompliance))
 	read.Get("/network-notice", httpx.H(m.getNetworkNotice))

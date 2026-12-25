@@ -241,6 +241,9 @@ type PublicRules struct {
 	VouchersEnabled    bool `json:"vouchers_enabled"`
 	MinAddressLength   int  `json:"min_address_length"`
 	MinNameLength      int  `json:"min_name_length"`
+	// DeviceCheck: the page makes, keeps and sends its device code (beta D6) — only where shield scores it
+	// (contracts.FlagShieldDeviceReuse on for the workspace); off, the page neither creates nor sends one.
+	DeviceCheck bool `json:"device_check"`
 }
 
 // SubmittedInfo is returned for a link that already produced an order.
@@ -356,6 +359,10 @@ type SubmitRequest struct {
 	// recorded on the order's consent: shield shares the order with the Owletly network only when it names the version
 	// recorded as current. Optional; a version the pages never showed is not recorded.
 	NetworkNoticeVersion string `json:"network_notice_version,omitempty"`
+	// DeviceKey is the page's random device code (beta D6; apps/checkout lib/deviceKey.ts, 32 lowercase hex characters).
+	// Never stored: only its pseudonym (contracts.DeviceHMAC), on the order's consent, and only when the page showed a
+	// notice version that names it. Optional; any other value is ignored.
+	DeviceKey string `json:"device_key,omitempty"`
 }
 
 // SubmitResult is the response of a successful submit.
@@ -542,7 +549,8 @@ func (s *service) merchant(ctx context.Context, tenantID uuid.UUID, cfg Settings
 // only the store setting: draft-order and stock-lock links are fixed).
 func (s *service) rules(ctx context.Context, l Link, cfg Settings) *PublicRules {
 	return &PublicRules{AllowQtyEdit: lineRuleFor(l, cfg).AllowEdit, MaxQtyPerLine: cfg.MaxQtyPerLine, RequireAddressArea: cfg.RequireAddressArea,
-		VouchersEnabled: s.d.Flags.Enabled(ctx, l.TenantID, FlagVouchers) && l.Kind == KindCart, MinAddressLength: minAddressLen, MinNameLength: minNameLen}
+		VouchersEnabled: s.d.Flags.Enabled(ctx, l.TenantID, FlagVouchers) && l.Kind == KindCart, MinAddressLength: minAddressLen, MinNameLength: minNameLen,
+		DeviceCheck: s.deviceCheck(ctx, l.TenantID)}
 }
 
 // PublicView builds the checkout page payload and records the open.
@@ -1387,8 +1395,8 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 				agreed = []PolicyVersion{}
 			}
 			if err := s.st.insertConsent(tctx, tx, tenantID, Consent{ID: ids.New(), LinkID: cur.ID, SubmissionID: &sub.ID, OrderID: &snap.ID,
-				Context: ConsentCheckout, PaymentMethod: cust.PaymentMethod, Policies: agreed, NetworkNoticeVersion: notice, IP: meta.IP,
-				UserAgent: sub.UserAgent, CreatedAt: now}); err != nil {
+				Context: ConsentCheckout, PaymentMethod: cust.PaymentMethod, Policies: agreed, NetworkNoticeVersion: notice,
+				deviceHMAC: s.shownDevice(tctx, tenantID, notice, req.DeviceKey), IP: meta.IP, UserAgent: sub.UserAgent, CreatedAt: now}); err != nil {
 				return err
 			}
 		}

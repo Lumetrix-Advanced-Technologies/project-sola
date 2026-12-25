@@ -106,6 +106,7 @@ func (m *Module) routes(r chi.Router) {
 	m.feedbackRoutes(r) // the in-app feedback desk (feedback.go)
 	m.privacyRoutes(r)  // the merchants' privacy requests: closures and exports (privacy.go)
 	m.posRoutes(r)      // the POS day of a workspace (pos_reads.go, B5)
+	m.shieldRoutes(r)   // shield's fraud-score calibration (shield_reads.go, D6)
 }
 
 // opsPrincipal scopes the (already platform-admin) principal to ops

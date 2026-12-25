@@ -63,17 +63,24 @@ func scanAssessment(row pgx.Row) (Assessment, error) {
 }
 
 func (store) insertAssessment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Assessment) error {
-	var phone *string
+	var phone, device *string
+	var deviceSince *time.Time
 	if a.phoneHMAC != "" {
 		phone = &a.phoneHMAC
 	}
+	if a.deviceHMAC != "" {
+		device, deviceSince = &a.deviceHMAC, &a.deviceSince
+		if a.deviceSince.IsZero() || a.deviceSince.After(a.CreatedAt) {
+			deviceSince = &a.CreatedAt // never later than this copy (the 30 days cannot start after it)
+		}
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO shield.assessments (id, tenant_id, order_id, contact_id, phone_hmac, pepper_version, trigger,
 		model_version, score, decision, decision_basis, probability, confidence, reasons, inputs, amount_minor, currency,
-		advance_fee_minor, placed_at, settings_hash, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+		advance_fee_minor, placed_at, settings_hash, created_at, device_hmac, device_recorded_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
 		a.ID, tenantID, a.OrderID, a.ContactID, phone, pepperVersion, a.Trigger, a.ModelVersion, a.Score, string(a.Decision),
 		a.DecisionBasis, a.Probability, a.Confidence, jsonb(a.Reasons), []byte(a.Inputs), a.AmountMinor, a.Currency,
-		a.AdvanceFeeMinor, a.placedAt, a.SettingsHash, a.CreatedAt)
+		a.AdvanceFeeMinor, a.placedAt, a.SettingsHash, a.CreatedAt, device, deviceSince)
 	return err
 }
 
@@ -1009,7 +1016,7 @@ func (store) eraseContact(ctx context.Context, tx pgx.Tx, contactID uuid.UUID) (
 		   UNION SELECT phone_hmac FROM shield.local_outcomes WHERE contact_id=$1)`,
 		`UPDATE shield.voice_calls SET transcript=NULL, new_address=NULL, script='{}'::jsonb
 		   WHERE order_id IN (SELECT order_id FROM shield.verifications WHERE contact_id=$1)`,
-		`UPDATE shield.assessments SET contact_id=NULL WHERE contact_id=$1`,
+		`UPDATE shield.assessments SET contact_id=NULL, device_hmac=NULL, device_recorded_at=NULL WHERE contact_id=$1`,
 		`UPDATE shield.verifications SET contact_id=NULL WHERE contact_id=$1`,
 		`UPDATE shield.local_outcomes SET contact_id=NULL WHERE contact_id=$1`,
 		`UPDATE shield.blacklist_reports SET contact_id=NULL, note=NULL WHERE contact_id=$1`,

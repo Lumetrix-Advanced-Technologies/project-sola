@@ -40,11 +40,18 @@ describe('the notice text', () => {
   it('is the draft’s §3, the shop named wherever {shop} stands, in both languages', () => {
     for (const lang of ['en', 'bn'] as const) {
       const parts = noticeParts(lang, ' Dhaka Threads ')
-      expect(parts.filter((p) => p.kind === 'shop').map((p) => p.text)).toEqual(['Dhaka Threads', 'Dhaka Threads'])
+      expect(parts.filter((p) => p.kind === 'shop').map((p) => p.text)).toEqual(['Dhaka Threads', 'Dhaka Threads', 'Dhaka Threads'])
       expect(parts.map((p) => p.text).join('')).toBe(NETWORK_NOTICE[lang].text.replaceAll('{shop}', 'Dhaka Threads'))
     }
     expect(NETWORK_NOTICE.en.text).toContain('protected (pseudonymised) form')
     expect(NETWORK_NOTICE.bn.text).toContain('সুরক্ষিত (ছদ্মনাম) আকারে')
+    // version 2026-12-25 (beta D6) names the checkout page's device code and how long it is kept
+    expect(NETWORK_NOTICE.en.text).toContain('a random code that page keeps in your browser to recognise the device')
+    expect(NETWORK_NOTICE.en.text).toContain('kept for 30 days')
+    // only where the shop turned the device check on (shield.device_reuse): the page sends a code for no other shop
+    expect(NETWORK_NOTICE.en.text).toContain('if {shop} has turned on the device check of its Owletly checkout page')
+    expect(NETWORK_NOTICE.bn.text).toContain('{shop} তার Owletly চেকআউট পেজে ডিভাইস যাচাই চালু রাখলে')
+    expect(NETWORK_NOTICE.bn.text).toContain('৩০ দিন রাখা হয়')
     expect(noticeParts('bn', '')[0]).toEqual({ kind: 'shop', text: 'এই দোকান' })
     expect(NETWORK_NOTICE_VERSION).toMatch(/^[0-9a-z][0-9a-z.-]{0,31}$/)
   })
@@ -65,7 +72,7 @@ describe('every shopper page shows it', () => {
     }
     const bn = frame('bn', false)
     expect(bn).toContain(NETWORK_NOTICE.bn.heading)
-    expect(bn).toContain('অন্য কোনো দোকান আপনার নম্বর, নাম বা ঠিকানা দেখতে পায় না।')
+    expect(bn).toContain('অন্য কোনো দোকান আপনার নম্বর, নাম, ঠিকানা বা এই কোড দেখতে পায় না।')
     expect(bn).toContain('lang="bn"')
   })
 

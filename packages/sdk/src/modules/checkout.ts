@@ -423,6 +423,11 @@ export interface PublicRules {
   vouchers_enabled: boolean
   min_address_length: number
   min_name_length: number
+  /**
+   * The page makes, keeps and sends its device code with the order (beta D6): only where shield scores it
+   * (`shield.device_reuse` on for the workspace). Absent on older servers: no code.
+   */
+  device_check?: boolean
 }
 
 /** Present when the link already produced an order. */
@@ -608,6 +613,12 @@ export interface SubmitRequest {
    * current. A version the pages never showed is not recorded.
    */
   network_notice_version?: string
+  /**
+   * The browser's random device code (beta D6; the checkout app's `deviceKey()`, 32 lowercase hex characters). Never
+   * stored: checkout keeps a keyed pseudonym of it on the order's consent for 30 days, and only when
+   * `network_notice_version` names a notice that mentions it; shield's DEVICE_REUSE reads it. Any other value is ignored.
+   */
+  device_key?: string
 }
 
 export interface SubmitResult {

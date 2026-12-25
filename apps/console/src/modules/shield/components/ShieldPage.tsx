@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
-import { FlaskConical, Gauge, ListChecks, PhoneCall, ShieldAlert, Truck, type LucideIcon } from 'lucide-react'
+import { FlaskConical, Gauge, ListChecks, PhoneCall, ShieldAlert, Target, Truck, type LucideIcon } from 'lucide-react'
 import { PageContainer, PageHeader, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 
@@ -31,6 +31,7 @@ const ITEMS: NavItem[] = [
   { to: '/shield/dispatch', label: 'Dispatch', icon: Truck, match: (p) => p.startsWith('/shield/dispatch') },
   { to: '/shield/reports', label: 'Reports', icon: ShieldAlert, match: (p) => p.startsWith('/shield/reports') },
   { to: '/shield/simulate', label: 'What-if', icon: FlaskConical, match: (p) => p.startsWith('/shield/simulate') },
+  { to: '/shield/calibration', label: 'Calibration', icon: Target, match: (p) => p.startsWith('/shield/calibration') },
 ]
 
 /** The shield area's own tabs (the sidebar lists one "Order risk" entry, like the other product areas). */

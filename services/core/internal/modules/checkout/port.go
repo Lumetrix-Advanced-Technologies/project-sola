@@ -2,6 +2,7 @@ package checkout
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -70,6 +71,12 @@ func (p linksPort) AdvanceConsent(ctx context.Context, tenantID, orderID uuid.UU
 // when the order was submitted ("" none). Read-only, so it answers while checkout is killed.
 func (p linksPort) NoticeVersion(ctx context.Context, tenantID, orderID uuid.UUID) (string, error) {
 	return p.s.noticeVersion(ctx, tenantID, orderID)
+}
+
+// DeviceKey (contracts.ShopperNotices, beta D6): the device pseudonym recorded with the order's checkout consent and
+// the consent's time ("" none). Read-only, so it answers while checkout is killed.
+func (p linksPort) DeviceKey(ctx context.Context, tenantID, orderID uuid.UUID) (string, time.Time, error) {
+	return p.s.deviceKey(ctx, tenantID, orderID)
 }
 
 // RevokeLink invalidates one link (idempotent: unknown or already revoked links are a no-op).

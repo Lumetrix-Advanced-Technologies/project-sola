@@ -257,10 +257,13 @@ type Consent struct {
 	Policies      []PolicyVersion `json:"policies"`
 	// NetworkNoticeVersion is the shopper fraud-check notice the page showed (D-1686; "" none): shield shares an order
 	// with the Owletly network only when its checkout consent names the version recorded as current.
-	NetworkNoticeVersion string    `json:"network_notice_version,omitempty"`
-	IP                   string    `json:"ip,omitempty"`
-	UserAgent            string    `json:"user_agent,omitempty"`
-	CreatedAt            time.Time `json:"created_at"`
+	NetworkNoticeVersion string `json:"network_notice_version,omitempty"`
+	// deviceHMAC is the device pseudonym the page sent under a notice that names it (beta D6; contracts.DeviceHMAC, ""
+	// none). Never in an API answer: shield reads it through contracts.ShopperNotices.DeviceKey.
+	deviceHMAC string
+	IP         string    `json:"ip,omitempty"`
+	UserAgent  string    `json:"user_agent,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // identityNames name the business identity numbers in English and Bangla (shield's merchant_identity_type values).
@@ -873,8 +876,9 @@ func (store) insertConsent(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO checkout.consents (id, tenant_id, link_id, submission_id, order_id, context, payment_method,
-		policies, network_notice_version, ip, user_agent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		c.ID, tenantID, c.LinkID, c.SubmissionID, c.OrderID, c.Context, c.PaymentMethod, pol, c.NetworkNoticeVersion, c.IP, c.UserAgent, c.CreatedAt)
+		policies, network_notice_version, device_hmac, ip, user_agent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+		c.ID, tenantID, c.LinkID, c.SubmissionID, c.OrderID, c.Context, c.PaymentMethod, pol, c.NetworkNoticeVersion, c.deviceHMAC, c.IP,
+		c.UserAgent, c.CreatedAt)
 	return err
 }
 

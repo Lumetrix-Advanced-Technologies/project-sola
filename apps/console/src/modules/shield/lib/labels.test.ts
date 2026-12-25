@@ -32,3 +32,14 @@ describe('refund outside Owletly', () => {
     expect(refundOutsideText('no_refund_api', 'Nagad')).toMatch(/refund the customer from your Nagad merchant panel/)
   })
 })
+
+// Beta D6 (srs-2.1): the device signal has plain words in both languages, never "fraud" or "fake" about a person.
+describe('the device-reuse reason', () => {
+  it('is named and explained without accusing the customer', async () => {
+    const { REASON, reasonLabel } = await import('./labels')
+    expect(REASON.DEVICE_REUSE.label).toBe('One device, many numbers')
+    expect(REASON.DEVICE_REUSE.bn).not.toBe('')
+    expect(REASON.DEVICE_REUSE.explain).not.toMatch(/fraud|fake/i)
+    expect(reasonLabel('DEVICE_REUSE')).toBe('One device, many numbers')
+  })
+})

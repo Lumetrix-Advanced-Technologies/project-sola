@@ -92,13 +92,15 @@ func (m *Module) Manifest() module.Manifest {
 func (m *Module) Migrations() fs.FS { return migrationsFS }
 
 // Init implements module.Module: builds the service, provides contracts.Links and contracts.ShopperNotices and
-// registers the expiry sweep.
+// registers the expiry sweep and the device pseudonym's retention.
 func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
 	ports.ProvideAs[contracts.Links](d.Ports, ModuleID, linksPort{s: m.svc})
 	ports.ProvideAs[contracts.ShopperNotices](d.Ports, ModuleID, linksPort{s: m.svc})
 	d.Jobs.Register(JobExpire, m.svc.runExpireJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(2*time.Minute))
+	d.Jobs.Register(JobForgetDeviceKeys, m.svc.runForgetDeviceKeys, jobs.WithMaxAttempts(3), jobs.WithTimeout(2*time.Minute))
+	d.Jobs.Every(JobForgetDeviceKeys, 24*time.Hour) // the device pseudonym's 30 days (beta D6)
 	return nil
 }
 

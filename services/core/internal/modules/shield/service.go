@@ -159,6 +159,9 @@ type evidenceOverride struct {
 	B     *int     `json:"b,omitempty"`
 	V     *int     `json:"v,omitempty"`
 	Q     *float64 `json:"q,omitempty"`
+	// DevicePhones: the order's device placed orders with this many other phone numbers (srs-2.1, DEVICE_REUSE); a
+	// what-if with it scores DEVICE_REUSE even where shield.device_reuse is off.
+	DevicePhones *int `json:"device_phones,omitempty"`
 }
 
 // validate checks what-if evidence: counts are non-negative, weighted outcomes too, and the address quality q
@@ -179,7 +182,7 @@ func (o *evidenceOverride) validate() error {
 	for _, f := range []struct {
 		name string
 		v    *int
-	}{{"dc", o.Dc}, {"rc", o.Rc}, {"dl", o.Dl}, {"rl", o.Rl}, {"b", o.B}, {"v", o.V}} {
+	}{{"dc", o.Dc}, {"rc", o.Rc}, {"dl", o.Dl}, {"rl", o.Rl}, {"b", o.B}, {"v", o.V}, {"device_phones", o.DevicePhones}} {
 		if f.v != nil && *f.v < 0 {
 			fes = append(fes, apperr.Field("evidence."+f.name, "out_of_range", "must be ≥ 0"))
 		}
@@ -244,6 +247,9 @@ func (o *evidenceOverride) apply(in *ScoreInputs) {
 	if o.Q != nil {
 		in.Q = *o.Q
 	}
+	if o.DevicePhones != nil {
+		in.DeviceReuse, in.DevicePhones = true, *o.DevicePhones
+	}
 }
 
 // evaluation is a scored but not yet persisted assessment.
@@ -277,7 +283,10 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	if ev.Origin == "" {
 		ev.Origin = originOfInput(req.Channel)
 	}
-	if req.OrderID != uuid.Nil && (req.Trigger == "order" || req.Trigger == "port") {
+	// DEVICE_REUSE (srs-2.1, device.go): the device code was collected under the order's notice, so a re-assessment
+	// reads the notice too
+	devOn := s.d.Flags.Enabled(ctx, tenantID, FlagDeviceReuse) || (ov != nil && ov.DevicePhones != nil)
+	if req.OrderID != uuid.Nil && (req.Trigger == "order" || req.Trigger == "port" || devOn && ev.Origin == OriginOwletly) {
 		n, err := s.noticeOf(ctx, tenantID, req.OrderID, ev.Origin, cfg)
 		if err != nil {
 			return evaluation{}, err
@@ -285,6 +294,14 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 		ev.Notice = n
 	}
 	ev.Network = networkEligible(ev.Origin, ev.Notice, cfg)
+	dev := deviceSignals{Enabled: devOn, WindowHours: cfg.DeviceReuseWindowHours}
+	if devOn && (ov == nil || ov.DevicePhones == nil) {
+		k, at, err := s.deviceKeyOf(ctx, tenantID, req.OrderID, ev.Origin, ev.Notice)
+		if err != nil {
+			return evaluation{}, err // retried: checkout will be back
+		}
+		dev.key, dev.since, dev.Recorded = k, at, k != ""
+	}
 
 	e164, perr := contracts.NormalizePhone(req.Phone)
 	phoneHMAC := ""
@@ -327,6 +344,10 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 			firstOrder = !earlier
 			net, err = s.st.netSignals(ctx, tx, signalQuery{PhoneHMAC: phoneHMAC, Requester: contributorKey(s.d.Config.PIIPepper, tenantID),
 				AsOf: asOf, ExcludeOrder: orderKey(s.d.Config.PIIPepper, req.OrderID), Participation: part}, cfg)
+			if err != nil {
+				return err
+			}
+			dev, err = s.deviceSignalsTx(ctx, tx, tenantID, cfg, dev, phoneHMAC, req.OrderID, asOf, part)
 			return err
 		})
 		if err != nil {
@@ -334,13 +355,14 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 		}
 	}
 	in.DnetW, in.RnetW, in.B, in.V = net.DnetW, net.RnetW, net.BTotal, ownV+net.VOther
+	in.DeviceReuse, in.DevicePhones = devOn, dev.Phones
 	ov.apply(&in)
 
 	res := Score(in, cfg)
-	a := Assessment{ID: ids.New(), OrderID: req.OrderID, ContactID: req.ContactID, Trigger: req.Trigger, ModelVersion: ModelVersion,
+	a := Assessment{ID: ids.New(), OrderID: req.OrderID, ContactID: req.ContactID, Trigger: req.Trigger, ModelVersion: modelVersion(in.DeviceReuse),
 		Score: res.Score, Decision: res.Decision, DecisionBasis: res.DecisionBasis, Probability: res.Probability,
 		Confidence: res.Confidence, Reasons: res.Reasons, AmountMinor: req.AmountMinor, Currency: cur, SettingsHash: cfg.Hash(),
-		CreatedAt: asOf, phoneHMAC: phoneHMAC, placedAt: req.PlacedAt}
+		CreatedAt: asOf, phoneHMAC: phoneHMAC, placedAt: req.PlacedAt, deviceHMAC: dev.key, deviceSince: dev.since}
 	if a.placedAt.IsZero() {
 		a.placedAt = asOf
 	}
@@ -355,6 +377,7 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 		"blacklist_reports": in.B,
 		"velocity_24h":      in.V,
 		"velocity":          map[string]any{"own": ownV, "network": net.VOther, "window_hours": cfg.VelocityWindowHours},
+		"device":            dev, // counts only, never the pseudonym (srs-2.1)
 		"order": map[string]any{"amount_minor": req.AmountMinor, "currency": cur, "prepaid": req.Prepaid, "first_order": firstOrder,
 			"address_quality": aq.Q, "address_parser": aq.Parser, "address": aq, "channel": req.Channel,
 			"total_minor": req.TotalMinor, "delivery_charge_minor": req.DeliveryMinor},
@@ -566,6 +589,13 @@ func (s *service) persist(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev
 		if _, err := s.st.netRecordOrder(ctx, tx, ids.New(), orderKey(s.d.Config.PIIPepper, a.OrderID), ev.PhoneHMAC,
 			contributorKey(s.d.Config.PIIPepper, tenantID), a.placedAt); err != nil {
 			return err
+		}
+		// DEVICE_REUSE (srs-2.1): the device sighting goes where the placement goes, under the same gate (device.go)
+		if a.deviceHMAC != "" {
+			if _, err := s.st.netRecordDevice(ctx, tx, ids.New(), orderKey(s.d.Config.PIIPepper, a.OrderID), a.deviceHMAC, ev.PhoneHMAC,
+				contributorKey(s.d.Config.PIIPepper, tenantID), a.placedAt, a.deviceSince); err != nil {
+				return err
+			}
 		}
 	}
 	rc := make([]reasonCode, len(a.Reasons))

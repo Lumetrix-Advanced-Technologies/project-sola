@@ -796,9 +796,9 @@ Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `
 | `stock` | erp | core | 0.1.0 | identity | 6 | 13 | 5 | 7 | 17 | 6 |
 | `crm` | keeper | core | 0.2.0 | identity | 5 | 9 | 2 | 5 | 9 | 8 |
 | `sales` | keeper | core | 0.2.0 | stock, books, crm | 5 | 24 | 2 | 3 | 16 | 15 |
-| `checkout` | keeper | suite | 0.2.0 | sales | 3 | 20 | 1 | 2 | 6 | 9 |
+| `checkout` | keeper | suite | 0.2.0 | sales | 3 | 20 | 1 | 2 | 6 | 10 |
 | `payments` | owletly | core | 0.1.0 | identity | 3 | 8 | 7 | 10 | 11 | 0 |
-| `shield` | erp | suite | 0.4.0 | sales, crm | 6 | 77 | 4 | 12 | 22 | 15 |
+| `shield` | erp | suite | 0.4.0 | sales, crm | 6 | 83 | 5 | 13 | 23 | 15 |
 | `closer` | keeper | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 44 | 9 | 9 | 11 | 11 |
 | `live` | live | suite | 0.2.0 | stock, sales, checkout, closer | 2 | 18 | 2 | 3 | 6 | 5 |
 | `pulse` | erp | suite | 0.2.0 | sales, books | 2 | 21 | 2 | 3 | 4 | 27 |
@@ -811,7 +811,7 @@ Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `
 | `notify` | owletly | platform | 0.1.0 | identity | 1 | 12 | 4 | 16 | 4 | 11 |
 | `pos` | erp | suite | 0.1.0 | identity, stock, sales, books, crm | 5 | 7 | 1 | 0 | 3 | 0 |
 | `pilot` | keeper | suite | 0.4.0 | identity | 4 | 0 | 1 | 0 | 0 | 4 |
-| **Total** | | | | | **100** | **420** | **85** | **155** | **185** | **186** |
+| **Total** | | | | | **100** | **426** | **86** | **156** | **186** | **187** |
 
 *Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 419 tunables,
 84 flags and 155 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
@@ -819,11 +819,11 @@ counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 publi
 
 ### 10.3 Ports: provided and consumed
 
-Fifty-four business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
+Fifty-five business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
 ADR-0023 (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021, `TaxRegimes` from ADR-0022 and `Academy` from
 ADR-0023), thirteen from ADR-0025 (Owletly connect; `contracts.Connect` was removed on 2026-12-05, no module called it), eight from
-the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and sixteen
-from the public beta (`PrivacyOps`, 2026-12-23; `Branches`, track B1, 2026-12-23; `OrderReturns`, track B3, 2026-12-25; `CounterPricing`, track B4, 2026-12-25; `PaymentStatements` and `POSDays`, track B5, 2026-12-25; `AgentPrincipals`, track C2, 2026-12-25; `WorkspaceMembers`, track C5, 2026-12-25; `Incidents`, track C7, 2026-12-25; `SMSReach`, track C9, 2026-12-25; `PurchaseOrders`, the C9 review, 2026-12-25; `ShopperNotices`, track D1, 2026-12-25; `TrainingPolicy`, `ConversationTrainingSource`, `OrderTrainingSource` and `ListingTrainingSource`, track D5, 2026-12-25), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
+the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and seventeen
+from the public beta (`PrivacyOps`, 2026-12-23; `Branches`, track B1, 2026-12-23; `OrderReturns`, track B3, 2026-12-25; `CounterPricing`, track B4, 2026-12-25; `PaymentStatements` and `POSDays`, track B5, 2026-12-25; `AgentPrincipals`, track C2, 2026-12-25; `WorkspaceMembers`, track C5, 2026-12-25; `Incidents`, track C7, 2026-12-25; `SMSReach`, track C9, 2026-12-25; `PurchaseOrders`, the C9 review, 2026-12-25; `ShopperNotices`, track D1, 2026-12-25; `RiskCalibration`, track D6, 2026-12-25; `TrainingPolicy`, `ConversationTrainingSource`, `OrderTrainingSource` and `ListingTrainingSource`, track D5, 2026-12-25), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
 module resolves a port it does not declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of
 failing start-up. Re-derived on 2026-12-19 (BUG-1063) from the `ports.ProvideAs` calls and every module's `ports.Get` / `MustGet` /
 `Has` / `Lazy` callers outside tests; `TestOverviewListsEveryProvidedPort` (`services/core/internal/modules/all`) fails when a
@@ -901,7 +901,8 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `Incidents` | ops | pilot (the anomaly stop opens an ops incident when it pauses an action after an unusual day: ops validates it, writes it with source `module`, audits `ops.incident.opened` and publishes the event, as for an operator's; the pause holds without it; track C7, [ADR-0030](../adr/0030-agent-runtime-and-owner-policies.md) §7) |
 | `SMSReach` | notify | pilot (the live gate `pilot.owner_phone_verified_for_money_out`: whether an owner of each workspace whose autopilot may ask to send money out has a verified number with SMS alerts on that is not suppressed (a STOP reply), never the number; track C9, [modules/pilot.md](modules/pilot.md) §11) |
 | `PurchaseOrders` | stock | pilot (the reorder rule reads a reorder purchase order — its origin, its state and the branch of the warehouse it is received into — so its proposal is decided by that branch's policy and never from the event's copy; the C9 review, [modules/pilot.md](modules/pilot.md) §7) |
-| `ShopperNotices` | checkout | shield (the shopper fraud-check notice version the checkout page showed when the order was taken, from the order's consent record: an order reaches the Owletly network only when it is the version recorded as current; without checkout no order carries one and nothing is shared; track D1, D-1686, [modules/shield.md](modules/shield.md) §10.2) |
+| `ShopperNotices` | checkout | shield (the shopper fraud-check notice version the checkout page showed when the order was taken, from the order's consent record, and since track D6 the device pseudonym recorded with it for `DEVICE_REUSE`, ADR-0031: an order reaches the Owletly network only when it is the version recorded as current; without checkout no order carries one and nothing is shared; track D1, D-1686, [modules/shield.md](modules/shield.md) §10.2) |
+| `RiskCalibration` | shield | ops (the daily calibration snapshots' metrics, aggregates only: the network view added up and one workspace's view, audited; track D6, [ADR-0031](../adr/0031-device-reuse-signal-and-calibration.md), [modules/shield.md](modules/shield.md) §10.3) |
 | `TrainingPolicy` | closer | sales, connect (whether the workspace is opted in to the training-data programme — the flag `closer.training_opt_in` and the owner's consent row in `closer.training_consents` — as an order or a listing draft is written, so a first-party record is consented then; never a platform's record), ops (which workspaces the training export reads; track D5, D-1693, [modules/closer.md](modules/closer.md) §15) |
 | `ConversationTrainingSource`, `OrderTrainingSource`, `ListingTrainingSource` (each a `TrainingSource`) | closer, sales, connect | ops (the de-identified training export, `POST /ops/v1/training/exports`: each module's consented first-party records — sandbox chat messages, orders taken on Owletly's own non-Meta surfaces, listing drafts of products kept in Owletly and written by Owletly — checked again for provenance `owletly` and consent `granted`, D-746, D-1685; track D5) |
 

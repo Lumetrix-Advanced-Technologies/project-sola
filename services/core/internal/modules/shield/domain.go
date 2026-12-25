@@ -38,6 +38,10 @@ const (
 	FlagAdvanceFee     = "shield.advance_fee_enabled"
 	FlagNetworkSharing = "shield.network_sharing"
 	FlagAutoDispatch   = "shield.auto_dispatch"
+	// FlagDeviceReuse scores DEVICE_REUSE (srs-2.1, beta D6, fraud-scoring §3.8). Off by default: the workspace scores
+	// with srs-2, its checkout pages collect no device code (checkout reads contracts.FlagShieldDeviceReuse) and shield
+	// neither reads nor records its orders' device pseudonyms.
+	FlagDeviceReuse = contracts.FlagShieldDeviceReuse
 )
 
 // Actions.
@@ -57,6 +61,9 @@ const (
 	// ActExpireAdvances applies advance_fee_expired_action to unpaid advances past their deadline now (dev/test:
 	// as_of moves "now"; refused in production except on a disposable copy, config.Disposable) — what the job shield.advance_expire does at each deadline.
 	ActExpireAdvances = "shield.expire_advances"
+	// ActCalibrate computes the calibration snapshots now (beta D6, fraud-scoring §9) — what the daily job
+	// shield.calibration_snapshot does.
+	ActCalibrate = "shield.calibration_snapshot"
 )
 
 // Published events (event-catalog §3.8; shield.parcel.delivered is an additive extension).
@@ -88,6 +95,8 @@ const (
 	EvBlacklistVerified    = "shield.blacklist.verified"
 	EvBlacklistRejected    = "shield.blacklist.rejected"
 	EvBlacklistWithdrawn   = "shield.blacklist.withdrawn"
+	// EvCalibrationComputed: a workspace's calibration snapshot of the day was computed (aggregates only). Beta D6.
+	EvCalibrationComputed = "shield.calibration.snapshot_computed"
 )
 
 // Consumed events.
@@ -131,6 +140,8 @@ const (
 	// JobAdvanceRecheck re-checks the tenant's open advances after the merchant tightened the not-ready cap
 	// (advance_fee_goods_ready_to_ship off, a lower advance_fee_cap_percent_not_ready). Added 2026-12-18 (BUG-1014).
 	JobAdvanceRecheck = "shield.advance_recheck"
+	// JobCalibration computes every workspace's calibration snapshot of the day (daily; beta D6, fraud-scoring §9).
+	JobCalibration = "shield.calibration_snapshot"
 )
 
 // Verification states (fraud-scoring §10).
@@ -228,8 +239,10 @@ type Assessment struct {
 	OverriddenAt     *time.Time         `json:"overridden_at"`
 	CreatedAt        time.Time          `json:"created_at"`
 
-	phoneHMAC string
-	placedAt  time.Time
+	phoneHMAC   string
+	placedAt    time.Time
+	deviceHMAC  string    // the order's device pseudonym (srs-2.1; "" none, never in the API)
+	deviceSince time.Time // when checkout's consent recorded it (the 30 days run from here; never in the API)
 }
 
 // MarshalJSON adds "summary": one merchant-facing sentence explaining the decision. The reasons list only the

@@ -74,8 +74,8 @@ accounts and tells the former owners); the list is cleared when the purge comple
 
 The shop holds the records and acts on it: **console → CRM → the contact → Erase** (POST `/v1/crm/contacts/{id}/erase`,
 anyone with `crm.contact.manage`). It anonymises the contact and its merged duplicates, the activities, deals and
-timeline, erases the conversations (closer) and withdraws that shop's contribution about the phone from the network
-(shield). It is **refused while an order of the contact is still in flight or an invoice is not settled**, naming
+timeline, erases the conversations (closer), withdraws that shop's contribution about the phone from the network
+(shield) and forgets the device pseudonyms of the contact's orders (checkout and shield, beta D6). It is **refused while an order of the contact is still in flight or an invoice is not settled**, naming
 them: the shop finishes or cancels those first. If a shopper writes to us instead of the shop, tell them to ask the
 shop and point the shop at this page; if the shop does not answer them, an operator may run `crm.anonymize_contact`
 on the module page (the unconditional action) with the request as the reason, after confirming the request with the
@@ -86,7 +86,8 @@ shopper.
 We are the controller here (security.md §6.5): act ourselves. Confirm the phone number is theirs (reply to the same
 address or number with a one-time check), then ops → Modules → shield → actions → **Erase a phone from the network
 ledger** (`shield.network_erase_phone`) with the number and the ticket as the reason. It deletes every merchant's
-outcomes, placements and blacklist reports about that phone and audits the ticket with a prefix of the pseudonym. If a
+outcomes, placements, blacklist reports and device sightings (beta D6) about that phone and audits the ticket with a
+prefix of the pseudonym. Device pseudonyms are forgotten after 30 days anyway (retention schedule R34). If a
 request arrives with the pseudonym only (a forwarded record), paste it into `phone_hmac` instead of the number. The
 shops' own records about their customer stay with the shops (§3).
 

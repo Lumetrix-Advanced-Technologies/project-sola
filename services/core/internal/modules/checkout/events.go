@@ -28,10 +28,12 @@ const (
 	EvOrderCancelled     = "sales.order.cancelled"
 	EvAdvanceFeePaid     = "shield.advance_fee.paid"
 	EvAdvanceFeeExpired  = "shield.advance_fee.expired"
+	EvContactArchived    = "crm.contact.archived"
 	subRevokeLink        = "revoke_link"
 	subOrderCancelled    = "revoke_for_cancelled_order"
 	subAdvanceFeePaid    = "complete_advance_link"
 	subAdvanceFeeExpired = "revoke_expired_advance_link"
+	subForgetDevices     = "forget_erased_devices"
 )
 
 func publishedEvents() []string {
@@ -39,7 +41,8 @@ func publishedEvents() []string {
 }
 
 func consumedEvents() []string {
-	return append([]string{EvLiveLockExpired, EvLiveLockReleased, EvOrderCancelled, EvAdvanceFeePaid, EvAdvanceFeeExpired}, paymentEvents...)
+	return append([]string{EvLiveLockExpired, EvLiveLockReleased, EvOrderCancelled, EvAdvanceFeePaid, EvAdvanceFeeExpired, EvContactArchived},
+		paymentEvents...)
 }
 
 // Payloads. They carry ids, purposes and timestamps only: never the token (it is a bearer secret), never
@@ -183,6 +186,7 @@ func (m *Module) Subscriptions() []events.Subscription {
 		{Name: subAdvanceFeePaid, Types: []string{EvAdvanceFeePaid}, Handler: m.svc.onAdvanceFeePaid},
 		{Name: subAdvanceFeeExpired, Types: []string{EvAdvanceFeeExpired}, Handler: m.svc.onAdvanceFeeExpired},
 		{Name: subOnlinePayment, Types: paymentEvents, Handler: m.svc.onPaymentEvent},
+		{Name: subForgetDevices, Types: []string{EvContactArchived}, Handler: m.svc.onContactErased},
 	}
 }
 

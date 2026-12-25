@@ -37,10 +37,15 @@ const PUB = '/public/v1/shield'
 export type Decision = 'auto_approve' | 'voice_confirm' | 'advance_fee'
 export type OverrideDecision = Decision | 'cancel'
 export type DecisionBasis = 'score' | 'prepaid' | 'new_customer_policy' | 'blacklist_rule'
-/** Binding reason codes (fraud-scoring §5). Localise the UI by `code`; `detail` is an English template. */
+/**
+ * Binding reason codes (fraud-scoring §5). Localise the UI by `code`; `detail` is an English template. `DEVICE_REUSE`
+ * is srs-2.1's (ADR-0031): only in a workspace with `shield.device_reuse` on, whose assessments say `model_version`
+ * "srs-2.1".
+ */
 export type ReasonCode =
   | 'BLACKLISTED'
   | 'VELOCITY'
+  | 'DEVICE_REUSE'
   | 'HIGH_VALUE_NEW'
   | 'POOR_ADDRESS'
   | 'LOYAL_CUSTOMER'
@@ -150,6 +155,19 @@ export interface AssessmentInputs {
   pepper_version?: number
   advance_fee?: { amount_minor: number; currency: string; mode: AdvanceMode }
   what_if?: Evidence
+  /**
+   * srs-2.1's device signal (fraud-scoring §3.8, owletly-core ≥ beta D6): counts only, never the device pseudonym.
+   * `enabled` false where `shield.device_reuse` is off.
+   */
+  device?: {
+    enabled: boolean
+    recorded: boolean
+    other_phones: number
+    own_phones: number
+    k_other_merchants: number
+    suppressed: boolean
+    window_hours: number
+  }
   [key: string]: unknown
 }
 
@@ -192,6 +210,8 @@ export type Evidence = {
   b?: number
   v?: number
   q?: number
+  /** srs-2.1: the order's device placed orders with this many other phone numbers (scores DEVICE_REUSE in the what-if). */
+  device_phones?: number
 }
 
 export interface Address {
@@ -600,6 +620,68 @@ export interface Stats {
   network_participation: boolean
 }
 
+/**
+ * A calibration snapshot (fraud-scoring §9, beta D6): how well the refusal probabilities matched what happened, over
+ * the orders that finished in the trailing window (prepaid and seeded ones left out). A metric is null when undefined
+ * (no labelled order; Brier skill and AUC need both outcomes). Aggregates only.
+ */
+export interface CalibrationReport {
+  /** YYYY-MM-DD (UTC); '' for the network's combined report. */
+  day: string
+  window_start: Timestamp
+  window_end: Timestamp
+  computed_at: Timestamp
+  /** A combined report: the workspaces it adds up. */
+  workspaces?: number
+  labelled: number
+  refused: number
+  base_rate: number | null
+  mean_p: number | null
+  brier: number | null
+  /** μ(1 − μ): the Brier score of always predicting the observed rate. */
+  reference: number | null
+  /** 1 − brier / reference: above 0 beats the constant predictor. */
+  brier_skill: number | null
+  log_loss: number | null
+  ece: number | null
+  auc: number | null
+  min_labels: number
+  /** At least `min_labels` labelled orders: the evidence a change of the scoring weights needs. */
+  ready: boolean
+  /** Ten equal-width bins of p (the reliability diagram) with Wilson 95 % intervals. */
+  bins: CalibrationBin[]
+  /** Per decision (auto_approve, voice_confirm, advance_fee). */
+  bands: CalibrationGroup[]
+  /** Per model version (srs-2, srs-2.1). */
+  models: CalibrationGroup[]
+}
+
+export interface CalibrationBin {
+  lower: number
+  upper: number
+  labelled: number
+  refused: number
+  mean_p: number | null
+  observed: number | null
+  low: number | null
+  high: number | null
+}
+
+export interface CalibrationGroup {
+  key: string
+  labelled: number
+  refused: number
+  mean_p: number | null
+  observed: number | null
+  brier: number | null
+}
+
+/** GET /v1/shield/calibration: the latest snapshot (null before the first) and the earlier days, newest first. */
+export interface CalibrationView {
+  latest: CalibrationReport | null
+  history: Array<{ day: string; labelled: number; brier: number | null; brier_skill: number | null; ece: number | null }>
+}
+
 /** Shield settings (fraud-scoring §4 + operational keys). All keys optional in a PUT (partial update). */
 export interface ShieldSettings {
   prior_refusal_rate: number
@@ -622,6 +704,14 @@ export interface ShieldSettings {
   velocity_free_orders: number
   velocity_points_per_order: number
   velocity_points_cap: number
+  /** srs-2.1 DEVICE_REUSE (scored only with `shield.device_reuse` on): window ≤ 720 h, k ≥ 2, points, cap. */
+  device_reuse_window_hours?: number
+  device_reuse_min_phones?: number
+  device_reuse_points_per_phone?: number
+  device_reuse_points_cap?: number
+  /** Calibration snapshots (fraud-scoring §9): trailing window, labels before a snapshot is ready. */
+  calibration_window_days?: number
+  calibration_min_labels?: number
   high_value_threshold_minor: number
   high_value_new_points: number
   poor_address_threshold: number
@@ -902,6 +992,8 @@ export const shield = {
 
   // stats & settings
   stats: (c: OwletlyClient, params?: { from?: string; to?: string }, opts?: Opts) => c.get<Stats>(`${API}/stats`, { ...opts, query: params }),
+  /** The workspace's calibration (beta D6): the latest daily snapshot and up to `history` (0–366, default 30) earlier days. */
+  calibration: (c: OwletlyClient, params?: { history?: number }, opts?: Opts) => c.get<CalibrationView>(`${API}/calibration`, { ...opts, query: params }),
   getSettings: (c: OwletlyClient, opts?: Opts) => c.get<SettingsView>(`${API}/settings`, opts),
   /** Partial update; send masked secrets back unchanged to keep them, null to remove a tenant override. */
   updateSettings: (c: OwletlyClient, patch: SettingsPatch, opts?: Opts) => c.put<SettingsView>(`${API}/settings`, patch, opts),
@@ -938,6 +1030,7 @@ export const shieldKeys = {
   shipments: (params?: ShipmentListParams) => ['shield', 'shipments', params ?? {}] as const,
   reports: (status?: ReportStatus) => ['shield', 'blacklist', status ?? 'all'] as const,
   stats: (params?: { from?: string; to?: string }) => ['shield', 'stats', params ?? {}] as const,
+  calibration: () => ['shield', 'calibration'] as const,
   settings: () => ['shield', 'settings'] as const,
   compliance: () => ['shield', 'compliance'] as const,
   callScript: (orderId: ID, language = 'bn') => ['shield', 'call-script', orderId, language] as const,
@@ -946,6 +1039,19 @@ export const shieldKeys = {
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * What a calibration snapshot says, in one word for the screens (beta D6, fraud-scoring §9): `none` before any labelled
+ * order, `gathering` below `min_labels` (the figures are shown but no weight may change on them), then `skilled` when
+ * the Brier skill is above 0 (the probabilities beat always predicting the observed rate) or `unskilled` otherwise.
+ */
+export type CalibrationVerdict = 'none' | 'gathering' | 'skilled' | 'unskilled'
+
+export function calibrationVerdict(r: Pick<CalibrationReport, 'labelled' | 'ready' | 'brier_skill'> | null | undefined): CalibrationVerdict {
+  if (!r || r.labelled === 0) return 'none'
+  if (!r.ready) return 'gathering'
+  return r.brier_skill !== null && r.brier_skill > 0 ? 'skilled' : 'unskilled'
+}
 
 /** Score band for colouring (thresholds default 30 / 70; pass the tenant's when known). */
 export function riskBand(score: number, low = 30, high = 70): 'low' | 'medium' | 'high' {

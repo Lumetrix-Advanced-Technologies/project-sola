@@ -53,6 +53,7 @@ import {
   type TotalShown,
 } from './form'
 import { intlIssueText, isInternational } from './intl'
+import { deviceField } from '../lib/deviceKey'
 
 interface Props {
   token: string
@@ -211,7 +212,9 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
     }
     setBanner(null)
     preloadStatus()
-    const req = submitRequest(state, link)
+    // the browser's device code goes with the order where the shop checks devices (beta D6; the notice at the foot of
+    // the page names it)
+    const req = { ...submitRequest(state, link), ...deviceField(link.rules?.device_check) }
     // One key per intent: a retry of the same details replays; changed details are a new attempt.
     const sig = JSON.stringify(req)
     if (!idem.current || idem.current.sig !== sig) idem.current = { sig, key: newIdempotencyKey() }

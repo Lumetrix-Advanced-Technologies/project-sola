@@ -14,6 +14,7 @@ import {
   RotateCw,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Star,
   Truck,
   Undo2,
@@ -101,6 +102,12 @@ export const REASON: Record<ReasonCode, { label: string; bn: string; icon: Lucid
     bn: '২৪ ঘণ্টায় অনেক অর্ডার',
     icon: Zap,
     explain: 'Orders from this number at different shops in the velocity window.',
+  },
+  DEVICE_REUSE: {
+    label: 'One device, many numbers',
+    bn: 'এক ডিভাইসে অনেক নম্বর',
+    icon: Smartphone,
+    explain: 'The device this order came from placed orders with several other phone numbers on Owletly checkout pages in the window (srs-2.1).',
   },
   HIGH_VALUE_NEW: {
     label: 'High value, first order',

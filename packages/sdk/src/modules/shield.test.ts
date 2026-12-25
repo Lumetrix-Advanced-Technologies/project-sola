@@ -1,7 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { shield } from './shield'
-import type { AdvancePayment, AdvanceProvider, AdvanceView, PayStart } from './shield'
+import { calibrationVerdict, shield } from './shield'
+import type { AdvancePayment, AdvanceProvider, AdvanceView, CalibrationView, Evidence, PayStart, ReasonCode } from './shield'
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })
 
@@ -74,5 +74,30 @@ describe('manual calls and the network notice', () => {
   it('never lets a workspace patch the platform-wide notice version', () => {
     type Patch = Parameters<typeof shield.updateSettings>[1]
     expectTypeOf<Patch>().not.toHaveProperty('network_notice_version')
+  })
+})
+
+// Beta D6 (ADR-0031): srs-2.1's DEVICE_REUSE and the calibration snapshot
+describe('device reuse and calibration', () => {
+  it('reads the workspace calibration with its history', async () => {
+    const view: CalibrationView = { latest: null, history: [] }
+    const fetch = vi.fn(async () => json(view))
+    const c = createClient({ baseUrl: 'https://api.test', fetch: fetch as unknown as typeof globalThis.fetch })
+    expect(await shield.calibration(c, { history: 7 })).toEqual(view)
+    expect(String((fetch.mock.calls[0] as unknown as [string])[0])).toBe('https://api.test/v1/shield/calibration?history=7')
+  })
+
+  it('words a snapshot: none, gathering below min_labels, then skilled or not by the Brier skill', () => {
+    expect(calibrationVerdict(null)).toBe('none')
+    expect(calibrationVerdict({ labelled: 0, ready: false, brier_skill: null })).toBe('none')
+    expect(calibrationVerdict({ labelled: 12, ready: false, brier_skill: 0.3 })).toBe('gathering')
+    expect(calibrationVerdict({ labelled: 400, ready: true, brier_skill: 0.04 })).toBe('skilled')
+    expect(calibrationVerdict({ labelled: 400, ready: true, brier_skill: -0.01 })).toBe('unskilled')
+    expect(calibrationVerdict({ labelled: 400, ready: true, brier_skill: null })).toBe('unskilled')
+  })
+
+  it('types the new reason code and the what-if device count', () => {
+    expectTypeOf<'DEVICE_REUSE'>().toExtend<ReasonCode>()
+    expectTypeOf<Evidence>().toHaveProperty('device_phones').toEqualTypeOf<number | undefined>()
   })
 })

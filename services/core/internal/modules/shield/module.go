@@ -10,7 +10,8 @@
 // move of wallet-kind advances), dispatch.go,
 // events.go (consumers), blacklist.go, stats.go, http.go + hooks.go (API, public page, webhooks),
 // store.go + network_store.go (SQL; network tables only via SECURITY DEFINER functions, D-049),
-// seed.go (demo data). Module doc: kb/architecture/modules/shield.md.
+// seed.go (demo data), device.go (srs-2.1 DEVICE_REUSE), calibration.go (the calibration snapshots). Module doc:
+// kb/architecture/modules/shield.md.
 package shield
 
 import (
@@ -89,6 +90,8 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: FlagAdvanceFee, Description: "Collect advance fees through online payments (bKash in Bangladesh; off: advance_fee orders go to manual review)", Default: true},
 			{Key: FlagNetworkSharing, Description: "Share delivery outcomes with and read signals from the Owletly network (off = network_participation false)", Default: true},
 			{Key: FlagAutoDispatch, Description: "Book the default courier automatically when an order is ready for dispatch", Default: false},
+			// srs-2.1 (beta D6, ADR-0031): measure calibration first (shield.calibration_snapshot), then switch it on
+			{Key: FlagDeviceReuse, Description: "Score DEVICE_REUSE (srs-2.1): a device that placed orders with several other phone numbers on Owletly's checkout pages adds bounded points (device_reuse_* settings). Off: srs-2, the workspace's checkout pages collect no device code, and no device pseudonym is recorded or read", Default: false},
 		},
 		Actions: []module.ActionSpec{
 			{Key: ActReassess, Title: "Re-assess order", Description: "Score an order again with the current inputs and settings (escalates a pending voice confirmation to advance fee when needed).",
@@ -109,7 +112,7 @@ func (m *Module) Manifest() module.Manifest {
 				Scope: module.ScopeTenant, InputSchema: obj(map[string]any{"report_id": uuidProp}, "report_id")},
 			{Key: ActRejectReport, Title: "Reject blacklist report", Description: "Trust & safety: reject a disputed or abusive report (it stops counting).",
 				Scope: module.ScopeTenant, InputSchema: obj(map[string]any{"report_id": uuidProp}, "report_id")},
-			{Key: ActPurgeNetwork, Title: "Apply network retention now", Description: "Delete network rows older than network_max_age_days (global default) and expired reports. Runs daily anyway.",
+			{Key: ActPurgeNetwork, Title: "Apply network retention now", Description: "Delete network rows older than network_max_age_days (global default) and expired reports, and forget device pseudonyms older than 30 days (network sightings and assessments). Runs daily anyway.",
 				Dangerous: true, Scope: module.ScopeGlobal, InputSchema: obj(map[string]any{})},
 			networkEraseSpec, // shield.network_erase_phone (erase.go; the older shield.erase_network_phone key is its alias)
 			{Key: ActWithdrawPlatform, Title: "Withdraw platform orders from the network",
@@ -118,6 +121,9 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActMigrateAdvances, Title: "Move advance fees onto online payments",
 				Description: "One-off (ADR-0021 step 4): report the advance fees still on the deprecated wallet kind (dry_run, the default) or move them — open ones are verified with the wallet one last time and, still unpaid, re-requested through online payments on the same link; paid ones stay refundable through the wallet. All workspaces, or one with tenant_id.",
 				Dangerous:   true, Scope: module.ScopeGlobal, InputSchema: obj(map[string]any{"dry_run": map[string]any{"type": "boolean"}, "tenant_id": uuidProp})},
+			{Key: ActCalibrate, Title: "Compute calibration snapshots now",
+				Description: "What the daily job shield.calibration_snapshot does (fraud-scoring §9): label the cash-on-delivery orders that finished in the trailing calibration_window_days with their last assessment and store today's Brier score, Brier skill, log loss, reliability bins, ECE and ROC-AUC per workspace (aggregates only). All workspaces with a recorded outcome, or one with tenant_id.",
+				Scope:       module.ScopeGlobal, InputSchema: obj(map[string]any{"tenant_id": uuidProp})},
 			{Key: ActExpireAdvances, Title: "Expire unpaid advance fees now",
 				Description: "Applies advance_fee_expired_action (manual review by default) to the workspace's advance fees whose payment deadline has passed — what the job shield.advance_expire does at each deadline; a payment found by the last look still wins. order_id restricts it to one order. as_of expires the advances that would be past their deadline at that time; it is for development and tests: refused in production except on a disposable copy of the production stack (a rehearsal on a reserved test domain, never the alpha, never live).",
 				Scope:       module.ScopeTenant, InputSchema: obj(map[string]any{"order_id": uuidProp,
@@ -126,7 +132,7 @@ func (m *Module) Manifest() module.Manifest {
 		Publishes: []string{EvAssessmentCompleted, EvVoiceCallScheduled, EvVoiceCallCompleted, EvReviewRequested, EvVerificationOverriden,
 			EvAdvanceRequested, EvAdvancePaid, EvAdvanceExpired, EvAdvanceRefunded, EvAdvanceAllocated, EvAdvanceRefundDue, EvAdvanceRefundOverdue, EvDispatchSLABreached, EvParcelBooked,
 			EvParcelStatusChanged, EvParcelDelivered, EvParcelReturned, EvParcelSettled, EvBlacklistReported, EvBlacklistVerified,
-			EvBlacklistRejected, EvBlacklistWithdrawn},
+			EvBlacklistRejected, EvBlacklistWithdrawn, EvCalibrationComputed},
 		Consumes: append([]string{EvOrderPendingVerification, EvOrderAmended, EvOrderReadyForDispatch, EvOrderDelivered, EvOrderRefused,
 			EvOrderReturned, EvOrderCancelled, EvContactMerged, EvContactArchived, EvOpsSettingUpdated}, paymentEvents...),
 		Integrations: []string{"courier.steadfast", "courier.pathao", "courier.redx", "wallet.bkash", "wallet.nagad", "telephony.gateway"},
@@ -143,6 +149,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
 	ports.ProvideAs[contracts.Risk](d.Ports, ModuleID, m.svc)
+	ports.ProvideAs[contracts.RiskCalibration](d.Ports, ModuleID, m.svc)
 	d.Jobs.Register(JobVoiceCall, m.svc.runVoiceCall, jobs.WithMaxAttempts(5), jobs.WithTimeout(time.Minute))
 	d.Jobs.Register(JobVoicePoll, m.svc.runVoicePoll, jobs.WithMaxAttempts(5), jobs.WithTimeout(30*time.Second))
 	d.Jobs.Register(JobAdvanceRequest, m.svc.runAdvanceRequest, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
@@ -160,6 +167,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Every(JobPurgeNetwork, 24*time.Hour)
 	d.Jobs.Register(JobNetworkProvenance, m.svc.runNetworkProvenance, jobs.WithMaxAttempts(5), jobs.WithTimeout(10*time.Minute))
 	d.Jobs.Every(JobNetworkProvenance, time.Hour) // also once at start-up: withdraws platform orders contributed before P2v
+	d.Jobs.Register(JobCalibration, m.svc.runCalibration, jobs.WithMaxAttempts(3), jobs.WithTimeout(15*time.Minute))
+	d.Jobs.Every(JobCalibration, 24*time.Hour) // fraud-scoring §9 (beta D6)
 	return nil
 }
 
@@ -255,6 +264,8 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		return m.runNetworkErase(ctx, call)
 	case ActWithdrawPlatform:
 		return m.svc.provenancePass(ctx, in.TenantID, in.DryRun != nil && *in.DryRun)
+	case ActCalibrate:
+		return m.svc.calibrateAll(ctx, in.TenantID)
 	case ActMigrateAdvances:
 		return m.svc.migrateAdvances(ctx, in.TenantID, in.DryRun == nil || *in.DryRun)
 	case ActExpireAdvances:
@@ -276,7 +287,7 @@ func orEmptyJSON(b json.RawMessage) json.RawMessage {
 
 // Health implements module.HealthChecker.
 func (m *Module) Health(ctx context.Context) module.Health {
-	details := map[string]any{"model_version": ModelVersion, "address_parser": AddressParserVersion}
+	details := map[string]any{"model_version": ModelVersion, "model_version_device_reuse": ModelVersionDevice, "address_parser": AddressParserVersion}
 	st, err := netStats(ctx, m.deps.DB)
 	if err != nil {
 		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": err.Error()}}
@@ -418,9 +429,15 @@ func (s *service) purgeNow(ctx context.Context) (purgeResult, error) {
 		}
 	}
 	now := s.now()
-	r, err := purgeNetwork(ctx, s.d.DB, now.AddDate(0, 0, -cfg.MaxAge), now)
-	if err == nil {
-		s.d.Log.Info("shield: network retention applied", "outcomes", r.Outcomes, "orders", r.Orders, "reports", r.Reports, "routes", r.Routes)
+	devicesBefore := now.Add(-contracts.DeviceKeyRetention) // the device pseudonym's 30 days (beta D6)
+	r, err := purgeNetwork(ctx, s.d.DB, now.AddDate(0, 0, -cfg.MaxAge), devicesBefore, now)
+	if err != nil {
+		return r, err
 	}
-	return r, err
+	if r.DeviceKeys, err = s.forgetDeviceKeys(ctx, devicesBefore); err != nil {
+		return r, err
+	}
+	s.d.Log.Info("shield: network retention applied", "outcomes", r.Outcomes, "orders", r.Orders, "reports", r.Reports, "routes", r.Routes,
+		"devices", r.Devices, "device_keys", r.DeviceKeys)
+	return r, nil
 }

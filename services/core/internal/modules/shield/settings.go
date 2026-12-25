@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
@@ -51,6 +52,14 @@ type Settings struct {
 	LoyalMinDelivered           int     `json:"loyal_min_delivered"`
 	LoyalPoints                 int     `json:"loyal_points"`
 	NewCustomerEvidence         float64 `json:"new_customer_evidence"`
+	// --- DEVICE_REUSE (srs-2.1, beta D6, fraud-scoring §3.8; scored only where shield.device_reuse is on)
+	DeviceReuseWindowHours    int `json:"device_reuse_window_hours"`
+	DeviceReuseMinPhones      int `json:"device_reuse_min_phones"`
+	DeviceReusePointsPerPhone int `json:"device_reuse_points_per_phone"`
+	DeviceReusePointsCap      int `json:"device_reuse_points_cap"`
+	// --- calibration (fraud-scoring §9)
+	CalibrationWindowDays int `json:"calibration_window_days"`
+	CalibrationMinLabels  int `json:"calibration_min_labels"`
 	// --- decision
 	LowThreshold      int    `json:"low_threshold"`
 	HighThreshold     int    `json:"high_threshold"`
@@ -202,6 +211,12 @@ func settingsDefaults() map[string]any {
 		"loyal_min_delivered":            3,
 		"loyal_points":                   -10,
 		"new_customer_evidence":          1,
+		"device_reuse_window_hours":      168,
+		"device_reuse_min_phones":        2,
+		"device_reuse_points_per_phone":  5,
+		"device_reuse_points_cap":        15,
+		"calibration_window_days":        90,
+		"calibration_min_labels":         400,
 		"low_threshold":                  30,
 		"high_threshold":                 70,
 		"new_customer_policy":            PolicyAuto,
@@ -319,8 +334,14 @@ var settingsSchema = map[string]any{
 		"loyal_points":                   intP(-100, 0, "LOYAL_CUSTOMER points (≤ 0)."),
 		"new_customer_evidence": map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 1000,
 			"description": "A customer is new while D + R is below this."},
-		"low_threshold":  intP(1, 99, "Scores below this are auto-approved."),
-		"high_threshold": intP(2, 100, "Scores at or above this require an advance fee (must be > low_threshold)."),
+		"device_reuse_window_hours":     intP(1, 720, "DEVICE_REUSE (shield.device_reuse on): the window, in hours, in which the order's device is looked up across other phone numbers. At most 720 (the device code is kept 30 days)."),
+		"device_reuse_min_phones":       intP(2, 100, "DEVICE_REUSE applies when the order's device placed orders with at least this many other phone numbers in the window (k-threshold; ≥ 2)."),
+		"device_reuse_points_per_phone": intP(0, 100, "DEVICE_REUSE points for the first qualifying phone number and each one beyond it."),
+		"device_reuse_points_cap":       intP(0, 100, "DEVICE_REUSE cap."),
+		"calibration_window_days":       intP(7, 730, "Calibration snapshots label the cash-on-delivery orders that finished in this many trailing days."),
+		"calibration_min_labels":        intP(1, 1_000_000, "Labelled orders a calibration snapshot needs before it is ready: the evidence a change of the scoring weights needs (fraud-scoring §9)."),
+		"low_threshold":                 intP(1, 99, "Scores below this are auto-approved."),
+		"high_threshold":                intP(2, 100, "Scores at or above this require an advance fee (must be > low_threshold)."),
 		"new_customer_policy": map[string]any{"type": "string", "enum": []any{PolicyAuto, PolicyVoice, PolicyAdvance},
 			"description": "Minimum treatment for new customers (a floor; never lowers a decision)."},
 
@@ -433,6 +454,12 @@ func (s Settings) Validate() error {
 	}
 	if s.MinMerchants < 2 {
 		fes = append(fes, apperr.Field("min_merchants", "invalid", "must be ≥ 2 (privacy)"))
+	}
+	if s.DeviceReuseMinPhones < 2 {
+		fes = append(fes, apperr.Field("device_reuse_min_phones", "invalid", "must be ≥ 2"))
+	}
+	if s.DeviceReuseWindowHours < 1 || time.Duration(s.DeviceReuseWindowHours)*time.Hour > contracts.DeviceKeyRetention {
+		fes = append(fes, apperr.Field("device_reuse_window_hours", "invalid", "must be between 1 and 720 (the device code is kept 30 days)"))
 	}
 	if _, err := time.LoadLocation(s.Timezone); err != nil {
 		fes = append(fes, apperr.Field("timezone", "invalid", "unknown time zone"))
