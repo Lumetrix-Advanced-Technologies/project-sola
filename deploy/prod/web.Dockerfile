@@ -29,17 +29,17 @@
 # it (.github/workflows/release.yml; kb/runbooks/web-hosting.md, "pricing snapshot refresh"). To publish new prices,
 # refresh the snapshot (`OWLETLY_PRICING_API=https://api.<domain> npm run pricing:snapshot -w @owletly/site`), commit it
 # and release.
-ARG NODE_VERSION=24
-ARG CADDY_VERSION=2.11
+# Base images: exact versions pinned by digest, checked and bumped by deploy/prod/images.sh like every other image
+# (they were the floating tags 24 and 2.11, which move under a release: phase 5 follow-up, 2026-12-26).
 ARG CADDY_RATELIMIT_VERSION=v0.1.0
 
 # Caddy with the rate-limit module (github.com/mholt/caddy-ratelimit; the stock image refuses `rate_limit`)
-FROM caddy:${CADDY_VERSION}-builder-alpine AS edge
+FROM caddy:2.11.9-builder-alpine@sha256:9b3b78b3c3217d80a9c3b1ed0bef225f88a08b13b6ab49d2acb9c25236ce2d8b AS edge
 ARG CADDY_RATELIMIT_VERSION
 RUN xcaddy build --with github.com/mholt/caddy-ratelimit@${CADDY_RATELIMIT_VERSION} --output /usr/bin/caddy \
     && /usr/bin/caddy list-modules | grep -qx 'http.handlers.rate_limit'
 
-FROM node:${NODE_VERSION}-alpine AS build
+FROM node:24.23.0-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS build
 WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY apps/console/package.json apps/console/
@@ -74,7 +74,7 @@ RUN case "$OWLETLY_DOMAIN" in *[!a-z0-9.-]*|"") echo "bad OWLETLY_DOMAIN: $OWLET
     && if [ "$OWLETLY_WEB_META" = off ] && grep -q "facebook" apps/console/dist/index.html /edge/console/site.caddy; then \
          echo "OWLETLY_WEB_META=off but the console's policy still admits Meta's origins" >&2; exit 1; fi
 
-FROM caddy:${CADDY_VERSION}-alpine
+FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 ARG VERSION=dev
 ARG OWLETLY_DOMAIN=owletly.com
 LABEL org.opencontainers.image.title="owletly-web" \

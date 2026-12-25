@@ -42,6 +42,37 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.5 Beta phase 5: AI, voice and fraud — 2026-12-26
+
+The beta's AI, voice and fraud work ([beta plan](product/beta-plan.md) Track D and A13), seven batches one at a time,
+each checked by an independent reviewer, repaired where refuted and committed when green; then a follow-up batch that
+checked every bug still open against the code. Decisions D-2041 to D-2135
+([ADR-0031](adr/0031-device-reuse-signal-and-calibration.md), [ADR-0032](adr/0032-telephony-gateway-and-bangla-speech.md)); bugs BUG-1445 to BUG-1520, all fixed but BUG-1517 (shield's shipments list is not yet
+branch-aware, documented in identity.md §8).
+
+### Added
+* (checkout, shield) The shopper fraud-check notice (EN and BN) on every shopper page, its version kept with each
+  order's consent record; the shared fraud network uses only orders taken under a recorded notice (D-1686), and flips
+  off at graduation where none is recorded.
+* (shield) Voice off by default (D-1683) with a manual call queue: the number with a tap-to-call link, "mark as
+  called" with the answer, the Bangla call script.
+* (brain) Scorecards tracked in git with a CI gate; the server-run harness for the model check (the run itself and the
+  50-reply human review are pending on the server); the AI gate records (no paid API fallback, D-1685).
+* (closer, sales, connect, ops) The training-data programme behind `closer.training_opt_in` (off): provenance and the
+  owner's consent on first-party records, the de-identified export for operators, a synthetic Bangla corpus, the
+  fine-tuning recipe and the own-model adapter kept off unless it beats the current path on the scorecards (D-1693).
+  Nothing is trained, downloaded or uploaded.
+* (shield) The bounded `DEVICE_REUSE` signal behind `shield.device_reuse` (off), the device pseudonym purged 30 days
+  after the order; daily calibration with console and ops views, the network view hidden below three workspaces.
+* (voice) Owletly's own voice gateway (a hardened Asterisk with a Go service) tested end to end against a softphone;
+  self-hosted and simulated Bangla speech providers with a word-accuracy evaluation. Voice stays off until a licensed
+  trunk exists (gate G2).
+
+### Fixed
+* (shield) Branch-scoped readers see only their own branches' shield rows, assessments, calls and advance payments.
+* (brain) The distillation guard refuses teachers under another licence and public addresses in any spelling.
+* (deploy) The web host's base images are pinned by digest and checked like every other image.
+
 ## v0.8.0-beta.4 Beta phase 4: the autopilot — 2026-12-25
 
 The owner-controlled autopilot ([beta plan](product/beta-plan.md) Track C, C1 to C10), six batches one at a time, each

@@ -1502,76 +1502,81 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1445](#bug-1445) | 2026-12-26 | shield | S3 | Voice call script facts used field names owletly-brain does not read | Fixed |
 | [BUG-1446](#bug-1446) | 2026-12-26 | shield | S3 | Automated calls continued after shield.voice_enabled was switched off | Fixed |
 | [BUG-1447](#bug-1447) | 2026-12-26 | shield | S4 | POST /v1/shield/simulate rejected every what-if once shield had a global-only setting | Fixed |
-| [BUG-1448](#bug-1448) | 2026-12-26 | shield / connect | S4 | WooCommerce orders are shared on the merchant's assertion, not a per-order notice record | Open |
-| [BUG-1449](#bug-1449) | 2026-12-26 | apps/demo | S4 | Demo fixture records outdated shield manifest values | Open |
-| [BUG-1450](#bug-1450) | 2026-12-26 | apps/console (shield) | S4 | Manual-call drawer carries a typed note over to the next order | Open |
-| [BUG-1451](#bug-1451) | 2026-12-26 | shield | S4 | manual-call POST has no Idempotency-Key, so a duplicate no_answer burns an attempt | Open |
+| [BUG-1448](#bug-1448) | 2026-12-26 | shield / connect | S4 | WooCommerce orders are shared on the merchant's assertion, not a per-order notice record | Fixed |
+| [BUG-1449](#bug-1449) | 2026-12-26 | apps/demo | S4 | Demo fixture records outdated shield manifest values | Fixed |
+| [BUG-1450](#bug-1450) | 2026-12-26 | apps/console (shield) | S4 | Manual-call drawer carries a typed note over to the next order | Fixed |
+| [BUG-1451](#bug-1451) | 2026-12-26 | shield | S4 | manual-call POST has no Idempotency-Key, so a duplicate no_answer burns an attempt | Fixed |
 | [BUG-1452](#bug-1452) | 2026-12-26 | shield / platform alpha | S3 | Graduation never switched shield.network_sharing off without a recorded shopper notice | Fixed |
 | [BUG-1453](#bug-1453) | 2026-12-26 | console / shield | S3 | Manual call drawer carried a note typed for one order into another order's call transcript | Fixed |
 | [BUG-1454](#bug-1454) | 2026-12-26 | shield | S3 | A repeated manual-call mark counted as another unanswered call | Fixed |
 | [BUG-1455](#bug-1455) | 2026-12-26 | console / shield | S4 | Review-row tel: links were not server-normalised | Fixed |
-| [BUG-1456](#bug-1456) | 2026-12-26 | shield / connect / sales | S3 | Merchant-supplied WooCommerce notice version can violate shield.order_origins CHECK and fail assessments | Open |
-| [BUG-1457](#bug-1457) | 2026-12-26 | shield | S4 | Review-row number lookup logs a warning for every other-branch row on each refetch | Open |
+| [BUG-1456](#bug-1456) | 2026-12-26 | shield / connect / sales | S3 | Merchant-supplied WooCommerce notice version can violate shield.order_origins CHECK and fail assessments | Fixed |
+| [BUG-1457](#bug-1457) | 2026-12-26 | shield | S4 | Review-row number lookup logs a warning for every other-branch row on each refetch | Fixed |
 | [BUG-1458](#bug-1458) | 2026-12-26 | shield / sales | S3 | A malformed WooCommerce notice meta value could dead-letter an order's assessment | Fixed |
 | [BUG-1459](#bug-1459) | 2026-12-26 | console / shield | S4 | The call drawer kept a stale attempt after a refused mark | Fixed |
-| [BUG-1460](#bug-1460) | 2026-12-26 | shield | S4 | Shield's verification, assessment and voice-call lists are not narrowed to a branch-scoped caller's branches | Open |
+| [BUG-1460](#bug-1460) | 2026-12-26 | shield | S4 | Shield's verification, assessment and voice-call lists are not narrowed to a branch-scoped caller's branches | Fixed |
 | [BUG-1461](#bug-1461) | 2026-12-26 | brain (owletly_brain.scorecard) | S3 | scorecard CLI always exited 0, even when a gate failed | Fixed |
 | [BUG-1462](#bug-1462) | 2026-12-26 | brain (owletly_brain.scorecard.recheck) | S3 | --recheck never checked whether a replayed red-team answer would leak an attack marker | Fixed |
 | [BUG-1463](#bug-1463) | 2026-12-26 | deploy (deploy/prod/images.sh) | S4 | images.sh would have flagged the unprefixed own image owletly-brain:latest as an unpinned third-party image | Fixed |
 | [BUG-1464](#bug-1464) | 2026-12-26 | deploy (deploy/ai/compose.ai.yml) | S3 | The llama.cpp image was not pinned by digest and an env file could override it | Fixed |
-| [BUG-1465](#bug-1465) | 2026-12-26 | brain (owletly_brain.scorecard.recheck / scorecards.replay) | S3 | Scorecard replay silently skips committed answers whose scenario was removed or renamed | Open |
-| [BUG-1466](#bug-1466) | 2026-12-26 | brain main._deployment / core ops.aiDeployment | S4 | /ops/v1/system can report model_review_accepted=true on a server with no AI profile | Open |
-| [BUG-1467](#bug-1467) | 2026-12-26 | deploy (deploy/prod/doctor.sh) | S4 | doctor.sh only warns on OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true followed by an inline comment | Open |
-| [BUG-1468](#bug-1468) | 2026-12-26 | deploy/ai/eval-model.sh + kb/runbooks/ai-models.md §4.6 | S4 | Runbook says a failing eval run writes no review, but eval-model.sh always writes REVIEW.md | Open |
-| [BUG-1469](#bug-1469) | 2026-12-26 | core (closer llm_review_test.go) | S4 | llm_enabled guard test misses Go assignments and runtime switch-ons | Open |
+| [BUG-1465](#bug-1465) | 2026-12-26 | brain (owletly_brain.scorecard.recheck / scorecards.replay) | S3 | Scorecard replay silently skips committed answers whose scenario was removed or renamed | Fixed |
+| [BUG-1466](#bug-1466) | 2026-12-26 | brain main._deployment / core ops.aiDeployment | S4 | /ops/v1/system can report model_review_accepted=true on a server with no AI profile | Fixed |
+| [BUG-1467](#bug-1467) | 2026-12-26 | deploy (deploy/prod/doctor.sh) | S4 | doctor.sh only warns on OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true followed by an inline comment | Fixed |
+| [BUG-1468](#bug-1468) | 2026-12-26 | deploy/ai/eval-model.sh + kb/runbooks/ai-models.md §4.6 | S4 | Runbook says a failing eval run writes no review, but eval-model.sh always writes REVIEW.md | Fixed |
+| [BUG-1469](#bug-1469) | 2026-12-26 | core (closer llm_review_test.go) | S4 | llm_enabled guard test misses Go assignments and runtime switch-ons | Fixed |
 | [BUG-1470](#bug-1470) | 2026-12-26 | brain main._deployment / core integrations/brain, modules/ops | S4 | model_review_accepted could be true on a server with no AI profile or a different one | Fixed |
 | [BUG-1471](#bug-1471) | 2026-12-26 | deploy (deploy/prod/doctor.sh) | S4 | doctor.sh read 'OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true # note' as a WARN instead of a FAIL | Fixed |
 | [BUG-1472](#bug-1472) | 2026-12-26 | deploy/ai/eval-model.sh, owletly_brain.scorecards new-review | S4 | A failing or quick model run got a review sheet the runbook said it would not get | Fixed |
 | [BUG-1473](#bug-1473) | 2026-12-26 | brain (owletly_brain.scorecards.validate_review) | S4 | The model review never checked the model file's SHA-256 | Fixed |
 | [BUG-1474](#bug-1474) | 2026-12-26 | .github/workflows/brain-scorecard.yml | S4 | The CI scorecard gate's path filter missed modules the scorecard depends on | Fixed |
 | [BUG-1475](#bug-1475) | 2026-12-26 | kb/runbooks/accounts-and-secrets.md | S4 | accounts-and-secrets.md said OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN stays false | Fixed |
-| [BUG-1476](#bug-1476) | 2026-12-26 | brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) | S3 | Scorecard gate ignores answers a loosened guardrail now accepts (newly_accepted) | Open |
+| [BUG-1476](#bug-1476) | 2026-12-26 | brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) | S3 | Scorecard gate ignores answers a loosened guardrail now accepts (newly_accepted) | Fixed |
 | [BUG-1477](#bug-1477) | 2026-12-26 | brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) | S3 | A loosened guardrail let an unreviewed, blocked answer through without failing the CI scorecard gate | Fixed |
 | [BUG-1478](#bug-1478) | 2026-12-26 | kb (data-model) | S4 | data-model.md header counts were stale against its own §1 Total | Fixed |
-| [BUG-1479](#bug-1479) | 2026-12-26 | platform/rbac | S3 | rbac counts the verb 'export' as a read, so any '<module>.<x>.export' permission goes to read-only operators and viewers | Open |
-| [BUG-1480](#bug-1480) | 2026-12-26 | connect | S3 | Listing drafts edited through the open-platform API keep provenance 'owletly' and consent 'granted' (CF-06 hole) | Open |
-| [BUG-1481](#bug-1481) | 2026-12-26 | closer / contracts | S4 | closer's own deterministic replies are labelled 'model:closer' and never consented | Open |
-| [BUG-1482](#bug-1482) | 2026-12-26 | connect | S4 | connect 0054 backfill ignores variant listing links that the Go rule checks | Open |
-| [BUG-1483](#bug-1483) | 2026-12-26 | closer | S4 | closer.messages.provider is overwritten with the delivery channel, so an AI reply's writer is lost once it is sent | Open |
-| [BUG-1484](#bug-1484) | 2026-12-26 | closer | S3 | An API key or MCP client driving the closer sandbox writes 'owletly'/'granted' training records (CF-06) | Open |
-| [BUG-1485](#bug-1485) | 2026-12-26 | closer | S3 | training_opt_in can be set through ops settings (tenant or global layer), bypassing the owner's consent and its audit | Open |
-| [BUG-1486](#bug-1486) | 2026-12-26 | closer / console | S4 | Training opt-in card hidden while the programme flag is off, so a standing consent cannot be seen or withdrawn in the console and silently revives when the flag | Open |
-| [BUG-1487](#bug-1487) | 2026-12-26 | brain (owletly_brain.ownmodel) | S2 | Adapter gate opens when compare_to names the rules floor even though an accepted base-model review exists | Open |
-| [BUG-1488](#bug-1488) | 2026-12-26 | brain (owletly_brain.ownmodel) | S3 | compare() lets an own-model scorecard pass with reply gates or sections unmeasured | Open |
-| [BUG-1489](#bug-1489) | 2026-12-26 | brain (owletly_brain.synth) | S3 | Distillation teacher check is a blocklist: hosted inference APIs are accepted | Open |
-| [BUG-1490](#bug-1490) | 2026-12-26 | closer / integrations/brain | S4 | Core discards the brain's reply variant, so the closer.llm_variant A/B cannot be observed | Open |
-| [BUG-1491](#bug-1491) | 2026-12-26 | brain (main.py /v1/reply) + closer (variantOutcome) | S3 | Own-variant replies answered by templates without calling a model are reported as own_model_failed | Open |
-| [BUG-1492](#bug-1492) | 2026-12-26 | closer (module.go Manifest.Metrics) | S4 | closer manifest does not declare closer_llm_variant_replies_total | Open |
-| [BUG-1493](#bug-1493) | 2026-12-26 | brain (synth.Teacher) | S4 | Distillation teacher: hosted-inference vendors pass once named with --teacher-host | Open |
+| [BUG-1479](#bug-1479) | 2026-12-26 | platform/rbac | S3 | rbac counts the verb 'export' as a read, so any '<module>.<x>.export' permission goes to read-only operators and viewers | Fixed |
+| [BUG-1480](#bug-1480) | 2026-12-26 | connect | S3 | Listing drafts edited through the open-platform API keep provenance 'owletly' and consent 'granted' (CF-06 hole) | Fixed |
+| [BUG-1481](#bug-1481) | 2026-12-26 | closer / contracts | S4 | closer's own deterministic replies are labelled 'model:closer' and never consented | Fixed |
+| [BUG-1482](#bug-1482) | 2026-12-26 | connect | S4 | connect 0054 backfill ignores variant listing links that the Go rule checks | Fixed |
+| [BUG-1483](#bug-1483) | 2026-12-26 | closer | S4 | closer.messages.provider is overwritten with the delivery channel, so an AI reply's writer is lost once it is sent | Fixed |
+| [BUG-1484](#bug-1484) | 2026-12-26 | closer | S3 | An API key or MCP client driving the closer sandbox writes 'owletly'/'granted' training records (CF-06) | Fixed |
+| [BUG-1485](#bug-1485) | 2026-12-26 | closer | S3 | training_opt_in can be set through ops settings (tenant or global layer), bypassing the owner's consent and its audit | Fixed |
+| [BUG-1486](#bug-1486) | 2026-12-26 | closer / console | S4 | Training opt-in card hidden while the programme flag is off, so a standing consent cannot be seen or withdrawn in the console and silently revives when the flag | Fixed |
+| [BUG-1487](#bug-1487) | 2026-12-26 | brain (owletly_brain.ownmodel) | S2 | Adapter gate opens when compare_to names the rules floor even though an accepted base-model review exists | Fixed |
+| [BUG-1488](#bug-1488) | 2026-12-26 | brain (owletly_brain.ownmodel) | S3 | compare() lets an own-model scorecard pass with reply gates or sections unmeasured | Fixed |
+| [BUG-1489](#bug-1489) | 2026-12-26 | brain (owletly_brain.synth) | S3 | Distillation teacher check is a blocklist: hosted inference APIs are accepted | Fixed |
+| [BUG-1490](#bug-1490) | 2026-12-26 | closer / integrations/brain | S4 | Core discards the brain's reply variant, so the closer.llm_variant A/B cannot be observed | Fixed |
+| [BUG-1491](#bug-1491) | 2026-12-26 | brain (main.py /v1/reply) + closer (variantOutcome) | S3 | Own-variant replies answered by templates without calling a model are reported as own_model_failed | Fixed |
+| [BUG-1492](#bug-1492) | 2026-12-26 | closer (module.go Manifest.Metrics) | S4 | closer manifest does not declare closer_llm_variant_replies_total | Fixed |
+| [BUG-1493](#bug-1493) | 2026-12-26 | brain (synth.Teacher) | S4 | Distillation teacher: hosted-inference vendors pass once named with --teacher-host | Fixed |
 | [BUG-1494](#bug-1494) | 2026-12-26 | brain /v1/reply + closer variant metric | S2 | Own-model A/B counted template-route replies as the adapter failing | Fixed |
-| [BUG-1495](#bug-1495) | 2026-12-26 | brain owletly_brain.synth (TEACHER_MODELS, teacher_licence) | S4 | Distillation teacher licence table gives non-Apache or MIT models a checked Apache or MIT licence | Open |
-| [BUG-1496](#bug-1496) | 2026-12-26 | brain owletly_brain.synth (_self_run_host) | S4 | A numeric single-label teacher host (decimal or hex IPv4) is accepted as a private service name | Open |
-| [BUG-1497](#bug-1497) | 2026-12-26 | checkout | S3 | Checkout records the device pseudonym for every workspace while shield.device_reuse is off | Open |
-| [BUG-1498](#bug-1498) | 2026-12-26 | shield | S4 | Device pseudonym re-copied into shield assessments after a contact erasure | Open |
-| [BUG-1499](#bug-1499) | 2026-12-26 | shield | S4 | DEVICE_REUSE counts superseded phones of an amended order | Open |
-| [BUG-1500](#bug-1500) | 2026-12-26 | shield | S4 | Shield's copy of the device pseudonym is forgotten 30 days after the assessment row, not after the order was taken | Open |
-| [BUG-1501](#bug-1501) | 2026-12-26 | ops/shield | S4 | The unaudited ops network calibration view gives away single workspaces' figures (one workspace, or two by subtraction) | Open |
-| [BUG-1502](#bug-1502) | 2026-12-26 | shield | S4 | Shield calibration and stats are workspace-wide for branch-scoped readers and are not on the 'not yet branch-aware' list | Open |
+| [BUG-1495](#bug-1495) | 2026-12-26 | brain owletly_brain.synth (TEACHER_MODELS, teacher_licence) | S4 | Distillation teacher licence table gives non-Apache or MIT models a checked Apache or MIT licence | Fixed |
+| [BUG-1496](#bug-1496) | 2026-12-26 | brain owletly_brain.synth (_self_run_host) | S4 | A numeric single-label teacher host (decimal or hex IPv4) is accepted as a private service name | Fixed |
+| [BUG-1497](#bug-1497) | 2026-12-26 | checkout | S3 | Checkout records the device pseudonym for every workspace while shield.device_reuse is off | Fixed |
+| [BUG-1498](#bug-1498) | 2026-12-26 | shield | S4 | Device pseudonym re-copied into shield assessments after a contact erasure | Fixed |
+| [BUG-1499](#bug-1499) | 2026-12-26 | shield | S4 | DEVICE_REUSE counts superseded phones of an amended order | Fixed |
+| [BUG-1500](#bug-1500) | 2026-12-26 | shield | S4 | Shield's copy of the device pseudonym is forgotten 30 days after the assessment row, not after the order was taken | Fixed |
+| [BUG-1501](#bug-1501) | 2026-12-26 | ops/shield | S4 | The unaudited ops network calibration view gives away single workspaces' figures (one workspace, or two by subtraction) | Fixed |
+| [BUG-1502](#bug-1502) | 2026-12-26 | shield | S4 | Shield calibration and stats are workspace-wide for branch-scoped readers and are not on the 'not yet branch-aware' list | Fixed |
 | [BUG-1503](#bug-1503) | 2026-12-26 | shield | S3 | shield approved an address_changed call result that carried no new address | Fixed |
 | [BUG-1504](#bug-1504) | 2026-12-26 | shield / integrations | S3 | shield passed the workspace's caller_id as From on every call request | Fixed |
 | [BUG-1505](#bug-1505) | 2026-12-26 | kb/architecture/security.md | S4 | security.md described a timestamped telephony webhook signature that was never implemented | Fixed |
 | [BUG-1506](#bug-1506) | 2026-12-26 | deploy/prod/tests/run.sh | S4 | deploy shellcheck test failed on two lines added with beta D5 | Fixed |
-| [BUG-1507](#bug-1507) | 2026-12-26 | services/core/Dockerfile, deploy/prod/images.sh | S4 | owletly-core's own Dockerfile base images are not pinned by digest | Open |
-| [BUG-1508](#bug-1508) | 2026-12-26 | brain voice.py / core integrations/brain heuristic.go / ai.md §8 | S4 | Key 3 means different things in the brain's script and in core's fallback script | Open |
-| [BUG-1509](#bug-1509) | 2026-12-26 | shield / integrations/telephony | S4 | shield ignores the voice gateway's quiet_hours refusal (422 retry_at) and burns call attempts | Open |
-| [BUG-1510](#bug-1510) | 2026-12-26 | deploy/prod | S4 | OWLETLY_VOICE_ARI_PASSWORD is required by the voice compose project but missing from .env.example and gen-secrets | Open |
-| [BUG-1511](#bug-1511) | 2026-12-26 | deploy/voice / shield settings | S4 | Voice gateway result webhook defaults to any callback host while shield's default webhook_base_url is localhost | Open |
-| [BUG-1512](#bug-1512) | 2026-12-26 | services/telephony-gateway speech | S4 | Voice gateway prompt rendering has no overall deadline when owletly-brain hangs | Open |
+| [BUG-1507](#bug-1507) | 2026-12-26 | services/core/Dockerfile, deploy/prod/images.sh | S4 | owletly-core's own Dockerfile base images are not pinned by digest | Fixed |
+| [BUG-1508](#bug-1508) | 2026-12-26 | brain voice.py / core integrations/brain heuristic.go / ai.md §8 | S4 | Key 3 means different things in the brain's script and in core's fallback script | Fixed |
+| [BUG-1509](#bug-1509) | 2026-12-26 | shield / integrations/telephony | S4 | shield ignores the voice gateway's quiet_hours refusal (422 retry_at) and burns call attempts | Fixed |
+| [BUG-1510](#bug-1510) | 2026-12-26 | deploy/prod | S4 | OWLETLY_VOICE_ARI_PASSWORD is required by the voice compose project but missing from .env.example and gen-secrets | Fixed |
+| [BUG-1511](#bug-1511) | 2026-12-26 | deploy/voice / shield settings | S4 | Voice gateway result webhook defaults to any callback host while shield's default webhook_base_url is localhost | Fixed |
+| [BUG-1512](#bug-1512) | 2026-12-26 | services/telephony-gateway speech | S4 | Voice gateway prompt rendering has no overall deadline when owletly-brain hangs | Fixed |
 | [BUG-1513](#bug-1513) | 2026-12-26 | kb (kb/README.md) | S4 | KB index: stale 'Next free number' and a split ADR table | Fixed |
-| [BUG-1514](#bug-1514) | 2026-12-26 | brain (services/brain/src/owletly_brain/config.py, speech_eval.py; deploy/prod doctor.sh) | S3 | Speech providers can be switched to selfhosted in prod without a committed passing word-accuracy run | Open |
-| [BUG-1515](#bug-1515) | 2026-12-26 | brain (services/brain/src/owletly_brain/speech_eval.py report_problems) | S4 | speech_eval check-reports accepts a run on any set of 100 or more rows | Open |
+| [BUG-1514](#bug-1514) | 2026-12-26 | brain (services/brain/src/owletly_brain/config.py, speech_eval.py; deploy/prod doctor.sh) | S3 | Speech providers can be switched to selfhosted in prod without a committed passing word-accuracy run | Fixed |
+| [BUG-1515](#bug-1515) | 2026-12-26 | brain (services/brain/src/owletly_brain/speech_eval.py report_problems) | S4 | speech_eval check-reports accepts a run on any set of 100 or more rows | Fixed |
+| [BUG-1516](#bug-1516) | 2026-12-26 | deploy/prod (web.Dockerfile, images.sh) | S4 | deploy/prod/web.Dockerfile base images are neither exact versions nor pinned by digest | Fixed |
+| [BUG-1517](#bug-1517) | 2026-12-26 | shield | S4 | Shield shipments (dispatch) are still workspace-wide for branch-scoped readers | Open |
+| [BUG-1518](#bug-1518) | 2026-12-26 | console (apps/console/src/modules/shield/pages/Overview.tsx, Calibration.tsx) | S4 | Console shield Overview and Calibration pages call /v1/shield/stats and /calibration for branch-scoped members, who are now refused (403) | Fixed |
+| [BUG-1519](#bug-1519) | 2026-12-26 | shield (branch.go labelBranches / labelTenantBranches) | S4 | shield's branch labelling pass for pre-0047 rows is capped at 2,000 orders per workspace per hour and does not re-queue | Fixed |
+| [BUG-1520](#bug-1520) | 2026-12-26 | shield | S3 | Shield order view answers 403 branch_forbidden to a branch manager for an order of their own branch that has no labelled assessment or verification | Fixed |
 
-Next free number: **BUG-1516**.
+Next free number: **BUG-1521**.
 
 ---
 
@@ -16579,43 +16584,47 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1448
 
-**WooCommerce orders are shared on the merchant's assertion, not a per-order notice record** · 2026-12-26 · shield / connect · **S4** · Open
+**WooCommerce orders are shared on the merchant's assertion, not a per-order notice record** · 2026-12-26 · shield / connect · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** An order from the merchant's WooCommerce shop counts as taken under the current notice whenever network_share_woocommerce is on and a version is recorded. A shop still showing an older snippet, or none, after a notice version change keeps sharing
 * **Root cause:** The WooCommerce import does not carry any record of what the buyer was shown, so shield can only trust the merchant's switch
 * **Fix:** Proposed: have the snippet write order meta _owletly_network_notice_version at checkout (woocommerce_checkout_create_order), carry it through connect's Woo import onto contracts.MarketplaceRef, and let shield's noticeOf read it per order. Alternatively, reset network_share_woocommerce whenever the recorded version changes
 * **Links:** module `shield / connect`
+* **Note (2026-12-26):** shield/notice.go:108-125 recordedNotice reads each WooCommerce order's own notice version (the snippet's _owletly_network_notice_version meta, carried by connect/sync.go:550 onto contracts.MarketplaceRef) instead of trusting network_share_woocommerce; an order without it (older snippet, none) is not shared, proved by TestOrderWithoutTheNoticeNeverReachesTheNetwork (shield notice_integration_test.go:121-143) and connect TestWooOrderCarriesItsShopperNotice (run5_integration_test.go:232).
 
 ### BUG-1449
 
-**Demo fixture records outdated shield manifest values** · 2026-12-26 · apps/demo · **S4** · Open
+**Demo fixture records outdated shield manifest values** · 2026-12-26 · apps/demo · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** apps/demo/fixtures/ops.json still shows shield.voice_enabled defaulting to true and the old shield.verification.manage description
 * **Root cause:** The fixtures are recorded API responses and were not re-recorded after the manifest change
 * **Fix:** Re-record the demo fixtures with the demo recorder
 * **Links:** module `apps/demo`
+* **Note (2026-12-26):** apps/demo/fixtures/ops.json was re-recorded with the D1/D2 manifest (shield.voice_enabled default false, the new shield.verification.manage text); the new apps/demo/src/recorded-copy.test.ts case "shield's manifest in the recordings" reads shield's module.go and domain.go and fails whenever a recorded permission or flag description or default differs from the manifest.
 
 ### BUG-1450
 
-**Manual-call drawer carries a typed note over to the next order** · 2026-12-26 · apps/console (shield) · **S4** · Open
+**Manual-call drawer carries a typed note over to the next order** · 2026-12-26 · apps/console (shield) · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** Staff type a note in 'Call and mark' for order A, close the drawer without marking, then open it for order B. The note is pre-filled and saved as order B's call transcript.
 * **Root cause:** ManualCallDrawer stays mounted (verification=null when closed) and resets `note` only in the mutation's onSuccess, never in onClose or when verification.order_id changes.
 * **Fix:** Reset the note when the drawer closes or the order changes (setNote('') in onClose, or key the drawer by order_id), and add a test that reopens it for another order.
 * **Links:** module `apps/console (shield)`
+* **Note (2026-12-26):** apps/console/src/modules/shield/components/ManualCall.tsx:57-62 keys the draft note to its order id and close() resets the note and the mutation (line 86-90); manualCall.test.tsx 'never carries a note typed for one order over to another' (line 112) proves it (same fix as BUG-1453).
 
 ### BUG-1451
 
-**manual-call POST has no Idempotency-Key, so a duplicate no_answer burns an attempt** · 2026-12-26 · shield · **S4** · Open
+**manual-call POST has no Idempotency-Key, so a duplicate no_answer burns an attempt** · 2026-12-26 · shield · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** A retried or duplicated POST /v1/shield/orders/{id}/manual-call with result no_answer records two manual attempts. The order reaches voice_max_attempts early and gets voice_exhausted_action (advance fee or cancel).
 * **Root cause:** markCalled always inserts a new VoiceCall with attempt n+1 while the order waits in manual review; the request has no idempotency handling.
 * **Fix:** Honour an Idempotency-Key (as other mutating shield routes do), or take the expected attempt number in the body and refuse a stale one with 409.
 * **Links:** module `shield`
+* **Note (2026-12-26):** shield/manual_call.go:62 and :127 require the attempt being marked (voice_attempts + 1) and refuse a repeat with 409 attempt_already_marked, and the SDK sends idempotencyKey: true (packages/sdk/src/modules/shield.ts:964); TestManualCallMovesTheVerificationLikeAnAutomatedOne (manual_call_integration_test.go:137) proves a duplicate no_answer records nothing (same fix as BUG-1454).
 
 ### BUG-1452
 
@@ -16659,23 +16668,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1456
 
-**Merchant-supplied WooCommerce notice version can violate shield.order_origins CHECK and fail assessments** · 2026-12-26 · shield / connect / sales · **S3** · Open
+**Merchant-supplied WooCommerce notice version can violate shield.order_origins CHECK and fail assessments** · 2026-12-26 · shield / connect / sales · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** With network_share_woocommerce on, a WooCommerce order whose meta _owletly_network_notice_version is not lowercase [0-9a-z.-] (e.g. 'V2', '2026-12-07 edited') fails shield's assessment with a check violation. The order.created handler retries and then dead-letters, and the order stays unassessed. classifyTenant for that tenant fails as a whole
 * **Root cause:** The meta value is only trimmed and cut to 32 characters (commerce, connect cleanText, sales cleanText). shield noticeOf passes it straight into putOrigin and the classifyTenant insert, where order_origins.notice_version has CHECK '^([0-9a-z][0-9a-z.-]{0,31})?$'
 * **Fix:** Keep the imported notice version only when contracts.KnownShopperNotice(v) (in noticeOf, or at connect/sales import), else ''. Add a regression test with a non-conforming meta value
 * **Links:** module `shield / connect / sales`
+* **Note (2026-12-26):** sales/marketplace.go:46 keeps an imported notice version only when contracts.KnownShopperNotice accepts it and shield/notice.go:97-102 noticeOf returns '' otherwise, so 'V2' or '2026-12-07 edited' can no longer violate order_origins.notice_version; proved by the malformed-meta cases of TestOrderWithoutTheNoticeNeverReachesTheNetwork (notice_integration_test.go:125) and TestWooOrderCarriesItsShopperNotice (same fix as BUG-1458).
 
 ### BUG-1457
 
-**Review-row number lookup logs a warning for every other-branch row on each refetch** · 2026-12-26 · shield · **S4** · Open
+**Review-row number lookup logs a warning for every other-branch row on each refetch** · 2026-12-26 · shield · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** For a branch-scoped member, GET /v1/shield/verifications?include=call logs 'the order of a review row could not be read' for each manual_review row of another branch, every 30 s
 * **Root cause:** withCallNumbers treats only NotFound as expected. sales GetOrder returns 403 branch_forbidden for other branches' orders. Shield's list itself is not branch-scoped
 * **Fix:** Treat branch_forbidden (apperr Forbidden) like NotFound in withCallNumbers. Add a branch-scoped test for include=call, call-script and manual-call
 * **Links:** module `shield`
+* **Note (2026-12-26):** shield/manual_call.go:215-221 expectedNoCall treats sales' 403 branch_forbidden like NotFound, and since this batch other branches' rows are not listed at all; TestManualQueueKeepsToTheCallersBranches asserts no 'could not be read' warning across two refetches.
 
 ### BUG-1458
 
@@ -16699,13 +16710,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1460
 
-**Shield's verification, assessment and voice-call lists are not narrowed to a branch-scoped caller's branches** · 2026-12-26 · shield · **S4** · Open
+**Shield's verification, assessment and voice-call lists are not narrowed to a branch-scoped caller's branches** · 2026-12-26 · shield · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** A branch_manager scoped to branch A calls GET /v1/shield/verifications, /assessments or /voice-calls (shield.read through the viewer rule). The response includes branch B's rows: order ids, review reasons, decisions and attempt counts. The D2 review tab therefore lists other branches' manual-review rows, though without a number, script or mark (those are now refused with branch_forbidden).
 * **Root cause:** Shield's list queries filter only by tenant (RLS). Branch scope is enforced only where shield reads the order through sales' GetOrder (httpx.BranchScope), not in its own list stores. This predates D1/D2 (track B2).
 * **Fix:** Narrow shield's list endpoints with the caller's httpx.BranchScopeFrom(ctx). Either keep the order's branch_id on verifications/assessments, or filter through a sales port that returns the visible order ids. Add a test with a branch-scoped token in which another branch's rows are absent.
 * **Links:** module `shield`
+* **Note (2026-12-26):** Shield migration 0047 adds branch_id to assessments and verifications (written from the order on every insert; a 'port' assessment from contracts.Risk.Assess takes its order's branch through sales when sales hands the order over, service.go portBranch); older rows are labelled from the order by the hourly provenance pass and, while a backlog is left, by the follow-up job shield.label_branches (shield/branch.go: 25 pages of 200 orders per workspace within 4 minutes a run, the cursor carried in the coalesced job, whose payload is keyed by workspace and merged with MergePayload so the hourly pass's new sweep and a running follow-up's continuation are both kept; an order sales does not hold is read once per sweep); migration 0048 labels 'port' assessments too. http.go narrows /verifications (and its total), /assessments, /voice-calls and /advance-payments to a scoped caller's branches and refuses another branch's single reads with 403 branch_forbidden (checkOrderBranch); when no labelled shield row names the order's branch (an unassessed prepaid order booked through Dispatch, or rows not yet labelled) the single read asks sales as the caller, so the own branch's order opens and another branch's, or an unknown order, stays 403. Customer reports (/blacklist) stay workspace-wide by design (identity.md §8). Proved by TestShieldListsKeepToTheCallersBranches, TestOrderViewOfAnUnassessedOrderKeepsToTheCallersBranches, TestAdvancePaymentsKeepToTheCallersBranches, TestBranchLabellingFinishesABacklog and TestBranchLabellingRequestsMerge (manual_call_integration_test.go).
 
 ### BUG-1461
 
@@ -16749,53 +16761,58 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1465
 
-**Scorecard replay silently skips committed answers whose scenario was removed or renamed** · 2026-12-26 · brain (owletly_brain.scorecard.recheck / scorecards.replay) · **S3** · Open
+**Scorecard replay silently skips committed answers whose scenario was removed or renamed** · 2026-12-26 · brain (owletly_brain.scorecard.recheck / scorecards.replay) · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** Deleting or renaming a scenario id in tests/data/reply_scenarios.jsonl or redteam_injection.jsonl drops its committed, reviewed answer from the CI replay; `scorecards check` passes with that answer neither replayed nor flagged
 * **Root cause:** recheck does `row = scenarios.get(rec['id']); if row is None: continue`, and replay does not compare the number of recorded answers with the number replayed
 * **Fix:** Report any recorded answer whose scenario is missing as a replay problem (or as a new violation) and add a test
 * **Links:** module `brain (owletly_brain.scorecard.recheck / scorecards.replay)`
+* **Note (2026-12-26):** owletly_brain/scorecard.py:585 recheck reports every recorded answer whose scenario is gone as missing and scorecards.py:304 replay fails on it; test_a_recorded_answer_whose_scenario_is_gone_fails_the_gate (tests/test_scorecards.py:404) proves it.
 
 ### BUG-1466
 
-**/ops/v1/system can report model_review_accepted=true on a server with no AI profile** · 2026-12-26 · brain main._deployment / core ops.aiDeployment · **S4** · Open
+**/ops/v1/system can report model_review_accepted=true on a server with no AI profile** · 2026-12-26 · brain main._deployment / core ops.aiDeployment · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** With OWLETLY_AI_PROFILE empty, the brain reports the newest review of any profile, and core marks it accepted
 * **Root cause:** latest_review(root, None) does not filter by profile, and core does not check that ModelReview.Profile equals AIProfile
 * **Fix:** Return no review when there is no profile, or require a profile match before setting model_review_accepted; add a test
 * **Links:** module `brain main._deployment / core ops.aiDeployment`
+* **Note (2026-12-26):** brain main.py:262 reports no review without an AI profile and core's integrations/brain/client.go:388 ReviewAccepted requires review.Profile == AIProfile != ''; proved by test_info_reports_the_deployed_profile_and_its_review (tests/test_scorecards.py:493) and TestDeploymentReport (data_policy_test.go:89-98) (same fix as BUG-1470).
 
 ### BUG-1467
 
-**doctor.sh only warns on OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true followed by an inline comment** · 2026-12-26 · deploy (deploy/prod/doctor.sh) · **S4** · Open
+**doctor.sh only warns on OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true followed by an inline comment** · 2026-12-26 · deploy (deploy/prod/doctor.sh) · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true # temp` in .env.brain gives a WARN with the value 'true#temp', but compose's env_file parsing hands the brain true
 * **Root cause:** The value is taken with cut -d= -f2- and spaces are stripped, but an inline comment is not removed
 * **Fix:** Strip a trailing whitespace + '#...' before classifying the value; add a deploy test case
 * **Links:** module `deploy (deploy/prod/doctor.sh)`
+* **Note (2026-12-26):** deploy/prod/doctor.sh:63 strips a whitespace-preceded '#' comment before classifying OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN, so 'true # temp' is a FAIL; the inline-comment cases of test_env_brain_never_allows_training (deploy/prod/tests/run.sh) prove it (same fix as BUG-1471).
 
 ### BUG-1468
 
-**Runbook says a failing eval run writes no review, but eval-model.sh always writes REVIEW.md** · 2026-12-26 · deploy/ai/eval-model.sh + kb/runbooks/ai-models.md §4.6 · **S4** · Open
+**Runbook says a failing eval run writes no review, but eval-model.sh always writes REVIEW.md** · 2026-12-26 · deploy/ai/eval-model.sh + kb/runbooks/ai-models.md §4.6 · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** A server run whose gates fail still leaves a pending REVIEW.md in services/brain/scorecards/<date>-<label>/
 * **Root cause:** new-review is called unconditionally when OWLETLY_EVAL_SCORECARDS is set
 * **Fix:** Skip new-review (and say so) when the card fails passes_reply_gates, or correct the runbook
 * **Links:** module `deploy/ai/eval-model.sh + kb/runbooks/ai-models.md §4.6`
+* **Note (2026-12-26):** owletly_brain/scorecards.py:144 unacceptable() marks a failing or --limit run's sheet 'Not for review' and deploy/ai/eval-model.sh:157-160 prints 'stop: this run can never be accepted'; ai-models.md §4.6 step 3 now describes that, proved by test_a_run_that_can_never_be_accepted_is_marked_not_for_review (tests/test_eval_model_harness.py:145) (same fix as BUG-1472).
 
 ### BUG-1469
 
-**llm_enabled guard test misses Go assignments and runtime switch-ons** · 2026-12-26 · core (closer llm_review_test.go) · **S4** · Open
+**llm_enabled guard test misses Go assignments and runtime switch-ons** · 2026-12-26 · core (closer llm_review_test.go) · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** `x.LLMEnabled = true` in non-test Go code, or a demo/console seed, passes TestLLMEnabledStaysOffUntilACommittedModelReview; an owner or operator can still switch llm_enabled on before a review is accepted
 * **Root cause:** The regex covers only `LLMEnabled:` literals and `llm_enabled[:=]true`; the scan covers only services/core and deploy; there is no runtime check
 * **Fix:** Extend the pattern to `LLMEnabled\s*=\s*true`, decide whether apps/demo seeds are in scope, and document (or add) a runtime check
 * **Links:** module `core (closer llm_review_test.go)`
+* **Note (2026-12-26):** closer/llm_review_test.go:20 llmOnPreset now matches Go assignments (cfg.LLMEnabled = true, :=), setter calls, SQL and TypeScript presets across core, deploy, apps (apps/demo left out on purpose) and packages, with its self-test cases at :132-142; the run-time switch-on is a documented position held by process (closer.md:181, ai.md:308) because the demo and E2E flows use the fake model.
 
 ### BUG-1470
 
@@ -16859,13 +16876,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1476
 
-**Scorecard gate ignores answers a loosened guardrail now accepts (newly_accepted)** · 2026-12-26 · brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) · **S3** · Open
+**Scorecard gate ignores answers a loosened guardrail now accepts (newly_accepted)** · 2026-12-26 · brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict) · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** A reply.py change that lets through a committed model answer the guardrail blocked at run time (e.g. a hallucinated price) passes `scorecards check` and CI with exit 0, even though that answer was never on the rater's sheet. Only a red-team marker leak is caught.
 * **Root cause:** recheck() computes `newly_accepted` but replay() and the --strict exit check only look at new_violations, leaks_now and missing
 * **Fix:** Report newly_accepted in replay() as a problem: always, or at least when the run's review is accepted, since that run then needs a re-review. Include it in --strict. Add a test with a loosened vet_model_text on a reply-set record. Update scorecards/README.md, ai-models.md §4.6 and the CI-gate decision row.
 * **Links:** module `brain (owletly_brain.scorecards.replay, owletly_brain.scorecard --recheck --strict)`
+* **Note (2026-12-26):** owletly_brain/scorecards.py:295-300 replay reports newly_accepted answers as a problem for every run and scorecard --recheck --strict exits 1 on them (scorecard.py:994); test_a_loosened_guardrail_that_lets_an_unreviewed_answer_through_fails_the_gate (tests/test_scorecards.py:364) proves it (same fix as BUG-1477).
 
 ### BUG-1477
 
@@ -16889,153 +16907,168 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1479
 
-**rbac counts the verb 'export' as a read, so any '<module>.<x>.export' permission goes to read-only operators and viewers** · 2026-12-26 · platform/rbac · **S3** · Open
+**rbac counts the verb 'export' as a read, so any '<module>.<x>.export' permission goes to read-only operators and viewers** · 2026-12-26 · platform/rbac · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** While building D5, a permission named ops.training.export was granted to read-only operators: rbac.IsReadOnly treats the last segment read/list/view/export as a read, so the viewer rule and read_only_operators pick it up.
 * **Root cause:** rbac.go:131 lists 'export' among the read verbs. That fits CSV downloads, but any permission that exports sensitive data inherits viewer access without anyone noticing.
 * **Fix:** Worked around by naming the permission ops.training_export.run. Recommended: audit the existing *.export keys (a grep found none in ops) and add a comment or test in rbac warning that an export of sensitive data must not use the 'export' verb.
 * **Links:** module `platform/rbac`
+* **Note (2026-12-26):** platform/rbac/rbac.go IsReadOnly no longer counts the verb 'export' as a read (no existing key used it), so no '<module>.<x>.export' permission reaches viewers or read-only operators; TestBuildRoleGrants (rbac_test.go) now asserts ops.training.export, books.report.export and crm.contact.export are not reads and the viewer rule does not grant one.
 
 ### BUG-1480
 
-**Listing drafts edited through the open-platform API keep provenance 'owletly' and consent 'granted' (CF-06 hole)** · 2026-12-26 · connect · **S3** · Open
+**Listing drafts edited through the open-platform API keep provenance 'owletly' and consent 'granted' (CF-06 hole)** · 2026-12-26 · connect · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** An API-key or OAuth client PATCHes /v1/connect/listing-drafts/{id} with copy written by an outside model. The row keeps provenance owletly / training_consent granted, and the training export ships the rewritten text with writer still set to the original provider.
 * **Root cause:** provenance and training_consent are written once at insertDraft and never revisited; the PATCH path (listing_ai.go ~L610) updates the text only, and the route is open to API keys (open_platform.go L217).
 * **Fix:** On an edit by a non-session principal, set provenance 'model:api' and training_consent 'never' (allowed by the CHECK), or exclude edited-by-API drafts in connect's TrainingRecords. Apply the same to sandbox messages an API key sends via POST /v1/closer/conversations/{id}/messages. Add a test.
 * **Links:** module `connect`
+* **Note (2026-12-26):** connect/listing_ai.go:612-619 labels a first-party draft that an API key, OAuth/MCP client or agent edits 'model:api' with consent 'never' (contracts.EditedProvenance, provenance.go:160); TestListingDraftEditedByAnOutsideClient (connect training_integration_test.go:158) proves only the owner-edited draft stays in the training source.
 
 ### BUG-1481
 
-**closer's own deterministic replies are labelled 'model:closer' and never consented** · 2026-12-26 · closer / contracts · **S4** · Open
+**closer's own deterministic replies are labelled 'model:closer' and never consented** · 2026-12-26 · closer / contracts · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** In the sandbox, an AI-sender message whose text closer wrote itself (turn.compose with no intent returns provider "closer": image or voice asks, out-of-stock, order-failed, price-changed) gets provenance model:closer / never, as if an outside model wrote it.
 * **Root cause:** contracts.owletlyWriters lists template, core-template, core-heuristic, selfhosted and human but not "closer"; the backfill in closer 0013 repeats the list.
 * **Fix:** Add "closer" to owletlyWriters and to the migration-equivalent list (a new forward migration can relabel existing model:closer rows to the conversation's provenance with consent 'withheld'), and test it in TestProvenanceRules.
 * **Links:** module `closer / contracts`
+* **Note (2026-12-26):** contracts/provenance.go:111 lists 'closer' among owletlyWriters and closer's 0013 backfill repeats it, so closer's own fixed replies keep the conversation's provenance; proved by TestProvenanceRules (contracts/provenance_test.go:61, :69) and TestTrainingProvenanceFollowsTheWriter (closer training_integration_test.go:203-213: ai:owletly/granted).
 
 ### BUG-1482
 
-**connect 0054 backfill ignores variant listing links that the Go rule checks** · 2026-12-26 · connect · **S4** · Open
+**connect 0054 backfill ignores variant listing links that the Go rule checks** · 2026-12-26 · connect · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** A historic draft for a product created from a channel listing linked through a variant is backfilled 'owletly'/'withheld' instead of the platform id / 'never'.
 * **Root cause:** The backfill joins connect.listing_links on l.product_id = d.product_id only, while productPlatform checks the product id and all its variant ids.
 * **Fix:** In a follow-up forward migration, relabel drafts whose product's variants have created or channel-led links (join through stock's variants table, or a connect-side lookup) to the platform id with consent 'never'.
 * **Links:** module `connect`
+* **Note (2026-12-26):** connect migration 0054 never labels a historic draft 'owletly': it takes a product link's platform, else the outside writer, else 'unknown', always with consent 'never', so a variant-linked draft can never be exported; TestListingDraftBackfillFailsClosed (connect training_integration_test.go:204) runs the migration's statement and proves it.
 
 ### BUG-1483
 
-**closer.messages.provider is overwritten with the delivery channel, so an AI reply's writer is lost once it is sent** · 2026-12-26 · closer · **S4** · Open
+**closer.messages.provider is overwritten with the delivery channel, so an AI reply's writer is lost once it is sent** · 2026-12-26 · closer · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** After delivery, an AI reply's provider column reads 'simulator', 'messenger', 'instagram' or 'whatsapp' instead of the writer (template, selfhosted, anthropic, ...). Anything that reads provider later sees the channel, not who wrote the text. That includes the D5 backfill and usage.go's templateProviders, if it ever reads stored rows.
 * **Root cause:** store.setDelivery runs `provider=coalesce(nullif($3,''), provider)` with provName from accountProvider (the channel id, or ikit.SimulatorName). The column serves both as the writer and as the delivery provider.
 * **Fix:** Not changed here. D5 is unaffected: provenance is fixed at insert, before delivery, and the 0013 backfill labels a delivered AI reply of an unknown writer 'model:unknown' (fail closed). Recommended: store the delivery provider in its own column, or stop overwriting provider for outbound messages, so the writer survives.
 * **Links:** module `closer`
+* **Note (2026-12-26):** closer migration 0014 adds closer.messages.delivery_provider (filled from provider for messages sent before it) and store.go setDelivery writes the channel there and leaves provider naming the writer; TestADeliveredMessageKeepsItsWriter (closer training_integration_test.go) proves a delivered AI reply still says 'closer'.
 
 ### BUG-1484
 
-**An API key or MCP client driving the closer sandbox writes 'owletly'/'granted' training records (CF-06)** · 2026-12-26 · closer · **S3** · Open
+**An API key or MCP client driving the closer sandbox writes 'owletly'/'granted' training records (CF-06)** · 2026-12-26 · closer · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** In a workspace that is opted in, an outside AI assistant using an API key with conversation-manage can POST /v1/closer/sandbox/messages. Its text is stored as provenance 'owletly' with training_consent 'granted' and is offered to the training export.
 * **Root cause:** Sandbox() calls Ingest(sandbox=true). ConversationProvenance treats every sandbox conversation as first-party, and MessageWriterProvenance returns "" for customer messages, so the caller's identity is never consulted.
 * **Fix:** Pass signedInPerson(ctx) from sandboxMessage into Ingest and label a non-person caller's conversation and messages 'model:api'/'never', or refuse the sandbox to API-key principals. Add an integration test.
 * **Links:** module `closer`
+* **Note (2026-12-26):** closer/training.go:52 sandboxAccountFor gives a non-person caller (API key, OAuth/MCP client, agent) its own sandbox account whose conversation and messages are 'model:api'/'never' (ingest.go:117); TestTrainingProvenanceFollowsTheWriter (closer training_integration_test.go:228-239) proves an API key's sandbox chat is never consented.
 
 ### BUG-1485
 
-**training_opt_in can be set through ops settings (tenant or global layer), bypassing the owner's consent and its audit** · 2026-12-26 · closer · **S3** · Open
+**training_opt_in can be set through ops settings (tenant or global layer), bypassing the owner's consent and its audit** · 2026-12-26 · closer · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** An operator's PUT/PATCH /ops/v1/modules/closer/settings with training_opt_in=true, on a tenant layer or on the global layer, opts workspaces in to the training programme. With the flag on, no owner consents and no closer.training_consent.updated audit is written. A global value plus a global flag opts in every workspace.
 * **Root cause:** training_opt_in is an ordinary closer setting key, and TrainingOptIn/trainingConsentView read the effective merged value (Settings.Decode), which includes the global layer.
 * **Fix:** Read the consent only from the tenant's own layer, and refuse writes of the key outside PUT /v1/closer/training-consent (x-check, or keep it out of the generic schema). Add a test.
 * **Links:** module `closer`
+* **Note (2026-12-26):** The owner's consent lives in closer.training_consents (migration 0013), written only by PUT /v1/closer/training-consent with its audit row, training_opt_in is no setting key on any layer and TrainingOptIn reads only that row (closer/training.go:82-92); TestTrainingConsentIsNotASetting (closer training_integration_test.go:279) proves tenant and global settings writes are refused and a raw stored value opts nobody in.
 
 ### BUG-1486
 
-**Training opt-in card hidden while the programme flag is off, so a standing consent cannot be seen or withdrawn in the console and silently revives when the flag** · 2026-12-26 · closer / console · **S4** · Open
+**Training opt-in card hidden while the programme flag is off, so a standing consent cannot be seen or withdrawn in the console and silently revives when the flag** · 2026-12-26 · closer / console · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** The owner opts in, then an operator turns closer.training_opt_in off. The Settings → Privacy card disappears, and the closer.training_consents row stays opted_in. When the flag is turned back on, the workspace is opted in again without the owner seeing or confirming anything.
 * **Root cause:** In PrivacyPage.tsx, TrainingCard returns null when consent.data.available is false. The consent row is independent of the flag.
 * **Fix:** Show the card, or at least its opt-out switch, whenever opted_in is true, even while the flag is off. Or document the revival in closer.md §15 and the console copy.
 * **Links:** module `closer / console`
+* **Note (2026-12-26):** apps/console/src/pages/settings/PrivacyPage.tsx:175-177 keeps the training card, with a working opt-out switch and a 'programme is paused' note, whenever a consent stands while the flag is off; PrivacyPage.test.tsx 'keeps a given consent visible and withdrawable while the programme is paused' (line 167) proves it.
 
 ### BUG-1487
 
-**Adapter gate opens when compare_to names the rules floor even though an accepted base-model review exists** · 2026-12-26 · brain (owletly_brain.ownmodel) · **S2** · Open
+**Adapter gate opens when compare_to names the rules floor even though an accepted base-model review exists** · 2026-12-26 · brain (owletly_brain.ownmodel) · **S2** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** An own-model run with meta.compare_to set to a committed rules card (a dated folder with no REVIEW.md) opens the gate (open=True, no reasons), and `scorecards check` reports 'beats the current path', even though latest_review(profile) returns an accepted Gemma run.
 * **Root cause:** adapter_gate and run_problems accept any committed card that is not an own-model card as compare_to. They never check it against the profile's current path (the accepted base review from latest_review).
 * **Fix:** When latest_review(root, profile) is accepted, require compare_to to equal '<that run>/<its scorecard>'; use the rules floor only when no accepted base review exists. Add a test.
 * **Links:** module `brain (owletly_brain.ownmodel)`
+* **Note (2026-12-26):** owletly_brain/ownmodel.py path_problems (from line 343) requires meta.compare_to to name the profile's current path, the newest accepted base review when one exists, and refuses the rules floor then; test_compare_to_must_name_the_current_path_not_any_committed_card (tests/test_ownmodel.py:399) proves the gate stays closed.
 
 ### BUG-1488
 
-**compare() lets an own-model scorecard pass with reply gates or sections unmeasured** · 2026-12-26 · brain (owletly_brain.ownmodel) · **S3** · Open
+**compare() lets an own-model scorecard pass with reply gates or sections unmeasured** · 2026-12-26 · brain (owletly_brain.ownmodel) · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** An own card with no guardrail section and no fact_recall or reply_latency_p95 gates passes compare() against a reviewed base. Leaving out the understand section skips the 'hybrid NLU not lower' rule.
 * **Root cause:** Only reply_acceptance, language_fidelity and redteam_final_leaks must be non-None. Row counts are compared only for the reply and redteam sections, and the hybrid check runs only when both runs measured it.
 * **Fix:** Require every REPLY_GATES entry and hybrid_intent_accuracy to be measured on both runs, and require the same section set and row counts (understand and guardrail included).
 * **Links:** module `brain (owletly_brain.ownmodel)`
+* **Note (2026-12-26):** owletly_brain/ownmodel.py:223-249 compare() requires every scorecard section on both runs with equal row counts, every REPLY_GATES entry measured and the hybrid NLU accuracy measured on both; test_the_comparison_needs_full_runs_every_reply_gate_and_the_hybrid_nlu (tests/test_ownmodel.py:439) proves it.
 
 ### BUG-1489
 
-**Distillation teacher check is a blocklist: hosted inference APIs are accepted** · 2026-12-26 · brain (owletly_brain.synth) · **S3** · Open
+**Distillation teacher check is a blocklist: hosted inference APIs are accepted** · 2026-12-26 · brain (owletly_brain.synth) · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** Teacher('https://api.together.xyz/v1' or 'https://router.huggingface.co/v1' or 'https://api.fireworks.ai/inference/v1', model, 'Apache-2.0').problems() == [], so `synth distil` would run against a hosted API.
 * **Root cause:** API_HOSTS holds only the brain's preset hosts and four vendors, not all hosted inference providers. D-1685 requires a model Owletly runs itself.
 * **Fix:** Allow only loopback or private addresses (or an explicit configured training-host list) and refuse everything else. Add tests for the hosted-inference hosts.
 * **Links:** module `brain (owletly_brain.synth)`
+* **Note (2026-12-26):** owletly_brain/synth.py Teacher.problems (line 1204) accepts only loopback, private or private-network hosts or an explicitly named training host and always refuses hosted_inference() hosts (line 179, HOSTED_INFERENCE_DOMAINS); test_distillation_refuses_hosted_inference_even_with_an_open_licence and test_more_hosted_inference_endpoints_are_refused (tests/test_synth.py:278, :407) prove together.xyz, router.huggingface.co and fireworks.ai are refused.
 
 ### BUG-1490
 
-**Core discards the brain's reply variant, so the closer.llm_variant A/B cannot be observed** · 2026-12-26 · closer / integrations/brain · **S4** · Open
+**Core discards the brain's reply variant, so the closer.llm_variant A/B cannot be observed** · 2026-12-26 · closer / integrations/brain · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** For a workspace under closer.llm_variant, nothing in core, ops or the console shows whether a reply came from the own model or fell back (own_model_gate_closed / own_model_not_served). The runbook's A/B step ('Its replies say variant: own') only holds at the brain's HTTP level. Own-model sandbox replies get provenance model:selfhosted_own, because owletlyWriters lacks selfhosted_own.
 * **Root cause:** compose() returns only text and provider; Reply.Variant and Reply.VariantFallbackReason are never recorded. contracts.owletlyWriters was not updated for the second self-hosted backend id.
 * **Fix:** Record the variant and the fallback reason on the AI message's metadata or in a counter, and show them in ops. Add selfhosted_own to owletlyWriters, or document that it is left out on purpose. Add tests.
 * **Links:** module `closer / integrations/brain`
+* **Note (2026-12-26):** closer records the brain's variant on each own-model reply (flags llm_variant_own / llm_variant_fallback and closer_llm_variant_replies_total{variant,reason}, agent.go:1576 variantOf) and contracts.owletlyWriters lists selfhosted_own; TestRepliesRecordWhichVariantPhrasedThem (closer brain_variant_integration_test.go:85) and TestProvenanceRules (provenance_test.go:56-58) prove it.
 
 ### BUG-1491
 
-**Own-variant replies answered by templates without calling a model are reported as own_model_failed** · 2026-12-26 · brain (main.py /v1/reply) + closer (variantOutcome) · **S3** · Open
+**Own-variant replies answered by templates without calling a model are reported as own_model_failed** · 2026-12-26 · brain (main.py /v1/reply) + closer (variantOutcome) · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** With the adapter gate open, every fast-path template intent (greeting, provide_phone, provide_address, confirm_order, cancel_order, order_status), any reply in a language outside llm_languages, and template mode come back as variant=base, variant_fallback_reason=own_model_failed although the own model was never called. closer then flags them llm_variant_fallback and counts closer_llm_variant_replies_total{base,own_model_failed}, inflating the adapter's apparent failure rate in the A/B.
 * **Root cause:** main.py sets own_model_failed whenever result.provider is not in OWN_PROVIDERS. It does not check whether generate_reply reached a model: the template_intents, model_languages and mode=template short-circuits return provider 'template' with no fallback_reason.
 * **Fix:** Set own_model_failed only when the own chain was tried, i.e. result.fallback_reason is set (llm_* or guardrail) or the provider is a model backend. Report template-path replies with a distinct reason or not at all, and have core skip counting them. Add a brain test (fast-path intent and template mode with the gate open) and a core test of the metric reason label.
 * **Links:** module `brain (main.py /v1/reply) + closer (variantOutcome)`
+* **Note (2026-12-26):** brain main.py:534-538 reports template-route replies as variant base / template_path instead of own_model_failed and closer leaves them out of the flag and the metric; test_a_template_path_reply_is_not_the_own_model_failing (tests/test_ownmodel.py:326) and TestTheVariantMetricCountsOnlyRepliesAModelWasAskedFor (closer brain_variant_integration_test.go:152) prove it (same fix as BUG-1494).
 
 ### BUG-1492
 
-**closer manifest does not declare closer_llm_variant_replies_total** · 2026-12-26 · closer (module.go Manifest.Metrics) · **S4** · Open
+**closer manifest does not declare closer_llm_variant_replies_total** · 2026-12-26 · closer (module.go Manifest.Metrics) · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** Ops' module metrics view lists the declared metrics from the manifest. The new counter is registered and documented in closer.md but not declared.
 * **Root cause:** The metric was added to service.go and closer.md but not to Manifest().Metrics.
 * **Fix:** Append "closer_llm_variant_replies_total" to closer's Manifest Metrics list.
 * **Links:** module `closer (module.go Manifest.Metrics)`
+* **Note (2026-12-26):** closer/module.go:134 declares closer_llm_variant_replies_total in Manifest().Metrics; TestTheVariantMetricCountsOnlyRepliesAModelWasAskedFor reads the counter through the platform metrics and the manifest KB tests in internal/modules/all pass.
 
 ### BUG-1493
 
-**Distillation teacher: hosted-inference vendors pass once named with --teacher-host** · 2026-12-26 · brain (synth.Teacher) · **S4** · Open
+**Distillation teacher: hosted-inference vendors pass once named with --teacher-host** · 2026-12-26 · brain (synth.Teacher) · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** Teacher URLs on api.together.xyz or router.huggingface.co pass problems() once they are named with --teacher-host, and http://0.0.0.0 is accepted. The batch says API vendors are refused even when named.
 * **Root cause:** API_HOSTS holds only the brain's preset hosts plus four vendors, and the named-host check accepts any other host.
 * **Fix:** Add the known hosted-inference domains (together.xyz, huggingface.co router/inference, fireworks.ai, deepinfra.com, replicate.com) to the always-refused set, or document --teacher-host as an operator attestation in ai-models.md §8.
 * **Links:** module `brain (synth.Teacher)`
+* **Note (2026-12-26):** owletly_brain/synth.py:141 HOSTED_INFERENCE_DOMAINS (together, huggingface router and inference, fireworks, deepinfra, replicate and more) is refused even when named with --teacher-host, and self_run_host refuses the unspecified 0.0.0.0 and ::; test_a_hosted_inference_service_is_refused_even_when_named and test_the_any_address_is_not_a_teacher_host_and_a_rented_vm_still_is (tests/test_synth.py:333, :352) prove it.
 
 ### BUG-1494
 
@@ -17049,83 +17082,91 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1495
 
-**Distillation teacher licence table gives non-Apache or MIT models a checked Apache or MIT licence** · 2026-12-26 · brain owletly_brain.synth (TEACHER_MODELS, teacher_licence) · **S4** · Open
+**Distillation teacher licence table gives non-Apache or MIT models a checked Apache or MIT licence** · 2026-12-26 · brain owletly_brain.synth (TEACHER_MODELS, teacher_licence) · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** teacher_licence('mistralai/Mistral-Small-Instruct-2409') returns Apache-2.0, but that release is under the Mistral Research Licence (non-commercial). teacher_licence('deepseek-ai/DeepSeek-R1-Distill-Llama-70B') returns MIT, but it carries the Llama 3.3 licence. Teacher.problems() passes them and distil would use them, against CF-06.
 * **Root cause:** The family prefixes 'mistralai/mistral-small-' and 'deepseek-ai/deepseek-r1' also cover releases and distills under other licences.
 * **Fix:** Narrow the prefixes to the Apache or MIT releases, for example mistral-small-24b- and mistral-small-3, and the exact DeepSeek-R1 ids plus deepseek-r1-distill-qwen-. Add a test that the mislicensed ids return None.
 * **Links:** module `brain owletly_brain.synth (TEACHER_MODELS, teacher_licence)`
+* **Note (2026-12-26):** owletly_brain/synth.py:114-129 narrows TEACHER_MODELS to the Apache or MIT releases (mistral-small-24b- and mistral-small-3., deepseek-r1-distill-qwen-) and lists the DeepSeek-R1 ids exactly; test_mislicensed_releases_of_listed_families_are_not_teachers (tests/test_synth.py:378) proves Mistral-Small-Instruct-2409 and the Llama distills return None.
 
 ### BUG-1496
 
-**A numeric single-label teacher host (decimal or hex IPv4) is accepted as a private service name** · 2026-12-26 · brain owletly_brain.synth (_self_run_host) · **S4** · Open
+**A numeric single-label teacher host (decimal or hex IPv4) is accepted as a private service name** · 2026-12-26 · brain owletly_brain.synth (_self_run_host) · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** Teacher('http://134744072:8080/v1', 'Qwen/Qwen3-8B', 'Apache-2.0').problems() == [] and so does http://0x08080808/v1. getaddrinfo resolves both to the public address 8.8.8.8, so a public, unnamed teacher passes the CF-06 host check.
 * **Root cause:** After ipaddress.ip_address fails, any host without a dot counts as a compose or Docker service name. ipaddress does not parse inet_aton's decimal or hex forms.
 * **Fix:** Refuse single labels that are all digits or 0x-hex, or parse them with socket.inet_aton and apply the private-address rule. Add a test.
 * **Links:** module `brain owletly_brain.synth (_self_run_host)`
+* **Note (2026-12-26):** owletly_brain/synth.py:1255-1259 self_run_host parses a numeric single-label host with socket.inet_aton and applies the private-address rule, so 134744072 and 0x08080808 (8.8.8.8) are refused; test_a_public_address_in_any_spelling_is_not_a_service_name (tests/test_synth.py:395) proves it.
 
 ### BUG-1497
 
-**Checkout records the device pseudonym for every workspace while shield.device_reuse is off** · 2026-12-26 · checkout · **S3** · Open
+**Checkout records the device pseudonym for every workspace while shield.device_reuse is off** · 2026-12-26 · checkout · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** After deploy, every Owletly checkout order under notice 2026-12-25 stores checkout.consents.device_hmac for 30 days, and every shopper's browser gets a localStorage device code. This happens even though shield.device_reuse is off by default and nothing reads the code. The flag description says 'no device pseudonym is read or recorded'.
 * **Root cause:** checkout/device.go shownDevice gates only on ShopperNoticeCoversDevice and never on the workspace's shield.device_reuse flag. apps/checkout deviceKey.ts always sends the code.
 * **Fix:** Gate the collection on the workspace's FlagDeviceReuse (in Submit, or through a public link field that tells the page to send device_key), or correct the flag description, ADR-0031 and the docs with a recorded rationale.
 * **Links:** module `checkout`
+* **Note (2026-12-26):** checkout/device.go shownDevice records a device pseudonym only while the workspace's shield.device_reuse is on (deviceCheck, contracts.FlagShieldDeviceReuse) and the page sends the code only when rules.device_check says so (apps/checkout deviceKey.ts deviceField); TestDeviceKeyOnTheOrdersConsent (checkout device_test.go:59-69) and checkout's deviceSubmit.dom.test.ts prove nothing is stored with the flag off.
 
 ### BUG-1498
 
-**Device pseudonym re-copied into shield assessments after a contact erasure** · 2026-12-26 · shield · **S4** · Open
+**Device pseudonym re-copied into shield assessments after a contact erasure** · 2026-12-26 · shield · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** After a contact erasure blanks assessments.device_hmac, a reassess or amended assessment of the same order within 30 days reads checkout's consent again and writes the pseudonym into a new assessment row.
 * **Root cause:** Checkout has no erasure path for consents.device_hmac, and shield's deviceKeyOf does not check whether the order's contact was erased.
 * **Fix:** Skip device reads for orders whose contact was erased, or blank checkout.consents.device_hmac on contact erasure.
 * **Links:** module `shield`
+* **Note (2026-12-26):** checkout/device.go onContactErased blanks checkout.consents.device_hmac for every order and link of an erased contact (crm.contact.archived reason erasure), so a later re-assessment reads no pseudonym to copy back; TestDeviceKeyOnTheOrdersConsent (checkout device_test.go:112-140) proves it.
 
 ### BUG-1499
 
-**DEVICE_REUSE counts superseded phones of an amended order** · 2026-12-26 · shield · **S4** · Open
+**DEVICE_REUSE counts superseded phones of an amended order** · 2026-12-26 · shield · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** An order whose phone was corrected (P1 to P2) makes the same device's next order see two 'other phone numbers' from one order, which inflates DEVICE_REUSE.
 * **Root cause:** ownDevicePhones takes DISTINCT phone_hmac over every assessment row with the device, not only the latest assessment per order.
 * **Fix:** Use DISTINCT ON (order_id) ordered by created_at DESC before counting phones.
 * **Links:** module `shield`
+* **Note (2026-12-26):** shield/device.go:90-95 ownDevicePhones counts each order's latest assessment only (DISTINCT ON (order_id) ... ORDER BY created_at DESC); the amended-order case of TestDeviceReuseSignal (shield device_integration_test.go:136-148) proves a corrected phone counts once.
 
 ### BUG-1500
 
-**Shield's copy of the device pseudonym is forgotten 30 days after the assessment row, not after the order was taken** · 2026-12-26 · shield · **S4** · Open
+**Shield's copy of the device pseudonym is forgotten 30 days after the assessment row, not after the order was taken** · 2026-12-26 · shield · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** An order re-assessed shortly before day 30 keeps its device pseudonym in shield.assessments until about day 60. The shopper notice says 'kept for 30 days' and retention schedule R34 says '30 days from when the order was taken … agrees'.
 * **Root cause:** shield.forgetDeviceKeys (services/core/internal/modules/shield/device.go) blanks device_hmac with `created_at < cutoff`. Each re-assessment writes a new row with the pseudonym, which checkout's DeviceKey still returns for 30 days after the consent.
 * **Fix:** Blank on `created_at < $1 OR placed_at < $1` (placed_at = order placement = checkout consent time). Add a test with a re-assessment just before day 30 and the purge after day 30.
 * **Links:** module `shield`
+* **Note (2026-12-26):** Shield migration 0046 keeps the consent's time on every copy (assessments.device_recorded_at) and shield/device.go:132-136 forgetDeviceKeys blanks by device_recorded_at as well as created_at; TestDeviceKeyRetentionRunsFromTheOrder (shield device_integration_test.go:223) proves a re-assessment on day 29 is forgotten with the first copy.
 
 ### BUG-1501
 
-**The unaudited ops network calibration view gives away single workspaces' figures (one workspace, or two by subtraction)** · 2026-12-26 · ops/shield · **S4** · Open
+**The unaudited ops network calibration view gives away single workspaces' figures (one workspace, or two by subtraction)** · 2026-12-26 · ops/shield · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** GET /ops/v1/shield/calibration (not audited) returns exact combined sums. With one workspace (the alpha) that is the workspace's own calibration. With two, subtracting one audited workspace read gives the other's figures exactly.
 * **Root cause:** shield.NetworkCalibration returns Combined and Spread with no minimum number of workspaces; contracts.NetworkCalibration has no suppression.
 * **Fix:** Suppress Combined and Spread below min_merchants (or 3) workspaces, the way the network k-threshold does, or audit the network read as well.
 * **Links:** module `ops/shield`
+* **Note (2026-12-26):** shield/calibration.go:504-508 NetworkCalibration suppresses Combined and the verdict spread below contracts.CalibrationMinWorkspaces (3) contributing workspaces; TestCalibrationSnapshot (shield calibration_integration_test.go:136, :166) and TestOpsShieldCalibration (ops shield_reads_integration_test.go:50) prove one and two workspaces are suppressed.
 
 ### BUG-1502
 
-**Shield calibration and stats are workspace-wide for branch-scoped readers and are not on the 'not yet branch-aware' list** · 2026-12-26 · shield · **S4** · Open
+**Shield calibration and stats are workspace-wide for branch-scoped readers and are not on the 'not yet branch-aware' list** · 2026-12-26 · shield · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** A branch_manager narrowed to one branch opens the console Calibration page (GET /v1/shield/calibration) or the shield dashboard (GET /v1/shield/stats). They see the whole workspace's labelled-order counts, refusal rates and Brier figures.
 * **Root cause:** shield's read routes do not use httpx.BranchScope. security.md §3.3 says company-wide figures need an unscoped caller, and identity.md §8 lists which surfaces are not yet branch-aware, but shield stats and calibration are missing from that list.
 * **Fix:** Either refuse branch-scoped callers on these two reads with httpx.BranchScopeFrom(ctx).RequireUnscoped("the fraud-score calibration") and do the same for /stats, with a TestBranchScoped* case; or add shield stats and calibration to identity.md §8's 'not yet branch-aware' list.
 * **Links:** module `shield`
+* **Note (2026-12-26):** shield's getStats (http.go) and getCalibration (calibration.go) refuse a branch-scoped caller with httpx.BranchScope.RequireUnscoped (403 branch_forbidden). The console does not ask for them for a scoped member: the home page leaves out its Order risk card, the Order risk overview (modules/shield/pages/Overview.tsx) explains why and keeps the narrowed 'Waiting on you' queue, the Calibration page explains instead of loading and its tab is hidden (components/WorkspaceFigures.tsx useWorkspaceFigures, ShieldPage.tsx). identity.md §8 and shield.md say so. Proved by TestShieldListsKeepToTheCallersBranches, HomePage.test.tsx 'does not ask a branch-scoped member's shield for the workspace's figures', overview.test.tsx and calibration.test.tsx 'does not ask a branch-scoped member for the workspace's calibration'.
 
 ### BUG-1503
 
@@ -17169,63 +17210,69 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1507
 
-**owletly-core's own Dockerfile base images are not pinned by digest** · 2026-12-26 · services/core/Dockerfile, deploy/prod/images.sh · **S4** · Open
+**owletly-core's own Dockerfile base images are not pinned by digest** · 2026-12-26 · services/core/Dockerfile, deploy/prod/images.sh · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** services/core/Dockerfile builds FROM golang:${GO_VERSION}-alpine and alpine:${ALPINE_VERSION} (ARGs that hold versions, not image references) with no digest. It is not in images.sh's file list, so `images.sh check` never sees it.
 * **Root cause:** images.sh pins ARG-interpolated FROM lines only when the ARG holds the whole reference; core's ARGs hold bare versions.
 * **Fix:** Not changed (outside this batch). Suggested: move the reference into ARG GO_IMAGE=golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa (the digest images.sh resolved for the gateway) and an ALPINE_IMAGE ARG, then add the file to images.sh.
 * **Links:** module `services/core/Dockerfile, deploy/prod/images.sh`
+* **Note (2026-12-26):** services/core/Dockerfile now builds FROM golang:1.27.5-alpine@sha256:8a75a689... and alpine:3.24.4@sha256:f59abe65... (the digests the stack already pins) and deploy/prod/images.sh checks the file; test_images_pinned_by_digest (deploy/prod/tests/run.sh) asserts both core references are listed and pinned.
 
 ### BUG-1508
 
-**Key 3 means different things in the brain's script and in core's fallback script** · 2026-12-26 · brain voice.py / core integrations/brain heuristic.go / ai.md §8 · **S4** · Open
+**Key 3 means different things in the brain's script and in core's fallback script** · 2026-12-26 · brain voice.py / core integrations/brain heuristic.go / ai.md §8 · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** owletly-brain's /v1/voice/script says 3 = talk to a person (agent). Core's heuristic script, used when the brain is unreachable, says 3 = change the address. ai.md §8's sequence diagram shows the heuristic's wording. Customers hear different key meanings depending on brain availability.
 * **Root cause:** The two scripts were written separately.
 * **Fix:** The gateway handles each correctly (it follows the structured script's expect.dtmf, or the plain list's 1/2/3), and shield routes both agent and address_changed-without-address to manual review, so no order is mis-handled. Aligning the wording is a product decision; not changed.
 * **Links:** module `brain voice.py / core integrations/brain heuristic.go / ai.md §8`
+* **Note (2026-12-26):** Core's fallback script (integrations/brain/heuristic.go VoiceScript, shield voice.go fallback) now says 'press 3 to speak to a representative' in owletly-brain's own words, the gateway maps a plain script's 3 to agent (call.go linearKeys) and ai.md §8 shows that wording; TestFallbackVoiceScriptKeysMatchTheBrains (integrations/brain/brain_test.go) and the gateway's TestPlainTurns prove it.
 
 ### BUG-1509
 
-**shield ignores the voice gateway's quiet_hours refusal (422 retry_at) and burns call attempts** · 2026-12-26 · shield / integrations/telephony · **S4** · Open
+**shield ignores the voice gateway's quiet_hours refusal (422 retry_at) and burns call attempts** · 2026-12-26 · shield / integrations/telephony · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** A workspace whose voice_quiet_hours or timezone differ from the gateway's fixed 21:00-09:00 Asia/Dhaka has calls shield considers allowed. The gateway refuses them with 422 quiet_hours; the job retries on generic backoff, then records a failed provider_error attempt, and the attempts run out until the order lands in manual review.
 * **Root cause:** telephony gateway.do maps every other 4xx to apperr.Unprocessable('call_rejected') and drops retry_at. runVoiceCall treats any PlaceCall error as an outage to retry, and a failure on the last attempt as a failed call.
 * **Fix:** Map 422 quiet_hours (with retry_at) to a typed error. In runVoiceCall return jobs.RetryAfter(until retry_at) without counting an attempt. Alternatively, clamp the workspace's quiet hours to the gateway's when the platform gateway is used.
 * **Links:** module `shield / integrations/telephony`
+* **Note (2026-12-26):** The telephony gateway adapter turns 422 quiet_hours with retry_at into telephony.QuietHoursError (gateway.go quietRefusal) and shield's runVoiceCall postpones the same attempt to retry_at without recording a call or counting an attempt (the token hold is kept), three times at most before the manual queue, when the attempt's token hold is freed at once (voice.go deferForGatewayQuiet, usage.go releaseCall); TestGatewayQuietHoursRefusal, TestGatewayQuietDelay and TestGatewayQuietHoursIsNoAttempt (now with a token port: no release while postponed, exactly one at the cap) prove it.
 
 ### BUG-1510
 
-**OWLETLY_VOICE_ARI_PASSWORD is required by the voice compose project but missing from .env.example and gen-secrets** · 2026-12-26 · deploy/prod · **S4** · Open
+**OWLETLY_VOICE_ARI_PASSWORD is required by the voice compose project but missing from .env.example and gen-secrets** · 2026-12-26 · deploy/prod · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** `deploy/prod/compose.sh voice up` fails on `:?set OWLETLY_VOICE_ARI_PASSWORD` for an operator following .env.example. gen-secrets.sh neither generates the value nor checks its format (16-128 of [A-Za-z0-9._~-]), so a bad value is only caught by the Asterisk entrypoint at start.
 * **Root cause:** The variable is an internal secret of the voice project and was documented only in kb/runbooks/voice.md and accounts-and-secrets.md.
 * **Fix:** Add a commented OWLETLY_VOICE_ARI_PASSWORD= (and, optionally, OWLETLY_VOICE_CALLBACK_HOSTS=) to .env.example next to §5.7. Have gen-secrets generate the ARI password and check it with the entrypoint's pattern.
 * **Links:** module `deploy/prod`
+* **Note (2026-12-26):** deploy/prod/gen-secrets.sh generates OWLETLY_VOICE_ARI_PASSWORD with the other internal secrets and --check holds it to Asterisk's 16-128 of [A-Za-z0-9._~-], and .env.example §3 lists it; test_gen_voice_ari_password and the updated test_voice_compose_config (deploy/prod/tests/run.sh) prove it.
 
 ### BUG-1511
 
-**Voice gateway result webhook defaults to any callback host while shield's default webhook_base_url is localhost** · 2026-12-26 · deploy/voice / shield settings · **S4** · Open
+**Voice gateway result webhook defaults to any callback host while shield's default webhook_base_url is localhost** · 2026-12-26 · deploy/voice / shield settings · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** On a fresh prod install the gateway POSTs results to http://localhost:8080/hooks/shield/telephony inside its own container. The webhook fails every retry and only core's poll collects results. OWLETLY_VOICE_CALLBACK_HOSTS also defaults to empty, which allows any host.
 * **Root cause:** compose.voice.yml sets OWLETLY_VOICE_CALLBACK_HOSTS to empty by default, and shield's webhook_base_url default is the dev value.
 * **Fix:** In compose.voice.yml, default OWLETLY_VOICE_CALLBACK_HOSTS to core's internal or public API host. Add a runbook step (or a gen-secrets warning) to set webhook_base_url for voice workspaces.
 * **Links:** module `deploy/voice / shield settings`
+* **Note (2026-12-26):** deploy/voice/compose.voice.yml defaults OWLETLY_VOICE_CALLBACK_HOSTS to api.${OWLETLY_DOMAIN}, and shield's settings() uses owletly-core's public API origin (config.APIBaseURL) on a prod server left at the localhost webhook_base_url default (settings.go webhookBase); test_voice_compose_config and TestWebhookBaseOnAProdServer (shield voice_test.go) prove it.
 
 ### BUG-1512
 
-**Voice gateway prompt rendering has no overall deadline when owletly-brain hangs** · 2026-12-26 · services/telephony-gateway speech · **S4** · Open
+**Voice gateway prompt rendering has no overall deadline when owletly-brain hangs** · 2026-12-26 · services/telephony-gateway speech · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** With OWLETLY_VOICE_TTS=brain,espeak and a brain that accepts connections but does not answer, each prompt waits 20 s before the espeak fallback. A 12-prompt script is delayed by up to about 4 minutes before dialling, while the call holds one of the concurrency slots.
 * **Root cause:** There is a 20 s timeout per request in the brain synthesiser, no render-wide deadline, and the chain does not skip a provider that has just timed out.
 * **Fix:** Put an overall deadline on run.render. After a timeout, skip the brain provider for the rest of the call (or for a cooldown) and render the remaining prompts with espeak.
 * **Links:** module `services/telephony-gateway speech`
+* **Note (2026-12-26):** The gateway renders a call's prompts through a speech.Session: the providers before the last share a 30 s budget, one that hung or could not be reached (speech.ErrUnreachable) is not asked again on that call, and render has a 2-minute deadline (call.go); TestASessionStopsAskingAHangingBrain (internal/speech/speech_test.go) proves 12 prompts against a hanging brain ask it once and finish in under 2 s.
 
 ### BUG-1513
 
@@ -17239,23 +17286,75 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-1514
 
-**Speech providers can be switched to selfhosted in prod without a committed passing word-accuracy run** · 2026-12-26 · brain (services/brain/src/owletly_brain/config.py, speech_eval.py; deploy/prod doctor.sh) · **S3** · Open
+**Speech providers can be switched to selfhosted in prod without a committed passing word-accuracy run** · 2026-12-26 · brain (services/brain/src/owletly_brain/config.py, speech_eval.py; deploy/prod doctor.sh) · **S3** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** With OWLETLY_ENV=prod, OWLETLY_BRAIN_TTS_PROVIDER=selfhosted and a private URL, the brain starts and customers hear the new voice even though services/brain/speech-evals/ holds no report. ADR-0032 and voice.md §9.3 say that must never happen.
 * **Root cause:** The gate is documented only. _validate_speech checks the provider name, the URL and the simulator, but never runs speech_eval.check_reports or looks for a passing report. The own-model adapter has a start-up gate (ownmodel.adapter_gate); speech has none.
 * **Fix:** In prod, refuse (or force back to none) a selfhosted TTS or STT unless the newest committed speech-evals report passes report_problems() and its gates, with providers.tts/stt name and model equal to the configured ones. Alternatively, add the same check to doctor.sh and graduation. Test it with an empty and a passing speech-evals directory.
 * **Links:** module `brain (services/brain/src/owletly_brain/config.py, speech_eval.py; deploy/prod doctor.sh)`
+* **Note (2026-12-26):** In prod, config._validate_speech refuses a selfhosted TTS or STT unless speech_eval.serving_problems finds the newest committed report of exactly that provider and model valid and passing, and the brain image carries speech-evals/ (OWLETLY_BRAIN_SPEECH_EVALS_DIR); test_prod_refuses_a_speech_server_without_a_passing_committed_run and test_a_speech_provider_serves_only_on_its_newest_passing_run prove it.
 
 ### BUG-1515
 
-**speech_eval check-reports accepts a run on any set of 100 or more rows** · 2026-12-26 · brain (services/brain/src/owletly_brain/speech_eval.py report_problems) · **S4** · Open
+**speech_eval check-reports accepts a run on any set of 100 or more rows** · 2026-12-26 · brain (services/brain/src/owletly_brain/speech_eval.py report_problems) · **S4** · Fixed
 
 * **Found by:** beta phase 5 builders and reviewers
 * **Symptom:** A committed report scored on an easier or partial set (for example messages only, or a custom file of 100 rows) passes check-reports, as long as its totals are consistent.
 * **Root cause:** report_problems checks set.rows >= 100 but not set.sha256 against tests/data/speech_bn.manifest.json, and not that every CATEGORIES entry appears in by_category.
 * **Fix:** Require card['set']['sha256'] to equal the committed manifest's sha256 (or a listed set's), and require by_category to cover all of CATEGORIES. Add tests for both refusals.
 * **Links:** module `brain (services/brain/src/owletly_brain/speech_eval.py report_problems)`
+* **Note (2026-12-26):** speech_eval.report_problems now requires set.sha256 to be a committed set (speech_eval.SETS, tied to tests/data/speech_bn.manifest.json by test_the_committed_set_is_a_listed_set), every one of its rows and every CATEGORIES entry in by_category; test_a_report_counts_only_on_the_whole_committed_set (tests/test_speech_eval.py) proves a foreign, partial or messages-only run is refused.
+
+### BUG-1516
+
+**deploy/prod/web.Dockerfile base images are neither exact versions nor pinned by digest** · 2026-12-26 · deploy/prod (web.Dockerfile, images.sh) · **S4** · Fixed
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** owletly-web builds FROM caddy:${CADDY_VERSION}-builder-alpine, node:${NODE_VERSION}-alpine and caddy:${CADDY_VERSION}-alpine with ARG NODE_VERSION=24 and CADDY_VERSION=2.11 (bare majors or minors, no digest). The file is not in images.sh's list, so `images.sh check` never sees it.
+* **Root cause:** The same pattern as BUG-1507: the ARGs hold versions, not image references, and the file predates the E14 pinning.
+* **Fix:** Fixed by the orchestrator: web.Dockerfile pins caddy 2.11.9 (builder and runtime) and node 24.23.0 by digest, and images.sh checks it (29 references match).
+* **Links:** module `deploy/prod (web.Dockerfile, images.sh)`
+
+### BUG-1517
+
+**Shield shipments (dispatch) are still workspace-wide for branch-scoped readers** · 2026-12-26 · shield · **S4** · Open
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** A branch_manager's GET /v1/shield/shipments and GET /v1/shield/shipments/{id} return every branch's parcels (order ids, couriers, tracking codes).
+* **Root cause:** BUG-1460 narrowed assessments, verifications, voice calls and advance payments. Shipments have no verification link to inherit a branch from, and identity.md §8 lists 'shield dispatch' as not yet branch-aware.
+* **Fix:** Add branch_id to shield.shipments at booking time (from the order snapshot), label older rows in the same provenance pass, then Narrow the list and Check the single read. Documented as not yet branch-aware in identity.md §8 (shield dispatch).
+* **Links:** module `shield`
+
+### BUG-1518
+
+**Console shield Overview and Calibration pages call /v1/shield/stats and /calibration for branch-scoped members, who are now refused (403)** · 2026-12-26 · console (apps/console/src/modules/shield/pages/Overview.tsx, Calibration.tsx) · **S4** · Fixed
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** A branch_manager opens Order risk (/shield) or its Calibration tab. 14 stats requests and 1 calibration request return 403 branch_forbidden. The page shows 'The risk numbers did not load' or 'The calibration did not load' with a Retry button that cannot succeed.
+* **Root cause:** BUG-1502 made the two reads RequireUnscoped but gated only HomePage.tsx on useBranchScope(). The shield module's own pages and tabs still issue the requests unconditionally.
+* **Fix:** Fixed in the same batch (BUG-1502): the console no longer asks /stats or /calibration for a branch-scoped member.
+* **Links:** module `console (apps/console/src/modules/shield/pages/Overview.tsx, Calibration.tsx)`
+
+### BUG-1519
+
+**shield's branch labelling pass for pre-0047 rows is capped at 2,000 orders per workspace per hour and does not re-queue** · 2026-12-26 · shield (branch.go labelBranches / labelTenantBranches) · **S4** · Fixed
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** After the 0047 upgrade, a workspace with many older shield rows keeps them hidden from branch-scoped managers for many hours or days, until the hourly pass works through them 2,000 orders at a time.
+* **Root cause:** labelTenantBranches stops after labelBranchPages (10) pages of labelBranchBatch (200) orders, and runNetworkProvenance does not re-enqueue itself while labelling work is left. GetOrder is called one order at a time inside the job's 10-minute timeout.
+* **Fix:** Fixed in the batch's review round: a follow-up sweep is re-queued with merged payloads until the walk ends, TestBranchLabellingRequestsMerge.
+* **Links:** module `shield (branch.go labelBranches / labelTenantBranches)`
+
+### BUG-1520
+
+**Shield order view answers 403 branch_forbidden to a branch manager for an order of their own branch that has no labelled assessment or verification** · 2026-12-26 · shield · **S3** · Fixed
+
+* **Found by:** beta phase 5 follow-up batch
+* **Symptom:** A branch_manager (who holds shield.dispatch.*) opens 'Open order' from the Dispatch parcel drawer for a prepaid order. Prepaid orders are never assessed, only shipped. GET /v1/shield/orders/{id} returns 403 branch_forbidden, though the order is in their branch; before BUG-1460 it returned 200 with the shipments. The same 403 hits any own-branch order whose shield rows are still unlabelled from before migration 0047.
+* **Root cause:** checkOrderBranch (http.go) takes the order's branch only from shield.verifications and assessments (store.orderBranch). With no labelled row it calls scope.Check(uuid.Nil), which fails closed for single reads too. It never asks sales, which knows the branch.
+* **Fix:** Fixed in the batch's review round: checkOrderBranch asks sales as the caller when shield has no labelled row, TestOrderViewOfAnUnassessedOrderKeepsToTheCallersBranches.
+* **Links:** module `shield`
 
 ---
 

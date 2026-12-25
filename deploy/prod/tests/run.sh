@@ -662,7 +662,7 @@ PY
 # address, on every host that proxies /public to core, before the gate and before core; and never on the static hosts
 test_caddyfile_edge_limits() {
   local img; img="$(edge_image)" || return 1
-  grep -Eq '^FROM caddy:\$\{CADDY_VERSION\}-builder-alpine AS edge$' "$prod/web.Dockerfile" || { echo "web.Dockerfile has no edge stage"; return 1; }
+  grep -Eq '^FROM caddy:[0-9.]+-builder-alpine@sha256:[0-9a-f]{64} AS edge$' "$prod/web.Dockerfile" || { echo "web.Dockerfile has no edge stage"; return 1; }
   grep -Eq '^ARG CADDY_RATELIMIT_VERSION=v[0-9]+\.[0-9]+\.[0-9]+$' "$prod/web.Dockerfile" || { echo "caddy-ratelimit is not pinned by version"; return 1; }
   grep -q 'COPY --from=edge /usr/bin/caddy /usr/bin/caddy' "$prod/web.Dockerfile" || { echo "the final image does not take the edge binary"; return 1; }
   # the stock image refuses the Caddyfile: the module is really needed, and really in the built binary
