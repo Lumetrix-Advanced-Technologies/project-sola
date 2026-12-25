@@ -25,7 +25,7 @@ flowchart LR
     trunk["IPTSP SIP trunk<br/>(gate G2)"]
     phone["customer's phone"]
     brain["owletly-brain<br/>/v1/tts (when configured, §9)"]
-    speech["Owletly's speech server<br/>(Bangla TTS; server step)"]
+    speech["Owletly's speech server<br/>(Bangla TTS, a server step)"]
     core -->|"Bearer OWLETLY_VOICE_GATEWAY_API_KEY<br/>Idempotency-Key = order:voice:n"| gw
     gw -->|"ARI REST + events<br/>(network voice_ctl, internal)"| ast
     media[("voice_media (tmpfs)<br/>the call's rendered prompts")]
