@@ -11,7 +11,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "api-surface": "node scripts/update-api-surface.ts .",
+    "api-requests": "OWLETLY_UPDATE_API_REQUESTS=1 vitest run src/api-requests.test.ts"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.0.0",

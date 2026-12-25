@@ -69,7 +69,10 @@ func TestReservedDomainRule(t *testing.T) {
 // "line address": email addresses in any file, and hosts under shop.com in tests and testdata fixtures.
 func placeholders(file, src string) []string {
 	var out []string
-	test := strings.HasSuffix(file, "_test.go") || strings.Contains("/"+file, "/testdata/")
+	// the API-shape snapshot (apishape_test.go) copies production text verbatim (manifests, routes, payload shapes): it is
+	// checked as the production text it copies
+	test := (strings.HasSuffix(file, "_test.go") || strings.Contains("/"+file, "/testdata/")) &&
+		!strings.HasPrefix(file, "internal/modules/all/"+apiShapeDir+"/")
 	for i, line := range strings.Split(src, "\n") {
 		// A URL's userinfo '@' gives way to a server's host; then a percent-encoded '@' (u%40x.com) is an address's.
 		scan := strings.ReplaceAll(urlUserinfoRe.ReplaceAllString(line, "$1 "), "%40", "@")

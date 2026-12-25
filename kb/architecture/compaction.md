@@ -1,0 +1,374 @@
+# Compaction — the line-of-code reduction without a change in behaviour
+
+> Status: Living · Owner: Platform · Created 2026-12-26 (batch K0: the proof and the baseline) · Decision: D-1695
+> (the founder, 2026-12-22) · Branch: `feat/compaction`, stacked on `feat/beta-ai` (every beta feature, phases 1-5) ·
+> Proof: `services/core/internal/modules/all/apishape_test.go`, `apishape_source_test.go`, `apishape_events_test.go`,
+> `apishape_http_test.go`, `apishape_errors_test.go`, `apishape_config_test.go`, `apishape_answers_integration_test.go`
+> and `testdata/apishape/`; `packages/sdk/scripts/api-surface.ts`, `packages/sdk/api-surface.txt`,
+> `packages/ui/api-surface.txt` and the two `src/api-surface.test.ts`; `packages/sdk/scripts/api-requests.ts`,
+> `packages/sdk/api-requests.txt` and `src/api-requests.test.ts`; `services/brain/tests/test_api_shape.py` and
+> `tests/data/api_shape.json`; `services/telephony-gateway/internal/gateway/apishape_test.go` and `testdata/apishape.txt`
+> · Measuring: `scripts/compaction/measure.sh`, `scripts/compaction/finders.sh`, `knip.json`, `.jscpd.json`
+
+## 1. The goal
+
+The founder asked on 2026-12-22 (D-1695) for a massive reduction of the lines of code "without it affecting the
+system". The target is **25-35 % of the hand-written code**, measured as in §4 against the baseline of §5.
+
+Generated code does not count. It lives in clearly marked generated paths, starts with a header naming the command that
+regenerates it, has a CI check that it is up to date (a test that regenerates and compares), and is excluded from the
+line counts, from jscpd and from knip. Generating code that was written by hand (the SDK's mirrors of the Go types are
+the largest case, §7) is a reduction only under those four conditions.
+
+## 2. The rules
+
+1. **No change in behaviour.** Every route, method, status code, JSON key and its type, error code, setting key and
+   schema, event subject and payload, migration, permission, SDK public type and console behaviour stays exactly as it
+   is. The snapshots of §3 are the proof: from batch K1 on they must not change (§3.6 says what each one leaves to
+   the test suites). A batch that changes one has a bug,
+   unless the batch only fixes the snapshot tool itself and says so explicitly in its report.
+2. **Migrations are never edited or deleted** (they are checksummed; `migrations.txt` of §3.1 lists every checksum).
+3. **Tests are kept.** A test is deleted only when the code it tested is deleted as dead, or merged into a table test
+   that covers the same cases. An assertion is never weakened to make a refactor pass.
+4. **Delete and share before abstracting.** A kit must make each call site shorter *and* clearer; a small generic
+   function, not reflection-heavy magic.
+5. **Comments**: those that restate the code go; those that say why stay, with every KB and decision reference.
+6. **The KB follows the code**: when a file a document names moves, the document changes in the same batch (the KB
+   consistency tests in `internal/modules/all` stay green).
+7. **Every batch reports** its scc numbers before and after (§4), the snapshots unchanged, and the test suites green:
+   `golock.sh test -p 2 -count=1 ./...` from `services/core` (with the test database, so `TestAPIShapeAnswers` of
+   §3.1 runs), `npm test` and `npm run typecheck` per workspace, `npm run lint`, and for the brain `pytest` and
+   `ruff check`.
+
+## 3. The proof
+
+### 3.1 The API-shape snapshot (Go)
+
+`TestAPIShape` (`internal/modules/all/apishape_test.go`) builds the server's wiring the way `owletly-core` does
+(`app.BuildDeps`, `app.InitModules` over every module of `all.go`) on a database pool that never connects: `Init` must
+not touch the database, so the test needs no database and runs in every `go test ./...`. It writes nine files under
+`testdata/apishape/` and fails on any difference, printing the lines that differ under the route (or other block) they
+belong to. Each file starts with its regenerate command; regenerate only with the explicit flag:
+
+```bash
+cd services/core && go test ./internal/modules/all -run TestAPIShape -update
+```
+
+| File | What it pins | How it is read |
+|---|---|---|
+| `routes.txt` | Every route of the real router (`app.NewHandler`): method, path, module, mount (`v1`, `ops`, `public`, `hooks`, `root`), the permission its own middleware requires (`perm=`), every other refusal of that middleware (`refuse=403:platform_admin_required`, `refuse=no_tenant:403:tenant_required`) and the headers it sets (`header=Cache-Control:no-store`, rate-limit buckets) | Each module's routes are walked with chi; each middleware is run alone in front of a stub with three callers (a workspace member holding no permission, the same person without a workspace, nobody), so no handler runs. The module routers and `app.NewHandler` must list the same routes (a check of the tool itself) |
+| `handlers.txt` | For every route of the real router, what its handler reads and answers: query, form and other parameters by name (read with `Get`, `Has` or by indexing the `url.Values`: `r.URL.Query()["product_id"]`), request headers (with those `r.BasicAuth`, `r.UserAgent` and `r.Referer` read) and cookies (`r.Cookie`), the request body's JSON shape (`httpx.Decode`), every success answer with its status and JSON shape (`201 {…}`, `204`, `200 {data:[…],next_cursor:?string}`), raw bodies, redirects and the response headers with the content type, and (`!` lines) **every problem the handler can build**, one per line: `409:sku_taken`, `404:not_found`, `field:lines[?].qty:invalid` (a field error of 400 `validation_failed`, `?` where the name is computed). A shape of 100 characters or more is written once at the end of the file under a name taken from its content (`S930541de = {…}`), so a type many routes share reads once and renaming a Go type changes nothing | The handler is found from the router itself: the function value chi holds or, for `httpx.H`, the `HandlerFunc` it wraps (read from the closure; the closure is recognised by its source line, wherever the compiler inlined `H`), then mapped to its declaration or function literal. The source analysis (`apishape_http_test.go` over `apishape_source_test.go`) follows the handler into every function it hands the `ResponseWriter`, the request, its parameters, the body's bytes (`body, err := readBody(r)`) or a literal built from them (`payment.WebhookInput{Body: body, Header: r.Header.Clone()}`, `commerce.WebhookRequest`) to, an interface method into each of its implementations (the class hierarchy analysis of the problems below), and into a handler a factory returns (`m.setDraftStatus(draftApproved)(w, r)`), binding each parameter to the caller's argument and each type parameter to the call's type argument. So the reads a provider adapter makes of what the hook hands it count as the route's: `< header Stripe-Signature` under both Stripe hooks, the `X-Shopify-*` and `X-WC-Webhook-*` headers under `POST /hooks/connect/{platform}`, the IPN's `< form tran_id` and `verify_sign` (a form body parsed with `url.ParseQuery`) under the SSLCommerz hook. The problems (`apishape_errors_test.go`) are collected over every function the handler reaches, through every call and every function value it names, an interface method of a core interface to every method of that name on a type with the interface's methods (class hierarchy analysis by name): each `apperr` constructor with its status and code, each `apperr.Error` and `FieldError` literal, each package variable holding one (a sentinel), a code that is a parameter taken from each caller's argument; solved to a fixed point |
+| `manifests.json` | Every manifest: settings schema **and** defaults, permissions, flags, actions with input schemas, publishes, consumes, integrations, metrics, tier, version, dependencies | `Manifest()`; every list in its declaration order (ops and the identity roles endpoint serve it in that order) |
+| `roles.txt` | The role → permission map identity stamps on callers | `rbac.Build` over every declared permission |
+| `subscriptions.txt` | Every durable consumer `<module>__<name>` with its types and attempts | `Subscriptions()` |
+| `migrations.txt` | Every migration file (platform first, then each module) with its SHA-256 | `migrate.Load` |
+| `events.txt` | Every event type a manifest publishes or the source emits: NATS subject, declaring modules, the consumers whose patterns match, and the JSON shape of every payload the source emits for it (`key?` = omitempty, `key?z` = omitzero, `key?ez` = both, `?type` = may be null; the members of an embedded struct promoted as encoding/json does, the shallowest of several with one name winning, at one depth the only tagged one; a type with its own `MarshalJSON` in the source by what that method marshals, `money.Amount` as `{currency:string,minor:int}`, `httpx.Page[T]` with its `T`; one outside the source by name: `uuid.UUID`, `time.Time`) | Static analysis (`apishape_source_test.go`, `apishape_events_test.go`): every non-test package is type-checked with `go/types` over the compiler's export data (standard library only); each value handed to `events.New` / `events.MustNew` is followed through every wrapper that passes the type and the payload on, through function results (also the first of several: `evt, err := fn(…)`, with `fn` a function literal a caller passes), struct fields (lists of pending events, each literal pairing its own type and payload), closures, comma-ok assignments, ranges and lookups over literals and concatenations, to where the type is a constant. A type built from an enum (`contracts.OrderStatus.EventType()` = `"sales.order." + string(s)`) stands for every value of the enum that a manifest declares |
+| `errors.txt` | Every problem code the Go source can answer with, by status (`409 sku_taken`), and every field-error code (`field invalid_phone`) | Every constant code handed to an `apperr` constructor or set in an `apperr.Error` literal anywhere outside the tests, plus the constructors' fixed codes; a flat set (the per-route view is `handlers.txt`) |
+| `config.txt` | The environment contract: every `OWLETLY_*` name the non-test source holds as a constant, and what `config.FromLookup` (the server's configuration) and `messaging.FromLookup` (mail, SMS and team-chat transports) make of the environment: from an empty one (dev) and from `OWLETLY_ENV=prod` alone, every variable looked up (`<`), every field and derived value (`=`, `Config`'s methods without arguments: `APIBaseURL()`, `Disposable()` …) and every validation error (`!`); then per variable looked up, set to `probe`, `1` and an https URL in turn, the fields and errors that differ from the base. A variable only such a probe makes the reader look up (`OWLETLY_SMTP_PASSWORD` once `OWLETLY_SMTP_URL` is set) is probed on top of it | The two readers run over a recording lookup; values are printed by reflection (exported fields, maps by key, `time.Duration` and `netip.Prefix` as text). A renamed variable, a changed default, a dropped parse or validation rule changes the file |
+
+`TestAPIShapeAnswers` (`apishape_answers_integration_test.go`) adds `answers.txt`, what the **running** server answers:
+the source gives a slice as `[T]` whether it is nil (JSON `null`) or empty (`[]`), and only running the code tells the
+two apart (a dropped `if out == nil { out = []T{} }` reads the same in `handlers.txt`). It needs the test database
+(`OWLETLY_TEST_DATABASE_URL`; CI's Go job has it, `golock.sh` sets it; skipped without) and builds every module over a
+migrated throw-away database (`testkit.New`, on its fixed clock, so the seeded data never ages). Every GET route is
+called on the real router by the caller its mount takes (a workspace owner on `/v1`, the platform operator on `/ops/v1`
+with an `X-Ops-Reason`, which the break-glass reads of a workspace's data require; nobody on `/public`, `/hooks` and
+the root), in three phases: `empty`, a workspace just signed up (every list empty); `seeded`, the demo shop after
+`owletly seed`; and `branches`, the demo shop's `/v1/stock` and `/v1/pos` routes again with `stock.branch_transfers`
+and `stock.branch_pricing` on (both off by default, so `seeded` answers their routes with 403 `feature_disabled`).
+In each phase:
+
+1. every GET route without a path parameter is called bare, and the items of every list it answers are kept (every
+   page);
+2. the routes that need query parameters are called with those the items of a list fill, once per distinct set
+   (`queryFills`, written at the head of `answers.txt`; phase `… query`): `stock-levels`, `available` and `quote` with
+   each product's `product_id`, `lookup` with each product's SKU, `search` with each product's name,
+   `/v1/crm/identities` with each conversation's `channel` and `external_thread_id`, the general ledger with each
+   account's `account_code`, and `/v1/connect/sourcing/offers` with each connection's `connection_id` and `q=shirt`;
+   with nothing to fill them from (the empty workspace) they are called bare;
+3. every GET route with one path parameter is called once for each value the list above it gave (its items' `id`),
+   or the list and field `idSources` names (also at the head of the file; phase `… ids`): `/ops/v1/modules/{id}/…`
+   from `manifest.id`, `/ops/v1/flags/{key}` from `key`, `/v1/shield/orders/{order_id}` from the assessments'
+   `order_id`, `/v1/sales/orders/by-number/{number}` from the orders' `number`, `/v1/stock/barcodes/{barcode}` from
+   the products' `barcode`.
+
+Each answer is written as its status, content type, number of calls and JSON skeleton, merged over the calls: the kind
+of every value (`null`, `bool`, `number`, `string`, `[]` for an empty array, `[…]` merged over the elements, `{key:…}`
+with `key?` for a key some objects lack, `<id>` for the members of a map keyed by ids, `a|b` when both were seen), or
+`code=…` for a problem, or `raw` for a body that is not JSON. Checked at K0: dropping closer's `out = []QuickReply{}`
+turns `GET /v1/closer/quick-replies` `empty 200 … {data:[]}` into `{data:null}` and fails it. Regenerate with
+`golock.sh test ./internal/modules/all -run TestAPIShapeAnswers -update` (from `services/core`).
+
+Limits, by design and named so nobody mistakes them for proof (§3.6 says what covers each):
+
+* A permission a handler checks itself (`httpx.Check`) is not in `routes.txt`. The facts of `handlers.txt` are the
+  union over every path through the handler, not per branch. A value computed at run time is written `?`; the test
+  logs each such place. At K0 six in the success answers (the MCP endpoint's and the OAuth endpoints' statuses, taken
+  from the error, and three content types taken from the stored file) and 60 codes or field names in the problems
+  (field names built with `fmt.Sprintf` or from a caller's prefix keep their constant parts: `lines[?].qty`).
+* The problems of `handlers.txt` over-approximate: a problem built on a path the request never takes still counts,
+  and an interface call reaches every method of that name whose type has the interface's methods. A call through a
+  function-typed variable or field (not a function value the handler names) is not followed. Not listed per route:
+  the codes `apperr.From` derives from driver errors (`not_found` from no rows, `already_exists`,
+  `reference_invalid`, `constraint_violation`, `retry`, `forbidden`, `timeout`, `canceled`) and 500 `internal`, which
+  any route touching the database can answer.
+* The reads of `handlers.txt` over-approximate the same way: a route that calls an interface method lists what any
+  implementation reads (every payment provider's headers and form fields under each payment and billing hook that
+  calls `payment.Provider.ParseWebhook`), so the snapshot pins that a read stays, not which provider makes it. A field
+  the handler's literal leaves out is not read where the adapter reads it directly (`payment.WebhookInput{Query: q}`
+  has no body, so billing's wallet callbacks list no IPN form field). A `decode` line, though, can be a body that was
+  never handed on: a function the adapter passes the unset field to (`isSNS(in.Body, in.Header)`, followed for its
+  header) and a decode of what an earlier decode produced (`parseIPN`'s message) still count, so billing's
+  `GET`/`POST /hooks/billing/bkash` and `/nagad` list the SNS envelope and the bKash IPN shapes though their
+  callbacks carry only a query. A `decode` line can also be a body the adapter fetches itself (the OAuth callbacks'
+  token exchange). Neither hides a read; both over-approximate, as the union over every path does. Which provider reads which header or field, and what it does with it, is left to the adapter
+  suites (`integrations/payment/*_test.go`, `integrations/commerce/*_test.go`, `integrations/messaging`) and the hook
+  suites (`payments/security_test.go`, `payments/bkash_v2_test.go`, `billing/stripe_integration_test.go`,
+  `connect/connect_integration_test.go`, `shield/dispatch_integration_test.go`, `notify/sms_replay_integration_test.go`), §3.6.
+  `TestAPIShapeHandlerInputs` pins the tool itself on these cases.
+* `answers.txt` calls GET routes only. Of the 367 GET routes at K0, **299 have a success skeleton** in at least one
+  phase; the other 68 are listed here by name, so nobody reads `answers.txt` as pinning their success answers (their
+  shape is in `handlers.txt`, their run in the module suites, §3.6):
+  * **5 answer a body that is not JSON** (status and content type pinned, not the body): `GET /oauth/authorize` and
+    `GET /public/v1/notify/unsubscribe` (400 `text/html` without their query), `GET /v1/billing/invoices/{id}/document`
+    and `GET /v1/books/invoices/{id}/print` (`application/pdf`), `GET /v1/live/sessions/{id}/stream`
+    (`text/event-stream`).
+  * **15 answer only a problem**, in every phase: the provider handshakes and callbacks, which need the provider's
+    signed query (`GET /hooks/billing/bkash` and `/hooks/billing/nagad` 404, `/hooks/closer/meta`,
+    `/hooks/closer/whatsapp` and `/hooks/live/meta` 403 `verification_failed`, `/hooks/shield/bkash/callback` and
+    `/hooks/shield/nagad/callback` 400 `invalid_callback`); the consent and OAuth returns, which need a state a write
+    minted (`GET /public/v1/closer/meta/consent` and `/public/v1/connect/oauth/callback` 400 `invalid_state`,
+    `/public/v1/connect/simulator/consent` 400 `unknown_platform`, `/public/v1/payments/stripe/oauth` 400
+    `stripe_link_state_invalid`); `GET /mcp` (405: the MCP endpoint answers POST); `GET /ops/v1/kb` (503
+    `kb_unavailable`: no brain in the test); `GET /v1/connect/sourcing/offers` (422 `sourcing_unavailable`: no seeded
+    connection can source); `GET /v1/payments/providers/stripe/status` (404: the demo shop has no Stripe account).
+  * **48 are never called.** Two path parameters (8): `GET /ops/v1/tenants/{tid}/connect/connections/{cid}` and its
+    `/dead-letters`, `/order-links`, `/runs` and `/webhooks`, `GET /public/v1/checkout/links/{token}/policies/{kind}`,
+    `GET /v1/closer/messages/{id}/attachments/{n}`, `GET /v1/connect/connections/{id}/listings/{product_id}`. A
+    wildcard (1): `GET /ops/v1/kb/*`. A token or code a write mints or a message carries, which no list answers (17):
+    `GET /public/v1/billing/document/{token}`, `/public/v1/billing/pay/{token}`, `/public/v1/billing/return/{token}`,
+    `/public/v1/checkout/links/{token}`, `/public/v1/checkout/orders/{token}/status`,
+    `/public/v1/closer/meta/data-deletion/{code}`, `/public/v1/connect/l/{slug}`,
+    `/public/v1/identity/privacy/exports/{id}/download`, `/public/v1/payments/return/{token}`,
+    `/public/v1/payments/return/{token}/status`, `/public/v1/payments/sim/{token}`, `/public/v1/pilot/decide/{token}`,
+    `/public/v1/pilot/stop/{token}`, `/public/v1/play/games/{token}`, `/public/v1/shield/advance/{token}`,
+    `/public/v1/shield/advance/{token}/return`, `/public/v1/try/experiences/{token}`. One path parameter whose list is
+    empty in the seeded shop or is not the route above it (22): `GET /ops/v1/edu/lessons/{lid}`,
+    `/ops/v1/feedback/{fid}`, `/ops/v1/feedback/{fid}/screenshot`, `/v1/books/bank-statement-lines/{id}/suggestions`,
+    `/v1/connect/links/{id}/channel-stock/history`, `/v1/connect/listing-drafts/{id}`, `/v1/connect/listing-jobs/{id}`,
+    `/v1/connect/payouts/{id}`, `/v1/connect/privacy/{id}/export`, `/v1/connect/products/{product_id}/safety-buffer`,
+    `/v1/connect/webhook-deliveries/{id}`, `/v1/connect/webhook-endpoints/{id}`,
+    `/v1/connect/webhook-endpoints/{id}/deliveries`, `/v1/edu/lessons/{ref}`, `/v1/identity/oauth/requests/{id}`,
+    `/v1/live/comments/{id}`, `/v1/notify/feedback/{id}/screenshot`, `/v1/payments/settlements/{id}`,
+    `/v1/pilot/approvals/{id}`, `/v1/pilot/proposals/{id}`, `/v1/pulse/orders/{id}/economics`,
+    `/v1/stock/transfers/{id}` (the seed makes no transfer).
+
+  The answers of writes (POST, PUT, PATCH, DELETE) are pinned by their shape in `handlers.txt`, not by a run; where a
+  write answers the same type as a detail GET (a created contact, an updated order), the detail answers of the seeded
+  shop pin its arrays. Only the query parameters of `queryFills` are sent: the other filters a list route takes
+  (`?state=`, `?branch_id=` …) are pinned by name in `handlers.txt`, their effect by the module suites.
+* The headers `*http.Request`'s accessors read are recorded as if read with `r.Header.Get`: `r.BasicAuth` as
+  `header Authorization` (`POST /oauth/token` and `/oauth/revoke`, client_secret_basic), `r.UserAgent` as
+  `header User-Agent` (checkout's, play's and try's `metaOf`, notify's feedback), `r.Referer` as `header Referer`;
+  `r.Cookie` as `cookie NAME`. What they do with the value (that Basic credentials are percent-decoded, that the
+  user agent is stored with the consent or the evidence) is left to the module suites. Not recorded: `r.ContentLength`
+  (an empty-body check, not a header read by name), `r.RemoteAddr` and `r.TLS` (the connection, not the request).
+* Cookies are pinned only in part: connect's consent callback (`GET /public/v1/connect/oauth/callback`,
+  `takeBindCookie` in `connect/consent.go`) is listed as `cookie ?`, since the name is computed (`owletly_connect_`
+  and a hash of the state), and `http.SetCookie` (the name, `HttpOnly`, `SameSite`, `Path`) is recorded nowhere. The
+  module suites assert the cookie and its attributes (`connect_integration_test.go`, `minors_integration_test.go`),
+  §3.6.
+* `config.txt` covers the two readers of the environment; the few variables read elsewhere (`cmd/owletly`'s
+  `OWLETLY_LOG_FORMAT` and `OWLETLY_SIM_STATE_DIR`, notify's `OWLETLY_ALERT_TELEGRAM_*`) are in its name list only.
+* Where an event type is computed at run time and cannot be followed, the payload shapes are pinned under
+  `<module>.* (a type named at run time)` instead. At K0 only pilot's red-team probe (synthetic events); all 186
+  published types have their own payload lines, sales' order-status and return events included.
+* A code computed at run time is not in `errors.txt` (27 such calls at K0; the test logs the count); most of them are
+  resolved per route in `handlers.txt` from the callers' arguments.
+
+### 3.2 The SDK and UI public surface
+
+`packages/sdk/scripts/api-surface.ts` compiles a package's sources (tests left out) the way
+`tsc --declaration --emitDeclarationOnly` does, into memory instead of a temporary directory (the same output, nothing
+to clean up), type-checks the emitted declarations on their own and prints every export of every entry point in
+`package.json` `exports` (for the SDK `.`, `./react` and each `./modules/*`), **structurally**: a type by its members
+(sorted, inherited ones included), a function by its signatures (parameter types only: names are not API), a value by
+its type, members a library declares (React's HTML attributes) as one line with a digest. A type an entry point exports
+is referred to by its name (its own description is where it is exported); every other type, a module's private
+`type Opts = Omit<RequestOptions, 'body' | 'query'>`, the `ToastApi` that `useToast()` returns, a mapped or inline
+type, is written out where it is used, member by member, however deep (a type met again inside itself as `<Name>`), and
+union members are sorted. So two ways of writing the same type print the same (one shared `Opts` instead of 23 private
+copies, `Pick<…>` for `Omit<…>`), and a change inside a private type shows wherever it reaches the surface (checked at
+K0: `ToastApi.toast` returning `void`, or `dismiss` taking a second parameter, fails the test). `src/api-surface.test.ts`
+in `packages/sdk` and `packages/ui` fails on any difference:
+
+```bash
+npm test -w @owletly/sdk && npm test -w @owletly/ui   # the check
+npm run api-surface -w @owletly/sdk                   # regenerate (only when the surface is meant to change)
+npm run api-surface -w @owletly/ui
+```
+
+The surface pins types and signatures, not what the functions do with them. `packages/sdk/scripts/api-requests.ts`
+pins that in `packages/sdk/api-requests.txt` (`src/api-requests.test.ts` fails on any difference). It reads from the
+types every exported function whose first parameter is an `OwletlyClient` (a module object's member such as
+`crm.createContact`, or a top-level export such as `streamLiveSession`; React hooks left out) and every member of an
+exported `…Keys` object (the query keys the console invalidates by), and calls each with a recording client: `min`
+with the required arguments only, `all` with every one (one call when nothing is optional). An argument is a probe: it
+prints as `{name}`, gives `{name.key}` for a member read and spreads into the members its declared type has (an array
+argument is `[one probe]`). Written per call: every client method called with its arguments (method, path, body,
+query and options; `{res}` for what the client answered) and what the function returned or threw. A changed path, a
+dropped `idempotencyKey: true`, a renamed query key, a body built differently, `{ ...opts, x }` turned into
+`{ x, ...opts }` or a key a `…Keys` function returns all print differently (checked at K0: `upsertContact` posting to
+`/v1/crm/contacts`, and `createOrder` without `idempotencyKey: true`, fail it). 972 functions at K0, 1,791 calls (the head of the file).
+Regenerate with `npm run api-requests -w @owletly/sdk`. Not called: the functions a result holds
+(`createVisitTracker`'s `track`), the SDK's pure helpers (`toMinor`, `parseConnectReturn` …; their own tests, §3.6)
+and the UI package, which makes no request.
+
+### 3.3 The brain and the telephony gateway
+
+`services/brain/tests/test_api_shape.py` pins the brain's API in `tests/data/api_shape.json`: the OpenAPI document
+(every route, parameter, request and response model and status code; the release number left out), the route table
+with each route's dependencies (the API-key guard is a dependency, so OpenAPI does not show it), the JSON shape of the
+answers without a response model (`/healthz`, `/readyz`, `/v1/info`, read from a test client), and the problem document
+with the status → code map. The brain's own variables (`OWLETLY_*`, the providers' keys) are cleared while the shape is
+taken, so a developer's shell gives the same snapshot as CI. Regenerate with
+`cd services/brain && OWLETLY_UPDATE_API_SHAPE=1 .venv/bin/python -m pytest tests/test_api_shape.py`.
+
+`services/telephony-gateway/internal/gateway/apishape_test.go` pins the gateway's in `testdata/apishape.txt`: the
+routes, the JSON shapes of the call request, the call (the answers and the result webhook), the problem and the state
+file, every answer (status with its problem code or its value), the headers read and written, the result webhook's
+headers, every environment variable the configuration reads, the errors of an empty environment and the defaults.
+Regenerate with `cd services/telephony-gateway && go test ./internal/gateway -run TestAPIShape -update`.
+
+### 3.4 What else proves it
+
+The module test suites (unit and integration, 640 Go test files at K0), the console, ops, checkout, site and demo
+suites, the brain's pytest suite, the KB consistency tests and the deploy tests (`deploy/prod/tests/run.sh`) all stay
+green, with no assertion weakened (§2.3).
+
+### 3.5 The console's behaviour
+
+The web apps (`apps/console`, `apps/ops`, `apps/checkout`, `apps/demo`, `apps/site`; 124,594 code lines outside their
+tests at K0, 153,614 with them) have no snapshot of their own: **their own test suites are the proof of the console's
+behaviour** (`npm test -w @owletly/<app>`, 204 test files at K0), together with what the apps stand on, which the
+snapshots do pin: the SDK's types (`api-surface.txt`), the requests it sends and the query keys it invalidates by
+(`api-requests.txt`), the UI kit's surface (`packages/ui/api-surface.txt`) and every server answer of §3.1. A batch that
+changes an app (console `problem.tsx`, `lib/queries.ts`, §7) keeps every test of that app, with no assertion weakened,
+and adds a test where it merges code no test covers.
+
+### 3.6 What each snapshot leaves to the suites
+
+| Behaviour | Pinned by | Left to |
+|---|---|---|
+| A route's success shape | `handlers.txt` (static), `answers.txt` (GETs, run) | the module's integration tests (writes run) |
+| `null` versus `[]` | `answers.txt` (the 299 GET routes with a success skeleton, §3.1: empty, seeded and with the branch features on) | the module's integration tests (the answers of writes, and the 68 GET routes §3.1 names) |
+| A route's problems | `handlers.txt` `!` lines (per route), `errors.txt` (flat) | the module's tests (which branch answers which); `routes.txt` (middleware) |
+| A provider webhook's inputs (the signature and event headers, the IPN's form fields, the callback query) | `handlers.txt` (per route, the union over the adapters it can reach, §3.1) | the adapter suites (`integrations/payment`, `integrations/commerce`, `integrations/messaging`): which provider reads which |
+| Headers read through `*http.Request`'s accessors (`BasicAuth`, `UserAgent`, `Referer`) | `handlers.txt` (`header Authorization`, `header User-Agent`, `header Referer`, §3.1) | the module suites: what the value is used for (`identity`'s OAuth client authentication, the consent and evidence records of `checkout`, `play` and `try`, `notify`'s feedback) |
+| Cookies (connect's consent cookie: name, `HttpOnly`, `SameSite`, `Path`) | `handlers.txt` (`cookie ?`: that the callback reads one, not its name) | `connect_integration_test.go`, `minors_integration_test.go` |
+| The environment | `config.txt` (`config`, `messaging`) | `cmd/owletly`'s and notify's own tests |
+| The SDK | `api-surface.txt` (types), `api-requests.txt` (requests, query keys) | the SDK's tests (pure helpers, the client itself) |
+| The console and the other apps | §3.5 | their own suites |
+
+## 4. The method
+
+**Measuring.** scc 3.7.0 (`~/go/bin/scc`), the **Code** column (lines that are neither blank nor comment), over the files
+git tracks or would track (`git ls-files -co --exclude-standard`, so build output and ignored scratch directories never
+count), per area:
+
+| Area | Files |
+|---|---|
+| Go | `services/core` and `services/telephony-gateway`, `*.go`; tests are `*_test.go` |
+| TypeScript | each workspace (`apps/console`, `apps/ops`, `packages/sdk`, `apps/checkout`, `packages/ui`, `apps/demo`, `apps/site`), `*.ts`, `*.tsx`, `*.js`, `*.mjs`; tests are `*.test.ts(x)`, anything under a `test/` directory and the SDK's snapshot tooling (`packages/sdk/scripts`, §3.2: run only by its tests, so it counts with them and the SDK's own code stays at its baseline) |
+| Python | `services/brain`, `*.py`; tests are under `tests/` |
+| Excluded everywhere | generated files (`*.generated.ts`, and every future generated path, §1), `testdata/`, the snapshots (`api-surface.txt`, `api-requests.txt`) |
+
+`scripts/compaction/measure.sh` prints every area (files, lines, code) in this way; every batch runs it before and
+after. For one area by hand, for example the Go code outside the tests:
+
+```bash
+git ls-files -co --exclude-standard -- services/core | grep '\.go$' | grep -v '_test\.go$' \
+  | tr '\n' '\0' | xargs -0 ~/go/bin/scc --no-cocomo --no-complexity -f csv
+```
+
+**The finders**, all local, run by `scripts/compaction/finders.sh` (one count each; the reports in a directory it names):
+`deadcode ./...` and `deadcode -test ./...`, `staticcheck ./...` (from `services/core` and from
+`services/telephony-gateway`), knip from the repository root (`knip.json`), jscpd per language (`.jscpd.json`:
+TypeScript and TSX counting only those two formats, Go, Python), and for the brain `ruff check .` and `vulture src tests`.
+`knip.json` and `.jscpd.json` exclude the generated paths, `testdata` and the snapshots; every new generated path is
+added to them and to `measure.sh`.
+
+**The order of attack** is by yield and risk: first what the finders prove dead (deletions need no kit), then the
+repeated shapes of §7 one shape per batch (a kit, every call site moved, the old copies deleted), then the generated SDK
+types, then jscpd's remaining clones and the tests that merge into table tests. Each batch ends with the snapshots
+unchanged and its numbers in its report.
+
+## 5. The baseline at K0
+
+Measured on 2026-12-26 on `feat/compaction` at `1d471cf`, before K0's own files (§4's method; code lines):
+
+| Area | Files | Lines | Code | Tests: files | Tests: code |
+|---|---|---|---|---|---|
+| Go `services/core` | 703 | 273,818 | **230,643** | 640 | 137,044 |
+| Go `services/telephony-gateway` | 15 | 3,313 | **2,861** | 7 | 1,734 |
+| TS `apps/console` | 492 | 94,399 | **85,231** | 122 | 17,268 |
+| TS `apps/ops` | 127 | 30,268 | **27,035** | 44 | 6,841 |
+| TS `packages/sdk` | 30 | 18,567 | **12,966** | 20 | 2,620 |
+| TS `apps/checkout` | 68 | 7,567 | **6,293** | 21 | 2,162 |
+| TS `packages/ui` | 54 | 7,262 | **6,088** | 20 | 2,691 |
+| TS `apps/demo` | 22 | 5,902 | **4,466** | 11 | 1,922 |
+| TS `apps/site` | 13 | 1,975 | **1,569** | 6 | 827 |
+| Python `services/brain` | 35 | 13,911 | **12,894** | 27 | 6,121 |
+
+Totals (code): Go 233,504 (tests 138,778), TypeScript 143,648 (tests 34,331), Python 12,894 (tests 6,121): **390,046**
+hand-written lines outside the tests, **569,276** with them. The target of §1 is therefore 97,500 to 136,500 lines
+outside the tests, or 142,300 to 199,200 with them.
+
+K0 itself adds only the proof and the measuring: Go core tests +3,542 code lines (the seven `apishape` test files and
+the snapshot's exemption in `reserved_domains_test.go`; the snapshots are `testdata`), the gateway's snapshot test
++374, the SDK's snapshot tooling +591 in `packages/sdk/scripts` (counted with the SDK's tests, §4), three short tests
+(two in `packages/sdk`, one in `packages/ui`: +18 and +6), the brain's snapshot test +109, and `scripts/compaction`
+(outside every area). After K0 (`measure.sh`): Go core tests 140,586, gateway tests 2,108, `packages/sdk` tests 3,229,
+`packages/ui` tests 2,697, brain tests 6,230; every area outside the tests unchanged (`packages/sdk` 12,966).
+
+For comparison, the figures of 2026-12-22 at `dev` `5ceae12` (the founder's brief; per workspace with its tests): Go
+243,324 (tests 128,940), TypeScript 146,333 (console 82,027, ops 29,444, sdk 15,595, checkout 7,251, ui 7,165, demo
+3,833, site 1,018; tests 30,747), Python 13,165. Phases 3-5 have grown the console and ops since.
+
+## 6. What the finders report at K0
+
+| Finder | Count at K0 | Where |
+|---|---|---|
+| `deadcode ./...` | 127 unreachable functions | 49 of them in `platform/testkit` (reached by tests only); the rest across `integrations` (simulator `AsSimulator` helpers, signing helpers), `contracts` and the modules (stock 6, crm 4, closer 4, billing 4, pilot 3) |
+| `deadcode -test ./...` | 44 | also unreachable from any test: the first candidates for deletion (stock 6, closer 6, ids 4, books 3, billing 3) |
+| `staticcheck ./...` (`services/core`) | 58 | U1000 unused 35, SA4006 unused value 8, SA1019 deprecated 4, S1021 4, SA4000 3, S1016 2, S1017 1, ST1018 1; `services/telephony-gateway`: 1 |
+| knip | 176 unused exports, 221 unused exported types, 13 unused files (178 and 223 before `knip.json` left out the two generated brand files) | console 205 and ops 102 of the exports and types, demo 34, checkout 24, site 17, `deploy/web` 10, ui 5; the unused files are the `deploy/prod/load` k6 scripts and the status page stylesheet (entry points knip does not know: false positives), `apps/ops/src/panels/index.ts`, `apps/site/src/entry.ts`, the n8n app's `index.js` and `deploy/eslint.config.js`; also 22 unlisted dependencies (`lucide-react` in checkout, `@owletly/demo` in three apps) and 3 unused ones (`recharts` in console and ops, `react-dom` in the SDK) |
+| jscpd, TypeScript + TSX | 317 clones (TSX 245, TS 72), 3,327 duplicated lines | jscpd also scans each `.tsx` as JavaScript (69 more clones; its summary line, 386 clones and 4,627 lines, counts all four formats): count TypeScript and TSX only |
+| jscpd, Go | 819 clones, 7,361 duplicated lines (2 %); 456 clones, 4,364 lines outside the tests | 821 with K0's own test files (`finders.sh`; two of them between the core's and the gateway's snapshot tests, separate Go modules) |
+| jscpd, Python | 6 clones, 65 lines | |
+| ruff | 0 | `ruff check .` passes |
+| vulture | 47 at the default 60 % confidence (`src tests`), 0 at 80 % | |
+
+## 7. The repeated shapes
+
+Measured at K0 (`wc -l` lines; code lines by scc where given):
+
+| Shape | Copies | Lines | Code |
+|---|---|---|---|
+| `modules/*/http.go` (routes, handlers, decode and respond) | 20 | 13,582 | 12,242 |
+| `modules/*/service.go` | 20 | 18,093 | 15,777 |
+| `modules/*/store.go` (row scanning, `pgx` boilerplate) | 20 | 13,907 | 11,871 |
+| `modules/*/domain.go` | 20 | 12,602 | 10,016 |
+| `modules/*/seed.go` (demo data) | 18 | 6,909 | 6,098 |
+| `modules/*/settings.go` (schema, defaults, decode) | 16 | 5,409 | 4,387 |
+| `modules/*/events.go` (payload structs, publish wrappers) | 15 | 5,075 | 4,395 |
+| `modules/*/module.go` (manifest, wiring) | 20 | 4,707 | 3,777 |
+| `modules/*/*_integration_test.go` | 283 | 74,816 | |
+| `stock/service*.go` (`service.go` alone: 1,547) | 4 | 5,210 | |
+| console `*/problem.tsx` (problem-code → message maps) | 10 | 1,305 | |
+| console `*/lib/queries.ts` (query keys and hooks) | 13 | 1,188 | |
+| SDK `src/modules/*.ts` (hand-mirrored Go types and calls) | 23 | 17,746 | |
+
+The SDK modules mirror the Go request and response types by hand; generating them from the Go source (under the four
+conditions of §1) is the largest single reduction, and the surface snapshot of §3.2 proves the generated types equal
+the hand-written ones.

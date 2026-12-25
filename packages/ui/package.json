@@ -14,7 +14,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "api-surface": "node ../sdk/scripts/update-api-surface.ts ."
   },
   "dependencies": {
     "lucide-react": "^1.74.0",
