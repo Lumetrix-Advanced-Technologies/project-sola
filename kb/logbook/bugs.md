@@ -1450,8 +1450,52 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1393](#bug-1393) | 2026-12-25 | kb/architecture/modules/pos.md | S4 | pos.md §11 Phase 3b follow-ups test sentence spliced into the middle of the B9 test list | Fixed |
 | [BUG-1394](#bug-1394) | 2026-12-25 | kb/architecture/security.md / apps/console/src/pos/lib/signin.ts | S4 | security.md says a refused till renewal signs the till out; only a 401 does | Fixed |
 | [BUG-1395](#bug-1395) | 2026-12-25 | apps/console/src/pos/lib/signin.ts | S4 | Till's offline sign-in grace is fixed at 72 h instead of following max_offline_hours | Fixed |
+| [BUG-1396](#bug-1396) | 2026-12-25 | identity / pilot | S3 | Agent principal is never narrowed to its creator's branches | Open |
+| [BUG-1397](#bug-1397) | 2026-12-25 | identity | S3 | Re-enabling actions never recovers an agent whose creator lost access | Open |
+| [BUG-1398](#bug-1398) | 2026-12-25 | pilot | S4 | shield.order.hold makes the money-out record_refund runnable | Open |
+| [BUG-1399](#bug-1399) | 2026-12-25 | platform/httpx | S4 | Client-supplied X-Request-ID can forge the pilot:<proposal> link | Open |
+| [BUG-1400](#bug-1400) | 2026-12-25 | platform/migrate | S4 | TestMigrationsIdempotent expected 17 migrations after C2 added platform 0006 and identity 0023 | Fixed |
+| [BUG-1401](#bug-1401) | 2026-12-25 | pilot / identity | S4 | A rolled-back policy write can leave the agent principal holding an extra permission | Open |
+| [BUG-1402](#bug-1402) | 2026-12-25 | pilot | S4 | An acting policy cannot be edited after the plan drops below the ERP tier | Open |
+| [BUG-1403](#bug-1403) | 2026-12-25 | pilot | S3 | A branch policy replaces the workspace policy's mode and limits instead of being bounded by them | Open |
+| [BUG-1404](#bug-1404) | 2026-12-25 | pilot | S4 | An archived branch's executing policy cannot be switched off and keeps the agent's permission | Open |
+| [BUG-1405](#bug-1405) | 2026-12-25 | pilot (kb) | S4 | Policies docs claim the agent principal is synced in the same transaction as the policy write | Open |
+| [BUG-1406](#bug-1406) | 2026-12-25 | pilot | S3 | Branch manager can delete or loosen an owner-written branch restriction of an autopilot policy | Open |
+| [BUG-1407](#bug-1407) | 2026-12-25 | pilot | S4 | Dry run under a workspace dry_run ceiling forecasts act for a branch set to approve/suggest; service.decide skips the plan lookup | Open |
+| [BUG-1408](#bug-1408) | 2026-12-25 | pilot | S4 | service.decide cannot pass the branch's day usage, so branch daily limits never refuse | Open |
+| [BUG-1409](#bug-1409) | 2026-12-25 | pilot | S4 | A dry run held down by the workspace ceiling has no workspace_ceiling reason | Open |
+| [BUG-1410](#bug-1410) | 2026-12-25 | pilot | S4 | A dry run from any time in the past still satisfies the seven-day rule for act | Open |
+| [BUG-1411](#bug-1411) | 2026-12-25 | stock | S4 | stock.purchase_order.created understates a reorder PO's total | Open |
+| [BUG-1412](#bug-1412) | 2026-12-25 | kb/product (beta plan) | S4 | Beta plan C4 names source events no module publishes | Open |
+| [BUG-1413](#bug-1413) | 2026-12-25 | pilot | S4 | A pilot.execute job that runs out of attempts inside claim leaves its proposal queued or executing for good | Open |
+| [BUG-1414](#bug-1414) | 2026-12-25 | packages/sdk (client.ts normalizePage / shield.listVerifications) | S4 | SDK page envelope drops shield's verification 'total' | Open |
+| [BUG-1415](#bug-1415) | 2026-12-25 | books / beta plan C5 | S3 | Batch text names a 'books approvals' queue that does not exist | Open |
+| [BUG-1416](#bug-1416) | 2026-12-25 | notify | S4 | notify's stored copy keeps the approval link | Open |
+| [BUG-1417](#bug-1417) | 2026-12-25 | kb/architecture/modules/pilot.md §9 (pilot decide link) | S4 | pilot.md API row says a used decide link returns 404 on GET; it returns 200 with used=true | Open |
+| [BUG-1418](#bug-1418) | 2026-12-25 | services/core/internal/modules/pilot (approvals_integration_test.go) | S4 | No positive branch-isolation test for the pilot approvals inbox | Open |
+| [BUG-1419](#bug-1419) | 2026-12-25 | services/core/internal/modules/pilot (approvals.go listApprovals) | S4 | ApprovalsView.pending counts approvals the caller cannot decide, and expired ones the sweep has not reached | Open |
+| [BUG-1420](#bug-1420) | 2026-12-25 | notify | S4 | notify footer tells every alert recipient they own the workspace | Open |
+| [BUG-1421](#bug-1421) | 2026-12-25 | pilot | S4 | pilot rule handlers accepted events of any type when called directly | Fixed |
+| [BUG-1422](#bug-1422) | 2026-12-25 | pilot | S3 | After a stop and release, act needs no new dry run, though console copy and docs say it does | Open |
+| [BUG-1423](#bug-1423) | 2026-12-25 | ops | S4 | ops console labels a module-opened incident 'Opened by an operator' | Open |
+| [BUG-1424](#bug-1424) | 2026-12-25 | pilot | S4 | A retried pilot.anomaly job can open a second ops incident for the same pause | Open |
+| [BUG-1425](#bug-1425) | 2026-12-25 | pilot | S3 | After a stop and release, a policy that had finished its dry run could act again with no new dry run | Fixed |
+| [BUG-1426](#bug-1426) | 2026-12-25 | pilot | S4 | The dry run's would_have read 'act' on days a live run would have refused and paused | Fixed |
+| [BUG-1427](#bug-1427) | 2026-12-25 | pilot | S4 | The pilot digest can skip a day when the hourly fan-out drifts past the digest hour | Open |
+| [BUG-1428](#bug-1428) | 2026-12-25 | notify / console | S2 | No console page for notification preferences: owners cannot verify an SMS phone in the UI | Open |
+| [BUG-1429](#bug-1429) | 2026-12-25 | pilot | S3 | Autopilot order rules trusted the event's branch_id and total_minor instead of the order | Fixed |
+| [BUG-1430](#bug-1430) | 2026-12-25 | pilot | S3 | Autopilot reorder-PO proposals ignore the PO's branch | Open |
+| [BUG-1431](#bug-1431) | 2026-12-25 | notify | S3 | SMSReach reports a STOP-suppressed number as reachable | Open |
+| [BUG-1432](#bug-1432) | 2026-12-25 | billing / pilot | S4 | Pilot's act tiers are hard-coded; a valid pricing override can disagree with them | Open |
+| [BUG-1433](#bug-1433) | 2026-12-25 | pilot | S4 | policiesOffGate passes on a flags read error | Open |
+| [BUG-1434](#bug-1434) | 2026-12-25 | pilot / stock | S3 | The reorder-PO rule ignored the PO's branch, so a branch switched off still got approval requests | Fixed |
+| [BUG-1435](#bug-1435) | 2026-12-25 | notify / pilot | S3 | pilot.owner_phone_verified_for_money_out passed for a number that had replied STOP | Fixed |
+| [BUG-1436](#bug-1436) | 2026-12-25 | billing / pilot | S4 | A stored pricing override could narrow the autopilot's act tiers while pilot kept acting on ERP | Fixed |
+| [BUG-1437](#bug-1437) | 2026-12-25 | pilot | S4 | pilot.policies_all_off_at_graduation passed when reading the global flag failed | Fixed |
+| [BUG-1438](#bug-1438) | 2026-12-25 | billing | S4 | A pricing catalogue with no autopilot block can put autopilot_act on any tier | Open |
+| [BUG-1439](#bug-1439) | 2026-12-25 | billing / pilot | S4 | A stored pricing override could narrow, widen or bypass the autopilot's act tiers | Fixed |
 
-Next free number: **BUG-1396**.
+Next free number: **BUG-1440**.
 
 ---
 
@@ -15902,6 +15946,446 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Fix:** Use the smaller of meta.maxOfflineHours and 72 h for the grace period in tillSignInLapsed/RequireTillAuth, with a test.
 * **Links:** module `apps/console/src/pos/lib/signin.ts`
 * **Note (2026-12-25):** The lapse grace is the smaller of 72 h and the register's max_offline_hours, noted at each catalogue sync (signin.ts lapsedGraceMs, noteMaxOfflineHours); proven by signin.test.tsx 'the lapse grace follows the register'.
+
+### BUG-1396
+
+**Agent principal is never narrowed to its creator's branches** · 2026-12-25 · identity / pilot · **S3** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A branch-scoped creator (for example an admin demoted to branch_manager of branch A) leaves the autopilot able to confirm orders, book couriers and send POs in every branch.
+* **Root cause:** pilot/service.go principalOf leaves BranchIDs nil, and identity ActiveAgent narrows only permissions; API keys use keyBranches(k.BranchIDs, creator), the agent path has nothing equivalent. contracts.AgentPrincipal has no BranchIDs.
+* **Fix:** ActiveAgent returns branchScopeOf(creator roles, creator branches) as AgentPrincipal.BranchIDs; principalOf copies it onto httpx.Principal.BranchIDs; add an integration test with a branch-scoped creator.
+* **Links:** module `identity / pilot`
+
+### BUG-1397
+
+**Re-enabling actions never recovers an agent whose creator lost access** · 2026-12-25 · identity · **S3** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** After the agent's creator is disabled or leaves, every execution returns 403 agent_creator_lost_access, even after an owner re-enables the actions as the error message says; only revoking on the keys page and re-syncing recovers.
+* **Root cause:** agents.go SyncAgent's update path changes only agent_permissions and agent_updated_at (and returns early when the permissions are equal), never created_by; ActiveAgent always narrows by the original creator.
+* **Fix:** Have the last person who syncs become the narrowing person (update created_by, or rotate to a new row when the giver changes); test recovery after the creator is disabled.
+* **Links:** module `identity`
+
+### BUG-1398
+
+**shield.order.hold makes the money-out record_refund runnable** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Enabling only shield.order.hold reports shield.advance.record_refund as agent_allowed, and the executor would run it.
+* **Root cause:** Both actions need shield.override; execute checks only the principal's permissions, not whether each action is enabled.
+* **Fix:** C3/C4: execute refuses actions whose policy is not enabled; agentView lists enabled actions rather than the actions a permission covers.
+* **Links:** module `pilot`
+
+### BUG-1399
+
+**Client-supplied X-Request-ID can forge the pilot:<proposal> link** · 2026-12-25 · platform/httpx · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Any person or API key can send X-Request-ID: pilot:<uuid> and make audit rows and event correlation ids look like they belong to a proposal.
+* **Root cause:** validRequestID accepts any [A-Za-z0-9-_.:] value up to 128 characters, the pilot: prefix included.
+* **Fix:** Drop or replace incoming request ids that start with 'pilot:' unless the context principal IsAgent().
+* **Links:** module `platform/httpx`
+
+### BUG-1400
+
+**TestMigrationsIdempotent expected 17 migrations after C2 added platform 0006 and identity 0023** · 2026-12-25 · platform/migrate · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** go test ./internal/platform/migrate fails: 'second Up applied 0 skipped 20; want 0 and 17'
+* **Root cause:** The first C1C2 round added platform 0006 and identity 0023 but did not update the hard-coded count in the migrate test or run that package
+* **Fix:** want = 20 (platform 0006/0007, identity 0023), comment updated; the test now also asserts the actor-type CHECK is validated and the index exists
+* **Links:** module `platform/migrate`
+
+### BUG-1401
+
+**A rolled-back policy write can leave the agent principal holding an extra permission** · 2026-12-25 · pilot / identity · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** identity's SyncAgent commits in its own transaction. If it succeeds and the pilot policy transaction then fails (for example, the audit write errors), the policy change rolls back but the principal keeps the newly synced permissions until the next sync.
+* **Root cause:** The two modules write in separate transactions. pilot calls the AgentPrincipals port inside its own tenant transaction, and identity cannot take part in it.
+* **Fix:** Fails closed today: the executor's gate reads the policies, not the permissions, so nothing runs. A proper fix is for C4/C7 to re-sync the principal from the policies on a periodic reconcile, or for identity to offer a sync that accepts the caller's transaction.
+* **Links:** module `pilot / identity`
+
+### BUG-1402
+
+**An acting policy cannot be edited after the plan drops below the ERP tier** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** After a downgrade, a PUT that keeps mode act (for example, only changing a limit) returns 403 plan_without_act, so the owner has to switch the policy to approve before changing anything. Decide already treats such a policy as approve.
+* **Root cause:** setPolicy checks the plan whenever the requested mode is act, including when the stored mode is already act.
+* **Fix:** Either keep this (it forces an explicit change of mode) or allow act-to-act edits when the plan is missing. Product call; recorded for C10's plan gate.
+* **Links:** module `pilot`
+
+### BUG-1403
+
+**A branch policy replaces the workspace policy's mode and limits instead of being bounded by them** · 2026-12-25 · pilot · **S3** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The owner sets stock.purchase_order.send (or sales.order.confirm) to approve with daily_count/max_amount limits for the workspace. A branch manager adds a branch row with no limits, runs 7 dry-run days and switches it to act. The branch then acts without the owner's limits or approval (below the two-step threshold). The owner switching the workspace policy off also leaves branch rows executing.
+* **Root cause:** resolvePolicy returns the branch row outright. syncForPolicies only checks that the agent already holds the permission, and setPolicy applies the same dry-run/act rules to a branch manager as to an owner.
+* **Fix:** Treat the workspace row as a ceiling for branch rows (mode no higher, limits no looser, workspace off means off everywhere), or require an owner/admin to raise a branch above the workspace mode. Otherwise record the current precedence as an explicit product decision.
+* **Links:** module `pilot`
+
+### BUG-1404
+
+**An archived branch's executing policy cannot be switched off and keeps the agent's permission** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** PUT /v1/pilot/policies/{action} with branch_id of an archived branch returns ErrBranchArchived even for mode off. The row stays in approve/act, so executingActions keeps its permission on the agent principal.
+* **Root cause:** checkBranch rejects archived branches for every write, and executingActions counts rows of archived branches.
+* **Fix:** Allow switching an existing row of an archived branch off (or skip the archived check when mode is off), and/or ignore archived branches' rows in executingActions.
+* **Links:** module `pilot`
+
+### BUG-1405
+
+**Policies docs claim the agent principal is synced in the same transaction as the policy write** · 2026-12-25 · pilot (kb) · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** ADR-0030 §4 (line 113), pilot.md §6 (line 157) and the policies.go header say the sync happens 'in the same transaction'. identity's SyncAgent commits in its own transaction.
+* **Root cause:** The docs describe the intended atomicity, not what the code does.
+* **Fix:** Reword: the sync runs inside the policy write and a refused sync rolls the policy back, but a later failure can leave the principal's permissions ahead of the policies until the next sync (see the builder's bug on rolled-back writes).
+* **Links:** module `pilot (kb)`
+
+### BUG-1406
+
+**Branch manager can delete or loosen an owner-written branch restriction of an autopilot policy** · 2026-12-25 · pilot · **S3** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The owner sets an action to act for the workspace and switches branch CTG off with a branch row. The CTG branch manager sends DELETE /v1/pilot/policies/{action}?branch_id=CTG and gets 204, and CTG immediately runs at the workspace's act. This works even for actions whose permission the manager lacks, such as shield.order.record_refund.
+* **Root cause:** removePolicy checks only the person and the branch scope, not a.Permission or who wrote the row. setPolicy/checkBranch likewise let a scoped caller raise the mode of a branch row an unscoped caller wrote. The ceiling bounds a branch only by the workspace row, not by the owner's branch-level restriction.
+* **Fix:** Refuse a delete or mode raise by a branch-scoped caller on a row last written by an unscoped caller (or require a.Permission and never let the result exceed the previous effective mode). Add an integration test.
+* **Links:** module `pilot`
+
+### BUG-1407
+
+**Dry run under a workspace dry_run ceiling forecasts act for a branch set to approve/suggest; service.decide skips the plan lookup** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** With a branch row at approve under a workspace row at dry_run, Decide returns outcome act (dry run) even though the branch would ask once the workspace goes act. Through service.decide on an ERP plan it returns approve with reason plan_without_act instead, which is inconsistent and gives a wrong reason.
+* **Root cause:** modeRank puts dry_run below suggest and approve, so EffectiveMode becomes dry_run and Decide targets act. service.decide fetches ActEntitled based on pol.Mode instead of pol.EffectiveMode().
+* **Fix:** In dry run, target lowerMode(branch's own mode, act); fetch the entitlement when EffectiveMode() is act or dry_run.
+* **Links:** module `pilot`
+
+### BUG-1408
+
+**service.decide cannot pass the branch's day usage, so branch daily limits never refuse** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Through Module.Decide or service.decide, a branch policy's own daily_count and daily_amount_minor are checked against zero usage.
+* **Root cause:** decide takes one Usage and sets only Env.Usage; Env.BranchUsage stays zero.
+* **Fix:** Take both usages (workspace and branch) in decide and its export, and add an integration test for a branch daily-count refusal.
+* **Links:** module `pilot`
+
+### BUG-1409
+
+**A dry run held down by the workspace ceiling has no workspace_ceiling reason** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A branch policy in dry_run under a workspace policy at approve (or suggest) gives a dry-run decision with outcome approve (or suggest), but Reasons does not contain workspace_ceiling. The C6 shadow log will show 'would approve' with no explanation of why it was not act.
+* **Root cause:** Decide adds ReasonWorkspaceCeiling only when EffectiveMode() != p.Mode. Here EffectiveMode is lower(dry_run, approve) = dry_run, which equals the branch's own mode. The ceiling only lowers the rehearsedMode target, and that case adds no reason.
+* **Fix:** In Decide's dry_run case, also add ReasonWorkspaceCeiling when p.Ceiling != nil and rehearsedMode() is lower than the branch's own rehearsed mode (its mode, reading dry_run as act). Pin it with a policy_test case.
+* **Links:** module `pilot`
+
+### BUG-1410
+
+**A dry run from any time in the past still satisfies the seven-day rule for act** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A policy that ran in dry run for 7 days months ago and has been off since can be switched straight from off to act without a new dry run or an audited override. The same holds after its limits were rewritten.
+* **Root cause:** dryRunDone reads DryRunStartedAt/DryRunEndedAt, and those are never cleared when the policy leaves dry run, so the old record keeps counting. That matches the literal wording of D-1681, and it may be wanted for releasing a policy after a C7 stop, but no rule says how recent the dry run must be.
+* **Fix:** Decide it explicitly: either keep it and document it in ADR-0030 §4 / pilot.md (useful for releasing after a stop), or require the dry run to have ended within N days, or to be the policy's last mode before act. Record the decision in decision-log.md; that is the orchestrator's file.
+* **Links:** module `pilot`
+
+### BUG-1411
+
+**stock.purchase_order.created understates a reorder PO's total** · 2026-12-25 · stock · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The total_minor and lines of stock.purchase_order.created for an origin-reorder PO cover only the first product. addToReorderPO tops the open draft up afterwards (in the same tick and in later ticks) and no event announces the new total. So a consumer cannot weigh the PO: pilot's send_reorder_po proposal carries no amount, and money out of an unknown amount is never act.
+* **Root cause:** addToReorderPO publishes poEvt(po, [first line]) when the draft is created and publishes nothing when it adds or tops up lines.
+* **Fix:** Either provide a read port for a PO's current total and state (pilot would weigh the proposal at the real total, read when the job runs), or publish a stock.purchase_order.updated event with the new total.
+* **Links:** module `stock`
+
+### BUG-1412
+
+**Beta plan C4 names source events no module publishes** · 2026-12-25 · kb/product (beta plan) · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Track C4 lists books.invoice.overdue and payments.payout.* as runtime subscriptions. No manifest publishes either, and no launch catalogue action would follow from them. Payouts exist only as payments.settlement.recorded and connect.payout.*.
+* **Root cause:** The plan was written before the event names were checked against the event catalog.
+* **Fix:** Correct the plan text, or add these rules when an overdue-invoice event and an action that answers it exist. ADR-0030 §5 and pilot.md §7 already record why they are not subscribed.
+* **Links:** module `kb/product (beta plan)`
+
+### BUG-1413
+
+**A pilot.execute job that runs out of attempts inside claim leaves its proposal queued or executing for good** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** If claim keeps failing (for example the sales Orders port errors in the rule's still check, decisionInputs fails, or the claim transaction errors on a resume) until the job's last attempt, the proposal stays queued or executing with no job left. It shows as pending on the Activity page and keeps counting towards the day's count and amount limits in usage().
+* **Root cause:** runExecute calls giveUp only when record fails on the last attempt. Errors returned from claim skip that path.
+* **Fix:** On j.IsLastAttempt() with a claim error: mark a queued proposal as skipped or refused (it never ran), and mark an executing one as failed with outcome_unknown (giveUp). Add a test that exhausts the job with a failing port.
+* **Links:** module `pilot`
+
+### BUG-1414
+
+**SDK page envelope drops shield's verification 'total'** · 2026-12-25 · packages/sdk (client.ts normalizePage / shield.listVerifications) · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** shield.listVerifications is typed as Page<Verification> & { total: number }, but at runtime .total is always undefined, so a review-queue badge that reads .total shows nothing.
+* **Root cause:** client.page() pipes every answer through normalizePage, which rebuilds the object as {data, next_cursor} only. Extra envelope fields that GET /v1/shield/verifications returns, such as total, are dropped.
+* **Fix:** Have normalizePage spread the other envelope fields ({...p, data, next_cursor}), or give listVerifications its own c.get. The pilot Approvals page counts the page's rows instead (limit 200) until then.
+* **Links:** module `packages/sdk (client.ts normalizePage / shield.listVerifications)`
+
+### BUG-1415
+
+**Batch text names a 'books approvals' queue that does not exist** · 2026-12-25 · books / beta plan C5 · **S3** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The C5 batch asked the Approvals page to list 'shield review, books approvals'. books has no approval queue or route. The beta plan's C5 acceptance names connect's MCP confirmations and last-unit items as the existing queues.
+* **Root cause:** The batch wording differs from beta-plan.md §Track C (C5 row and acceptance).
+* **Fix:** The page lists shield's manual-review queue, connect's MCP confirmations and connect's last-unit decisions, all read-only with links. If a books queue is wanted, it needs its own task.
+* **Links:** module `books / beta plan C5`
+
+### BUG-1416
+
+**notify's stored copy keeps the approval link** · 2026-12-25 · notify · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The body_text and body_html that notify stores for a pilot_approval message contain the approver's decide link. Anyone with read access to notify.messages can open it while it is valid.
+* **Root cause:** Notices are rendered at queue time, and only templates with Secrets are redacted. Notifier refuses Secrets templates. email_verify and password_reset_request already carry links the same way ('until a redacting path exists for notices').
+* **Fix:** Add a redacting path for Notifier templates, for example a Links field rendered only at send time. The risk today is bounded: single use, 24h expiry, the approver must still be an active owner or admin, and money out is never approvable from the link.
+* **Links:** module `notify`
+
+### BUG-1417
+
+**pilot.md API row says a used decide link returns 404 on GET; it returns 200 with used=true** · 2026-12-25 · kb/architecture/modules/pilot.md §9 (pilot decide link) · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The API table row for GET /public/v1/pilot/decide/{token} says '404 for any bad, used-up or expired link'. In fact a used link's GET returns 200 with open=false, used=true and the decision it carried.
+* **Root cause:** The doc row lumps a used link in with invalid tokens. resolveLink (services/core/internal/modules/pilot/decide.go) returns 404 only for a bad signature, an unknown row or expiry; used_at only affects the POST (409 link_used) and the view.
+* **Fix:** Reword the row: 404 for any bad, unknown, tampered or expired link; a used link shows what it decided (used, decision).
+* **Links:** module `kb/architecture/modules/pilot.md §9 (pilot decide link)`
+
+### BUG-1418
+
+**No positive branch-isolation test for the pilot approvals inbox** · 2026-12-25 · services/core/internal/modules/pilot (approvals_integration_test.go) · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** TestApprovalsRowLevelSecurity only checks that a branch manager sees nothing when the approval has no branch. Nothing checks that a branch-A approval is listed for A's manager and hidden from B's manager, or that GET /v1/pilot/approvals/{id} returns 404 outside scope. Expiry releasing the day's budget is also untested; only rejection is.
+* **Root cause:** Test coverage gap. listApprovals (branch_id = ANY) and getApproval (scope.Allows) implement the scoping, but a regression would go unnoticed.
+* **Fix:** Add a test with two branches and two branch managers holding pilot.read: a proposal in branch A appears in A's inbox and pending count, B's inbox is empty, and B's GET by id returns 404. Also assert that an expired approval frees the daily_count slot, as the rejection case already does.
+* **Links:** module `services/core/internal/modules/pilot (approvals_integration_test.go)`
+
+### BUG-1419
+
+**ApprovalsView.pending counts approvals the caller cannot decide, and expired ones the sweep has not reached** · 2026-12-25 · services/core/internal/modules/pilot (approvals.go listApprovals) · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The console badge and the SDK doc call it 'the caller's pending approvals', but an accountant without pilot.approve sees pending=1. For up to 5 minutes it also counts approvals past expires_at that pilot.expire_approvals has not processed yet.
+* **Root cause:** The count query filters only on status='pending' and branch scope, not on expires_at > now or on what the caller may decide.
+* **Fix:** Add AND expires_at > $now to the count, and either rename the field to what it is (pending in the caller's branches) or count only the rows blockedFor allows.
+* **Links:** module `services/core/internal/modules/pilot (approvals.go listApprovals)`
+
+### BUG-1420
+
+**notify footer tells every alert recipient they own the workspace** · 2026-12-25 · notify · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An admin who gets pilot_approval, pilot_digest or any other alerts/billing/privacy message reads "You receive this because you own <workspace> on Owletly" (Bangla: "আপনি ... -এর মালিক"), but they are not the owner. Seen in the digest test's admin email.
+* **Root cause:** notify/templates.go footer() picks the line from the category only and assumes the recipient is an owner. Admins have been reachable by id since C5 (NoticeUser through WorkspaceMembers), so the assumption no longer holds.
+* **Fix:** Pass the recipient's role or audience into renderInput and use a member line ("...because you are an owner or admin of <workspace>", or one keyed on the role) for NoticeUser recipients who are not owners. Add a test to TestEveryTemplateRendersInBothLanguagesWithoutLeaks.
+* **Links:** module `notify`
+
+### BUG-1421
+
+**pilot rule handlers accepted events of any type when called directly** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An event of an unrelated type, for example closer.message.received, handed straight to a rule's handler made a proposal when its payload had an id field the rule reads (publish_approved_draft proposed connect.listing_draft.publish for a draft_id taken from a chat message's payload).
+* **Root cause:** runtime.go onEvent relied only on the bus's type filter (each subscription's Types). The handler never checked e.Type, so a mis-registered subscription or a direct call could feed a rule another event's payload.
+* **Fix:** onEvent now returns early unless the event's type is one of the rule's own source types. The actions red team (TestRedTeamActionsNeverLeaveTheCatalogue) pins this.
+* **Links:** module `pilot`
+
+### BUG-1422
+
+**After a stop and release, act needs no new dry run, though console copy and docs say it does** · 2026-12-25 · pilot · **S3** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An owner releases a stop and sets a policy that had finished its 7 dry-run days back to act. The PUT succeeds at once, with no new dry run and no override. The console's releaseHelp, pilot.md §10, ADR-0030 §7 and the safety.go comment all say act needs its seven dry-run days again.
+* **Root cause:** safety.go stop() sets the mode to off and clears act_override, but keeps dry_run_started_at and dry_run_ended_at. policies.go setPolicy allows off→act through `case prev.dryRunDone(now)`, and Policy.dryRunFor computes that from the stored timestamps.
+* **Fix:** Either reset the dry-run record when stopping (or record a stop time that dryRunDone must come after) and add a test that act after a release returns 409 dry_run_required without an override, or correct the copy, docs and decision text.
+* **Links:** module `pilot`
+
+### BUG-1423
+
+**ops console labels a module-opened incident 'Opened by an operator'** · 2026-12-25 · ops · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An incident opened by pilot's anomaly stop through contracts.Incidents (source 'module', author system:pilot) shows 'Source: Opened by an operator' on the ops incident page.
+* **Root cause:** apps/ops/src/pages/IncidentDetailPage.tsx:231 maps every source other than kill_switch and seed to 'Opened by an operator'. packages/sdk/src/modules/ops.ts:730 does not list 'module'. Ops migration 0005 added the source on the server only.
+* **Fix:** Add 'module' to the SDK union and give it its own label, such as 'Opened by module <module_id>', with a test.
+* **Links:** module `ops`
+
+### BUG-1424
+
+**A retried pilot.anomaly job can open a second ops incident for the same pause** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** If the job fails after OpenIncident commits but before paused_incident is saved, the retry opens a duplicate incident.
+* **Root cause:** runAnomaly opens the incident in ops' platform transaction, then records its code in a separate tenant transaction. There is no idempotency key across the two.
+* **Fix:** Pass a dedupe key, such as pilot:anomaly:<policy>:<paused_at>, through contracts.IncidentReport and have ops return the existing incident for it. Or look up an open module incident for that tenant and module before opening one.
+* **Links:** module `pilot`
+
+### BUG-1425
+
+**After a stop and release, a policy that had finished its dry run could act again with no new dry run** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A policy that reached act after seven dry-run days went straight back to act after POST /v1/pilot/stop and /release, with no new dry run and no override. The console's release help, pilot.md, ADR-0030 and the safety.go doc all said act needed the seven days again.
+* **Root cause:** stop() switched modes off but kept DryRunStartedAt/DryRunEndedAt, and setPolicy allowed off→act through prev.dryRunDone(now).
+* **Fix:** stop() now clears every policy's dry-run record, including off policies that still had one. The old record stays in the audit's before (policyAudit now carries it). Covered by TestStopClearsTheDryRun.
+* **Links:** module `pilot`
+
+### BUG-1426
+
+**The dry run's would_have read 'act' on days a live run would have refused and paused** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The shadow log overstated what a policy would have done on an unusual day.
+* **Root cause:** The anomaly check ran only for live decisions.
+* **Fix:** Dry-run decisions to act or approve are now weighed: today counts rehearsals and live decisions, and the largest amount includes the dry run's would-have acts. A hit sets would_have=refused with the trigger reason, never pauses and is not audited.
+* **Links:** module `pilot`
+
+### BUG-1427
+
+**The pilot digest can skip a day when the hourly fan-out drifts past the digest hour** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** On some days no owner or admin gets the daily pilot_digest (email or SMS), and the stop link is not sent that day.
+* **Root cause:** fanOutDigests sends a workspace's digest only when local.Hour() == DigestHour (9). jobs.Every schedules the next run at the finish time plus 1h (platform/jobs/jobs.go:578), so run times creep forward by the run time and poll latency each hour. If a run lands at 8:59:5x, the next one lands after 10:00 and hour 9 never runs for that day. notify/feedback.go's operator digest has the same pattern.
+* **Fix:** Fan out when local.Hour() >= DigestHour (or when the last digest's local date is before today). The per-workspace UniqueKey pilot:digest:<tid>:<date> and notify's per-recipient dedupe key pilot:digest:<date> already make a later hour send nothing twice. Add a test that runs the fan-out at 10:00 local with no 9:00 run and expects one digest.
+* **Links:** module `pilot`
+
+### BUG-1428
+
+**No console page for notification preferences: owners cannot verify an SMS phone in the UI** · 2026-12-25 · notify / console · **S2** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** The live gate pilot.owner_phone_verified_for_money_out, the urgent pilot_approval SMS and every other SMS alert need a verified number with SMS alerts on. The console has no page for it: apps/console calls none of the SDK's notify.getPreferences, startPhone or verifyPhone, and only the API works (POST /v1/notify/preferences/phone, then /phone/verify, then PUT /v1/notify/preferences).
+* **Root cause:** notify's preferences API and SDK methods were built (alpha), but no console page was ever added.
+* **Fix:** Add a Settings → Notifications page: email categories, SMS phone verification with its code, SMS alerts and billing toggles, quiet hours, bn/en.
+* **Links:** module `notify / console`
+
+### BUG-1429
+
+**Autopilot order rules trusted the event's branch_id and total_minor instead of the order** · 2026-12-25 · pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** confirm_new_draft and book_ready_order took the proposal's branch and amount from the source event while reading the order anyway, so an event that disagreed with its order would be decided under another branch's policy or below a limit.
+* **Root cause:** orderEvent's BranchID and TotalMinor were used for the candidate. Sales' own events are consistent, so this was hardening, not a live exploit.
+* **Fix:** Both rules now weigh the order from Orders.GetOrder (orderBranch, orderAmount). Covered by rules_test, the red-team self-check and TestRedTeamActionsAcrossWorkspacesAndBranches.
+* **Links:** module `pilot`
+
+### BUG-1430
+
+**Autopilot reorder-PO proposals ignore the PO's branch** · 2026-12-25 · pilot · **S3** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** With stock.purchase_order.send switched off for a branch, reorder POs drafted for that branch's warehouse are still proposed under the workspace policy, and approvers get urgent approval requests for them. A branch manager cannot see these proposals. The red-team self-check and the e2e test do not cover this rule across branches, although the docs say no proposal crosses branches.
+* **Root cause:** RuleSendReorderPO (pilot/rules.go) builds the candidate without BranchID. The PO's warehouse_id → stock.warehouses.branch_id is never read, and the C9 self-check's CrossBranch checks are limited to the two order rules.
+* **Fix:** Resolve the PO's branch through a stock read port, set candidate.BranchID, add the rule to the self-check's branch checks and to TestRedTeamActionsAcrossWorkspacesAndBranches, or narrow the claims in pilot.md §11, security.md and ai.md.
+* **Links:** module `pilot`
+
+### BUG-1431
+
+**SMSReach reports a STOP-suppressed number as reachable** · 2026-12-25 · notify · **S3** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** pilot.owner_phone_verified_for_money_out passes for an owner whose verified number replied STOP, while the urgent pilot_approval SMS to that number is suppressed.
+* **Root cause:** smsReach.SMSReachable uses Preferences.wants only and does not consult notify.suppressions; blocks('unsubscribe', alerts) is true.
+* **Fix:** Treat an SMS suppression of the verified number that blocks CatAlerts as not reachable, and test it in TestSMSReachOfMembers.
+* **Links:** module `notify`
+
+### BUG-1432
+
+**Pilot's act tiers are hard-coded; a valid pricing override can disagree with them** · 2026-12-25 · billing / pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An operator override with autopilot.act_tiers ['erp_pro'] (autopilot_act removed from erp) passes validation. The pricing page then shows ERP without autopilot, but pilot still lets ERP workspaces act.
+* **Root cause:** pilot.actTiers is a constant. validateAutopilot allows any subset of the owlERP plan tiers, and TestAutopilotActTiersAgree checks only the embedded default catalogue.
+* **Fix:** Require act_tiers to be exactly erp and erp_pro in validation (D-1681), or make pilot read the effective catalogue's act tiers.
+* **Links:** module `billing / pilot`
+
+### BUG-1433
+
+**policiesOffGate passes on a flags read error** · 2026-12-25 · pilot · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** If reading the global flags fails, Flags.Enabled returns the default (off) and the gate reports pilot.enabled as off without having read it.
+* **Root cause:** The gate uses Flags.Enabled(uuid.Nil), which swallows the read error, instead of the transaction it already holds on platform.feature_flags.
+* **Fix:** Read the global row (key = pilot.enabled AND tenant_id IS NULL) in the same InPlatformReadTx and fail the gate on an error.
+* **Links:** module `pilot`
+
+### BUG-1434
+
+**The reorder-PO rule ignored the PO's branch, so a branch switched off still got approval requests** · 2026-12-25 · pilot / stock · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** send_reorder_po proposals had no BranchID and were decided by the workspace policy. A branch whose owner set stock.purchase_order.send to off still got reorder-PO proposals and urgent approval requests, and branch-scoped managers could not see them.
+* **Root cause:** No stock read port returned a PO's branch, and the rule trusted the event's origin.
+* **Fix:** New additive port contracts.PurchaseOrders.GetPurchaseOrder (the branch of the PO's warehouse). The rule reads origin, state and branch from stock, re-checks before it runs, and proposes nothing without the port. The self-check and the end-to-end red team now cover this rule.
+* **Links:** module `pilot / stock`
+
+### BUG-1435
+
+**pilot.owner_phone_verified_for_money_out passed for a number that had replied STOP** · 2026-12-25 · notify / pilot · **S3** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** SMSReachable reported verified with SMS alerts on even when notify.suppressions blocked alerts to the number (after a STOP reply, a permanent delivery failure or an operator block). The approval SMS was then dropped, but the gate still passed.
+* **Root cause:** SMSReachable read only the preferences (Preferences.wants), not the platform-wide suppression list.
+* **Fix:** SMSReachable checks the suppression of each verified number in a platform read transaction (blocks(reason, CatAlerts)) and reports Suppressed with Alerts false; the gate requires that the number is not suppressed.
+* **Links:** module `notify / pilot`
+
+### BUG-1436
+
+**A stored pricing override could narrow the autopilot's act tiers while pilot kept acting on ERP** · 2026-12-25 · billing / pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** validateAutopilot accepted any subset of {erp, erp_pro}, so an override could show ERP without autopilot_act on the pricing page while pilot still let ERP workspaces act.
+* **Root cause:** pilot's actTiers was compared only with the embedded default catalogue.
+* **Fix:** billing holds autopilotActTiers fixed at erp and erp_pro (D-1681), and validation refuses any catalogue whose act_tiers differ from it.
+* **Links:** module `billing / pilot`
+
+### BUG-1437
+
+**pilot.policies_all_off_at_graduation passed when reading the global flag failed** · 2026-12-25 · pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** Flags.Enabled(uuid.Nil) logs a read error and returns the default (off), so the gate could pass without having read the global layer.
+* **Root cause:** The gate read the global flag through the flag store instead of in its own transaction.
+* **Fix:** The gate reads the global row of platform.feature_flags in the same platform transaction; a read error fails the gate.
+* **Links:** module `pilot`
+
+### BUG-1438
+
+**A pricing catalogue with no autopilot block can put autopilot_act on any tier** · 2026-12-25 · billing · **S4** · Open
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** A stored pricing override that leaves out the autopilot block but lists the feature autopilot_act on a tier below ERP (or drops it from erp/erp_pro) passes validation and is served, so the pricing page promises 'Autopilot that acts on its own' on plans where pilot refuses act, or hides it on plans where pilot acts.
+* **Root cause:** validateAutopilot returns early when PricingSettings.Autopilot is nil, before the check that only the act tiers list ActFeature.
+* **Fix:** When Autopilot is nil, refuse any tier whose features include autopilot_act (or require the autopilot block whenever a tier lists it); add a TestAutopilotTermsD1681 case for an override with no block that puts autopilot_act on a Starter tier.
+* **Links:** module `billing`
+
+### BUG-1439
+
+**A stored pricing override could narrow, widen or bypass the autopilot's act tiers** · 2026-12-25 · billing / pilot · **S4** · Fixed
+
+* **Found by:** beta phase 4 builders and reviewers
+* **Symptom:** An override could list act tiers other than erp and erp_pro. It could also delete the autopilot block with a null, or rename act_feature, and then put autopilot_act on Keeper or ERP pay as you go, or take it off ERP. The site would then sell 'acts on its own' on plans where pilot refuses act, or hide it where pilot acts.
+* **Root cause:** validateAutopilot returned early when the block was nil, checked the tiers only against the catalogue's own act_feature, and accepted any subset of erp and erp_pro.
+* **Fix:** autopilotActTiers is fixed to erp and erp_pro, and AutopilotActFeature to autopilot_act (also a const in the schema). The tiers listing autopilot_act are checked against autopilotActTiers whether or not the block is there, and a missing block is refused.
+* **Links:** module `billing / pilot`
 
 ---
 
