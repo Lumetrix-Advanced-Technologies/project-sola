@@ -92,8 +92,10 @@ services:
       OWLETLY_VOICE_MAX_CONCURRENT: ${OWLETLY_VOICE_MAX_CONCURRENT:-4}
       OWLETLY_VOICE_MAX_CALLS_PER_DAY: ${OWLETLY_VOICE_MAX_CALLS_PER_DAY:-500}
       OWLETLY_VOICE_MAX_CALLS_PER_NUMBER: ${OWLETLY_VOICE_MAX_CALLS_PER_NUMBER:-6}
-      # owletly-brain's /v1/tts first (its Bangla voice, once configured), espeak-ng in the image otherwise
+      # owletly-brain's /v1/tts first (its Bangla voice: OWLETLY_BRAIN_TTS_PROVIDER=selfhosted once Owletly's speech
+      # server passed the word-accuracy gates, kb/runbooks/voice.md §9), espeak-ng in the image otherwise
       OWLETLY_VOICE_TTS: ${OWLETLY_VOICE_TTS:-brain,espeak}
+      OWLETLY_VOICE_TTS_VOICE: ${OWLETLY_VOICE_TTS_VOICE:-}
       OWLETLY_BRAIN_URL: ${OWLETLY_VOICE_BRAIN_URL:-http://brain:8090}
       OWLETLY_BRAIN_API_KEY: ${OWLETLY_BRAIN_API_KEY:-}
       OWLETLY_VOICE_STATE_DIR: /var/lib/owletly-voice

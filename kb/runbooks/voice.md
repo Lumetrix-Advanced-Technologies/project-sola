@@ -1,9 +1,10 @@
 # Runbook: the voice gateway (automated confirmation calls)
 
-> Status: **Living** · Owner: Shield lead with Platform · Created 2026-12-26 (beta A13 part 1)
+> Status: **Living** · Owner: Shield lead with Platform · Created 2026-12-26 (beta A13 part 1) · Updated 2026-12-26 (A13 part 2:
+> the Bangla voice and recogniser, §9; the recorded call, §6; turning voice on, §7; [ADR-0032](../adr/0032-telephony-gateway-and-bangla-speech.md))
 > Code: [`services/telephony-gateway/`](../../services/telephony-gateway/README.md) · Compose: `deploy/voice/compose.voice.yml` ·
 > Design: [ai.md §8](../architecture/ai.md) · Module: [shield](../architecture/modules/shield.md) · Decisions: D-1683 (voice off by
-> default, the manual call queue ships), D-1676 (platform credentials in `.env`)
+> default, the manual call queue ships), D-1676 (platform credentials in `.env`), D-1685 (self-hosted only, no paid API fallback)
 
 Owletly's voice gateway places shield's Bengali confirmation calls: Asterisk (the SIP engine) and `owletly-voice-gateway`
 (the small control service owletly-core's telephony `gateway` adapter calls). It is built and tested against a softphone;
@@ -12,7 +13,7 @@ voice-confirm order waits in the manual call queue (click-to-call, "mark as call
 on for a workspace; §7 says what does, once a trunk is contracted.
 
 Contents: 1 What runs where · 2 The trunk (G2) · 3 Secrets and first start · 4 Settings · 5 Network, NAT and a real trunk ·
-6 Tests (the softphone) · 7 Turning voice on · 8 Operations and troubleshooting
+6 Tests (the softphone) · 7 Turning voice on · 8 Operations and troubleshooting · 9 The Bangla voice and recogniser
 
 ## 1. What runs where
 
@@ -23,13 +24,15 @@ flowchart LR
     ast["voice-asterisk<br/>Asterisk 22 LTS (PJSIP, ARI)"]
     trunk["IPTSP SIP trunk<br/>(gate G2)"]
     phone["customer's phone"]
-    brain["owletly-brain<br/>/v1/tts (when configured)"]
+    brain["owletly-brain<br/>/v1/tts (when configured, §9)"]
+    speech["Owletly's speech server<br/>(Bangla TTS; server step)"]
     core -->|"Bearer OWLETLY_VOICE_GATEWAY_API_KEY<br/>Idempotency-Key = order:voice:n"| gw
     gw -->|"ARI REST + events<br/>(network voice_ctl, internal)"| ast
     media[("voice_media (tmpfs)<br/>the call's rendered prompts")]
     gw -->|"writes"| media
     media -->|"read-only"| ast
     gw -->|"TTS, optional"| brain
+    brain -.->|"OpenAI audio dialect"| speech
     ast -->|"SIP + RTP (network voice_sip)"| trunk --> phone
     gw -->|"signed result webhook<br/>X-Owletly-Signature"| core
 ```
@@ -106,7 +109,8 @@ Defaults are in `deploy/voice/compose.voice.yml`; set a variable in `.env` to ch
 | `OWLETLY_VOICE_MAX_CONCURRENT` | 4 | lines at once (`429 busy` beyond) |
 | `OWLETLY_VOICE_MAX_CALLS_PER_DAY` / `_PER_NUMBER` | 500 / 6 | rolling 24 hours (`429 daily_limit` / `callee_limit`): a runaway job never floods a number or the bill |
 | `OWLETLY_VOICE_CALLBACK_HOSTS` | (any) | hosts the result webhook may go to; set it to core's public API host |
-| `OWLETLY_VOICE_TTS` | `brain,espeak` | speech providers in order |
+| `OWLETLY_VOICE_TTS` | `brain,espeak` | speech providers in order (the brain's Bangla voice, §9; espeak-ng's Bengali voice in the image when the brain has none or fails) |
+| `OWLETLY_VOICE_TTS_VOICE` | (none) | a voice of the brain's speech server, passed as `voice` (letters, digits, `. _ : / -`) |
 | `OWLETLY_VOICE_RETENTION_DAYS` | 7 | call records (number, outcome, keys; never the script: its name, items and address are dropped when the call ends) |
 | `OWLETLY_SIP_REGISTER`, `OWLETLY_SIP_QUALIFY` | 0, 0 | REGISTER to the trunk; seconds between OPTIONS pings (only for a trunk that answers them unchallenged: an unanswered ping marks the trunk unavailable) |
 | `OWLETLY_VOICE_EXTERNAL_ADDRESS` | (none) | the public address in SDP and Contact, when the trunk needs one (§5) |
@@ -132,6 +136,7 @@ a first key 7 never answers, 8 is busy, 9 answers and stays silent).
 
 ```sh
 deploy/voice/tests/e2e.sh              # everything, then tears it down (CI job `voice`)
+deploy/voice/tests/e2e.sh record       # the same, and re-records the committed call (below)
 deploy/voice/tests/e2e.sh up           # start it and print the variables; then run a suite by hand
 eval "$(deploy/voice/tests/e2e.sh env)"
 deploy/voice/tests/e2e.sh down
@@ -142,18 +147,39 @@ deploy/voice/tests/e2e.sh down
 | `services/telephony-gateway/e2e` | real SIP calls with owletly-brain's Bangla script: confirmed (1 1 1), declined (1 1 2), core's plain three-turn script (1), busy, no answer; every result signed; the softphone's recording holds seconds of speech, not silence |
 | core `TestGatewayAdapterAgainstTheVoiceGateway` | the telephony adapter against the real gateway: placed, idempotent per ref, read back until confirmed |
 | core `TestVoiceGatewayEndToEnd` | the whole chain: shield (live mode, only the platform credentials) places two voice-confirm orders through the gateway with the brain's structured script; the signed webhooks reach `/hooks/shield/telephony` and `applyCallResult` approves one order and cancels the other |
+| `TestCallWithTheBrainVoice` (second phase) | the gateway speaking with owletly-brain's voice: e2e.sh starts the brain on the host (`services/brain/.venv`, port 18073, its own key) with the TTS simulator, recreates the gateway with `OWLETLY_VOICE_TTS=brain,espeak`, and one call is spoken by the brain (`tts: brain:simulator`) and heard by the softphone. Without the brain's venv the phase is skipped with a message; CI sets `OWLETLY_VOICE_E2E_BRAIN=required` |
+| `TestRecordedCallFixture` (no stack needed) | the committed recorded call below is consistent: a µ-law recording of speech, its SHA-256 and length, and the transcript's turns in the order they were played |
 
 The unit tests (`go test ./...` in `services/telephony-gateway`) cover the same paths against a fake Asterisk, plus
 max duration, hang-ups, quiet hours, caps, idempotency, webhook retries and the restart recovery. As built on
-2026-12-26 a confirmed call through the softphone takes about 75 seconds (espeak-ng reads the six turns slowly);
-owletly-brain's Bangla voice (A13 part 2) will shorten it.
+2026-12-26 a confirmed call through the softphone takes about 75 seconds (espeak-ng reads the six turns slowly).
+`OWLETLY_VOICE_E2E_GO` replaces the `go` command the script runs (a wrapper taking go's arguments).
+
+**The recorded call.** `deploy/voice/tests/e2e.sh record` runs everything and keeps the plain three-turn call (key 1)
+as `services/telephony-gateway/e2e/testdata/recorded-call`: `call.wav` (what the softphone heard, G.711 µ-law 8 kHz,
+about 180 KB) and `transcript.json` (the call's result without ids or times, the recording's length, voiced seconds and
+SHA-256, and the turns: what Owletly said, in order, and the key the customer pressed). It is made-up data on a private
+network. Re-record it when the gateway's prompts or voice change, and commit both files together. On the server it is
+the reference a recogniser is scored against (§9.3).
 
 ## 7. Turning voice on
 
-Only once G2 is done: the trunk contracted, its calling rules recorded, a test call to a team phone made through it
-(`deploy/voice/tests/e2e.sh` proves the software, not the trunk). Then, per workspace, an operator turns
-`shield.voice_enabled` on (the flag's default stays off, D-1683). A workspace with its own gateway sets shield's
-`telephony_provider` credentials instead; everyone else uses Owletly's.
+Only once G2 is done; nothing in the repository turns a call on (D-1683). In this order, each step recorded:
+
+1. **The trunk.** An IPTSP contracted (§2), its login in `deploy/prod/.env` (`OWLETLY_SIP_*`, §3), its calling rules
+   (hours, disclosure, consent, opt-out) and the network decision (§5) in the decision log.
+2. **The software against it.** `deploy/prod/compose.sh voice up -d` with the trunk set; `GET /readyz` reports the trunk;
+   one call through the real trunk to a team phone (the gateway's API from the server: `POST /calls` with core's key and
+   a test `Idempotency-Key`, the script of a made-up order), heard and answered with each key. `e2e.sh` proves the
+   software, not the trunk.
+3. **The voice (optional).** The call speaks with espeak-ng's Bengali voice unless owletly-brain has a Bangla voice that
+   passed the word-accuracy gates on this server (§9); a voice is never a reason to wait, and never one to skip step 2.
+4. **A pilot workspace.** An operator turns `shield.voice_enabled` on for one workspace (the flag's default stays off),
+   watches its first calls (`shield_voice_calls_total{outcome}`, the manual queue for `agent`, `wrong_person` and
+   address changes) and the complaints channel for a week before the next workspace.
+
+A workspace with its own gateway sets shield's `telephony_provider` credentials instead; everyone else uses Owletly's.
+Turning voice off again is the same flag; calls already placed finish, and the manual queue takes the rest.
 
 ## 8. Operations and troubleshooting
 
@@ -168,3 +194,66 @@ Only once G2 is done: the trunk contracted, its calling rules recorded, a test c
 
 Logs never carry a whole phone number (`+88017******11`) or the script's text. `GET /readyz` reports the ARI connection,
 the trunk's state and the calls in progress; the container health checks cover liveness.
+
+## 9. The Bangla voice and recogniser (A13 part 2)
+
+owletly-brain speaks and hears Bangla through providers chosen in `deploy/prod/.env.brain`
+(`OWLETLY_BRAIN_TTS_PROVIDER`, `OWLETLY_BRAIN_STT_PROVIDER`; template `services/brain/.env.example`;
+[ai.md §8](../architecture/ai.md), [ADR-0032](../adr/0032-telephony-gateway-and-bangla-speech.md)):
+
+| Value | What |
+|---|---|
+| `none` (default) | `/v1/tts` and `/v1/stt` answer 501; the gateway speaks with espeak-ng |
+| `selfhosted` | a speech server **Owletly runs**, over the OpenAI audio dialect: `POST {OWLETLY_BRAIN_TTS_URL}/audio/speech` (WAV) and `POST {OWLETLY_BRAIN_STT_URL}/audio/transcriptions` (`verbose_json`). `_MODEL` is required; `_API_KEY` is that server's own key, if it has one; `OWLETLY_BRAIN_TTS_LANGUAGES` (default `bn`) lists what the voice speaks (others: 501, espeak-ng speaks). The brain refuses an API vendor's or hosted-inference service's URL, and in prod any URL that is not a private address or network name |
+| `simulator` | tests only (tones per word, the text in the audio); prod refuses it |
+
+### 9.1 Status (2026-12-26)
+
+Built and tested with the simulators and a fake server; **no speech server runs anywhere yet**, and no model file is
+fetched on the development machine. The steps below are the server's, pending like the LLM review of
+[ai-models.md](ai-models.md) §4.6. Until a run passes, both providers stay `none` in production.
+
+### 9.2 Bringing up a speech server (on the server)
+
+1. Choose the models and record them in the decision log with their licences, checked on each model card: a Bangla
+   voice (a VITS-family Bangla model under a licence that allows commercial use; Meta's MMS-TTS Bangla voice, for
+   example, is CC-BY-NC and does not qualify) and a Whisper-class recogniser (Whisper large-v3 turbo, MIT, or a Bangla
+   fine-tune of it under a compatible licence).
+2. Serve each behind an OpenAI-compatible speech server in its own compose project on the backend network, like the AI
+   slot (`deploy/ai/compose.ai.yml`): an official, version-pinned image pinned by digest through
+   `deploy/prod/images.sh`, non-root, read-only, no published port, the model files under `/srv/owletly/models/` fetched
+   with their SHA-256 checked. That compose file is written with the first chosen server (it is not in the repository
+   yet: no image is pinned that nobody has run).
+3. In `deploy/prod/.env.brain`: `OWLETLY_BRAIN_TTS_URL=http://tts:8000/v1`, `_MODEL`, and the STT equivalents, the
+   providers still `none`; restart the brain.
+
+### 9.3 The word-accuracy run and its gates
+
+```sh
+cd services/brain
+.venv/bin/python -m owletly_brain.speech_eval check                       # the committed set and its manifest
+OWLETLY_BRAIN_TTS_URL=http://tts:8000/v1 OWLETLY_BRAIN_TTS_MODEL=… OWLETLY_BRAIN_STT_URL=http://stt:8000/v1 \
+OWLETLY_BRAIN_STT_MODEL=… .venv/bin/python -m owletly_brain.speech_eval run --tts selfhosted --stt selfhosted \
+  --channel phone --label <voice>+<recogniser> --json speech-evals/<date>-<label>/<label>.json --md /tmp/speech.md
+.venv/bin/python -m owletly_brain.speech_eval transcribe \
+  ../telephony-gateway/e2e/testdata/recorded-call/call.wav \
+  --reference ../telephony-gateway/e2e/testdata/recorded-call/transcript.json   # the recogniser on a real call
+.venv/bin/python -m owletly_brain.speech_eval check-reports                  # before committing the run
+```
+
+The set (`tests/data/speech_bn.jsonl`, `make speech-set`) is 180 synthetic rows from the D5 generator and the call
+scripts: customer messages, template replies, call turns. Each row is spoken, passed through the phone line (8 kHz,
+G.711 µ-law) and recognised; numbers and punctuation are normalised on both sides. **Gates: word accuracy ≥ 0.85 over
+the set, ≥ 0.80 in every kind of row, no failed row.** The pair is judged together: a voice the recogniser cannot follow
+fails, so does a recogniser that does not hear Bangla. The recorded call (espeak-ng through a real call) is reported
+beside it, not gated: it tells how the recogniser does on a robotic voice over the line.
+
+Commit the run under `services/brain/speech-evals/<date>-<label>/` (its README has the rules); a Bangla speaker on the
+team listens to ten of the voice's answers to the call script and writes a note beside the JSON. Then, and only then:
+
+* `OWLETLY_BRAIN_TTS_PROVIDER=selfhosted` in `.env.brain`, restart the brain: the gateway's next calls speak with it
+  (`tts: brain:selfhosted` in each result); a failing server falls back to espeak-ng for that call's prompts;
+* `OWLETLY_BRAIN_STT_PROVIDER=selfhosted` for chat voice notes (`/v1/stt`); the call itself does not listen yet.
+
+A new model or a new server version is a new run. A failed run changes nothing: the providers stay as they were.
+

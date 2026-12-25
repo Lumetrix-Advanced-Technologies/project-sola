@@ -64,7 +64,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	tts, err := speech.FromNames(cfg.TTS, speech.Brain{URL: cfg.BrainURL, APIKey: cfg.BrainKey}, speech.Espeak{Bin: cfg.EspeakBin})
+	tts, err := speech.FromNames(cfg.TTS, speech.Brain{URL: cfg.BrainURL, APIKey: cfg.BrainKey, Voice: cfg.BrainVoice}, speech.Espeak{Bin: cfg.EspeakBin})
 	if err != nil {
 		return err
 	}

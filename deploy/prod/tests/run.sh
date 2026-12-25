@@ -503,6 +503,7 @@ assert ge["OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET"] == stack["core-worker"]["envir
 assert ge["OWLETLY_VOICE_ARI_PASSWORD"] == ae["OWLETLY_VOICE_ARI_PASSWORD"], "ARI passwords differ"
 assert ae["OWLETLY_SIP_HOST"] == "" and ae["OWLETLY_VOICE_ROLE"] == "gateway", "a trunk out of nowhere"
 assert ge["OWLETLY_VOICE_ALLOWED_PREFIXES"] == "+8801" and ge["OWLETLY_VOICE_QUIET_HOURS"] == "21:00-09:00", "the defaults"
+assert ge["OWLETLY_VOICE_TTS"] == "brain,espeak" and ge["OWLETLY_BRAIN_URL"] == "http://brain:8090", "the brain's voice first (A13 part 2)"
 assert all(t.split(":")[0].startswith(("/run", "/tmp", "/var")) for t in d["voice-asterisk"]["tmpfs"]), d["voice-asterisk"]["tmpfs"]
 # the prompts: a tmpfs volume the gateway writes and Asterisk only reads
 media = lambda n: [v for v in d[n].get("volumes", []) if v.get("source") == "voice_media"]
@@ -520,7 +521,8 @@ assert set(d["softphone"]["networks"]) == {"voice_sip"}, d["softphone"]["network
 ports = d["voice-gateway"]["ports"]
 assert len(ports) == 1 and ports[0]["host_ip"] == "127.0.0.1", ports
 assert not d["voice-asterisk"].get("ports") and not d["softphone"].get("ports")
-' || { echo "the e2e override exposes more than the API on loopback"; return 1; }
+assert d["voice-gateway"]["environment"]["OWLETLY_VOICE_TTS"] == "espeak", "the first e2e phase speaks with espeak-ng"
+' || { echo "the e2e override exposes more than the API on loopback, or does not speak with espeak-ng first"; return 1; }
 }
 # The voice gateway's Asterisk entrypoint (services/telephony-gateway/asterisk/entrypoint.sh) renders the trunk from
 # the environment: a `;` in the password is escaped (it starts a comment in Asterisk's files), a host with a port is

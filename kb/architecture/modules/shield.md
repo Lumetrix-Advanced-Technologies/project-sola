@@ -1,6 +1,6 @@
 # shield — owlERP · Shield module
 
-> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-26 (the shopper fraud-check notice, §10.2; voice off by default and the manual call queue, §3.2; Owletly's voice gateway, §3.3)
+> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-26 (the shopper fraud-check notice, §10.2; voice off by default and the manual call queue, §3.2; Owletly's voice gateway, §3.3; the call's Bangla voice, §3.4)
 > Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.4.0 · Tier: suite
 
 ## 1. Purpose
@@ -328,6 +328,25 @@ address still approves); integrations `TestHubTelephonyGatewayFallsBackToOwletly
 and a softphone (`deploy/voice/tests/e2e.sh`, skipped without it): telephony `TestGatewayAdapterAgainstTheVoiceGateway`
 and `TestVoiceGatewayEndToEnd` (two voice-confirm orders, the brain's Bangla script, DTMF answers, the signed webhooks
 applied by `applyCallResult`: one ready for dispatch, one cancelled).
+
+### 3.4 The call's Bangla voice (public beta A13 part 2, 2026-12-26; ADR-0032)
+
+Nothing changes in this module: shield still sends owletly-brain's script and the gateway still renders it before
+dialling. What changed is who speaks it ([ai.md §8](../ai.md), [runbook §9](../../runbooks/voice.md)):
+
+- The gateway's default `OWLETLY_VOICE_TTS=brain,espeak` asks owletly-brain's `/v1/tts` for every prompt; the brain
+  speaks with `OWLETLY_BRAIN_TTS_PROVIDER=selfhosted` (a Bangla voice on a speech server Owletly runs, never a vendor's:
+  D-1685) once that voice passed the word-accuracy gates (word accuracy ≥ 0.85 on the synthetic Bangla set through the
+  phone line, ≥ 0.80 in every kind of row, a committed server run). Until then the brain answers 501 and espeak-ng's
+  Bengali voice speaks, as before. The call's result names the voice (`tts`: `brain:selfhosted` or `espeak`).
+- Speech recognition (`OWLETLY_BRAIN_STT_PROVIDER`, a Whisper-class recogniser) exists in the brain but is not wired
+  into the call: an address change still ends with `address_changed` and the manual queue (§3.3).
+- `shield.voice_enabled` stays off by default (D-1683): a better voice turns no call on; G2 does (runbook §7).
+
+One real call through the softphone is committed as a fixture (`services/telephony-gateway/e2e/testdata/recorded-call`:
+the recording and its transcript), the reference a recogniser is scored against on the server. Tests: brain
+`tests/test_speech.py`, `tests/test_speech_eval.py`; gateway `TestBrainSimulatorFixture`, `TestCallWithTheBrainVoice`
+(the e2e suite's second phase: the gateway speaking with the brain's TTS simulator), `TestRecordedCallFixture`.
 
 ## 4. Data
 
@@ -921,6 +940,7 @@ request, and `payment_url` is absent only while checkout still cannot issue it (
 | 2026-12-25 | Public beta D1 / D2 second review: a WooCommerce order's notice meta counts only when it is a version the shopper pages have shown (`contracts.KnownShopperNotice`, in sales' import and in `noticeOf`): a merchant value such as `V2` no longer violates `order_origins.notice_version`'s CHECK and dead-letters the order's assessment or fails the backfill. The review list treats another branch's order (403 `branch_forbidden`) as expected, without a warning; the console reloads the queue after a refused mark and the drawer follows the fresh row. Tests: the malformed-meta cases of `TestOrderWithoutTheNoticeNeverReachesTheNetwork`, `TestManualQueueKeepsToTheCallersBranches`, connect `TestWooOrderCarriesItsShopperNotice`, console `manualCall.test.tsx` (a refused mark) | D-1686, D-1683, beta plan D1, D2 |
 | 2026-12-25 | Public beta, track B3: auto-dispatch never books a courier for a counter sale of owlERP POS (channel `pos` with `source.pos_sale_id`; it passes `ready_for_dispatch` on its way to delivered at the counter), and shield never assesses one (sales approves it at confirmation; a counter sale seen `pending_verification` gets no score, call or SMS). Test `TestCounterSalesAreNeverBooked` | [pos.md](pos.md), [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
 | 2026-12-26 | Public beta A13 part 1: Owletly's voice gateway as the `telephony.gateway` provider for workspaces without their own (platform credentials, all or none; no `from` in the request), owletly-brain's structured script in the call request, `agent` / `wrong_person` / an address change without an address to the manual queue; voice still off by default | §3.3, D-1683, D-1676 |
+| 2026-12-26 | Public beta A13 part 2: the call's Bangla voice is owletly-brain's (`/v1/tts` with the self-hosted TTS provider once it passed the word-accuracy gates; espeak-ng otherwise); the result names the voice; no module code changed, voice still off by default | §3.4, ADR-0032, D-1683, D-1685 |
 
 ### Network erasure (beta E7, 2026-12-23)
 

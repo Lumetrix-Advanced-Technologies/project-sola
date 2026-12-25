@@ -176,8 +176,7 @@ func TestCallsThroughTheSoftphone(t *testing.T) {
 	hooks := listen(t, e)
 	e.waitReady(t)
 	cb := e.hookURL + "/hooks/shield/telephony"
-	heuristic := []string{"আসসালামু আলাইকুম রহিম, রং বাজার থেকে একটি স্বয়ংক্রিয় কল।", "আপনার এক হাজার পাঁচশো টাকার অর্ডারটি মিরপুর ঠিকানায় পাঠানো হবে।",
-		"অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, ঠিকানা পরিবর্তন করতে ৩ চাপুন।"}
+	heuristic := plainScript
 	run := time.Now().Format("150405")
 	cases := []struct {
 		to      string
@@ -226,10 +225,18 @@ func TestCallsThroughTheSoftphone(t *testing.T) {
 		if got.TTS != "espeak" || got.SpokenSec < 5 || got.DurationSec < 5 {
 			t.Errorf("%s: too little of the script was played: %+v", c.to, got)
 		}
-		heard := speech.VoicedSeconds(e.recording(t, c.to), 8000, 300)
+		rec := e.recording(t, c.to)
+		heard := speech.VoicedSeconds(rec, 8000, 300)
 		t.Logf("%s: the softphone heard %.1fs of speech", c.to, heard)
 		if heard < 0.5*got.SpokenSec {
 			t.Errorf("%s: the softphone heard %.1fs of speech for %.1fs of script", c.to, heard, got.SpokenSec)
+		}
+		// deploy/voice/tests/e2e.sh record: this call becomes the committed recorded call (testdata/recorded-call)
+		if dir := os.Getenv("OWLETLY_VOICE_E2E_RECORD_DIR"); dir != "" && !c.script {
+			if err := writeRecordedCall(dir, got, rec, heuristic, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%s: recorded call written to %s", c.to, dir)
 		}
 	}
 	if hooks.forged != 0 {
@@ -257,5 +264,40 @@ func TestUnansweredCall(t *testing.T) {
 			t.Fatal("no result webhook")
 		}
 		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// The gateway speaks with owletly-brain's voice (OWLETLY_VOICE_TTS=brain,espeak; deploy/voice/tests/e2e.sh starts the
+// brain on the host with its TTS simulator, then recreates the gateway): the prompts are the brain's /v1/tts answers,
+// the call records which voice spoke ("brain:simulator") and the softphone hears it. Skipped unless
+// OWLETLY_VOICE_E2E_BRAIN_TTS=1 (the suite's second phase).
+func TestCallWithTheBrainVoice(t *testing.T) {
+	e := setup(t)
+	if os.Getenv("OWLETLY_VOICE_E2E_BRAIN_TTS") != "1" {
+		t.Skip("OWLETLY_VOICE_E2E_BRAIN_TTS is not 1: the gateway speaks with espeak-ng in this phase")
+	}
+	hooks := listen(t, e)
+	e.waitReady(t)
+	to := "+8801711000001"
+	c := e.post(t, gateway.CallRequest{Ref: "e2e-brain-" + time.Now().Format("150405"), To: to, Language: "bn", Turns: plainScript,
+		CallbackURL: e.hookURL + "/hooks/shield/telephony", MaxDurationSec: 120})
+	deadline := time.Now().Add(2 * time.Minute)
+	var got gateway.Call
+	for {
+		var ok bool
+		if got, ok = hooks.result(c.ID); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no signed result webhook")
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Logf("%s: %s/%s dtmf %q, %ds, %.1fs spoken, tts %s", to, got.Status, got.Outcome, got.DTMF, got.DurationSec, got.SpokenSec, got.TTS)
+	if got.Status != gateway.StatusCompleted || got.Outcome != gateway.OutcomeConfirmed || got.DTMF != "1" || got.TTS != "brain:simulator" {
+		t.Fatalf("%+v", got)
+	}
+	if heard := speech.VoicedSeconds(e.recording(t, to), 8000, 300); heard < 0.5*got.SpokenSec || got.SpokenSec < 2 {
+		t.Fatalf("the softphone heard %.1fs of the brain's voice for %.1fs of script", heard, got.SpokenSec)
 	}
 }

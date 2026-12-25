@@ -1,0 +1,57 @@
+{
+ "kind": "owletly-recorded-call",
+ "version": 1,
+ "recorded": "2026-12-26",
+ "by": "deploy/voice/tests/e2e.sh record: owletly-voice-gateway and Asterisk calling the softphone of deploy/voice/tests/compose.e2e.yml on a private network",
+ "note": "a made-up order, no trunk and no real number; the voice is espeak-ng's Bengali voice (the gateway's fallback while owletly-brain has none)",
+ "call": {
+  "provider": "owletly-voice",
+  "to": "+8801711000001 (softphone test number)",
+  "status": "completed",
+  "outcome": "confirmed",
+  "dtmf": "1",
+  "duration_sec": 23,
+  "hangup_cause": 16,
+  "played": [
+   "turn-0",
+   "turn-1",
+   "turn-2",
+   "thanks"
+  ],
+  "spoken_sec": 20.4,
+  "tts": "espeak"
+ },
+ "recording": {
+  "file": "call.wav",
+  "format": "WAV, G.711 µ-law, 8 kHz mono (as the line carried it)",
+  "seconds": 22.7,
+  "voiced_seconds": 16.04,
+  "sha256": "8f50d59be4d1fee88eae362bca99930ef146805168e03ded615f81a94ca9c8a0"
+ },
+ "turns": [
+  {
+   "speaker": "owletly",
+   "turn": "turn-0",
+   "text": "আসসালামু আলাইকুম রহিম, রং বাজার থেকে একটি স্বয়ংক্রিয় কল।"
+  },
+  {
+   "speaker": "owletly",
+   "turn": "turn-1",
+   "text": "আপনার এক হাজার পাঁচশো টাকার অর্ডারটি মিরপুর ঠিকানায় পাঠানো হবে।"
+  },
+  {
+   "speaker": "owletly",
+   "turn": "turn-2",
+   "text": "অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, ঠিকানা পরিবর্তন করতে ৩ চাপুন।"
+  },
+  {
+   "speaker": "customer",
+   "dtmf": "1"
+  },
+  {
+   "speaker": "owletly",
+   "turn": "thanks",
+   "text": "ধন্যবাদ।"
+  }
+ ]
+}

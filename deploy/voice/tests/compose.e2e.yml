@@ -5,7 +5,9 @@
 #                  hears and presses the keys its dialled number names (services/telephony-gateway/asterisk/conf/softphone)
 #   voice_sip      made internal: the gateway's Asterisk and the softphone only, no route anywhere (a private network)
 #   voice-gateway  published on 127.0.0.1 only, for the test driver; the result webhook goes to the driver on the host
-#                  (host.docker.internal); quiet hours off and a short ring so every case runs at any hour, quickly
+#                  (host.docker.internal); quiet hours off and a short ring so every case runs at any hour, quickly.
+#                  It speaks with espeak-ng; the suite's second phase recreates it with OWLETLY_VOICE_E2E_TTS=brain,espeak
+#                  and the brain e2e.sh runs on the host with its TTS simulator (OWLETLY_VOICE_BRAIN_URL in the env file)
 services:
   softphone:
     image: owletly-local/owletly-voice-asterisk:1
@@ -46,7 +48,7 @@ services:
       OWLETLY_VOICE_QUIET_HOURS: "off"
       OWLETLY_VOICE_RING_SECONDS: "8"
       OWLETLY_VOICE_INPUT_SECONDS: "6"
-      OWLETLY_VOICE_TTS: espeak
+      OWLETLY_VOICE_TTS: ${OWLETLY_VOICE_E2E_TTS:-espeak}
       OWLETLY_VOICE_CALLBACK_HOSTS: host.docker.internal
       OWLETLY_VOICE_MAX_CALLS_PER_NUMBER: "50"
       OWLETLY_VOICE_LOG_DEBUG: "1"

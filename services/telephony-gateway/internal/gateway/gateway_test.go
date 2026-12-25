@@ -492,14 +492,14 @@ func TestConfigFromEnv(t *testing.T) {
 	env := map[string]string{"OWLETLY_VOICE_GATEWAY_API_KEY": testKey, "OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET": testSecret,
 		"OWLETLY_VOICE_ARI_PASSWORD": "ari-password-0123456789", "OWLETLY_VOICE_GATEWAY_CALLER_ID": "+8809610000000",
 		"OWLETLY_VOICE_QUIET_HOURS": "22:00-08:00", "OWLETLY_VOICE_MAX_DURATION_SECONDS": "240", "OWLETLY_VOICE_ALLOWED_PREFIXES": "+8801, +8809",
-		"OWLETLY_VOICE_DIAL_FORMAT": "national", "OWLETLY_VOICE_STATE_DIR": ""}
+		"OWLETLY_VOICE_DIAL_FORMAT": "national", "OWLETLY_VOICE_STATE_DIR": "", "OWLETLY_VOICE_TTS_VOICE": "bn-female"}
 	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
 	c, err := FromEnv(lookup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.Quiet.String() != "22:00-08:00" || c.MaxDuration != 240*time.Second || !reflect.DeepEqual(c.AllowedPrefixes, []string{"+8801", "+8809"}) ||
-		c.StateDir != "" || c.CallerID != "+8809610000000" || c.TTS != "brain,espeak" {
+		c.StateDir != "" || c.CallerID != "+8809610000000" || c.TTS != "brain,espeak" || c.BrainVoice != "bn-female" {
 		t.Fatalf("%+v", c)
 	}
 	g := &Gateway{cfg: c}
@@ -511,7 +511,8 @@ func TestConfigFromEnv(t *testing.T) {
 		t.Fatalf("e164 dial string %s", e)
 	}
 	for k, v := range map[string]string{"OWLETLY_VOICE_GATEWAY_API_KEY": "short", "OWLETLY_VOICE_ARI_PASSWORD": "", "OWLETLY_VOICE_MEDIA_DIR": "media", "OWLETLY_VOICE_QUIET_HOURS": "late",
-		"OWLETLY_VOICE_MAX_DURATION_SECONDS": "5", "OWLETLY_VOICE_ALLOWED_PREFIXES": "", "OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET": testKey} {
+		"OWLETLY_VOICE_MAX_DURATION_SECONDS": "5", "OWLETLY_VOICE_ALLOWED_PREFIXES": "", "OWLETLY_VOICE_GATEWAY_WEBHOOK_SECRET": testKey,
+		"OWLETLY_VOICE_TTS_VOICE": "a voice; rm -rf"} {
 		old := env[k]
 		env[k] = v
 		if _, err := FromEnv(lookup); err == nil {

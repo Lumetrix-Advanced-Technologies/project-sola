@@ -82,8 +82,20 @@ jobs:
       - name: Postgres, Redis and NATS for core's shield suite (docker-compose.yml)
         working-directory: .
         run: docker compose up -d --wait
+      # beta A13 part 2: the suite's second phase runs owletly-brain on the host with its TTS simulator and the gateway
+      # speaking through it (OWLETLY_VOICE_TTS=brain,espeak); `required` fails the job instead of skipping that phase
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/brain/pyproject.toml
+      - name: owletly-brain's venv (services/brain, make venv)
+        working-directory: services/brain
+        run: make venv PY=python
       - name: end-to-end calls through the softphone (deploy/voice/tests/e2e.sh)
         working-directory: .
+        env:
+          OWLETLY_VOICE_E2E_BRAIN: required
         run: deploy/voice/tests/e2e.sh
 
   brain:

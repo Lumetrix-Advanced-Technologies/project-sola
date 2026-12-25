@@ -10,7 +10,7 @@ LABEL   ?= $(BACKEND)
 # extra scorecard flags, e.g. SCORECARD_ARGS="--prompt draft --keep-text" (kb/runbooks/ai-models.md §4)
 SCORECARD_ARGS ?=
 
-.PHONY: venv lint fmt test eval scorecard scorecard-gate scorecards-check synth recipe-plan fake-llm run docker-build lock lock-check clean
+.PHONY: venv lint fmt test eval scorecard scorecard-gate scorecards-check synth recipe-plan speech-set speech-eval fake-llm run docker-build lock lock-check clean
 
 venv: $(BIN)/owletly-brain
 
@@ -60,6 +60,17 @@ synth: venv
 
 recipe-plan: venv
 	$(BIN)/python -m owletly_brain.recipe plan ../../training/recipe.toml
+
+# The Bangla speech path's word accuracy (beta A13 part 2, kb/runbooks/voice.md §9): the synthetic set (D5's synth and
+# the call scripts) and a run. On the dev machine the simulators (SPEECH_ARGS="--tts simulator --stt simulator"); on
+# the server Owletly's own speech servers (OWLETLY_BRAIN_TTS_* / _STT_*, the defaults: env), committed under speech-evals/
+SPEECH_ARGS ?=
+speech-set: venv
+	$(BIN)/python -m owletly_brain.speech_eval generate --seed 7 --out tests/data/speech_bn.jsonl
+
+speech-eval: venv
+	mkdir -p out
+	$(BIN)/python -m owletly_brain.speech_eval run tests/data/speech_bn.jsonl --channel phone --json out/speech.json --md out/speech.md --fail-on-gates $(SPEECH_ARGS)
 
 # Fake OpenAI-compatible LLM on :8091 (tests and dry runs; never in prod)
 fake-llm: venv

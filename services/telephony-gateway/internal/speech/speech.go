@@ -3,8 +3,9 @@
 // Providers, tried in the order OWLETLY_VOICE_TTS names them (default "brain,espeak"):
 //
 //	brain    owletly-brain's POST /v1/tts (OWLETLY_BRAIN_URL, OWLETLY_BRAIN_API_KEY): the Bangla voice the brain is
-//	         configured with (OWLETLY_BRAIN_TTS_PROVIDER, ai.md §8). It answers 501 while it has none: the next
-//	         provider then speaks.
+//	         configured with (OWLETLY_BRAIN_TTS_PROVIDER: Owletly's self-hosted speech server, ai.md §8, ADR-0032). It
+//	         answers 501 while it has none, or for a language its voice does not speak: the next provider then speaks.
+//	         The call records which voice it was ("brain:selfhosted", from the brain's X-Owletly-TTS-Provider).
 //	espeak   espeak-ng in the gateway's image, offline, with its Bengali (bn) and English voices: robotic but
 //	         intelligible, and always there, so a call never fails for want of a voice.
 //
@@ -69,6 +70,19 @@ func PlainText(p Prompt) string {
 	return s
 }
 
+// namedSynth is a provider that says which voice behind it spoke (Brain: the brain's own provider).
+type namedSynth interface {
+	synthesizeNamed(ctx context.Context, p Prompt) ([]int16, string, error)
+}
+
+func speak(ctx context.Context, s Synth, p Prompt) ([]int16, string, error) {
+	if n, ok := s.(namedSynth); ok {
+		return n.synthesizeNamed(ctx, p)
+	}
+	out, err := s.Synthesize(ctx, p)
+	return out, s.Name(), err
+}
+
 // Chain tries each provider in turn; the first that speaks wins.
 type Chain []Synth
 
@@ -92,16 +106,15 @@ func SynthesizeWith(ctx context.Context, s Synth, p Prompt) ([]int16, string, er
 	if c, ok := s.(Chain); ok {
 		return c.synthesize(ctx, p)
 	}
-	out, err := s.Synthesize(ctx, p)
-	return out, s.Name(), err
+	return speak(ctx, s, p)
 }
 
 func (c Chain) synthesize(ctx context.Context, p Prompt) ([]int16, string, error) {
 	var errs []error
 	for _, s := range c {
-		out, err := s.Synthesize(ctx, p)
+		out, who, err := speak(ctx, s, p)
 		if err == nil && len(out) > 0 {
-			return out, s.Name(), nil
+			return out, who, nil
 		}
 		if err == nil {
 			err = errors.New("no audio")
@@ -173,18 +186,38 @@ func toRate(wav []byte) ([]int16, error) {
 type Brain struct {
 	URL    string // OWLETLY_BRAIN_URL (http://brain:8090)
 	APIKey string // OWLETLY_BRAIN_API_KEY
+	Voice  string // OWLETLY_VOICE_TTS_VOICE: a voice of the brain's speech server ("" = its default)
 	HTTP   *http.Client
 }
 
 // Name implements Synth.
 func (Brain) Name() string { return "brain" }
 
+var providerRe = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+
 // Synthesize implements Synth: ssml when the prompt has it (exactly one of text or ssml, as the brain requires).
 func (b Brain) Synthesize(ctx context.Context, p Prompt) ([]int16, error) {
+	out, _, err := b.synthesizeNamed(ctx, p)
+	return out, err
+}
+
+func (b Brain) synthesizeNamed(ctx context.Context, p Prompt) ([]int16, string, error) {
+	out, provider, err := b.synthesize(ctx, p)
+	name := b.Name()
+	if providerRe.MatchString(provider) {
+		name += ":" + provider
+	}
+	return out, name, err
+}
+
+func (b Brain) synthesize(ctx context.Context, p Prompt) ([]int16, string, error) {
 	if b.URL == "" {
-		return nil, fmt.Errorf("%w: OWLETLY_BRAIN_URL is not set", ErrUnavailable)
+		return nil, "", fmt.Errorf("%w: OWLETLY_BRAIN_URL is not set", ErrUnavailable)
 	}
 	body := map[string]any{"language": p.Language}
+	if b.Voice != "" {
+		body["voice"] = b.Voice
+	}
 	if strings.TrimSpace(p.SSML) != "" {
 		body["ssml"] = p.SSML
 	} else {
@@ -193,7 +226,7 @@ func (b Brain) Synthesize(ctx context.Context, p Prompt) ([]int16, error) {
 	raw, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(b.URL, "/")+"/v1/tts", bytes.NewReader(raw))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "audio/wav")
@@ -206,24 +239,25 @@ func (b Brain) Synthesize(ctx context.Context, p Prompt) ([]int16, error) {
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, "", fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer resp.Body.Close()
 	audio, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	switch {
 	case resp.StatusCode == http.StatusNotImplemented:
-		return nil, fmt.Errorf("%w: owletly-brain has no text-to-speech provider (501)", ErrUnavailable)
+		return nil, "", fmt.Errorf("%w: owletly-brain has no voice for %q (501)", ErrUnavailable, p.Language)
 	case resp.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("owletly-brain /v1/tts: HTTP %d", resp.StatusCode)
+		return nil, "", fmt.Errorf("owletly-brain /v1/tts: HTTP %d", resp.StatusCode)
 	}
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
 	if !strings.Contains(ct, "wav") && !bytes.HasPrefix(audio, []byte("RIFF")) {
-		return nil, fmt.Errorf("owletly-brain /v1/tts answered %q: the gateway plays WAV only", ct)
+		return nil, "", fmt.Errorf("owletly-brain /v1/tts answered %q: the gateway plays WAV only", ct)
 	}
-	return toRate(audio)
+	out, err := toRate(audio)
+	return out, strings.ToLower(resp.Header.Get("X-Owletly-TTS-Provider")), err
 }
 
 // FromNames builds the chain OWLETLY_VOICE_TTS names.

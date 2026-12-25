@@ -43,7 +43,9 @@ from .listing import write_listings
 from .nlu import understand
 from .ownmodel import OWN_PROVIDERS, adapter_gate, build_own_chain, build_own_model
 from .providers import (
+    LanguageNotSupported,
     LLMProvider,
+    SpeechError,
     SpeechToText,
     TextToSpeech,
     build_llm_provider,
@@ -310,6 +312,10 @@ def create_app(
         own_closer = getattr(own_llm, "aclose", None)
         if own_closer is not None:
             await own_closer()
+        for speech in (stt, tts):  # the self-hosted speech servers' pooled clients
+            speech_closer = getattr(speech, "aclose", None)
+            if speech_closer is not None:
+                await speech_closer()
 
     app = FastAPI(
         title="owletly-brain",
@@ -427,8 +433,13 @@ def create_app(
                     "guardrail": "facts-grounding",
                 },
                 "embed": {"name": embedder.name, "model": embedder.model, "dim": embedder.dim},
-                "stt": {"name": stt.name, "configured": stt.configured},
-                "tts": {"name": tts.name, "configured": tts.configured},
+                "stt": {"name": stt.name, "configured": stt.configured, "model": getattr(stt, "model", None)},
+                "tts": {
+                    "name": tts.name,
+                    "configured": tts.configured,
+                    "model": getattr(tts, "model", None),
+                    "languages": list(getattr(tts, "languages", ())),
+                },
             },
             "models": {"llm": settings.llm_model, "embed": embedder.model},
             # owletly-core's graduation gate brain.no_training_backends reads this (review 2026-12-08)
@@ -639,7 +650,11 @@ def create_app(
             )
         if not audio:
             raise ProblemError(400, "validation_failed", "empty audio")
-        transcript = await stt.transcribe(audio, content_type=content_type, language=language)
+        try:
+            transcript = await stt.transcribe(audio, content_type=content_type, language=language)
+        except SpeechError as exc:
+            log.warning("stt provider %s failed: %s", stt.name, exc.reason)
+            raise ProblemError(503, "provider_unavailable", f"speech-to-text failed ({exc.reason})") from exc
         return STTResponse(
             text=transcript.text,
             language=transcript.language,
@@ -657,7 +672,20 @@ def create_app(
             )
         if bool(req.text) == bool(req.ssml):
             raise ProblemError(400, "validation_failed", "provide exactly one of text or ssml")
-        audio = await tts.synthesize(text=req.text, ssml=req.ssml, language=req.language, voice=req.voice)
-        return Response(content=audio.audio, media_type=audio.content_type)
+        if len(req.text or req.ssml or "") > settings.max_text_chars:
+            raise _too_long("ssml" if req.ssml else "text", settings.max_text_chars)
+        try:
+            audio = await tts.synthesize(text=req.text, ssml=req.ssml, language=req.language, voice=req.voice)
+        except LanguageNotSupported as exc:
+            # owletly-voice-gateway reads 501 as "this voice cannot", and its next provider (espeak-ng) speaks
+            raise ProblemError(501, "language_not_supported", str(exc)) from exc
+        except SpeechError as exc:
+            log.warning("tts provider %s failed: %s", tts.name, exc.reason)
+            raise ProblemError(503, "provider_unavailable", f"text-to-speech failed ({exc.reason})") from exc
+        return Response(
+            content=audio.audio,
+            media_type=audio.content_type,
+            headers={"x-owletly-tts-provider": audio.provider},
+        )
 
     return app

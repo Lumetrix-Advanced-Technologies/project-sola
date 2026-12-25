@@ -93,6 +93,76 @@ func TestDecodeWAVFormats(t *testing.T) {
 	if _, _, err := speech.DecodeWAV(hdr(2, 1, 4, 8000, []byte{1, 2})); err == nil {
 		t.Fatal("ADPCM accepted")
 	}
+	// G.711 as Asterisk records it and a trunk carries it
+	if s, _, err := speech.DecodeWAV(hdr(7, 1, 8, 8000, []byte{0xFF, 0x7F, 0x80, 0x00})); err != nil || s[0] != 0 || s[1] != 0 || s[2] != 32124 || s[3] != -32124 {
+		t.Fatalf("µ-law %v %v", s, err)
+	}
+	if s, _, err := speech.DecodeWAV(hdr(6, 1, 8, 8000, []byte{0xD5, 0x55, 0xAA, 0x2A})); err != nil || s[0] != 8 || s[1] != -8 || s[2] != 32256 || s[3] != -32256 {
+		t.Fatalf("A-law %v %v", s, err)
+	}
+}
+
+// µ-law halves a recording and keeps speech: every 16-bit value comes back within G.711's step, and the WAV written
+// with it decodes to the same samples.
+func TestMuLawWAV(t *testing.T) {
+	var in []int16
+	for v := -32768; v <= 32767; v += 13 {
+		in = append(in, int16(v))
+	}
+	for _, v := range in {
+		back := int(speech.MuLawDecode(speech.MuLawEncode(v)))
+		if d := back - int(v); d > 1100 || d < -1100 || (int(v) > -100 && int(v) < 100 && (d > 8 || d < -8)) {
+			t.Fatalf("µ-law %d → %d", v, back)
+		}
+	}
+	if speech.MuLawEncode(0) != 0xFF || speech.MuLawEncode(32767) != 0x80 || speech.MuLawEncode(-32768) != 0x00 {
+		t.Fatal("µ-law reference values")
+	}
+	odd := in[:1001]
+	b := speech.EncodeMuLawWAV(odd, 8000)
+	if len(b) != 58+1001+1 {
+		t.Fatalf("size %d", len(b))
+	}
+	out, rate, err := speech.DecodeWAV(b)
+	if err != nil || rate != 8000 || len(out) != len(odd) || out[500] != speech.MuLawDecode(speech.MuLawEncode(odd[500])) {
+		t.Fatalf("µ-law WAV: rate %d, %d samples, %v", rate, len(out), err)
+	}
+}
+
+// testdata/brain_tts_simulator.wav is owletly-brain's /v1/tts answer with its TTS simulator (services/brain
+// tests/test_speech.py writes the same bytes and checks this file): the brain provider plays it at 8 kHz and names the
+// voice behind the brain.
+func TestBrainSimulatorFixture(t *testing.T) {
+	wav, err := os.ReadFile(filepath.Join("testdata", "brain_tts_simulator.wav"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "audio/wav")
+		w.Header().Set("X-Owletly-TTS-Provider", "simulator")
+		_, _ = w.Write(wav)
+	}))
+	defer srv.Close()
+	chain := speech.Chain{speech.Brain{URL: srv.URL, Voice: "bn-female"}, fakeSynth{n: 1}}
+	out, who, err := speech.SynthesizeWith(context.Background(), chain, speech.Prompt{Text: "ধন্যবাদ, ভালো থাকবেন।", Language: "bn"})
+	if err != nil || who != "brain:simulator" || body["voice"] != "bn-female" {
+		t.Fatalf("%s %v %v", who, err, body)
+	}
+	src, rate, _ := speech.DecodeWAV(wav)
+	if rate != 16000 || len(out) != len(src)/2 || speech.VoicedSeconds(out, speech.Rate, 300) < 0.5 {
+		t.Fatalf("rate %d: %d samples from %d, %.2fs voiced", rate, len(out), len(src), speech.VoicedSeconds(out, speech.Rate, 300))
+	}
+	// a provider name the gateway does not trust is left out
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/wav")
+		w.Header().Set("X-Owletly-TTS-Provider", "Some Voice\r\nX: y")
+		_, _ = w.Write(wav)
+	})
+	if _, who, err := speech.SynthesizeWith(context.Background(), speech.Brain{URL: srv.URL}, speech.Prompt{Text: "x", Language: "bn"}); err != nil || who != "brain" {
+		t.Fatalf("%s %v", who, err)
+	}
 }
 
 // 22.05 kHz speech (espeak-ng) goes down to the 8 kHz the trunk carries: a 1 kHz tone keeps its pitch and loudness,

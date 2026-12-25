@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 Language = Literal["bn", "en", "banglish", "mixed"]
 LANGUAGES: tuple[str, ...] = ("bn", "en", "banglish", "mixed")
+SPEECH_PROVIDERS: tuple[str, ...] = ("none", "selfhosted", "simulator")  # OWLETLY_BRAIN_{TTS,STT}_PROVIDER
 
 
 def _env(name: str, default: str) -> str:
@@ -405,9 +406,23 @@ class Settings:
     embed_provider: str = "hash"  # hash | e5 | auto
     embed_model: str = "intfloat/multilingual-e5-small"
 
-    # --- Speech --------------------------------------------------------------------------------
+    # --- Speech (beta A13 part 2, ADR-0032; providers/tts.py, providers/stt.py) -------------------
+    # none | selfhosted (a speech server Owletly runs, OpenAI audio dialect) | simulator (tests; refused in prod)
     stt_provider: str = "none"
     tts_provider: str = "none"
+    # the self-hosted servers: base URL (…/v1), model id, optional bearer key of that server, timeout
+    tts_url: str = ""
+    tts_model: str = ""
+    tts_voice: str = ""
+    tts_api_key: str | None = field(default=None, repr=False)
+    tts_timeout_s: float = 20.0
+    tts_languages: tuple[str, ...] = (
+        "bn",
+    )  # what the self-hosted voice speaks; others answer 501 (espeak-ng then)
+    stt_url: str = ""
+    stt_model: str = ""
+    stt_api_key: str | None = field(default=None, repr=False)
+    stt_timeout_s: float = 30.0
 
     # --- Behaviour knobs -----------------------------------------------------------------------
     default_language: str = "banglish"  # used when a message carries no letters at all
@@ -484,6 +499,16 @@ class Settings:
             embed_model=_env("OWLETLY_BRAIN_EMBED_MODEL", "intfloat/multilingual-e5-small"),
             stt_provider=_env("OWLETLY_BRAIN_STT_PROVIDER", "none").lower(),
             tts_provider=_env("OWLETLY_BRAIN_TTS_PROVIDER", "none").lower(),
+            tts_url=_env("OWLETLY_BRAIN_TTS_URL", "").strip().rstrip("/"),
+            tts_model=_env("OWLETLY_BRAIN_TTS_MODEL", "").strip(),
+            tts_voice=_env("OWLETLY_BRAIN_TTS_VOICE", "").strip(),
+            tts_api_key=os.environ.get("OWLETLY_BRAIN_TTS_API_KEY") or None,
+            tts_timeout_s=_env_float("OWLETLY_BRAIN_TTS_TIMEOUT_S", 20.0),
+            tts_languages=_intent_list(_env("OWLETLY_BRAIN_TTS_LANGUAGES", "bn")),
+            stt_url=_env("OWLETLY_BRAIN_STT_URL", "").strip().rstrip("/"),
+            stt_model=_env("OWLETLY_BRAIN_STT_MODEL", "").strip(),
+            stt_api_key=os.environ.get("OWLETLY_BRAIN_STT_API_KEY") or None,
+            stt_timeout_s=_env_float("OWLETLY_BRAIN_STT_TIMEOUT_S", 30.0),
             default_language=_env("OWLETLY_BRAIN_DEFAULT_LANGUAGE", "banglish").lower(),
             intent_min_score=_env_float("OWLETLY_BRAIN_INTENT_MIN_SCORE", 1.0),
             mixed_minority_share=_env_float("OWLETLY_BRAIN_MIXED_MINORITY_SHARE", 0.2),
@@ -495,6 +520,54 @@ class Settings:
         )
         settings.validate()
         return settings
+
+    def _validate_speech(self) -> None:
+        """The speech providers (ADR-0032): a known name; a self-hosted server named by an http(s) URL that is not an
+        API vendor's or a hosted-inference service's (a customer's voice, name and address are personal data, D-1685),
+        and in prod on a private address or network name (reached over the backend network or WireGuard); no simulator
+        in prod (a customer would hear tones)."""
+        from urllib.parse import urlsplit
+
+        from .synth import hosted_inference, self_run_host  # lazy: synth imports this module
+
+        for kind, provider, url, model in (
+            ("TTS", self.tts_provider, self.tts_url, self.tts_model),
+            ("STT", self.stt_provider, self.stt_url, self.stt_model),
+        ):
+            if provider not in SPEECH_PROVIDERS:
+                raise ValueError(f"OWLETLY_BRAIN_{kind}_PROVIDER must be one of {'|'.join(SPEECH_PROVIDERS)}")
+            if provider == "simulator" and self.env == "prod":
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_PROVIDER=simulator is for tests only; prod refuses it"
+                )
+            if provider != "selfhosted":
+                continue
+            parts = urlsplit(url)
+            host = (parts.hostname or "").lower()
+            if parts.scheme not in ("http", "https") or not host:
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_URL must be the http(s) base URL of Owletly's own speech server "
+                    f"(e.g. http://{kind.lower()}:8000/v1) when OWLETLY_BRAIN_{kind}_PROVIDER=selfhosted"
+                )
+            if hosted_inference(host):
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_URL names {host}, an API vendor or hosted-inference service: speech carries "
+                    "customers' personal data and goes only to a server Owletly runs (D-1685)"
+                )
+            if self.env == "prod" and not self_run_host(host, ()):
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_URL must be a private address or network name in prod (the backend "
+                    f"network or WireGuard), not {host}"
+                )
+            if not model:
+                raise ValueError(
+                    f"OWLETLY_BRAIN_{kind}_MODEL is required with OWLETLY_BRAIN_{kind}_PROVIDER=selfhosted"
+                )
+        if self.tts_timeout_s <= 0 or self.stt_timeout_s <= 0:
+            raise ValueError("OWLETLY_BRAIN_TTS_TIMEOUT_S and OWLETLY_BRAIN_STT_TIMEOUT_S must be > 0")
+        bad = [lang for lang in self.tts_languages if lang not in ("bn", "en")]
+        if bad or not self.tts_languages:
+            raise ValueError("OWLETLY_BRAIN_TTS_LANGUAGES must list bn and/or en")
 
     def validate(self) -> None:
         if self.default_language not in LANGUAGES:
@@ -569,6 +642,7 @@ class Settings:
             raise ValueError("OWLETLY_BRAIN_LLM_EFFORT must be low|medium|high|xhigh|max")
         if self.llm_fallbacks not in ("default", "off"):
             raise ValueError("OWLETLY_BRAIN_LLM_FALLBACKS must be default|off")
+        self._validate_speech()
         if self.embed_provider not in ("hash", "e5", "auto"):
             raise ValueError("OWLETLY_BRAIN_EMBED_PROVIDER must be hash|e5|auto")
         if not 0.0 < self.mixed_minority_share < 0.5:

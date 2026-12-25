@@ -69,7 +69,7 @@ All service variables are prefixed `OWLETLY_BRAIN_` (contract §3); see `.env.ex
 | `OWLETLY_BRAIN_SELFHOSTED_OWN_BASE_URL` / `_MODEL` | – (`owletly-own`) | Owletly's own model (beta D5, D-1693): the second self-hosted backend `selfhosted_own` (compose.ai.yml `llm-own`); never a chain link, used only for `variant: own` while the adapter gate is open (below) |
 | `OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256` | – | the SHA-256 of the merged GGUF `llm-own` serves (its pin in `deploy/ai/own-models.catalog`): the adapter gate counts only scorecards of that file; unset keeps the gate closed |
 | `OWLETLY_BRAIN_SCORECARDS_DIR` | `scorecards/` (the image: `/opt/brain/scorecards`) | the committed scorecards and reviews (`scorecards/README.md`; `python -m owletly_brain.scorecards check`) |
-| `OWLETLY_BRAIN_STT_PROVIDER` / `OWLETLY_BRAIN_TTS_PROVIDER` | `none` | speech providers (only `none` ships; endpoints return 501) |
+| `OWLETLY_BRAIN_STT_PROVIDER` / `OWLETLY_BRAIN_TTS_PROVIDER` | `none` | speech providers: `none` (501), `selfhosted` (Owletly's own speech server: `_URL`, `_MODEL`, `_API_KEY`, `_TIMEOUT_S`; TTS also `_VOICE`, `_LANGUAGES`), `simulator` (tests; refused in prod) |
 | `OWLETLY_BRAIN_DEFAULT_LANGUAGE` | `banglish` | language when a message has no letters (e.g. only `"2"`) |
 | `OWLETLY_BRAIN_INTENT_MIN_SCORE` | `1.0` | evidence below this → `unknown` |
 | `OWLETLY_BRAIN_MIXED_MINORITY_SHARE` | `0.2` | minority-script share for `mixed` |
@@ -180,9 +180,12 @@ money are spoken as Bengali words (`দুইটি`, `পাঁচ হাজা
 
 ### `POST /v1/stt`, `POST /v1/tts`
 
-Provider-gated; both answer `501 provider_not_configured` until a provider is plugged in.
+Provider-gated (beta A13 part 2, [ADR-0032](../../kb/adr/0032-telephony-gateway-and-bangla-speech.md)): `501
+provider_not_configured` with `none`, `501 language_not_supported` for a language the voice does not speak (the voice
+gateway's espeak-ng then speaks), `503 provider_unavailable` when the speech server fails.
 STT accepts raw `audio/*` bytes (`?language=bn`) or JSON `{audio_base64, content_type, language}`;
-TTS accepts JSON `{text | ssml, language, voice?}` and returns audio bytes.
+TTS accepts JSON `{text | ssml, language, voice?}` and returns `audio/wav` (16-bit PCM mono) with
+`X-Owletly-TTS-Provider` naming the voice.
 
 ## Quality
 
@@ -217,6 +220,12 @@ TTS accepts JSON `{text | ssml, language, voice?}` and returns audio bytes.
   the served file (`OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256`) beats the current path, the base model's newest accepted
   review on the profile or else the rules floor (`scorecard --compare BASE.json OWN.json --gate`; `scorecards check`
   reports it).
+* **Bangla speech** (beta A13 part 2; [kb/runbooks/voice.md §9](../../kb/runbooks/voice.md)) — `python -m
+  owletly_brain.speech_eval generate` makes `tests/data/speech_bn.jsonl` (180 synthetic rows from synth and the call
+  scripts, with a manifest); `run --tts … --stt … --channel phone` speaks, sends through the phone line (8 kHz G.711)
+  and recognises every row, and gates word accuracy (≥ 0.85 over the set, ≥ 0.80 per kind of row); `transcribe` scores a
+  recogniser on the recorded call (`../telephony-gateway/e2e/testdata/recorded-call`); `check-reports` checks the
+  committed server runs in `speech-evals/`.
 
 * `tests/data/eval_utterances.jsonl` — 98 labelled utterances (33 bn, 32 en, 33 Banglish/mixed)
   covering all 14 intents with key entities; `test_eval.py` asserts accuracy ≥ 0.85 and prints a
@@ -255,16 +264,15 @@ from owlKEEPER (with PII scrubbed), and grow `tests/data/*.jsonl` as the regress
 LLMResult`) and is wired in `providers/chain.build_provider_for`. The guardrail in `reply.py` applies to every
 provider — do not bypass it. Run the scorecard before and after.
 
-**Real STT (customer voice notes).** Implement `SpeechToText` in `providers/stt.py` and register it
-in `STT_PROVIDERS` (e.g. `"google"` → Google Cloud Speech-to-Text with `languageCode: "bn-BD"`;
-`"azure"` → Azure AI Speech `bn-IN`; or a self-hosted Whisper/wav2vec2 fine-tune). Messenger/WhatsApp
-voice notes are usually OGG/Opus or AAC/MP4 — transcode with ffmpeg if the engine needs LINEAR16.
-Pipe the transcript into `/v1/understand`.
-
-**Real TTS (confirmation calls).** Implement `TextToSpeech` in `providers/tts.py` and register it in
-`TTS_PROVIDERS` (e.g. Azure `bn-BD-NabanitaNeural` / `bn-BD-PradeepNeural`, Google `bn-IN` voices).
-The voice-script SSML is engine-neutral SSML 1.1; Azure additionally needs a `<voice name="...">`
-wrapper, which the provider should add. Pre-render static turns (closings) once and cache them.
+**Bangla speech (STT and TTS).** `selfhosted` speaks the OpenAI audio dialect to a server Owletly runs
+(`POST …/audio/speech`, `POST …/audio/transcriptions`): any OpenAI-compatible speech server in front of a Bangla
+VITS-family voice or a Whisper-class recogniser needs no code (model licences: voice.md §9.2). A speech vendor's API is not an option: a customer's
+voice, name and address go only to Owletly's own servers (D-1685; the brain refuses a vendor or hosted-inference URL,
+and in prod a non-private one). Before a provider leaves `none` in production it passes the word-accuracy gates on the
+synthetic Bangla set (`python -m owletly_brain.speech_eval run …`, `make speech-eval`; word accuracy ≥ 0.85 through
+the phone line) and the run is committed under `speech-evals/` ([kb/runbooks/voice.md](../../kb/runbooks/voice.md) §9).
+Messenger/WhatsApp voice notes are usually OGG/Opus or AAC/MP4; Whisper-class servers decode them. Pipe the
+transcript into `/v1/understand`.
 
 **Real embeddings.** `pip install -e '.[e5]'` and `OWLETLY_BRAIN_EMBED_PROVIDER=e5` switches to
 `intfloat/multilingual-e5-small` (384-dim, same pgvector column). Re-embed stored vectors — the

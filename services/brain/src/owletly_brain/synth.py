@@ -1211,7 +1211,7 @@ class Teacher:
                 f"{host} is an API provider or a hosted inference service: the teacher must be an open-weight model "
                 "Owletly runs itself (CF-06, D-1685)"
             )
-        elif not _self_run_host(host, self.hosts):
+        elif not self_run_host(host, self.hosts):
             out.append(
                 f"{host} is not a host Owletly runs: the teacher must be on loopback, a private address or network "
                 "name, or a training host named with --teacher-host, never a hosted inference API (CF-06, D-1685)"
@@ -1244,7 +1244,9 @@ def teacher_licence(model: str) -> str | None:
     return None
 
 
-def _self_run_host(host: str, named: tuple[str, ...]) -> bool:
+def self_run_host(host: str, named: tuple[str, ...]) -> bool:
+    """Whether ``host`` is one Owletly runs: named in ``named``, loopback / private / link-local, or a private network
+    name (one label, or a :data:`PRIVATE_SUFFIXES` suffix). The teacher's server here; the speech servers in config."""
     if host in {h.strip().lower().rstrip(".") for h in named if h.strip()}:
         return True
     try:

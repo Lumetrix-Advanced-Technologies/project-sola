@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,7 @@ type Config struct {
 	TTS        string // OWLETLY_VOICE_TTS (default brain,espeak)
 	BrainURL   string // OWLETLY_BRAIN_URL
 	BrainKey   string // OWLETLY_BRAIN_API_KEY
+	BrainVoice string // OWLETLY_VOICE_TTS_VOICE: a voice of the brain's speech server ("" = its default)
 	EspeakBin  string // OWLETLY_VOICE_ESPEAK_BIN (default espeak-ng)
 	StateDir   string // OWLETLY_VOICE_STATE_DIR (default /var/lib/owletly-voice; "" = memory only)
 	Retention  time.Duration
@@ -154,6 +156,7 @@ func FromEnv(lookup func(string) (string, bool)) (Config, error) {
 	str(&c.TTS, "OWLETLY_VOICE_TTS")
 	c.BrainURL = get("OWLETLY_BRAIN_URL")
 	c.BrainKey = get("OWLETLY_BRAIN_API_KEY")
+	c.BrainVoice = get("OWLETLY_VOICE_TTS_VOICE")
 	str(&c.EspeakBin, "OWLETLY_VOICE_ESPEAK_BIN")
 	str(&c.StateDir, "OWLETLY_VOICE_STATE_DIR")
 	c.LogVerbose = get("OWLETLY_VOICE_LOG_DEBUG") == "1"
@@ -164,6 +167,8 @@ func FromEnv(lookup func(string) (string, bool)) (Config, error) {
 }
 
 // Validate checks the settings a running gateway depends on.
+var voiceRe = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,64}$`)
+
 func (c Config) Validate() error {
 	var errs []error
 	if len(c.APIKey) < 32 {
@@ -189,6 +194,9 @@ func (c Config) Validate() error {
 	}
 	if c.DialFormat != "e164" && c.DialFormat != "national" {
 		errs = append(errs, errors.New("OWLETLY_VOICE_DIAL_FORMAT must be e164 or national"))
+	}
+	if !voiceRe.MatchString(c.BrainVoice) {
+		errs = append(errs, errors.New("OWLETLY_VOICE_TTS_VOICE must be a voice name (letters, digits, . _ : / -; at most 64)"))
 	}
 	if len(c.AllowedPrefixes) == 0 {
 		errs = append(errs, errors.New("OWLETLY_VOICE_ALLOWED_PREFIXES must name at least one prefix (+8801)"))

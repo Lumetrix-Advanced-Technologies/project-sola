@@ -4,7 +4,8 @@
 
 > Status: **Living** · Owner: AI lead (owletly-brain) with Closer and Shield leads · Created 2026-11-18 ·
 > Provider chain, budgets, scorecard 2026-12-07 (§6.1, §7, §9; [ai-models runbook](../runbooks/ai-models.md)) ·
-> Own model: synthetic corpus, recipe, adapter gate 2026-12-25 (§7.5) · Voice gateway (Asterisk, ARI) 2026-12-26 (§8)
+> Own model: synthetic corpus, recipe, adapter gate 2026-12-25 (§7.5) · Voice gateway (Asterisk, ARI) 2026-12-26 (§8) ·
+> Bangla speech (self-hosted TTS and STT, the word-accuracy gates) 2026-12-26 (§8.1, [ADR-0032](../adr/0032-telephony-gateway-and-bangla-speech.md))
 > Binding: contract §9 (API, closed intent set, facts-only guardrail) and ADR-0011. This document explains
 > the design, the guardrails, evaluation, provider and cost strategy, and the Bengali voice pipeline.
 > Implementation lives in `services/brain/` (Python package `owletly_brain`) and in owletly-core
@@ -71,7 +72,7 @@ flowchart LR
 | `POST /v1/reply` `{intent, language, facts{}, persona?}` | template per intent × language filled from `facts` | phrasing by the LLM from `facts` only, then the guardrail validator; violation → template |
 | `POST /v1/embed` `{texts[]}` → `{model, dim: 384, vectors}` | `hash` embedder (deterministic, offline, lower quality) | `e5` local model (`intfloat/multilingual-e5-small`, 384-d) — not an external API |
 | `POST /v1/voice/script` `{order, language}` → `{turns[], ssml}` | template script with disclosure and DTMF prompts | optional LLM polishing of non-factual phrasing, guardrail-checked |
-| `POST /v1/stt`, `/v1/tts` | — | provider-gated; `501` when unconfigured |
+| `POST /v1/stt`, `/v1/tts` | — | provider-gated (§8.1): `none` answers `501`; `selfhosted` (Owletly's own speech server) or `simulator` (tests); `503` when the server fails |
 | `GET /v1/info` | providers, models, versions, fallback state | — |
 
 owletly-core's brain client has its own minimal heuristic fallback (contract §8) for when owletly-brain itself is
@@ -359,7 +360,7 @@ under D-1685 and D-746):
 | Reply | templates | **small server (VPS-2, the D-1122 default): templates, no model** (no candidate passed the D-1125 gates there, §7.4); upgrade path (VPS-4): the provider chain (§7.3) with the self-hosted Gemma 4 E2B rephrasing the safe draft (`OWLETLY_BRAIN_LLM_REPLY_PROMPT=draft`), validator, template fallback; fast-path intents always use templates |
 | Embed | `hash` | `e5` (`intfloat/multilingual-e5-small`, 384-d, local) |
 | Voice script | templates | templates (+ optional LLM polish) |
-| STT / TTS | none (`501`) | provider-gated Bengali STT/TTS (§8) |
+| STT / TTS | none (`501`); `simulator` in tests | `selfhosted`: a Bangla voice and a Whisper-class recogniser on speech servers Owletly runs (OpenAI audio dialect), switched on only after a committed word-accuracy run passed its gates (§8.1); not yet served (a server step) |
 
 * Founders, 2026-12-07 (A-11, A-22): **offline first, then the cheapest or free models, then Owletly's own model,
   served by us**. The reply LLM is therefore a **chain** of optional backends, each configured by
@@ -497,19 +498,52 @@ sequenceDiagram
   duration, destination prefixes and call caps itself, and signs each result (HMAC-SHA256). Built and tested against a
   softphone on a private network; no trunk exists (gate G2) and `shield.voice_enabled` stays off (D-1683). Speech
   recognition (`/v1/stt`) is not wired into the call yet: an address change ends the call with `address_changed` and
-  no address, and shield sends the order to the manual queue.
+  no address, and shield sends the order to the manual queue. One real call through the softphone is committed
+  (`services/telephony-gateway/e2e/testdata/recorded-call`: the recording, µ-law, and its transcript).
 * **DTMF first:** keypresses are robust on noisy lines and low-end phones; speech is optional and only used
   when STT is configured and the customer speaks.
 * **Disclosure:** every call opens with an automated-call disclosure naming the merchant (PRD v2 §8.6;
   telecom rules confirmed with the telephony partner); calls respect quiet hours (21:00–09:00 tenant time).
 * **Script facts:** the script includes only order facts from core (items, total due, delivery area); the same
   validator applies.
-* **TTS:** pre-rendered audio per template segment where the provider supports it (cost and latency), dynamic
-  segments (amounts, merchant name) synthesised per call; Bengali numerals read as words.
+* **TTS:** the brain splits the script's SSML into pieces at every `<break/>` and caches each piece's audio (the fixed
+  sentences repeat across calls; amounts and names are synthesised per call); Bengali numerals are already words,
+  telephone numbers and codes are read digit by digit (§8.1).
 * **STT:** provider-gated (`OWLETLY_BRAIN_STT_PROVIDER`); transcripts are untrusted input and never shown to other
   customers; recordings off by default (retention 90 days if enabled — security.md §6.3).
 * **Outcomes:** `confirmed`, `address_corrected`, `declined`, `no_answer`, `busy`, `failed`, `unclear`.
 * The same STT path serves voice notes sent in chat (closer), followed by `/v1/understand`.
+
+### 8.1 Bangla speech providers and the word-accuracy gates (beta A13 part 2, 2026-12-26)
+
+[ADR-0032](../adr/0032-telephony-gateway-and-bangla-speech.md); operations in [voice.md §9](../runbooks/voice.md).
+
+| | `none` (default) | `selfhosted` | `simulator` |
+|---|---|---|---|
+| TTS (`OWLETLY_BRAIN_TTS_PROVIDER`; `providers/tts.py`) | `/v1/tts` 501: the gateway speaks with espeak-ng | `POST {OWLETLY_BRAIN_TTS_URL}/audio/speech`, `response_format: wav`, `_MODEL`, `_VOICE`; `_LANGUAGES` (default `bn`), another language 501 | tones per word, its text in a RIFF chunk `owlt`; tests and the e2e call only |
+| STT (`OWLETLY_BRAIN_STT_PROVIDER`; `providers/stt.py`) | `/v1/stt` 501 | `POST {OWLETLY_BRAIN_STT_URL}/audio/transcriptions`, multipart, `verbose_json`, `temperature=0`; the language forced only for `bn` / `en`; confidence from Whisper's mean log probability | reads the TTS simulator's chunk back, optionally with a word error rate |
+
+* **Sovereign by validation** (D-1685, D-746): a customer's voice, name and address are personal data, so the brain
+  refuses a speech URL of an API vendor or hosted-inference service (`synth.hosted_inference`, the list the D5
+  distillation uses) and, in prod, any URL that is not a private address or network name (`synth.self_run_host`: the
+  backend network, or WireGuard to a rented machine); prod also refuses the simulators. One dialect (the OpenAI audio
+  API, as `openai_compat` is for the LLM) so the speech server can change without code.
+* **WAV only** (`audio.py`, standard library): 16-bit PCM mono at the server's rate goes to the gateway (it resamples to
+  8 kHz); the brain reads PCM 8/16, float 32 and G.711 µ-law / A-law. A failing server answers 503
+  `provider_unavailable`, so owletly-voice-gateway falls back to espeak-ng for that call; the answer's
+  `X-Owletly-TTS-Provider` names the voice, and the call's result records it (`tts: brain:selfhosted`).
+* **The evaluation** (`speech_eval.py`): a synthetic Bangla set from D5's generator and the call scripts
+  (`tests/data/speech_bn.jsonl` with its manifest: 60 customer messages, 60 template replies with Bengali product names,
+  60 call turns; 2,273 words; made-up shops, customers and addresses). `run` speaks each row with the TTS provider,
+  passes it through the phone line (`--channel phone`: 8 kHz, G.711 µ-law) and recognises it with the STT provider;
+  both sides are normalised alike (NFC, no zero-width joiners, punctuation and the danda out, every number as Bengali
+  words) and the word error rate is over the whole set (character error rate beside it). **Gates: word accuracy ≥ 0.85
+  over the set, ≥ 0.80 in every kind of row, no failed row.** The round trip judges the pair; `transcribe` scores a
+  recogniser on the recorded call (espeak-ng over a real call), reported beside the gates.
+* **Committed runs** (`services/brain/speech-evals/`, `speech_eval check-reports` in the brain's tests): a real
+  provider through the phone channel on the whole set, the gates not lowered, `passed` following from the totals. A
+  provider goes from `none` to `selfhosted` in production only after such a run passed. **Status 2026-12-26: no run yet**
+  (no speech server is served; the run is a server step, no model weights on the development machine).
 
 ## 9. Operations
 
@@ -519,13 +553,13 @@ sequenceDiagram
 | Metrics | `brain_requests_total{endpoint,provider}`, `brain_latency_seconds{endpoint}`, `brain_fallback_ratio`, `brain_guardrail_rejections_total{reason}`, `brain_llm_tokens_total`, `brain_llm_errors_total{kind}` |
 | Alerts | fallback ratio > 20 % for 15 min while a key is configured (ADR-0011); guardrail rejections > 5 % of LLM replies for 30 min; LLM error rate > 10 % |
 | Kill switches | closer kill switch stops automated replies (messages still persisted); flag to force deterministic mode globally or per tenant |
-| Brain env (as implemented) | `OWLETLY_ENV`, `OWLETLY_BRAIN_LOG_LEVEL`, `OWLETLY_BRAIN_LLM_PROVIDER` (auto/chain/anthropic/none), `OWLETLY_BRAIN_LLM_CHAIN`, `OWLETLY_BRAIN_<ID>_{BASE_URL,API_KEY,MODEL,TIMEOUT_S,MAX_TOKENS,TEMPERATURE,EXTRA_BODY,PRICE_IN_PER_MTOK,PRICE_OUT_PER_MTOK,DAILY_REQUESTS,DATA_POLICY,TIER}` (ID = SELFHOSTED, GEMINI, GROQ, OPENROUTER, DEEPSEEK; ANTHROPIC for prices and caps), `OWLETLY_BRAIN_LLM_DEADLINE_S`, `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_{USD,TOKENS}_PER_DAY`, `OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H`, `OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH`, `OWLETLY_BRAIN_LLM_BREAKER_{FAILURES,COOLDOWN_S,MAX_COOLDOWN_S}`, `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN`, `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS`, `OWLETLY_BRAIN_LLM_MODEL`, `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_EFFORT`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`, `OWLETLY_BRAIN_LLM_FALLBACKS`, `ANTHROPIC_API_KEY`, `OWLETLY_BRAIN_EMBED_PROVIDER` (hash/e5/auto), `OWLETLY_BRAIN_EMBED_MODEL`, `OWLETLY_BRAIN_STT_PROVIDER`, `OWLETLY_BRAIN_TTS_PROVIDER`, `OWLETLY_BRAIN_DEFAULT_LANGUAGE`, `OWLETLY_BRAIN_INTENT_MIN_SCORE`, `OWLETLY_BRAIN_MIXED_MINORITY_SHARE`, `OWLETLY_BRAIN_AI_PROFILE`, `OWLETLY_BRAIN_SCORECARDS_DIR`, `OWLETLY_BRAIN_API_KEY`, `OWLETLY_BRAIN_MAX_BODY_BYTES`, `OWLETLY_BRAIN_MAX_AUDIO_BODY_BYTES`, `OWLETLY_BRAIN_MAX_TEXT_CHARS`, `OWLETLY_BRAIN_MAX_EMBED_TEXTS` |
+| Brain env (as implemented) | `OWLETLY_ENV`, `OWLETLY_BRAIN_LOG_LEVEL`, `OWLETLY_BRAIN_LLM_PROVIDER` (auto/chain/anthropic/none), `OWLETLY_BRAIN_LLM_CHAIN`, `OWLETLY_BRAIN_<ID>_{BASE_URL,API_KEY,MODEL,TIMEOUT_S,MAX_TOKENS,TEMPERATURE,EXTRA_BODY,PRICE_IN_PER_MTOK,PRICE_OUT_PER_MTOK,DAILY_REQUESTS,DATA_POLICY,TIER}` (ID = SELFHOSTED, GEMINI, GROQ, OPENROUTER, DEEPSEEK; ANTHROPIC for prices and caps), `OWLETLY_BRAIN_LLM_DEADLINE_S`, `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_{USD,TOKENS}_PER_DAY`, `OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H`, `OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH`, `OWLETLY_BRAIN_LLM_BREAKER_{FAILURES,COOLDOWN_S,MAX_COOLDOWN_S}`, `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN`, `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS`, `OWLETLY_BRAIN_LLM_MODEL`, `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_EFFORT`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`, `OWLETLY_BRAIN_LLM_FALLBACKS`, `ANTHROPIC_API_KEY`, `OWLETLY_BRAIN_EMBED_PROVIDER` (hash/e5/auto), `OWLETLY_BRAIN_EMBED_MODEL`, `OWLETLY_BRAIN_STT_PROVIDER`, `OWLETLY_BRAIN_TTS_PROVIDER` (none/selfhosted/simulator), `OWLETLY_BRAIN_TTS_{URL,MODEL,VOICE,API_KEY,TIMEOUT_S,LANGUAGES}`, `OWLETLY_BRAIN_STT_{URL,MODEL,API_KEY,TIMEOUT_S}`, `OWLETLY_BRAIN_DEFAULT_LANGUAGE`, `OWLETLY_BRAIN_INTENT_MIN_SCORE`, `OWLETLY_BRAIN_MIXED_MINORITY_SHARE`, `OWLETLY_BRAIN_AI_PROFILE`, `OWLETLY_BRAIN_SCORECARDS_DIR`, `OWLETLY_BRAIN_API_KEY`, `OWLETLY_BRAIN_MAX_BODY_BYTES`, `OWLETLY_BRAIN_MAX_AUDIO_BODY_BYTES`, `OWLETLY_BRAIN_MAX_TEXT_CHARS`, `OWLETLY_BRAIN_MAX_EMBED_TEXTS` |
 
 ## 10. Open questions
 
 | Question | Owner | Due |
 |---|---|---|
-| Which Bengali STT/TTS providers meet quality and data-residency needs? | AI lead | before H1 voice pilot |
+| Which Bangla voice and recogniser pass the word-accuracy gates on Owletly's own server (§8.1; data residency settled: self-hosted only, ADR-0032), and under which model licences? | AI lead + a Bangla reviewer | before `OWLETLY_BRAIN_TTS_PROVIDER` / `_STT_PROVIDER` leave `none` in prod |
 | Zero-retention / no-training terms with each API backend (recorded in the decision log before its key is used; alpha-plan AI3) | AI lead + legal | none in the beta (D-1685, §6.5); before any fallback after it |
 | Gemma 4 E2B's scorecard on the real 24 GB server and the Bangla review (§6.4; beta D3) | AI lead + a Bangla reviewer (G20) | before `llm_enabled` for any pilot workspace |
 | Image understanding ("eta koto?" + product photo) — vision model or catalog image embeddings? | AI lead | H1 planning |

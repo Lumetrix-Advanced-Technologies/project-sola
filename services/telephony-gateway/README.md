@@ -30,9 +30,9 @@ Asterisk 22 LTS, not FreeSWITCH:
 | `internal/gateway` | the HTTP API, the call runner (render into `OWLETLY_VOICE_MEDIA_DIR`, originate, walk the script, hang up), the call store, quiet hours, caps, signed webhooks |
 | `internal/ari` | the part of ARI the gateway uses (REST and the event stream) |
 | `internal/ws` | a minimal RFC 6455 client for ARI's events (`wstest`: its server side, for tests) |
-| `internal/speech` | text to 8 kHz speech: owletly-brain's `/v1/tts`, espeak-ng (Bengali and English), WAV decoding and resampling |
+| `internal/speech` | text to 8 kHz speech: owletly-brain's `/v1/tts` (its Bangla voice, `OWLETLY_VOICE_TTS_VOICE` names one; the call records it as `brain:<provider>`), espeak-ng (Bengali and English), WAV decoding (PCM, float, G.711) and resampling; `testdata/brain_tts_simulator.wav` is the brain's TTS simulator answer (services/brain `test_speech.py` checks the same bytes) |
 | `asterisk/` | the Asterisk image: `entrypoint.sh` renders `conf/{common,gateway,softphone}` from the environment into a tmpfs |
-| `e2e/` | the end-to-end suite against the running slot (`deploy/voice/tests/e2e.sh`); `testdata/brain_script.json` is owletly-brain's script for a sample order |
+| `e2e/` | the end-to-end suite against the running slot (`deploy/voice/tests/e2e.sh`); `testdata/brain_script.json` is owletly-brain's script for a sample order; `testdata/recorded-call/` is one real call through the softphone (`call.wav`, µ-law, and `transcript.json`), written by `e2e.sh record` |
 
 ## API
 
@@ -51,8 +51,10 @@ answer (`expect.dtmf`), repeat once with the `reprompt`, then follow `next[answe
 ## Tests
 
 ```sh
-go test -race ./...                   # unit tests (the e2e package skips without the slot)
-deploy/voice/tests/e2e.sh             # the slot with a softphone: real SIP calls, then core's adapter and shield suites
+go test -race ./...                   # unit tests (the e2e package skips without the slot, but checks the recorded call)
+deploy/voice/tests/e2e.sh             # the slot with a softphone: real SIP calls, then core's adapter and shield suites,
+                                      # then the gateway speaking with owletly-brain's voice (its TTS simulator, on the host)
+deploy/voice/tests/e2e.sh record      # the same, and re-record e2e/testdata/recorded-call (commit both files)
 ```
 
 `e2e/testdata/brain_script.json` was written from owletly-brain (`services/brain`):

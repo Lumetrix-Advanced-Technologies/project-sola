@@ -1,0 +1,19 @@
+{
+  "kind": "owletly-speech-set",
+  "generator": "owletly_brain.speech_eval",
+  "synth": {
+    "generator": "owletly-synth",
+    "version": 1
+  },
+  "brain_version": "0.1.0",
+  "seed": 7,
+  "per_category": 60,
+  "rows": 180,
+  "by_category": {
+    "message": 60,
+    "reply": 60,
+    "script": 60
+  },
+  "words": 2273,
+  "sha256": "4cda08edf5f4e48ea5fadcb3262bfe8f4ec0be9c3c9b81627bc16edb7b667973"
+}

@@ -12,7 +12,7 @@ import (
 // linear, which it transcodes to the trunk's G.711 without resampling.
 const Rate = 8000
 
-// DecodeWAV reads a PCM WAV (8- or 16-bit integer, or 32-bit float; mono or multi-channel, mixed down) and returns
+// DecodeWAV reads a PCM WAV (8- or 16-bit integer, 32-bit float, or G.711 µ-law / A-law; mono or multi-channel, mixed down) and returns
 // its samples and rate. A streamed header (data size 0 or 0xFFFFFFFF, as espeak-ng --stdout writes) reads to the end.
 func DecodeWAV(b []byte) ([]int16, int, error) {
 	if len(b) < 12 || string(b[0:4]) != "RIFF" || string(b[8:12]) != "WAVE" {
@@ -62,6 +62,9 @@ func pcm(d []byte, format, channels, bits uint16) ([]int16, error) {
 	if channels == 0 || channels > 8 {
 		return nil, fmt.Errorf("speech: %d channels", channels)
 	}
+	if (format == formatMuLaw || format == formatALaw) && bits == 8 {
+		return g711(d, format, channels), nil
+	}
 	var width int
 	switch {
 	case format == 1 && bits == 16:
@@ -71,7 +74,7 @@ func pcm(d []byte, format, channels, bits uint16) ([]int16, error) {
 	case format == 3 && bits == 32:
 		width = 4
 	default:
-		return nil, fmt.Errorf("speech: WAV format %d with %d bits is not supported (PCM 8/16-bit or float 32-bit)", format, bits)
+		return nil, fmt.Errorf("speech: WAV format %d with %d bits is not supported (PCM 8/16-bit, float 32-bit, G.711)", format, bits)
 	}
 	frame := width * int(channels)
 	n := len(d) / frame
@@ -92,6 +95,73 @@ func pcm(d []byte, format, channels, bits uint16) ([]int16, error) {
 		out[i] = clamp(sum / float64(channels))
 	}
 	return out, nil
+}
+
+// WAVE format tags of G.711 (what Asterisk records and a trunk carries).
+const (
+	formatALaw  = 6
+	formatMuLaw = 7
+)
+
+// MuLawDecode is ITU-T G.711 µ-law to 16-bit linear.
+func MuLawDecode(b byte) int16 {
+	b = ^b
+	sign, exponent, mantissa := b&0x80, (b>>4)&0x07, int(b&0x0F)
+	magnitude := ((mantissa << 3) + 0x84) << exponent
+	magnitude -= 0x84
+	if sign != 0 {
+		return int16(-magnitude)
+	}
+	return int16(magnitude)
+}
+
+// MuLawEncode is 16-bit linear to G.711 µ-law (the Sun reference algorithm).
+func MuLawEncode(s int16) byte {
+	const bias, clip = 0x84, 32635
+	v, sign := int(s), byte(0)
+	if v < 0 {
+		v, sign = -v, 0x80
+	}
+	if v > clip {
+		v = clip
+	}
+	v += bias
+	exponent := 7
+	for mask := 0x4000; v&mask == 0 && exponent > 0; mask >>= 1 {
+		exponent--
+	}
+	mantissa := byte(v>>(exponent+3)) & 0x0F
+	return ^(sign | byte(exponent)<<4 | mantissa)
+}
+
+func aLawDecode(b byte) int16 {
+	b ^= 0x55
+	exponent, magnitude := int(b>>4)&0x07, int(b&0x0F)<<4+8
+	if exponent > 0 {
+		magnitude = (magnitude + 0x100) << (exponent - 1)
+	}
+	if b&0x80 != 0 {
+		return int16(magnitude)
+	}
+	return int16(-magnitude)
+}
+
+func g711(d []byte, format, channels uint16) []int16 {
+	n := len(d) / int(channels)
+	out := make([]int16, n)
+	for i := range out {
+		sum := 0.0
+		for c := 0; c < int(channels); c++ {
+			b := d[i*int(channels)+c]
+			if format == formatMuLaw {
+				sum += float64(MuLawDecode(b))
+			} else {
+				sum += float64(aLawDecode(b))
+			}
+		}
+		out[i] = clamp(sum / float64(channels))
+	}
+	return out
 }
 
 func clamp(v float64) int16 {
@@ -166,6 +236,31 @@ func EncodeWAV(s []int16, rate int) []byte {
 	b.WriteString("data")
 	_ = binary.Write(&b, binary.LittleEndian, uint32(data))
 	_ = binary.Write(&b, binary.LittleEndian, s)
+	return b.Bytes()
+}
+
+// EncodeMuLawWAV writes G.711 µ-law mono at rate: half the size of 16-bit PCM and exactly what a call carries (the
+// recorded-call fixture, e2e/testdata/recorded-call).
+func EncodeMuLawWAV(s []int16, rate int) []byte {
+	var b bytes.Buffer
+	data := len(s)
+	pad := data % 2
+	b.WriteString("RIFF")
+	_ = binary.Write(&b, binary.LittleEndian, uint32(4+26+12+8+data+pad))
+	b.WriteString("WAVEfmt ")
+	for _, v := range []any{uint32(18), uint16(formatMuLaw), uint16(1), uint32(rate), uint32(rate), uint16(1), uint16(8), uint16(0)} {
+		_ = binary.Write(&b, binary.LittleEndian, v)
+	}
+	b.WriteString("fact")
+	_ = binary.Write(&b, binary.LittleEndian, []uint32{4, uint32(len(s))})
+	b.WriteString("data")
+	_ = binary.Write(&b, binary.LittleEndian, uint32(data))
+	for _, v := range s {
+		b.WriteByte(MuLawEncode(v))
+	}
+	if pad == 1 {
+		b.WriteByte(0)
+	}
 	return b.Bytes()
 }
 
