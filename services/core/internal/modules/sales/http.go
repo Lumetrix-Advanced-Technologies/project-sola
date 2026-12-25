@@ -104,14 +104,18 @@ type CreateOrderInput struct {
 	Submit                      bool               `json:"submit"` // confirm immediately (→ pending_verification)
 	// DeliveryMethod: ship (default) | pickup (outside Bangladesh, when the shop offers pickup; BUG-0490).
 	DeliveryMethod string `json:"delivery_method"`
+	// BranchID: the branch the order is taken for (default: the workspace's default branch; beta B1).
+	BranchID *uuid.UUID `json:"branch_id"`
 }
 
 func (in CreateOrderInput) toCreate() createInput {
+	src := in.Source
+	src.POSSaleID = nil // counter sales are rung up by pos through the Orders port, never through this API (B3)
 	return createInput{IdempotencyKey: in.IdempotencyKey, Channel: in.Channel, ContactID: in.ContactID, Customer: in.Customer,
 		ShippingAddress: in.ShippingAddress, Lines: toLineRequests(in.Lines, in.Currency), Currency: in.Currency,
 		DeliveryOverride: in.DeliveryChargeOverrideMinor, ManualDiscount: in.DiscountMinor, PaymentMethod: in.PaymentMethod,
-		PrepaidMinor: in.PrepaidMinor, Notes: in.Notes, Source: in.Source, VoucherCode: in.VoucherCode, Submit: in.Submit,
-		DeliveryMethod: in.DeliveryMethod}
+		PrepaidMinor: in.PrepaidMinor, Notes: in.Notes, Source: src, VoucherCode: in.VoucherCode, Submit: in.Submit,
+		DeliveryMethod: in.DeliveryMethod, BranchID: in.BranchID}
 }
 
 // UpdateOrderInput is PATCH /v1/sales/orders/{id} (absent fields unchanged).
@@ -262,6 +266,9 @@ func (m *Module) listOrders(w http.ResponseWriter, r *http.Request) error {
 		return apperr.Invalid("invalid platform", apperr.Field("platform", "invalid", "a channel platform such as shopify or daraz"))
 	}
 	if f.ConnectionID, err = httpx.QueryUUID(r, "connection_id"); err != nil {
+		return err
+	}
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
 		return err
 	}
 	_, _, loc := m.svc.statsFrame(r.Context(), tid) // the dashboard's business days: the workspace's (BUG-1043)
@@ -603,7 +610,11 @@ func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	st, err := m.svc.stats(r.Context(), tid)
+	branchID, err := httpx.QueryUUID(r, "branch_id") // B2: one branch's dashboard; a scoped caller's own by default
+	if err != nil {
+		return err
+	}
+	st, err := m.svc.stats(r.Context(), tid, branchID)
 	if err != nil {
 		return err
 	}

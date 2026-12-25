@@ -337,7 +337,8 @@ func (s *service) candidates(ctx context.Context, tx pgx.Tx, st Settings, accoun
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT jl.id, e.id, e.number, jl.entry_date, x.amount, e.ref, e.memo, jl.partner_name, p.id
+	rows, err := tx.Query(ctx, `SELECT jl.id, e.id, e.number, jl.entry_date, x.amount, e.ref, e.memo, jl.partner_name, p.id,
+		coalesce(p.statement_ref, '')
 		FROM books.journal_lines jl JOIN books.journal_entries e ON e.id = jl.entry_id
 		CROSS JOIN LATERAL (SELECT CASE WHEN $7 THEN jl.amount_currency_minor ELSE jl.debit_minor - jl.credit_minor END AS amount) x
 		LEFT JOIN books.payments p ON p.entry_id = e.id
@@ -352,7 +353,8 @@ func (s *service) candidates(ctx context.Context, tx pgx.Tx, st Settings, accoun
 	}
 	list, err := collect(rows, func(r pgx.Row) (MatchCandidate, error) {
 		var c MatchCandidate
-		return c, r.Scan(&c.JournalLineID, &c.EntryID, &c.EntryNumber, &c.Date, &c.AmountMinor, &c.Ref, &c.Memo, &c.PartnerName, &c.PaymentID)
+		return c, r.Scan(&c.JournalLineID, &c.EntryID, &c.EntryNumber, &c.Date, &c.AmountMinor, &c.Ref, &c.Memo, &c.PartnerName, &c.PaymentID,
+			&c.StatementRef)
 	})
 	if err != nil {
 		return nil, err

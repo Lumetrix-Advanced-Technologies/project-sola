@@ -310,6 +310,11 @@ func channelFulfilled(o contracts.OrderSnapshot) bool {
 	return o.Source.Marketplace != nil && o.Source.Marketplace.FulfilledByChannel
 }
 
+// counterSale reports an owlERP POS counter sale (contracts.OrderSource.POSSaleID): no parcel, no courier (B3).
+func counterSale(o contracts.OrderSnapshot) bool {
+	return o.Channel == contracts.ChannelPOS && o.Source.POSSaleID != nil
+}
+
 // runBookParcel is the auto-dispatch job (shield.book_parcel).
 func (s *service) runBookParcel(ctx context.Context, j jobs.Job) error {
 	var p bookJob

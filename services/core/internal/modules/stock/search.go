@@ -125,7 +125,7 @@ func (s *service) Search(ctx context.Context, tenantID uuid.UUID, q string, limi
 		for _, p := range products {
 			list = append(list, p)
 		}
-		quotes, err := s.quoteMany(ctx, tx, cfg, list, s.now())
+		quotes, err := s.quoteMany(ctx, tx, cfg, list, nil, s.now())
 		if err != nil {
 			return err
 		}

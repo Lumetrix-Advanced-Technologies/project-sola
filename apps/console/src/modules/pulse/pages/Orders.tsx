@@ -12,6 +12,8 @@ import { ATTRIBUTION_MODEL, COGS_SOURCE, SHIPPING_SOURCE, channelLabel, count, t
 import { ProblemNotice } from '../lib/problem'
 import { useCampaigns, useChannels, useOrderEconomics } from '../lib/queries'
 import { rangeLabel, useRange, type DayRange } from '../lib/range'
+import { BranchSelect, useBranchName } from '../../stock/components/BranchSelect'
+import { useBranchFilter } from '../../../shell/branch'
 
 const PAGE = 50
 
@@ -40,8 +42,13 @@ export function Component() {
   const status = params.get('status') ?? ''
   const channel = params.get('channel') ?? ''
   const campaignId = params.get('campaign_id') ?? ''
+  const [branchId, setBranch] = useBranchFilter('branch') // the shell's active branch, or the URL's (B2)
 
-  const setFilter = (key: 'status' | 'channel' | 'campaign_id', value: string) =>
+  const setFilter = (key: 'status' | 'channel' | 'campaign_id' | 'branch', value: string) => {
+    if (key === 'branch') {
+      setBranch(value)
+      return
+    }
     setParams(
       (prev) => {
         const p = new URLSearchParams(prev)
@@ -51,6 +58,7 @@ export function Component() {
       },
       { replace: true },
     )
+  }
 
   const keep = params.toString()
   const open = (id: string | null) => navigate(`/pulse/orders${id ? `/${encodeURIComponent(id)}` : ''}${keep ? `?${keep}` : ''}`)
@@ -60,9 +68,9 @@ export function Component() {
       title="Order economics"
       description="The profit of every order: what it sold for, what it cost to buy, ship, collect and advertise."
       range={range}
-      filters={<Filters range={range.range} status={status} channel={channel} campaignId={campaignId} onChange={setFilter} />}
+      filters={<Filters range={range.range} status={status} channel={channel} campaignId={campaignId} branchId={branchId} onChange={setFilter} />}
     >
-      <OrderList range={range.range} status={status} channel={channel} campaignId={campaignId} selectedId={orderId} onOpen={open} />
+      <OrderList range={range.range} status={status} channel={channel} campaignId={campaignId} branchId={branchId} selectedId={orderId} onOpen={open} />
       {orderId ? <EconomicsDrawer id={orderId} onClose={() => open(null)} /> : null}
     </PulsePage>
   )
@@ -73,13 +81,15 @@ function Filters({
   status,
   channel,
   campaignId,
+  branchId,
   onChange,
 }: {
   range: DayRange
   status: string
   channel: string
   campaignId: string
-  onChange: (key: 'status' | 'channel' | 'campaign_id', value: string) => void
+  branchId: string
+  onChange: (key: 'status' | 'channel' | 'campaign_id' | 'branch', value: string) => void
 }) {
   const channels = useChannels(range)
   const campaigns = useCampaigns(range)
@@ -96,6 +106,7 @@ function Filters({
         Channel
       </label>
       <Select id="eco-channel" size="sm" value={channel} onChange={(e) => onChange('channel', e.target.value)} options={[{ value: '', label: 'Every channel' }, ...channelOptions]} className="w-44" />
+      <BranchSelect size="sm" value={branchId} onChange={(id) => onChange('branch', id)} className="w-48" />
       {campaignId ? (
         <span className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-md border border-line-strong bg-surface pl-2.5 pr-1 text-xs text-fg">
           <Megaphone className="size-3.5 shrink-0 text-[var(--area-ink)]" aria-hidden="true" />
@@ -114,7 +125,7 @@ function Filters({
   )
 }
 
-function useOrders(range: DayRange, status: string, channel: string, campaignId: string) {
+function useOrders(range: DayRange, status: string, channel: string, campaignId: string, branchId: string) {
   const client = useOwletlyClient()
   const params: OrderListParams = {
     from: range.from,
@@ -123,6 +134,7 @@ function useOrders(range: DayRange, status: string, channel: string, campaignId:
     ...(status ? { status } : {}),
     ...(channel ? { channel } : {}),
     ...(campaignId ? { campaign_id: campaignId } : {}),
+    ...(branchId ? { branch_id: branchId } : {}),
   }
   return useInfiniteQuery<Awaited<ReturnType<typeof pulse.orders>>, ProblemError>({
     queryKey: pulseKeys.orders(params),
@@ -137,6 +149,7 @@ function OrderList({
   status,
   channel,
   campaignId,
+  branchId,
   selectedId,
   onOpen,
 }: {
@@ -144,12 +157,14 @@ function OrderList({
   status: string
   channel: string
   campaignId: string
+  branchId: string
   selectedId?: string
   onOpen: (id: string) => void
 }) {
-  const q = useOrders(range, status, channel, campaignId)
+  const q = useOrders(range, status, channel, campaignId, branchId)
   const rows = useMemo(() => q.data?.pages.flatMap((p) => p.data) ?? [], [q.data])
-  const filtered = Boolean(status || channel || campaignId)
+  const filtered = Boolean(status || channel || campaignId || branchId)
+  const branch = useBranchName()
 
   if (q.isPending) {
     return (
@@ -198,6 +213,11 @@ function OrderList({
                 <th scope="col" className="px-3 py-2 text-left font-medium">
                   Channel
                 </th>
+                {branch.multi ? (
+                  <th scope="col" className="px-3 py-2 text-left font-medium">
+                    Branch
+                  </th>
+                ) : null}
                 <th scope="col" className="px-3 py-2 text-left font-medium">
                   Status
                 </th>
@@ -217,7 +237,7 @@ function OrderList({
             </thead>
             <tbody>
               {rows.map((r) => (
-                <OrderRowView key={r.order_id} row={r} currency={cur} selected={selectedId === r.order_id} onOpen={onOpen} />
+                <OrderRowView key={r.order_id} row={r} currency={cur} branch={branch.multi ? (branch.name(r.branch_id) ?? '—') : undefined} selected={selectedId === r.order_id} onOpen={onOpen} />
               ))}
             </tbody>
           </table>
@@ -235,7 +255,7 @@ function OrderList({
   )
 }
 
-function OrderRowView({ row, currency, selected, onOpen }: { row: OrderRow; currency: string; selected: boolean; onOpen: (id: string) => void }) {
+function OrderRowView({ row, currency, branch, selected, onOpen }: { row: OrderRow; currency: string; branch?: string; selected: boolean; onOpen: (id: string) => void }) {
   const open = () => onOpen(row.order_id)
   const finished = FINISHED.has(row.status)
   return (
@@ -259,6 +279,7 @@ function OrderRowView({ row, currency, selected, onOpen }: { row: OrderRow; curr
         </span>
       </td>
       <td className="px-3 py-2.5 text-fg-muted">{channelLabel(row.channel)}</td>
+      {branch !== undefined ? <td className="px-3 py-2.5 text-xs text-fg-muted">{branch}</td> : null}
       <td className="px-3 py-2.5">
         <OrderStatusPill status={row.status} />
       </td>

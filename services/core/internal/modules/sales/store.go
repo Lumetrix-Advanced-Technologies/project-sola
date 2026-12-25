@@ -14,6 +14,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -45,7 +46,7 @@ const orderCols = `o.id, o.number, o.status, o.status_reason, o.channel, o.conta
 	o.reservation_ref, o.reservation_status, o.source, o.voucher_code, o.voucher_redeemed, o.voucher_free_delivery, o.gift_product_id,
 	o.invoice_id, o.invoice_number, o.notes, o.has_pre_order, o.cancel_reason, o.seeded, o.idempotency_key,
 	o.pii_erasure_requested_at, o.pii_erased_at, o.confirmed_at, o.ready_at, o.dispatched_at, o.delivered_at, o.refused_at, o.returned_at, o.cancelled_at,
-	o.created_at, o.updated_at, o.version`
+	o.branch_id, o.created_at, o.updated_at, o.version`
 
 func scanOrder(row pgx.Row) (Order, error) {
 	var o Order
@@ -60,7 +61,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 		&o.ReservationRef, &o.ReservationStatus, &src, &o.VoucherCode, &o.VoucherRedeemed, &o.voucherFreeDelivery, &o.GiftProductID,
 		&o.InvoiceID, &o.InvoiceNumber, &o.Notes, &o.HasPreOrder, &o.CancelReason, &o.Seeded, &idem,
 		&o.erasureRequestedAt, &o.PIIErasedAt, &o.ConfirmedAt, &o.ReadyAt, &o.DispatchedAt, &o.DeliveredAt, &o.RefusedAt, &o.ReturnedAt, &o.CancelledAt,
-		&o.CreatedAt, &o.UpdatedAt, &o.Version)
+		&o.BranchID, &o.CreatedAt, &o.UpdatedAt, &o.Version)
 	if err != nil {
 		return Order{}, err
 	}
@@ -111,7 +112,7 @@ func orderValues(o *Order) ([]any, error) {
 		o.ReservationRef, o.ReservationStatus, src, o.VoucherCode, o.VoucherRedeemed, o.voucherFreeDelivery, o.GiftProductID,
 		o.InvoiceID, o.InvoiceNumber, o.Notes, o.HasPreOrder, o.CancelReason, o.Seeded,
 		o.erasureRequestedAt, o.PIIErasedAt, o.ConfirmedAt, o.ReadyAt, o.DispatchedAt, o.DeliveredAt, o.RefusedAt, o.ReturnedAt, o.CancelledAt,
-		o.UpdatedAt}, nil
+		o.BranchID, o.UpdatedAt}, nil
 }
 
 const orderMutableCols = `status, status_reason, channel, contact_id, customer_name, phone_e164, email,
@@ -121,7 +122,8 @@ const orderMutableCols = `status, status_reason, channel, contact_id, customer_n
 	paid_minor, held_minor, cod_collected_minor, cod_paid_minor, risk_score, risk_decision, risk_assessment_id, risk_assessed_at, courier, tracking_id,
 	reservation_ref, reservation_status, source, voucher_code, voucher_redeemed, voucher_free_delivery, gift_product_id,
 	invoice_id, invoice_number, notes, has_pre_order, cancel_reason, seeded,
-	pii_erasure_requested_at, pii_erased_at, confirmed_at, ready_at, dispatched_at, delivered_at, refused_at, returned_at, cancelled_at, updated_at`
+	pii_erasure_requested_at, pii_erased_at, confirmed_at, ready_at, dispatched_at, delivered_at, refused_at, returned_at, cancelled_at,
+	branch_id, updated_at`
 
 var orderMutableColList = func() []string {
 	var out []string
@@ -191,6 +193,10 @@ func (store) updateOrder(ctx context.Context, tx pgx.Tx, o *Order) error {
 	return nil
 }
 
+// getOrder loads one order. Every read and write of an order passes here, so this is where the caller's branch
+// scope is applied (httpx.BranchScope.Check, public beta track B2): a branch-scoped member or key loading another
+// branch's order is answered 403 branch_forbidden, whichever path asked (a get, an edit, a transition, a return, a
+// payment); jobs and event handlers carry no principal and see every branch.
 func (store) getOrder(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bool) (Order, error) {
 	q := `SELECT ` + orderCols + ` FROM sales.orders o WHERE o.id = $1`
 	if forUpdate {
@@ -200,7 +206,10 @@ func (store) getOrder(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate bo
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, contracts.ErrOrderNotFound.WithMessage("order %s not found", id)
 	}
-	return o, err
+	if err != nil {
+		return o, err
+	}
+	return o, httpx.BranchScopeFrom(ctx).Check(o.BranchID)
 }
 
 func (store) getOrderByNumber(ctx context.Context, tx pgx.Tx, number string) (Order, error) {
@@ -209,7 +218,10 @@ func (store) getOrderByNumber(ctx context.Context, tx pgx.Tx, number string) (Or
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, contracts.ErrOrderNotFound.WithMessage("order %s not found", number)
 	}
-	return o, err
+	if err != nil {
+		return o, err
+	}
+	return o, httpx.BranchScopeFrom(ctx).Check(o.BranchID) // B2
 }
 
 func (store) getOrderByIdempotencyKey(ctx context.Context, tx pgx.Tx, key string) (Order, bool, error) {
@@ -217,7 +229,10 @@ func (store) getOrderByIdempotencyKey(ctx context.Context, tx pgx.Tx, key string
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, false, nil
 	}
-	return o, err == nil, err
+	if err != nil {
+		return o, false, err
+	}
+	return o, true, httpx.BranchScopeFrom(ctx).Check(o.BranchID) // B2: a replay never hands over another branch's order
 }
 
 func (store) orderExists(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
@@ -235,8 +250,10 @@ type orderFilter struct {
 	// 2026-12-05: the console's per-platform order filter).
 	Platform     string
 	ConnectionID *uuid.UUID
-	From, To     *time.Time // created_at range [From, To)
-	Q            string     // number / phone / customer name
+	BranchID     *uuid.UUID  // the branch the order was taken for (beta B1)
+	BranchIDs    []uuid.UUID // the caller's branches (httpx.BranchScope.Narrow; nil = every branch; B2)
+	From, To     *time.Time  // created_at range [From, To)
+	Q            string      // number / phone / customer name
 	After        *orderCursor
 	Limit        int
 	// QPhone is Q read as a phone in the workspace's model (E.164, service.list); "" = Q as a Bangladeshi mobile, as
@@ -280,6 +297,11 @@ func (store) listOrders(ctx context.Context, tx pgx.Tx, f orderFilter) ([]Order,
 	}
 	if f.ConnectionID != nil {
 		add("o.marketplace_connection_id = $%d", *f.ConnectionID)
+	}
+	if f.BranchIDs != nil {
+		add("o.branch_id = ANY($%d)", f.BranchIDs)
+	} else if f.BranchID != nil {
+		add("o.branch_id = $%d", *f.BranchID)
 	}
 	if f.From != nil {
 		add("o.created_at >= $%d", *f.From)
@@ -526,12 +548,12 @@ func (store) setHold(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid.UUID
 
 // --- returns -----------------------------------------------------------------------------
 
-const returnCols = `r.id, r.number, r.order_id, o.number, r.state, r.origin, r.reason, r.restock, r.currency, r.refund_minor,
+const returnCols = `r.id, r.number, r.order_id, o.number, o.branch_id, r.state, r.origin, r.reason, r.restock, r.currency, r.refund_minor,
 	r.notes, r.rejection_reason, r.requested_at, r.received_at, r.refunded_at, r.rejected_at, r.created_at, r.updated_at, r.version`
 
 func scanReturn(row pgx.Row) (Return, error) {
 	var r Return
-	err := row.Scan(&r.ID, &r.Number, &r.OrderID, &r.OrderNumber, &r.State, &r.Origin, &r.Reason, &r.Restock, &r.Currency,
+	err := row.Scan(&r.ID, &r.Number, &r.OrderID, &r.OrderNumber, &r.BranchID, &r.State, &r.Origin, &r.Reason, &r.Restock, &r.Currency,
 		&r.RefundMinor, &r.Notes, &r.RejectionReason, &r.RequestedAt, &r.ReceivedAt, &r.RefundedAt, &r.RejectedAt,
 		&r.CreatedAt, &r.UpdatedAt, &r.Version)
 	r.Currency = strings.TrimSpace(r.Currency)
@@ -587,6 +609,11 @@ func (s store) getReturn(ctx context.Context, tx pgx.Tx, id uuid.UUID, forUpdate
 	if err != nil {
 		return Return{}, err
 	}
+	// B2: a return belongs to its order's branch; a branch-scoped member or key reading another branch's return is
+	// refused like getOrder refuses the order (a return names its number, refund and lines)
+	if err := httpx.BranchScopeFrom(ctx).Check(r.BranchID); err != nil {
+		return Return{}, err
+	}
 	lines, err := s.returnLinesOf(ctx, tx, []uuid.UUID{r.ID})
 	if err != nil {
 		return Return{}, err
@@ -623,10 +650,11 @@ func (store) returnLinesOf(ctx context.Context, tx pgx.Tx, returnIDs []uuid.UUID
 }
 
 type returnFilter struct {
-	State   string
-	OrderID *uuid.UUID
-	After   *orderCursor
-	Limit   int
+	State     string
+	OrderID   *uuid.UUID
+	BranchIDs []uuid.UUID // the caller's branches (httpx.BranchScope.Narrow; nil = every branch; B2)
+	After     *orderCursor
+	Limit     int
 }
 
 func (s store) listReturns(ctx context.Context, tx pgx.Tx, f returnFilter) ([]Return, error) {
@@ -639,6 +667,10 @@ func (s store) listReturns(ctx context.Context, tx pgx.Tx, f returnFilter) ([]Re
 	if f.OrderID != nil {
 		args = append(args, *f.OrderID)
 		where = append(where, fmt.Sprintf("r.order_id = $%d", len(args)))
+	}
+	if f.BranchIDs != nil { // B2: only the caller's branches
+		args = append(args, f.BranchIDs)
+		where = append(where, fmt.Sprintf("o.branch_id = ANY($%d)", len(args)))
 	}
 	if f.After != nil {
 		args = append(args, f.After.At, f.After.ID)
@@ -871,10 +903,22 @@ type ChannelGMV struct {
 	GMVMinor int64             `json:"gmv_minor"`
 }
 
-func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time, currency string) (Window, error) {
+// branchClause narrows a dashboard query to branches (httpx.BranchScope.Narrow, public beta B2): nil = every branch,
+// else `AND branch_id = ANY($4)`; the ids ride as the query's fourth argument.
+func branchClause(branches []uuid.UUID) (string, []any) {
+	if branches == nil {
+		return "", nil
+	}
+	return " AND branch_id = ANY($4)", []any{branches}
+}
+
+// window summarises the orders created in [from, to) in one currency, every branch's or only those in branches.
+func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time, currency string, branches []uuid.UUID) (Window, error) {
 	w := Window{From: from, To: to, ByStatus: []StatusCount{}, ByChannel: []ChannelGMV{}, OtherCurrencies: []CurrencyGMV{}}
+	br, brArgs := branchClause(branches)
+	args := append([]any{from, to, currency}, brArgs...)
 	rows, err := tx.Query(ctx, `SELECT status, count(*), coalesce(sum(total_minor), 0)::bigint FROM sales.orders
-		WHERE created_at >= $1 AND created_at < $2 AND currency = $3 GROUP BY status ORDER BY status`, from, to, currency)
+		WHERE created_at >= $1 AND created_at < $2 AND currency = $3`+br+` GROUP BY status ORDER BY status`, args...)
 	if err != nil {
 		return w, err
 	}
@@ -926,8 +970,8 @@ func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time, currency
 		w.DeliveryRate = &r
 	}
 	rows, err = tx.Query(ctx, `SELECT channel, count(*), coalesce(sum(total_minor), 0)::bigint FROM sales.orders
-		WHERE created_at >= $1 AND created_at < $2 AND currency = $3 AND status NOT IN ('draft','cancelled')
-		GROUP BY channel ORDER BY 3 DESC, channel`, from, to, currency)
+		WHERE created_at >= $1 AND created_at < $2 AND currency = $3 AND status NOT IN ('draft','cancelled')`+br+`
+		GROUP BY channel ORDER BY 3 DESC, channel`, args...)
 	if err != nil {
 		return w, err
 	}
@@ -947,8 +991,8 @@ func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time, currency
 	}
 	rows, err = tx.Query(ctx, `SELECT currency, count(*),
 		coalesce(sum(total_minor) FILTER (WHERE status NOT IN ('draft','cancelled')), 0)::bigint FROM sales.orders
-		WHERE created_at >= $1 AND created_at < $2 AND currency <> $3
-		GROUP BY currency ORDER BY 2 DESC, currency`, from, to, currency)
+		WHERE created_at >= $1 AND created_at < $2 AND currency <> $3`+br+`
+		GROUP BY currency ORDER BY 2 DESC, currency`, args...)
 	if err != nil {
 		return w, err
 	}
@@ -967,8 +1011,8 @@ func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time, currency
 		return w, err
 	}
 	rows, err = tx.Query(ctx, `SELECT currency, channel, count(*), coalesce(sum(total_minor), 0)::bigint FROM sales.orders
-		WHERE created_at >= $1 AND created_at < $2 AND currency <> $3 AND status NOT IN ('draft','cancelled')
-		GROUP BY currency, channel ORDER BY currency, 4 DESC, channel`, from, to, currency)
+		WHERE created_at >= $1 AND created_at < $2 AND currency <> $3 AND status NOT IN ('draft','cancelled')`+br+`
+		GROUP BY currency, channel ORDER BY currency, 4 DESC, channel`, args...)
 	if err != nil {
 		return w, err
 	}
@@ -987,9 +1031,13 @@ func (store) window(ctx context.Context, tx pgx.Tx, from, to time.Time, currency
 	return w, rows.Err()
 }
 
-// openByStatus counts every order currently in each status (all time).
-func (store) openByStatus(ctx context.Context, tx pgx.Tx) ([]StatusCount, error) {
-	rows, err := tx.Query(ctx, `SELECT status, count(*) FROM sales.orders GROUP BY status ORDER BY status`)
+// openByStatus counts every order currently in each status (all time), every branch's or only those in branches.
+func (store) openByStatus(ctx context.Context, tx pgx.Tx, branches []uuid.UUID) ([]StatusCount, error) {
+	q, args := `SELECT status, count(*) FROM sales.orders`, []any{}
+	if branches != nil {
+		q, args = q+` WHERE branch_id = ANY($1)`, []any{branches}
+	}
+	rows, err := tx.Query(ctx, q+` GROUP BY status ORDER BY status`, args...)
 	if err != nil {
 		return nil, err
 	}

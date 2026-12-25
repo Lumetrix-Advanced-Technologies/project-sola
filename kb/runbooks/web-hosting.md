@@ -15,7 +15,7 @@ deployed**: no Vercel project exists and no DNS record points at one. This depar
 puts everything on the server) and has no decision-log entry yet.
 
 Contents: 1 What each app sends · 2 Where the headers come from · 3 Build and pick a host (3.1 Validate the host
-configs, 3.2 Vercel) · 4 Verify a deploy · 5 Change a policy · 6 Limitations
+configs, 3.2 Vercel) · 4 Verify a deploy · 5 Change a policy · 6 The console's service worker (the POS app) · 7 Limitations
 
 ---
 
@@ -27,7 +27,7 @@ configs, 3.2 Vercel) · 4 Verify a deploy · 5 Change a policy · 6 Limitations
 | `frame-ancestors` / `X-Frame-Options` | `'none'` / `DENY` | `'none'` / `DENY` | `'none'` / `DENY`: opened from chats as top-level pages, never embedded; a framed "Confirm order" is a clickjacking target |
 | `Cross-Origin-Opener-Policy` | **`same-origin-allow-popups`**: Facebook Login for Business and WhatsApp Embedded Signup open Meta's dialog in a popup that must keep its opener. **Never `same-origin`.** | `same-origin` | `same-origin` (payments leave by top-level redirect, never a popup) |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | `same-origin` | `no-referrer` (the link token is in the path) |
-| `Permissions-Policy` | camera, microphone, location, payment, devices, topics off | same | same, `xr-spatial-tracking=(self)` for the try page's AR |
+| `Permissions-Policy` | microphone, location, payment, devices, topics off; `camera=(self)` and `usb=(self)` for the POS app's barcode scanning and its ESC/POS receipt printer (`/pos`, track B4; Web Bluetooth needs no entry, its default is the origin itself) | camera off too | camera off too, `xr-spatial-tracking=(self)` for the try page's AR |
 | also | `X-Content-Type-Options: nosniff`; HSTS `max-age=31536000; includeSubDomains` (production only) | + `X-Robots-Tag: noindex, nofollow` | + `X-Robots-Tag: noindex, nofollow` |
 | caching | `/assets/*` (content-hashed): `public, max-age=31536000, immutable`; everything else (index.html, deep links): `no-cache` (revalidates on every use) | same | same |
 
@@ -271,7 +271,29 @@ Locally: `npm run build -w @owletly/console && npm run preview -w @owletly/conso
 
 Allowing a new third party (a script, a frame, an API) is a security decision: update the threat model first.
 
-## 6. Limitations
+## 6. The console's service worker (the POS app)
+
+The console ships a Workbox service worker (`dist/sw.js`, vite-plugin-pwa, `apps/console/vite.config.ts`) so the POS app
+(`/pos`, track B4, [pos.md](../architecture/modules/pos.md) §12) starts without the network. Only the POS app registers it,
+from `/pos`; its scope is the whole origin, because the shell's scripts live in `/assets/`.
+
+| What | How |
+|---|---|
+| Precache | `index.html`, the styles, the icons and the scripts the `/pos` tree needs (about 1.5 MB with the zxing reader), versioned by the build: `sw.js` changes with every build that changes them |
+| Navigations | Answered from the precache **under `/pos` only** (`navigateFallbackAllowlist`, `directoryIndex: null`). Every other console path, `/` too, goes to the network and gets the host's current `index.html` (`no-cache`, §1): a deploy reaches the console at once, whether or not the browser ever opened the till |
+| `/assets/*` | Precached files from the precache; any other hashed file from the network, then from a runtime cache (`owletly-assets`, cache-first, 400 entries) |
+| API, hooks, MCP | Never cached (no route; `/v1`, `/public`, `/hooks`, `/mcp` are denied the navigation fallback) |
+| A new version | Installs in the background and waits. It takes over when the POS app starts and finds it waiting, or when the cashier presses "Update now" (never mid-sale); the till checks hourly. Until then a till runs the build it precached, whole and consistent: its chunks are in its own precache |
+| A chunk that is gone | A page left open on an older build that lazily imports a chunk the host no longer serves reloads once to the same URL (`vite:preloadError`, `apps/console/src/app/chunkRecovery.ts`; a waiting worker takes over first); a second failure within a minute shows the route's error page |
+
+**Hosting rules.** Serve `sw.js` like `index.html` (`no-cache`: it is not under `/assets/`, so every config here already does), at
+the origin's root, as `application/javascript`. Never put `sw.js` or `/pos` behind a long-lived cache. The shareable demo build
+registers no worker (its API is msw's). **Verify** (§4 too): `curl -sI https://app.owletly.com/sw.js` (200, `no-cache`); in Chrome,
+open `/pos` online once, then DevTools → Application → Service workers (activated, scope `/`), go offline and reload `/pos` (the
+till starts), and open `/` (the browser's offline page, not a stale console). To remove the worker from every browser, deploy a
+`sw.js` that calls `self.registration.unregister()`; deleting the file leaves the installed workers running on their precache.
+
+## 7. Limitations
 
 - No CSP violation reports (`report-to`): no endpoint collects them yet.
 - HSTS without `preload`: joining the preload list commits every subdomain of `owletly.com` to https; a founders'

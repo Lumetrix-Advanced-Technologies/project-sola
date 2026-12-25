@@ -935,6 +935,9 @@ func (m *Module) reportSummary(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the summary"); err != nil { // B2: no branch form
+		return err
+	}
 	s, err := m.svc.Summary(r.Context(), tid)
 	if err != nil {
 		return err
@@ -945,6 +948,9 @@ func (m *Module) reportSummary(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) reportTrialBalance(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
+		return err
+	}
+	if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the trial balance"); err != nil { // B2: no branch form
 		return err
 	}
 	company, from, to, err := rangeParams(r)
@@ -971,7 +977,11 @@ func (m *Module) reportPL(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	pl, err := m.svc.ProfitAndLoss(r.Context(), tid, company, from, to)
+	branch, err := httpx.QueryUUID(r, "branch_id")
+	if err != nil {
+		return err
+	}
+	pl, err := m.svc.ProfitAndLoss(r.Context(), tid, company, from, to, branch)
 	if err != nil {
 		return err
 	}
@@ -981,6 +991,9 @@ func (m *Module) reportPL(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) reportBS(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
+		return err
+	}
+	if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the balance sheet"); err != nil { // B2: no branch form
 		return err
 	}
 	company, _, _, err := rangeParams(r)
@@ -1006,6 +1019,9 @@ func (m *Module) reportBS(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) reportGL(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
+		return err
+	}
+	if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the general ledger"); err != nil { // B2: no branch form
 		return err
 	}
 	_, from, to, err := rangeParams(r)
@@ -1037,6 +1053,9 @@ func (m *Module) reportAged(kind string) httpx.HandlerFunc {
 		if err != nil {
 			return err
 		}
+		if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the aged " + kind + "s report"); err != nil { // B2
+			return err
+		}
 		asOf, err := queryDate(r, "as_of")
 		if err != nil {
 			return err
@@ -1054,6 +1073,9 @@ func (m *Module) reportVAT(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the VAT summary"); err != nil { // B2: no branch form
+		return err
+	}
 	_, from, to, err := rangeParams(r)
 	if err != nil {
 		return err
@@ -1068,6 +1090,9 @@ func (m *Module) reportVAT(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) reportIntegrity(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
 	if err != nil {
+		return err
+	}
+	if err := httpx.BranchScopeFrom(r.Context()).RequireUnscoped("the integrity report"); err != nil { // B2: no branch form
 		return err
 	}
 	_, from, to, err := rangeParams(r)

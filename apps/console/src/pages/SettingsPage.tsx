@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { ArrowRight, KeyRound, Landmark, ScrollText, ShieldCheck, Users, type LucideIcon } from 'lucide-react'
+import { ArrowRight, KeyRound, Landmark, ScrollText, ShieldCheck, Store, Users, type LucideIcon } from 'lucide-react'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
@@ -15,7 +15,13 @@ interface Area {
 }
 
 const AREAS: Area[] = [
-  { icon: Users, title: 'Team', text: 'Invite people and choose what each role can do.' },
+  {
+    icon: Users,
+    title: 'Team',
+    text: 'The people who can sign in, what each role lets them do, and which branches each person works in.',
+    to: '/settings/team',
+    linkLabel: 'Open Team',
+  },
   {
     icon: KeyRound,
     title: 'API keys',
@@ -24,6 +30,13 @@ const AREAS: Area[] = [
     linkLabel: 'Open Developer',
   },
   { icon: Landmark, title: 'Companies', text: 'Legal entities with their own VAT and trade licence numbers.' },
+  {
+    icon: Store,
+    title: 'Branches',
+    text: 'Your shops, outlets and offices: each with its own warehouse, trade licence, BIN and opening hours. Orders, stock moves and the books are reported by branch.',
+    to: '/stock/branches',
+    linkLabel: 'Open Branches',
+  },
   {
     icon: ScrollText,
     title: 'Activity',

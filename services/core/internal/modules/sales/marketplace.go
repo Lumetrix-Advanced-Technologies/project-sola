@@ -183,7 +183,11 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 	if !ref.PlatformCollected {
 		requested = PayCOD // the merchant's courier collects (e.g. a WooCommerce COD order)
 	}
-	o := Order{ID: ids.New(), Status: contracts.StatusDraft, Channel: contracts.ChannelMarketplace, ContactID: ci.ContactID,
+	branch, err := s.resolveBranch(ctx, tenantID, nil) // channel orders belong to the default branch (the channel is not an outlet)
+	if err != nil {
+		return contracts.ImportOrderResult{}, err
+	}
+	o := Order{ID: ids.New(), Status: contracts.StatusDraft, Channel: contracts.ChannelMarketplace, BranchID: branch.ID, ContactID: ci.ContactID,
 		Customer: ci.Customer, ShippingAddress: ci.ShippingAddress, PaymentProvider: normPaymentProvider(ref.Platform),
 		Notes: cleanText(in.Notes, 2000), Source: Source{Marketplace: &ref}, ReservationStatus: ResNone,
 		DeliveryChargeOverrideMinor: &delivery, CreatedAt: now, UpdatedAt: now, Version: 1, idempotencyKey: key}

@@ -40,6 +40,9 @@ export type RangeParams = {
   to?: string
 }
 
+/** GET /overview: the range, and optionally one branch's figures. */
+export type OverviewParams = RangeParams & { branch_id?: ID }
+
 export interface RangeView {
   from: string
   to: string
@@ -132,6 +135,11 @@ export interface Overview {
   range: RangeView
   previous_range: RangeView
   currency: Currency
+  /**
+   * Set when the figures are one branch's (`branch_id` query): aggregated from its orders, so carts and
+   * conversations are 0 and `ad_spend_minor` is the ad cost allocated to its orders.
+   */
+  branch_id?: ID
   profit_enabled: boolean
   totals: Tiles
   /** The equally long period right before `range`, for deltas. */
@@ -368,6 +376,8 @@ export interface OrderRow {
   number: string
   status: string
   channel: string
+  /** The order's branch (stock). */
+  branch_id: ID
   total_minor: number
   net_profit_minor: number
   ad_cost_allocated_minor: number
@@ -381,6 +391,7 @@ export type OrderListParams = RangeParams & {
   status?: string
   channel?: string
   campaign_id?: ID
+  branch_id?: ID
 }
 
 // ── ad accounts, sync, alerts ────────────────────────────────────────────────────────────────
@@ -498,7 +509,7 @@ export type SettingsPatch = { [K in keyof PulseSettings]?: PulseSettings[K] | nu
 
 export const pulse = {
   // ── reports (pulse.read) ──
-  overview: (c: OwletlyClient, params?: RangeParams, opts?: Opts) => c.get<Overview>(`${API}/overview`, { ...opts, query: params }),
+  overview: (c: OwletlyClient, params?: OverviewParams, opts?: Opts) => c.get<Overview>(`${API}/overview`, { ...opts, query: params }),
   campaigns: (c: OwletlyClient, params?: RangeParams, opts?: Opts) => c.get<Campaigns>(`${API}/campaigns`, { ...opts, query: params }),
   campaign: (c: OwletlyClient, id: ID, params?: RangeParams, opts?: Opts) =>
     c.get<CampaignDetail>(`${API}/campaigns/${enc(id)}`, { ...opts, query: params }),
@@ -534,7 +545,7 @@ export type OrderPage = Page<OrderRow>
 /** Query keys, so invalidation stays consistent across apps. */
 export const pulseKeys = {
   all: ['pulse'] as const,
-  overview: (p?: RangeParams) => ['pulse', 'overview', p ?? {}] as const,
+  overview: (p?: OverviewParams) => ['pulse', 'overview', p ?? {}] as const,
   campaigns: (p?: RangeParams) => ['pulse', 'campaigns', p ?? {}] as const,
   campaign: (id: ID, p?: RangeParams) => ['pulse', 'campaign', id, p ?? {}] as const,
   funnel: (p?: RangeParams) => ['pulse', 'funnel', p ?? {}] as const,

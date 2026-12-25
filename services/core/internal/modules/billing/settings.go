@@ -301,6 +301,8 @@ const (
 	LimitOrdersPerMonth  = "orders_per_month"
 	LimitAIConversations = "ai_conversations"
 	LimitShieldChecks    = "shield_checks"
+	LimitLocations       = "locations"
+	LimitPOSOutlets      = "pos_outlets" // counted by pos (contracts.POSDays); the tiers' pos_outlets_included plus outlets bought
 )
 
 var (

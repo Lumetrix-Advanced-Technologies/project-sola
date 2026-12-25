@@ -190,7 +190,7 @@ units; `*_on` columns are days of the workspace's zone (`day_zones`); there are 
 | `attributions` | at most one per order: `model` ref_code / last_touch / first_touch, ad/campaign refs and resolved ids, `order_on` (allocation day), `weight_bp` | unique `(tenant, order_id)` |
 | `order_costs` | shield cost facts per order: courier fees with source rank, return fee, COD fee, advance payments / refunds (keyed by `advance_fee_id`) | kept apart so events commute |
 | `stock_moves` | `stock.move.completed` outgoing / return operations of orders | unique `(tenant, operation_id)` |
-| `order_economics` | the projection: inputs, timeline, derived economics, `ad_cost_allocated_minor`, `net_profit_minor` | unique `(tenant, order_id)`; rebuildable |
+| `order_economics` | the projection: inputs, timeline, derived economics, `ad_cost_allocated_minor`, `net_profit_minor`, `branch_id` (the order's branch from its events, else the workspace's default branch; public beta B1) | unique `(tenant, order_id)`; rebuildable |
 | `daily_kpis` | pre-aggregated KPIs per day of the workspace's zone | unique `(tenant, date)`; rebuildable |
 | `kpi_dirty` | days awaiting recomputation | primary key `(tenant, date)` |
 | `alerts` | raised alerts | unique `NULLS NOT DISTINCT (tenant, kind, campaign, date)` |
@@ -198,7 +198,10 @@ units; `*_on` columns are days of the workspace's zone (`day_zones`); there are 
 
 Migrations: `0001_schema.sql` (schema), `0002_core.sql` (all tables, RLS, indexes), `0003_cancelled_index.sql`
 (`cancelled_on` index for the KPI aggregation), `0004_online_payments.sql`, `0005_workspace_days.sql` (`day_zones`; every
-workspace with stored days starts at Asia/Dhaka, and the ones in another zone get `pulse.rezone` queued at deploy). Conventions: [data-model §3](../data-model.md); the data-model §4.10
+workspace with stored days starts at Asia/Dhaka, and the ones in another zone get `pulse.rezone` queued at deploy),
+`0006_meta_secret_env_only.sql`, `0007_branch.sql` (2026-12-23, B1: `order_economics.branch_id`, backfilled to
+`platform.default_branch_id(tenant_id)`; `daily_kpis` keeps no branch dimension — a branch's overview is aggregated from
+the orders on read). Conventions: [data-model §3](../data-model.md); the data-model §4.10
 sketch names `profit_daily`, implemented as `daily_kpis`.
 Volume: one `order_economics` row per order (+ one attribution, ≤ one costs row), one `ad_spend_daily` row per ad per day,
 one `daily_kpis` row per day. A merchant with 10 k orders/month and 40 live ads stores ≈ 10 k + 1.2 k rows/month; no
@@ -212,12 +215,12 @@ max 366; 400 with field errors otherwise); every `range` echo names its `timezon
 
 | Method and path | Permission | `Idempotency-Key`? | Purpose |
 |---|---|---|---|
-| `GET /overview` | `pulse.read` | n/a | KPI tiles, previous-period tiles, zero-filled daily series, data freshness |
+| `GET /overview` | `pulse.read` | n/a | KPI tiles, previous-period tiles, zero-filled daily series, data freshness. `branch_id` (B1) narrows it to one branch's orders, aggregated from `order_economics` with computeKPI's day roles: carts and conversations are 0 (a chat is not an outlet's) and `ad_spend_minor` is the ad cost allocated to the branch's orders on their placed day, not the account's billed spend; the response echoes `branch_id` |
 | `GET /campaigns` | `pulse.read` | n/a | per campaign: spend, impressions, clicks, conversations, orders, delivered, refused, ROAS, true ROAS, CPA, true CPA, net profit; organic and unmatched |
 | `GET /campaigns/{id}` | `pulse.read` | n/a | one campaign: ads and the daily spend / order series |
 | `GET /funnel` | `pulse.read` | n/a | conversations → carts → orders → confirmed → verified → dispatched → delivered |
 | `GET /channels` | `pulse.read` | n/a | orders, delivery rate, AOV, profit per sales channel |
-| `GET /orders` | `pulse.read` | n/a | order economics list (`status`, `channel`, `campaign_id`, cursor paging); needs the profit flag |
+| `GET /orders` | `pulse.read` | n/a | order economics list (`status`, `channel`, `campaign_id`, `branch_id`, cursor paging; rows carry `branch_id`); needs the profit flag |
 | `GET /orders/{id}/economics` | `pulse.read` | n/a | one order's waterfall, attribution, timeline and source labels; needs the profit flag |
 | `GET /alerts` | `pulse.read` | n/a | raised alerts, newest first |
 | `GET /ad-accounts`, `GET /sync-runs` | `pulse.read` | n/a | connected accounts with sync state; recent sync attempts |
@@ -336,6 +339,9 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 
 * Domain table tests (`domain_test.go`): the cost model (14 cases), allocation, attribution (15 cases), FX, ranges, sync
   windows, merge rules, timeline fallbacks, settings validation.
+* Branch scoping (public beta B2, 2026-12-24; [identity.md](modules/identity.md) §8): `TestBranchScopedPulseIsolation` —
+  a branch manager of CTG reads CTG's order economics and CTG's overview (unasked: the lone branch; MAIN's is 403
+  `branch_forbidden`); scoped to two branches the overview asks which one and the orders list spans both.
 * Integration (`testkit.NewDB`, real Postgres): `economics_` (every formula to the paisa, ranked courier sources, stock
   moves, advances, commutativity / duplicates / stale), `ads_` (allocation, restated spend, FX, failures, connect /
   disconnect, the self-rescheduling chain), `attribution_` (last / first touch, late touch, window, sandbox, ref code),
@@ -378,6 +384,7 @@ estimate, and keeps it after a refund. No code change was needed; test `online_p
 
 | Date | Change | PR / ADR |
 |---|---|---|
+| 2026-12-23 | Public beta, track B1: `order_economics.branch_id` (migration 0007) from the order events' `branch_id` (the default branch under `contracts.DefaultBranchID` when none is named, also for seeded snapshots without one); `GET /orders?branch_id`, `GET /overview?branch_id` (aggregated from the orders, no carts or conversations, allocated ad cost as spend); console branch filter and column on Order economics and the Profit overview; `TestOrderEconomicsCarryTheBranch` | §4, §5 |
 | 2026-12-22 | D-1676 / CRED-2: `OWLETLY_META_APP_SECRET` (with `_APP_ID`, through the integrations hub) is the only source of the `appsecret_proof` secret in `loadSettings` (`applyPlatformMeta`); the `meta_app_secret` setting was removed (400 `validation_failed` on any layer; migration 0006 cleared stored values, workspace layers included) and the settings view reports its presence from the environment (`secrets_set.meta_app_secret`); `TestApplyPlatformMeta`, `TestMetaSecretClearedByMigration` | §6, §8 |
 | 2026-11-21 | v0.2.0: full module — order economics projection, attribution (ref code / last / first touch), ad-cost allocation, Meta live adapter + simulator, daily KPIs, funnel, channels, alerts, actions, seeder, SDK client | — |
 | 2026-12-01 | UI review: zero stock cost falls back to line cost, channel ad-spend reconciliation, sandbox links ignored | §12.1 |

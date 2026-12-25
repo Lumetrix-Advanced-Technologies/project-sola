@@ -36,9 +36,10 @@ import { CONNECT_STYLE } from '../../connect/components/bits'
 import { Bn, CodeChips, Gate, ProductThumb } from '../components/bits'
 import { AttributeRows, ProductForm } from '../components/ProductForm'
 import { PricePreview, eventsForProduct } from '../components/PricePreview'
+import { BranchPricesCard } from '../components/BranchPricesCard'
 import { StockBar, StockLegend } from '../components/meters'
 import { ProblemNotice, fieldError, isNotFound } from '../lib/problem'
-import { PERM, usePermissions } from '../lib/permissions'
+import { PERM, useCatalogPricing, usePermissions } from '../lib/permissions'
 import { useCategories, attributeText } from '../lib/queries'
 import { LOW_STOCK_DEFAULT, totalsOf, useWorkspaceCountry } from '../lib/hooks'
 import { PRODUCT_TYPE } from '../lib/labels'
@@ -160,6 +161,7 @@ function StockCard({ product }: { product: ProductDetail }) {
 }
 
 function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; open: boolean; onClose: () => void }) {
+  const pricing = useCatalogPricing() // without it the variant takes the product's price (B7 review fix)
   const toast = useToast()
   const qc = useQueryClient()
   const [attrs, setAttrs] = useState<Array<[string, string]>>([
@@ -180,7 +182,7 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
         attributes,
         sku: sku.trim() || undefined,
         codes: codes.length ? codes : undefined,
-        list_price_minor: priceMinor ?? undefined,
+        list_price_minor: pricing.allowed ? (priceMinor ?? undefined) : undefined,
       })
     },
     {
@@ -223,8 +225,12 @@ function AddVariantDialog({ product, open, onClose }: { product: ProductDetail; 
           <Field label="SKU" help="Empty: derived from the product." error={fieldError(add.error, 'sku')}>
             <Input value={sku} onChange={(e) => setSku(e.target.value.toUpperCase())} className="font-mono" placeholder={`${product.sku}-…`} />
           </Field>
-          <Field label="List price" help="Empty: same as the product." error={(priceInvalid ? `Enter an amount, ${amountExample(product.currency)}.` : undefined) ?? fieldError(add.error, 'list_price_minor')}>
-            <MoneyInput currency={product.currency} value={price} onChange={(e) => setPrice(e.target.value)} />
+          <Field
+            label="List price"
+            help={pricing.allowed ? 'Empty: same as the product.' : 'Same as the product. An owner or admin sets catalogue prices.'}
+            error={(priceInvalid ? `Enter an amount, ${amountExample(product.currency)}.` : undefined) ?? fieldError(add.error, 'list_price_minor')}
+          >
+            <MoneyInput currency={product.currency} value={pricing.allowed ? price : ''} onChange={(e) => setPrice(e.target.value)} disabled={!pricing.allowed} />
           </Field>
         </div>
         <Field label="Live codes" error={fieldError(add.error, 'codes')}>
@@ -301,6 +307,9 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
   const qc = useQueryClient()
   const perms = usePermissions()
   const canEdit = perms.can(PERM.product)
+  // the list price, category and season are every branch's and online's (B7 review fix): a branch manager edits the rest
+  const pricing = useCatalogPricing()
+  const canCreate = canEdit && pricing.allowed // a new product's list price is required
   const categories = useCategories()
   // the product's currency; a new product's is the workspace's, the one the server gives it (BUG-0490, BUG-1024)
   const currency = useMoneyCurrency(product?.currency)
@@ -461,6 +470,8 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
     >
       {!canEdit && !perms.loading ? (
         <p className="rounded-lg border border-line bg-surface-2/60 px-4 py-2.5 text-sm text-fg-muted">You can view this product. Editing needs the product manager permission.</p>
+      ) : mode === 'create' && !canCreate && !pricing.loading ? (
+        <p className="rounded-lg border border-line bg-surface-2/60 px-4 py-2.5 text-sm text-fg-muted">A new product sets a price for every branch and the online shop, so an owner or admin adds it.</p>
       ) : null}
       {archive.error ? <ProblemNotice error={archive.error} /> : null}
       {restore.error ? <ProblemNotice error={restore.error} /> : null}
@@ -500,12 +511,14 @@ function Editor({ product, mode }: { product?: ProductDetail; mode: 'create' | '
                 categories={categories.list}
                 currency={currency}
                 country={country}
-                disabled={!canEdit || Boolean(product?.archived_at)}
+                disabled={!(mode === 'create' ? canCreate : canEdit) || Boolean(product?.archived_at)}
+                pricesLocked={!pricing.allowed}
               />
               {template ? <VariantsCard product={template} canEdit={canEdit} permsLoading={perms.loading} /> : null}
             </div>
             <aside className="flex flex-col gap-5 xl:sticky xl:top-[calc(var(--topbar-h)+16px)]">
               {product ? <StockCard product={product} /> : null}
+              {product ? <BranchPricesCard product={product} /> : null}
               {product ? (
                 <Card>
                   <CardHeader title="Record" />

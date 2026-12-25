@@ -314,7 +314,7 @@ export function HomePage() {
   const week = { from: addDays(today, -6), to: today }
   const first = (me.data?.user.name ?? session?.claims.name ?? '').split(' ')[0]
 
-  const salesQ = useOwletlyQuery(salesKeys.stats(), (c, { signal }) => sales.stats(c, { signal }), { enabled: can('sales'), refetchInterval: 120_000 })
+  const salesQ = useOwletlyQuery(salesKeys.stats(), (c, { signal }) => sales.stats(c, undefined, { signal }), { enabled: can('sales'), refetchInterval: 120_000 })
   const closerQ = useOwletlyQuery(closerKeys.overview(), (c, { signal }) => closer.overview(c, { signal }), { enabled: can('closer'), refetchInterval: 60_000 })
   const shieldQ = useOwletlyQuery(shieldKeys.stats(), (c, { signal }) => shield.stats(c, undefined, { signal }), { enabled: can('shield') })
   const pulseQ = useOwletlyQuery(pulseKeys.overview(week), (c, { signal }) => pulse.overview(c, week, { signal }), { enabled: can('pulse') })

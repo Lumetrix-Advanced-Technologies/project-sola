@@ -9,7 +9,7 @@ import { formatQty } from './qty'
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
     if (error.isNetwork) return 'Could not reach Owletly. Check the connection, then try again.'
-    if (error.status === 403 && error.code !== 'feature_disabled') return 'Your role cannot do this. Ask the workspace owner for access.'
+    if (error.status === 403 && error.code !== 'feature_disabled' && error.code !== 'branch_forbidden') return 'Your role cannot do this. Ask the workspace owner for access.'
     const known = STOCK_PROBLEM[error.code]
     if (known) return known
     if (error.status === 404) return 'This record does not exist in this workspace.'

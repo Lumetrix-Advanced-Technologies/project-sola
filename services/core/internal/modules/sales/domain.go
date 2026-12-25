@@ -144,6 +144,8 @@ type Source struct {
 	PostID         string     `json:"post_id,omitempty"`
 	// Marketplace: the connected channel an imported order came from (owletly connect, marketplace.go).
 	Marketplace *contracts.MarketplaceRef `json:"marketplace,omitempty"`
+	// POSSaleID: the owlERP POS sale a counter order was rung up as (channel pos; set through the Orders port only).
+	POSSaleID *uuid.UUID `json:"pos_sale_id,omitempty"`
 
 	// extra / marketplaceExtra keep the keys this build does not know (written by a newer build during a rolling
 	// deploy) so re-saving an order never drops them (source_json.go).
@@ -153,12 +155,12 @@ type Source struct {
 
 func sourceFromContract(s contracts.OrderSource) Source {
 	return Source{ConversationID: s.ConversationID, LiveSessionID: s.LiveSessionID, CheckoutLinkID: s.CheckoutLinkID,
-		AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace}
+		AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace, POSSaleID: s.POSSaleID}
 }
 
 func (s Source) contract() contracts.OrderSource {
 	return contracts.OrderSource{ConversationID: s.ConversationID, LiveSessionID: s.LiveSessionID,
-		CheckoutLinkID: s.CheckoutLinkID, AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace}
+		CheckoutLinkID: s.CheckoutLinkID, AdID: s.AdID, PostID: s.PostID, Marketplace: s.Marketplace, POSSaleID: s.POSSaleID}
 }
 
 // Line is a priced order line (API read model).
@@ -216,6 +218,7 @@ type Order struct {
 	Status                      contracts.OrderStatus `json:"status"`
 	StatusReason                string                `json:"status_reason"`
 	Channel                     contracts.Channel     `json:"channel"`
+	BranchID                    uuid.UUID             `json:"branch_id"` // the branch the order was taken for (stock.branches, beta B1)
 	ContactID                   *uuid.UUID            `json:"contact_id"`
 	Customer                    contracts.Customer    `json:"customer"`
 	ShippingAddress             contracts.Address     `json:"shipping_address"`
@@ -285,6 +288,14 @@ type Order struct {
 	seedLive            bool   // demo seed: this step publishes its event (transitionOpts.SeedLive)
 	seedHold            bool   // demo seed: open order, reserve stock on confirm (transitionOpts.SeedHold)
 	courierCOD          *int64 // → delivered: what the courier collected (transitionOpts.CODCollected, BUG-1010)
+	allowNegative       bool   // a counter sale of a register selling past its stock: reserved with AllowNegative (B3)
+}
+
+// counterSale reports an owlERP POS counter sale (channel pos rung up as a pos sale, contracts.OrderSource.POSSaleID):
+// paid and handed over at the counter, so it has no delivery charge, needs neither a shipping address nor a phone, and
+// is approved at confirmation whatever verification_mode says (there is no COD risk to verify).
+func (o *Order) counterSale() bool {
+	return o.Channel == contracts.ChannelPOS && o.Source.POSSaleID != nil
 }
 
 // amountDue is what is still to be collected from the customer (the COD amount while the order is open):
@@ -399,6 +410,7 @@ type Return struct {
 	Number          string       `json:"number"`
 	OrderID         uuid.UUID    `json:"order_id"`
 	OrderNumber     string       `json:"order_number"`
+	BranchID        uuid.UUID    `json:"branch_id"` // the order's branch (B2: branch-scoped callers see only their own)
 	State           string       `json:"state"`
 	Origin          string       `json:"origin"`
 	Reason          string       `json:"reason"`

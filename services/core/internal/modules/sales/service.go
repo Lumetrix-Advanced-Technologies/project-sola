@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -72,6 +73,54 @@ func (s *service) inventory() (contracts.Inventory, error) {
 	return inv, nil
 }
 
+// branches is optional: without stock's port every order belongs to the workspace's default branch
+// (contracts.DefaultBranchID) and an explicit branch_id is taken as given.
+func (s *service) branches() (contracts.Branches, bool) {
+	b, err := ports.Get[contracts.Branches](s.d.Ports)
+	return b, err == nil
+}
+
+// resolveBranch returns the branch an order is written under: the explicit one (400 unknown, 422 archived) or the
+// workspace's default branch (public beta, track B1).
+func (s *service) resolveBranch(ctx context.Context, tenantID uuid.UUID, id *uuid.UUID) (contracts.Branch, error) {
+	br, ok := s.branches()
+	if !ok {
+		if id != nil {
+			return contracts.Branch{ID: *id}, nil
+		}
+		return contracts.Branch{ID: contracts.DefaultBranchID(tenantID), IsDefault: true}, nil
+	}
+	if id == nil {
+		return br.DefaultBranch(ctx, tenantID)
+	}
+	b, err := br.GetBranch(ctx, tenantID, *id)
+	if err != nil {
+		if apperr.IsNotFound(err) {
+			return b, fieldErr("branch_id", "not_found", "branch not found")
+		}
+		return b, err
+	}
+	if b.ArchivedAt != nil {
+		return b, contracts.ErrBranchArchived.WithMeta("field", "branch_id")
+	}
+	return b, nil
+}
+
+// shipFromBranch points lines that name no warehouse at the branch's default warehouse. Only for a branch other than
+// the default one: default-branch orders keep stock's own fallback (the default warehouse first, then any
+// warehouse that can serve the line, then a split), which is what single-outlet workspaces have always had.
+func shipFromBranch(lines []lineRequest, b contracts.Branch) {
+	if b.IsDefault || b.DefaultWarehouseID == nil {
+		return
+	}
+	for i := range lines {
+		if lines[i].WarehouseID == nil {
+			wid := *b.DefaultWarehouseID
+			lines[i].WarehouseID = &wid
+		}
+	}
+}
+
 // contacts is optional: without crm, orders keep their customer snapshot only.
 func (s *service) contacts() (contracts.Contacts, bool) {
 	c, err := ports.Get[contracts.Contacts](s.d.Ports)
@@ -120,6 +169,24 @@ type priceRequest struct {
 	ContactID        *uuid.UUID
 	Paid             int64
 	At               time.Time
+	// Branch prices the lines at this branch (stock's branch prices and branch promotions, B7): pricingBranch of the
+	// order. nil = the workspace's prices.
+	Branch *uuid.UUID
+}
+
+// pricingBranch is the branch an order's lines are priced at (stock B7): its own branch for a counter sale (pos) or an
+// order keyed in for a branch (manual); none for the online channels, which sell at the workspace's prices whichever
+// branch ships the parcel.
+func pricingBranch(ch contracts.Channel, branchID uuid.UUID) *uuid.UUID {
+	switch ch {
+	case contracts.ChannelPOS, contracts.ChannelManual:
+		if branchID == uuid.Nil {
+			return nil
+		}
+		id := branchID
+		return &id
+	}
+	return nil
 }
 
 type priced struct {
@@ -192,7 +259,7 @@ func (s *service) resolveLines(ctx context.Context, tenantID uuid.UUID, cfg Sett
 			}
 			return nil, "", err
 		}
-		q, err := cat.QuotePrice(ctx, tenantID, l.ProductID, at)
+		q, err := contracts.QuoteAt(ctx, cat, tenantID, l.ProductID, req.Branch, at)
 		if err != nil {
 			if apperr.IsNotFound(err) {
 				return nil, "", apperr.Invalid("unknown product", apperr.Field(f+".product_id", "not_found", "product not found"))
@@ -477,8 +544,30 @@ type createInput struct {
 	// pickup.
 	DeliveryMethod string
 	pickup         bool
+	// BranchID is the branch the order is taken for; nil = the workspace's default branch (beta B1).
+	BranchID *uuid.UUID
+	// AllowNegative: a counter sale (channel pos with Source.POSSaleID) reserved past the stock on hand (B3); normalize
+	// clears it on every other order.
+	AllowNegative bool
+	// PricedAt: a counter sale (channel pos with Source.POSSaleID) priced at the instant the till sold it (B4: an
+	// offline sale replayed later; pos bounds it by the sale's session); normalize clears it on every other order.
+	PricedAt *time.Time
 
 	seed *seedMeta // demo data only
+}
+
+// counterPriceMaxAge is how far back a counter sale may be priced (CreateOrderInput.PricedAt): pos's
+// max_offline_hours is at most 720 h, so this only catches a caller that does not bound it.
+const counterPriceMaxAge = 30 * 24 * time.Hour
+
+// pricedAt is the instant an order is priced at: now, or a counter sale's PricedAt when it is before now and not older
+// than counterPriceMaxAge. create and quote price alike (a quote is the order as create would price it: pos compares a
+// back-dated sale's price then and now through QuoteOrder, BUG-1343).
+func (in createInput) pricedAt(now time.Time) time.Time {
+	if in.PricedAt != nil && in.PricedAt.Before(now) && !in.PricedAt.Before(now.Add(-counterPriceMaxAge)) {
+		return *in.PricedAt
+	}
+	return now
 }
 
 // normalize cleans and validates the input for the workspace (cfg: its delivery model decides how a phone is read, the
@@ -497,6 +586,16 @@ func (in *createInput) normalize(cfg Settings) error {
 		return fieldErr("channel", "import_only", "marketplace orders are imported by Owletly connect")
 	}
 	in.Source.Marketplace = nil
+	if in.Channel != contracts.ChannelPOS {
+		in.Source.POSSaleID = nil
+	}
+	if in.Source.POSSaleID == nil {
+		in.AllowNegative = false
+		in.PricedAt = nil
+	} else { // a counter sale (B3): handed over at the counter, never charged for delivery
+		zero := int64(0)
+		in.DeliveryOverride = &zero
+	}
 	in.Customer.Name = cleanText(in.Customer.Name, 200)
 	in.Customer.Email = cleanText(in.Customer.Email, 200)
 	in.ShippingAddress = normAddressFor(cfg, in.ShippingAddress)
@@ -593,23 +692,35 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 			return o, err
 		}
 	}
+	// the branch first (B2): a refused order must change nothing, and resolveCustomer creates or updates a crm contact
+	branch, err := s.resolveBranch(ctx, tenantID, in.BranchID)
+	if err != nil {
+		return Order{}, err
+	}
+	if err := httpx.BranchScopeFrom(ctx).Check(branch.ID); err != nil { // an order is taken for one of the caller's branches
+		return Order{}, err
+	}
 	if err := s.resolveCustomer(ctx, tenantID, cfg, &in); err != nil {
 		return Order{}, err
 	}
+	shipFromBranch(in.Lines, branch)
 	now := s.now()
 	if in.seed != nil {
 		now = in.seed.CreatedAt
 	}
+	// a counter sale priced as the till sold it: never ahead of now, never further back than counterPriceMaxAge (pos
+	// bounds it tighter by its max_offline_hours; an older instant is priced now)
+	pricedAt := in.pricedAt(now)
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
 		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
-		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: now})
+		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: pricedAt, Branch: pricingBranch(in.Channel, branch.ID)})
 	if err != nil {
 		return Order{}, err
 	}
 	if in.PrepaidMinor > p.Total && p.Total > 0 {
 		return Order{}, fieldErr("prepaid_minor", "exceeds_total", "prepaid amount exceeds the order total")
 	}
-	o := Order{ID: ids.New(), Status: contracts.StatusDraft, Channel: in.Channel, ContactID: in.ContactID, Customer: in.Customer,
+	o := Order{ID: ids.New(), Status: contracts.StatusDraft, Channel: in.Channel, BranchID: branch.ID, ContactID: in.ContactID, Customer: in.Customer,
 		ShippingAddress: in.ShippingAddress, PaymentProvider: normPaymentProvider(in.PaymentMethod), Notes: in.Notes,
 		Source: in.Source, ReservationStatus: ResNone, DeliveryChargeOverrideMinor: in.DeliveryOverride,
 		CreatedAt: now, UpdatedAt: now, Version: 1, idempotencyKey: in.IdempotencyKey}
@@ -622,6 +733,7 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 	if in.ReservationRef != "" {
 		o.ReservationRef, o.ReservationStatus = in.ReservationRef, ResAdopted
 	}
+	o.allowNegative = in.AllowNegative
 	o.finalize()
 
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -714,9 +826,20 @@ func (s *service) quote(ctx context.Context, tenantID uuid.UUID, in createInput)
 		return Order{}, err
 	}
 	now := s.now()
+	// the branch the order would be taken for, refused as create refuses it (B2; review fix of B7: a CTG manager's quote
+	// without branch_id was priced at MAIN, showing MAIN's branch prices and promotions); a counter or branch order is
+	// priced there, as create prices it (B7)
+	branch, err := s.resolveBranch(ctx, tenantID, in.BranchID)
+	if err != nil {
+		return Order{}, err
+	}
+	if err := httpx.BranchScopeFrom(ctx).Check(branch.ID); err != nil {
+		return Order{}, err
+	}
+	at := pricingBranch(in.Channel, branch.ID)
 	p, err := s.price(ctx, tenantID, cfg, priceRequest{Currency: in.Currency, Lines: in.Lines, ManualDiscount: in.ManualDiscount,
 		DeliveryOverride: in.DeliveryOverride, District: in.ShippingAddress.District, Pickup: in.pickup, VoucherCode: in.VoucherCode,
-		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: now})
+		ContactID: in.ContactID, Paid: in.PrepaidMinor, At: in.pricedAt(now), Branch: at})
 	if err != nil {
 		return Order{}, err
 	}
@@ -772,6 +895,10 @@ func (s *service) getByNumber(ctx context.Context, tenantID uuid.UUID, number st
 }
 
 func (s *service) list(ctx context.Context, tenantID uuid.UUID, f orderFilter) ([]Order, error) {
+	var err error
+	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(f.BranchID); err != nil { // B2: the caller's branches
+		return nil, err
+	}
 	if q := strings.TrimSpace(f.Q); q != "" && f.QPhone == "" && strings.ContainsAny(q, "0123456789") {
 		// a phone typed as the workspace reads it (outside Bangladesh: E.164 in its own country, BUG-0490); Bangladesh, and
 		// a workspace whose model cannot be read, search as before (the store reads q as a Bangladeshi mobile)
@@ -782,7 +909,7 @@ func (s *service) list(ctx context.Context, tenantID uuid.UUID, f orderFilter) (
 		}
 	}
 	var out []Order
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		if out, err = s.st.listOrders(ctx, tx, f); err != nil {
 			return err
@@ -1033,7 +1160,8 @@ func (s *service) update(ctx context.Context, tenantID, id uuid.UUID, p orderPat
 				}
 				pr, err := s.price(tctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: reqs,
 					ManualDiscount: o.ManualDiscountMinor, DeliveryOverride: o.DeliveryChargeOverrideMinor,
-					District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: voucher, ContactID: o.ContactID, Paid: o.PaidMinor})
+					District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: voucher, ContactID: o.ContactID, Paid: o.PaidMinor,
+					Branch: pricingBranch(o.Channel, o.BranchID)})
 				if err != nil {
 					return nil, err
 				}
@@ -1066,9 +1194,12 @@ func (s *service) updateLines(ctx context.Context, tenantID, id uuid.UUID, lines
 		if o.VoucherRedeemed { // play rejects re-validating a voucher this order already redeemed: keep its terms
 			sv = &storedVoucher{Code: o.VoucherCode, Discount: o.VoucherDiscountMinor, FreeDelivery: o.voucherFreeDelivery, Gift: o.GiftProductID}
 		}
+		if branch, err := s.resolveBranch(tctx, tenantID, &o.BranchID); err == nil { // new lines ship from the order's branch
+			shipFromBranch(lines, branch)
+		}
 		pr, err := s.priceWith(tctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: lines, ManualDiscount: o.ManualDiscountMinor,
 			DeliveryOverride: o.DeliveryChargeOverrideMinor, District: o.ShippingAddress.District, Pickup: o.pickup(), VoucherCode: o.VoucherCode,
-			ContactID: o.ContactID, Paid: o.PaidMinor}, sv)
+			ContactID: o.ContactID, Paid: o.PaidMinor, Branch: pricingBranch(o.Channel, o.BranchID)}, sv)
 		if err != nil {
 			return nil, err
 		}
@@ -1106,10 +1237,11 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if len(o.Lines) == 0 {
 		return apperr.Unprocessable("order_empty", "add at least one line before confirming")
 	}
-	if o.Customer.Phone == "" && cfg.delivery.phoneRequired() { // outside Bangladesh the phone is optional (BUG-0490)
+	// outside Bangladesh the phone is optional (BUG-0490); a counter sale is paid and handed over at once (B3)
+	if o.Customer.Phone == "" && cfg.delivery.phoneRequired() && !o.counterSale() {
 		return apperr.Invalid("phone required", apperr.Field("customer.phone", "required", "a phone number is required to confirm a COD order"))
 	}
-	if !o.pickup() { // a pickup order is collected: it needs no shipping address
+	if !o.pickup() && !o.counterSale() { // a pickup order is collected, a counter sale handed over: no shipping address
 		if err := o.ShippingAddress.Validate("shipping_address"); err != nil {
 			return err
 		}
@@ -1120,7 +1252,8 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 			reqs = append(reqs, lineRequest{ProductID: l.ProductID, Qty: l.Qty, DiscountMinor: l.Discount, WarehouseID: l.WarehouseID, Note: l.Note})
 		}
 		sv := &storedVoucher{Code: o.VoucherCode, Discount: o.VoucherDiscountMinor, FreeDelivery: o.voucherFreeDelivery, Gift: o.GiftProductID}
-		lines, cur, err := s.resolveLines(ctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: reqs})
+		lines, cur, err := s.resolveLines(ctx, tenantID, cfg, priceRequest{Currency: o.Currency, Lines: reqs,
+			Branch: pricingBranch(o.Channel, o.BranchID)})
 		if err != nil {
 			return err
 		}
@@ -1185,8 +1318,12 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if err != nil {
 		return err
 	}
+	why := "auto_approved"
+	if o.counterSale() { // paid and handed over at the counter (B3): nothing to verify, whatever verification_mode says
+		approve, why = true, "counter_sale"
+	}
 	if !o.seeding && approve { // the seeder drives demo statuses explicitly
-		if err := s.applyTransition(ctx, tx, tenantID, o, contracts.StatusReadyForDispatch, "auto_approved", audit.System("sales"), false, now); err != nil {
+		if err := s.applyTransition(ctx, tx, tenantID, o, contracts.StatusReadyForDispatch, why, audit.System("sales"), false, now); err != nil {
 			return err
 		}
 	}
@@ -1268,7 +1405,8 @@ func (s *service) reserve(ctx context.Context, tenantID uuid.UUID, cfg Settings,
 	if err != nil {
 		return err
 	}
-	res, err := inv.Reserve(ctx, tenantID, contracts.ReserveRequest{Ref: ref, Lines: lines, TTL: cfg.reservationTTL()})
+	res, err := inv.Reserve(ctx, tenantID, contracts.ReserveRequest{Ref: ref, Lines: lines, TTL: cfg.reservationTTL(),
+		AllowNegative: o.allowNegative && o.counterSale()})
 	if err != nil {
 		return err
 	}

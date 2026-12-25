@@ -20,13 +20,14 @@ import (
 
 // Usage counters with warn-first limits (founders' P2-14, D-1059; alpha-plan P2a "usage counters (warn first, enforce
 // with the first paid plans)"; billing.md §3.11.8). The limits are published per plan and per module
-// (Entitlements.Limits: seats, orders_per_month, ai_conversations, shield_checks) and COUNTED by the module that owns
-// the data — identity (seats), sales (orders), shield (checks), closer (AI conversations) — through
+// (Entitlements.Limits: seats, orders_per_month, ai_conversations, shield_checks, locations, pos_outlets) and COUNTED by
+// the module that owns the data — identity (seats), sales (orders), shield (checks), closer (AI conversations), stock
+// (locations), pos (POS outlets) — through
 // contracts.UsageCounter, an optional extension of the port each already provides. Billing only compares:
 //
-//   - GET /v1/billing/usage shows each limit's use this month (the workspace's time zone; seats now), its limit
-//     (absent = unlimited) and a state: ok | near (at or above usage.warn_percent) | over | unlimited | unknown (the
-//     counting module is not running or failed: never a guess).
+//   - GET /v1/billing/usage shows each limit's use this month (the workspace's time zone; seats, locations and POS outlets now), its limit
+//     (absent = unlimited) and a state: ok | near (at or above usage.warn_percent; never for POS outlets, noNearWarning)
+//     | over | unlimited | unknown (the counting module is not running or failed: never a guess).
 //   - Job billing.usage_check (hourly) tells the owner in billing's notices when a limit is near and when it is
 //     exceeded, once per limit, level and month (setting usage.notify).
 //   - NOTHING IS REFUSED: enforcement comes with the first paid plans (P2-14 recommendation); the view says
@@ -57,7 +58,7 @@ type UsageSettings struct {
 
 func usageSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
-		"description": "Usage of the plan and module limits (seats, orders, AI conversations, shield checks; P2-14): counted by the modules that own the data and WARNED about, never enforced yet.",
+		"description": "Usage of the plan and module limits (seats, orders, AI conversations, shield checks, locations, POS outlets; P2-14): counted by the modules that own the data and WARNED about, never enforced yet.",
 		"properties": map[string]any{
 			"warn_percent": map[string]any{"type": "integer", "minimum": 1, "maximum": 100,
 				"description": "The owner is warned when a limit's use reaches this share of it (percent)."},
@@ -79,7 +80,7 @@ func (u UsageSettings) warnPercent() int {
 type UsageItem struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
-	// Period: month (counted from the start of the month in the workspace's time zone) or now (seats).
+	// Period: month (counted from the start of the month in the workspace's time zone) or now (seats, locations, POS outlets).
 	Period string `json:"period"`
 	Used   int64  `json:"used"`
 	// Limit is absent when unlimited.
@@ -107,7 +108,15 @@ var usageKeys = []struct{ key, label, period string }{
 	{LimitOrdersPerMonth, "Orders this month", "month"},
 	{LimitAIConversations, "AI conversations this month", "month"},
 	{LimitShieldChecks, "Shield checks this month", "month"},
+	{LimitLocations, "Branches and warehouses", "now"},
+	{LimitPOSOutlets, "POS outlets", "now"},
 }
+
+// noNearWarning are the limits whose use is never "near": a POS outlet is opened deliberately, one shop at a time, and
+// bought one by one (ERP Pro includes one), so a workspace running the outlets it has is using its plan, not running
+// out of it (track B9 review). It is ok up to the limit, at 100 %, and over (warned) once an outlet past it has a
+// register.
+var noNearWarning = map[string]bool{LimitPOSOutlets: true}
 
 // usageCounter resolves the module that counts key (nil when it is not running or does not count).
 func (s *service) usageCounter(key string) contracts.UsageCounter {
@@ -122,6 +131,10 @@ func (s *service) usageCounter(key string) contracts.UsageCounter {
 		impl, err = ports.Get[contracts.Risk](s.d.Ports)
 	case LimitAIConversations:
 		impl, err = ports.Get[contracts.Messenger](s.d.Ports)
+	case LimitLocations:
+		impl, err = ports.Get[contracts.Branches](s.d.Ports)
+	case LimitPOSOutlets:
+		impl, err = ports.Get[contracts.POSDays](s.d.Ports)
 	}
 	if err != nil || impl == nil {
 		return nil
@@ -209,6 +222,9 @@ func (s *service) usage(ctx context.Context, tenantID uuid.UUID) (UsageView, err
 		}
 		it.Used = n
 		it.State, it.Percent = usageState(n, it.Limit, v.WarnPercent)
+		if it.State == UsageNear && noNearWarning[k.key] {
+			it.State = UsageOK // all of what was bought in use: told only when one more goes past it
+		}
 		v.Items = append(v.Items, it)
 	}
 	return v, nil

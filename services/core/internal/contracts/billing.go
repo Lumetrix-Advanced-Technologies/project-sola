@@ -95,6 +95,8 @@ const (
 	LimitOrdersPerMonth  = "orders_per_month" // orders that left draft in the month
 	LimitAIConversations = "ai_conversations" // conversations the AI agent answered in the month
 	LimitShieldChecks    = "shield_checks"    // COD risk assessments in the month
+	LimitLocations       = "locations"        // branches and warehouses in use now (point in time; public beta, track B1)
+	LimitPOSOutlets      = "pos_outlets"      // POS outlets: branches with a register not archived, now (point in time; track B9)
 )
 
 // UsageCounter counts how much of a limit a workspace used (founders' P2-14, D-1059: limits are published per module,
@@ -106,8 +108,10 @@ const (
 //	orders_per_month  sales     (contracts.Orders)
 //	shield_checks     shield    (contracts.Risk)
 //	ai_conversations  closer    (contracts.Messenger)
+//	locations         stock     (contracts.Branches)
+//	pos_outlets       pos       (contracts.POSDays)
 //
-// A monthly key counts [from, to); a point-in-time key (seats) ignores them. ok=false: this provider does not count key.
+// A monthly key counts [from, to); a point-in-time key (seats, locations, pos_outlets) ignores them. ok=false: this provider does not count key.
 // Counts only: never a name, phone or message.
 type UsageCounter interface {
 	CountUsage(ctx context.Context, tenantID uuid.UUID, key string, from, to time.Time) (n int64, ok bool, err error)

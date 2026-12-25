@@ -288,6 +288,11 @@ run took about 45 minutes on a laptop, before the walk looked around screens (be
 how much is not measured yet: the run prints how long each app and the whole run took, so write the number here after
 the next recording.
 
+A catalogue change alone (copy, availability, a quote's limits) may be carried into the recordings without recording
+again, as the public beta's B1 and the phase 3b follow-ups did (the POS catalogue of B3, B4 and B9: BUG-1317, BUG-1375):
+edit only those answers, as core now gives them, and keep `apps/demo/src/recorded-copy.test.ts` (what the recordings must
+say of the catalogue) green. Anything a screen shows beyond the catalogue needs a new recording.
+
 ```bash
 make up                          # the dev Postgres and Redis (docker compose); the dev core on :8080 may keep running
 npx playwright install chromium  # once per machine

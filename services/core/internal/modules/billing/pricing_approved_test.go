@@ -203,8 +203,11 @@ func TestTierItemsPriceEntitleAndSeat(t *testing.T) {
 			t.Fatalf("modules %v lack %s", mods, m)
 		}
 	}
-	if limits[LimitSeats] != 12 || limits["locations"] != 3 {
+	if limits[LimitSeats] != 12 || limits["locations"] != 3 || limits[LimitPOSOutlets] != 1 {
 		t.Fatalf("limits %v", limits)
+	}
+	if _, ok := limits[limitPOSOutletsIncluded]; ok {
+		t.Fatalf("limits %v carry ERP Pro's published pos_outlets_included as a key of their own", limits)
 	}
 	// a selection never mixes tiers and v1 modules
 	if _, _, err := cfg.tierQuoteFor(sub, []string{tierItemCode("keeper"), "closer"}, nil, time.Now()); !apperr.HasCode(err, "tiers_and_modules") {
@@ -295,5 +298,76 @@ func TestCatalogueViewsCarryTokenRules(t *testing.T) {
 	}
 	if got := planUnusedBody(b, PlanRollover{}); strings.Contains(got, "carry over") || !strings.Contains(got, "9,000 of this period's 16,500 plan tokens are unused. They end on 31 December 2026. A smaller plan") {
 		t.Fatalf("rollover off promises no carry-over: %q", got)
+	}
+}
+
+// POS outlets (track B9): the pos_outlets limit pos counts is the outlets the plans include (ERP Pro's
+// pos_outlets_included) plus the outlets bought (the pos_outlet add-on's pos_outlets × its quantity); a selection with
+// neither has no outlet limit (unlimited, like every absent limit).
+func TestTierEntitlementsCountPOSOutlets(t *testing.T) {
+	p := defaultPricing(t)
+	outlet := tierItemCode("pos_outlet")
+	for _, c := range []struct {
+		name  string
+		codes []string
+		qty   map[string]int
+		want  int64 // -1 = no limit
+	}{
+		{"ERP Pro includes one", []string{tierItemCode("erp_pro")}, nil, 1},
+		{"ERP Pro and three bought", []string{tierItemCode("erp_pro"), outlet}, map[string]int{outlet: 3}, 4},
+		{"ERP and two bought", []string{tierItemCode("erp"), outlet}, map[string]int{outlet: 2}, 2},
+		{"one bought, no quantity", []string{tierItemCode("erp"), outlet}, nil, 1},
+		{"ERP alone", []string{tierItemCode("erp")}, nil, -1},
+	} {
+		mods, limits := p.tierEntitlements(c.codes, c.qty)
+		got, ok := limits[LimitPOSOutlets]
+		if (c.want < 0 && ok) || (c.want >= 0 && (!ok || got != c.want)) {
+			t.Errorf("%s: pos_outlets %d (set %v), want %d; limits %v", c.name, got, ok, c.want, limits)
+		}
+		if _, ok := limits[limitPOSOutletsIncluded]; ok {
+			t.Errorf("%s: pos_outlets_included is a limit of its own: %v", c.name, limits)
+		}
+		if c.want > 0 && !slices.Contains(mods, "pos") {
+			t.Errorf("%s: modules %v lack pos", c.name, mods)
+		}
+	}
+}
+
+// The tier quote shows the limits a purchase of it grants (B9 review): the same merge as tierEntitlements (tierLimits),
+// so POS outlets are the outlets included plus the outlets quoted, never a pos_outlets_included key of its own. The
+// outlet add-on is coming soon in the published catalogue: the test puts it on sale in its own copy.
+func TestTierQuoteLimitsMatchEntitlements(t *testing.T) {
+	p, cat := defaultPricing(t), defaultCatalog(t)
+	q, _, err := p.quoteTiers(cat, TierQuoteInput{Tiers: []string{"erp_pro"}, Currency: "BDT"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, has := q.Limits[limitPOSOutletsIncluded]; has || q.Limits[LimitPOSOutlets] != 1 || q.Limits[LimitLocations] != 3 {
+		t.Fatalf("ERP Pro's quote limits %v, want pos_outlets 1 and locations 3", q.Limits)
+	}
+	for i := range p.Products {
+		if p.Products[i].Code == "pos" {
+			p.Products[i].Availability = ModuleAvailable
+		}
+	}
+	for _, c := range []struct {
+		tiers   []string
+		outlets int
+		want    int64
+	}{{[]string{"erp_pro", "pos_outlet"}, 3, 4}, {[]string{"erp", "pos_outlet"}, 2, 2}, {[]string{"erp", "pos_outlet"}, 0, 1}} {
+		q, _, err := p.quoteTiers(cat, TierQuoteInput{Tiers: c.tiers, Currency: "BDT", Outlets: c.outlets})
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes := []string{}
+		for _, l := range q.Lines {
+			codes = append(codes, tierItemCode(l.Code))
+		}
+		qty := map[string]int{tierItemCode("pos_outlet"): max(c.outlets, 1)}
+		_, ent := p.tierEntitlements(codes, qty)
+		if q.Limits[LimitPOSOutlets] != c.want || ent[LimitPOSOutlets] != c.want {
+			t.Errorf("%v × %d outlets: quote pos_outlets %d, entitlements %d, want %d (%v)", c.tiers, c.outlets, q.Limits[LimitPOSOutlets],
+				ent[LimitPOSOutlets], c.want, q.Limits)
+		}
 	}
 }

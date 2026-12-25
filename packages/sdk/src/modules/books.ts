@@ -208,6 +208,8 @@ export interface JournalEntry {
   total_minor: number
   created_by: string
   posted_at: Timestamp
+  /** The branch (stock) the entry is reported under: the source's, else the workspace's default branch. */
+  branch_id: ID
   lines?: EntryLine[]
 }
 
@@ -234,6 +236,8 @@ export interface ManualEntryInput {
   currency?: Currency
   fx_rate?: RateString
   company_id?: ID
+  /** The branch to report the entry under (default: the workspace's default branch). */
+  branch_id?: ID
   lines: ManualEntryLine[]
 }
 
@@ -503,6 +507,8 @@ export interface Invoice {
   order_number: string
   /** Credit notes: the invoice they credit. */
   origin_invoice_id: ID | null
+  /** The branch the invoice and its entry belong to: the order's, a credit note's origin invoice's, else the default branch. */
+  branch_id: ID
   issue_date: DateString
   due_date: DateString
   currency: Currency
@@ -635,6 +641,8 @@ export interface Payment {
    */
   ref: string
   memo: string
+  /** What the merchant's own statement shows for the money (a counter payment's bKash TrxID or card approval code, B5). */
+  statement_ref?: string
   state: PaymentState
   entry_id: ID
   amount_allocated_minor: number
@@ -778,8 +786,11 @@ export interface MatchCandidate {
   memo: string
   partner_name: string
   payment_id?: ID
+  /** The payment's statement reference (a counter payment's TrxID or approval code, B5); a line naming it scores +35. */
+  statement_ref?: string
   /** 0–100; ≥ bank_auto_match_min_score is auto-matched. */
   score: number
+  /** amount, reference, statement_ref, partner, same_day */
   reasons: string[]
 }
 
@@ -845,6 +856,8 @@ export interface ReportSection {
 
 export interface ProfitAndLoss {
   company_id: ID
+  /** Set when the report was narrowed to one branch (`branch_id` query). */
+  branch_id?: ID | null
   currency: Currency
   from: DateString
   to: DateString
@@ -1122,7 +1135,8 @@ export const books = {
   summary: (c: OwletlyClient, opts?: Opts) => c.get<BooksSummary>(`${B}/reports/summary`, opts),
   trialBalance: (c: OwletlyClient, params?: RangeParams & { include_zero?: boolean }, opts?: Opts) =>
     c.get<TrialBalance>(`${B}/reports/trial-balance`, { ...opts, query: params }),
-  profitAndLoss: (c: OwletlyClient, params?: RangeParams, opts?: Opts) =>
+  /** `branch_id` narrows the statement to the lines reported under one branch. */
+  profitAndLoss: (c: OwletlyClient, params?: RangeParams & { branch_id?: ID }, opts?: Opts) =>
     c.get<ProfitAndLoss>(`${B}/reports/profit-and-loss`, { ...opts, query: params }),
   balanceSheet: (c: OwletlyClient, params?: { company_id?: ID; as_of?: DateString }, opts?: Opts) =>
     c.get<BalanceSheet>(`${B}/reports/balance-sheet`, { ...opts, query: params }),

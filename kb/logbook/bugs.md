@@ -1352,8 +1352,106 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-1295](#bug-1295) | 2026-12-23 | identity | S4 | Public sign-up unverifiable without a mailbox: no operator path to confirm an owner's address (E1) | Fixed |
 | [BUG-1296](#bug-1296) | 2026-12-23 | kb / tests | S4 | KB drift after Track E: §10.3 port table, backups.md casing, migrate count, Caddy gate test | Fixed |
 | [BUG-1297](#bug-1297) | 2026-12-23 | deploy/prod/standby (standby.sh) | S2 | Standby drill abort tore down a standby that was never promoted when postgres was unreachable | Fixed |
+| [BUG-1298](#bug-1298) | 2026-12-24 | all, books, platform/migrate | S4 | Raw-SQL fixtures in other packages' tests silently depend on the sales.orders / books.journal_entries column lists | Open |
+| [BUG-1299](#bug-1299) | 2026-12-24 | pulse | S4 | pulse Campaigns, Funnel and Channels reports have no branch dimension | Open |
+| [BUG-1300](#bug-1300) | 2026-12-24 | sales | S4 | The demo seed only takes an order at CTG when the outlet can serve it at seed time | Open |
+| [BUG-1301](#bug-1301) | 2026-12-24 | stock | S4 | POST /moves branch_mismatch guard checks only the first line's warehouse | Open |
+| [BUG-1302](#bug-1302) | 2026-12-24 | books | S4 | Return fee from shield.parcel.returned posts under the default branch regardless of the order's branch | Open |
+| [BUG-1303](#bug-1303) | 2026-12-24 | billing | S3 | B1 entitlement/billing-copy fix not done | Open |
+| [BUG-1304](#bug-1304) | 2026-12-24 | stock, books, sales | S4 | A branch P&L can carry revenue without its cost of sales when an order line ships from another branch's warehouse | Open |
+| [BUG-1305](#bug-1305) | 2026-12-24 | site | S4 | The site's pricing catalogue snapshot was edited by hand to the server's new copy | Open |
+| [BUG-1306](#bug-1306) | 2026-12-24 | stock, sales, billing | S4 | An archived branch's warehouses stay live: operations and order lines that name them directly are still accepted, and they still count as locations | Open |
+| [BUG-1307](#bug-1307) | 2026-12-24 | books | S4 | books accepts an unvalidated branch_id on manual entries, invoices and the Ledger port | Open |
+| [BUG-1308](#bug-1308) | 2026-12-24 | console/developer | S4 | Console API-key dialog cannot limit a key to branches | Open |
+| [BUG-1309](#bug-1309) | 2026-12-24 | ops (apps/ops/src/lib/alpha.ts) | S4 | ops tester-workspace role list omits the branch roles | Open |
+| [BUG-1310](#bug-1310) | 2026-12-24 | console/developer | S4 | Console API-key dialog role list omits branch_manager and cashier | Open |
+| [BUG-1311](#bug-1311) | 2026-12-24 | console/home (apps/console/src/pages/HomePage.tsx) | S4 | Console home page sales tile ignores the active branch | Open |
+| [BUG-1312](#bug-1312) | 2026-12-24 | sales | S3 | Sales returns read paths ignore the branch scope | Open |
+| [BUG-1313](#bug-1313) | 2026-12-24 | books | S4 | Books invoices and payments are workspace-wide for branch-scoped readers and undocumented as such | Open |
+| [BUG-1314](#bug-1314) | 2026-12-24 | stock / shield (KB) | S4 | Stock locations and shield dispatch are not branch-aware and not listed as such | Open |
+| [BUG-1315](#bug-1315) | 2026-12-24 | sales | S2 | Sales returns were readable across branches: GET /sales/returns and /sales/returns/{id} joined the order but never checked its branch | Fixed |
+| [BUG-1316](#bug-1316) | 2026-12-25 | kb | S4 | KB ADR index missed ADR-0028 and named 0028 as the next free number | Fixed |
+| [BUG-1317](#bug-1317) | 2026-12-25 | apps/demo | S4 | Demo recordings carry the old POS catalogue copy and availability | Fixed |
+| [BUG-1318](#bug-1318) | 2026-12-25 | billing / apps/console / apps/site | S4 | ERP Pro feature label and v2 POS product still say POS is to come | Fixed |
+| [BUG-1319](#bug-1319) | 2026-12-25 | kb/architecture | S4 | Overview §10.2 and data-model schema map rows are stale since B1/B2 | Fixed |
+| [BUG-1320](#bug-1320) | 2026-12-25 | pos | S4 | pos till_account_code is not checked against books' cash account | Fixed |
+| [BUG-1321](#bug-1321) | 2026-12-25 | pos | S3 | A sale paid with several methods cannot be refunded in full at the counter | Fixed |
+| [BUG-1322](#bug-1322) | 2026-12-25 | pos | S3 | Cashiers can post journal entries to any account through POS cash movements | Fixed |
+| [BUG-1323](#bug-1323) | 2026-12-25 | rbac / pos | S3 | A cashier could switch on selling past the stock | Fixed |
+| [BUG-1324](#bug-1324) | 2026-12-25 | pos | S3 | An oversell could escape the flag under concurrent sales | Fixed |
+| [BUG-1325](#bug-1325) | 2026-12-25 | pos | S4 | A cash refund was not bounded by the cash in the till | Fixed |
+| [BUG-1326](#bug-1326) | 2026-12-25 | sales / shield | S4 | Counter sales relied on pos moving pending_verification orders on by hand | Fixed |
+| [BUG-1327](#bug-1327) | 2026-12-25 | pos | S4 | The POS customer lookup put the phone number in the URL | Fixed |
+| [BUG-1328](#bug-1328) | 2026-12-25 | billing / apps/site / apps/console | S4 | The pricing page contradicted itself about POS | Fixed |
+| [BUG-1329](#bug-1329) | 2026-12-25 | kb/product | S4 | kb/product/pricing.md still says POS is coming soon | Fixed |
+| [BUG-1330](#bug-1330) | 2026-12-25 | kb/architecture/modules/billing.md | S4 | billing.md's B3 history entry contradicts the review fix | Fixed |
+| [BUG-1331](#bug-1331) | 2026-12-25 | pos | S4 | An offline sale replayed after its shift closes goes into the wrong session | Fixed |
+| [BUG-1332](#bug-1332) | 2026-12-25 | packages/ui (components/form.tsx Input) | S4 | A width class passed to an Input without adornments does not take effect | Fixed |
+| [BUG-1333](#bug-1333) | 2026-12-25 | apps/console (POS app) / packages/sdk client onUnauthorized | S3 | A till whose access token expired while offline signs the cashier out when it reconnects | Fixed |
+| [BUG-1334](#bug-1334) | 2026-12-25 | pos | S4 | pos.session.closed carries the figures before a late sale restates the session | Fixed |
+| [BUG-1335](#bug-1335) | 2026-12-25 | apps/demo / deploy/web | S4 | apps/demo/vercel.json snapshot is stale after the console's camera=(self) Permissions-Policy | Fixed |
+| [BUG-1336](#bug-1336) | 2026-12-25 | apps/console (vite.config.ts VitePWA, src/pos/lib/sw.ts) | S3 | POS service worker serves a stale precached index.html to the whole console after a deploy | Fixed |
+| [BUG-1337](#bug-1337) | 2026-12-25 | pos (sell.go saleSession/restateLate) / sales (PricedAt) | S3 | A cashier can post a back-dated sale into any closed session, restating its count and pricing at an old instant | Fixed |
+| [BUG-1338](#bug-1338) | 2026-12-25 | apps/console POS (receipt.ts, Sell.tsx ReceiptDialog) | S3 | Offline Mushak-6.3 receipts carry a provisional number the books never record; held sales remain printable | Fixed |
+| [BUG-1339](#bug-1339) | 2026-12-25 | apps/console/src/pos/lib/printer.ts (WebUSB) | S4 | Windows tills cannot claim a USB receipt printer that has a vendor driver installed | Open |
+| [BUG-1340](#bug-1340) | 2026-12-25 | apps/console/src/pos/components/PayDialog.tsx | S3 | POS pay dialog keeps the looked-up customer's contact after the phone is changed | Fixed |
+| [BUG-1341](#bug-1341) | 2026-12-25 | apps/console/src/pos/lib/db.ts | S4 | IndexedDB PosStore (atomic update) has no automated test | Fixed |
+| [BUG-1342](#bug-1342) | 2026-12-25 | apps/console/src/pos/components/PayDialog.tsx | S3 | The POS payment dialog sent the first looked-up customer's contact with a different phone typed afterwards | Fixed |
+| [BUG-1343](#bug-1343) | 2026-12-25 | services/core/internal/modules/pos (sell.go saleSession/soldWithin, pricing at sold_at) | S3 | A cashier can price a counter sale at an earlier instant through sold_at, bypassing the manager-only priced_at rule | Fixed |
+| [BUG-1344](#bug-1344) | 2026-12-25 | apps/console/src/pos/components/PayDialog.tsx | S4 | The POS payment dialog keeps the 'unknown customer' or 'lookup failed' message after the phone is changed | Fixed |
+| [BUG-1345](#bug-1345) | 2026-12-25 | pos | S4 | Session report by_method.count counts refund rows too | Fixed |
+| [BUG-1346](#bug-1346) | 2026-12-25 | ops (docs) | S4 | ops.md §11 says ops consumes no contracts ports | Fixed |
+| [BUG-1347](#bug-1347) | 2026-12-25 | kb (data-model) | S4 | data-model.md migration counts are stale for most schemas | Fixed |
+| [BUG-1348](#bug-1348) | 2026-12-25 | pos (console POS app) | S4 | Held reference_taken sale: the in-app copy says to ring it up again, but a re-ring resends the same TrxID | Fixed |
+| [BUG-1349](#bug-1349) | 2026-12-25 | pos | S4 | The wallet TrxID once-only check can be raced from two registers | Fixed |
+| [BUG-1350](#bug-1350) | 2026-12-25 | books | S4 | Statement-ref matcher misses a TrxID joined to its label by '-' or '.' | Fixed |
+| [BUG-1351](#bug-1351) | 2026-12-25 | console (pos app) | S3 | A reference_taken sale could only be resent unchanged (B5 review, fixed) | Fixed |
+| [BUG-1352](#bug-1352) | 2026-12-25 | pos | S3 | A wallet TrxID could be recorded twice by concurrent sales (B5 review, fixed) | Fixed |
+| [BUG-1353](#bug-1353) | 2026-12-25 | books | S4 | Statement matcher missed references joined by '-' or '.' (B5 review, fixed) | Fixed |
+| [BUG-1354](#bug-1354) | 2026-12-25 | pos | S4 | POS day fails with 400 payment_ids too_many past 5000 non-cash receipts | Fixed |
+| [BUG-1355](#bug-1355) | 2026-12-25 | console (pos app) | S4 | Manager.tsx Component JSDoc detached by the GIVE_UP_ONLY doc block | Fixed |
+| [BUG-1356](#bug-1356) | 2026-12-25 | stock | S3 | A branch-scoped member with stock.pricing.manage could create, edit and delete workspace-wide price events | Fixed |
+| [BUG-1357](#bug-1357) | 2026-12-25 | console (stock) | S4 | Console turned 403 branch_forbidden into 'Your role cannot do this' | Fixed |
+| [BUG-1358](#bug-1358) | 2026-12-25 | kb (stock) | S4 | KB drift: stock's data-model ER diagram had no stock.branches and stock.md's manifest summary omitted stock.branch.* from Publishes and migration 0004 from §4 | Fixed |
+| [BUG-1359](#bug-1359) | 2026-12-25 | stock / pos | S3 | Till catalogue delta sync misses a stock.branch_pricing flag switch; counter sales are held as price_changed | Fixed |
+| [BUG-1360](#bug-1360) | 2026-12-25 | stock / rbac | S4 | Branch managers cannot run a promotion for their own branch | Fixed |
+| [BUG-1361](#bug-1361) | 2026-12-25 | console (stock) | S4 | Product page price timeline shows branch promotions as if they applied everywhere | Fixed |
+| [BUG-1362](#bug-1362) | 2026-12-25 | stock | S4 | A branch price can be set on a template, where it never applies | Fixed |
+| [BUG-1363](#bug-1363) | 2026-12-25 | stock / pos | S3 | Switching stock.branch_pricing never reached the tills' delta syncs, so counter sales failed with 422 price_changed | Fixed |
+| [BUG-1364](#bug-1364) | 2026-12-25 | console (stock) | S4 | The product page's price preview listed branch promotions next to the workspace quote | Fixed |
+| [BUG-1365](#bug-1365) | 2026-12-25 | stock | S3 | A branch-scoped branch manager can change workspace list prices and season prices through product writes | Fixed |
+| [BUG-1366](#bug-1366) | 2026-12-25 | sales | S4 | A sales quote for a manual order from a branch-scoped caller without branch_id is priced at the default branch | Fixed |
+| [BUG-1367](#bug-1367) | 2026-12-25 | kb (stock) | S4 | The CatalogFeed row in stock.md §10 omits the branch-pricing switch and branch prices from PricingChanged | Fixed |
+| [BUG-1368](#bug-1368) | 2026-12-25 | stock | S3 | A branch manager could change the workspace's prices through the catalogue | Fixed |
+| [BUG-1369](#bug-1369) | 2026-12-25 | sales | S4 | A branch-scoped caller's order quote was priced at a branch outside their scope | Fixed |
+| [BUG-1370](#bug-1370) | 2026-12-25 | kb/architecture/data-model.md | S3 | data-model.md had drifted from the migrations: 31 tables without a §4 row, stale counts, no notify row | Fixed |
+| [BUG-1371](#bug-1371) | 2026-12-25 | kb/architecture/modules/pos.md | S4 | pos.md's session state diagram had a ';' in a label, failing the ui KB-diagram test | Fixed |
+| [BUG-1372](#bug-1372) | 2026-12-25 | pos | S3 | A reprinted POS receipt read the branch's BIN and address at print time | Fixed |
+| [BUG-1373](#bug-1373) | 2026-12-25 | billing | S3 | Outlet add-on quantity ignored by tier entitlements; ERP Pro's included outlet was a key nothing counted | Fixed |
+| [BUG-1374](#bug-1374) | 2026-12-25 | billing | S4 | The tier quote's limits still show pos_outlets_included and ignore the outlet quantity | Fixed |
+| [BUG-1375](#bug-1375) | 2026-12-25 | apps/demo | S4 | Demo recordings carry outdated POS outlet copy | Fixed |
+| [BUG-1376](#bug-1376) | 2026-12-25 | pos | S3 | POS sale's stored seller block is the branch at server insert, not the receipt the till printed | Fixed |
+| [BUG-1377](#bug-1377) | 2026-12-25 | billing | S4 | ERP Pro workspaces using their one included POS outlet are warned they are near the limit | Fixed |
+| [BUG-1378](#bug-1378) | 2026-12-25 | kb/architecture/data-model.md | S4 | data-model.md §1 Total RLS split sums to 195 while the table count says 238; stray '.;' in the pos.sales row | Fixed |
+| [BUG-1379](#bug-1379) | 2026-12-25 | pos | S3 | A POS receipt's seller was the branch as read at print time, then at recording, never as the till printed it | Fixed |
+| [BUG-1380](#bug-1380) | 2026-12-25 | pos | S3 | POS sales wrongly flagged seller_differs when a branch's address has surrounding spaces or a part longer than 300 runes | Fixed |
+| [BUG-1381](#bug-1381) | 2026-12-25 | pos | S4 | A receipt for a sale without a kept seller block loses the BIN when the workspace profile cannot be read | Fixed |
+| [BUG-1382](#bug-1382) | 2026-12-25 | pos | S3 | A trailing space or a long field in a branch's address flagged every POS sale seller_differs | Fixed |
+| [BUG-1383](#bug-1383) | 2026-12-25 | pos | S4 | A reprint without a kept seller block lost the BIN when identity's Profile failed | Fixed |
+| [BUG-1384](#bug-1384) | 2026-12-25 | sales | S4 | sales QuoteOrder ignored CreateOrderInput.PricedAt for counter sales | Fixed |
+| [BUG-1385](#bug-1385) | 2026-12-25 | kb/architecture/modules/ops.md | S4 | ops.md's B5 history row sat outside the change-history table | Fixed |
+| [BUG-1386](#bug-1386) | 2026-12-25 | kb/architecture/overview.md | S4 | overview §10.2 counts were stale for most modules, not only stock | Fixed |
+| [BUG-1387](#bug-1387) | 2026-12-25 | apps/console (pos/lib/signin.ts) | S2 | A till whose sign-in expires while in use goes to the sign-in page offline: the lapse mark is wiped in the auth store's 30 s skew window | Fixed |
+| [BUG-1388](#bug-1388) | 2026-12-25 | sales | S4 | sales QuoteOrder ignored CreateOrderInput.PricedAt for counter sales | Fixed |
+| [BUG-1389](#bug-1389) | 2026-12-25 | kb/architecture/modules/ops.md | S4 | ops.md's B5 history row sat outside the change-history table | Fixed |
+| [BUG-1390](#bug-1390) | 2026-12-25 | kb/architecture/overview.md | S4 | overview §10.2 counts were stale for most modules, not only stock | Fixed |
+| [BUG-1391](#bug-1391) | 2026-12-25 | console pos (apps/console/src/pos/lib/signin.ts) / sdk auth | S2 | The till's lapse mark was wiped when the SDK store expired the session inside its 30 s skew window | Fixed |
+| [BUG-1392](#bug-1392) | 2026-12-25 | pos | S4 | openSession answered till_account_mismatch before checking that the register exists or is in the caller's branch | Fixed |
+| [BUG-1393](#bug-1393) | 2026-12-25 | kb/architecture/modules/pos.md | S4 | pos.md §11 Phase 3b follow-ups test sentence spliced into the middle of the B9 test list | Fixed |
+| [BUG-1394](#bug-1394) | 2026-12-25 | kb/architecture/security.md / apps/console/src/pos/lib/signin.ts | S4 | security.md says a refused till renewal signs the till out; only a 401 does | Fixed |
+| [BUG-1395](#bug-1395) | 2026-12-25 | apps/console/src/pos/lib/signin.ts | S4 | Till's offline sign-in grace is fixed at 72 h instead of following max_offline_hours | Fixed |
 
-Next free number: **BUG-1298**.
+Next free number: **BUG-1396**.
 
 ---
 
@@ -14777,6 +14875,1033 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** 'unknown/down' was collapsed into 'promoted'; the trap was never disarmed on the direct promote path.
 * **Fix:** Fixed 2026-12-23 (found by the E8 reviewer): a drill_promoted flag set right before pg_ctl promote; teardown only when promoted or the database answers out of recovery; 'down' before promotion keeps the standby and its volume with a start-it-again message; cmd_promote disarms the trap unless cmd_drill drives it; the test fake drops pg.running on a failed up and the suite asserts KEPT and the direct-promote case (deploy/prod/tests/run.sh standby cases 3/3).
 * **Links:** module `deploy/prod/standby (standby.sh)`
+
+### BUG-1298
+
+**Raw-SQL fixtures in other packages' tests silently depend on the sales.orders / books.journal_entries column lists** · 2026-12-24 · all, books, platform/migrate · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Adding a NOT NULL column to sales.orders and books.journal_entries broke TestUsageCountersOnTheRealModules (all), TestBalanceTriggerRejectsUnbalancedEntryAtCommit and the locked-period raw insert (books), and the platform migration count in TestMigrationsIdempotent, none of which the stock/sales/books branch tests surface.
+* **Root cause:** Those tests write rows with hand-written INSERTs (and a hard-coded migration count) instead of the modules' own write paths or helpers.
+* **Fix:** Updated in this batch (branch_id = platform.default_branch_id($2); platform count 15 → 16). Longer term a shared test helper for seeding orders/entries would stop the drift.
+* **Links:** module `all, books, platform/migrate`
+
+### BUG-1299
+
+**pulse Campaigns, Funnel and Channels reports have no branch dimension** · 2026-12-24 · pulse · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Only GET /orders and GET /overview take branch_id (as the plan asked); /campaigns, /funnel and /channels always report the whole workspace, and the daily KPI cache keeps no branch split.
+* **Root cause:** The plan scoped the branch filter to orders and profit; ad spend, chats and carts are not attributable to an outlet.
+* **Fix:** Out of scope for B1; if an outlet-level campaign view is wanted, aggregate from order_economics by branch like branchKPIRange does.
+* **Links:** module `pulse`
+
+### BUG-1300
+
+**The demo seed only takes an order at CTG when the outlet can serve it at seed time** · 2026-12-24 · sales · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** Every fourth demo order goes to the CTG branch only if the picked products are available at the CTG warehouse when the seed runs; otherwise it quietly falls back to the main branch, so the number of CTG demo orders varies with the stock seed's opening quantities.
+* **Root cause:** Seeded orders are reserved and shipped at seed time whatever their backdated date, and insufficient stock at the branch warehouse would fail the walk.
+* **Fix:** Acceptable for the demo (the branch filters still have data); raise the CTG opening stock in stock/seed.go if more outlet orders are wanted.
+* **Links:** module `sales`
+
+### BUG-1301
+
+**POST /moves branch_mismatch guard checks only the first line's warehouse** · 2026-12-24 · stock · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/stock/moves with branch_id=CTG and two lines, the second naming MAIN's warehouse, is accepted (201) and the whole operation plus its moves are recorded under CTG; the docs and SDK comment say the line is refused with 422 branch_mismatch.
+* **Root cause:** CreateOperation compares the branch only with the single `wh` planManual returns, and planManual's setWH keeps the first stock location's warehouse it sees (services/core/internal/modules/stock/service_inventory.go, CreateOperation and planManual).
+* **Fix:** Collect every planned move's from/to warehouse (via Location.WarehouseID) in planManual and refuse any that belongs to a branch other than the explicit one; add a two-line case to TestOperationsCarryTheirBranch.
+* **Links:** module `stock`
+
+### BUG-1302
+
+**Return fee from shield.parcel.returned posts under the default branch regardless of the order's branch** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A CTG order whose return is reported by shield.parcel.returned before sales.order.returned books its courier return charge (Dr RTO loss) under the default branch, so the CTG P&L understates its cost and MAIN's overstates it; the same order returned via the sales event lands in CTG.
+* **Root cause:** onParcelReturned (services/core/internal/modules/books/events.go:482) passes nil as the branch to bookReturnFee while orderClosed passes f.BranchID; both postings share refReturnFee(orderID) as idempotency key so the first one wins.
+* **Fix:** Resolve the branch in onParcelReturned from the order's invoice (books.invoices.branch_id, already looked up there for the label) and pass it; cover with a case in TestEntriesCarryTheirBranch.
+* **Links:** module `books`
+
+### BUG-1303
+
+**B1 entitlement/billing-copy fix not done** · 2026-12-24 · billing · **S3** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** After B1, branches exist for every workspace without a plan gate, yet pricing_v2.json:176 lists `branches_and_warehouses` only on erp_pro, catalog.go:735-737 sells "owlERP POS & branches" as coming soon with "several branches" copy, and site/console show "Branches and warehouses" as a plan feature; the plan's B1 row required the copy to match what exists and a billing copy test. Not mentioned in the builder's report.
+* **Root cause:** Sub-task of the B1 row ("Plus the entitlement fix") was skipped.
+* **Fix:** Decide whether branches are a paid entitlement (then gate POST /v1/stock/branches on it) or free (then drop `branches_and_warehouses` from erp_pro / reword), reword the pos module's description to POS only, and add the billing copy test the plan asked for.
+* **Links:** module `billing`
+
+### BUG-1304
+
+**A branch P&L can carry revenue without its cost of sales when an order line ships from another branch's warehouse** · 2026-12-24 · stock, books, sales · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /orders with branch_id CTG and a line naming MAIN's warehouse ships from MAIN; stock records the commit under MAIN (operationBranch takes the warehouse's branch) and books posts the COGS under MAIN while the invoice revenue posts under CTG.
+* **Root cause:** Order-driven operations are reported where the goods physically move (the warehouse's branch), which is correct for stock, while revenue follows the order; the two differ only when a line overrides the branch's default warehouse.
+* **Fix:** Documented this round (stock.md §3, books.md 0045 note, sales.md POST /orders) and offered as a decision row; B6 branch transfers are the way to sell another branch's stock with COGS in the selling branch. No code change.
+* **Links:** module `stock, books, sales`
+
+### BUG-1305
+
+**The site's pricing catalogue snapshot was edited by hand to the server's new copy** · 2026-12-24 · site · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** apps/site/src/pricing/catalog.snapshot.json carries the new ERP and POS summaries typed in rather than recorded from GET /public/v1/billing/catalog.
+* **Root cause:** The runbook regenerates the snapshot from a running API (npm run pricing:snapshot -w @owletly/site), which this batch may not start.
+* **Fix:** At the next release run `OWLETLY_PRICING_API=… npm run pricing:snapshot -w @owletly/site` and `pricing:check`; the text is identical to pricing_v2.json so the diff should be empty.
+* **Links:** module `site`
+
+### BUG-1306
+
+**An archived branch's warehouses stay live: operations and order lines that name them directly are still accepted, and they still count as locations** · 2026-12-24 · stock, sales, billing · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** PATCH /v1/stock/branches/{id} {archived:true} archives the branch but not its warehouses. POST /v1/stock/moves with warehouse_id of that warehouse (and no branch_id) succeeds and recordOperation stamps the archived branch (operationBranch takes w.BranchID with no archived check); a sales order line with that warehouse_id ships from it; CountUsage(locations) still counts the warehouse. stock.md §Branches promises "an archived branch takes no new warehouse, operation or order (branch_archived)", which only holds for an explicit branch_id.
+* **Root cause:** resolveBranch (422 branch_archived) runs only when the caller names a branch; the warehouse → branch path (operationBranch, stockLocation) and sales' explicit line warehouse never consult the branch's archived_at, and UpdateBranch's archive step does not archive or refuse live warehouses.
+* **Fix:** Either refuse archiving a branch while it has live warehouses (mirror branch_has_stock with a branch_has_warehouses check, or archive its warehouses in the same transaction once empty), or make operationBranch / stockLocation / sales line resolution return 422 branch_archived when the warehouse's branch is archived; then extend TestBranchCRUD and TestBranchesCountLocations with the archived-branch case, and align the stock.md sentence with whichever rule is chosen.
+* **Links:** module `stock, sales, billing`
+
+### BUG-1307
+
+**books accepts an unvalidated branch_id on manual entries, invoices and the Ledger port** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/books/entries (ManualEntryInput.branch_id), POST /v1/books/invoices (InvoiceInput.branch_id) and contracts.JournalEntryInput.BranchID take any UUID, including one that is no branch of the workspace; the entry and its lines carry it, so the company P&L includes them but no branch P&L ever shows them.
+* **Root cause:** branchOr(in.BranchID, tid) only substitutes the default branch for nil/uuid.Nil; books resolves no contracts.Branches port, so there is no existence or archived check (stock and sales both validate the explicit id).
+* **Fix:** Resolve contracts.Branches lazily in books (ports.Get, optional like elsewhere) and, when present, validate an explicit branch_id on the HTTP inputs and the port (400 branch_id not_found / 422 branch_archived), keeping the nil → default fallback; add a case to TestEntriesCarryTheirBranch with a fake port.
+* **Links:** module `books`
+
+### BUG-1308
+
+**Console API-key dialog cannot limit a key to branches** · 2026-12-24 · console/developer · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** POST /v1/identity/api-keys and the SDK (`CreateScopedKey.branch_ids`, `CreateApiKeyInput.branch_ids`) accept a branch limit, but `apps/console/src/modules/developer/components/CreateKeyDialog.tsx` offers no branch picker, so a branch-limited key can only be created through the API or SDK; a branch-scoped member with `identity.api_key.manage` (none exists today: branch_manager is denied `identity.api_key.*`) would be refused by the server for an unlimited key.
+* **Root cause:** B2 wired the key limit server-side and in the SDK; the dialog was left for a follow-up to keep the batch bounded.
+* **Fix:** Add a branch checklist to CreateKeyDialog shown when the workspace has a second branch (pre-ticked to the caller's own branches when /me carries `branch_ids`), send `branch_ids`, show the limit on the Keys page.
+* **Links:** module `console/developer`
+
+### BUG-1309
+
+**ops tester-workspace role list omits the branch roles** · 2026-12-24 · ops (apps/ops/src/lib/alpha.ts) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** `ROLES` in apps/ops/src/lib/alpha.ts is a static seven-role list; the ops create-tester-workspace form cannot give a tester member `branch_manager` or `cashier`, while the server (`ops/alpha.go`, which iterates `rbac.Roles`) accepts them.
+* **Root cause:** The ops app duplicates the role catalogue instead of reading GET /v1/identity/roles or the SDK `Role` type's members.
+* **Fix:** Either extend the static list (and give the tester-workspace action a `branch_ids` field) or derive the choices from the roles endpoint; tester workspaces are single-branch today so this is cosmetic until POS pilots need a scoped tester.
+* **Links:** module `ops (apps/ops/src/lib/alpha.ts)`
+
+### BUG-1310
+
+**Console API-key dialog role list omits branch_manager and cashier** · 2026-12-24 · console/developer · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** apps/console/src/modules/developer/lib/scopes.ts ROLE_CHOICES is a static seven-role list, so an owner cannot mint a key carrying the new branch roles from the console (the server, SDK Role union and GET /v1/identity/roles accept them); roleLabel() also falls back to the raw string for keys that carry them.
+* **Root cause:** B2 extended rbac.Roles and the SDK Role type but the developer module keeps its own role catalogue with help text.
+* **Fix:** Add branch_manager and cashier entries (with help text matching rbac.Descriptions) to ROLE_CHOICES, or derive the list from GET /v1/identity/roles; pairs naturally with the already-reported missing branch picker in CreateKeyDialog.
+* **Links:** module `console/developer`
+
+### BUG-1311
+
+**Console home page sales tile ignores the active branch** · 2026-12-24 · console/home (apps/console/src/pages/HomePage.tsx) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** `HomePage` calls `sales.stats(c, undefined, …)` so its Orders-today and channel-mix tiles are the workspace's even when the shell's branch switcher names a branch; the sales Orders page and Dashboard now follow the switcher. A branch-scoped member is unaffected (the server narrows their stats to their branches regardless).
+* **Root cause:** The home page mixes several modules' tiles and B2 only wired the branch into the five B1 pages plus the sales dashboard; the home tiles were left workspace-wide deliberately until the other modules' tiles (pulse overview, books) can follow the same selection together.
+* **Fix:** Pass the shell's active branch (`useBranchFilter('branch')`) into the home page's sales stats query (and the pulse overview tile, which already accepts `branch_id`), and label the tiles with the branch name.
+* **Links:** module `console/home (apps/console/src/pages/HomePage.tsx)`
+
+### BUG-1312
+
+**Sales returns read paths ignore the branch scope** · 2026-12-24 · sales · **S3** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A branch-scoped member or key (e.g. a CTG cashier with sales.read) can GET /v1/sales/returns/{id} for a MAIN order's return (200 with return/order numbers, refund_minor, reason, notes, lines) and GET /v1/sales/returns lists every branch's returns; only the return write paths (create, PATCH, receive, refund, reject) are refused with 403 branch_forbidden.
+* **Root cause:** services/core/internal/modules/sales/returns.go getReturn (:337) and listReturns (:347) call store.getReturn/listReturns (store.go:601, :669), which join sales.orders but never apply httpx.BranchScope.Check/Narrow; B2 put the check in the order loaders only, and returns are loaded through their own queries.
+* **Fix:** In store.getReturn return httpx.BranchScopeFrom(ctx).Check(o.branch_id) after scanning (select o.branch_id alongside returnCols), and in service.listReturns run Narrow(nil) and add `o.branch_id = ANY($n)` to store.listReturns; extend TestBranchScopedOrdersIsolation (cashier GET /returns and /returns/{id} of MAIN's return → 403 branch_forbidden, CTG's → 200, owner sees both) and update identity.md §8 / sales.md §11 ("returns" instead of "returns lists" in the covered list).
+* **Links:** module `sales`
+
+### BUG-1313
+
+**Books invoices and payments are workspace-wide for branch-scoped readers and undocumented as such** · 2026-12-24 · books · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A branch_manager (books.read via the viewer rule) lists and reads every branch's invoices (customer names, amounts, Mushak print) and payments through GET /v1/books/invoices, /invoices/{id}, /invoices/{id}/print, /payments although books.invoices.branch_id exists since B1 (migration 0045); identity.md §8 and books.md §11 do not list invoices/payments among the surfaces that are not yet branch-aware.
+* **Root cause:** B2 scoped journal entries, the P&L and the company-wide statements but left the invoice and payment documents untouched and out of the KB's not-yet list.
+* **Fix:** Either apply Narrow/Check on invoices (branch_id is on the row) and payments (through their invoice/order), with a case in TestBranchScopedLedgerIsolation, or add invoices and payments to the not-yet-branch-aware list in identity.md §8 and books.md until the books track picks them up.
+* **Links:** module `books`
+
+### BUG-1314
+
+**Stock locations and shield dispatch are not branch-aware and not listed as such** · 2026-12-24 · stock / shield (KB) · **S4** · Open
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** GET /v1/stock/locations returns every warehouse's locations to a branch-scoped caller, and shield dispatch (shield.dispatch.* granted to branch_manager) is not narrowed to the branch's orders; neither appears in the not-yet-branch-aware lists of identity.md §8 / stock.md §10.
+* **Root cause:** B2's documentation of the unscoped surfaces covered products, prices, quants, stock levels, purchase orders, returns lists, pulse campaigns/attribution and crm only.
+* **Fix:** Narrow /stock/locations by the warehouse's branch (warehouses already carry branch_id) or document it, and add dispatch to the not-yet list until shield follows the order's branch.
+* **Links:** module `stock / shield (KB)`
+
+### BUG-1315
+
+**Sales returns were readable across branches: GET /sales/returns and /sales/returns/{id} joined the order but never checked its branch** · 2026-12-24 · sales · **S2** · Fixed
+
+* **Found by:** beta phase 3a reviewers
+* **Symptom:** A cashier scoped to the CTG branch could list and open MAIN's returns.
+* **Root cause:** B2 applied BranchScope to orders and stats but not to the returns read paths.
+* **Fix:** returns now carry the order's branch_id; the single read Checks it and the list Narrows by it; TestBranchScopedReturnsIsolation.
+* **Links:** module `sales`
+
+### BUG-1316
+
+**KB ADR index missed ADR-0028 and named 0028 as the next free number** · 2026-12-25 · kb · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** kb/README.md §3 listed ADRs only up to 0027 and said "Next free number: 0028", although kb/adr/0028-lumetrix-sole-owner.md exists. ADR-0001 says every ADR file must be in the index. §2.4 also said "28 files … 0001–0027".
+* **Root cause:** The ADR-0028 change (D-1675) added the file but not its index row.
+* **Fix:** Added the 0028 and 0029 rows, set the next free number to 0030 and the file count to 30 (kb/README.md).
+* **Links:** module `kb`
+
+### BUG-1317
+
+**Demo recordings carry the old POS catalogue copy and availability** · 2026-12-25 · apps/demo · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** apps/demo/fixtures/console.json and apps/demo/fixtures/ops.json still show the v1 'pos' module as coming_soon, listing modules ["stock"], with the old "…offline sales and cash sessions… (Phase 3)" text. ops.json also keeps the ERP summary "…; POS when it ships".
+* **Root cause:** The fixtures are recorded API answers; B3 changed the catalogue without re-recording them.
+* **Fix:** Re-record the demo fixtures against a core build that includes B3. They were left untouched because they are recordings, not sources.
+* **Links:** module `apps/demo`
+* **Note (2026-12-25):** The catalogue answers in apps/demo/fixtures/console.json and ops.json were refreshed to what core sells now (v1 pos available, switching pos, the B4 description; the ERP summary; the v2 'owlERP POS outlets' copy), guarded by apps/demo/src/recorded-copy.test.ts and described in runbooks/demo.md §5.
+
+### BUG-1318
+
+**ERP Pro feature label and v2 POS product still say POS is to come** · 2026-12-25 · billing / apps/console / apps/site · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The ERP summary now sells owlERP POS. But the v2 product 'pos' (POS outlet add-on) is still coming_soon with "(Phase 3)" and "offline sales". The ERP Pro feature `pos_one_outlet_when_available` is still labelled "One POS outlet when POS ships" (apps/console/src/modules/billing/lib/tokens.ts:568, apps/site/src/pricing/page.ts:96).
+* **Root cause:** B3 scope covered the v1 module and the ERP copy only. Outlet counting, and with it the v2 add-on, is B9.
+* **Fix:** In B9: make the v2 pos product available with outlet counting, rename or relabel the feature key, and refresh the site snapshot.
+* **Links:** module `billing / apps/console / apps/site`
+* **Note (2026-12-25):** The v2 product is 'owlERP POS outlets' without 'Phase 3' or offline_sales and pos_one_outlet_when_available reads 'One POS outlet included' (apps/console/src/modules/billing/lib/tokens.ts:568, apps/site/src/pricing/page.ts:96), proven by TestCatalogCopyMatchesWhatShipped; the add-on staying coming_soon is the founders' documented call (pos.md §13, billing.md).
+
+### BUG-1319
+
+**Overview §10.2 and data-model schema map rows are stale since B1/B2** · 2026-12-25 · kb/architecture · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** overview.md §10.2 still counts stock's Publishes as 13 (the manifest has 15, after B1's stock.branch.* events). data-model.md §1 still shows identity with 4 tables and 3 migrations (identity is at migration 0022, with membership_branches). I corrected only the stock and pos rows and noted in both places that the other rows were not recounted.
+* **Root cause:** These tables are recounted by hand and no test covers the per-module counts.
+* **Fix:** Recount every row from `go run ./cmd/owletly modules --json` and the migration files.
+* **Links:** module `kb/architecture`
+* **Note (2026-12-25):** overview.md §10.2 re-derived from the manifests (stock 17 events, pos 7 settings and 3 events; totals 95/419/82/155/184/182) and data-model's diagram recounted with connect and notify added; the new TestOverviewModuleTableMatchesManifests and TestDataModelSchemaMapMatchesMigrations (internal/modules/all) now fail on any stale row.
+
+### BUG-1320
+
+**pos till_account_code is not checked against books' cash account** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Cash sales post to books' account for the cash method (books setting payment_method_accounts.cash, 1101 by default). The session variance and posted cash movements use pos's till_account_code (1101 by default). If a merchant changes one setting and not the other, the two post to different accounts.
+* **Root cause:** Two settings in two modules hold the same fact, and books exposes no port for reading a method's account.
+* **Fix:** Either have books expose the method's account (a small Invoicing or Ledger addition) and drop the pos setting, or check the two match when a session opens. Documented in pos.md §8 for now.
+* **Links:** module `pos`
+* **Note (2026-12-25):** pos refuses to post against the till (open, close variance, posted movements, late-sale corrections) with 409 till_account_mismatch while till_account_code differs from books' cash account, read through the new optional contracts.MethodAccounts that books' Invoicing port implements (port_method_accounts.go). Opening a session checks it after the register's own checks (unknown register 404, another branch's 403). A refused late sale writes nothing and is held on the till with copy saying what to set. Proven by TestTillAccountIsBooksCashAccount (incl. the late-sale refusal and its later replay crediting 1102) and Manager.test.tsx.
+
+### BUG-1321
+
+**A sale paid with several methods cannot be refunded in full at the counter** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Returning a sale paid partly by card and partly by cash for its full value gives 422 refund_exceeds_method. A partial refund in one method returns the lines, so the rest of the money (the card part) can never be paid back through POS.
+* **Root cause:** ReturnInput takes one refund_method, and refundParts caps the refund at what that one method took. Sales' counter return consumes the returned lines, so no second return can carry the remainder.
+* **Fix:** Let a counter return split its refund across the sale's payment methods (for example a refunds[] list, or by default each method in proportion or newest first). Add an integration test for a full return of a split-paid sale.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed in the B3 review: refunds go back over the sale's payments newest first across methods or by an explicit refunds[] split (pos/sell.go refundOver), proven by TestRefundOverASplitSale and TestSplitSaleRefundedEveryWay.
+
+### BUG-1322
+
+**Cashiers can post journal entries to any account through POS cash movements** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** With only pos.sell, a cashier can call POST /v1/pos/sessions/{id}/cash-movements with kind in and any existing account_code, posting Dr till / Cr <revenue, equity, AR...> for any amount. Kind out posts Dr <any account> / Cr till.
+* **Root cause:** addMovement checks only that the account exists. Nothing restricts the account type or requires a books permission.
+* **Fix:** Restrict account_code to an allow-list (expense accounts for paid out, a configured set for paid in, never the till itself), or require books.journal.post for posted movements. Add a test.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed in the B3 review: posted cash movements reach only expense or cash_transfer_account_codes accounts, never the till, revenue, equity or receivables (pos/service.go movementAccountAllowed, 422 account_not_allowed), proven by TestMovementAccountAllowed and TestCounterReturnAndSessionClose.
+
+### BUG-1323
+
+**A cashier could switch on selling past the stock** · 2026-12-25 · rbac / pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The cashier role held pos.* and so pos.register.manage. A cashier could set allow_negative on their branch's registers, which removes the D-1680 refusal.
+* **Root cause:** The cashier grant was pos.*.
+* **Fix:** The cashier now gets explicit keys: pos.read, pos.sell, pos.return, pos.session.manage, plus the reads. The cashier no longer has pos.register.manage.
+* **Links:** module `rbac / pos`
+
+### BUG-1324
+
+**An oversell could escape the flag under concurrent sales** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Two allow_negative registers of one warehouse selling the last unit at the same time could both pass the pre-check, so neither sale was flagged oversold.
+* **Root cause:** The oversold check ran before the reservation, under a lock on the register only.
+* **Fix:** On allow_negative registers, oversold is now decided after the reservation, while the reservation holds the warehouse's quants locked: products now below zero are the oversold ones. Test: TestConcurrentOversellIsFlagged.
+* **Links:** module `pos`
+
+### BUG-1325
+
+**A cash refund was not bounded by the cash in the till** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A return could pay more cash out of the till than the session's expected cash.
+* **Root cause:** takeBack did not read the session's cash summary.
+* **Fix:** The cash part of a refund cannot exceed the expected cash; otherwise 422 insufficient_cash is returned before anything is written.
+* **Links:** module `pos`
+
+### BUG-1326
+
+**Counter sales relied on pos moving pending_verification orders on by hand** · 2026-12-25 · sales / shield · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** In verification_mode shield (with shield registered) or manual, a counter sale stopped at pending_verification and pos moved it on itself. No test covered this path.
+* **Root cause:** Sales' autoApprove did not know about counter sales.
+* **Fix:** Sales confirmTx approves a counter sale at confirmation (reason counter_sale). Shield's assessOrder skips counter sales. pos walks only the remaining steps. Tests were added in pos, sales and shield.
+* **Links:** module `sales / shield`
+
+### BUG-1327
+
+**The POS customer lookup put the phone number in the URL** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** GET /v1/pos/customers?phone= exposed customers' phone numbers to access logs and proxies.
+* **Root cause:** The lookup was designed as a GET.
+* **Fix:** Replaced by POST /v1/pos/customers/lookup with {phone} in the body.
+* **Links:** module `pos`
+
+### BUG-1328
+
+**The pricing page contradicted itself about POS** · 2026-12-25 · billing / apps/site / apps/console · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The ERP summary sold owlERP POS, while the v2 POS card said coming soon, '(Phase 3)' and 'offline sales', and the ERP Pro feature read 'One POS outlet when POS ships'.
+* **Root cause:** B3 had updated only the v1 module and the ERP summary.
+* **Fix:** The v2 product is renamed 'owlERP POS outlets', with a new summary (extra outlets; first outlet included in ERP Pro). offline_sales is dropped from pos_outlet. The label now reads 'One POS outlet included'. Changed in core pricing_v2.json, kb/product/pricing-v2.json and the site snapshot (3 currencies).
+* **Links:** module `billing / apps/site / apps/console`
+
+### BUG-1329
+
+**kb/product/pricing.md still says POS is coming soon** · 2026-12-25 · kb/product · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** pricing.md lines 131, 211, 227 and 316 say "POS (coming soon)", "1 POS outlet when POS ships", "POS outlet (coming soon, Phase 3)" and "later, when POS ships". The catalogue now sells owlERP POS, and ERP Pro reads "One POS outlet included".
+* **Root cause:** B3 updated pricing-v2.json, the site snapshot and the console and site labels, but not the readable pricing doc.
+* **Fix:** Rewrite those lines to match pricing_v2.json: owlERP POS is available, the first outlet is included in ERP Pro, extra outlets are coming soon until B9, and neither Phase 3 nor offline sales is mentioned.
+* **Links:** module `kb/product`
+* **Note (2026-12-25):** Already fixed: kb/product/pricing.md lines 131, 211, 227 and 316 now say owlERP POS is sold, 'one POS outlet included' and 'more outlets coming soon', with no 'Phase 3', 'when POS ships' or offline-sales wording.
+
+### BUG-1330
+
+**billing.md's B3 history entry contradicts the review fix** · 2026-12-25 · kb/architecture/modules/billing.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The 2026-12-25 history entry says the v2 POS outlet add-on and the pos_one_outlet_when_available feature 'stay as they are until B9'. In fact the product was renamed 'owlERP POS outlets', offline_sales was dropped and the label now reads 'One POS outlet included', as the §3 module table already says.
+* **Root cause:** The history entry was written before the review fixes and not updated.
+* **Fix:** Amend the entry to record the rename, the dropped feature and the new label.
+* **Links:** module `kb/architecture/modules/billing.md`
+* **Note (2026-12-25):** Already fixed: billing.md's 2026-12-25 B3 history entry records the rename to 'owlERP POS outlets', the dropped offline_sales and the 'One POS outlet included' label; its demo sentence now records the fixture refresh.
+
+### BUG-1331
+
+**An offline sale replayed after its shift closes goes into the wrong session** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A till that replays a queued sale after its session was closed records it in the register's currently open session, so that session's expected cash and variance include it. With no open session, it gets 409 no_open_session. sold_at is never compared with the session's opened_at.
+* **Root cause:** SaleInput carries no session_id, and sell always uses the register's open session.
+* **Fix:** For B4: send the till's session_id with the sale, and decide whether a late sale is attributed to its original closed session (posting the difference) or flagged for the manager. Document it in pos.md §8 now.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed in B4: a sale names its session (session_id) and sold_at must fall within it (pos/sell.go saleSession, soldWithin; sold_outside_session), a late sale lands in its own closed session and restates it, proven by TestSoldWithin and TestOfflineSaleReplay.
+
+### BUG-1332
+
+**A width class passed to an Input without adornments does not take effect** · 2026-12-25 · packages/ui (components/form.tsx Input) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** <Input className="w-16" /> without leading or trailing still renders full width: in the POS cart the quantity field filled the whole row.
+* **Root cause:** Without adornments, Input puts the caller's className on the <input> next to CONTROL's w-full. cn joins classes without merging, so which width wins depends on the order of the generated CSS.
+* **Fix:** Worked around in the POS (the input is wrapped in a sized span). The proper fix is for Input to drop its own w-full when the caller passes a width, or to merge classes with a tailwind-merge-style rule.
+* **Links:** module `packages/ui (components/form.tsx Input)`
+* **Note (2026-12-25):** packages/ui Input (without adornments) and Textarea drop their own w-full when the caller's className sets a width utility (controlClass in components/form.tsx), proven by packages/ui/src/components/form.test.tsx.
+
+### BUG-1333
+
+**A till whose access token expired while offline signs the cashier out when it reconnects** · 2026-12-25 · apps/console (POS app) / packages/sdk client onUnauthorized · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** After a long offline stretch, the first replay or refresh gets 401. The console's onUnauthorized clears the session, so the cashier is sent to the sign-in page mid-shift. The queue survives in IndexedDB and is sent after signing in again.
+* **Root cause:** The POS app uses the console client. Its 401 handler signs the member out, and nothing refreshes the token before the replay.
+* **Fix:** Proposed: refresh the token before replaying (or use longer-lived till sessions), and show 'Sign in again to send N sales' instead of a bare sign-in page.
+* **Links:** module `apps/console (POS app) / packages/sdk client onUnauthorized`
+* **Note (2026-12-25):** The till renews its token through switch-tenant once a tenth of its life has passed while online, and a sign-in that ran out offline keeps the till selling into its queue (RequireTillAuth, up to 72 h) with the sign-in page saying why once online (pos/lib/signin.ts, app/signout.ts reason till_session_expired). The lapse mark is the SDK auth store's own end (new optional AuthStore.endsAt: exp less the 30 s skew, packages/sdk/src/auth.ts), so the store dropping the session inside its skew window (any render or request in the last 30 s) counts as running out, not a sign-out (review finding). Proven by pos/lib/signin.test.tsx (the real store drops the session at exp-10s, offline gate keeps selling) and sdk auth.test.ts (endsAt).
+
+### BUG-1334
+
+**pos.session.closed carries the figures before a late sale restates the session** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** When an offline sale is replayed into a session that is already closed, the session's expected cash and variance are restated, but the pos.session.closed event already published keeps the old figures.
+* **Root cause:** No event is published for the restatement.
+* **Fix:** Proposed: publish pos.session.restated, or document that consumers must re-read the report. Nothing consumes the event yet; this is recorded as a limitation in pos.md §13.
+* **Links:** module `pos`
+* **Note (2026-12-25):** restateLate now publishes pos.session.restated with the session's restated expected cash and variance (manifest, event catalog §3.19, overview §10.2), proven by the assertions added to TestOfflineSaleReplay.
+
+### BUG-1335
+
+**apps/demo/vercel.json snapshot is stale after the console's camera=(self) Permissions-Policy** · 2026-12-25 · apps/demo / deploy/web · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** npm test -w @owletly/demo fails: scripts/lib/host.test.ts renderVercel snapshot mismatch (camera=() committed vs camera=(self) rendered)
+* **Root cause:** B4 changed POLICIES.console.permissions in deploy/web/headers.ts and regenerated deploy/web/hosts/console/* but not apps/demo/vercel.json, which is rendered from the console policy
+* **Fix:** Run npx vitest run -u in apps/demo, review the vercel.json diff and commit it with B4
+* **Links:** module `apps/demo / deploy/web`
+* **Note (2026-12-25):** Already fixed: apps/demo/vercel.json carries camera=(self) as rendered from the console policy; npm test -w @owletly/demo (scripts/lib/host.test.ts) passes.
+
+### BUG-1336
+
+**POS service worker serves a stale precached index.html to the whole console after a deploy** · 2026-12-25 · apps/console (vite.config.ts VitePWA, src/pos/lib/sw.ts) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A browser that opened /pos once keeps loading the old build on every console route until all tabs close; lazily loaded non-POS chunks of the old build 404 after a deploy and the page fails to load
+* **Root cause:** Scope '/' with navigateFallback index.html (precache, cache-first) and registerType prompt; the update prompt exists only in the POS register picker; there is no chunk-load-error recovery
+* **Fix:** Limit the navigation fallback to /pos (navigateFallbackAllowlist [/^\/pos/]) or scope the worker to /pos/, add a vite:preloadError reload handler, and document the worker in web-hosting.md
+* **Links:** module `apps/console (vite.config.ts VitePWA, src/pos/lib/sw.ts)`
+* **Note (2026-12-25):** Already fixed in the B4 review: the worker answers navigations under /pos only (apps/console/vite.config.ts:57 navigateFallbackAllowlist, directoryIndex null) and a gone chunk reloads once (src/app/chunkRecovery.ts), proven by precache.test.ts and chunkRecovery.test.ts and documented in web-hosting.md §6.
+
+### BUG-1337
+
+**A cashier can post a back-dated sale into any closed session, restating its count and pricing at an old instant** · 2026-12-25 · pos (sell.go saleSession/restateLate) / sales (PricedAt) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** POST /v1/pos/registers/{id}/sales with session_id of a weeks-old closed session and sold_at inside it is accepted as late: the manager's closed variance is restated, a 6990/till entry is posted, and lines are priced at that past instant (e.g. an ended promotion)
+* **Root cause:** Neither the age of a closed session nor PricedAt has a lower bound, and the restatement needs only pos.sell
+* **Fix:** Add a max offline age setting (refuse a late sale or PricedAt older than it with sold_outside_session) and/or require pos.session.manage to record a sale into a closed session
+* **Links:** module `pos (sell.go saleSession/restateLate) / sales (PricedAt)`
+* **Note (2026-12-25):** A late sale older than max_offline_hours is refused sold_too_long_ago (TestOfflineReplayBounds), and a back-dated sale of anyone without pos.register.manage is now priced now when it would cost more now, so it is refused price_changed and restates nothing (pos/sell.go backdatedPrice, sales' QuoteOrder honouring PricedAt), proven by TestBackdatedSaleIsNeverCheaperThanNow.
+
+### BUG-1338
+
+**Offline Mushak-6.3 receipts carry a provisional number the books never record; held sales remain printable** · 2026-12-25 · apps/console POS (receipt.ts, Sell.tsx ReceiptDialog) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A VAT invoice numbered <code>-P00001 is printed offline; after sync the sale gets another number and nothing links the two. A sale refused online (held) can still be printed
+* **Root cause:** The provisional receipt number is local only, and ReceiptDialog does not disable printing for status held
+* **Fix:** Store the provisional number on the sale (e.g. a SaleInput field persisted and shown on reprints), or print offline receipts as provisional cash memos rather than Mushak-6.3; disable printing for held sales
+* **Links:** module `apps/console POS (receipt.ts, Sell.tsx ReceiptDialog)`
+* **Note (2026-12-25):** Already fixed in the B4 review: the provisional number is sent and kept with the sale (migration 0005, on its receipt, found by ?number=, TestOfflineReplayBounds) and a held sale has no printable receipt (Sell.tsx ReceiptDialog), proven by the Sell.test.tsx case 'a sale the server refuses is held'.
+
+### BUG-1339
+
+**Windows tills cannot claim a USB receipt printer that has a vendor driver installed** · 2026-12-25 · apps/console/src/pos/lib/printer.ts (WebUSB) · **S4** · Open
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** On Windows, claimInterface fails for a printer whose installed driver already holds the device. The connect step reports 'Could not connect the printer' and receipts fall back to the print dialog.
+* **Root cause:** A WebUSB limitation: the OS driver owns the interface.
+* **Fix:** Documented in runbooks/pos.md §4 (use the WinUSB driver, or an Android/ChromeOS till).
+* **Links:** module `apps/console/src/pos/lib/printer.ts (WebUSB)`
+* **Note (2026-12-25):** A WebUSB platform limit (the OS vendor driver owns the interface): documented in runbooks/pos.md §4 (use the WinUSB driver or an Android or ChromeOS till), and receipts fall back to the print dialog.
+
+### BUG-1340
+
+**POS pay dialog keeps the looked-up customer's contact after the phone is changed** · 2026-12-25 · apps/console/src/pos/components/PayDialog.tsx · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Cashier looks up phone A (customer X found), then edits the phone to B and completes without pressing Find: the sale is recorded against contact X with X's name on the receipt and phone B.
+* **Root cause:** The phone Input's onChange only updates `phone`; `customer` (contactId, name) from the earlier find() is never cleared, and complete() merges it with the new phone.
+* **Fix:** Reset customer and lookup on phone change, or send contactId/name only when phone.trim() equals customer.phone; add a test.
+* **Links:** module `apps/console/src/pos/components/PayDialog.tsx`
+* **Note (2026-12-25):** Already fixed (BUG-1342): the found contact carries the number it was looked up by and goes with the sale only while the field holds that number (PayDialog.tsx complete), proven by the Sell.test.tsx case 'names the customer a lookup found only while the phone is the number looked up'.
+
+### BUG-1341
+
+**IndexedDB PosStore (atomic update) has no automated test** · 2026-12-25 · apps/console/src/pos/lib/db.ts · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The durable store the till relies on for unique provisional numbers, the device tag and the stock-take ledger is only exercised by a manual Playwright run; a regression in indexedDbStore.update would pass CI.
+* **Root cause:** All unit tests use memoryStore; no fake-indexeddb or browser test covers indexedDbStore.
+* **Fix:** Add fake-indexeddb (dev dependency, named and justified) or a vitest browser test that runs concurrent update() calls and the prefix list/clear against indexedDbStore.
+* **Links:** module `apps/console/src/pos/lib/db.ts`
+* **Note (2026-12-25):** Already fixed: apps/console/src/pos/lib/db.browser.test.ts runs indexedDbStore in a real Chromium (concurrent update() in one and two tabs, prefixes, a throwing change), and it runs here (3 tests pass).
+
+### BUG-1342
+
+**The POS payment dialog sent the first looked-up customer's contact with a different phone typed afterwards** · 2026-12-25 · apps/console/src/pos/components/PayDialog.tsx · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A cashier looked up one phone number (Find), then typed another without pressing Find. The sale went out with the first customer's contact_id and name and the second phone, so the sale was attributed to the wrong crm contact and the receipt printed the wrong name.
+* **Root cause:** The phone input's onChange only set the phone and never cleared the found customer, and complete() spread the stale customer into the sale.
+* **Fix:** The found customer now carries the number it was looked up by. A phone change clears it. complete() sends contact_id and name only while the field still holds that number. A lookup answered after the number changed is ignored. Covered by a test in Sell.test.tsx.
+* **Links:** module `apps/console/src/pos/components/PayDialog.tsx`
+
+### BUG-1343
+
+**A cashier can price a counter sale at an earlier instant through sold_at, bypassing the manager-only priced_at rule** · 2026-12-25 · services/core/internal/modules/pos (sell.go saleSession/soldWithin, pricing at sold_at) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A cashier without pos.register.manage sends a sale with a sold_at earlier in the open session, or with the session_id of a closed session from the last 72h and a sold_at inside it. The sale is priced at that instant, so an ended flash price or a price since raised is applied. In the open session nothing flags it. In a closed session it is recorded late and the session's cash is restated.
+* **Root cause:** Every counter sale is priced at its client-stated sold_at, bounded only by the session window and max_offline_hours. priced_at is restricted to managers, but sold_at reaches the same pricing path for anyone who can sell.
+* **Fix:** Product decision (open in pos.md §13). Cheapest mitigation: mark sales whose sold_at precedes the server's created_at by more than max_clock_skew_minutes as replayed or back-dated, and list them on the manager screen and in GET /pos/sales, like late and oversold sales. Alternatively, require the manager's permission for a sale that names a closed session.
+* **Links:** module `services/core/internal/modules/pos (sell.go saleSession/soldWithin, pricing at sold_at)`
+* **Note (2026-12-25):** A sale stated as sold earlier than now by a caller without pos.register.manage is priced now whenever it would cost more now (pos/sell.go backdatedPrice comparing sales' QuoteOrder at sold_at and now; sales quote now honours PricedAt), proven by TestBackdatedSaleIsNeverCheaperThanNow and TestCounterPricingTermsAndPricedAt.
+
+### BUG-1344
+
+**The POS payment dialog keeps the 'unknown customer' or 'lookup failed' message after the phone is changed** · 2026-12-25 · apps/console/src/pos/components/PayDialog.tsx · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The cashier presses Find for a number that is not a customer (404) or the lookup fails, then types another number. The help under the phone still says unknown customer (or lookup failed) for a number nobody looked up.
+* **Root cause:** changePhone clears the lookup message only when customer.query is set, and a failed or 404 lookup leaves customer empty.
+* **Fix:** Remember the query a message belongs to, or clear the message on any change to the phone after a lookup.
+* **Links:** module `apps/console/src/pos/components/PayDialog.tsx`
+* **Note (2026-12-25):** The payment dialog keeps the lookup's answer with the number it answers for and clears it once the phone differs (PayDialog.tsx), proven by the 404 case added to Sell.test.tsx.
+
+### BUG-1345
+
+**Session report by_method.count counts refund rows too** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** In GET /v1/pos/sessions/{id}/report, by_method[].count includes the refund rows of a method, so a session with one bKash sale and one bKash refund reports count 2. The new POS day counts payments only, so the two views disagree.
+* **Root cause:** store.methodTotals uses count(*) over pos.payments grouped by method, with no filter on kind.
+* **Fix:** Count with FILTER (WHERE kind = 'payment') and, if needed, add a separate refunds count. Update the SDK MethodTotal docs and the session report test.
+* **Links:** module `pos`
+* **Note (2026-12-25):** by_method.count now counts payments only and a new refund_count the refunds (pos/store.go methodTotals, SDK MethodTotal), proven by the by-method assertions added to TestCounterReturnAndSessionClose.
+
+### BUG-1346
+
+**ops.md §11 says ops consumes no contracts ports** · 2026-12-25 · ops (docs) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** kb/architecture/modules/ops.md §11 still says 'Ops consumes no `contracts` ports, so there are no port fakes'. In fact ops consumes Billing, Payments, ConnectOps, MetaPrivacy, APIKeyDirectory, PrivacyOps, FeedbackDesk, Academy and now POSDays, and its tests fake several of them.
+* **Root cause:** The text dates from before ADR-0021 and was never updated.
+* **Fix:** Reword §11 to list the port fakes the ops tests use.
+* **Links:** module `ops (docs)`
+* **Note (2026-12-25):** ops.md §11 now names the contracts ports ops resolves and the fakes its tests put in their place (and the B5 history row was moved back into the history table).
+
+### BUG-1347
+
+**data-model.md migration counts are stale for most schemas** · 2026-12-25 · kb (data-model) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The schema table counts 6 migrations for books, but books has 46. Several other rows are not recounted either, so the total of 90 understates the files.
+* **Root cause:** The rows are recounted only as modules are touched (the table itself notes 'not recounted since 2026-12-19'). I recounted pos only.
+* **Fix:** Recount every schema's migrations and total from the migration directories, ideally with a KB test that checks the counts.
+* **Links:** module `kb (data-model)`
+* **Note (2026-12-25):** Every schema-map row matches the migration files (books has 12 files; 46 is its highest migration number), and TestDataModelSchemaMapMatchesMigrations now checks tables, migrations and the Total for every schema.
+
+### BUG-1348
+
+**Held reference_taken sale: the in-app copy says to ring it up again, but a re-ring resends the same TrxID** · 2026-12-25 · pos (console POS app) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A sale held with 409 reference_taken tells the manager (in English and Bangla) to check the TrxID and ring it up again. 'Ring up again' and 'Send again' resend the same TrxID and get 409 again. Only 'Give up' and selling again help, which is what the runbook says.
+* **Root cause:** reringHeld and retryHeld in apps/console/src/pos/lib/queue.ts keep q.input.payments unchanged, and the Manager screen has no field to edit a payment reference. The i18n why.reference_taken text was written without that in mind.
+* **Fix:** Reword why.reference_taken in en and bn to match runbook §5 (Give up, then sell again with the right TrxID), or add a way to correct the reference of a held sale's wallet payment before re-ringing. Update the Manager.test.tsx assertion.
+* **Links:** module `pos (console POS app)`
+* **Note (2026-12-25):** Already fixed (BUG-1351): the copy matches runbook §5 and only Give up is offered for reference_taken (Manager.tsx GIVE_UP_ONLY), proven by the Manager.test.tsx case 'a sale held for a TrxID already recorded can only be given up'.
+
+### BUG-1349
+
+**The wallet TrxID once-only check can be raced from two registers** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Two counter sales with the same bKash or Nagad TrxID, committed at the same moment at two registers (for example two tills replaying their offline queues at once), are both recorded. The statement then confirms only one, and the other stays awaiting forever.
+* **Root cause:** sell.go runs store.walletRefTaken (EXISTS) under READ COMMITTED with no lock on the reference and no unique constraint. The sale transaction locks only the register row, so different registers are not serialised.
+* **Fix:** In the sale transaction, take pg_advisory_xact_lock(hashtextextended(tenant_id::text \|\| method \|\| upper(reference), 0)) for each wallet payment before the EXISTS check (in a fixed order, to avoid deadlocks). Add a concurrent integration test with two registers.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed (BUG-1352): the sale takes a transaction advisory lock per wallet TrxID in sorted order before the check (pos/store.go lockWalletRefs), proven by TestConcurrentTrxIDIsRecordedOnce.
+
+### BUG-1350
+
+**Statement-ref matcher misses a TrxID joined to its label by '-' or '.'** · 2026-12-25 · books · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A statement line 'TrxID-9KJ2M4X7Q1' or 'TrxID.9KJ2M4X7Q1' does not score the statement_ref hit, stays at 65 and is not auto-matched. The receipt stays awaiting until someone matches it by hand.
+* **Root cause:** hasWord splits only at whitespace and ':;,/\|#=()[]', so the label and the id form one word whose alnum form is not the reference.
+* **Fix:** Also split at '-' and '.', or treat a word whose alnum form ends with the reference after a label boundary as a hit. Add cases to TestScoreMatchStatementRef, keeping 'TRX9KJ2M4X7Q1' a miss.
+* **Links:** module `books`
+* **Note (2026-12-25):** Already fixed (BUG-1353): books' hasWord also cuts at '-', '.' and '_' except between digits (books/domain.go hasWord), proven by the 'TrxID after a dash/dot' cases of TestScoreMatchStatementRef.
+
+### BUG-1351
+
+**A reference_taken sale could only be resent unchanged (B5 review, fixed)** · 2026-12-25 · console (pos app) · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A sale held for reference_taken told the manager to ring it up again. Send again and Ring up again both resend the same TrxID, which the server refuses again, so the manager could never fix it.
+* **Root cause:** retryHeld and reringHeld resend q.input as it is, and the copy was written as if a re-ring could change the TrxID.
+* **Fix:** The copy now matches runbook §5, and only Give up is offered for reference_taken (GIVE_UP_ONLY in Manager.tsx). Covered by tests.
+* **Links:** module `console (pos app)`
+
+### BUG-1352
+
+**A wallet TrxID could be recorded twice by concurrent sales (B5 review, fixed)** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Two tills replaying the same bKash TrxID at the same moment both passed the EXISTS check and both committed (reproduced: 3 of 3 sales recorded).
+* **Root cause:** walletRefTaken was a plain EXISTS under READ COMMITTED, with no unique index and no lock on the reference.
+* **Fix:** store.lockWalletRefs takes a transaction-scoped advisory lock per wallet TrxID (sorted, any case) before the check. Covered by TestConcurrentTrxIDIsRecordedOnce.
+* **Links:** module `pos`
+
+### BUG-1353
+
+**Statement matcher missed references joined by '-' or '.' (B5 review, fixed)** · 2026-12-25 · books · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Lines like 'TrxID-9KJ2M4X7Q1' or 'TrxID.9KJ2M4X7Q1' were not auto-matched. They fell back to a score of 65.
+* **Root cause:** hasWord split words only at spaces and : ; , / \| # = ( ) [ ].
+* **Fix:** Words are also cut at '-', '.' and '_' except between two digits, and a run of the parts is compared. Amounts, dates and phone numbers stay whole.
+* **Links:** module `books`
+
+### BUG-1354
+
+**POS day fails with 400 payment_ids too_many past 5000 non-cash receipts** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** GET /v1/pos/day and GET /ops/v1/tenants/{tid}/pos/day answer 400 validation_failed (field payment_ids, too_many) for a workspace whose day has more than 5000 wallet or card receipts across its branches. The caller never sent that field, and the whole day fails instead of being read.
+* **Root cause:** service.day in services/core/internal/modules/pos/day.go passes every non-cash receipt's books_payment_id to contracts.PaymentStatements.StatementMatches in a single call. books' port_statements.go refuses calls with more than maxStatementMatchIDs (5000).
+* **Fix:** Send the ids to StatementMatches in chunks of 5000 or fewer and merge the maps. Add a unit test with a fake PaymentStatements that has a small cap, or chunk by a package constant the test can lower. Mention the bound in pos.md §3.1.
+* **Links:** module `pos`
+* **Note (2026-12-25):** The POS day asks books' StatementMatches in batches of at most 5000 ids and merges the answers (pos/day.go statementMatched), proven by TestStatementMatchedInBatches.
+
+### BUG-1355
+
+**Manager.tsx Component JSDoc detached by the GIVE_UP_ONLY doc block** · 2026-12-25 · console (pos app) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** In apps/console/src/pos/pages/Manager.tsx, the doc comment that describes the manager view (held, flagged, waiting, re-ring at the paid price) is now followed by a second JSDoc and the GIVE_UP_ONLY constant. Editors and TS tooling attach both comments to GIVE_UP_ONLY, so Component has no doc.
+* **Root cause:** The B5 review fix put the new constant and its doc between the existing JSDoc and `export function Component()`.
+* **Fix:** Move GIVE_UP_ONLY and its comment above the Component JSDoc.
+* **Links:** module `console (pos app)`
+* **Note (2026-12-25):** GIVE_UP_ONLY and its comment now sit above the Component JSDoc in apps/console/src/pos/pages/Manager.tsx, so the view's doc attaches to Component again (Manager.test.tsx still passes).
+
+### BUG-1356
+
+**A branch-scoped member with stock.pricing.manage could create, edit and delete workspace-wide price events** · 2026-12-25 · stock · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A warehouse-role member narrowed to one branch (B2) holds stock.* and so stock.pricing.manage; POST/PATCH/DELETE /v1/stock/price-events accepted workspace-wide events from them, changing prices at every branch and online.
+* **Root cause:** Price events had no branch dimension and the B2 scope helper was never applied to them (stock.md §10 listed prices as workspace-wide for every reader, but writes were not refused).
+* **Fix:** B7 checkEventBranches / checkEventScope: a workspace-wide event (no branch_ids) needs httpx.BranchScope.RequireUnscoped; a branch-limited event needs every branch in the caller's scope; scoped readers list the workspace-wide events and their branches' own, and a branch promotion of none of their branches is 403 by id.
+* **Links:** module `stock`
+
+### BUG-1357
+
+**Console turned 403 branch_forbidden into 'Your role cannot do this'** · 2026-12-25 · console (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A branch manager refused for a branch outside their scope was told their role lacks the permission, not that the branch is outside their branches.
+* **Root cause:** apps/console/src/modules/stock/lib/problem.tsx mapped every 403 except feature_disabled to the role sentence.
+* **Fix:** branch_forbidden is excluded from that rule and has its own sentence in STOCK_PROBLEM.
+* **Links:** module `console (stock)`
+
+### BUG-1358
+
+**KB drift: stock's data-model ER diagram had no stock.branches and stock.md's manifest summary omitted stock.branch.* from Publishes and migration 0004 from §4** · 2026-12-25 · kb (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** data-model.md §4.3 mermaid and stock.md §2 / §4 did not match the B1/B3 code.
+* **Root cause:** B1 and B3 updated the table rows but not the diagram, the Publishes cell or the §4 migration list.
+* **Fix:** Added branches (and the new B6/B7 tables) to the diagram, the four branch/transfer events to the Publishes cell, and 0004–0006 to the §4 migration list.
+* **Links:** module `kb (stock)`
+
+### BUG-1359
+
+**Till catalogue delta sync misses a stock.branch_pricing flag switch; counter sales are held as price_changed** · 2026-12-25 · stock / pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** After a workspace turns stock.branch_pricing off (or on again after earlier use), tills keep the previous prices on delta syncs until the daily full sync. sales now prices counter orders differently, so every sale of a product with a branch price or branch promotion is refused 422 price_changed and held in the till queue.
+* **Root cause:** store.pricingChanged (stock/catalog_feed.go) only checks price_events, categories and branch_prices.updated_at. A flag change touches none of them, and pos/catalogue.go only forces a full sync on PricingChanged.
+* **Fix:** Expose the branch-pricing state (or the flag's change time) to the feed: for example, CatalogChanges carries it, or the pos feed cursor records it and turns a change into full=true. Add an integration test that flips the flag between two delta syncs.
+* **Links:** module `stock / pos`
+* **Note (2026-12-25):** Already fixed (BUG-1363): stock.pricing_state (migration 0007) records the branch-pricing state and pricingChanged reports a switch, so the first delta after it is a full sync (stock/catalog_feed.go:167), proven by TestBranchPricesAndPromotions and TestCatalogFeed.
+
+### BUG-1360
+
+**Branch managers cannot run a promotion for their own branch** · 2026-12-25 · stock / rbac · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** POST /v1/stock/price-events with branch_ids=[own branch] is 403 for a branch_manager, so only owners, admins and warehouse members can create branch promotions.
+* **Root cause:** The price-event routes require stock.pricing.manage, which rbac.Denies removes from branch_manager. The rbac.go comment promises that B7 gives branches their own price events.
+* **Fix:** Accept stock.branch_price.manage for branch-limited events, keeping workspace-wide events on stock.pricing.manage plus an unscoped caller. Otherwise log the decision and correct the rbac.go comment.
+* **Links:** module `stock / rbac`
+* **Note (2026-12-25):** Already fixed in B7: stock.branch_price.manage writes branch-limited price events within the caller's branches (stock/branch_pricing.go checkEventWriter), proven by TestBranchPricingScope (a branch manager creates, edits and deletes their branch's promotion).
+
+### BUG-1361
+
+**Product page price timeline shows branch promotions as if they applied everywhere** · 2026-12-25 · console (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** PricePreview lists a branch-limited event as 'whole store' or 'this product' next to a workspace quote that does not include it.
+* **Root cause:** eventsForProduct (components/PricePreview.tsx) does not look at branch_ids.
+* **Fix:** Exclude branch-limited events from the workspace preview, or label them with their branches.
+* **Links:** module `console (stock)`
+* **Note (2026-12-25):** Already fixed (BUG-1364): eventsForProduct leaves out events with branch_ids (PricePreview.tsx), now proven by the new apps/console/src/modules/stock/components/PricePreview.test.ts.
+
+### BUG-1362
+
+**A branch price can be set on a template, where it never applies** · 2026-12-25 · stock · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** PUT /branches/{id}/prices/{template_id} returns 200 and publishes price_rule.changed, but no variant is ever priced with it.
+* **Root cause:** SetBranchPrice does not refuse variant_count > 0 or service products, while branch prices have no template inheritance.
+* **Fix:** Refuse a template with 422 variant_required (as CreateTransfer does) and add a test.
+* **Links:** module `stock`
+* **Note (2026-12-25):** Already fixed: SetBranchPrice refuses a template with variants with 422 variant_required (stock/branch_pricing.go), proven by TestBranchPricesAndPromotions.
+
+### BUG-1363
+
+**Switching stock.branch_pricing never reached the tills' delta syncs, so counter sales failed with 422 price_changed** · 2026-12-25 · stock / pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** After a workspace switched branch pricing off (or back on after using it), every till kept its old branch prices until the daily full sync, while sales re-priced server-side. Every counter sale of a product with a branch price or promotion was refused as price_changed and held for up to a day.
+* **Root cause:** store.pricingChanged only looked at price_events, categories and branch_prices.updated_at. A flag switch changes prices without touching any of those rows.
+* **Fix:** Migration 0007 adds stock.pricing_state. The feed records the state it serves on every first page, and changed_at moves to now when it differs. pricingChanged reports changed_at > since, so the first delta after a switch is a full sync. Tested in the stock and pos integration tests.
+* **Links:** module `stock / pos`
+
+### BUG-1364
+
+**The product page's price preview listed branch promotions next to the workspace quote** · 2026-12-25 · console (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The PricePreview timeline showed branch-limited promotions as 'whole store' or 'this product'. Clicking one previewed a workspace price that does not include it.
+* **Root cause:** eventsForProduct did not look at branch_ids.
+* **Fix:** eventsForProduct leaves out events that have branch_ids.
+* **Links:** module `console (stock)`
+
+### BUG-1365
+
+**A branch-scoped branch manager can change workspace list prices and season prices through product writes** · 2026-12-25 · stock · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A branch manager scoped to one branch holds stock.product.manage through stock.*. PATCH /v1/stock/products/{id} with list_price_minor, off_season_price_minor or the season rules changes the price at every branch and online. POST /products, /products/import and /variants do the same, although rbac denies them stock.pricing.manage and B7 limits them to their branches' prices.
+* **Root cause:** UpdateProduct, CreateProduct and ImportProducts check only stock.product.manage, with no httpx.BranchScope or pricing check on the price fields. B7 closed this path for price events but not for the product's own price.
+* **Fix:** For a branch-scoped caller, refuse workspace price fields on product writes (RequireUnscoped, or require stock.pricing.manage for those fields). Test it in TestBranchPricingScope.
+* **Links:** module `stock`
+* **Note (2026-12-25):** Already fixed (BUG-1368): checkWorkspacePricing (stock.pricing.manage plus an unscoped caller) guards product, variant, import and category price fields (stock/service.go:830), proven by TestCatalogueWorkspacePricesScope.
+
+### BUG-1366
+
+**A sales quote for a manual order from a branch-scoped caller without branch_id is priced at the default branch** · 2026-12-25 · sales · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A CTG-only member who quotes a manual or pos order with no branch_id gets MAIN's branch prices and promotions, while the same create call is refused with 403 branch_forbidden.
+* **Root cause:** In B7, quote() calls resolveBranch for pos/manual orders but skips the BranchScope.Check that create runs (service.go line 690).
+* **Fix:** Run httpx.BranchScopeFrom(ctx).Check(branch.ID) in quote, as create does, and add a test.
+* **Links:** module `sales`
+* **Note (2026-12-25):** Already fixed (BUG-1369): sales quote runs httpx.BranchScope.Check on the resolved branch as create does (sales/service.go quote), proven by TestBranchScopedOrdersIsolation.
+
+### BUG-1367
+
+**The CatalogFeed row in stock.md §10 omits the branch-pricing switch and branch prices from PricingChanged** · 2026-12-25 · kb (stock) · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** stock.md line 353 describes PricingChanged as only a price event or category change.
+* **Root cause:** B7 updated contracts/catalog_feed.go and pos.md but not the stock.md port row.
+* **Fix:** Add 'branch pricing switched (stock.pricing_state) or, with BranchID, one of the branch's prices set or removed' to the row.
+* **Links:** module `kb (stock)`
+* **Note (2026-12-25):** Already fixed: stock.md's contracts.CatalogFeed row names a stock.branch_pricing switch (stock.pricing_state) and a branch price set or removed among what makes PricingChanged.
+
+### BUG-1368
+
+**A branch manager could change the workspace's prices through the catalogue** · 2026-12-25 · stock · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A CTG-only branch manager holds stock.product.manage through stock.*. PATCH /v1/stock/products/{id} (list_price_minor, the off-season price, the season rules, the category), POST /products, /products/import and /variants accepted price fields from them, changing the price at every branch and online. A category re-parent moved category promotions the same way. A CTG-scoped warehouse member could do the same.
+* **Root cause:** Product and category writes checked only stock.product.manage. Neither the price permission nor the B2 branch scope was applied to the catalogue's price fields.
+* **Fix:** checkWorkspacePricing (stock.pricing.manage, then RequireUnscoped) runs in createProductTx for every standalone product and every priced variant or import row, in updateProductTx when a price field actually changes, and in UpdateCategory when the parent changes. The console locks those fields and New product for such callers. Tested by TestCatalogueWorkspacePricesScope and a console test.
+* **Links:** module `stock`
+
+### BUG-1369
+
+**A branch-scoped caller's order quote was priced at a branch outside their scope** · 2026-12-25 · sales · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A CTG-scoped branch manager who called POST /v1/sales/quote for a manual or pos order without branch_id, or with MAIN, got the order priced at MAIN with MAIN's branch prices and promotions. The same create call is 403.
+* **Root cause:** B7 made quote resolve the branch for pos and manual orders, but quote never ran httpx.BranchScope.Check the way create does.
+* **Fix:** quote resolves the branch for every channel and checks it against the caller's scope, as create does (403 branch_forbidden). Tested in TestBranchScopedOrdersIsolation.
+* **Links:** module `sales`
+
+### BUG-1370
+
+**data-model.md had drifted from the migrations: 31 tables without a §4 row, stale counts, no notify row** · 2026-12-25 · kb/architecture/data-model.md · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The header said 183 tables in 18 schemas from 82 files, the §1 Total said 195 and 93, and kb/README said 181. The migration files actually create 238 tables in 20 schemas from 153 files. identity was listed with 4 tables (it has 15), billing with 10 (it has 20), there was no notify row, and 31 tables have no §4 row: billing token_* tables, workspace_tiers, subscription_items, invoice_documents, payment_refunds, revenue_months, fx_proposals; identity oauth_*, password_resets, recovery_codes, email_verifications, access_allowlist, signup_waitlist, workspace_closures, workspace_exports; all six notify tables; books and sales payment_holds, books.tax_rate_changes, connect.mcp_confirmations.
+* **Root cause:** Alpha and beta batches added tables without adding their data-model rows, and no test compares data-model.md with the migrations (kb/README §7 still lists the schema check as manual).
+* **Fix:** B9 recounted every schema-map row from the CREATE TABLE statements and .sql files, added the notify row, and corrected the header, the README and the identity note. Still to do: §4 rows for the 31 tables, a re-check of the RLS split (171/6/18) and of the other rows' notes, and an automated test like TestEventCatalogListsEveryPublishedType that compares data-model's table list with a migrated database.
+* **Links:** module `kb/architecture/data-model.md`
+
+### BUG-1371
+
+**pos.md's session state diagram had a ';' in a label, failing the ui KB-diagram test** · 2026-12-25 · kb/architecture/modules/pos.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** `npm test -w @owletly/ui -- src/markdown/kb-diagrams.test.ts` failed: pos.md:54 `open --> closed: POST /sessions/{id}/close (counted cash; variance posted)` breaks the §4.7 rule against ';' and '#' in diagrams.
+* **Root cause:** Written in B3. The Go KB tests do not check Mermaid; only the ui vitest does, and it was not run.
+* **Fix:** The ';' is now a ','; the test passes 4/4.
+* **Links:** module `kb/architecture/modules/pos.md`
+
+### BUG-1372
+
+**A reprinted POS receipt read the branch's BIN and address at print time** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A sale rung up before a branch had a BIN reprinted as a Mushak-6.3 VAT invoice once the BIN was added. A reprint after a BIN or address change showed other seller data than the invoice the customer was given. TestCounterSaleEffects relied on this: it set the BIN after the sale.
+* **Root cause:** receipt.go read the workspace profile and stock's branch on every GET /sales/{id}/receipt; the sale stored no seller block (pos.md §13, assigned to B9).
+* **Fix:** Migration 0007 adds pos.sales.seller (jsonb). It is filled all-or-nothing in the sale's transaction, and the receipt uses it. Sales recorded before 0007 (NULL) read the branch at print time. Covered by TestReceiptKeepsTheSellerItWasSoldUnder.
+* **Links:** module `pos`
+
+### BUG-1373
+
+**Outlet add-on quantity ignored by tier entitlements; ERP Pro's included outlet was a key nothing counted** · 2026-12-25 · billing · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** tierEntitlements took the highest value of each tier limit, so pos_outlet × 3 gave pos_outlets = 1. ERP Pro's `pos_outlets_included` reached Entitlements.Limits as its own key, which the usage view would have shown as an unknown monthly limit. Nothing counted outlets.
+* **Root cause:** B3 kept the v2 add-on coming soon and left outlet counting to B9.
+* **Fix:** tierEntitlements now sums included and bought outlets into `pos_outlets` and drops the included key. pos counts outlets through UsageCounter on POSDays, and billing adds a 'POS outlets' usage row (warn-first). Covered by TestTierEntitlementsCountPOSOutlets and the usage tests.
+* **Links:** module `billing`
+
+### BUG-1374
+
+**The tier quote's limits still show pos_outlets_included and ignore the outlet quantity** · 2026-12-25 · billing · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** POST /v1/billing/quote with tiers and outlets returns limits {pos_outlets_included: 1, pos_outlets: 1} whatever the outlet quantity. The entitlements a purchase grants now say pos_outlets = included + bought.
+* **Root cause:** pricing_quote.go merges tier limits by max. B9 changed only tierEntitlements, to keep the quote's display (console labels, demo recordings) unchanged while the add-on is coming soon.
+* **Fix:** Before the add-on goes on sale, apply the same sum in tierQuoteFor and label `pos_outlets` in the console (the LimitKey and LIMIT_LABEL in packages/sdk and apps/console/src/modules/billing/lib/labels.ts have no pos_outlets entry).
+* **Links:** module `billing`
+* **Note (2026-12-25):** Already fixed in the B9 review: the tier quote merges limits with tierLimits like the entitlements (billing/pricing_quote.go), and the console labels pos_outlets, proven by TestTierQuoteLimitsMatchEntitlements and apps/console billing lib.test.ts.
+
+### BUG-1375
+
+**Demo recordings carry outdated POS outlet copy** · 2026-12-25 · apps/demo · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** apps/demo/fixtures (console.json, ops.json) still carry the earlier catalogue text. The live JSON, KB copy and site snapshot now say 'Extra outlets are coming soon.'
+* **Root cause:** Fixtures are recorded answers; B3, B4 and B9 changed the copy without recording again.
+* **Fix:** Record the demo fixtures again (runbooks/demo.md).
+* **Links:** module `apps/demo`
+* **Note (2026-12-25):** The demo recordings' catalogue answers now carry the current outlet copy and quote limits (pos_outlets, no pos_outlets_included), guarded by apps/demo/src/recorded-copy.test.ts.
+
+### BUG-1376
+
+**POS sale's stored seller block is the branch at server insert, not the receipt the till printed** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A sale rung up offline (or with a stale till cache) before the branch's BIN was added and synced afterwards: the customer holds a cash memo printed by the till from its cached branch, but pos.sales.seller is captured at sync time with the BIN, so every reprint is a Mushak-6.3 VAT invoice. The reverse holds for a BIN change or removal. The docs (pos.md §3, ADR-0029, retail-vat-and-efd.md §1.6, migration 0007's comment) say a reprint is always the invoice the customer was given.
+* **Root cause:** sell.go fills Seller with sellerNow(tctx, tenantID, reg.BranchID) when the server inserts the sale; the till (apps/console/src/pos/pages/Sell.tsx → receiptFromCart) prints from t.branch / t.me.tenantName before the server answers, and sends no seller or branch version with the sale. TestReceiptKeepsTheSellerItWasSoldUnder covers only online sales.
+* **Fix:** Send the seller block (or the BIN and branch version) the till printed under with the sale and store it, validated or marked as the till's. Otherwise narrow the docs to 'as recorded by the server' and add a pos.md §13 limitation plus a test of a late or offline sale synced after a BIN change.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed (BUG-1379): the till sends the seller block it printed and the sale keeps it, flagging seller_differs when it is not the branch at recording (pos/sell.go, receipt.go soldSeller), proven by TestReceiptKeepsTheSellerTheTillPrinted and TestSoldSeller.
+
+### BUG-1377
+
+**ERP Pro workspaces using their one included POS outlet are warned they are near the limit** · 2026-12-25 · billing · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** pos_outlets limit 1 (ERP Pro) with one outlet running gives 100%, so state 'near', and billing.usage_check sends the owner a near-limit notice for using exactly what the plan includes, while the outlet add-on that would raise the limit is coming soon.
+* **Root cause:** usageState treats used ≥ warn_percent of the limit (including used == limit) as near; B9 added a limit of 1 that nearly every POS user reaches, with no test or doc note.
+* **Fix:** Decide whether used == limit for small limits should be 'ok' (or warn only above the limit). Document the decision in billing.md §3.11.8 and test it for pos_outlets and locations.
+* **Links:** module `billing`
+* **Note (2026-12-25):** Already fixed in the B9 review: pos_outlets is never 'near' (billing/usage.go noNearWarning), proven by TestUsagePOSOutletsAtTheLimitAreNoWarning.
+
+### BUG-1378
+
+**data-model.md §1 Total RLS split sums to 195 while the table count says 238; stray '.;' in the pos.sales row** · 2026-12-25 · kb/architecture/data-model.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** The Total row reads 238 tables but '171 forced · 6 fenced · 18 none' (= 195). The pos.sales §4 row reads 'indexed for `?number=`).; `seller` …'.
+* **Root cause:** B9 recounted the table and file counts but not the RLS split, and appended the seller text with a punctuation slip.
+* **Fix:** Recount forced, fenced and none from the migrations (or mark the split as stale in the row) and fix the punctuation. This is part of the already-reported data-model drift bug.
+* **Links:** module `kb/architecture/data-model.md`
+* **Note (2026-12-25):** Already fixed: the Total reads 204 forced, 6 fenced, 28 none (= 238) and the pos.sales row has no stray '.;'; TestDataModelSchemaMapMatchesMigrations now checks that the split adds up to the tables.
+
+### BUG-1379
+
+**A POS receipt's seller was the branch as read at print time, then at recording, never as the till printed it** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Before B9, a reprint read the branch's BIN and address at print time. B9's first fix kept the branch as read when the server recorded the sale. But the till always prints its own receipt before the server answers, from its cached branch. A sale rung up offline (or with a stale copy) before a BIN was added, and synced after, was stored with the BIN and reprinted as a Mushak-6.3 VAT invoice, while the customer holds a cash memo.
+* **Root cause:** The sale input carried no seller block, so the server could only snapshot the branch at insert time, which for an offline sale is sync time.
+* **Fix:** The till sends the seller block it printed (`SaleInput.seller`, from `printedSeller` in apps/console/src/pos/lib/receipt.ts), and the sale keeps it. A block that differs from the branch at recording is flagged `seller_differs` (migration 0007 column), listed for the manager (`?seller_differs=true`, Manager screen) and audited. No block keeps the branch at recording. Covered by TestReceiptKeepsTheSellerTheTillPrinted, TestSoldSeller and the Sell and Manager vitests.
+* **Links:** module `pos`
+
+### BUG-1380
+
+**POS sales wrongly flagged seller_differs when a branch's address has surrounding spaces or a part longer than 300 runes** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A till printing from a current copy of the branch still gets its sale flagged seller_differs, listed on the Manager screen and audited. This happens for every sale at a branch whose address has a part with leading or trailing spaces (e.g. area 'Mirpur ') or longer than 300 runes.
+* **Root cause:** soldSeller compares the printed block after ReceiptSeller.clean() (trim plus a 300-rune cut) with sellerNow's block, which is built from stock's branch as stored. stock never trims or limits the address (service_branch.go stores in.Address / *p.Address as given; validateBranch only checks line1 and district), and the console's branch form trims only line1.
+* **Fix:** Run the same clean() on the sellerNow block before comparing (or compare cleaned copies of both). Add an integration test: a branch with a spaced area or post code, a current till, and the sale not flagged.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed (BUG-1382): soldSeller compares cleaned copies of both blocks (pos/receipt.go:112), proven by TestSoldSeller and the spaced, 320-rune address in TestReceiptKeepsTheSellerTheTillPrinted.
+
+### BUG-1381
+
+**A receipt for a sale without a kept seller block loses the BIN when the workspace profile cannot be read** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Reprinting a sale whose seller is NULL (recorded before 0007, or the branch could not be read at recording) prints no seller and no Mushak-6.3 when identity's Profile errors. Before B9 the branch's BIN and address were still printed, with an empty name.
+* **Root cause:** The print path now uses sellerNow, which returns nil as soon as Workspace.Profile fails, instead of filling the branch fields on their own.
+* **Fix:** On the print path, fall back to the branch fields with an empty name when only the profile fails. Keep the all-or-nothing rule only on the recording path.
+* **Links:** module `pos`
+* **Note (2026-12-25):** Already fixed (BUG-1383): sellerNow returns the branch fields with complete=false when identity's Profile fails and printing uses them (pos/receipt.go:139), proven by TestReceiptKeepsTheSellerItWasSoldUnder with a failing Workspace port.
+
+### BUG-1382
+
+**A trailing space or a long field in a branch's address flagged every POS sale seller_differs** · 2026-12-25 · pos · **S3** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** A branch saved with an address part like "Mirpur " (stock keeps it as typed; the console trims only line1), or with a part longer than 300 runes, had every POS sale flagged seller_differs. That held even from a till whose copy of the branch was current, so the manager's list and the audit log filled with false alarms.
+* **Root cause:** soldSeller compared the till's block, which normalize() trims and bounds with ReceiptSeller.clean(), with the branch as stock stores it, which is neither trimmed nor bounded.
+* **Fix:** soldSeller compares cleaned copies of both blocks and keeps the printed block. Covered by new TestSoldSeller cases and a spaced, 320-rune branch address in TestReceiptKeepsTheSellerTheTillPrinted.
+* **Links:** module `pos`
+
+### BUG-1383
+
+**A reprint without a kept seller block lost the BIN when identity's Profile failed** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b builders and reviewers
+* **Symptom:** Take a sale with seller NULL (recorded before 0007, or when the branch could not be read). If identity's Profile() errored at print time, its reprint printed no BIN, no address and no Mushak-6.3 status. Before B9 it printed them with an empty name.
+* **Root cause:** B9's sellerNow returned nil whenever Profile() failed, and both the recording and the print path used it.
+* **Fix:** sellerNow returns (seller, complete). Recording keeps only a complete block (recordedSeller); printing takes the branch even without the name. Covered by TestReceiptKeepsTheSellerItWasSoldUnder with a failing Workspace port.
+* **Links:** module `pos`
+
+### BUG-1384
+
+**sales QuoteOrder ignored CreateOrderInput.PricedAt for counter sales** · 2026-12-25 · sales · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** Orders.QuoteOrder priced every order at now, while CreateOrder priced a counter sale (channel pos with source.pos_sale_id) at its PricedAt. The contract promises the quote prices an order exactly as create would.
+* **Root cause:** In B4, PricedAt was applied only inside create(); quote() passed At: now to price().
+* **Fix:** createInput.pricedAt(now) is now used by both create and quote. Covered by the QuoteOrder assertions added to TestCounterPricingTermsAndPricedAt. pos relies on it for the back-dated-sale check (BUG-1343).
+* **Links:** module `sales`
+
+### BUG-1385
+
+**ops.md's B5 history row sat outside the change-history table** · 2026-12-25 · kb/architecture/modules/ops.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** The 2026-12-25 'Public beta B5: GET /tenants/{tid}/pos/day' row came after the '### Privacy page' prose, so it rendered as a stray line of pipes instead of a table row.
+* **Root cause:** B5 appended its row at the end of the file, below a section added later than the §13 table.
+* **Fix:** The row was moved back into the §13 change-history table, with the BUG-1346 row after it.
+* **Links:** module `kb/architecture/modules/ops.md`
+
+### BUG-1386
+
+**overview §10.2 counts were stale for most modules, not only stock** · 2026-12-25 · kb/architecture/overview.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** Besides stock's Publishes (13, manifest 17), the table showed identity with 5 settings and 12 actions (8 and 15), sales 4 permissions and 20 settings (5 and 24), payments 6 actions (10), closer 46 settings (44), live 20 (18), pulse 22 (21), stock 3 flags (5) and pos 6 settings (7). Totals were 93/414/79/147/178/179 instead of 95/419/82/155/184/182.
+* **Root cause:** Rows were re-derived on 2026-12-13 and then patched by hand per batch, and no test compared them with the manifests.
+* **Fix:** Every row re-derived from go run ./cmd/owletly modules --json. TestOverviewModuleTableMatchesManifests now fails on any drift (reported with BUG-1319).
+* **Links:** module `kb/architecture/overview.md`
+
+### BUG-1387
+
+**A till whose sign-in expires while in use goes to the sign-in page offline: the lapse mark is wiped in the auth store's 30 s skew window** · 2026-12-25 · apps/console (pos/lib/signin.ts) · **S2** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** A cashier is selling offline when the 12 h session ends. The till goes to /login instead of selling on with the 'sign-in expired' bar, and the sign-in page gives no till_session_expired reason. This is BUG-1333's original symptom, still present on any till used in the last 30 seconds before expiry.
+* **Root cause:** createAuthStore treats a session as expired at exp - skewMs (30 s) and emits when getSession() drops it. watchTillSession removes the owletly.pos.session-expires mark whenever the session goes away while now() < exp. An expiry seen inside [exp-30s, exp) is therefore taken for a sign-out, and tillSignInLapsed() returns false. signin.test.tsx never lets the real store expire a session; it only tests auth.clear() an hour early and a mark seeded by hand.
+* **Fix:** In watchTillSession, treat the session as a lapse rather than a sign-out when now() >= exp - skew (pass or share the skew), or have the auth store tell an expiry from a clear. Add a test where the real createAuthStore drops the session inside the skew window and RequireTillAuth keeps the till selling offline.
+* **Links:** module `apps/console (pos/lib/signin.ts)`
+* **Note (2026-12-25):** Fixed in the same batch's repair round: the till marks the auth store's own end (AuthStore.endsAt, exp less the skew), so a drop inside the skew window is a lapse; proven by signin.test.tsx 'the real store drops the session at exp-10s and the mark survives' and the RequireTillAuth offline case.
+
+### BUG-1388
+
+**sales QuoteOrder ignored CreateOrderInput.PricedAt for counter sales** · 2026-12-25 · sales · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** Orders.QuoteOrder priced every order at now, while CreateOrder priced a counter sale at its PricedAt.
+* **Root cause:** PricedAt was applied only inside create(); quote() passed At: now.
+* **Fix:** createInput.pricedAt(now) is used by both; covered by TestCounterPricingTermsAndPricedAt.
+* **Links:** module `sales`
+
+### BUG-1389
+
+**ops.md's B5 history row sat outside the change-history table** · 2026-12-25 · kb/architecture/modules/ops.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** The 2026-12-25 B5 row rendered as a stray line after the Privacy page prose.
+* **Root cause:** B5 appended its row at the end of the file, below a later section.
+* **Fix:** The row was moved back into the §13 table.
+* **Links:** module `kb/architecture/modules/ops.md`
+
+### BUG-1390
+
+**overview §10.2 counts were stale for most modules, not only stock** · 2026-12-25 · kb/architecture/overview.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** Several rows and the Total disagreed with the manifests.
+* **Root cause:** The rows were patched by hand, and no test compared them with the manifests.
+* **Fix:** Every row was re-derived from the manifests; TestOverviewModuleTableMatchesManifests now guards them.
+* **Links:** module `kb/architecture/overview.md`
+
+### BUG-1391
+
+**The till's lapse mark was wiped when the SDK store expired the session inside its 30 s skew window** · 2026-12-25 · console pos (apps/console/src/pos/lib/signin.ts) / sdk auth · **S2** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** A till in use when its sign-in ran out was sent to /login even offline (BUG-1333 not fixed in the usual case).
+* **Root cause:** The mark held the token's exp, but the store drops a session at exp less 30 s. The watcher saw no session before exp and removed the mark as if this were a sign-out.
+* **Fix:** The SDK AuthStore gained an optional endsAt (exp less the skew). The till marks that end, so a session the store drops at the mark is a lapse. Regression tests use the real store.
+* **Links:** module `console pos (apps/console/src/pos/lib/signin.ts) / sdk auth`
+
+### BUG-1392
+
+**openSession answered till_account_mismatch before checking that the register exists or is in the caller's branch** · 2026-12-25 · pos · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** While the till and books cash accounts differed, an unknown register gave 409 till_account_mismatch (naming both codes) instead of 404, and another branch's register gave the same instead of 403.
+* **Root cause:** checkTill ran before the transaction that loads the register and checks its branch scope.
+* **Fix:** checkTill now runs inside the transaction, after the register's own checks; TestTillAccountIsBooksCashAccount asserts 404 and 403.
+* **Links:** module `pos`
+
+### BUG-1393
+
+**pos.md §11 Phase 3b follow-ups test sentence spliced into the middle of the B9 test list** · 2026-12-25 · kb/architecture/modules/pos.md · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** The B9 tests TestPOSOutletsCounted, the billing tests and modules/all TestUsageCountersOnTheRealModules now follow the follow-ups sentence, and '...as the order is). TestPOSOutletsCounted (...' runs straight on.
+* **Root cause:** The follow-ups sentence was inserted after 'unit TestSoldSeller (compared cleaned),' instead of after the end of the B9 list.
+* **Fix:** Move the 'Phase 3b follow-ups: ...' sentence after '`modules/all` `TestUsageCountersOnTheRealModules`.'
+* **Links:** module `kb/architecture/modules/pos.md`
+* **Note (2026-12-25):** The follow-ups sentence moved after the B9 test list in pos.md §11.
+
+### BUG-1394
+
+**security.md says a refused till renewal signs the till out; only a 401 does** · 2026-12-25 · kb/architecture/security.md / apps/console/src/pos/lib/signin.ts · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** identity.SwitchTenant refuses a disabled account, a member removed from the workspace or a suspended workspace with 403. renewTillSignIn swallows every error, so the till keeps its token until expiry and then counts it as a lapse, selling offline for up to 72 h more.
+* **Root cause:** renewTillSignIn's catch treats every failure as offline, and the console client's onUnauthorized fires on 401 only.
+* **Fix:** Either reword the row ('a refusal ends the renewals; a 401 signs the till out'), or clear the session (and the mark) when switch-tenant answers 403 account_disabled, not_a_member or tenant_suspended, with a test.
+* **Links:** module `kb/architecture/security.md / apps/console/src/pos/lib/signin.ts`
+* **Note (2026-12-25):** security.md row reworded: a refusal ends the renewals, a 401 signs the till out, and the offline grace is stated.
+
+### BUG-1395
+
+**Till's offline sign-in grace is fixed at 72 h instead of following max_offline_hours** · 2026-12-25 · apps/console/src/pos/lib/signin.ts · **S4** · Fixed
+
+* **Found by:** beta phase 3b follow-up batch
+* **Symptom:** In a workspace with max_offline_hours below 72, a lapsed till keeps selling without a sign-in after the server will refuse those sales as sold_too_long_ago.
+* **Root cause:** LAPSED_GRACE_MS is a constant; the till's meta.maxOfflineHours is not used.
+* **Fix:** Use the smaller of meta.maxOfflineHours and 72 h for the grace period in tillSignInLapsed/RequireTillAuth, with a test.
+* **Links:** module `apps/console/src/pos/lib/signin.ts`
+* **Note (2026-12-25):** The lapse grace is the smaller of 72 h and the register's max_offline_hours, noted at each catalogue sync (signin.ts lapsedGraceMs, noteMaxOfflineHours); proven by signin.test.tsx 'the lapse grace follows the register'.
 
 ---
 

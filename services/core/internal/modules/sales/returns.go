@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
@@ -346,7 +347,11 @@ func (s *service) getReturn(ctx context.Context, tenantID, id uuid.UUID) (Return
 
 func (s *service) listReturns(ctx context.Context, tenantID uuid.UUID, f returnFilter) ([]Return, error) {
 	var out []Return
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var err error
+	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(nil); err != nil { // B2: the caller's branches
+		return nil, err
+	}
+	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		out, err = s.st.listReturns(ctx, tx, f)
 		return err

@@ -260,7 +260,7 @@
           "code": "erp",
           "name": "owlERP",
           "suite": "owlERP",
-          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk, branches and warehouses, and counter sales with owlERP POS.",
           "availability": "available",
           "requires_product": "",
           "tiers": [
@@ -622,9 +622,9 @@
         },
         {
           "code": "pos",
-          "name": "owlERP POS",
+          "name": "owlERP POS outlets",
           "suite": "owlERP",
-          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
+          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets are coming soon.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [
@@ -641,7 +641,6 @@
               "seats": 0,
               "features": [
                 "pos",
-                "offline_sales",
                 "cash_sessions"
               ],
               "limits": {
@@ -993,7 +992,7 @@
           "code": "erp",
           "name": "owlERP",
           "suite": "owlERP",
-          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk, branches and warehouses, and counter sales with owlERP POS.",
           "availability": "available",
           "requires_product": "",
           "tiers": [
@@ -1355,9 +1354,9 @@
         },
         {
           "code": "pos",
-          "name": "owlERP POS",
+          "name": "owlERP POS outlets",
           "suite": "owlERP",
-          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
+          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets are coming soon.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [
@@ -1374,7 +1373,6 @@
               "seats": 0,
               "features": [
                 "pos",
-                "offline_sales",
                 "cash_sessions"
               ],
               "limits": {
@@ -1726,7 +1724,7 @@
           "code": "erp",
           "name": "owlERP",
           "suite": "owlERP",
-          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk, branches and warehouses, and counter sales with owlERP POS.",
           "availability": "available",
           "requires_product": "",
           "tiers": [
@@ -2088,9 +2086,9 @@
         },
         {
           "code": "pos",
-          "name": "owlERP POS",
+          "name": "owlERP POS outlets",
           "suite": "owlERP",
-          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
+          "summary": "More outlets for owlERP POS, which sells at the counter today with its first outlet included in ERP Pro: counter sales that keep selling offline, cash sessions and returns. Extra outlets are coming soon.",
           "availability": "coming_soon",
           "requires_product": "",
           "tiers": [
@@ -2107,7 +2105,6 @@
               "seats": 0,
               "features": [
                 "pos",
-                "offline_sales",
                 "cash_sessions"
               ],
               "limits": {

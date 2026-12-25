@@ -335,6 +335,10 @@ func seedFactsPath(tenantID uuid.UUID, o contracts.OrderSnapshot) []orderFacts {
 	if d := strings.ToLower(strings.TrimSpace(o.ShippingAddress.District)); d == "dhaka" || d == "ঢাকা" {
 		base.DeliveryZone = "inside_dhaka"
 	}
+	if o.BranchID != uuid.Nil { // the snapshot's branch (beta B1); a snapshot without one leaves the default branch
+		b := o.BranchID
+		base.BranchID = &b
+	}
 	if o.Source.AdID != "" {
 		base.Source, base.AdRef = "ad", o.Source.AdID
 	}

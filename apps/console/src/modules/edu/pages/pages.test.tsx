@@ -244,6 +244,7 @@ describe('owlEDU team progress (B-10, P2s)', () => {
     created_at: '',
     last_login_at: null,
     disabled_at: disabled ? '2026-12-01' : null,
+    branch_ids: null,
   })
 
   it('joins progress with names, lists who has not started, and leaves out disabled members', () => {

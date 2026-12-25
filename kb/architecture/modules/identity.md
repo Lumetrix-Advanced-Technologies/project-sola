@@ -23,7 +23,7 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 |---|---|
 | public `/public/v1/identity` | `POST /auth/login` (password; answers a two-step challenge when TOTP is on), `POST /auth/mfa`, `POST /auth/signup` (since 2026-12-23 answers no token until the address is confirmed; 202 to the waiting list while the access list is on; open to `signup_countries` only), `GET /signup` (what the sign-up page may offer), `POST /waitlist` (beta E3), the emailed links `POST /auth/verify-email`, `POST /auth/resend-verification`, `POST /auth/forgot`, `POST /auth/reset` (beta E1, E2) |
 | session `/v1/identity` | `GET /me`, `GET /roles`, `POST /auth/switch-tenant`, `POST /auth/logout`, `POST /auth/change-password`, two-step `GET /mfa`, `POST /mfa/totp/setup \| enable \| disable`, `POST /mfa/recovery-codes` |
-| workspace `/v1/identity` (RBAC) | `GET/POST /users`, `PATCH /users/{id}`, `GET/POST /api-keys`, `DELETE /api-keys/{id}`, `GET/PATCH /company`, the consent screen `GET/POST /oauth/requests/{id}`, `POST /terms/accept` (no permission: an owner whose roles the two-step policy withholds can still accept; beta E3), `GET /audit` (the workspace's activity log for owners and admins who are people; beta E17) |
+| workspace `/v1/identity` (RBAC) | `GET/POST /users`, `PATCH /users/{id}` (since 2026-12-24 with `branch_ids`; §8), `GET/POST /api-keys` (`branch_ids` limits a key; §8), `DELETE /api-keys/{id}`, `GET/PATCH /company`, the consent screen `GET/POST /oauth/requests/{id}`, `POST /terms/accept` (no permission: an owner whose roles the two-step policy withholds can still accept; beta E3), `GET /audit` (the workspace's activity log for owners and admins who are people; beta E17) |
 | root (OAuth 2.1, open-platform.md §4.4) | `GET /.well-known/oauth-authorization-server`, `POST /oauth/register`, `GET /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` |
 
 ## 3. Rules
@@ -213,12 +213,12 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 
 `identity.users`, `recovery_codes`, `access_allowlist`, `oauth_clients`, `email_verifications`, `password_resets`,
 `signup_waitlist` are global (no tenant; only identity reads them). `identity.memberships` (since 0008 also
-`accepted_terms_version`, `accepted_terms_at`, `two_step_required_since`), `companies`, `api_keys`, `oauth_codes`, `oauth_tokens` are tenant rows with forced RLS.
+`accepted_terms_version`, `accepted_terms_at`, `two_step_required_since`), `membership_branches` (0022, §8), `companies`, `api_keys` (0022: `branch_ids`), `oauth_codes`, `oauth_tokens` are tenant rows with forced RLS.
 Migrations: 0001 schema, 0002 key scopes, 0003 keys created by keys, 0004 two-step login and the access list, 0005 OAuth
 and the key policy (2026-12-07), 0006 the wrong-code count and lock (2026-12-08), 0007 email verification, password reset links, `sessions_not_before`
 and the E6 lockout columns `password_failures`, `password_failures_since`, `password_locked_until` (2026-12-23; every
 existing account stamped verified; the lockout itself is `lockout.go`, no further migration), 0008 the membership's terms columns and two-step grace and the sign-up waiting
-list (2026-12-23, beta E3 and E4).
+list (2026-12-23, beta E3 and E4), 0022 `membership_branches` and `api_keys.branch_ids` (2026-12-24, public beta B2; §8).
 
 ## 6. Tests
 
@@ -241,7 +241,13 @@ and `PolicyBanners` tests; SDK `identity public sign-up`; 2026-12-23 (beta E6, E
 `TestPasswordSignInLocksAfterRepeatedWrongPasswords`, `TestPasswordLockDurations`, `TestWorkspaceActivityLog` (own
 rows only, a `tenant_id` parameter ignored, the other workspace's owner sees only theirs, no payload, address, request
 id or operator name in the body, pagination, filters, admin yes / sales, API key no); console `ActivityPage` tests;
-SDK `identity activity log`.
+SDK `identity activity log`; 2026-12-24 (public beta B2, §8): `TestBranchScopedMembers` (branches on the session and
+`/me`, owners and admins never narrowed, a promotion drops the branches, a branch manager sees and shapes the staff of
+their branches only and grants branch roles only), `TestBranchScopedAPIKeys` (a key's limit on its principal, no key
+reaching further than its parent, the creator's current branches narrowing every key they made, a key whose creator
+lost its branches reaches none); platform `TestBranchScope` (the helper), rbac `TestBranchRoles`; the isolation tests
+of each surface are listed in stock.md §11, sales.md, books.md and pulse.md (`TestBranchScoped*Isolation`); console
+`TeamPage` and `shell/branch` tests; SDK `identity branch-scoped roles`.
 
 ## 7. Privacy requests (beta E7, 2026-12-23)
 
@@ -256,3 +262,67 @@ capability links of §3). The design and the audit actions: [security.md §6.7](
 the operators' procedure: [runbooks/privacy.md](../../runbooks/privacy.md). Routes: `GET /v1/identity/privacy`,
 `POST /v1/identity/privacy/exports`, `POST|DELETE /v1/identity/privacy/closure`,
 `GET /public/v1/identity/privacy/exports/{id}/download?exp=&sig=`, `POST /public/v1/identity/privacy/closure/confirm`.
+
+## 8. Branch scoping (public beta, track B2, 2026-12-24)
+
+Branches are stock's entity ([stock.md](stock.md) §3; B1 put `branch_id` on warehouses, operations, orders, journal
+entries and lines and the order economics). B2 lets a membership be **narrowed to branches** so a shop's staff see
+and write only their shop.
+
+* **Data.** `identity.membership_branches (tenant_id, membership_id, branch_id)`: the branches a membership is
+  narrowed to; **no rows = every branch**. `identity.api_keys.branch_ids uuid[]`: a key's own limit (NULL = every
+  branch). The branch ids point at `stock.branches` without a foreign key (another schema): identity checks them
+  through stock's `contracts.Branches` port when stock is registered (unknown → 400 on `branch_ids`, archived → 422
+  `branch_archived`); an archived branch leaves an assignment in place.
+* **Who is scoped.** A member whose membership has rows and whose roles include neither `owner` nor `admin`
+  (`rbac.BranchUnscoped`). Owners and admins are never narrowed: branches named for them are refused (422
+  `branch_scope_not_applicable`) and a promotion to owner or admin that names no `branch_ids` drops the rows. Any
+  role may be scoped (a scoped `sales` or `warehouse` member is fine); the two **branch roles** were added for it:
+  `branch_manager` (everything a branch does — stock and its transfers, orders and returns, the counter (owlERP
+  POS, `pos.*`, since track B3), customers, dispatch, the branch's staff through `identity.user.*` — plus every read, minus the workspace's
+  knobs: prices, module settings, billing, ownership, API keys) and `cashier` (the counter: `pos.read`, `pos.sell`, `pos.return`, `pos.session.manage` —
+  not `pos.register.manage`: whether a register sells past its stock and which methods it takes are the manager's,
+  [pos.md](pos.md) — `stock.read`, `sales.read`, `crm.read` and **not** the viewer rule: a cashier sees no books, ad
+  spend or members). The catalogue is
+  `platform/rbac`; `GET /roles` lists nine roles.
+* **The principal.** The authenticator puts the membership's branches on `Principal.BranchIDs` (nil = every branch)
+  from the same cached state as the roles, so an assignment takes effect within 30 s. An API key carries its own
+  limit **narrowed to its creator's current branches** on every use (a key never reaches a branch the person who
+  made it cannot; a key whose creator lost every branch reaches none: every list — the members list, branches and
+  warehouses included — answers 403 rather than an empty page).
+  JWTs carry no branches in production (the `br` claim exists for module tests through `testkit.BranchToken`;
+  identity ignores it).
+* **The one helper.** `httpx.BranchScope` (`Principal.BranchScope()`, `httpx.BranchScopeFrom(ctx)`): `Narrow` for
+  lists (the caller's `?branch_id` is checked, nothing asked = the scope's branches), `Check` for every get and write
+  (the row's branch), `One` for single-branch figures (the lone branch unasked; several → 403 with `branch_ids` to
+  choose from), `RequireUnscoped` for figures with no branch form. Every refusal is **403 `branch_forbidden`**. Jobs
+  and event handlers have no principal and see every branch. Where it is applied: stock branches (list, get, edit;
+  opening a branch, moving the default or archiving one needs an unscoped caller: which branches exist and which
+  is the default are the workspace's to decide), warehouses, operations and moves (the operation's branch, after
+  the warehouse rule decided it, rolls back a receipt into another branch's warehouse); sales orders — in the
+  store's order loaders, so every path (get, by number, idempotent replay, edit, transition, return, payment) is
+  covered — a new order's resolved branch (checked before the crm contact is touched, so a refused order changes
+  nothing) and the dashboard (`GET /stats`: `Narrow`, `?branch_id`, `branch_ids` in the answer); books entries
+  (list, get), manual postings and reversals (the entry's branch, the default one unnamed), the profit and loss
+  (`One`), and the company-wide statements (trial balance, balance sheet, general ledger, summary, aged, VAT,
+  integrity: `RequireUnscoped`); sales returns (`Check` on the single read, `Narrow` on the list, since the B2
+  review of 2026-12-24); pulse order economics (`Narrow`) and the overview (`One`); stock's branch transfers (B6:
+  either side reads, the destination requests and receives, the source dispatches) and branch prices and promotions
+  (B7); owlERP POS (B3 to B5: registers, sessions, cash movements, sales, returns, receipts and the catalogue `Check`
+  the register's branch, every list and the POS day `Narrow`; a cashier sells only at a register of their branch,
+  [pos.md](pos.md) §5). Not yet branch-aware
+  (workspace-wide for every reader who holds the permission): products, prices, quants and stock levels, stock
+  locations (`GET /stock/locations`), purchase orders, books invoices, their print and payments, shield dispatch,
+  pulse campaigns and attribution, crm.
+* **Staff of own branch.** A branch-scoped caller with `identity.user.*` lists only members narrowed to branches
+  within their own (never owners, admins or members without branches), changes only those, and may grant only
+  `branch_manager`, `cashier`, `sales`, `warehouse`, `viewer`; every member they invite or change must keep at least
+  one branch within theirs (403 `branch_forbidden` / `permission_denied` otherwise). Keys: a scoped member must
+  limit a key to their branches; a key limited to branches mints keys within them only.
+* **Console.** Settings → Team (`/settings/team`) lists members with roles and, once the workspace has a second
+  branch, their branches, with an assign dialog (a branch manager ticks their own only). The shell's **branch
+  switcher** (topbar, next to the workspace) is how a scoped member moves between their outlets and a workspace-wide
+  filter for everyone else; the branch pickers of orders, moves, order economics and the profit and loss share its
+  selection (`shell/branch.ts`: the URL's `?branch=` wins while present). `GET /me` carries `branch_ids`.
+* **Events.** `identity.membership.created / updated` and `identity.api_key.created` carry `branch_ids`
+  ([event-catalog.md](../event-catalog.md)).

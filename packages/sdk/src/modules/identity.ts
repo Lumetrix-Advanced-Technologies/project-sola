@@ -42,6 +42,11 @@ export interface Member {
   last_login_at: Timestamp | null
   /** Set when the member is disabled in this workspace. */
   disabled_at: Timestamp | null
+  /**
+   * The branches this member is narrowed to; null = every branch (owners and admins always). Public beta, B2: a
+   * cashier or branch manager sees and writes only these branches (403 `branch_forbidden` elsewhere).
+   */
+  branch_ids: ID[] | null
 }
 
 /** A workspace the user belongs to (for the tenant switcher). */
@@ -391,6 +396,16 @@ export interface Me {
   terms?: TermsView
   /** The owner two-step policy of this workspace; absent for anyone who does not own it (beta E4). */
   owner_two_step?: OwnerTwoStepView
+  /**
+   * The branches this session reaches; null (or absent) = every branch. Public beta, B2: the shell's branch switcher
+   * offers these, and the branch-aware pages narrow to them.
+   */
+  branch_ids?: ID[] | null
+}
+
+/** The branches a session is narrowed to: null when it reaches every branch (owners, admins, unscoped members). */
+export function branchScopeOf(me: Pick<Me, 'branch_ids'> | undefined): ID[] | null {
+  return me?.branch_ids ?? null
 }
 
 export interface LoginInput {
@@ -441,6 +456,8 @@ export interface InviteUserInput {
   roles: Role[]
   /** Optional; a temporary password is generated (and returned once) otherwise. */
   password?: string
+  /** Narrow the member to these branches (none = every branch; refused for owners and admins; B2). */
+  branch_ids?: ID[]
 }
 
 export interface InviteResult {
@@ -454,6 +471,8 @@ export interface InviteResult {
 export interface UpdateUserInput {
   roles?: Role[]
   disabled?: boolean
+  /** Replace the member's branches: omit = unchanged, [] = every branch (B2). */
+  branch_ids?: ID[]
 }
 
 export interface ApiKey {
@@ -463,6 +482,8 @@ export interface ApiKey {
   prefix: string
   roles: Role[]
   created_by: ID | null
+  /** The branches the key is limited to; null = every branch its creator reaches (B2). */
+  branch_ids?: ID[] | null
   created_at: Timestamp
   last_used_at: Timestamp | null
   revoked_at: Timestamp | null
@@ -491,6 +512,8 @@ export interface CreateApiKeyInput {
   name: string
   /** Empty or omitted = Sales (NEW-18). Admin must be chosen deliberately; an AI-assistant key can never be Owner. */
   roles?: Role[]
+  /** Limit the key to these branches (a branch-scoped member must; B2). */
+  branch_ids?: ID[]
 }
 
 /** The role a new key gets when none is chosen (NEW-18). */

@@ -330,3 +330,18 @@ func TestMerchantShippingPricing(t *testing.T) {
 		}
 	}
 }
+
+// Stock B7: counter sales and orders keyed in for a branch are priced at their branch; the online channels never are.
+func TestPricingBranch(t *testing.T) {
+	b := uuid.MustParse("00000000-0000-7000-8000-0000000000b1")
+	for _, ch := range contracts.Channels {
+		got := pricingBranch(ch, b)
+		want := ch == contracts.ChannelPOS || ch == contracts.ChannelManual
+		if (got != nil) != want || (got != nil && *got != b) {
+			t.Errorf("pricingBranch(%s) = %v, want branch %v", ch, got, want)
+		}
+	}
+	if pricingBranch(contracts.ChannelPOS, uuid.Nil) != nil {
+		t.Error("a nil branch prices nothing at a branch")
+	}
+}

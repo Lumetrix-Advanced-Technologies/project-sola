@@ -229,6 +229,10 @@ export function LoginPage() {
               // BUG-0438: signed out from a workspace suspended while signed in (the billing notice's "Sign in again to pay")
               <Notice>Your workspace is suspended, so you were signed out. Sign in again: if you own it, you will see how to pay and reactivate it.</Notice>
             ) : null}
+            {signedOut === 'till_session_expired' ? (
+              // BUG-1333: a till whose sign-in ran out; its queue is in the browser and leaves once signed in
+              <Notice>Your sign-in on this till has expired. Sign in again to send the sales waiting on it: they are kept on the till.</Notice>
+            ) : null}
             {expired ? <Notice tone="down">The sign-in took longer than 5 minutes. Enter your password again.</Notice> : null}
             {ALPHA && !isNotAllowlisted(login.error) ? (
               <Notice icon={<LockKeyhole className="mt-0.5 size-4 shrink-0 text-accent-strong" aria-hidden="true" />}>

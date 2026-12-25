@@ -56,6 +56,11 @@ type PaymentInput struct {
 	// AccountCode overrides the money account (default: the method's account). Must be an active asset account.
 	// Added 2026-12-04 by books (additive; connect's clearing accounts).
 	AccountCode string `json:"account_code,omitempty"`
+	// StatementRef is the reference the merchant's own bank or wallet statement shows for this money: the bKash TrxID
+	// or the card terminal's approval code a cashier recorded at the counter (pos, D-1679). books' statement matcher
+	// matches a statement line naming it to this payment's ledger line (books.md §3.10). Added 2026-12-25 by books for
+	// pos B5 (additive).
+	StatementRef string `json:"statement_ref,omitempty"`
 }
 
 // PaymentRef identifies a recorded payment.
@@ -81,4 +86,13 @@ type Invoicing interface {
 	// InvoiceForOrder returns the live (not cancelled) customer invoice of an order (404 when none).
 	// Added 2026-11-19 by books (additive).
 	InvoiceForOrder(ctx context.Context, tenantID, orderID uuid.UUID) (InvoiceRef, error)
+}
+
+// MethodAccounts is an optional extension of the Invoicing port (books implements it; callers type-assert, as with
+// CatalogFeed on Catalog): the code of the money account a payment method's receipts post to (books setting
+// payment_method_accounts, e.g. "cash" → 1101 Cash in hand). pos checks its till account against the cash method's,
+// so the till's variance and cash movements never post to another account than the cash sales (BUG-1320). Added
+// 2026-12-25 by books for pos (additive).
+type MethodAccounts interface {
+	MethodAccountCode(ctx context.Context, tenantID uuid.UUID, method string) (string, error)
 }

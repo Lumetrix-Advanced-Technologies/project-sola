@@ -11,6 +11,7 @@ import { VerifyPage } from '../pages/VerifyPage'
 import { SignupPage } from '../pages/SignupPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { RequireAuth } from './RequireAuth'
+import { posRoutes } from '../pos/routes'
 
 const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
@@ -31,6 +32,8 @@ const routes: RouteObject[] = [
     hydrateFallbackElement: <OwlLoader variant="page" label="Opening Owletly…" />,
     children: [{ path: '/oauth/consent', lazy: () => import('../pages/OAuthConsent') }],
   },
+  // the point of sale (owlERP POS, beta B4): full-screen and offline-capable, outside the console frame (src/pos)
+  posRoutes,
   {
     path: '/',
     element: (
@@ -44,6 +47,8 @@ const routes: RouteObject[] = [
     children: [
       { index: true, element: <HomePage /> },
       { path: 'settings', lazy: () => import('../pages/SettingsPage') },
+      // the team: roles and the branches each member works in (public beta, B2)
+      { path: 'settings/team', lazy: () => import('../pages/settings/TeamPage') },
       // the owners' privacy requests: export and close the workspace (beta E7); the emailed confirmation link lands here
       { path: 'settings/privacy', lazy: () => import('../pages/settings/PrivacyPage') },
       // the workspace's activity log for owners and admins (beta E17)

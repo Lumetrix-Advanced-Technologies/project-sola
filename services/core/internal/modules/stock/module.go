@@ -1,9 +1,10 @@
-// Package stock is the "owletly stock" module: catalog (with seasonal / event pricing), warehouses and
+// Package stock is the "owletly stock" module: catalog (with seasonal / event pricing), branches, warehouses and
 // locations, Odoo-style double-entry stock moves, race-safe reservations, lots/serials, reorder rules and
-// purchase orders. It provides contracts.Catalog and contracts.Inventory.
+// purchase orders. It provides contracts.Catalog, contracts.Inventory and contracts.Branches.
 //
 // Files: domain.go (types, validation) · pricing.go (pure pricing engine) · store*.go (SQL) ·
-// service.go (catalog + pricing use-cases) · service_inventory.go (warehouses, moves, reservations) ·
+// service.go (catalog + pricing use-cases) · service_branch.go (branches) · service_inventory.go (warehouses, moves, reservations) ·
+// transfers.go (branch transfers through transit) · branch_pricing.go (branch prices and branch promotions) ·
 // service_purchase.go (reorder rules, purchase orders) · search.go (hybrid search, embeddings) ·
 // jobs.go (TTL expiry, tenant tick chain, season alerts) · ports.go (contract adapters) ·
 // events.go (subscriptions) · http.go (REST API /v1/stock) · seed.go (demo tenant).
@@ -112,15 +113,18 @@ func (m *Module) Manifest() module.Manifest {
 		Permissions: []module.Permission{
 			{Key: PermRead, Description: "View the catalog, prices, stock levels, moves, reservations and purchase orders"},
 			{Key: PermProductManage, Description: "Create and edit products, variants, live codes and categories; bulk import"},
-			{Key: PermPricingManage, Description: "Create and edit festival / flash / season price events"},
+			{Key: PermPricingManage, Description: "Create and edit festival / flash / season price events, and set the catalogue's workspace prices (list price, season rules, category)"},
 			{Key: PermMoveManage, Description: "Warehouses, locations, lots, transfers, adjustments, write-offs and reservations"},
 			{Key: PermPurchase, Description: "Reorder rules and purchase orders (create, send, receive, cancel)"},
+			{Key: PermBranchPrice, Description: "Set and remove a product's price at a branch, and the price events limited to branches (within the caller's branches)"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults},
 		Flags: []module.FlagSpec{
 			{Key: FlagLotsSerials, Description: "Lot / serial number tracking (lot codes required on incoming stock of tracked products)", Default: false},
 			{Key: FlagPurchaseOrders, Description: "Purchase orders and automatic draft POs from reorder rules", Default: true},
 			{Key: FlagVectorSearch, Description: "Hybrid search: add embedding similarity (owletly-brain) to trigram search", Default: true},
+			{Key: FlagTransfers, Description: "Branch transfers through transit: request, dispatch, receive with a count (short counts written off)", Default: false},
+			{Key: FlagBranchPricing, Description: "Branch prices and promotions limited to branches (counter and branch orders; online channels keep the workspace's prices)", Default: false},
 		},
 		Actions: []module.ActionSpec{
 			{Key: ActionExpireReservations, Title: "Expire overdue reservations", Scope: module.ScopeTenant,
@@ -141,13 +145,14 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActionRunTick, Title: "Run the tenant sweep now", Scope: module.ScopeTenant,
 				Description: "Runs expiry, reorder and season sweeps now and restarts the tenant's periodic sweep if it stopped.",
 				InputSchema: objSchema(map[string]any{})},
-			{Key: ActionProvision, Title: "Provision default warehouse", Scope: module.ScopeTenant,
-				Description: "Creates the default warehouse and standard locations when the workspace has none (idempotent).",
+			{Key: ActionProvision, Title: "Provision default branch and warehouse", Scope: module.ScopeTenant,
+				Description: "Creates the default branch, its warehouse and the standard locations when the workspace has none (idempotent).",
 				InputSchema: objSchema(map[string]any{})},
 		},
 		Publishes: []string{EvtProductCreated, EvtProductUpdated, EvtProductArchived, EvtPriceRuleChanged,
 			EvtReservationCreated, EvtReservationCommit, EvtReservationRelease, EvtReservationExpired, EvtMoveCompleted,
-			EvtReorderTriggered, EvtPOCreated, EvtPOReceived, EvtSeasonStarting},
+			EvtReorderTriggered, EvtPOCreated, EvtPOReceived, EvtSeasonStarting, EvtBranchCreated, EvtBranchUpdated,
+			EvtTransferDispatched, EvtTransferReceived},
 		Consumes: []string{EvtIdentityTenantCreated, EvtOpsTenantCreated, EvtOrderCancelled, EvtOrderRefused, EvtOrderReturned,
 			EvtReturnReceived},
 		Integrations: []string{"brain.embed"},
@@ -170,6 +175,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.Catalog](d.Ports, ModuleID, catalogPort{s: m.svc})
 	ports.ProvideAs[contracts.Inventory](d.Ports, ModuleID, inventoryPort{s: m.svc})
 	ports.ProvideAs[contracts.ProductTaxRates](d.Ports, ModuleID, taxRatePort{s: m.svc}) // books' tax-rate switch (P2-11)
+	ports.ProvideAs[contracts.Branches](d.Ports, ModuleID, branchesPort{s: m.svc})       // the branch dimension (beta B1)
 	return nil
 }
 

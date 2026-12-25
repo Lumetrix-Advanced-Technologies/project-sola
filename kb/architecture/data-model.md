@@ -6,7 +6,7 @@
 > section) · Created 2026-11-18 · Consolidated from the migrations and the live schema 2026-12-01 (Genesis v0.1); `payments`, `billing` and
 > the pay-first tables added 2026-12-02 (v0.2 Payments, ADR-0021); tax per market, revenue reporting and shield's advance fee on payments added 2026-12-02 (v0.3, ADR-0022); the Bangladesh card contingency changed three migrations and **no table** 2026-12-03 (v0.4, ADR-0021 note); owlEDU's `edu` schema (8 tables, 2 migrations) added 2026-12-04 (v0.5, ADR-0023); Owletly connect's `connect` schema (21 tables, 12 migrations) and the Meta connect, API-key scope, marketplace and idempotency changes of other schemas added 2026-12-04 / 05 (v0.6, ADR-0025); the 2026-12-05 minor fixes added `closer.meta_api_version_warnings`, `closer.meta_data_deletions.legacy_user_hash` and the cancelled disconnect erasure (`connect.privacy_requests.cancelled_at`) and drew closer's Meta tables in §4.8; recounted 2026-12-05 after the minor fixes
 > Binding rules: contract §5 and ADR-0003, ADR-0007, ADR-0008, ADR-0010, D-048. §2 documents the platform schema
-> and §4 every module schema **as implemented**: 183 tables in 18 schemas, built by 82 migration files
+> and §4 every module schema **as implemented**: 238 tables in 20 schemas, built by 153 migration files (recounted 2026-12-25, with the RLS split checked on a migrated database; every table has a §4 row, §1 Total)
 > (`services/core/internal/platform/migrations/` and `services/core/internal/modules/<id>/migrations/`). The tables
 > below were checked against a database migrated from those files; where a module document says something else, the
 > migration wins and the document is wrong.
@@ -24,25 +24,27 @@ first four and, in dev, installs them in `template1` so throw-away test database
 
 | Schema | Tables | Migrations | RLS | Notes |
 |---|---:|---:|---|---|
-| `platform` | 12 | 3 | none (platform records; reached only through platform APIs) | tenants, settings, flags, kill switches, outbox, inbox, jobs (0002: `rerun_payload` / `rerun_at`, coalesced re-runs), audit, incidents, idempotency (0003, 2026-12-05: stored one-time secrets scrubbed, no schema change), migrations |
-| `identity` | 4 | 3 | forced, except global `users` | users, memberships, API keys (0002: `scopes`; 0003: `created_by_key`), company |
-| `books` | 18 | 6 | forced | ledger, documents, bank, reports cache; **country-locked tax** (0005: `taxes.country`, the `BK006` triggers, company tax registration) |
-| `stock` | 20 | 2 | forced | catalog, pricing, double-entry stock ledger, purchasing |
+| `platform` | 12 | 5 | none (platform records; reached only through platform APIs) | tenants, settings, flags, kill switches, outbox, inbox, jobs (0002: `rerun_payload` / `rerun_at`, coalesced re-runs), audit, incidents, idempotency (0003, 2026-12-05: stored one-time secrets scrubbed, no schema change), migrations |
+| `identity` | 15 | 11 | forced (7); 8 global tables without RLS: `users`, `oauth_clients`, `password_resets`, `recovery_codes`, `email_verifications`, `access_allowlist`, `signup_waitlist`, `workspace_closures` (§4.1) | users, memberships, API keys (0002: `scopes`; 0003: `created_by_key`), company |
+| `books` | 20 | 12 | forced | ledger, documents, bank, reports cache; **country-locked tax** (0005: `taxes.country`, the `BK006` triggers, company tax registration) |
+| `stock` | 25 | 7 | forced | catalog, pricing, double-entry stock ledger, purchasing; branches (0003, beta B1); reservations held past the stock for a POS register (0004, beta B3: `reservations.allow_negative`); branch transfers through transit (0005, beta B6: `transfers`, `transfer_lines`); branch prices and promotions (0006, beta B7: `branch_prices`, `price_events.branch_ids`; 0007: `pricing_state`, so a switch of branch pricing reaches the tills) |
 | `crm` | 11 | 3 | forced | contacts, pipeline, timeline, order projection |
-| `sales` | 9 | 6 | forced | orders (0006: channel `marketplace`, `source.marketplace` generated columns), lines (with the regime's `tax_code`), history, payments, returns, online refunds |
-| `checkout` | 3 | 4 | forced | signed links, submissions, pay-first online payments (0004: the Nagad method backfill function) |
-| `payments` | 9 | 11 | forced; 4 `SECURITY DEFINER` routing and sweep functions | **Flow B** (ADR-0021): provider accounts, attempts, refunds (origin `manual` for Nagad), webhook events, settlements, disputes; 0005: `sslcommerz` (the dormant Bangladesh card contingency) is a permitted provider; 0008 (2026-12-18, BUG-0481): `provider_overrides`, an operator's per-workspace narrowing of the country pack's providers; 0011 (2026-12-19, BUG-0501): `ipn_subscriptions` (bKash IPN subscription confirmations) and `attempts.provider_api` |
-| `shield` | 14 | 6 | forced; 6 fenced tables (network + routing) | assessments, verification, advance fees (now on the payments rail, 0006), parcels, **cross-tenant network** |
-| `closer` | 14 | 7 | forced (12); 1 fenced table (`channel_routes`); `meta_data_deletions` global (ids, an HMAC of the user id and counters) | conversations, messages, broadcasts; Meta one-click connect (0004: sessions, logins, assets, CAPI events); Meta data deletion requests (0005; 0006: `catalog_flagged`); 0007 (2026-12-05) caps stored `messaging_window_hours` at 24 (no schema change) |
-| `live` | 5 | 2 | forced; 1 fenced table (`video_routes`) | sessions, comments, claims |
-| `pulse` | 16 | 4 | forced | ads, attribution, order economics (now with the providers' real fees), KPIs |
+| `sales` | 10 | 11 | forced | orders (0006: channel `marketplace`, `source.marketplace` generated columns), lines (with the regime's `tax_code`), history, payments, returns, online refunds |
+| `checkout` | 6 | 6 | forced | signed links, submissions, pay-first online payments (0004: the Nagad method backfill function) |
+| `payments` | 9 | 12 | forced; 4 `SECURITY DEFINER` routing and sweep functions | **Flow B** (ADR-0021): provider accounts, attempts, refunds (origin `manual` for Nagad), webhook events, settlements, disputes; 0005: `sslcommerz` (the dormant Bangladesh card contingency) is a permitted provider; 0008 (2026-12-18, BUG-0481): `provider_overrides`, an operator's per-workspace narrowing of the country pack's providers; 0011 (2026-12-19, BUG-0501): `ipn_subscriptions` (bKash IPN subscription confirmations) and `attempts.provider_api` |
+| `shield` | 15 | 11 | forced (11); 4 fenced tables (`network_blacklist`, `network_orders`, `network_outcomes`, `hook_routes`) | assessments, verification, advance fees (now on the payments rail, 0006), parcels, **cross-tenant network** |
+| `closer` | 15 | 12 | forced (12); 1 fenced table (`channel_routes`); `meta_data_deletions` (ids, an HMAC of the user id and counters) and `meta_api_version_warnings` global, without RLS | conversations, messages, broadcasts; Meta one-click connect (0004: sessions, logins, assets, CAPI events); Meta data deletion requests (0005; 0006: `catalog_flagged`); 0007 (2026-12-05) caps stored `messaging_window_hours` at 24 (no schema change) |
+| `live` | 5 | 3 | forced; 1 fenced table (`video_routes`) | sessions, comments, claims |
+| `pulse` | 17 | 7 | forced | ads, attribution, order economics (now with the providers' real fees), KPIs |
 | `try` | 3 | 2 | forced | 3D / AR assets, share links, sessions |
 | `play` | 5 | 2 | forced | campaigns, prizes, plays, vouchers |
-| `connect` | 21 | 11 | forced (20 tenant tables); `app_credentials` global (the operator's public extras of Owletly's app per platform; the app's id and secrets are in the server `.env` since CRED-2, D-1676); 16 `SECURITY DEFINER` routing / sweep / review functions (0010: `route_account_any`, `ops_connection_rows`; 0012: `route_account_all`, `catchup_due`, `pii_retention_due`) | Owletly connect (ADR-0025): connections, sealed credentials, consent states, listing links, cursors, order links, webhook inbox, sync runs, alerts, payouts + lines, per-channel listing data, privacy requests, sourcing orders, the open platform (webhook endpoints + deliveries, listing drafts, MCP usage), landing links, listing jobs (§4.17) |
-| `ops` | 1 | 3 | forced, platform-only policy | incident annotations |
+| `connect` | 28 | 18 | forced (27); `app_credentials` global (the operator's public extras of Owletly's app per platform; the app's id and secrets are in the server `.env` since CRED-2, D-1676); 16 `SECURITY DEFINER` routing / sweep / review functions (0010: `route_account_any`, `ops_connection_rows`; 0012: `route_account_all`, `catchup_due`, `pii_retention_due`) | Owletly connect (ADR-0025): connections, sealed credentials, consent states, listing links, cursors, order links, webhook inbox, sync runs, alerts, payouts + lines, per-channel listing data, privacy requests, sourcing orders, the open platform (webhook endpoints + deliveries, listing drafts, MCP usage), landing links, listing jobs (§4.17) |
+| `ops` | 1 | 4 | forced, platform-only policy | incident annotations |
 | `edu` | 8 | 2 | forced on all 8; three **global** content tables (no `tenant_id`) with a `read_published` SELECT policy for workspaces and a `platform_all` policy gated on `app.bypass_rls` | **owlEDU** (ADR-0023): the global academy (courses, lessons, installed starter version) and per-person progress, quiz attempts, course completions, learning days and dismissed tips |
-| `billing` | 10 | 5 | forced, except the three platform-level tables without tenant data: `invoice_sequences`, `fx_rates`, `provider_tax_rates` | **Flow A** (ADR-0021): subscriptions, invoices, dunning, notices, webhook events; **tax and revenue** (0003, ADR-0022): credit notes, buyer tax profiles, the FX table, provider tax-rate ids; **card contingency** (0004: `subscriptions.contingency`) and **renewals waiting for 3-D Secure** (0005: `invoices.action_required_at`, `action_url`) |
-| **Total** | **183** | **82** (15 of them are one-line `CREATE SCHEMA` stubs) | 159 forced · 6 fenced · 18 none | recounted 2026-12-05 from the migration files (the 2026-12-04 rows of closer and connect were stale); 2026-12-18: + `payments.provider_overrides`, and payments' migrations 0006–0008 counted; 2026-12-19: + `payments.ipn_subscriptions`, and payments' migrations 0009–0011 counted |
+| `billing` | 20 | 15 | forced (15), except the five platform-level tables without tenant data: `invoice_sequences`, `fx_rates`, `provider_tax_rates`, `fx_proposals`, `revenue_months` | **Flow A** (ADR-0021): subscriptions, invoices, dunning, notices, webhook events; **tax and revenue** (0003, ADR-0022): credit notes, buyer tax profiles, the FX table, provider tax-rate ids; **card contingency** (0004: `subscriptions.contingency`) and **renewals waiting for 3-D Secure** (0005: `invoices.action_required_at`, `action_url`) |
+| `notify` | 6 | 3 | forced on all 6; `suppressions` and `feedback_clusters` are global (no `tenant_id`) with a `platform_all` policy gated on `app.bypass_rls` | Owletly's own e-mail and SMS to owners and members, preferences, suppressions, in-app feedback and its clusters and screenshots ([modules/notify.md](modules/notify.md), §4.19) |
+| `pos` | 7 | 7 | forced | **owlERP POS** (beta B3, [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md)): registers, sessions, counter sales and their lines, payments and refunds, counter returns, cash movements (§4.18) |
+| **Total** | **238** | **153** | 204 forced · 6 fenced · 28 none | recounted 2026-12-05 from the migration files (the 2026-12-04 rows of closer and connect were stale); 2026-12-18: + `payments.provider_overrides`, and payments' migrations 0006–0008 counted; 2026-12-19: + `payments.ipn_subscriptions`, and payments' migrations 0009–0011 counted; 2026-12-25: + `stock.branches` and stock's 0003 / 0004, + pos's 7 tables and 3 migrations (the other rows not recounted since 2026-12-19); 2026-12-25 (B5): pos's 0004–0006 counted; 2026-12-25 (B6, B7): + `stock.transfers`, `stock.transfer_lines`, `stock.branch_prices` and stock's 0005 / 0006; + `stock.pricing_state` and stock's 0007; 2026-12-25 (B9): **every row's table and migration count recounted from the migration files** (`CREATE TABLE` per schema, `.sql` files per module: 238 tables in 20 schemas, 153 files, the `notify` row added); the same day (B9 review) the RLS split was read from a database migrated from those files (`pg_class.relrowsecurity` / `relforcerowsecurity` and the policies: 204 forced, 6 fenced, 28 without RLS, 12 of them `platform`), the RLS cells of identity, shield, closer, connect and billing corrected, and §4 rows written for the 30 tables that had none (billing, identity, notify §4.19, books and sales `payment_holds`, `books.tax_rate_changes`, `connect.mcp_confirmations`); the other rows' notes were not re-checked; 2026-12-25 (phase 3b follow-ups, BUG-1347): `TestDataModelSchemaMapMatchesMigrations` (`internal/modules/all`) now compares every row's tables and migrations with the migration files and checks that the Total adds them up and that the RLS split sums to the tables |
 
 *"Fenced"* tables have RLS **enabled but not forced and no policy**: the runtime role `owletly_app` sees and writes zero rows,
 and only `SECURITY DEFINER` functions owned by the schema owner touch them (shield `net_*` and `route_*`, closer and live
@@ -60,22 +62,25 @@ are re-runnable by an operator: `payments.backfill_nagad_enabled()` and `checkou
 ```mermaid
 flowchart TB
     platform["platform<br/>tenants, tenant_modules, module_settings, feature_flags,<br/>kill_switches, outbox, inbox, jobs, audit_log,<br/>incidents, idempotency_keys, schema_migrations"]
-    identity["identity<br/>users, memberships, api_keys, companies"]
-    books["books<br/>18 tables: ledger, invoices, payments, bank, reports cache, country-locked taxes"]
-    stock["stock<br/>20 tables: products, price_events, moves, quants,<br/>reservations, purchase_orders"]
+    identity["identity<br/>15 tables: users, memberships, membership_branches, api_keys, companies,<br/>oauth_*, two-step and recovery, waitlist, closures, exports"]
+    books["books<br/>20 tables: ledger, invoices, payments, payment_holds, bank,<br/>reports cache, country-locked taxes, tax_rate_changes"]
+    stock["stock<br/>25 tables: products, price_events, moves, quants,<br/>reservations, purchase_orders, branches, transfers,<br/>branch_prices, pricing_state"]
     crm["crm<br/>11 tables: contacts, deals, timeline, order_facts"]
-    sales["sales<br/>9 tables: orders, order_lines, history, payments, returns, online_refunds"]
-    shield["shield<br/>14 tables: assessments, verifications, shipments,<br/>advance fees on payments, network_* (cross-tenant, HMAC keyed)"]
+    sales["sales<br/>10 tables: orders, order_lines, history, payments, payment_holds,<br/>returns, online_refunds"]
+    shield["shield<br/>15 tables: assessments, verifications, shipments,<br/>advance fees on payments, network_* (cross-tenant, HMAC keyed)"]
     checkout["checkout<br/>links, submissions, online_payments"]
     payments["payments<br/>9 tables: attempts, refunds, settlements, disputes,<br/>provider_accounts, webhook_events, provider_overrides,<br/>ipn_subscriptions"]
-    billing["billing<br/>10 tables: subscriptions, invoices, dunning_events, notifications,<br/>webhook_events, invoice_sequences, credit_notes, tax_profiles,<br/>fx_rates, provider_tax_rates"]
+    billing["billing<br/>20 tables: subscriptions, subscription_items, workspace_tiers, invoices,<br/>dunning_events, notifications, webhook_events, credit_notes, tax_profiles,<br/>fx_*, token_* (action tokens), revenue_months"]
     closer["closer<br/>15 tables: conversations, messages, broadcasts,<br/>Meta connect (meta_*), capi_events"]
-    live["live<br/>sessions, comments, claims, code_mappings"]
-    pulse["pulse<br/>16 tables: ad spend, attribution, order_economics, daily_kpis"]
+    live["live<br/>sessions, comments, claims, code_mappings, video_routes"]
+    pulse["pulse<br/>17 tables: ad spend, attribution, order_economics, daily_kpis"]
     tryx["try<br/>assets, share_links, sessions"]
     play["play<br/>campaigns, prizes, plays, vouchers"]
     ops["ops<br/>incident_meta"]
     edu["edu<br/>8 tables: courses, lessons, content_state (global),<br/>progress, quiz_attempts, course_completions, activity_days, tip_dismissals"]
+    pos["pos<br/>7 tables: registers, sessions, sales, sale_lines,<br/>payments, returns, cash_movements"]
+    connect["connect<br/>28 tables: connections, credentials, listing links,<br/>order links, sync runs, payouts, webhooks, privacy requests"]
+    notify["notify<br/>6 tables: messages, preferences, suppressions,<br/>feedback, its clusters and screenshots"]
 
     identity --> platform
     books --> platform
@@ -93,10 +98,13 @@ flowchart TB
     payments --> platform
     billing --> platform
     edu --> platform
+    pos --> platform
+    connect --> platform
+    notify --> platform
 ```
 
 Arrows mean "has `tenant_id` of `platform.tenants`" (a declared foreign key in most modules; see §3.1 for the schemas that
-enforce tenancy by RLS alone) or, for `ops.incident_meta`, `incident_id` referencing `platform.incidents`. Across the 17 schemas
+enforce tenancy by RLS alone) or, for `ops.incident_meta`, `incident_id` referencing `platform.incidents`. Across the 20 schemas
 there is **no** foreign key from one module's schema to another's (D-048; verified against `pg_constraint` on a database
 migrated from the 50 files, 2026-12-02): modules reference each other's entities by id through ports and events, and
 §5 lists every such reference.
@@ -182,14 +190,25 @@ Each subsection: what the migrations create, a table list (purpose, keys and con
 
 ### 4.1 identity
 
-**identity** — workspaces' people and keys. `identity.users` is the one global table (a person signs in once and may belong to several tenants); everything else is tenant-scoped. Migration: `0001_schema.sql`. There is no `identity.md` module document yet (gap).
+**identity** — workspaces' people and keys. `identity.users` (a person signs in once and may belong to several tenants) and the person-level tables beside it — `recovery_codes`, `email_verifications`, `password_resets`, `oauth_clients` (an assistant is no workspace's), `access_allowlist`, `signup_waitlist` and `workspace_closures` (which outlives its workspace) — are global, without RLS; everything else is tenant-scoped with forced RLS. Migrations: `0001_schema.sql` to `0022` (11 files; the branch scope is 0022, beta B2). Module doc: [`modules/identity.md`](modules/identity.md) (all 15 tables; rows for the 10 added since the alpha were written 2026-12-25).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
-| `identity.api_keys` | Machine credentials per tenant: SHA-256 hash of the secret plus a visible prefix; roles; scopes; `created_by` (the person); revocation. **0003 (2026-12-05):** `created_by_key` — the API key that created this one (it inherits that key's `created_by`; revoking a key revokes its descendants). | unique `key_hash`; FK `created_by_key` → `api_keys` | forced |
+| `identity.api_keys` | Machine credentials per tenant: SHA-256 hash of the secret plus a visible prefix; roles; scopes; `created_by` (the person); revocation. **0003 (2026-12-05):** `created_by_key` — the API key that created this one (it inherits that key's `created_by`; revoking a key revokes its descendants). **0022 (2026-12-24, beta B2):** `branch_ids uuid[]` — the branches the key is limited to (NULL = every branch; narrowed by its creator's branches on use). | unique `key_hash`; FK `created_by_key` → `api_keys` | forced |
 | `identity.companies` | The tenant's legal entity (one per tenant): legal name, BIN/VAT number, address, fiscal-year start month, time zone. | unique `tenant_id` | forced |
+| `identity.membership_branches` | **0022 (2026-12-24, beta B2):** the branches a membership is narrowed to (`membership_id`, `branch_id`); no rows = every branch; owners and admins are never narrowed. `branch_id` points at `stock.branches` without a FK (another schema; checked through the Branches port). | PK (`membership_id`, `branch_id`); FK memberships (cascade) | forced |
 | `identity.memberships` | A user's roles in one tenant (`roles text[]`); disabling a member sets `disabled_at`. | unique `user_id`; FK users | forced |
 | `identity.users` | People who can sign in (global, one row per email; members of many workspaces). Argon2id hash, platform-admin flag. | unique `email` | none (global) |
+| `identity.access_allowlist` | The console sign-in allow-list (0004, A-14): while it is on (setting `access_allowlist`, always on with `OWLETLY_ALPHA=1`) only these e-mail addresses and platform operators get a console session, and sign-up is closed; managed by operators. | PK `email` (citext) | **none** (global) |
+| `identity.email_verifications` | E-mail verification links (0007): the SHA-256 digest of the token only; one use, 24 hours, for the address it was sent to. | unique `token_hash`; FK users (cascade) | **none** (global, a person's) |
+| `identity.oauth_clients` | Registered OAuth clients of the MCP server (0005; RFC 7591 dynamic registration or a client ID metadata document): name, URIs, redirect URIs, grant types, auth method, a confidential client's secret digest, last use, an operator's block. | PK `client_id` | **none** (global: an assistant is no workspace's) |
+| `identity.oauth_codes` | Authorization codes (0005): single use, 60 seconds, PKCE challenge, scopes and resource; digest only. Resolved in a platform transaction before the workspace is known. | PK `code_hash`; FK `api_keys`, `oauth_clients` (cascade) | forced |
+| `identity.oauth_tokens` | Access and refresh tokens (0005): digest only, scopes (`mcp:read`, `mcp:write`), the one resource they are for (RFC 8707), the refresh `family_id` (a refresh token used twice revokes the family), expiry, use, revocation. | unique `token_hash`; FK `api_keys`, `oauth_clients` (cascade) | forced |
+| `identity.password_resets` | Password reset links (0007): digest only, single use, 30 minutes, a newer request supersedes the older links; `requested_ip` for abuse reports. | unique `token_hash`; FK users (cascade) | **none** (global) |
+| `identity.recovery_codes` | Single-use recovery codes of two-step login (0004): SHA-256 digests bound to the user. | unique `code_hash`; FK users (cascade) | **none** (global) |
+| `identity.signup_waitlist` | The sign-up waiting list (0008, D-1691): one row per address left while sign-up is closed to its country or the allow-list is on (country, reason, workspace and person name, how often it was left); listed by operators only. | PK `email` (citext) | **none** (global, no workspace yet) |
+| `identity.workspace_closures` | An owner's request to close and purge a workspace (0020): the slug as requested, the e-mailed confirmation's digest, the 30-day schedule, cancellation, the purge's start, end, rows deleted, the tables kept for the statutory period and why it waits. Keyed by `workspace_id`, not `tenant_id`: the row outlives the purge. | PK `workspace_id` (no FK) | **none** (outlives the tenant) |
+| `identity.workspace_exports` | A workspace's data export (0020): status (pending, running, ready, failed, expired), the archive as a large object (`archive_oid`, unlinked when it expires or the workspace is purged), size, rows, modules, the signed link's expiry (finished + 24 h). | uuid ref: `requested_by` (identity user, no FK) | forced |
 
 ```mermaid
 flowchart LR
@@ -204,7 +223,7 @@ flowchart LR
 
 ### 4.2 books
 
-**books** — the double-entry ledger and documents (ADR-0008). Migrations: `0001_schema` (schema), `0002_ledger` (companies, chart, journals, sequences, taxes, periods, FX, entries, lines, balance cache, rejections, triggers), `0003_documents` (invoices, payments, allocations, statements, order marks, invoice freeze trigger), `0004_review_hardening` (period-lock serialisation, no posted→draft), `0005_tax_country_lock` (2026-12-02, [ADR-0022](../adr/0022-tax-per-market-country-locked.md): tax codes carry a country, the `BK006` triggers and the `taxes_regime_code_country` CHECK, the company's tax registration, the invoice's regime snapshot and buyer tax id). Ledger tables carry `*_minor bigint` + `currency`. Module doc: [`modules/books.md`](modules/books.md).
+**books** — the double-entry ledger and documents (ADR-0008). Migrations: `0001_schema` (schema), `0002_ledger` (companies, chart, journals, sequences, taxes, periods, FX, entries, lines, balance cache, rejections, triggers), `0003_documents` (invoices, payments, allocations, statements, order marks, invoice freeze trigger), `0004_review_hardening` (period-lock serialisation, no posted→draft), `0005_tax_country_lock` (2026-12-02, [ADR-0022](../adr/0022-tax-per-market-country-locked.md): tax codes carry a country, the `BK006` triggers and the `taxes_regime_code_country` CHECK, the company's tax registration, the invoice's regime snapshot and buyer tax id), …, `0045_branch` (2026-12-23, B1: `journal_entries.branch_id`, `journal_lines.branch_id` — the one branch column a trigger fills, copied from the entry like `company_id` and `entry_date` — and `invoices.branch_id`, all backfilled to the workspace's default branch), `0046_payment_statement_ref` (2026-12-25, B5: `payments.statement_ref`, the reference the merchant's statement shows, for the statement matcher). Ledger tables carry `*_minor bigint` + `currency`. Module doc: [`modules/books.md`](modules/books.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
@@ -216,16 +235,18 @@ flowchart LR
 | `books.fiscal_periods` | Monthly periods per fiscal year with `locked_at` / `locked_by`. | unique `(company_id, starts_on)`; FK companies | forced |
 | `books.fx_rates` | Exchange rates `(from, to, date) -> rate numeric(18,8)`. | unique `(from_currency, to_currency, rate_date)` | forced |
 | `books.invoice_lines` | Invoice lines with account, tax and optional product id. | unique `(invoice_id, line_no)`; FK accounts, invoices, taxes; uuid refs: `product_id`; 6 `_minor` columns | forced |
-| `books.invoices` | Customer invoices, credit notes, vendor bills and bill refunds (`kind`); gapless numbers; frozen once posted, **including `tax_regime`, `tax_country` and `buyer_tax_id`** (the regime the document was issued under, 0005). | unique `(company_id, number)`; unique `(source_module, source_ref)`; FK companies, journal_entries, accounts; self-FK; uuid refs: `contact_id`, `supplier_id`, `order_id`; 5 `_minor` columns | forced |
-| `books.journal_entries` | Entry header: number, date, source, state, reversal links, currency, FX rate, total. The unique `(source_module, source_ref)` is the posting idempotency key. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `reversal_of`; FK companies, journals; self-FK; uuid refs: `source_id`; 1 `_minor` column | forced |
-| `books.journal_lines` | Entry lines (debit / credit minor, account, tax, contact), denormalised company and date for reports. Immutable; trigger-enforced balance (ADR-0008). | unique `(entry_id, line_no)`; FK accounts, journal_entries, taxes; uuid refs: `contact_id`; 3 `_minor` columns | forced |
+| `books.invoices` | Customer invoices, credit notes, vendor bills and bill refunds (`kind`); gapless numbers; frozen once posted, **including `tax_regime`, `tax_country` and `buyer_tax_id`** (the regime the document was issued under, 0005); `branch_id` (B1: the order's branch, a credit note's origin invoice's, else the default branch). | unique `(company_id, number)`; unique `(source_module, source_ref)`; FK companies, journal_entries, accounts; self-FK; uuid refs: `contact_id`, `supplier_id`, `order_id`, `branch_id`; 5 `_minor` columns | forced |
+| `books.journal_entries` | Entry header: number, date, source, state, reversal links, currency, FX rate, total, and the branch it is reported under (`branch_id`, B1; the source's, else the default branch). The unique `(source_module, source_ref)` is the posting idempotency key. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `reversal_of`; FK companies, journals; self-FK; uuid refs: `source_id`, `branch_id`; 1 `_minor` column | forced |
+| `books.journal_lines` | Entry lines (debit / credit minor, account, tax, contact), denormalised company, date and branch (`branch_id`, copied from the entry by the before-insert trigger, B1) for reports. Immutable; trigger-enforced balance (ADR-0008). | unique `(entry_id, line_no)`; FK accounts, journal_entries, taxes; uuid refs: `contact_id`, `branch_id`; 3 `_minor` columns | forced |
 | `books.journals` | Journal books: sales, purchase, bank, cash, wallet, COD, misc (each with a default account). | unique `(company_id, code)`; FK accounts, companies | forced |
 | `books.order_marks` | Last order status books has seen per order (makes the order handlers commutative). | uuid refs: `order_id` | forced |
 | `books.payment_allocations` | Allocation of a payment or credit note to an invoice, with the transfer and exchange-difference entries. | FK invoices, journal_entries, payments; 1 `_minor` column | forced |
-| `books.payments` | Payments in and out (number = entry number); unique `(method, ref)` for posted inbound payments. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `(method, ref)` where ref <> ''AND direction = 'inbound'AN…; FK accounts, companies, journal_entries, journals; self-FK; uuid refs: `contact_id`, `order_id`; 4 `_minor` columns | forced |
+| `books.payments` | Payments in and out (number = entry number); unique `(method, ref)` for posted inbound payments; `statement_ref` (0046, B5): the reference the merchant's own statement shows (a counter payment's TrxID or approval code), scored by the statement matcher. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `(method, ref)` where ref <> ''AND direction = 'inbound'AN…; FK accounts, companies, journal_entries, journals; self-FK; uuid refs: `contact_id`, `order_id`; 4 `_minor` columns | forced |
 | `books.posting_rejections` | Failed posting requests kept for ops (mirrors `books.posting.rejected`). | — | forced |
 | `books.sequences` | Gapless counters per series and fiscal year (row-locked by `nextNumber`, C12). | — | forced |
 | `books.taxes` | Tax codes: rate in basis points, scope, inclusive flag, account, Mushak code, and the **country of the regime the code belongs to** (`country`, NOT NULL, must equal the company's: trigger `taxes_country_guard`; the built-in Bangladeshi codes only in `BD`, the Australian ones only in `AU`: CHECK `taxes_regime_code_country`). Lines can only reference a tax of their company's country (`invoice_lines_tax_country`, `journal_lines_tax_country`; reversals exempt). | unique `(company_id, code)`; FK accounts, companies | forced |
+| `books.payment_holds` | Advances shield holds to refund (0043, BUG-1009): a late, duplicate or mismatching advance stays a customer advance (2310), never applied to the order's invoice nor forfeited, until shield reinstates it; keyed by what links it to the payment (`attempt:<id>`, `advance:<id>`), whichever of the hold and the money arrives first. A released hold is final. | PK `(tenant_id, ref)`; uuid ref: `order_id` | forced |
+| `books.tax_rate_changes` | Statutory tax-rate changes an operator scheduled (0041, P2-11): country, code, effective date, old and new rate, source; the notice sent before the date, the switch applied on it, with the workspaces, codes and products changed or skipped; a cancellation. Platform data (a country's statute): no `tenant_id`; the per-workspace changes run in tenant transactions. | unique `(country, code, effective_from)` | forced |
 
 ```mermaid
 flowchart LR
@@ -295,17 +316,19 @@ flowchart LR
 
 ### 4.3 stock
 
-**stock** — catalog, pricing overlays and the stock ledger. Migrations: `0001_schema`, `0002_init` (every table, RLS, the codes trigger, `btree_gist`). Intra-schema FKs are composite on `(tenant_id, id)`. Module doc: [`modules/stock.md`](modules/stock.md).
+**stock** — catalog, pricing overlays and the stock ledger. Migrations: `0001_schema`, `0002_init` (every table, RLS, the codes trigger, `btree_gist`), `0003_branches` (2026-12-23, public beta track B1: `stock.branches`, the default branch of every existing tenant under `platform.default_branch_id(tenant_id)` — platform `0005_default_branch`, a UUID v3 of a fixed namespace and the tenant id, the same value as `contracts.DefaultBranchID` in Go, so books, sales and pulse backfill their `branch_id` columns without reading stock's schema — plus `warehouses.branch_id` and `operations.branch_id`, backfilled), `0004_reservation_allow_negative` (2026-12-25, track B3: `reservations.allow_negative`), `0005_branch_transfers` (2026-12-25, track B6: `transfers`, `transfer_lines`), `0006_branch_pricing` (2026-12-25, track B7: `branch_prices`, `price_events.branch_ids`, and the `price_events_no_overlap` EXCLUDE narrowed to workspace-wide events), `0007_pricing_state` (2026-12-25, track B7: `pricing_state`). Intra-schema FKs are composite on `(tenant_id, id)`. Module doc: [`modules/stock.md`](modules/stock.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
+| `stock.branch_prices` | A product's regular price at one branch, overriding its list price there (B7, flag `stock.branch_pricing`); removed prices are archived so the till's feed sees the change; `price_minor` in the product's currency. | unique `(tenant_id, branch_id, product_id)`; FK branches, products; 1 `_minor` column | forced |
+| `stock.branches` | Shops, outlets and offices: the branch dimension orders, stock operations and journal lines are reported by (B1). Code, name, address, trade licence, optional BIN, phone, `opening_hours` jsonb, time zone, `is_default`, `archived_at`; one default per tenant, never archived. | unique `(tenant_id, code)`; unique `tenant_id` where is_default; CHECK (default ⇒ live); FK warehouses (`default_warehouse_id`) | forced |
 | `stock.categories` | Nested product categories. | unique `code`; self-FK | forced |
 | `stock.locations` | Stock-ledger nodes (one primary location per warehouse, plus virtual locations). | unique `code`; unique `warehouse_id` where is_primary; FK warehouses | forced |
 | `stock.lots` | Lot / serial numbers. | unique `(product_id, code)`; FK products | forced |
 | `stock.low_stock_flags` | Edge-trigger memory so a rule fires once until stock recovers. | FK products, warehouses | forced |
 | `stock.moves` | Append-only double-entry stock moves (`qty > 0`, from location to location, unit cost). | FK locations, lots, operations, products; 1 `_minor` column | forced |
-| `stock.operations` | Stock operations (receipt, outgoing, return, adjustment, transfer, write-off) with an idempotency key. | unique `idem_key` where idem_key IS NOT NULL; FK warehouses | forced |
-| `stock.price_events` | Festival / flash / season price overlays with a `tstzrange` period (EXCLUDE constraint prevents overlaps per scope and priority). | unique `code` where archived_at IS NULL; FK categories, products; 1 `_minor` column | forced |
+| `stock.operations` | Stock operations (receipt, outgoing, return, adjustment, transfer, write-off) with an idempotency key and the branch they were done for (`branch_id`, B1; filled by the writing command). | unique `idem_key` where idem_key IS NOT NULL; FK branches, warehouses | forced |
+| `stock.price_events` | Festival / flash / season price overlays with a `tstzrange` period (EXCLUDE constraint prevents overlaps per scope and priority among workspace-wide events). `branch_ids uuid[]` (0006, B7): the branches a promotion is limited to, `{}` = every branch and channel; overlapping branch promotions are refused by the writing command where their branches meet. | unique `code` where archived_at IS NULL; FK categories, products; uuid refs: `branch_ids[]` (checked by the command; no element FK); 1 `_minor` column | forced |
 | `stock.product_codes` | Live / chat code to product (trigger-maintained from `products.codes`). | FK products | forced |
 | `stock.product_embeddings` | `vector(384)` embedding + model + content hash for hybrid search (ADR-0004). | FK products | forced |
 | `stock.products` | Products, templates and variants (variants are products with `parent_id`); SKU, barcode, price, seasonal `active_months`, `version`. | unique `sku`; unique `barcode` where barcode IS NOT NULL; FK categories; self-FK; 3 `_minor` columns | forced |
@@ -314,14 +337,19 @@ flowchart LR
 | `stock.quants` | On-hand per product x location x lot (hot rows during live sales). | FK locations, lots, products | forced |
 | `stock.reorder_rules` | Replenishment rules (one per product x warehouse). | unique `(product_id, warehouse_id)`; FK products, warehouses; uuid refs: `vendor_contact_id` | forced |
 | `stock.reservation_lines` | Reserved quantities pointing at the quant they hold. | FK products, quants, reservations, warehouses | forced |
-| `stock.reservations` | Holds on stock with a unique `ref` per tenant and an expiry. | unique `ref` | forced |
+| `stock.reservations` | Holds on stock with a unique `ref` per tenant and an expiry. `allow_negative` (0004, 2026-12-25, beta B3): held past the stock on hand for a POS register that sells past its stock (`contracts.ReserveRequest.AllowNegative`); its commit may take the quants below zero. | unique `ref` | forced |
 | `stock.season_alerts` | One `stock.season.starting` per product x season start. | FK products | forced |
 | `stock.sequences` | Human-readable number counters. | — | forced |
+| `stock.pricing_state` | The branch-pricing state (flag `stock.branch_pricing`) the till's catalogue feed last served and when it last changed (B7): a switch either way makes every delta since an earlier time a full sync. One row per tenant. | PK `tenant_id` | forced |
 | `stock.tenant_state` | Tick-chain bookkeeping (one row per tenant). | — | forced |
-| `stock.warehouses` | Sites; one default per tenant. | unique `code`; unique `tenant_id` where is_default | forced |
+| `stock.transfer_lines` | One product of a transfer: requested, dispatched and received quantities (B6); the lots that travelled are the dispatch operation's moves. | unique `(transfer_id, line_no)`, `(transfer_id, product_id)`; FK transfers, products | forced |
+| `stock.transfers` | Branch transfers through transit (B6, flag `stock.branch_transfers`): `TR-<year>-NNNN`, requested → dispatched → received, or cancelled; source and destination branch and warehouse; the operations that did the work (dispatch, receive, write-off of a short count, adjustment of a long one, return of a cancelled one). | unique `number`; FK branches (source, destination), warehouses (source, destination), operations (5) | forced |
+| `stock.warehouses` | Sites; one default per tenant; every warehouse belongs to a branch (`branch_id`, B1) and each branch has one default warehouse. | unique `code`; unique `tenant_id` where is_default; FK branches | forced |
 
 ```mermaid
 flowchart LR
+    stock_branch_prices["branch_prices"]
+    stock_branches["branches"]
     stock_categories["categories"]
     stock_locations["locations"]
     stock_lots["lots"]
@@ -329,6 +357,7 @@ flowchart LR
     stock_moves["moves"]
     stock_operations["operations"]
     stock_price_events["price_events"]
+    stock_pricing_state["pricing_state"]
     stock_product_codes["product_codes"]
     stock_product_embeddings["product_embeddings"]
     stock_products["products"]
@@ -341,8 +370,13 @@ flowchart LR
     stock_season_alerts["season_alerts"]
     stock_sequences["sequences"]
     stock_tenant_state["tenant_state"]
+    stock_transfer_lines["transfer_lines"]
+    stock_transfers["transfers"]
     stock_warehouses["warehouses"]
     ext_crm_contacts(["crm.contacts"])
+    stock_branch_prices --> stock_branches
+    stock_branch_prices --> stock_products
+    stock_branches --> stock_warehouses
     stock_locations --> stock_warehouses
     stock_lots --> stock_products
     stock_low_stock_flags --> stock_products
@@ -372,6 +406,12 @@ flowchart LR
     stock_reservation_lines --> stock_reservations
     stock_reservation_lines --> stock_warehouses
     stock_season_alerts --> stock_products
+    stock_transfer_lines --> stock_products
+    stock_transfer_lines --> stock_transfers
+    stock_transfers --> stock_branches
+    stock_transfers --> stock_operations
+    stock_transfers --> stock_warehouses
+    stock_warehouses --> stock_branches
 ```
 
 *Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
@@ -430,7 +470,7 @@ flowchart LR
 
 ### 4.5 sales
 
-**sales** — the order state machine's storage. Migrations: `0001_schema`, `0002_orders`, `0003_refunds_erasure` (payment kind `refund`, `pii_erasure_requested_at` / `pii_erased_at`), `0004_online_payments` (`sales.online_refunds`; money captured through `payments` needs no schema change, it is recorded in `order_payments` under `payments:*` dedupe keys), `0005_tax_codes` (2026-12-02: `order_lines.tax_code`). Applied in shared environments: never edit, add `0006_*`. Module doc: [`modules/sales.md`](modules/sales.md).
+**sales** — the order state machine's storage. Migrations: `0001_schema`, `0002_orders`, `0003_refunds_erasure` (payment kind `refund`, `pii_erasure_requested_at` / `pii_erased_at`), `0004_online_payments` (`sales.online_refunds`; money captured through `payments` needs no schema change, it is recorded in `order_payments` under `payments:*` dedupe keys), `0005_tax_codes` (2026-12-02: `order_lines.tax_code`), …, `0011_branch` (2026-12-23, B1: `orders.branch_id`, backfilled to the workspace's default branch, `platform.default_branch_id`). Applied in shared environments: never edit, add the next number. Module doc: [`modules/sales.md`](modules/sales.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
@@ -439,10 +479,11 @@ flowchart LR
 | `sales.online_refunds` | Refunds sales asked `payments` for when a return of an order paid online is refunded (one per return and attempt; job `sales.refund_online_payment`; status requested, pending, succeeded, failed). | unique `(return_id, attempt_id)`; FK returns; uuid refs: `attempt_id`, `refund_id`; 2 `_minor` columns | forced |
 | `sales.order_payments` | Money applied to an order: prepaid, advance fees, books payments, online payments (`payments:<attempt>`, `payments:refund:<id>`, `payments:dispute:<id>`) and refunds; unique `dedupe_key` is consumer idempotency. | unique `dedupe_key`; FK orders; 1 `_minor` column | forced |
 | `sales.order_status_history` | Every transition (from, to, reason, actor, forced, at). | FK orders | forced |
-| `sales.orders` | The order: status (contract §7 state machine), customer snapshot incl. raw phone, address, money, risk, courier, reservation ref, voucher, invoice link, lifecycle timestamps, `version`. | unique `number`; unique `idempotency_key` where idempotency_key IS NOT NULL; uuid refs: `contact_id`, `risk_assessment_id`, `reservation_ref`, `gift_product_id`, `invoice_id`; 12 `_minor` columns | forced |
+| `sales.orders` | The order: status (contract §7 state machine), customer snapshot incl. raw phone, address, money, risk, courier, reservation ref, voucher, invoice link, lifecycle timestamps, `version`, and the branch it was taken for (`branch_id`, B1; `stock.branches`, no FK, denormalised by the create command). A counter sale of owlERP POS carries `source.pos_sale_id` (jsonb, 2026-12-25, B3; no migration). | unique `number`; unique `idempotency_key` where idempotency_key IS NOT NULL; uuid refs: `contact_id`, `risk_assessment_id`, `reservation_ref`, `gift_product_id`, `invoice_id`, `branch_id`; 12 `_minor` columns | forced |
 | `sales.peer_modules` | Other modules' per-tenant enablement mirrored from `ops.module.enabled` / `disabled` (D-081). | unique `module_id` | forced |
 | `sales.return_lines` | Lines of a return with refund amount. | unique `(return_id, order_line_id)`; FK order_lines, returns; uuid refs: `product_id`; 1 `_minor` column | forced |
 | `sales.returns` | Customer RMAs and courier returns. | unique `number`; unique `order_id` where origin = 'courier'; FK orders; 1 `_minor` column | forced |
+| `sales.payment_holds` | Advance money shield holds to refund (0007, BUG-1009): its payment rows count in neither `paid_minor` nor `due_minor` (the order's `held_minor` shows them) until shield reinstates it; keyed as books' (`attempt:<id>`, `advance:<id>`; `order_payments.hold_ref`). | PK `(tenant_id, ref)`; FK orders | forced |
 
 ```mermaid
 flowchart LR
@@ -695,7 +736,7 @@ flowchart LR
 
 ### 4.10 pulse
 
-**pulse** — ads, attribution and order-level profit. Migrations: `0001_schema`, `0002_core`, `0003_cancelled_index`, `0004_online_payments` (`pulse.order_costs.online jsonb`: per payments attempt `{provider, captured_minor, refunded_minor, lost_minor, fee_minor}`, so the provider's real fee replaces the `gateway_fee_bps` estimate), `0005_workspace_days` (`pulse.day_zones`, BUG-1043). `*_on` columns are calendar days of the workspace's zone (`tenant.timezone`; Asia/Dhaka in Bangladesh), and `pulse.day_zones` says which zone a workspace's stored days are in. Module doc: [`modules/pulse.md`](modules/pulse.md).
+**pulse** — ads, attribution and order-level profit. Migrations: `0001_schema`, `0002_core`, `0003_cancelled_index`, `0004_online_payments` (`pulse.order_costs.online jsonb`: per payments attempt `{provider, captured_minor, refunded_minor, lost_minor, fee_minor}`, so the provider's real fee replaces the `gateway_fee_bps` estimate), `0005_workspace_days` (`pulse.day_zones`, BUG-1043), `0006_meta_secret_env_only`, `0007_branch` (2026-12-23, B1: `order_economics.branch_id`, backfilled to the workspace's default branch; the daily KPI cache keeps no branch dimension, a branch's overview is aggregated from the orders on read). `*_on` columns are calendar days of the workspace's zone (`tenant.timezone`; Asia/Dhaka in Bangladesh), and `pulse.day_zones` says which zone a workspace's stored days are in. Module doc: [`modules/pulse.md`](modules/pulse.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
@@ -712,7 +753,7 @@ flowchart LR
 | `pulse.day_zones` | The IANA zone the workspace's stored days are counted in; `pulse.rezone` moves them to `tenant.timezone`. | primary key `tenant_id` | forced |
 | `pulse.kpi_dirty` | Days awaiting KPI recomputation. | — | forced |
 | `pulse.order_costs` | Shield cost facts per order (courier fees, return fee, COD fee, advance payments and refunds) plus the online payments' fees (`online`), kept apart so events commute. | unique `order_id`; uuid refs: `order_id`; 3 `_minor` columns | forced |
-| `pulse.order_economics` | The order-level profit projection: inputs, timeline, derived economics, allocated ad cost, net profit; rebuildable. | unique `order_id`; uuid refs: `order_id`, `contact_id`, `conversation_id`; 17 `_minor` columns | forced |
+| `pulse.order_economics` | The order-level profit projection: inputs, timeline, derived economics, allocated ad cost, net profit; rebuildable. `branch_id` (B1) is the order's branch from its events. | unique `order_id`; uuid refs: `order_id`, `contact_id`, `conversation_id`, `branch_id`; 17 `_minor` columns | forced |
 | `pulse.stock_moves` | Outgoing / return stock moves of orders (COGS inputs), unique per operation. | unique `operation_id`; uuid refs: `operation_id`, `order_id`; 1 `_minor` column | forced |
 | `pulse.sync_runs` | One row per Meta sync attempt (ok / failed, rows, spend, error). | FK ad_accounts; 1 `_minor` column | forced |
 | `pulse.touches` | Ad touches that can earn orders. | unique `(conversation_id, ad_ref, campaign_ref)`; uuid refs: `conversation_id`, `contact_id` | forced |
@@ -905,6 +946,16 @@ The SSLCommerz session key is kept only in the attempt's provider metadata; a pe
 | `billing.subscriptions` | The one current subscription per workspace: plan, pending plan, rail (bkash / stripe), collection (`owletly_managed` / `provider_managed`), status machine (trialing, active, past_due, grace, suspended, cancelled), price snapshot, period, trial end, cancel flag, provider customer and subscription ids, dunning clocks (`past_due_since`, `grace_until`, `suspended_by_billing`), `version`; **`contingency` (0004)** = `'bd_card'` for a Bangladeshi workspace whose subscription moved to the card rail through the dormant Bangladesh card contingency (rail `stripe`, issuer and holder Lumetrix), NULL otherwise, with a partial index for ops' count. | unique `tenant_id` (one per workspace); **global** unique `(rail, provider_subscription_id)`; 1 `_minor` column | forced |
 | `billing.tax_profiles` | The workspace's buyer details and declarations used as tax evidence on Owletly's invoices (one per tenant): legal name, address, tax id (BIN / ABN), `business_status` (unknown, business, consumer), `withholding_entity` (Bangladesh: deducts VAT at source), `australian_establishment` (a customer outside Australia that has one), `declared_at` and the operator's review (`operator_reviewed_at/by`, note). | unique `tenant_id` | forced |
 | `billing.webhook_events` | Verified provider events already processed; the global unique `(provider, event_id)` refuses a replay or a copy delivered for another tenant. | **global** unique `(provider, event_id)` | forced |
+| `billing.fx_proposals` | Month-end rates fetched from the Reserve Bank of Australia and Bangladesh Bank (0006, P2-08), waiting for a person to approve or reject them before they enter `fx_rates`; the published figures they came from. | unique `(month, from_currency, to_currency)` while proposed | **none** (platform-level) |
+| `billing.invoice_documents` | The rendered Mushak-6.3 / tax-invoice PDF of an invoice per label language (0077, E13), kept as long as the invoice (a tax record); bytes in the database (no object store, ADR-0026), at most 2 MiB, with its SHA-256. | PK `(tenant_id, invoice_id, lang)`; FK invoices | forced |
+| `billing.payment_refunds` | Money Owletly must give back (0006, BUG-0571): a duplicate subscription payment or a capture on a closed invoice, refunded to the paying wallet or card (status pending, refunded, manual_required for Nagad, credit_requested with the merchant's written request, failed). | unique `(tenant_id, provider, payment_ref)`; FK invoices; 1 `_minor` column | forced |
+| `billing.revenue_months` | Months a person closed after the rates were approved (0006, P2-08): the reporting currency, the approved rates used and the totals per holder frozen at closing. Aggregates only. | PK `month` | **none** (platform-level) |
+| `billing.subscription_items` | Per-module billing (0006, B-10, P2-05): one row per module a workspace pays for on the modular plan; status active, removing (until `remove_at`, the period end) or scheduled; the list price when added; source. | unique `(tenant_id, code)`; FK subscriptions; 1 `_minor` column | forced |
+| `billing.token_buckets` | One grant of action tokens (0072, ADR-0027): source (free_start, grant, plan, pack), product, tier or pack, period, tokens granted and left, the value paid net of tax and the deferred revenue left, holder, account, expiry, the invoice of a pack, a grant's kind and reason, state (open, expired, refunded). | unique free start per product, plan per tier and period, pack per invoice, `dedupe_key`; FK invoices; 2 `_minor` columns | forced |
+| `billing.token_grant_requests` | Operator grants above the second-approver threshold, waiting for a second operator (0072): tokens, kind, reason, who asked and decided, the bucket granted. | FK token_buckets | forced |
+| `billing.token_ledger` | Append-only token ledger (0072; triggers refuse UPDATE and DELETE except the owner's marked purge): every grant, consumption, reservation, settlement, release, expiry, adjustment, refund, debt and shadow refusal, with the value recognised. Action codes, counts and opaque ids only (D-746). | unique `(tenant_id, kind, action, action_id, bucket)` (a retried action is never charged twice); FK token_buckets; 1 `_minor` column | forced |
+| `billing.token_reservations` | Tokens held by an action whose size is known at its end (0072: calls, broadcasts, live sessions): units, tokens, mode (shadow, enforce), state (held, settled, released, expired), expiry. | unique `(tenant_id, action, action_id)` | forced |
+| `billing.workspace_tiers` | The v2 product tiers a workspace holds (0072): one row per product (free, payg, plan, add_on), quantity (an add-on's: extra outlets), source (default, migration, operator, purchase, pilot, alpha), a plan's token period. | unique `(tenant_id, product)` | forced |
 
 ```mermaid
 flowchart LR
@@ -1017,6 +1068,7 @@ platform's customer and order ids only; webhook bodies are kept until processed.
 | `connect.reconciliation_items` | **0016, P2h.** A settlement line Owletly could not book (reason, report amounts, expected amount), the person's decision (accepted · ignored · resolved by retry) and its journal entry. | FKs `connection_id`, `import_id`; uuid ref `journal_entry_id` | forced |
 | `connect.assist_requests` | **0016, P2k.** A merchant's "assist me" request (platform, shop, message) and ops' handling (status, note). Ops lists them through `assist_rows` (ids, platform, status only). | FK `connection_id` (optional) | forced |
 | `connect.channel_stock_corrections` | **0016, P2l.** The owner's hand corrections of a channel-held count (before, after, reason, actor). `listing_links.channel_qty` / `_at` / `_source` hold the count itself. | FK `link_id` | forced |
+| `connect.mcp_confirmations` | AI-assistant orders above an amount that wait for a person (0041, NEW-18, D-1080): the key or OAuth grant, the tool, the draft order, total and threshold, status (pending, approved, rejected, expired, failed), who decided and why. | unique `(tenant_id, order_id)`; uuid refs: `api_key_id` (identity), `order_id` (sales) | forced |
 
 SECURITY DEFINER functions (ids and counters only): `route_account`, `route_state`, `due_connections`, `health_rows`
 (0001), `due_webhook_deliveries`, `webhook_delivery_tenants`, `webhook_secrets_to_rewrap` (0002), `route_landing`,
@@ -1038,6 +1090,51 @@ carries `payment_method` (how the buyer pays the channel; `cod` = the channel co
 not stored. Books (`0006_platform_payments`): payment
 method `platform`; clearing accounts `1158` / `1158.<n>` are created by connect through `Ledger.EnsureAccount`.
 
+### 4.18 pos
+
+**pos** — owlERP POS, the counter ([ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md), public beta track B3,
+D-1679, D-1680). Migrations: `0001_schema`, `0002_core` (seven tables, forced RLS), `0003_split_refunds` (`returns.refund_method`
+may be `split`; a partial index of the oversold sales), `0004_app` (B4: the register's bKash number and QR text, receipt paper and
+footer; the sale's `late` and `late_entry_id`), `0005_provisional_numbers` (B4 review), `0006_counter_payments` (B5: an index of the
+wallet TrxIDs a sale may not reuse, `reference_taken`, and of the sessions by `opened_at` for the POS day; indexes only), `0007_receipt_seller` (B9: the
+sale's `seller`, the seller block of the customer's receipt, and `seller_differs`). A counter sale is a sales order
+(`sales.orders`, channel `pos`, `source.pos_sale_id`): pos keeps what the till needs on top of it — the register, the
+session, the payments as taken (record-only, D-587) and the change. Money is `*_minor bigint` + `currency`; quantities
+`numeric(18,4)`; every timestamp comes from the application clock. Intra-schema FKs are composite on `(tenant_id, id)`;
+ids of other modules are soft references. **No customer name or phone is stored** (the order and the contact hold them).
+Module doc: [`modules/pos.md`](modules/pos.md) §4.
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `pos.registers` | A till of a branch: code, name, receipt header and footer, `receipt_width_mm` (58, 80) and `receipt_owletly_footer` (B4), `allow_negative`, `payment_methods` (cash, merchant_bkash_qr, merchant_card_terminal, merchant_nagad), the merchant's own `bkash_merchant_number` and `bkash_qr_payload` the till shows (B4, record-only), `next_sale_no` (gapless receipt numbers under the row lock), `version`, `archived_at`. | unique `(tenant_id, code)`; uuid refs: `branch_id`, `warehouse_id` (stock) | forced |
+| `pos.sessions` | A cashier's shift: status (open, closed), currency, opening float, opened / closed by, expected and counted cash, variance, close note, the variance's journal entry. | one open session per register (partial unique index); FK `registers`; CHECK closed ⇒ counted, expected and variance; uuid refs: `branch_id`, `opened_by` / `closed_by` (identity), `variance_entry_id` (books) | forced |
+| `pos.sales` | A counter sale: the till's `client_id`, receipt `number`, the order, totals, paid, tendered, change, refunded, `oversold` with `oversold_product_ids[]`, cashier, the till's `sold_at` (within its session, B4), `late` (synced after its session closed: the session's cash restated) and `late_entry_id`, the till's `provisional_number` (the offline receipt it printed first, B4 review; indexed for `?number=`); `seller` (jsonb, B9: the seller block of the customer's receipt — the workspace name and the branch's name, address, BIN, trade licence and phone as the till printed them, or as the branch was read at recording for a sale sent without one — so a reprint is the receipt the customer holds; NULL on rows recorded before 0007, whose receipt reads the branch at print time) and `seller_differs` (B9 review: the printed block was not the branch as read at recording, flagged for the manager) | unique `(tenant_id, register_id, client_id)` and `(tenant_id, register_id, number)`; FKs `registers`, `sessions`; uuid refs: `order_id` (sales), `contact_id` (crm), `branch_id`, `warehouse_id` (stock), `cashier_id` (identity), `late_entry_id` (books) | forced |
+| `pos.sale_lines` | The lines as the order priced them: product, SKU, name, qty, unit price, discount, line total, VAT rate and amount. | unique `(tenant_id, sale_id, position)`; FK `sales` (cascade); uuid ref `product_id` (stock) | forced |
+| `pos.payments` | Money taken (`payment`) or paid back (`refund`, `refund_of` the payment, `return_id`): method, applied amount, tendered, the reference (bKash TrxID, approval code; passed to books as the payment's `statement_ref`, B5), the books method and reference and the books payment. | unique `(tenant_id, books_method, books_ref)`; index of the wallet references `(tenant_id, method, upper(reference))` (0006); FKs `sales`, `sessions`, `returns`; CHECK refund ⇔ `return_id` and `refund_of`; uuid ref `books_payment_id` (books) | forced |
+| `pos.returns` | A counter return: the till's `client_id`, the sales return and its number, the refund and its method (`split` when it went back by several: the refund payments hold each part), restock, reason, the lines (jsonb `[{product_id, qty}]`), cashier. | unique `(tenant_id, register_id, client_id)`; FKs `sales`, `sessions`; uuid refs: `sales_return_id` (sales), `branch_id` (stock), `cashier_id` (identity) | forced |
+| `pos.cash_movements` | Cash paid into or out of the till: kind (in, out), amount, reason, the optional posting account and its journal entry, who. | FK `sessions`; uuid refs: `branch_id` (stock), `entry_id` (books), `created_by` (identity) | forced |
+
+### 4.19 notify
+
+**notify** — Owletly's own e-mail and SMS to owners and members (P2-12, A-27) and the in-app feedback (A-19). Migrations:
+`0001_notify` (five tables), `0042_delivery_outcomes` (the providers' delivery outcomes: `bounced`, `complained`; no new
+table) and `0071_feedback_triage` (`feedback_clusters`, the automatic triage). Every table has forced RLS. `messages`,
+`feedback` and `feedback_screenshots` are tenant tables whose `tenant_id` may be NULL for a platform row (an operator's
+invitation, the team's copy of feedback, an operator's own feedback): the tenant policy never matches NULL, so only a
+platform transaction (`app.bypass_rls`) sees those rows. `suppressions` and `feedback_clusters` are global (no
+`tenant_id`) with a `platform_all` policy gated on `app.bypass_rls`. Addresses are kept as an HMAC (`OWLETLY_PII_PEPPER`)
+plus a masked hint where they outlive a message. Module doc: [`modules/notify.md`](modules/notify.md). (Section added
+2026-12-25 with the track B9 review.)
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `notify.feedback` | In-app feedback from the console, ops, checkout or the API: kind (bug, idea, question, other), severity, text, page, app and version, locale, user agent, the reporter's name and e-mail, triage (status, assignee, `bug_ref` `BUG-NNNN`, note, who and when), forwarded to the team. | uuid refs: `user_id` (identity) | forced (NULL `tenant_id`: platform only) |
+| `notify.feedback_clusters` | The automatic triage's groups of feedback (0071): title, area, kind, severity and why, team, status (to `released`), report, reporter, workspace and duplicate counts, assignee, `bug_ref`, a person's override (pinned against the triage), escalation, digest, first and last seen. | — | forced (global, `platform_all`) |
+| `notify.feedback_screenshots` | One screenshot of a feedback (PNG, JPEG or WebP), bytes in the database. | PK = FK feedback (cascade) | forced (NULL `tenant_id`: platform only) |
+| `notify.messages` | Every e-mail and SMS Owletly sent or held: channel, template, category, locale, recipient (and its hash), member, subject and bodies, status (queued to delivered, failed, suppressed, skipped, simulated, bounced, complained) and why, provider and reference, segments, attempts, `not_before` (quiet hours), the event it came from. | unique `(tenant, channel, dedupe_key)`; uuid refs: `recipient_user_id` (identity) | forced (NULL `tenant_id`: platform only) |
+| `notify.preferences` | A member's choices per workspace: e-mail and SMS per category, the verified SMS phone and a pending verification (code digest, expiry, attempts), quiet hours, urgent bypass, locale. | unique `(tenant_id, user_id)`; uuid ref: `user_id` (identity) | forced |
+| `notify.suppressions` | Addresses no message goes to, for every workspace (a hard bounce, a complaint, an unsubscribe, an operator's entry, an invalid address): the address's HMAC and a masked hint, reason, detail, expiry. | unique `(channel, address_hash)` | forced (global, `platform_all`) |
+
 ## 5. Cross-module references
 
 All of these are plain `uuid` (or text ref) columns with **no foreign key** (D-048). The owner is the module that mints the
@@ -1047,11 +1144,12 @@ resolves anything else through a port (contract §7) or learns of changes throug
 | Id | Owner | Referenced by (tables) |
 |---|---|---|
 | `tenant_id` | platform | every module (FK to `platform.tenants` is allowed and used) |
-| `contact_id` | crm | `sales.orders`, `shield.assessments / verifications / local_outcomes / blacklist_reports`, `closer.conversations / purchases / broadcast_recipients`, `live.claims / comments`, `pulse.attributions / carts / conversations / touches / order_economics`, `play.vouchers / plays / play_links`, `try.share_links`, `books.invoices / payments / journal_lines`, `checkout.links` |
-| `product_id`, `parent_product_id`, `gift_product_id` | stock | `sales.order_lines / return_lines`, `live.code_mappings / claims / comments`, `closer.purchases`, `play.prizes / vouchers`, `try.assets / sessions / share_links`, `books.invoice_lines`, `sales.orders` (gift) |
-| `warehouse_id` | stock | `sales.order_lines` |
+| `contact_id` | crm | `sales.orders`, `shield.assessments / verifications / local_outcomes / blacklist_reports`, `closer.conversations / purchases / broadcast_recipients`, `live.claims / comments`, `pulse.attributions / carts / conversations / touches / order_economics`, `play.vouchers / plays / play_links`, `try.share_links`, `books.invoices / payments / journal_lines`, `checkout.links`, `pos.sales` |
+| `product_id`, `parent_product_id`, `gift_product_id` | stock | `pos.sale_lines`, `sales.order_lines / return_lines`, `live.code_mappings / claims / comments`, `closer.purchases`, `play.prizes / vouchers`, `try.assets / sessions / share_links`, `books.invoice_lines`, `sales.orders` (gift) |
+| `warehouse_id` | stock | `sales.order_lines`, `pos.registers / sales` |
+| `branch_id` | stock (`contracts.DefaultBranchID` for the default branch) | `sales.orders`, `books.journal_lines`, `pos.registers / sessions / sales / returns / cash_movements` |
 | `reservation_ref` (text `order:<id>[:r<v>\|:d<v>]` or `live:<comment_id>`) / `reservation_id` | stock | `sales.orders`, `live.claims`, `checkout.links`, `stock.operations` (intra) |
-| `order_id` | sales | `books.invoices / payments / order_marks`, `shield.*` (8 tables), `checkout.links / submissions / online_payments / consents`, `closer.conversations / purchases`, `pulse.* (5 tables)`, `play.vouchers`, `live.claims`, `crm.order_refunds` |
+| `order_id` | sales | `pos.sales`, `books.invoices / payments / order_marks`, `shield.*` (8 tables), `checkout.links / submissions / online_payments / consents`, `closer.conversations / purchases`, `pulse.* (5 tables)`, `play.vouchers`, `live.claims`, `crm.order_refunds` |
 | `ref_id` (+ `ref_type`, e.g. `sales.order`) | the entity being paid (sales for order prepayments and, since 2026-12-02, shield's advance fees: purpose `advance_fee`, ref the order) | `payments.attempts` (polymorphic: `ref_type` names the owner, no FK) |
 | `attempt_id`, `paid_attempt_id`, `payment_attempt_id` | payments | `checkout.online_payments`, `sales.online_refunds`, `shield.advance_payments.payment_attempt_id`, `shield.advance_payment_attempts` (plus payments' own `refunds`, `disputes`, `settlement_lines`, `webhook_events`) |
 | `refund_id` | payments | `sales.online_refunds` |

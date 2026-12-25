@@ -34,6 +34,8 @@ import { ContactPicker } from '../../crm/shared/ContactPicker'
 import { formatPhone, isInsideDhaka } from '../../crm/shared/format'
 import { useDebounced } from '../../crm/shared/hooks'
 import { CHANNELS, channelLabel } from '../../crm/shared/labels'
+import { branchLabel } from '../../stock/components/BranchSelect'
+import { useBranches } from '../../stock/lib/queries'
 import { NO_PERMISSION, PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice, fieldError, problemMessage } from '../../crm/shared/problem'
 import { Bn } from '../../crm/shared/ui'
@@ -95,6 +97,10 @@ export function Component() {
   const [phone, setPhone] = useState('')
   const [address, setAddress] = useState<AddressValue>(EMPTY_ADDRESS)
   const [channel, setChannel] = useState<SalesChannel>('manual')
+  // the branch the order is taken for (public beta, track B1): the picker shows once the workspace has a second
+  // outlet; '' = the default branch, so single-shop orders are unchanged
+  const branches = useBranches()
+  const [branchId, setBranchId] = useState('')
   const [lines, setLines] = useState<DraftLine[]>([])
   const [voucherText, setVoucherText] = useState('')
   const [voucher, setVoucher] = useState('')
@@ -147,6 +153,7 @@ export function Component() {
       ...(Object.keys(cust).length ? { customer: cust } : {}),
       ...(!pickup && (addr.line1 || addr.district || addr.city) ? { shipping_address: addr } : {}),
       ...(intl ? { delivery_method: delivery } : {}),
+      ...(branchId ? { branch_id: branchId } : {}),
       lines: lines.map((l) => {
         const d = parseAmount(l.discount, currency)
         return { product_id: l.product_id, qty: String(l.qty), ...(d ? { discount_minor: d } : {}) }
@@ -158,7 +165,7 @@ export function Component() {
       ...(pay === 'advance' && advanceMinor ? { prepaid_minor: advanceMinor } : {}),
       ...(notes.trim() ? { notes: notes.trim() } : {}),
     }
-  }, [channel, contact, name, phone, address, lines, currency, discountMinor, overrideMinor, overrideCharge, voucher, pay, provider, advanceMinor, notes, intl, delivery, pickup])
+  }, [channel, branchId, contact, name, phone, address, lines, currency, discountMinor, overrideMinor, overrideCharge, voucher, pay, provider, advanceMinor, notes, intl, delivery, pickup])
 
   // Live quote: the same pricing as create, nothing saved. Debounced so typing does not flood it.
   const quoteInput = useDebounced(input, 350)
@@ -465,6 +472,15 @@ export function Component() {
                   <Field label="Where the order came from">
                     <Select value={channel} onChange={(e) => setChannel(e.target.value as SalesChannel)} options={CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))} />
                   </Field>
+                  {branches.multi ? (
+                    <Field label="Branch" help="Its stock ships the order." error={fieldError(err, 'branch_id')}>
+                      <Select
+                        value={branchId}
+                        onChange={(e) => setBranchId(e.target.value)}
+                        options={branches.live.map((b) => ({ value: b.is_default ? '' : b.id, label: branchLabel(b) + (b.is_default ? ' (default)' : '') }))}
+                      />
+                    </Field>
+                  ) : null}
                   <Field label="Payment">
                     <Select
                       value={pay}

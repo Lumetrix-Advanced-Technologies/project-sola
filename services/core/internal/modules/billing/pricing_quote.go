@@ -127,6 +127,7 @@ func (p PricingSettings) quoteTiers(cat CatalogSettings, in TierQuoteInput) (Quo
 	det := TierQuoteDetail{Tiers: []string{}, Products: map[string]string{}, Features: []string{}, Modules: []string{}, Status: p.Status,
 		Purchasable: p.Status == CatalogApproved}
 	entitled, features, mods := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	limits := tierLimits{} // as the purchase's entitlements will hold them (tierEntitlements)
 	have := map[string]bool{}
 	for _, pr := range p.Products { // catalogue order
 		pk, ok := picked[pr.Code]
@@ -170,10 +171,9 @@ func (p PricingSettings) quoteTiers(cat CatalogSettings, in TierQuoteInput) (Quo
 				entitled[e] = true
 			}
 		}
-		for k, v := range t.Limits {
-			q.Limits[k] = max(q.Limits[k], v)
-		}
+		limits.add(t, qty)
 	}
+	q.Limits = limits.merged()
 	if in.ExtraSeats > 0 {
 		for _, a := range p.AddOns {
 			if a.Code != "extra_seat" {

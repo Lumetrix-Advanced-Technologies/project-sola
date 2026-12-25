@@ -146,7 +146,10 @@ export const POLICIES: Record<WebApp, AppPolicy> = {
     frameAncestors: ["'none'"],
     coop: 'same-origin-allow-popups',
     referrer: 'strict-origin-when-cross-origin',
-    permissions: { ...DENY, 'xr-spatial-tracking': '()' },
+    // for this origin only, the POS app's devices (track B4, D-1680): the camera scans barcodes (BarcodeDetector or
+    // zxing), WebUSB reaches the till's ESC/POS receipt printer and its cash drawer (Web Bluetooth needs no entry: its
+    // default is this origin). The keyboard-wedge scanner needs nothing. Every other powerful feature stays off.
+    permissions: { ...DENY, camera: '(self)', usb: '(self)', 'xr-spatial-tracking': '()' },
   },
   ops: {
     csp: opsDirectives,

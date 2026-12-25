@@ -193,7 +193,7 @@ func TestPlatformAdminAndRoles(t *testing.T) {
 	roles := testkit.JSON[struct {
 		Data []identity.RoleView `json:"data"`
 	}](t, rec)
-	if len(roles.Data) != 7 || roles.Data[0].Role != "owner" {
+	if len(roles.Data) != 9 || roles.Data[0].Role != "owner" { // the seven, plus branch_manager and cashier (B2)
 		t.Fatalf("roles %+v", roles)
 	}
 	for _, r := range roles.Data {

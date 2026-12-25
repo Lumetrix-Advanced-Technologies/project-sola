@@ -28,7 +28,7 @@
     append_action: OVERWRITE_IF_EXISTS_OR_ADD
   - header:
       key: "Permissions-Policy"
-      value: "accelerometer=(), browsing-topics=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()"
+      value: "accelerometer=(), browsing-topics=(), camera=(self), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(self), xr-spatial-tracking=()"
     append_action: OVERWRITE_IF_EXISTS_OR_ADD
   - header:
       key: "Strict-Transport-Security"

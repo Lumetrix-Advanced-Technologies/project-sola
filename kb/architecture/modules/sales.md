@@ -127,7 +127,11 @@ loads the workspace's position from books' `contracts.TaxRegimes` (fallback: the
 `GET /meta` adds `settings.tax_regime`, `tax_name` ("VAT" / "GST" / ""), `tax_computed` and `tax_warnings`.
 
 Catalog rules: `QuotePrice` decides the unit price and rule (`base`, `season`, `off_season`, `pre_order`,
-`event:<code>`). `Available = false` and `PreOrder = false` (off-season hide) → 422 `product_unavailable`.
+`event:<code>`). A counter sale (`pos`) or an order keyed in for a branch (`manual`) is quoted at its branch
+(`contracts.QuoteAt` → stock's `BranchQuoter`, public beta B7: the branch's price and the promotions limited to it,
+when `stock.branch_pricing` is on) on create, on `POST /v1/sales/quote` and on every re-price; the online channels are
+quoted without a branch, so they sell at the workspace's prices whichever branch ships the parcel (`pricingBranch`,
+`TestPricingBranch`). `Available = false` and `PreOrder = false` (off-season hide) → 422 `product_unavailable`.
 `PreOrder` lines are flagged (`pre_order`, `has_pre_order`; `contracts.OrderSnapshot.HasPreOrder` since 2026-12-12, which
 shield reads to cap the advance of goods not ready to ship, BUG-0502) and never reserved. A marketplace import recorded
 oversold (no stock reserved) is marked `has_pre_order` too, until `ReserveImportedOrder` holds its stock (BUG-1014,
@@ -209,6 +213,20 @@ checkout's `TestInternationalCheckoutThroughTheRealModules`; console `intlOrder.
   (`order_moved_on`, counted neither as cancelled nor as failed).
 * Unit cost is snapshotted from `Catalog.UnitCost` at confirmation, also when `reprice_on_confirm = false` (prices are
   then kept, costs refreshed).
+* **Counter sales** (owlERP POS, 2026-12-25, public beta track B3): an order of channel `pos` whose `source.pos_sale_id`
+  names a pos sale is handed over at the counter — no delivery charge whatever the zone (the override is fixed at 0), no
+  shipping address and no phone required to confirm it, and it is approved to `ready_for_dispatch` at confirmation
+  whatever `verification_mode` says (paid at the till: no COD risk to verify; reason `counter_sale`); with
+  `CreateOrderInput.AllowNegativeStock` its reservation may
+  go past the stock on hand (`ReserveRequest.AllowNegative`; the register sells past its stock and pos flags the sale).
+  With `CreateOrderInput.PricedAt` (B4) its lines are priced at the instant the till sold it rather than now — an
+  offline sale replayed later is priced as the till showed it, so a price event that began in between does not refuse it
+  as `price_changed`; an instant ahead of now, or more than 30 days back (`counterPriceMaxAge`), is priced now, and pos
+  bounds it tighter by the sale's session and its `max_offline_hours`. `QuoteOrder` prices at the same instant
+  (`createInput.pricedAt`), so pos can compare a back-dated sale's price then and now (a cashier's back-dated sale is
+  never cheaper than now, [pos.md](pos.md) §3; BUG-1343). Only the Orders port sets `source.pos_sale_id` (`POST /orders` drops it); a pos-channel order without it is an
+  ordinary order. pos walks it to delivered through `Transition` and records its payments with `RecordPayment`, so
+  stock, COGS, revenue and VAT post as for every order ([pos.md](pos.md) §3).
 
 ### 3.4 Money on the order: online payments, due and refund due (2026-12-01, ADR-0021)
 
@@ -277,7 +295,7 @@ checkout's `TestInternationalCheckoutThroughTheRealModules`; console `intlOrder.
 | Table | Purpose | Notes |
 |---|---|---|
 | `sales.number_series` | per-tenant counters `SO-2026`, `RET-2026` | RLS; `UNIQUE (tenant_id, series)` |
-| `sales.orders` | the order (status, customer snapshot incl. raw phone, address jsonb, money, risk, courier, reservation, source jsonb, voucher, invoice link, lifecycle timestamps, `version`) | RLS; `UNIQUE (tenant_id, number)`, partial unique `(tenant_id, idempotency_key)`; total CHECK |
+| `sales.orders` | the order (status, customer snapshot incl. raw phone, address jsonb, money, risk, courier, reservation, source jsonb, voucher, invoice link, lifecycle timestamps, `version`, `branch_id` — the branch it was taken for, `stock.branches` without an FK, public beta B1) | RLS; `UNIQUE (tenant_id, number)`, partial unique `(tenant_id, idempotency_key)`; total CHECK |
 | `sales.order_lines` | priced lines with snapshots (sku, name, attributes, variant template `parent_product_id`, unit price/cost, discounts, VAT, price rule, pre-order) | RLS; FK to orders |
 | `sales.order_status_history` | every transition (from, to, reason, actor, forced, at) | RLS |
 | `sales.order_payments` | money applied to an order: `prepaid` at creation, `advance` fees, books `payment`s, and books `refund`s (outbound payments, subtracted); `hold_ref` links the rows of an advance shield may hold (BUG-1009) | RLS; `UNIQUE (tenant_id, dedupe_key)` — consumer idempotency; `paid_minor = Σ received − Σ refunded` over rows not held (≥ 0), `advance_paid_minor ≤ paid_minor`, `held_minor` = the held rows' net |
@@ -290,7 +308,10 @@ Online payments use `sales.order_payments` with `payments:*` dedupe keys (§3.4)
 
 Migrations: `0001_schema.sql` (schema, platform stub) · `0002_orders.sql` (everything above) · `0003_refunds_erasure.sql`
 (payment kind `refund`; `orders.pii_erasure_requested_at`, `orders.pii_erased_at`) · `0004_online_payments.sql`
-(`sales.online_refunds`) · `0008_merchant_shipping.sql` (`orders.delivery_zone` also `shipping` / `pickup`, §3.2.2).
+(`sales.online_refunds`) · `0008_merchant_shipping.sql` (`orders.delivery_zone` also `shipping` / `pickup`, §3.2.2) ·
+`0011_branch.sql` (2026-12-23, B1: `orders.branch_id`, every existing order backfilled to its workspace's default branch,
+`platform.default_branch_id(tenant_id)`; the create command fills it through `contracts.Branches`, or with
+`contracts.DefaultBranchID` when stock's port is absent).
 Applied migrations are never edited: add a new one. No FKs to other schemas (D-048). Volume: one row per order + ~1.5 lines + ~5 history rows; indexes lead with `tenant_id`.
 
 ## 5. API
@@ -299,10 +320,10 @@ All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on
 
 | Method and path | Permission | Purpose |
 |---|---|---|
-| `GET /orders?status=a,b&channel=&contact_id=&platform=&connection_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `from`/`to` are dates of the workspace's zone, the dashboard's business days (BUG-1043), or RFC 3339; `q` = number/name/phone; 2026-12-05: `platform` = marketplace orders of one channel platform (`source.marketplace.platform`, e.g. `daraz`), `connection_id` = of one connect connection) |
+| `GET /orders?status=a,b&channel=&contact_id=&platform=&connection_id=&branch_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `branch_id` = one branch's orders (B1); `from`/`to` are dates of the workspace's zone, the dashboard's business days (BUG-1043), or RFC 3339; `q` = number/name/phone; 2026-12-05: `platform` = marketplace orders of one channel platform (`source.marketplace.platform`, e.g. `daraz`), `connection_id` = of one connect connection) |
 | `GET /orders/{id}` · `GET /orders/by-number/{number}` | `sales.read` | order with lines, taxes, history, `allowed_transitions` |
 | `POST /quote` | `sales.order.manage` | price without saving (same body as create) |
-| `POST /orders` | `sales.order.manage` | create a draft (`submit: true` confirms at once) |
+| `POST /orders` | `sales.order.manage` | create a draft (`submit: true` confirms at once). `branch_id` (B1): the branch the order is taken for, default the workspace's default branch; lines without a `warehouse_id` ship from the branch's default warehouse (default-branch orders keep stock's own fallback); a line that names another branch's warehouse ships from there, and stock reports that shipment and books its COGS under the warehouse's branch, not the order's (stock.md §3); 400 for an unknown branch, 422 `branch_archived` |
 | `PATCH /orders/{id}` | `sales.order.manage` | edit header fields (see §3.3) |
 | `PUT /orders/{id}/lines` | `sales.order.manage` | replace lines (re-quoted) |
 | `POST /orders/{id}/confirm` · `/cancel` | `sales.order.manage` | draft → pending_verification · → cancelled |
@@ -312,7 +333,7 @@ All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on
 | `GET /returns?state=&order_id=` · `GET /returns/{id}` | `sales.read` | returns |
 | `POST /returns` · `PATCH /returns/{id}` | `sales.return.manage` | create / edit a requested return |
 | `POST /returns/{id}/receive` · `/refund` · `/reject` | `sales.return.manage` | return state machine (no hard delete: reject keeps the audit trail) |
-| `GET /stats` | `sales.read` | dashboard: today / 7 d / 30 d windows of the workspace's business days (`timezone`, `business_date`), counts by status, GMV, AOV, delivery rate, by channel, all in the workspace's operating currency (`currency`); orders in other currencies counted and summed apart per window (`other_currencies`: `orders`, `gmv_minor` and `by_channel` per currency, never added in; BUG-1025). Pages that count every order (the console home page's Orders today and channel mix) add the counts and keep each currency's value apart. BDT and Asia/Dhaka where the workspace profile names none or cannot be read (the answer says so); `delivery_charge` by the workspace's delivery model (§3.2.2) |
+| `GET /stats` (`branch_id`) | `sales.read` | dashboard: today / 7 d / 30 d windows of the workspace's business days (`timezone`, `business_date`), counts by status, GMV, AOV, delivery rate, by channel, all in the workspace's operating currency (`currency`); the whole workspace's, one branch's (`branch_id`) or — for a branch-scoped caller — their branches' only (B2; the answer's `branch_ids` says which, absent for the workspace; a branch outside the scope is 403 `branch_forbidden`); orders in other currencies counted and summed apart per window (`other_currencies`: `orders`, `gmv_minor` and `by_channel` per currency, never added in; BUG-1025). Pages that count every order (the console home page's Orders today and channel mix) add the counts and keep each currency's value apart. BDT and Asia/Dhaka where the workspace profile names none or cannot be read (the answer says so); `delivery_charge` by the workspace's delivery model (§3.2.2) |
 | `GET /meta` | `sales.read` | statuses, transitions, channels, pricing settings (and the address / delivery model, §3.2.2), feature switches for the console |
 | `GET /settings/shipping` · `PUT /settings/shipping` | `sales.read` · `sales.settings.manage` | the workspace's delivery model and, outside Bangladesh, the merchant's own shipping (§3.2.2); `editable` false in Bangladesh, where `PUT` is 422 `shipping_operator_set`; both 503 `workspace_unavailable` while the workspace's model cannot be read |
 
@@ -333,6 +354,8 @@ No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@ow
 | `contracts.Shipping` | provides (2026-12-18, for checkout; `shipping.go`) | `ShippingPolicy(tenant)`: the delivery model and, outside Bangladesh, the merchant's shipping (flat rate, free-over threshold, pickup + instructions, countries shipped to) that checkout's page offers and validates against (§3.2.2; BUG-0490). Read-only |
 | `contracts.UsageCounter` | provides (extension of `Orders`, 2026-12-11) | `CountUsage(orders_per_month)`: orders that left draft (`confirmed_at`) in the month, imported channel orders included — billing's warn-first limit ([billing.md](billing.md) §3.11.8; `usage.go`) |
 | `contracts.MarketplaceOrderReducer` | provides | `ReduceImportedOrder` (2026-12-05, for connect; `marketplace_reduce.go`): a channel lowered an imported order that is not dispatched yet — each line drops to the channel's live quantity of its product (cancelled lines leave; never up; line discount and the channel's own tax `CHANNEL` / `CHANNEL_REMITTED` shrink in proportion, other lines are priced again at their rate), the total to the channel's (the rest becomes order discount), the reservation is made again without expiry (the removed quantities are released). Emits `sales.order.amended`; idempotent; 422 `order_not_editable` once dispatched (books credits it then). Test: `TestReduceImportedOrder`. |
+| `contracts.CounterPricing` | provides (2026-12-25, for the POS app, B4; `port.go`) | `PricingTerms`: the terms `computePricing` runs with for the workspace — `vat_inclusive`, the regime's rounding, `default_tax_bps`, whether the workspace charges no tax — so a till prices an offline sale as sales will when it is replayed (`EffectiveRateBP` gives a product's rate). Test: `TestCounterPricingTermsAndPricedAt` |
+| `contracts.OrderReturns` | provides (2026-12-25, for pos; `returns_port.go`) | `ReturnAtCounter(order, lines by product, reason, restock, refund?)`: a return of a delivered order created, received and refunded in one transaction through `createReturn` / `receiveReturn` / `refundReturn` (their events, audit and online refund job), so stock books the goods back and books credits the invoice as for any return; a product on several lines is taken from them in order. The money paid back is the caller's (pos pays it out of the till through books). Tests: `TestCounterReturnLines`, pos `TestCounterReturnAndSessionClose` |
 | `contracts.Payments` | consumes (payments, lazy) | `AttemptsFor`, `GetAttempt`, `Refund` — the online refund of returns (job `sales.refund_online_payment`) |
 | `contracts.Catalog` | consumes (stock, lazy) | `GetProduct`, `QuotePrice`, `SearchProducts` (seed); `VariantCount`/`ParentID` for variants. `UnitCost` (moving-average cost, now part of the contract) — snapshotted on every line at confirmation. |
 | `contracts.Inventory` | consumes (stock, lazy) | `Reserve`/`Release`/`Commit`, refs `order:<id>` (`:r<v>` after a line change, `:d<v>` for a dispatch-time re-reserve). Calls run in a SAVEPOINT so a provider error cannot poison the order transaction. |
@@ -449,6 +472,12 @@ credential. Port callers are trusted modules but still go through validation, pr
 ## 11. Testing
 
 `go test -p 2 ./internal/modules/sales/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`).
+Branch scoping (public beta B2, 2026-12-24; [identity.md](identity.md) §8): `TestBranchScopedOrdersIsolation` — a
+cashier of CTG reads CTG's orders only (list, id, number and the dashboard's counts, `GET /stats`; the MAIN filter is
+403 `branch_forbidden`), a branch manager of CTG takes orders for CTG only (a refused order creates no crm contact)
+and edits, cancels and returns CTG's only; the check sits in the store's order loaders, so every path is covered.
+`POST /quote` refuses what create refuses (review of B7): the branch named, or the default one, must be in the caller's
+scope, so a CTG manager's quote without `branch_id` is 403 rather than priced at MAIN with MAIN's branch prices.
 Unit: `pricing_test.go` (table tests: zones, inclusive/exclusive VAT, banker's rounding, discount allocation, free
 delivery, overrides, invariants), `domain_test.go` (manifest + settings schema/defaults, zones, payment method,
 numbering, return state machine, refunds, PII-free event payload), seed plan (every step allowed by
@@ -521,4 +550,10 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-12-18 | BUG-1009: held advances — `shield.advance_fee.paid` with `unallocated` holds the advance's money (`sales.payment_holds`, `order_payments.hold_ref`, migration 0007) out of `paid_minor` / `due_minor`, shown as `held_minor` / `Totals.Held`; `shield.advance_fee.allocated` releases it; return refunds skip held attempts | §3.4 |
 | 2026-12-19 | BUG-1014 (review): `has_pre_order` of an import awaiting its stock survives every edit (`syncPreOrder` after a re-price and in each edit): an address, discount or delivery edit and a channel's reduction of an oversold import cleared it, and a reduction whose re-reservation fails for want of stock now sets it. Test `TestOversoldImportStaysNotReadyWhenAmended` | §3.2 |
 | 2026-12-19 | BUG-1025: `GET /stats` takes the workspace's currency and business day (`contracts.Workspace` profile) instead of BDT on Dhaka days; window figures count only orders in that currency, others are listed per currency in `other_currencies` (with their channels, `by_channel`, after review: the console home page lost the other currencies' orders from Orders today and the channel mix); new `timezone` field. Test `TestStatsUseTheWorkspaceCurrencyAndDay` | §5 |
+| 2026-12-23 | Public beta, track B1: every order belongs to a branch (`orders.branch_id`, migration 0011; `contracts.Branches` resolves the named branch or the default one, `contracts.DefaultBranchID` without the port); the lines of a non-default-branch order ship from the branch's default warehouse (create and `PUT /lines`); channel imports belong to the default branch; `branch_id` on `OrderEvent`, `OrderSnapshot`, `CreateOrderInput` and `GET /orders`; every fourth demo order whose products the CTG outlet has in stock is taken there; `TestOrdersCarryTheirBranch` | §4, §5 |
+| 2026-12-25 | Public beta, track B7 and its review: `pos` and `manual` orders are priced at their branch (`pricingBranch`, `contracts.QuoteAt`); `POST /quote` resolves the branch for every channel and checks it against the caller's scope as create does (403 `branch_forbidden`) | §3.3, §11 |
+| 2026-12-25 | Public beta, track B4 (the POS app): `CreateOrderInput.PricedAt` prices a counter sale at the instant it was sold (an offline sale replayed later; never ahead of now; ignored on every other order) and the `contracts.CounterPricing` port | §3.3, §6, [pos.md](pos.md) §12 |
+| 2026-12-25 | Review of B4: `PricedAt` is never more than 30 days back (an older instant is priced now; pos bounds it by `max_offline_hours` and lets only a branch manager name an instant before the sale's own) | §3.3, [pos.md](pos.md) §3 |
+| 2026-12-25 | Phase 3b follow-ups: `QuoteOrder` prices a counter sale at its `PricedAt` as `CreateOrder` does (it priced every quote now), for pos's back-dated-sale check (BUG-1343) | §3.3, [pos.md](pos.md) §3 |
+| 2026-12-25 | Public beta, track B3 (owlERP POS): counter sales (channel `pos` with `source.pos_sale_id`: no delivery charge, no address or phone needed, approved at confirmation in every verification mode, `AllowNegativeStock` reservations), the `contracts.OrderReturns` port (`ReturnAtCounter`) | §3.3, §6, [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
 | 2026-12-22 | BUG-1084: the courier's COD collection is counted once — `cod_paid_minor` (migration `0009_cod_paid.sql`, derived with `paid_minor` from the payment rows: books' echo with method `cod_courier`, net of refunds) is the part of `cod_collected_minor` already in `paid_minor`, and a delivered order's due subtracts only the rest; a partial collection (2,570 total, 120 advance, 2,000 collected) keeps its 450 due after books posts the collection. Migration `0010_cod_paid_backfill.sql` (review) derives the column once for every order with a `cod_courier` row (net of refunds, capped at `paid_minor`, RLS bypassed as production migrates as the owner), so orders books echoed before 0009 lose the double count at once; SDK `Order.cod_paid_minor`. Tests `TestBUG1084PartialCODCollectionIsCountedOnce`, `TestBUG1084BackfillDerivesCODPaidForCollectionsEchoedBeforeTheColumn` | §3.4 |

@@ -42,6 +42,51 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.8.0-beta.3 Beta phase 3: stores and POS — 2026-12-25
+
+The rest of the beta's stores-and-POS work ([beta plan](product/beta-plan.md) Track B, B3 to B9), one batch at a time,
+each checked by an independent reviewer, repaired where refuted and committed when green; then a follow-up batch that
+checked every bug still open against the code. Decisions D-1886 to D-1965 ([ADR-0029](adr/0029-branches-branch-scoped-roles-and-pos.md));
+bugs BUG-1316 to BUG-1395, all fixed but BUG-1339 (a WebUSB limit with Windows vendor drivers, documented).
+
+### Added
+* (pos) owlERP POS, a new paid ERP module: registers per branch, cash sessions with a float, a count and a posted
+  variance, counter sales idempotent per register and client id through the sales command path, split refunds at the
+  counter, cash movements limited to expense and transfer accounts, receipts with the Mushak-6.3 fields.
+* (console) The till app at `/pos`: offline first (a service worker scoped to the till, the branch catalogue in
+  IndexedDB, an ordered replay queue with provisional numbers and replay bounds), barcode by keyboard wedge or camera,
+  ESC/POS printing over the print dialog, WebUSB or Web Bluetooth, Bangla and English, a manager screen for held sales.
+* (pos, books) Counter payments recorded, never initiated (D-587, D-1679): the bKash TrxID or card approval code once
+  per workspace, statement matching in books, the POS day on the ops tenant page; Nagad recording built and off.
+* (stock) Branch transfers through transit with a receive count and the discrepancy posted; branch prices and branch
+  promotions, honoured by sales and the till.
+* (billing) POS outlets counted (two registers of a branch are one outlet); ERP Pro includes one.
+* (kb) [Retail VAT and fiscal-device research pack](legal/research/retail-vat-and-efd.md); ADR-0029; pos module doc
+  and runbook.
+
+### Fixed
+* (pos, sales) A back-dated sale by anyone without `pos.register.manage` is never cheaper than today; the till refuses
+  to post while its till account differs from books' cash account; an offline till keeps selling through a lapsed
+  sign-in for at most the register's `max_offline_hours`.
+* (stock) Only an unscoped caller with `stock.pricing.manage` changes workspace-wide prices.
+
+## v0.8.0-beta.3a Beta phase 3a: branches and branch-scoped roles — 2026-12-24
+
+The first half of the beta's stores-and-POS work ([beta plan](product/beta-plan.md) Track B, B1 and B2), built one batch at
+a time, each checked by an independent reviewer and committed when green. Decisions D-1862 to D-1885; bugs BUG-1298 to
+BUG-1315.
+
+### Added
+* (stock) Branches: `stock.branches` with one default branch per workspace, `branch_id` on warehouses and operations,
+  the `contracts.Branches` port; console Branches page.
+* (sales, books, pulse) The branch dimension on orders, journal lines and invoices; per-branch P&L and order economics.
+* (identity) Branch-scoped roles: `cashier` and `branch_manager`, allowed branches on memberships and API-key grants,
+  the shared `httpx.BranchScope` helper (403 `branch_forbidden`), Team-page branch assignment, a branch switcher.
+
+### Fixed
+* (sales) Returns were readable across branches; the single read now checks the order's branch and the list narrows by
+  it ([BUG-1315](logbook/bugs.md#bug-1315)).
+
 ## v0.8.0-beta.2 Beta phase 2: platform readiness — 2026-12-23
 
 The public beta's platform work ([beta plan](product/beta-plan.md) Track E), built in six parallel tracks, each item

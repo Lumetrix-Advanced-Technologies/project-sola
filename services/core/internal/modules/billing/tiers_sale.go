@@ -138,7 +138,8 @@ func lineQuantities(q Quote) map[string]int {
 }
 
 // tierEntitlements are what tier items give (never fails on a price): the tiers' modules (with owlERP's and owlEDU's Free
-// start always held), seats = the highest tier's seats plus extra seats (D-1134), the tiers' other limits (the highest).
+// start always held), seats = the highest tier's seats plus extra seats (D-1134), POS outlets = the outlets the plans include
+// plus the outlets bought (track B9), the tiers' other limits (the highest).
 func (p PricingSettings) tierEntitlements(codes []string, qty map[string]int) ([]string, map[string]int64) {
 	held := map[string]string{} // product → tier
 	extra := 0
@@ -167,7 +168,7 @@ func (p PricingSettings) tierEntitlements(codes []string, qty map[string]int) ([
 		}
 	}
 	mods := map[string]bool{}
-	limits := map[string]int64{}
+	limits := tierLimits{}
 	seats := 0
 	for _, code := range held {
 		t, _, ok := p.tier(code)
@@ -178,12 +179,56 @@ func (p PricingSettings) tierEntitlements(codes []string, qty map[string]int) ([
 			mods[e] = true
 		}
 		seats = max(seats, seatsOf(t))
-		for k, v := range t.Limits {
-			limits[k] = max(limits[k], v)
+		limits.add(t, int64(max(qty[tierItemCode(code)], 1)))
+	}
+	out := limits.merged()
+	out[LimitSeats] = int64(seats + extra)
+	return sortedKeys(mods), out
+}
+
+// limitPOSOutletsIncluded is a plan tier's published "POS outlets included" (pricing v2: ERP Pro's 1). It is not a limit
+// key of its own: tierLimits adds it to the outlets bought as the pos_outlets limit.
+const limitPOSOutletsIncluded = "pos_outlets_included"
+
+// tierLimits merges the limits of the tiers a selection holds, the same way for the quote and for the entitlements a
+// purchase grants: the highest of each, except POS outlets (track B9), which add up: the outlets the plans include
+// (pos_outlets_included) plus the outlets bought (the add-on's pos_outlets × its quantity, as D-1134 does for seats).
+// A selection with neither has no outlet limit (unlimited).
+type tierLimits struct {
+	m       map[string]int64
+	outlets int64
+	counted bool
+}
+
+// add takes one held tier, bought qty times (only an add-on's quantity counts).
+func (l *tierLimits) add(t Tier, qty int64) {
+	if l.m == nil {
+		l.m = map[string]int64{}
+	}
+	for k, v := range t.Limits {
+		switch {
+		case k == limitPOSOutletsIncluded: // the outlets a plan includes (ERP Pro: 1)
+			l.outlets += v
+			l.counted = true
+		case k == LimitPOSOutlets && t.Kind == TierAddOn: // outlets bought, per outlet
+			l.outlets += v * max(qty, 1)
+			l.counted = true
+		default:
+			l.m[k] = max(l.m[k], v)
 		}
 	}
-	limits[LimitSeats] = int64(seats + extra)
-	return sortedKeys(mods), limits
+}
+
+// merged is the limits as one map (pos_outlets set when a tier included or sold outlets).
+func (l *tierLimits) merged() map[string]int64 {
+	out := map[string]int64{}
+	for k, v := range l.m {
+		out[k] = v
+	}
+	if l.counted {
+		out[LimitPOSOutlets] = l.outlets
+	}
+	return out
 }
 
 // itemListMinor is an item's list price per interval: a tier's (tierListMinor) or a v1 module's catalogue price.

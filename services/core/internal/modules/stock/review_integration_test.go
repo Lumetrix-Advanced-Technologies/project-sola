@@ -363,6 +363,23 @@ func TestReviewEveryStockTableIsTenantIsolated(t *testing.T) {
 		Lines: []contracts.ReserveLine{{ProductID: hood, Qty: q(1)}}}); err != nil {
 		t.Fatal(err)
 	}
+	// and a branch transfer, a branch price and the feed's pricing state (B6, B7: behind their flags, off in the demo)
+	h.setFlag(t, stock.FlagTransfers, true)
+	h.setFlag(t, stock.FlagBranchPricing, true)
+	var ctgID, ctgWH uuid.UUID
+	for _, b := range call[pageOf[stock.Branch]](t, h, "GET", "/v1/stock/branches", h.owner, nil, 200).Data {
+		if !b.IsDefault {
+			ctgID, ctgWH = b.ID, *b.DefaultWarehouseID
+		}
+	}
+	call[stock.Transfer](t, h, "POST", "/v1/stock/transfers", h.owner, map[string]any{"source_branch_id": contracts.DefaultBranchID(h.env.Tenant),
+		"destination_branch_id": ctgID, "lines": []map[string]any{{"product_id": hood, "qty": 1}}}, 201)
+	call[stock.BranchPrice](t, h, "PUT", "/v1/stock/branches/"+ctgID.String()+"/prices/"+hood.String(), h.owner, map[string]any{"price_minor": 100000}, 200)
+	// a till's catalogue sync records the branch-pricing state it served (stock.pricing_state)
+	if _, err := h.catalog(t).(contracts.CatalogFeed).CatalogChanges(ctx, h.env.Tenant, contracts.CatalogChangesRequest{
+		WarehouseID: ctgWH, BranchID: &ctgID, Limit: 1}); err != nil {
+		t.Fatal(err)
+	}
 	var tables []string
 	if err := h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c

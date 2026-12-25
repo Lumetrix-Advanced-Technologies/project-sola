@@ -43,6 +43,10 @@ func mapErr(err error) error {
 			return apperr.Conflict("warehouse_code_taken", "a warehouse with this code already exists").Wrap(err)
 		case "warehouses_one_default_uq":
 			return apperr.Conflict("default_warehouse_exists", "another warehouse is already the default").Wrap(err)
+		case "branches_tenant_code_uq":
+			return apperr.Conflict("branch_code_taken", "a branch with this code already exists").Wrap(err)
+		case "branches_one_default_uq":
+			return apperr.Conflict("default_branch_exists", "another branch is already the default").Wrap(err)
 		case "locations_tenant_code_uq":
 			return apperr.Conflict("location_code_taken", "a location with this code already exists").Wrap(err)
 		case "lots_product_code_uq":
@@ -412,13 +416,16 @@ func (store) setProductCost(ctx context.Context, tx pgx.Tx, id uuid.UUID, cost i
 // ---------------------------------------------------------------------------
 
 const priceEventCols = `id, code, name, name_bn, kind, lower(period), upper(period), price_minor, percent_off_bps, currency,
-	scope, product_id, category_id, priority, version, created_at, updated_at, archived_at`
+	scope, product_id, category_id, branch_ids, priority, version, created_at, updated_at, archived_at`
 
 func scanPriceEvent(row pgx.Row) (PriceEvent, error) {
 	var e PriceEvent
 	err := row.Scan(&e.ID, &e.Code, &e.Name, &e.NameBN, &e.Kind, &e.StartsAt, &e.EndsAt, &e.PriceMinor, &e.PercentOffBPS,
-		&e.Currency, &e.Scope, &e.ProductID, &e.CategoryID, &e.Priority, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.ArchivedAt)
+		&e.Currency, &e.Scope, &e.ProductID, &e.CategoryID, &e.BranchIDs, &e.Priority, &e.Version, &e.CreatedAt, &e.UpdatedAt, &e.ArchivedAt)
 	e.Currency = strings.TrimSpace(e.Currency)
+	if e.BranchIDs == nil {
+		e.BranchIDs = []uuid.UUID{}
+	}
 	return e, err
 }
 
@@ -460,6 +467,8 @@ type PriceEventFilter struct {
 	CategoryID      *uuid.UUID
 	Scope           string
 	IncludeArchived bool
+	BranchID        *uuid.UUID  // B7: the events that apply at this branch (workspace-wide ones and its own)
+	BranchIDs       []uuid.UUID // the caller's branches (httpx.BranchScope.Narrow of BranchID; nil = every branch)
 }
 
 func (store) listPriceEvents(ctx context.Context, tx pgx.Tx, f PriceEventFilter) ([]PriceEvent, error) {
@@ -483,6 +492,9 @@ func (store) listPriceEvents(ctx context.Context, tx pgx.Tx, f PriceEventFilter)
 	}
 	if f.Scope != "" {
 		where = append(where, "scope = "+arg(f.Scope))
+	}
+	if f.BranchIDs != nil {
+		where = append(where, "(cardinality(branch_ids) = 0 OR branch_ids && "+arg(f.BranchIDs)+"::uuid[])")
 	}
 	q := `SELECT ` + priceEventCols + ` FROM stock.price_events`
 	if len(where) > 0 {
@@ -526,21 +538,43 @@ func (store) eventsInWindow(ctx context.Context, tx pgx.Tx, from, to time.Time) 
 	return collectPriceEvents(rows)
 }
 
+// lockPriceEvents serialises the price-event writes of the tenant (B7): two branch-limited events conflict only when
+// their branch sets meet, which the EXCLUDE constraint cannot see, so the check and the write run under this lock.
+func (store) lockPriceEvents(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "stock:price_events:"+tenantID.String())
+	return err
+}
+
+// branchEventOverlap returns the code of a live branch-limited event, other than e, for the same scope target and
+// priority whose period overlaps e's and whose branches meet e's ("" when none).
+func (store) branchEventOverlap(ctx context.Context, tx pgx.Tx, e PriceEvent) (string, error) {
+	var code string
+	err := tx.QueryRow(ctx, `SELECT code FROM stock.price_events
+		WHERE archived_at IS NULL AND id <> $1 AND scope = $2
+		  AND scope_key = coalesce($3::uuid, $4::uuid, '00000000-0000-0000-0000-000000000000'::uuid)
+		  AND priority = $5 AND period && tstzrange($6, $7, '[)') AND branch_ids && $8::uuid[]
+		ORDER BY code LIMIT 1`, e.ID, e.Scope, e.ProductID, e.CategoryID, e.Priority, e.StartsAt, e.EndsAt, e.BranchIDs).Scan(&code)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return code, err
+}
+
 func (store) insertPriceEvent(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, e PriceEvent) error {
 	_, err := tx.Exec(ctx, `INSERT INTO stock.price_events (id, tenant_id, code, name, name_bn, kind, period, price_minor,
-		percent_off_bps, currency, scope, product_id, category_id, priority, version, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,tstzrange($7,$8,'[)'),$9,$10,$11,$12,$13,$14,$15,1,$16,$16)`,
+		percent_off_bps, currency, scope, product_id, category_id, priority, version, created_at, updated_at, branch_ids)
+		VALUES ($1,$2,$3,$4,$5,$6,tstzrange($7,$8,'[)'),$9,$10,$11,$12,$13,$14,$15,1,$16,$16,$17)`,
 		e.ID, tenantID, e.Code, e.Name, e.NameBN, e.Kind, e.StartsAt, e.EndsAt, e.PriceMinor, e.PercentOffBPS, e.Currency,
-		e.Scope, e.ProductID, e.CategoryID, e.Priority, e.CreatedAt)
+		e.Scope, e.ProductID, e.CategoryID, e.Priority, e.CreatedAt, nonNil(e.BranchIDs))
 	return mapErr(err)
 }
 
 func (store) updatePriceEvent(ctx context.Context, tx pgx.Tx, e PriceEvent, expectVersion int) error {
 	tag, err := tx.Exec(ctx, `UPDATE stock.price_events SET name=$2, name_bn=$3, kind=$4, period=tstzrange($5,$6,'[)'),
-		price_minor=$7, percent_off_bps=$8, priority=$9, archived_at=$10, updated_at=$11, version = version + 1
+		price_minor=$7, percent_off_bps=$8, priority=$9, archived_at=$10, updated_at=$11, branch_ids=$13, version = version + 1
 		WHERE id = $1 AND ($12 = 0 OR version = $12)`,
 		e.ID, e.Name, e.NameBN, e.Kind, e.StartsAt, e.EndsAt, e.PriceMinor, e.PercentOffBPS, e.Priority, e.ArchivedAt, e.UpdatedAt,
-		expectVersion)
+		expectVersion, nonNil(e.BranchIDs))
 	if err != nil {
 		return mapErr(err)
 	}

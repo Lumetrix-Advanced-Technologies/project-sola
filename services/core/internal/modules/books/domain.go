@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -726,6 +727,7 @@ type PostInput struct {
 	FXRate       Rate   // 0 = look up books.fx_rates (base currency: 1)
 	ReversalOf   *uuid.UUID
 	CreatedBy    string
+	BranchID     *uuid.UUID // the branch the entry is reported under; nil = the default branch (beta B1)
 	Lines        []PostLine
 	// Automated marks postings created by event handlers/ports: a locked date moves to the first open day
 	// (setting late_posting_policy = next_open_date) instead of failing.
@@ -858,12 +860,17 @@ type MatchCandidate struct {
 	Memo          string     `json:"memo"`
 	PartnerName   string     `json:"partner_name"`
 	PaymentID     *uuid.UUID `json:"payment_id,omitempty"`
-	Score         int        `json:"score"`
-	Reasons       []string   `json:"reasons"`
+	// StatementRef is the payment's statement reference (a counter payment's bKash TrxID or card approval code, B5).
+	StatementRef string   `json:"statement_ref,omitempty"`
+	Score        int      `json:"score"`
+	Reasons      []string `json:"reasons"`
 }
 
 // ScoreMatch scores how well a ledger candidate matches a statement line (0–100). Amount equality (within
-// tolerance) is required; reference and partner hits and date proximity add confidence.
+// tolerance) is required; reference and partner hits and date proximity add confidence. A payment's statement
+// reference (the TrxID or approval code recorded at the counter, B5) named as a whole word of the line's reference or
+// description is the strongest hit ("statement_ref", +35): it tells two equal counter receipts of a day apart, which
+// amount and date cannot (§3.10).
 func ScoreMatch(lineAmount int64, lineDate Date, lineRef, lineText, linePartner string, c *MatchCandidate, windowDays int, tolerance int64) bool {
 	diff := lineAmount - c.AmountMinor
 	if diff < 0 {
@@ -887,7 +894,10 @@ func ScoreMatch(lineAmount int64, lineDate Date, lineRef, lineText, linePartner 
 	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), "")) }
 	ref := norm(c.Ref)
 	hay := norm(lineRef + " " + lineText)
-	if ref != "" && len(ref) >= 4 && strings.Contains(hay, ref) {
+	if sr := alnum(c.StatementRef); len(sr) >= 4 && hasWord(lineRef+" "+lineText, sr) {
+		score += 35
+		c.Reasons = append(c.Reasons, "statement_ref")
+	} else if ref != "" && len(ref) >= 4 && strings.Contains(hay, ref) {
 		score += 30
 		c.Reasons = append(c.Reasons, "reference")
 	} else if nr := norm(lineRef); nr != "" && len(nr) >= 4 && strings.Contains(norm(c.Ref+" "+c.Memo+" "+c.EntryNumber), nr) {
@@ -911,6 +921,58 @@ func ScoreMatch(lineAmount int64, lineDate Date, lineRef, lineText, linePartner 
 	}
 	c.Score = score
 	return true
+}
+
+// alnum is s in lower case with everything but letters and digits dropped ("APPR-77" → "appr77").
+func alnum(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return unicode.ToLower(r)
+		}
+		return -1
+	}, s)
+}
+
+// hasWord reports whether ref (in alnum form) is a whole word of s: s is split at spaces and at the punctuation
+// statements put around a reference (: ; , / | # = ( ) [ ]), each word is cut again at the joiners - . _ (except between
+// two digits, so an amount "4821.00", a date "2026-12-25" or a phone number "01711-482913" stays whole), and a run of
+// those parts is compared in alnum form. "TrxID:9KJ2M4X7Q1", "TrxID-9KJ2M4X7Q1", "TrxID.9KJ2M4X7Q1" and "APPR-77" are
+// hits. A TrxID inside a longer id ("TRX9KJ2M4X7Q1") is not, nor is an approval code inside a longer number: a counter
+// reference is short, and a part of another transaction's id must not match it.
+func hasWord(s, ref string) bool {
+	if ref == "" {
+		return false
+	}
+	for _, f := range strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(":;,/|#=()[]", r) }) {
+		parts := joinedParts(f)
+		for i := range parts {
+			w := ""
+			for _, p := range parts[i:] {
+				if w += alnum(p); w == ref {
+					return true
+				} else if len(w) >= len(ref) {
+					break
+				}
+			}
+		}
+	}
+	return false
+}
+
+// joinedParts cuts a word at - . _ where they do not stand between two digits ("TrxID-9KJ2" → TrxID, 9KJ2; "4821.00"
+// stays whole).
+func joinedParts(w string) []string {
+	rs := []rune(w)
+	var parts []string
+	from := 0
+	for i, r := range rs {
+		if !strings.ContainsRune("-._", r) || (i > 0 && i < len(rs)-1 && unicode.IsDigit(rs[i-1]) && unicode.IsDigit(rs[i+1])) {
+			continue
+		}
+		parts = append(parts, string(rs[from:i]))
+		from = i + 1
+	}
+	return append(parts, string(rs[from:]))
 }
 
 // orDate returns d, or def when d is unset.

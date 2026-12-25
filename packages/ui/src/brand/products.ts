@@ -168,6 +168,7 @@ export const MODULE_PRODUCT: Record<string, BrandProductId> = {
   stock: 'erp',
   shield: 'erp',
   pulse: 'erp',
+  pos: 'erp', // owlERP POS (public beta B3/B4)
   crm: 'keeper',
   sales: 'keeper',
   closer: 'keeper',

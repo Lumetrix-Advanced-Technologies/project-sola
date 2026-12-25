@@ -1,6 +1,6 @@
 # Owletly — Architecture Contract (binding)
 
-> Status: **Accepted** · Owner: Platform · Created 2026-11-17 · Last amended 2026-12-19 ([ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md): the `notify` module in the §1 product map and the §4 tier table, its three ports in §7; the manifest names quoted in §1 as the manifests write them since D-1081; BUG-1057, BUG-1060) · before that 2026-12-05 (ADR-0025 Owletly connect: product map, tiers, the connect ports of §7, the `commerce` kind, official APIs only and the vault in §8, secrets never replayed by `Idempotency-Key` in §10, channel-fulfilled marketplace orders)
+> Status: **Accepted** · Owner: Platform · Created 2026-11-17 · Last amended 2026-12-25 ([ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md): `pos` in the §1 product map and the §4 tier table, the port it provides); 2026-12-19 ([ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md): the `notify` module in the §1 product map and the §4 tier table, its three ports in §7; the manifest names quoted in §1 as the manifests write them since D-1081; BUG-1057, BUG-1060) · before that 2026-12-05 (ADR-0025 Owletly connect: product map, tiers, the connect ports of §7, the `commerce` kind, official APIs only and the vault in §8, secrets never replayed by `Idempotency-Key` in §10, channel-fulfilled marketplace orders)
 > This document is the single source of truth every engineer (human or agent) builds against.
 > Changing anything here requires a new ADR in `kb/adr/` and an entry in `kb/decisions/decision-log.md`.
 
@@ -18,7 +18,7 @@ D-661, D-662 (founders, 2026-12-03); [ADR-0023](../adr/0023-rebrand-to-owletly.m
 | Brand product | Colour | Technical module id(s) | Manifest `Product` | Scope |
 |---|---|---|---|---|
 | **Owletly** (parent / platform) | ink `#0E2E32`, owl teal `#239588` | `identity`, `ops` ("Owletly ops"), `payments`, `billing`, `connect` ("Owletly connect" → *Apps & channels*), `notify` | `owletly` | tenants, companies, users, RBAC, API keys, control plane; shopper → merchant online payments (`payments`, Flow B) and merchant → Owletly subscriptions (`billing`, Flow A), [ADR-0021](../adr/0021-payment-providers.md); every store, marketplace and catalog the business sells on (Shopify, WooCommerce, Daraz, Amazon, Whop, Meta catalog, Google Merchant Center, AliExpress sourcing), one stock pool, channel orders and money into sales and books (`connect`, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md)); Owletly's own email and SMS to the people of a workspace (invitations, the owners' alerts and billing notices) and the in-app feedback with its triage (`notify`, [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md)), never a shop's messages to its customers (closer) |
-| **owlERP** · business, stock and accounts | green `#228041` | `books`, `stock`, `shield`, `pulse` | `erp` | double-entry ledger, chart of accounts, journals, taxes/VAT, invoices, credit notes, payments, FX, reports (`books`); catalog (incl. seasonal/event pricing), warehouses, locations, stock moves, reservations, lots/serials, reorder rules, purchase orders (`stock`); delivery and COD safety: COD fraud scoring, courier telemetry, Bengali voice confirmation, advance-fee gateway, courier booking/dispatch (`shield`); ad attribution (Meta), net realized profit, KPIs (`pulse`) |
+| **owlERP** · business, stock and accounts | green `#228041` | `books`, `stock`, `shield`, `pulse`, `pos` | `erp` | double-entry ledger, chart of accounts, journals, taxes/VAT, invoices, credit notes, payments, FX, reports (`books`); catalog (incl. seasonal/event pricing), branches, warehouses, locations, stock moves, reservations, lots/serials, reorder rules, purchase orders (`stock`); delivery and COD safety: COD fraud scoring, courier telemetry, Bengali voice confirmation, advance-fee gateway, courier booking/dispatch (`shield`); ad attribution (Meta), net realized profit, KPIs (`pulse`); the counter: registers per branch, cash sessions, counter sales as sales orders with record-only counter payments, returns (`pos`, [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md)) |
 | **owlKEEPER** · AI sales agent ("Your AI shopkeeper that never sleeps.") | owl teal `#239588` | `crm`, `sales`, `closer`, `checkout`, `play` | `keeper` | contacts/pipeline (CRM), quote→order→invoice (sales), AI sales agent + omnichannel inbox (closer), mobile checkout pages (checkout), in-chat games and vouchers (play) |
 | **owlLIVE** · live selling | blue `#2450D3` | `live` | `live` | live-stream sessions, comment code parser, timed stock locks, private checkout links |
 | **owlEDU** · learning | sky `#1D85C4` | `edu` | `edu` | the merchant academy: global bilingual (bn/en) courses and lessons authored by the Owletly team in ops, contextual tips, server-graded quizzes, per-user progress and streaks ([modules/edu.md](modules/edu.md), D-663) |
@@ -184,13 +184,13 @@ type Deps struct {
 }
 ```
 
-Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16 since ADR-0023, 17 since ADR-0025, 18 since ADR-0026; `kb_contract_test.go` checks this table and the §1 map against the manifests):
+Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16 since ADR-0023, 17 since ADR-0025, 18 since ADR-0026, 19 since ADR-0029; `kb_contract_test.go` checks this table and the §1 map against the manifests):
 
 | Tier | Modules |
 |---|---|
 | `platform` (always on, exempt from tenant enablement) | `identity`, `ops`, `billing`, `notify` |
 | `core` | `books`, `stock`, `crm`, `sales`, `payments` |
-| `suite` | `closer`, `checkout`, `shield`, `live`, `pulse`, `edu`, `connect` |
+| `suite` | `closer`, `checkout`, `shield`, `live`, `pulse`, `edu`, `connect`, `pos` |
 | `extension` | `try`, `play` |
 
 `payments` (core, Flow B: attempts, refunds, settlements, disputes, `/hooks/payments/{provider}`) and `billing`
@@ -203,7 +203,13 @@ course content next to per-tenant progress ([`modules/edu.md`](modules/edu.md) �
 ([`modules/connect.md`](modules/connect.md)). `notify` (Owletly · Notifications, platform, [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md),
 registered 2026-12-07) depends on `identity` and provides `contracts.Notifier`, `contracts.Invitations` and
 `contracts.FeedbackDesk` (§7); it is the one module that sends email or SMS for Owletly, through its own mail server and
-licensed SMS aggregators, with a simulator for every transport ([`modules/notify.md`](modules/notify.md)).
+licensed SMS aggregators, with a simulator for every transport ([`modules/notify.md`](modules/notify.md)). `pos`
+(owlERP · POS, suite, [ADR-0029](../adr/0029-branches-branch-scoped-roles-and-pos.md), registered 2026-12-25) depends on
+`identity`, `stock`, `sales`, `books` and `crm` and provides `contracts.POSDays` (the POS day for ops; billing counts POS
+outlets through its `UsageCounter` extension): a counter sale is a sales order rung up through
+`contracts.Orders` (channel `pos`, `source.pos_sale_id`), returns go through `contracts.OrderReturns`, and counter
+payments are recorded through books' `Invoicing` and `PaymentRefunds`, never initiated (D-587, D-1679;
+[`modules/pos.md`](modules/pos.md)).
 
 Rules:
 1. A module **never imports another module's package**. Cross-module calls go through `internal/contracts`

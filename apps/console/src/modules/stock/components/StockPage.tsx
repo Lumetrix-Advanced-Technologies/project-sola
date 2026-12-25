@@ -8,6 +8,8 @@ import {
   Lock,
   RefreshCcw,
   Shirt,
+  Store,
+  Truck,
   Warehouse as WarehouseIcon,
   type LucideIcon,
 } from 'lucide-react'
@@ -47,10 +49,12 @@ const ITEMS: NavItem[] = [
   { to: '/stock/price-events', label: 'Price events', icon: CalendarRange, match: (p) => p.startsWith('/stock/price-events') },
   { to: '/stock/inventory', label: 'Inventory', icon: Boxes, match: (p) => p.startsWith('/stock/inventory') },
   { to: '/stock/moves', label: 'Moves', icon: ArrowLeftRight, match: (p) => p.startsWith('/stock/moves') },
+  { to: '/stock/transfers', label: 'Transfers', icon: Truck, match: (p) => p.startsWith('/stock/transfers') },
   { to: '/stock/reservations', label: 'Holds', icon: Lock, match: (p) => p.startsWith('/stock/reservations') },
   { to: '/stock/reorder-rules', label: 'Reorder rules', icon: RefreshCcw, match: (p) => p.startsWith('/stock/reorder-rules') },
   { to: '/stock/purchase-orders', label: 'Purchase orders', icon: ClipboardList, match: (p) => p.startsWith('/stock/purchase-orders') },
   { to: '/stock/warehouses', label: 'Warehouses', icon: WarehouseIcon, match: (p) => p.startsWith('/stock/warehouses') },
+  { to: '/stock/branches', label: 'Branches', icon: Store, match: (p) => p.startsWith('/stock/branches') },
 ]
 
 /** The stock area's tabs (the sidebar lists the main entries; every screen is one tab away). */

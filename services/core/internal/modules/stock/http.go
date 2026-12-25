@@ -16,13 +16,17 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
-// routes mounts the REST API at /v1/stock. Every route is behind httpx.Require(<permission>).
+// routes mounts the REST API at /v1/stock. Every route is behind httpx.Require(<permission>), the price-event writes
+// behind either of two (requireEither).
 func (m *Module) routes(r chi.Router) {
 	read := r.With(httpx.Require(PermRead))
 	prod := r.With(httpx.Require(PermProductManage))
-	price := r.With(httpx.Require(PermPricingManage))
+	// price events: stock.pricing.manage writes every one; stock.branch_price.manage (a branch manager, B7) only the
+	// promotions of their branches, which the service checks per event (checkEventWriter)
+	price := r.With(requireEither(PermPricingManage, PermBranchPrice))
 	move := r.With(httpx.Require(PermMoveManage))
 	buy := r.With(httpx.Require(PermPurchase))
+	branchPrice := r.With(httpx.Require(PermBranchPrice))
 
 	// catalog
 	read.Get("/categories", httpx.H(m.listCategories))
@@ -52,8 +56,15 @@ func (m *Module) routes(r chi.Router) {
 	read.Get("/price-events/{id}", httpx.H(m.getPriceEvent))
 	price.Patch("/price-events/{id}", httpx.H(m.updatePriceEvent))
 	price.Delete("/price-events/{id}", httpx.H(m.deletePriceEvent))
+	read.Get("/branch-prices", httpx.H(m.listBranchPrices)) // B7 (flag stock.branch_pricing)
+	branchPrice.Put("/branches/{id}/prices/{product_id}", httpx.H(m.setBranchPrice))
+	branchPrice.Delete("/branches/{id}/prices/{product_id}", httpx.H(m.deleteBranchPrice))
 
 	// inventory
+	read.Get("/branches", httpx.H(m.listBranches))
+	move.Post("/branches", httpx.H(m.createBranch))
+	read.Get("/branches/{id}", httpx.H(m.getBranch))
+	move.Patch("/branches/{id}", httpx.H(m.updateBranch))
 	read.Get("/warehouses", httpx.H(m.listWarehouses))
 	move.Post("/warehouses", httpx.H(m.createWarehouse))
 	read.Get("/warehouses/{id}", httpx.H(m.getWarehouse))
@@ -75,6 +86,12 @@ func (m *Module) routes(r chi.Router) {
 	move.Post("/reservations/{id}/commit", httpx.H(m.commitReservation))
 	read.Get("/lots", httpx.H(m.listLots))
 	move.Post("/lots", httpx.H(m.createLot))
+	read.Get("/transfers", httpx.H(m.listTransfers)) // B6 (flag stock.branch_transfers)
+	move.Post("/transfers", httpx.H(m.createTransfer))
+	read.Get("/transfers/{id}", httpx.H(m.getTransfer))
+	move.Post("/transfers/{id}/dispatch", httpx.H(m.dispatchTransfer))
+	move.Post("/transfers/{id}/receive", httpx.H(m.receiveTransfer))
+	move.Post("/transfers/{id}/cancel", httpx.H(m.cancelTransfer))
 
 	// purchasing
 	read.Get("/reorder-rules", httpx.H(m.listReorderRules))
@@ -389,6 +406,19 @@ func (m *Module) quoteAt(r *http.Request, tid uuid.UUID) (time.Time, error) {
 	return *at, nil
 }
 
+// quoteBranch reads ?branch_id (B7: price at that branch), checked like any branch read (404 unknown, 403 outside the
+// caller's branches).
+func (m *Module) quoteBranch(r *http.Request, tid uuid.UUID) (*uuid.UUID, error) {
+	id, err := httpx.QueryUUID(r, "branch_id")
+	if err != nil || id == nil {
+		return nil, err
+	}
+	if _, err := m.svc.GetBranch(r.Context(), tid, *id); err != nil {
+		return nil, err
+	}
+	return id, nil
+}
+
 func (m *Module) productQuote(w http.ResponseWriter, r *http.Request) error {
 	tid, id, err := tenantAndID(r)
 	if err != nil {
@@ -398,7 +428,11 @@ func (m *Module) productQuote(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	q, err := m.svc.QuotePrice(r.Context(), tid, id, at)
+	branch, err := m.quoteBranch(r, tid)
+	if err != nil {
+		return err
+	}
+	q, err := m.svc.QuotePrice(r.Context(), tid, id, branch, at)
 	if err != nil {
 		return err
 	}
@@ -421,7 +455,11 @@ func (m *Module) quote(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	q, err := m.svc.QuotePrice(r.Context(), tid, *pid, at)
+	branch, err := m.quoteBranch(r, tid)
+	if err != nil {
+		return err
+	}
+	q, err := m.svc.QuotePrice(r.Context(), tid, *pid, branch, at)
 	if err != nil {
 		return err
 	}
@@ -515,6 +553,9 @@ func (m *Module) listPriceEvents(w http.ResponseWriter, r *http.Request) error {
 	if f.IncludeArchived, err = httpx.QueryBool(r, "include_archived", false); err != nil {
 		return err
 	}
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
+		return err
+	}
 	es, err := m.svc.ListPriceEvents(r.Context(), tid, f)
 	if err != nil {
 		return err
@@ -578,6 +619,66 @@ func (m *Module) deletePriceEvent(w http.ResponseWriter, r *http.Request) error 
 }
 
 // --- inventory ----------------------------------------------------------------------
+
+func (m *Module) listBranches(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	arch, err := httpx.QueryBool(r, "include_archived", false)
+	if err != nil {
+		return err
+	}
+	bs, err := m.svc.ListBranches(r.Context(), tid, arch)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, httpx.Page[Branch]{Data: bs})
+}
+
+func (m *Module) createBranch(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in BranchInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	b, err := m.svc.CreateBranch(r.Context(), tid, in)
+	if err != nil {
+		return err
+	}
+	return httpx.Created(w, b)
+}
+
+func (m *Module) getBranch(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	b, err := m.svc.GetBranch(r.Context(), tid, id)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, b)
+}
+
+func (m *Module) updateBranch(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	var in BranchPatch
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	b, err := m.svc.UpdateBranch(r.Context(), tid, id, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, b)
+}
 
 func (m *Module) listWarehouses(w http.ResponseWriter, r *http.Request) error {
 	tid, err := httpx.TenantID(r.Context())
@@ -774,6 +875,9 @@ func (m *Module) listMoves(w http.ResponseWriter, r *http.Request) error {
 	if f.OperationID, err = httpx.QueryUUID(r, "operation_id"); err != nil {
 		return err
 	}
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
+		return err
+	}
 	q := r.URL.Query()
 	f.Kind, f.State, f.Ref = strings.TrimSpace(q.Get("kind")), strings.TrimSpace(q.Get("state")), strings.TrimSpace(q.Get("ref"))
 	after, err := opCursorOf(cursor)
@@ -816,6 +920,9 @@ func (m *Module) listOperations(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	f.Kind, f.State, f.Ref = strings.TrimSpace(q.Get("kind")), strings.TrimSpace(q.Get("state")), strings.TrimSpace(q.Get("ref"))
 	if f.WarehouseID, err = httpx.QueryUUID(r, "warehouse_id"); err != nil {
+		return err
+	}
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
 		return err
 	}
 	after, err := opCursorOf(cursor)
@@ -1194,4 +1301,184 @@ func (m *Module) cancelPO(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, po)
 }
 
+// --- branch prices (B7) -------------------------------------------------------------------------------------------------
+
+func branchAndProduct(r *http.Request) (uuid.UUID, uuid.UUID, uuid.UUID, error) {
+	tid, bid, err := tenantAndID(r)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, uuid.Nil, err
+	}
+	pid, err := httpx.URLParamUUID(r, "product_id")
+	return tid, bid, pid, err
+}
+
+func (m *Module) listBranchPrices(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var f BranchPriceFilter
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
+		return err
+	}
+	if f.ProductID, err = httpx.QueryUUID(r, "product_id"); err != nil {
+		return err
+	}
+	ps, err := m.svc.ListBranchPrices(r.Context(), tid, f)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, httpx.Page[BranchPrice]{Data: ps})
+}
+
+func (m *Module) setBranchPrice(w http.ResponseWriter, r *http.Request) error {
+	tid, bid, pid, err := branchAndProduct(r)
+	if err != nil {
+		return err
+	}
+	var in BranchPriceInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	bp, err := m.svc.SetBranchPrice(r.Context(), tid, bid, pid, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, bp)
+}
+
+func (m *Module) deleteBranchPrice(w http.ResponseWriter, r *http.Request) error {
+	tid, bid, pid, err := branchAndProduct(r)
+	if err != nil {
+		return err
+	}
+	if err := m.svc.DeleteBranchPrice(r.Context(), tid, bid, pid); err != nil {
+		return err
+	}
+	return httpx.NoContent(w)
+}
+
+// --- transfers (B6) ---------------------------------------------------------------------------------------------------
+
+func (m *Module) listTransfers(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	limit, cursor, err := httpx.PageParams(r)
+	if err != nil {
+		return err
+	}
+	f := TransferFilter{State: strings.TrimSpace(r.URL.Query().Get("state"))}
+	switch f.State {
+	case "", TransferRequested, TransferDispatched, TransferReceived, TransferCancelled:
+	default:
+		return apperr.Invalid("invalid filter", apperr.Field("state", "invalid", "requested, dispatched, received or cancelled"))
+	}
+	if f.BranchID, err = httpx.QueryUUID(r, "branch_id"); err != nil {
+		return err
+	}
+	after, err := opCursorOf(cursor)
+	if err != nil {
+		return err
+	}
+	ts, err := m.svc.ListTransfers(r.Context(), tid, f, after, limit+1)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, httpx.NewPage(ts, limit, func(t Transfer) any { return opCursor{At: t.CreatedAt, ID: t.ID} }))
+}
+
+func (m *Module) createTransfer(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in TransferInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	t, err := m.svc.CreateTransfer(r.Context(), tid, in)
+	if err != nil {
+		return err
+	}
+	return httpx.Created(w, t)
+}
+
+func (m *Module) getTransfer(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	t, err := m.svc.GetTransfer(r.Context(), tid, id)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, t)
+}
+
+func (m *Module) dispatchTransfer(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	var in TransferDispatchInput
+	if err := decodeOptional(r, &in); err != nil {
+		return err
+	}
+	t, err := m.svc.DispatchTransfer(r.Context(), tid, id, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, t)
+}
+
+func (m *Module) receiveTransfer(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	var in TransferReceiveInput
+	if err := decodeOptional(r, &in); err != nil {
+		return err
+	}
+	t, err := m.svc.ReceiveTransfer(r.Context(), tid, id, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, t)
+}
+
+func (m *Module) cancelTransfer(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r)
+	if err != nil {
+		return err
+	}
+	var in TransferCancelInput
+	if err := decodeOptional(r, &in); err != nil {
+		return err
+	}
+	t, err := m.svc.CancelTransfer(r.Context(), tid, id, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, t)
+}
+
 var _ = qty.Int // qty is part of request types (OperationLineInput etc.)
+
+// requireEither is httpx.Require for a route that one of two permissions opens (403 permission_denied naming the
+// first when the caller holds neither).
+func requireEither(perm, alt string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if httpx.Check(r.Context(), alt) != nil {
+				if err := httpx.Check(r.Context(), perm); err != nil {
+					httpx.Problem(w, r, err)
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}

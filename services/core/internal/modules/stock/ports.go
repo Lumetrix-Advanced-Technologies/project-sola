@@ -126,7 +126,14 @@ func (c catalogPort) UnitCost(ctx context.Context, tenantID, productID uuid.UUID
 }
 
 func (c catalogPort) QuotePrice(ctx context.Context, tenantID, productID uuid.UUID, at time.Time) (contracts.Quote, error) {
-	return c.s.QuotePrice(ctx, tenantID, productID, at)
+	return c.s.QuotePrice(ctx, tenantID, productID, nil, at)
+}
+
+var _ contracts.BranchQuoter = catalogPort{}
+
+// QuoteBranchPrice implements contracts.BranchQuoter (B7): QuotePrice at a branch.
+func (c catalogPort) QuoteBranchPrice(ctx context.Context, tenantID, productID uuid.UUID, branchID *uuid.UUID, at time.Time) (contracts.Quote, error) {
+	return c.s.QuotePrice(ctx, tenantID, productID, branchID, at)
 }
 
 // inventoryPort implements contracts.Inventory.

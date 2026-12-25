@@ -77,8 +77,8 @@ func TestBalanceTriggerRejectsUnbalancedEntryAtCommit(t *testing.T) {
 			return err
 		}
 		_, err := tx.Exec(e.ctx, `INSERT INTO books.journal_entries (id, tenant_id, company_id, journal_id, number, entry_date, currency,
-			fx_rate, total_minor, state, created_by, posted_at, created_at)
-			VALUES ($1,$2,$3,$4,'MISC/2026/999999','2026-11-03','BDT',1,500,'posted','test',now(),now())`,
+			fx_rate, total_minor, state, created_by, posted_at, created_at, branch_id)
+			VALUES ($1,$2,$3,$4,'MISC/2026/999999','2026-11-03','BDT',1,500,'posted','test',now(),now(),platform.default_branch_id($2))`,
 			ids.New(), e.Tenant, ok.CompanyID, journal)
 		return err
 	})
@@ -167,8 +167,9 @@ func TestPeriodLock(t *testing.T) {
 			return err
 		}
 		_, err := tx.Exec(e.ctx, `INSERT INTO books.journal_entries (id, tenant_id, company_id, journal_id, number, entry_date, currency,
-			fx_rate, total_minor, state, created_by, posted_at, created_at)
-			VALUES ($1,$2,$3,$4,'MISC/2026/888888','2026-08-20','BDT',1,500,'posted','test',now(),now())`, ids.New(), e.Tenant, c.ID, journal)
+			fx_rate, total_minor, state, created_by, posted_at, created_at, branch_id)
+			VALUES ($1,$2,$3,$4,'MISC/2026/888888','2026-08-20','BDT',1,500,'posted','test',now(),now(),platform.default_branch_id($2))`,
+			ids.New(), e.Tenant, c.ID, journal)
 		return err
 	})
 	if err == nil || !strings.Contains(err.Error(), "locked") {

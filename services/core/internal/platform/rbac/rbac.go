@@ -8,42 +8,55 @@
 //
 //	owner       everything (always; also implies permissions added later)
 //	admin       everything except identity.owner.* and billing.manage
+//	branch_manager  stock.*, sales.*, pos.*, crm.*, shield.dispatch.*, members (identity.user.*) + viewer, minus the
+//	            workspace-wide knobs (pricing, module settings, billing, ownership); always within the branches the
+//	            membership is scoped to (httpx.BranchScope, public beta track B2)
 //	accountant  books.*, billing.read                        + viewer
 //	sales       crm.*, sales.*, closer.*, checkout.*, live.*, try.link.* + viewer
 //	warehouse   stock.*, shield.dispatch.*                   + viewer
 //	marketer    pulse.*, play.*, try.*                       + viewer
+//	cashier     pos.read, pos.sell, pos.return, pos.session.manage, stock.read, sales.read, crm.read — not
+//	            pos.register.manage (a register's payment methods and selling past the stock are the manager's) and
+//	            NOT the viewer rule: a cashier sees the counter, the shelf and the orders of their branch, nothing else
+//	            (NoViewerReads)
 //	viewer      every permission whose last segment is read/list/view/export
 //	            or ends in "_read" (e.g. "books.report.read"), except the
 //	            keys in ReadExempt (billing.read)
 package rbac
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
 
 // Role names.
 const (
-	Owner      = "owner"
-	Admin      = "admin"
-	Accountant = "accountant"
-	Sales      = "sales"
-	Warehouse  = "warehouse"
-	Marketer   = "marketer"
-	Viewer     = "viewer"
+	Owner         = "owner"
+	Admin         = "admin"
+	BranchManager = "branch_manager" // public beta, track B2: runs the branches the membership is scoped to
+	Accountant    = "accountant"
+	Sales         = "sales"
+	Warehouse     = "warehouse"
+	Marketer      = "marketer"
+	Cashier       = "cashier" // public beta, track B2: sells at the counter of the scoped branch
+	Viewer        = "viewer"
 )
 
 // Roles lists every role, most privileged first.
-var Roles = []string{Owner, Admin, Accountant, Sales, Warehouse, Marketer, Viewer}
+var Roles = []string{Owner, Admin, BranchManager, Accountant, Sales, Warehouse, Marketer, Cashier, Viewer}
 
 // Descriptions of each role (GET /v1/identity/roles).
 var Descriptions = map[string]string{
-	Owner:      "Full control of the workspace, including ownership and billing.",
-	Admin:      "Everything except ownership transfer, owner-only settings and paying for Owletly.",
+	Owner: "Full control of the workspace, including ownership and billing.",
+	Admin: "Everything except ownership transfer, owner-only settings and paying for Owletly.",
+	BranchManager: "Runs the branches they are assigned to: their orders, stock, transfers, counter sales, staff and reports. " +
+		"Nothing outside those branches, and none of the workspace-wide settings, prices, billing or ownership.",
 	Accountant: "Books: ledger, invoices, payments, taxes and reports; sees the Owletly plan and invoices. Read-only elsewhere.",
 	Sales:      "CRM, orders, the AI sales inbox, checkout and try-on links and live selling.",
 	Warehouse:  "Stock, warehouses, purchasing and courier dispatch.",
 	Marketer:   "Ad attribution, profit dashboards, try-on and gamification.",
+	Cashier:    "Sells and takes returns at the counter of their branch; sees its stock, orders and customers, nothing else.",
 	Viewer:     "Read-only access to everything except the Owletly plan and invoices.",
 }
 
@@ -56,12 +69,39 @@ var Grants = map[string][]string{
 	Sales:     {"crm.*", "sales.*", "closer.*", "checkout.*", "live.*", "try.link.*"},
 	Warehouse: {"stock.*", "shield.dispatch.*"},
 	Marketer:  {"pulse.*", "play.*", "try.*"},
+	// branch_manager (B2): everything a branch does — stock and its transfers, orders and returns, the counter (pos.*,
+	// owlERP POS since B3), customers, courier dispatch, the branch's staff — plus every read (reports of the branch); the
+	// branch dimension itself is enforced by httpx.BranchScope on every branch-aware surface, not by these keys
+	BranchManager: {"stock.*", "sales.*", "pos.*", "crm.*", "shield.dispatch.*", "identity.user.*"},
+	// cashier (B2): the counter (owlERP POS since B3: selling, returns, the session and its cash) and the reads a counter
+	// needs; not pos.register.manage — whether a register sells past the stock (D-1680) and which methods it takes are
+	// the branch manager's; no viewer rule (NoViewerReads)
+	Cashier: {"pos.read", "pos.sell", "pos.return", "pos.session.manage", "stock.read", "sales.read", "crm.read"},
 }
 
 // Denies are removed from a role after grants (admin may not act as owner; buying, changing or cancelling the
 // Owletly plan and paying its invoices is the owner's alone, BUG-0439).
 var Denies = map[string][]string{
 	Admin: {"identity.owner.*", "billing.manage"},
+	// a branch manager never touches what is the whole workspace's: prices and price events (B7 gives branches their
+	// own through stock.branch_price.manage: the branch's prices and the promotions limited to its branches), the
+	// modules' settings, the plan, ownership and API keys
+	BranchManager: {"identity.owner.*", "identity.api_key.*", "billing.*", "stock.pricing.manage", "*.settings.manage", "books.period.lock"},
+}
+
+// NoViewerReads are the roles the viewer rule does not apply to: they read only what Grants name (B2: a cashier
+// must not see the books, the ad spend or the workspace's members).
+var NoViewerReads = []string{Cashier}
+
+// BranchUnscoped reports whether a membership with these roles is never narrowed to branches: owners and admins see
+// and write every branch whatever identity.membership_branches says (public beta, track B2).
+func BranchUnscoped(roles []string) bool {
+	for _, r := range roles {
+		if r == Owner || r == Admin {
+			return true
+		}
+	}
+	return false
 }
 
 // ReadExempt are read permissions the viewer rule does not give every role: a role holds them only through Grants
@@ -91,13 +131,17 @@ func IsReadOnly(key string) bool {
 	return strings.HasSuffix(last, "_read")
 }
 
-// Match reports whether key matches a glob pattern ("books.*", "*", exact).
+// Match reports whether key matches a glob pattern ("books.*", "*", "*.settings.manage", exact). A leading "*."
+// matches any first segment (the module): "*.settings.manage" is every module's settings permission.
 func Match(pattern, key string) bool {
 	if pattern == "*" || pattern == key {
 		return true
 	}
 	if strings.HasSuffix(pattern, "*") {
 		return strings.HasPrefix(key, strings.TrimSuffix(pattern, "*"))
+	}
+	if rest, ok := strings.CutPrefix(pattern, "*."); ok {
+		return strings.HasSuffix(key, "."+rest)
 	}
 	return false
 }
@@ -169,8 +213,9 @@ func Build(declared []string) *Map {
 			continue
 		}
 		set := map[string]struct{}{}
+		viewerReads := role != Admin && !slices.Contains(NoViewerReads, role)
 		for _, k := range all {
-			if role != Admin && IsReadOnly(k) && !matchAny(ReadExempt, k) {
+			if viewerReads && IsReadOnly(k) && !matchAny(ReadExempt, k) {
 				set[k] = struct{}{} // every non-admin role can read everything not exempt
 			}
 			for _, g := range Grants[role] {

@@ -473,7 +473,7 @@ Health shows `bd_card_contingency {switch_global, currency, live, counsel_cleare
 | Kind | Meaning | Default modules |
 |---|---|---|
 | `core` | what every workspace needs: always included, never removable, priced once | `base` (books, stock, crm, sales, payments; 3 seats) |
-| `paid` | billed per module; `requires` adds dependencies (closer → checkout, live → closer) | checkout, closer, shield, connect, pulse, live, play, try; `pos` listed `coming_soon` (Phase 3) |
+| `paid` | billed per module; `requires` adds dependencies (closer → checkout, live → closer) | checkout, closer, shield, connect, pulse, live, play, try; `pos` ("owlERP POS": the point of sale alone — branches and warehouses are part of base since the public beta's track B1 and counted as the `locations` limit, §3.11.8) **available** since track B3 (2026-12-25), switching the `pos` module ([pos.md](pos.md)); POS outlets are **counted** since track B9 (the warn-first `pos_outlets` limit, §3.11.8: branches with a register not archived, against ERP Pro's one included outlet plus the outlets bought); the v2 POS outlet add-on (`pos_outlet`, product "owlERP POS outlets": extra outlets, no offline sales promised) stays `coming_soon` — putting a new priced item on sale is the founders' call now that the count exists — and ERP Pro's `pos_one_outlet_when_available` reads "One POS outlet included" (`TestCatalogCopyMatchesWhatShipped`) |
 | `free` | free and optional: on unless the owner switches it off (B-10) | `edu` (owlEDU) |
 
 Each module names the platform modules it switches on (`modules`), its limits (summed over the workspace's modules: base
@@ -616,7 +616,7 @@ Tests: `apps/console/src/modules/billing/lib/modules.test.ts`, `pages/modules.te
 #### 3.11.8 Usage of the limits: counted, warned about, never enforced yet (P2-14, D-1059; 2026-12-11)
 
 The limits the plans and modules publish (`Entitlements.Limits`: `seats`, `orders_per_month`, `ai_conversations`,
-`shield_checks`; absent = unlimited) are **counted by the module that owns the data** and only **warned about** — the
+`shield_checks`, `locations`, `pos_outlets`; absent = unlimited) are **counted by the module that owns the data** and only **warned about** — the
 founders' P2-14 recommendation "warn first, enforce with the first paid plans". Billing never reads another schema: each
 counting module implements `contracts.UsageCounter` (`CountUsage(ctx, tenantID, key, from, to) (n, ok, err)`) as an optional
 extension of the port it already provides, asserted at call time.
@@ -627,10 +627,12 @@ extension of the port it already provides, asserted at call time.
 | `orders_per_month` | sales (`contracts.Orders`) | orders that left draft (`confirmed_at`), imported channel orders included | month |
 | `shield_checks` | shield (`contracts.Risk`) | risk assessments, re-assessments included, the demo seed's excluded | month |
 | `ai_conversations` | closer (`contracts.Messenger`) | conversations with at least one AI message | month |
+| `locations` | stock (`contracts.Branches`) | the branches and warehouses in use: warehouses not archived (every live branch has a live default warehouse); the ERP tiers' "1 location" / "up to 3 locations" (public beta, track B1) | now |
+| `pos_outlets` | pos (`contracts.POSDays`) | the POS outlets: branches with at least one register not archived (an outlet is a shop, not a till: two registers of one branch are one outlet); the limit is the outlets the tiers include (ERP Pro's `pos_outlets_included`: 1) **plus** the outlets bought (the `pos_outlet` add-on's `pos_outlets` × its quantity), summed by `tierLimits` for the tier quote and `tierEntitlements` alike, not the highest like the other tier limits; a v1 `pos` module or a selection with neither has no outlet limit (public beta, track B9). **Never `near`** (`noNearWarning`, B9 review): an outlet is opened deliberately and bought one by one, so running the outlets a plan has (ERP Pro's one) is `ok` at 100 %, and the owner is told once an outlet past the limit has a register (`over`) | now |
 
 The month is the calendar month in the workspace's time zone. `GET /v1/billing/usage` (read roles) →
 `{plan, period_start, period_end, timezone, warn_percent, enforced: false, items[{key, label, period, used, limit?, percent,
-state}]}` with `state` `ok` | `near` (at or above `usage.warn_percent`, default 80) | `over` | `unlimited` | `unknown` (the counting
+state}]}` with `state` `ok` | `near` (at or above `usage.warn_percent`, default 80; never for `pos_outlets`) | `over` | `unlimited` | `unknown` (the counting
 module is not running or its count failed: never a guess). Job **`billing.usage_check`** (hourly) gives the owner one billing
 notice per limit, level and month — `usage_near` (info) and `usage_over` (warning), "nothing is blocked" — audited
 `billing.usage.near` / `billing.usage.over`; setting `usage.notify` off stops the notices (the counts are still shown). Nothing is
@@ -1121,7 +1123,7 @@ Tenant (`/v1/billing`, read = `billing.read` + owner / admin / accountant, manag
 | POST | `/quote` `{modules, switch_off?, interval?, provider?}` or `{tiers, extra_seats?, outlets?, interval?}` (v2 tiers, §3.14.9) | (read roles) the selection priced with this workspace's tax and a preview of the change (§3.11.2); `provider: "stripe"` while the card contingency is offered → the card quote (USD, the international issuer, the export tax; §3.10) |
 | POST | `/subscription/modules` `{modules, switch_off?, interval?, provider?, tax_profile?}` | (owner) choose the modules (§3.11.2) → `{subscription, quote, change, invoice?, next_action}` |
 | GET | `/refunds` | (read roles) refunds Owletly owes or made to this workspace (§3.12) |
-| GET | `/usage` | (read roles) each limit's use this month (seats now), its limit and state; warned about, never enforced (§3.11.8) |
+| GET | `/usage` | (read roles) each limit's use this month (seats, locations and POS outlets now), its limit and state; warned about, never enforced (§3.11.8) |
 | GET | `/tokens` | (read roles) the action-token balance, tiers, buckets, the last 30 days by action and the packs (§3.14.9) |
 | GET | `/tokens/usage?from=&to=` · `/tokens/statement?from=&to=&limit=` | (read roles) use per action and day · the ledger rows |
 | POST | `/tokens/packs/{code}/checkout` `{provider?, tax_profile?}` | (owner) buy a token pack → `{pack, invoice, next_action}` (§3.14.5) |
@@ -1630,6 +1632,42 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   the card rail while the contingency is offered (503 `card_contingency_off` otherwise), taxed as its export; items adopted from
   BDT are re-priced in the card currency; 422 `modules_not_on_card_contingency` is gone. Tests: `card_modules_integration_test.go`,
   `usage_integration_test.go`, `modules/all/usage_integration_test.go`.
+
+* 2026-12-24 — public beta, track B1 (the entitlement fix of the beta plan): branches and warehouses exist for every
+  workspace (`stock.branches`), so the copy says so — the legacy v1 module is **"owlERP POS"** (the point of sale alone,
+  coming soon until B3-B5, counter payments recorded against the merchant's own accounts, D-1679), the ERP product sells
+  "branches and warehouses; POS when it ships", and the ERP tiers' `locations` limit (1 / 1 / 1 / 3: the "up to 3 branches
+  or warehouses" of ERP Pro) is a fifth warn-first usage limit counted by stock through `contracts.Branches` (§3.11.8);
+  nothing is gated by plan (D-1059). The committed site snapshot (`apps/site/src/pricing/catalog.snapshot.json`) and the
+  demo recordings carry the same text. Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`),
+  `usage_integration_test.go`, `modules/all/usage_integration_test.go`, stock's `TestBranchesCountLocations`.
+* 2026-12-25 — public beta, track B3 (owlERP POS shipped, [pos.md](pos.md), [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md)):
+  the legacy v1 module `pos` is **available** and switches the `pos` module (it listed `stock` while POS did not exist);
+  its copy sells counter sales per branch, cash sessions and returns with counter payments recorded against the
+  merchant's own accounts — no "Phase 3", and no offline sales until the POS app (B4); the ERP product's summary reads
+  "…branches and warehouses, and counter sales with owlERP POS" (pricing v2 JSON, the KB copy and the site snapshot).
+  The review renamed the v2 add-on "owlERP POS outlets" (no "Phase 3", no `offline_sales` feature; extra outlets go
+  on sale once outlets are counted, B9) and relabelled ERP Pro's `pos_one_outlet_when_available` "One POS outlet
+  included", as the §3 module table shows. The demo recordings (`apps/demo/fixtures`) carried the earlier copy until the phase 3b follow-ups refreshed their catalogue answers (BUG-1317, BUG-1375; `apps/demo/src/recorded-copy.test.ts`).
+  Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`), `catalog_test.go`.
+* 2026-12-25 — public beta, track B4 (the POS app sells offline, [pos.md](pos.md) §12): the copy now says so — the v1
+  module's description "counter sales per branch that keep selling offline, cash sessions and returns…" and the v2 outlet
+  add-on's summary "counter sales that keep selling offline, cash sessions and returns" (pricing v2 JSON, the KB copy and
+  the site snapshot); the add-on still lists no `offline_sales` feature (every outlet sells offline, nothing is sold apart).
+  Tests: `branches_copy_test.go` (`TestCatalogCopyMatchesWhatShipped`), `apps/site/src/pricing/page.test.ts`.
+* 2026-12-25 — public beta, track B9 (**POS outlets counted**, §3.11.8): a sixth warn-first usage limit `pos_outlets`
+  (`contracts.LimitPOSOutlets`), counted by pos through `contracts.POSDays` (branches with a register not archived), shown in
+  `GET /v1/billing/usage` as "POS outlets" (period now) and warned about by `billing.usage_check` like the others; nothing is
+  refused. The tier entitlements turn ERP Pro's published `pos_outlets_included` (1) and the outlet add-on's per-outlet
+  `pos_outlets` × quantity into one `pos_outlets` limit (a sum: extra outlets add to the one included; previously the add-on's
+  quantity was ignored and the included count was a key nothing counted). The add-on stays `coming_soon`; its summary now
+  says "Extra outlets are coming soon." instead of tying the sale to counting. Tests: `TestTierEntitlementsCountPOSOutlets`, `TestTierItemsPriceEntitleAndSeat`, `TestUsageCountersWarnFirst`,
+  `modules/all/usage_integration_test.go`, pos `TestPOSOutletsCounted`.
+* 2026-12-25 — review of track B9: POS outlets are never `near` (a workspace using ERP Pro's included outlet was warned for
+  using its plan): `ok` at 100 %, `over` past it, warned once (`TestUsagePOSOutletsAtTheLimitAreNoWarning`); the tier quote's
+  `limits` merge like the entitlements (`tierLimits`): `pos_outlets` = included + quoted outlets, no `pos_outlets_included`
+  key of its own (`TestTierQuoteLimitsMatchEntitlements`); the console's plan limits show "POS outlets" when a plan sets
+  them (`limitRows`, `LimitKey` `pos_outlets`).
 * 2026-12-01 — 0.1.0: first version (ADR-0021 Flow A): plans, subscriptions, invoices, dunning, suspension through
   `tenant_suspended`, entitlements, bKash and Stripe rails, ops actions, demo seed.
 * 2026-12-02 — 0.2.0 (founders' request: tax per market, revenue by holder account, bKash terms): country-locked VAT / GST on
