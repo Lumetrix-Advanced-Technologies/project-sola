@@ -15,6 +15,7 @@ import { count, seconds } from '../lib/format'
 import { COMPONENT_LABEL, ComponentPill } from '../lib/status'
 import { AIDeploymentCard } from './system/AIDeploymentCard'
 import { PlatformCredentialsPanel } from './system/PlatformCredentialsPanel'
+import { TrainingExportCard } from './system/TrainingExportCard'
 
 /** Versions, uptime, dependencies, the AI deployment, maintenance mode, ports, metrics, platform credential presence and integration modes. */
 export function SystemPage() {
@@ -123,6 +124,8 @@ export function SystemPage() {
           </div>
 
           <PlatformCredentialsPanel />
+
+          <TrainingExportCard />
 
           <IntegrationModes />
         </div>

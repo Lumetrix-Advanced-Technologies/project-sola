@@ -616,7 +616,7 @@ flowchart LR
 |---|---|---|
 | **Synthetic dialogues** from the brain's own templates, lexicon (Banglish spellings, colours, sizes, numbers), the 64-district gazetteer and made-up catalogues | yes | the bulk of the first adapter: every intent × register × fact shape, with typos and code-switching from the lexicon; the template reply is the target, then paraphrased (§8.3) |
 | **Team-written dialogues** (Bangla speakers on the team) | yes | small but the best signal for tone; 500-1,000 good ones beat 50,000 mediocre ones |
-| **Consented first-party conversations**: workspaces that opt in under Owletly's own terms, de-identified (phone HMAC, names and addresses removed), with a shopper notice where the text is theirs | yes, once the terms and the privacy policy say so (P1-19) | alpha plan §8.1 D1 / D2: a `training_consent` flag and provenance on every record; the export excludes everything else |
+| **Consented first-party content**: workspaces that opt in under Owletly's own terms (flag `closer.training_opt_in` and the owner's consent, terms of service §9.6), de-identified: the sandbox chats the merchant writes in Owletly, orders taken on Owletly's own non-Meta pages (web, checkout, POS, manual), listing drafts of products kept in Owletly and written by Owletly | yes, once the terms and the privacy policy say so (P1-19) | built 2026-12-25 (beta D5 part 1, §8.6): `provenance` and `training_consent` on every record, the ops-only export reads only `owletly` + `granted` rows of workspaces opted in when it runs. A Messenger, Instagram or WhatsApp conversation is Meta's data whoever answered it and is never consented |
 | **Data from Shopify, Amazon, Meta (Facebook, Instagram, WhatsApp), Daraz, Google, Whop, AliExpress platform APIs** | **never** | their terms forbid using platform data to train models (Shopify API terms, Amazon's data-protection policy, Meta's platform terms); D-746; it would put every platform approval at risk. The founders' NEW-19 answer ("platform data will train our in-house model") conflicts with this: open decision CF-05 (§9) |
 | **Outputs of Claude, GPT, Gemini APIs** as training targets | **no** | their terms forbid using outputs to build competing models (CF-06) |
 | Outputs of **open-weight** teachers we run ourselves (Apache-2.0 / MIT: Qwen3.5-27B, Qwen4-35B-A3B, Gemma 4 31B) | yes | the licence allows it; this is the distillation route (§8.3) |
@@ -659,6 +659,34 @@ shops opt in.
 
 Pretrain from scratch; train on platform data or on closed-model outputs; fine-tune on the VPS; let the model decide
 prices, stock, orders or payments (ADR-0011 rule 4: AI proposes, core disposes); ship a model that has not passed §4.3.
+
+### 8.6 The training-data export (beta D5, part 1; built 2026-12-25)
+
+What exists: every closer conversation and message, sales order and connect listing draft carries `provenance`
+(`internal/contracts/provenance.go`: `owletly` only for Owletly's own surfaces) and `training_consent` (`never` /
+`withheld` / `granted`, written once when the record is; the database refuses consent on anything not `owletly`; text
+an API key or an OAuth or MCP client wrote or rewrote is `model:api`, never consented), and
+ops can export the consented first-party records, de-identified ([closer.md](../architecture/modules/closer.md) §15,
+[ops.md](../architecture/modules/ops.md) §5). Nothing is consented anywhere until both switches are on for a workspace.
+
+1. **Once per server**: put `OWLETLY_TRAINING_EXPORT_PEPPER` in `deploy/prod/.env` (`openssl rand -base64 48`, its own
+   secret: never the PII pepper; `gen-secrets.sh --check` and owletly-core refuse a reused or dev value), store it in
+   Bitwarden (accounts-and-secrets.md S24), restart core. Keep it as long as exported sets are used: it fixes their
+   pseudonyms (each manifest names its fingerprint). Without it the export answers 503 `training_export_unconfigured`.
+2. **Per workspace**: an operator opens the programme (ops → Flags → `closer.training_opt_in` on for that workspace,
+   with a reason); the owner opts in in the console (Settings → Privacy → "Improve Owletly's AI"; audited
+   `closer.training_consent.updated`). Only records written after both are on are consented. An operator cannot opt a
+   workspace in: the consent is not a module setting, and ops' settings screen refuses `training_opt_in` (422).
+3. **Export**: `POST /ops/v1/training/exports {"reason": "...", "since": "...", "until": "..."}` with an operator
+   session holding `ops.training_export.run` (never a read-only operator). Save `data_jsonl` as a `.jsonl` file and the
+   manifest beside it; check `sha256sum` of the file against `manifest.sha256` and that `manifest.rejected` is 0
+   (anything else is a defect of a module's source: report it, the rows were left out). At most three export attempts
+   run in any 24 hours, and a refused or failed attempt uses one of them (the ledger shows its `outcome`); a period with
+   more than 50 000 records is refused as `too_large`, so start with a short period and widen it.
+4. **Keep**: the files go only to the private training storage of §8.3 (never a ticket, chat or the repository). The
+   ledger (`GET /ops/v1/training/exports`, table `ops.training_exports`) keeps each manifest and the workspaces it held;
+   when a workspace opts out or is erased, drop its pseudonym (`deid.Pseudonym(pepper, "ws", <id>)`) from every stored
+   set before the next training run.
 
 ## 9. Open decisions
 

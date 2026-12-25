@@ -4,15 +4,18 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Download, ShieldAlert, Trash2 } from 'lucide-react'
 import { ProblemError, hasRole, identity, identityKeys } from '@owletly/sdk'
 import { closureCancellable, closureTokenFromSearch, exportDownloadable, privacy, privacyKeys } from '@owletly/sdk/modules/privacy'
+import { closer, closerKeys } from '@owletly/sdk/modules/closer'
 import type { PrivacyView, WorkspaceClosure, WorkspaceExport } from '@owletly/sdk/modules/privacy'
 import { useAuthStore, useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, PageContainer, PageHeader, Skeleton, Textarea, buttonClass, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, PageContainer, PageHeader, Skeleton, Switch, Textarea, buttonClass, useToast } from '@owletly/ui'
 
 /**
  * Settings → Privacy (beta E7; security.md §6.7): the two requests an owner makes about the workspace itself.
  * "Export my workspace" queues an archive (one a day) and shows the signed link for 24 hours. "Close workspace"
  * asks for an emailed confirmation (this page, opened from the link with ?closure=<token>, confirms it), schedules
  * the deletion 30 days later and lets any owner cancel until then. Owletly's invoices to the business stay.
+ * "Improve Owletly's AI" (beta D5) is the owner's opt-in of terms of service §9.6, shown once the programme is open
+ * for the workspace (flag closer.training_opt_in).
  */
 export function Component() {
   const c = useOwletlyClient()
@@ -74,6 +77,7 @@ export function Component() {
       ) : (
         <>
           <ExportCard view={view.data} onChange={refresh} />
+          <TrainingCard />
           <ClosureCard view={view.data} onChange={refresh} />
         </>
       )}
@@ -145,6 +149,46 @@ function ExportCard({ view, onChange }: { view: PrivacyView; onChange: () => voi
               {request.isPending ? 'Starting…' : 'Export my workspace'}
             </Button>
           </div>
+        </div>
+      </CardBody>
+    </Card>
+  )
+}
+
+/**
+ * The training-data opt-in (beta D5; terms of service §9.6). Shown only while the programme is open for the workspace;
+ * off by default; the owner switches it, and every change is audited. Platform data never trains a model (D-746).
+ */
+function TrainingCard() {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const consent = useOwletlyQuery(closerKeys.trainingConsent(), (cl, { signal }) => closer.getTrainingConsent(cl, { signal }), { retry: false })
+  const set = useOwletlyMutation((cl, on: boolean) => closer.setTrainingConsent(cl, on), {
+    onSuccess: (v) => {
+      qc.setQueryData(closerKeys.trainingConsent(), v)
+      toast({ title: v.opted_in ? 'Thank you: opted in' : 'Opted out', description: v.opted_in ? 'From now on, content first created in Owletly may improve its models, with personal information removed.' : 'Nothing new is shared, and nothing is exported while you stay opted out. Content consented earlier is exported again if you opt back in.', tone: 'ok' })
+    },
+    onError: (e) => toast({ title: 'Not changed', description: problemText(e, 'Try again in a moment.'), tone: 'down' }),
+  })
+  // hidden where the programme is not open, except to an owner who consented: they can always see and withdraw it, so
+  // a programme switched back on never opts a workspace in without the owner seeing it
+  if (!consent.data || (!consent.data.available && !consent.data.opted_in)) return null
+  const on = consent.data.opted_in
+  const paused = !consent.data.available
+  return (
+    <Card className="mb-6">
+      <CardHeader
+        title="Improve Owletly's AI"
+        description="Optional, off by default. Lets content first created in Owletly itself (your sandbox chats, orders taken on Owletly's own pages, listing drafts of products you keep in Owletly) improve Owletly's own models, with names, phone numbers and addresses removed."
+        actions={<Badge tone={on ? 'ok' : 'neutral'}>{on ? 'On' : 'Off'}</Badge>}
+      />
+      <CardBody>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p id="training-consent-note" className="max-w-prose text-sm text-fg-muted">
+            Never your shoppers' personal information, and never anything from Shopify, Facebook, Instagram, WhatsApp, Daraz or another platform. You can opt out at any time.
+            {paused && ' The programme is paused for this workspace: nothing is shared while it is, and your consent applies again if it reopens.'}
+          </p>
+          <Switch checked={on} onCheckedChange={(v) => set.mutate(v)} disabled={set.isPending || (paused && !on)} aria-label="Let content first created in Owletly improve Owletly's AI" aria-describedby="training-consent-note" />
         </div>
       </CardBody>
     </Card>

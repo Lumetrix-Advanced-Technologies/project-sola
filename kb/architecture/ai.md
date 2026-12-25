@@ -317,7 +317,18 @@ under D-1685 and D-746):
 * **CF-05 (training data)**: the own model learns only from consented first-party data (workspaces that opt in under
   Owletly's terms, `closer.training_opt_in`, de-identified, every platform-sourced record excluded by provenance) and
   synthetic data. Data from Shopify, Amazon, Meta, Daraz, Google, Whop or AliExpress never trains a model (D-746, the
-  platforms' terms).
+  platforms' terms). **Built 2026-12-25 (beta D5 part 1):** every closer conversation and message, sales order and connect
+  listing draft carries `provenance` (`internal/contracts/provenance.go`, the origin rule shield's network uses, made
+  stricter: a Messenger, Instagram or WhatsApp conversation is Meta's, an AI reply of a model Owletly does not run is
+  `model:<writer>`, and text an API key or an OAuth or MCP client wrote or rewrote, which may be another model's, is
+  `model:api`, as is a sandbox chat such a client drives) and `training_consent` (`never` / `withheld` / `granted`,
+  written once; the database refuses consent on anything not `owletly`); the owner opts in in Settings → Privacy once
+  the flag is on, and only the owner can (the consent is a row of `closer.training_consents`, not a module setting, so
+  no operator's settings write and no platform-wide value opts a workspace in); ops' export
+  (`POST /ops/v1/training/exports`) takes only consented `owletly` rows of workspaces opted in when it runs, under the
+  export's own HMAC pepper, with a manifest (counts, versions, SHA-256), audited and limited to three attempts a day
+  ([modules/closer.md](modules/closer.md) §15, [runbooks/ai-models.md](../runbooks/ai-models.md) §8.6). Tests hold
+  D-746: a platform or unconsented record never reaches the export (`all.TestTrainingExportOnTheRealModules`).
 * **CF-06 (how the model is built)**: permissively licensed open weights, fine-tuned on that data, distilled only from
   open-weight models Owletly runs itself; never trained on the outputs of Claude, GPT, Gemini or any API whose terms
   forbid it.

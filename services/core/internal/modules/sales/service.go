@@ -734,6 +734,11 @@ func (s *service) create(ctx context.Context, tenantID uuid.UUID, in createInput
 		o.ReservationRef, o.ReservationStatus = in.ReservationRef, ResAdopted
 	}
 	o.allowNegative = in.AllowNegative
+	// a first-party order is consented when the workspace is opted in as it is taken (beta D5; asked before the
+	// transaction: closer reads its flag and the owner's consent row in closer.training_consents)
+	if contracts.OrderProvenance(o.Channel, o.Source.contract()) == contracts.ProvenanceOwletly {
+		o.trainingOptIn = s.trainingOptIn(ctx, tenantID)
+	}
 	o.finalize()
 
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {

@@ -30,7 +30,7 @@ import (
 // shield.net_withdraw_orders). An order sales no longer has is "unknown" and withdrawn too (fail closed).
 
 // OriginOwletly is the provenance of an order taken on one of Owletly's own surfaces.
-const OriginOwletly = "owletly"
+const OriginOwletly = contracts.ProvenanceOwletly
 
 // originUnknown: sales no longer has the order (or never did); never shared.
 const originUnknown = "unknown"
@@ -45,17 +45,9 @@ const ActWithdrawPlatform = "shield.withdraw_platform_contributions"
 const provenanceBatch = 500
 
 // networkOrigin is where an order was taken: OriginOwletly or the platform id of the channel it was imported from.
+// The rule is contracts.OrderOrigin, which the training-data programme derives its provenance from too (beta D5).
 func networkOrigin(o contracts.OrderSnapshot) string {
-	if m := o.Source.Marketplace; m != nil {
-		if m.Platform == "" {
-			return string(contracts.ChannelMarketplace)
-		}
-		return m.Platform
-	}
-	if o.Channel == contracts.ChannelMarketplace { // a marketplace order without its reference: never shared
-		return string(contracts.ChannelMarketplace)
-	}
-	return OriginOwletly
+	return contracts.OrderOrigin(o.Channel, o.Source)
 }
 
 // originOfInput is the provenance of a port assessment (no order snapshot): a marketplace channel is never shared.

@@ -24,13 +24,13 @@ master data and consent (crm), COD risk (shield), the NLU/LLM itself (owletly-br
 | Colour | `#F26B0F` |
 | DependsOn | `crm` (contacts, identities, consent), `stock` (catalog, prices, availability), `sales` (orders), `checkout` (order links). `play` (vouchers) is optional and resolved lazily. |
 | Permissions | `closer.read` (every role; viewer), `closer.conversation.manage`, `closer.broadcast.manage`, `closer.settings.manage` (sales holds `closer.*`; admin/owner everything) |
-| Settings | see §8 (35 keys; secrets are `writeOnly`) |
-| Flags | `closer.autopilot` (on), `closer.voice_notes` (on), `closer.image_match` (off), `closer.broadcasts` (on), `closer.meta_connect` (on), `closer.capi` (on) — §14; `closer.pasted_token_fallback` (**off**, operator-only; 2026-12-22, beta plan A6): in live mode a send for an account without a one-click asset is refused (`pasted_token_refused`; no pasted token at all: `channel_not_connected`) unless this flag allows the developer fallback for the workspace; health lists the workspaces holding a pasted token (`details.meta_pasted_tokens`: tenant ids, channels, active one-click assets, whether the fallback is allowed; degraded in live while any is left) |
+| Settings | see §8 (44 keys; secrets are `writeOnly`; the owner's training-data opt-in is not a setting: `closer.training_consents`, §15) |
+| Flags | `closer.autopilot` (on), `closer.voice_notes` (on), `closer.image_match` (off), `closer.broadcasts` (on), `closer.meta_connect` (on), `closer.capi` (on) — §14; `closer.pasted_token_fallback` (**off**, operator-only; 2026-12-22, beta plan A6): in live mode a send for an account without a one-click asset is refused (`pasted_token_refused`; no pasted token at all: `channel_not_connected`) unless this flag allows the developer fallback for the workspace; health lists the workspaces holding a pasted token (`details.meta_pasted_tokens`: tenant ids, channels, active one-click assets, whether the fallback is allowed; degraded in live while any is left); `closer.training_opt_in` (**off**; 2026-12-25, beta D5, D-1693): opens the training-data programme for a workspace, §15 |
 | Actions | `closer.pause_autopilot_all` (dangerous, tenant), `closer.resume_autopilot_all`, `closer.reprocess_message {message_id}`, `closer.send_broadcast {broadcast_id}`, `closer.test_channel {channel, recipient_id?}`, `closer.meta_resubscribe {channel_account_id?}`, `closer.meta_refresh_tokens {login_id?}`, `closer.meta_disconnect` (dangerous), `closer.capi_resend {order_id? \| since_hours?, failed_only?}` — all tenant-scoped (§14) |
 | Publishes | `closer.conversation.started`, `closer.conversation.attributed`, `closer.conversation.handed_off`, `closer.conversation.closed`, `closer.quote.sent`, `closer.brain.degraded`, `closer.brain.recovered`, `closer.channel_account.connected` / `.disconnected` / `.needs_attention` |
 | Consumes | `sales.order.pending_verification\|dispatched\|delivered\|cancelled\|refused\|returned` (`closer__on_order`), `sales.order.pending_verification\|ready_for_dispatch` (`closer__capi_purchase`, §14), `stock.season.starting` (`closer__season_reengage`), `crm.contact.merged` (`closer__repoint_contact`), `crm.contact.archived` (`closer__erase_contact`), `play.voucher.issued` (`closer__deliver_voucher`) |
 | Integrations | `channel.messenger`, `channel.instagram`, `channel.whatsapp` (live Graph adapters + simulator), `channel.meta_connect` (Graph onboarding + simulator, §14), `ads.meta` (Conversions API), `brain.owletly-brain` (HTTP with local heuristic fallback) |
-| Ports provided | `contracts.Messenger`, `contracts.MetaChannels` (one-click Meta connect; connect mounts `/v1/connect/meta` on it, §14) |
+| Ports provided | `contracts.Messenger`, `contracts.MetaChannels` (one-click Meta connect; connect mounts `/v1/connect/meta` on it, §14), `contracts.TrainingPolicy` and `contracts.ConversationTrainingSource` (the training-data programme, §15) |
 | Metrics | `closer_messages_total{direction,channel,sender}`, `closer_agent_turns_total{intent,outcome}`, `closer_agent_turn_seconds{outcome}`, `closer_handoffs_total{reason}`, `closer_webhooks_total{channel,result}`, `closer_brain_fallback_total{op}`, `closer_guardrail_rejections_total{reason}`, `closer_broadcast_messages_total{result}`, `closer_orders_total{via}` |
 
 ## 3. Domain model
@@ -129,6 +129,8 @@ All under `/v1/closer`, tenant from the credential, `Idempotency-Key` honoured o
 | `GET /channel-accounts`, `POST`, `DELETE /{id}` | read / `closer.settings.manage` | connect/disconnect Meta accounts (409 `account_taken` when another workspace owns the page) |
 | `POST /sandbox/messages` | `closer.conversation.manage` | "Try the agent": `{channel, external_user_id, name?, text, payload?, referral?, attachments?}` → synchronous `TurnResult` (conversation, inbound with understanding, replies, handoff reason, order id, checkout url). Sandbox conversations use a module-local simulator, never a real customer, and are hidden from the inbox unless `?sandbox=true`. |
 | `POST /sandbox/reset` | `closer.conversation.manage` | reset a sandbox conversation's memory |
+| `GET /training-consent` | `closer.read` | the training-data opt-in (beta D5, §15): `{available, opted_in, effective}` — `available` is the flag `closer.training_opt_in` |
+| `PUT /training-consent` | a signed-in **owner** (403 `owner_required` for any other role, an API key or an agent) | `{opted_in}`: the owner's opt-in (409 `training_unavailable` while the flag is off) or opt-out (always); audited `closer.training_consent.updated` with the value before and after |
 
 Hooks (`/hooks/closer`, no auth — closer verifies):
 
@@ -202,6 +204,7 @@ re-links the conversation).
 | `closer.reprocess_message` | action | — | re-run the agent on one inbound (old reply flagged `reprocessed`) |
 | `closer.send_broadcast` | action | — | start a draft/scheduled broadcast |
 | `closer.test_channel` | action | — | validate credentials (`Check`, no message) and optionally send a test to `recipient_id` |
+| `closer.training_opt_in` | flag | off | opens the training-data programme per workspace (D-1693): without it nothing is consented or exported, whatever the owner chose. The owner's consent itself (terms of service §9.6) is a row of `closer.training_consents`, not a setting (§15) |
 
 ## 9. Operations (runbook)
 
@@ -278,6 +281,9 @@ SVG or HTML) with `nosniff` and a sandboxing CSP (BUG-1044).
 | Date | Change | PR / ADR |
 |---|---|---|
 | 2026-12-22 | CRED-2 (D-1676): `meta_app_secret` and `meta_verify_token` are no settings: the schema refuses them on any layer (400 `validation_failed`), migration 0012 cleared stored values, `applyPlatformMeta` fills both from the integrations hub (`OWLETLY_META_*`) and `overlayMetaApp` takes only the public configuration ids from connect (`connect.set_app_extras`); `TestApplyPlatformMeta`, `TestMetaSecretsClearedByMigration` | §4, §8, [security.md](../security.md) §7 |
+| 2026-12-25 | Beta D5a second review: the owner's consent moved out of the settings into `closer.training_consents` (migration 0013), written only by `PUT /training-consent` with its audit row in one transaction, so ops' generic settings writes and the platform-wide layer cannot opt a workspace in (the schema refuses `training_opt_in` on every layer, 422); a sandbox that an API key, an OAuth or MCP client or an agent drives is its own conversation (account `sandbox-api`) and `model:api` throughout (`contracts.ConversationProvenance(channel, sandbox, byPerson)`, CF-06). Tests `TestTrainingConsentIsNotASetting`, `TestTrainingProvenanceFollowsTheWriter` (the API-key sandbox), all `TestTrainingExportOnTheRealModules` (ops' settings writes refused) | §15 |
+| 2026-12-25 | Beta D5a review: closer's own fixed replies (provider `closer`) count as Owletly's writer; a "human" message without a signed-in person (an API key, an OAuth or MCP client) is `model:api` and never consented (`contracts.MessageWriterProvenance`); the 0013 backfill mirrors both and labels a delivered AI reply of an unknown writer `model:unknown`; the opt-in's setting and audit row commit together. Tests `TestTrainingProvenanceFollowsTheWriter` (with the API-key refusal of `PUT /training-consent`), contracts `TestProvenanceRules` | §15 |
+| 2026-12-25 | Beta D5 part 1 (D-746, D-1685, D-1693): training `provenance` and `training_consent` on conversations and messages (migration 0013, backfill: platform → never), the flag `closer.training_opt_in` and the setting `training_opt_in` (both off), the owner's `GET`/`PUT /training-consent` (audited), ports `TrainingPolicy` and `ConversationTrainingSource` for ops' export; console Settings → Privacy card "Improve Owletly's AI" (shown while the flag is on; sdk `closer.getTrainingConsent` / `setTrainingConsent`); `TestTrainingConsentOnConversationsAndMessages`, console `PrivacyPage.test.tsx` | §15, [ai.md](../ai.md) §6.5 |
 | 2026-11-18 | Stub created by Platform | — |
 | 2026-11-21 | v0.2.0: full module — agent pipeline, inbox, hooks, broadcasts, Messenger port, live Graph adapters, seed | — |
 | 2026-12-01 | UI review: bn default reply language, priced link turn, sandbox links/phones, audience preview as a read, actor names, segment audiences | §12.1 |
@@ -350,3 +356,54 @@ Full design, flows, App Review checklist and sources: [`integrations/meta.md`](.
   `meta_unit_test.go`; connect's `TestConnectMetaRoutes`; 2026-12-04: `TestMetaDataDeletionCallback`,
   `TestMessagingPolicyOutsideTheWindow`, `TestOutboundRule`; connect `TestOneMetaAppConfiguration`,
   `TestRewrapSecretsCoversEveryModule`.
+
+## 15. Training provenance and consent (beta D5, part 1)
+
+The training-data programme (D-746, D-1685, D-1693; [ai.md](../ai.md) §6.5 CF-05) lets a workspace's **first-party**
+content improve Owletly's own models, de-identified, only with the owner's consent. Part 1 is the record-level
+consent and the ops-only export; the synthetic corpus and the adapter are later parts of D5.
+
+* **Opted in** means the flag `closer.training_opt_in` is on for the workspace (off by default: the programme opens
+  per workspace) **and** the owner consented (off by default; console Settings → Privacy,
+  `PUT /v1/closer/training-consent`, owner only, audited `closer.training_consent.updated`). The owner must be a person
+  signed in as themselves: an API key, an OAuth or MCP client and an agent are refused (403 `owner_required`) even with
+  the owner role. The consent is a row of `closer.training_consents` (tenant, `opted_in`, `updated_by`), written with
+  its audit row in one transaction under a row lock. It is deliberately **not a module setting**: ops' generic
+  settings writes (`PUT`/`PATCH /ops/v1/modules/closer/settings`) cannot reach it, the schema refuses a
+  `training_opt_in` key on every layer, and no platform-wide value exists that could opt every workspace in. An
+  operator cannot opt a workspace in; only its owner can. While the flag is off the console hides the opt-in, except from an owner whose row is opted in: they see it marked paused and can withdraw it, so a programme switched back on never opts a workspace in unseen. Opting out stops the export while it lasts; records consented earlier are exported again if the owner opts back in (consent is written once with each record). `contracts.TrainingPolicy.TrainingOptIn` answers it for
+  sales and connect (the flag first, then the row); a read error answers false.
+* **Provenance** (`provenance`, never `source`, which means how the chat was acquired) comes from the shared rule in
+  `internal/contracts/provenance.go`, the same origin logic as shield's network provenance (`contracts.OrderOrigin`):
+  a conversation is first-party (`owletly`) **only in the sandbox** ("Try the agent", content the merchant writes in
+  Owletly) **driven by a signed-in person**. A sandbox an API key, an OAuth or MCP client or an agent drives types the
+  customer's side with text that may well be another model's: it is its own conversation (account `sandbox-api`, so
+  it never shares a thread with a person's sandbox chat; `POST /sandbox/reset` finds the caller's own) and `model:api`
+  with every message in it, never consented (`contracts.ConversationProvenance(channel, sandbox, byPerson)`). The
+  backfill cannot tell who drove an older sandbox chat; those stay `withheld` for good. Every Messenger and Instagram conversation is `meta` and every WhatsApp one `whatsapp`, whoever answered
+  it (Meta Platform Terms §3.a.v, WhatsApp Business terms §4.7, privacy policy draft §6.3). A message has its
+  conversation's provenance (`contracts.MessageProvenance`), except an AI reply written by a model Owletly does not
+  run (`model:<writer>`, CF-06) and a "human" message that no signed-in person sent (no `sender_user_id`: an API key,
+  an OAuth or MCP client, which may well be another model; `model:api`). Owletly's own writers are its templates,
+  owletly-core's heuristics, closer's own fixed replies (provider `closer`: the image or voice ask, out of stock, an
+  order that failed, a changed price), the self-hosted model (`selfhosted`) and people.
+* **Orders** (sales, [sales.md](sales.md)) follow `contracts.OrderProvenance`: an order created through the public
+  sales API by the workspace's own API key with channel `web` or `manual` counts as first-party, the same rule as
+  shield's `OrderOrigin`. The key acts for the merchant (their own site or tool), and the owner's consent covers what
+  their own key sends. A connected platform's orders never come in this way: connect imports them with
+  `source.marketplace` and they carry the platform's id. A third-party storefront that pushes orders through a key
+  is the merchant's integration, and the merchant's consent (ToS §9.6) applies to it.
+* **Consent** (`training_consent`): `never` for anything not first-party, `withheld` for a first-party row written
+  while the workspace was not opted in, `granted` when it was. A conversation's consent is fixed when it begins; each
+  message is consented as it is written, so an opt-in or opt-out takes effect from the next message. The CHECKs of
+  migration 0013 hold the rule in the database too: consent only on `owletly` rows, and a conversation outside the
+  sandbox is never `owletly`. The column defaults (`unknown`, `never`) fail closed. The backfill marked every
+  existing sandbox row `withheld` and every other row `never` (nobody could have opted in before). It mirrors the
+  writer rule, with one difference: once a message is delivered its `provider` column names the channel it went out on
+  (`simulator`, `messenger`, ...), so an older AI reply whose provider is not an Owletly writer is `model:unknown`. A
+  "human" message without a `sender_user_id` is `model:api`.
+* **The source** (`contracts.ConversationTrainingSource`): the consented sandbox messages (text and buttons) of an
+  opted-in workspace, oldest first, with the conversation's customer name, phone and address removed and every other
+  phone-like number, e-mail, link and code replaced (`platform/deid.Text`). Nothing while the workspace is not opted
+  in, whatever the rows say. ops' export (`POST /ops/v1/training/exports`, [ops.md](ops.md)) is the only reader.
+

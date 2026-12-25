@@ -31,6 +31,8 @@ const (
 	FlagVoiceNotes = "closer.voice_notes"
 	FlagImageMatch = "closer.image_match"
 	FlagBroadcasts = "closer.broadcasts"
+	// FlagTrainingOptIn opens the training-data programme for a workspace (beta D5, D-1693; off by default).
+	FlagTrainingOptIn = "closer.training_opt_in"
 )
 
 // Ops actions.
@@ -58,21 +60,24 @@ const (
 
 // Consumed events.
 const (
-	EvSeasonStarting        = "stock.season.starting"
-	EvOrderPending          = "sales.order.pending_verification"
-	EvOrderReady            = "sales.order.ready_for_dispatch"
-	EvOrderDispatched       = "sales.order.dispatched"
-	EvOrderDelivered        = "sales.order.delivered"
-	EvOrderCancelled        = "sales.order.cancelled"
-	EvOrderRefused          = "sales.order.refused"
-	EvOrderReturned         = "sales.order.returned"
-	EvContactMerged         = "crm.contact.merged"
-	EvContactArchived       = "crm.contact.archived"
-	EvVoucherIssued         = "play.voucher.issued"
-	JobAgentTurn            = "closer.agent_turn"
-	JobBroadcastSend        = "closer.broadcast_send"
-	JobRetention            = "closer.retention_purge"
-	sandboxAccount          = "sandbox"
+	EvSeasonStarting  = "stock.season.starting"
+	EvOrderPending    = "sales.order.pending_verification"
+	EvOrderReady      = "sales.order.ready_for_dispatch"
+	EvOrderDispatched = "sales.order.dispatched"
+	EvOrderDelivered  = "sales.order.delivered"
+	EvOrderCancelled  = "sales.order.cancelled"
+	EvOrderRefused    = "sales.order.refused"
+	EvOrderReturned   = "sales.order.returned"
+	EvContactMerged   = "crm.contact.merged"
+	EvContactArchived = "crm.contact.archived"
+	EvVoucherIssued   = "play.voucher.issued"
+	JobAgentTurn      = "closer.agent_turn"
+	JobBroadcastSend  = "closer.broadcast_send"
+	JobRetention      = "closer.retention_purge"
+	sandboxAccount    = "sandbox"
+	// sandboxAPIAccount holds the sandbox chats an API key, an OAuth or MCP client or an agent drives (beta D5, CF-06):
+	// apart from a person's, so a first-party sandbox chat never holds text no person typed (sandboxAccountFor).
+	sandboxAPIAccount       = "sandbox-api"
 	maxCandidates           = 5
 	maxCartLines            = 10
 	maxQuickReplies         = 500
@@ -233,6 +238,10 @@ type Conversation struct {
 	// "auto_reply" (rules and templates, no AI model) or "ai_chat" (an AI model replied); absent when none was metered.
 	// Set on the inbox list and the conversation read (computed).
 	BilledType string `json:"billed_type,omitempty"`
+
+	// trainingOptIn: the workspace had opted in to the training-data programme as the conversation began (set by the
+	// sandbox ingest; insertConversation derives the stored consent from it and the provenance, beta D5).
+	trainingOptIn bool
 }
 
 // MessagePreview is the inbox list snippet.
@@ -336,6 +345,10 @@ type Message struct {
 	Flags             []string       `json:"flags"`
 	CreatedAt         time.Time      `json:"created_at"`
 	UpdatedAt         time.Time      `json:"updated_at"`
+
+	// trainingOptIn: the workspace was opted in to the training-data programme as the message was written (insertMessage
+	// consents a first-party message with it, beta D5).
+	trainingOptIn bool
 }
 
 // HasFlag reports whether the message carries flag f.

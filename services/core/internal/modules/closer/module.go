@@ -113,6 +113,10 @@ func (m *Module) Manifest() module.Manifest {
 				"accounts keep working. Meta catalog sync is connect's flag connect.meta_catalog.enabled.", Default: true},
 			{Key: FlagCAPI, Description: "Send Conversions API events (Purchase, InitiateCheckout, LeadSubmitted) for orders and chats that came " +
 				"from Meta, as each workspace's capi_mode allows. Off: events are recorded as skipped.", Default: true},
+			{Key: FlagTrainingOptIn, Default: false, Description: "The training-data programme (beta D5, D-1693): the workspace owner may opt " +
+				"in (Settings → Privacy; PUT /v1/closer/training-consent, audited) to let first-party content (sandbox chats a person typed, " +
+				"orders taken on Owletly's own pages, listing drafts of products kept in Owletly) improve Owletly's own models, de-identified, " +
+				"through the ops-only export. Off: nothing is consented or exported, whatever the owner chose. Platform data never is (D-746)."},
 			{Key: FlagPastedTokenFallback, Default: false, Description: "Operator-only developer fallback (beta plan A6): in live mode, let a workspace " +
 				"send with a pasted page / WhatsApp token from closer's settings when the conversation's account has no one-click asset. " +
 				"Off (default): such sends are refused (pasted_token_refused) and the owner connects the account with one click. Health lists " +
@@ -150,6 +154,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.MetaChannels](d.Ports, ModuleID, contracts.MetaChannels(m.svc))
 	ports.ProvideAs[contracts.MetaSealedSecrets](d.Ports, ModuleID, metaSealed{s: m.svc})
 	ports.ProvideAs[contracts.MetaPrivacy](d.Ports, ModuleID, metaPrivacy{s: m.svc})
+	ports.ProvideAs[contracts.TrainingPolicy](d.Ports, ModuleID, trainingPort{s: m.svc})
+	ports.ProvideAs[contracts.ConversationTrainingSource](d.Ports, ModuleID, trainingPort{s: m.svc})
 	return nil
 }
 

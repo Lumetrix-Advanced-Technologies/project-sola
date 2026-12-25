@@ -583,6 +583,30 @@ export const closer = {
   trySandbox: (c: OwletlyClient, input: SandboxInput, opts?: Opts) => c.post<TurnResult>(`${base}/sandbox/messages`, input, opts),
   resetSandbox: (c: OwletlyClient, input: { channel: CloserChannel; external_user_id: string }, opts?: Opts) =>
     c.post<Conversation>(`${base}/sandbox/reset`, input, opts),
+
+  // ── the training-data opt-in (beta D5; terms of service §9.6) ──
+  /** Whether the programme is open for the workspace and whether its owner opted in (any member may read it). */
+  getTrainingConsent: (c: OwletlyClient, opts?: Opts) => c.get<TrainingConsent>(`${base}/training-consent`, opts),
+  /**
+   * The owner's opt-in or opt-out (a signed-in OWNER only: 403 `owner_required` otherwise; audited). Opting in while
+   * the programme is closed for the workspace is 409 `training_unavailable`; opting out always works.
+   */
+  setTrainingConsent: (c: OwletlyClient, optedIn: boolean, opts?: Opts) =>
+    c.put<TrainingConsent>(`${base}/training-consent`, { opted_in: optedIn }, opts),
+}
+
+/**
+ * The workspace's training-data opt-in (GET/PUT /v1/closer/training-consent; beta D5). With it, content first created
+ * in Owletly itself (sandbox chats, orders taken on Owletly's own pages, listing drafts of products kept in Owletly)
+ * may improve Owletly's own models with personal information removed; data from Shopify, Meta, WhatsApp or any other
+ * platform never does (D-746).
+ */
+export interface TrainingConsent {
+  /** The programme is open for this workspace (flag closer.training_opt_in); without it nothing is consented. */
+  available: boolean
+  opted_in: boolean
+  /** available && opted_in: new first-party records are consented as they are written. */
+  effective: boolean
 }
 
 export type CloserApi = typeof closer
@@ -600,6 +624,7 @@ export const closerKeys = {
   broadcast: (id: ID) => ['closer', 'broadcast', id] as const,
   recipients: (id: ID) => ['closer', 'broadcast', id, 'recipients'] as const,
   channelAccounts: () => ['closer', 'channel-accounts'] as const,
+  trainingConsent: () => ['closer', 'training-consent'] as const,
 }
 
 export type { Page }

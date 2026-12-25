@@ -615,7 +615,7 @@ func (s *service) ConnectAccount(ctx context.Context, tenantID uuid.UUID, in Con
 	if !ValidChannel(in.Channel) {
 		fes = append(fes, apperr.Field("channel", "invalid", "use messenger, instagram or whatsapp"))
 	}
-	if in.AccountID == "" || len(in.AccountID) > 128 || in.AccountID == sandboxAccount {
+	if in.AccountID == "" || len(in.AccountID) > 128 || in.AccountID == sandboxAccount || in.AccountID == sandboxAPIAccount {
 		fes = append(fes, apperr.Field("account_id", "invalid", "the page id, Instagram account id or WhatsApp phone number id"))
 	}
 	if len(in.Name) > 120 {

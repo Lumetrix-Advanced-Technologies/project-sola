@@ -26,6 +26,7 @@ type apiKeyAuthn struct {
 	tid   uuid.UUID
 	keyID uuid.UUID
 	perms rbac.Set
+	roles []string // default sales
 }
 
 const testAPIKey = "owletly_sk_policytest"
@@ -33,7 +34,11 @@ const testAPIKey = "owletly_sk_policytest"
 func (a apiKeyAuthn) Authenticate(ctx context.Context, cred string) (httpx.Principal, error) {
 	if cred == testAPIKey {
 		id := a.keyID
-		return httpx.Principal{TenantID: a.tid, Roles: []string{"sales"}, APIKeyID: &id, Name: "assistant", Permissions: a.perms}, nil
+		roles := a.roles
+		if roles == nil {
+			roles = []string{"sales"}
+		}
+		return httpx.Principal{TenantID: a.tid, Roles: roles, APIKeyID: &id, Name: "assistant", Permissions: a.perms}, nil
 	}
 	return a.inner.Authenticate(ctx, cred)
 }

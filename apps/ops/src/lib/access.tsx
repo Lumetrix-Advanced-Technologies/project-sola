@@ -28,6 +28,7 @@ export type OpsPermission =
   | 'ops.integration.read'
   | 'ops.edu.read'
   | 'ops.edu.manage'
+  | 'ops.training_export.run'
 
 /** The signed-in operator: identity, read-only flag and effective ops permissions. */
 export function useOpsMe() {

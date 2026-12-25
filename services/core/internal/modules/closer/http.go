@@ -61,6 +61,10 @@ func (m *Module) routes(r chi.Router) {
 	r.With(settings).Post("/channel-accounts", httpx.H(m.connectAccount))
 	r.With(settings).Delete("/channel-accounts/{id}", httpx.H(m.disconnectAccount))
 
+	// the owner's training-data opt-in (beta D5; owner-only inside, audited)
+	r.With(read).Get("/training-consent", httpx.H(m.getTrainingConsent))
+	r.Put("/training-consent", httpx.H(m.putTrainingConsent))
+
 	r.With(manage).Post("/sandbox/messages", httpx.H(m.sandboxMessage))
 	r.With(manage).Post("/sandbox/reset", httpx.H(m.sandboxReset))
 }
@@ -773,7 +777,7 @@ func (m *Module) sandboxReset(w http.ResponseWriter, r *http.Request) error {
 	}
 	var out Conversation
 	err = m.deps.DB.InTenantTx(r.Context(), tid, func(tx pgx.Tx) error {
-		c, ok, err := m.svc.st.findConversation(r.Context(), tx, in.Channel, sandboxAccount, strings.TrimSpace(in.ExternalUserID), true)
+		c, ok, err := m.svc.st.findConversation(r.Context(), tx, in.Channel, sandboxAccountFor(r.Context()), strings.TrimSpace(in.ExternalUserID), true)
 		if err != nil {
 			return err
 		}

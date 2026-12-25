@@ -75,6 +75,24 @@ test_gen_is_idempotent_and_fills_missing() {
   grep -q OWLETLY_NATS_PASSWORD <<<"$out" || { echo "did not report the added key"; return 1; }
   [ -n "$(get OWLETLY_NATS_PASSWORD "$f")" ] && [ "$(get OWLETLY_JWT_SECRET "$f")" = "$jwt" ] || return 1
 }
+# beta D5: the training export's own pepper is optional (unset = no export); when set it is checked like a secret and
+# must differ from the JWT secret, the PII pepper and the link secret; the template lists it and compose passes it
+test_gen_check_training_export_pepper() {
+  local f="$work/g-tr.env" v
+  "$gen" --env-file "$f" >/dev/null
+  "$gen" --env-file "$f" --check >/dev/null || { echo "a file without the pepper was refused"; return 1; }
+  [ -z "$(get OWLETLY_TRAINING_EXPORT_PEPPER "$f")" ] || { echo "gen-secrets generated the optional pepper"; return 1; }
+  for v in "short" "dev-only-training-pepper-0123456789abcdef0123" "$(get OWLETLY_PII_PEPPER "$f")"; do
+    cp -p "$f" "$f.case"; set_kv OWLETLY_TRAINING_EXPORT_PEPPER "$v" "$f.case"
+    if out="$("$gen" --env-file "$f.case" --check 2>&1)"; then echo "accepted a bad training pepper"; return 1; fi
+    grep -q OWLETLY_TRAINING_EXPORT_PEPPER <<<"$out" || { echo "no reason given: $out"; return 1; }
+    if [ "${#v}" -ge 32 ] && grep -qF -- "$v" <<<"$out"; then echo "printed the value"; return 1; fi
+  done
+  cp -p "$f" "$f.case"; set_kv OWLETLY_TRAINING_EXPORT_PEPPER "$(openssl rand -base64 48 | tr -d '\n')" "$f.case"
+  "$gen" --env-file "$f.case" --check >/dev/null || { echo "refused an own pepper"; return 1; }
+  grep -q '^# OWLETLY_TRAINING_EXPORT_PEPPER=$' "$prod/.env.example" || { echo "not in .env.example"; return 1; }
+  grep -qF 'OWLETLY_TRAINING_EXPORT_PEPPER: ${OWLETLY_TRAINING_EXPORT_PEPPER:-}' "$prod/compose.yml" || { echo "compose does not pass it"; return 1; }
+}
 test_gen_check_refuses_bad_values() {
   local f="$work/g4.env" bad
   "$gen" --env-file "$f" >/dev/null
@@ -2988,6 +3006,7 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "gen-secrets: formats owletly-core and the services accept" test_gen_formats
   t "gen-secrets: idempotent, fills only what is missing" test_gen_is_idempotent_and_fills_missing
   t "gen-secrets --check: refuses dev, short, malformed, equal and unsafe values" test_gen_check_refuses_bad_values
+  t "gen-secrets --check: the optional training-export pepper (beta D5) is its own secret; template and compose carry it" test_gen_check_training_export_pepper
   t "gen-secrets --rotate: every secret new, every setting kept (the template's and the hand-added, a backslash value byte for byte), old file kept 600; --check refuses a stray line without printing it" test_gen_rotate_replaces_every_secret_keeps_settings
   t "gate/user.sh: add, refuse duplicates and a 4th admin, reset, disable, list without hashes, remove" test_gate_users_lifecycle
   t "secrets.sh (fake sops, age-keygen): keygen 600 and never the secret key; recipe needs both custodians; encrypt keeps every key and no readable value, refuses a world-readable file; check catches a plaintext value and stale recipients, updatekeys re-wraps; decrypt byte for byte to a 600 file passing gen-secrets --check, keeps .env.previous, refuses a stranger, a 644 identity and a failing file; rotate/retire write the JWT kid and pepper version rings" test_secrets_sops_age

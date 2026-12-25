@@ -113,6 +113,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	ports.ProvideAs[contracts.MetaApp](d.Ports, ModuleID, metaAppPort{s: m.svc})
 	ports.ProvideAs[contracts.MetaCatalogReview](d.Ports, ModuleID, metaCatalogReviewPort{s: m.svc})
 	ports.ProvideAs[contracts.ConnectOps](d.Ports, ModuleID, opsPort{s: m.svc})
+	ports.ProvideAs[contracts.ListingTrainingSource](d.Ports, ModuleID, trainingPort{s: m.svc}) // ops: the training export (beta D5)
 	ports.ProvideAs[contracts.ConnectPolicies](d.Ports, ModuleID, policiesPort{s: m.svc})
 	m.svc.registerJobs()
 	m.openPlatformInit(d)

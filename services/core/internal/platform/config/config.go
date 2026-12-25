@@ -75,7 +75,11 @@ type Config struct {
 	PIIPeppers       []Pepper
 	pepperErr        error  // OWLETLY_PII_PEPPER did not parse (reported by Validate, never with a value)
 	LinkSecret       string // OWLETLY_LINK_SECRET (signed public links)
-	BrainURL         string // OWLETLY_BRAIN_URL (empty = local heuristic brain)
+	// TrainingExportPepper is OWLETLY_TRAINING_EXPORT_PEPPER: the HMAC key of the pseudonyms in ops' de-identified
+	// training export (beta D5, platform/deid). Its own secret, never the PII pepper, so an export cannot be joined with
+	// the phone hashes. "" (the default) = the export is refused (503 training_export_unconfigured).
+	TrainingExportPepper string
+	BrainURL             string // OWLETLY_BRAIN_URL (empty = local heuristic brain)
 	// BrainAPIKey is OWLETLY_BRAIN_API_KEY: the shared secret sent to owletly-brain as "Authorization: Bearer <key>"
 	// (the brain enforces it when it has the same key; accounts-and-secrets.md §7 G1). "" = no header.
 	BrainAPIKey       string
@@ -216,6 +220,7 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 		c.setPeppers(strings.TrimSpace(v))
 	}
 	str("OWLETLY_LINK_SECRET", &c.LinkSecret)
+	str("OWLETLY_TRAINING_EXPORT_PEPPER", &c.TrainingExportPepper)
 	str("OWLETLY_BRAIN_URL", &c.BrainURL)
 	str("OWLETLY_BRAIN_API_KEY", &c.BrainAPIKey)
 	str("OWLETLY_KB_DIR", &c.KBDir)
@@ -487,6 +492,9 @@ func (c Config) Validate() error {
 			}
 		}
 	}
+	if v := c.TrainingExportPepper; v != "" && len(v) < 32 {
+		errs = append(errs, errors.New("OWLETLY_TRAINING_EXPORT_PEPPER must be at least 32 characters (or unset: no training export)"))
+	}
 	for _, s := range []struct {
 		name    string
 		secrets []string
@@ -570,6 +578,10 @@ func (c Config) Validate() error {
 			if v == DevLinkSecret || strings.HasPrefix(strings.ToLower(v), "dev-only") || distinct[v] {
 				errs = append(errs, fmt.Errorf("OWLETLY_LINK_SECRET_PREVIOUS: entry %d is a dev secret or another owletly secret; refused with OWLETLY_ENV=prod", i+1))
 			}
+		}
+		// the training export's pepper, when set, is its own secret (beta D5): never another owletly secret, never a dev value
+		if v := c.TrainingExportPepper; v != "" && (strings.HasPrefix(strings.ToLower(v), "dev-only") || distinct[v]) {
+			errs = append(errs, errors.New("OWLETLY_TRAINING_EXPORT_PEPPER must be its own secret in prod (not a dev value, not the JWT secret, PII pepper or link secret)"))
 		}
 		if c.SeedPassword == DevSeedPassword {
 			errs = append(errs, errors.New("refusing the dev OWLETLY_SEED_PASSWORD with OWLETLY_ENV=prod (leave it unset)"))

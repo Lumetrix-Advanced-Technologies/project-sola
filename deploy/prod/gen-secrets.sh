@@ -285,6 +285,13 @@ check() { # file → prints problems, returns 1 if any
   if [ -n "$j" ] && { [ "$j" = "$p" ] || [ "$j" = "$l" ] || [ "$p" = "$l" ]; }; then
     problem "OWLETLY_JWT_SECRET, OWLETLY_PII_PEPPER and OWLETLY_LINK_SECRET must differ"
   fi
+  # the training export's pepper (beta D5) is optional; when set, its own secret of 32 characters or more
+  v="$(get OWLETLY_TRAINING_EXPORT_PEPPER "$f")"
+  if [ -n "$v" ]; then
+    [ "${#v}" -ge 32 ] || problem "OWLETLY_TRAINING_EXPORT_PEPPER is shorter than 32 characters"
+    case "$v" in dev-only*|*insecure*|changeme*|CHANGE*) problem "OWLETLY_TRAINING_EXPORT_PEPPER holds a development or placeholder value";; esac
+    { [ "$v" = "$j" ] || [ "$v" = "$p" ] || [ "$v" = "$l" ]; } && problem "OWLETLY_TRAINING_EXPORT_PEPPER must be its own secret (not the JWT secret, PII pepper or link secret)"
+  fi
   local d
   d="$(get OWLETLY_DOMAIN "$f")"
   [[ "$d" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || problem "OWLETLY_DOMAIN '$d' is not a domain name"

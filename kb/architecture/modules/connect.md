@@ -541,6 +541,22 @@ Last leftovers (2026-12-05, `leftovers_integration_test.go`): `TestSimulatedOrde
 
 ## 14. Change history
 
+- 2026-12-25 — Public beta D5 part 1 (D-746, D-1685, CF-06): `connect.listing_drafts.provenance`
+  (`contracts.ListingDraftProvenance`: the platform a draft's product facts were imported from — a product created from
+  a channel listing, one of a connection whose catalog the channel leads, a supplier offer's product with the attribute
+  `source` — else `model:<writer>` when a model Owletly does not run wrote it, else `owletly`) and `training_consent`
+  (CHECK: consent only on `owletly` rows), written once with the draft (consent from closer's `contracts.TrainingPolicy`
+  as it is written; `training.go`), migration 0054 (backfill: platform → never, and no historic draft `owletly`); `contracts.ListingTrainingSource`
+  offers the consented first-party drafts (not rejected or superseded, the copy de-identified) to ops' export
+  ([closer.md](closer.md) §15). Test: `TestListingDraftTrainingProvenance`.
+- 2026-12-25 — Beta D5a review (CF-06): `PATCH /listing-drafts/{id}` by anything but a person signed in as themselves
+  (an API key, an OAuth or MCP client, an agent) turns a first-party draft into `model:api` with consent `never`
+  (`contracts.EditedProvenance`), so a rewritten draft leaves the training source; a person's edit keeps the draft's
+  provenance and consent, and a platform's draft keeps its platform. The 0054 backfill now fails closed: a historic
+  draft is labelled with the platform of a link on its product itself, else `model:<writer>`, else `unknown`. It is
+  never `owletly`, because the links on the product's variants and the supplier attribute live in stock's schema,
+  which a connect migration does not read. Tests `TestListingDraftEditedByAnOutsideClient`,
+  `TestListingDraftBackfillFailsClosed` (runs the migration's statement).
 - 2026-12-25 — Public beta D1 (D-1686): the Owletly shopper notice a WooCommerce checkout showed reaches the order.
   Owletly's snippet (shield `GET /v1/shield/network-notice`) writes order meta `_owletly_network_notice_version`; the
   WooCommerce adapter reads it into `ExternalOrder.NoticeVersion` (the simulator's `notice_version` order lever, WooCommerce

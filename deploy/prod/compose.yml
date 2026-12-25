@@ -58,6 +58,8 @@ x-core: &core
     OWLETLY_JWT_SECRET: ${OWLETLY_JWT_SECRET}
     OWLETLY_PII_PEPPER: ${OWLETLY_PII_PEPPER}
     OWLETLY_LINK_SECRET: ${OWLETLY_LINK_SECRET}
+    # the training-data export's own pepper (beta D5): optional, empty = no export (.env.example §5.6)
+    OWLETLY_TRAINING_EXPORT_PEPPER: ${OWLETLY_TRAINING_EXPORT_PEPPER:-}
     # verify only, during a rotation (payments and billing links; kb/runbooks/payments.md §6)
     OWLETLY_LINK_SECRET_PREVIOUS: ${OWLETLY_LINK_SECRET_PREVIOUS:-}
     OWLETLY_VAULT_KEY: ${OWLETLY_VAULT_KEY}

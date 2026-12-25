@@ -857,6 +857,47 @@ export interface ModelReview {
   rejected_replies: number
 }
 
+/**
+ * One training-data export's manifest (beta D5; POST/GET /ops/v1/training/exports). Owletly keeps this, never the data:
+ * the consented first-party records of the workspaces opted in when it ran, under keyed pseudonyms.
+ */
+export interface TrainingManifest {
+  id: ID
+  /**
+   * The attempt's outcome. Every attempt counts toward the three a day, refused and failed ones too; only an exported
+   * one holds data (its sha256 is set).
+   */
+  outcome: 'running' | 'exported' | 'too_large' | 'failed'
+  format: string
+  format_version: number
+  created_at: Timestamp
+  created_by: string
+  reason: string
+  since: Timestamp
+  until: Timestamp
+  rule: string
+  /** Identifies OWLETLY_TRAINING_EXPORT_PEPPER without revealing it (the same pepper, the same pseudonyms). */
+  pepper_fingerprint: string
+  versions: Record<string, unknown>
+  sources: string[]
+  workspaces: number
+  workspaces_not_opted_in: number
+  /** Records per kind: message, order, listing_draft. */
+  counts: Record<string, number>
+  records: number
+  /** Records a module offered that were not eligible: left out; anything but 0 is a defect to report. */
+  rejected: number
+  bytes: number
+  /** SHA-256 (hex) of data_jsonl. */
+  sha256: string
+}
+
+/** POST /ops/v1/training/exports: the manifest and the data, handed over once (JSON Lines). */
+export interface TrainingExport {
+  manifest: TrainingManifest
+  data_jsonl: string
+}
+
 /** GET /ops/v1/system → ai: owletly-brain's deployment report (GET /v1/info → deployment), or why there is none. */
 export interface AIDeployment {
   brain_configured: boolean
@@ -1676,6 +1717,17 @@ export const ops = {
   integrations: (c: OwletlyClient, params?: Paged & { tenant_id?: ID } & ReadReason, opts?: Opts) =>
     c.get<IntegrationsView>('/ops/v1/integrations', { ...opts, query: params }),
   platformCredentials: (c: OwletlyClient, opts?: Opts) => c.get<PlatformCredentialsView>('/ops/v1/credentials', opts),
+
+  // the training-data export (beta D5; ops.training_export.run, never a read-only operator)
+  /**
+   * Runs the de-identified export (reason required; default the last 30 days). 429 `rate_limited` after three attempts
+   * in 24 hours (refused ones count), 422 `export_too_large` above 50 000 records, 503 `training_export_unconfigured`
+   * without the pepper.
+   */
+  exportTraining: (c: OwletlyClient, input: { reason: string; since?: Timestamp; until?: Timestamp }, opts?: Opts) =>
+    c.post<TrainingExport>('/ops/v1/training/exports', input, opts),
+  /** The ledger: the manifests of earlier export attempts, newest first, with their outcome (ops.audit.read). */
+  trainingExports: (c: OwletlyClient, opts?: Opts) => c.get<{ data: TrainingManifest[] }>('/ops/v1/training/exports', opts),
 }
 
 export type OpsApi = typeof ops
@@ -1711,6 +1763,7 @@ export const opsKeys = {
   metrics: (prefixes?: string[]) => ['ops', 'metrics', prefixes ?? []] as const,
   integrations: (tenantId?: ID | null) => ['ops', 'integrations', tenantId ?? 'all'] as const,
   platformCredentials: () => ['ops', 'platform-credentials'] as const,
+  trainingExports: () => ['ops', 'training-exports'] as const,
   billingRevenue: (params?: object) => ['ops', 'billing', 'revenue', params ?? {}] as const,
   billingTaxSummary: (params?: object) => ['ops', 'billing', 'tax-summary', params ?? {}] as const,
   paymentsContingency: (tenantId?: ID | null) => ['ops', 'payments', 'contingency', tenantId ?? 'all'] as const,

@@ -149,10 +149,14 @@ func (store) insertOrder(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, o *
 	if err != nil {
 		return err
 	}
-	args := append([]any{o.ID, tenantID, o.Number, nullStr(o.idempotencyKey), o.CreatedAt, o.Version}, vals...)
+	// training provenance and consent (beta D5): written once, from the shared rule (contracts.OrderProvenance); an
+	// order imported from a platform or taken through Meta is never consented
+	prov := contracts.OrderProvenance(o.Channel, o.Source.contract())
+	args := append([]any{o.ID, tenantID, o.Number, nullStr(o.idempotencyKey), o.CreatedAt, o.Version,
+		prov, contracts.TrainingConsentFor(prov, o.trainingOptIn)}, vals...)
 	// ON CONFLICT on the partial idempotency index: a concurrent create with the
 	// same key does not abort the (possibly caller-owned) transaction.
-	q := `INSERT INTO sales.orders (id, tenant_id, number, idempotency_key, created_at, version, ` + orderMutableCols +
+	q := `INSERT INTO sales.orders (id, tenant_id, number, idempotency_key, created_at, version, provenance, training_consent, ` + orderMutableCols +
 		`) VALUES (` + placeholders(1, len(args)) + `)
 		ON CONFLICT (tenant_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`
 	tag, err := tx.Exec(ctx, q, args...)
