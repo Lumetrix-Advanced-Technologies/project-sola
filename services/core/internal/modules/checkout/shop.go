@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
@@ -234,6 +235,9 @@ type ConsentRequest struct {
 	// AcceptedPolicies are the versions the page showed (site.policies of site.consent_policies): they must be the ones
 	// published now (409 policies_changed otherwise), so the record names the text the shopper was offered.
 	AcceptedPolicies []PolicyVersion `json:"accepted_policies"`
+	// NetworkNoticeVersion is the shopper fraud-check notice the page shows (contracts.ShopperNoticeVersion; D-1686),
+	// kept with the consent. A version the pages never showed is not recorded.
+	NetworkNoticeVersion string `json:"network_notice_version,omitempty"`
 }
 
 // PolicyVersion is a policy as agreed to.
@@ -251,9 +255,12 @@ type Consent struct {
 	Context       string          `json:"context"`
 	PaymentMethod string          `json:"payment_method,omitempty"`
 	Policies      []PolicyVersion `json:"policies"`
-	IP            string          `json:"ip,omitempty"`
-	UserAgent     string          `json:"user_agent,omitempty"`
-	CreatedAt     time.Time       `json:"created_at"`
+	// NetworkNoticeVersion is the shopper fraud-check notice the page showed (D-1686; "" none): shield shares an order
+	// with the Owletly network only when its checkout consent names the version recorded as current.
+	NetworkNoticeVersion string    `json:"network_notice_version,omitempty"`
+	IP                   string    `json:"ip,omitempty"`
+	UserAgent            string    `json:"user_agent,omitempty"`
+	CreatedAt            time.Time `json:"created_at"`
 }
 
 // identityNames name the business identity numbers in English and Bangla (shield's merchant_identity_type values).
@@ -653,11 +660,35 @@ func (s *service) RecordAdvanceConsent(ctx context.Context, token string, in Con
 		return nil, errPoliciesChanged(agreed)
 	}
 	c := Consent{ID: ids.New(), LinkID: l.ID, OrderID: l.OrderID, Context: ConsentAdvance, Policies: agreed, IP: meta.IP,
-		UserAgent: truncateRunes(meta.UserAgent, maxUserAgent), CreatedAt: s.now()}
+		NetworkNoticeVersion: shownNotice(in.NetworkNoticeVersion), UserAgent: truncateRunes(meta.UserAgent, maxUserAgent), CreatedAt: s.now()}
 	if err := s.d.DB.InTenantTx(ctx, l.TenantID, func(tx pgx.Tx) error { return s.st.insertConsent(ctx, tx, l.TenantID, c) }); err != nil {
 		return nil, err
 	}
 	return map[string]any{"recorded": true, "policies": agreed, "consented_at": c.CreatedAt}, nil
+}
+
+// shownNotice is the shopper fraud-check notice version a page says it showed, when it is one the pages have shown
+// (contracts.KnownShopperNotice); "" otherwise, so a consent never names a text that does not exist (D-1686).
+func shownNotice(v string) string {
+	if v = strings.TrimSpace(v); contracts.KnownShopperNotice(v) {
+		return v
+	}
+	return ""
+}
+
+// noticeVersion (contracts.ShopperNotices): the notice version the checkout page showed when the order was submitted,
+// from the order's checkout consent ("" when it has none naming one: an order not taken on a page that showed it).
+func (s *service) noticeVersion(ctx context.Context, tenantID, orderID uuid.UUID) (string, error) {
+	var v string
+	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT network_notice_version FROM checkout.consents
+			WHERE order_id=$1 AND context=$2 AND network_notice_version <> '' ORDER BY created_at, id LIMIT 1`, orderID, ConsentCheckout).Scan(&v)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return v, err
 }
 
 // advanceConsent (contracts.ShopSite): whether the payer of an order's advance must agree to the shop's published
@@ -842,8 +873,8 @@ func (store) insertConsent(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, c
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO checkout.consents (id, tenant_id, link_id, submission_id, order_id, context, payment_method,
-		policies, ip, user_agent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		c.ID, tenantID, c.LinkID, c.SubmissionID, c.OrderID, c.Context, c.PaymentMethod, pol, c.IP, c.UserAgent, c.CreatedAt)
+		policies, network_notice_version, ip, user_agent, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		c.ID, tenantID, c.LinkID, c.SubmissionID, c.OrderID, c.Context, c.PaymentMethod, pol, c.NetworkNoticeVersion, c.IP, c.UserAgent, c.CreatedAt)
 	return err
 }
 
@@ -862,8 +893,8 @@ func (store) hasConsent(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, where
 
 // consentsOfLink lists a link's consents, newest first (the link detail).
 func (store) consentsOfLink(ctx context.Context, tx pgx.Tx, linkID uuid.UUID, limit int) ([]Consent, error) {
-	rows, err := tx.Query(ctx, `SELECT id, link_id, submission_id, order_id, context, payment_method, policies, ip, user_agent, created_at
-		FROM checkout.consents WHERE link_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2`, linkID, limit)
+	rows, err := tx.Query(ctx, `SELECT id, link_id, submission_id, order_id, context, payment_method, policies, network_notice_version,
+		ip, user_agent, created_at FROM checkout.consents WHERE link_id=$1 ORDER BY created_at DESC, id DESC LIMIT $2`, linkID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -872,7 +903,8 @@ func (store) consentsOfLink(ctx context.Context, tx pgx.Tx, linkID uuid.UUID, li
 	for rows.Next() {
 		var c Consent
 		var pol []byte
-		if err := rows.Scan(&c.ID, &c.LinkID, &c.SubmissionID, &c.OrderID, &c.Context, &c.PaymentMethod, &pol, &c.IP, &c.UserAgent, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.LinkID, &c.SubmissionID, &c.OrderID, &c.Context, &c.PaymentMethod, &pol, &c.NetworkNoticeVersion,
+			&c.IP, &c.UserAgent, &c.CreatedAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(pol, &c.Policies); err != nil {

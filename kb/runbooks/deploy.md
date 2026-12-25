@@ -942,7 +942,9 @@ its live gates. On this stack:
    registry images (`OWLETLY_IMAGES=registry`, `OWLETLY_VERIFY_SIGNATURES=on`: `--check` refuses anything else). The
    live epoch with real shops is the usual moment for the `large` profile (§4.2).
 5. Rebuild the web image for live (`OWLETLY_WEB_META=on` only when F-2 is approved), deploy (§6.1): fresh roles,
-   migrations, then the first admins again (§5). **Open the console** (beta E3): `OWLETLY_GATE_CONSOLE=off` in `.env`
+   migrations, then the first admins again (§5). The first migrate is born live and switches `shield.network_sharing`
+   off (nothing is recorded yet, D-1686): record the shopper notice version, then switch it on again
+   ([go-live checklist](alpha-go-live-checklist.md) §10 step 9). **Open the console** (beta E3): `OWLETLY_GATE_CONSOLE=off` in `.env`
    before the `up`, so `app.` is served ungated while `ops.` and `mon.` keep the gate (§5); the tester gate accounts
    went in step 3. Core refuses `off` as long as `OWLETLY_ALPHA` is set, so the order is: empty the alpha
    acknowledgement (step 4), then flip the gate.

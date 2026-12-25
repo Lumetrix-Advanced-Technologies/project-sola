@@ -309,8 +309,12 @@ type ExternalOrder struct {
 	// amounts (lines, shipping, Total) exclude it and ChannelRemittedTax records it (RemitTax). connect imports such
 	// an order untaxed (2026-12-05 review: US sales tax was booked as the merchant's VAT output and the withheld
 	// amount was expensed again from the payout).
-	TaxRemittedByChannel bool         `json:"tax_remitted_by_channel,omitempty"`
-	ChannelRemittedTax   money.Amount `json:"channel_remitted_tax,omitempty"`
+	TaxRemittedByChannel bool `json:"tax_remitted_by_channel,omitempty"`
+	// NoticeVersion is the Owletly shopper fraud-check notice version the buyer was shown at the channel's checkout
+	// (WooCommerce: order meta _owletly_network_notice_version, written by the snippet of GET /v1/shield/network-notice;
+	// D-1686). "" = no record.
+	NoticeVersion      string       `json:"notice_version,omitempty"`
+	ChannelRemittedTax money.Amount `json:"channel_remitted_tax,omitempty"`
 	// Refunded is what the channel has paid back to the buyer so far (cumulative; partial and full refunds), when the
 	// channel reports it (Shopify totalRefundedSet, WooCommerce refunds, Whop refunded_amount). 0 = none or not
 	// reported. connect books the part not booked yet against the connection's clearing account (2026-12-05 review:

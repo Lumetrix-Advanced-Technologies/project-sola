@@ -5,6 +5,7 @@ import { labelOn } from '../lib/contrast'
 import { SHARED } from '../lib/copy'
 import { langIntent, type Lang } from '../lib/lang'
 import { applyMerchantFavicon, initialsOf, merchantFavicon, merchantVars } from '../lib/merchant'
+import { NetworkNotice } from './NetworkNotice'
 
 const FooterBits = lazy(() => import('./FooterBits'))
 const ShopFooter = lazy(() => import('./ShopFooter'))
@@ -22,6 +23,7 @@ export interface Merchant {
   /**
    * The small "Powered by owletly" line (checkout setting `show_powered_by`, default on, D-587). false hides every
    * owletly name, logo, colour and owl on the page; undefined (a payload that does not carry the setting) hides it too.
+   * The fraud-check notice (D-1686) is not branding: it names Owletly either way.
    */
   poweredBy?: boolean
   /**
@@ -50,7 +52,7 @@ interface ShellProps {
 /**
  * The frame every public page shares (D-587: the business owner is the seller): the shop's name and colour on top,
  * the language switch, and a quiet footer with the shop's own policies and details when it published them (BUG-0600),
- * the theme switch and, only when the shop allows it, "Powered by owletly".
+ * the shopper fraud-check notice (D-1686), the theme switch and, only when the shop allows it, "Powered by owletly".
  */
 export function Shell({ merchant, lang, onLang, pending, accent, wide, barSpace, children }: ShellProps) {
   const t = SHARED[lang]
@@ -73,6 +75,8 @@ export function Shell({ merchant, lang, onLang, pending, accent, wide, barSpace,
             <ShopFooter site={merchant.site} lang={lang} />
           </Suspense>
         ) : null}
+        {/* the shopper fraud-check notice (D-1686): every page of a known shop, whatever its "Powered by" choice */}
+        {merchant ? <NetworkNotice lang={lang} shop={merchant.name} /> : null}
         <div className="flex items-center gap-2">
           <Suspense fallback={<span className="h-11" />}>
             <FooterBits lang={lang} poweredBy={Boolean(merchant?.name && merchant.poweredBy)} />

@@ -31,6 +31,9 @@ type Settings struct {
 	// NetworkShareWooCommerce: the merchant shows the Owletly network notice on its own WooCommerce shop, so that
 	// shop's orders may reach the network (P2v; every other platform channel stays merchant-local, D-746).
 	NetworkShareWooCommerce bool `json:"network_share_woocommerce"`
+	// NetworkNoticeVersion is the shopper fraud-check notice version recorded as current (D-1686; global only): an
+	// order reaches the network only when its shopper was shown this version ("" = none recorded: nothing is shared).
+	NetworkNoticeVersion string `json:"network_notice_version"`
 	// --- adjustments
 	BlacklistPointsPerReport    int     `json:"blacklist_points_per_report"`
 	BlacklistPointsCap          int     `json:"blacklist_points_cap"`
@@ -182,6 +185,7 @@ func settingsDefaults() map[string]any {
 		"min_merchants":                  2,
 		"network_participation":          true,
 		"network_share_woocommerce":      false,
+		"network_notice_version":         "",
 		"blacklist_points_per_report":    20,
 		"blacklist_points_cap":           40,
 		"blacklist_hard_rule_reports":    2,
@@ -294,7 +298,9 @@ var settingsSchema = map[string]any{
 		"network_max_age_days":      intP(30, 3650, "Network outcomes older than this are ignored and purged."),
 		"min_merchants":             intP(2, 100, "k-threshold: other merchants' data counts only from ≥ this many distinct other merchants (privacy)."),
 		"network_participation":     map[string]any{"type": "boolean", "description": "Give-to-get: contribute outcomes to and receive signals from the Owletly network."},
-		"network_share_woocommerce": map[string]any{"type": "boolean", "description": "Your own WooCommerce shop shows the Owletly network notice to buyers, so its cash-on-delivery outcomes may be shared with the network. Orders from Shopify, Daraz, Amazon, the Meta catalog, Whop, Google and other platforms are never shared (their terms); they count in your own history only."},
+		"network_share_woocommerce": map[string]any{"type": "boolean", "description": "Your own WooCommerce shop shows the Owletly fraud-check notice to buyers (the snippet of GET /v1/shield/network-notice, in its current version), so its cash-on-delivery outcomes may be shared with the network. Orders from Shopify, Daraz, Amazon, the Meta catalog, Whop, Google and other platforms are never shared (their terms); they count in your own history only."},
+		"network_notice_version": map[string]any{"type": "string", "maxLength": 32, "pattern": "^([0-9a-z][0-9a-z.-]{0,31})?$", "x-global-only": true,
+			"description": "The shopper fraud-check notice version recorded as current (kb/legal/drafts/shopper-page-footer.md §3, D-1686): an order reaches the network only when its shopper was shown this version on Owletly's pages (or on a WooCommerce shop with network_share_woocommerce). Empty = no notice recorded: nothing is shared. Set by Owletly's team to the version the shopper pages show (GET /v1/shield/network-notice: shown_version) once that text is approved."},
 
 		"blacklist_points_per_report":    intP(0, 100, "BLACKLISTED points per verified reporting merchant."),
 		"blacklist_points_cap":           intP(0, 100, "BLACKLISTED cap."),

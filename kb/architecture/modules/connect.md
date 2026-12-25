@@ -541,6 +541,13 @@ Last leftovers (2026-12-05, `leftovers_integration_test.go`): `TestSimulatedOrde
 
 ## 14. Change history
 
+- 2026-12-25 — Public beta D1 (D-1686): the Owletly shopper notice a WooCommerce checkout showed reaches the order.
+  Owletly's snippet (shield `GET /v1/shield/network-notice`) writes order meta `_owletly_network_notice_version`; the
+  WooCommerce adapter reads it into `ExternalOrder.NoticeVersion` (the simulator's `notice_version` order lever, WooCommerce
+  only), and the import puts it on `contracts.MarketplaceRef.NoticeVersion` (the sales order's
+  `source.marketplace.notice_version`, which keeps only a version the shopper pages have shown), where shield decides
+  per order whether the shop's order may reach the network. Tests `TestWooOrderCarriesItsShopperNotice` (a malformed
+  meta value included), commerce `TestWooOrderCarriesTheShopperNotice`.
 - 2026-12-18 — BUG-0490 (international checkout, founders' default under D-1097): a channel order shipped outside
   Bangladesh is imported with its international address (`line2`, `city`, `region`, the channel's country) instead of
   a district and division made from its city and state (`toAddress`), and a dropshipped order of a workspace outside

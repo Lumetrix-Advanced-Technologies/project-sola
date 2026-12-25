@@ -602,6 +602,12 @@ export interface SubmitRequest {
    * the ones published now, else 409 `policies_changed` (show the page's policies again and ask again).
    */
   accepted_policies?: PolicyVersion[]
+  /**
+   * The shopper fraud-check notice the page shows (D-1686; the checkout app's `NETWORK_NOTICE_VERSION`), kept on the
+   * order's consent record: shield shares the order with the Owletly network only when it is the version recorded as
+   * current. A version the pages never showed is not recorded.
+   */
+  network_notice_version?: string
 }
 
 export interface SubmitResult {
@@ -718,6 +724,8 @@ export interface CheckoutConsent {
   context: 'checkout_submit' | 'advance_pay'
   payment_method?: string
   policies: PolicyVersion[]
+  /** The shopper fraud-check notice version the page showed (D-1686); absent when it showed none. */
+  network_notice_version?: string
   ip?: string
   user_agent?: string
   created_at: Timestamp
@@ -985,12 +993,14 @@ export const checkout = {
    * with the order instead (`accept_terms` on submit). 409 `policies_changed` when the shop published other versions
    * since; 422 `link_purpose_mismatch` on another link.
    */
-  consent: (c: OwletlyClient, token: string, accepted: PolicyVersion[], opts?: PublicOpts) =>
-    c.post<{ recorded: boolean; policies: PolicyVersion[]; consented_at?: Timestamp }>(
+  consent: (c: OwletlyClient, token: string, accepted: PolicyVersion[], opts?: PublicOpts & { networkNoticeVersion?: string }) => {
+    const { networkNoticeVersion, ...rest } = opts ?? {}
+    return c.post<{ recorded: boolean; policies: PolicyVersion[]; consented_at?: Timestamp }>(
       `${PUB}/links/${enc(token)}/consent`,
-      { accept_terms: true, accepted_policies: accepted },
-      { ...opts, auth: false },
-    ),
+      { accept_terms: true, accepted_policies: accepted, ...(networkNoticeVersion ? { network_notice_version: networkNoticeVersion } : {}) },
+      { ...rest, auth: false },
+    )
+  },
 
   // ── tenant (the merchant console) ──
 

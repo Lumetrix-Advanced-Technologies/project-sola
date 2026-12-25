@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,28 +28,48 @@ type pollJob struct {
 	Poll   int       `json:"poll"`
 }
 
-// voiceScript asks owletly-brain for the call script (heuristic fallback when unconfigured).
-func (s *service) voiceScript(ctx context.Context, cfg Settings, o contracts.OrderSnapshot) brain.VoiceScript {
+// voiceScript asks owletly-brain for the call script (heuristic fallback when unconfigured). The facts carry
+// owletly-brain's own field names (schemas.VoiceOrder: shop_name, customer_name, items[].quantity, cod_amount_minor,
+// address), so the script names the shop (D-587), the items, the amount due and the address; the heuristic reads
+// merchant_name, total_minor and address.
+func (s *service) voiceScript(ctx context.Context, tenantID uuid.UUID, cfg Settings, o contracts.OrderSnapshot) brain.VoiceScript {
 	items := make([]map[string]any, 0, len(o.Lines))
 	for i, l := range o.Lines {
 		if i >= 10 {
 			break
 		}
-		items = append(items, map[string]any{"name": l.Name, "qty": l.Qty.String()})
+		it := map[string]any{"name": l.Name}
+		if l.Qty.IsWhole() && l.Qty.Whole() >= 0 && l.Qty.Whole() <= 100_000 { // owletly-brain's bounds
+			it["quantity"] = l.Qty.Whole()
+		}
+		items = append(items, it)
 	}
 	merchant := cfg.MerchantName
 	if merchant == "" {
-		merchant = "your shop"
+		merchant = s.workspaceName(ctx, tenantID)
 	}
-	facts := map[string]any{"order_number": o.Number, "merchant_name": merchant, "items": items,
-		"total_due_minor": o.Totals.Due.Minor, "total_due": taka(o.Totals.Due.Minor, o.Currency), "currency": o.Currency,
-		"delivery_area": strings.TrimSpace(strings.Join([]string{o.ShippingAddress.Area, o.ShippingAddress.District}, ", "))}
+	spoken := merchant
+	if spoken == "" {
+		spoken = "your shop"
+	}
+	addr := strings.Join(slices.DeleteFunc([]string{o.ShippingAddress.Line1, o.ShippingAddress.Area, o.ShippingAddress.District},
+		func(p string) bool { return strings.TrimSpace(p) == "" }), ", ")
+	facts := map[string]any{"order_number": o.Number, "shop_name": merchant, "merchant_name": merchant, "customer_name": o.Customer.Name,
+		"items": items, "cod_amount_minor": o.Totals.Due.Minor, "total_minor": o.Totals.Total.Minor,
+		"delivery_charge_minor": o.Totals.Delivery.Minor, "currency": o.Currency, "payment_method": o.PaymentMethod, "address": addr}
+	if merchant == "" {
+		delete(facts, "shop_name") // owletly-brain then says "our shop"
+		delete(facts, "merchant_name")
+	}
+	if len(o.Currency) != 3 {
+		delete(facts, "currency") // owletly-brain takes an ISO code or nothing (BDT)
+	}
 	bctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	vs, err := s.d.Integr.Brain().VoiceScript(bctx, brain.VoiceScriptRequest{Order: facts, Language: cfg.VoiceLanguage})
 	if err != nil || len(vs.Turns) == 0 {
 		vs = brain.VoiceScript{Turns: []string{
-			fmt.Sprintf("This is an automated call from %s about order %s.", merchant, o.Number),
+			fmt.Sprintf("This is an automated call from %s about order %s.", spoken, o.Number),
 			fmt.Sprintf("The amount due on delivery is %s.", taka(o.Totals.Due.Minor, o.Currency)),
 			"Press 1 to confirm, 2 to cancel, 3 to change the address."}}
 	}
@@ -81,6 +102,16 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 	if (v.State != StVoicePending && v.State != StRetryWait) || v.VoiceAttempts >= p.Attempt {
 		return nil // superseded, answered, overridden or cancelled
 	}
+	if !s.d.Flags.Enabled(ctx, tenantID, FlagVoice) {
+		// switched off after the call was scheduled (D-1683: no automated call while voice is off): the manual queue
+		return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+			lv, err := s.st.verification(ctx, tx, p.OrderID, true)
+			if err != nil || (lv.State != StVoicePending && lv.State != StRetryWait) || lv.VoiceAttempts >= p.Attempt {
+				return err
+			}
+			return s.manualReview(ctx, tx, tenantID, &lv, "voice confirmation is turned off (shield.voice_enabled): call the customer and mark the result, or approve or cancel")
+		})
+	}
 	now := s.now()
 	if at := nextCallTime(cfg, now); at.After(now) {
 		return jobs.RetryAfter(errQuietHours, at.Sub(now))
@@ -108,7 +139,7 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 			return s.manualReview(ctx, tx, tenantID, &lv, "the order has no callable phone number")
 		})
 	}
-	script := s.voiceScript(ctx, cfg, o)
+	script := s.voiceScript(ctx, tenantID, cfg, o)
 	prov, err := s.d.Integr.Telephony(cfg.TelephonyProvider, cfg.Credentials.Provider(cfg.TelephonyProvider))
 	if err != nil {
 		return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -250,58 +281,65 @@ type callCompletedEvent struct {
 func (s *service) applyCallResult(ctx context.Context, tenantID uuid.UUID, cfg Settings, callID uuid.UUID, pc telephony.Call, polls int) error {
 	var ended *VoiceCall // the call this result finished: metered after the commit (usage.go)
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		vc, err := s.st.call(ctx, tx, callID, true)
-		if err != nil {
-			return err
-		}
-		if callFinal(vc.Status) {
-			return nil // already applied (duplicate webhook / poll)
-		}
-		now := s.now()
-		vc.Status = callStatusFor(pc.Status, pc.Outcome)
-		if pc.Outcome != "" {
-			o := pc.Outcome
-			vc.Outcome = &o
-		}
-		setStr := func(dst **string, v string) {
-			if v != "" {
-				*dst = &v
-			}
-		}
-		setStr(&vc.DTMF, pc.DTMF)
-		setStr(&vc.Transcript, pc.Transcript)
-		setStr(&vc.NewAddress, pc.NewAddress)
-		if pc.DurationSec > 0 {
-			d := pc.DurationSec
-			vc.DurationS = &d
-		}
-		if polls > vc.Polls {
-			vc.Polls = polls
-		}
-		if callFinal(vc.Status) {
-			end := now
-			if pc.EndedAt != nil {
-				end = *pc.EndedAt
-			}
-			vc.EndedAt = &end
-		}
-		if err := s.st.updateCall(ctx, tx, &vc, now); err != nil {
-			return err
-		}
-		if !callFinal(vc.Status) {
-			return nil
-		}
-		ended = &vc
-		v, err := s.st.verificationByID(ctx, tx, vc.VerificationID, true)
-		if err != nil {
-			return err
-		}
-		return s.afterCall(ctx, tx, tenantID, cfg, &v, &vc)
+		var err error
+		ended, err = s.applyCallResultTx(ctx, tx, tenantID, cfg, callID, pc, polls)
+		return err
 	})
 	if err == nil && ended != nil {
 		s.meterCall(ctx, tenantID, *ended)
 	}
 	return err
+}
+
+// applyCallResultTx is applyCallResult inside the caller's transaction (a staff member's "mark as called" records its
+// call and the result in one, manual_call.go). It returns the call when this result finished it.
+func (s *service) applyCallResultTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, callID uuid.UUID, pc telephony.Call, polls int) (*VoiceCall, error) {
+	vc, err := s.st.call(ctx, tx, callID, true)
+	if err != nil {
+		return nil, err
+	}
+	if callFinal(vc.Status) {
+		return nil, nil // already applied (duplicate webhook / poll)
+	}
+	now := s.now()
+	vc.Status = callStatusFor(pc.Status, pc.Outcome)
+	if pc.Outcome != "" {
+		o := pc.Outcome
+		vc.Outcome = &o
+	}
+	setStr := func(dst **string, v string) {
+		if v != "" {
+			*dst = &v
+		}
+	}
+	setStr(&vc.DTMF, pc.DTMF)
+	setStr(&vc.Transcript, pc.Transcript)
+	setStr(&vc.NewAddress, pc.NewAddress)
+	if pc.DurationSec > 0 {
+		d := pc.DurationSec
+		vc.DurationS = &d
+	}
+	if polls > vc.Polls {
+		vc.Polls = polls
+	}
+	if callFinal(vc.Status) {
+		end := now
+		if pc.EndedAt != nil {
+			end = *pc.EndedAt
+		}
+		vc.EndedAt = &end
+	}
+	if err := s.st.updateCall(ctx, tx, &vc, now); err != nil {
+		return nil, err
+	}
+	if !callFinal(vc.Status) {
+		return nil, nil
+	}
+	v, err := s.st.verificationByID(ctx, tx, vc.VerificationID, true)
+	if err != nil {
+		return nil, err
+	}
+	return &vc, s.afterCall(ctx, tx, tenantID, cfg, &v, &vc)
 }
 
 // afterCall advances the verification after a final call result (caller holds the locks).
@@ -328,9 +366,13 @@ func (s *service) afterCall(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if !current && !(conclusive && waitingForVoice) {
 		return s.st.updateVerification(ctx, tx, v, s.now()) // an override (or an answer) superseded this call
 	}
+	byStaff := vc.Provider == ProviderManual
 	switch vc.Status {
 	case CallConfirmed:
 		reason := "shield: customer confirmed on the voice call"
+		if byStaff {
+			reason = "shield: customer confirmed when called by the shop (marked as called)"
+		}
 		if addressChanged && vc.NewAddress != nil {
 			if err := s.correctAddress(ctx, tx, tenantID, v.OrderID, *vc.NewAddress); err != nil {
 				s.d.Log.Warn("shield: corrected address not applied", "order", v.OrderID, "err", err)
@@ -341,9 +383,17 @@ func (s *service) afterCall(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 		}
 		return s.approve(ctx, tx, tenantID, v, reason)
 	case CallDeclined:
+		if byStaff {
+			return s.reject(ctx, tx, tenantID, v, "shield: customer cancelled when called by the shop (marked as called)")
+		}
 		return s.reject(ctx, tx, tenantID, v, "shield: customer cancelled on the confirmation call")
 	}
 	// inconclusive: retry or exhaust
+	if vc.Attempt-v.VoiceAttemptBase < cfg.VoiceMaxAttempts && !s.d.Flags.Enabled(ctx, tenantID, FlagVoice) {
+		// no automated call while voice is off (D-1683): the order waits in the manual queue for the next try by hand
+		return s.manualReview(ctx, tx, tenantID, v, fmt.Sprintf("%s (attempt %d of %d): call the customer again, or approve or cancel",
+			unansweredReason(vc), vc.Attempt-v.VoiceAttemptBase, cfg.VoiceMaxAttempts))
+	}
 	if vc.Attempt-v.VoiceAttemptBase < cfg.VoiceMaxAttempts {
 		at := nextCallTime(cfg, s.now().Add(time.Duration(cfg.VoiceRetryIntervalMinutes)*time.Minute))
 		return s.scheduleCall(ctx, tx, tenantID, v, vc.Attempt+1, at, StRetryWait)

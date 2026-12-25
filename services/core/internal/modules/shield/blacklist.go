@@ -113,7 +113,18 @@ func (s *service) report(ctx context.Context, tenantID uuid.UUID, in ReportInput
 	// the Meta catalog …) is built on that platform's data, which its terms let serve this merchant only, and the
 	// privacy policy (§5.4) tells shoppers platform orders are never shared. It is filed merchant-local: it counts
 	// for this merchant (and is still verified from its own outcome) but never reaches other merchants.
-	if origin != "" && !networkEligible(origin, cfg) {
+	// D-1686: a report citing an order is shared only when that order was taken under the current shopper notice; one
+	// citing no order only while a notice version is recorded at all
+	switch {
+	case origin != "":
+		notice, err := s.noticeOf(ctx, tenantID, *in.OrderID, origin, cfg)
+		if err != nil {
+			return BlacklistReport{}, err
+		}
+		if !networkEligible(origin, notice, cfg) {
+			share = false
+		}
+	case cfg.NetworkNoticeVersion == "":
 		share = false
 	}
 	actor := audit.ActorFrom(ctx)

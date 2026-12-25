@@ -302,6 +302,50 @@ export interface VoiceCall {
   updated_at: Timestamp
 }
 
+/** A call staff placed themselves, marked from the manual queue (`markCalled`; D-1683: automated voice is off by default). */
+export type ManualCallResult = 'confirmed' | 'declined' | 'no_answer'
+
+/** A customer's number ready to dial, normalised on the server (the rule shield uses everywhere). */
+export interface CallNumber {
+  /** E.164 (`+8801711000000`); empty when the order has no callable number. */
+  phone: string
+  /** As dialled in the country (Bangladesh `01711000000`). */
+  phone_local: string
+  /** `tel:+880…`; empty without a callable number. */
+  tel_url: string
+}
+
+/** A row of `listVerifications` with `include: 'call'`: a verification in manual review carries the number to call. */
+export interface VerificationWithCall extends Verification {
+  /** Absent when the order has no callable number, its personal data was erased, or it is outside your branches. */
+  call?: CallNumber
+}
+
+/** `GET /v1/shield/orders/{id}/call-script`: what staff need to call the customer themselves. */
+export interface CallScript extends CallNumber {
+  order_id: ID
+  language: 'bn' | 'en'
+  /** owletly-brain's call script (`/v1/voice/script`, the automated call's), read aloud in order. */
+  turns: Array<{ id?: string; text: string }>
+}
+
+/** `GET /v1/shield/network-notice`: the shopper fraud-check notice (D-1686) and the WooCommerce snippet. */
+export interface NetworkNotice {
+  /** The version the shopper pages show. */
+  shown_version: string
+  /** The version Owletly's team recorded as current ('' none): only orders taken under it are shared. */
+  recorded_version: string
+  current: boolean
+  /** This workspace contributes to the network now (participation and a current notice). */
+  sharing: boolean
+  share_woocommerce: boolean
+  heading: { en: string; bn: string }
+  text: { en: string; bn: string }
+  privacy_url: string
+  /** PHP for the merchant's WooCommerce checkout; install it before turning on `network_share_woocommerce`. */
+  woocommerce_snippet: string
+}
+
 export interface AdvancePayment {
   id: ID
   verification_id: ID
@@ -565,6 +609,10 @@ export interface ShieldSettings {
   network_max_age_days: number
   min_merchants: number
   network_participation: boolean
+  /** Your own WooCommerce shop shows the fraud-check notice snippet (`networkNotice`), so its orders may be shared. */
+  network_share_woocommerce?: boolean
+  /** Platform-wide (read-only here): the shopper notice version recorded as current; '' = nothing is shared (D-1686). */
+  network_notice_version?: string
   blacklist_points_per_report: number
   blacklist_points_cap: number
   blacklist_hard_rule_reports: number
@@ -655,7 +703,8 @@ export interface SettingsView {
   overridden_keys: string[]
 }
 
-export type SettingsPatch = Partial<ShieldSettings> & { credentials?: ShieldCredentials }
+/** A workspace cannot set the platform-wide `network_notice_version` (400 `global_only`). */
+export type SettingsPatch = Partial<Omit<ShieldSettings, 'network_notice_version'>> & { credentials?: ShieldCredentials }
 
 // ── public payment page ──────────────────────────────────────────────────────────────────────
 
@@ -795,11 +844,18 @@ export const shield = {
     c.post<Verification>(`${API}/orders/${enc(orderId)}/override`, input, { idempotencyKey: true, ...opts }),
 
   // verification
-  /** A page of verifications plus `total`: the exact count of the state filter (e.g. the manual-review queue). */
-  listVerifications: (c: OwletlyClient, params?: ListParams & { state?: VerificationState | VerificationState[] }, opts?: Opts) => {
+  /**
+   * A page of verifications plus `total`: the exact count of the state filter (e.g. the manual-review queue). With
+   * `include: 'call'` each row in manual review carries the customer's number to call, normalised on the server.
+   */
+  listVerifications: (
+    c: OwletlyClient,
+    params?: ListParams & { state?: VerificationState | VerificationState[]; include?: 'call' },
+    opts?: Opts,
+  ) => {
     const { state, ...rest } = params ?? {}
-    return c.page<Verification>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts) as Promise<
-      Page<Verification> & { total: number }
+    return c.page<VerificationWithCall>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts) as Promise<
+      Page<VerificationWithCall> & { total: number }
     >
   },
   listVoiceCalls: (c: OwletlyClient, params?: ListParams & { order_id?: ID; status?: CallStatus }, opts?: Opts) =>
@@ -807,6 +863,20 @@ export const shield = {
   getVoiceCall: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<VoiceCall>(`${API}/voice-calls/${enc(id)}`, opts),
   retryVoiceCall: (c: OwletlyClient, callId: ID, opts?: Opts) => c.post<Verification>(`${API}/voice-calls/${enc(callId)}/retry`, undefined, opts),
   retryOrderCall: (c: OwletlyClient, orderId: ID, opts?: Opts) => c.post<Verification>(`${API}/orders/${enc(orderId)}/retry-call`, undefined, opts),
+  /**
+   * Records a call staff made themselves (provider `manual`) and applies its result as an automated call's: confirmed
+   * approves, declined cancels, no answer keeps the order in the queue until `voice_max_attempts`. Needs
+   * `shield.verification.manage`. `attempt` is the attempt being marked (the verification's `voice_attempts + 1`), so a
+   * repeat of the same mark is refused with 409 `attempt_already_marked` instead of counting another unanswered call;
+   * the request also carries an Idempotency-Key. 409 `not_voice_confirming` / `call_in_progress` / `not_callable`.
+   */
+  markCalled: (c: OwletlyClient, orderId: ID, input: { result: ManualCallResult; attempt: number; note?: string }, opts?: Opts) =>
+    c.post<Verification>(`${API}/orders/${enc(orderId)}/manual-call`, input, { idempotencyKey: true, ...opts }),
+  /** The customer's normalised number and the Bangla call script (`language` default `bn`). */
+  callScript: (c: OwletlyClient, orderId: ID, params?: { language?: 'bn' | 'en' }, opts?: Opts) =>
+    c.get<CallScript>(`${API}/orders/${enc(orderId)}/call-script`, { ...opts, query: params }),
+  /** The shopper fraud-check notice, whether it is current, and the WooCommerce snippet (D-1686). */
+  networkNotice: (c: OwletlyClient, opts?: Opts) => c.get<NetworkNotice>(`${API}/network-notice`, opts),
   listAdvancePayments: (c: OwletlyClient, params?: ListParams & { order_id?: ID; status?: AdvanceStatus }, opts?: Opts) =>
     c.page<AdvancePayment>(`${API}/advance-payments`, params, opts),
   getAdvancePayment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<AdvancePayment>(`${API}/advance-payments/${enc(id)}`, opts),
@@ -870,6 +940,8 @@ export const shieldKeys = {
   stats: (params?: { from?: string; to?: string }) => ['shield', 'stats', params ?? {}] as const,
   settings: () => ['shield', 'settings'] as const,
   compliance: () => ['shield', 'compliance'] as const,
+  callScript: (orderId: ID, language = 'bn') => ['shield', 'call-script', orderId, language] as const,
+  networkNotice: () => ['shield', 'network-notice'] as const,
   advance: (token: string) => ['shield', 'advance', token] as const,
 }
 

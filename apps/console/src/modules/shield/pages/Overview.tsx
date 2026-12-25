@@ -7,6 +7,7 @@ import { sales, salesKeys } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type Stats } from '@owletly/sdk/modules/shield'
 import { Card, CardBody, CardHeader, Money, Skeleton, StatTile, buttonClass, cn } from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
+import { NetworkNoticeCard } from '../components/NetworkNoticeCard'
 import { DecisionBands, RefusalTrend, type TrendPoint } from '../components/Charts'
 import { ProblemNotice } from '../lib/problem'
 import { BASIS, CALL_STATUS, SHIPMENT_STATUS } from '../lib/labels'
@@ -226,6 +227,7 @@ export function Component() {
           This workspace does not share outcomes with the Owletly network, so scores use only courier history and your own orders.
         </p>
       ) : null}
+      <NetworkNoticeCard />
     </ShieldPage>
   )
 }

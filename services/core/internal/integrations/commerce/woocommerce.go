@@ -49,6 +49,8 @@ const (
 	wooRefMeta        = "_owletly_ref"
 	wooFulfilMeta     = "_owletly_fulfillment"
 	wooFulfilRefMeta  = "_owletly_fulfillment_ref"
+	// wooNoticeMeta is the order meta Owletly's notice snippet writes at checkout: the shopper notice version shown
+	wooNoticeMeta = "_owletly_network_notice_version"
 )
 
 // wooAppName is how the shop owner sees Owletly in WooCommerce: the key-grant screen (app_name, unless the app
@@ -1012,6 +1014,7 @@ func (w wooOrder) order() ExternalOrder {
 	if o.Customer.ExternalID == "0" {
 		o.Customer.ExternalID = "" // guest checkout
 	}
+	o.NoticeVersion = strings.TrimSpace(wooMetaString(w.MetaData, wooNoticeMeta))
 	if raw := wooMetaString(w.MetaData, wooFulfilMeta); raw != "" {
 		var f Fulfillment
 		if json.Unmarshal([]byte(raw), &f) == nil && f.TrackingNumber != "" {

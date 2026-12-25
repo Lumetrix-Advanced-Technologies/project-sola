@@ -43,6 +43,9 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 	ref.ExternalOrderID = cleanText(ref.ExternalOrderID, 150)
 	ref.ExternalNumber = cleanText(ref.ExternalNumber, 80)
 	ref.PaymentMethod = strings.ToLower(cleanText(ref.PaymentMethod, 40))
+	if ref.NoticeVersion = cleanText(ref.NoticeVersion, 32); !contracts.KnownShopperNotice(ref.NoticeVersion) {
+		ref.NoticeVersion = "" // the channel's text: only a version the shopper pages have shown is evidence (D-1686)
+	}
 	ref.ShippingTaxMinor = 0 // computed below, never taken from the caller
 	ref.ChannelRemittedTaxMinor = max(ref.ChannelRemittedTaxMinor, 0)
 	if !in.TaxRemittedByChannel {

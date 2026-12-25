@@ -19,7 +19,10 @@
 // still ADR-0026's fresh data plane (deploy.md §9, D-1070); this in-place purge serves disposable copies.
 //
 // Operators, platform settings, the owlEDU academy, the audit log and incidents stay. A completed purge also flips the
-// database's epoch marker to live (epoch.go, ADR-0026 §1), so owletly-core may start in live mode on that database.
+// database's epoch marker to live (epoch.go, ADR-0026 §1), so owletly-core may start in live mode on that database, and
+// brings the modules' platform-wide state into the live epoch (module.LiveEpochStarter: shield switches
+// shield.network_sharing off unless the shopper notice the pages show is recorded, D-1686) — as the first migrate of a
+// fresh data plane does.
 //
 // It refuses (nothing is deleted) unless every blocking live gate passes — the platform's (live mode, no alpha
 // acknowledgement, a safe database role, owletly-brain without AI backends that may train on prompts) and each module's (module.LiveGater: operators' two-step login, billing's
@@ -86,8 +89,11 @@ type Report struct {
 	Epoch      *Epoch                      `json:"epoch,omitempty"` // the database's epoch marker (ADR-0026 §1; nil: none yet)
 	Blocked    bool                        `json:"blocked"`
 	Reasons    []string                    `json:"reasons,omitempty"`
-	Purged     bool                        `json:"purged"`
-	Failed     int                         `json:"failed"`
+	// LiveEpoch is what the modules changed as the database entered the live epoch (module.LiveEpochStarter; a
+	// confirmed graduation only): module → kind → count, e.g. shield.network_sharing switched off (D-1686).
+	LiveEpoch map[string]map[string]int64 `json:"live_epoch,omitempty"`
+	Purged    bool                        `json:"purged"`
+	Failed    int                         `json:"failed"`
 }
 
 // SimState describes the simulator state directory.
@@ -273,7 +279,7 @@ func Graduate(ctx context.Context, d *module.Deps, gates []module.LiveGate, o Op
 	// the run-once marker before any best-effort file cleanup (review 2026-12-08): a file system error must never leave
 	// a completed purge without it — a re-run after launch would purge live data. The same transaction flips the epoch
 	// marker to live (ADR-0026 §1): the alpha's data is gone, and owletly-core may now start in live mode here
-	if err := markGraduated(ctx, d, rep); err != nil {
+	if err := markGraduated(ctx, d, &rep); err != nil {
 		return rep, fmt.Errorf("alpha graduate: the alpha's data is gone but the run-once marker was not written: %w", err)
 	}
 	if rep.Epoch, err = ReadEpoch(ctx, d.DB); err != nil {
@@ -334,15 +340,16 @@ func graduatedAt(ctx context.Context, d *module.Deps) (*time.Time, error) {
 	return at, nil
 }
 
-// markGraduated writes the run-once marker, flips the epoch marker to live (ADR-0026 §1) and audits the graduation
-// (platform.audit_log is append-only), in one transaction.
-func markGraduated(ctx context.Context, d *module.Deps, rep Report) error {
+// markGraduated writes the run-once marker, flips the epoch marker to live (ADR-0026 §1), runs the modules' live-epoch
+// starters (StartLiveEpoch; rep.LiveEpoch) and audits the graduation (platform.audit_log is append-only), in one
+// transaction.
+func markGraduated(ctx context.Context, d *module.Deps, rep *Report) error {
 	now := d.Clock.Now().UTC()
 	slugs := make([]string, 0, len(rep.Workspaces))
 	for _, w := range rep.Workspaces {
 		slugs = append(slugs, w.Slug)
 	}
-	return d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	err := d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data, updated_by, updated_at)
 			VALUES ($1, NULL, jsonb_build_object('graduated_at', $2::timestamptz), 'owletly alpha graduate', $2)
 			ON CONFLICT ON CONSTRAINT module_settings_scope_uq DO NOTHING`, graduationMarker, now); err != nil {
@@ -351,10 +358,21 @@ func markGraduated(ctx context.Context, d *module.Deps, rep Report) error {
 		if err := markLiveEpoch(ctx, tx, now, d.Config.Version); err != nil {
 			return err
 		}
+		// the modules' platform-wide state enters the live epoch with the marker (shield: network sharing off unless the
+		// shopper notice is recorded, D-1686)
+		live, err := StartLiveEpoch(ctx, d.Platform.Registry.Modules(), tx)
+		if err != nil {
+			return err
+		}
+		rep.LiveEpoch = live
 		return d.Audit.Record(ctx, tx, audit.Entry{Actor: audit.System("alpha.graduate"), Action: "platform.alpha.graduated",
 			Resource: "platform", ResourceID: graduationMarker, After: map[string]any{"workspaces": slugs, "platform": rep.Platform,
-				"sim_state_dir": rep.SimState.Dir, "sim_state_files": rep.SimState.Files, "epoch": EpochLive}})
+				"sim_state_dir": rep.SimState.Dir, "sim_state_files": rep.SimState.Files, "epoch": EpochLive, "live_epoch": live}})
 	})
+	if err == nil && d.Flags != nil {
+		d.Flags.Invalidate() // a module may have changed a flag (cachesync tells the other processes)
+	}
+	return err
 }
 
 type namedPurger struct {

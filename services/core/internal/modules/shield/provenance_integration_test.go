@@ -86,14 +86,19 @@ func TestNetworkProvenance(t *testing.T) {
 		}
 	}
 
-	// the merchant's own WooCommerce shop: shared only once the merchant shows the network notice there
+	// the merchant's own WooCommerce shop: shared only once the merchant shows the network notice there, and only the
+	// orders whose checkout recorded it (the snippet's order meta, D-1686)
 	woo := platformOrder("+8801711000104", "woocommerce")
+	woo.Source.Marketplace.NoticeVersion = contracts.ShopperNoticeVersion
+	h.orders.put(woo)
 	finish(woo, contracts.StatusDelivered)
 	if netRows("network_outcomes", woo.ID) != 0 {
 		t.Fatal("a WooCommerce order was shared without the network notice")
 	}
 	h.setSettings(t, tenant, map[string]any{"network_share_woocommerce": true})
 	woo2 := platformOrder("+8801711000105", "woocommerce")
+	woo2.Source.Marketplace.NoticeVersion = contracts.ShopperNoticeVersion
+	h.orders.put(woo2)
 	finish(woo2, contracts.StatusDelivered)
 	if netRows("network_outcomes", woo2.ID) != 1 {
 		t.Fatal("a WooCommerce order with the notice was not shared")

@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -55,14 +56,15 @@ func (f *fakeOrders) put(o contracts.OrderSnapshot) {
 	}
 }
 
-func (f *fakeOrders) GetOrder(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.OrderSnapshot, error) {
+// GetOrder applies the caller's branch scope as sales does (403 branch_forbidden for another branch's order).
+func (f *fakeOrders) GetOrder(ctx context.Context, _ uuid.UUID, id uuid.UUID) (contracts.OrderSnapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	o, ok := f.orders[id]
 	if !ok {
 		return contracts.OrderSnapshot{}, contracts.ErrOrderNotFound
 	}
-	return *o, nil
+	return *o, httpx.BranchScopeFrom(ctx).Check(o.BranchID)
 }
 
 func (f *fakeOrders) Transition(_ context.Context, _ uuid.UUID, id uuid.UUID, to contracts.OrderStatus, reason string) (contracts.OrderSnapshot, error) {
@@ -188,7 +190,56 @@ type harness struct {
 	orders   *fakeOrders
 	msgr     *fakeMessenger
 	contacts *fakeContacts
+	notices  *fakeNotices
 	ctx      context.Context
+}
+
+// fakeNotices is checkout's record of the shopper fraud-check notice (contracts.ShopperNotices): every order was taken
+// on a checkout page showing the current notice unless the test says otherwise (D-1686).
+type fakeNotices struct {
+	mu      sync.Mutex
+	version string
+	orders  map[uuid.UUID]string
+}
+
+func (f *fakeNotices) NoticeVersion(_ context.Context, _ uuid.UUID, orderID uuid.UUID) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if v, ok := f.orders[orderID]; ok {
+		return v, nil
+	}
+	return f.version, nil
+}
+
+// set says which notice version the order's checkout page showed ("" none).
+func (f *fakeNotices) set(orderID uuid.UUID, v string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.orders[orderID] = v
+}
+
+// recordNotice records the version the shopper pages show as current (shield's global network_notice_version).
+func recordNotice(t *testing.T, env *testkit.Env, v string) {
+	t.Helper()
+	layer, err := env.Deps.Settings.Get(context.Background(), nil, "shield")
+	if err != nil {
+		t.Fatal(err)
+	}
+	layer["network_notice_version"] = v
+	if _, err := env.Deps.Settings.Set(context.Background(), nil, "shield", layer, "test"); err != nil {
+		t.Fatalf("record the notice version: %v", err)
+	}
+}
+
+// harnessDefaults are what every harness starts from: automated voice on (a SIP trunk; the shipped default is off,
+// D-1683) and the shopper notice recorded and shown on every order's page (D-1686), so the network and voice flows
+// run as they do in a workspace with both.
+func harnessDefaults(t *testing.T, h *harness) {
+	t.Helper()
+	h.notices = &fakeNotices{version: contracts.ShopperNoticeVersion, orders: map[uuid.UUID]string{}}
+	ports.Replace[contracts.ShopperNotices](h.env.Deps.Ports, h.notices)
+	recordNotice(t, h.env, contracts.ShopperNoticeVersion)
+	h.setFlag(t, h.env.Tenant, shield.FlagVoice, true)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -207,6 +258,7 @@ func newHarness(t *testing.T) *harness {
 	// advances of that time could be paid by bKash or Nagad (Nagad left the shopper rails on 2026-12-07; the
 	// deprecated wallet kind still lets such an old advance finish)
 	h.setSettings(t, env.Tenant, map[string]any{"wallet_providers_offered": []any{"bkash", "nagad"}})
+	harnessDefaults(t, h)
 	return h
 }
 

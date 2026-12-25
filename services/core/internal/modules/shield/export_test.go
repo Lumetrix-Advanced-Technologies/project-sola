@@ -1,7 +1,10 @@
 package shield
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -39,4 +42,33 @@ func RotateLinkSecretForTest(m module.Module, current string, previous ...string
 // a pay click with the request or reminder job recapping the same advance (BUG-1011).
 func PayStaleAdvanceForTest(m module.Module, tenantID uuid.UUID, adv AdvancePayment, provider string) (PayStart, error) {
 	return m.(*Module).svc.startPayment(context.Background(), tenantID, adv, provider, "")
+}
+
+// MarkCalledForTest marks a manual call as the caller in ctx (its principal and branch scope): no built-in role is
+// both branch-scoped and holds shield.verification.manage, so a branch-scoped mark is reachable only this way.
+func MarkCalledForTest(m module.Module, ctx context.Context, tenantID, orderID uuid.UUID, in ManualCallInput) (Verification, error) {
+	return m.(*Module).svc.markCalled(ctx, tenantID, orderID, in)
+}
+
+// CaptureLogForTest sends shield's log to the returned function's text until the test ends.
+func CaptureLogForTest(t testing.TB, m module.Module) func() string {
+	t.Helper()
+	d := m.(*Module).deps
+	prev := d.Log
+	var mu sync.Mutex
+	var buf bytes.Buffer
+	d.Log = slog.New(slog.NewTextHandler(lockedWriter{&mu, &buf}, nil))
+	t.Cleanup(func() { d.Log = prev })
+	return func() string { mu.Lock(); defer mu.Unlock(); return buf.String() }
+}
+
+type lockedWriter struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (w lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
 }

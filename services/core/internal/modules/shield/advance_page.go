@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
@@ -33,6 +34,18 @@ type advancePageData struct {
 	Payment string // the return redirect's ?payment= (paid | unallocated | failed | pending), "" on the first visit
 	Problem string // an error instead of the view ("" for the page)
 	Nonce   string
+	// Notice is the shopper fraud-check notice (D-1686), Bangla first like the disclosures.
+	Notice pageNotice
+}
+
+// pageNotice is the fraud-check notice of a server-rendered shopper page.
+type pageNotice struct {
+	Version, HeadingBN, HeadingEN, TextBN, TextEN, LinkBN, LinkEN, PrivacyURL string
+}
+
+func noticeFor(shop string) pageNotice {
+	return pageNotice{Version: contracts.ShopperNoticeVersion, HeadingBN: noticeHeadingBN, HeadingEN: noticeHeadingEN,
+		TextBN: noticeText("bn", shop), TextEN: noticeText("en", shop), LinkBN: noticeLinkBN, LinkEN: noticeLinkEN, PrivacyURL: NoticePrivacyURL}
 }
 
 var advancePageTpl = template.Must(template.New("advance").Parse(`<!doctype html>
@@ -44,7 +57,8 @@ h1{font-size:20px;margin:0 0 4px}.muted{color:#5b6668;font-size:14px}.amount{fon
 button{display:block;width:100%;margin:8px 0;padding:12px;font-size:16px;border:0;border-radius:8px;background:#1f2a2c;color:#fff;cursor:pointer}
 button[disabled]{opacity:.5;cursor:default}a.resume{display:block;margin:8px 0;padding:12px;text-align:center;border-radius:8px;background:#1f2a2c;color:#fff;text-decoration:none}
 .note{font-size:13px;color:#5b6668}.status{padding:12px;border-radius:8px;background:#eef4ee;margin:12px 0}.error{background:#fbeeee}
-ul{padding-left:18px;font-size:13px;color:#3c4648}li{margin:4px 0}</style></head><body><main>
+ul{padding-left:18px;font-size:13px;color:#3c4648}li{margin:4px 0}footer{max-width:480px;margin:16px auto;font-size:12px;color:#5b6668}
+footer h2{font-size:13px;margin:12px 0 4px;color:#3c4648}footer a{color:inherit}</style></head><body><main>
 {{if .Problem}}<h1>Advance payment · অগ্রিম পরিশোধ</h1><p class="status error">{{.Problem}}</p>{{else}}
 <h1>{{if .View.Merchant}}{{.View.Merchant}}{{else}}Advance payment{{end}}</h1>
 {{if .View.OrderNumber}}<p class="muted">Order · অর্ডার {{.View.OrderNumber}}</p>{{end}}
@@ -71,7 +85,9 @@ body:JSON.stringify({provider:b.getAttribute('data-provider'),return_url:locatio
 .then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j||{}}})})
 .then(function(x){if(x.ok){var u=(x.j.next_action&&x.j.next_action.url)||x.j.redirect_url;if(u){location.href=u}else{fail()}}
 else if(x.j.payment_url){location.href=x.j.payment_url}else{fail(x.j.detail||x.j.title)}}).catch(function(){fail()})})})})();</script>
-{{end}}</main></body></html>`))
+{{end}}</main>
+<footer id="privacy" data-notice-version="{{.Notice.Version}}"><h2 lang="bn">{{.Notice.HeadingBN}}</h2><p lang="bn">{{.Notice.TextBN}} <a href="{{.Notice.PrivacyURL}}">{{.Notice.LinkBN}}</a></p>
+<h2>{{.Notice.HeadingEN}}</h2><p>{{.Notice.TextEN}} <a href="{{.Notice.PrivacyURL}}">{{.Notice.LinkEN}}</a></p></footer></body></html>`))
 
 // renderAdvancePage writes the shopper page for view (or, with err, its refusal) with the headers of a payment page.
 func (m *Module) renderAdvancePage(w http.ResponseWriter, r *http.Request, v AdvanceView, err error) error {
@@ -80,7 +96,7 @@ func (m *Module) renderAdvancePage(w http.ResponseWriter, r *http.Request, v Adv
 		return rerr
 	}
 	d := advancePageData{View: v, Amount: taka(v.AmountMinor, v.Currency), Payment: r.URL.Query().Get("payment"),
-		PayPath: strings.TrimSuffix(r.URL.Path, "/") + "/pay", Nonce: base64.StdEncoding.EncodeToString(nonce)}
+		PayPath: strings.TrimSuffix(r.URL.Path, "/") + "/pay", Nonce: base64.StdEncoding.EncodeToString(nonce), Notice: noticeFor(v.Merchant)}
 	status := http.StatusOK
 	if err != nil {
 		e := apperr.From(err)

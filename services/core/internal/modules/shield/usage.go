@@ -91,7 +91,7 @@ func callAnswered(status string) bool {
 // meterCall settles a finished call's tokens (answered) or frees its hold (unanswered, busy, failed). Best effort and
 // idempotent per call attempt: billing queues a failed settlement itself.
 func (s *service) meterCall(ctx context.Context, tenantID uuid.UUID, vc VoiceCall) {
-	if !callFinal(vc.Status) {
+	if !callFinal(vc.Status) || vc.Provider == ProviderManual { // a call the shop made itself reserved no tokens
 		return
 	}
 	tok := s.tokensPort()

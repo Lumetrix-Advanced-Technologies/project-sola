@@ -15,9 +15,10 @@ import (
 type linksPort struct{ s *service }
 
 var (
-	_ contracts.Links         = linksPort{}
-	_ contracts.MerchantBrand = linksPort{}
-	_ contracts.ShopSite      = linksPort{}
+	_ contracts.Links          = linksPort{}
+	_ contracts.MerchantBrand  = linksPort{}
+	_ contracts.ShopSite       = linksPort{}
+	_ contracts.ShopperNotices = linksPort{}
 )
 
 // IssueOrderLink creates (or, for one-link-per-subject purposes, re-uses) a link and returns its public
@@ -63,6 +64,12 @@ func (p linksPort) CardSiteReady(ctx context.Context, tenantID uuid.UUID) bool {
 // policies the shop publishes now. Read-only, so it answers while checkout is killed.
 func (p linksPort) AdvanceConsent(ctx context.Context, tenantID, orderID uuid.UUID) (bool, bool, error) {
 	return p.s.advanceConsent(ctx, tenantID, orderID)
+}
+
+// NoticeVersion (contracts.ShopperNotices, D-1686): the shopper fraud-check notice version the checkout page showed
+// when the order was submitted ("" none). Read-only, so it answers while checkout is killed.
+func (p linksPort) NoticeVersion(ctx context.Context, tenantID, orderID uuid.UUID) (string, error) {
+	return p.s.noticeVersion(ctx, tenantID, orderID)
 }
 
 // RevokeLink invalidates one link (idempotent: unknown or already revoked links are a no-op).

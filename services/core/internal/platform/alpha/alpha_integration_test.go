@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,23 @@ func count(t *testing.T, env *testkit.Env, q string, args ...any) int {
 	return n
 }
 
+// liveStarter is a module.LiveEpochStarter that counts its runs and writes nothing.
+type liveStarter struct{ runs int }
+
+func (*liveStarter) Manifest() module.Manifest {
+	return module.Manifest{ID: "livetest", Product: "platform", Name: "live epoch test", Version: "0.1.0", Tier: module.TierPlatform}
+}
+func (*liveStarter) Migrations() fs.FS                        { return nil }
+func (*liveStarter) Init(context.Context, *module.Deps) error { return nil }
+func (l *liveStarter) StartLiveEpoch(ctx context.Context, tx pgx.Tx) (map[string]int64, error) {
+	var one int
+	if err := tx.QueryRow(ctx, `SELECT 1`).Scan(&one); err != nil {
+		return nil, err
+	}
+	l.runs++
+	return map[string]int64{"changed": 1}, nil
+}
+
 func okGates() []module.LiveGate {
 	return []module.LiveGate{{Key: "test.ok", Module: "platform", Title: "every gate passes", OK: true, Blocking: true}}
 }
@@ -62,7 +80,8 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	ctx := context.Background()
 	// books too: a tester's workspace holds posted journal lines and issued invoices, immutable by trigger for the
 	// runtime role (review 2026-12-08: graduation stopped on BK002 for every workspace that ever posted)
-	env := testkit.NewWith(t, []module.Module{identity.New(), ops.New(), billing.New(), books.New()},
+	starter := &liveStarter{}
+	env := testkit.NewWith(t, []module.Module{identity.New(), ops.New(), billing.New(), books.New(), starter},
 		[]testkit.Option{testkit.WithConfig(func(c *config.Config) { c.Alpha = true })})
 	if _, err := seed.Run(ctx, env.Deps); err != nil { // the dev seed: ops@owletly.local and the demo tenant (plan demo)
 		t.Fatal(err)
@@ -248,6 +267,14 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	liveCfg.Env, liveCfg.IntegrationsMode, liveCfg.Alpha = config.EnvProd, config.ModeLive, false
 	if err := alpha.CheckDatabaseEpoch(ctx, liveCfg, env.DB, testkit.Logger()); err != nil {
 		t.Fatalf("live mode refused after graduation: %v", err)
+	}
+	// the modules' live-epoch starters ran once, in the graduation's transaction, and the report and the audit carry
+	// what they changed (shield switches network sharing off there, D-1686; its own test covers that)
+	if starter.runs != 1 || rep.LiveEpoch["livetest"]["changed"] != 1 {
+		t.Fatalf("live-epoch starters: %d runs, report %+v", starter.runs, rep.LiveEpoch)
+	}
+	if count(t, env, `SELECT count(*) FROM platform.audit_log WHERE action = 'platform.alpha.graduated' AND after #>> '{live_epoch,livetest,changed}' = '1'`) != 1 {
+		t.Fatal("the graduation's audit entry does not carry the live-epoch changes")
 	}
 	if n := count(t, env, `SELECT count(*) FROM books.journal_lines`) + count(t, env, `SELECT count(*) FROM books.invoices`); n != 0 {
 		t.Fatalf("%d ledger rows of the alpha left", n)

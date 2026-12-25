@@ -352,6 +352,10 @@ type SubmitRequest struct {
 	// AcceptedPolicies are the versions of those policies the page showed (PublicSite.Policies). Paying online they
 	// must be the ones published now (409 policies_changed otherwise): the record names the text the shopper saw.
 	AcceptedPolicies []PolicyVersion `json:"accepted_policies,omitempty"`
+	// NetworkNoticeVersion is the shopper fraud-check notice the page showed (contracts.ShopperNoticeVersion; D-1686),
+	// recorded on the order's consent: shield shares the order with the Owletly network only when it names the version
+	// recorded as current. Optional; a version the pages never showed is not recorded.
+	NetworkNoticeVersion string `json:"network_notice_version,omitempty"`
 }
 
 // SubmitResult is the response of a successful submit.
@@ -1376,9 +1380,15 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 		if err := s.st.insertSubmission(tctx, tx, tenantID, sub); err != nil {
 			return err
 		}
-		if len(agreed) > 0 { // the consent belongs to the order: it exists iff the order does
+		// the consent belongs to the order: it exists iff the order does. Written when the shopper agreed to policies or
+		// the page showed the fraud-check notice (D-1686: its version is what lets shield share the order)
+		if notice := shownNotice(req.NetworkNoticeVersion); len(agreed) > 0 || notice != "" {
+			if agreed == nil {
+				agreed = []PolicyVersion{}
+			}
 			if err := s.st.insertConsent(tctx, tx, tenantID, Consent{ID: ids.New(), LinkID: cur.ID, SubmissionID: &sub.ID, OrderID: &snap.ID,
-				Context: ConsentCheckout, PaymentMethod: cust.PaymentMethod, Policies: agreed, IP: meta.IP, UserAgent: sub.UserAgent, CreatedAt: now}); err != nil {
+				Context: ConsentCheckout, PaymentMethod: cust.PaymentMethod, Policies: agreed, NetworkNoticeVersion: notice, IP: meta.IP,
+				UserAgent: sub.UserAgent, CreatedAt: now}); err != nil {
 				return err
 			}
 		}

@@ -1,6 +1,6 @@
 # shield — owlERP · Shield module
 
-> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-08 (blacklist reports on platform orders stay local, §10.1; network provenance P2v; courier switch P2j)
+> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-25 (the shopper fraud-check notice, §10.2; voice off by default and the manual call queue, §3.2)
 > Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.4.0 · Tier: suite
 
 ## 1. Purpose
@@ -25,9 +25,9 @@ it; shield serves the payment step), accounting (books consumes shield's money e
 | ID / Product / Name | `shield` / `erp` / `owlERP · Shield` |
 | Colour | `#2563EB` |
 | DependsOn | `sales` (orders to verify and move), `crm` (contacts for reports / seed). closer (`Messenger`) and checkout (`Links`) are resolved lazily — shield works without them. |
-| Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via the `shield.dispatch.*` grant, which expands to `shield.dispatch.manage`; `/v1/identity/me` lists it with the viewer's `shield.read`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
+| Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, mark a call staff made, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via the `shield.dispatch.*` grant, which expands to `shield.dispatch.manage`; `/v1/identity/me` lists it with the viewer's `shield.read`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
 | Settings | All SRS-2 keys of fraud-scoring §4 with their binding defaults, plus operational keys (§8). |
-| Flags | `shield.voice_enabled` (on), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads) |
+| Flags | `shield.voice_enabled` (**off** since 2026-12-25 until a SIP trunk is contracted, D-1683: voice decisions wait in the manual call queue, §3.2), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on; contributes only orders taken under the recorded shopper notice, and graduation switches it off unless that notice is recorded, §10.2), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads) |
 | Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous), `shield.migrate_advance_payments` (dangerous; `dry_run` default true; one-off, §3.1), `shield.withdraw_platform_contributions` (dangerous; P2v, §10.1) (global); `shield.expire_advances {order_id?, as_of?}` (tenant; applies `advance_fee_expired_action` now to unpaid advances past their deadline — what the job `shield.advance_expire` does; `as_of` is a dev/test time lever refused in production, used by the E2E suite; 2026-12-02) |
 | Publishes | `shield.assessment.completed`, `shield.voice_call.scheduled`, `shield.voice_call.completed`, `shield.verification.review_requested`, `shield.verification.overridden`, `shield.advance_fee.requested`, `shield.advance_fee.paid`, `shield.advance_fee.expired`, `shield.advance_fee.refunded`, `shield.advance_fee.refund_due` (additive 2026-12-02), `shield.advance_fee.refund_overdue` (additive 2026-12-02), `shield.dispatch_sla.breached`, `shield.parcel.booked`, `shield.parcel.status_changed`, `shield.parcel.delivered` (additive), `shield.parcel.returned`, `shield.parcel.settled`, `shield.blacklist.reported`, `shield.blacklist.verified`, `shield.blacklist.rejected`, `shield.blacklist.withdrawn` (→ [event catalog](../event-catalog.md) §3.8) |
 | Consumes | `sales.order.pending_verification` → `shield__assess_order`; `sales.order.amended` → `shield__reassess_amended`; `sales.order.ready_for_dispatch` → `shield__book_parcel`; `sales.order.delivered\|refused\|returned` → `shield__record_outcome`; `sales.order.cancelled` → `shield__close_verification` (and the advance refund, §3.1); `crm.contact.merged` → `shield__repoint_contact`; `crm.contact.archived` → `shield__erase_contact`; `payments.payment.{captured,failed,expired,cancelled,refunded}` → `shield__advance_payment_result` (attempts shield created only); `ops.setting.updated` (shield's settings, a not-ready cap key changed) → `shield__advance_recheck_settings` (BUG-1014) |
@@ -260,20 +260,59 @@ merchant panel and confirms it in Owletly (payments `POST /v1/payments/refunds/{
 | One active parcel per order; booking is idempotent | index `shipments_one_active`; `TestDispatchAndTracking` |
 | No raw phone in snapshots or events; no reporter identity anywhere | `TestVerificationFlows`, `TestNetworkSignalsPrivacyAndBlacklist` |
 
+### 3.2 The manual call queue (public beta D2, 2026-12-25; D-1683)
+
+No licensed SIP trunk exists (gate G2), so `shield.voice_enabled` ships **off**: a `voice_confirm` order moves to
+`voice_confirming` and its verification to `manual_review` ("voice confirmation is turned off"), the safety net that
+was already built; an unconfigured gateway still falls back the same way when the flag is on. The console's
+**Verification → Needs your review** tab is the queue (`manual_call.go`):
+
+- each row shows the customer's number normalised by shield (`GET /verifications?include=call`: every row in manual
+  review carries `call {phone, phone_local, tel_url}`, `contracts.NormalizePhone` whatever form the order stores;
+  none when the number cannot be called, the order's data was erased or the order is outside the caller's branches)
+  as a `tel:` link; **Call and mark** opens the call drawer with the same number (`GET …/call-script`) and the
+  **Bangla script card**,
+  owletly-brain's `/v1/voice/script` for the order (the automated call's script, the shop's name, items, amount due
+  and address; staff skip the DTMF lines), and a note field (kept per order: closing the drawer or opening it for
+  another order never carries a note over, since it is saved as that call's transcript);
+- **Mark as called: Confirmed / Declined / No answer** (`POST …/manual-call`) inserts a `voice_calls` row with provider
+  `manual` (attempt n + 1, the note as its transcript) as the attempt in progress and applies the result through the
+  automated call's path (`applyCallResultTx` → `afterCall`) in one transaction: confirmed approves the order
+  (`ready_for_dispatch`), declined cancels it, both publish `shield.voice_call.completed` like an automated result; no
+  answer returns the order to the queue ("no answer when the shop called (attempt k of n)") — while voice is off no
+  automated call is scheduled, for a manual or an automated attempt, and one scheduled before the flag went off is not
+  placed (the job sends the order to the queue) — and after `voice_max_attempts` applies
+  `voice_exhausted_action` (default: advance fee). A manual call uses no action tokens and no telephony; audit
+  `shield.voice_call.marked`. Only an order still in `voice_confirming` can be marked (409 otherwise; 409
+  `call_in_progress` while an automated call rings). The request names the attempt it marks (`attempt` =
+  `voice_attempts + 1`, required): a repeat of the same mark (a double click, a retry after a lost answer) is refused
+  with 409 `attempt_already_marked` and never counts as another unanswered call toward `voice_max_attempts`; the SDK
+  also sends an `Idempotency-Key`, so a retried request replays the first answer. On any 409 the console reloads the
+  queue, and the open drawer follows the fresh row, so the next mark names the attempt the server expects.
+- **Branch scope** (public beta B2): the number, the script and the mark read the order through sales as the caller, so
+  a member scoped to other branches gets 403 `branch_forbidden` for the script and the mark, and the review list leaves
+  that row without a number (an expected answer, not logged). The verification list itself is not narrowed to branches.
+
+The order and contact pages keep their `tel:` links. Tests: `TestVoiceIsOffByDefault`,
+`TestManualCallMovesTheVerificationLikeAnAutomatedOne` (the same verification state, order status, call status and
+event outcome as an automated confirmation), `TestScheduledCallWaitsForStaffOnceVoiceIsOff`,
+`TestCallScriptForTheManualQueue` (the facts sent to owletly-brain included), `TestManualQueueKeepsToTheCallersBranches`;
+the console's `manualCall.test.tsx`.
+
 ## 4. Data
 
 | Table | Purpose | Notes |
 |---|---|---|
 | `shield.assessments` | one row per SRS-2 assessment (order, port, re-assessment, seed) with reasons, inputs snapshot, override fields | RLS forced; `(tenant, order_id, created_at)`, `(tenant, phone_hmac, placed_at)` for own velocity |
 | `shield.verifications` | verification state machine per order | RLS; `UNIQUE (tenant, order_id)` |
-| `shield.voice_calls` | call attempts: provider call id, status, script (owletly-brain VoiceScript), DTMF, transcript, corrected address | RLS; `UNIQUE (tenant, order_id, attempt)`, `(tenant, provider, provider_call_id)` |
+| `shield.voice_calls` | call attempts: provider (`gateway`, or `manual` for a call staff marked, §3.2), provider call id, status, script (owletly-brain VoiceScript), DTMF, transcript (a manual call's note), corrected address | RLS; `UNIQUE (tenant, order_id, attempt)`, `(tenant, provider, provider_call_id)` |
 | `shield.advance_payments` | advance attempts: `rail` (payments · wallet, deprecated), provider, amount, `payment_attempt_id`, payment URL, link, status, trx id, refunds (`refund_started_at` claim, `refunded_amount_minor`), unallocated flag, refund clock (`refund_due_at`, `refund_due_reason`) | RLS; one allocated paid row per order; `payment_attempt_id` unique |
 | `shield.advance_payment_attempts` | every `contracts.Payments` attempt created for an advance attempt (`seq` 1, 2, …): a capture of any of them is found and applied | RLS; unique (tenant, payment_attempt_id), (tenant, advance_id, seq) |
 | `shield.wallet_payments` | every wallet payment created for an advance attempt (a customer switching bKash ↔ Nagad keeps the earlier payment findable for callbacks and the expiry pull) | RLS; `UNIQUE (tenant, provider, provider_payment_id)` |
 | `shield.shipments` | courier parcels with events, COD, delivery/return/COD fees, payout (settlement) | RLS; one active per order; `(tenant, courier, tracking_code)` unique |
 | `shield.courier_history_cache` | courier `CustomerHistory` per phone_hmac + provider (TTL setting) | RLS |
 | `shield.local_outcomes` | merchant-local ledger (Dl, Rl), projected from sales outcome events | RLS; `UNIQUE (tenant, order_id)` |
-| `shield.order_origins` | P2v (2026-12-07): each order shield learned from (an outcome or a network-recorded assessment) — `origin` (`owletly` or the platform id; `unknown` when sales no longer has it), `network` (may reach the network), `classified_by`, `withdrawn` (network rows withdrawn by the provenance pass) | FORCED RLS; PK (tenant, order_id) |
+| `shield.order_origins` | P2v (2026-12-07): each order shield learned from (an outcome or a network-recorded assessment) — `origin` (`owletly` or the platform id; `unknown` when sales no longer has it), `network` (may reach the network), `classified_by`, `withdrawn` (network rows withdrawn by the provenance pass); since 0044 `notice_version`, the shopper notice the order was taken under (§10.2) | FORCED RLS; PK (tenant, order_id) |
 | `shield.blacklist_reports` | tenant-local view of what this merchant reported; `status` active · withdrawn · rejected · expired (past `blacklist_report_ttl_days`; closed when the merchant reports the customer again, shown as expired by `GET /blacklist`) | RLS; one active report per phone |
 | `shield.network_outcomes`, `network_orders`, `network_blacklist` | **network tables** (D-049): `phone_hmac`, `contributor_hmac = HMAC(pepper, 'tenant:'+id)`, `order_key = HMAC(pepper, 'order:'+id)`; no PII, no tenant ids | RLS **enabled, not forced, no policies** — the runtime role sees nothing; only `SECURITY DEFINER` functions (owner) read/write |
 | `shield.hook_routes` | provider reference → tenant for webhooks (same fence) | purged with network retention |
@@ -292,7 +331,8 @@ refund claim columns, `net_signals` enforces `min_merchants ≥ 2` itself), `000
 `legacy_wallet_advances()`), `0007_nagad_subscriptions_only.sql`, `0008_network_provenance.sql` (P2v: `order_origins`,
 `net_withdraw_orders`, `provenance_due`), `0041_legacy_wallet_removal.sql`, `0042_seeded_advances_off_wallet_rail.sql`
 (BUG-0523: seeded paid advances off the wallet rail), `0043_open_advance_tenants.sql` (BUG-1014: `open_advance_tenants()`,
-the workspaces holding an open advance, ids only, for a cap tightened on the global settings layer). Retention: network rows older than
+the workspaces holding an open advance, ids only, for a cap tightened on the global settings layer), `0044_network_notice.sql`
+(D-1686: `order_origins.notice_version`; the network flag of earlier rows cleared). Retention: network rows older than
 `network_max_age_days` (730) and expired reports are deleted daily (`shield.purge_network`).
 
 Demo seed (`seed.go`, idempotent, deterministic UUIDv5 ids): anonymous network history for crm's demo contacts
@@ -324,9 +364,12 @@ All `/v1/shield` routes are tenant-scoped (credential) and behind the listed per
 | `GET /orders/{order_id}` | `shield.read` | one-stop order view: assessment history, verification, calls, advances, parcels |
 | `POST /orders/{order_id}/override` `{decision: auto_approve\|voice_confirm\|advance_fee\|cancel, reason, amount_minor?}` | `shield.override` | audited override (D-046 merchant decision) |
 | `POST /orders/{order_id}/reassess` | `shield.verification.manage` | re-score; escalates a pending voice confirmation to advance fee when needed |
-| `GET /verifications?state=manual_review,…` | `shield.read` | review queue |
+| `GET /verifications?state=manual_review,…&include=call` | `shield.read` | review queue; with `include=call` each row in manual review carries the customer's number to call, normalised (`call {phone, phone_local, tel_url}`, §3.2) |
 | `GET /voice-calls`, `GET /voice-calls/{id}` | `shield.read` | calls |
 | `POST /voice-calls/{id}/retry`, `POST /orders/{order_id}/retry-call` | `shield.verification.manage` | place another call now |
+| `POST /orders/{order_id}/manual-call` `{result: confirmed\|declined\|no_answer, attempt, note?}` | `shield.verification.manage` | "mark as called" (§3.2, D-1683): records a call staff made themselves (`voice_calls.provider = manual`) and applies the result like an automated call's; `attempt` is the attempt being marked (`voice_attempts + 1`); 409 `not_voice_confirming` / `call_in_progress` / `not_callable` / `attempt_already_marked` (meta `voice_attempts`); audit `shield.voice_call.marked` |
+| `GET /orders/{order_id}/call-script?language=bn\|en` | `shield.read` | for the manual queue: the customer's number normalised (`phone` E.164, `phone_local`, `tel_url`) and owletly-brain's call script (`/v1/voice/script`, Bangla by default) as `turns[{id, text}]` |
+| `GET /network-notice` | `shield.read` | the shopper fraud-check notice (§10.2): the version the pages show and the one recorded as current (`current`, `sharing`), its EN / BN text for the shop, and the WooCommerce snippet for `network_share_woocommerce` |
 | `GET /advance-payments`, `GET /advance-payments/{id}` | `shield.read` | advance fees |
 | `POST /advance-payments/{id}/refund` `{reason, amount_minor?}` | `shield.override` | refund to the original payment (payments rail: `contracts.Payments.Refund`; legacy: the wallet); automatic only for a cancelled order with `advance_refund_on_cancel`. The answer carries `refund_mode` and `refund_outside` like every read of the advance (since 2026-12-19: what a partial refund left on the legacy wallet rail answers `wallet_rest` at once) |
 | `POST /advance-payments/{id}/record-refund` `{amount_minor?, reference, reason}` | `shield.override` | records a refund the merchant made outside Owletly of an advance Owletly cannot refund (`refund_outside`: `no_online_payment`, `refund_window_closed`, `wallet_rest`, `no_refund_api` (Nagad on the deprecated wallet rail, since 2026-12-19), `refund_outcome_unknown` (a bKash refund the deprecated wallet rail sent and lost the answer of: look in the panel first, since 2026-12-22, BUG-1092)); no money moves; 409 `refund_through_owletly` otherwise (BUG-1021, 2026-12-18) |
@@ -337,7 +380,7 @@ All `/v1/shield` routes are tenant-scoped (credential) and behind the listed per
 | `POST /settlements` `{courier, settlement_id, settled_at?, bank_ref?, parcels[{tracking_code, cod_fee_minor, delivery_fee_minor?}]}` | `shield.dispatch.manage` | courier payout → one `shield.parcel.settled` per delivered parcel |
 | `GET /blacklist`, `POST /blacklist` `{order_id\|contact_id\|phone, reason_code, note?}`, `POST /blacklist/{id}/withdraw` | read / `shield.blacklist.manage` | reports |
 | `GET /stats?from&to` | `shield.read` | decisions, outcomes, refusal rate per decision, funnel, savings estimate (default: last 30 days); `currency` is the workspace's (`contracts.Workspace`, BDT when identity is unreachable), which the money figures are in (BUG-1048) |
-| `GET /settings`, `PUT /settings` (partial) | read / `shield.settings.manage` | tenant settings; credentials write-only (masked — secrets under 16 characters fully, longer ones keep their last 4; a masked value sent back keeps the stored secret). `webhook_base_url` and every `credentials.*.base_url` are **operator-only**: a merchant PUT that changes them answers 403 `setting_operator_only` (SSRF guard; the ops console sets them) |
+| `GET /settings`, `PUT /settings` (partial) | read / `shield.settings.manage` | tenant settings; credentials write-only (masked — secrets under 16 characters fully, longer ones keep their last 4; a masked value sent back keeps the stored secret). `webhook_base_url` and every `credentials.*.base_url` are **operator-only**: a merchant PUT that changes them answers 403 `setting_operator_only` (SSRF guard; the ops console sets them). `network_notice_version` is **global only** (400 `global_only`; `POST /simulate` refuses it too) |
 
 Window filters (`from`, `to` on `/assessments` and `/stats`): an RFC 3339 instant is used as given (half-open
 `[from, to)`); a calendar day `YYYY-MM-DD` is a day in the tenant's `timezone` (Asia/Dhaka) and inclusive —
@@ -446,19 +489,21 @@ SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter
 | `merchant_identity_type`, `merchant_identity_number`, `complaint_contact` | `""` | shown in the advance page's Bangla disclosures (BD; warnings when empty). Since 2026-12-19 checkout reads the identity number (read-only) for the footer of every checkout page and its setup checklist, and the console's Checkout → Shop details and policies page edits it here (BUG-0600, checkout.md §3.7) |
 | `send_advance_link`, `advance_message` | `true`, `""` | message the link through closer; custom text (`{amount} {order} {link}`) |
 | `voice_result_poll_seconds`, `voice_result_max_polls`, `voice_max_duration_seconds` | 90, 5, 120 | polling fallback when no result webhook arrives |
-| `telephony_provider`, `merchant_name`, `timezone` | `gateway`, `""`, `Asia/Dhaka` | call disclosure name, quiet-hours zone; the public advance page and its seller disclosure show the workspace's name when `merchant_name` is empty (the business owner is the seller, D-587; since 2026-12-03) — the call script still says "your shop" |
+| `telephony_provider`, `merchant_name`, `timezone` | `gateway`, `""`, `Asia/Dhaka` | call disclosure name, quiet-hours zone; the public advance page and its seller disclosure show the workspace's name when `merchant_name` is empty (the business owner is the seller, D-587; since 2026-12-03), and since 2026-12-25 so does the call script |
 | `address_brain_fallback` | `true` | ask owletly-brain for the district when the gazetteer fails |
 | `default_courier`, `enabled_couriers`, `dispatch_on` | `steadfast`, all three, `booking` | auto-dispatch courier; `pickup` keeps parcels cancellable until collected |
 | `default_parcel_weight_grams`, `tracking_poll_minutes`, `tracking_max_days`, `tracking_max_failures` | 500, 60, 14, 6 | parcel tracking |
 | `courier_return_status` | `refused` | order status for a courier return without a reason |
 | `savings_return_cost_minor` | 15000 | average cost of one refused parcel for the savings estimate, in minor units of the workspace currency |
 | `webhook_base_url` | `http://localhost:8080` | public base URL for provider callbacks — **operator-only** (ops console) |
+| `network_share_woocommerce` | `false` | the merchant's own WooCommerce shop shows the fraud-check notice (the snippet of `GET /network-notice`), so its orders that record the current notice version (order meta `_owletly_network_notice_version`) may be shared (§10.1, §10.2) |
+| `network_notice_version` | `""` | **global only** (`x-global-only`): the shopper fraud-check notice version recorded as current (D-1686). Only orders taken under it reach the network; empty = nothing is shared. Owletly's team records `contracts.ShopperNoticeVersion` (the pages' version, `GET /network-notice` → `shown_version`) once the text is approved ([alpha runbook](../../runbooks/alpha.md) §10) |
 | `credentials.{steadfast,pathao,redx,bkash,nagad,gateway}` | — | write-only provider secrets (masked); `base_url` of each is **operator-only** |
 
 Cross-field rules checked by shield (400 on `PUT /settings`): `low_threshold < high_threshold`, `0 < μ0 < 1`,
 `min_merchants ≥ 2`, `loyal_points ≤ 0`, valid `timezone`, `default_courier ∈ enabled_couriers`; for a Bangladeshi
 workspace also the advance-fee bounds of §3.1 (`out_of_legal_range`).
-Flags: `voice_enabled` off → voice decisions go to manual review; `advance_fee_enabled` off → advance decisions go to
+Flags: `voice_enabled` off (the default, D-1683) → voice decisions go to manual review, where staff call and mark the result (§3.2); an inconclusive manual or automated call never schedules an automated one while it is off; `advance_fee_enabled` off → advance decisions go to
 manual review; `network_sharing` off → `network_participation = false` (neither contributes nor receives);
 `auto_dispatch` on → book the default courier on `ready_for_dispatch`.
 
@@ -487,7 +532,7 @@ Now (`provenance.go`):
 - **What reaches the network.** An order's provenance is `owletly` when it was taken on Owletly's own surfaces
   (closer conversations, checkout links, live sessions, POS, manual and web orders) — shared; the merchant's own
   **WooCommerce** shop only with shield setting `network_share_woocommerce` (the merchant shows the network notice on
-  the shop; default off); every other platform (`source.marketplace.platform`: shopify, daraz, amazon, meta_catalog,
+  the shop; default off) and, since 2026-12-25, the notice version recorded on each order (§10.2); every other platform (`source.marketplace.platform`: shopify, daraz, amazon, meta_catalog,
   whop, google_merchant, …, or a `marketplace` order without its reference) — never. Outcomes (`network_outcomes`) and
   placements (`network_orders`, velocity) both follow it; the order's provenance is recorded in `order_origins` with
   the outcome or the assessment. Platform orders still count in the merchant's own history (Dl, Rl) and the merchant
@@ -508,14 +553,71 @@ Now (`provenance.go`):
   policy (§5.4) tells shoppers platform orders are never shared, and the platforms' terms let that data serve the
   merchant only. Reports filed before the fix exist only in the alpha's made-up network, which graduation purges.
 - **Not covered** (founders' question, alpha-plan §11): a report filed by contact or by phone (no order cited) is
-  shared like any report, whatever channel the merchant first met the buyer on; closer conversations on
-  Messenger / Instagram / WhatsApp count as Owletly's own surface.
+  shared like any report while a shopper notice version is recorded (§10.2), whatever channel the merchant first met
+  the buyer on; closer conversations on Messenger / Instagram / WhatsApp count as Owletly's own surface, but since
+  2026-12-25 their orders reach the network only when the shopper submitted them on a checkout page showing the notice.
 
 Tests: `TestNetworkProvenance` (a Shopify-imported order never writes `network_outcomes` or `network_orders`; Daraz,
 Amazon, the Meta catalog, Whop and Google likewise; WooCommerce only with the notice; backfill; the withdrawal of
 earlier rows including an order sales no longer has; isolation of `order_origins`), `TestReviewRLSCoverageAndIsolation`
 (forced RLS on the new table), `TestBlacklistReportOnAPlatformOrderStaysLocal` (a report citing a Shopify order is
 verified but unshared; one citing a native order is shared).
+
+### 10.2 Shopper fraud-check notice (public beta D1, 2026-12-25; D-1686)
+
+`shield.network_sharing` was on by default with no notice shown to shoppers. The notice is now the EN and BN text of the
+legal footer draft §3 ([shopper-page-footer.md](../../legal/drafts/shopper-page-footer.md), "How your information is
+used"), and an order reaches the network only when its shopper was shown it in the version recorded as current
+(`notice.go`):
+
+- **Where it is shown.** Every shopper page: the checkout app's page frame (`Shell`, `lib/networkNotice.ts`) on
+  checkout, advance-fee, order-tracking, try and play pages, whatever the shop's "Powered by" choice (the notice is
+  about the network, not branding); shield's own advance page (`sa1.` links, BUG-1136) in its footer, Bangla first;
+  the merchant's WooCommerce checkout through the PHP snippet of `GET /network-notice` (classic checkout hook and the
+  checkout block, the shop's name from WordPress, the version as `data-owletly-notice-version`), which also writes
+  the version it showed on each order (`woocommerce_checkout_create_order`, and the checkout block's
+  `woocommerce_store_api_checkout_update_order_from_request`: order meta `_owletly_network_notice_version`).
+- **What is recorded.** The checkout page sends `network_notice_version` with the submit (and the advance page with its
+  consent); checkout stores it on the order's consent record (`checkout.consents.network_notice_version`, only a
+  version the pages have shown, `contracts.KnownShopperNotice`) and answers it through `contracts.ShopperNotices`
+  (the order's `checkout_submit` consent; an advance-page consent is not the order's notice: the order was taken
+  before). A WooCommerce order carries the snippet's order meta through connect's import
+  (`ExternalOrder.NoticeVersion` → `contracts.MarketplaceRef.NoticeVersion`, the sales order's
+  `source.marketplace.notice_version`; sales keeps it only when it is a version the pages have shown, since the meta is
+  the merchant's shop's text). shield keeps the version with the order's provenance (`order_origins.notice_version`,
+  migration 0044); `noticeOf` also reads anything but a known version as none, so an odd value never reaches the
+  column's CHECK and fails the order's assessment.
+- **The rule** (`networkEligible(origin, notice, cfg)`): the platform-wide setting `network_notice_version` names the
+  current version; an Owletly-native order is shared only when its notice is that version, a WooCommerce order only
+  with `network_share_woocommerce` on and that version recorded on the order itself (the merchant's switch alone is no
+  evidence: an order from an older snippet, or none, stays merchant-local); everything else (staff-entered, chat and POS orders,
+  drafts confirmed before the notice, imports, seeded orders) stays merchant-local. Placements, outcomes, the backfill,
+  the provenance pass and blacklist reports citing an order follow it; a report citing no order is shared only while a
+  version is recorded. Migration 0044 cleared the network flag of every provenance row written before it.
+- **The graduation rule** ("the default stays on only once a notice version is recorded; otherwise the flag flips to
+  false at graduation"). shield is a `module.LiveEpochStarter` (`StartLiveEpoch`): the moment the database becomes
+  live — the first migrate of a fresh data plane born live (`app.Migrate`, in the transaction that writes the epoch
+  marker; the procedure of record, deploy.md §9) or a confirmed in-place graduation (`owletly alpha graduate
+  --confirm`, in the run-once marker's transaction; reported as `live_epoch` and audited) — `shield.network_sharing`
+  is switched off globally and for every workspace that has it on, unless the global `network_notice_version` is the
+  version the pages show (`contracts.ShopperNoticeVersion`). A fresh data plane has nothing recorded, so it always
+  starts with the flag off: the operator records the version, then switches the flag on
+  ([alpha runbook](../../runbooks/alpha.md) §10). Live gate `shield.network_notice_recorded` (**not blocking**: graduation
+  fixes it itself) reports the state: it passes when the recorded version is the pages', or when the flag is off
+  globally and for every workspace, and warns otherwise (nothing is shared then either).
+- **A new text** is a new version: `apps/checkout/src/lib/networkNotice.ts`, `contracts.ShopperNoticeVersion` and
+  shield's copy change together (`TestShopperNoticeMatchesThePagesAndTheDraft` compares them with each other and with
+  the draft's §3), and nothing taken under it is shared until an operator records it.
+
+Tests: `TestOrderWithoutTheNoticeNeverReachesTheNetwork` (no notice, an older one, none recorded, WooCommerce with and
+without the order's notice record, the backfill and a report), `TestNoticeFromTheCheckoutPageReachesShield` (the real
+checkout, sales and shield: an order submitted without the version is assessed but never placed on the ledger),
+`TestLiveEpochSwitchesNetworkSharingOffWithoutTheNotice`, platform `TestTesterWorkspacesAndGraduation` (the starters
+run in the graduation's transaction) and cmd `TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd` (a fresh
+live data plane starts with the flag off), connect `TestWooOrderCarriesItsShopperNotice`, commerce
+`TestWooOrderCarriesTheShopperNotice`, `TestNetworkNoticeLiveGate`,
+`TestNetworkNoticeVersionIsGlobalOnly`, `TestNetworkNoticeView`, `TestOwnAdvancePageShowsTheNotice`,
+`TestNoticeEligibility`; checkout `TestNoticeVersionOnTheOrdersConsent`; the checkout app's `networkNotice.test.ts`.
 
 **Courier switch (P2j, NEW-20, D-1077):** auto-dispatch books a courier for an order imported from a channel only
 when the merchant switched automatic courier booking on for that connection (`contracts.ConnectPolicies`; off by
@@ -528,7 +630,7 @@ rows excluded and the k-threshold applied (T22 privacy guard tested against SQL)
 HMACs, so reporters and merchants stay anonymous; events carry no phone and no hmac for blacklist reports.
 Give-to-get: non-participating tenants neither contribute nor receive (their reports count only for themselves).
 **Provenance (P2v, §10.1):** only orders taken on Owletly's own surfaces reach the network; platform channels' orders
-stay merchant-local.
+stay merchant-local. **Notice (D-1686, §10.2):** and only those whose shopper was shown the current fraud-check notice.
 Erasure: `crm.contact.archived` (erasure) deletes the merchant's local traces and its own network contributions;
 `shield.erase_network_phone` (ops) deletes a phone across the network. Webhooks: HMAC (simulators, telephony) or
 provider tokens compared in constant time; unsigned updates are hints (pull-to-verify, D-057). Wallet payments are
@@ -711,6 +813,9 @@ request, and `payment_url` is absent only while checkout still cannot issue it (
 | 2026-12-19 | BUG-1021 (review): on the deprecated wallet rail a paid bKash advance past its 60-day refund window and a paid Nagad advance (the Nagad wallet connection has no refund call) are refunded outside Owletly and recorded: `refund_outside` is `refund_window_closed` / the new `no_refund_api`, `POST …/record-refund` accepts them, and `POST …/refund` refuses them (and the rest after a partial wallet refund, `refund_outside_owletly` instead of `not_refundable`) before claiming the refund or calling the wallet, so the automatic refund announces the refusal. The wallet simulator still refunds Nagad; shield no longer asks it. Tests: `TestRefundOutsideReason`, `TestRecordOutsideRefundOnTheWalletRail`; the wallet-refund tests pay with bKash | BUG-1021 |
 | 2026-12-19 | BUG-0600 (review): the advance page follows checkout's rules for the shop's pages through `contracts.ShopSite`: the SSLCommerz card is offered and paid only while the shop's setup checklist is complete, and `…/pay` refuses with 422 `consent_required` until the order's payer agreed to the shop's published terms, refund and privacy policies (the versions published now). Second review: a closed advance answers 409 `payment_closed` before `consent_required`, and the refusal names the checkout page to agree on (`payment_url`), issued then for an advance sent on shield's own `sa1.` link. Tests: `TestAdvancePageFollowsTheShopsSite`, `TestAdvanceConsentIsAskedWhereItCanBeGiven` | BUG-0600 |
 | 2026-12-22 | BUG-1092 / BUG-1108: on the deprecated wallet rail a bKash refund whose answer was lost (`wallet.ErrRefundOutcomeUnknown`, maybeSent) is never sent again: `refundAdvance` keeps the refund claim, marks the advance `failure_code = refund_outcome_unknown` and publishes `refund_due` as `refund_manual_required` with `refund_mode: api` (notify's look-in-the-panel wording); `transient()` no longer retries it (the `shield.advance_refund` job stops at one bKash call); every further `…/refund` answers 422 `refund_outside_owletly` with `refund_outside: refund_outcome_unknown`, and `record-refund` records what the panel shows at once (the claim does not block it); the SDK's `AdvanceRefundOutside` and the console's `refundOutsideText`, the card's refund-clock line and the record dialog carry the reason with look-first wording (never "refund the customer from your bKash merchant panel", a second refund). BUG-1136: shield's own `sa1.` link renders a shopper page for browsers (`advance_page.go`); the wallet-rail view carries the disclosures too. Tests: `TestBUG1092WalletRefundWithLostAnswerIsNeverSentTwice`, `TestBUG1108AutomaticWalletRefundWithLostAnswerIsNotRetried`, `TestBUG1136ShieldsOwnAdvanceLinkIsAShopperPage`, wallet `TestWalletSimulatorLosesTheRefundAnswer`; console `labels.test.ts` (refund outside Owletly), `advanceRefundLost.test.tsx` (a wallet-rail refund whose answer was lost) | BUG-1092, BUG-1108, BUG-1136 |
+| 2026-12-25 | Public beta, tracks D1 and D2 (D-1686, D-1683): the shopper fraud-check notice (§10.2) — `networkEligible` also requires an order taken under the notice version recorded as current (global-only setting `network_notice_version`, read from checkout's consent record through `contracts.ShopperNotices`; migration 0044 `order_origins.notice_version`), shield's own advance page shows it, `GET /network-notice` with the WooCommerce snippet, live gate `shield.network_notice_recorded`; `shield.voice_enabled` defaults to off and the manual call queue (§3.2): `POST /orders/{id}/manual-call`, `GET /orders/{id}/call-script`, no automated retry while voice is off, manual calls unmetered. The call script's facts now use owletly-brain's field names (`shop_name`, `items[].quantity`, `cod_amount_minor`, `address`), so the script names the shop and reads the order. Tests in §3.2 and §10.2 | D-1686, D-1683, beta plan D1, D2 |
+| 2026-12-25 | Public beta D1 / D2 review: the graduation flip is code, not an operator step — `StartLiveEpoch` (`module.LiveEpochStarter`, run by the first live migrate and by a confirmed in-place graduation) switches `shield.network_sharing` off unless the pages' notice version is recorded; `shield.network_notice_recorded` no longer blocks and the rehearsal asserts it. WooCommerce orders are shared on per-order evidence (the snippet writes `_owletly_network_notice_version`, connect carries it to `source.marketplace.notice_version`), not on the merchant's switch alone. The manual call names the attempt it marks (409 `attempt_already_marked`; the SDK adds an Idempotency-Key); review rows carry the server-normalised number (`GET /verifications?include=call`); the console call drawer keeps a note per order. Tests: `TestLiveEpochSwitchesNetworkSharingOffWithoutTheNotice`, `TestReviewRowsCarryTheNormalisedNumber`, `TestManualCallMovesTheVerificationLikeAnAutomatedOne` (a repeated mark, a replayed key), the WooCommerce cases of `TestOrderWithoutTheNoticeNeverReachesTheNetwork`; console `manualCall.test.tsx` | D-1686, D-1683, beta plan D1, D2 |
+| 2026-12-25 | Public beta D1 / D2 second review: a WooCommerce order's notice meta counts only when it is a version the shopper pages have shown (`contracts.KnownShopperNotice`, in sales' import and in `noticeOf`): a merchant value such as `V2` no longer violates `order_origins.notice_version`'s CHECK and dead-letters the order's assessment or fails the backfill. The review list treats another branch's order (403 `branch_forbidden`) as expected, without a warning; the console reloads the queue after a refused mark and the drawer follows the fresh row. Tests: the malformed-meta cases of `TestOrderWithoutTheNoticeNeverReachesTheNetwork`, `TestManualQueueKeepsToTheCallersBranches`, connect `TestWooOrderCarriesItsShopperNotice`, console `manualCall.test.tsx` (a refused mark) | D-1686, D-1683, beta plan D1, D2 |
 | 2026-12-25 | Public beta, track B3: auto-dispatch never books a courier for a counter sale of owlERP POS (channel `pos` with `source.pos_sale_id`; it passes `ready_for_dispatch` on its way to delivered at the counter), and shield never assesses one (sales approves it at confirmation; a counter sale seen `pending_verification` gets no score, call or SMS). Test `TestCounterSalesAreNeverBooked` | [pos.md](pos.md), [ADR-0029](../../adr/0029-branches-branch-scoped-roles-and-pos.md) |
 
 ### Network erasure (beta E7, 2026-12-23)

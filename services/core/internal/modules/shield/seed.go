@@ -608,7 +608,8 @@ func (s *service) seedParcel(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 			return err
 		}
 		origin := networkOrigin(o)
-		share, err := s.st.putOrigin(ctx, tx, tenantID, o.ID, origin, networkEligible(origin, cfg), "seed", s.now())
+		// a seeded order's shopper saw no fraud-check notice: it stays merchant-local (D-1686)
+		share, err := s.st.putOrigin(ctx, tx, tenantID, o.ID, origin, "", networkEligible(origin, "", cfg), "seed", s.now())
 		if err != nil {
 			return err
 		}

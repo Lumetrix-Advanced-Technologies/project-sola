@@ -2712,7 +2712,7 @@ case "$*" in
     ws='[]'; [ -z "${FAKE_WORKSPACES_LEFT:-}" ] || ws='[{"slug":"left-over","name":"Left over"}]'
     gates=""
     for k in env.prod env.live_mode env.alpha_unset env.operator_mfa db.runtime_role identity.operators_two_step db.epoch platform.not_graduated payments.no_simulated_accounts brain.no_training_backends \
-      pilot.policies_all_off_at_graduation pilot.redteam_actions_green pilot.owner_phone_verified_for_money_out; do
+      pilot.policies_all_off_at_graduation pilot.redteam_actions_green pilot.owner_phone_verified_for_money_out shield.network_notice_recorded; do
       ok=true; live || ok=false; [ "$k" = "${FAKE_GATE_FAIL:-}" ] && ok=false
       gates="$gates{\"key\":\"$k\",\"ok\":$ok,\"blocking\":true,\"detail\":\"\"},"
     done
@@ -2846,6 +2846,7 @@ test_rehearse_graduate() {
     'note  the TEST payment page answers 404 to an unknown token in the alpha, as it will in the live epoch: it is not an epoch assertion' \
     'gate accounts: admins only' 'the data plane is gone' 'secrets rotated' 'gen-secrets --check passes the live configuration' \
     'operator grad-ops created, own password, two-step login enrolled' 'live gate env.live_mode passes' 'live gate identity.operators_two_step passes' 'live gate db.epoch passes' \
+    'live gate shield.network_notice_recorded passes' \
     'blocking gates that pass only after their own sandbox run (ADR-0021): billing.live_mode' 'database epoch: live' 'smoke.sh passed' \
     "ok    billing's simulator webhook answers 404 in the live epoch (401 before) (404)" "ok    connect's simulator webhook answers 404 in the live epoch (401 before) (404)" \
     'note  the TEST payment page answers 404 to an unknown token (the same as before graduation; the live epoch is proven by env.live_mode and the webhooks above)' \

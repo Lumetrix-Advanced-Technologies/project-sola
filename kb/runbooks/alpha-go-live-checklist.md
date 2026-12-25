@@ -480,7 +480,12 @@ up` then `rehearse.sh graduate` runs steps 3-10 below and asserts step 10 (beta 
 9. [ ] **Deploy** the release (§4 deploy alpha): fresh roles, migrations, then the operators again (§5.1, new accounts,
        new two-step login). `cli alpha status` must now show `env.live_mode`, `env.alpha_unset`, `env.operator_mfa`,
        `db.runtime_role` and `identity.operators_two_step` passing; billing's gates pass only after billing's own
-       sandbox run (ADR-0021).
+       sandbox run (ADR-0021). **The shopper notice** (D-1686): the first migrate switched `shield.network_sharing` off
+       (nothing was recorded on the fresh data plane), so `shield.network_notice_recorded` passes and nothing is
+       shared. Once the notice text is approved, set shield's global `network_notice_version` to the version the
+       shopper pages show (`GET /v1/shield/network-notice` → `shown_version`) in ops → module settings, **then** switch
+       `shield.network_sharing` on again ([alpha §10](alpha.md#10-graduating-to-live)). The rehearsal asserts the gate
+       passes after its fresh data plane.
 10. [ ] **Smoke the new epoch**: `smoke.sh`; the simulator webhooks answer 404 **to a probe carrying their routing
        header** (`curl -sX POST https://pay.<domain>/hooks/billing/simulator -H 'X-Owletly-Simulator: bkash' -d '{}'`
        and `.../hooks/connect/simulator -H 'X-Owletly-Platform: shopify' -d '{}'`: 401 in the alpha, 404 now; a bare

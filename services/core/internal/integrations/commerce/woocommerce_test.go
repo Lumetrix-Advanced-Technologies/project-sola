@@ -693,3 +693,27 @@ func TestWooOwnWebhookName(t *testing.T) {
 		}
 	}
 }
+
+// The shopper notice Owletly's WooCommerce snippet showed at checkout is on the order (meta
+// _owletly_network_notice_version, D-1686) and reaches the order as ExternalOrder.NoticeVersion; an order without it
+// (an older snippet, none) has no notice.
+func TestWooOrderCarriesTheShopperNotice(t *testing.T) {
+	for _, c := range []struct {
+		meta, want string
+	}{
+		{`[{"id":1,"key":"_owletly_network_notice_version","value":" 2026-12-07 "}]`, "2026-12-07"},
+		{`[{"id":1,"key":"_owletly_ref","value":"owletly:o-1"}]`, ""},
+		{`[]`, ""},
+	} {
+		var w wooOrder
+		raw := `{"id":801,"number":"801","status":"processing","currency":"BDT","payment_method":"cod","total":"500.00",
+			"shipping_total":"0.00","total_tax":"0.00","line_items":[{"id":1,"name":"Kantha","product_id":5,"quantity":1,"subtotal":"500.00","total":"500.00"}],
+			"meta_data":` + c.meta + `}`
+		if err := json.Unmarshal([]byte(raw), &w); err != nil {
+			t.Fatal(err)
+		}
+		if got := w.order().NoticeVersion; got != c.want {
+			t.Errorf("meta %s: notice %q, want %q", c.meta, got, c.want)
+		}
+	}
+}

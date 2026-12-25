@@ -90,6 +90,11 @@ outcomes, placements and blacklist reports about that phone and audits the ticke
 request arrives with the pseudonym only (a forwarded record), paste it into `phone_hmac` instead of the number. The
 shops' own records about their customer stay with the shops (§3).
 
+Shoppers learn about the network from the fraud-check notice at the foot of every shopper page ("How your information
+is used", privacy@owletly.com; D-1686, [shield §10.2](../architecture/modules/shield.md)). Only orders taken on a page
+that showed the notice version recorded as current reach the network, so a shopper asking what was shared can be told
+it is the orders they placed on such a page with shops that participate.
+
 ## 5. Afterwards
 
 Close the ticket with the audit entry's time and the action (`identity.workspace.closed`,

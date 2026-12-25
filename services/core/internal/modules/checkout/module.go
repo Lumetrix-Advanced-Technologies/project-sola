@@ -91,11 +91,13 @@ func (m *Module) Manifest() module.Manifest {
 // Migrations implements module.Module (files: migrations/NNNN_name.sql).
 func (m *Module) Migrations() fs.FS { return migrationsFS }
 
-// Init implements module.Module: builds the service, provides contracts.Links and registers the expiry sweep.
+// Init implements module.Module: builds the service, provides contracts.Links and contracts.ShopperNotices and
+// registers the expiry sweep.
 func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
 	ports.ProvideAs[contracts.Links](d.Ports, ModuleID, linksPort{s: m.svc})
+	ports.ProvideAs[contracts.ShopperNotices](d.Ports, ModuleID, linksPort{s: m.svc})
 	d.Jobs.Register(JobExpire, m.svc.runExpireJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(2*time.Minute))
 	return nil
 }

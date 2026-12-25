@@ -41,3 +41,38 @@ describe('advance-fee providers', () => {
     expect(rows.map((r) => r.provider)).toEqual(['', 'sslcommerz', 'bkash'])
   })
 })
+
+// D-1683 / D-1686 (beta plan D1, D2): the manual call queue and the shopper notice
+describe('manual calls and the network notice', () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = []
+  const fetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init })
+    return json({})
+  })
+  const c = createClient({ baseUrl: 'https://api.test', fetch: fetch as unknown as typeof globalThis.fetch })
+
+  it('marks a call with its result and reads the script and the notice', async () => {
+    await shield.markCalled(c, 'o1', { result: 'no_answer', attempt: 2, note: 'switched off' })
+    await shield.callScript(c, 'o1', { language: 'bn' })
+    await shield.networkNotice(c)
+    await shield.listVerifications(c, { state: 'manual_review', include: 'call' })
+    expect(calls[0]!.url).toBe('https://api.test/v1/shield/orders/o1/manual-call')
+    expect(calls[0]!.init?.method).toBe('POST')
+    expect(JSON.parse(String(calls[0]!.init?.body))).toEqual({ result: 'no_answer', attempt: 2, note: 'switched off' })
+    // a retried request replays instead of recording a second unanswered call
+    expect(new Headers(calls[0]!.init?.headers).get('Idempotency-Key')).toBeTruthy()
+    expect(calls[1]!.url).toBe('https://api.test/v1/shield/orders/o1/call-script?language=bn')
+    expect(calls[2]!.url).toBe('https://api.test/v1/shield/network-notice')
+    expect(calls[3]!.url).toBe('https://api.test/v1/shield/verifications?include=call&state=manual_review')
+  })
+
+  it('requires the attempt being marked', () => {
+    type Input = Parameters<typeof shield.markCalled>[2]
+    expectTypeOf<Input>().toHaveProperty('attempt').toEqualTypeOf<number>()
+  })
+
+  it('never lets a workspace patch the platform-wide notice version', () => {
+    type Patch = Parameters<typeof shield.updateSettings>[1]
+    expectTypeOf<Patch>().not.toHaveProperty('network_notice_version')
+  })
+})

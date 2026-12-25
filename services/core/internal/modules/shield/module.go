@@ -77,14 +77,15 @@ func (m *Module) Manifest() module.Manifest {
 		Permissions: []module.Permission{
 			{Key: PermRead, Description: "See risk assessments, verifications, calls, advance payments, parcels, blacklist reports and stats"},
 			{Key: PermOverride, Description: "Override shield decisions (approve, cancel, change treatment) and refund advance fees"},
-			{Key: PermVerification, Description: "Operate verifications: retry confirmation calls, re-assess orders"},
+			{Key: PermVerification, Description: "Operate verifications: retry confirmation calls, mark a call made by hand (confirmed, declined, no answer), re-assess orders"},
 			{Key: PermDispatch, Description: "Book, cancel and refresh courier parcels; record courier payouts"},
 			{Key: PermBlacklist, Description: "Report customers to the Owletly network blacklist and withdraw reports"},
 			{Key: PermSettings, Description: "Change this workspace's shield settings and provider credentials"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{
-			{Key: FlagVoice, Description: "Place automated voice confirmation calls (off: voice_confirm orders go to manual review)", Default: true},
+			// off until a licensed SIP trunk exists (D-1683, gate G2): the manual call queue is the path
+			{Key: FlagVoice, Description: "Place automated voice confirmation calls (off, the default until a SIP trunk is contracted: voice_confirm orders go to manual review, where staff call the customer and mark the result)", Default: false},
 			{Key: FlagAdvanceFee, Description: "Collect advance fees through online payments (bKash in Bangladesh; off: advance_fee orders go to manual review)", Default: true},
 			{Key: FlagNetworkSharing, Description: "Share delivery outcomes with and read signals from the Owletly network (off = network_participation false)", Default: true},
 			{Key: FlagAutoDispatch, Description: "Book the default courier automatically when an order is ready for dispatch", Default: false},
@@ -379,7 +380,8 @@ func (s *service) backfillNetwork(ctx context.Context, tenantID uuid.UUID, dryRu
 		contributor := contributorKey(s.d.Config.PIIPepper, tenantID)
 		for _, o := range outs {
 			og, known := origins[o.OrderID]
-			if !known || !og.Network || !networkEligible(og.Origin, cfg) { // platform orders stay merchant-local (D-746)
+			// platform orders stay merchant-local (D-746), and so does an order taken without the current notice (D-1686)
+			if !known || !og.Network || !networkEligible(og.Origin, og.Notice, cfg) {
 				kept++
 				continue
 			}

@@ -253,8 +253,10 @@ type evaluation struct {
 	Participation bool
 	PhoneHMAC     string
 	FeeMode       string
-	// Origin and Network (P2v): where the order was taken and whether its placement may reach the network.
+	// Origin and Network (P2v): where the order was taken and whether its placement may reach the network; Notice
+	// (D-1686): the shopper fraud-check notice version it was taken under ("" none: never shared).
 	Origin  string
+	Notice  string
 	Network bool
 }
 
@@ -275,7 +277,14 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	if ev.Origin == "" {
 		ev.Origin = originOfInput(req.Channel)
 	}
-	ev.Network = networkEligible(ev.Origin, cfg)
+	if req.OrderID != uuid.Nil && (req.Trigger == "order" || req.Trigger == "port") {
+		n, err := s.noticeOf(ctx, tenantID, req.OrderID, ev.Origin, cfg)
+		if err != nil {
+			return evaluation{}, err
+		}
+		ev.Notice = n
+	}
+	ev.Network = networkEligible(ev.Origin, ev.Notice, cfg)
 
 	e164, perr := contracts.NormalizePhone(req.Phone)
 	phoneHMAC := ""
@@ -547,7 +556,7 @@ func (s *service) persist(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev
 	}
 	if ev.PhoneHMAC != "" && (a.Trigger == "order" || a.Trigger == "port") && ev.Origin != "" {
 		// P2v: the order's provenance; a platform channel's order never reaches the network ledger (D-746)
-		eligible, err := s.st.putOrigin(ctx, tx, tenantID, a.OrderID, ev.Origin, ev.Network, "assessment", s.now())
+		eligible, err := s.st.putOrigin(ctx, tx, tenantID, a.OrderID, ev.Origin, ev.Notice, ev.Network, "assessment", s.now())
 		if err != nil {
 			return err
 		}
@@ -689,6 +698,17 @@ func (s *service) simulate(ctx context.Context, tenantID uuid.UUID, in simulateR
 			}
 			eff[k] = v
 		}
+		// the platform-wide keys (x-global-only: network_notice_version) are not the workspace's to change: a what-if
+		// naming one is refused, and the rest is validated as a workspace layer without them
+		if sp, ok := s.d.Settings.Spec(ModuleID); ok {
+			for _, p := range sp.GlobalOnly {
+				if _, asked := in.Settings[p]; asked {
+					return simulation{}, apperr.Invalid("invalid settings", apperr.Field("settings."+p, "not_allowed",
+						p+" is platform-wide and cannot be simulated"))
+				}
+				delete(eff, p)
+			}
+		}
 		tid := tenantID
 		if err := s.d.Settings.Validate(ctx, &tid, ModuleID, eff); err != nil {
 			return simulation{}, nestFields(err, "settings")
@@ -701,6 +721,7 @@ func (s *service) simulate(ctx context.Context, tenantID uuid.UUID, in simulateR
 		if err := c2.Validate(); err != nil {
 			return simulation{}, nestFields(err, "settings")
 		}
+		c2.NetworkNoticeVersion = cfg.NetworkNoticeVersion
 		// What-if settings may narrow network access, never widen it: a workspace that does not
 		// share with the network must not read it through a simulation (give-to-get, §3.1/§12).
 		c2.NetworkParticipation = c2.NetworkParticipation && cfg.NetworkParticipation

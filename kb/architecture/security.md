@@ -650,6 +650,11 @@ No legal conclusions in them: counsel's answers go to the decision log.
 * LLM prompts receive only what the task needs (§8.3).
 * Network ledger use is limited to risk assessment (purpose limitation); participation is give-to-get and
   opt-out per tenant (`network_participation`).
+* Notice at collection for the network (D-1686, 2026-12-25): every shopper page shows the fraud-check notice of the
+  legal footer draft §3 in English and Bangla, and an order reaches the ledger only when its shopper was shown the
+  version recorded as current (`checkout.consents.network_notice_version`, shield's global `network_notice_version`;
+  [shield §10.2](modules/shield.md)); orders entered by staff, created in a chat without the checkout page, rung up
+  at POS or imported stay merchant-local.
 
 ### 6.3 Retention (defaults; country pack may override; confirm with counsel)
 

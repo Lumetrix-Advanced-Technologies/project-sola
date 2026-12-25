@@ -285,6 +285,7 @@ step 3). After the fresh data plane is up, `owletly alpha status` must show the 
 | `pilot.policies_all_off_at_graduation` | no autopilot policy of any workspace is in a mode other than `off` and `pilot.enabled` is not on at the global layer (D-1681: the live system starts with every action off); testers stop their autopilots first ([autopilot](autopilot.md) §1, §5) |
 | `pilot.redteam_actions_green` | the actions red team's self-check of the binary finds nothing outside the catalogue, above policy, in a proposal or across workspaces and branches ([autopilot](autopilot.md) §4) |
 | `pilot.owner_phone_verified_for_money_out` | every workspace whose autopilot may ask to send money out has an owner with a verified phone and SMS alerts on; one real approval is rehearsed on the testers' own numbers and recorded before graduation ([autopilot](autopilot.md) §5) |
+| `shield.network_notice_recorded` | **not blocking** — the shopper fraud-check notice (D-1686; [shield §10.2](../architecture/modules/shield.md)): passes when shield's global setting `network_notice_version` names the version the shopper pages show (`GET /v1/shield/network-notice` → `shown_version`, today `2026-12-07`), **or** `shield.network_sharing` is off globally and for every workspace. Graduation makes it pass by itself: the moment the database becomes live (the first migrate of the fresh data plane, or `alpha graduate --confirm` on a disposable copy, which reports it under `live_epoch`) shield switches `shield.network_sharing` off globally and for every workspace unless the pages' version is recorded. To share again, an operator records the version (ops → module settings → shield, global layer: `network_notice_version`) and then switches the flag on. It warns on a flag switched on again without the version recorded, or on a recorded version the pages no longer show; nothing is shared then either |
 | `platform.not_graduated` | graduation has never completed on this database |
 | `db.epoch` | the database's epoch marker exists (ADR-0026 §1; written by the first `migrate up`): `live`, or `simulator` that graduation is about to flip; missing = run `owletly migrate up` |
 
@@ -311,8 +312,11 @@ conversations, books' ledger and invoices, invoices on the alpha plan, …); the
 modules report — identity: accounts left without a workspace (testers; **operators stay**) and the access list;
 billing: the invoice number series and the simulator's tax rates; shield: the shared fraud network built from made-up
 phones — and the **contents** of the simulator state directory (the directory is the `sim_state` volume's mount point
-and stays). **What stays:** operators, platform settings and flags, the owlEDU academy, the audit log (append-only),
-incidents. It is **not** the live procedure (ADR-0026 wants a fresh data plane and new secrets); it serves a disposable
+and stays). With the run-once marker it flips the epoch to live and runs the modules' live-epoch starters
+(`module.LiveEpochStarter`, as the first migrate of a fresh data plane does): shield switches `shield.network_sharing`
+off unless the shopper notice the pages show is recorded (D-1686; the report's `live_epoch`, audited with
+`platform.alpha.graduated`). **What stays:** operators, platform settings and flags (but that one), the owlEDU academy,
+the audit log (append-only), incidents. It is **not** the live procedure (ADR-0026 wants a fresh data plane and new secrets); it serves a disposable
 copy — a rehearsal of the gates, a staging stack reset.
 
 ```bash

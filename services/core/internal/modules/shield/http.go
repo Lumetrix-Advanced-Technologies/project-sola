@@ -37,6 +37,8 @@ func (m *Module) routes(r chi.Router) {
 	read.Get("/stats", httpx.H(m.getStats))
 	read.Get("/settings", httpx.H(m.getSettings))
 	read.Get("/compliance", httpx.H(m.getCompliance))
+	read.Get("/network-notice", httpx.H(m.getNetworkNotice))
+	read.Get("/orders/{order_id}/call-script", httpx.H(m.getCallScript))
 
 	r.With(httpx.Require(PermOverride)).Post("/orders/{order_id}/override", httpx.H(m.overrideOrder))
 	r.With(httpx.Require(PermOverride)).Post("/advance-payments/{id}/refund", httpx.H(m.refund))
@@ -44,6 +46,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(httpx.Require(PermVerification)).Post("/orders/{order_id}/reassess", httpx.H(m.reassessOrder))
 	r.With(httpx.Require(PermVerification)).Post("/orders/{order_id}/retry-call", httpx.H(m.retryOrderCall))
 	r.With(httpx.Require(PermVerification)).Post("/voice-calls/{id}/retry", httpx.H(m.retryCall))
+	r.With(httpx.Require(PermVerification)).Post("/orders/{order_id}/manual-call", httpx.H(m.markCalled))
 
 	disp := r.With(httpx.Require(PermDispatch))
 	disp.Post("/shipments", httpx.H(m.bookShipment))
@@ -323,6 +326,13 @@ func (m *Module) listVerifications(w http.ResponseWriter, r *http.Request) error
 	var next *string
 	if pg.NextCursor != "" {
 		next = &pg.NextCursor
+	}
+	if r.URL.Query().Get("include") == "call" { // the manual call queue: each waiting row's number, normalised here
+		tid, err := tenantOf(r)
+		if err != nil {
+			return err
+		}
+		return httpx.OK(w, map[string]any{"data": m.svc.withCallNumbers(r.Context(), tid, data), "next_cursor": next, "total": total})
 	}
 	return httpx.OK(w, map[string]any{"data": data, "next_cursor": next, "total": total})
 }

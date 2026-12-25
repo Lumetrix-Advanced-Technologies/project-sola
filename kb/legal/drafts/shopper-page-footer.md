@@ -35,7 +35,10 @@ which policy versions the shopper accepted and when (`checkout.consents`, next t
 record), refuses an online payment without the box ticked while a policy is published, and re-asks when a policy
 changed between page load and submit. A page whose shop has not filled its details shows the checklist to the owner in
 the console (not on the shopper page). The shield fraud-check notice of §3 is D-1686 (beta): the EN and BN text rendered
-on every shopper page, and network sharing only for workspaces whose shoppers have seen a recorded notice version. -->
+on every shopper page, and network sharing only for workspaces whose shoppers have seen a recorded notice version.
+Built 2026-12-25 (beta D1) as notice version 2026-12-07 (this draft's §3, without the shop-privacy link, which the
+footer's own policy links carry): apps/checkout lib/networkNotice.ts, shield notice.go and the WooCommerce snippet; a
+test compares them with §3, so an edit of §3 here is a new version to ship and record (shield.md §10.2). -->
 
 ## 2. Footer on every shopper page
 

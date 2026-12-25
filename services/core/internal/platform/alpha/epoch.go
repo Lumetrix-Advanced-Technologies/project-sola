@@ -177,6 +177,30 @@ func markLiveEpoch(ctx context.Context, x execer, now time.Time, version string)
 	return nil
 }
 
+// StartLiveEpoch runs every module's module.LiveEpochStarter in tx, in registry order: the moment a database becomes
+// live (the first migrate of a fresh data plane born live, app.Migrate; a completed in-place graduation,
+// markGraduated). It answers the counts per module (modules that changed nothing are left out).
+func StartLiveEpoch(ctx context.Context, mods []module.Module, tx pgx.Tx) (map[string]map[string]int64, error) {
+	out := map[string]map[string]int64{}
+	for _, m := range mods {
+		st, ok := m.(module.LiveEpochStarter)
+		if !ok {
+			continue
+		}
+		counts, err := st.StartLiveEpoch(ctx, tx)
+		if err != nil {
+			return nil, fmt.Errorf("live epoch: %s: %w", m.Manifest().ID, err)
+		}
+		for _, n := range counts {
+			if n != 0 {
+				out[m.Manifest().ID] = counts
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 // CheckEpoch refuses a production configuration whose integrations mode is not the database's epoch (ADR-0026 §1):
 // live on a simulator epoch (the alpha's data would meet real money) or the simulators on a live epoch (TEST orders
 // and simulated payouts would land in live books). No marker yet, or OWLETLY_ENV dev or test: nothing to refuse.
