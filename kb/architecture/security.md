@@ -795,6 +795,19 @@ never see platform data (purpose `listing`, D-746) nor any request owletly-core 
 (`X-Owletly-Data: live`, sent once `OWLETLY_INTEGRATIONS_MODE=live`), and graduation refuses while brain still allows
 them (live gate `brain.no_training_backends`, [alpha runbook](../runbooks/alpha.md) §10).
 
+**Owletly's own model (beta D5 part 2, D-1693; [ai.md](ai.md) §7.5).** Its training data carries the same placeholders
+and no personal data: the synthetic corpus is made of made-up customers masked by `reply.mask_personal_data` before a
+row is written and checked again (`synth.pii_problems`, `tests/test_synth.py`); the team corpus is written with the
+placeholders; ops' export is de-identified in core ([modules/ops.md](modules/ops.md) §5) and every text is checked again by
+`synth.pii_problems` before a run (the recipe refuses the set if deid missed anything). A teacher for the distillation
+must be an open-weight model Owletly runs itself: on loopback, a private address or network name, or a training host
+named with `--teacher-host` (the operator's word; any other host refused, and an API vendor or hosted inference
+service, `synth.HOSTED_INFERENCE_DOMAINS`, always, even when named), and listed in `synth.TEACHER_MODELS` with
+its checked licence (CF-06). The adapter is served on Owletly's own server only
+(`selfhosted_own`, always `no_training`), answers only workspaces under closer's flag `closer.llm_variant` and only
+while the adapter gate is open; its release lives in a private Hugging Face repository fetched with a read-only token
+that no container receives (`OWLETLY_HUGGINGFACE_TOKEN`, accounts-and-secrets.md S25).
+
 ## 9. Rate limiting and abuse
 
 Implemented in owletly-core (ADR-0018) with Redis token buckets; the public mounts keep a per-replica in-memory

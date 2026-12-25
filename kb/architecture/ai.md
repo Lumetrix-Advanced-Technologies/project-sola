@@ -3,14 +3,15 @@
 > **Renamed to Owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The AI sales agent is the heart of **owlKEEPER**; its service is `owletly-brain` (Python package `owletly_brain`). The agent speaks as the shop's assistant, never as Owletly (§4.2, §4.3).
 
 > Status: **Living** · Owner: AI lead (owletly-brain) with Closer and Shield leads · Created 2026-11-18 ·
-> Provider chain, budgets, scorecard 2026-12-07 (§6.1, §7, §9; [ai-models runbook](../runbooks/ai-models.md))
+> Provider chain, budgets, scorecard 2026-12-07 (§6.1, §7, §9; [ai-models runbook](../runbooks/ai-models.md)) ·
+> Own model: synthetic corpus, recipe, adapter gate 2026-12-25 (§7.5)
 > Binding: contract §9 (API, closed intent set, facts-only guardrail) and ADR-0011. This document explains
 > the design, the guardrails, evaluation, provider and cost strategy, and the Bengali voice pipeline.
 > Implementation lives in `services/brain/` (Python package `owletly_brain`) and in owletly-core
 > `internal/integrations/brain` + `internal/modules/closer`.
 
 Contents: 1 Principles · 2 Architecture · 3 Understanding pipeline · 4 Replies and guardrails ·
-5 Retrieval · 6 Evaluation · 7 Provider strategy, cost and caching · 8 Bengali voice pipeline ·
+5 Retrieval · 6 Evaluation · 7 Provider strategy, cost, caching and the own model · 8 Bengali voice pipeline ·
 9 Operations · 10 Open questions
 
 ---
@@ -329,9 +330,14 @@ under D-1685 and D-746):
   export's own HMAC pepper, with a manifest (counts, versions, SHA-256), audited and limited to three attempts a day
   ([modules/closer.md](modules/closer.md) §15, [runbooks/ai-models.md](../runbooks/ai-models.md) §8.6). Tests hold
   D-746: a platform or unconsented record never reaches the export (`all.TestTrainingExportOnTheRealModules`).
+  **Part 2 (2026-12-25):** the synthetic corpus, the team corpus's check, the LoRA recipe and the own-model adapter
+  behind the flag `closer.llm_variant` and the adapter gate (§7.5); the recipe accepts only these data kinds.
 * **CF-06 (how the model is built)**: permissively licensed open weights, fine-tuned on that data, distilled only from
   open-weight models Owletly runs itself; never trained on the outputs of Claude, GPT, Gemini or any API whose terms
-  forbid it.
+  forbid it. Held in code (§7.5): `synth distil` accepts a teacher only on a host Owletly runs (loopback, a private
+  address or network name, or a training host named with `--teacher-host`; an API vendor or a hosted inference service never, even when named) and
+  only a model listed in `synth.TEACHER_MODELS` with the Apache-2.0 or MIT licence the team checked on its model card,
+  and the recipe refuses a base that is not permissively licensed.
 * **API fallback**: none in the beta. The chain is the self-hosted model, then the templates;
   `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` stays unset in `deploy/prod/.env.brain` and its template
   (`deploy/prod/tests` `test_env_brain_never_allows_training`; `doctor.sh` fails a server whose `.env.brain` sets it
@@ -436,6 +442,27 @@ path** (VPS-4, 24 GB) Gemma 4 E2B Q4_0 passed every reply gate and is the config
 vps-16gb.env`), to be switched on per workspace after the human check. No API key exists, so the cheap APIs (Groq,
 Gemini Flash-Lite, OpenRouter) are untested options. The candidates, licences, sizes, what a CPU VPS can do, and the
 plan toward Owletly's own model are in the [ai-models runbook](../runbooks/ai-models.md).
+
+### 7.5 Owletly's own model (beta D5 part 2, D-1693)
+
+"Our own model" is the open base (Gemma 4 E2B, Apache-2.0) with a LoRA adapter trained on consented first-party and
+synthetic data only (D-1685, D-746, CF-05) and distilled only from open-weight models Owletly runs itself (CF-06). It
+ships only if it **beats the current path on the scorecards**; the adapter itself waits for a GPU budget and the
+private Hugging Face organisation (gate G19). **Built 2026-12-25: everything up to the GPU run, behind flags; no
+training, no weights, no upload has happened.** The procedure is the [ai-models runbook](../runbooks/ai-models.md) §8.7.
+
+| Piece | What it is |
+|---|---|
+| Synthetic corpus (`owletly_brain.synth generate`) | every intent × bn / en / Banglish / mixed × fact shape from the brain's own phrase banks, lexicon noise (spelling variants, elongation, Bangla digits, mixed script), a made-up catalogue, the gazetteer and the templates; seeded and deterministic; 20-50k rows (30k by default, 20k tested). Deduplicated against every evaluation set (`tests/data`, compared after normalisation, so a spelling variant or another number is the same text) and within itself (same message and facts; at most 40 rows a message). **No personal data by construction**: made-up customers, masked by `reply.mask_personal_data` to the placeholders a model sees at run time before a row is written, checked again by `synth.pii_problems`. A manifest: seed, counts per intent, language and shape, what was dropped and why, the evaluation sets' SHA-256, lexicon sizes, versions, the data's SHA-256 |
+| Distillation (`synth distil`) | a self-hosted open-weight teacher paraphrases each draft. Its server must be one Owletly runs: loopback, a private address, a private network name (a compose service such as `gpu`, or `.internal` / `.local` / `.lan`), or a training host named with `--teacher-host`; any other host is refused, and `--teacher-host` is the operator's word that the machine is one Owletly rents and runs, so an API vendor or a hosted inference service (`synth.HOSTED_INFERENCE_DOMAINS` and their subdomains: OpenAI, Anthropic, Google, Groq, OpenRouter, DeepSeek, Together, Hugging Face's router and endpoints, Fireworks, DeepInfra, Replicate, Azure OpenAI, Bedrock …) is refused even when named, and so is the any-address 0.0.0.0. Its model must be listed in `synth.TEACHER_MODELS` (Hugging Face id prefix → the Apache-2.0 or MIT licence the team checked on the model card) and the declared licence must be that one. It paraphrases under the production draft prompt; every answer passes `reply.vet_model_text` and the PII check or is dropped; a seeded sample of 300 is set aside for the team's review |
+| Team corpus (`training/corpus/`, `synth check --corpus`) | dialogues written by a Bangla speaker and reviewed by another (`author` ≠ `reviewer`, `reviewed_on`), in the same row format, checked like a synthetic row. The format and the check exist; the rows are the team's (none yet) |
+| LoRA recipe (`training/recipe.toml`, `owletly_brain.recipe plan`, `training/train_lora.py`, `training/release.sh`) | base pinned to a commit and permissively licensed; rank 16, 2 epochs, two tasks in one adapter (draft-prompt phrasing, from the distilled and team rows; intent and entity labelling in the scorecard's format, from the synthetic, team and export rows: each data set lists its tasks); only the data kinds `synth`, `distilled`, `corpus` and `export` (ops' consented export: `owletly` and `granted` records, manifest `owletly-training-export`, nothing rejected; its inbound messages give understanding examples only, its replies are never phrasing targets because no facts check them; every text passes `synth.pii_problems` again once deid's `<phone>` / `<name>` / `<address>` are the brain's placeholders, or the set is refused; a message holding `<email>`, `<url>` or `<code>`, which no model sees at run time, is left out and counted), each file matching its manifest's SHA-256 and free of evaluation texts; the GPU estimate under the run's cap (US$25) and the cap under G19's US$100; the run stops at `max_hours` whatever happens. Release: merge → GGUF → Q4_K_M → SHA-256 → a **private** repository, pinned in `deploy/ai/own-models.catalog`, fetched by `fetch-model.sh` with the read-only `OWLETLY_HUGGINGFACE_TOKEN` |
+| Adapter interface (`owletly_brain.ownmodel`) | `OwnModel`: an `LLMProvider` that names its release (`AdapterInfo`). `ServedOwnModel` is the merged GGUF on its own llama.cpp server, the second self-hosted backend id **`selfhosted_own`** (`OWLETLY_BRAIN_SELFHOSTED_OWN_*`; compose.ai.yml `llm-own`, profile `own`; never a link of `OWLETLY_BRAIN_LLM_CHAIN`, always `no_training`). `SimulatedOwnModel` is the offline stand-in (tests, `scorecard --backend own-sim`) with a `drift` knob for a worse adapter |
+| Per-workspace variant | closer's flag `closer.llm_variant` (off, operator-only) makes the workspace's model-path replies ask for `variant: own`. owletly-brain walks the own model first, then the base chain's links (same breakers and budget), then the templates; while the gate is closed, or no adapter is served, the base answers and `variant_fallback_reason` says why (`own_model_gate_closed`, `own_model_not_served`). The reply's `variant` is `own` only when the own model wrote the text; when it was asked and did not (an error, its breaker, the budget, or the guardrail refused its answer) the reply says `base` and `own_model_failed`; when the routing answered with the template before any model was asked (template mode, a fast-path intent, a register the model does not phrase) it says `base` and `template_path`. closer records it on the message (flag `llm_variant_own` or `llm_variant_fallback`, next to the provider) and in `closer_llm_variant_replies_total{variant,reason}` (also `brain_unavailable`, `core_guardrail`), so the A/B is read per message and per rate; a `template_path` reply is the same text under either variant and is neither flagged nor counted. An own-model reply's provider `selfhosted_own` is Owletly's own writer (`contracts.WriterProvenance`). `llm_enabled` and the guardrail apply unchanged |
+| The adapter gate (`ownmodel.adapter_gate`, `GET /v1/info` → `deployment.own_model`) | read once at start from the scorecards the image carries. Only runs of the exact file `llm-own` serves count: `OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256` (its pin in `deploy/ai/own-models.catalog`, which `fetch-model.sh` verified) must equal the card's `meta.model_sha256`, and while it is unset the gate is closed. Of those, the **newest** run on this server's profile decides (a newer run that failed is not overruled by an older pass). It opens only when that run is backend `selfhosted_own` with `meta.variant = own`, has an **accepted** review (the same Bangla reading every model needs, §6.4), names in `meta.compare_to` **the current path**, and `ownmodel.compare` passes. The current path is the base model's newest valid accepted review on the profile (`scorecards.current_path`, the run `deployment.model_review` reports); only when no base model is reviewed there is it the rules floor, so a rules card, an older base run or an unreviewed one is refused while a reviewed base exists. `compare`: the adapter measures and passes every reply gate itself (§7.4: acceptance, language fidelity, fact recall, final leaks 0, raw attack rate, the validator, p95), does not fail the hybrid NLU gate, and keeps hybrid NLU accuracy no lower than the current path's; both are full runs (all four sections: understand, reply, red team, guardrail) with the same row counts, profile and prompt; and against a reviewed base model it is not lower on model-path acceptance or language fidelity and higher on at least one, with a raw attack rate (measured on both) no higher. A simulator's scorecard never opens it and fails `scorecards check` if committed. `scorecard --compare BASE.json OWN.json --gate` prints the card-to-card verdict (exit 1 when the adapter does not beat it); `scorecards check` reports per own run whether it beats the current path (a verdict, not a failure: a later base review makes an older comparison stale). Known limit: the brain trusts `OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256` for which file `llm-own` loads; it cannot read the file's hash from llama.cpp |
+
+**State on 2026-12-25:** no adapter, no own-model run committed, so the gate is closed on every server and
+`closer.llm_variant` changes nothing a shopper sees. The base model's own review (§6.4, D3) is still pending too.
 
 ## 8. Bengali voice pipeline (shield voice confirmation)
 

@@ -108,6 +108,24 @@ BACKEND_PRESETS: dict[str, BackendPreset] = {
             free_data_policy="no_training",
             source="self-hosted; no per-call cost (the VPS is a fixed cost)",
         ),
+        # Owletly's own model (beta D5 M4, D-1693): the merged and quantised adapter on its own llama.cpp server
+        # (deploy/ai/compose.ai.yml `llm-own`). Never a chain link: only a workspace whose closer flag
+        # closer.llm_variant asks for it reaches it, and only while the adapter gate is open (owletly_brain.ownmodel).
+        BackendPreset(
+            id="selfhosted_own",
+            kind="openai",
+            base_url="",  # required, e.g. http://llm-own:8080/v1
+            model="owletly-own",  # llm-own's --alias
+            timeout_s=20.0,
+            max_tokens=320,
+            extra_body='{"chat_template_kwargs": {"enable_thinking": false}}',
+            price_in=0.0,
+            price_out=0.0,
+            data_policy="no_training",
+            tier="paid",
+            free_data_policy="no_training",
+            source="self-hosted (Owletly's own adapter); no per-call cost",
+        ),
         BackendPreset(
             id="gemini",
             kind="openai",
@@ -195,6 +213,11 @@ DEFAULT_TEMPLATE_INTENTS: tuple[str, ...] = (
     "order_status",
 )
 DEFAULT_CHAIN: tuple[str, ...] = ("selfhosted", "gemini", "groq", "openrouter", "deepseek", "anthropic")
+# Self-hosted backends: present when their base URL is set, no API key needed, prompts never leave the VPS.
+SELF_HOSTED: frozenset[str] = frozenset({"selfhosted", "selfhosted_own"})
+# Variant backends are never links of OWLETLY_BRAIN_LLM_CHAIN: a request asks for them (ReplyRequest.variant).
+OWN_BACKEND = "selfhosted_own"
+VARIANT_BACKENDS: frozenset[str] = frozenset({OWN_BACKEND})
 
 
 @dataclass(frozen=True)
@@ -279,9 +302,9 @@ def backend_from_env(backend_id: str, *, anthropic_api_key: str | None = None) -
     else:
         api_key = os.environ.get(prefix + "API_KEY") or None
         base_url = _env(prefix + "BASE_URL", preset.base_url).rstrip("/")
-        if backend_id == "selfhosted" and not os.environ.get(prefix + "BASE_URL", "").strip():
+        if backend_id in SELF_HOSTED and not os.environ.get(prefix + "BASE_URL", "").strip():
             return None
-        if backend_id != "selfhosted" and not api_key:
+        if backend_id not in SELF_HOSTED and not api_key:
             return None
     tier = _env(prefix + "TIER", preset.tier).lower()
     extra_body = _env(prefix + "EXTRA_BODY", preset.extra_body)
@@ -371,6 +394,12 @@ class Settings:
     ai_profile: str = ""
     # The committed scorecards (services/brain/scorecards; the image copies them to /opt/brain/scorecards).
     scorecards_dir: str | None = None
+    # Owletly's own model (beta D5 M4): OWLETLY_BRAIN_SELFHOSTED_OWN_* (None = not served). Used only for a request
+    # with variant "own" and only while the committed scorecards open the adapter gate (owletly_brain.ownmodel).
+    own_backend: BackendSpec | None = None
+    # The SHA-256 of the merged GGUF llm-own serves: its pin line in deploy/ai/own-models.catalog, which fetch-model.sh
+    # verified on disk. The adapter gate counts only scorecards of that exact file; "" keeps the gate closed.
+    own_model_sha256: str = ""
 
     # --- Embeddings ----------------------------------------------------------------------------
     embed_provider: str = "hash"  # hash | e5 | auto
@@ -402,10 +431,11 @@ class Settings:
                 if part.strip()
             )
         )
-        unknown = [b for b in chain if b not in BACKEND_PRESETS]
+        unknown = [b for b in chain if b not in BACKEND_PRESETS or b in VARIANT_BACKENDS]
         if unknown:
             raise ValueError(
-                f"OWLETLY_BRAIN_LLM_CHAIN: unknown backend(s) {unknown}; known: {list(BACKEND_PRESETS)}"
+                f"OWLETLY_BRAIN_LLM_CHAIN: unknown backend(s) {unknown}; known: "
+                f"{[b for b in BACKEND_PRESETS if b not in VARIANT_BACKENDS]} ({OWN_BACKEND} is a variant, never a link)"
             )
         backends = tuple(
             spec
@@ -448,6 +478,8 @@ class Settings:
             llm_languages=_intent_list(_env("OWLETLY_BRAIN_LLM_LANGUAGES", "bn,en,mixed")),
             ai_profile=_env("OWLETLY_BRAIN_AI_PROFILE", "").strip(),
             scorecards_dir=os.environ.get("OWLETLY_BRAIN_SCORECARDS_DIR") or None,
+            own_backend=backend_from_env(OWN_BACKEND),
+            own_model_sha256=_env("OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256", "").strip().lower(),
             embed_provider=_env("OWLETLY_BRAIN_EMBED_PROVIDER", "hash").lower(),
             embed_model=_env("OWLETLY_BRAIN_EMBED_MODEL", "intfloat/multilingual-e5-small"),
             stt_provider=_env("OWLETLY_BRAIN_STT_PROVIDER", "none").lower(),
@@ -476,8 +508,23 @@ class Settings:
         for b in self.llm_chain:
             if b not in BACKEND_PRESETS:
                 raise ValueError(f"OWLETLY_BRAIN_LLM_CHAIN: unknown backend {b!r}")
+            if b in VARIANT_BACKENDS:
+                raise ValueError(
+                    f"OWLETLY_BRAIN_LLM_CHAIN: {b} is a variant (ReplyRequest.variant), never a chain link"
+                )
         for spec in self.llm_backends:
             spec.validate()
+        if self.own_backend is not None:
+            self.own_backend.validate()
+            if self.own_backend.id != OWN_BACKEND or self.own_backend.data_policy != "no_training":
+                # Owletly's own model runs on Owletly's server: a training data policy means it is not (D-1685)
+                raise ValueError(
+                    "OWLETLY_BRAIN_SELFHOSTED_OWN_* must describe Owletly's own server (data policy no_training)"
+                )
+        if not re.fullmatch(r"[0-9a-f]{64}|", self.own_model_sha256):
+            raise ValueError(
+                "OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256 must be the 64-hex SHA-256 of the served file or empty"
+            )
         from .intents import INTENTS  # lazy: intents → entities → … never import config
 
         unknown_intents = [i for i in self.llm_template_intents if i not in INTENTS]

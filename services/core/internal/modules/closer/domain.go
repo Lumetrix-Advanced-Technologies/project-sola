@@ -33,6 +33,15 @@ const (
 	FlagBroadcasts = "closer.broadcasts"
 	// FlagTrainingOptIn opens the training-data programme for a workspace (beta D5, D-1693; off by default).
 	FlagTrainingOptIn = "closer.training_opt_in"
+	// FlagLLMVariant asks owletly-brain for Owletly's own model for the workspace's AI replies (beta D5 M4, D-1693; off
+	// by default, operator-only): the brain uses it only while its adapter gate is open, else the base model answers.
+	FlagLLMVariant = "closer.llm_variant"
+)
+
+// Reply variants sent to owletly-brain (ReplyRequest.variant).
+const (
+	VariantBase = "base"
+	VariantOwn  = "own"
 )
 
 // Ops actions.
@@ -181,6 +190,10 @@ const (
 	FlagRateLimited       = "rate_limited"
 	FlagAutopilotOff      = "autopilot_off"
 	FlagOutsideHours      = "outside_business_hours"
+	// Owletly's own model (closer.llm_variant, D-1693): an AI reply of a workspace that asked for it says which variant
+	// phrased it, so the A/B against the base model can be read per message (ai-models.md §8.7)
+	FlagVariantOwn      = "llm_variant_own"      // the own model wrote the text
+	FlagVariantFallback = "llm_variant_fallback" // own was asked for; the base model or the templates wrote it
 )
 
 // Handoff reasons (event-catalog §3.9).

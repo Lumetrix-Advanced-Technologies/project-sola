@@ -615,7 +615,7 @@ flowchart LR
 | Source | Allowed? | Notes |
 |---|---|---|
 | **Synthetic dialogues** from the brain's own templates, lexicon (Banglish spellings, colours, sizes, numbers), the 64-district gazetteer and made-up catalogues | yes | the bulk of the first adapter: every intent × register × fact shape, with typos and code-switching from the lexicon; the template reply is the target, then paraphrased (§8.3) |
-| **Team-written dialogues** (Bangla speakers on the team) | yes | small but the best signal for tone; 500-1,000 good ones beat 50,000 mediocre ones |
+| **Team-written dialogues** (Bangla speakers on the team) | yes | small but the best signal for tone; 500-1,000 good ones beat 50,000 mediocre ones (format and check: `training/corpus/README.md`, §8.7) |
 | **Consented first-party content**: workspaces that opt in under Owletly's own terms (flag `closer.training_opt_in` and the owner's consent, terms of service §9.6), de-identified: the sandbox chats the merchant writes in Owletly, orders taken on Owletly's own non-Meta pages (web, checkout, POS, manual), listing drafts of products kept in Owletly and written by Owletly | yes, once the terms and the privacy policy say so (P1-19) | built 2026-12-25 (beta D5 part 1, §8.6): `provenance` and `training_consent` on every record, the ops-only export reads only `owletly` + `granted` rows of workspaces opted in when it runs. A Messenger, Instagram or WhatsApp conversation is Meta's data whoever answered it and is never consented |
 | **Data from Shopify, Amazon, Meta (Facebook, Instagram, WhatsApp), Daraz, Google, Whop, AliExpress platform APIs** | **never** | their terms forbid using platform data to train models (Shopify API terms, Amazon's data-protection policy, Meta's platform terms); D-746; it would put every platform approval at risk. The founders' NEW-19 answer ("platform data will train our in-house model") conflicts with this: open decision CF-05 (§9) |
 | **Outputs of Claude, GPT, Gemini APIs** as training targets | **no** | their terms forbid using outputs to build competing models (CF-06) |
@@ -624,7 +624,7 @@ flowchart LR
 
 ### 8.3 The pipeline
 
-1. **Generate** (CPU, free): a synthetic-dialogue generator (to build: `owletly_brain.synth`) walks intents ×
+1. **Generate** (CPU, free): a synthetic-dialogue generator (built 2026-12-25: `owletly_brain.synth`, §8.7) walks intents ×
    languages × fact shapes, draws customer messages from the lexicon with realistic noise ("vai", "koto tk", Bangla
    digits, mixed script), and produces `(facts, persona, message, draft)` tuples. Target size: 20-50k.
 2. **Distil** (rented GPU, hours): an open-weight teacher (≥ 27B, Apache-2.0) served with vLLM paraphrases each draft
@@ -638,7 +638,8 @@ flowchart LR
    ≤ 15 %, and does not lower hybrid NLU accuracy. Held-out sets must not appear in training (dedupe by text).
 5. **Serve**: merge, convert to GGUF (`convert_hf_to_gguf.py`), quantise (Q4_K_M), pin by SHA-256, publish to a private
    Lumetrix Hugging Face organisation, fetch with `fetch-model.sh`, run the scorecard on the VPS, then A/B per workspace
-   (alpha plan M4).
+   (alpha plan M4; built 2026-12-25 up to the GPU run: `training/release.sh`, `deploy/ai/own-models.catalog`, the
+   backend `selfhosted_own`, closer's flag `closer.llm_variant` and the adapter gate, §8.7).
 6. **Repeat** monthly as consented data grows; every release keeps its scorecard JSON.
 
 ### 8.4 Costs (estimates)
@@ -687,6 +688,75 @@ ops can export the consented first-party records, de-identified ([closer.md](../
    ledger (`GET /ops/v1/training/exports`, table `ops.training_exports`) keeps each manifest and the workspaces it held;
    when a workspace opts out or is erased, drop its pseudonym (`deid.Pseudonym(pepper, "ws", <id>)`) from every stored
    set before the next training run.
+
+### 8.7 The own model: corpus, recipe, release and the A/B (beta D5 part 2; built 2026-12-25)
+
+What exists ([ai.md](../architecture/ai.md) §7.5): the synthetic corpus and its checks, the team corpus's format and
+check, the LoRA recipe with its plan, the GPU script and the release script, the second self-hosted backend
+`selfhosted_own` with its simulator, closer's flag `closer.llm_variant` and the adapter gate. **Pending:** the GPU run
+(gate G19: a capped GPU budget and the private Hugging Face organisation), the team's dialogues, and the base model's
+own server run and review (§4.6), which the adapter is compared with. Nothing below runs on the production server
+except steps 6-9, and nothing here is done yet.
+
+1. **Synthetic rows** (any machine, free): `cd services/brain && .venv/bin/python -m owletly_brain.synth generate --seed 7
+   --rows 30000 --out ../../training/data/synth.jsonl` (about 40 s), then `… synth check ../../training/data/synth.jsonl`.
+   The manifest beside it records the evaluation sets' SHA-256: when a set in `tests/data` changes, regenerate (the check
+   and the recipe's plan refuse a stale file).
+2. **Team corpus**: Bangla speakers write `training/corpus/team.jsonl` (format in its README), a second speaker reviews
+   each row; `synth check training/corpus/team.jsonl --corpus` must pass. 500-1,000 good dialogues are enough.
+3. **Distil** (rented GPU, hours): serve an open-weight teacher you run yourself (Apache-2.0 or MIT, ≥ 27 B) with vLLM,
+   then `synth distil training/data/synth.jsonl --teacher-url http://<gpu>:8000/v1 --teacher-model <id>
+   --teacher-licence Apache-2.0 --out training/data/distilled.jsonl`. The teacher must run on a host Owletly runs:
+   loopback, a private address or a private network name (a compose service such as `gpu`); a rented GPU reached by a
+   public name is named explicitly with `--teacher-host <name>`: that is the operator's word that the machine is one
+   Owletly rents and runs, so name only a machine you started yourself. Any other host is refused, and an API vendor or
+   a hosted inference service (`synth.HOSTED_INFERENCE_DOMAINS`: Together, Hugging Face's router and endpoints,
+   Fireworks, DeepInfra, Replicate, Azure OpenAI, Bedrock …) is refused even when named (CF-06, D-1685). `<id>` is the Hugging Face id of the weights the teacher loads and must be
+   listed in `synth.TEACHER_MODELS` with the licence on its model card (add a family there, after reading its card,
+   before using it); the declared `--teacher-licence` must match. Two team members
+   read `distilled.sample.jsonl` (300 rows); a systematic problem means fixing the prompt or the guardrail and
+   distilling again, never hand-editing rows.
+4. **Consented first-party data** (optional for the first adapter): the export of §8.6 saved as
+   `training/data/export.jsonl` with its manifest as `export.manifest.json`; only on the training storage. The plan
+   checks every text again for personal data (a phone number, a long digit run, an exact address, an unknown
+   placeholder) and refuses the set if deid missed one: report it as a defect, never edit the file. Messages holding
+   `<email>`, `<url>` or `<code>` are left out of the examples (`skipped` in the plan).
+5. **Plan, then train** (the rented GPU): pin `[recipe] base_revision` to the base repository's commit, then
+   `python -m owletly_brain.recipe plan training/recipe.toml` must say `ready` (allowed data kinds, every file matching
+   its manifest, no evaluation text, the estimate under the run's `cap_usd`, which stays under G19's US$100). Then
+   `python training/train_lora.py training/recipe.toml` (installs only there: `pip install -e services/brain torch
+   transformers peft trl datasets`); it refuses an unready plan and stops at `max_hours`. Keep `training/out/<name>/run.json`.
+6. **Release** (the training machine): `LLAMA_CPP=<checkout> training/release.sh training/out/owletly-own-1 --publish`
+   with the organisation's write token as `HF_TOKEN` in that shell (never on a server): merge, GGUF, Q4_K_M, SHA-256,
+   upload to the **private** repository (refused if it is not private). Commit the printed line to
+   `deploy/ai/own-models.catalog` (`fetch-model.sh` refuses a malformed pin).
+7. **Fetch and serve** (the 24 GB server): `OWLETLY_HUGGINGFACE_TOKEN` (read-only, `deploy/prod/.env`, S25), then
+   `deploy/ai/fetch-model.sh owletly-own-1-q4km`, `OWLETLY_LLM_OWN_MODEL_FILE=<file>` in the profile env,
+   `deploy/prod/compose.sh ai --profile own up -d llm-own`, and in `.env.brain`
+   `OWLETLY_BRAIN_SELFHOSTED_OWN_BASE_URL=http://llm-own:8080/v1` and `OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256=<the pin
+   line's SHA-256>` (the file `llm-own` serves: the gate counts only scorecards of that file, and stays closed while it
+   is unset). It doubles the model's RAM: only on the 24 GB tier.
+8. **Score and compare** (the same server): score the release like §4.6, through the brain's `selfhosted_own` backend
+   and stamped as the own model with the current path it is compared with:
+   `OWLETLY_EVAL_SCORECARDS=services/brain/scorecards OWLETLY_EVAL_VARIANT=own OWLETLY_EVAL_COMPARE_TO=<base run>/<base>.json
+   deploy/ai/eval-model.sh vps-16gb <file> owletly-own-1@vps-16gb` on every section (no `--sections`, no `--limit`).
+   `OWLETLY_EVAL_COMPARE_TO` must name the current path: the base model's newest accepted run on that profile (§4.6,
+   the run `deployment.model_review` reports); only when no base model is reviewed there, a committed rules card
+   (`make scorecard BACKEND=rules` copied into its own dated folder). Once a base model is reviewed, a comparison with
+   the rules card or an older base run never opens the gate; score the adapter again against the new current path. eval-model.sh writes the review sheet; have it rated like any model (§4.3), then
+   `python -m owletly_brain.scorecard --compare <base>.json <own>.json --gate --md <run>/COMPARE.md` and commit the folder
+   with `COMPARE.md`. `make scorecards-check` reports whether it beats the current path. The newest own-model run of
+   the served file decides: a later run that fails closes the gate again, whatever an older one showed.
+9. **A/B**: restart the brain (it reads the gate at start; `GET /v1/info` → `deployment.own_model.gate.open`), then turn
+   on ops → Flags → `closer.llm_variant` for one consenting pilot workspace with `llm_enabled` on, with a reason. Each
+   AI reply of that workspace carries the message flag `llm_variant_own` (provider `selfhosted_own`) when the own model
+   wrote it, or `llm_variant_fallback` when the base model or the templates did; `closer_llm_variant_replies_total
+   {variant,reason}` counts them with the reason (`own_model_gate_closed`, `own_model_not_served`, `own_model_failed`,
+   `brain_unavailable`, `core_guardrail`). A reply the brain's routing answers with the template before any model is
+   asked (greeting, phone, address, confirm, cancel, order status, template mode, a register the model does not
+   phrase: `template_path`) carries neither flag and is not counted, so `own_model_failed` is the adapter's own rate. A fallback share near 100 % means the gate is closed or the server is down:
+   check `deployment.own_model.gate.reasons`. Watch the guardrail rejection rate and the agents' edit rate (ai.md §6.3)
+   on the `llm_variant_own` replies against the base workspaces; turn the flag off to go back. Record the comparison and the A/B result in the decision log.
 
 ## 9. Open decisions
 

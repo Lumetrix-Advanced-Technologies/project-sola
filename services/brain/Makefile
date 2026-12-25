@@ -10,7 +10,7 @@ LABEL   ?= $(BACKEND)
 # extra scorecard flags, e.g. SCORECARD_ARGS="--prompt draft --keep-text" (kb/runbooks/ai-models.md §4)
 SCORECARD_ARGS ?=
 
-.PHONY: venv lint fmt test eval scorecard scorecard-gate scorecards-check fake-llm run docker-build lock lock-check clean
+.PHONY: venv lint fmt test eval scorecard scorecard-gate scorecards-check synth recipe-plan fake-llm run docker-build lock lock-check clean
 
 venv: $(BIN)/owletly-brain
 
@@ -20,13 +20,14 @@ $(BIN)/owletly-brain: pyproject.toml
 	$(BIN)/pip install -q -e '.[dev]'
 	@touch $@
 
+# ../../training: the own model's GPU script (beta D5), linted with the brain's rules
 lint: venv
-	$(BIN)/ruff check .
-	$(BIN)/ruff format --check .
+	$(BIN)/ruff check . ../../training
+	$(BIN)/ruff format --check . ../../training
 
 fmt: venv
-	$(BIN)/ruff format .
-	$(BIN)/ruff check --fix .
+	$(BIN)/ruff format . ../../training
+	$(BIN)/ruff check --fix . ../../training
 
 test: lint
 	$(BIN)/python -m pytest
@@ -50,6 +51,15 @@ scorecard-gate: venv
 
 scorecards-check: venv
 	$(BIN)/python -m owletly_brain.scorecards check
+
+# Owletly's own model (beta D5, kb/runbooks/ai-models.md §8.7): the synthetic corpus and the recipe's plan
+SYNTH_ROWS ?= 30000
+SYNTH_SEED ?= 7
+synth: venv
+	$(BIN)/python -m owletly_brain.synth generate --seed $(SYNTH_SEED) --rows $(SYNTH_ROWS) --out ../../training/data/synth.jsonl
+
+recipe-plan: venv
+	$(BIN)/python -m owletly_brain.recipe plan ../../training/recipe.toml
 
 # Fake OpenAI-compatible LLM on :8091 (tests and dry runs; never in prod)
 fake-llm: venv

@@ -120,6 +120,9 @@ type ReplyRequest struct {
 	// WorkspaceID keys owletly-brain's per-workspace daily LLM budget (an opaque tenant id, never PII).
 	// Empty: the call counts toward a shared "unknown workspace" budget.
 	WorkspaceID string `json:"workspace_id,omitempty"`
+	// Variant asks for Owletly's own model ("own", closer's flag closer.llm_variant; beta D5, D-1693). Empty: the base.
+	// The brain serves it only while its adapter gate is open and says otherwise in VariantFallbackReason.
+	Variant string `json:"variant,omitempty"`
 }
 
 // Reply is the /v1/reply response.
@@ -130,6 +133,12 @@ type Reply struct {
 	Model               string   `json:"model,omitempty"`
 	FallbackReason      string   `json:"fallback_reason,omitempty"`
 	GuardrailViolations []string `json:"guardrail_violations,omitempty"`
+	// Variant is the variant that phrased it: own only when Owletly's own model wrote the text, else base (the base
+	// chain or the templates). VariantFallbackReason says why own was asked for and did not phrase it
+	// (own_model_not_served, own_model_gate_closed, own_model_failed), or template_path when the brain's routing
+	// answered with the template and no model was asked. closer records both on the message, except template_path.
+	Variant               string `json:"variant,omitempty"`
+	VariantFallbackReason string `json:"variant_fallback_reason,omitempty"`
 }
 
 // Embeddings is the /v1/embed response.

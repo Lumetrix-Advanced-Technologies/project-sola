@@ -3,7 +3,8 @@
 Fields beyond the contract are *additive* (clients that only know the contract ignore them):
 ``/v1/understand`` adds ``sentiment_score``, ``language_confidence``, ``alternatives`` and
 ``entities.division``; ``/v1/reply`` adds ``language``, ``model``, ``fallback_reason``,
-``guardrail_violations`` and accepts optional ``message`` / ``mode`` / ``workspace_id``; ``/v1/embed`` accepts
+``guardrail_violations``, ``variant``, ``variant_fallback_reason`` and accepts optional ``message`` / ``mode`` /
+``workspace_id`` / ``variant``; ``/v1/embed`` accepts
 ``input_type``; ``/v1/voice/script`` adds ``language`` and ``xml_lang``.
 """
 
@@ -99,6 +100,11 @@ class ReplyRequest(_In):
         pattern=r"^[A-Za-z0-9._:-]+$",
         description="The workspace (tenant) the reply is for: keys its daily LLM budget (opaque id, no PII)",
     )
+    variant: Literal["base", "own"] = Field(
+        "base",
+        description="Which model phrases it: base (the configured chain) or own (Owletly's own model, closer flag "
+        "closer.llm_variant; used only while the adapter gate is open, else the base answers)",
+    )
 
 
 class ReplyResponse(BaseModel):
@@ -108,6 +114,13 @@ class ReplyResponse(BaseModel):
     model: str | None = None
     fallback_reason: str | None = None
     guardrail_violations: list[str] = Field(default_factory=list)
+    # the variant that phrased it: own only when Owletly's own model wrote the text, else base (the base chain or the
+    # templates); when own was asked for and did not phrase it, why: own_model_not_served | own_model_gate_closed |
+    # own_model_failed (it was asked and did not answer, or its answer was refused: fallback_reason says how) |
+    # template_path (the routing answered with the template and no model was asked: template mode, a fast-path intent
+    # or a language the model does not phrase; outside the A/B, the same text under either variant)
+    variant: str = "base"
+    variant_fallback_reason: str | None = None
 
 
 # --------------------------------------------------------------------------------- embed -------

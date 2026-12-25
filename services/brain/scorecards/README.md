@@ -39,6 +39,16 @@ on every pull request touching the brain's package, the data sets or this folder
   guardrail change that blocks a reply the rater rejected is the fix, not a regression; one that blocks an accepted
   reply, or lets a blocked one through, fails CI until the run is re-reviewed (or the check is kept).
 
+**Owletly's own model** (beta D5 part 2, D-1693; [ai.md](../../../kb/architecture/ai.md) §7.5): its run folder holds
+a scorecard of backend `selfhosted_own` stamped `meta.variant = own` and `meta.compare_to = <run>/<file>.json` (the
+current path's committed scorecard: the base model's newest accepted run on that profile, and a rules card only while
+no base model is reviewed there), a full run of every section, its `REVIEW.md` like any model, and `COMPARE.md`
+(`python -m owletly_brain.scorecard --compare <base> <own> --gate --md COMPARE.md`). `check` fails a missing or wrong
+`compare_to` and a committed simulator card (`own-sim`), and says per own run whether it beats the current path (a
+comparison with anything but the current path does not); owletly-brain opens the adapter gate only when the newest run
+of the file it serves (`OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256`) has an accepted review and does (`ownmodel.adapter_gate`). The own model's review never counts as the base model's (`deployment.model_review`). No such
+run exists yet.
+
 Make a run (on the server: kb/runbooks/ai-models.md §4.6):
 
 ```bash

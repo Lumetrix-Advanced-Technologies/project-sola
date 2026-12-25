@@ -671,7 +671,18 @@ def resolve_target(backend: str, settings: Settings, label: str | None = None) -
             spec.host if spec else "",
             ["cost uses the first link's prices; the chain may answer from a later link"],
         )
+    if (
+        backend == "own-sim"
+    ):  # Owletly's own model, simulated (beta D5 M4): a dry run; it never opens the gate
+        from .ownmodel import SimulatedOwnModel
+
+        sim = SimulatedOwnModel()
+        return Target(
+            label or "own-sim", "own-sim", sim, sim.model, notes=["the own-model simulator: never committed"]
+        )
     specs = {s.id: s for s in settings.llm_backends}
+    if settings.own_backend is not None:
+        specs[settings.own_backend.id] = settings.own_backend
     if backend not in specs:
         configured = ", ".join(specs) or "none"
         raise SystemExit(f"backend {backend!r} is not configured (configured: {configured})")
@@ -909,7 +920,9 @@ def to_markdown(cards: list[dict[str, Any]]) -> str:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="owletly-brain provider scorecard (kb/runbooks/ai-models.md §4)")
     p.add_argument(
-        "--backend", default="rules", help="rules | chain | a configured backend id (selfhosted, ...)"
+        "--backend",
+        default="rules",
+        help="rules | chain | a configured backend id (selfhosted, selfhosted_own, ...) | own-sim (the own-model simulator)",
     )
     p.add_argument("--label", default=None)
     p.add_argument("--sections", default=",".join(SECTIONS))
@@ -962,6 +975,12 @@ def main(argv: list[str] | None = None) -> int:
         "(nobody reviewed it), a red-team answer would leak or a recorded answer's scenario is gone from the data sets",
     )
     p.add_argument(
+        "--gate",
+        action="store_true",
+        help="with --compare BASE.json OWN.json: Owletly's own model against the current path (D-1693); exit 1 when "
+        "the adapter does not beat it",
+    )
+    p.add_argument(
         "--fail-on-gates",
         action="store_true",
         help="exit 1 when the new scorecard fails a gate (CI's rules floor, beta D4)",
@@ -980,8 +999,15 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         return 0
+    verdict = None
     if args.compare:
         cards = [json.loads(Path(f).read_text(encoding="utf-8")) for f in args.compare]
+        if args.gate:
+            if len(cards) != 2:
+                p.error("--gate compares two scorecards: the current path's, then the own model's")
+            from .ownmodel import compare
+
+            verdict = compare(cards[0], cards[1])
     else:
         meta = {}
         for item in args.meta:
@@ -989,6 +1015,10 @@ def main(argv: list[str] | None = None) -> int:
             if not sep or not key.strip():
                 p.error(f"--meta wants KEY=VALUE, got {item!r}")
             meta[key.strip()] = value.strip()
+        if args.backend in ("selfhosted_own", "own-sim"):
+            meta.setdefault(
+                "variant", "own"
+            )  # Owletly's own model: compared with meta compare_to (ownmodel.compare)
         template_intents = tuple(
             i.strip() for i in args.template_intents.split(",") if i.strip() and i.strip() != "none"
         )
@@ -1025,10 +1055,18 @@ def main(argv: list[str] | None = None) -> int:
                 json.dumps(card, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
             )
     md = to_markdown(cards)
+    if verdict is not None:
+        md += (
+            "\n**Own model vs the current path (D-1693):** "
+            + ("beats it" if verdict.passed else "does not beat it: " + "; ".join(verdict.reasons))
+            + "\n"
+        )
     if args.md_out:
         Path(args.md_out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.md_out).write_text(md, encoding="utf-8")
     sys.stdout.write(md)
+    if verdict is not None and not verdict.passed:
+        return 1
     if args.fail_on_gates and not args.compare:
         failed = [k for c in cards for k, v in (c.get("gates") or {}).items() if v is False]
         if failed:

@@ -41,6 +41,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .ownmodel import adapter_gate, is_own_card, run_problems, verdict
 from .scorecard import DATA_DIR, recheck
 
 ROOT = Path(
@@ -318,6 +319,22 @@ def check(root: Path = ROOT, data_dir: Path = DATA_DIR, out: Any = None) -> int:
         more, n = replay(run, data_dir)
         problems += more
         replayed += n
+        verdicts = []
+        for name, card in run.cards.items():
+            if is_own_card(
+                card
+            ):  # Owletly's own model (beta D5 M4): it names the current path it is compared with
+                problems += run_problems(root, run, name, card)
+                if not run_problems(root, run, name, card):
+                    # the comparison with the current path on its profile (ownmodel.verdict: the base model's newest
+                    # accepted review, else the rules floor); a verdict, not a check failure: a later review of the
+                    # base model makes an older comparison stale without making the folder wrong
+                    result = verdict(root, card)
+                    verdicts.append(
+                        f"      {name}: beats the current path"
+                        if result.passed
+                        else f"      {name}: does not beat the current path ({'; '.join(result.reasons[:4])})"
+                    )
         status = run.review.status if run.review else "no review"
         if problems:
             bad += 1
@@ -326,6 +343,8 @@ def check(root: Path = ROOT, data_dir: Path = DATA_DIR, out: Any = None) -> int:
                 write(f"      {p}\n")
         else:
             write(f"ok    {run.path.name} ({status}; {len(run.cards)} scorecard(s))\n")
+        for line in verdicts:
+            write(line + "\n")
     if not any(_has_records(c) for r in found for c in r.cards.values()):
         write(
             "scorecards: no committed model answers yet (the server run of kb/runbooks/ai-models.md §4.6)\n"
@@ -334,36 +353,60 @@ def check(root: Path = ROOT, data_dir: Path = DATA_DIR, out: Any = None) -> int:
     return 1 if bad else 0
 
 
-def latest_review(root: Path = ROOT, profile: str | None = None) -> dict[str, Any] | None:
-    """The newest valid accepted review for ``profile``, else the newest review for it, else None. ``profile`` None
-    looks at every profile (this module's tests and tools); owletly-brain asks only for its own profile and reports
-    no review without one (``/v1/info`` → ``deployment.model_review``)."""
+def _review_candidates(root: Path, profile: str | None) -> list[tuple[dict[str, Any], str]]:
+    """Every base-model review for ``profile`` (None: any), newest run first, with the scorecard it rates."""
     candidates = []
     for run in runs(root):
         if run.review is None:
+            continue
+        name = run.review.fields.get("scorecard", "")
+        reviewed = run.cards.get(name)
+        if reviewed is not None and is_own_card(reviewed):
             continue
         if profile and run.review.fields.get("profile") != profile:
             continue
         counts = run.review.counts()
         candidates.append(
-            {
-                "run": run.path.name,
-                "status": run.review.status,
-                "valid": not run.problems,
-                "date": run.review.fields.get("date") or None,
-                "profile": run.review.fields.get("profile") or None,
-                "model_file": run.review.fields.get("model file") or None,
-                "accepted_replies": counts["accept"],
-                "rejected_replies": counts["reject"],
-            }
+            (
+                {
+                    "run": run.path.name,
+                    "status": run.review.status,
+                    "valid": not run.problems,
+                    "date": run.review.fields.get("date") or None,
+                    "profile": run.review.fields.get("profile") or None,
+                    "model_file": run.review.fields.get("model file") or None,
+                    "accepted_replies": counts["accept"],
+                    "rejected_replies": counts["reject"],
+                },
+                name,
+            )
         )
+    candidates.sort(key=lambda c: c[0]["run"], reverse=True)
+    return candidates
+
+
+def latest_review(root: Path = ROOT, profile: str | None = None) -> dict[str, Any] | None:
+    """The newest valid accepted review for ``profile``, else the newest review for it, else None. ``profile`` None
+    looks at every profile (this module's tests and tools); owletly-brain asks only for its own profile and reports
+    no review without one (``/v1/info`` → ``deployment.model_review``). Reviews of Owletly's own model are not the base
+    model's: :func:`owletly_brain.ownmodel.adapter_gate` reads those."""
+    candidates = _review_candidates(root, profile)
     if not candidates:
         return None
-    candidates.sort(key=lambda c: c["run"], reverse=True)
-    for c in candidates:
+    for c, _ in candidates:
         if c["status"] == "accepted" and c["valid"]:
             return c
-    return candidates[0]
+    return candidates[0][0]
+
+
+def current_path(root: Path = ROOT, profile: str | None = None) -> str | None:
+    """``<run>/<scorecard>`` of the review :func:`latest_review` reports when it is accepted and valid: the base model
+    that answers shoppers on ``profile`` once ``llm_enabled`` is on, and what Owletly's own model must beat (D-1693).
+    None: no base model is reviewed there, so the current path is the rules floor."""
+    for c, name in _review_candidates(root, profile):
+        if c["status"] == "accepted" and c["valid"]:
+            return f"{c['run']}/{name}"
+    return None
 
 
 def _md(value: Any) -> str:
@@ -413,6 +456,13 @@ def new_review(card_path: Path, template: Path | None = None) -> str:
         ),
     ]
     return head + (sep or "\n## Replies") + "\n\n" + "\n".join(rows) + "\n"
+
+
+def own_model_gate(
+    root: Path = ROOT, profile: str | None = None, served_sha256: str | None = None
+) -> dict[str, Any]:
+    """The adapter gate for ``profile`` as ``GET /v1/info`` reports it (:func:`owletly_brain.ownmodel.adapter_gate`)."""
+    return adapter_gate(root, profile, served_sha256).as_dict()
 
 
 def main(argv: list[str] | None = None) -> int:

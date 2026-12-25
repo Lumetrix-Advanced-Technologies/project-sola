@@ -53,6 +53,9 @@ func TestProvenanceRules(t *testing.T) {
 		want                   string
 	}{
 		{ProvenanceOwletly, "ai", "selfhosted", false, ProvenanceOwletly},
+		// Owletly's own model (selfhosted_own) runs on Owletly's server and learned only from consented and synthetic data
+		{ProvenanceOwletly, "ai", "selfhosted_own", false, ProvenanceOwletly},
+		{ProvenanceMeta, "ai", "selfhosted_own", false, ProvenanceMeta},
 		{ProvenanceOwletly, "ai", "template", false, ProvenanceOwletly},
 		// closer's own fixed replies (an image ask, out of stock, ...) are Owletly's, not another model's
 		{ProvenanceOwletly, "ai", "closer", false, ProvenanceOwletly},

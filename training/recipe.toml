@@ -1,0 +1,74 @@
+# Owletly's own model: the first LoRA adapter (beta D5 M2, D-1693; kb/runbooks/ai-models.md §8.3).
+#
+#   cd services/brain && .venv/bin/python -m owletly_brain.recipe plan ../../training/recipe.toml    # anywhere, no GPU
+#   python training/train_lora.py training/recipe.toml                                              # the rented GPU
+#   training/release.sh training/out/owletly-own-1                                                  # merge → GGUF → Q4_K_M
+#
+# NOT RUN YET (2026-12-25): the GPU run waits for gate G19 (a capped GPU budget and the private Hugging Face
+# organisation) and for the data below. Nothing in this repository trains, downloads or uploads a model.
+
+[recipe]
+name = "owletly-own-1"
+# The base that won the scorecard on the upgrade path (D-1125: Gemma 4 E2B, Apache-2.0); the adapter must beat it.
+base_model = "google/gemma-4-E2B-it"
+# Pin the commit of the base's repository before the run (the plan refuses an unpinned base).
+base_revision = ""
+base_licence = "Apache-2.0"
+
+[lora]
+rank = 16
+alpha = 32
+dropout = 0.05
+target_modules = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+
+[train]
+epochs = 2
+learning_rate = 2e-4
+batch_size = 8
+gradient_accumulation = 4
+max_seq_len = 1536
+warmup_ratio = 0.03
+seed = 7
+
+# Two tasks in one adapter: (a) facts-only reply phrasing with the production draft prompt, (b) intent and entity
+# labelling as JSON (the scorecard's understand format), so the same model can later join the NLU (hybrid gate).
+[tasks]
+reply = true
+understand = true
+
+# Only what the programme allows (D-1685, D-746, CF-05, CF-06). Paths are relative to the repository root; training/data/
+# is git-ignored. The plan checks each file against its manifest and the evaluation sets.
+[[data]]
+kind = "distilled"   # owletly_brain.synth distil: the drafts paraphrased by a self-hosted open-weight teacher
+path = "training/data/distilled.jsonl"
+tasks = ["reply"]    # the paraphrases are the phrasing targets
+
+[[data]]
+kind = "synth"       # owletly_brain.synth generate --seed 7 --rows 30000
+path = "training/data/synth.jsonl"
+tasks = ["understand"]  # its labels; its drafts reach the reply task through the distilled set
+
+[[data]]
+kind = "corpus"      # the team-written, reviewed dialogues (training/corpus/README.md)
+path = "training/corpus/team.jsonl"
+tasks = ["reply", "understand"]
+
+[[data]]
+kind = "export"      # ops' de-identified export of consented first-party records (ai-models.md §8.6)
+path = "training/data/export.jsonl"
+manifest = "training/data/export.manifest.json"
+tasks = ["understand"]  # its inbound messages only: no facts check a human reply, so none is a phrasing target
+
+# Gate G19: the first adapter's GPU spend stays under US$100 in all; one run under cap_usd. The run stops at max_hours
+# whatever the estimate said, so max_hours × usd_per_hour must fit the cap.
+[budget]
+gpu = "1 × 24 GB (L4, A10 or RTX 4090), hourly rental whose terms leave the data and the weights ours"
+usd_per_hour = 0.8
+max_hours = 12
+cap_usd = 25
+tokens_per_second = 4000   # LoRA on a 2 B base in bf16 on one 24 GB GPU (estimate; the run's log gives the real one)
+
+[release]
+quant = "Q4_K_M"
+hf_repo = "lumetrix-owletly/owletly-own-1"   # the private organisation of gate G19 (rename when it exists)
+private = true

@@ -41,6 +41,7 @@ from .intents import INTENTS, pattern_counts
 from .lexicon import lexicon_sizes
 from .listing import write_listings
 from .nlu import understand
+from .ownmodel import OWN_PROVIDERS, adapter_gate, build_own_chain, build_own_model
 from .providers import (
     LLMProvider,
     SpeechToText,
@@ -260,10 +261,18 @@ def _deployment(settings: Settings) -> dict[str, Any]:
     except (OSError, ValueError) as exc:  # a broken folder never stops the brain; it reports no review
         log.warning("scorecards unreadable", extra={"error": str(exc)})
         review = None
+    try:
+        # only scorecards of the exact file llm-own serves count (OWLETLY_BRAIN_SELFHOSTED_OWN_SHA256; "" = closed)
+        gate = adapter_gate(root, settings.ai_profile or None, settings.own_model_sha256).as_dict()
+    except (OSError, ValueError) as exc:
+        log.warning("scorecards unreadable", extra={"error": str(exc)})
+        gate = {"open": False, "reasons": ["the scorecards could not be read"]}
     return {
         "ai_profile": settings.ai_profile or None,
         "selfhosted": any(b.id == "selfhosted" for b in settings.llm_backends),
         "model_review": review,
+        # Owletly's own model (beta D5 M4, D-1693): served at all, and the gate that decides whether it may answer
+        "own_model": {"served": settings.own_backend is not None, "gate": gate},
     }
 
 
@@ -271,6 +280,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     llm: LLMProvider | None = None,
+    own_llm: LLMProvider | None = None,
     embedder: Embedder | None = None,
     stt: SpeechToText | None = None,
     tts: TextToSpeech | None = None,
@@ -284,6 +294,12 @@ def create_app(
     started = time.time()
     lexicon_stats = _lexicon_stats()
     deployment = _deployment(settings)
+    # variant "own" (closer flag closer.llm_variant): the own model, then the base chain, then templates; only while the
+    # committed scorecards open the adapter gate (read once at start, like the model review)
+    own_llm = own_llm if own_llm is not None else build_own_model(settings)
+    own_chain = build_own_chain(settings, llm, own_llm)
+    deployment["own_model"]["served"] = own_llm is not None
+    own_open = bool(deployment["own_model"]["gate"].get("open"))
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -291,6 +307,9 @@ def create_app(
         closer = getattr(llm, "aclose", None)  # pooled HTTP clients of the LLM backends
         if closer is not None:
             await closer()
+        own_closer = getattr(own_llm, "aclose", None)
+        if own_closer is not None:
+            await own_closer()
 
     app = FastAPI(
         title="owletly-brain",
@@ -478,6 +497,14 @@ def create_app(
         persona = req.persona.model_dump(exclude_none=True) if req.persona else {}
         # owletly-core in live mode marks its requests: real customer text never reaches a training backend (D-746)
         live = request.headers.get(LIVE_DATA_HEADER, "").strip().lower() == "live"
+        reply_llm, variant, variant_reason = llm, "base", None
+        if req.variant == "own":
+            if own_chain is None:
+                variant_reason = "own_model_not_served"
+            elif not own_open:
+                variant_reason = "own_model_gate_closed"  # D-1693: not before it beats the current path
+            else:
+                reply_llm, variant = own_chain, "own"
         with llm_scope(req.workspace_id, "chat", live_data=live):
             result = await generate_reply(
                 intent=req.intent,
@@ -485,7 +512,7 @@ def create_app(
                 facts=req.facts,
                 persona=persona,
                 message=req.message,
-                llm=llm,
+                llm=reply_llm,
                 mode="template" if req.mode == "template" else "auto",
                 # an explicit mode=llm asks for the model even on fast-path intents
                 template_intents=() if req.mode == "llm" else settings.llm_template_intents,
@@ -493,6 +520,15 @@ def create_app(
                 # an explicit mode=llm asks for the model in every language too
                 model_languages=None if req.mode == "llm" else settings.llm_languages,
             )
+        if variant == "own" and result.template_route is not None:
+            # the routing sent it to the template before any model was asked (template mode, a fast-path intent, a
+            # register the model does not phrase): the same text either way, so it is no part of the A/B and never
+            # counts as the own model failing (review 2026-12-25)
+            variant, variant_reason = "base", "template_path"
+        elif variant == "own" and result.provider not in OWN_PROVIDERS:
+            # the own model was asked but did not phrase it (an error, its breaker or the budget, or the guardrail
+            # refused its answer): the base chain or the templates did, and the reply says so
+            variant, variant_reason = "base", "own_model_failed"
         if result.fallback_reason:
             log.warning(
                 json.dumps(
@@ -510,6 +546,8 @@ def create_app(
             model=result.model,
             fallback_reason=result.fallback_reason,
             guardrail_violations=result.guardrail_violations,
+            variant=variant,
+            variant_fallback_reason=variant_reason,
         )
 
     @app.post("/v1/embed", response_model=EmbedResponse, dependencies=guarded, tags=["embed"])

@@ -105,10 +105,11 @@ func ConversationProvenance(channel string, sandbox, byPerson bool) string {
 
 // owletlyWriters are the writers Owletly runs itself: its templates, owletly-core's heuristics, closer's own fixed
 // replies (provider "closer": an image or voice ask, out of stock, an order that failed, a changed price), the
-// self-hosted model (owletly-brain's backend id selfhosted), and people (a merchant's staff typing in the inbox or the
-// sandbox, signed in as themselves).
+// self-hosted models (owletly-brain's backend ids selfhosted, the base model on Owletly's server, and selfhosted_own,
+// Owletly's own model: an open-weight base with an adapter trained only on consented first-party and synthetic data,
+// D-1685), and people (a merchant's staff typing in the inbox or the sandbox, signed in as themselves).
 var owletlyWriters = map[string]bool{"template": true, "core-template": true, "core-heuristic": true, "closer": true,
-	"selfhosted": true, "human": true}
+	"selfhosted": true, "selfhosted_own": true, "human": true}
 
 // WriterAPI is the writer of text that no person and no writer Owletly runs wrote: an API key, an OAuth or MCP
 // client (an outside AI assistant) or an agent principal sending a "human" message or editing a listing draft.

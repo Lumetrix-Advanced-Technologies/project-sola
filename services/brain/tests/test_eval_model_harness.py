@@ -181,3 +181,20 @@ def test_eval_model_refuses_a_missing_model_or_profile(harness: dict[str, Path])
     res = _run(harness)
     assert res.returncode == 2 and "fetch-model.sh" in res.stderr
     assert not (harness["state"] / "calls").exists()  # nothing was started
+
+
+def test_eval_model_scores_an_own_model_release_for_the_adapter_gate(harness: dict[str, Path]) -> None:
+    """Beta D5 (D-1693): a release of Owletly's own model runs on the same server, through the brain's selfhosted_own
+    backend, stamped as the own model and the current path it is compared with (ownmodel.adapter_gate)."""
+    res = _run(harness, "--sections", "reply", OWLETLY_EVAL_VARIANT="own")
+    assert res.returncode == 2 and "OWLETLY_EVAL_COMPARE_TO" in res.stderr
+    assert not (harness["state"] / "calls").exists()  # refused before anything started
+    ref = f"2027-02-09-{LABEL}/{LABEL}.json"
+    res = _run(harness, "--sections", "reply", OWLETLY_EVAL_VARIANT="own", OWLETLY_EVAL_COMPARE_TO=ref)
+    assert res.returncode == 0, res.stdout + res.stderr
+    card = json.loads((harness["out"] / f"{LABEL}.json").read_text(encoding="utf-8"))
+    assert card["backend"] == "selfhosted_own"
+    assert card["meta"]["variant"] == "own" and card["meta"]["compare_to"] == ref
+    assert card["sections"]["reply"]["acceptance"] == 1.0, "the stub answered the own backend"
+    res = _run(harness, OWLETLY_EVAL_VARIANT="adapter")
+    assert res.returncode == 2 and "base or own" in res.stderr

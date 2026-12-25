@@ -8,7 +8,13 @@
 #   deploy/ai/fetch-model.sh qwen3.5-2b-q4km /data/models --yes
 #
 # HF_TOKEN (optional) is sent only to huggingface.co, for gated repositories; none of the listed models is gated.
+#
+# Owletly's own model (beta D5, D-1693): its releases are pinned in deploy/ai/own-models.catalog (the same format; the
+# line training/release.sh prints) and live in the PRIVATE Hugging Face organisation. They need the read-only token
+# OWLETLY_HUGGINGFACE_TOKEN (the environment, else deploy/prod/.env), sent only to huggingface.co; never HF_TOKEN.
 set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+own_catalog=${OWLETLY_OWN_MODELS_CATALOG:-$here/own-models.catalog}
 
 # name | repository | revision (commit) | file | bytes | sha256 | licence
 CATALOG=$(cat <<'EOF'
@@ -22,6 +28,25 @@ qwen3-4b-2507-q4km|unsloth/Qwen3-4B-Instruct-2507-GGUF|a06e946bb6b655725eafa393f
 EOF
 )
 
+# the own releases: comments and blank lines left out, every field checked (a bad pin is never fetched)
+OWN=""
+if [[ -f $own_catalog ]]; then
+  while IFS= read -r line; do
+    [[ -z ${line// /} || $line == \#* ]] && continue
+    IFS='|' read -r n r v f b h l extra <<< "$line"
+    if [[ -n ${extra:-} || ! $n =~ ^[a-z0-9][a-z0-9.-]*$ || ! $r =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || ! $v =~ ^[0-9a-f]{40}$ \
+          || ! $f =~ ^[A-Za-z0-9._-]+\.gguf$ || ! $b =~ ^[0-9]+$ || ! $h =~ ^[0-9a-f]{64}$ || -z $l ]]; then
+      echo "bad catalog line in $own_catalog: $line" >&2
+      exit 2
+    fi
+    OWN+="$line"$'\n'
+  done < "$own_catalog"
+fi
+CATALOG+=$'\n'"${OWN%$'\n'}"
+CATALOG=${CATALOG%$'\n'}
+
+is_own() { grep -qE "^${1//./\\.}\|" <<< "$OWN"; }
+
 usage() {
   echo "usage: $0 --list | <name> [models-dir] [--yes]" >&2
   exit 2
@@ -30,8 +55,9 @@ usage() {
 list() {
   printf '%-20s %9s  %-11s %s\n' NAME SIZE LICENCE SOURCE
   while IFS='|' read -r name repo rev file bytes _sha licence; do
-    printf '%-20s %7.2f GB  %-11s https://huggingface.co/%s/blob/%s/%s\n' \
-      "$name" "$(awk "BEGIN{print $bytes/1e9}")" "$licence" "$repo" "$rev" "$file"
+    [[ -n $name ]] || continue
+    printf '%-20s %7.2f GB  %-11s https://huggingface.co/%s/blob/%s/%s%s\n' \
+      "$name" "$(awk "BEGIN{print $bytes/1e9}")" "$licence" "$repo" "$rev" "$file" "$(is_own "$name" && echo '  (own, private)')"
   done <<< "$CATALOG"
 }
 
@@ -58,6 +84,19 @@ line=$(grep -E "^${name//./\\.}\|" <<< "$CATALOG" || true)
 IFS='|' read -r _ repo rev file bytes sha licence <<< "$line"
 url="https://huggingface.co/${repo}/resolve/${rev}/${file}"
 
+auth=()
+if is_own "$name"; then
+  # a private release of Owletly's own model: the read-only token of the organisation, from the server's env file
+  token=${OWLETLY_HUGGINGFACE_TOKEN:-}
+  if [[ -z $token && -r $here/../prod/.env ]]; then
+    token=$(sed -n 's/^OWLETLY_HUGGINGFACE_TOKEN=//p' "$here/../prod/.env" | tail -1 | tr -d '"'"'"'')
+  fi
+  [[ -n $token ]] || { echo "$name is a private release: set OWLETLY_HUGGINGFACE_TOKEN (read-only, deploy/prod/.env)" >&2; exit 1; }
+  auth=(-H "Authorization: Bearer ${token}")
+elif [[ -n ${HF_TOKEN:-} ]]; then
+  auth=(-H "Authorization: Bearer ${HF_TOKEN}")
+fi
+
 echo "model:   $name ($licence)"
 echo "source:  $url"
 echo "size:    $(awk "BEGIN{printf \"%.2f\", $bytes/1e9}") GB"
@@ -79,8 +118,6 @@ if (( free_kb * 1024 < bytes + 1073741824 )); then
   exit 1
 fi
 
-auth=()
-[[ -n ${HF_TOKEN:-} ]] && auth=(-H "Authorization: Bearer ${HF_TOKEN}")
 partial="$target.partial"
 curl --fail --location --progress-bar --retry 5 --retry-delay 5 --continue-at - --proto '=https' --tlsv1.2 \
   "${auth[@]}" -o "$partial" "$url"
