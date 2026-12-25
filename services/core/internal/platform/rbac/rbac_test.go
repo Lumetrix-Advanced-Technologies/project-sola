@@ -95,6 +95,7 @@ func TestBranchRoles(t *testing.T) {
 		"pulse.read", "pulse.settings.manage", "crm.read", "crm.contact.manage", "shield.dispatch.book", "shield.rule.write",
 		"identity.user.read", "identity.user.invite", "identity.user.manage", "identity.api_key.read", "identity.api_key.manage",
 		"identity.owner.manage", "billing.read", "billing.manage", "connect.webhook.manage",
+		"pilot.read", "pilot.policy.manage", "pilot.approve", "pilot.stop",
 	})
 	cases := []struct {
 		role, perm string
@@ -123,6 +124,10 @@ func TestBranchRoles(t *testing.T) {
 		{BranchManager, "billing.read", false},
 		{BranchManager, "billing.manage", false},
 		{BranchManager, "connect.webhook.manage", false},
+		{BranchManager, "pilot.read", true},
+		{BranchManager, "pilot.policy.manage", true}, // their branches' policies only (pilot checks the branch scope, C3)
+		{BranchManager, "pilot.approve", false},
+		{BranchManager, "pilot.stop", false},
 		{Cashier, "pos.sell", true},
 		{Cashier, "pos.return", true},
 		{Cashier, "pos.register.manage", false}, // selling past the stock and the methods are the manager's (B3)

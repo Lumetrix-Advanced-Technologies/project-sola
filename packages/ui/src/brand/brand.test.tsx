@@ -29,7 +29,7 @@ describe('products (D-662 product map)', () => {
   it('maps every module to its Owletly family product', () => {
     const expected: Record<string, string> = {
       books: 'erp', stock: 'erp', shield: 'erp', pulse: 'erp', pos: 'erp',
-      crm: 'keeper', sales: 'keeper', closer: 'keeper', checkout: 'keeper', play: 'keeper',
+      crm: 'keeper', sales: 'keeper', closer: 'keeper', checkout: 'keeper', play: 'keeper', pilot: 'keeper',
       live: 'live', try: 'xr', edu: 'edu',
       identity: 'platform', payments: 'platform', billing: 'platform', ops: 'ops',
     }

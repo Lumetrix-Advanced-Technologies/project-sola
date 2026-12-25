@@ -21,21 +21,24 @@ import (
 // switch on.
 type service struct {
 	d       *module.Deps
+	st      store
 	self    func() http.Handler
 	enabled enabledActions
 }
 
 // enabledActions answers which catalogue actions a workspace's owner policies switch on for EXECUTION: those whose
-// mode runs them, "approve" (after a person approves) or "act" (task C3, ADR-0030 §4); "off", "dry_run" and "suggest"
-// never execute. The executor refuses every other action (403 action_not_enabled) even when the agent principal holds
-// its permission: one permission can cover several actions (shield.override covers hold and the money-out
-// record_refund), so the permission alone never decides. C3's policies replace noneEnabled.
+// mode runs them, "approve" (after a person approves) or "act" (task C3, ADR-0030 §4), for the workspace or any branch;
+// "off", "dry_run" and "suggest" never execute. The executor refuses every other action (403 action_not_enabled) even
+// when the agent principal holds its permission: one permission can cover several actions (shield.override covers
+// hold and the money-out record_refund), so the permission alone never decides. It is service.policyActions; the tests
+// replace it (SetEnabled) to test the executor apart from the policies.
 type enabledActions func(ctx context.Context, tenantID uuid.UUID) ([]string, error)
 
-// noneEnabled is the gate until the owner policies exist: nothing is switched on (fail closed; every policy ships off).
-func noneEnabled(context.Context, uuid.UUID) ([]string, error) { return nil, nil }
-
-func newService(d *module.Deps) *service { return &service{d: d, enabled: noneEnabled} }
+func newService(d *module.Deps) *service {
+	s := &service{d: d}
+	s.enabled = s.policyActions
+	return s
+}
 
 // isEnabled reports whether the owner policies switch code on for execution.
 func (s *service) isEnabled(ctx context.Context, tenantID uuid.UUID, code string) (bool, error) {
@@ -57,13 +60,19 @@ func (s *service) agents() (contracts.AgentPrincipals, error) {
 }
 
 // syncAgent makes the workspace's pilot principal hold exactly the permissions of the enabled actions (task C2): the
-// owner policies of task C3 call it whenever an action's mode changes, with the person who changed it. by is required:
-// only a person gives the autopilot its rights (never an API key, never the agent itself), and identity refuses a
-// permission that person does not hold. No enabled action and no principal: none is created.
+// owner policies call it whenever the set of executing actions changes, with the person who changed it. by is
+// required: only a person gives the autopilot its rights (never an API key, never the agent itself), and identity
+// refuses a permission that person does not hold. No enabled action and no principal: none is created.
 func (s *service) syncAgent(ctx context.Context, tenantID uuid.UUID, by uuid.UUID, enabled []string, reason string) (*contracts.AgentPrincipal, error) {
 	if by == uuid.Nil {
 		return nil, apperr.Forbidden("user_required", "only a person can change what the autopilot may do")
 	}
+	return s.sync(ctx, tenantID, &by, enabled, reason)
+}
+
+// sync is syncAgent with by optional: nil keeps the principal's giver (identity's operator-tool form). The policies
+// always sync with the person who changed them (policies.go syncForPolicies).
+func (s *service) sync(ctx context.Context, tenantID uuid.UUID, by *uuid.UUID, enabled []string, reason string) (*contracts.AgentPrincipal, error) {
 	perms, err := PermissionsFor(enabled)
 	if err != nil {
 		return nil, err
@@ -81,7 +90,7 @@ func (s *service) syncAgent(ctx context.Context, tenantID uuid.UUID, by uuid.UUI
 			reason = "no action enabled"
 		}
 	}
-	p, ok, err := ap.SyncAgent(ctx, tenantID, contracts.AgentSync{Agent: Agent, Permissions: perms, By: &by, Reason: reason})
+	p, ok, err := ap.SyncAgent(ctx, tenantID, contracts.AgentSync{Agent: Agent, Permissions: perms, By: by, Reason: reason})
 	if err != nil || !ok {
 		return nil, err
 	}

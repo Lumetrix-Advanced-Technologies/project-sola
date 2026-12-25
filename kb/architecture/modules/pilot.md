@@ -1,21 +1,22 @@
 # pilot — owlKEEPER · Autopilot (the owner-controlled autopilot)
 
 > Status: Living · Owner: owlKEEPER team · Created 2026-12-25 · Last reviewed 2026-12-25 (tasks C1 and C2: the action
-> catalogue, the agent principal, the in-process executor)
+> catalogue, the agent principal, the in-process executor; task C3: the owner policies)
 > Manifest: `services/core/internal/modules/pilot/module.go` · Version: 0.1.0 · Tier: suite
 > Decisions: D-1681 (decision 5 of the beta plan: no extra token per action, the approvals inbox on every plan, `act` on
 > ERP and above, two steps for money out above Tk 5,000, every policy off and seven dry-run days before `act`; "AI
 > proposes, core disposes"), D-587 (Owletly never holds buyer money), D-746 (no platform data for AI training) ·
 > [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md) · ADR-0026 §7 ("owner as proxy")
-> Code: `services/core/internal/modules/pilot` · port consumed: `AgentPrincipals` (identity) · Runbook: the autopilot's
-> runbook comes with task C8 (`kb/runbooks/autopilot.md`)
+> Code: `services/core/internal/modules/pilot` · ports consumed: `AgentPrincipals` (identity), `Workspace` (identity),
+> `Billing` with its `ProductTiers` extension (billing), `Branches` (stock) · Runbook: the autopilot's runbook comes with
+> task C8 (`kb/runbooks/autopilot.md`)
 
 ## 1. Purpose
 
 The suite runs parts of the business for the owner — confirming orders, holding risky ones, booking couriers, sending
 draft purchase orders, publishing approved listings, replying in chat, recording refunds — **only** in the ways the
 owner allows and **only** through the commands a person uses. The public beta's track C builds it in steps: the action
-catalogue and the agent principal (C1, C2, this release), owner policies (C3), the runtime that turns events into
+catalogue and the agent principal (C1, C2), owner policies (C3, this release), the runtime that turns events into
 proposals (C4), approvals on the console and the owner's phone (C5), dry run and the daily digest (C6), the safety stops
 (C7), the documents (C8), the live gates (C9) and the plan gate (C10). The flag `pilot.enabled` is **off at launch**.
 
@@ -31,8 +32,8 @@ exactly as for a person.
 |---|---|
 | ID / Product / Name | `pilot` / `keeper` / `owlKEEPER · Autopilot` |
 | Colour | `#239588` (owlKEEPER teal) |
-| DependsOn | `identity` (the agent principal through `AgentPrincipals`, resolved at call time). The catalogue's commands belong to closer, sales, shield, stock and connect, reached only through their REST routes |
-| Permissions | `pilot.read` (the catalogue, the agent principal; later proposals and approvals), `pilot.policy.manage` (switch actions on and off, set limits: task C3), `pilot.approve` (approve or reject proposals, with the action's own permission: C5), `pilot.stop` (stop everything at once: C7). Owners and admins hold them all; every role reads |
+| DependsOn | `identity` (the agent principal through `AgentPrincipals`, resolved at call time). The catalogue's commands belong to closer, sales, shield, stock and connect, reached only through their REST routes; billing (the plan's tiers) and stock (branches) are resolved at call time and optional (without billing, `act` is unavailable: fail closed) |
+| Permissions | `pilot.read` (the catalogue, the agent principal, the policies; later proposals and approvals), `pilot.policy.manage` (switch actions on and off, set limits: task C3), `pilot.approve` (approve or reject proposals, with the action's own permission: C5), `pilot.stop` (stop everything at once: C7). Owners and admins hold them all; `branch_manager` holds `pilot.policy.manage` for the policies of its own branches (§6); every role reads |
 | Settings | None yet |
 | Flags | `pilot.enabled` — run the autopilot for this workspace — default **off** (D-1681) |
 | Actions | None yet |
@@ -97,8 +98,8 @@ enabled actions in `agent_permissions`. Owner-only rights (`identity.owner.*`, `
 
 1. refuses before any call, audited as `pilot.action.refused` (actor `system:pilot`): an unknown action
    (`unknown_action`), input outside the schema, pilot killed, the flag off (`pilot_disabled`), the action not switched
-   on by its own policy (`action_not_enabled`: the gate C3's policies provide, modes `approve` and `act`; until then
-   none is, so every action is refused — a permission alone never decides, since `shield.override` covers both the hold
+   on by its own policy (`action_not_enabled`: the owner policies' gate, an action with a policy in `approve` or `act`
+   for the workspace or any branch, §6 — a permission alone never decides, since `shield.override` covers both the hold
    and the money-out record refund), no principal (`agent_not_set_up`) or a revoked one;
 2. builds the request: a fresh chi routing context, the agent principal in the context, `X-Request-ID` and
    `Idempotency-Key` both `pilot:<proposal id>` (a retry replays the first answer instead of acting twice; a proposal's
@@ -110,27 +111,118 @@ enabled actions in `agent_permissions`. Owner-only rights (`identity.owner.*`, `
 
 There is deliberately **no route that executes an action**: the autopilot acts on its own proposals and their approvals.
 
-## 6. API
+## 6. Owner policies (task C3)
+
+Per catalogue action the owner sets **one policy for the whole workspace** and, with track B's branches, optionally **one
+per branch** (`pilot.policies`, §8); an action without a row is **off** (every action ships off, D-1681). A branch
+without its own policy follows the workspace's. A branch's own policy is **bounded by the workspace's** (its ceiling):
+
+- the branch runs at the lower of the two modes (`off` < `dry_run` < `suggest` < `approve` < `act`; reason
+  `workspace_ceiling` when the workspace's is the lower; listed as `effective_mode`);
+- the workspace's limits apply against the whole workspace's day, and the branch's own limits against that branch's day;
+- both quiet hours hold, so an `act` waits for the later end.
+
+So a branch manager can make the autopilot stricter in their branch, never looser than the owner wrote, and switching
+the workspace's policy off switches the action off in every branch. To run an action in one branch only, an owner sets
+the workspace's policy and switches the other branches off. `resolvePolicy` picks the policy (with its ceiling), and
+`Policy.Decide(action, amount, now, env)` (`policy.go`, pure) says what the autopilot does with one proposal:
+
+| Mode | What happens |
+|---|---|
+| `off` | nothing (default) |
+| `dry_run` | decided as the mode it rehearses would decide and recorded as what it **would have** done (act, approve, suggest or refused); nothing executes (the shadow log is task C6). It rehearses the mode the policy runs at once the dry run ends: `act` for the workspace's, and for a branch the lower of its own mode and the workspace's with each `dry_run` read as `act` (a branch at `approve` under a workspace in dry run rehearses `approve`; a property test, `TestDryRunRehearsesWhatItWillDo`, checks the forecast against the graduated policies) |
+| `suggest` | shown to a person, who runs it themselves; no limit applies |
+| `approve` | runs once a person approves it (task C5) |
+| `act` | runs now, as the agent principal, and is reported |
+
+- **Limits refuse, they never ask.** In `approve`, `act` and `dry_run`: above `max_amount_minor` (per action), at
+  `daily_count`, or past `daily_amount_minor` (per calendar day in the workspace's zone, counted over the whole
+  workspace for its policy and over the branch for a branch's; the day's usage of both comes from the proposals, task
+  C4, and `decide` takes both) the outcome is `refused`. An amount limit needs the proposal's amount, in the policy's currency
+  (`amount_unknown`, `currency_mismatch`: refused, fail closed).
+- **Quiet hours** (`HH:MM`, the workspace's zone, may wrap midnight; notify's rule, `clock.QuietUntil`): an `act`
+  inside them waits until they end (`not_before`, reason `quiet_hours`); `approve` and `suggest` are not held.
+- **The hard rule (D-1681).** A money-out action (`stock.purchase_order.send`, `shield.advance.record_refund`) above the
+  **two-step threshold** — Tk 5,000, US$50, A$75 (`twoStepThresholds` in `catalogue.go`, the scale of connect's MCP
+  confirm-above amounts; a currency without a row has a threshold of zero) — or of an unknown amount is **never** `act`:
+  it becomes `approve` with `two_step` (the approval needs a two-step session, task C7). This is code, not data, and a
+  property test (`TestMoneyOutAboveThresholdNeverActs`) tries 20,000 random policies, plans, usages and times.
+- **The plan.** `act` is for the **ERP tier and above** (D-1681): the workspace's owlERP tier, as billing's
+  `contracts.ProductTiers` derives it, is `erp` or `erp_pro` (the bundles hold one of them; the alpha holds ERP Pro). A
+  workspace below it cannot switch an action to `act` (403 `plan_without_act`). An acting policy on a workspace that
+  moved below it stays editable in `act` (its limits, quiet hours) but asks for an approval instead (reason
+  `plan_without_act`) until the plan has `act` again. Without billing `act` is unavailable.
+- **Seven dry-run days.** Switching a policy to `act` needs seven days of its last dry run (`dry_run_started_at` to
+  `dry_run_ended_at`, or to now while it runs; 409 `dry_run_required` with `dry_run_days`), or an **owner's** explicit
+  override with a reason (`override_dry_run`, `override_reason`; an admin gets 403 `owner_override_only`), written to the
+  audit log as `pilot.policy.act_override` and kept on the row (`act_override_at`, `act_override_by`; cleared when the
+  policy leaves `act`).
+
+**Who changes them.** Only a person (an API key is 403 `user_required`) with `pilot.policy.manage`; switching an action
+on (any mode but `off`) also needs the action's own permission (403 `permission_denied` naming it): nobody gives the
+autopilot what they cannot do themselves. The workspace's policy is for owners and admins; a **branch manager** writes
+the policies of its own branches only (`httpx.BranchScope`: 403 `branch_forbidden` for the workspace's or another
+branch's; a branch must exist and not be archived, 422 `branch_archived`, except that an archived branch's policy can
+still be switched off or removed). Turning an action off is always possible.
+
+**An owner's branch policy binds the branch.** A branch's policy last written by an owner or admin (an unscoped caller)
+is **owner-held** (`owner_held`, migration 0003; listed with `caller_held` for a branch-scoped caller). Its branch
+manager may only make it stricter — a lower mode (`dry_run` ranks above `off`, so "off" cannot become a dry run and
+then `act`), no limit removed or raised, the same quiet hours (one may be added where there was none), the amount
+limits not rewritten into another currency — and may not remove it (403 `owner_held`). A branch manager's change keeps
+it held; an owner or admin releases it by removing it. So "act for the workspace, off in Chattogram" holds against the
+Chattogram manager. A branch policy the manager wrote is theirs to change or remove. Removing a branch's policy lets
+the workspace's apply there again, so when that switches the action on in the branch the remover needs the action's
+own permission, as for switching it on (403 `permission_denied`).
+
+**The agent principal follows.** Whenever the set of executing actions changes, the principal is synced to exactly
+their permissions. An action executes when its policy runs in `approve` or `act`; since a branch is bounded by the
+workspace, that means its workspace policy does. The sync runs while the policy's transaction is open, after the row is
+written and before its audit row, so a refused sync rolls the policy back. Identity commits the sync in its own
+transaction, though: a policy transaction that fails after it leaves the principal synced to the refused change until
+the next sync. That fails closed, because the executor's gate reads the policies, not the permissions. An owner or admin
+becomes its giver (ADR-0030 §3). Only the workspace's policies, which owners and admins write, change the set, so a
+branch manager never becomes the giver: the workspace has one principal, and a branch manager as giver would narrow it
+to that branch (403 `agent_giver_required` guards the rule).
+
+Every write is audited (`pilot.policy.changed`, `pilot.policy.removed`, before and after). The two existing approval
+queues (the MCP confirm-above amount, the last unit of a listing) are folded into these policies in beta.1.
+
+## 7. API
 
 | Route | Permission | Answer |
 |---|---|---|
 | `GET /v1/pilot/actions` | `pilot.read` | `data`: every catalogue entry with `caller_allowed` (the caller holds its permission: who may switch it on or approve it) and `agent_allowed` (its policy switches it on and the active principal holds its permission); `agent`: as below |
 | `GET /v1/pilot/agent` | `pilot.read` | `principal` (null until the first action is enabled; never a secret), `active`, `principal.branch_ids` (its giver's branches; null = every branch), `actions` (the catalogue codes switched on and covered by its permissions), `enabled` (the flag) |
+| `GET /v1/pilot/policies` | `pilot.read` | `data`: per catalogue action the workspace's policy (`default: true` and mode `off` without a row), then the branch policies in the caller's branches; each with `owner_held`, `caller_allowed`, `caller_held` (an owner-held branch policy and a branch-scoped caller: stricter only), `dry_run_days`, `act_ready`, `effective_mode` (a branch's held to the workspace's); `currency`, `zone`, `two_step_threshold_minor`, `act_available` (the plan), `dry_run_days_required` (7), `can_override_dry_run` (an owner), `enabled` (the flag), `branch_ids` (the caller's; null = every branch) |
+| `PUT /v1/pilot/policies/{action}` | `pilot.policy.manage` (a person; the action's permission to switch it on) | the whole policy: `branch_id` (null = the workspace), `mode`, `max_amount_minor`, `daily_count`, `daily_amount_minor`, `quiet_hours {start, end}` (null = none), `override_dry_run` + `override_reason` (owners), `version` (409 `version_conflict` when it moved; 0 = no row yet). Answers the policy |
+| `DELETE /v1/pilot/policies/{action}?branch_id=` | `pilot.policy.manage` (a person; the action's permission when the workspace's policy would switch it on in the branch) | removes a branch's own policy (the workspace's applies again); the workspace's is switched off, never removed (422 `workspace_policy`); a branch manager cannot remove one an owner or admin wrote (403 `owner_held`) |
 
-## 7. Data
+The console's **Autopilot → Policies** page (`/pilot/policies`, bn/en) lists them, with the two-step threshold, the plan
+and the dry-run days shown per action.
 
-Schema `pilot` (migration 0001) has no table yet: the catalogue is code and the principal is identity's. The owner
-policies, proposals and approvals of tasks C3 to C5 are its first tables, each with forced RLS
+## 8. Data
+
+Schema `pilot`: migration 0001 (the schema), 0002 (`pilot.policies`, forced RLS: one row per action and branch,
+unique with `NULLS NOT DISTINCT`; the limits in the currency they were written in; the last dry run and an override)
+and 0003 (`owner_held`; rows from before it are held, the fail-closed reading; its table and column comments correct
+0002's header, which still says a branch's policy overrides the workspace's and that a branch row's day limits count
+the workspace's day: neither is so).
+The catalogue is code and the principal is identity's. The proposals and approvals of tasks C4 and C5 come next
 ([data-model.md](../data-model.md) §4.20).
 
-## 8. Operating notes
+## 9. Operating notes
 
-- **Stop it now:** switch `pilot.enabled` off for the workspace (ops → module flags), or revoke `pilot@<workspace>` on
-  the console's API keys page; the one-tap stop is task C7.
+- **Stop it now:** switch `pilot.enabled` off for the workspace (ops → module flags), switch the actions off on the
+  console's Autopilot → Policies page, or revoke `pilot@<workspace>` on the console's API keys page; the one-tap stop
+  is task C7.
+- **Why did it not act?** `Decide`'s reasons: `plan_without_act`, `two_step_threshold`, `quiet_hours`,
+  `workspace_ceiling` (a branch held to the workspace's mode), a limit (`over_amount_limit`, `over_daily_count`,
+  `over_daily_amount`, `amount_unknown`, `currency_mismatch`).
 - **Who did this?** Filter the ops audit page by actor type `agent`; the request id `pilot:<proposal id>` names the
   proposal behind every row.
 
-## 9. Tests
+## 10. Tests
 
 `catalogue_test.go` (the launch catalogue, permissions per enabled set, requests built only from the schema),
 `agent_integration_test.go` (every entry resolves to a registered route and permission; each of the seven actions is
@@ -142,4 +234,14 @@ on, so a principal holding `shield.override` for the hold cannot record a refund
 do nothing; a branch manager's autopilot stays in that manager's branches and a disabled giver's is recovered by an
 owner's re-sync; the routes), identity's `agents_integration_test.go` (the principal, its giver and branches), httpx's
 `principal_agent_unit_test.go` (the reserved request id) and ops' `audit_actor_type_integration_test.go` (the
-filter).
+filter). Task C3: `policy_test.go` (`TestDecide`: the modes, the limits refusing, the plan gate, the two-step rule,
+quiet hours; `TestMoneyOutAboveThresholdNeverActs`, the property; `TestBranchPolicyHeldToTheWorkspace` and the property
+`TestBranchNeverLooserThanTheWorkspace`, the ceiling; the thresholds, `resolvePolicy`, the dry-run days),
+`policies_integration_test.go` (off by default; `act` refused below the ERP tier and before seven dry-run days, then
+allowed; the gate and the principal follow the executing modes; quiet hours; the owner's audited override and an
+admin's refusal; money out above the threshold still asks; an acting policy stays editable after a downgrade, and
+switching to `act` again needs the plan; a branch manager writes only its branches' policies, only actions it may do,
+is held to the workspace's mode and limits even after its own seven dry-run days, never as the giver; the workspace
+switched off stops every branch; an archived branch's policy can be switched off; forced RLS and another workspace's
+transaction; validation; people only), billing's `product_tiers_integration_test.go` (no subscription, the alpha, an
+operator's tier, the ERP plan bought alone, the Business and Business Pro bundles), `platform/clock`'s `quiet_test.go` and rbac's branch manager rows.

@@ -7,8 +7,10 @@
  * the enabled actions, never a role), through the same routes and permission checks a person uses. The principal is
  * listed and revocable on the API keys page (`kind: "agent"`). There is no route that runs an action.
  *
- * Permissions: `pilot.read` (catalogue, principal), `pilot.policy.manage`, `pilot.approve`, `pilot.stop` (tasks C3-C7).
- * The flag `pilot.enabled` is off at launch and every action ships `off`.
+ * Permissions: `pilot.read` (catalogue, principal, policies), `pilot.policy.manage` (the owner policies, C3; a branch
+ * manager its own branches'), `pilot.approve`, `pilot.stop` (tasks C5-C7). The flag `pilot.enabled` is off at launch and
+ * every action ships `off`; `act` needs the ERP tier and seven dry-run days (or an owner's audited override), and money
+ * out above the two-step threshold is never `act` (D-1681).
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, Timestamp } from '../types'
@@ -81,14 +83,118 @@ export interface PilotAgent {
   enabled: boolean
 }
 
+/** Quiet hours: "HH:MM" in the workspace's zone (may wrap past midnight); an `act` waits until they end. */
+export interface PilotQuietHours {
+  start: string
+  end: string
+}
+
+/** One owner policy (task C3): an action's mode and limits for the workspace (`branch_id` null) or one branch. */
+export interface PilotPolicy {
+  /** null: no row yet, the action's default (off). */
+  id: ID | null
+  action: string
+  branch_id: ID | null
+  mode: PilotMode
+  /** The currency of the amount limits. */
+  currency: string
+  /** Per action: a proposal above it is refused. */
+  max_amount_minor: number | null
+  /** Per day (the workspace's zone): at most this many, over the whole workspace, or over the branch for a branch's policy. */
+  daily_count: number | null
+  /** Per day: at most this much in all, counted like `daily_count`. */
+  daily_amount_minor: number | null
+  quiet_hours: PilotQuietHours | null
+  dry_run_started_at?: Timestamp
+  dry_run_ended_at?: Timestamp
+  /** An owner let it act without the seven dry-run days (audited). */
+  act_override_at?: Timestamp
+  act_override_by?: ID
+  /** Last written by an owner or admin: a branch manager may only make it stricter and may not remove it. */
+  owner_held: boolean
+  /** 0 until the first write; send it back on PUT (409 version_conflict when it moved). */
+  version: number
+  updated_by?: ID
+  created_at?: Timestamp
+  updated_at?: Timestamp
+}
+
+export interface PilotPolicyView extends PilotPolicy {
+  /** No row: the action's default (off). */
+  default: boolean
+  title: string
+  money_out: boolean
+  /** The caller may change it (pilot.policy.manage, the action's permission, its branch in their scope). */
+  caller_allowed: boolean
+  /** Whole days of its last dry run (to now while it runs). */
+  dry_run_days: number
+  /** Seven dry-run days done, or an owner's override on record. */
+  act_ready: boolean
+  /** The mode it runs at: a branch's policy is held to the workspace's (the lower of the two; its limits apply too). */
+  effective_mode: PilotMode
+  /** A branch's policy an owner or admin wrote, and the caller is a branch manager: stricter only, never removed. */
+  caller_held: boolean
+}
+
+export interface PilotPolicies {
+  /** Per catalogue action the workspace's policy, then the branch policies in the caller's branches. */
+  data: PilotPolicyView[]
+  currency: string
+  zone: string
+  /** Money out above it is never `act` and needs two steps (Tk 5,000 or the equivalent, D-1681). */
+  two_step_threshold_minor: number
+  /** The plan has `act` (the ERP tier and above). */
+  act_available: boolean
+  dry_run_days_required: number
+  /** The caller is an owner: may switch to `act` before the seven dry-run days, with a reason. */
+  can_override_dry_run: boolean
+  /** The flag `pilot.enabled`. */
+  enabled: boolean
+  /** The caller's branches (null: every branch). */
+  branch_ids: ID[] | null
+}
+
+/** PUT /v1/pilot/policies/{action}: the whole policy (a limit left out or null is none). */
+export interface PilotPolicyInput {
+  branch_id?: ID | null
+  mode: PilotMode
+  max_amount_minor?: number | null
+  daily_count?: number | null
+  daily_amount_minor?: number | null
+  quiet_hours?: PilotQuietHours | null
+  override_dry_run?: boolean
+  override_reason?: string
+  version?: number
+}
+
+/** Why a decision is below its policy's mode (the shadow log and approvals show them). */
+export type PilotReason =
+  | 'amount_unknown'
+  | 'currency_mismatch'
+  | 'over_amount_limit'
+  | 'over_daily_count'
+  | 'over_daily_amount'
+  | 'two_step_threshold'
+  | 'plan_without_act'
+  | 'quiet_hours'
+
 export const pilot = {
   /** The catalogue with the caller's permission per action, and the agent principal. */
   listActions: (c: OwletlyClient, opts?: Opts) => c.get<{ data: PilotAction[]; agent: PilotAgent }>(`${P}/actions`, opts),
   getAgent: (c: OwletlyClient, opts?: Opts) => c.get<PilotAgent>(`${P}/agent`, opts),
+  /** The owner policies: every action (off by default) and the branch policies in the caller's branches. */
+  listPolicies: (c: OwletlyClient, opts?: Opts) => c.get<PilotPolicies>(`${P}/policies`, opts),
+  /** Sets an action's policy for the workspace or a branch (a person only; switching it on needs the action's permission). */
+  setPolicy: (c: OwletlyClient, action: string, input: PilotPolicyInput, opts?: Opts) =>
+    c.put<PilotPolicyView>(`${P}/policies/${encodeURIComponent(action)}`, input, opts),
+  /** Removes a branch's own policy: the workspace's applies to the branch again. */
+  removeBranchPolicy: (c: OwletlyClient, action: string, branchId: ID, opts?: Opts) =>
+    c.delete<void>(`${P}/policies/${encodeURIComponent(action)}`, { ...opts, query: { branch_id: branchId } }),
 }
 
 export const pilotKeys = {
   all: ['pilot'] as const,
   actions: () => ['pilot', 'actions'] as const,
   agent: () => ['pilot', 'agent'] as const,
+  policies: () => ['pilot', 'policies'] as const,
 }

@@ -1,0 +1,230 @@
+import { useCallback, useSyncExternalStore } from 'react'
+import { safeStorage } from '@owletly/ui'
+import type { PilotMode } from '@owletly/sdk/modules/pilot'
+
+/**
+ * The Autopilot pages' copy in Bangla and English (the owner picks; kept in this browser). Bangla is written for a
+ * shop owner reading on a phone: short, plain, no jargon; the action names come from the server in English and keep
+ * their English title beside the Bangla one.
+ */
+export type PilotLang = 'bn' | 'en'
+
+const KEY = 'owletly.console.pilot.lang'
+const listeners = new Set<() => void>()
+
+function stored(): PilotLang | null {
+  const v = safeStorage.get(KEY)
+  return v === 'bn' || v === 'en' ? v : null
+}
+
+function subscribe(cb: () => void): () => void {
+  listeners.add(cb)
+  return () => listeners.delete(cb)
+}
+
+/** [language, setLanguage]: the owner's pick, else Bangla for a Bangladeshi workspace and English elsewhere. */
+export function usePilotLang(fallback: PilotLang): [PilotLang, (l: PilotLang) => void] {
+  const v = useSyncExternalStore(subscribe, stored, () => null)
+  const set = useCallback((l: PilotLang) => {
+    safeStorage.set(KEY, l)
+    for (const fn of listeners) fn()
+  }, [])
+  return [v ?? fallback, set]
+}
+
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯'
+
+/** Latin digits → Bengali digits in Bangla copy. */
+export function digits(v: number | string, lang: PilotLang): string {
+  return lang === 'bn' ? String(v).replace(/[0-9]/g, (d) => BN_DIGITS[Number(d)]!) : String(v)
+}
+
+export const MODE_LABEL: Record<PilotLang, Record<PilotMode, string>> = {
+  en: { off: 'Off', dry_run: 'Dry run', suggest: 'Suggest', approve: 'Ask me first', act: 'Act on its own' },
+  bn: { off: 'বন্ধ', dry_run: 'মহড়া', suggest: 'পরামর্শ দেবে', approve: 'আগে আমাকে জিজ্ঞেস করবে', act: 'নিজেই করবে' },
+}
+
+export const MODE_HELP: Record<PilotLang, Record<PilotMode, string>> = {
+  en: {
+    off: 'The autopilot does nothing with this action.',
+    dry_run: 'It records what it would have done, and does nothing. Seven days of this before it may act on its own.',
+    suggest: 'It shows you what it would do; you do it yourself.',
+    approve: 'It does it once you or another approver says yes.',
+    act: 'It does it and tells you. Limits and quiet hours still apply.',
+  },
+  bn: {
+    off: 'এই কাজে অটোপাইলট কিছুই করবে না।',
+    dry_run: 'কী করত তা শুধু লিখে রাখবে, কিছু করবে না। নিজে থেকে করার আগে সাত দিন মহড়া লাগবে।',
+    suggest: 'কী করা উচিত দেখাবে; কাজটা আপনি নিজে করবেন।',
+    approve: 'আপনি বা অন্য অনুমোদনকারী হ্যাঁ বললে তবেই করবে।',
+    act: 'নিজেই করবে আর আপনাকে জানাবে। সীমা আর নীরব সময় তখনও মানবে।',
+  },
+}
+
+export const COPY = {
+  en: {
+    title: 'Autopilot policies',
+    description:
+      'Choose what the autopilot may do for you, action by action. Everything starts off. It only ever uses the same buttons and permissions your team uses, and every step is in the audit log.',
+    flagOff: 'The autopilot is switched off for this workspace. Your policies are kept and apply once it is switched on.',
+    flagOn: 'The autopilot is on.',
+    planNoAct: 'Your plan lets the autopilot suggest and ask for approval. Acting on its own comes with the ERP plan and above.',
+    planAct: 'Your plan includes acting on its own.',
+    threshold: (amount: string) => `Money going out above ${amount} always waits for an approval with two-step login, whatever the policy says.`,
+    dryRunRule: 'An action may act on its own only after seven days of dry run.',
+    branchRule:
+      "A branch's policy can only be stricter than the whole workspace's: the workspace's mode and limits always apply, and switching the workspace off switches every branch off.",
+    capped: (mode: string) => `Held to the workspace's policy: ${mode}`,
+    branchHelp: "The workspace's mode, limits and quiet hours still apply in this branch; this policy can only make it stricter.",
+    held: 'Set by an owner or admin: you can make it stricter, not looser, and you cannot remove it.',
+    actPlanAsks: 'Your plan no longer includes acting on its own: until it does, this action asks for approval first.',
+    workspace: 'Whole workspace',
+    branch: 'Branch',
+    edit: 'Change',
+    addBranch: 'Policy for a branch',
+    removeBranch: 'Remove branch policy',
+    moneyOut: 'Money out',
+    limits: 'Limits',
+    noLimits: 'No limits',
+    perAction: (v: string) => `up to ${v} each`,
+    perDayCount: (n: string) => `${n} a day`,
+    perDayAmount: (v: string) => `${v} a day`,
+    quiet: (s: string, e: string) => `quiet ${s}–${e}`,
+    dryRunDays: (n: string) => `${n} of 7 dry-run days`,
+    actReady: 'Ready to act',
+    readOnly: 'You can see these policies. An owner or admin changes them.',
+    dialogTitle: (title: string) => `Autopilot: ${title}`,
+    mode: 'What the autopilot does',
+    maxAmount: 'Most per action',
+    dailyCount: 'Most actions a day',
+    dailyAmount: 'Most in a day',
+    amountHelp: 'Leave empty for no limit. Above a limit the autopilot does nothing.',
+    quietStart: 'Quiet from',
+    quietEnd: 'Quiet until',
+    quietHelp: 'In these hours it does not act on its own; it waits until they end.',
+    branchPick: 'Branch',
+    override: 'Let it act now, without the seven dry-run days',
+    overrideReason: 'Why (kept in the audit log)',
+    overrideOwner: 'Only an owner can skip the dry run.',
+    actLocked: 'Not on your plan',
+    actNotReady: (n: string) => `Needs seven days of dry run first (${n} so far).`,
+    save: 'Save policy',
+    cancel: 'Cancel',
+    saved: 'Policy saved',
+    removed: 'Branch policy removed',
+    failed: 'Not saved',
+    lang: 'Language',
+  },
+  bn: {
+    title: 'অটোপাইলট নীতি',
+    description:
+      'প্রতিটি কাজ ধরে ঠিক করুন অটোপাইলট আপনার হয়ে কী করতে পারবে। শুরুতে সব বন্ধ। আপনার টিম যে বোতাম আর অনুমতি ব্যবহার করে, এটি শুধু সেগুলোই ব্যবহার করে, আর প্রতিটি ধাপ অডিট লগে থাকে।',
+    flagOff: 'এই ওয়ার্কস্পেসে অটোপাইলট এখন বন্ধ। আপনার নীতিগুলো রাখা আছে; চালু হলে সেগুলো মেনে চলবে।',
+    flagOn: 'অটোপাইলট চালু আছে।',
+    planNoAct: 'আপনার প্ল্যানে অটোপাইলট পরামর্শ দিতে ও অনুমোদন চাইতে পারে। নিজে থেকে করার সুবিধা ERP প্ল্যান ও তার উপরে।',
+    planAct: 'আপনার প্ল্যানে নিজে থেকে করার সুবিধা আছে।',
+    threshold: (amount: string) => `${amount}-এর বেশি টাকা বাইরে গেলে নীতি যা-ই বলুক, দুই ধাপের লগইনসহ অনুমোদনের অপেক্ষা করবে।`,
+    dryRunRule: 'সাত দিন মহড়ার পরেই কোনো কাজ নিজে থেকে করা যাবে।',
+    branchRule:
+      'শাখার নীতি পুরো ওয়ার্কস্পেসের নীতির চেয়ে শুধু কড়া হতে পারে: ওয়ার্কস্পেসের ধরন আর সীমা সবসময় মানা হয়, আর ওয়ার্কস্পেস বন্ধ করলে সব শাখা বন্ধ হয়।',
+    capped: (mode: string) => `ওয়ার্কস্পেসের নীতি অনুযায়ী: ${mode}`,
+    branchHelp: 'এই শাখাতেও ওয়ার্কস্পেসের ধরন, সীমা আর নীরব সময় মানা হবে; এই নীতি শুধু আরও কড়া করতে পারে।',
+    held: 'মালিক বা অ্যাডমিন এটি ঠিক করেছেন: আপনি এটি আরও কড়া করতে পারেন, ঢিলা করতে বা সরাতে পারবেন না।',
+    actPlanAsks: 'আপনার প্ল্যানে এখন নিজে থেকে করার সুবিধা নেই: যতদিন নেই, এই কাজ আগে অনুমোদন চাইবে।',
+    workspace: 'পুরো ওয়ার্কস্পেস',
+    branch: 'শাখা',
+    edit: 'বদলান',
+    addBranch: 'শাখার জন্য নীতি',
+    removeBranch: 'শাখার নীতি সরান',
+    moneyOut: 'টাকা বাইরে যায়',
+    limits: 'সীমা',
+    noLimits: 'কোনো সীমা নেই',
+    perAction: (v: string) => `প্রতিবার সর্বোচ্চ ${v}`,
+    perDayCount: (n: string) => `দিনে ${n}টি`,
+    perDayAmount: (v: string) => `দিনে ${v}`,
+    quiet: (s: string, e: string) => `নীরব ${s}–${e}`,
+    dryRunDays: (n: string) => `৭ দিনের মধ্যে ${n} দিন মহড়া`,
+    actReady: 'নিজে করতে প্রস্তুত',
+    readOnly: 'আপনি নীতিগুলো দেখতে পারেন। মালিক বা অ্যাডমিন এগুলো বদলান।',
+    dialogTitle: (title: string) => `অটোপাইলট: ${title}`,
+    mode: 'অটোপাইলট কী করবে',
+    maxAmount: 'প্রতিবার সর্বোচ্চ',
+    dailyCount: 'দিনে সর্বোচ্চ কতবার',
+    dailyAmount: 'দিনে সর্বোচ্চ মোট',
+    amountHelp: 'সীমা না চাইলে ফাঁকা রাখুন। সীমার বেশি হলে অটোপাইলট কিছুই করবে না।',
+    quietStart: 'নীরব শুরু',
+    quietEnd: 'নীরব শেষ',
+    quietHelp: 'এই সময়ে নিজে থেকে কিছু করবে না; সময় শেষ হলে করবে।',
+    branchPick: 'শাখা',
+    override: 'সাত দিনের মহড়া ছাড়াই এখনই নিজে করতে দিন',
+    overrideReason: 'কেন (অডিট লগে থাকবে)',
+    overrideOwner: 'শুধু মালিক মহড়া বাদ দিতে পারেন।',
+    actLocked: 'আপনার প্ল্যানে নেই',
+    actNotReady: (n: string) => `আগে সাত দিন মহড়া লাগবে (এ পর্যন্ত ${n} দিন)।`,
+    save: 'নীতি সংরক্ষণ',
+    cancel: 'বাতিল',
+    saved: 'নীতি সংরক্ষিত',
+    removed: 'শাখার নীতি সরানো হয়েছে',
+    failed: 'সংরক্ষণ হয়নি',
+    lang: 'ভাষা',
+  },
+}
+
+/** What a refusal from the server means, in the owner's words (the problem's own message otherwise). */
+export const PROBLEM_TEXT: Record<PilotLang, Record<string, string>> = {
+  en: {
+    plan_without_act: 'Acting on its own comes with the ERP plan and above.',
+    dry_run_required: 'This action needs seven days of dry run before it may act on its own.',
+    owner_override_only: 'Only an owner can let it act without the dry run.',
+    agent_giver_required: 'An owner or admin needs to switch this action on for the workspace first.',
+    branch_forbidden: 'This branch is not one of yours.',
+    branch_archived: 'This branch is archived: its policy can only be switched off or removed.',
+    owner_held: "An owner or admin set this branch's policy: you can only make it stricter (a lower mode, the same or tighter limits, the same quiet hours).",
+    permission_denied: 'You cannot switch this on: you do not have this permission yourself.',
+    version_conflict: 'Someone changed this policy just now. The page is up to date; try again.',
+  },
+  bn: {
+    plan_without_act: 'নিজে থেকে করার সুবিধা ERP প্ল্যান ও তার উপরে।',
+    dry_run_required: 'নিজে থেকে করার আগে এই কাজে সাত দিন মহড়া লাগবে।',
+    owner_override_only: 'শুধু মালিক মহড়া ছাড়া নিজে করতে দিতে পারেন।',
+    agent_giver_required: 'আগে মালিক বা অ্যাডমিনকে পুরো ওয়ার্কস্পেসের জন্য কাজটি চালু করতে হবে।',
+    branch_forbidden: 'এই শাখাটি আপনার নয়।',
+    branch_archived: 'এই শাখাটি আর্কাইভ করা: এর নীতি শুধু বন্ধ করা বা সরানো যায়।',
+    owner_held: 'এই শাখার নীতি মালিক বা অ্যাডমিন ঠিক করেছেন: আপনি শুধু আরও কড়া করতে পারেন (নিচের ধরন, একই বা কম সীমা, একই নীরব সময়)।',
+    permission_denied: 'আপনি এটি চালু করতে পারবেন না: এই অনুমতি আপনার নিজেরই নেই।',
+    version_conflict: 'এইমাত্র কেউ নীতিটি বদলেছেন। পাতা হালনাগাদ হয়েছে; আবার চেষ্টা করুন।',
+  },
+}
+
+/** Bangla titles of the catalogue's actions (the server's titles are English). */
+export const ACTION_TITLE_BN: Record<string, string> = {
+  'closer.conversation.reply': 'চ্যাটে উত্তর',
+  'sales.order.confirm': 'অর্ডার নিশ্চিত করা',
+  'shield.order.hold': 'যাচাইয়ের জন্য অর্ডার আটকে রাখা',
+  'shield.courier.book': 'কুরিয়ার বুক করা',
+  'stock.purchase_order.send': 'খসড়া ক্রয় আদেশ পাঠানো',
+  'connect.listing_draft.publish': 'লিস্টিং খসড়া প্রকাশ',
+  'shield.advance.record_refund': 'রিফান্ড লিখে রাখা',
+}
+
+/** Major units typed by a person → minor units (two decimals: BDT, USD, AUD); null for empty, NaN for invalid. */
+export function toMinor(s: string): number | null {
+  const t = s.trim().replace(/,/g, '')
+  if (!t) return null
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return Number.NaN
+  const [whole, frac = ''] = t.split('.')
+  return Number(whole) * 100 + Number(frac.padEnd(2, '0'))
+}
+
+/** Minor units → the major-unit text of an amount field. */
+export function fromMinor(v: number | null | undefined): string {
+  if (v === null || v === undefined) return ''
+  return v % 100 === 0 ? String(v / 100) : (v / 100).toFixed(2)
+}
+
+/** An amount for Bangla or English copy: ৳5,000 / ৳৫,০০০ (Indian grouping, as the console's Money does for BDT). */
+export function formatMoney(minor: number, currency: string, lang: PilotLang): string {
+  const major = (minor / 100).toLocaleString('en-IN', { minimumFractionDigits: minor % 100 === 0 ? 0 : 2, maximumFractionDigits: 2 })
+  const sym = currency === 'BDT' ? '৳' : `${currency} `
+  return sym + digits(major, lang)
+}

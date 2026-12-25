@@ -31,6 +31,7 @@ describe('console module registry', () => {
       ['sales', 'Sales'],
       ['checkout', 'Checkout links'],
       ['play', 'Games'],
+      ['pilot', 'Autopilot'],
     ])
     expect(groups.find((g) => g.product === 'edu')?.items.map((i) => [i.moduleId, i.to])).toEqual([['edu', '/edu']])
     expect(groups.find((g) => g.product === 'xr')?.items.map((i) => i.moduleId)).toEqual(['try'])

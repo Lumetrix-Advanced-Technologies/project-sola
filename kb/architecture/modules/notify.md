@@ -234,7 +234,8 @@ are the full reports (2026-12-11).
 
 ## 7. Delivery
 
-1. `enqueue` (one transaction): render, check the channel flag and suppressions, compute quiet hours, insert the row,
+1. `enqueue` (one transaction): render, check the channel flag and suppressions, compute quiet hours (`clock.QuietUntil`:
+   the helper moved to `platform/clock` on 2026-12-25 so the autopilot's owner policies apply the same rule, [pilot.md](pilot.md) §6), insert the row,
    queue `notify.deliver` (unique per message).
 2. `deliver`: re-checks (kill switch → the job pauses without spending an attempt; channel off → wait 5 minutes;
    suppression; rate limits → wait until a token is free), marks `sending`, sends outside the transaction, records the

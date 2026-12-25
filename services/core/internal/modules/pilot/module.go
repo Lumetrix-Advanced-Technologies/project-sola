@@ -7,8 +7,9 @@
 // applies and the audit rows carry actor type "agent" and the proposal id. pilot never writes another module's schema.
 //
 // Layout: domain.go (constants, modes, the execution types) · catalogue.go (the action catalogue, task C1) ·
-// service.go (the agent principal, task C2) · execute.go (the in-process executor) · http.go (/v1/pilot).
-// The owner policies, the runtime, approvals, dry run and the safety stops are tasks C3 to C7.
+// service.go (the agent principal, task C2) · execute.go (the in-process executor) · policy.go and policies.go (the
+// owner policies and Decide, task C3) · store.go (schema pilot) · http.go (/v1/pilot).
+// The runtime, approvals, dry run's shadow log and the safety stops are tasks C4 to C7.
 // Module doc: kb/architecture/modules/pilot.md.
 package pilot
 

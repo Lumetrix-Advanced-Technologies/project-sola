@@ -11,9 +11,9 @@ tags: [autopilot, agent, rbac, audit, catalogue, policies, public-beta]
 
 # ADR-0030: Agent runtime and owner policies
 
-> **Proposed 2026-12-25** with the public beta's track C. Sections 1 to 3 (the actor type, the catalogue and the agent
-> principal) are built (tasks C1 and C2) and fixed by this record; sections 4 to 7 record the rules D-1681 already set
-> for the tasks still to come (C3 to C10) and are completed, with their confirmation, as those tasks land (task C8
+> **Proposed 2026-12-25** with the public beta's track C. Sections 1 to 4 (the actor type, the catalogue, the agent
+> principal and the owner policies) are built (tasks C1 to C3) and fixed by this record; sections 5 to 7 record the
+> rules D-1681 already set for the tasks still to come (C4 to C10) and are completed, with their confirmation, as those tasks land (task C8
 > writes the final text and asks for acceptance). It adds the 20th module, `pilot`.
 
 ## Context and Problem Statement
@@ -86,18 +86,46 @@ the input) as `pilot.action.executed`. There is no route that executes an action
 
 A permission can cover more than one action (`shield.override` covers both the hold and the money-out
 `record_refund`), so the principal's permissions never decide on their own what runs. The executor also asks the owner
-policies (§4) whether the action itself is switched on for execution, through a gate that C3 provides; until then
-nothing is switched on and every action is refused with 403 `action_not_enabled` (fail closed). `GET /v1/pilot/agent`
+policies (§4) whether the action itself is switched on for execution (C3's gate); an action without an executing
+policy is refused with 403 `action_not_enabled` (fail closed). `GET /v1/pilot/agent`
 and `agent_allowed` in `GET /v1/pilot/actions` list only actions that are both switched on and covered.
 
 ### 4. Modes and owner policies (task C3)
 
-Per action (and later per branch): `off`, `dry_run`, `suggest`, `approve`, `act`, with limits per action amount and per
-day (count and amount) and quiet hours (notify's helper). Every policy ships `off`. A policy change syncs the agent
-principal (§3), with the person who changed it as its giver. **Binding for C3:** the policies provide the executor's
-gate (`service.enabled`): the actions whose mode executes, `approve` or `act`; `off`, `dry_run` and `suggest` never
-execute, whatever permission the principal holds. Hard rule in code: a money-out action is never `act` above the
-two-step threshold (Tk 5,000 or the catalogue currency's equivalent).
+`pilot.policies` holds, per catalogue action, one policy for the workspace and optionally one per branch; no row is
+`off`, so every action ships off. A branch's own policy is **bounded by the workspace's**: the branch runs at the lower
+of the two modes, the workspace's limits (against the workspace's day) and the branch's own (against the branch's day)
+both apply, and both quiet hours hold. A branch policy can only make the autopilot stricter there, and switching the
+workspace's policy off switches the action off in every branch. Modes: `off`, `dry_run` (decided as the mode it
+rehearses would be — `act`, or for a branch the lower of its own and the workspace's mode once the dry run ends —
+recorded, never executed), `suggest`, `approve`, `act`; limits per action amount and per day (count and amount; the
+workspace's day for its policy, the branch's for a branch's) **refuse** rather than ask; quiet hours (notify's rule, moved to `clock.QuietUntil`) make an `act`
+wait until they end. `Policy.Decide(action, amount, now, env)` is pure and is the only place a mode becomes an outcome.
+
+* **The gate.** The policies are the executor's gate (`service.enabled`): the actions whose policy runs in `approve`
+  or `act` (bounded as above, so in effect those whose workspace policy does); `off`, `dry_run` and `suggest` never
+  execute, whatever permission the principal holds.
+* **Hard rule in code.** A money-out action above the two-step threshold — Tk 5,000 or the currency's equivalent from
+  the catalogue (US$50, A$75; none set: zero) — or of an unknown amount is never `act`: it becomes `approve` with two
+  steps. A property test checks it over random policies.
+* **The plan.** `act` needs the ERP tier or above: billing's `contracts.ProductTiers` (an optional extension of the
+  Billing port) says which owlERP tier the workspace holds, `erp` or `erp_pro` allow it (fail closed without billing).
+  Below it a policy cannot be switched to `act`; one already acting stays editable and asks instead.
+* **Seven dry-run days (D-1681, §5).** A policy goes to `act` only after seven days of its last dry run, or with an
+  owner's explicit override and reason, written to the audit log (`pilot.policy.act_override`).
+* **Who.** Only a person with `pilot.policy.manage`, holding the action's own permission to switch it on; the
+  workspace's policy is for owners and admins, a branch manager writes its own branches' (`httpx.BranchScope`). A
+  branch policy an owner or admin wrote is **owner-held**: its branch manager may only make it stricter (a lower mode,
+  no limit lifted, the same quiet hours) and may not remove it, so an owner's "off in this branch" stays off.
+  Removing a branch policy that lets the workspace's switch the action on in the branch needs the action's
+  permission. An archived branch's policy can still be switched off or removed.
+* **The principal follows.** A change of the executing set syncs the principal (§3) while the policy's transaction is
+  open, after the row is written and before its audit row, so a refused sync rolls the policy back. Identity commits the
+  sync in its own transaction, though: if the policy's transaction fails after it, the principal holds the refused
+  change's permissions until the next sync. That fails closed, since the executor's gate reads the policies, not the
+  permissions. An owner or admin becomes its giver. Only the workspace's policies (owners' and admins') change the
+  executing set, so a branch manager never becomes the giver, which would narrow the workspace's one principal to that
+  manager's branches (`agent_giver_required` guards it).
 
 ### 5. Dry run before `act` (task C6)
 
@@ -137,7 +165,11 @@ Tasks C1 and C2: `pilot/catalogue_test.go`, `pilot/agent_integration_test.go` (`
 `TestCatalogueActionsRunAsTheAgent`, `TestActionsAndAgentRoutes`, `TestAgentStaysInItsGiversBranches`),
 `identity/agents_integration_test.go` (`TestAgentPrincipals`, `TestAgentPrincipalFollowsItsGiver`),
 `ops/audit_actor_type_integration_test.go`, `httpx/principal_agent_unit_test.go` (`TestReservedAgentRequestID` too) and
-`kb_contract_test.go` (the 20 modules). Tasks C3 to C9 add theirs.
+`kb_contract_test.go` (the 20 modules). Task C3: `pilot/policy_test.go` (`TestDecide`,
+`TestMoneyOutAboveThresholdNeverActs`, `TestBranchPolicyHeldToTheWorkspace`, `TestBranchNeverLooserThanTheWorkspace`),
+`pilot/policies_integration_test.go` (`TestPoliciesFromOffToAct`, `TestActOverrideIsTheOwnersAndMoneyOutStaysTwoStep`,
+`TestBranchManagerEditsOwnBranchPolicies`, `TestArchivedBranchPolicyCanBeSwitchedOff`, `TestPoliciesRowLevelSecurity`)
+and billing's `TestProductTiersFollowTheSubscription`. Tasks C4 to C9 add theirs.
 
 ## Pros and Cons of the Options
 

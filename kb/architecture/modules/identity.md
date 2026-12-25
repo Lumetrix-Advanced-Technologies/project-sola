@@ -279,7 +279,8 @@ and write only their shop.
   `branch_scope_not_applicable`) and a promotion to owner or admin that names no `branch_ids` drops the rows. Any
   role may be scoped (a scoped `sales` or `warehouse` member is fine); the two **branch roles** were added for it:
   `branch_manager` (everything a branch does — stock and its transfers, orders and returns, the counter (owlERP
-  POS, `pos.*`, since track B3), customers, dispatch, the branch's staff through `identity.user.*` — plus every read, minus the workspace's
+  POS, `pos.*`, since track B3), customers, dispatch, the branch's staff through `identity.user.*`, the autopilot's
+  policies of its branches (`pilot.policy.manage`, track C3, [pilot.md](pilot.md) §6) — plus every read, minus the workspace's
   knobs: prices, module settings, billing, ownership, API keys) and `cashier` (the counter: `pos.read`, `pos.sell`, `pos.return`, `pos.session.manage` —
   not `pos.register.manage`: whether a register sells past its stock and which methods it takes are the manager's,
   [pos.md](pos.md) — `stock.read`, `sales.read`, `crm.read` and **not** the viewer rule: a cashier sees no books, ad

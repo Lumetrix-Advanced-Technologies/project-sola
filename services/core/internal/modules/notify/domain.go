@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // ModuleID is the module id (URLs /v1/notify, /hooks/notify, /public/v1/notify; schema notify; events notify.*).
@@ -186,48 +187,14 @@ func optOutable(category string) bool {
 
 // --- quiet hours -------------------------------------------------------------------------------------------------
 
-// parseHHMM parses "22:00" into minutes after midnight.
-func parseHHMM(s string) (int, bool) {
-	if len(s) != 5 || s[2] != ':' {
-		return 0, false
-	}
-	h, err1 := strconv.Atoi(s[:2])
-	m, err2 := strconv.Atoi(s[3:])
-	if err1 != nil || err2 != nil || h < 0 || h > 23 || m < 0 || m > 59 {
-		return 0, false
-	}
-	return h*60 + m, true
-}
+// parseHHMM parses "22:00" into minutes after midnight (clock.ParseHHMM: the helper moved to platform/clock so the
+// autopilot's owner policies apply the same rule).
+func parseHHMM(s string) (int, bool) { return clock.ParseHHMM(s) }
 
-// quietUntil returns the end of the quiet window that contains now (in loc), or ok=false when now is outside it.
-// The window may wrap past midnight (22:00-09:00). start == end means no quiet hours.
+// quietUntil returns the end of the quiet window that contains now (in loc), or ok=false when now is outside it
+// (clock.QuietUntil). The window may wrap past midnight (22:00-09:00). start == end means no quiet hours.
 func quietUntil(now time.Time, loc *time.Location, start, end string) (time.Time, bool) {
-	s, ok1 := parseHHMM(start)
-	e, ok2 := parseHHMM(end)
-	if !ok1 || !ok2 || s == e {
-		return time.Time{}, false
-	}
-	if loc == nil {
-		loc = time.UTC
-	}
-	l := now.In(loc)
-	mins := l.Hour()*60 + l.Minute()
-	day := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, loc)
-	at := func(base time.Time, m int) time.Time { return base.Add(time.Duration(m) * time.Minute) }
-	if s < e { // same-day window, e.g. 13:00-14:00
-		if mins >= s && mins < e {
-			return at(day, e), true
-		}
-		return time.Time{}, false
-	}
-	// wrapping window, e.g. 22:00-09:00
-	switch {
-	case mins >= s:
-		return at(day.AddDate(0, 0, 1), e), true
-	case mins < e:
-		return at(day, e), true
-	}
-	return time.Time{}, false
+	return clock.QuietUntil(now, loc, start, end)
 }
 
 // --- addresses ---------------------------------------------------------------------------------------------------

@@ -11,11 +11,59 @@ import (
 )
 
 // routes mounts /v1/pilot. There is no route that executes an action: the autopilot acts only on its own proposals
-// (task C4) and their approvals (task C5), never on a request naming an action.
+// (task C4) and their approvals (task C5), never on a request naming an action. The owner policies (task C3) are read
+// with pilot.read and written with pilot.policy.manage by a person (policies.go).
 func (m *Module) routes(r chi.Router) {
 	read := httpx.Require(PermRead)
 	r.With(read).Get("/actions", httpx.H(m.listActions))
 	r.With(read).Get("/agent", httpx.H(m.getAgent))
+	manage := httpx.Require(PermPolicyManage)
+	r.With(read).Get("/policies", httpx.H(m.listPolicies))
+	r.With(manage).Put("/policies/{action}", httpx.H(m.putPolicy))
+	r.With(manage).Delete("/policies/{action}", httpx.H(m.deletePolicy))
+}
+
+func (m *Module) listPolicies(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.listPolicies(r.Context(), tid, httpx.MustPrincipal(r.Context()))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) putPolicy(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in PolicyInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	v, err := m.svc.setPolicy(r.Context(), tid, httpx.MustPrincipal(r.Context()), chi.URLParam(r, "action"), in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) deletePolicy(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	branch, err := httpx.QueryUUID(r, "branch_id")
+	if err != nil {
+		return err
+	}
+	if err := m.svc.removePolicy(r.Context(), tid, httpx.MustPrincipal(r.Context()), chi.URLParam(r, "action"), branch); err != nil {
+		return err
+	}
+	return httpx.NoContent(w)
 }
 
 // ActionView is one catalogue entry as GET /v1/pilot/actions lists it: the entry, whether the CALLER holds the

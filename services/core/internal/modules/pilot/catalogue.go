@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // The action catalogue (task C1, ADR-0030 §2): the CLOSED list of things the autopilot may ever do. "AI proposes, core
@@ -36,6 +37,24 @@ const (
 	AmountFromInput    = "input.amount_minor" // the input's amount_minor (required by the schema)
 	AmountFromProposal = "proposal"           // the rule that proposes it computes it (a purchase order's total)
 )
+
+// twoStepThresholds are the money-out amounts (minor units, per currency) above which an action needs two steps and is
+// never "act" (D-1681: Tk 5,000 "or the currency equivalent from the catalogue"): the shield advance cap scale, and the
+// rate of connect's MCP confirm-above amounts (Tk 10,000 = US$100 = A$150). A currency without a row has a threshold of
+// zero: every money-out amount in it needs two steps (fail closed).
+var twoStepThresholds = map[string]int64{"BDT": 500000, "USD": 5000, "AUD": 7500}
+
+// TwoStepThreshold is the two-step threshold of a currency in its minor units (ok false: none set, so zero).
+func TwoStepThreshold(currency string) (int64, bool) {
+	v, ok := twoStepThresholds[money.New(0, currency).Currency]
+	return v, ok
+}
+
+// AboveTwoStep reports whether a money-out amount needs two steps: above its currency's threshold (D-1681).
+func AboveTwoStep(a money.Amount) bool {
+	th, _ := TwoStepThreshold(a.Currency)
+	return a.Minor > th
+}
 
 // Action is one catalogue entry.
 type Action struct {
