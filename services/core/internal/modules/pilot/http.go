@@ -1,0 +1,93 @@
+package pilot
+
+import (
+	"net/http"
+	"slices"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+)
+
+// routes mounts /v1/pilot. There is no route that executes an action: the autopilot acts only on its own proposals
+// (task C4) and their approvals (task C5), never on a request naming an action.
+func (m *Module) routes(r chi.Router) {
+	read := httpx.Require(PermRead)
+	r.With(read).Get("/actions", httpx.H(m.listActions))
+	r.With(read).Get("/agent", httpx.H(m.getAgent))
+}
+
+// ActionView is one catalogue entry as GET /v1/pilot/actions lists it: the entry, whether the CALLER holds the
+// permission it needs (who may approve it or switch it on, tasks C3 and C5) and whether the autopilot may run it now
+// (its policy switches it on AND the active agent principal holds its permission: a permission alone never does).
+type ActionView struct {
+	*Action
+	CallerAllowed bool `json:"caller_allowed"`
+	AgentAllowed  bool `json:"agent_allowed"`
+}
+
+// AgentView is GET /v1/pilot/agent: the workspace's pilot principal (null: none yet), whether it is active, and the
+// catalogue actions it may run: switched on by their policy and covered by its permissions.
+type AgentView struct {
+	Principal *contracts.AgentPrincipal `json:"principal"`
+	Active    bool                      `json:"active"`
+	Actions   []string                  `json:"actions"`
+	Enabled   bool                      `json:"enabled"` // the flag pilot.enabled
+}
+
+func (m *Module) agentView(r *http.Request) (AgentView, error) {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return AgentView{}, err
+	}
+	a, err := m.svc.latestAgent(r.Context(), tid)
+	if err != nil {
+		return AgentView{}, err
+	}
+	v := AgentView{Principal: a, Actions: []string{}, Enabled: m.deps.Flags.Enabled(r.Context(), tid, FlagEnabled)}
+	if a != nil && a.RevokedAt == nil {
+		v.Active = true
+		on, err := m.svc.enabled(r.Context(), tid)
+		if err != nil {
+			return AgentView{}, err
+		}
+		have := map[string]bool{}
+		for _, p := range a.Permissions {
+			have[p] = true
+		}
+		for _, act := range catalogue {
+			if have[act.Permission] && slices.Contains(on, act.Code) {
+				v.Actions = append(v.Actions, act.Code)
+			}
+		}
+	}
+	return v, nil
+}
+
+func (m *Module) listActions(w http.ResponseWriter, r *http.Request) error {
+	p := httpx.MustPrincipal(r.Context())
+	av, err := m.agentView(r)
+	if err != nil {
+		return err
+	}
+	agentHas := map[string]bool{}
+	if av.Active {
+		for _, code := range av.Actions {
+			agentHas[code] = true
+		}
+	}
+	out := make([]ActionView, 0, len(catalogue))
+	for _, a := range catalogue {
+		out = append(out, ActionView{Action: a, CallerAllowed: p.Can(a.Permission), AgentAllowed: agentHas[a.Code]})
+	}
+	return httpx.OK(w, map[string]any{"data": out, "agent": av})
+}
+
+func (m *Module) getAgent(w http.ResponseWriter, r *http.Request) error {
+	v, err := m.agentView(r)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}

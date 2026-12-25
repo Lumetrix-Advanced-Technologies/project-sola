@@ -34,11 +34,13 @@ func TestMigrationsIdempotent(t *testing.T) {
 		t.Fatalf("second Up: %v", err)
 	}
 	// platform 0001 + 0002 (coalesced job re-runs) + 0003 (idempotency secret purge) + 0004 (audit prune, BUG-0132) + 0005
-	// (the deterministic default-branch id, public beta B1), identity 0001 + 0002 (API-key scopes) + 0003 (keys created by keys) + 0004 (two-step login, access list) + 0005
+	// (the deterministic default-branch id, public beta B1) + 0006 / 0007 (audit actor type agent, its CHECK validated apart;
+	// beta C2), identity 0001 + 0002 (API-key scopes) + 0003 (keys created by keys) + 0004 (two-step login, access list) + 0005
 	// (OAuth, key policy) + 0006 (wrong two-step codes and the lock, 2026-12-08) + 0007 (email verification, password
 	// reset, durable lockout; beta E1/E2/E6) + 0008 (sign-up terms, waiting list, owner two-step; E3/E4) + 0020 (privacy
-	// requests; E7) + 0021 (closure members; E16) + 0022 (membership branches and key branch limits; public beta B2), testmod 0001
-	const want = 17
+	// requests; E7) + 0021 (closure members; E16) + 0022 (membership branches and key branch limits; public beta B2) + 0023
+	// (agent principals; beta C2), testmod 0001
+	const want = 20
 	if len(res.Applied) != 0 || res.Skipped != want {
 		t.Fatalf("second Up applied %d skipped %d; want 0 and %d", len(res.Applied), res.Skipped, want)
 	}
@@ -66,6 +68,18 @@ func TestMigrationsIdempotent(t *testing.T) {
 	var forced bool
 	if err := owner.Pool().QueryRow(ctx, `SELECT relforcerowsecurity FROM pg_class WHERE oid = 'testmod.items'::regclass`).Scan(&forced); err != nil || !forced {
 		t.Fatalf("RLS not forced on testmod.items (err %v)", err)
+	}
+	// platform 0006 adds the audit actor-type CHECK NOT VALID (no scan under a lock that blocks audited writes) and 0007
+	// validates it in its own transaction: it ends validated, with agent allowed and an unknown type refused (beta C2)
+	var validated bool
+	var def string
+	if err := owner.Pool().QueryRow(ctx, `SELECT convalidated, pg_get_constraintdef(oid) FROM pg_constraint
+		WHERE conrelid = 'platform.audit_log'::regclass AND conname = 'audit_log_actor_type_check'`).Scan(&validated, &def); err != nil ||
+		!validated || !strings.Contains(def, "'agent'") {
+		t.Fatalf("audit_log_actor_type_check validated %v def %q err %v", validated, def, err)
+	}
+	if err := owner.Pool().QueryRow(ctx, `SELECT to_regclass('platform.audit_actor_type_at_idx') IS NOT NULL`).Scan(&ok); err != nil || !ok {
+		t.Fatalf("no audit_actor_type_at_idx (err %v)", err)
 	}
 
 	// a new file is picked up, and a broken file fails atomically

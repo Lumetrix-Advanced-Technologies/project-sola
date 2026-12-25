@@ -72,13 +72,31 @@ func validRequestID(s string) bool {
 	return true
 }
 
+// reservedRequestIDAgents are the agents whose request ids ("<agent>:<id>", e.g. "pilot:<proposal id>", ADR-0030)
+// link audit rows and events to the agent's own records: such an id is honoured only on a request that already
+// carries that agent's principal (the agent's in-process call, built before the router runs), so no person or key
+// can write rows that look like an autopilot proposal's.
+var reservedRequestIDAgents = []string{"pilot"}
+
+// reservedRequestID reports whether id carries an agent's prefix that the request's principal may not use.
+func reservedRequestID(ctx context.Context, id string) bool {
+	for _, a := range reservedRequestIDAgents {
+		if strings.HasPrefix(id, a+":") {
+			p, ok := PrincipalFrom(ctx)
+			return !ok || !p.IsAgent() || p.Agent != a
+		}
+	}
+	return false
+}
+
 // RequestIDMiddleware assigns a request id (honouring a well-formed incoming
-// X-Request-ID), echoes it on the response and uses it as the correlation id
-// of every event published while handling the request.
+// X-Request-ID, except an agent's reserved prefix from anyone but that agent),
+// echoes it on the response and uses it as the correlation id of every event
+// published while handling the request.
 func RequestIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.Header.Get(HeaderRequestID)
-		if !validRequestID(id) {
+		if !validRequestID(id) || reservedRequestID(r.Context(), id) {
 			id = ids.New().String()
 		}
 		w.Header().Set(HeaderRequestID, id)

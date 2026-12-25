@@ -326,3 +326,33 @@ and write only their shop.
   selection (`shell/branch.ts`: the URL's `?branch=` wins while present). `GET /me` carries `branch_ids`.
 * **Events.** `identity.membership.created / updated` and `identity.api_key.created` carry `branch_ids`
   ([event-catalog.md](../event-catalog.md)).
+
+## 9. Agent principals (public beta, track C2, 2026-12-25)
+
+The owner-controlled autopilot ([pilot.md](pilot.md), [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md))
+acts as an **agent principal**, which identity provides through `contracts.AgentPrincipals` (`agents.go`).
+
+* **Data.** A row of `identity.api_keys` with `agent = 'pilot'` (migration 0023), named `pilot@<workspace slug>`,
+  prefix `owletly_agent`, `agent_permissions` (exactly what it holds) and `agent_updated_at`. It has **no usable
+  secret** (`key_hash` is `agent:` + a random digest nobody holds; `resolveKey` refuses the row anyway), **no role**,
+  no OAuth client and no parent key (CHECK `api_keys_agent_shape`), and at most one is active per workspace and agent
+  (unique partial index).
+* **Sync** (`SyncAgent`, called by pilot when an action is switched on or off): the permissions must be declared and
+  not owner-only (`identity.owner.*`, `billing.manage`: 422), and the person on whose behalf it is synced must hold each
+  of them now (403 `permission_denied`). That person becomes the principal's **giver** (`created_by`: every sync by a
+  person rewrites it, an operator tool's sync keeps it), so a principal whose giver left works again once a current
+  owner or admin syncs it, and a later owner's action is not cut back to the first giver's role. The active principal
+  is updated in place when its permissions or its giver change (`identity.agent.permissions_changed`, before and after,
+  with `given_by`); with none active a new one is created (`identity.agent.created`, the `identity.api_key.created`
+  event with `kind: "agent"`). Nothing enabled and no principal: none is created.
+* **Resolution** (`ActiveAgent`, before every action): its permissions narrowed to its giver's current role
+  permissions, and `branch_ids` its giver's current branches (B2, `keyBranches`: never a branch the giver cannot reach;
+  pilot puts them on the REST principal); 409 `agent_not_set_up`, 403 `agent_revoked`, 403 `agent_creator_lost_access`
+  (the giver left, was disabled or taken off the access list). `LatestAgent` returns the newest, active or revoked,
+  with its stored permissions and its giver's branches.
+* **Keys page.** `GET /v1/identity/api-keys` lists it with `kind: "agent"`, `agent` and `agent_permissions`; revoking
+  it (`DELETE /v1/identity/api-keys/{id}`, also `identity.revoke_all_api_keys`) stops the autopilot at once, and a
+  revoked principal is never revived: the next sync creates a new one with a new id.
+* **Audit.** pilot builds the REST principal with `Agent = "pilot"`, so the rows its calls write carry actor type
+  `agent` (`agent:<id>`) and request id `pilot:<proposal id>`. Tests: `agents_integration_test.go`
+  (`TestAgentPrincipals`, `TestAgentPrincipalFollowsItsGiver`).

@@ -414,12 +414,13 @@ func (store) insertCompanyIfMissing(ctx context.Context, tx pgx.Tx, id uuid.UUID
 // --- API keys ----------------------------------------------------------------------
 
 const keyCols = `id, name, prefix, roles, scopes, created_by, created_by_key, created_at, last_used_at, revoked_at,
-	oauth_client_id, coalesce((SELECT c.client_name FROM identity.oauth_clients c WHERE c.client_id = api_keys.oauth_client_id), ''), branch_ids`
+	oauth_client_id, coalesce((SELECT c.client_name FROM identity.oauth_clients c WHERE c.client_id = api_keys.oauth_client_id), ''), branch_ids,
+	coalesce(agent, ''), agent_permissions, agent_updated_at`
 
 func scanKey(row pgx.Row) (APIKeyView, error) {
 	var k APIKeyView
 	err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.Roles, &k.Scopes, &k.CreatedBy, &k.CreatedByKey, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt,
-		&k.OAuthClientID, &k.OAuthClientName, &k.BranchIDs)
+		&k.OAuthClientID, &k.OAuthClientName, &k.BranchIDs, &k.Agent, &k.AgentPermissions, &k.AgentUpdatedAt)
 	k.decorate()
 	return k, err
 }
@@ -442,9 +443,18 @@ func (store) listKeys(ctx context.Context, tx pgx.Tx) ([]APIKeyView, error) {
 }
 
 func (store) insertKey(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, k APIKeyView, hash string) error {
+	var agent *string
+	var agentPerms []string
+	if k.Agent != "" { // an agent principal (agents.go): its permissions are never NULL
+		agent, agentPerms = &k.Agent, k.AgentPermissions
+		if agentPerms == nil {
+			agentPerms = []string{}
+		}
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO identity.api_keys (id, tenant_id, name, prefix, key_hash, roles, scopes, created_by, created_by_key, created_at,
-		oauth_client_id, branch_ids) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.Scopes, k.CreatedBy,
-		k.CreatedByKey, k.CreatedAt, k.OAuthClientID, k.BranchIDs)
+		oauth_client_id, branch_ids, agent, agent_permissions, agent_updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.Scopes, k.CreatedBy, k.CreatedByKey, k.CreatedAt, k.OAuthClientID, k.BranchIDs,
+		agent, agentPerms, k.AgentUpdatedAt)
 	return err
 }
 
@@ -519,14 +529,16 @@ type keyState struct {
 	OAuth bool `json:"oauth,omitempty"`
 	// BranchIDs: the branches the key is limited to (nil = every branch; B2).
 	BranchIDs []uuid.UUID `json:"br,omitempty"`
+	// Agent: the row is an agent principal (agents.go; no secret was ever issued, it never authenticates).
+	Agent bool `json:"agent,omitempty"`
 }
 
 // keyByHash resolves a key across tenants (platform tx).
 func (store) keyByHash(ctx context.Context, tx pgx.Tx, hash string) (keyState, error) {
 	var k keyState
-	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, scopes, created_by, revoked_at IS NOT NULL, oauth_client_id IS NOT NULL, branch_ids
-		FROM identity.api_keys WHERE key_hash=$1`, hash).
-		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Scopes, &k.CreatedBy, &k.Revoked, &k.OAuth, &k.BranchIDs)
+	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, scopes, created_by, revoked_at IS NOT NULL, oauth_client_id IS NOT NULL, branch_ids,
+		agent IS NOT NULL FROM identity.api_keys WHERE key_hash=$1`, hash).
+		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Scopes, &k.CreatedBy, &k.Revoked, &k.OAuth, &k.BranchIDs, &k.Agent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return k, nil
 	}

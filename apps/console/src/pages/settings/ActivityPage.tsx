@@ -139,6 +139,7 @@ function Who({ actor, names }: { actor: AuditActor; names: Map<string, string> }
     <span className="flex flex-wrap items-center gap-1.5">
       <span className="text-fg">{name}</span>
       {actor.type === 'api_key' ? <Badge tone="neutral">Key</Badge> : null}
+      {actor.type === 'agent' ? <Badge tone="product">Autopilot</Badge> : null}
       {actor.type === 'system' ? <Badge tone="neutral">Automatic</Badge> : null}
       {actor.type === 'platform_admin' ? <Badge tone="info">Support</Badge> : null}
     </span>

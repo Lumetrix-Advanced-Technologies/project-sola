@@ -680,10 +680,16 @@ export interface EventRecord {
 
 // ───────────────────────────── audit, incidents, kb, system ─────────────────────────────
 
+export type AuditActorType = 'user' | 'api_key' | 'agent' | 'system' | 'platform_admin'
+
+/** Every actor type, for the audit page's filter. */
+export const AUDIT_ACTOR_TYPES: readonly AuditActorType[] = ['user', 'api_key', 'agent', 'system', 'platform_admin']
+
 export interface AuditEntry {
   id: ID
   at: Timestamp
-  actor: { type: 'user' | 'api_key' | 'system' | 'platform_admin' | (string & {}); id: string; name: string }
+  /** `agent`: the owlKEEPER autopilot's agent principal (ADR-0030); its rows' request_id is `pilot:<proposal id>`. */
+  actor: { type: AuditActorType | (string & {}); id: string; name: string }
   tenant_id: ID | null
   action: string
   resource: string
@@ -1602,7 +1608,7 @@ export const ops = {
   // audit
   listAudit: (
     c: OwletlyClient,
-    params?: Paged & { module?: string; action?: string; tenant_id?: ID; actor?: string; resource?: string; resource_id?: string; from?: Timestamp; to?: Timestamp } & ReadReason,
+    params?: Paged & { module?: string; action?: string; tenant_id?: ID; actor?: string; actor_type?: AuditActorType; resource?: string; resource_id?: string; from?: Timestamp; to?: Timestamp } & ReadReason,
     opts?: Opts,
   ) => c.page<AuditEntry>('/ops/v1/audit', params, opts),
 

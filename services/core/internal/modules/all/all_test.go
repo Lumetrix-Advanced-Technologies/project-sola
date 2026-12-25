@@ -15,7 +15,7 @@ func TestRegistryIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reg.IDs()) != 19 || reg.IDs()[0] != "identity" {
+	if len(reg.IDs()) != 20 || reg.IDs()[0] != "identity" {
 		t.Fatalf("modules = %v", reg.IDs())
 	}
 	tiers := map[string]string{"identity": "platform", "ops": "platform", "books": "core", "stock": "core", "crm": "core",
@@ -24,7 +24,8 @@ func TestRegistryIsValid(t *testing.T) {
 		"edu":     "suite",    // owlEDU academy: ADR-0023
 		"connect": "suite",    // owletly connect: ADR-0025
 		"notify":  "platform", // Owletly's own email, SMS and feedback (P2-12, 2026-12-07)
-		"pos":     "suite"}    // owlERP POS (public beta, track B3; ADR-0029)
+		"pos":     "suite",    // owlERP POS (public beta, track B3; ADR-0029)
+		"pilot":   "suite"}    // owlKEEPER autopilot (public beta, track C; ADR-0030)
 	for _, m := range reg.Modules() {
 		man := m.Manifest()
 		if tiers[man.ID] != man.Tier {

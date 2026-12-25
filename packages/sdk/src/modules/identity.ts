@@ -489,9 +489,15 @@ export interface ApiKey {
   revoked_at: Timestamp | null
   /**
    * "api_key": a secret was shown once. "oauth": an AI assistant connected through the consent screen (no secret
-   * exists; revoking it disconnects the assistant). 2026-12-07.
+   * exists; revoking it disconnects the assistant). 2026-12-07. "agent": the autopilot's agent principal
+   * ("pilot@<workspace>", no secret, no role, exactly `agent_permissions`; revoking it stops the autopilot; ADR-0030).
    */
-  kind?: 'api_key' | 'oauth'
+  kind?: 'api_key' | 'oauth' | 'agent'
+  /** The agent of a kind "agent" row ("pilot"). */
+  agent?: string
+  /** Exactly what a kind "agent" row holds: the permissions of the autopilot's enabled actions. */
+  agent_permissions?: string[]
+  agent_updated_at?: Timestamp
   oauth_client_id?: string
   oauth_client_name?: string
   /**
@@ -628,7 +634,7 @@ export interface AuditEvent {
 
 /** Who acted: a member (`user`, id = user id), a key or connected assistant (`api_key`, id = key id), a job (`system`) or Owletly support (`platform_admin`, no id). */
 export interface AuditActor {
-  type: 'user' | 'api_key' | 'system' | 'platform_admin'
+  type: 'user' | 'api_key' | 'agent' | 'system' | 'platform_admin' // agent: the autopilot's principal (ADR-0030)
   id: string
   name: string
 }

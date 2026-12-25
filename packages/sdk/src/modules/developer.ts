@@ -77,8 +77,14 @@ export interface ScopedApiKey {
   created_at: Timestamp
   last_used_at: Timestamp | null
   revoked_at: Timestamp | null
-  /** "oauth" = an AI assistant connected through the consent screen (no secret; revoke = disconnect). */
-  kind?: 'api_key' | 'oauth'
+  /** "oauth" = an AI assistant connected through the consent screen (no secret; revoke = disconnect). "agent" = the
+   * autopilot's agent principal "pilot@<workspace>" (no secret, no role; revoke = the autopilot stops; ADR-0030). */
+  kind?: 'api_key' | 'oauth' | 'agent'
+  /** The agent of a kind "agent" row ("pilot"). */
+  agent?: string
+  /** Exactly what a kind "agent" row holds: the permissions of the autopilot's enabled actions. */
+  agent_permissions?: string[]
+  agent_updated_at?: Timestamp
   oauth_client_id?: string
   oauth_client_name?: string
   /** NEW-18: re-issue this key (every scope at once, or an assistant with the owner role). */
