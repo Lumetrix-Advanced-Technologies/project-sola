@@ -11,6 +11,10 @@
 #   OWLETLY_EVAL_PORT     loopback port for the scorecard (default 18181; the production service publishes none)
 #   OWLETLY_EVAL_CPUSET   pin the container to these host CPUs (e.g. 8-10): a slower-core proxy for VPS vCPUs
 #   OWLETLY_EVAL_OUT      where the JSON goes (default services/brain/out, git-ignored)
+#   OWLETLY_EVAL_SCORECARDS  record the run for Git instead (beta D3): the JSON goes to
+#                         <dir>/<YYYY-MM-DD>-<label>/<label>.json, --keep-text is added, and REVIEW.md is written next
+#                         to it for the Bangla reviewer (python -m owletly_brain.scorecards new-review); the server run:
+#                         OWLETLY_EVAL_SCORECARDS=services/brain/scorecards (kb/runbooks/ai-models.md §4.6)
 #   BRAIN_PY              python with owletly-brain installed (default services/brain/.venv/bin/python)
 #
 # The container joins a private eval network (owletly-ai-eval) and its own compose project, so it never touches a
@@ -42,8 +46,16 @@ port=${OWLETLY_EVAL_PORT:-18181}
 out_dir=${OWLETLY_EVAL_OUT:-$root/services/brain/out}
 py=${BRAIN_PY:-$root/services/brain/.venv/bin/python}
 safe_label=$(tr -c 'A-Za-z0-9._@-' '_' <<< "$label" | sed 's/_$//')
+if [[ -n ${OWLETLY_EVAL_SCORECARDS:-} ]]; then
+  out_dir="$OWLETLY_EVAL_SCORECARDS/$(date +%F)-$safe_label"
+  [[ -e $out_dir/REVIEW.md ]] && { echo "$out_dir/REVIEW.md exists: a reviewed run is never overwritten" >&2; exit 2; }
+  keep=0
+  for a in ${extra[@]+"${extra[@]}"}; do [[ $a == --keep-text ]] && keep=1; done
+  [[ $keep == 1 ]] || extra+=(--keep-text) # the reviewer reads every accepted answer (ai-models.md §4.3)
+fi
 json="$out_dir/$safe_label.json"
-mkdir -p "$out_dir"
+[[ -n ${OWLETLY_EVAL_SCORECARDS:-} ]] || mkdir -p "$out_dir" # a run folder appears only with its scorecard in it
+model_sha=$(sha256sum "$models/$model" | cut -d' ' -f1)
 
 project=owletly-ai-eval
 network=owletly-ai-eval
@@ -81,7 +93,7 @@ limits=$(docker inspect -f '{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}' "$c
 
 OWLETLY_BRAIN_SELFHOSTED_BASE_URL="http://127.0.0.1:$port/v1" "$py" -m owletly_brain.scorecard \
   --backend selfhosted --label "$label" --json "$json" \
-  --meta "profile=$profile" --meta "model_file=$model" --meta "cpuset=${OWLETLY_EVAL_CPUSET:-any}" \
+  --meta "profile=$profile" --meta "model_file=$model" --meta "model_sha256=$model_sha" --meta "cpuset=${OWLETLY_EVAL_CPUSET:-any}" \
   --meta "llama_cpp=$build" --meta "host_cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs)" \
   ${extra[@]+"${extra[@]}"}
 
@@ -118,3 +130,13 @@ m = card["meta"]
 print(f"peak RSS {m['server_peak_rss_mb']} MB, container peak {m['container_peak_mb']} MB of {m['container_memory_mb']} MB "
       f"(anon {m['container_anon_mb_at_end']}, file {m['container_file_mb_at_end']}; limit hit {hit_max}x); {path}")
 PY
+if [[ -n ${OWLETLY_EVAL_SCORECARDS:-} ]]; then
+  # REVIEW.md is written either way (the folder stays valid); a run that fails the reply gates is marked not for review
+  review_out="$("$py" -m owletly_brain.scorecards new-review "$json")"
+  echo "$review_out"
+  if [[ $review_out == *"not for review"* ]]; then
+    echo "stop: this run can never be accepted, the model stays off; no review (kb/runbooks/ai-models.md §4.6 step 3)" >&2
+  else
+    echo "next: the Bangla review of $out_dir/REVIEW.md, then commit the folder (kb/runbooks/ai-models.md §4.6)"
+  fi
+fi

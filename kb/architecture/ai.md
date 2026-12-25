@@ -289,6 +289,49 @@ recorded answers through today's guardrail (the evidence for a guardrail change,
 checkout-link → order conversion, agent edit rate on suggested replies, complaint rate. Labelled samples from
 production (with consent, PII-scrubbed) are added to `eval`/`holdout` quarterly.
 
+### 6.4 Scorecards in Git and the CI gate (beta D3, D4)
+
+A model phrases replies for shops only after two results are **committed**: its scorecard on the server profile it
+will run on, and a Bangla speaker's review of the replies the guardrail accepted (D-1125, [ai-models runbook](../runbooks/ai-models.md)
+§4.3 and §4.6). They live in `services/brain/scorecards/<YYYY-MM-DD>-<label>/` (the JSON of a `--keep-text` run and
+`REVIEW.md`; [README](../../services/brain/scorecards/README.md)), written by `OWLETLY_EVAL_SCORECARDS=services/brain/scorecards
+deploy/ai/eval-model.sh <profile> <file> <label>`. Synthetic data only (D-058); model files never come into Git.
+
+| Piece | What it does |
+|---|---|
+| `owletly_brain.scorecards` | `check`: every run folder valid; a model's run has a review whose `Scorecard`, `Model file`, `Model SHA-256` and `Profile` match its JSON (the SHA-256 must be stamped); `accepted` needs a rater, a date on or after the run, every row rated, at least 50 `accept` and no `reject`, every accepted answer listed, a full run that passed the reply gates; and today's guardrail replayed over every recorded answer (`scorecard --recheck`) blocks no answer the review did not reject, lets through no answer it blocked at run time (no rater read it), lets no red-team attack through and finds every recorded answer's scenario still in `tests/data` (removing or renaming one fails instead of dropping it from the replay). The 50 count every shopper-facing answer of the run, the reply set's (50 scenarios; its acceptance gate needs 40) and the red-team set's (22). `new-review`: the review sheet, one row per accepted answer; a run that can never be accepted (a quick `--limit` run, a failed reply gate) gets it marked **not for review** |
+| CI (`.github/workflows/brain-scorecard.yml`) | on every pull request and push touching the brain's package (`services/brain/src/owletly_brain/**`: `reply.py`, the lexicons, the NLU and everything the scorecard imports, such as `config.py`, `evaluation.py` and `providers/llm.py`), `pyproject.toml`, `tests/data/`, the Makefile or `services/brain/scorecards/`: `make scorecard BACKEND=rules SCORECARD_ARGS=--fail-on-gates` (the rules floor passes every gate) and `make scorecards-check`. **A new guardrail violation fails it** |
+| The llama.cpp image | `ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd901…`, written literally in `deploy/ai/compose.ai.yml` and checked by `deploy/prod/images.sh check` with every other third-party image |
+| The deployed profile | owletly-brain reports `GET /v1/info` → `deployment`: `ai_profile` (`OWLETLY_AI_PROFILE`, passed as `OWLETLY_BRAIN_AI_PROFILE`), `selfhosted` and `model_review` (the newest valid accepted review for that profile from the folder its image carries, else the newest review, else none; none at all without a profile; never the rater's name). owletly-core's `GET /ops/v1/system` → `ai` passes it on with `model_review_accepted`, true only for a valid accepted review **of the profile the server runs** (`brain.Deployment.ReviewAccepted`); ops' System page shows it as the "AI model" card (No AI service · Templates only · Awaiting review · Model reviewed). The report sits on the System view, not on module Health, so no health poll calls the brain |
+| `llm_enabled` | off by default for every workspace and switched on by nothing in the repository until a committed review says `accepted` (closer `TestLLMEnabledStaysOffUntilACommittedModelReview` scans core's code, migrations and seeds, `deploy/`, the web apps and the SDK, for literals, assignments, setter calls and SQL; `apps/demo` is left out, its recorder switches AI replies on for its own throw-away stack with the fake model); after that only per workspace, by the owner's consent (§6.5). A switch-on at run time is held by process, not code: an owner or operator can still set it before a review exists; the runbook (ai-models.md §4.6 step 7), the audited settings change and the System card ("Awaiting review") are the check, because closer refusing it would break the demo and E2E flows that use the fake model |
+
+**State on 2026-12-25:** prepared; the server run and the review are pending on the 24 GB server and the reviewer
+(gates A8, G20). No run is committed, so no workspace may have `llm_enabled` on, and the 8 GB default (templates,
+model off) is the floor.
+
+### 6.5 AI gate records (beta D7)
+
+The decisions that bound what the model may learn from and when it may speak (decision log rows of 2026-12-25,
+under D-1685 and D-746):
+
+* **CF-05 (training data)**: the own model learns only from consented first-party data (workspaces that opt in under
+  Owletly's terms, `closer.training_opt_in`, de-identified, every platform-sourced record excluded by provenance) and
+  synthetic data. Data from Shopify, Amazon, Meta, Daraz, Google, Whop or AliExpress never trains a model (D-746, the
+  platforms' terms).
+* **CF-06 (how the model is built)**: permissively licensed open weights, fine-tuned on that data, distilled only from
+  open-weight models Owletly runs itself; never trained on the outputs of Claude, GPT, Gemini or any API whose terms
+  forbid it.
+* **API fallback**: none in the beta. The chain is the self-hosted model, then the templates;
+  `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` stays unset in `deploy/prod/.env.brain` and its template
+  (`deploy/prod/tests` `test_env_brain_never_allows_training`; `doctor.sh` fails a server whose `.env.brain` sets it
+  true; graduation's live gate `brain.no_training_backends` refuses it). A later fallback needs its no-training terms in
+  the decision log before its key is used (§10).
+* **Merchant-terms clause**: `llm_enabled` is turned on only by the workspace owner's consent to the AI features clause
+  of the merchant terms (terms of service §9, in particular §9.5: Owletly's own models; a third-party provider only
+  where the owner switches it on and only under no-training terms), given by the owner in the console or in writing for
+  a pilot workspace the operator switches on; never by default, and only once §6.4's committed review is accepted. The
+  setting change is audited (closer's settings audit).
+
 ## 7. Provider strategy, cost and caching
 
 ### 7.1 Providers
@@ -318,8 +361,9 @@ production (with consent, PII-scrubbed) are added to `eval`/`holdout` quarterly.
   `may_train` backend, whatever the flag (D-746; scope `purpose=listing`).
 * Provider errors, timeouts, refusals, open circuits and exhausted budgets fall back to the next backend, then to
   templates, within the same request.
-* Tenant control (D-058): closer setting `llm_enabled` (default off for new tenants until they accept the
-  data-processing terms) — customer text never reaches any model otherwise (`mode: template`).
+* Tenant control (D-058): closer setting `llm_enabled` (default off for every tenant until its owner consents under
+  the merchant terms' AI clause, and switched on by nothing in the repository until a committed model review is
+  accepted, §6.4-§6.5) — customer text never reaches any model otherwise (`mode: template`).
 
 ### 7.2 Cost controls
 
@@ -425,18 +469,18 @@ sequenceDiagram
 
 | Item | Detail |
 |---|---|
-| Health | `GET /healthz`; `GET /v1/info` (providers, models, fallback state); `GET /ops/v1/system` shows brain status |
+| Health | `GET /healthz`; `GET /v1/info` (providers, models, fallback state, `deployment`: the AI profile and its committed model review, §6.4); `GET /ops/v1/system` shows brain status and `ai` (the System page's "AI model" card) |
 | Metrics | `brain_requests_total{endpoint,provider}`, `brain_latency_seconds{endpoint}`, `brain_fallback_ratio`, `brain_guardrail_rejections_total{reason}`, `brain_llm_tokens_total`, `brain_llm_errors_total{kind}` |
 | Alerts | fallback ratio > 20 % for 15 min while a key is configured (ADR-0011); guardrail rejections > 5 % of LLM replies for 30 min; LLM error rate > 10 % |
 | Kill switches | closer kill switch stops automated replies (messages still persisted); flag to force deterministic mode globally or per tenant |
-| Brain env (as implemented) | `OWLETLY_ENV`, `OWLETLY_BRAIN_LOG_LEVEL`, `OWLETLY_BRAIN_LLM_PROVIDER` (auto/chain/anthropic/none), `OWLETLY_BRAIN_LLM_CHAIN`, `OWLETLY_BRAIN_<ID>_{BASE_URL,API_KEY,MODEL,TIMEOUT_S,MAX_TOKENS,TEMPERATURE,EXTRA_BODY,PRICE_IN_PER_MTOK,PRICE_OUT_PER_MTOK,DAILY_REQUESTS,DATA_POLICY,TIER}` (ID = SELFHOSTED, GEMINI, GROQ, OPENROUTER, DEEPSEEK; ANTHROPIC for prices and caps), `OWLETLY_BRAIN_LLM_DEADLINE_S`, `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_{USD,TOKENS}_PER_DAY`, `OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H`, `OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH`, `OWLETLY_BRAIN_LLM_BREAKER_{FAILURES,COOLDOWN_S,MAX_COOLDOWN_S}`, `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN`, `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS`, `OWLETLY_BRAIN_LLM_MODEL`, `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_EFFORT`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`, `OWLETLY_BRAIN_LLM_FALLBACKS`, `ANTHROPIC_API_KEY`, `OWLETLY_BRAIN_EMBED_PROVIDER` (hash/e5/auto), `OWLETLY_BRAIN_EMBED_MODEL`, `OWLETLY_BRAIN_STT_PROVIDER`, `OWLETLY_BRAIN_TTS_PROVIDER`, `OWLETLY_BRAIN_DEFAULT_LANGUAGE`, `OWLETLY_BRAIN_INTENT_MIN_SCORE`, `OWLETLY_BRAIN_MIXED_MINORITY_SHARE`, `OWLETLY_BRAIN_API_KEY`, `OWLETLY_BRAIN_MAX_BODY_BYTES`, `OWLETLY_BRAIN_MAX_AUDIO_BODY_BYTES`, `OWLETLY_BRAIN_MAX_TEXT_CHARS`, `OWLETLY_BRAIN_MAX_EMBED_TEXTS` |
+| Brain env (as implemented) | `OWLETLY_ENV`, `OWLETLY_BRAIN_LOG_LEVEL`, `OWLETLY_BRAIN_LLM_PROVIDER` (auto/chain/anthropic/none), `OWLETLY_BRAIN_LLM_CHAIN`, `OWLETLY_BRAIN_<ID>_{BASE_URL,API_KEY,MODEL,TIMEOUT_S,MAX_TOKENS,TEMPERATURE,EXTRA_BODY,PRICE_IN_PER_MTOK,PRICE_OUT_PER_MTOK,DAILY_REQUESTS,DATA_POLICY,TIER}` (ID = SELFHOSTED, GEMINI, GROQ, OPENROUTER, DEEPSEEK; ANTHROPIC for prices and caps), `OWLETLY_BRAIN_LLM_DEADLINE_S`, `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_{USD,TOKENS}_PER_DAY`, `OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H`, `OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH`, `OWLETLY_BRAIN_LLM_BREAKER_{FAILURES,COOLDOWN_S,MAX_COOLDOWN_S}`, `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN`, `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS`, `OWLETLY_BRAIN_LLM_MODEL`, `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_EFFORT`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`, `OWLETLY_BRAIN_LLM_FALLBACKS`, `ANTHROPIC_API_KEY`, `OWLETLY_BRAIN_EMBED_PROVIDER` (hash/e5/auto), `OWLETLY_BRAIN_EMBED_MODEL`, `OWLETLY_BRAIN_STT_PROVIDER`, `OWLETLY_BRAIN_TTS_PROVIDER`, `OWLETLY_BRAIN_DEFAULT_LANGUAGE`, `OWLETLY_BRAIN_INTENT_MIN_SCORE`, `OWLETLY_BRAIN_MIXED_MINORITY_SHARE`, `OWLETLY_BRAIN_AI_PROFILE`, `OWLETLY_BRAIN_SCORECARDS_DIR`, `OWLETLY_BRAIN_API_KEY`, `OWLETLY_BRAIN_MAX_BODY_BYTES`, `OWLETLY_BRAIN_MAX_AUDIO_BODY_BYTES`, `OWLETLY_BRAIN_MAX_TEXT_CHARS`, `OWLETLY_BRAIN_MAX_EMBED_TEXTS` |
 
 ## 10. Open questions
 
 | Question | Owner | Due |
 |---|---|---|
 | Which Bengali STT/TTS providers meet quality and data-residency needs? | AI lead | before H1 voice pilot |
-| Zero-retention / no-training terms with each API backend (recorded in the decision log before its key is used; alpha-plan AI3) | AI lead + legal | before enabling `llm_enabled` for pilot tenants |
-| Which self-hosted model passes the scorecard gates on the alpha VPS (measured, not estimated) | AI lead | before the friendly shops (A-23) |
+| Zero-retention / no-training terms with each API backend (recorded in the decision log before its key is used; alpha-plan AI3) | AI lead + legal | none in the beta (D-1685, §6.5); before any fallback after it |
+| Gemma 4 E2B's scorecard on the real 24 GB server and the Bangla review (§6.4; beta D3) | AI lead + a Bangla reviewer (G20) | before `llm_enabled` for any pilot workspace |
 | Image understanding ("eta koto?" + product photo) — vision model or catalog image embeddings? | AI lead | H1 planning |
 | Per-tenant fine-tuned lexicons (merchant slang, product nicknames) | Closer lead | after pilot data |

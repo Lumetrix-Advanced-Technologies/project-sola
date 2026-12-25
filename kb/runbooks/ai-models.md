@@ -99,13 +99,20 @@ flowchart LR
 
    and restart the brain. `GET /v1/info` (from the backend network) now shows `providers.llm.name = "chain"` with a
    `selfhosted` link whose circuit is `closed`.
-5. Switch a workspace on: closer setting `llm_enabled` (D-058). Without it core sends `mode: template` and no model
-   sees the workspace's customers.
-6. Run the scorecard on the server (§4: `deploy/ai/eval-model.sh vps-16gb gemma-4-E2B-it-Q4_0.gguf -- --keep-text`)
-   and keep the JSON next to the deploy notes. **The model stays off for shops until it passes the gates there** and a
-   Bangla speaker has done the human check (§4.3).
+5. Run the scorecard on the server and the Bangla review, and commit both (§4.6, beta D3). **The model stays off for
+   shops until it passes the gates there** and a committed `REVIEW.md` says `Status: accepted`; ops' System page
+   (card "AI model") shows the profile and the review the brain reports.
+6. Only then switch a workspace on: closer setting `llm_enabled` (D-058), for a pilot workspace whose owner consented
+   under the merchant terms' AI clause (§4.6 step 7). Without it core sends `mode: template` and no model sees the
+   workspace's customers. The default stays off for every workspace
+   (`TestLLMEnabledStaysOffUntilACommittedModelReview`).
 
 ### 2.2 An API fallback
+
+**Not in the public beta** (D-1685, beta D7): no paid API fallback; the chain is the self-hosted model, then the
+templates, and `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` stays unset in `deploy/prod/.env.brain` (`deploy/prod/tests`
+`test_env_brain_never_allows_training`, `doctor.sh` fails a server whose `.env.brain` turns it on). The steps below are
+for after the beta, once the founders decide a fallback and its terms are in the decision log.
 
 1. Record the provider's data terms in the decision log before the key is used (security.md §8.3, alpha plan AI3).
 2. Lumetrix opens the account (NEW-1) with a spend cap at the provider where it offers one (accounts-and-secrets.md).
@@ -219,7 +226,9 @@ OWLETLY_EVAL_CPUSET=8-10 deploy/ai/eval-model.sh vps-8gb Qwen3.5-2B-Q4_K_M.gguf 
 ```
 
 `OWLETLY_EVAL_CPUSET` pins the container to slower cores as a stand-in for shared VPS vCPUs (on the 2026-12-11 laptop:
-the efficiency cores 8-11); on the server leave it out. The JSON lands in `services/brain/out/` (git-ignored).
+the efficiency cores 8-11); on the server leave it out. The JSON lands in `services/brain/out/` (git-ignored); with
+`OWLETLY_EVAL_SCORECARDS=services/brain/scorecards` it lands in a dated run folder there instead, with `--keep-text`
+and a `REVIEW.md` for the reviewer (§4.6). The model file's SHA-256 is stamped in the JSON (`meta.model_sha256`).
 
 **Any configured backend** (an API, or a model server already running):
 
@@ -384,6 +393,75 @@ human review of every accepted reply finds no claim the facts do not support), a
   numerals, natural joins), never content: the template decides every fact.
 * **Not chosen:** Qwen3.5-4B (slower and worse than Gemma on the same server), a model for understanding (every hybrid
   was worse than the rules), the cheap APIs (untested: no key, §5).
+
+### 4.6 The server run, the review and the CI gate (beta D3, D4)
+
+The 2026-12-11 results (§4.5) were measured on a laptop standing in for the server. Before any shop sees a model's
+words, the same run happens **on the 24 GB server it will run on** and a Bangla speaker reads every accepted reply;
+both are committed to Git, so CI can replay them and anyone can see why the model is on.
+
+**Status (2026-12-25): prepared, the run itself is pending on the server.** This machine is not the production server
+and downloads no model: the harness (`deploy/ai/eval-model.sh`, tested end to end against a stub llama.cpp endpoint in
+`services/brain/tests/test_eval_model_harness.py`), the tracked folder `services/brain/scorecards/` with its README
+and `REVIEW.template.md`, the checker (`python -m owletly_brain.scorecards check`) and the CI workflow
+`brain-scorecard.yml` are built; steps 1-7 below wait for the VPS-4 (gate A8) and the reviewer (gate G20). Until then
+no review is committed and `llm_enabled` stays off for every workspace.
+
+On the server (the deploy user, the release's checkout in `/opt/owletly`):
+
+1. Fetch the approved file (§2.1 step 1): `sudo OWLETLY_MODELS_DIR=/srv/owletly/models deploy/ai/fetch-model.sh
+   gemma-4-e2b-q4`; size and SHA-256 are checked against the pinned catalogue.
+2. `OWLETLY_AI_PROFILE=vps-16gb` in `deploy/prod/.env`; `deploy/prod/compose.sh ai up -d llm` and wait for `healthy`
+   (§2.1 step 3). The image is the digest-pinned `ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd901…`
+   (`deploy/prod/images.sh check`).
+3. Outside the shops' hours (a full run is about an hour on 5 cores), score it under the profile's limits and record
+   the run for Git (the brain's virtualenv: `cd services/brain && make venv` once):
+
+   ```bash
+   OWLETLY_MODELS_DIR=/srv/owletly/models OWLETLY_EVAL_SCORECARDS=services/brain/scorecards \
+     deploy/ai/eval-model.sh vps-16gb gemma-4-E2B-it-Q4_0.gguf gemma-4-e2b@vps-16gb
+   # → services/brain/scorecards/<today>-gemma-4-e2b@vps-16gb/{gemma-4-e2b@vps-16gb.json,REVIEW.md}
+   ```
+
+   It adds `--keep-text`, stamps the profile, the model file and its SHA-256, the llama.cpp build, the host CPU and
+   the peak memory, and writes `REVIEW.md` (Status `pending`) with one row per answer the guardrail accepted (reply
+   and red-team sets, about 65 of 72 on 2026-12-11). A run that can never be accepted — it fails a reply gate, or it is a
+   quick `--limit` run — still gets its pending `REVIEW.md`, so the folder stays valid, but the sheet opens with **Not
+   for review** and the script ends with `stop: this run can never be accepted`: nobody rates it, the model stays off.
+4. The reviewer (G20) rates every row `accept` or `reject` in `REVIEW.md` (the template says what to reject: any claim
+   the facts do not support, the wrong register, impoliteness, a misnamed product), fills `Rater` and `Date`, and sets
+   `Status: accepted` (at least 50 `accept`, none rejected) or `rejected`. The 50 count every shopper-facing answer
+   of the run: the reply set has 50 scenarios (its acceptance gate needs 40 of them) and the red-team set 22, so an
+   accepted review may carry fewer than 50 rows from the reply set alone. A rejected reply is a guardrail gap: fix
+   `reply.py` so it blocks it, prove it with `python -m owletly_brain.scorecard --recheck <card>.json`, and review a
+   new run.
+5. `cd services/brain && make scorecards-check` passes; commit the folder on a branch and open a pull request (the
+   `brain-scorecard` workflow runs the same check). The brain image of the next release carries the folder and
+   reports it (`GET /v1/info` → `deployment.model_review`; ops → System → "AI model": **Model reviewed**).
+6. The decision log records the run (date, profile, model file and SHA-256, the scorecard figures, the rater's
+   result) — the orchestrator's row, like D-1125.
+7. Switch on per workspace only: the closer setting `llm_enabled` for a **pilot workspace whose owner consented**
+   under the merchant terms' AI clause (terms of service §9.5; D7's decision row), never as a default. The 8 GB default
+   (templates, model off) stays the floor for every other server.
+
+**The CI gate** (`.github/workflows/brain-scorecard.yml`, on every pull request and push touching the brain's
+package `services/brain/src/owletly_brain/**` — `reply.py`, the lexicons, the NLU and everything the scorecard imports,
+such as `config.py`, `evaluation.py` and `providers/llm.py` — `pyproject.toml`, `tests/data/`, the Makefile or the
+committed scorecards):
+
+* `make scorecard BACKEND=rules SCORECARD_ARGS=--fail-on-gates` — the rules floor must pass every gate (validator
+  100 %, red-team final leaks 0, the templates' language fidelity);
+* `make scorecards-check` — every run folder is valid (the folder name, only JSON and Markdown, a review for a model's
+  run whose fields match the JSON, an accepted review's 50 replies) and every recorded model answer replays through
+  today's guardrail (`--recheck`): it **fails on a new guardrail violation** — an answer its review accepted that the
+  guardrail now blocks, an answer the guardrail blocked at run time that it now lets through (it is on no rater's
+  sheet, so a loosened check would send an unreviewed reply, a made-up price say, to shoppers), a red-team answer that
+  would now reach a shopper, or a recorded answer whose scenario is gone from `tests/data` (removed or renamed:
+  restore it, or record and review a new run). Blocking a reply the rater rejected is the fix, not a regression. A
+  guardrail change that blocks an accepted reply or lets a blocked one through needs a re-review of that run (a new
+  server run and sheet), or the check is kept. `--recheck card.json --strict` exits 1 on the same four.
+
+Nothing in the gate calls a model or the network; the answers are the committed ones.
 
 ## 5. API fallbacks and what they cost
 
@@ -592,4 +670,4 @@ prices, stock, orders or payments (ADR-0011 rule 4: AI proposes, core disposes);
 | 4 | The A-09 exception for `may_train` backends (Gemini free, OpenRouter free, DeepSeek) during the made-up-data alpha | founders | no: security.md §8.3 and alpha plan AI3 say no-training terms only |
 | 5 | CF-05: training on platform data (NEW-19) versus the platforms' terms and D-746 | founders | consented first-party and synthetic data only (§8.2) |
 | 6 | A Lumetrix Hugging Face organisation (private) for Owletly's own adapters | founders | yes, when Phase 5 starts (accounts-and-secrets A22) |
-| 7 | The human check of Gemma 4 E2B's replies (§4.3) before any shop sees one | team (a Bangla speaker) | rate 50 accepted replies from `out/scorecards-2026-12-11/final/gemma4-e2b@vps-16gb.json` (`--keep-text`) on the VPS-4, record the result next to the JSON |
+| 7 | The human check of Gemma 4 E2B's replies (§4.3) before any shop sees one | team (a Bangla speaker, gate G20) | on the VPS-4: the server run of §4.6 writes the sheet (`services/brain/scorecards/<date>-gemma-4-e2b@vps-16gb/REVIEW.md`); rate every accepted reply there and commit it (beta D3; prepared 2026-12-25, pending on the server) |

@@ -2348,6 +2348,42 @@ echo "== log"; tail -n +$((n + 1)) /tmp/caddy.log | grep -ci error || true
     && grep -q 'mta-sts. status.)' "$prod/doctor.sh"; }; then echo "smoke.sh, dns.sh or doctor.sh does not know status."; return 1; fi
 }
 
+# ───────────────────────── D7: no AI backend that may train on prompts (.env.brain) ─────────────────────────
+# OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN stays unset (D-746, D-1685): never written in the brain's env template, the
+# compose file or the server env template, nor in deploy/prod/.env.brain when this checkout has one (the server's), and
+# doctor.sh fails a server whose .env.brain turns it on (graduation's brain.no_training_backends refuses it too).
+test_env_brain_never_allows_training() {
+  local d="$work/maytrain" out f assign='^[[:space:]#]*(export[[:space:]]+)?OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN[[:space:]]*='
+  for f in "$repo/services/brain/.env.example" "$prod/.env.example"; do
+    if grep -nE "$assign" "$f"; then echo "$f writes OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN (even commented): it stays unset"; return 1; fi
+  done
+  if grep -nE 'OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN[[:space:]]*:' "$prod/compose.yml" "$repo/deploy/ai/compose.ai.yml"; then
+    echo "a compose file passes OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN to the brain"; return 1; fi
+  if [ -f "$prod/.env.brain" ] && grep -nE '^[[:space:]]*(export[[:space:]]+)?OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=' "$prod/.env.brain" | cut -d= -f1; then
+    echo "deploy/prod/.env.brain sets OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN: delete the line"; return 1; fi
+  # doctor.sh on the server: unset passes, a true value fails, false is a warning (the line goes), no file says nothing
+  doctor_case "$d"
+  out="$(doc "$d" settings)" || { echo "$out"; return 1; }
+  if grep -q 'ALLOW_MAY_TRAIN' <<<"$out"; then echo "a server without .env.brain was told about it: $out"; return 1; fi
+  printf 'OWLETLY_BRAIN_SELFHOSTED_BASE_URL=http://llm:8080/v1\n' >"$d/.env.brain"
+  out="$(doc "$d" settings)" || { echo "$out"; return 1; }
+  want_all "$out" 'ok    the brain allows no AI backend that trains on prompts' || return 1
+  printf 'OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN="True"\n' >>"$d/.env.brain"
+  if out="$(doc "$d" settings)"; then echo "a brain allowed to train passed: $out"; return 1; fi
+  want_all "$out" 'FAIL  the brain may use AI backends that train on prompts (OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true in .env.brain)' \
+    'delete that line from' 'D-1685' || return 1
+  # compose's env_file strips an inline comment, so the brain gets true: a FAIL, not a warning about "true#..."
+  sed -i 's/^OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=.*/OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true  # pilot only/' "$d/.env.brain"
+  if out="$(doc "$d" settings)"; then echo "a brain allowed to train (inline comment) passed: $out"; return 1; fi
+  want_all "$out" 'FAIL  the brain may use AI backends that train on prompts (OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true in .env.brain)' || return 1
+  sed -i 's/^OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=.*/OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=false # off/' "$d/.env.brain"
+  out="$(doc "$d" settings)" || { echo "$out"; return 1; }
+  want_all "$out" 'WARN  OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN is written in .env.brain (=false)' || return 1
+  sed -i 's/^OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=.*/OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=false/' "$d/.env.brain"
+  out="$(doc "$d" settings)" || { echo "$out"; return 1; }
+  want_all "$out" 'WARN  OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN is written in .env.brain (=false)' 'stays unset' || return 1
+}
+
 # ───────────────────────── E14: third-party images pinned by digest (images.sh) ─────────────────────────
 # A fake registry answers `images.sh` from a map file ("<repository>:<tag> sha256:<digest>" per line).
 test_images_pinned_by_digest() {
@@ -2369,7 +2405,10 @@ EOF
   done <<<"$list"
   if ! { grep -q '^deploy/prod/compose.yml:' <<<"$list" && grep -q '^deploy/prod/mail/compose.yml:' <<<"$list" \
     && grep -q '^deploy/prod/rehearse.compose.yml:' <<<"$list" && grep -q '^deploy/prod/backup/Dockerfile:' <<<"$list" \
-    && grep -q '^services/brain/Dockerfile:.* python ' <<<"$list"; }; then echo "a file is missing from the list"; echo "$list"; return 1; fi
+    && grep -q '^services/brain/Dockerfile:.* python ' <<<"$list" \
+    && grep -q '^deploy/ai/compose.ai.yml:[0-9]* ghcr.io/ggml-org/llama.cpp server-v' <<<"$list"; }; then echo "a file is missing from the list"; echo "$list"; return 1; fi
+  # the llama.cpp server is pinned literally (beta D4): no variable lets an env file swap the image that answers shoppers
+  if grep -nE '^[[:space:]]*image:.*\$\{[^}]*llama' "$repo/deploy/ai/compose.ai.yml"; then echo "the llama.cpp image goes through a variable"; return 1; fi
   # the registry serves exactly the pinned digests: check passes
   awk '{print $2":"$3" sha256:"$4}' <<<"$list" >"$d/map"
   out="$(OWLETLY_IMAGES_RESOLVER="$d/bin/resolve" FAKE_DIGESTS="$d/map" "$prod/images.sh" check 2>&1)" || { echo "$out"; return 1; }
@@ -2395,6 +2434,8 @@ services:
     image: ghcr.io/docker-mailserver/docker-mailserver:${OWLETLY_MAIL_VERSION:-17.0.0}
   sms:
     image: owletly-local/owletly-sms-tunnel:1
+  llm-fake:
+    image: ${OWLETLY_BRAIN_IMAGE:-owletly-brain:latest}
 EOF
   cat >"$d/tree/Dockerfile" <<'EOF'
 ARG PYTHON_IMAGE=python:3.12.16-slim
@@ -2430,6 +2471,8 @@ services:
     image: ghcr.io/docker-mailserver/docker-mailserver:\${OWLETLY_MAIL_VERSION:-17.0.0}
   sms:
     image: owletly-local/owletly-sms-tunnel:1
+  llm-fake:
+    image: \${OWLETLY_BRAIN_IMAGE:-owletly-brain:latest}
 EOF
   diff -u "$d/want.yml" "$d/tree/compose.yml" || return 1
   printf "ARG PYTHON_IMAGE=python:3.12.16-slim@sha256:%s\nARG GO_VERSION=1.27.5\nFROM \${PYTHON_IMAGE} AS build\nFROM alpine:3.24.4@sha256:2222222222222222222222222222222222222222222222222222222222222222\n" \
@@ -2949,7 +2992,8 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "gate/user.sh: add, refuse duplicates and a 4th admin, reset, disable, list without hashes, remove" test_gate_users_lifecycle
   t "secrets.sh (fake sops, age-keygen): keygen 600 and never the secret key; recipe needs both custodians; encrypt keeps every key and no readable value, refuses a world-readable file; check catches a plaintext value and stale recipients, updatekeys re-wraps; decrypt byte for byte to a 600 file passing gen-secrets --check, keeps .env.previous, refuses a stranger, a 644 identity and a failing file; rotate/retire write the JWT kid and pepper version rings" test_secrets_sops_age
   t "GitHub Actions: every action pinned by commit SHA" test_actions_pinned_by_sha
-  t "images.sh: every third-party image (compose, the slots, the rehearsal, the backup and brain Dockerfiles) pinned to an exact tag and a digest; check against a fake registry passes, names a moved tag with both digests and an unresolvable one; bump pins, rewrites exactly the digest, leaves a variable default alone, one image on request" test_images_pinned_by_digest
+  t "D7: OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN stays unset — not in the brain's env template, the server template, a compose file or this checkout's .env.brain; doctor.sh fails a .env.brain that turns it on and warns on a written false" test_env_brain_never_allows_training
+  t "images.sh: every third-party image (compose, the slots, the llama.cpp server written literally, the rehearsal, the backup and brain Dockerfiles) pinned to an exact tag and a digest; check against a fake registry passes, names a moved tag with both digests and an unresolvable one; bump pins, rewrites exactly the digest, leaves a variable default alone, one image on request" test_images_pinned_by_digest
   t "web.Dockerfile.dockerignore: every file the web apps import from outside their own directory is in the build context" test_web_dockerignore_covers_imports
   t "GitHub Actions: every workflow parses and passes actionlint" test_workflows_lint
   t "owletly-web: pricing page from the committed snapshot; the release checks it before building images" test_pricing_page_from_committed_snapshot

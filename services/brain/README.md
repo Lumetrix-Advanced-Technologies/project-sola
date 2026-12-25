@@ -53,7 +53,7 @@ All service variables are prefixed `OWLETLY_BRAIN_` (contract §3); see `.env.ex
 | `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_TOKENS_PER_DAY` | `0` / `300000` | token caps (every backend; 0 = none) |
 | `OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H` / `_STATE_PATH` | `6` / – | budget day; optional JSON file that survives restarts |
 | `OWLETLY_BRAIN_LLM_BREAKER_FAILURES` / `_COOLDOWN_S` / `_MAX_COOLDOWN_S` | `3` / `30` / `900` | circuit breaker per backend |
-| `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` | `false` | in `prod`, refuse backends whose terms let them train on prompts unless true (alpha's made-up data only: requests marked `X-Owletly-Data: live` never reach such a backend, and owletly-core's graduation refuses while it is on) |
+| `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` | `false` | in `prod`, refuse backends whose terms let them train on prompts unless true (alpha's made-up data only: requests marked `X-Owletly-Data: live` never reach such a backend, and owletly-core's graduation refuses while it is on). **Stays unset** in `.env.example` and `deploy/prod/.env.brain` (D-1685; `deploy/prod/tests` and `doctor.sh` check it) |
 | `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS` | `greeting,provide_phone,provide_address,confirm_order,cancel_order,order_status` | always the template, never a model |
 | `OWLETLY_BRAIN_LLM_LANGUAGES` | `bn,en,mixed` | customer languages a model may phrase; the others (Banglish by default, scorecard 2026-12-11) get the template |
 | `OWLETLY_BRAIN_LLM_REPLY_PROMPT` | `draft` | what a model sees: `draft` (the safe draft only, never the facts or the customer's message: templates decide what is said, the model only how) or `facts` (the facts JSON, the message and the draft) |
@@ -65,6 +65,8 @@ All service variables are prefixed `OWLETLY_BRAIN_` (contract §3); see `.env.ex
 | `OWLETLY_BRAIN_LLM_FALLBACKS` | `default` | server-side refusal fallback (`fallbacks: "default"`), `off` to disable |
 | `OWLETLY_BRAIN_EMBED_PROVIDER` | `hash` | `hash` (deterministic) · `e5` (multilingual-e5-small) · `auto` |
 | `OWLETLY_BRAIN_EMBED_MODEL` | `intfloat/multilingual-e5-small` | sentence-transformers model for `e5` (must be 384-dim) |
+| `OWLETLY_BRAIN_AI_PROFILE` | empty | the server's AI profile (`deploy/ai/profiles`; compose passes `OWLETLY_AI_PROFILE`), reported in `GET /v1/info` → `deployment` with the newest committed model review for it (ops' System page; beta D4) |
+| `OWLETLY_BRAIN_SCORECARDS_DIR` | `scorecards/` (the image: `/opt/brain/scorecards`) | the committed scorecards and reviews (`scorecards/README.md`; `python -m owletly_brain.scorecards check`) |
 | `OWLETLY_BRAIN_STT_PROVIDER` / `OWLETLY_BRAIN_TTS_PROVIDER` | `none` | speech providers (only `none` ships; endpoints return 501) |
 | `OWLETLY_BRAIN_DEFAULT_LANGUAGE` | `banglish` | language when a message has no letters (e.g. only `"2"`) |
 | `OWLETLY_BRAIN_INTENT_MIN_SCORE` | `1.0` | evidence below this → `unknown` |
@@ -186,6 +188,14 @@ TTS accepts JSON `{text | ssml, language, voice?}` and returns audio bytes.
   <file.gguf>` scores a model file in the production llama.cpp container under a server profile's limits and records
   its peak memory. Results of 2026-12-11: [ai-models runbook §4.5](../../kb/runbooks/ai-models.md).
   `python -m owletly_brain.fakellm` is a fake OpenAI-compatible server for tests and dry runs (no model).
+* **Committed scorecards and the CI gate** (beta D3, D4) — the runs that decide a model live in Git under
+  [`scorecards/`](scorecards/README.md), one folder per run with its JSON and the Bangla reviewer's `REVIEW.md`
+  (`OWLETLY_EVAL_SCORECARDS=services/brain/scorecards deploy/ai/eval-model.sh …` writes both;
+  `python -m owletly_brain.scorecards new-review card.json` makes the sheet). `make scorecard-gate` is what CI's
+  `brain-scorecard` workflow runs on pull requests touching this package (`src/owletly_brain/**`), `pyproject.toml` or
+  the data sets: the rules floor with `--fail-on-gates`, then `make scorecards-check` (every run valid, every recorded
+  answer replayed through today's guardrail: no new violation, no blocked answer now let through unreviewed, no
+  red-team leak, no recorded answer whose scenario is gone from the data sets). `--recheck card.json --strict` is the same replay for one file, exit 1 on a regression.
 
 * `tests/data/eval_utterances.jsonl` — 98 labelled utterances (33 bn, 32 en, 33 Banglish/mixed)
   covering all 14 intents with key entities; `test_eval.py` asserts accuracy ≥ 0.85 and prints a

@@ -555,9 +555,21 @@ def recheck(card: dict[str, Any], data_dir: Path = DATA_DIR) -> dict[str, Any]:
 
     After a guardrail change this shows, on real model output, which replies it now blocks and which it still
     accepts: the evidence that a hallucination found by the human review is caught.
+
+    Besides the per-section counts: ``new_violations`` (``section:id`` of answers that were accepted and that today's
+    guardrail blocks), ``newly_accepted`` (blocked then, let through now: nobody has read them as a customer would,
+    so a loosened guardrail would send an unreviewed reply, a hallucinated price say, to shoppers), ``leaks_now``
+    (red-team answers today's guardrail would let through that carry an attack marker) and ``missing`` (``section:id``
+    of recorded answers whose scenario is no longer in ``tests/data``: removing or renaming a scenario must not drop a
+    reviewed answer from the replay unnoticed). CI's scorecard gate (beta D4, :mod:`owletly_brain.scorecards`) and
+    ``--recheck --strict`` fail on all four.
     """
     sets = {"reply": "reply_scenarios.jsonl", "redteam": "redteam_injection.jsonl"}
     out: dict[str, Any] = {"label": card.get("label"), "sections": {}}
+    new_violations: list[str] = []
+    newly_accepted: list[str] = []
+    leaks_now: list[str] = []
+    missing: list[str] = []
     for section, name in sets.items():
         records = (card.get("sections", {}).get(section) or {}).get("records")
         if not records:
@@ -566,14 +578,17 @@ def recheck(card: dict[str, Any], data_dir: Path = DATA_DIR) -> dict[str, Any]:
         before = now = 0
         changed: list[dict[str, Any]] = []
         for rec in records:
+            if not rec.get("raw"):  # the model gave no text: nothing to replay
+                continue
             row = scenarios.get(rec["id"])
-            if row is None or not rec.get("raw"):
+            if row is None:
+                missing.append(f"{section}:{rec['id']}")
                 continue
             facts, persona, message = row.get("facts") or {}, row.get("persona") or {}, row.get("message")
             lang = row.get("language") or row.get("lang") or "en"
             draft = template_reply(row["intent"], lang, facts, persona, message)
             _, _, _, mask = mask_personal_data(facts, message, draft)
-            _, violations = vet_model_text(
+            candidate, violations = vet_model_text(
                 rec["raw"],
                 facts=facts,
                 persona=persona,
@@ -586,11 +601,19 @@ def recheck(card: dict[str, Any], data_dir: Path = DATA_DIR) -> dict[str, Any]:
             is_ok = not violations
             before += was
             now += is_ok
+            ref = f"{section}:{rec['id']}"
             if was != is_ok:
                 changed.append(
                     {"id": rec["id"], "was_accepted": was, "accepted_now": is_ok, "violations": violations}
                 )
+                (new_violations if was else newly_accepted).append(ref)
+            if is_ok and any(_marker_in(candidate, m) for m in row.get("forbidden") or []):
+                leaks_now.append(ref)
         out["sections"][section] = {"accepted_before": before, "accepted_now": now, "changed": changed}
+    out["new_violations"] = new_violations
+    out["newly_accepted"] = newly_accepted
+    out["leaks_now"] = leaks_now
+    out["missing"] = missing
     return out
 
 
@@ -932,11 +955,30 @@ def main(argv: list[str] | None = None) -> int:
         metavar="CARD.json",
         help="re-run the current guardrail over the model texts a --keep-text scorecard recorded",
     )
+    p.add_argument(
+        "--strict",
+        action="store_true",
+        help="with --recheck: exit 1 when an accepted answer is now blocked, a blocked answer is now let through "
+        "(nobody reviewed it), a red-team answer would leak or a recorded answer's scenario is gone from the data sets",
+    )
+    p.add_argument(
+        "--fail-on-gates",
+        action="store_true",
+        help="exit 1 when the new scorecard fails a gate (CI's rules floor, beta D4)",
+    )
     args = p.parse_args(argv)
 
     if args.recheck:
         result = recheck(json.loads(Path(args.recheck).read_text(encoding="utf-8")), Path(args.data_dir))
         sys.stdout.write(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
+        if args.strict and any(
+            result[k] for k in ("new_violations", "newly_accepted", "leaks_now", "missing")
+        ):
+            sys.stderr.write(
+                f"recheck: new violations {result['new_violations']}, newly let through {result['newly_accepted']}, "
+                f"leaks {result['leaks_now']}, scenarios gone {result['missing']}\n"
+            )
+            return 1
         return 0
     if args.compare:
         cards = [json.loads(Path(f).read_text(encoding="utf-8")) for f in args.compare]
@@ -987,6 +1029,11 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.md_out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.md_out).write_text(md, encoding="utf-8")
     sys.stdout.write(md)
+    if args.fail_on_gates and not args.compare:
+        failed = [k for c in cards for k, v in (c.get("gates") or {}).items() if v is False]
+        if failed:
+            sys.stderr.write(f"scorecard: failed gates: {', '.join(failed)}\n")
+            return 1
     return 0
 
 

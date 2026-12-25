@@ -338,6 +338,9 @@ services:
       OWLETLY_BRAIN_API_KEY: ${OWLETLY_BRAIN_API_KEY}
       # the daily AI spend budget survives restarts (OWLETLY_BRAIN_LLM_BUDGET_*, kb/runbooks/ai-models.md)
       OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH: ${OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH:-/var/lib/owletly-brain/budget.json}
+      # the server's AI profile (deploy/ai/profiles; empty = no local model): reported in GET /v1/info → deployment
+      # with the committed model review for it, on ops' System page (beta D4)
+      OWLETLY_BRAIN_AI_PROFILE: ${OWLETLY_AI_PROFILE:-}
     # the AI settings (OWLETLY_BRAIN_LLM_CHAIN, the self-hosted model's URL http://llm:8080/v1, a capped API key) live in
     # deploy/prod/.env.brain (git-ignored, mode 600; deploy.md §3.4); without it the brain runs rules and templates only
     env_file:

@@ -35,9 +35,11 @@ x-hardening: &hardening
 services:
   llm:
     <<: *hardening
-    # Pinned release (2026-12-04). Bump deliberately, re-run the scorecard, and pin the digest for production:
-    # ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd90110965ee3c3bf519894745d139eb537c2ea045225c86a9fec8601a21c
-    image: ${OWLETLY_LLM_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-v1.1.1}
+    # Pinned release (2026-12-04) and its digest (beta D4: deploy/prod/images.sh lists and checks this file, CI's
+    # "every third-party image is pinned by digest"). Written literally, never through a variable, so an env file cannot
+    # un-pin the server that answers shoppers. A bump: change the tag, `deploy/prod/images.sh bump
+    # ghcr.io/ggml-org/llama.cpp`, re-run the scorecard on the server and commit it (kb/runbooks/ai-models.md §4.6).
+    image: ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd90110965ee3c3bf519894745d139eb537c2ea045225c86a9fec8601a21c
     restart: unless-stopped
     user: "10002:10002" # model files must be world-readable (fetch-model.sh sets 0644)
     environment:

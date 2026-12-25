@@ -258,7 +258,9 @@ carries a one-line fix in plain English; the exit status is 1 when anything FAIL
 Release tags push all four to GHCR (§8). Locally: `make prod-images PROD_VERSION=dev` (one at a time).
 
 **Every third-party image is pinned by digest** (beta E14, supply chain): in `compose.yml`, the slot files
-(`mail/compose.yml`, `sms/compose.yml`), `rehearse.compose.yml`, `backup/Dockerfile` and `services/brain/Dockerfile` each
+(`mail/compose.yml`, `sms/compose.yml`, and since beta D4 `deploy/ai/compose.ai.yml`: the llama.cpp server
+`ghcr.io/ggml-org/llama.cpp:server-v1.1.1`, written literally so no env file can swap the image that answers shoppers),
+`rehearse.compose.yml`, `backup/Dockerfile` and `services/brain/Dockerfile` each
 image that this repository does not build itself is written `<name>:<exact tag>@sha256:<digest>` — a tag can be moved
 by whoever controls the repository or steals its token, a digest cannot, and docker pulls exactly it. The exact tag
 beside the digest says what the digest is, so a bump reads as `2.15.4 → 2.15.5` in the diff. `deploy/prod/images.sh
@@ -874,6 +876,7 @@ the rehearsal copy until a suite mode without the TEST tools exists; Spaceship r
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | every push to master / `feat/**`, every PR; called by release | Go: the dev infrastructure (`docker compose up --wait`), gofmt, vet, `go test -p 2` with Postgres + pgvector, Redis and NATS JetStream, govulncheck · Python: ruff + pytest (`make test`), **the requirements lock matches `pyproject.toml`** (`make lock-check`: `pip-compile --generate-hashes` in the image's own Python) · web: `npm ci`, typecheck, lint (apps, packages and `deploy/`), tests (deploy/web included), build, and the alpha console build without Meta's origins · deploy: `deploy/prod/tests/run.sh` (with core's own config validation of the generated secrets), `deploy/web/validate.sh`, actionlint, **every action pinned by commit SHA** (`.github/scripts/check-pinned-actions.sh`), **every third-party image pinned by digest and each digest what its tag resolves to today** (`deploy/prod/images.sh check`) · web also runs the official app scaffolds' tests (`node --test 'integrations/apps/*/test/*.test.*'`) |
+| `brain-scorecard.yml` | every PR and push touching the brain's package (`services/brain/src/owletly_brain/**`: `reply.py`, the lexicons, the NLU and everything the scorecard imports), `pyproject.toml`, `tests/data/`, the Makefile or `services/brain/scorecards/` (beta D4) | the rules floor `make scorecard BACKEND=rules SCORECARD_ARGS=--fail-on-gates` (every gate) and `make scorecards-check`: every committed run in `services/brain/scorecards/` is valid and its recorded model answers replay through today's guardrail with **no new violation** (an answer its review accepted that is now blocked), **no unreviewed answer let through** (one blocked at run time that today's guardrail accepts), **no red-team leak** and **no recorded answer whose scenario is gone** from `tests/data` ([ai-models](ai-models.md) §4.6) |
 | `release.yml` | tag `v*` | CI, then the four images to `ghcr.io/<owner>/owletly-{core,brain,web,backup}` (tags `vX.Y.Z`, `sha-<sha>`), SBOM and provenance, keyless cosign signature. Repository variables `OWLETLY_DOMAIN`, `OWLETLY_WEB_META` (`off` until live Meta connect is approved, F-2) |
 | `deploy-alpha.yml` | manual (version + "deploy") | §6.1, in the `alpha` environment |
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 from urllib.parse import urlsplit
@@ -365,6 +366,12 @@ class Settings:
     # copied the Banglish template or broke its grammar ("Apni bujhte perechi"), scorecard 2026-12-11 (D-1125).
     llm_languages: tuple[str, ...] = ("bn", "en", "mixed")
 
+    # --- Deployment (reported in /v1/info → deployment; ops' System page, beta D4) ---------------
+    # The server's AI profile (deploy/ai/profiles: vps-16gb, ...; compose passes OWLETLY_AI_PROFILE), "" = no model.
+    ai_profile: str = ""
+    # The committed scorecards (services/brain/scorecards; the image copies them to /opt/brain/scorecards).
+    scorecards_dir: str | None = None
+
     # --- Embeddings ----------------------------------------------------------------------------
     embed_provider: str = "hash"  # hash | e5 | auto
     embed_model: str = "intfloat/multilingual-e5-small"
@@ -439,6 +446,8 @@ class Settings:
             ),
             llm_reply_prompt=_env("OWLETLY_BRAIN_LLM_REPLY_PROMPT", "draft").lower(),
             llm_languages=_intent_list(_env("OWLETLY_BRAIN_LLM_LANGUAGES", "bn,en,mixed")),
+            ai_profile=_env("OWLETLY_BRAIN_AI_PROFILE", "").strip(),
+            scorecards_dir=os.environ.get("OWLETLY_BRAIN_SCORECARDS_DIR") or None,
             embed_provider=_env("OWLETLY_BRAIN_EMBED_PROVIDER", "hash").lower(),
             embed_model=_env("OWLETLY_BRAIN_EMBED_MODEL", "intfloat/multilingual-e5-small"),
             stt_provider=_env("OWLETLY_BRAIN_STT_PROVIDER", "none").lower(),
@@ -458,6 +467,10 @@ class Settings:
     def validate(self) -> None:
         if self.default_language not in LANGUAGES:
             raise ValueError(f"OWLETLY_BRAIN_DEFAULT_LANGUAGE must be one of {LANGUAGES}")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}|", self.ai_profile):
+            raise ValueError(
+                "OWLETLY_BRAIN_AI_PROFILE must be a deploy/ai/profiles name (e.g. vps-16gb) or empty"
+            )
         if self.llm_provider not in ("auto", "chain", "anthropic", "none"):
             raise ValueError("OWLETLY_BRAIN_LLM_PROVIDER must be auto|chain|anthropic|none")
         for b in self.llm_chain:

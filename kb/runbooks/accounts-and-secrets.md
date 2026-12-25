@@ -601,7 +601,9 @@ satisfies ADR-0018. Whatever gate is used, core must also refuse non-allow-liste
 - **G6** *(built 2026-12-07)* owletly-brain's provider chain (`providers/openai_compat.py`, `chain.py`, budgets in `budget.py`):
   each backend reads `OWLETLY_BRAIN_<ID>_API_KEY` and `_BASE_URL` (`<ID>` = `SELFHOSTED`, `GEMINI`, `GROQ`, `OPENROUTER`,
   `DEEPSEEK`), the order is `OWLETLY_BRAIN_LLM_CHAIN`, and in `prod` the brain refuses training-tier backends unless
-  `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`, which stays **false** whenever real merchant text can reach it (D-746).
+  `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`. That switch stays **unset** — never written, not even as `false` — in every
+  env template and in the server's `.env.brain` (D-746, D-1685; beta D7: `doctor.sh` fails a `true`, inline comment
+  or not, and warns on a written `false`).
 - **G7** *(closed 2026-12-23, beta E10)* `OWLETLY_JWT_SECRET` and `OWLETLY_PII_PEPPER` may be rings (`<kid>:<secret>,<old kid>:<old
   secret>` / `<version>:<pepper>,<old version>:<old pepper>`; `internal/platform/keyring`): tokens carry the `kid` and verify with
   any key of the ring, contacts carry the `pepper_version` and crm's rewrap job moves them to the current one; `secrets.sh rotate

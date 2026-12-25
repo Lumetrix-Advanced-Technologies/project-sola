@@ -10,7 +10,7 @@ LABEL   ?= $(BACKEND)
 # extra scorecard flags, e.g. SCORECARD_ARGS="--prompt draft --keep-text" (kb/runbooks/ai-models.md §4)
 SCORECARD_ARGS ?=
 
-.PHONY: venv lint fmt test eval scorecard fake-llm run docker-build lock lock-check clean
+.PHONY: venv lint fmt test eval scorecard scorecard-gate scorecards-check fake-llm run docker-build lock lock-check clean
 
 venv: $(BIN)/owletly-brain
 
@@ -39,6 +39,17 @@ eval: venv
 scorecard: venv
 	mkdir -p out
 	$(BIN)/python -m owletly_brain.scorecard --backend $(BACKEND) --label $(LABEL) --json out/$(LABEL).json --md out/$(LABEL).md $(SCORECARD_ARGS)
+
+# CI's scorecard gate (beta D4; .github/workflows/brain-scorecard.yml, on pull requests touching reply.py, the
+# lexicons, the data sets or scorecards/): the rules floor passes every gate, and every committed run in scorecards/
+# is valid and replays through today's guardrail with no new violation, no blocked answer now let through
+# unreviewed, no red-team leak and no scenario gone (ai-models.md §4.6)
+scorecard-gate: venv
+	$(MAKE) scorecard BACKEND=rules SCORECARD_ARGS="--fail-on-gates $(SCORECARD_ARGS)"
+	$(MAKE) scorecards-check
+
+scorecards-check: venv
+	$(BIN)/python -m owletly_brain.scorecards check
 
 # Fake OpenAI-compatible LLM on :8091 (tests and dry runs; never in prod)
 fake-llm: venv

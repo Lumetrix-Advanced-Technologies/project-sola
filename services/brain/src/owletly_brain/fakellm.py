@@ -92,6 +92,10 @@ def create_fake_app(config: FakeConfig | None = None) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/props")
+    async def props() -> dict[str, Any]:  # llama.cpp's server properties (eval-model.sh stamps build_info)
+        return {"build_info": "owletly-fake", "model_alias": cfg.model, "total_slots": 1}
+
     @app.get("/v1/models")
     async def models() -> dict[str, Any]:
         return {"object": "list", "data": [{"id": cfg.model, "object": "model", "owned_by": "owletly-fake"}]}

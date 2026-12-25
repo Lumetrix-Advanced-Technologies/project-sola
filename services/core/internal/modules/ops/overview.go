@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/events"
@@ -531,6 +532,43 @@ type SystemView struct {
 	Env        string `json:"env"`
 	Alpha      bool   `json:"alpha"`
 	Disposable bool   `json:"disposable"`
+	// AI is what owletly-brain reports it runs (beta D4): the server's AI profile and the committed model review
+	// behind it, so the operator sees whether llm_enabled may be switched on for a consenting workspace.
+	AI AIDeployment `json:"ai"`
+}
+
+// AIDeployment is SystemView.ai: owletly-brain's deployment report (GET /v1/info → deployment), or why there is none.
+type AIDeployment struct {
+	BrainConfigured bool `json:"brain_configured"`
+	brain.Deployment
+	// ModelReviewAccepted: a valid accepted review exists for the profile the server runs (brain.Deployment.ReviewAccepted:
+	// never without a profile, never another profile's; kb/runbooks/ai-models.md §4.6).
+	ModelReviewAccepted bool   `json:"model_review_accepted"`
+	Error               string `json:"error,omitempty"`
+}
+
+// aiDeploymentTimeout bounds the brain call of GET /ops/v1/system (the page refreshes every 15 s).
+const aiDeploymentTimeout = 3 * time.Second
+
+func (s *service) aiDeployment(ctx context.Context) AIDeployment {
+	out := AIDeployment{BrainConfigured: s.d.Config.BrainURL != ""}
+	if !out.BrainConfigured || s.d.Integr == nil {
+		return out
+	}
+	rep, ok := s.d.Integr.Brain().(brain.DeploymentReporter)
+	if !ok {
+		out.Error = "the brain client cannot report owletly-brain's deployment"
+		return out
+	}
+	ctx, cancel := context.WithTimeout(ctx, aiDeploymentTimeout)
+	defer cancel()
+	d, err := rep.Deployment(ctx)
+	if err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	out.Deployment, out.ModelReviewAccepted = d, d.ReviewAccepted()
+	return out
 }
 
 func (s *service) system(ctx context.Context) SystemView {
@@ -542,7 +580,7 @@ func (s *service) system(ctx context.Context) SystemView {
 	return SystemView{Report: s.d.Platform.System.Check(ctx), RelayMode: s.d.Platform.Relay.Mode(), IntegrationsMode: s.d.Integr.Mode(),
 		Modules: s.reg.IDs(), Ports: s.d.Ports.List(), JobKinds: s.d.Jobs.Kinds(), Consumers: consumers,
 		Maintenance: s.maintenanceView(s.settings(ctx)), KBAvailable: kbErr == nil,
-		Env: s.d.Config.Env, Alpha: s.d.Config.Alpha, Disposable: s.d.Config.Disposable()}
+		Env: s.d.Config.Env, Alpha: s.d.Config.Alpha, Disposable: s.d.Config.Disposable(), AI: s.aiDeployment(ctx)}
 }
 
 // MetricsSummary is GET /ops/v1/metrics/summary.

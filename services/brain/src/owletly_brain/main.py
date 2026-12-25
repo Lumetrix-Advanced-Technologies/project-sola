@@ -22,6 +22,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request
@@ -69,6 +70,8 @@ from .schemas import (
     VoiceScriptRequest,
     VoiceScriptResponse,
 )
+from .scorecards import ROOT as SCORECARDS_ROOT
+from .scorecards import latest_review
 from .sentiment import sentiment_lexicon_size
 from .voice import build_call_script
 
@@ -246,6 +249,24 @@ def _lexicon_stats() -> dict[str, int]:
     return stats
 
 
+def _deployment(settings: Settings) -> dict[str, Any]:
+    """The deployed AI profile and the newest committed model review for it (services/brain/scorecards, read once
+    at start: the image carries the folder of its release). ``llm_enabled`` waits for a review whose status is
+    ``accepted`` and ``valid`` (kb/runbooks/ai-models.md §4.6). A server without a profile (the 8 GB default: no local
+    model) has no review: another profile's review says nothing about it."""
+    root = Path(settings.scorecards_dir) if settings.scorecards_dir else SCORECARDS_ROOT
+    try:
+        review = latest_review(root, settings.ai_profile) if settings.ai_profile else None
+    except (OSError, ValueError) as exc:  # a broken folder never stops the brain; it reports no review
+        log.warning("scorecards unreadable", extra={"error": str(exc)})
+        review = None
+    return {
+        "ai_profile": settings.ai_profile or None,
+        "selfhosted": any(b.id == "selfhosted" for b in settings.llm_backends),
+        "model_review": review,
+    }
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -262,6 +283,7 @@ def create_app(
     tts = tts if tts is not None else build_tts_provider(settings)
     started = time.time()
     lexicon_stats = _lexicon_stats()
+    deployment = _deployment(settings)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -396,6 +418,8 @@ def create_app(
                 "may_train_backends": training_backends(llm),
                 "live_data_guard": True,  # requests marked X-Owletly-Data: live never reach them
             },
+            # what this server runs and the model review behind it (beta D4): ops' System page reads it
+            "deployment": deployment,
             "intents": list(INTENTS),
             "languages": ["bn", "en", "banglish", "mixed"],
             "lexicons": lexicon_stats,

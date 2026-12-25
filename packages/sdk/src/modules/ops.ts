@@ -836,6 +836,38 @@ export interface SystemStatus {
   consumers?: ConsumerInfo[]
   maintenance?: MaintenanceView
   kb_available?: boolean
+  env?: string
+  alpha?: boolean
+  disposable?: boolean
+  /** What owletly-brain reports it runs (beta D4): the AI profile and the committed model review behind it. */
+  ai?: AIDeployment
+}
+
+/** One committed model review (services/brain/scorecards/<run>/REVIEW.md); never the rater's name. */
+export interface ModelReview {
+  /** The run folder, `<YYYY-MM-DD>-<label>`. */
+  run: string
+  status: 'pending' | 'accepted' | 'rejected' | string
+  /** The folder passes the scorecards checker (CI). */
+  valid: boolean
+  date?: string
+  profile?: string
+  model_file?: string
+  accepted_replies: number
+  rejected_replies: number
+}
+
+/** GET /ops/v1/system → ai: owletly-brain's deployment report (GET /v1/info → deployment), or why there is none. */
+export interface AIDeployment {
+  brain_configured: boolean
+  /** deploy/ai/profiles name (vps-16gb, …); "" = no local model (the 8 GB default: rules and templates). */
+  ai_profile?: string
+  /** The self-hosted model is a backend of the brain's chain. */
+  selfhosted?: boolean
+  model_review?: ModelReview | null
+  /** A valid accepted review exists for the profile: llm_enabled may be switched on for a consenting workspace. */
+  model_review_accepted?: boolean
+  error?: string
 }
 
 export interface MetricsSummary {

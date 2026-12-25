@@ -334,36 +334,100 @@ var ErrNoDataPolicy = errors.New("brain: /v1/info has no data_policy (owletly-br
 
 // DataPolicy implements DataPolicyReporter (GET /v1/info with the shared secret).
 func (c *HTTPClient) DataPolicy(ctx context.Context) (DataPolicy, error) {
-	if c.baseURL == "" {
-		return DataPolicy{}, ErrNotConfigured
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
-	if err != nil {
-		return DataPolicy{}, err
-	}
-	c.authorize(req)
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return DataPolicy{}, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return DataPolicy{}, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return DataPolicy{}, &httpStatusError{path: "/v1/info", status: resp.StatusCode, body: truncate(string(body), 200)}
-	}
 	var info struct {
 		DataPolicy *DataPolicy `json:"data_policy"`
 	}
-	if err := json.Unmarshal(body, &info); err != nil {
-		return DataPolicy{}, fmt.Errorf("brain /v1/info: %w", err)
+	if err := c.info(ctx, &info); err != nil {
+		return DataPolicy{}, err
 	}
 	if info.DataPolicy == nil {
 		return DataPolicy{}, ErrNoDataPolicy
 	}
 	return *info.DataPolicy, nil
+}
+
+// Deployment is what owletly-brain reports it runs (GET /v1/info, deployment; beta D4): the server's AI profile, whether
+// the self-hosted model is in its backend chain, and the newest committed model review for that profile
+// (services/brain/scorecards, carried by the brain image). ops' System page shows it; closer's llm_enabled waits for
+// a review that is accepted and valid (kb/runbooks/ai-models.md §4.6).
+type Deployment struct {
+	// AIProfile is OWLETLY_AI_PROFILE (deploy/ai/profiles, e.g. vps-16gb); "" = no local model (the 8 GB default).
+	AIProfile string `json:"ai_profile"`
+	// SelfHosted: the self-hosted model (llama.cpp on the private network) is a backend of the chain.
+	SelfHosted bool `json:"selfhosted"`
+	// ModelReview is nil when no review is committed for the profile.
+	ModelReview *ModelReview `json:"model_review"`
+}
+
+// ModelReview is one committed review (services/brain/scorecards/<run>/REVIEW.md): never the rater's name.
+type ModelReview struct {
+	Run             string `json:"run"`    // the run folder, <YYYY-MM-DD>-<label>
+	Status          string `json:"status"` // pending | accepted | rejected
+	Valid           bool   `json:"valid"`  // the folder passes `python -m owletly_brain.scorecards check`
+	Date            string `json:"date,omitempty"`
+	Profile         string `json:"profile,omitempty"`
+	ModelFile       string `json:"model_file,omitempty"`
+	AcceptedReplies int    `json:"accepted_replies"`
+	RejectedReplies int    `json:"rejected_replies"`
+}
+
+// Accepted reports a review that lets the model phrase replies for consenting workspaces on its profile.
+func (r *ModelReview) Accepted() bool { return r != nil && r.Valid && r.Status == "accepted" }
+
+// ReviewAccepted reports an accepted, valid review for the profile this server runs. A server without a profile (the
+// 8 GB default: no local model) or a review of another profile never counts, whatever the brain sends.
+func (d Deployment) ReviewAccepted() bool {
+	return d.AIProfile != "" && d.ModelReview.Accepted() && d.ModelReview.Profile == d.AIProfile
+}
+
+// DeploymentReporter is implemented by HTTPClient (optional, like DataPolicyReporter).
+type DeploymentReporter interface {
+	Deployment(ctx context.Context) (Deployment, error)
+}
+
+// ErrNoDeployment: owletly-brain answered GET /v1/info without a deployment block (older than beta D4).
+var ErrNoDeployment = errors.New("brain: /v1/info has no deployment (owletly-brain older than beta D4)")
+
+// Deployment implements DeploymentReporter (GET /v1/info with the shared secret).
+func (c *HTTPClient) Deployment(ctx context.Context) (Deployment, error) {
+	var info struct {
+		Deployment *Deployment `json:"deployment"`
+	}
+	if err := c.info(ctx, &info); err != nil {
+		return Deployment{}, err
+	}
+	if info.Deployment == nil {
+		return Deployment{}, ErrNoDeployment
+	}
+	return *info.Deployment, nil
+}
+
+// info decodes GET /v1/info into out.
+func (c *HTTPClient) info(ctx context.Context, out any) error {
+	if c.baseURL == "" {
+		return ErrNotConfigured
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
+	if err != nil {
+		return err
+	}
+	c.authorize(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return &httpStatusError{path: "/v1/info", status: resp.StatusCode, body: truncate(string(body), 200)}
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("brain /v1/info: %w", err)
+	}
+	return nil
 }
 
 // httpStatusError is a non-2xx answer from owletly-brain.

@@ -176,7 +176,7 @@ re-links the conversation).
 | `autopilot_default` | setting | true | new conversations start with the AI on |
 | `persona_name` | setting | Owletly | agent name in replies |
 | `llm_model` | setting | "" | model *preference* forwarded to owletly-brain as a hint; core never names a model (D-062) |
-| `llm_enabled` | setting | false | customer text may reach the external LLM via owletly-brain (D-058); off = deterministic templates |
+| `llm_enabled` | setting | false | customer text may reach the external LLM via owletly-brain (D-058); off = deterministic templates. Off for every workspace until a committed model review is accepted (`services/brain/scorecards`, beta D3; `TestLLMEnabledStaysOffUntilACommittedModelReview`), then on only by the owner's consent under the merchant terms' AI clause ([ai.md](../ai.md) §6.4-§6.5). The test covers the repository (core, `deploy/`, the web apps and the SDK; not `apps/demo`'s fake-model recorder); a switch-on at run time before a review exists is held by process (the runbook, the audited settings change, ops' System card), not refused in code |
 | `reply_languages`, `default_language` | setting | [bn, en, banglish], banglish | reply language selection (detected → conversation → default) |
 | `in_chat_order` | setting | false | confirm + create the order in chat instead of sending a checkout link |
 | `collect_details_before_link` | setting | true | ask name/phone/address before the link (prefills checkout) |
