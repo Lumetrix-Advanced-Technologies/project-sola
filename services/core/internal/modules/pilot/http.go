@@ -14,7 +14,8 @@ import (
 )
 
 // routes mounts /v1/pilot. There is no route that executes an action: the autopilot acts only on its own proposals
-// (task C4, made by its rules from events) and their approvals (task C5), never on a request naming an action. The
+// (task C4, made by its rules from events) and their approvals (task C5: a person approves a proposal, never names an
+// action), never on a request naming an action. The
 // owner policies (task C3) are read with pilot.read and written with pilot.policy.manage by a person (policies.go);
 // the proposals are read with pilot.read (proposals.go).
 func (m *Module) routes(r chi.Router) {
@@ -27,6 +28,74 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Delete("/policies/{action}", httpx.H(m.deletePolicy))
 	r.With(read).Get("/proposals", httpx.H(m.listProposals))
 	r.With(read).Get("/proposals/{id}", httpx.H(m.getProposal))
+	// the approvals inbox (task C5, approvals.go): deciding needs pilot.approve AND the action's own permission, a
+	// person, the proposal's branch, and two-step login for money out above the two-step threshold
+	approve := httpx.Require(PermApprove)
+	r.With(read).Get("/approvals", httpx.H(m.listApprovals))
+	r.With(read).Get("/approvals/{id}", httpx.H(m.getApproval))
+	r.With(approve).Post("/approvals/{id}/approve", httpx.H(m.decideApproval(true)))
+	r.With(approve).Post("/approvals/{id}/reject", httpx.H(m.decideApproval(false)))
+}
+
+func (m *Module) listApprovals(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.listApprovals(r.Context(), tid, httpx.MustPrincipal(r.Context()), r.URL.Query().Get("status"))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) getApproval(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		return apperr.NotFound("pilot.approval", chi.URLParam(r, "id"))
+	}
+	v, err := m.svc.getApproval(r.Context(), tid, httpx.MustPrincipal(r.Context()), id)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+// DecideInput is POST /v1/pilot/approvals/{id}/approve and /reject (the body is optional).
+type DecideInput struct {
+	Reason string `json:"reason"`
+}
+
+func (m *Module) decideApproval(approve bool) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		tid, err := httpx.TenantID(r.Context())
+		if err != nil {
+			return err
+		}
+		id, err := uuid.Parse(chi.URLParam(r, "id"))
+		if err != nil {
+			return apperr.NotFound("pilot.approval", chi.URLParam(r, "id"))
+		}
+		var in DecideInput
+		if r.ContentLength > 0 {
+			if err := httpx.Decode(r, &in); err != nil {
+				return err
+			}
+		}
+		if len(in.Reason) > 500 {
+			return apperr.Invalid("invalid input", apperr.Field("reason", "too_long", "at most 500 characters"))
+		}
+		v, err := m.svc.decideApproval(r.Context(), tid, httpx.MustPrincipal(r.Context()), id,
+			decision{approve: approve, via: ViaConsole, reason: in.Reason})
+		if err != nil {
+			return err
+		}
+		return httpx.OK(w, v)
+	}
 }
 
 func (m *Module) listProposals(w http.ResponseWriter, r *http.Request) error {

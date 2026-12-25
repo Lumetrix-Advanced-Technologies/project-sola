@@ -20,7 +20,8 @@ describe('pilot client (owlKEEPER autopilot, C1/C2)', () => {
     expect(m.calls.map((x) => x.url)).toEqual(['https://api.test/v1/pilot/actions', 'https://api.test/v1/pilot/agent'])
     expect(m.calls.every((x) => (x.init.method ?? 'GET') === 'GET')).toBe(true)
     expect(list.agent.principal).toBeNull()
-    expect(Object.keys(pilot).sort()).toEqual(['getAgent', 'getProposal', 'listActions', 'listPolicies', 'listProposals', 'removeBranchPolicy', 'setPolicy'])
+    expect(Object.keys(pilot).sort()).toEqual(['approve', 'getAgent', 'getApproval', 'getProposal', 'listActions', 'listApprovals', 'listPolicies',
+      'listProposals', 'reject', 'removeBranchPolicy', 'setPolicy'])
     expect(pilotKeys.actions()).toEqual(['pilot', 'actions'])
   })
 
@@ -70,5 +71,29 @@ describe('pilot proposals (C4)', () => {
     ])
     expect(pilotKeys.proposals({ status: 'failed' })).toEqual(['pilot', 'proposals', { status: 'failed' }])
     expect(pilotKeys.proposal('p1')).toEqual(['pilot', 'proposal', 'p1'])
+  })
+})
+
+describe('pilot approvals (C5)', () => {
+  it('lists the inbox and approves or rejects one approval, never naming an action', async () => {
+    const m = mockFetch({ data: [], pending: 0, enabled: true, ttl_hours: 24 })
+    const c = createClient({ baseUrl: 'https://api.test', fetch: m.fetch })
+    const v = await pilot.listApprovals(c)
+    await pilot.listApprovals(c, 'all')
+    await pilot.getApproval(c, 'a 1')
+    await pilot.approve(c, 'a1')
+    await pilot.reject(c, 'a2', 'the customer cancelled')
+    expect(v.ttl_hours).toBe(24)
+    expect(m.calls.map((x) => [x.init.method ?? 'GET', x.url])).toEqual([
+      ['GET', 'https://api.test/v1/pilot/approvals?status=pending'],
+      ['GET', 'https://api.test/v1/pilot/approvals?status=all'],
+      ['GET', 'https://api.test/v1/pilot/approvals/a%201'],
+      ['POST', 'https://api.test/v1/pilot/approvals/a1/approve'],
+      ['POST', 'https://api.test/v1/pilot/approvals/a2/reject'],
+    ])
+    expect(m.calls[3]!.init.body).toBeUndefined()
+    expect(JSON.parse(String(m.calls[4]!.init.body))).toEqual({ reason: 'the customer cancelled' })
+    expect(pilotKeys.approvals()).toEqual(['pilot', 'approvals', 'pending'])
+    expect(pilotKeys.approval('a1')).toEqual(['pilot', 'approval', 'a1'])
   })
 })

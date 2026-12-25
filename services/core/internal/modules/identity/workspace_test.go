@@ -2,6 +2,7 @@ package identity_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/contracts"
@@ -10,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -161,5 +163,54 @@ func TestSignupCountry(t *testing.T) {
 		if _, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, body["slug"]); !apperr.IsNotFound(err) {
 			t.Fatalf("country %q: tenant created (%v)", bad, err)
 		}
+	}
+}
+
+// contracts.WorkspaceMembers (public beta C5): active members by id and by role, with their roles and branches, so
+// notify reaches an admin approver; a disabled membership and another workspace's member are not members.
+func TestWorkspaceMembersByIDAndRole(t *testing.T) {
+	ctx := context.Background()
+	env := seeded(t)
+	wm, err := ports.Get[contracts.WorkspaceMembers](env.Deps.Ports)
+	if err != nil {
+		t.Fatalf("identity must provide contracts.WorkspaceMembers: %v", err)
+	}
+	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, seed.DemoTenantSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owners, err := wm.MembersWithRole(ctx, demo.ID, rbac.Owner)
+	if err != nil || len(owners) != 1 || owners[0].Email != identity.SeedEmail("owner", seed.DemoTenantSlug) ||
+		!slices.Contains(owners[0].Roles, rbac.Owner) || owners[0].BranchIDs != nil {
+		t.Fatalf("owners %+v %v", owners, err)
+	}
+	accountant := identity.SeedEmail("accounts", seed.DemoTenantSlug)
+	acc, err := wm.MembersWithRole(ctx, demo.ID, rbac.Accountant, rbac.Admin)
+	if err != nil || len(acc) != 1 || acc[0].Email != accountant || !slices.Contains(acc[0].Roles, rbac.Accountant) {
+		t.Fatalf("accountants and admins %+v %v", acc, err)
+	}
+	if none, err := wm.MembersWithRole(ctx, demo.ID); err != nil || len(none) != 0 {
+		t.Fatalf("no role asked: %+v %v", none, err)
+	}
+	m, ok, err := wm.Member(ctx, demo.ID, acc[0].ID)
+	if err != nil || !ok || m.Email != accountant || m.Name == "" || m.ID != acc[0].ID {
+		t.Fatalf("member %+v %v %v", m, ok, err)
+	}
+	if _, ok, err := wm.Member(ctx, demo.ID, ids.New()); err != nil || ok {
+		t.Fatalf("unknown member: %v %v", ok, err)
+	}
+	other := testkit.NewTenant(t, env.DB)
+	if _, ok, err := wm.Member(ctx, other, acc[0].ID); err != nil || ok {
+		t.Fatalf("a member of another workspace: %v %v", ok, err)
+	}
+
+	// a disabled membership is no member
+	owner := login(t, env, owners[0].Email, pw)
+	testkit.Status(t, env.Do(t, "PATCH", "/v1/identity/users/"+acc[0].ID.String(), owner.AccessToken, map[string]any{"disabled": true}), 200)
+	if _, ok, err := wm.Member(ctx, demo.ID, acc[0].ID); err != nil || ok {
+		t.Fatalf("a disabled member: %v %v", ok, err)
+	}
+	if acc, err := wm.MembersWithRole(ctx, demo.ID, rbac.Accountant); err != nil || len(acc) != 0 {
+		t.Fatalf("a disabled member listed: %+v %v", acc, err)
 	}
 }

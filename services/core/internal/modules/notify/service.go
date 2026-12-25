@@ -717,9 +717,20 @@ func (s *service) notifyMembers(ctx context.Context, tenantID uuid.UUID, only *u
 		}
 	}
 	if only != nil && len(people) == 0 {
-		// a member who is not an owner: notify still reaches them through their own address (identity has no port
-		// for members by id yet, so only owners are reachable; a gap noted in the module doc)
-		return res, apperr.NotFound("member", *only)
+		// a member who is not an owner (an admin who approves the autopilot's proposals, public beta C5): identity's
+		// WorkspaceMembers port resolves any active member by id; without it only owners are reachable
+		wm, err := ports.Get[contracts.WorkspaceMembers](s.d.Ports)
+		if err != nil {
+			return res, apperr.NotFound("member", *only)
+		}
+		m, ok, err := wm.Member(ctx, tenantID, *only)
+		if err != nil {
+			return res, err
+		}
+		if !ok {
+			return res, apperr.NotFound("member", *only)
+		}
+		people = append(people, m.WorkspaceUser)
 	}
 	cfg := s.settings(ctx, tenantID)
 	tz := loadTZ(prof.Timezone)

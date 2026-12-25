@@ -10,7 +10,9 @@
 // service.go (the agent principal, task C2) · execute.go (the in-process executor) · policy.go and policies.go (the
 // owner policies and Decide, task C3) · rules.go (the deterministic rules that propose, task C4) · runtime.go (the
 // subscriptions, the decision step and the execute job, task C4) · proposals.go (pilot.proposals and their reads) ·
-// store.go (schema pilot) · http.go (/v1/pilot). Approvals, dry run's shadow log and the safety stops are tasks C5 to C7.
+// approvals.go (pilot.approvals: the inbox, deciding, telling the approvers and the expiry, task C5) · decide.go (the
+// approvers' signed links, /public/v1/pilot/decide, task C5) · store.go (schema pilot) · http.go (/v1/pilot). Dry
+// run's shadow log and the safety stops are tasks C6 and C7.
 // Module doc: kb/architecture/modules/pilot.md.
 package pilot
 
@@ -51,7 +53,7 @@ func (m *Module) Manifest() module.Manifest {
 		Name:      "owlKEEPER · Autopilot",
 		Tagline:   "Runs what you allow, the way you allow it: every action from a closed list, audited, stoppable",
 		Color:     "#239588",
-		Version:   "0.1.0",
+		Version:   "0.2.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"identity"},
 		Permissions: []module.Permission{
@@ -77,6 +79,10 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.deps = d
 	m.svc = newService(d)
 	d.Jobs.Register(JobExecute, m.svc.runExecute, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
+	// the approvals (task C5, approvals.go): telling the approvers, and expiring the unanswered ones
+	d.Jobs.Register(JobNotifyApproval, m.svc.runNotifyApproval, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobExpireApprovals, m.svc.runExpireApprovals, jobs.WithMaxAttempts(3), jobs.WithTimeout(2*time.Minute))
+	d.Jobs.Every(JobExpireApprovals, expireEvery)
 	return nil
 }
 
@@ -92,6 +98,8 @@ func (m *Module) Subscriptions() []events.Subscription {
 
 // Routes implements module.Router (mounted at /v1/pilot).
 func (m *Module) Routes(r chi.Router) { m.routes(r) }
+
+// PublicRoutes (decide.go) implements module.PublicRouter (mounted at /public/v1/pilot): the approvers' links.
 
 // RootRoutes is called by the app wiring with the finished router: pilot mounts nothing outside /v1, it keeps self to
 // execute catalogue actions through the router in process (as connect's MCP tools do, ADR-0025 §6).

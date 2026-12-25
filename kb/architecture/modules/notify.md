@@ -221,8 +221,10 @@ are the full reports (2026-12-11).
 * **`contracts.Notifier`**: `Notify(tenantID, Notice{Template, Audience owners|user|email, UserID, Email, Name, Data,
   DedupeKey})` → `{queued, skipped}`. `generic_alert` takes `title`, `title_bn`, `body`, `body_bn`, `action_path`,
   `action_label`. Templates with secrets and team templates are refused.
-* **`contracts.Workspace`** (identity) for the workspace's name, language, time zone and owners. Only owners are
-  reachable today (identity has no "member by id" port).
+* **`contracts.Workspace`** (identity) for the workspace's name, language, time zone and owners, and
+  **`contracts.WorkspaceMembers`** (identity, since 2026-12-25, public beta C5) for a notice to one member who is not
+  an owner (`Audience: user`): an admin who approves the autopilot's proposals is reached by their user id. Without the
+  port only owners are reachable (an unknown or disabled member is 404).
 * **Transports** (`integrations/messaging`, chosen by environment variables, never by `OWLETLY_INTEGRATIONS_MODE`):
   `SMTPMailer` (STARTTLS / implicit TLS, AUTH PLAIN only over TLS, 5xx → permanent, 4xx / network / auth → temporary),
   `BounceReader` (POP3S) + `ParseBounce` (RFC 3464 DSN, RFC 5965 ARF; VERP `bounces+<message id>@` or the original
@@ -267,6 +269,7 @@ are the full reports (2026-12-11).
 | `billing.payment.failed` | `billing_payment_failed` | billing | email | event |
 | `shield.advance_fee.refund_due` not `automatic` (a late or duplicate payment, automatic refunds off) or with a `failure_code` (a refund refused for good: at once, or after payments retried it; `refund_manual_required`: to be made in the provider's merchant panel and confirmed under Payments; with `refund_mode: api`, or no `refund_mode` and a provider other than Nagad, Owletly lost the provider's answer and the provider may have made it, so the copy says to look in the panel before refunding, BUG-1002) — BUG-0503 | `shield_advance_refund_due` (amount, order number, deadline in the workspace's time, reason, refusal — or, for a manual refund, the provider's panel, and for one whose answer was lost "check a refund", look first; button to `/shield/orders/<id>`) | alerts | email, SMS | advance and deadline (a refusal, or a manual refund, is a new message — one per `payment_refund_id` when the event names one) |
 | `shield.advance_fee.refund_overdue` | `shield_advance_refund_overdue` (urgent) | alerts | email, SMS | advance and deadline |
+| pilot: a proposal waits for an approval (public beta C5, `Notifier`, one notice per owner and admin) | `pilot_approval` (urgent: the action, the amount, the expiry in the workspace's time; the approver's own signed, single-use link to `/public/v1/pilot/decide/{token}`, in the email's button and the SMS text; money out says it is approved only after signing in) | alerts | email, SMS | approval and approver |
 | feedback triaged (sent since automatic triage) | `feedback_received` → the tester (acknowledgement) | feedback | email | report |
 | feedback triaged | `feedback_forward` → `feedback.forward_to` (+ chat), with how it was sorted | team | email | report |
 | a cluster reaches high or blocker | `feedback_escalation` → the team's on-call / `oncall_to` / `forward_to` (+ on-call chat); critical: SMS to `oncall_phones` | team (urgent) | email, SMS | cluster and severity (and phone) |
@@ -336,7 +339,9 @@ mail server and a licensed SMS route are reported.
   the intermediate reminders until billing emits one (proposal: `billing.dunning.reminded`).
 * **console**: the "Send feedback" button, the notification settings page and the phone verification form are the
   frontend's (SDK ready); the unsubscribe page's "done" text points to them.
-* Only workspace **owners** receive alerts (no port for members by id or role).
+* ~~Only workspace **owners** receive alerts (no port for members by id or role)~~ Since 2026-12-25 (public beta C5) a
+  notice to one member reaches any active member through identity's `WorkspaceMembers`; the event-driven alerts still
+  go to the owners.
 * ~~Event catalog (`kb/architecture/event-catalog.md`) and the contract's module table need the notify rows~~ Done
   2026-12-19: the catalog's §3.18 and its consumers (BUG-1061), the contract's §1 map, tier table and §7 ports
   (BUG-1057, BUG-1060), both checked against the manifests by `services/core/internal/modules/all`.

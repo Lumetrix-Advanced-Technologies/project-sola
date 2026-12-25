@@ -12,7 +12,7 @@
 identity knows who is calling: workspaces (tenants), people and their memberships with roles, the platform operators,
 API keys and the AI assistants an owner connected. It provides the request authenticator every other module relies on
 (`httpx.Authenticator`), the role → permission map built from every module's manifest, and the ports
-`contracts.Workspace`, `contracts.APIKeyDirectory`, `contracts.IdentitySealedSecrets` and the API-key resolution the MCP
+`contracts.Workspace`, `contracts.WorkspaceMembers` (§10), `contracts.APIKeyDirectory`, `contracts.IdentitySealedSecrets` and the API-key resolution the MCP
 server uses (`APIKeyScopesFunc`). It is platform tier: it may read across workspaces (sign-in, key resolution).
 `contracts.Workspace` also counts `seats` for billing's warn-first limits (`contracts.UsageCounter`, `usage.go`: memberships not
 disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
@@ -357,3 +357,12 @@ acts as an **agent principal**, which identity provides through `contracts.Agent
 * **Audit.** pilot builds the REST principal with `Agent = "pilot"`, so the rows its calls write carry actor type
   `agent` (`agent:<id>`) and request id `pilot:<proposal id>`. Tests: `agents_integration_test.go`
   (`TestAgentPrincipals`, `TestAgentPrincipalFollowsItsGiver`).
+
+## 10. Workspace members by id or role (public beta, track C5, 2026-12-25)
+
+`contracts.WorkspaceMembers` (`workspace.go`) answers who the active members of a workspace are — membership and account
+not disabled — with their roles and branches (owners and admins: every branch): `Member(tenant, user)` (ok false for a
+member of another workspace, a disabled one or nobody) and `MembersWithRole(tenant, roles…)`, oldest membership first.
+notify uses it to reach one member who is not an owner (`Audience: user`, an admin approver), and pilot to find the
+approvers of an approval (owners and admins) and to check a link's approver when the link is used. Never a password
+or a phone number. Test: `workspace_test.go` (`TestWorkspaceMembersByIDAndRole`).

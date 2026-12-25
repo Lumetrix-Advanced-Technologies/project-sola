@@ -10,8 +10,13 @@
  * Proposals (C4): deterministic core rules turn source events into proposals of catalogue actions; the owner policy
  * decides and the runtime records every outcome on the proposal (`GET /v1/pilot/proposals`, the Activity page).
  *
- * Permissions: `pilot.read` (catalogue, principal, policies, proposals), `pilot.policy.manage` (the owner policies, C3; a branch
- * manager its own branches'), `pilot.approve`, `pilot.stop` (tasks C5-C7). The flag `pilot.enabled` is off at launch and
+ * Approvals (C5): a proposal the policy sends for approval waits in `GET /v1/pilot/approvals`; a person holding
+ * `pilot.approve` and the action's own permission approves or rejects it once (money out above the two-step threshold
+ * needs a session with two-step login). Every owner and admin also gets it by email and SMS with a signed, single-use
+ * link (`/public/v1/pilot/decide/{token}`, no session: one tap, except money out, which is approved signed in only).
+ *
+ * Permissions: `pilot.read` (catalogue, principal, policies, proposals, approvals), `pilot.policy.manage` (the owner policies, C3; a branch
+ * manager its own branches'), `pilot.approve` (C5), `pilot.stop` (C7). The flag `pilot.enabled` is off at launch and
  * every action ships `off`; `act` needs the ERP tier and seven dry-run days (or an owner's audited override), and money
  * out above the two-step threshold is never `act` (D-1681).
  */
@@ -184,6 +189,8 @@ export type PilotReason =
   | 'no_longer_applies'
   | 'policy_changed'
   | 'outcome_unknown'
+  | 'rejected_by_approver'
+  | 'approval_expired'
 
 /** Where a proposal is (C4). Every outcome is recorded on the proposal. */
 export type PilotProposalStatus =
@@ -196,6 +203,10 @@ export type PilotProposalStatus =
   | 'suggested'
   | 'dry_run'
   | 'skipped'
+  /** A person rejected its approval (C5): nothing ran. */
+  | 'rejected'
+  /** Nobody approved it in time (C5): nothing ran. */
+  | 'expired'
 
 /** A refused or failed command as its module answered it (never an internal detail). */
 export interface PilotCallError {
@@ -279,6 +290,58 @@ export interface PilotProposalQuery {
   limit?: number
 }
 
+export type PilotApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired'
+
+/** One approval (C5): a proposal waiting for (or decided by) a person, decided once. */
+export interface PilotApproval {
+  id: ID
+  proposal_id: ID
+  action: string
+  title: string
+  branch_id: ID | null
+  /** Money leaves the merchant: never approved from the emailed or texted link, only signed in. */
+  money_out: boolean
+  /** Money out above the two-step threshold (or of an unknown amount): approved only with two-step login. */
+  two_step: boolean
+  amount_minor: number | null
+  currency: string | null
+  status: PilotApprovalStatus
+  /** 24 hours after it opened: unanswered, it expires and nothing is done. */
+  expires_at: Timestamp
+  decided_at?: Timestamp
+  decided_by?: ID
+  decided_by_name?: string
+  decided_via?: 'console' | 'link' | 'expiry'
+  reason?: string
+  /** The approvers were sent their links. */
+  notified_at?: Timestamp
+  version: number
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/** Why the caller cannot decide an approval. */
+export type PilotApprovalBlock = 'decided' | 'expired' | 'person_required' | 'permission_denied' | 'mfa_required'
+
+export interface PilotApprovalView extends PilotApproval {
+  proposal: PilotProposal
+  /** Pending, and the caller may approve or reject it now. */
+  caller_can_decide: boolean
+  blocked?: PilotApprovalBlock
+  /** The permission the caller lacks (`blocked: permission_denied`). */
+  permission?: string
+}
+
+export interface PilotApprovals {
+  /** Newest first, at most 200; a branch manager sees its own branches' only. */
+  data: PilotApprovalView[]
+  /** The caller's pending approvals. */
+  pending: number
+  /** The flag `pilot.enabled`. */
+  enabled: boolean
+  ttl_hours: number
+}
+
 export const pilot = {
   /** The catalogue with the caller's permission per action, and the agent principal. */
   listActions: (c: OwletlyClient, opts?: Opts) => c.get<{ data: PilotAction[]; agent: PilotAgent }>(`${P}/actions`, opts),
@@ -295,6 +358,16 @@ export const pilot = {
   listProposals: (c: OwletlyClient, q: PilotProposalQuery = {}, opts?: Opts) =>
     c.get<PilotProposals>(`${P}/proposals`, { ...opts, query: { ...q } }),
   getProposal: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<PilotProposal>(`${P}/proposals/${encodeURIComponent(id)}`, opts),
+  /** The approvals inbox (C5): `pending` by default, or `approved`, `rejected`, `expired`, `all`. */
+  listApprovals: (c: OwletlyClient, status: PilotApprovalStatus | 'all' = 'pending', opts?: Opts) =>
+    c.get<PilotApprovals>(`${P}/approvals`, { ...opts, query: { status } }),
+  getApproval: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<PilotApprovalView>(`${P}/approvals/${encodeURIComponent(id)}`, opts),
+  /** Approves it (pilot.approve and the action's permission; two-step login for money out above the threshold): its job runs it. */
+  approve: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
+    c.post<PilotApprovalView>(`${P}/approvals/${encodeURIComponent(id)}/approve`, reason ? { reason } : undefined, opts),
+  /** Rejects it: nothing runs, and the day's budget it held is released. */
+  reject: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
+    c.post<PilotApprovalView>(`${P}/approvals/${encodeURIComponent(id)}/reject`, reason ? { reason } : undefined, opts),
 }
 
 export const pilotKeys = {
@@ -304,4 +377,6 @@ export const pilotKeys = {
   policies: () => ['pilot', 'policies'] as const,
   proposals: (q: PilotProposalQuery = {}) => ['pilot', 'proposals', q] as const,
   proposal: (id: ID) => ['pilot', 'proposal', id] as const,
+  approvals: (status: PilotApprovalStatus | 'all' = 'pending') => ['pilot', 'approvals', status] as const,
+  approval: (id: ID) => ['pilot', 'approval', id] as const,
 }

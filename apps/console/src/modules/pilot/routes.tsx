@@ -1,10 +1,11 @@
-import { Bot, History } from 'lucide-react'
+import { Bot, History, Inbox } from 'lucide-react'
 import { defineModule } from '../types'
 
 /**
  * pilot — the owlKEEPER autopilot (public beta track C, ADR-0030; kb/architecture/modules/pilot.md). Its first page is
- * the owner policies (C3): what the autopilot may do per action and branch; the second its activity (C4): what it
- * proposed and what became of it. The approvals inbox (C5) and the dry-run log (C6) join it here. Screens use
+ * the owner policies (C3): what the autopilot may do per action and branch; then the approvals inbox (C5): what it asks
+ * a person first, with the other queues that wait for one; then its activity (C4): what it proposed and what became of
+ * it. The dry-run log (C6) joins it here. Screens use
  * @owletly/sdk pilot.ts.
  */
 export default defineModule({
@@ -19,6 +20,13 @@ export default defineModule({
       keywords: ['autopilot', 'owner policies', 'dry run', 'approve', 'act', 'limits', 'quiet hours', 'অটোপাইলট'],
     },
     {
+      to: '/pilot/approvals',
+      label: 'Approvals',
+      icon: Inbox,
+      keywords: ['approvals', 'approve', 'reject', 'autopilot asks', 'waiting for me', 'অনুমোদন'],
+      paletteOnly: true,
+    },
+    {
       to: '/pilot/activity',
       label: 'Autopilot activity',
       icon: History,
@@ -29,6 +37,7 @@ export default defineModule({
   routes: [
     { path: 'pilot', lazy: () => import('./pages/Policies') },
     { path: 'pilot/policies', lazy: () => import('./pages/Policies') },
+    { path: 'pilot/approvals', lazy: () => import('./pages/Approvals') },
     { path: 'pilot/activity', lazy: () => import('./pages/Activity') },
   ],
 })

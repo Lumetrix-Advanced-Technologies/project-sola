@@ -18,9 +18,12 @@ const STATUS_TONE: Record<PilotProposalStatus, Tone> = {
   suggested: 'info',
   dry_run: 'neutral',
   skipped: 'neutral',
+  rejected: 'neutral',
+  expired: 'neutral',
 }
 
-const STATUSES: PilotProposalStatus[] = ['executed', 'failed', 'refused', 'awaiting_approval', 'suggested', 'dry_run', 'queued', 'executing', 'skipped']
+const STATUSES: PilotProposalStatus[] = ['executed', 'failed', 'refused', 'awaiting_approval', 'suggested', 'dry_run', 'queued', 'executing', 'skipped',
+  'rejected', 'expired']
 
 /**
  * Autopilot → Activity (public beta C4; kb/architecture/modules/pilot.md §7): what the autopilot proposed from its

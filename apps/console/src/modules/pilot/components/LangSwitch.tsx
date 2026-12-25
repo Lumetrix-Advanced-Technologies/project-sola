@@ -27,13 +27,14 @@ export function LangSwitch({ lang, onChange, label }: { lang: PilotLang; onChang
   )
 }
 
-/** The Autopilot pages: Policies and Activity. */
+/** The Autopilot pages: Policies, Approvals and Activity. */
 export function PilotTabs({ lang }: { lang: PilotLang }) {
   const t = ACTIVITY[lang]
   return (
     <nav aria-label="Autopilot" className="inline-flex h-8.5 items-center rounded-full border border-line bg-surface p-0.5 shadow-xs">
       {[
         { to: '/pilot/policies', label: t.policies },
+        { to: '/pilot/approvals', label: t.approvals },
         { to: '/pilot/activity', label: t.activity },
       ].map((l) => (
         <NavLink

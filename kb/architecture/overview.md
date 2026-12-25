@@ -810,7 +810,7 @@ Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `
 | `connect` | owletly | suite | 0.6.0 | identity, stock, sales, books | 4 | 26 | 14 | 17 | 19 | 44 |
 | `notify` | owletly | platform | 0.1.0 | identity | 1 | 12 | 4 | 16 | 4 | 11 |
 | `pos` | erp | suite | 0.1.0 | identity, stock, sales, books, crm | 5 | 7 | 1 | 0 | 3 | 0 |
-| `pilot` | keeper | suite | 0.1.0 | identity | 4 | 0 | 1 | 0 | 0 | 4 |
+| `pilot` | keeper | suite | 0.2.0 | identity | 4 | 0 | 1 | 0 | 0 | 4 |
 | **Total** | | | | | **99** | **419** | **83** | **155** | **185** | **186** |
 
 *Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 419 tunables,
@@ -819,11 +819,11 @@ counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 publi
 
 ### 10.3 Ports: provided and consumed
 
-Forty-five business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
+Forty-six business ports live in `internal/contracts`, each provided by one module through `ports.ProvideAs`: fifteen up to
 ADR-0023 (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021, `TaxRegimes` from ADR-0022 and `Academy` from
 ADR-0023), thirteen from ADR-0025 (Owletly connect; `contracts.Connect` was removed on 2026-12-05, no module called it), eight from
-the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and seven
-from the public beta (`PrivacyOps`, 2026-12-23; `Branches`, track B1, 2026-12-23; `OrderReturns`, track B3, 2026-12-25; `CounterPricing`, track B4, 2026-12-25; `PaymentStatements` and `POSDays`, track B5, 2026-12-25; `AgentPrincipals`, track C2, 2026-12-25), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
+the alpha (ADR-0026 and ADR-0027, 2026-12-07 to 12-11), two from the fix round of 2026-12-18 (`OrderDelivery`, `Shipping`) and eight
+from the public beta (`PrivacyOps`, 2026-12-23; `Branches`, track B1, 2026-12-23; `OrderReturns`, track B3, 2026-12-25; `CounterPricing`, track B4, 2026-12-25; `PaymentStatements` and `POSDays`, track B5, 2026-12-25; `AgentPrincipals`, track C2, 2026-12-25; `WorkspaceMembers`, track C5, 2026-12-25), each in its own table below; plus two platform ports in `httpx` and identity's `APIKeyScopesFunc` (the last rows of the first table). A
 module resolves a port it does not declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of
 failing start-up. Re-derived on 2026-12-19 (BUG-1063) from the `ports.ProvideAs` calls and every module's `ports.Get` / `MustGet` /
 `Has` / `Lazy` callers outside tests; `TestOverviewListsEveryProvidedPort` (`services/core/internal/modules/all`) fails when a
@@ -870,7 +870,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 
 | Port | Provided by | Consumed by |
 |---|---|---|
-| `Notifier` | notify | billing (token-pack and withholding-certificate notices), books (the tax-rate switch), connect (last-unit decisions, ops decisions, privacy review, settlement reports, WooCommerce verification), identity (the two-step lock notice) |
+| `Notifier` | notify | billing (token-pack and withholding-certificate notices), books (the tax-rate switch), connect (last-unit decisions, ops decisions, privacy review, settlement reports, WooCommerce verification), identity (the two-step lock notice), pilot (an approval request to each owner and admin with their own signed link, `pilot_approval`, email and SMS; track C5) |
 | `Invitations` | notify | identity (one-time passwords of new operators and members, password resets, the two-step reset notice; without notify the creator passes the password on, A-27) |
 | `FeedbackDesk` | notify | ops (the in-app feedback board, A-19) |
 | `Tokens` | billing | closer (AI conversations and auto-replies), shield (risk checks): action-token metering, [ADR-0027](../adr/0027-action-tokens.md) |
@@ -887,7 +887,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `OrderDelivery` | sales | shield (a delivered parcel records the COD the courier collected, BUG-1010) |
 | `Shipping` | sales | checkout (the delivery policy the page offers and validates: countries shipped to, pickup; BUG-0490) |
 
-**Public-beta ports (Track E, 2026-12-23; tracks B3, B4, B5 and C2, 2026-12-25).**
+**Public-beta ports (Track E, 2026-12-23; tracks B3, B4, B5, C2 and C5, 2026-12-25).**
 
 | Port | Provided by | Consumed by |
 |---|---|---|
@@ -897,6 +897,7 @@ provided port has no row here, a row names a port no module provides, a row leav
 | `PaymentStatements` | books | pos (which counter wallet and card receipts a line of the merchant's own imported statement was matched to, for the POS day; counter payments are record-only, D-1679; B5) |
 | `POSDays` | pos | ops (a workspace's POS day on the tenant page — whether till cash plus the recorded receipts equal the sales, what awaits a statement — `/ops/v1/tenants/{tid}/pos/day`, audited; B5), billing (the warn-first `pos_outlets` usage limit — branches with a register not archived — is counted through it, `contracts.UsageCounter`; B9) |
 | `AgentPrincipals` | identity | pilot (the workspace's autopilot principal "pilot@<workspace>": an API-key row with no secret holding exactly the permissions of the enabled actions, never a role; synced when an action is switched on or off, resolved — narrowed to its last giver's current permissions and branches, refused once revoked on the API keys page — before every action; track C2, [ADR-0030](../adr/0030-agent-runtime-and-owner-policies.md)) |
+| `WorkspaceMembers` | identity | notify (a notice to one member who is not an owner, `NoticeUser`: an admin who approves the autopilot), pilot (the approvers of an approval, the workspace's active owners and admins, and a link's approver when it is used: still an active owner or admin; track C5) |
 
 `Vouchers` was not in the original contract (it carries play's voucher quote and redeem calls) and `Risk` is consumed by sales
 at order confirmation. Mutating port methods of a killed provider return 503 `module_killed` (`RefuseIfKilled`, D-064).

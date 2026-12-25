@@ -1,13 +1,14 @@
 # pilot — owlKEEPER · Autopilot (the owner-controlled autopilot)
 
 > Status: Living · Owner: owlKEEPER team · Created 2026-12-25 · Last reviewed 2026-12-25 (tasks C1 and C2: the action
-> catalogue, the agent principal, the in-process executor; task C3: the owner policies; task C4: the runtime)
-> Manifest: `services/core/internal/modules/pilot/module.go` · Version: 0.1.0 · Tier: suite
+> catalogue, the agent principal, the in-process executor; task C3: the owner policies; task C4: the runtime; task C5:
+> the approvals inbox and the phone path)
+> Manifest: `services/core/internal/modules/pilot/module.go` · Version: 0.2.0 · Tier: suite
 > Decisions: D-1681 (decision 5 of the beta plan: no extra token per action, the approvals inbox on every plan, `act` on
 > ERP and above, two steps for money out above Tk 5,000, every policy off and seven dry-run days before `act`; "AI
 > proposes, core disposes"), D-587 (Owletly never holds buyer money), D-746 (no platform data for AI training) ·
 > [ADR-0030](../../adr/0030-agent-runtime-and-owner-policies.md) · ADR-0026 §7 ("owner as proxy")
-> Code: `services/core/internal/modules/pilot` · ports consumed: `AgentPrincipals` (identity), `Workspace` (identity),
+> Code: `services/core/internal/modules/pilot` · ports consumed: `AgentPrincipals` (identity), `Workspace` and `WorkspaceMembers` (identity), `Notifier` (notify),
 > `Billing` with its `ProductTiers` extension (billing), `Branches` (stock), `Orders` (sales, reads only: the rules' conditions) · Runbook: the autopilot's runbook comes with
 > task C8 (`kb/runbooks/autopilot.md`)
 
@@ -16,8 +17,8 @@
 The suite runs parts of the business for the owner — confirming orders, holding risky ones, booking couriers, sending
 draft purchase orders, publishing approved listings, replying in chat, recording refunds — **only** in the ways the
 owner allows and **only** through the commands a person uses. The public beta's track C builds it in steps: the action
-catalogue and the agent principal (C1, C2), owner policies (C3), the runtime that turns events into proposals (C4, this
-release, §7), approvals on the console and the owner's phone (C5), dry run and the daily digest (C6), the safety stops
+catalogue and the agent principal (C1, C2), owner policies (C3), the runtime that turns events into proposals (C4, §7),
+approvals on the console and the owner's phone (C5, this release, §8), dry run and the daily digest (C6), the safety stops
 (C7), the documents (C8), the live gates (C9) and the plan gate (C10). The flag `pilot.enabled` is **off at launch**.
 
 The rule is "AI proposes, core disposes" (D-1681, ai.md rule 1): a proposal names a catalogue action and its input,
@@ -33,12 +34,13 @@ exactly as for a person.
 | ID / Product / Name | `pilot` / `keeper` / `owlKEEPER · Autopilot` |
 | Colour | `#239588` (owlKEEPER teal) |
 | DependsOn | `identity` (the agent principal through `AgentPrincipals`, resolved at call time). The catalogue's commands belong to closer, sales, shield, stock and connect, reached only through their REST routes; billing (the plan's tiers) and stock (branches) are resolved at call time and optional (without billing, `act` is unavailable: fail closed) |
-| Permissions | `pilot.read` (the catalogue, the agent principal, the policies; later proposals and approvals), `pilot.policy.manage` (switch actions on and off, set limits: task C3), `pilot.approve` (approve or reject proposals, with the action's own permission: C5), `pilot.stop` (stop everything at once: C7). Owners and admins hold them all; `branch_manager` holds `pilot.policy.manage` for the policies of its own branches (§6); every role reads |
+| Permissions | `pilot.read` (the catalogue, the agent principal, the policies, the proposals and the approvals), `pilot.policy.manage` (switch actions on and off, set limits: task C3), `pilot.approve` (approve or reject proposals, with the action's own permission: C5), `pilot.stop` (stop everything at once: C7). Owners and admins hold them all; `branch_manager` holds `pilot.policy.manage` for the policies of its own branches (§6); every role reads |
 | Settings | None yet |
 | Flags | `pilot.enabled` — run the autopilot for this workspace — default **off** (D-1681) |
-| Actions | None (its job `pilot.execute` runs queued proposals, §7) |
+| Actions | None (its jobs: `pilot.execute` runs queued proposals, §7; `pilot.notify_approval` tells the approvers and `pilot.expire_approvals`, every five minutes, expires the unanswered approvals, §8) |
 | Publishes / Consumes | Publishes nothing. Consumes the four source events of its rules (§7): `sales.order.created`, `sales.order.ready_for_dispatch`, `stock.purchase_order.created`, `connect.listing_draft.approved`; one durable consumer per rule, `pilot__<rule>` |
-| Integrations | None: pilot calls core's own routes only |
+| Public routes | `/public/v1/pilot/decide/{token}` (GET shows, POST decides): the approvers' links (§8), behind the public mount's per-IP limit and a stricter one of their own |
+| Integrations | None: pilot calls core's own routes only (notify sends its messages) |
 
 ## 3. The action catalogue (task C1)
 
@@ -269,7 +271,55 @@ principal's own branch scope (its giver's, §4) still applies to the command.
 The console's **Autopilot → Activity** page (`/pilot/activity`, bn/en) lists the proposals, newest first, with their
 status, amount, reasons and error, filtered by status.
 
-## 8. API
+## 8. Approvals and the phone path (task C5)
+
+A proposal the owner policy decides `approve` — the policy's mode, a plan without `act`, or money out above the
+two-step threshold — gets **one approval** (`pilot.approvals`) in the proposal's own transaction: pending for 24 hours
+(`ApprovalTTL`), with the action, the branch, the amount and whether it is money out and needs two steps. The same
+transaction schedules `pilot.notify_approval`, which tells **every approver** — the workspace's active owners and
+admins, through identity's `WorkspaceMembers` (owners only through `Workspace` without it) — by notify's urgent
+`pilot_approval` template, email and SMS, each with **their own link** (`pilot.approval_links`, one per approver).
+Nothing runs until a person decides; the approvals inbox is on every plan (D-1681).
+
+**Deciding** (`decideApproval`, the console's and the link's alike): a person (never an API key or the agent) holding
+`pilot.approve` **and the action's own permission**, whose branch scope reaches the proposal's branch. Money out above
+the two-step threshold (or of an unknown amount) is approved only in a session with two-step login (403
+`mfa_required`); the different-approver rule of two owners or admins is task C7's. In one transaction, serialised with
+the action's other proposals:
+
+- **approve**: the approval is `approved` (by, via `console` or `link`, reason), the proposal `queued` and its job
+  `pilot.execute` enqueued. The job decides the policy again before it runs (§7): an approval runs only while the policy
+  still says `approve` or `act` (not a dry run, within its limits), whatever the quiet hours — they hold the autopilot
+  alone, not a person's decision; otherwise the proposal records what it now is with `policy_changed`;
+- **reject**: the approval is `rejected`, the proposal `rejected` (`rejected_by_approver`) and the day's budget it held
+  is released;
+- a second decision is 409 `approval_decided`; an approval past its time is 409 `approval_expired`.
+
+**Expiry.** `pilot.expire_approvals` (every five minutes, connect's `expireConfirmations` pattern: a `SECURITY DEFINER`
+id list, `pilot.due_approvals`, then tenant transactions under RLS) expires the unanswered approvals: the approval and
+the proposal are `expired` (`approval_expired`), nothing is done and the budget is released.
+
+**The phone path.** Each approver's link is `GET|POST /public/v1/pilot/decide/{token}`. The token is the link row's id,
+the workspace and the expiry, signed with `OWLETLY_LINK_SECRET` (the previous secrets verify too); nothing secret is
+stored and a retried notification sends the same link. A **GET only shows** the proposal (a mail scanner or a link
+preview changes nothing): the action in English and Bangla, its description, the amount, money out and two steps; the
+page **POSTs** the decision (`decision=approve|reject`, a form or JSON), once — `used_at` makes the link single use (409
+`link_used`). The decision is made in the approver's name and only while they are still an active owner or admin (403
+`approver_left`). **Money out is never approved from the link** (403 `sign_in_required`): the page offers a one-tap
+rejection and "Sign in to approve", the console's Approvals page; every other action is one tap either way. A bad,
+unknown, tampered or expired token is the same 404, so the route never says whether a link exists; the decide routes
+are limited to 30 a minute per client address (burst 10) on top of the public mount's limit, and the page is
+`no-store`, `noindex`, framed by nobody and posts only to itself.
+
+**Audit.** `pilot.approval.requested` (the system, when it opens), `pilot.approval.approved` / `.rejected` (the person),
+`pilot.approval.expired` (the system), all with request id `pilot:<proposal id>`, beside the executor's own rows.
+
+The console's **Autopilot → Approvals** page (`/pilot/approvals`, bn/en) lists the pending approvals with Approve and
+Reject, says why the caller cannot decide one (no permission, two-step login needed), shows the decided ones, and lists
+the two other queues that wait for a person read-only with links: shield's review queue and connect's assistant orders
+above the confirmation amount and last-unit decisions.
+
+## 9. API
 
 | Route | Permission | Answer |
 |---|---|---|
@@ -279,23 +329,30 @@ status, amount, reasons and error, filtered by status.
 | `PUT /v1/pilot/policies/{action}` | `pilot.policy.manage` (a person; the action's permission to switch it on) | the whole policy: `branch_id` (null = the workspace), `mode`, `max_amount_minor`, `daily_count`, `daily_amount_minor`, `quiet_hours {start, end}` (null = none), `override_dry_run` + `override_reason` (owners), `version` (409 `version_conflict` when it moved; 0 = no row yet). Answers the policy |
 | `GET /v1/pilot/proposals?status=&action=&rule=&before=&limit=` | `pilot.read` | `data`: the proposals newest first (a branch-scoped caller: its branches' only), each with `action`, `title`, `money_out`, `rule`, `subject`, `branch_id`, `input`, `amount_minor` / `currency`, `status`, `mode`, `outcome`, `dry_run`, `two_step`, `reasons`, `not_before`, `agent_id`, `http_status`, `replayed`, `error`, `attempts`, the times; `next_before` (the cursor of the next page, null on the last), `enabled` (the flag), `rules` (§7). 400 on an unknown status |
 | `GET /v1/pilot/proposals/{id}` | `pilot.read` | one proposal (404 outside a branch-scoped caller's branches) |
+| `GET /v1/pilot/approvals?status=` | `pilot.read` | `data`: the approvals, newest first, at most 200 (`status` `pending` by default, `approved`, `rejected`, `expired` or `all`; a branch-scoped caller: its branches' only), each with its `proposal`, `money_out`, `two_step`, the amount, `expires_at`, the decision (`decided_at`, `decided_by`, `decided_by_name`, `decided_via`, `reason`), `caller_can_decide` and, when not, `blocked` (`decided`, `expired`, `person_required`, `permission_denied` with `permission`, `mfa_required`); `pending` (the caller's pending count), `enabled` (the flag), `ttl_hours` (24) |
+| `GET /v1/pilot/approvals/{id}` | `pilot.read` | one approval (404 outside a branch-scoped caller's branches) |
+| `POST /v1/pilot/approvals/{id}/approve`, `.../reject` | `pilot.approve` and the action's own permission (a person; two-step login to approve money out above the threshold) | body optional `{reason}` (at most 500 characters); answers the approval. 403 `permission_denied` (naming the permission), `person_required`, `mfa_required`; 409 `approval_decided`, `approval_expired` |
+| `GET /public/v1/pilot/decide/{token}` | the link (no session) | the page (HTML; JSON with `Accept: application/json`: `approval`, `title_bn`, `description`, `amount`, `reasons`, `open`, `can_approve`, `sign_in_url`, `used`, `decision`); never decides; 404 for any bad, used-up or expired link |
+| `POST /public/v1/pilot/decide/{token}` | the link (no session) | `decision` `approve` or `reject` (form or JSON), once: the page with what was decided (`done`). 403 `sign_in_required` (money out), `approver_left`; 409 `link_used`, `approval_decided` |
 | `DELETE /v1/pilot/policies/{action}?branch_id=` | `pilot.policy.manage` (a person; the action's permission when the workspace's policy would switch it on in the branch) | removes a branch's own policy (the workspace's applies again); the workspace's is switched off, never removed (422 `workspace_policy`); a branch manager cannot remove one an owner or admin wrote (403 `owner_held`) |
 
 The console's **Autopilot → Policies** page (`/pilot/policies`, bn/en) lists them, with the two-step threshold, the plan
 and the dry-run days shown per action.
 
-## 9. Data
+## 10. Data
 
 Schema `pilot`: migration 0001 (the schema), 0002 (`pilot.policies`, forced RLS: one row per action and branch,
 unique with `NULLS NOT DISTINCT`; the limits in the currency they were written in; the last dry run and an override)
 and 0003 (`owner_held`; rows from before it are held, the fail-closed reading; its table and column comments correct
 0002's header, which still says a branch's policy overrides the workspace's and that a branch row's day limits count
 the workspace's day: neither is so) and 0004 (`pilot.proposals`, forced RLS: unique per rule and dedupe key; the
-decision and the outcome on the row; indexes by creation time, by action and day, and on the open statuses).
-The catalogue and the rules are code and the principal is identity's. The approvals of task C5 come next
+decision and the outcome on the row; indexes by creation time, by action and day, and on the open statuses) and 0005
+(task C5: `pilot.approvals`, forced RLS, one per proposal, decided once; `pilot.approval_links`, forced RLS, one per
+approver and approval, single use, the token never stored; the proposal statuses `rejected` and `expired`; the sweep's
+`SECURITY DEFINER` id list `pilot.due_approvals`). The catalogue and the rules are code and the principal is identity's
 ([data-model.md](../data-model.md) §4.20).
 
-## 10. Operating notes
+## 11. Operating notes
 
 - **Stop it now:** switch `pilot.enabled` off for the workspace (ops → module flags), switch the actions off on the
   console's Autopilot → Policies page, or revoke `pilot@<workspace>` on the console's API keys page; the one-tap stop
@@ -307,8 +364,14 @@ The catalogue and the rules are code and the principal is identity's. The approv
   `over_daily_amount`, `amount_unknown`, `currency_mismatch`).
 - **Who did this?** Filter the ops audit page by actor type `agent`; the request id `pilot:<proposal id>` names the
   proposal behind every row.
+- **An approver got no message?** The approval still waits on the console's Autopilot → Approvals page. Check the
+  job `pilot.notify_approval` (ops → jobs) and the person's notification settings (alerts by email; SMS needs a verified
+  number); notify sends one message per approval, approver and channel. A link that says it is not valid any more was
+  used, has expired (24 hours) or belongs to someone who is no longer an owner or admin.
+- **Approvals expiring unanswered?** `pilot.expire_approvals` runs every five minutes; an expired proposal is never
+  run, and the rule proposes again only on a new source event.
 
-## 11. Tests
+## 12. Tests
 
 `catalogue_test.go` (the launch catalogue, permissions per enabled set, requests built only from the schema),
 `agent_integration_test.go` (every entry resolves to a registered route and permission; each of the seven actions is
@@ -346,3 +409,15 @@ a refusal before the call, and nothing is proposed while it is off; `TestRuntime
 `TestProposalsRowLevelSecurityAndBranchScope`: forced RLS against another workspace, a branch manager sees its branch's
 proposals only, the page cursor) and connect's `TestListingAIDrafts` (`connect.listing_draft.approved`, without the
 draft's text).
+Task C5: `approvals_integration_test.go` (`TestApprovalsInboxApproveAndReject`: an approval per awaiting proposal, the
+owner and an admin each sent their own link, a GET deciding nothing, the console's approval run once by the job as the
+agent principal, a second decision refused, a rejection releasing the day's budget, an accountant seeing it but refused
+with `permission_denied`; `TestApprovalLinkOneTapOnceAndExpiry`: tampered, unknown and random tokens the same 404, one
+tap approving in the owner's name and running once, the link refused the second time, a demoted admin's link refused,
+the approval, its proposal and its links expiring after 24 hours and nothing run; `TestMoneyOutApprovalNeedsSignInAndTwoStep`:
+the link page without an approve button, 403 `sign_in_required` from the link, 403 `mfa_required` in a session without
+two-step login, the purchase order sent once with it, a money-out rejection in one tap; `TestApprovedProposalIsDecidedAgainBeforeItRuns`;
+`TestDecideLinkIsRateLimited`; `TestApprovalsRowLevelSecurity`), `decide_test.go` (the token signed, verified after a
+rotation, refused tampered, under another secret or expired; the approval request's Bangla titles), the console's
+`approvals.test.tsx`, identity's `TestWorkspaceMembersByIDAndRole` and notify's
+`TestNoticeToAMemberWhoIsNotAnOwner` (an admin reached by id, the `pilot_approval` copy).

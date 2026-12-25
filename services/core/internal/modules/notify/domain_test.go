@@ -129,7 +129,9 @@ func sampleData() map[string]string {
 		// automatic feedback triage (feedback_templates.go)
 		"severity": "HIGH", "team": "owlKEEPER", "area": "Orders and sales", "cluster_id": "c1", "message": "Thanks, we got your report.",
 		"excerpt": "It broke", "reasons": "money", "reports": "3", "workspaces": "2", "app": "console", "app_version": "v0.7.0",
-		"page": "/sales/orders", "short_ref": "0000c1"}
+		"page": "/sales/orders", "short_ref": "0000c1",
+		// the autopilot's approval request (C5)
+		"expires": "26 Dec 2026, 10:00"}
 }
 
 func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {

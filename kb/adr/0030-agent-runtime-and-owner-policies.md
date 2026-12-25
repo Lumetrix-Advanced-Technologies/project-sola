@@ -12,8 +12,8 @@ tags: [autopilot, agent, rbac, audit, catalogue, policies, public-beta]
 # ADR-0030: Agent runtime and owner policies
 
 > **Proposed 2026-12-25** with the public beta's track C. Sections 1 to 5 (the actor type, the catalogue, the agent
-> principal, the owner policies and the runtime) are built (tasks C1 to C4) and fixed by this record; sections 6 to 8
-> record the rules D-1681 already set for the tasks still to come (C5 to C10) and are completed, with their confirmation,
+> principal, the owner policies and the runtime) are built (tasks C1 to C4) and fixed by this record, and section 7's
+> approvals (task C5); sections 6 to 8 otherwise record the rules D-1681 already set for the tasks still to come (C6 to C10) and are completed, with their confirmation,
 > as those tasks land (task C8 writes the final text and asks for acceptance). It adds the 20th module, `pilot`.
 
 ## Context and Problem Statement
@@ -179,6 +179,19 @@ action from `dry_run` to `act` needs seven dry-run days or an explicit owner ove
 Above the threshold a money-out approval needs a session with two-step login, and with two owners or admins a different
 approver; approvals reach the owner in the console and by email and SMS with a signed, single-use, expiring link.
 
+Built so far (task C5): a proposal decided `approve` gets one `pilot.approvals` row in its own transaction, pending for
+24 hours, and a job tells every approver — the workspace's active owners and admins, found through identity's new
+`WorkspaceMembers` port, which also lets notify reach an admin by id — with notify's urgent `pilot_approval` email and
+SMS, each carrying the approver's own link to `/public/v1/pilot/decide/{token}`. The token is the link row's id, the
+workspace and the expiry signed with the link secret (the previous secrets verify), so nothing secret is stored; the row
+makes it single use. A GET only shows the proposal; the page POSTs the decision. Deciding, from the console or the link,
+needs a person holding `pilot.approve` and the action's own permission in the proposal's branch; approving money out
+above the threshold needs a two-step session (403 `mfa_required`), and **money out is never approved from the link**
+(403 `sign_in_required`: the page offers the console's sign-in instead), while a rejection is one tap for every action.
+An approved proposal is queued and its job decides the policy again before it runs (an approval never runs what the
+policy no longer allows, whatever the quiet hours); a rejected or expired one releases the day's budget it held. The
+expiry job follows connect's `expireConfirmations`. The different-approver rule is task C7's.
+
 ### 8. Metering (task C10)
 
 No token per autopilot action (D-1681): the commands keep their own channel costs (ADR-0027 §2); the approvals inbox is
@@ -218,8 +231,11 @@ Tasks C1 and C2: `pilot/catalogue_test.go`, `pilot/agent_integration_test.go` (`
 and billing's `TestProductTiersFollowTheSubscription`. Task C4: `pilot/rules_test.go` (`TestEveryActionHasOneRuleButThree`,
 `TestRulesProposeValidInput`, `TestStatusOfDecision`), `pilot/runtime_integration_test.go` (`TestRuntimeModesDoWhatTheySay`,
 `TestRuntimeProposesOnceAndRunsOnce`, `TestRuntimeFailureIsRecordedNeverRetried`, `TestRuntimeBooksTheCourierOfAReadyOrder`,
-`TestProposalsRowLevelSecurityAndBranchScope`) and connect's `TestListingAIDrafts` (the approval's event). Tasks C5 to C9
-add theirs.
+`TestProposalsRowLevelSecurityAndBranchScope`) and connect's `TestListingAIDrafts` (the approval's event). Task C5:
+`pilot/approvals_integration_test.go` (`TestApprovalsInboxApproveAndReject`, `TestApprovalLinkOneTapOnceAndExpiry`,
+`TestMoneyOutApprovalNeedsSignInAndTwoStep`, `TestApprovedProposalIsDecidedAgainBeforeItRuns`, `TestDecideLinkIsRateLimited`,
+`TestApprovalsRowLevelSecurity`), `pilot/decide_test.go` (`TestDecideTokenSignedRotatedAndExpiring`), identity's `TestWorkspaceMembersByIDAndRole` and notify's
+`TestNoticeToAMemberWhoIsNotAnOwner`. Tasks C6 to C9 add theirs.
 
 ## Pros and Cons of the Options
 

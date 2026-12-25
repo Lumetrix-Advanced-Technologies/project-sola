@@ -32,6 +32,8 @@ const (
 	StatusSuggested        = "suggested"         // "suggest": a person runs it themselves
 	StatusDryRun           = "dry_run"           // "dry_run": outcome is what would have happened; nothing ran
 	StatusSkipped          = "skipped"           // before it ran, the rule no longer applied or the policy no longer acted
+	StatusRejected         = "rejected"          // a person rejected its approval (task C5); nothing ran
+	StatusExpired          = "expired"           // nobody approved it in time (task C5); nothing ran
 )
 
 // Reasons the runtime adds to a decision's (policy.go) on the proposal.
@@ -181,8 +183,8 @@ func (store) lockAction(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, acti
 }
 
 // usage is what an action already did in [from, to): the count and amount of its proposals that ran, are running or
-// queued to run, or wait for an approval (the budget an approval would spend is held; task C5 releases a rejected
-// one). dryRun counts the dry run's own rehearsal instead (what it WOULD have run), so a dry run weighs its limits as
+// queued to run, or wait for an approval (the budget an approval would spend is held; a rejected or expired one,
+// task C5, releases it). dryRun counts the dry run's own rehearsal instead (what it WOULD have run), so a dry run weighs its limits as
 // the live policy will, and the rehearsal never uses up the live day. branchID non-nil: that branch's day only;
 // exclude: a proposal not to count (the one being decided again).
 func (store) usage(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, action string, branchID *uuid.UUID, from, to time.Time, dryRun bool,
@@ -323,6 +325,6 @@ func (s *service) getProposal(ctx context.Context, tenantID uuid.UUID, p httpx.P
 }
 
 var statuses = []string{StatusQueued, StatusExecuting, StatusExecuted, StatusFailed, StatusRefused, StatusAwaitingApproval,
-	StatusSuggested, StatusDryRun, StatusSkipped}
+	StatusSuggested, StatusDryRun, StatusSkipped, StatusRejected, StatusExpired}
 
 func validStatus(s string) bool { return slices.Contains(statuses, s) }

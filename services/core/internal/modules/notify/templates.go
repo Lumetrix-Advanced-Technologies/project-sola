@@ -74,6 +74,12 @@ const (
 	TplSignupExisting       = "signup_existing_account"
 )
 
+// TplPilotApproval is the autopilot's approval request (public beta C5, pilot/approvals.go): one approver, a signed,
+// single-use, expiring link to /public/v1/pilot/decide/{token} (action_url) that shows the proposal; one tap approves or
+// rejects it, except money out, which is approved only after signing in to the console. Urgent: it waits for a person.
+// The link is the capability, kept in the stored copy like email_verify's (it works once, and only until expires).
+const TplPilotApproval = "pilot_approval"
+
 // Template ids of shield's advance-fee refund clock (BUG-0503).
 const (
 	TplAdvanceRefundDue     = "shield_advance_refund_due"
@@ -225,6 +231,16 @@ func init() {
 		SMS: both("Owletly: the refund of {{.amount}}{{if .order}} (order {{.order}}){{end}} was due by {{.due}}. Refund the customer now in Shield.",
 			"Owletly: {{.amount}}{{if .order}} (অর্ডার {{.order}}){{end}} ফেরতের সময় {{.due}}-এ শেষ হয়েছে। এখনই Shield-এ গ্রাহককে ফেরত দিন।"),
 		Action: both("Refund now", "এখনই ফেরত দিন")})
+
+	// public beta C5: the owner-controlled autopilot asks an approver (an owner or an admin) before it acts
+	register(tmpl{ID: TplPilotApproval, Category: CatAlerts, Urgent: true, Channels: emailSMS, Required: []string{"workspace", "title", "action_url", "expires"},
+		Subject: both("Approve or reject: {{.title}}{{if .amount}} ({{.amount}}){{end}} ({{.workspace}})",
+			"অনুমোদন করুন বা বাতিল করুন: {{or .title_bn .title}}{{if .amount}} ({{.amount}}){{end}} ({{.workspace}})"),
+		Body: both("Hello {{.name}},\n\nThe autopilot of {{.workspace}} asks for your approval before it does this: {{.title}}{{if .amount}}, {{.amount}}{{end}}. It does nothing until you or another approver answers.\n\n{{if .money_out}}Money leaves your business with this action, so it is approved only after you sign in to Owletly{{if .two_step}} with two-step login{{end}}; you can reject it straight from the link.{{else}}Open the link to see what it proposes, then approve or reject it with one tap.{{end}} The link works once, until {{.expires}}; if nobody answers by then, nothing is done.\n\nIf you did not expect this, reject it and check the autopilot's policies in Owletly.",
+			"প্রিয় {{.name}},\n\n{{.workspace}}-এর অটোপাইলট এই কাজটি করার আগে আপনার অনুমোদন চাইছে: {{or .title_bn .title}}{{if .amount}}, {{.amount}}{{end}}। আপনি বা অন্য কোনো অনুমোদনকারী উত্তর না দেওয়া পর্যন্ত এটি কিছুই করবে না।\n\n{{if .money_out}}এই কাজে আপনার ব্যবসা থেকে টাকা বাইরে যায়, তাই Owletly-তে সাইন ইন করার পরই{{if .two_step}} (দুই ধাপের লগইনসহ){{end}} এটি অনুমোদন করা যায়; বাতিল সরাসরি লিঙ্ক থেকেই করা যায়।{{else}}লিঙ্কটি খুলে দেখুন এটি কী করতে চায়, তারপর এক ট্যাপে অনুমোদন বা বাতিল করুন।{{end}} লিঙ্কটি একবার, {{.expires}} পর্যন্ত কাজ করবে; ততক্ষণে কেউ উত্তর না দিলে কিছুই করা হবে না।\n\nআপনি এটি আশা না করলে বাতিল করুন এবং Owletly-তে অটোপাইলটের নীতি দেখে নিন।"),
+		SMS: both("Owletly autopilot asks: {{.title}}{{if .amount}} {{.amount}}{{end}} ({{.workspace}}). Approve or reject by {{.expires}}: {{.action_url}}",
+			"Owletly অটোপাইলট জানতে চায়: {{or .title_bn .title}}{{if .amount}} {{.amount}}{{end}} ({{.workspace}})। {{.expires}}-এর মধ্যে অনুমোদন বা বাতিল করুন: {{.action_url}}"),
+		Action: both("See it and decide", "দেখে সিদ্ধান্ত নিন")})
 
 	register(tmpl{ID: TplGeneric, Category: CatAlerts, Channels: emailSMS, Required: []string{"title", "body"},
 		Subject: both("{{.title}}", "{{or .title_bn .title}}"),

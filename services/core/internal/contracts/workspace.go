@@ -51,3 +51,23 @@ type Workspace interface {
 	// first. Empty when the workspace has none.
 	Owners(ctx context.Context, tenantID uuid.UUID) ([]WorkspaceUser, error)
 }
+
+// WorkspaceMember is an active member of a workspace with their roles and the branches the membership is narrowed to.
+type WorkspaceMember struct {
+	WorkspaceUser
+	Roles []string `json:"roles"`
+	// BranchIDs: nil = every branch (owners and admins always, and members without a branch limit); otherwise the
+	// membership's branches (httpx.BranchScope).
+	BranchIDs []uuid.UUID `json:"branch_ids"`
+}
+
+// WorkspaceMembers is provided by identity (added 2026-12-25, public beta track C5; additive): the active members of a
+// workspace by id or by role (membership and account not disabled), so notify reaches a member who is not an owner —
+// an admin who approves the autopilot's proposals — and pilot finds the people who may approve. Never a password,
+// never a phone number (notify keeps the verified SMS number in its own preferences).
+type WorkspaceMembers interface {
+	// Member is one active member; ok false when the user is no active member of the workspace.
+	Member(ctx context.Context, tenantID, userID uuid.UUID) (m WorkspaceMember, ok bool, err error)
+	// MembersWithRole lists the active members holding any of roles, oldest membership first.
+	MembersWithRole(ctx context.Context, tenantID uuid.UUID, roles ...string) ([]WorkspaceMember, error)
+}

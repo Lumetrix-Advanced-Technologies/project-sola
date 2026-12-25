@@ -25,11 +25,13 @@ import (
 //     usage counts every earlier proposal, the owner policy decides (Policy.Decide, task C3) and the proposal is
 //     inserted with what was decided — queued (act), awaiting_approval, suggested, dry_run or refused, with the
 //     amount and the reasons — unique per rule and dedupe key, so a redelivered event proposes nothing more. A queued
-//     proposal's job (pilot.execute) is enqueued in the same transaction, to run now or when the quiet hours end.
+//     proposal's job (pilot.execute) is enqueued in the same transaction, to run now or when the quiet hours end; an
+//     awaiting_approval one gets its approval and the job that tells its approvers (task C5, approvals.go).
 //  3. The job claims the proposal: a queued one is decided again (the policy, the plan or the day may have changed;
 //     a change records what it now is, reason policy_changed) and its rule's condition re-checked (skipped,
 //     no_longer_applies); then it is marked executing and run through the executor (execute.go) as the agent
-//     principal with Idempotency-Key "pilot:<proposal id>".
+//     principal with Idempotency-Key "pilot:<proposal id>". An approved proposal (task C5) runs when the policy
+//     decided again still says approve or act (not a dry run, within the limits), whatever the quiet hours.
 //  4. The outcome is written on the proposal: executed (2xx), failed (the command's own refusal or error, its status
 //     and problem) or refused (the executor refused before the call). A failure is final: the runtime never runs a
 //     proposal again once it has an outcome, and a new attempt is a new proposal. The only retry is a proposal left
@@ -170,8 +172,11 @@ func (s *service) onEvent(ctx context.Context, r *rule, e events.Event) error {
 		if err != nil || !inserted { // not inserted: this rule already proposed it (a redelivery)
 			return err
 		}
-		if p.Status == StatusQueued {
+		switch p.Status {
+		case StatusQueued:
 			return s.enqueue(ctx, tx, p, now)
+		case StatusAwaitingApproval: // its approval, and telling the approvers (task C5, approvals.go)
+			return s.openApproval(ctx, tx, e.TenantID, p, now)
 		}
 		return nil
 	})
@@ -282,6 +287,16 @@ func (s *service) claim(ctx context.Context, tid, id uuid.UUID) (Proposal, bool,
 			if err != nil {
 				return err
 			}
+			// a person approved it (task C5): it runs now if the policy still lets it run at all — "approve" or "act",
+			// not a dry run, within the limits — whatever the quiet hours (they hold the autopilot alone)
+			ap, approved, err := s.st.approvalOf(ctx, tx, tid, cur.ID)
+			if err != nil {
+				return err
+			}
+			if approved = approved && ap.Status == ApprovalApproved; approved && !d.DryRun &&
+				(d.Outcome == OutcomeApprove || d.Outcome == OutcomeAct) {
+				d.Execute, d.NotBefore = true, nil
+			}
 			if !d.Execute {
 				applyDecision(&cur, d, pol)
 				if cur.Status != StatusQueued {
@@ -291,8 +306,11 @@ func (s *service) claim(ctx context.Context, tid, id uuid.UUID) (Proposal, bool,
 				if err := s.st.updateProposal(ctx, tx, tid, cur); err != nil {
 					return err
 				}
-				if cur.Status == StatusQueued { // still inside the quiet hours: run when they end
+				switch cur.Status {
+				case StatusQueued: // still inside the quiet hours: run when they end
 					return s.enqueue(ctx, tx, cur, now)
+				case StatusAwaitingApproval: // an "act" the policy now asks about first
+					return s.openApproval(ctx, tx, tid, cur, now)
 				}
 				return nil
 			}

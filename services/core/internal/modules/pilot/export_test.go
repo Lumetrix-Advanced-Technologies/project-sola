@@ -74,3 +74,13 @@ func (m *Module) Claim(ctx context.Context, tenantID, proposalID uuid.UUID) (Pro
 
 // ReplayWindow is how long an interrupted execution may be resumed.
 const ReplayWindow = replayWindow
+
+// ExpireApprovals is the expiry job's sweep (pilot.expire_approvals) at the clock's now.
+func (m *Module) ExpireApprovals(ctx context.Context) error {
+	return m.svc.expireApprovals(ctx, m.svc.d.Clock.Now())
+}
+
+// DecideToken is the token of an approver's link (signed with the link secret).
+func (m *Module) DecideToken(tenantID, linkID uuid.UUID, expiresAt time.Time) string {
+	return m.svc.decideToken(tenantID, linkID, expiresAt)
+}
