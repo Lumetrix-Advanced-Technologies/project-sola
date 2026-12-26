@@ -337,13 +337,7 @@ func (s *service) chargeCore(ctx context.Context, tenantID uuid.UUID, op tokenOp
 	var cross balanceCross
 	refused := false
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.lockTokens(ctx, tx, tenantID); err != nil {
-			return err
-		}
-		if inc, err := s.included(ctx, tx, tenantID, op); err != nil || inc {
-			if inc {
-				res.Reason = contracts.TokenReasonIncluded
-			}
+		if inc, err := s.lockIncluded(ctx, tx, tenantID, op, &res); err != nil || inc {
 			return err
 		}
 		kinds := []string{LedgerConsume, LedgerDebt, LedgerWouldRefuse}
@@ -392,14 +386,7 @@ func (s *service) chargeCore(ctx context.Context, tenantID uuid.UUID, op tokenOp
 		}
 		res.Charged = got
 		if short := cost - got; short > 0 {
-			kind := LedgerWouldRefuse
-			if op.mode == contracts.TokenModeEnforce {
-				kind, res.Debt = LedgerDebt, short
-			} else {
-				res.WouldRefuse = true
-			}
-			if _, err := s.st.insertLedger(ctx, tx, LedgerEntry{ID: ids.New(), TenantID: tenantID, At: op.now, Kind: kind, Action: in.Action,
-				ActionID: in.ActionID, Tokens: -short, Mode: op.mode, Actor: op.actor, Reason: op.rowReason}); err != nil {
+			if err := s.shortfall(ctx, tx, tenantID, op, &res, in.Action, in.ActionID, short); err != nil {
 				return err
 			}
 		}
@@ -440,6 +427,19 @@ func replayed(res contracts.TokenResult, rows []LedgerEntry) contracts.TokenResu
 	return res
 }
 
+// lockIncluded locks the workspace's tokens, then reports whether its tiers include op's action, saying so in res: the
+// head of every metering transaction, which stops there for an included action.
+func (s *service) lockIncluded(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, op tokenOp, res *contracts.TokenResult) (bool, error) {
+	if err := s.st.lockTokens(ctx, tx, tenantID); err != nil {
+		return false, err
+	}
+	inc, err := s.included(ctx, tx, tenantID, op)
+	if inc && res != nil {
+		res.Reason = contracts.TokenReasonIncluded
+	}
+	return inc, err
+}
+
 // included reports whether the workspace's tiers include the action (metered_only_without_feature).
 func (s *service) included(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, op tokenOp) (bool, error) {
 	f := op.action.MeteredOnlyWithoutFeature
@@ -468,6 +468,20 @@ func (s *service) tierFeatures(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 		}
 	}
 	return out, nil
+}
+
+// shortfall records the short tokens a charge of action could not take: a debt in enforce mode (the action already
+// happened), else a would-refuse row (res says which).
+func (s *service) shortfall(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, op tokenOp, res *contracts.TokenResult, action, actionID string, short int64) error {
+	kind := LedgerWouldRefuse
+	if op.mode == contracts.TokenModeEnforce {
+		kind, res.Debt = LedgerDebt, short
+	} else {
+		res.WouldRefuse = true
+	}
+	_, err := s.st.insertLedger(ctx, tx, LedgerEntry{ID: ids.New(), TenantID: tenantID, At: op.now, Kind: kind, Action: action,
+		ActionID: actionID, Tokens: -short, Mode: op.mode, Actor: op.actor, Reason: op.rowReason})
+	return err
 }
 
 // spend takes up to want tokens from the workspace's buckets in spending order (rows of kind consume or settle),

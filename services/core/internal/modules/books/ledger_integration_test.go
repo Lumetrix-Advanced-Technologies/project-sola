@@ -134,8 +134,7 @@ func TestPeriodLock(t *testing.T) {
 	rec := e.Do(t, "POST", "/v1/books/fiscal-periods/lock", e.Token(t, "sales"), map[string]any{"through_date": "2026-08-31"})
 	testkit.Status(t, rec, http.StatusForbidden)
 	rec = e.Do(t, "POST", "/v1/books/fiscal-periods/lock", tok, map[string]any{"through_date": "2026-08-31"})
-	testkit.Status(t, rec, http.StatusOK)
-	lr := testkit.JSON[LockResult](t, rec)
+	lr := testkit.StatusJSON[LockResult](t, rec, http.StatusOK)
 	names := map[string]bool{}
 	for _, p := range lr.LockedPeriods {
 		names[p.Name] = true
@@ -237,8 +236,7 @@ func TestManualEntryAndReversalOverHTTP(t *testing.T) {
 	rec := e.Do(t, "POST", "/v1/books/entries", e.Token(t, "viewer"), body)
 	testkit.Status(t, rec, http.StatusForbidden)
 	rec = e.Do(t, "POST", "/v1/books/entries", tok, body, "Idempotency-Key", "rent-nov")
-	testkit.Status(t, rec, http.StatusCreated)
-	ent := testkit.JSON[Entry](t, rec)
+	ent := testkit.StatusJSON[Entry](t, rec, http.StatusCreated)
 	if ent.Number != "BNK/2026/000001" || ent.State != "posted" || ent.TotalMinor != 6_500_000 || len(ent.Lines) != 2 {
 		t.Fatalf("entry %+v", ent)
 	}
@@ -251,8 +249,7 @@ func TestManualEntryAndReversalOverHTTP(t *testing.T) {
 
 	// reverse: mirror entry, original flipped to reversed
 	rec = e.Do(t, "POST", "/v1/books/entries/"+ent.ID.String()+"/reverse", tok, map[string]any{"reason": "wrong month"})
-	testkit.Status(t, rec, http.StatusCreated)
-	rev := testkit.JSON[Entry](t, rec)
+	rev := testkit.StatusJSON[Entry](t, rec, http.StatusCreated)
 	if rev.ReversalOf == nil || *rev.ReversalOf != ent.ID || rev.TotalMinor != ent.TotalMinor || rev.Date.String() != "2026-11-10" {
 		t.Fatalf("reversal %+v", rev)
 	}
@@ -262,8 +259,7 @@ func TestManualEntryAndReversalOverHTTP(t *testing.T) {
 		}
 	}
 	rec = e.Do(t, "GET", "/v1/books/entries/"+ent.ID.String(), e.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if got := testkit.JSON[Entry](t, rec); got.State != "reversed" || got.ReversedBy == nil || *got.ReversedBy != rev.ID {
+	if got := testkit.StatusJSON[Entry](t, rec, http.StatusOK); got.State != "reversed" || got.ReversedBy == nil || *got.ReversedBy != rev.ID {
 		t.Fatalf("original after reversal %+v", got)
 	}
 	rec = e.Do(t, "POST", "/v1/books/entries/"+ent.ID.String()+"/reverse", tok, nil)
@@ -284,19 +280,17 @@ func TestManualEntryAndReversalOverHTTP(t *testing.T) {
 
 	// listing with filters
 	rec = e.Do(t, "GET", "/v1/books/entries?journal=bnk&limit=1", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	page := testkit.JSON[struct {
+	page := testkit.StatusJSON[struct {
 		Data       []Entry `json:"data"`
 		NextCursor *string `json:"next_cursor"`
-	}](t, rec)
+	}](t, rec, http.StatusOK)
 	if len(page.Data) != 1 || page.NextCursor == nil {
 		t.Fatalf("page %+v", page)
 	}
 	rec = e.Do(t, "GET", "/v1/books/entries?journal=bnk&limit=1&cursor="+*page.NextCursor, tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if p2 := testkit.JSON[struct {
+	if p2 := testkit.StatusJSON[struct {
 		Data []Entry `json:"data"`
-	}](t, rec); len(p2.Data) != 1 || p2.Data[0].ID == page.Data[0].ID {
+	}](t, rec, http.StatusOK); len(p2.Data) != 1 || p2.Data[0].ID == page.Data[0].ID {
 		t.Fatalf("second page %+v", p2)
 	}
 	e.assertBooksSound(t)
@@ -466,8 +460,7 @@ func TestTenantIsolation(t *testing.T) {
 	rec := e.Do(t, "GET", "/v1/books/entries/"+ent.ID.String(), tok, nil)
 	testkit.Status(t, rec, http.StatusNotFound)
 	rec = e.Do(t, "GET", "/v1/books/reports/trial-balance", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if tb := testkit.JSON[TrialBalance](t, rec); tb.Totals.DebitMinor != 0 {
+	if tb := testkit.StatusJSON[TrialBalance](t, rec, http.StatusOK); tb.Totals.DebitMinor != 0 {
 		t.Fatalf("other tenant sees ledger totals %d", tb.Totals.DebitMinor)
 	}
 }

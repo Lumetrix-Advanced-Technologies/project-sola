@@ -142,12 +142,7 @@ func generateDraft(t *testing.T, w *world, conn, pid uuid.UUID) uuid.UUID {
 
 func draftTraining(t *testing.T, w *world, id uuid.UUID) string {
 	t.Helper()
-	var got string
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT provenance || '/' || training_consent FROM connect.listing_drafts WHERE id = $1`, id).Scan(&got)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	got := testkit.TenantScalar[string](t, w.env.DB, w.tid, `SELECT provenance || '/' || training_consent FROM connect.listing_drafts WHERE id = $1`, id)
 	return got
 }
 

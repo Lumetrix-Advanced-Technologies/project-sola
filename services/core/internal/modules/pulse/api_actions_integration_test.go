@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 func (h *harness) sqlIntPlatform(q string, args ...any) int64 {
@@ -140,7 +141,7 @@ func TestAlerts(t *testing.T) {
 	if _, err := h.runAction("pulse.recompute_kpis", map[string]any{"from": h.day(10), "to": h.day(0)}); err != nil {
 		t.Fatal(err)
 	}
-	al := decode[struct {
+	al := testkit.StatusJSON[struct {
 		Data []struct {
 			Kind       string         `json:"kind"`
 			CampaignID *uuid.UUID     `json:"campaign_id"`

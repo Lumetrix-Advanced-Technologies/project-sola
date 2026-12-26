@@ -3,19 +3,12 @@ package connect
 import (
 	"context"
 	"io/fs"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/owletly/core/internal/platform/db"
-	"github.com/patihash/owletly/core/internal/platform/migrate"
-	"github.com/patihash/owletly/core/internal/platform/migrations"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -24,64 +17,14 @@ import (
 // extras, the variable names, next to public extras and an api_version), it drops the credential columns, keeps the
 // extras and the api_version, and the store reads the rows as extras only.
 func TestAppCredentialsMigrationDropsSecrets(t *testing.T) {
-	admin := testkit.AdminURL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	name := "owletly_t_connappmig_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
-	exec := func(sql string) {
-		ctx := context.Background() // also runs in t.Cleanup, after ctx is cancelled
-		conn, err := pgx.Connect(ctx, admin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer conn.Close(ctx)
-		if _, err := conn.Exec(ctx, sql); err != nil {
-			t.Fatalf("%s: %v", sql, err)
-		}
-	}
-	exec(`CREATE DATABASE ` + pgx.Identifier{name}.Sanitize() + ` TEMPLATE template1`)
-	t.Cleanup(func() {
-		if os.Getenv(testkit.EnvKeepDB) != "1" {
-			exec(`DROP DATABASE IF EXISTS ` + pgx.Identifier{name}.Sanitize() + ` WITH (FORCE)`)
-		}
-	})
-	u, err := url.Parse(admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.Path = "/" + name
-	owner, err := db.Open(ctx, u.String(), db.Options{Admin: true, MaxConns: 2, AppName: "connect-appmig"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
-
+	owner := testkit.EmptyDB(t)
 	full := New().Migrations()
-	partial := fstest.MapFS{}
-	entries, err := fs.ReadDir(full, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, en := range entries {
-		if en.Name() >= "0053" {
-			continue
-		}
-		b, err := fs.ReadFile(full, "migrations/"+en.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		partial["migrations/"+en.Name()] = &fstest.MapFile{Data: b}
-	}
-	run := func(connect fs.FS) {
-		t.Helper()
-		if _, err := migrate.New(owner.Pool(), testkit.Logger()).Up(ctx, []migrate.Source{
-			{Module: migrate.PlatformModule, FS: migrations.FS}, {Module: ModuleID, FS: connect}}); err != nil {
-			t.Fatalf("migrate: %v", err)
-		}
-	}
-	run(partial)
+	run := func(connect fs.FS) { t.Helper(); testkit.MigrateModule(t, owner, ModuleID, connect) }
+	run(testkit.MigrationsBefore(t, full, "0053"))
 
-	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	err := owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO connect.app_credentials (platform, client_id, sealed_client_secret, sealed_webhook_secret, client_secret_hint,
 		   api_version, updated_by, updated_at, extra, sealed_extra, secret_envs) VALUES
 		  ('meta_catalog', '424242', 'owv1.k1.c2VhbGVkLWFwcC1zZWNyZXQ', '', '••••0001', 'v26.0', 'ops', now(),

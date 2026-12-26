@@ -21,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
@@ -80,11 +81,7 @@ func newService(d *module.Deps) *service {
 	return s
 }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 func (s *service) now() time.Time { return s.d.Clock.Now() }
 
@@ -199,6 +196,15 @@ func (s *service) transition(ctx context.Context, tenantID uuid.UUID, cfg Settin
 
 // sub loads the tenant's subscription FOR UPDATE.
 func (t *txn) sub() (Subscription, error) { return t.s.st.subscription(t.ctx, t.tx, t.tid, true) }
+
+// modularSub is sub, or errNotModular when the subscription is no longer an active modular one (it changed meanwhile).
+func (t *txn) modularSub() (Subscription, error) {
+	prev, err := t.sub()
+	if err == nil && (!prev.modular() || prev.Status != StatusActive) {
+		return prev, errNotModular
+	}
+	return prev, err
+}
 
 // save writes next (read FOR UPDATE as prev) and applies its consequences to the tenant.
 func (t *txn) save(prev, next Subscription) (Subscription, error) {

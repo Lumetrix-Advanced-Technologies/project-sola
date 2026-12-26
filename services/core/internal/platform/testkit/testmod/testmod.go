@@ -21,6 +21,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -199,23 +200,12 @@ func (m *Module) CreateItem(ctx context.Context, tenantID uuid.UUID, in CreateIn
 
 // ListItems returns the tenant's items (RLS-scoped).
 func (m *Module) ListItems(ctx context.Context, tenantID uuid.UUID) ([]Item, error) {
-	out := []Item{}
-	err := m.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, name, price_minor, currency, created_at FROM testmod.items ORDER BY created_at, id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var it Item
-			if err := rows.Scan(&it.ID, &it.Name, &it.PriceMinor, &it.Currency, &it.CreatedAt); err != nil {
-				return err
-			}
-			out = append(out, it)
-		}
-		return rows.Err()
+	return db.TenantRead(ctx, m.d.DB, tenantID, func(tx pgx.Tx) ([]Item, error) {
+		return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (it Item, err error) {
+			err = row.Scan(&it.ID, &it.Name, &it.PriceMinor, &it.Currency, &it.CreatedAt)
+			return it, err
+		}, `SELECT id, name, price_minor, currency, created_at FROM testmod.items ORDER BY created_at, id`)
 	})
-	return out, err
 }
 
 // CountItems implements Counter.

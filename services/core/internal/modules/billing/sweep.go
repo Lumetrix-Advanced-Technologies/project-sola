@@ -215,12 +215,18 @@ func (s *service) processTenant(ctx context.Context, tenantID uuid.UUID) ([]stri
 // dismisses it once the trial ends, is bought or moves its end date (trialNoticeOutdated, BUG-0989).
 const noticeTrialEnding = "trial_ending"
 
-func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
+// readIfAny is the workspace's subscription, found false when it has none (nothing for a sweep to do).
+func (s *service) readIfAny(ctx context.Context, tenantID uuid.UUID) (Subscription, bool, error) {
 	sub, err := s.read(ctx, tenantID)
-	if err != nil {
-		if apperr.IsNotFound(err) {
-			return false, nil
-		}
+	if apperr.IsNotFound(err) {
+		return sub, false, nil
+	}
+	return sub, err == nil, err
+}
+
+func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
+	sub, found, err := s.readIfAny(ctx, tenantID)
+	if err != nil || !found {
 		return false, err
 	}
 	if sub.Status != StatusTrialing || sub.TrialEnd == nil || sub.ProviderSubscriptionID != "" {
@@ -320,11 +326,8 @@ func (t *txn) renewInto(prev Subscription, plan Plan, price PlanPrice, start tim
 // --- 2. renewal (owletly_managed) ---------------------------------------------------------------------------------------------
 
 func (s *service) sweepRenewal(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
-	sub, err := s.read(ctx, tenantID)
-	if err != nil {
-		if apperr.IsNotFound(err) {
-			return false, nil
-		}
+	sub, found, err := s.readIfAny(ctx, tenantID)
+	if err != nil || !found {
 		return false, err
 	}
 	if !sub.owletlyCollected() || sub.Status != StatusActive || now.Before(sub.CurrentPeriodEnd) {
@@ -370,11 +373,8 @@ func (s *service) sweepRenewal(ctx context.Context, cfg Settings, tenantID uuid.
 // --- 3. dunning -------------------------------------------------------------------------------------------------------------
 
 func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
-	sub, err := s.read(ctx, tenantID)
-	if err != nil {
-		if apperr.IsNotFound(err) {
-			return false, nil
-		}
+	sub, found, err := s.readIfAny(ctx, tenantID)
+	if err != nil || !found {
 		return false, err
 	}
 	if sub.Status == StatusCancelled || sub.Status == StatusSuspended || sub.Status == StatusTrialing {

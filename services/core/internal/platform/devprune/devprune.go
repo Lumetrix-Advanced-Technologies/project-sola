@@ -94,24 +94,14 @@ func CheckOwner(ctx context.Context, database *db.DB) error {
 		if err := tx.QueryRow(ctx, `SELECT current_user::text`).Scan(&who); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT DISTINCT n.nspname || '.' || c.relname FROM pg_class c
+		var err error
+		notOwned, err = db.All(ctx, tx, db.Column[string], `SELECT DISTINCT n.nspname || '.' || c.relname FROM pg_class c
 			JOIN pg_namespace n ON n.oid = c.relnamespace
 			JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped
 			WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
 			  AND NOT pg_has_role(current_user, c.relowner, 'USAGE')
 			ORDER BY 1 LIMIT 4`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				return err
-			}
-			notOwned = append(notOwned, s)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		return fmt.Errorf("workspace purge: owner check: %w", err)

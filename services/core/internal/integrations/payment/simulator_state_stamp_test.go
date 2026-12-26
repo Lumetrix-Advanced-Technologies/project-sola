@@ -99,7 +99,7 @@ func TestStateFileStampsTellSameSizeWritesApart(t *testing.T) {
 	}()
 	for i := range 200 {
 		v := []byte{'{', byte('a' + i%26), '}'}
-		if err := writeAtomic(p, v); err != nil {
+		if err := ikit.WriteAtomic(p, v); err != nil {
 			t.Fatal(err)
 		}
 		if i > 0 && stampOf(p) == s.store.stamp {

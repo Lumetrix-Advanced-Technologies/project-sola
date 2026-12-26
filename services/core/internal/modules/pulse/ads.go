@@ -397,12 +397,7 @@ func (s *service) ensureAdsSync(ctx context.Context, tenantID uuid.UUID, cfg Set
 		return
 	}
 	s.mu.Unlock()
-	var slot time.Time
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		slot, err = s.scheduleAdsSync(ctx, tx, tenantID, cfg)
-		return err
-	})
+	slot, err := db.TenantWrite(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (time.Time, error) { return s.scheduleAdsSync(ctx, tx, tenantID, cfg) })
 	if err != nil {
 		s.d.Log.Warn("pulse: could not schedule ads sync", "tenant", tenantID, "err", err)
 		return

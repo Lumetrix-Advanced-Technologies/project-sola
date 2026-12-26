@@ -25,8 +25,7 @@ import (
 func (w *world) approvals(token, status string) pilot.ApprovalsView {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "GET", "/v1/pilot/approvals?status="+status, token, nil)
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[pilot.ApprovalsView](w.t, rec)
+	return testkit.StatusJSON[pilot.ApprovalsView](w.t, rec, 200)
 }
 
 // approvalOf is the approval of a proposal, as the owner's inbox lists it.
@@ -108,8 +107,7 @@ func (w *world) linkFrom(ip, method, path, form, accept string) *httptest.Respon
 func (w *world) linkView(path string) pilot.LinkView {
 	w.t.Helper()
 	rec := w.link("GET", path, "", "application/json")
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[pilot.LinkView](w.t, rec)
+	return testkit.StatusJSON[pilot.LinkView](w.t, rec, 200)
 }
 
 // approvalAudit counts the approval rows of a proposal by action, with their actor types.
@@ -466,22 +464,20 @@ func TestMoneyOutApprovalNeedsSignInAndTwoStep(t *testing.T) {
 func (w *world) twoStepSession() string {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "POST", "/v1/identity/mfa/totp/setup", w.owner, map[string]string{"password": "long-enough-pass"})
-	testkit.Status(w.t, rec, 200)
-	setup := testkit.JSON[struct {
+	setup := testkit.StatusJSON[struct {
 		Secret string `json:"secret"`
-	}](w.t, rec)
+	}](w.t, rec, 200)
 	code, err := auth.TOTPCode(setup.Secret, w.env.Clock.Now())
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	rec = w.env.Do(w.t, "POST", "/v1/identity/mfa/totp/enable", w.owner, map[string]string{"code": code})
-	testkit.Status(w.t, rec, 200)
-	s := testkit.JSON[struct {
+	s := testkit.StatusJSON[struct {
 		Session struct {
 			AccessToken string `json:"access_token"`
 			MFA         bool   `json:"mfa"`
 		} `json:"session"`
-	}](w.t, rec).Session
+	}](w.t, rec, 200).Session
 	if s.AccessToken == "" || !s.MFA {
 		w.t.Fatalf("no two-step session: %+v", s)
 	}
@@ -571,8 +567,7 @@ func TestApprovalsInboxByBranchAndPendingCount(t *testing.T) {
 		"customer":         map[string]any{"name": "Karim Uddin", "phone": "01812345678"},
 		"shipping_address": map[string]any{"line1": "House 3, Road 1", "area": "Agrabad", "district": "Chattogram"},
 		"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
-	testkit.Status(t, rec, 201)
-	o := testkit.JSON[idOnly](t, rec).ID
+	o := testkit.StatusJSON[idOnly](t, rec, 201).ID
 	w.env.Drain(t)
 	p := w.theProposal(pilot.RuleConfirmNewDraft, o)
 	if p.Status != pilot.StatusAwaitingApproval || p.BranchID == nil || *p.BranchID != a.ID {

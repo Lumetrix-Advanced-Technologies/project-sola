@@ -94,9 +94,7 @@ func (h *harness) mustSettings() Settings {
 func TestCardRailRemovingModuleSurvivesALaterUpgrade(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	res := testkit.JSON[ModulesResult](t, h.do("POST", "/v1/billing/subscription/modules", h.token(au), map[string]any{"modules": []string{"shield", "connect"}}))
 	h.complete(payment.NameStripe, res.NextAction.URL, payment.OutcomeApprove)
 	end := h.sub(au).CurrentPeriodEnd
@@ -127,9 +125,7 @@ func TestCardRailRemovingModuleSurvivesALaterUpgrade(t *testing.T) {
 func TestDeclinedCardRailChangeCanBeRetried(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	res := testkit.JSON[ModulesResult](t, h.do("POST", "/v1/billing/subscription/modules", h.token(au), map[string]any{"modules": []string{"shield"}}))
 	h.complete(payment.NameStripe, res.NextAction.URL, payment.OutcomeApprove)
 	stripe := h.sim(payment.NameStripe)

@@ -41,13 +41,10 @@ func TestLinkExistingStripeAccount(t *testing.T) {
 	st := cur["stripe"].(map[string]any)
 	st["connect_client_id"] = "ca_test123"
 	h.setGlobal(t, map[string]any{"stripe": st})
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 
 	rec := h.do(t, "POST", "/v1/payments/providers/stripe/link", tok, nil)
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[payments.LinkResult](t, rec)
+	res := testkit.StatusJSON[payments.LinkResult](t, rec, 200)
 	u, _ := url.Parse(res.AuthorizeURL)
 	q := u.Query()
 	if u.Path != "/oauth/authorize" || q.Get("client_id") != "ca_test123" || q.Get("scope") != "read_write" || q.Get("response_type") != "code" ||
@@ -123,8 +120,7 @@ func TestLinkExistingStripeAccountInSimulatorMode(t *testing.T) {
 	link := func() (*url.URL, *payments.ProviderAccount) {
 		t.Helper()
 		rec := h.do(t, "POST", "/v1/payments/providers/stripe/link", h.owner(t, au), nil) // (a token of now: the clock moves)
-		testkit.Status(t, rec, 200)
-		res := testkit.JSON[payments.LinkResult](t, rec)
+		res := testkit.StatusJSON[payments.LinkResult](t, rec, 200)
 		u, _ := url.Parse(res.AuthorizeURL)
 		if u.Query().Get("code") == "" || !strings.HasSuffix(u.Path, "/public/v1/payments/stripe/oauth") {
 			t.Fatalf("simulator authorize %s", res.AuthorizeURL)

@@ -86,11 +86,7 @@ func (s *service) seed(ctx context.Context, tid uuid.UUID) error {
 		return fmt.Errorf("books seed: tax registration: %w", err)
 	}
 	sd := &seeder{s: s, tid: tid, today: s.today()}
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		sd.c = c
 		sd.open, _ = FiscalYearRange(FiscalYear(sd.today.AddDays(-140), c.FiscalYearStartMonth), c.FiscalYearStartMonth)
 		for fy := FiscalYear(sd.open, c.FiscalYearStartMonth); fy <= FiscalYear(sd.today, c.FiscalYearStartMonth); fy++ {

@@ -74,8 +74,7 @@ func TestAdvanceRefundsOnCancellation(t *testing.T) {
 		t.Fatalf("overdue %+v", od)
 	}
 	rec := h.do(t, "POST", "/v1/shield/advance-payments/"+a2.ID.String()+"/refund", map[string]any{"reason": "out of stock, refunded late"})
-	testkit.Status(t, rec, 200)
-	if p := testkit.JSON[shield.AdvancePayment](t, rec); p.Status != shield.PayRefunded || p.RefundDueAt != nil {
+	if p := testkit.StatusJSON[shield.AdvancePayment](t, rec, 200); p.Status != shield.PayRefunded || p.RefundDueAt != nil {
 		t.Fatalf("manual refund %+v", p)
 	}
 

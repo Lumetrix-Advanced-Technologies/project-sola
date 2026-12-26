@@ -59,8 +59,7 @@ func TestWithholdingNeedsBINReviewAndCertificates(t *testing.T) {
 	}
 	rec := h.do("PUT", "/v1/billing/tax-profile", owner, map[string]any{"legal_name": "Dhaka Threads Ltd", "address": "Banani, Dhaka",
 		"tax_id": "000123456-0101", "withholding_entity": true})
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[TaxProfileView](t, rec); v.WithholdingReview != "" || !strings.Contains(strings.Join(v.Notes, " "), "waits for Owletly's check") {
+	if v := testkit.StatusJSON[TaxProfileView](t, rec, 200); v.WithholdingReview != "" || !strings.Contains(strings.Join(v.Notes, " "), "waits for Owletly's check") {
 		t.Fatalf("declared %+v", v)
 	}
 	// not reviewed: the invoice carries the full VAT, with a warning
@@ -155,8 +154,7 @@ func TestTaxProfileNoteNamesOnlyUsableWallets(t *testing.T) {
 	owner := h.token(tid)
 	note := func(rec *httptest.ResponseRecorder) string {
 		t.Helper()
-		testkit.Status(t, rec, 200)
-		return strings.Join(testkit.JSON[TaxProfileView](t, rec).Notes, " ")
+		return strings.Join(testkit.StatusJSON[TaxProfileView](t, rec, 200).Notes, " ")
 	}
 	if n := note(h.do("GET", "/v1/billing/tax-profile", owner, nil)); !strings.Contains(n, "net of VAT by bKash or Nagad and record") {
 		t.Fatalf("both wallets: %s", n)

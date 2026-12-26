@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // handlers returns the subscription handlers by type so tests can deliver events concurrently, the way a JetStream
@@ -222,7 +223,7 @@ func (r *lockRecorder) assertGlobalOrder(t *testing.T, minGroupTxs int) {
 
 func (h *harness) syncDays(a accountResp, days int) syncResp {
 	h.t.Helper()
-	return decode[syncResp](h.t, h.call("POST", fmt.Sprintf("/ad-accounts/%s/sync?days=%d", a.ID, days), nil), 200)
+	return testkit.StatusJSON[syncResp](h.t, h.call("POST", fmt.Sprintf("/ad-accounts/%s/sync?days=%d", a.ID, days), nil), 200)
 }
 
 // BUG-0113: an ads sync re-resolved pending attributions inside its own transaction and then locked the window's

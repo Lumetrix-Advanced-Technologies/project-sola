@@ -1,10 +1,10 @@
 //go:build !unix
 
-package commerce
+package ikit
 
 import "os"
 
 // Without flock (non-Unix dev machines) the state files are shared without a cross-process lock: one process at a
 // time should use a state directory there.
-func lockStateFile(*os.File) error   { return nil }
-func unlockStateFile(*os.File) error { return nil }
+func LockFile(*os.File) error   { return nil }
+func UnlockFile(*os.File) error { return nil }

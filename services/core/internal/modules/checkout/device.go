@@ -93,10 +93,7 @@ const maxErasedOrders = 100
 // links checkout issued for the contact (the order-status link of every submission carries it). Plain archiving keeps
 // them. Idempotent.
 func (s *service) onContactErased(ctx context.Context, e events.Event) error {
-	var p struct {
-		ContactID uuid.UUID `json:"contact_id"`
-		Reason    string    `json:"reason"`
-	}
+	var p contracts.ContactArchived
 	if err := e.Decode(&p); err != nil || p.ContactID == uuid.Nil {
 		return events.Permanent(fmt.Errorf("checkout: bad %s payload: %v", e.Type, err))
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
@@ -224,24 +225,10 @@ func (s *service) listFXRates(ctx context.Context, currency string, limit int) (
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
-	out := []FXRate{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+fxCols+` FROM billing.fx_rates WHERE $1 = '' OR from_currency = $1 OR to_currency = $1
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]FXRate, error) {
+		return db.AllOrEmpty(ctx, tx, scanFX, `SELECT `+fxCols+` FROM billing.fx_rates WHERE $1 = '' OR from_currency = $1 OR to_currency = $1
 			ORDER BY as_of DESC, from_currency, to_currency LIMIT $2`, currency, limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			f, err := scanFX(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, f)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // fxTable is the set of rates a report may use (every row dated on or before the report's end date).

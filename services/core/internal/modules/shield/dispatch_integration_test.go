@@ -66,8 +66,7 @@ func TestDispatchAndTracking(t *testing.T) {
 	// --- payout: one parcel.settled per delivered parcel, idempotent per parcel
 	rec := h.do(t, "POST", "/v1/shield/settlements", map[string]any{"courier": "steadfast", "settlement_id": "SF-PAY-1", "bank_ref": "BRAC-77",
 		"parcels": []map[string]any{{"tracking_code": *sh.TrackingCode, "cod_fee_minor": 1380}, {"tracking_code": "NOPE", "cod_fee_minor": 0}}}, "warehouse")
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[shield.SettlementResult](t, rec)
+	res := testkit.StatusJSON[shield.SettlementResult](t, rec, 200)
 	if res.Settled != 1 || res.NetMinor != 138000-6000-1380 || len(res.Skipped) != 1 {
 		t.Fatalf("settlement %+v", res)
 	}
@@ -84,8 +83,7 @@ func TestDispatchAndTracking(t *testing.T) {
 		t.Fatalf("viewer booked: %d", rec.Code)
 	}
 	rec = h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": r.ID, "courier": "steadfast"}, "warehouse")
-	testkit.Status(t, rec, 201)
-	rs := testkit.JSON[shield.Shipment](t, rec)
+	rs := testkit.StatusJSON[shield.Shipment](t, rec, 201)
 	// idempotent: booking again returns the active parcel
 	if again := testkit.JSON[shield.Shipment](t, h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": r.ID})); again.ID != rs.ID {
 		t.Fatal("second booking created another parcel")
@@ -120,13 +118,11 @@ func TestDispatchAndTracking(t *testing.T) {
 	h.orders.setStatus(c.ID, contracts.StatusReadyForDispatch)
 	cs := testkit.JSON[shield.Shipment](t, h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": c.ID}))
 	rec = h.do(t, "POST", "/v1/shield/shipments/"+cs.ID.String()+"/cancel", map[string]any{"reason": "wrong size packed"})
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[shield.Shipment](t, rec); got.Status != shield.ShipCancelled {
+	if got := testkit.StatusJSON[shield.Shipment](t, rec, 200); got.Status != shield.ShipCancelled {
 		t.Fatalf("cancel %+v", got)
 	}
 	rec = h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": c.ID, "courier": "pathao"})
-	testkit.Status(t, rec, 201)
-	if rb := testkit.JSON[shield.Shipment](t, rec); rb.Attempt != 2 || rb.Courier != "pathao" || !strings.HasSuffix(rb.MerchantRef, "-R2") {
+	if rb := testkit.StatusJSON[shield.Shipment](t, rec, 201); rb.Attempt != 2 || rb.Courier != "pathao" || !strings.HasSuffix(rb.MerchantRef, "-R2") {
 		t.Fatalf("re-book %+v", rb)
 	}
 	// picked-up parcels cannot be cancelled
@@ -170,8 +166,7 @@ func TestCODIgnoresAHeldDuplicateAdvance(t *testing.T) {
 	book := func() shield.Shipment {
 		t.Helper()
 		rec := h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": o.ID})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[shield.Shipment](t, rec)
+		return testkit.StatusJSON[shield.Shipment](t, rec, 201)
 	}
 	sh := book()
 	if sh.CODAmountMinor != 150000-12000 {
@@ -207,8 +202,7 @@ func TestCODAfterReinstatingALateAdvanceSalesCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := h.env.Do(t, "GET", "/hooks/shield/bkash/callback?paymentID="+late+"&status=success", "", nil, "Accept", "application/json")
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[map[string]string](t, rec); got["status"] != "unallocated" {
+	if got := testkit.StatusJSON[map[string]string](t, rec, 200); got["status"] != "unallocated" {
 		t.Fatalf("late payment: %+v", got)
 	}
 	h.orders.setPaid(o.ID, 13000) // sales counts shield.advance_fee.paid, unallocated or not
@@ -218,8 +212,7 @@ func TestCODAfterReinstatingALateAdvanceSalesCounted(t *testing.T) {
 		t.Fatalf("not reinstated: %+v", a)
 	}
 	rec = h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": o.ID})
-	testkit.Status(t, rec, 201)
-	if sh := testkit.JSON[shield.Shipment](t, rec); sh.CODAmountMinor != 250000-13000 {
+	if sh := testkit.StatusJSON[shield.Shipment](t, rec, 201); sh.CODAmountMinor != 250000-13000 {
 		t.Fatalf("COD after a reinstated advance: %d, want %d", sh.CODAmountMinor, 250000-13000)
 	}
 }
@@ -256,8 +249,7 @@ func TestDeliveredCODComesFromTheParcel(t *testing.T) {
 	h.complete(t, sC, payment.OutcomeApprove) // late capture of the switched-away attempt: held, owed back
 	h.orders.setPaid(o.ID, 24000)             // sales still counts the duplicate: its own due is 126000
 	rec := h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": o.ID})
-	testkit.Status(t, rec, 201)
-	if sh := testkit.JSON[shield.Shipment](t, rec); sh.CODAmountMinor != 138000 {
+	if sh := testkit.StatusJSON[shield.Shipment](t, rec, 201); sh.CODAmountMinor != 138000 {
 		t.Fatalf("COD %d, want 138000", sh.CODAmountMinor)
 	}
 	for i := 0; i < 40; i++ { // hourly polls: picked up, in transit, delivered
@@ -286,23 +278,12 @@ func TestNetworkSignalsPrivacyAndBlacklist(t *testing.T) {
 	}
 	now := h.env.Clock.Now()
 	outcome := func(tenant uuid.UUID, phone string, status contracts.OrderStatus, at time.Time) uuid.UUID {
-		oid := uuid.New()
-		data := map[string]any{"order_id": oid, "status": status, "snapshot": contracts.OrderSnapshot{ID: oid,
-			Customer: contracts.Customer{Phone: phone}}}
-		switch status {
-		case contracts.StatusDelivered:
-			data["delivered_at"] = at
-		case contracts.StatusRefused:
-			data["refused_at"] = at
-		}
-		h.publish(t, tenant, "sales.order."+string(status), oid.String(), data)
-		return oid
+		return h.publishOutcome(t, tenant, phone, status, at)
 	}
 	simulate := func(tenant uuid.UUID, phone string) map[string]any {
 		rec := h.env.Do(t, "POST", "/v1/shield/simulate", h.env.TokenFor(t, tenant, uuid.New(), "owner"),
 			map[string]any{"phone": phone, "amount_minor": 150000, "evidence": map[string]any{"q": 0.8}})
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[map[string]any](t, rec)
+		return testkit.StatusJSON[map[string]any](t, rec, 200)
 	}
 	score := func(m map[string]any) int { return int(m["assessment"].(map[string]any)["score"].(float64)) }
 	derived := func(m map[string]any) map[string]any { return m["derived"].(map[string]any) }
@@ -356,8 +337,7 @@ func TestNetworkSignalsPrivacyAndBlacklist(t *testing.T) {
 	h.orders.put(contracts.OrderSnapshot{ID: refused, Status: contracts.StatusRefused, Customer: contracts.Customer{Phone: pb}})
 	rec := h.env.Do(t, "POST", "/v1/shield/blacklist", h.env.TokenFor(t, B, uuid.New(), "admin"),
 		map[string]any{"order_id": refused, "reason_code": "refused_delivery", "note": "refused twice"})
-	testkit.Status(t, rec, 201)
-	rb := testkit.JSON[shield.BlacklistReport](t, rec)
+	rb := testkit.StatusJSON[shield.BlacklistReport](t, rec, 201)
 	if !rb.Verified || rb.Status != "active" {
 		t.Fatalf("evidence report %+v", rb)
 	}
@@ -369,8 +349,7 @@ func TestNetworkSignalsPrivacyAndBlacklist(t *testing.T) {
 	}
 	// C reports by phone without evidence: unverified, does not count until trust & safety verifies it
 	rec = h.env.Do(t, "POST", "/v1/shield/blacklist", h.env.TokenFor(t, C, uuid.New(), "owner"), map[string]any{"phone": "01711000030", "reason_code": "fake_order"})
-	testkit.Status(t, rec, 201)
-	rc := testkit.JSON[shield.BlacklistReport](t, rec)
+	rc := testkit.StatusJSON[shield.BlacklistReport](t, rec, 201)
 	if rc.Verified {
 		t.Fatal("report without evidence auto-verified")
 	}
@@ -397,8 +376,7 @@ func TestNetworkSignalsPrivacyAndBlacklist(t *testing.T) {
 	}
 	// D (not sharing) may still report: it counts for D only
 	rec = h.env.Do(t, "POST", "/v1/shield/blacklist", h.env.TokenFor(t, D, uuid.New(), "owner"), map[string]any{"phone": "+8801711000040", "reason_code": "abusive"})
-	testkit.Status(t, rec, 201)
-	rd := testkit.JSON[shield.BlacklistReport](t, rec)
+	rd := testkit.StatusJSON[shield.BlacklistReport](t, rec, 201)
 	if _, err := mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &D, map[string]any{"report_id": rd.ID})); err != nil {
 		t.Fatal(err)
 	}
@@ -433,8 +411,7 @@ func TestStatsSettingsAndIsolation(t *testing.T) {
 	h.orderEvent(t, good, contracts.StatusDelivered, map[string]any{"delivered_at": h.env.Clock.Now()})
 
 	rec := h.do(t, "GET", "/v1/shield/stats", nil, "viewer")
-	testkit.Status(t, rec, 200)
-	st := testkit.JSON[shield.Stats](t, rec)
+	st := testkit.StatusJSON[shield.Stats](t, rec, 200)
 	if st.Assessed != 2 || st.Decision["auto_approve"] != 1 || st.Decision["voice_confirm"] != 1 || st.Delivered != 1 ||
 		st.PreventedRTO <= 0.3 || st.SavingsEstimateMinor != int64(st.PreventedRTO*15000+0.5) || st.Calls["declined"] != 1 {
 		t.Fatalf("stats %+v", st)

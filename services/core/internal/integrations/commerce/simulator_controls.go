@@ -340,6 +340,12 @@ func (p *simProvider) SimulateOrderStatus(_ context.Context, id, status string) 
 	case OrderRefunded, OrderReturned:
 		o.o.PaymentStatus = PaymentRefunded
 	}
+	return p.orderChanged(a, o, topic, id)
+}
+
+// orderChanged records a change of order o (a revision of the account) and answers the order as the platform shows it;
+// the caller holds p.s.mu, which is released before the webhook of topic is sent.
+func (p *simProvider) orderChanged(a *simAccount, o *simOrder, topic, id string) (ExternalOrder, error) {
 	a.rev++
 	o.rev = a.rev
 	ev := p.s.event(a, topic, id)
@@ -374,13 +380,7 @@ func (p *simProvider) SimulateRefund(_ context.Context, id string, amount int64)
 		o.o.PaymentStatus, o.o.Status = PaymentRefunded, OrderRefunded
 	}
 	o.o.UpdatedAt = p.s.now()
-	a.rev++
-	o.rev = a.rev
-	ev := p.s.event(a, TopicOrderUpdated, id)
-	view := p.s.orderView(a, o.o)
-	p.s.mu.Unlock()
-	p.s.send([]WebhookEvent{ev})
-	return view, nil
+	return p.orderChanged(a, o, TopicOrderUpdated, id)
 }
 
 func (p *simProvider) SimulateCancelLine(_ context.Context, id, variant string) (ExternalOrder, error) {
@@ -418,13 +418,7 @@ func (p *simProvider) SimulateCancelLine(_ context.Context, id, variant string) 
 	o.o.Lines = append(append([]ExternalLine{}, o.o.Lines[:at]...), o.o.Lines[at+1:]...)
 	o.o.Total = money.New(max(o.o.Total.Minor-(l.UnitPrice.Minor*l.Quantity-l.Discount.Minor), 0), a.currency)
 	o.o.UpdatedAt = p.s.now()
-	a.rev++
-	o.rev = a.rev
-	ev := p.s.event(a, TopicOrderUpdated, id)
-	view := p.s.orderView(a, o.o)
-	p.s.mu.Unlock()
-	p.s.send([]WebhookEvent{ev})
-	return view, nil
+	return p.orderChanged(a, o, TopicOrderUpdated, id)
 }
 
 func (p *simProvider) SimulatePayout(ctx context.Context) (Payout, error) {

@@ -304,8 +304,7 @@ func TestReturnRefundGoesBackThroughPayments(t *testing.T) {
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDispatched, nil), 200)
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDelivered, nil), 200)
 	rec := h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID, "refund_minor": 300000})
-	testkit.Status(t, rec, 201)
-	ret := testkit.JSON[sales.Return](t, rec)
+	ret := testkit.StatusJSON[sales.Return](t, rec, 201)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/receive", "sales", map[string]any{}), 200)
 
 	// the provider refunds the first ask (newest attempt) but the answer is lost: the run moves on to the older
@@ -335,8 +334,7 @@ func TestReturnRefundGoesBackThroughPayments(t *testing.T) {
 	testkit.Status(t, h.transition(t, cod.ID, contracts.StatusDispatched, nil), 200)
 	testkit.Status(t, h.transition(t, cod.ID, contracts.StatusDelivered, nil), 200)
 	rec = h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": cod.ID, "refund_minor": 1000})
-	testkit.Status(t, rec, 201)
-	r2 := testkit.JSON[sales.Return](t, rec)
+	r2 := testkit.StatusJSON[sales.Return](t, rec, 201)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+r2.ID.String()+"/receive", "sales", map[string]any{}), 200)
 	testkit.Status(t, h.do(t, "POST", "/returns/"+r2.ID.String()+"/refund", "sales", map[string]any{}), 200)
 	if n := h.env.RunJobs(t, sales.JobRefundOnline); n != 0 {

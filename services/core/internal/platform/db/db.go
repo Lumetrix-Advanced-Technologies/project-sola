@@ -226,6 +226,17 @@ func Ambient(ctx context.Context) (tx pgx.Tx, platform bool, ok bool) {
 	return st.tx, st.platform, true
 }
 
+// AmbientRead runs read in the caller's transaction when ctx carries one (Ambient), else in a platform read
+// transaction: a read of a table without RLS (settings, flags, kill switches) that a caller's port call makes inside
+// its own transaction, where waiting for a second pool connection deadlocks the pool under load. cacheable is false
+// for a platform transaction, which may hold writes it has not committed.
+func (d *DB) AmbientRead(ctx context.Context, read TxFunc) (cacheable bool, err error) {
+	if tx, platform, ok := Ambient(ctx); ok {
+		return !platform, read(tx)
+	}
+	return true, d.InPlatformReadTx(ctx, read)
+}
+
 func joinable(ctx context.Context, tenantID uuid.UUID, platform bool) (pgx.Tx, bool) {
 	st, ok := ctx.Value(txKey{}).(*txState)
 	if !ok || st == nil {
@@ -271,6 +282,16 @@ func TenantRead[T any](ctx context.Context, d *DB, tenantID uuid.UUID, fn func(t
 // TenantWrite is TenantRead over InTenantTx (read-write; committed when fn succeeds).
 func TenantWrite[T any](ctx context.Context, d *DB, tenantID uuid.UUID, fn func(tx pgx.Tx) (T, error)) (T, error) {
 	return valueOf(fn, func(f TxFunc) error { return d.InTenantTx(ctx, tenantID, f) })
+}
+
+// PlatformRead is TenantRead over InPlatformReadTx (a read across tenants: the jobs, ops and routing).
+func PlatformRead[T any](ctx context.Context, d *DB, fn func(tx pgx.Tx) (T, error)) (T, error) {
+	return valueOf(fn, func(f TxFunc) error { return d.InPlatformReadTx(ctx, f) })
+}
+
+// PlatformWrite is TenantRead over InPlatformTx (read-write across tenants; committed when fn succeeds).
+func PlatformWrite[T any](ctx context.Context, d *DB, fn func(tx pgx.Tx) (T, error)) (T, error) {
+	return valueOf(fn, func(f TxFunc) error { return d.InPlatformTx(ctx, f) })
 }
 
 func valueOf[T any](fn func(tx pgx.Tx) (T, error), run func(TxFunc) error) (T, error) {
@@ -371,6 +392,21 @@ func CurrentTenant(tx pgx.Tx) uuid.UUID {
 		return t.state.tenantID
 	}
 	return uuid.Nil
+}
+
+// Savepoint runs fn inside a SAVEPOINT of tx: when fn fails the savepoint is rolled back, so tx stays usable (a
+// failed port call of another module joining the transaction through WithTx cannot poison it), and fn's error is
+// returned.
+func Savepoint(ctx context.Context, tx pgx.Tx, fn func() error) error {
+	sp, err := Unwrap(tx).Begin(ctx)
+	if err != nil {
+		return err
+	}
+	if ferr := fn(); ferr != nil {
+		_ = sp.Rollback(ctx)
+		return ferr
+	}
+	return sp.Commit(ctx)
 }
 
 // Unwrap returns the underlying pgx.Tx of a tracked transaction.

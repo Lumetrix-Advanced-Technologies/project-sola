@@ -66,6 +66,38 @@ type lvResponse struct {
 	Body   []byte
 }
 
+// jsonBody makes body, as JSON, the request's body (none when body is nil).
+func (in *lvRequest) jsonBody(body any) error {
+	if body == nil {
+		return nil
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	in.Body, in.ContentType = b, "application/json"
+	return nil
+}
+
+// doJSON sends in with body as its JSON and decodes a 2xx answer into out (nothing when out is nil or the answer
+// empty); any other status is refused's error.
+func (h lvHTTP) doJSON(ctx context.Context, in lvRequest, body, out any, refused func(lvResponse) error) error {
+	if err := in.jsonBody(body); err != nil {
+		return err
+	}
+	r, err := h.do(ctx, in)
+	if err != nil {
+		return err
+	}
+	if r.Status < 200 || r.Status > 299 {
+		return refused(r)
+	}
+	if out == nil || len(r.Body) == 0 {
+		return nil
+	}
+	return lvDecode(h.platform, r.Body, out)
+}
+
 // do sends the request. A transport failure is a retryable outage whose message never contains the URL.
 func (h lvHTTP) do(ctx context.Context, in lvRequest) (lvResponse, error) {
 	var body io.Reader
@@ -198,22 +230,11 @@ func lvMinor(dec, currency string) (int64, error) {
 	if !ok {
 		return 0, fmt.Errorf("invalid amount %q", lvClean(s, 40))
 	}
-	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(money.Exponent(currency))), nil)
-	r.Mul(r, new(big.Rat).SetInt(scale))
-	num, den := r.Num(), r.Denom()
-	q, m := new(big.Int).QuoRem(num, den, new(big.Int))
-	twice := new(big.Int).Lsh(new(big.Int).Abs(m), 1)
-	if c := twice.Cmp(den); c > 0 || (c == 0 && q.Bit(0) == 1) {
-		if num.Sign() < 0 {
-			q.Sub(q, big.NewInt(1))
-		} else {
-			q.Add(q, big.NewInt(1))
-		}
-	}
-	if !q.IsInt64() {
+	v, ok := money.RatMinor(r, currency)
+	if !ok {
 		return 0, money.ErrOverflow
 	}
-	return q.Int64(), nil
+	return v, nil
 }
 
 // lvWhole parses a count a platform may send as 100, "100" or 100.0 (rounded half to even; false when unreadable).

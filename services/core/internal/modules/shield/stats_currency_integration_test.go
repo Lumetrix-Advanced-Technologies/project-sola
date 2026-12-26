@@ -19,8 +19,7 @@ func TestStatsAreInTheWorkspaceCurrency(t *testing.T) {
 	stats := func() shield.Stats {
 		t.Helper()
 		rec := h.do(t, "GET", "/v1/shield/stats", nil)
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[shield.Stats](t, rec)
+		return testkit.StatusJSON[shield.Stats](t, rec, 200)
 	}
 	// identity not reachable: the Taka (Bangladesh first)
 	if st := stats(); st.Currency != "BDT" {

@@ -28,7 +28,7 @@ type steadfast struct {
 }
 
 func init() {
-	Register("steadfast", func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register("steadfast", func(cfg ikit.Config) (Provider, error) {
 		key, err := cfg.Cred("api_key")
 		if err != nil {
 			return nil, err
@@ -37,10 +37,7 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
+		clk := cfg.ClockOrReal()
 		return &steadfast{cfg: cfg, base: baseURL(cfg, "https://portal.packzy.com/api/v1"), key: key, secret: secret, clk: clk}, nil
 	})
 }

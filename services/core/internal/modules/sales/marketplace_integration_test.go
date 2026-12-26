@@ -181,8 +181,7 @@ func TestOversoldImportStaysNotReadyWhenAmended(t *testing.T) {
 	// the merchant corrects the address (an amendment shield re-assesses): still no stock held
 	rec := h.do(t, "PATCH", "/orders/"+id.String(), "sales", map[string]any{
 		"shipping_address": map[string]any{"line1": "Zindabazar 4", "district": "Sylhet"}})
-	testkit.Status(t, rec, 200)
-	if o := testkit.JSON[sales.Order](t, rec); !o.HasPreOrder || !stored(id).HasPreOrder || amendedPreOrder(id) != true {
+	if o := testkit.StatusJSON[sales.Order](t, rec, 200); !o.HasPreOrder || !stored(id).HasPreOrder || amendedPreOrder(id) != true {
 		t.Fatalf("address edit cleared the oversold marking: %v %v %v", o.HasPreOrder, stored(id).HasPreOrder, amendedPreOrder(id))
 	}
 	// and the delivery charge

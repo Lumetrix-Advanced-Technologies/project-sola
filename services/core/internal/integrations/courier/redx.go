@@ -27,15 +27,12 @@ type redx struct {
 }
 
 func init() {
-	Register("redx", func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register("redx", func(cfg ikit.Config) (Provider, error) {
 		tok, err := cfg.Cred("access_token")
 		if err != nil {
 			return nil, err
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
+		clk := cfg.ClockOrReal()
 		return &redx{cfg: cfg, base: baseURL(cfg, "https://openapi.redx.com.bd/v1.0.0-beta"), tok: tok, clk: clk}, nil
 	})
 }

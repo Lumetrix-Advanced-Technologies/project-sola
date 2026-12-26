@@ -3,7 +3,6 @@ package connect
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -35,16 +34,7 @@ import (
 
 const maxHookBody = 256 << 10
 
-func readBody(r *http.Request) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
-	if err != nil {
-		return nil, apperr.BadRequest("invalid_body", "cannot read body")
-	}
-	if len(b) > maxHookBody {
-		return nil, apperr.BadRequest("body_too_large", "webhook body too large")
-	}
-	return b, nil
-}
+func readBody(r *http.Request) ([]byte, error) { return httpx.ReadBody(r, maxHookBody) }
 
 // Ingest verifies, routes and stores a webhook; it returns the answer status (queued | duplicate | ignored).
 func (s *service) Ingest(ctx context.Context, route string, r *http.Request) (string, error) {

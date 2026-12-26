@@ -26,6 +26,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 func newID() uuid.UUID { return ids.New() }
@@ -65,11 +66,7 @@ func newService(d *module.Deps) *service {
 	return s
 }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 func (s *service) now() time.Time { return s.d.Clock.Now().UTC() }
 
@@ -79,11 +76,7 @@ func auditEntry(tenantID uuid.UUID, action, resource, id string, before, after a
 }
 
 func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ, subject string, payload any) error {
-	evt, err := events.New(tenantID, typ, subject, payload)
-	if err != nil {
-		return err
-	}
-	return s.d.Bus.PublishTx(ctx, tx, evt)
+	return events.Publish(ctx, s.d.Bus, tx, tenantID, typ, subject, payload)
 }
 
 // pendingEvent is an event to publish in the transaction that caused it.

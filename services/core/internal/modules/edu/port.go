@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
@@ -48,13 +49,7 @@ func publishedAt(status string, prev *time.Time, now time.Time) *time.Time {
 }
 
 func (p academyPort) ListCourses(ctx context.Context) ([]contracts.AcademyCourse, error) {
-	var out []contracts.AcademyCourse
-	err := p.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		out, err = p.s.st.listCourses(ctx, tx)
-		return err
-	})
-	return out, err
+	return db.PlatformRead(ctx, p.s.d.DB, func(tx pgx.Tx) ([]contracts.AcademyCourse, error) { return p.s.st.listCourses(ctx, tx) })
 }
 
 func (p academyPort) GetCourse(ctx context.Context, courseID uuid.UUID) (contracts.AcademyCourse, []contracts.AcademyLesson, error) {
@@ -141,13 +136,7 @@ func (p academyPort) DeleteCourse(ctx context.Context, courseID uuid.UUID) error
 }
 
 func (p academyPort) GetLesson(ctx context.Context, lessonID uuid.UUID) (contracts.AcademyLesson, error) {
-	var l contracts.AcademyLesson
-	err := p.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		l, err = p.s.st.lesson(ctx, tx, lessonID.String())
-		return err
-	})
-	return l, err
+	return db.PlatformRead(ctx, p.s.d.DB, func(tx pgx.Tx) (contracts.AcademyLesson, error) { return p.s.st.lesson(ctx, tx, lessonID.String()) })
 }
 
 func (p academyPort) CreateLesson(ctx context.Context, courseID uuid.UUID, in contracts.AcademyLessonInput) (contracts.AcademyLesson, error) {

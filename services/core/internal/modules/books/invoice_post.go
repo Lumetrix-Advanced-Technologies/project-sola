@@ -390,17 +390,10 @@ func (s *service) creditNoteTx(ctx context.Context, tx pgx.Tx, tid, invoiceID uu
 
 // ListInvoices lists documents.
 func (s *service) ListInvoices(ctx context.Context, tid uuid.UUID, f InvoiceFilter) ([]Invoice, error) {
-	var out []Invoice
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, f.CompanyID)
-		if err != nil {
-			return err
-		}
-		f.CompanyID = c.ID
-		out, err = listInvoices(ctx, tx, f)
-		return err
+	return companyList(ctx, s, tid, f.CompanyID, func(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]Invoice, error) {
+		f.CompanyID = id
+		return listInvoices(ctx, tx, f)
 	})
-	return out, err
 }
 
 // GetInvoice returns a document with lines and allocations.

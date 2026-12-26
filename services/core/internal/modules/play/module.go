@@ -158,20 +158,16 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 func (m *Module) Health(ctx context.Context) module.Health {
 	d := m.deps
 	if d == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	details := map[string]any{
 		"contacts": ports.Has[contracts.Contacts](d.Ports),
 		"catalog":  ports.Has[contracts.Catalog](d.Ports),
 		"vouchers": ports.Has[contracts.Vouchers](d.Ports),
 	}
-	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if err := d.DB.Ping(pctx); err != nil {
-		details["db"] = err.Error()
+	if !module.PingDB(ctx, d.DB, details) {
 		return module.Health{Status: module.HealthDown, Details: details}
 	}
-	details["db"] = "ok"
 	if !details["contacts"].(bool) {
 		details["note"] = "owlKEEPER contacts port missing: links cannot be issued to customers"
 		return module.Health{Status: module.HealthDegraded, Details: details}

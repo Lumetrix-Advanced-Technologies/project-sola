@@ -17,12 +17,15 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/settings"
 )
@@ -88,6 +91,34 @@ type ActionSpec struct {
 	InputSchema map[string]any `json:"input_schema,omitempty" ts:"JsonSchema"`
 	Dangerous   bool           `json:"dangerous"`
 	Scope       ActionScope    `json:"scope"` // "tenant" | "global"
+}
+
+// ObjectSchema is the JSON Schema of an action's input: an object of props with no other member, required naming the
+// members it must have (none when empty).
+func ObjectSchema(required []any, props map[string]any) map[string]any {
+	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+// NotInitialised is the Health of a module asked before its Init ran.
+func NotInitialised() Health {
+	return Health{Status: HealthDown, Details: map[string]any{"error": "not initialised"}}
+}
+
+// PingDB records the database in a Health's details: "ok", or the error of a ping that did not answer within 2 s
+// (false: the module is down).
+func PingDB(ctx context.Context, database *db.DB, details map[string]any) bool {
+	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := database.Ping(pctx); err != nil {
+		details["db"] = err.Error()
+		return false
+	}
+	details["db"] = "ok"
+	return true
 }
 
 // Manifest describes a module (contract §4). Everything an operator may need
@@ -208,6 +239,18 @@ type ActionCall struct {
 	Input    json.RawMessage `json:"input,omitempty"`
 	Actor    audit.Actor     `json:"actor"`
 	Confirm  bool            `json:"confirm"`
+}
+
+// TenantScoped is the workspace of an action that runs per workspace (400 tenant_required for a call without one),
+// and ctx with the call's actor, so the module's own audit names whoever invoked it.
+func (c ActionCall) TenantScoped(ctx context.Context) (context.Context, uuid.UUID, error) {
+	if c.TenantID == nil {
+		return ctx, uuid.Nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
+	}
+	if c.Actor.Type != "" {
+		ctx = audit.WithActor(ctx, c.Actor)
+	}
+	return ctx, *c.TenantID, nil
 }
 
 // DecodeInput unmarshals Input into dst (no-op when Input is empty).

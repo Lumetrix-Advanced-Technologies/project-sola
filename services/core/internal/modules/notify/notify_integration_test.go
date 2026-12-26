@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -114,9 +115,7 @@ func (h *harness) owner(tid uuid.UUID, email string) uuid.UUID {
 func (h *harness) publish(tid uuid.UUID, typ string, data any) events.Event {
 	h.t.Helper()
 	ev := events.MustNew(tid, typ, "s", data)
-	if err := h.env.DB.InTenantTx(h.ctx, tid, func(tx pgx.Tx) error { return h.env.Deps.Bus.PublishTx(h.ctx, tx, ev) }); err != nil {
-		h.t.Fatal(err)
-	}
+	h.env.Publish(h.t, ev)
 	h.env.Drain(h.t)
 	return ev
 }
@@ -126,19 +125,9 @@ func (h *harness) messages() []Message {
 	h.t.Helper()
 	var out []Message
 	err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(h.ctx, `SELECT `+msgCols+` FROM notify.messages ORDER BY created_at, id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			m, err := scanMessage(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
+		var err error
+		out, err = db.All(h.ctx, tx, scanMessage, `SELECT `+msgCols+` FROM notify.messages ORDER BY created_at, id`)
+		return err
 	})
 	if err != nil {
 		h.t.Fatal(err)

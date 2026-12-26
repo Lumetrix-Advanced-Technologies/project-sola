@@ -197,7 +197,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 func (m *Module) Health(ctx context.Context) module.Health {
 	d := m.deps
 	if d == nil || m.svc == nil {
-		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": "not initialised"}}
+		return module.NotInitialised()
 	}
 	details := map[string]any{
 		"catalog_port":   ports.Has[contracts.Catalog](d.Ports),
@@ -205,11 +205,9 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := d.DB.Ping(pctx); err != nil {
-		details["db"] = err.Error()
+	if !module.PingDB(pctx, d.DB, details) {
 		return module.Health{Status: module.HealthDown, Details: details}
 	}
-	details["db"] = "ok"
 	status := module.HealthOK
 	if d.Integr != nil && d.Integr.Brain() != nil {
 		if err := d.Integr.Brain().Health(pctx); err != nil {

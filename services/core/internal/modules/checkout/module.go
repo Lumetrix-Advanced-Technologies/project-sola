@@ -20,7 +20,6 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -38,13 +37,7 @@ type Module struct {
 // New returns the module (registered once in internal/modules/all).
 func New() module.Module { return &Module{} }
 
-func objectSchema(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var objectSchema = module.ObjectSchema
 
 // Manifest implements module.Module.
 func (m *Module) Manifest() module.Manifest {
@@ -106,12 +99,9 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 
 // RunAction implements module.ActionRunner.
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
-	if call.TenantID == nil {
-		return nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
-	}
-	tenantID := *call.TenantID
-	if call.Actor.Type != "" {
-		ctx = audit.WithActor(ctx, call.Actor)
+	ctx, tenantID, err := call.TenantScoped(ctx)
+	if err != nil {
+		return nil, err
 	}
 	switch call.Key {
 	case ActionRevokeLink:

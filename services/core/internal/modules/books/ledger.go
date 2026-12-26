@@ -606,19 +606,12 @@ func (s *service) GetEntry(ctx context.Context, tid, id uuid.UUID) (Entry, error
 
 // ListEntries lists entries (keyset pagination on (date, id) descending).
 func (s *service) ListEntries(ctx context.Context, tid uuid.UUID, f EntryFilter) ([]Entry, error) {
-	var out []Entry
 	var err error
 	if f.BranchIDs, err = httpx.BranchScopeFrom(ctx).Narrow(nil); err != nil { // B2: the caller's branches
 		return nil, err
 	}
-	err = s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, f.CompanyID)
-		if err != nil {
-			return err
-		}
-		f.CompanyID = c.ID
-		out, err = listEntries(ctx, tx, f)
-		return err
+	return companyList(ctx, s, tid, f.CompanyID, func(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]Entry, error) {
+		f.CompanyID = id
+		return listEntries(ctx, tx, f)
 	})
-	return out, err
 }

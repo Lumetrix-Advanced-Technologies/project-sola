@@ -20,6 +20,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -99,7 +101,8 @@ func validLinkToken(token string) bool {
 }
 
 // consoleURL is the merchant console's origin the links open: notify's console_url setting when set, else derived
-// from the public base URL the way notify derives it (https://pay.<domain> → https://app.<domain>), else the dev console.
+// from the public base URL the way notify derives it (config.DeriveHost: https://pay.<domain> → https://app.<domain>),
+// else the dev console.
 func (s *service) consoleURL(ctx context.Context) string {
 	var cfg struct {
 		ConsoleURL string `json:"console_url"`
@@ -107,30 +110,7 @@ func (s *service) consoleURL(ctx context.Context) string {
 	if err := s.d.Settings.Decode(ctx, uuid.Nil, "notify", &cfg); err == nil && strings.TrimSpace(cfg.ConsoleURL) != "" {
 		return strings.TrimRight(strings.TrimSpace(cfg.ConsoleURL), "/")
 	}
-	return consoleOrigin(s.d.Config.PublicBaseURL)
-}
-
-// consoleOrigin derives the console's origin from the public base URL (notify's deriveHost rule for "app").
-func consoleOrigin(publicBase string) string {
-	const fallback = "http://localhost:5173"
-	u, err := url.Parse(publicBase)
-	if err != nil || u.Host == "" {
-		return fallback
-	}
-	host := u.Hostname()
-	if host == "localhost" || host == "127.0.0.1" || !strings.Contains(host, ".") {
-		return fallback
-	}
-	parts := strings.SplitN(host, ".", 2)
-	if parts[0] == "pay" || parts[0] == "api" || parts[0] == "app" || parts[0] == "ops" {
-		host = "app." + parts[1]
-	} else {
-		host = "app." + host
-	}
-	if p := u.Port(); p != "" {
-		host += ":" + p
-	}
-	return u.Scheme + "://" + host
+	return config.DeriveHost(s.d.Config.PublicBaseURL, "app", "http://localhost:5173")
 }
 
 func (s *service) consoleLink(ctx context.Context, path, token string) string {
@@ -252,12 +232,7 @@ func (s *service) ResendVerification(ctx context.Context, in EmailInput) (Accept
 
 // userForRecovery finds an enabled account by address (nil when there is none, or it is disabled).
 func (s *service) userForRecovery(ctx context.Context, email string) (*userRow, error) {
-	var u userRow
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		u, err = s.st.userByEmail(ctx, tx, email)
-		return err
-	})
+	u, err := db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) (userRow, error) { return s.st.userByEmail(ctx, tx, email) })
 	if apperr.IsNotFound(err) {
 		return nil, nil
 	}

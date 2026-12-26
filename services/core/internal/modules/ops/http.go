@@ -166,6 +166,26 @@ func decodeIDCursor(s string) (uuid.UUID, error) {
 }
 
 // keyset reads ?limit= & ?cursor= for (time, id) keysets.
+// tenantKeyset is keyset, then the ?tenant_id= filter.
+func tenantKeyset(r *http.Request) (limit int, after *tenantCursor, tid *uuid.UUID, err error) {
+	if limit, after, err = keyset(r); err == nil {
+		tid, err = httpx.QueryUUID(r, "tenant_id")
+	}
+	return limit, after, tid, err
+}
+
+// jobPage reads a list of jobs' page (newest first: the cursor is the last id shown), then its ?tenant_id= filter.
+func jobPage(r *http.Request) (limit int, before uuid.UUID, tid *uuid.UUID, err error) {
+	limit, cur, err := httpx.PageParams(r)
+	if err != nil {
+		return 0, uuid.Nil, nil, err
+	}
+	if before, err = decodeIDCursor(cur); err == nil {
+		tid, err = httpx.QueryUUID(r, "tenant_id")
+	}
+	return limit, before, tid, err
+}
+
 func keyset(r *http.Request) (int, *tenantCursor, error) {
 	limit, cur, err := httpx.PageParams(r)
 	if err != nil {
@@ -390,11 +410,7 @@ func (m *Module) moduleEvents(w http.ResponseWriter, r *http.Request) error {
 	if _, err := m.svc.manifest(id); err != nil {
 		return err
 	}
-	limit, after, err := keyset(r)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
+	limit, after, tid, err := tenantKeyset(r)
 	if err != nil {
 		return err
 	}
@@ -434,15 +450,7 @@ func (m *Module) moduleEvents(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) moduleJobs(w http.ResponseWriter, r *http.Request) error {
-	limit, cur, err := httpx.PageParams(r)
-	if err != nil {
-		return err
-	}
-	before, err := decodeIDCursor(cur)
-	if err != nil {
-		return err
-	}
-	tid, err := httpx.QueryUUID(r, "tenant_id")
+	limit, before, tid, err := jobPage(r)
 	if err != nil {
 		return err
 	}

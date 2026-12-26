@@ -23,13 +23,7 @@ import (
 
 // Ops actions (manifest; invoked from owletly ops, audited by the platform).
 
-func objectSchema(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var objectSchema = module.ObjectSchema
 
 var uuidProp = map[string]any{"type": "string", "format": "uuid"}
 

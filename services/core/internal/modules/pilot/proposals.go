@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -321,12 +322,7 @@ func ParseCursor(s string) (Cursor, bool) {
 
 // getProposal is GET /v1/pilot/proposals/{id} (404 outside a branch-scoped caller's branches).
 func (s *service) getProposal(ctx context.Context, tenantID uuid.UUID, p httpx.Principal, id uuid.UUID) (Proposal, error) {
-	var out Proposal
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.proposal(ctx, tx, tenantID, id, false)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Proposal, error) { return s.st.proposal(ctx, tx, tenantID, id, false) })
 	if err != nil {
 		return Proposal{}, err
 	}

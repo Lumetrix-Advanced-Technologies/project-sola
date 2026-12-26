@@ -313,12 +313,8 @@ func amzDo(ctx context.Context, h lvHTTP, token, method, rawURL string, q url.Va
 		"X-Amz-Date":         {h.now().Format("20060102T150405Z")},
 		"User-Agent":         {amzUserAgent},
 	}}
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return lvResponse{}, err
-		}
-		req.Body, req.ContentType = b, "application/json"
+	if err := req.jsonBody(body); err != nil {
+		return lvResponse{}, err
 	}
 	r, err := h.do(ctx, req)
 	if err != nil {

@@ -45,7 +45,7 @@ type Simulator struct {
 	outcomes map[string]string
 	refunds  []Refund
 	refundBy map[string]int // refund idempotency key -> index in refunds
-	failures map[string]error
+	failures ikit.Failures
 	lost     map[string]bool // ops whose answer is lost after they ran (LoseAnswer)
 	latency  map[string]time.Duration
 }
@@ -80,14 +80,8 @@ func (s *Simulator) wait(ctx context.Context, op string) {
 
 // NewSimulator builds a simulator.
 func NewSimulator(cfg ikit.Config) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	name := cfg.Name
-	if name == "" {
-		name = ikit.SimulatorName
-	}
+	clk := cfg.ClockOrReal()
+	name := cfg.NameOr(ikit.SimulatorName)
 	return &Simulator{name: name, clk: clk, secret: cfg.WebhookSecret, payments: map[string]*Payment{},
 		byKey: map[string]string{}, outcomes: map[string]string{}, failures: map[string]error{}}
 }
@@ -99,11 +93,7 @@ func (s *Simulator) Name() string { return s.name }
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
-	}
-	s.failures[op] = err
+	s.failures.Set(op, err)
 }
 
 // LoseAnswer makes op ("refund") run as usual and then answer as a live wallet does when the connection drops after
@@ -321,12 +311,7 @@ func (s *Simulator) Webhook(paymentID string) ([]byte, http.Header, error) {
 	if !ok {
 		return nil, nil, apperr.NotFound("payment", paymentID)
 	}
-	body, _ := json.Marshal(ev)
-	h := http.Header{}
-	h.Set("Content-Type", "application/json")
-	if s.secret != "" {
-		h.Set(ikit.SignatureHeader, "sha256="+ikit.SignHex(s.secret, body))
-	}
+	body, h := ikit.SignedJSON(s.secret, ev)
 	return body, h, nil
 }
 

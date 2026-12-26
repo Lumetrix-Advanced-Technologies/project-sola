@@ -92,8 +92,7 @@ func TestReviewEveryBooksTableIsTenantIsolated(t *testing.T) {
 	}
 	// and over HTTP
 	rec := e.Do(t, "GET", "/v1/books/invoices", e.TokenFor(t, other, uuid.New(), "owner"), nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if page := testkit.JSON[struct{ Data []Invoice }](t, rec); len(page.Data) != 0 {
+	if page := testkit.StatusJSON[struct{ Data []Invoice }](t, rec, http.StatusOK); len(page.Data) != 0 {
 		t.Fatalf("tenant leak over HTTP: %d invoices", len(page.Data))
 	}
 }
@@ -249,8 +248,7 @@ func TestReviewCustomerReturnRefundIssuesCreditNote(t *testing.T) {
 	}
 	rec := e.Do(t, "POST", "/v1/books/invoices/"+cn.ID.String()+"/payments", e.Token(t, "accountant"),
 		map[string]any{"method": "bkash", "amount_minor": 125000, "ref": "BKREF-RMA1", "date": "2026-11-15"})
-	testkit.Status(t, rec, http.StatusCreated)
-	if p := testkit.JSON[Payment](t, rec); p.Direction != DirOutbound {
+	if p := testkit.StatusJSON[Payment](t, rec, http.StatusCreated); p.Direction != DirOutbound {
 		t.Fatalf("refund direction %s", p.Direction)
 	}
 	cn, _ = e.s.GetInvoice(e.ctx, e.Tenant, cn.ID)
@@ -297,8 +295,7 @@ func TestReviewAgedReceivablesAsOfPastDate(t *testing.T) {
 	rec := e.Do(t, "POST", "/v1/books/invoices", tok, map[string]any{"kind": "out_invoice", "partner_name": "Rangdhonu Boutique",
 		"issue_date": "2026-10-01", "due_date": "2026-10-08", "post": true,
 		"lines": []map[string]any{{"description": "Panjabi", "qty": "10", "unit_price_minor": 100000, "tax_code": "VAT15"}}})
-	testkit.Status(t, rec, http.StatusCreated)
-	inv := testkit.JSON[Invoice](t, rec)
+	inv := testkit.StatusJSON[Invoice](t, rec, http.StatusCreated)
 	rec = e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/payments", tok,
 		map[string]any{"method": "bank", "amount_minor": 400000, "date": "2026-10-20", "ref": "DBBL-1"})
 	testkit.Status(t, rec, http.StatusCreated)
@@ -344,14 +341,11 @@ func TestReviewAccountParentCycleRejected(t *testing.T) {
 	e := newTestEnv(t)
 	tok := e.Token(t, "accountant")
 	rec := e.Do(t, "POST", "/v1/books/accounts", tok, map[string]any{"code": "6901", "name": "Events", "type": "expense"})
-	testkit.Status(t, rec, http.StatusCreated)
-	a := testkit.JSON[Account](t, rec)
+	a := testkit.StatusJSON[Account](t, rec, http.StatusCreated)
 	rec = e.Do(t, "POST", "/v1/books/accounts", tok, map[string]any{"code": "6902", "name": "Fair stalls", "type": "expense", "parent_id": a.ID})
-	testkit.Status(t, rec, http.StatusCreated)
-	b := testkit.JSON[Account](t, rec)
+	b := testkit.StatusJSON[Account](t, rec, http.StatusCreated)
 	rec = e.Do(t, "POST", "/v1/books/accounts", tok, map[string]any{"code": "6903", "name": "Fair stall rent", "type": "expense", "parent_id": b.ID})
-	testkit.Status(t, rec, http.StatusCreated)
-	c := testkit.JSON[Account](t, rec)
+	c := testkit.StatusJSON[Account](t, rec, http.StatusCreated)
 	rec = e.Do(t, "PATCH", "/v1/books/accounts/"+a.ID.String(), tok, map[string]any{"parent_id": c.ID})
 	if rec.Code != http.StatusBadRequest && rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("cycle 6901 → 6903 → 6902 → 6901 accepted: %d %s", rec.Code, rec.Body.String())
@@ -365,8 +359,7 @@ func TestReviewInboundPaymentReferenceReuse(t *testing.T) {
 	tok := e.Token(t, "accountant")
 	body := map[string]any{"method": "bkash", "amount_minor": 50000, "ref": "BK8N4X2", "partner_name": "Walk-in"}
 	rec := e.Do(t, "POST", "/v1/books/payments", tok, body)
-	testkit.Status(t, rec, http.StatusCreated)
-	first := testkit.JSON[Payment](t, rec)
+	first := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 	rec = e.Do(t, "POST", "/v1/books/payments", tok, body) // a true replay returns the same payment
 	if p := testkit.JSON[Payment](t, rec); rec.Code >= 300 || p.ID != first.ID {
 		t.Fatalf("replay: %d %s", rec.Code, rec.Body.String())
@@ -398,8 +391,7 @@ func TestReviewForeignCurrencySettlementBooksRealisedFX(t *testing.T) {
 		rec := e.Do(t, "POST", "/v1/books/invoices", tok, map[string]any{"kind": "out_invoice", "partner_name": "Bengal Crafts UK " + n,
 			"issue_date": "2026-11-05", "currency": "USD", "post": true,
 			"lines": []map[string]any{{"description": "Nakshi kantha", "qty": "1", "unit_price_minor": 10000, "tax_code": "VAT0"}}})
-		testkit.Status(t, rec, http.StatusCreated)
-		return testkit.JSON[Invoice](t, rec)
+		return testkit.StatusJSON[Invoice](t, rec, http.StatusCreated)
 	}
 	// direct payment at a higher rate: gain
 	a := invoice("A")
@@ -407,8 +399,7 @@ func TestReviewForeignCurrencySettlementBooksRealisedFX(t *testing.T) {
 		t.Fatalf("AR %d", e.balance(t, "1120", Date{}))
 	}
 	rec := e.Do(t, "POST", "/v1/books/invoices/"+a.ID.String()+"/payments", tok, map[string]any{"method": "bank", "amount_minor": 10000, "date": "2026-11-15"})
-	testkit.Status(t, rec, http.StatusCreated)
-	pay := testkit.JSON[Payment](t, rec)
+	pay := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 	if e.balance(t, "1110", Date{}) != 1_220_000 || e.balance(t, "1120", Date{}) != 0 || e.balance(t, "4930", Date{}) != 20_000 {
 		t.Fatalf("realised gain: bank %d AR %d fx gain %d", e.balance(t, "1110", Date{}), e.balance(t, "1120", Date{}), e.balance(t, "4930", Date{}))
 	}
@@ -421,8 +412,7 @@ func TestReviewForeignCurrencySettlementBooksRealisedFX(t *testing.T) {
 	b := invoice("B")
 	rec = e.Do(t, "POST", "/v1/books/payments", tok, map[string]any{"method": "bank", "amount_minor": 10000, "currency": "USD",
 		"date": "2026-11-16", "partner_name": "Bengal Crafts UK B"})
-	testkit.Status(t, rec, http.StatusCreated)
-	adv := testkit.JSON[Payment](t, rec)
+	adv := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 	rec = e.Do(t, "POST", "/v1/books/payments/"+adv.ID.String()+"/allocate", tok, map[string]any{"invoice_id": b.ID})
 	testkit.Status(t, rec, http.StatusOK)
 	if e.balance(t, "2310", Date{}) != 0 || e.balance(t, "6950", Date{}) != 10_000 {

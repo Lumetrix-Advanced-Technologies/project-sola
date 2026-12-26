@@ -14,12 +14,7 @@ import (
 // without a currency is in the line's own price currency; an explicit order currency still applies.
 func TestShownPriceIsInTheLineCurrency(t *testing.T) {
 	h := setup(t)
-	tee := h.cat.add("AU-TEE", "Merino Tee", 4500, false)
-	h.cat.mu.Lock()
-	p := h.cat.products[tee.ID]
-	p.BasePrice = money.New(4500, "AUD")
-	h.cat.products[tee.ID] = p
-	h.cat.mu.Unlock()
+	tee := h.cat.addIn("AU-TEE", "Merino Tee", money.New(4500, "AUD"), false)
 	shown := func(minor int64) map[string]any {
 		return map[string]any{"product_id": tee.ID, "qty": "2", "expected_unit_price_minor": minor}
 	}
@@ -47,8 +42,7 @@ func TestShownPriceIsInTheLineCurrency(t *testing.T) {
 	// editing the lines (PUT never carries a currency) with the shown price
 	rec = h.do(t, "PUT", "/orders/"+o.ID.String()+"/lines", "sales", map[string]any{"lines": []any{
 		map[string]any{"product_id": tee.ID, "qty": "3", "expected_unit_price_minor": 4500}}, "version": o.Version})
-	testkit.Status(t, rec, 200)
-	if o3 := testkit.JSON[sales.Order](t, rec); o3.Currency != "AUD" || o3.ItemsTotalMinor != 13500 {
+	if o3 := testkit.StatusJSON[sales.Order](t, rec, 200); o3.Currency != "AUD" || o3.ItemsTotalMinor != 13500 {
 		t.Fatalf("edited AUD order: %s items %d", o3.Currency, o3.ItemsTotalMinor)
 	}
 

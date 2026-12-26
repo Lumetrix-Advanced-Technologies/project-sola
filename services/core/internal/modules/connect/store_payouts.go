@@ -25,22 +25,12 @@ func insertAlert(ctx context.Context, tx pgx.Tx, tid uuid.UUID, a Alert) error {
 }
 
 func listAlerts(ctx context.Context, tx pgx.Tx, status string, limit int) ([]Alert, error) {
-	rows, err := tx.Query(ctx, `SELECT id, product_id, connection_id, order_id, source, detail, links_paused, status, created_at,
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (a Alert, err error) {
+		err = row.Scan(&a.ID, &a.ProductID, &a.ConnectionID, &a.OrderID, &a.Source, &a.Detail, &a.LinksPaused, &a.Status, &a.CreatedAt,
+			&a.ResolvedAt, &a.ResolvedBy, &a.LinkID)
+		return a, err
+	}, `SELECT id, product_id, connection_id, order_id, source, detail, links_paused, status, created_at,
 		resolved_at, resolved_by, link_id FROM connect.oversell_alerts WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC, id DESC LIMIT $2`, status, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Alert{}
-	for rows.Next() {
-		var a Alert
-		if err := rows.Scan(&a.ID, &a.ProductID, &a.ConnectionID, &a.OrderID, &a.Source, &a.Detail, &a.LinksPaused, &a.Status, &a.CreatedAt,
-			&a.ResolvedAt, &a.ResolvedBy, &a.LinkID); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
 }
 
 func resolveAlert(ctx context.Context, tx pgx.Tx, id uuid.UUID, by string, now time.Time) (Alert, error) {

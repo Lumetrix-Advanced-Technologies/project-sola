@@ -11,6 +11,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/money"
@@ -266,12 +267,7 @@ func (s *service) CreateDeal(ctx context.Context, tenantID uuid.UUID, in DealInp
 // GetDeal returns one deal.
 func (s *service) GetDeal(ctx context.Context, tenantID, id uuid.UUID) (Deal, error) {
 	cfg := s.settings(ctx, tenantID)
-	var d Deal
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		d, err = s.st.dealByID(ctx, tx, id, false)
-		return err
-	})
+	d, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Deal, error) { return s.st.dealByID(ctx, tx, id, false) })
 	s.decorateDeal(&d, cfg, s.now())
 	return d, err
 }
@@ -279,12 +275,7 @@ func (s *service) GetDeal(ctx context.Context, tenantID, id uuid.UUID) (Deal, er
 // ListDeals pages deals (newest first).
 func (s *service) ListDeals(ctx context.Context, tenantID uuid.UUID, f dealFilter, after *dealCursor, limit int) ([]Deal, error) {
 	cfg := s.settings(ctx, tenantID)
-	var out []Deal
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listDeals(ctx, tx, f, after, limit)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Deal, error) { return s.st.listDeals(ctx, tx, f, after, limit) })
 	now := s.now()
 	for i := range out {
 		s.decorateDeal(&out[i], cfg, now)

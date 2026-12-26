@@ -41,8 +41,7 @@ func TestRailsFollowTheCountryPack(t *testing.T) {
 	// BD: bKash (default) offered and enabled by default, ready in simulator mode; Nagad is not a shopper rail since
 	// 2026-12-07 (founders: "Nagad only for our subscriptions"); Stripe not offered
 	rec := h.do(t, "GET", "/v1/payments/providers", h.owner(t, bd, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	list := testkit.JSON[providersResp](t, rec)
+	list := testkit.StatusJSON[providersResp](t, rec, 200)
 	if !list.Simulated || list.Data[0].Name != countrypack.ProviderBkash {
 		t.Fatalf("pack default first: %+v", list)
 	}
@@ -78,11 +77,11 @@ func TestRailsFollowTheCountryPack(t *testing.T) {
 	// viewers cannot enable; owners can; Stripe cannot be enabled in BD (no cards for BD shoppers at launch)
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/bkash/enable", h.owner(t, bd, "viewer"), nil), 403)
 	h.enable(t, bd, "bkash")
-	problem(t, h.do(t, "POST", "/v1/payments/providers/stripe/enable", h.owner(t, bd), nil), 422, "provider_unavailable")
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"providers_enabled": []string{"bkash", "stripe"}}), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/stripe/enable", h.owner(t, bd), nil), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"providers_enabled": []string{"bkash", "stripe"}}), 422, "provider_unavailable")
 	// nor Nagad: Owletly's own subscription rail only (founders, 2026-12-07)
-	problem(t, h.do(t, "POST", "/v1/payments/providers/nagad/enable", h.owner(t, bd), nil), 404, "not_found")
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"providers_enabled": []string{"bkash", "nagad"}}), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/nagad/enable", h.owner(t, bd), nil), 404, "not_found")
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd), map[string]any{"providers_enabled": []string{"bkash", "nagad"}}), 422, "provider_unavailable")
 	list = testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", h.owner(t, bd), nil))
 	if bk := providerOf(t, list.Data, "bkash"); !bk.Enabled || !bk.Ready || bk.Reason != "" || bk.Account == nil || bk.Account.Status != "active" {
 		t.Fatalf("bkash enabled: %+v", bk)
@@ -102,7 +101,7 @@ func TestRailsFollowTheCountryPack(t *testing.T) {
 
 	// INTL (Australia): Stripe offered, bKash not
 	h.enable(t, au, "stripe")
-	problem(t, h.do(t, "POST", "/v1/payments/providers/bkash/enable", h.owner(t, au), nil), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/bkash/enable", h.owner(t, au), nil), 422, "provider_unavailable")
 	ps, err := h.port.ListProviders(h.ctx, au)
 	if err != nil || ps[0].Name != "stripe" || !ps[0].Default || !ps[0].Enabled || !ps[0].Ready || ps[1].Available {
 		t.Fatalf("AU providers %+v %v", ps, err)
@@ -162,8 +161,7 @@ func TestBkashCheckoutThroughTheSimulator(t *testing.T) {
 
 	// the TEST page (checkout app) reads the session through the public API
 	rec := h.do(t, "GET", "/public/v1/payments/sim/"+tok, "", nil)
-	testkit.Status(t, rec, 200)
-	page := testkit.JSON[payments.SimPage](t, rec)
+	page := testkit.StatusJSON[payments.SimPage](t, rec, 200)
 	if !page.Test || page.Kind != "payment" || page.Provider != "bkash" || page.Amount != money.BDT(125000) || page.Finished ||
 		page.Merchant == "" || strings.Contains(rec.Body.String(), bd.String()) {
 		t.Fatalf("sim page %s", rec.Body.String())
@@ -241,10 +239,7 @@ func TestDeclineCancelAndExpiry(t *testing.T) {
 	h.enable(t, au, "stripe")
 
 	// decline → failed (wallet: insufficient balance)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(10000, "BDT", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 10000, "BDT", "")
 	page := h.complete(t, simToken(t, a.NextAction), payment.OutcomeDecline)
 	got, _ := h.port.GetAttempt(h.ctx, bd, a.ID)
 	if got.Status != contracts.PaymentFailed || got.FailureCode != "insufficient_balance" {
@@ -269,10 +264,7 @@ func TestDeclineCancelAndExpiry(t *testing.T) {
 	}
 
 	// card (Stripe simulator, AU): cancel from the provider page (cancel URL) closes the session
-	c, err := h.port.CreatePayment(h.ctx, au, h.request(4999, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	c := h.pay(t, au, 4999, "AUD", "")
 	page = h.complete(t, simToken(t, c.NextAction), payment.OutcomeCancel)
 	if !strings.Contains(page.RedirectURL, "cancelled=1") {
 		t.Fatalf("stripe sim cancel redirect %s", page.RedirectURL)
@@ -326,22 +318,18 @@ func TestRefunds(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant(t, "AU")
 	h.enable(t, au, "stripe")
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(10000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 10000, "AUD", "")
 	h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 	path := "/v1/payments/attempts/" + a.ID.String() + "/refund"
 
 	// permission payments.refund: viewers cannot refund
 	testkit.Status(t, h.do(t, "POST", path, h.owner(t, au, "viewer"), map[string]any{"amount": money.New(100, "AUD")}), 403)
 	// above what was captured → 422, nothing refunded
-	problem(t, h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(10001, "AUD")}), 422, "refund_exceeds_captured")
-	problem(t, h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(100, "USD")}), 400, "validation_failed")
+	testkit.Problem(t, h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(10001, "AUD")}), 422, "refund_exceeds_captured")
+	testkit.Problem(t, h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(100, "USD")}), 400, "validation_failed")
 	// partial, then the rest
 	rec := h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(2500, "AUD"), "reason": "size exchange"})
-	testkit.Status(t, rec, 201)
-	r1 := testkit.JSON[payments.Refund](t, rec)
+	r1 := testkit.StatusJSON[payments.Refund](t, rec, 201)
 	if r1.Status != "succeeded" || r1.Seq != 1 || r1.Amount != money.New(2500, "AUD") || r1.ProviderRefundID == "" {
 		t.Fatalf("refund 1 %+v", r1)
 	}
@@ -349,10 +337,10 @@ func TestRefunds(t *testing.T) {
 	if d.Status != contracts.PaymentPartiallyRefunded || d.AmountRefunded.Minor != 2500 || d.AmountRefundable.Minor != 7500 || len(d.Refunds) != 1 {
 		t.Fatalf("after partial %+v", d.Attempt)
 	}
-	problem(t, h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(7501, "AUD")}), 422, "refund_exceeds_captured")
+	testkit.Problem(t, h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(7501, "AUD")}), 422, "refund_exceeds_captured")
 	// the refunds flag stops refunds (503) without touching captures
 	h.setFlag(t, &au, "payments.refunds", false)
-	problem(t, h.do(t, "POST", path, h.owner(t, au), nil), 503, "refunds_disabled")
+	testkit.Problem(t, h.do(t, "POST", path, h.owner(t, au), nil), 503, "refunds_disabled")
 	h.setFlag(t, &au, "payments.refunds", true)
 	rec = h.do(t, "POST", path, h.owner(t, au), nil) // no amount: everything still refundable
 	testkit.Status(t, rec, 201)
@@ -360,7 +348,7 @@ func TestRefunds(t *testing.T) {
 	if d.Status != contracts.PaymentRefunded || d.AmountRefunded.Minor != 10000 || d.AmountRefundable.Minor != 0 || len(d.Refunds) != 2 || d.FinishedAt == nil {
 		t.Fatalf("after full %+v", d.Attempt)
 	}
-	problem(t, h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(1, "AUD")}), 422, "payment_not_refundable")
+	testkit.Problem(t, h.do(t, "POST", path, h.owner(t, au), map[string]any{"amount": money.New(1, "AUD")}), 422, "payment_not_refundable")
 	// exactly one refunded event per refund (the simulator's webhook and the API answer do not double count)
 	evs := h.events(t, au, contracts.EventPaymentRefunded)
 	if len(evs) != 2 {
@@ -404,17 +392,16 @@ func TestAmountsComeFromTheOrder(t *testing.T) {
 	// console: the amount is computed from the order; a client amount must match or is rejected
 	tok := h.owner(t, bd)
 	body := map[string]any{"ref_id": o.ID, "return_url": "https://shop.test/ok", "amount": money.BDT(1)}
-	problem(t, h.do(t, "POST", "/v1/payments/attempts", tok, body), 422, "amount_mismatch")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts", tok, body), 422, "amount_mismatch")
 	delete(body, "amount")
 	rec := h.do(t, "POST", "/v1/payments/attempts", tok, body, "Idempotency-Key", "console-1")
-	testkit.Status(t, rec, 201)
-	a := testkit.JSON[payments.Attempt](t, rec)
+	a := testkit.StatusJSON[payments.Attempt](t, rec, 201)
 	if a.Amount != money.BDT(80000) || a.RefType != "sales.order" || a.Description != "Order "+o.Number {
 		t.Fatalf("console attempt %+v", a)
 	}
 	h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 	// fully paid online: nothing due, and the port refuses more than the total
-	problem(t, h.do(t, "POST", "/v1/payments/attempts", tok, body), 422, "nothing_due")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts", tok, body), 422, "nothing_due")
 	req = contracts.PaymentRequest{Purpose: contracts.PaymentPurposeAdvanceFee, RefType: "sales.order", RefID: o.ID,
 		Amount: money.BDT(100), ReturnURL: "https://shop.test/ok", IdempotencyKey: "o-2"}
 	if _, err := h.port.CreatePayment(h.ctx, bd, req); !errors.Is(err, contracts.ErrAmountMismatch) {
@@ -432,10 +419,7 @@ func TestTenantIsolation(t *testing.T) {
 	h := newHarness(t)
 	a, b := h.tenant(t, "BD"), h.tenant(t, "BD")
 	h.enable(t, a, "bkash")
-	at, err := h.port.CreatePayment(h.ctx, a, h.request(1000, "BDT", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	at := h.pay(t, a, 1000, "BDT", "")
 	// tenant B sees nothing of tenant A (RLS)
 	testkit.Status(t, h.do(t, "GET", "/v1/payments/attempts/"+at.ID.String(), h.owner(t, b), nil), 404)
 	page := testkit.JSON[httpx.Page[payments.Attempt]](t, h.do(t, "GET", "/v1/payments/attempts", h.owner(t, b), nil))

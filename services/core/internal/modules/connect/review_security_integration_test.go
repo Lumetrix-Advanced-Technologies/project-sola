@@ -26,11 +26,9 @@ func TestWebhookSecretIsNotKeptForReplay(t *testing.T) {
 	rc := newReceiver(t)
 	body := map[string]any{"url": rc.srv.URL + "/hook", "event_types": []string{"sales.order.created"}}
 	rec := w.env.Do(t, "POST", "/v1/connect/webhook-endpoints", w.owner, body, "Idempotency-Key", "ep-once-1")
-	testkit.Status(t, rec, 201)
-	created := testkit.JSON[connect.EndpointWithSecret](t, rec)
+	created := testkit.StatusJSON[connect.EndpointWithSecret](t, rec, 201)
 	rot := w.env.Do(t, "POST", "/v1/connect/webhook-endpoints/"+created.Endpoint.ID.String()+"/rotate-secret", w.owner, nil, "Idempotency-Key", "rot-once-1")
-	testkit.Status(t, rot, 200)
-	rotated := testkit.JSON[connect.EndpointWithSecret](t, rot)
+	rotated := testkit.StatusJSON[connect.EndpointWithSecret](t, rot, 200)
 	for _, secret := range []string{created.Secret, rotated.Secret} {
 		if !strings.HasPrefix(secret, "whsec_") {
 			t.Fatalf("secret %q", secret)

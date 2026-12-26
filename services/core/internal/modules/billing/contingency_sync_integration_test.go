@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -177,8 +176,7 @@ func TestSyncFromStripeAdoptsTheLatestCheckoutOverAStoredSubscription(t *testing
 		})
 	}
 	rec := h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"})
-	testkit.Status(t, rec, 200)
-	h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove) // adopted by its webhook
+	h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove) // adopted by its webhook
 	first := h.sub(au)
 	if first.ProviderSubscriptionID == "" || first.CheckoutSessionID == "" || first.PlanCode != "growth" {
 		t.Fatalf("first card plan %+v", first)
@@ -237,15 +235,7 @@ func TestCardContingencyStripeRequestShapes(t *testing.T) {
 	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	fs := newFakeStripe(t)
 	bd := h.env.Tenant
-	hub := h.s.resolve
-	h.s.resolve = func(name string, creds map[string]string) (payment.Provider, error) {
-		if name != payment.NameStripe {
-			return hub(name, creds)
-		}
-		f, _ := payment.Lookup(payment.NameStripe)
-		return f(ikit.Config{Name: name, Credentials: creds, Clock: h.env.Clock, HTTP: fs.srv.Client()})
-	}
-	h.setSettings(map[string]any{"stripe": map[string]any{"secret_key": "sk_test_billing", "webhook_secret": whsec, "base_url": fs.srv.URL}})
+	h.useFakeStripe(fs)
 	h.bdBusiness(bd)
 	h.setFlag(&bd, FlagBDCardContingency, true)
 	testkit.Status(t, h.cardCheckout(bd, "growth"), 200)

@@ -33,12 +33,7 @@ func (w *world) approve(start connect.StartResult) string {
 
 func (w *world) connectionCount() int {
 	w.t.Helper()
-	var n int
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.connections`).Scan(&n)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	n := testkit.TenantScalar[int](w.t, w.env.DB, w.tid, `SELECT count(*) FROM connect.connections`)
 	return n
 }
 
@@ -78,12 +73,8 @@ func TestConsentBindingRefusesAnotherBrowser(t *testing.T) {
 	}
 
 	// the shop owner's own workspace cannot use the token (RLS: another workspace's request is not found)
-	other := w.env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Victim Ltd.", "slug": "victim-ltd",
+	_, victim := w.env.SignUp(t, map[string]string{"tenant_name": "Victim Ltd.", "slug": "victim-ltd",
 		"email": "owner@victim.test", "password": "long-enough-pass", "name": "Victim", "country": "BD"})
-	testkit.Status(t, other, 201)
-	victim := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, other).AccessToken
 	if rec := w.env.Do(t, "POST", "/v1/connect/consent/confirm", victim, map[string]any{"confirm": token}); rec.Code != http.StatusNotFound {
 		t.Fatalf("another workspace confirmed: %d %s", rec.Code, rec.Body)
 	}

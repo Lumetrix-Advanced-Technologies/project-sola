@@ -24,8 +24,7 @@ func TestAPIKeyPolicyNEW18(t *testing.T) {
 
 	// no roles given: Sales, for an assistant that may act and for a REST key alike
 	rec := env.Do(t, "POST", "/v1/identity/api-keys", owner.AccessToken, map[string]any{"name": "Claude", "scopes": []string{"mcp:write"}})
-	testkit.Status(t, rec, 201)
-	if k := testkit.JSON[identity.CreatedKey](t, rec); !slices.Equal(k.APIKey.Roles, []string{"sales"}) || k.APIKey.FullAccess || k.APIKey.Kind != "api_key" {
+	if k := testkit.StatusJSON[identity.CreatedKey](t, rec, 201); !slices.Equal(k.APIKey.Roles, []string{"sales"}) || k.APIKey.FullAccess || k.APIKey.Kind != "api_key" {
 		t.Fatalf("default role %+v", k.APIKey)
 	}
 	// Admin stays an explicit choice (publishing listings needs it); Owner never goes to an assistant

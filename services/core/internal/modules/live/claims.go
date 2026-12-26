@@ -579,7 +579,7 @@ func (s *service) lock(ctx context.Context, tenantID uuid.UUID, sess Session, cm
 		}
 		var res contracts.Reservation
 		reserve := func(n int) error {
-			return savepoint(tctx, tx, func() error {
+			return db.Savepoint(tctx, tx, func() error {
 				var err error
 				res, err = inv.Reserve(tctx, tenantID, contracts.ReserveRequest{Ref: ref,
 					Lines: []contracts.ReserveLine{{ProductID: pid, Qty: qty.Int(int64(n))}}, TTL: ttl + cfg.grace()})
@@ -616,7 +616,7 @@ func (s *service) lock(ctx context.Context, tenantID uuid.UUID, sess Session, cm
 		if links, ok := s.links(); ok {
 			variant := r.Variant
 			var url, token string
-			lerr := savepoint(tctx, tx, func() error {
+			lerr := db.Savepoint(tctx, tx, func() error {
 				var err error
 				url, token, err = links.IssueOrderLink(tctx, tenantID, contracts.LinkInput{Purpose: contracts.LinkLiveCheckout,
 					ContactID: contactID, Channel: contracts.ChannelLiveStream, LiveSessionID: &cl.SessionID, ReservationRef: ref,
@@ -627,7 +627,7 @@ func (s *service) lock(ctx context.Context, tenantID uuid.UUID, sess Session, cm
 				s.d.Log.Warn("live: checkout link not issued", "tenant_id", tenantID, "claim_id", cl.ID, "code", apperr.From(lerr).Code)
 			} else {
 				cl.CheckoutURL = url
-				_ = savepoint(tctx, tx, func() error {
+				_ = db.Savepoint(tctx, tx, func() error {
 					info, err := links.ResolveLink(tctx, token)
 					if err == nil && info.ID != uuid.Nil {
 						lid := info.ID

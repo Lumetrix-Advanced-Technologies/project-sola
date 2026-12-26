@@ -1,15 +1,11 @@
 package payments_test
 
 import (
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -24,21 +20,7 @@ import (
 // the rest (refund_in_progress). Now the refund is handed to the merchant as a manual refund: it is not re-sent, and the
 // merchant confirms it with SSLCommerz's reference from its merchant panel (or cancels it when SSLCommerz shows none).
 func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
-	h, fake, bd := newSSLLiveHarness(t)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "sslcommerz"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	tranID := payment.SSLCommerzTranID(a.ID)
-	fake.markPaid(tranID, "1250.00")
-	req := httptest.NewRequest(http.MethodPost, "/hooks/payments/sslcommerz", strings.NewReader(ipn(map[string]string{"tran_id": tranID,
-		"status": "VALID", "store_id": sslStoreID}, sslPasswd)))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rec := httptest.NewRecorder()
-	h.env.Handler.ServeHTTP(rec, req)
-	if g := h.attempt(t, bd, a.ID); rec.Code != 200 || g.Status != contracts.PaymentCaptured {
-		t.Fatalf("captured first: %d %+v", rec.Code, g.Attempt)
-	}
+	h, fake, bd, a := capturedSSL(t)
 
 	initiations := func() int {
 		fake.mu.Lock()
@@ -82,7 +64,7 @@ func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
 	}
 
 	// the merchant finds the refund in its SSLCommerz panel and confirms it with SSLCommerz's reference
-	rec = h.do(t, "POST", "/v1/payments/refunds/"+r.ID.String()+"/confirm", h.owner(t, bd),
+	rec := h.do(t, "POST", "/v1/payments/refunds/"+r.ID.String()+"/confirm", h.owner(t, bd),
 		map[string]any{"external_ref": "59bd63fea5455", "note": "seen in the SSLCommerz panel"})
 	testkit.Status(t, rec, 200)
 	// BUG-0539: the answer carries the reference as external_ref, as the SDK documents it (provider_refund_id stays)

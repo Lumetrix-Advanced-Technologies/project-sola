@@ -125,14 +125,9 @@ func (s *service) configureModules(ctx context.Context, tenantID uuid.UUID, in M
 		return s.stripeModules(ctx, cfg, sub, in)
 	}
 	now := s.now()
-	paidModular := sub.modular() && sub.Status == StatusActive && !sub.CancelAtPeriodEnd
-	interval := orStr(in.Interval, IntervalMonth)
-	if paidModular {
-		if in.Interval != "" && in.Interval != sub.Interval {
-			return ModulesResult{}, apperr.Unprocessable("interval_change_at_renewal",
-				"a paid selection keeps its billing interval until it renews; change the interval after the period ends")
-		}
-		interval = sub.Interval
+	paidModular, interval, err := sub.saleInterval(in.Interval)
+	if err != nil {
+		return ModulesResult{}, err
 	}
 	probe := sub
 	probe.Interval = interval
@@ -169,11 +164,7 @@ func (s *service) configureModules(ctx context.Context, tenantID uuid.UUID, in M
 	}
 	end := addInterval(now, interval)
 	lines := moduleLines(q, cfg, sub.Rail, now, end, "")
-	inv, err := s.modulesInvoice(ctx, cfg, sub, KindSubscribe, lines, now, end, optedOut)
-	if err != nil {
-		return ModulesResult{}, err
-	}
-	pay, err := s.payInvoice(ctx, tenantID, inv.ID, in.Provider)
+	_, pay, err := s.invoiceAndPay(ctx, cfg, sub, KindSubscribe, lines, now, end, optedOut, in.Provider)
 	if err != nil {
 		return ModulesResult{}, err
 	}
@@ -197,6 +188,32 @@ func (s *service) modulesResult(ctx context.Context, cfg Settings, tenantID uuid
 		return ModulesResult{}, err
 	}
 	return ModulesResult{Subscription: v, Quote: tq, Change: chg, Invoice: inv, NextAction: next}, nil
+}
+
+// saleInterval is the billing interval of a module or tier sale: requested (month when empty), except that a paid
+// modular subscription keeps its own until it renews (paidModular; asking for another is refused).
+func (sub Subscription) saleInterval(requested string) (paidModular bool, interval string, err error) {
+	paidModular = sub.modular() && sub.Status == StatusActive && !sub.CancelAtPeriodEnd
+	if !paidModular {
+		return false, orStr(requested, IntervalMonth), nil
+	}
+	if requested != "" && requested != sub.Interval {
+		return true, "", apperr.Unprocessable("interval_change_at_renewal",
+			"a paid selection keeps its billing interval until it renews; change the interval after the period ends")
+	}
+	return true, sub.Interval, nil
+}
+
+// invoiceAndPay issues (or reuses) the open module invoice of kind for lines (modulesInvoice) and starts its payment
+// with provider.
+func (s *service) invoiceAndPay(ctx context.Context, cfg Settings, sub Subscription, kind string, lines []InvoiceLine,
+	start, end time.Time, optedOut, provider string) (Invoice, PayResult, error) {
+	inv, err := s.modulesInvoice(ctx, cfg, sub, kind, lines, start, end, optedOut)
+	if err != nil {
+		return Invoice{}, PayResult{}, err
+	}
+	pay, err := s.payInvoice(ctx, sub.TenantID, inv.ID, provider)
+	return inv, pay, err
 }
 
 // modulesInvoice returns the open per-module invoice of kind for these lines: an identical open one (same lines, same
@@ -411,12 +428,9 @@ func (s *service) changeModules(ctx context.Context, cfg Settings, sub Subscript
 		chg.RemoveAt = &end
 	}
 	err = s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
-		prev, err := t.sub()
+		prev, err := t.modularSub()
 		if err != nil {
 			return err
-		}
-		if !prev.modular() || prev.Status != StatusActive {
-			return errNotModular
 		}
 		cur, err := t.s.st.items(t.ctx, t.tx, t.tid)
 		if err != nil {
@@ -507,11 +521,7 @@ func (s *service) changeModules(ctx context.Context, cfg Settings, sub Subscript
 		added.Lines[i].AmountMinor = a
 	}
 	lines = moduleLines(added, cfg, sub.Rail, now, end, "prorated")
-	inv, err := s.modulesInvoice(ctx, cfg, sub, KindUpgrade, lines, now, end, optedOut)
-	if err != nil {
-		return ModulesResult{}, err
-	}
-	pay, err := s.payInvoice(ctx, sub.TenantID, inv.ID, provider)
+	inv, pay, err := s.invoiceAndPay(ctx, cfg, sub, KindUpgrade, lines, now, end, optedOut, provider)
 	if err != nil {
 		return ModulesResult{}, err
 	}

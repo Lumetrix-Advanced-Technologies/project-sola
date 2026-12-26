@@ -253,11 +253,7 @@ func (s *service) runAdvanceRequest(ctx context.Context, j jobs.Job) error {
 	}
 	// 2. link + state + event in one transaction (the checkout link exists iff we commit)
 	first := false
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, adv.ID, true)
-		if err != nil {
-			return err
-		}
+	err = s.inLockedAdvance(ctx, tenantID, adv.ID, func(tx pgx.Tx, cur AdvancePayment) error {
 		lv, err := s.st.verification(ctx, tx, adv.OrderID, true)
 		if err != nil {
 			return err
@@ -302,13 +298,7 @@ func (s *service) runAdvanceRequest(ctx context.Context, j jobs.Job) error {
 	_ = first
 	// 3. tell the customer (after commit; the idempotency key makes retries safe)
 	if adv.NotifiedAt == nil && adv.LinkURL != nil && cfg.SendAdvanceLink {
-		if sent := s.sendAdvanceMessage(ctx, tenantID, cfg, o, adv, false); sent {
-			now := s.now()
-			_ = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-				_, err := tx.Exec(ctx, `UPDATE shield.advance_payments SET notified_at=$2 WHERE id=$1 AND notified_at IS NULL`, adv.ID, now)
-				return err
-			})
-		}
+		s.notifyAdvance(ctx, tenantID, cfg, o, adv)
 	}
 	return nil
 }
@@ -355,6 +345,17 @@ func (s *service) createWalletPayment(ctx context.Context, tenantID uuid.UUID, c
 	return prov.CreatePayment(ctx, wallet.PaymentRequest{IdempotencyKey: fmt.Sprintf("%s:advance:%d:%s", adv.OrderID, adv.Attempt, provider),
 		MerchantRef: fmt.Sprintf("%s-ADV%d", ref, adv.Attempt), AmountMinor: adv.AmountMinor, Currency: adv.Currency, PayerPhone: payer,
 		CallbackURL: s.hookURL(cfg, "/hooks/shield/"+provider+"/callback"), Intent: "sale"})
+}
+
+// notifyAdvance messages the advance's payment link to the customer and, once sent, marks the advance notified.
+func (s *service) notifyAdvance(ctx context.Context, tenantID uuid.UUID, cfg Settings, o contracts.OrderSnapshot, adv AdvancePayment) {
+	if sent := s.sendAdvanceMessage(ctx, tenantID, cfg, o, adv, false); sent {
+		now := s.now()
+		_ = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE shield.advance_payments SET notified_at=$2 WHERE id=$1 AND notified_at IS NULL`, adv.ID, now)
+			return err
+		})
+	}
 }
 
 // sendAdvanceMessage messages the payment link through closer (contracts.Messenger, lazy).
@@ -478,11 +479,7 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 	rules := s.rulesFor(ctx, tenantID, cfg)
 	var adv AdvancePayment
 	var amount int64
-	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, advanceID, true)
-		if err != nil {
-			return err
-		}
+	if err := s.inLockedAdvance(ctx, tenantID, advanceID, func(tx pgx.Tx, cur AdvancePayment) error {
 		if (cur.Status != PayPaid && cur.Status != PayRefunded) || cur.PaidAmountMinor == nil || cur.NetPaid() <= 0 {
 			return apperr.Conflict("not_refundable", "only paid advances can be refunded")
 		}
@@ -541,11 +538,7 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 	// 3. record it (the claim makes this the only writer; the money moved, so a client that
 	//    went away must not stop the write)
 	ctx = context.WithoutCancel(ctx)
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, advanceID, true)
-		if err != nil {
-			return err
-		}
+	err = s.inLockedAdvance(ctx, tenantID, advanceID, func(tx pgx.Tx, cur AdvancePayment) error {
 		if cur.Status == PayRefunded {
 			adv = cur
 			return nil
@@ -596,11 +589,7 @@ func (s *service) walletRefundLost(ctx context.Context, tenantID uuid.UUID, adv 
 	inc(s.met.advance, "refund_outcome_unknown")
 	s.d.Log.Warn("shield: wallet refund answer lost; not sent again, look in the merchant panel first", "advance", adv.ID,
 		"order", adv.OrderID, "provider", adv.Provider, "amount_minor", amount, "err", cause)
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, adv.ID, true)
-		if err != nil {
-			return err
-		}
+	err := s.inLockedAdvance(ctx, tenantID, adv.ID, func(tx pgx.Tx, cur AdvancePayment) error {
 		if cur.Status != PayPaid || cur.RefundStartedAt == nil {
 			return nil // refunded or recorded meanwhile: nothing to mark
 		}

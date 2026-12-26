@@ -41,7 +41,7 @@ func (s *service) ReleaseClaim(ctx context.Context, tenantID, id uuid.UUID, reas
 		if c.Status != ClaimLocked {
 			return apperr.Conflict("claim_not_locked", "only a locked claim can be released (status "+c.Status+")")
 		}
-		rerr := savepoint(tctx, tx, func() error { return inv.Release(tctx, tenantID, c.ReservationRef) })
+		rerr := db.Savepoint(tctx, tx, func() error { return inv.Release(tctx, tenantID, c.ReservationRef) })
 		if rerr != nil && !apperr.IsNotFound(rerr) {
 			if apperr.HasCode(rerr, "reservation_not_active") {
 				return apperr.Conflict("claim_converted", "the stock was already handed to an order")
@@ -49,7 +49,7 @@ func (s *service) ReleaseClaim(ctx context.Context, tenantID, id uuid.UUID, reas
 			return rerr
 		}
 		if links, ok := s.links(); ok {
-			_ = savepoint(tctx, tx, func() error {
+			_ = db.Savepoint(tctx, tx, func() error {
 				_, err := links.RevokeLinksFor(tctx, tenantID, contracts.LinkRef{ReservationRef: c.ReservationRef,
 					Purpose: contracts.LinkLiveCheckout}, "live_lock_released")
 				return err
@@ -115,7 +115,7 @@ func (s *service) expireClaim(ctx context.Context, tenantID, id uuid.UUID) (bool
 		}
 		// the lock's time is up: its reservation ends as expired, exactly as stock's own TTL job (due at the same
 		// moment) would end it, whichever runs first (BUG-0561: Release recorded "released" when live won the race)
-		rerr := savepoint(tctx, tx, func() error {
+		rerr := db.Savepoint(tctx, tx, func() error {
 			if x, ok := inv.(contracts.ReservationExpirer); ok {
 				return x.ExpireReservation(tctx, tenantID, c.ReservationRef)
 			}
@@ -225,7 +225,7 @@ func (s *service) pin(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ref st
 	if len(lines) == 0 {
 		return false
 	}
-	err = savepoint(ctx, tx, func() error {
+	err = db.Savepoint(ctx, tx, func() error {
 		if err := inv.Release(ctx, tenantID, ref); err != nil {
 			return err
 		}

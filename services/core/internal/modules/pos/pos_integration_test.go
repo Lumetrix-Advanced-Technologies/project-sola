@@ -2,7 +2,6 @@ package pos_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strings"
@@ -49,16 +48,9 @@ type branch struct {
 func newWorld(t *testing.T, extra ...module.Module) *world {
 	t.Helper()
 	env := testkit.New(t, append([]module.Module{identity.New(), books.New(), stock.New(), crm.New(), sales.New(), pos.New()}, extra...)...)
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Counter Test Ltd.", "slug": "counter-test",
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Counter Test Ltd.", "slug": "counter-test",
 		"email": "owner@counter.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	w := &world{t: t, env: env, tid: sess.Tenant.ID, owner: sess.AccessToken, ctx: context.Background()}
+	w := &world{t: t, env: env, tid: tid, owner: owner, ctx: context.Background()}
 	if _, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -87,21 +79,14 @@ func (w *world) call(method, path, token string, body any, want int) *httptest.R
 
 func (w *world) problem(method, path, token string, body any, want int, code string) {
 	w.t.Helper()
-	rec := w.env.Do(w.t, method, path, token, body)
-	if rec.Code != want || testkit.ProblemCode(rec) != code {
-		w.t.Fatalf("%s %s = %d %s, want %d %s", method, path, rec.Code, rec.Body.String(), want, code)
-	}
+	w.env.ExpectProblem(w.t, method, path, token, body, want, code)
 }
 
 // settle delivers the outbox and runs due jobs until nothing moves (books invoices from sales' events, stock books
 // the returns in).
 func (w *world) settle() {
 	w.t.Helper()
-	for i := 0; i < 20; i++ {
-		if w.env.Drain(w.t)+w.env.RunJobs(w.t) == 0 {
-			return
-		}
-	}
+	w.env.Settle(w.t, 20)
 }
 
 // product creates a stockable product (VAT as the workspace prices: inclusive) and receives n units into a warehouse.
@@ -157,30 +142,7 @@ func (w *world) count(q string, args ...any) int {
 
 func (w *world) outbox(typ string) []map[string]any {
 	w.t.Helper()
-	var out []map[string]any
-	err := w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(w.ctx, `SELECT data FROM platform.outbox WHERE tenant_id = $1 AND type = $2 ORDER BY created_at, id`, w.tid, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			var m map[string]any
-			if err := json.Unmarshal(b, &m); err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		w.t.Fatal(err)
-	}
-	return out
+	return testkit.OutboxData(w.t, w.env.DB, w.tid, typ)
 }
 
 func (w *world) register(token string, b branch, code string, extra map[string]any) pos.Register {

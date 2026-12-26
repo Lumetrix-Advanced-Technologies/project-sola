@@ -36,7 +36,7 @@ func TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip(t *testing.T) {
 
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
 	attest(false)
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if p := page.Payment; p == nil || strings.Join(methods(p), ",") != "cod" || p.Default != "cod" || p.OnlineBlockedForPreOrder {
 		t.Fatalf("not ready: payment %+v", page.Payment)
 	}
@@ -53,7 +53,7 @@ func TestPayFirstNotOfferedWhenGoodsAreNotReadyToShip(t *testing.T) {
 		t.Fatalf("not ready, legacy wallets on = %s", got)
 	}
 	h.set(t, map[string]any{"legacy_wallet_methods": false})
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
 	if res.Outcome != checkout.OutcomeCreated || h.ord.createCount() != 1 || h.ord.created[0].In.PaymentMethod != "cod" {
 		t.Fatalf("cash on delivery, goods not ready = %+v", res)
 	}

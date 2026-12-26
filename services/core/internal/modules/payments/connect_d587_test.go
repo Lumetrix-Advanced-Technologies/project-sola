@@ -18,16 +18,12 @@ import (
 // merchant's own full Stripe account in its place.
 func TestStripeConnectRefusesPlatformLiableAccounts(t *testing.T) {
 	h, fake := newLiveHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
+	au, tok := h.stripeTenant(t)
 	now := h.env.Clock.Now()
-	h.enable(t, au, "stripe")
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
 
 	// Stripe reports the account as Express (as a pre-D-587 test account would be): charges stay off in Owletly's view
-	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
-		"type": "express", "controller": expressController()}
+	acct := onboardedAccount("acct_test1", "express", expressController())
 	body := stripeEvent(t, "evt_acct_express", "account.updated", "acct_test1", acct, now)
 	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
 	st := providerOf(t, testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", tok, nil)).Data, "stripe")
@@ -49,8 +45,7 @@ func TestStripeConnectRefusesPlatformLiableAccounts(t *testing.T) {
 	fake.accounts["acct_test1"]["charges_enabled"], fake.accounts["acct_test1"]["type"], fake.accounts["acct_test1"]["controller"] = true, "express", expressController()
 	fake.mu.Unlock()
 	rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
-	testkit.Status(t, rec, 200)
-	if a := testkit.JSON[payments.ProviderAccount](t, rec); a.Status != "restricted" || a.ChargesEnabled || a.LastError != "account_not_merchant_owned" {
+	if a := testkit.StatusJSON[payments.ProviderAccount](t, rec, 200); a.Status != "restricted" || a.ChargesEnabled || a.LastError != "account_not_merchant_owned" {
 		t.Fatalf("refresh %+v", a)
 	}
 	fake.mu.Lock()
@@ -66,8 +61,7 @@ func TestStripeConnectRefusesPlatformLiableAccounts(t *testing.T) {
 	// connecting again replaces it with the merchant's own full Stripe account (deterministic key: a retry gets the
 	// same new account), audited with both ids
 	rec = h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[payments.ConnectResult](t, rec)
+	res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200)
 	if res.Replaced != "acct_test1" || res.Account.ExternalAccountID == "acct_test1" || res.Account.LastError != "" || res.Account.Status != "pending" {
 		t.Fatalf("replacement %+v", res)
 	}
@@ -81,18 +75,13 @@ func TestStripeConnectRefusesPlatformLiableAccounts(t *testing.T) {
 		t.Fatalf("replacement audit %d", n)
 	}
 	// the new account onboards and takes direct charges with no fee
-	acct2 := map[string]any{"id": res.Account.ExternalAccountID, "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
-		"type": "standard", "controller": standardController()}
+	acct2 := onboardedAccount(res.Account.ExternalAccountID, "standard", standardController())
 	body = stripeEvent(t, "evt_acct_std", "account.updated", res.Account.ExternalAccountID, acct2, now)
 	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
 	if st := providerOf(t, testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", tok, nil)).Data, "stripe"); !st.Ready {
 		t.Fatalf("standard account %+v", st)
 	}
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 5000, "AUD", "")
 	if d := h.attempt(t, au, a.ID); d.ApplicationFee.Minor != 0 {
 		t.Fatalf("application fee %+v", d.ApplicationFee)
 	}
@@ -125,7 +114,7 @@ func TestStripeConnectNeverOnboardsAPlatformLiableAccount(t *testing.T) {
 	au := h.tenant(t, "AU")
 	h.enable(t, au, "stripe")
 	fake.express = true
-	problem(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", h.owner(t, au), nil), 503, "account_not_merchant_owned")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", h.owner(t, au), nil), 503, "account_not_merchant_owned")
 	if n := len(fake.find("POST", "/v1/account_links")); n != 0 {
 		t.Fatalf("onboarding links %d", n)
 	}
@@ -153,7 +142,7 @@ func TestPlatformFeeIsCappedAtZero(t *testing.T) {
 	}
 	// a merchant cannot set it either, and reads 0
 	tok := h.owner(t, au)
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"platform_fee_bps": 10}), 403, "setting_operator_only")
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"platform_fee_bps": 10}), 403, "setting_operator_only")
 	rec := h.do(t, "GET", "/v1/payments/settings", tok, nil)
 	if v := testkit.JSON[payments.SettingsView](t, rec); v.PlatformFeeBps != 0 {
 		t.Fatalf("view %+v", v)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // workspace implements contracts.Workspace: the tenant profile (with its country pack, ADR-0019 / ADR-0021) and
@@ -31,26 +32,15 @@ func (w workspace) Profile(ctx context.Context, tenantID uuid.UUID) (contracts.W
 
 // Owners implements contracts.Workspace: active owners (membership and account enabled), oldest first.
 func (w workspace) Owners(ctx context.Context, tenantID uuid.UUID) ([]contracts.WorkspaceUser, error) {
-	out := []contracts.WorkspaceUser{}
-	err := w.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT u.id, u.name, u.email::text FROM identity.memberships m
+	return db.TenantRead(ctx, w.s.d.DB, tenantID, func(tx pgx.Tx) ([]contracts.WorkspaceUser, error) {
+		return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (u contracts.WorkspaceUser, err error) {
+			err = row.Scan(&u.ID, &u.Name, &u.Email)
+			return u, err
+		}, `SELECT u.id, u.name, u.email::text FROM identity.memberships m
 			JOIN identity.users u ON u.id = m.user_id
 			WHERE 'owner' = ANY(m.roles) AND m.disabled_at IS NULL AND u.disabled_at IS NULL
 			ORDER BY m.created_at, u.id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var u contracts.WorkspaceUser
-			if err := rows.Scan(&u.ID, &u.Name, &u.Email); err != nil {
-				return err
-			}
-			out = append(out, u)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // workspaceMembers implements contracts.WorkspaceMembers (public beta C5): active members by id or role, with their
@@ -98,22 +88,12 @@ func (w workspaceMembers) MembersWithRole(ctx context.Context, tenantID uuid.UUI
 		return out, nil
 	}
 	err := w.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+wsMemberCols+` FROM identity.memberships m
+		var err error
+		out, err = db.AllOrEmpty(ctx, tx, scanWorkspaceMember, `SELECT `+wsMemberCols+` FROM identity.memberships m
 			JOIN identity.users u ON u.id = m.user_id
 			WHERE m.tenant_id = $1 AND m.roles && $2::text[] AND m.disabled_at IS NULL AND u.disabled_at IS NULL
 			ORDER BY m.created_at, u.id`, tenantID, roles)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			m, err := scanWorkspaceMember(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
+		return err
 	})
 	return out, err
 }

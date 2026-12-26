@@ -15,11 +15,7 @@ import (
 // --- inventory ----------------------------------------------------------------------
 
 func (m *Module) listBranches(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	arch, err := httpx.QueryBool(r, "include_archived", false)
+	tid, arch, err := httpx.TenantAndQueryBool(r, "include_archived", false)
 	if err != nil {
 		return err
 	}
@@ -40,11 +36,7 @@ func (m *Module) updateBranch(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listWarehouses(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	arch, err := httpx.QueryBool(r, "include_archived", false)
+	tid, arch, err := httpx.TenantAndQueryBool(r, "include_archived", false)
 	if err != nil {
 		return err
 	}
@@ -65,11 +57,7 @@ func (m *Module) updateWarehouse(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listLocations(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	wid, err := httpx.QueryUUID(r, "warehouse_id")
+	tid, wid, err := httpx.TenantAndQueryUUID(r, "warehouse_id")
 	if err != nil {
 		return err
 	}
@@ -82,11 +70,7 @@ func (m *Module) createLocation(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listQuants(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 200)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 200)
 	if err != nil {
 		return err
 	}
@@ -140,11 +124,7 @@ func (m *Module) stockLevels(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) available(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.QueryUUID(r, "product_id")
+	tid, pid, err := httpx.TenantAndQueryUUID(r, "product_id")
 	if err != nil {
 		return err
 	}
@@ -163,11 +143,7 @@ func (m *Module) available(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listMoves(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -199,11 +175,7 @@ func (m *Module) createOperation(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listOperations(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -229,11 +201,7 @@ func (m *Module) getOperation(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listReservations(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -254,12 +222,9 @@ type reservationInput struct {
 }
 
 func (m *Module) createReservation(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in reservationInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	// refs "order:…" and "live:…" belong to sales and live: a manual hold under such a ref would be "replayed" to
@@ -324,11 +289,7 @@ func (m *Module) commitReservation(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) listLots(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.QueryUUID(r, "product_id")
+	tid, pid, err := httpx.TenantAndQueryUUID(r, "product_id")
 	if err != nil {
 		return err
 	}

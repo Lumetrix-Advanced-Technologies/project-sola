@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
@@ -301,21 +302,14 @@ func (s *service) runSMSPoll(ctx context.Context, _ jobs.Job) error {
 		for n := range s.tr.pollers {
 			names = append(names, n)
 		}
-		rows, err := tx.Query(ctx, `SELECT provider, provider_ref FROM notify.messages WHERE status='sent' AND channel='sms'
+		var err error
+		todo, err = db.All(ctx, tx, func(row pgx.Row) (p pending, err error) {
+			err = row.Scan(&p.provider, &p.ref)
+			return p, err
+		}, `SELECT provider, provider_ref FROM notify.messages WHERE status='sent' AND channel='sms'
 			AND provider = ANY($1) AND provider_ref <> '' AND sent_at BETWEEN $2 AND $3 ORDER BY sent_at LIMIT 100`,
 			names, now.Add(-48*time.Hour), now.Add(-time.Minute))
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var p pending
-			if err := rows.Scan(&p.provider, &p.ref); err != nil {
-				return err
-			}
-			todo = append(todo, p)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		return err

@@ -16,6 +16,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -432,12 +433,7 @@ func TestConnectCatalogMatching(t *testing.T) {
 
 func (w *world) accessToken(conn uuid.UUID) string {
 	w.t.Helper()
-	var sealed string
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT sealed_access FROM connect.credentials WHERE connection_id=$1`, conn).Scan(&sealed)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	sealed := testkit.TenantScalar[string](w.t, w.env.DB, w.tid, `SELECT sealed_access FROM connect.credentials WHERE connection_id=$1`, conn)
 	tok, err := w.env.Deps.Vault.OpenString(w.tid, "connect:"+conn.String()+":access", sealed)
 	if err != nil {
 		w.t.Fatal(err)
@@ -466,19 +462,9 @@ func TestConnectAppExtrasAndRewrap(t *testing.T) {
 	}
 	var columns []string
 	_ = w.env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT column_name FROM information_schema.columns WHERE table_schema = 'connect' AND table_name = 'app_credentials' ORDER BY 1`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var c string
-			if err := rows.Scan(&c); err != nil {
-				return err
-			}
-			columns = append(columns, c)
-		}
-		return rows.Err()
+		var err error
+		columns, err = db.All(ctx, tx, db.Column[string], `SELECT column_name FROM information_schema.columns WHERE table_schema = 'connect' AND table_name = 'app_credentials' ORDER BY 1`)
+		return err
 	})
 	if strings.Join(columns, ",") != "api_version,extra,platform,updated_at,updated_by" {
 		t.Fatalf("connect.app_credentials columns %v: a credential column is back", columns)

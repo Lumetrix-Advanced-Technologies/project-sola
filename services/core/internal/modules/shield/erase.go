@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
@@ -86,12 +87,7 @@ func (s *service) eraseNetworkPhoneRequest(ctx context.Context, in NetworkEraseI
 		}
 		key = s.phoneKey(e164)
 	}
-	var n int64
-	err := s.d.DB.InTenantTx(ctx, routingScope, func(tx pgx.Tx) error {
-		var err error
-		n, err = erasePhone(ctx, tx, key)
-		return err
-	})
+	n, err := db.TenantWrite(ctx, s.d.DB, routingScope, func(tx pgx.Tx) (int64, error) { return erasePhone(ctx, tx, key) })
 	if err != nil {
 		return NetworkEraseResult{}, fmt.Errorf("shield: erase network phone: %w", err)
 	}

@@ -138,11 +138,7 @@ func TestConcurrentTokenRefreshKeepsConnectionHealthy(t *testing.T) {
 // relogin signs the owner in again (sessions expire when a test moves the clock by days).
 func (w *world) relogin() {
 	w.t.Helper()
-	rec := w.env.Do(w.t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@connect.test", "password": "long-enough-pass"})
-	testkit.Status(w.t, rec, 200)
-	w.owner = testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](w.t, rec).AccessToken
+	w.owner = w.env.Login(w.t, "owner@connect.test", "long-enough-pass")
 }
 
 // tick runs connect's periodic sweep once (the worker schedules it every 30 seconds) and settles.

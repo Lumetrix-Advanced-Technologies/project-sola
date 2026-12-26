@@ -39,7 +39,7 @@ type bkashToken struct {
 }
 
 func init() {
-	Register("bkash", func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register("bkash", func(cfg ikit.Config) (Provider, error) {
 		// the credential api_version picks the API: v1.2.0-beta (this file, the default) or v2 (bkash_v2.go, BUG-0501)
 		switch v := strings.TrimSpace(cfg.Credentials["api_version"]); v {
 		case "", BkashAPIV1:
@@ -53,10 +53,7 @@ func init() {
 				return nil, err
 			}
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
+		clk := cfg.ClockOrReal()
 		return &bkash{cfg: cfg, base: baseURL(cfg.BaseURL, cfg.Credentials["base_url"], "https://tokenized.pay.bka.sh/v1.2.0-beta"), clk: clk}, nil
 	})
 }
@@ -202,14 +199,7 @@ func (b *bkash) Verify(ctx context.Context, paymentID string) (Payment, error) {
 }
 
 func (b *bkash) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
-	p, err := b.Verify(ctx, req.PaymentID)
-	if err != nil {
-		return Refund{}, err
-	}
-	if p.TrxID == "" {
-		return Refund{}, apperr.Unprocessable("payment_not_refundable", "bkash: payment has no transaction")
-	}
-	hdr, err := b.auth(ctx)
+	trxID, hdr, err := bkashRefundable(ctx, b, req.PaymentID)
 	if err != nil {
 		return Refund{}, err
 	}
@@ -221,7 +211,7 @@ func (b *bkash) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
 		ErrorCode         string `json:"errorCode"` // older gateways answer errors as errorCode / errorMessage
 		ErrorMessage      string `json:"errorMessage"`
 	}
-	in := map[string]string{"paymentID": req.PaymentID, "trxID": p.TrxID, "amount": amountString(req.AmountMinor), "sku": orDefault(req.SKU, "advance"), "reason": req.Reason}
+	in := map[string]string{"paymentID": req.PaymentID, "trxID": trxID, "amount": amountString(req.AmountMinor), "sku": orDefault(req.SKU, "advance"), "reason": req.Reason}
 	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/payment/refund", hdr, in, &out); err != nil {
 		if maybeSent(err) {
 			// bKash may have executed it, and its refund call takes no idempotency key (it allows up to 10 partial
@@ -238,6 +228,26 @@ func (b *bkash) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
 		return Refund{}, err
 	}
 	return Refund{ID: out.RefundTrxID, PaymentID: req.PaymentID, AmountMinor: req.AmountMinor, Status: st, At: b.clk.Now()}, nil
+}
+
+// bkashAPI is what a refund asks of either bKash API.
+type bkashAPI interface {
+	Verify(ctx context.Context, paymentID string) (Payment, error)
+	auth(ctx context.Context) (map[string]string, error)
+}
+
+// bkashRefundable is the transaction a refund of the payment names (one it has; 422 payment_not_refundable otherwise)
+// and the header of the refund call.
+func bkashRefundable(ctx context.Context, b bkashAPI, paymentID string) (trxID string, hdr map[string]string, err error) {
+	p, err := b.Verify(ctx, paymentID)
+	if err != nil {
+		return "", nil, err
+	}
+	if p.TrxID == "" {
+		return "", nil, apperr.Unprocessable("payment_not_refundable", "bkash: payment has no transaction")
+	}
+	hdr, err = b.auth(ctx)
+	return p.TrxID, hdr, err
 }
 
 // bkashRefundErr turns the error code bKash answers a refund with (HTTP 200; research bangladesh-payments-and-bkash.md

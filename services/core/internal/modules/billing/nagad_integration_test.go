@@ -100,8 +100,7 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	// bKash killed, Nagad back: the default choice falls to Nagad
 	h.setFlag(&tid, FlagProviderNagad, true)
 	rec = h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer"})
-	testkit.Status(t, rec, http.StatusOK)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, http.StatusOK)
 	if res.Invoice == nil || res.Invoice.Account != "nagad" || res.Invoice.Provider != "nagad" {
 		t.Fatalf("fallback to Nagad %+v", res.Invoice)
 	}
@@ -142,8 +141,7 @@ func TestNagadPaysIntoOwletlyNagadAccount(t *testing.T) {
 	tid := h.env.Tenant
 	owner := h.token(tid)
 	rec := h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer", "provider": "Nagad"})
-	testkit.Status(t, rec, http.StatusOK)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, http.StatusOK)
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice.Account != "nagad" ||
 		res.Invoice.LegalIssuer.Name != "Lumetrix · Owletly team" || !strings.HasPrefix(res.Invoice.Number, "OWL-BD-") ||
 		res.Invoice.PayURLs["nagad"] != res.Invoice.PayURL+"?provider=nagad" || res.Invoice.PayURLs["bkash"] == "" {
@@ -238,11 +236,9 @@ func TestNagadDeclineThenBkashAndALateNagadCapture(t *testing.T) {
 	}
 	// the payer tries Nagad again (a fresh attempt), then switches to bKash before finishing it
 	rec := h.do("POST", "/v1/billing/invoices/"+res.Invoice.ID.String()+"/pay?provider=nagad", owner, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	nagadPage := testkit.JSON[PayResult](t, rec).NextAction.URL
+	nagadPage := testkit.StatusJSON[PayResult](t, rec, http.StatusOK).NextAction.URL
 	rec = h.do("POST", "/v1/billing/invoices/"+res.Invoice.ID.String()+"/pay", owner, map[string]any{"provider": "bkash"})
-	testkit.Status(t, rec, http.StatusOK)
-	pay := testkit.JSON[PayResult](t, rec)
+	pay := testkit.StatusJSON[PayResult](t, rec, http.StatusOK)
 	if pay.NextAction.URL == nagadPage || pay.Invoice.Account != "bkash" || pay.Invoice.PaymentAttempts < 3 {
 		t.Fatalf("switch to bKash %+v", pay)
 	}

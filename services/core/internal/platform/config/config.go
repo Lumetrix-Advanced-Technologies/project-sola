@@ -692,6 +692,38 @@ func reservedTestDomain(host string) bool {
 // DefaultSimStateDir is where the dev simulator keeps its state when OWLETLY_SIM_STATE_DIR is not set.
 const DefaultSimStateDir = "tmp/commerce-sim"
 
+// PublicBase is the public origin of a module's links (no trailing slash): the workspace's own setting when it has
+// one, else OWLETLY_PUBLIC_BASE_URL.
+func (c Config) PublicBase(setting string) string {
+	if b := strings.TrimRight(strings.TrimSpace(setting), "/"); b != "" {
+		return b
+	}
+	return strings.TrimRight(strings.TrimSpace(c.PublicBaseURL), "/")
+}
+
+// DeriveHost is the origin of one of Owletly's consoles next to base: the first label of base's host (pay, api, app or
+// ops; none for a bare domain) swapped for label ("app" → https://app.<domain>). Local or unparsable bases give fallback.
+func DeriveHost(base, label, fallback string) string {
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return fallback
+	}
+	host := u.Hostname()
+	if host == "localhost" || host == "127.0.0.1" || !strings.Contains(host, ".") {
+		return fallback
+	}
+	parts := strings.SplitN(host, ".", 2)
+	if parts[0] == "pay" || parts[0] == "api" || parts[0] == "app" || parts[0] == "ops" {
+		host = label + "." + parts[1]
+	} else {
+		host = label + "." + host
+	}
+	if p := u.Port(); p != "" {
+		host += ":" + p
+	}
+	return u.Scheme + "://" + host
+}
+
 // APIBaseURL is the public origin of owletly-core's API (no trailing slash): OWLETLY_PUBLIC_API_URL, else in dev and
 // test http://localhost:<port of OWLETLY_HTTP_ADDR>, else OWLETLY_PUBLIC_BASE_URL.
 func (c Config) APIBaseURL() string {

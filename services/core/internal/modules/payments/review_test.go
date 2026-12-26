@@ -28,20 +28,10 @@ import (
 // connectedAU onboards an AU workspace on the fake Stripe and opens a card attempt.
 func connectedAU(t *testing.T, h *harness) (uuid.UUID, contracts.PaymentAttempt, time.Time) {
 	t.Helper()
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
+	au, tok := h.stripeTenant(t)
 	now := h.env.Clock.Now()
-	h.enable(t, au, "stripe")
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
-	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
-		"type": "standard", "controller": standardController()}
-	body := stripeEvent(t, "evt_acct_rv", "account.updated", "acct_test1", acct, now)
-	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	h.connectStripe(t, tok, "evt_acct_rv", now)
+	a := h.pay(t, au, 5000, "AUD", "")
 	return au, a, now
 }
 

@@ -41,16 +41,13 @@ type pathaoToken struct {
 }
 
 func init() {
-	Register("pathao", func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register("pathao", func(cfg ikit.Config) (Provider, error) {
 		for _, k := range []string{"client_id", "client_secret", "username", "password", "store_id"} {
 			if _, err := cfg.Cred(k); err != nil {
 				return nil, err
 			}
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
+		clk := cfg.ClockOrReal()
 		return &pathao{cfg: cfg, base: baseURL(cfg, "https://api-hermes.pathao.com"), clk: clk}, nil
 	})
 }

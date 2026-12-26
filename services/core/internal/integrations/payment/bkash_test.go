@@ -153,7 +153,7 @@ func newBkashEnv(t *testing.T) (*fakeBkash, Provider) {
 	f := &fakeBkash{status: "Initiated", refund: "Completed"}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	factory, ok := Lookup(NameBkash)
+	factory, ok := Adapters.Lookup(NameBkash)
 	if !ok {
 		t.Fatal("bkash adapter not registered")
 	}
@@ -173,7 +173,7 @@ func bkashPayReq(t *testing.T, ref string) PaymentRequest {
 }
 
 func TestBkashConstruction(t *testing.T) {
-	f, _ := Lookup(NameBkash)
+	f, _ := Adapters.Lookup(NameBkash)
 	full := map[string]string{CredAppKey: "k", CredAppSecret: "s", CredUsername: "u", CredPassword: "p"}
 	with := func(extra map[string]string) map[string]string {
 		m := map[string]string{}
@@ -494,7 +494,7 @@ func TestBkashRefundAnswerLostIsHandedOver(t *testing.T) {
 			}
 			return http.DefaultTransport.RoundTrip(r)
 		})
-		factory, _ := Lookup(NameBkash)
+		factory, _ := Adapters.Lookup(NameBkash)
 		p, err := factory(ikit.Config{Name: NameBkash, HTTP: &http.Client{Transport: rt}, Clock: clock.NewFixed(time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC)),
 			Credentials: map[string]string{CredAppKey: "app-key-refused", CredAppSecret: "app-secret-1", CredUsername: "sandboxTokenizedUser02",
 				CredPassword: "pw-1", CredBaseURL: srv.URL}})

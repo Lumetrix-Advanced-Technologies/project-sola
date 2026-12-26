@@ -314,3 +314,140 @@ func TestCreatedUnless(t *testing.T) {
 		t.Fatalf("CreatedUnless: %d %d", CreatedUnless(false), CreatedUnless(true))
 	}
 }
+
+func TestApplyIDOptionalTakesNoBody(t *testing.T) {
+	id := uuid.New()
+	revoke := func(_ context.Context, _, id uuid.UUID, in Reason) (thing, error) {
+		return thing{ID: id, Name: in.Reason}, nil
+	}
+	h := func(w http.ResponseWriter, r *http.Request) error {
+		return ApplyIDOptional(w, r, http.StatusAccepted, revoke)
+	}
+	wantProblem(t, serve(handleReq("POST", "/x", `{"bad":1}`, uuid.Nil, true, "nope"), h), 403, "tenant_required")
+	wantProblem(t, serve(handleReq("POST", "/x", `{"bad":1}`, handleTenant, true, "nope"), h), 400, "validation_failed/id:invalid_id")
+	wantProblem(t, serve(handleReq("POST", "/x", `{"bad":1}`, handleTenant, true, id.String()), h), 400, "validation_failed/bad:unknown_field")
+	wantJSON(t, serve(handleReq("POST", "/x", "", handleTenant, true, id.String()), h), 202, `{"id":"`+id.String()+`","name":""}`)
+	wantJSON(t, serve(handleReq("POST", "/x", `{"reason":"dup"}`, handleTenant, true, id.String()), h), 202,
+		`{"id":"`+id.String()+`","name":"dup"}`)
+}
+
+func TestTenantPage(t *testing.T) {
+	r := handleReq("GET", "/x?limit=0", "", uuid.Nil, true, "")
+	if _, _, _, err := TenantPage(r); !apperr.HasCode(err, "tenant_required") { // the tenant before the page
+		t.Fatalf("no tenant: %v", err)
+	}
+	if _, _, _, err := TenantPage(handleReq("GET", "/x?limit=0", "", handleTenant, true, "")); err == nil {
+		t.Fatal("limit 0 accepted")
+	}
+	tid, limit, cursor, err := TenantPage(handleReq("GET", "/x?limit=7&cursor=abc", "", handleTenant, true, ""))
+	if err != nil || tid != handleTenant || limit != 7 || cursor != "abc" {
+		t.Fatalf("page: %v %d %q %v", tid, limit, cursor, err)
+	}
+}
+
+func TestTenantAndParam(t *testing.T) {
+	oid := uuid.New()
+	r := handleReq("GET", "/x", "", handleTenant, true, "")
+	chi.RouteContext(r.Context()).URLParams.Add("order_id", oid.String())
+	tid, got, err := TenantAndParam(r, "order_id")
+	if err != nil || tid != handleTenant || got != oid {
+		t.Fatalf("read: %v %v %v", tid, got, err)
+	}
+	if _, _, err := TenantAndParam(r, "id"); !apperr.HasCode(err, "validation_failed") { // no {id} in this route
+		t.Fatalf("missing parameter: %v", err)
+	}
+	r = handleReq("GET", "/x", "", uuid.Nil, true, "")
+	if _, _, err := TenantAndParam(r, "order_id"); !apperr.HasCode(err, "tenant_required") {
+		t.Fatalf("no tenant: %v", err)
+	}
+}
+
+func TestTenantAndQuery(t *testing.T) {
+	pid := uuid.New()
+	r := handleReq("GET", "/x?product_id="+pid.String()+"&archived=true&limit=7", "", handleTenant, true, "")
+	if tid, v, err := TenantAndQueryUUID(r, "product_id"); err != nil || tid != handleTenant || v == nil || *v != pid {
+		t.Fatalf("uuid: %v %v %v", tid, v, err)
+	}
+	if tid, v, err := TenantAndQueryBool(r, "archived", false); err != nil || tid != handleTenant || !v {
+		t.Fatalf("bool: %v %v %v", tid, v, err)
+	}
+	if tid, v, err := TenantAndQueryInt(r, "limit", 50); err != nil || tid != handleTenant || v != 7 {
+		t.Fatalf("int: %v %v %v", tid, v, err)
+	}
+	bad := handleReq("GET", "/x?product_id=nope&archived=maybe&limit=x", "", uuid.Nil, true, "")
+	for _, err := range []error{ // the tenant is read first: a request wrong in both ways is refused for the tenant
+		func() error { _, _, err := TenantAndQueryUUID(bad, "product_id"); return err }(),
+		func() error { _, _, err := TenantAndQueryBool(bad, "archived", false); return err }(),
+		func() error { _, _, err := TenantAndQueryInt(bad, "limit", 50); return err }(),
+	} {
+		if !apperr.HasCode(err, "tenant_required") {
+			t.Fatalf("no tenant: %v", err)
+		}
+	}
+	bad = handleReq("GET", "/x?product_id=nope&archived=maybe&limit=x", "", handleTenant, true, "")
+	if _, _, err := TenantAndQueryUUID(bad, "product_id"); err == nil {
+		t.Fatal("a malformed uuid was read")
+	}
+	if _, _, err := TenantAndQueryBool(bad, "archived", false); err == nil {
+		t.Fatal("a malformed bool was read")
+	}
+	if _, _, err := TenantAndQueryInt(bad, "limit", 50); err == nil {
+		t.Fatal("a malformed int was read")
+	}
+}
+
+func TestTenantAndBody(t *testing.T) {
+	var in nameIn
+	if _, err := TenantAndBody(handleReq("POST", "/x", `{"bad":1}`, uuid.Nil, true, ""), &in); !apperr.HasCode(err, "tenant_required") {
+		t.Fatalf("no tenant: %v", err) // the tenant before the body
+	}
+	if _, err := TenantAndBody(handleReq("POST", "/x", `{"bad":1}`, handleTenant, true, ""), &in); !apperr.HasCode(err, "validation_failed") {
+		t.Fatalf("unknown field: %v", err)
+	}
+	tid, err := TenantAndBody(handleReq("POST", "/x", `{"name":"a"}`, handleTenant, true, ""), &in)
+	if err != nil || tid != handleTenant || in.Name != "a" {
+		t.Fatalf("read: %v %+v %v", tid, in, err)
+	}
+	id := uuid.New()
+	if _, _, err := TenantIDAndBody(handleReq("POST", "/x", `{"bad":1}`, handleTenant, true, "nope"), &in); !apperr.HasCode(err, "validation_failed") {
+		t.Fatalf("bad id first: %v", err)
+	}
+	tid, got, err := TenantIDAndBody(handleReq("POST", "/x", `{"name":"b"}`, handleTenant, true, id.String()), &in)
+	if err != nil || tid != handleTenant || got != id || in.Name != "b" {
+		t.Fatalf("read with id: %v %v %+v %v", tid, got, in, err)
+	}
+}
+
+func TestTenantIDAndOptionalBody(t *testing.T) {
+	id := uuid.New()
+	in := nameIn{Name: "kept"}
+	tid, got, err := TenantIDAndOptionalBody(handleReq("POST", "/x", "", handleTenant, true, id.String()), &in)
+	if err != nil || tid != handleTenant || got != id || in.Name != "kept" {
+		t.Fatalf("no body: %v %v %+v %v", tid, got, in, err)
+	}
+	if _, _, err := TenantIDAndOptionalBody(handleReq("POST", "/x", `{"name":"new"}`, handleTenant, true, id.String()), &in); err != nil || in.Name != "new" {
+		t.Fatalf("body: %+v %v", in, err)
+	}
+	if _, _, err := TenantIDAndOptionalBody(handleReq("POST", "/x", `{"bad":1}`, uuid.Nil, true, id.String()), &in); !apperr.HasCode(err, "tenant_required") {
+		t.Fatalf("no tenant: %v", err)
+	}
+}
+
+func TestTenantAndReadsTheTenantFirst(t *testing.T) {
+	read := func(_ context.Context, tid uuid.UUID) (string, error) { return "settings of " + tid.String(), nil }
+	tid, v, err := TenantAnd(handleReq("GET", "/x", "", handleTenant, true, ""), read)
+	if err != nil || tid != handleTenant || v != "settings of "+handleTenant.String() {
+		t.Fatalf("%v %q %v", tid, v, err)
+	}
+	called := false
+	if _, _, err := TenantAnd(handleReq("GET", "/x", "", uuid.Nil, true, ""), func(context.Context, uuid.UUID) (string, error) {
+		called = true
+		return "", nil
+	}); !apperr.HasCode(err, "tenant_required") || called {
+		t.Fatalf("no tenant: %v (read called %v)", err, called)
+	}
+	failed := errors.New("settings unreadable")
+	if _, _, err := TenantAnd(handleReq("GET", "/x", "", handleTenant, true, ""), func(context.Context, uuid.UUID) (int, error) { return 0, failed }); err != failed {
+		t.Fatalf("read error: %v", err)
+	}
+}

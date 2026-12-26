@@ -31,10 +31,10 @@ func TestExperienceHappyPath(t *testing.T) {
 	h.readyAsset(t, h.hoodie.ID, "usdz", usdzURL)
 	h.readyAsset(t, h.hoodie.ID, "face_overlay", "https://cdn.dhakathreads.test/face/glasses.png")
 	c := h.crm.add("Nusrat Jahan", "+8801712345678")
-	l := jsonOf[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID, "channel": "messenger"}), 201)
+	l := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID, "contact_id": c.ID, "channel": "messenger"}), 201)
 
 	rec := h.experience(t, l.Token)
-	e := jsonOf[try.Experience](t, rec, 200)
+	e := testkit.StatusJSON[try.Experience](t, rec, 200)
 	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("Cache-Control = %q: a customer page must not be cached by shared proxies", cc)
 	}
@@ -81,7 +81,7 @@ func TestExperienceHappyPath(t *testing.T) {
 		t.Fatalf("cart link input = %+v", in)
 	}
 	// a reload within minutes shares the cart link instead of minting another
-	e2 := jsonOf[try.Experience](t, h.experience(t, l.Token), 200)
+	e2 := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200)
 	if e2.Checkout.URL == nil || *e2.Checkout.URL != *e.Checkout.URL || h.links.count() != 1 {
 		t.Fatalf("reload minted another cart link: %d issued, url %v", h.links.count(), e2.Checkout.URL)
 	}
@@ -98,7 +98,7 @@ func TestExperienceFlagsAndKinds(t *testing.T) {
 	h.readyAsset(t, h.hoodie.ID, "face_overlay", "https://cdn.dhakathreads.test/face/glasses.png")
 	h.readyAsset(t, h.hoodie.ID, "wrist_overlay", "https://cdn.dhakathreads.test/wrist/watch.png")
 	l := h.shareLink(t, h.hoodie.ID, nil)
-	get := func() try.Experience { return jsonOf[try.Experience](t, h.experience(t, l.Token), 200) }
+	get := func() try.Experience { return testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200) }
 
 	if e := get(); strings.Join(assetKinds(e), ",") != "glb,image360" {
 		t.Fatalf("default: %v", assetKinds(e))
@@ -137,11 +137,11 @@ func TestExperienceFlagsAndKinds(t *testing.T) {
 func TestExperiencePrices(t *testing.T) {
 	h := setup(t)
 	l := h.shareLink(t, h.hoodie.ID, nil)
-	get := func() try.Experience { return jsonOf[try.Experience](t, h.experience(t, l.Token), 200) }
+	get := func() try.Experience { return testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200) }
 
 	// event overlay: shown as a sale with its explanation
 	until := h.env.Clock.Now().Add(72 * time.Hour)
-	h.cat.setQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(160000), ListPrice: money.BDT(189000), Rule: "event:eid_2027", Available: true,
+	h.cat.SetQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(160000), ListPrice: money.BDT(189000), Rule: "event:eid_2027", Available: true,
 		Detail: "Eid ul-Fitr 2027: 15% off", EventName: "Eid ul-Fitr", ValidUntil: &until})
 	e := get()
 	pr := e.Product.Price
@@ -149,13 +149,13 @@ func TestExperiencePrices(t *testing.T) {
 		t.Fatalf("sale price = %+v", pr)
 	}
 	// pre-order: sellable, flagged
-	h.cat.setQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(189000), Rule: "pre_order", Available: false, PreOrder: true})
+	h.cat.SetQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(189000), Rule: "pre_order", Available: false, PreOrder: true})
 	e = get()
 	if !e.Product.Available || e.Product.Price == nil || !e.Product.Price.PreOrder || e.Product.Price.ListMinor != 189000 || !e.Checkout.Available {
 		t.Fatalf("pre-order = %+v / %+v", e.Product, e.Checkout)
 	}
 	// hidden off-season: the page still opens, the order button does not
-	h.cat.setQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(189000), Rule: "off_season", Available: false})
+	h.cat.SetQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(189000), Rule: "off_season", Available: false})
 	e = get()
 	if e.Product.Available || e.Checkout.Available || e.Checkout.Reason != "not_sellable" || e.State == try.StateUnavailable {
 		t.Fatalf("off-season = %+v / %+v", e.Product, e.Checkout)
@@ -168,7 +168,7 @@ func TestExperiencePrices(t *testing.T) {
 	}
 	h.cat.quoteErr = nil
 	// the theme can hide prices
-	h.cat.setQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(189000), Rule: "base", Available: true})
+	h.cat.SetQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(189000), Rule: "base", Available: true})
 	h.set(t, map[string]any{"viewer_theme": map[string]any{"show_price": false, "brand_name": "Dhaka Threads", "primary": "#112233"}})
 	e = get()
 	if e.Product.Price != nil || e.Viewer.Theme.BrandName != "Dhaka Threads" || e.Viewer.Theme.Primary != "#112233" || e.Viewer.Theme.CTALabel != "Order now" {
@@ -182,12 +182,12 @@ func TestExperienceProductGone(t *testing.T) {
 	l := h.shareLink(t, h.hoodie.ID, nil)
 
 	h.cat.archive(h.hoodie.ID)
-	e := jsonOf[try.Experience](t, h.experience(t, l.Token), 200)
+	e := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200)
 	if e.State != try.StateUnavailable || len(e.Assets) != 0 || e.Product == nil || e.Product.Active || e.Product.Price != nil || e.Checkout.Available || e.Checkout.Reason != "not_sellable" {
 		t.Fatalf("archived product = %+v", e)
 	}
 	h.cat.remove(h.hoodie.ID)
-	e = jsonOf[try.Experience](t, h.experience(t, l.Token), 200)
+	e = testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200)
 	if e.State != try.StateUnavailable || e.Product != nil || e.Checkout.Available {
 		t.Fatalf("deleted product = %+v", e)
 	}
@@ -202,24 +202,24 @@ func TestExperienceCheckoutVariants(t *testing.T) {
 
 	// button switched off
 	h.set(t, map[string]any{"cta_enabled": false})
-	e := jsonOf[try.Experience](t, h.experience(t, l.Token), 200)
+	e := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200)
 	if e.Checkout.Available || e.Checkout.Reason != "disabled" || e.Checkout.URL != nil {
 		t.Fatalf("cta off = %+v", e.Checkout)
 	}
 	// prefetch off: available, no url; the page calls POST .../checkout when tapped
 	h.set(t, map[string]any{"cta_enabled": true, "cta_prefetch": false, "cta_link_ttl_hours": 6})
-	e = jsonOf[try.Experience](t, h.experience(t, l.Token), 200)
+	e = testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200)
 	if !e.Checkout.Available || e.Checkout.URL != nil || h.links.count() != 0 {
 		t.Fatalf("prefetch off = %+v (issued %d)", e.Checkout, h.links.count())
 	}
-	res := jsonOf[try.CheckoutResult](t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 200)
+	res := testkit.StatusJSON[try.CheckoutResult](t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 200)
 	if res.URL != "https://shop.example.test/o/cart-token-1" || res.SessionID == nil || h.links.last().TTL != 6*time.Hour {
 		t.Fatalf("checkout = %+v ttl %v", res, h.links.last().TTL)
 	}
 	// checkout failing on prefetch degrades to "unavailable", it does not break the page
 	h.set(t, map[string]any{"cta_prefetch": true})
 	h.links.err = errors.New("checkout is down")
-	e = jsonOf[try.Experience](t, h.experience(t, l.Token), 200)
+	e = testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200)
 	if e.Checkout.Available || e.Checkout.Reason != "links_unavailable" || e.State != try.StateNoAssets {
 		t.Fatalf("checkout down = %+v state %s", e.Checkout, e.State)
 	}
@@ -233,11 +233,11 @@ func TestExperienceWithoutCheckoutModule(t *testing.T) {
 	ports.Replace[contracts.Catalog](h.env.Deps.Ports, h.cat)
 
 	l := h.shareLink(t, h.hoodie.ID, nil)
-	e := jsonOf[try.Experience](t, h.experience(t, l.Token), 200)
+	e := testkit.StatusJSON[try.Experience](t, h.experience(t, l.Token), 200)
 	if e.Checkout.Available || e.Checkout.Reason != "links_unavailable" {
 		t.Fatalf("no checkout module = %+v", e.Checkout)
 	}
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 503, "checkout_unavailable")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/checkout", nil, "User-Agent", uaIPhone), 503, "checkout_unavailable")
 	// the CTA tap was still counted
 	if n := h.queryInt(t, `SELECT coalesce(sum(cta_clicks),0)::int FROM try.sessions`); n != 1 {
 		t.Fatalf("cta clicks = %d, want 1", n)
@@ -282,16 +282,16 @@ func TestExperienceBadTokens(t *testing.T) {
 	}
 	// a link that is gone from the table (purged) is not found, even though its token still verifies
 	h.advance(3 * time.Hour)
-	wantProblem(t, h.experience(t, l.Token), 404, "link_expired")
+	testkit.Problem(t, h.experience(t, l.Token), 404, "link_expired")
 	h.advance(60 * 24 * time.Hour)
 	h.env.RunJobs(t, try.JobMaintenance)
-	wantProblem(t, h.experience(t, l.Token), 404, "link_expired") // the token's own expiry answers first
+	testkit.Problem(t, h.experience(t, l.Token), 404, "link_expired") // the token's own expiry answers first
 	// a revoked link that was purged: the token still verifies, but there is no row behind it
 	l2 := h.shareLink(t, h.hoodie.ID, nil)
 	testkit.Status(t, h.api(t, "admin", "POST", "/share-links/"+l2.ID.String()+"/revoke", nil), 200)
 	h.advance(time.Second)
 	h.action(t, "try.purge_expired_links", map[string]any{"older_than_days": 0}, true)
-	wantProblem(t, h.experience(t, l2.Token), 404, "link_not_found")
+	testkit.Problem(t, h.experience(t, l2.Token), 404, "link_not_found")
 }
 
 func TestExperienceModuleGuards(t *testing.T) {
@@ -304,8 +304,8 @@ func TestExperienceModuleGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	tn.Invalidate()
-	wantProblem(t, h.experience(t, l.Token), 403, "module_disabled")
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}), 403, "module_disabled")
+	testkit.Problem(t, h.experience(t, l.Token), 403, "module_disabled")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}), 403, "module_disabled")
 	if err := tn.SetModuleEnabled(ctx, h.tenant, "try", true, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestExperienceModuleGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	tn.Invalidate()
-	wantProblem(t, h.experience(t, l.Token), 503, "module_killed")
+	testkit.Problem(t, h.experience(t, l.Token), 503, "module_killed")
 	if _, err := tn.Revive(ctx, "try", &h.tenant); err != nil {
 		t.Fatal(err)
 	}

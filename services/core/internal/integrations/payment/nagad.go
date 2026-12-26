@@ -8,7 +8,6 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/wallet"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
-	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Nagad check-out (API v-0.2.0) as a payment adapter (ADR-0021 step 4, added 2026-12-02). Like bkash.go it wraps
@@ -66,7 +65,7 @@ func nagadCapabilities() Capabilities {
 		Methods: []string{"nagad"}, Currencies: []string{"BDT"}}
 }
 
-func init() { Register(NameNagad, newNagad) }
+func init() { Adapters.Register(NameNagad, newNagad) }
 
 func newNagad(cfg ikit.Config) (Provider, error) {
 	get := func(k string) string { return strings.TrimSpace(cfg.Credentials[k]) }
@@ -92,7 +91,7 @@ func newNagad(cfg ikit.Config) (Provider, error) {
 	if mode == ModeTest && base == NagadProductionURL {
 		return nil, ikit.NotConfigured("payment.nagad", "the production endpoint needs mode live")
 	}
-	f, ok := wallet.Lookup(NameNagad)
+	f, ok := wallet.Adapters.Lookup(NameNagad)
 	if !ok {
 		return nil, ikit.NotConfigured("payment.nagad", "wallet nagad client is not registered")
 	}
@@ -104,10 +103,7 @@ func newNagad(cfg ikit.Config) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
+	clk := cfg.ClockOrReal()
 	return &nagadProvider{w: w, mode: mode, clk: clk}, nil
 }
 
@@ -129,17 +125,7 @@ func nagadErr(err error) error {
 // fromWallet maps a Nagad wallet payment onto an attempt (a Nagad payment is captured when Nagad reports Success:
 // there is no separate execute).
 func (n *nagadProvider) fromWallet(p wallet.Payment) Attempt {
-	cur := strings.ToUpper(orStr(p.Currency, "BDT"))
-	a := Attempt{Provider: NameNagad, Mode: n.mode, ID: p.ID, PaymentID: p.ID, ChargeID: p.TrxID, Reference: p.MerchantRef,
-		Amount: money.New(p.AmountMinor, cur), AmountCaptured: money.Zero(cur), AmountRefunded: money.Zero(cur),
-		NextAction: NextAction{Type: NextActionNone}, CreatedAt: p.CreatedAt, CapturedAt: p.CompletedAt}
-	if p.PayerPhone != "" {
-		last := p.PayerPhone
-		if len(last) > 4 {
-			last = last[len(last)-4:]
-		}
-		a.PaymentMethod = &PaymentMethod{Type: "nagad", Last4: last}
-	}
+	_, a := walletAttempt(NameNagad, n.mode, p)
 	switch p.Status {
 	case wallet.StatusInitiated:
 		a.Status = StatusRequiresAction

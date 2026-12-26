@@ -465,23 +465,16 @@ func TestListingAIDrafts(t *testing.T) {
 // The inbox tools go through closer's rules (owlKEEPER): the reply is a human takeover and Meta's window applies.
 func TestMCPInboxTools(t *testing.T) {
 	env := testkit.New(t, identity.New(), books.New(), stock.New(), crm.New(), sales.New(), checkout.New(), closer.New(), connect.New())
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Inbox Shop", "slug": "inbox-shop",
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Inbox Shop", "slug": "inbox-shop",
 		"email": "owner@inbox.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	tid, ctx := sess.Tenant.ID, context.Background()
+	ctx := context.Background()
 	env.Deps.Integr.SetPlatformCredentials(config.PlatformCredentials{Meta: config.MetaApp{AppID: "1234567890", AppSecret: "app-secret-1"}}) // Owletly's Meta app (D-1676)
 	if _, err := env.Deps.Settings.Set(ctx, &tid, "closer", map[string]any{"business_hours": map[string]any{"enabled": false}}, "test"); err != nil {
 		t.Fatal(err)
 	}
-	testkit.Status(t, env.Do(t, "POST", "/v1/closer/channel-accounts", sess.AccessToken, map[string]any{"channel": "messenger",
+	testkit.Status(t, env.Do(t, "POST", "/v1/closer/channel-accounts", owner, map[string]any{"channel": "messenger",
 		"account_id": "PAGE-1", "name": "Shop page"}), 201)
-	testkit.Status(t, env.Do(t, "POST", "/v1/closer/channel-accounts", sess.AccessToken, map[string]any{"channel": "whatsapp",
+	testkit.Status(t, env.Do(t, "POST", "/v1/closer/channel-accounts", owner, map[string]any{"channel": "whatsapp",
 		"account_id": "PHONE-1", "name": "Shop WhatsApp"}), 201)
 	inbound := func(ch, account, sender, text string) {
 		t.Helper()
@@ -498,7 +491,7 @@ func TestMCPInboxTools(t *testing.T) {
 		env.Handler.ServeHTTP(rec, req)
 		testkit.Status(t, rec, 200)
 	}
-	rec := env.Do(t, "POST", "/v1/identity/api-keys", sess.AccessToken, map[string]any{"name": "assistant", "roles": []string{"admin"}, "scopes": []string{"mcp:write"}})
+	rec := env.Do(t, "POST", "/v1/identity/api-keys", owner, map[string]any{"name": "assistant", "roles": []string{"admin"}, "scopes": []string{"mcp:write"}})
 	testkit.Status(t, rec, 201)
 	srv := httptest.NewServer(env.Handler)
 	defer srv.Close()
@@ -541,12 +534,8 @@ func TestMCPInboxTools(t *testing.T) {
 // through identity's own port, and ops' maintenance mode still closes the tools' REST calls.
 func TestMCPWithOpsDecoratedAuthenticator(t *testing.T) {
 	env := testkit.New(t, identity.New(), ops.New(), books.New(), stock.New(), crm.New(), sales.New(), connect.New())
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Ops Shop", "slug": "ops-shop",
+	_, tok := env.SignUp(t, map[string]string{"tenant_name": "Ops Shop", "slug": "ops-shop",
 		"email": "owner@ops-shop.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	tok := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, signup).AccessToken
 	rec := env.Do(t, "POST", "/v1/identity/api-keys", tok, map[string]any{"name": "assistant", "roles": []string{"admin"}, "scopes": []string{"mcp:read"}})
 	testkit.Status(t, rec, 201)
 	srv := httptest.NewServer(env.Handler)

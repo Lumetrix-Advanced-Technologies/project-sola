@@ -31,23 +31,11 @@ import (
 func TestInternationalCheckoutThroughTheRealModules(t *testing.T) {
 	ctx := context.Background()
 	env := testkit.New(t, identity.New(), books.New(), stock.New(), crm.New(), sales.New(), checkout.New())
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Harbour Tees Pty Ltd",
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Harbour Tees Pty Ltd",
 		"slug": "harbour-tees", "email": "owner@harbourtees.test", "password": "long-enough-pass", "name": "Owner", "country": "AU"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	tid, owner := sess.Tenant.ID, sess.AccessToken
 	call := func(method, path, token string, body any, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		rec := env.Do(t, method, path, token, body)
-		if rec.Code != want {
-			t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, want, rec.Body.String())
-		}
-		return rec
+		return env.Expect(t, method, path, token, body, want)
 	}
 
 	// a stocked product (in the workspace's currency: AUD) and the merchant's own shipping

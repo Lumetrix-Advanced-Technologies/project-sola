@@ -82,15 +82,6 @@ func pageCursor(r *http.Request) (int, *time.Time, uuid.UUID, error) {
 	return limit, &c.At, c.ID, nil
 }
 
-func userIDPtr(r *http.Request) *uuid.UUID {
-	p, ok := httpx.PrincipalFrom(r.Context())
-	if !ok || p.UserID == uuid.Nil {
-		return nil
-	}
-	id := p.UserID
-	return &id
-}
-
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, map[string]any{
 		"channels": messagingChannels, "stages": Stages, "statuses": []string{StatusOpen, StatusPending, StatusClosed},
@@ -138,7 +129,7 @@ func (m *Module) listConversations(w http.ResponseWriter, r *http.Request) error
 	switch a := q.Get("assignee"); a {
 	case "":
 	case "me":
-		f.AssigneeID = userIDPtr(r)
+		f.AssigneeID = httpx.CallerUserID(r)
 		if f.AssigneeID == nil {
 			return apperr.Invalid("invalid filter", apperr.Field("assignee", "invalid", "assignee=me needs a user credential"))
 		}
@@ -219,18 +210,15 @@ func (m *Module) messageAttachment(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) sendMessage(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in SendInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.IdempotencyKey == "" {
 		in.IdempotencyKey = r.Header.Get("Idempotency-Key")
 	}
-	msg, err := m.svc.SendHuman(r.Context(), tid, id, userIDPtr(r), in)
+	msg, err := m.svc.SendHuman(r.Context(), tid, id, httpx.CallerUserID(r), in)
 	if err != nil {
 		if contracts.IsTokensExhausted(err) { // action tokens (usage.go): 422, the paused template stays failed in the thread
 			return err
@@ -249,33 +237,27 @@ func (m *Module) markRead(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) assign(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		UserID *uuid.UUID `json:"user_id"`
 		Me     bool       `json:"me"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.Me {
-		in.UserID = userIDPtr(r)
+		in.UserID = httpx.CallerUserID(r)
 	}
 	c, err := m.svc.Assign(r.Context(), tid, id, in.UserID)
 	return httpx.Reply(w, c, err)
 }
 
 func (m *Module) autopilot(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.Enabled == nil {
@@ -287,19 +269,16 @@ func (m *Module) autopilot(w http.ResponseWriter, r *http.Request) error {
 
 func (m *Module) takeover(w http.ResponseWriter, r *http.Request) error {
 	return httpx.CallID(w, r, func(ctx context.Context, tid, id uuid.UUID) (Conversation, error) {
-		return m.svc.TakeOver(ctx, tid, id, userIDPtr(r))
+		return m.svc.TakeOver(ctx, tid, id, httpx.CallerUserID(r))
 	})
 }
 
 func (m *Module) setStatus(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Status string `json:"status"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	c, err := m.svc.SetStatus(r.Context(), tid, id, in.Status)
@@ -307,14 +286,11 @@ func (m *Module) setStatus(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) closeConversation(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Outcome string `json:"outcome"`
 	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	c, err := m.svc.Close(r.Context(), tid, id, in.Outcome)
@@ -378,12 +354,9 @@ func (m *Module) createBroadcast(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) previewAudience(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var a Audience
-	if err := httpx.Decode(r, &a); err != nil {
+	tid, err := httpx.TenantAndBody(r, &a)
+	if err != nil {
 		return err
 	}
 	ids, err := m.svc.ResolveAudience(r.Context(), tid, a)
@@ -413,14 +386,11 @@ func (m *Module) deleteBroadcast(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) sendBroadcast(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		ScheduledAt *time.Time `json:"scheduled_at"`
 	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	b, err := m.svc.SendBroadcast(r.Context(), tid, id, in.ScheduledAt)
@@ -561,15 +531,12 @@ func (s *service) Sandbox(ctx context.Context, tid uuid.UUID, in SandboxInput) (
 }
 
 func (m *Module) sandboxReset(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Channel        string `json:"channel"`
 		ExternalUserID string `json:"external_user_id"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	cfg, err := m.svc.settings(r.Context(), tid)

@@ -44,12 +44,7 @@ func TestOrdersWithoutACurrencyTakeTheWorkspaceCurrency(t *testing.T) {
 	h := setup(t)
 	ctx := context.Background()
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, fakeWorkspace{country: "AU", currency: "AUD"})
-	tee := h.cat.add("AU-TEE", "Merino Tee", 4500, true)
-	h.cat.mu.Lock()
-	p := h.cat.products[tee.ID]
-	p.BasePrice = money.New(4500, "AUD")
-	h.cat.products[tee.ID] = p
-	h.cat.mu.Unlock()
+	tee := h.cat.addIn("AU-TEE", "Merino Tee", money.New(4500, "AUD"), true)
 	h.inv.stock(tee.ID, 20)
 
 	// a draft without lines or a currency is in AUD, and its AUD products can be added (PUT lines has no currency)
@@ -58,8 +53,7 @@ func TestOrdersWithoutACurrencyTakeTheWorkspaceCurrency(t *testing.T) {
 		t.Fatalf("AU draft without lines: %s %+v", d.Currency, d.Lines)
 	}
 	rec := h.do(t, "PUT", "/orders/"+d.ID.String()+"/lines", "sales", map[string]any{"lines": []any{ln(tee.ID, "2")}, "version": d.Version})
-	testkit.Status(t, rec, 200)
-	if o := testkit.JSON[sales.Order](t, rec); o.Currency != "AUD" || o.ItemsTotalMinor != 9000 {
+	if o := testkit.StatusJSON[sales.Order](t, rec, 200); o.Currency != "AUD" || o.ItemsTotalMinor != 9000 {
 		t.Fatalf("AUD lines on the AU draft: %s items %d", o.Currency, o.ItemsTotalMinor)
 	}
 	// an explicit currency still wins
@@ -123,12 +117,7 @@ func TestStatsUseTheWorkspaceCurrencyAndDay(t *testing.T) {
 	h := setup(t)
 	ctx := context.Background()
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, fakeWorkspace{country: "AU", currency: "AUD", timezone: "Australia/Sydney"})
-	tee := h.cat.add("AU-TEE", "Merino Tee", 4500, true)
-	h.cat.mu.Lock()
-	p := h.cat.products[tee.ID]
-	p.BasePrice = money.New(4500, "AUD")
-	h.cat.products[tee.ID] = p
-	h.cat.mu.Unlock()
+	tee := h.cat.addIn("AU-TEE", "Merino Tee", money.New(4500, "AUD"), true)
 	h.inv.stock(tee.ID, 20)
 	sydney, err := time.LoadLocation("Australia/Sydney")
 	if err != nil {

@@ -125,7 +125,7 @@ func (e *stripeEnv) provider(t *testing.T, extra map[string]string) *stripeProvi
 	for k, v := range extra {
 		creds[k] = v
 	}
-	f, ok := Lookup(NameStripe)
+	f, ok := Adapters.Lookup(NameStripe)
 	if !ok {
 		t.Fatal("stripe adapter not registered")
 	}
@@ -215,7 +215,7 @@ func stripePayReq(t *testing.T, ref string) PaymentRequest {
 // --- construction ------------------------------------------------------------------------------------------
 
 func TestStripeConstruction(t *testing.T) {
-	f, _ := Lookup(NameStripe)
+	f, _ := Adapters.Lookup(NameStripe)
 	build := func(creds map[string]string) (Provider, error) {
 		return f(ikit.Config{Name: NameStripe, Credentials: creds})
 	}

@@ -48,8 +48,7 @@ func TestPublicGameCarriesMerchant(t *testing.T) {
 	game := func() play.PublicGame {
 		t.Helper()
 		rec := h.publicGame(l.Token)
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[play.PublicGame](t, rec)
+		return testkit.StatusJSON[play.PublicGame](t, rec, 200)
 	}
 
 	// neither checkout nor identity names the seller: the footer still shows

@@ -3,7 +3,6 @@
 package telephony
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,7 +47,7 @@ type gateway struct {
 }
 
 func init() {
-	Register(NameGateway, func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register(NameGateway, func(cfg ikit.Config) (Provider, error) {
 		base, err := cfg.Cred(CredBaseURL)
 		if err != nil {
 			return nil, err
@@ -57,10 +56,7 @@ func init() {
 		if perr != nil || (u.Scheme != "https" && u.Scheme != "http") {
 			return nil, ikit.NotConfigured("telephony.gateway", "base_url must be an http(s) URL")
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
+		clk := cfg.ClockOrReal()
 		return &gateway{cfg: cfg, base: strings.TrimRight(base, "/"), key: cfg.Credentials[CredAPIKey], secret: cfg.Credentials[CredWebhookSecret], clk: clk}, nil
 	})
 }
@@ -68,22 +64,11 @@ func init() {
 func (g *gateway) Name() string { return "gateway" }
 
 func (g *gateway) do(ctx context.Context, method, path, idem string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, g.base+path, body)
+	req, err := ikit.NewJSONRequest(ctx, method, g.base+path, in)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	if g.key != "" {
 		req.Header.Set("Authorization", "Bearer "+g.key)
 	}

@@ -98,7 +98,7 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	case o.seeding && !o.seedHold:
 		// demo history: stock levels are seeded as they are today; never reserve for the past
 	case o.seeding:
-		if err := savepoint(ctx, tx, func() error { return s.reserve(ctx, tenantID, cfg, o, reservationRefFor(o.ID)) }); err != nil {
+		if err := db.Savepoint(ctx, tx, func() error { return s.reserve(ctx, tenantID, cfg, o, reservationRefFor(o.ID)) }); err != nil {
 			s.d.Log.Info("sales seed: open demo order left without a reservation", "order", o.Number, "err", err)
 			o.ReservationRef, o.ReservationStatus = "", ResNone
 		}
@@ -238,7 +238,7 @@ func (s *service) releaseReservation(ctx context.Context, tx pgx.Tx, tenantID uu
 	if err != nil {
 		return err
 	}
-	err = savepoint(ctx, tx, func() error { return inv.Release(ctx, tenantID, o.ReservationRef) })
+	err = db.Savepoint(ctx, tx, func() error { return inv.Release(ctx, tenantID, o.ReservationRef) })
 	if err != nil && !apperr.IsNotFound(err) {
 		return err
 	}
@@ -261,7 +261,7 @@ func (s *service) commitReservation(ctx context.Context, tx pgx.Tx, tenantID uui
 		return err
 	}
 	if o.ReservationRef != "" && (o.ReservationStatus == ResActive || o.ReservationStatus == ResAdopted) {
-		err = savepoint(ctx, tx, func() error { return inv.Commit(ctx, tenantID, o.ReservationRef) })
+		err = db.Savepoint(ctx, tx, func() error { return inv.Commit(ctx, tenantID, o.ReservationRef) })
 		if err == nil {
 			o.ReservationStatus = ResCommitted
 			return nil
@@ -277,7 +277,7 @@ func (s *service) commitReservation(ctx context.Context, tx pgx.Tx, tenantID uui
 		return nil
 	}
 	ref := fmt.Sprintf("%s:d%d", reservationRefFor(o.ID), o.Version+1)
-	err = savepoint(ctx, tx, func() error {
+	err = db.Savepoint(ctx, tx, func() error {
 		if _, err := inv.Reserve(ctx, tenantID, contracts.ReserveRequest{Ref: ref, Lines: lines}); err != nil {
 			return err
 		}
@@ -292,20 +292,6 @@ func (s *service) commitReservation(ctx context.Context, tx pgx.Tx, tenantID uui
 	}
 	o.ReservationRef, o.ReservationStatus = ref, ResCommitted
 	return nil
-}
-
-// savepoint runs fn inside a SAVEPOINT of tx; on error it rolls back to the
-// savepoint (keeping tx usable) and returns fn's error.
-func savepoint(ctx context.Context, tx pgx.Tx, fn func() error) error {
-	sp, err := db.Unwrap(tx).Begin(ctx)
-	if err != nil {
-		return err
-	}
-	if ferr := fn(); ferr != nil {
-		_ = sp.Rollback(ctx)
-		return ferr
-	}
-	return sp.Commit(ctx)
 }
 
 // auditOrder is the PII-free audit representation of an order.

@@ -171,8 +171,7 @@ func TestSeederWaitsForCRM(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := env.Do(t, "GET", "/v1/play/campaigns", env.Token(t, "owner"), nil)
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[page[campaignView]](t, rec); len(got.Data) != 0 {
+	if got := testkit.StatusJSON[page[campaignView]](t, rec, 200); len(got.Data) != 0 {
 		t.Fatalf("seeded without crm: %d campaigns", len(got.Data))
 	}
 }

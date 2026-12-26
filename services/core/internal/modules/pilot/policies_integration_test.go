@@ -85,11 +85,7 @@ func (w *world) auditCount(action string) int {
 // signIn gives the owner a fresh session (after the clock moved past the last one).
 func (w *world) signIn() {
 	w.t.Helper()
-	rec := w.env.Do(w.t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@pilot.test", "password": "long-enough-pass"})
-	testkit.Status(w.t, rec, 200)
-	w.owner = testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](w.t, rec).AccessToken
+	w.owner = w.env.Login(w.t, "owner@pilot.test", "long-enough-pass")
 }
 
 // member invites a member with roles (and branches) and signs them in.
@@ -105,20 +101,15 @@ func (w *world) member(email string, roles []string, branches ...uuid.UUID) (str
 		} `json:"member"`
 	}](w.t, w.env.Do(w.t, "POST", "/v1/identity/users", w.owner, body))
 	rec := w.env.Do(w.t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": "a-strong-password"})
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[struct {
+	return testkit.StatusJSON[struct {
 		AccessToken string `json:"access_token"`
-	}](w.t, rec).AccessToken, inv.Member.UserID
+	}](w.t, rec, 200).AccessToken, inv.Member.UserID
 }
 
 // login signs a member in again (after the clock moved past their session).
 func (w *world) login(email, password string) string {
 	w.t.Helper()
-	rec := w.env.Do(w.t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": password})
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](w.t, rec).AccessToken
+	return w.env.Login(w.t, email, password)
 }
 
 // effective is the mode a listed policy runs at (the workspace's, or a branch's held to it).

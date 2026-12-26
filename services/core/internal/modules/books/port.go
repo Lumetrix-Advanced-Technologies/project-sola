@@ -84,11 +84,7 @@ func orNow(t, now time.Time) time.Time {
 // AccountByCode implements contracts.Ledger.
 func (p *portImpl) AccountByCode(ctx context.Context, tid uuid.UUID, code string) (contracts.Account, error) {
 	var out contracts.Account
-	err := p.s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := p.s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := p.s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		a, err := portAccount(ctx, tx, c.ID, code)
 		if err != nil {
 			return err
@@ -150,11 +146,7 @@ func (p *portImpl) EntryBySource(ctx context.Context, tid uuid.UUID, sourceModul
 func (p *portImpl) BalanceOf(ctx context.Context, tid uuid.UUID, code string, asOf time.Time) (contracts.AccountBalance, error) {
 	var out contracts.AccountBalance
 	day := DateOf(orNow(asOf, p.s.now()))
-	err := p.s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := p.s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := p.s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		a, err := portAccount(ctx, tx, c.ID, code)
 		if err != nil {
 			return err

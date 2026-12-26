@@ -24,11 +24,7 @@ import (
 func TestDeviceReuseSignal(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 	pepper := h.env.Deps.Config.PIIPepper
 	A := h.env.Tenant
 	B, C, D := testkit.NewTenant(t, h.env.DB), testkit.NewTenant(t, h.env.DB), testkit.NewTenant(t, h.env.DB)
@@ -223,11 +219,7 @@ func TestDeviceReuseSignal(t *testing.T) {
 func TestDeviceKeyRetentionRunsFromTheOrder(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 	pepper := h.env.Deps.Config.PIIPepper
 	A := h.env.Tenant
 	h.setFlag(t, A, shield.FlagDeviceReuse, true)
@@ -308,8 +300,7 @@ func TestDeviceReuseWhatIf(t *testing.T) {
 	h := newHarness(t)
 	rec := h.env.Do(t, "POST", "/v1/shield/simulate", h.env.Token(t), map[string]any{"phone": "+8801711000471", "amount_minor": 150000,
 		"evidence": map[string]any{"q": 0.8, "device_phones": 4}})
-	testkit.Status(t, rec, 200)
-	out := testkit.JSON[map[string]any](t, rec)["assessment"].(map[string]any)
+	out := testkit.StatusJSON[map[string]any](t, rec, 200)["assessment"].(map[string]any)
 	if out["model_version"] != "srs-2.1" || out["score"].(float64) != 33 || !strings.Contains(mustJSON(t, out["reasons"]), `"DEVICE_REUSE"`) {
 		t.Fatalf("what-if: %v", out)
 	}

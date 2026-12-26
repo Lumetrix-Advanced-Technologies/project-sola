@@ -63,7 +63,7 @@ func (h *harness) seed(t *testing.T) {
 
 func (h *harness) allLinks(t *testing.T) []checkout.LinkView {
 	t.Helper()
-	return mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?limit=200", nil), 200).Data
+	return testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?limit=200", nil), 200).Data
 }
 
 func TestSeedMakesTheDemoTenantLookAlive(t *testing.T) {
@@ -88,7 +88,7 @@ func TestSeedMakesTheDemoTenantLookAlive(t *testing.T) {
 	}
 	// the printed URL really opens the page, with the returning customer masked
 	token := winter.URL[strings.LastIndex(winter.URL, "/")+1:]
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
 	if view.Prefill == nil || view.Prefill.Name != "Demo Customer 1" || !strings.Contains(view.Prefill.PhoneMasked, "•") || len(view.Lines) != 2 {
 		t.Errorf("demo page = %+v / %+v", view.Prefill, view.Lines)
 	}
@@ -127,7 +127,7 @@ func TestSeedMakesTheDemoTenantLookAlive(t *testing.T) {
 	}
 
 	// the funnel has real shape: opened < issued, some conversions, some rejected submits
-	st := mustJSON[checkout.Stats](t, h.api(t, "owner", "GET", "/stats?days=30", nil), 200)
+	st := testkit.StatusJSON[checkout.Stats](t, h.api(t, "owner", "GET", "/stats?days=30", nil), 200)
 	if st.Funnel.Issued < 15 || st.Funnel.Opened == 0 || st.Funnel.Opened >= st.Funnel.Issued || st.Funnel.Submitted != int64(submitted) ||
 		st.Rates.Conversion == nil || st.Submissions.Rejected == 0 || st.Submissions.Accepted != int64(submitted) {
 		t.Errorf("funnel = %+v rates = %+v submissions = %+v", st.Funnel, st.Rates, st.Submissions)

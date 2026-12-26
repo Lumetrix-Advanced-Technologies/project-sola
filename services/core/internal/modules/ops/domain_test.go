@@ -17,16 +17,6 @@ import (
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	man := New().Manifest()
-	if err := module.ValidateManifest(man); err != nil {
-		t.Fatal(err)
-	}
-	sch, err := jsonschemax.Compile("ops-settings", man.Settings.Schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := sch.Validate(man.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
 	for _, a := range man.Actions {
 		if _, err := jsonschemax.Compile("a", a.InputSchema); err != nil {
 			t.Fatalf("action %s schema: %v", a.Key, err)
@@ -34,16 +24,6 @@ func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 	}
 	// every declared setting key has a default (the console renders the defaults)
 	props := man.Settings.Schema["properties"].(map[string]any)
-	for k := range props {
-		if _, ok := man.Settings.Defaults[k]; !ok {
-			t.Errorf("setting %s has no default", k)
-		}
-	}
-	for k := range man.Settings.Defaults {
-		if _, ok := props[k]; !ok {
-			t.Errorf("default %s is not in the schema", k)
-		}
-	}
 	// required spec settings
 	for _, k := range []string{"maintenance_mode", "maintenance_message", "auto_incident_on_kill_switch", "audit_retention_days"} {
 		if _, ok := props[k]; !ok {

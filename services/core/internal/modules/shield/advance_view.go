@@ -282,11 +282,7 @@ func (s *service) startPayment(ctx context.Context, tenantID uuid.UUID, adv Adva
 	if err != nil {
 		return PayStart{}, apperr.Unavailable("wallet_unavailable", "the wallet is not reachable right now, please try again")
 	}
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, adv.ID, true)
-		if err != nil {
-			return err
-		}
+	err = s.inLockedAdvance(ctx, tenantID, adv.ID, func(tx pgx.Tx, cur AdvancePayment) error {
 		if cur.Status != PayInitiated {
 			return apperr.Conflict("payment_closed", "this advance payment is no longer open")
 		}

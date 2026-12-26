@@ -164,11 +164,7 @@ func (s *service) Issue(ctx context.Context, tenantID uuid.UUID, in contracts.Li
 		return issued{}, err
 	}
 	var out issued
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.issueTx(ctx, tx, tenantID, cfg, in, o)
-		return err
-	})
+	out, err = db.TenantWrite(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (issued, error) { return s.issueTx(ctx, tx, tenantID, cfg, in, o) })
 	if err != nil {
 		return issued{}, err
 	}

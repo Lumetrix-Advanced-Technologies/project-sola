@@ -65,8 +65,7 @@ func TestBlacklistModerationEventsArePublished(t *testing.T) {
 	file := func(phone string) shield.BlacklistReport {
 		t.Helper()
 		rec := h.do(t, "POST", "/v1/shield/blacklist", map[string]any{"phone": phone, "reason_code": "fake_order"})
-		testkit.Status(t, rec, 201)
-		r := testkit.JSON[shield.BlacklistReport](t, rec)
+		r := testkit.StatusJSON[shield.BlacklistReport](t, rec, 201)
 		if r.Verified || r.Status != "active" {
 			t.Fatalf("report without evidence %+v", r)
 		}

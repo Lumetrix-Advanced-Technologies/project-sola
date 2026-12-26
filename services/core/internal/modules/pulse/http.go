@@ -181,11 +181,7 @@ func (m *Module) orderEconomics(w http.ResponseWriter, r *http.Request) error {
 
 // GET /alerts — raised alerts, newest first.
 func (m *Module) alerts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 50)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 50)
 	if err != nil {
 		return err
 	}
@@ -247,12 +243,9 @@ func (m *Module) syncRuns(w http.ResponseWriter, r *http.Request) error {
 
 // POST /ad-accounts {external_id, name?, access_token?} — connect a Meta ad account.
 func (m *Module) connectAccount(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in ConnectInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	a, err := m.svc.ConnectAccount(r.Context(), tid, in)
@@ -337,12 +330,9 @@ func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
 // PUT /settings — merge a partial update into the tenant's overrides. A masked secret ("••••1234") sent back
 // unchanged keeps the stored value; an empty string clears it; null removes the tenant override of a key.
 func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var patch map[string]any
-	if err := httpx.Decode(r, &patch); err != nil {
+	tid, err := httpx.TenantAndBody(r, &patch)
+	if err != nil {
 		return err
 	}
 	if len(patch) == 0 {

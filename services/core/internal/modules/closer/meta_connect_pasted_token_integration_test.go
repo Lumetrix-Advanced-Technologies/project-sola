@@ -90,8 +90,7 @@ func TestMetaPastedTokenFallbackRefusedInLive(t *testing.T) {
 		Text: "Hoodie ache?", Timestamp: h.env.Clock.Now()}
 	body, hdr := channel.NewSimulator(ikit.Config{Name: channel.Messenger, Clock: h.env.Clock}).InboundWebhook(in, appSecret)
 	rec = postHook(t, h, "/hooks/closer/meta", body, hdr)
-	testkit.Status(t, rec, 200)
-	if r := testkit.JSON[closer.HookResult](t, rec); r.Stored != 1 {
+	if r := testkit.StatusJSON[closer.HookResult](t, rec, 200); r.Stored != 1 {
 		t.Fatalf("hook %+v", r)
 	}
 	convs := testkit.JSON[struct {

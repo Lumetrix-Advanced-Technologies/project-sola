@@ -132,7 +132,7 @@ func sslcommerzCapabilities() Capabilities {
 		HostedCheckout: true, Methods: []string{"card"}, Currencies: []string{"BDT"}}
 }
 
-func init() { Register(NameSSLCommerz, newSSLCommerz) }
+func init() { Adapters.Register(NameSSLCommerz, newSSLCommerz) }
 
 func newSSLCommerz(cfg ikit.Config) (Provider, error) {
 	get := func(k string) string { return strings.TrimSpace(cfg.Credentials[k]) }
@@ -188,10 +188,7 @@ func newSSLCommerz(cfg ikit.Config) (Provider, error) {
 			return nil, ikit.NotConfigured("payment.sslcommerz", "ipn_url must be an absolute http(s) URL of at most 255 characters")
 		}
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
+	clk := cfg.ClockOrReal()
 	hc := cfg.HTTP
 	if hc == nil {
 		hc = ikit.DefaultHTTPClient()

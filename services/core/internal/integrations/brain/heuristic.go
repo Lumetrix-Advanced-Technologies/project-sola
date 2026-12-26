@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Heuristic is the local, deterministic fallback brain (no I/O). It is
@@ -104,18 +106,6 @@ var intentRules = []intentRule{
 
 var weakConfirm = map[string]bool{"ji": true, "জি": true, "ha": true, "ok": true, "okay": true, "yes": true, "হ্যাঁ": true}
 
-func toASCIIDigits(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= '০' && r <= '৯' {
-			b.WriteRune('0' + (r - '০'))
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
 // DetectLanguage returns bn | en | banglish | mixed.
 func DetectLanguage(text string) string {
 	var bn, latin int
@@ -151,7 +141,7 @@ func DetectLanguage(text string) string {
 
 // ExtractPhone returns the first BD mobile number as E.164 (+8801XXXXXXXXX) or "".
 func ExtractPhone(text string) string {
-	t := toASCIIDigits(text)
+	t := money.ASCIIDigits(text)
 	t = strings.NewReplacer(" ", "", "-", "", ".", "", "(", "", ")", "").Replace(t)
 	m := bdPhoneRe.FindString(t)
 	if m == "" {
@@ -170,7 +160,7 @@ func ExtractPhone(text string) string {
 
 // ExtractProductCodes returns canonical product codes ("A2", "A12B") in order of appearance.
 func ExtractProductCodes(text string) []string {
-	norm := bdPhoneRe.ReplaceAllString(toASCIIDigits(text), " ")
+	norm := bdPhoneRe.ReplaceAllString(money.ASCIIDigits(text), " ")
 	out := []string{}
 	seen := map[string]bool{}
 	// overlapping matches: scan with a sliding start because the regex consumes the delimiter
@@ -324,7 +314,7 @@ func extractQuantity(lower string, tokens map[string]bool, awaitingQty bool) *in
 // awaiting (phone|address|confirmation|cancel_confirmation|quantity|size|color|name), language.
 func (h *Heuristic) Understand(_ context.Context, req UnderstandRequest) (Understanding, error) {
 	text := strings.TrimSpace(req.Text)
-	norm := strings.Join(strings.Fields(toASCIIDigits(text)), " ")
+	norm := strings.Join(strings.Fields(money.ASCIIDigits(text)), " ")
 	lower := strings.ToLower(norm)
 	tokens := map[string]bool{}
 	for _, w := range wordSplitRe.Split(lower, -1) {
@@ -425,7 +415,7 @@ func (h *Heuristic) Embed(_ context.Context, texts []string) (Embeddings, error)
 	out := Embeddings{Model: "core-hash-384", Dim: EmbedDim, Vectors: make([][]float32, len(texts))}
 	for i, t := range texts {
 		v := make([]float32, EmbedDim)
-		for _, w := range wordSplitRe.Split(strings.ToLower(toASCIIDigits(t)), -1) {
+		for _, w := range wordSplitRe.Split(strings.ToLower(money.ASCIIDigits(t)), -1) {
 			if w == "" {
 				continue
 			}

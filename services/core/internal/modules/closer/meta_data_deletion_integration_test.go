@@ -43,12 +43,7 @@ func TestMetaDataDeletionCallback(t *testing.T) {
 		t.Fatalf("connected %+v", st)
 	}
 	tidA := h.env.Tenant
-	var userID string
-	if err := h.env.DB.InTenantReadTx(ctx, tidA, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT external_id FROM closer.meta_logins WHERE kind='facebook'`).Scan(&userID)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	userID := testkit.TenantScalar[string](t, h.env.DB, tidA, `SELECT external_id FROM closer.meta_logins WHERE kind='facebook'`)
 	// a customer conversation on the page (the shop's business record: it stays)
 	page := assetOf(t, st, "messenger", h.world().Pages[0].ID)
 	if sim, err := h.meta().SimulateMetaInbound(ctx, tidA, contracts.MetaSimulatedInbound{AssetID: page.ID, Text: "hoodie ache?", Name: "Mitu"}); err != nil || sim.Stored != 1 {

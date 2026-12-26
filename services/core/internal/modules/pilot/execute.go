@@ -32,26 +32,6 @@ const (
 	AuditRefused  = "pilot.action.refused"
 )
 
-// memWriter is an in-memory http.ResponseWriter for the in-process call.
-type memWriter struct {
-	h      http.Header
-	status int
-	buf    bytes.Buffer
-}
-
-func (w *memWriter) Header() http.Header { return w.h }
-func (w *memWriter) WriteHeader(s int) {
-	if w.status == 0 {
-		w.status = s
-	}
-}
-func (w *memWriter) Write(b []byte) (int, error) {
-	if w.status == 0 {
-		w.status = http.StatusOK
-	}
-	return w.buf.Write(b)
-}
-
 // execute runs one catalogue action for a proposal. A refusal before the call (unknown action, invalid input, the
 // autopilot off or killed, the action not switched on by its policy, no or a revoked agent principal) is an error and is audited as pilot.action.refused; a
 // call the command refused or failed is an Outcome with OK false (its status and problem code), audited with the rest.
@@ -126,15 +106,15 @@ func (s *service) execute(ctx context.Context, tenantID uuid.UUID, req ExecReque
 	if body != nil {
 		hreq.Header.Set("Content-Type", "application/json")
 	}
-	w := &memWriter{h: http.Header{}}
+	w := httpx.NewMemWriter()
 	s.self().ServeHTTP(w, hreq)
-	if w.status == 0 {
-		w.status = http.StatusOK
+	if w.Status == 0 {
+		w.Status = http.StatusOK
 	}
-	out.Status, out.Replayed = w.status, w.h.Get(httpx.HeaderReplayed) == "true"
-	if w.status < 300 {
+	out.Status, out.Replayed = w.Status, w.H.Get(httpx.HeaderReplayed) == "true"
+	if w.Status < 300 {
 		out.OK = true
-		if b := bytes.TrimSpace(w.buf.Bytes()); len(b) > 0 && len(b) <= maxResult && json.Valid(b) {
+		if b := bytes.TrimSpace(w.Body.Bytes()); len(b) > 0 && len(b) <= maxResult && json.Valid(b) {
 			out.Result = json.RawMessage(b)
 		}
 	} else {
@@ -145,7 +125,7 @@ func (s *service) execute(ctx context.Context, tenantID uuid.UUID, req ExecReque
 			Errors     []apperr.FieldError `json:"errors"`
 			Permission string              `json:"permission"`
 		}
-		_ = json.Unmarshal(w.buf.Bytes(), &prob)
+		_ = json.Unmarshal(w.Body.Bytes(), &prob)
 		msg := prob.Detail
 		if msg == "" {
 			msg = prob.Title
@@ -153,10 +133,10 @@ func (s *service) execute(ctx context.Context, tenantID uuid.UUID, req ExecReque
 		if prob.Code == "" {
 			prob.Code = "error"
 		}
-		if w.status >= 500 && w.status != http.StatusServiceUnavailable && w.status != http.StatusBadGateway {
+		if w.Status >= 500 && w.Status != http.StatusServiceUnavailable && w.Status != http.StatusBadGateway {
 			msg = "the command could not complete; it can be tried again later"
 		}
-		out.Error = &CallError{Status: w.status, Code: prob.Code, Message: msg, Fields: prob.Errors, Permission: prob.Permission}
+		out.Error = &CallError{Status: w.Status, Code: prob.Code, Message: msg, Fields: prob.Errors, Permission: prob.Permission}
 	}
 	s.audit(cctx, tenantID, &p, AuditExecuted, out)
 	return out, nil

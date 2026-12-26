@@ -432,12 +432,7 @@ func TestTokensFailOpenQueuesTheCharge(t *testing.T) {
 	if err != nil || !r.FailOpen || r.Reason != contracts.TokenReasonFailOpen {
 		t.Fatalf("fail open %+v %v", r, err)
 	}
-	var queued int
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(h.ctx, `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2`, JobTokensRetry, tid).Scan(&queued)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	queued := testkit.PlatformScalar[int](t, h.env.DB, `SELECT count(*) FROM platform.jobs WHERE kind = $1 AND tenant_id = $2`, JobTokensRetry, tid)
 	if queued != 1 {
 		t.Fatalf("queued retries %d", queued)
 	}
@@ -493,21 +488,18 @@ func TestTokensQuotesAndCatalogueShowTiers(t *testing.T) {
 	h := newHarness(t)
 	tid := h.tenant("BD", "BDT")
 	rec := h.do("POST", "/v1/billing/quote", h.token(tid, rbac.Accountant), map[string]any{"tiers": []string{"keeper", "erp", "connect"}})
-	testkit.Status(t, rec, 200)
-	q := testkit.JSON[TenantQuoteResult](t, rec)
+	q := testkit.StatusJSON[TenantQuoteResult](t, rec, 200)
 	if q.Quote.Tiers == nil || q.Quote.Bundle == nil || q.Quote.Bundle.Code != "business" || q.Quote.TotalMinor != 299_000 ||
 		q.Quote.TaxMinor <= 0 || q.Quote.Tiers.TokensPerPeriod != 20_500 || !q.Quote.Tiers.Purchasable {
 		t.Fatalf("tier quote %+v", q.Quote)
 	}
 	rec = h.do("GET", "/public/v1/billing/quote?country=AU&tiers=keeper_pro", "", nil)
-	testkit.Status(t, rec, 200)
-	pq := testkit.JSON[TaxedQuote](t, rec)
+	pq := testkit.StatusJSON[TaxedQuote](t, rec, 200)
 	if pq.Currency != "AUD" || pq.TotalMinor != 25_900 || pq.Tiers == nil || pq.Tiers.Seats != 5 {
 		t.Fatalf("public tier quote %+v", pq)
 	}
 	rec = h.do("GET", "/public/v1/billing/catalog?country=BD", "", nil)
-	testkit.Status(t, rec, 200)
-	cv := testkit.JSON[CatalogView](t, rec)
+	cv := testkit.StatusJSON[CatalogView](t, rec, 200)
 	if cv.PricingStatus != CatalogApproved || len(cv.Products) != 7 || len(cv.Packs) != 6 || len(cv.Actions) == 0 || cv.Token == nil ||
 		cv.Token.ListPricePer1000 != 10_000 || len(cv.Modules) == 0 {
 		t.Fatalf("public catalogue %+v", cv)

@@ -1,55 +1,20 @@
 package identity_test
 
 import (
-	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
-// publishedEvent is one outbox row: its subject, raw payload and decoded payload.
-type publishedEvent struct {
-	Subject string
-	Raw     string
-	Data    map[string]any
-}
-
 // publishedEvents returns the events of type typ written for tenant, oldest first.
-func publishedEvents(t *testing.T, env *testkit.Env, tenant uuid.UUID, typ string) []publishedEvent {
+func publishedEvents(t *testing.T, env *testkit.Env, tenant uuid.UUID, typ string) []testkit.OutboxEvent {
 	t.Helper()
-	var out []publishedEvent
-	ctx := context.Background()
-	err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT subject, data FROM platform.outbox WHERE tenant_id = $1 AND type = $2 ORDER BY created_at, id`, tenant, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var p publishedEvent
-			var b []byte
-			if err := rows.Scan(&p.Subject, &b); err != nil {
-				return err
-			}
-			p.Raw = string(b)
-			if err := json.Unmarshal(b, &p.Data); err != nil {
-				return err
-			}
-			out = append(out, p)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatalf("outbox %s: %v", typ, err)
-	}
-	return out
+	return testkit.OutboxOf(t, env.DB, tenant, typ)
 }
 
 // jsonStrings reads a JSON array of strings from a payload.
@@ -72,13 +37,12 @@ func TestIdentityEventsArePublished(t *testing.T) {
 	env := testkit.New(t, identity.New())
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Sylhet Tea House", "slug": "sylhet-tea",
 		"email": "founder@sylhet-tea.test", "password": "long-enough-pass", "name": "Founder"})
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[session](t, rec)
+	s := testkit.StatusJSON[session](t, rec, 201)
 	if s.Tenant == nil {
 		t.Fatalf("signup session %+v", s)
 	}
 	tid := s.Tenant.ID
-	one := func(typ string) publishedEvent {
+	one := func(typ string) testkit.OutboxEvent {
 		t.Helper()
 		evs := publishedEvents(t, env, tid, typ)
 		if len(evs) != 1 {
@@ -110,8 +74,7 @@ func TestIdentityEventsArePublished(t *testing.T) {
 	// an invite: a new person and their membership
 	rec = env.Do(t, "POST", "/v1/identity/users", s.AccessToken, map[string]any{"email": "packer@sylhet-tea.test", "name": "Packer",
 		"roles": []string{"warehouse"}})
-	testkit.Status(t, rec, 201)
-	inv := testkit.JSON[identity.InviteResult](t, rec)
+	inv := testkit.StatusJSON[identity.InviteResult](t, rec, 201)
 	packer := inv.Member.UserID
 	if users := publishedEvents(t, env, tid, identity.EventUserCreated); len(users) != 2 || users[1].Data["user_id"] != packer.String() {
 		t.Fatalf("user.created on invite: %+v", users)
@@ -137,8 +100,7 @@ func TestIdentityEventsArePublished(t *testing.T) {
 
 	// an API key: created (never the key itself), revoked
 	rec = env.Do(t, "POST", "/v1/identity/api-keys", s.AccessToken, map[string]any{"name": "courier sync", "roles": []string{"viewer"}})
-	testkit.Status(t, rec, 201)
-	key := testkit.JSON[identity.CreatedKey](t, rec)
+	key := testkit.StatusJSON[identity.CreatedKey](t, rec, 201)
 	kc := one(identity.EventAPIKeyCreated)
 	if d := kc.Data; kc.Subject != key.APIKey.ID.String() || d["api_key_id"] != key.APIKey.ID.String() || d["name"] != "courier sync" ||
 		!slices.Equal(jsonStrings(d["roles"]), []string{"viewer"}) || !slices.Equal(jsonStrings(d["scopes"]), key.APIKey.Scopes) || len(key.APIKey.Scopes) == 0 {

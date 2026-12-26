@@ -29,16 +29,7 @@ func (m *Module) hooks(r chi.Router) {
 	r.Post("/meta", httpx.H(m.metaHook))
 }
 
-func readHookBody(r *http.Request) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
-	if err != nil {
-		return nil, apperr.BadRequest("invalid_body", "cannot read body")
-	}
-	if len(b) > maxHookBody {
-		return nil, apperr.BadRequest("body_too_large", "webhook body too large")
-	}
-	return b, nil
-}
+func readHookBody(r *http.Request) ([]byte, error) { return httpx.ReadBody(r, maxHookBody) }
 
 // verifyHook answers Meta's subscription handshake with Owletly's verify token (OWLETLY_META_VERIFY_TOKEN, D-1676).
 func (m *Module) verifyHook(w http.ResponseWriter, r *http.Request) error {

@@ -17,7 +17,7 @@ import (
 // limit billing knows and stock counts — so what ERP Pro lists as `branches_and_warehouses` is more locations, not a
 // feature the other tiers lack. The v2 POS outlet add-on stays coming soon until outlets are counted (B9).
 func TestCatalogCopyMatchesWhatShipped(t *testing.T) {
-	cfg := defaultSettings(t)
+	cfg := decodeDefaults(t)
 	pos, ok := cfg.Catalog.module("pos")
 	if !ok || pos.Availability != ModuleAvailable || !slices.Equal(pos.Modules, []string{"pos"}) {
 		t.Fatalf("the v1 POS module is available since B3 and switches the pos module: %+v", pos)

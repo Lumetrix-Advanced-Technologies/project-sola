@@ -48,8 +48,7 @@ func TestBUG1136ShieldsOwnAdvanceLinkIsAShopperPage(t *testing.T) {
 	}
 	// an API client (the checkout page, the SDK): the JSON view as before
 	rec = h.env.Do(t, "GET", path, "", nil, "Accept", "application/json")
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[shield.AdvanceView](t, rec); v.AmountMinor != adv.AmountMinor || v.Status != "awaiting_payment" {
+	if v := testkit.StatusJSON[shield.AdvanceView](t, rec, 200); v.AmountMinor != adv.AmountMinor || v.Status != "awaiting_payment" {
 		t.Fatalf("JSON view %+v", v)
 	}
 	if v := testkit.JSON[shield.AdvanceView](t, h.env.Do(t, "GET", path, "", nil)); v.AmountMinor != adv.AmountMinor { // no Accept at all

@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // ctgWarehouse creates a second warehouse.
@@ -408,12 +409,7 @@ func TestReviewEveryStockTableIsTenantIsolated(t *testing.T) {
 	}
 	other := newTenant(t, h)
 	count := func(tid uuid.UUID, table string) int {
-		var n int
-		if err := h.env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, `SELECT count(*) FROM stock.`+pgx.Identifier{table}.Sanitize()).Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		n := testkit.TenantScalar[int](t, h.env.DB, tid, `SELECT count(*) FROM stock.`+pgx.Identifier{table}.Sanitize())
 		return n
 	}
 	for _, table := range tables {

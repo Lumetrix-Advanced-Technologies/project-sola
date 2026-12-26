@@ -565,7 +565,7 @@ func TestMyTasksNeedsAUser(t *testing.T) {
 	key := uuid.New()
 	p := httpx.Principal{TenantID: uuid.New(), Roles: []string{"sales"}, APIKeyID: &key} // API key: no user
 	r := httptest.NewRequest("GET", "/v1/crm/tasks/mine", nil).WithContext(httpx.WithPrincipal(context.Background(), p))
-	if callerUser(r) != nil {
+	if httpx.CallerUserID(r) != nil {
 		t.Fatal("an API key has no user")
 	}
 	err := (&Module{}).myTasks(httptest.NewRecorder(), r)
@@ -574,7 +574,7 @@ func TestMyTasksNeedsAUser(t *testing.T) {
 	}
 	p.UserID, p.APIKeyID = uuid.New(), nil
 	r = r.WithContext(httpx.WithPrincipal(context.Background(), p))
-	if u := callerUser(r); u == nil || *u != p.UserID {
+	if u := httpx.CallerUserID(r); u == nil || *u != p.UserID {
 		t.Fatal("signed-in user not returned")
 	}
 }

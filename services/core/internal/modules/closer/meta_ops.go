@@ -605,19 +605,9 @@ func messageKey(in channel.Inbound) string {
 func (s *service) runMetaSweep(ctx context.Context, _ jobs.Job) error {
 	var tids []uuid.UUID
 	if err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id FROM closer.meta_due_tenants($1, 200)`, s.now())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			tids = append(tids, id)
-		}
-		return rows.Err()
+		var err error
+		tids, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM closer.meta_due_tenants($1, 200)`, s.now())
+		return err
 	}); err != nil {
 		return err
 	}

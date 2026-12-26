@@ -126,7 +126,7 @@ func (s *service) onOrderPending(ctx context.Context, e events.Event) error {
 			}
 			if c.Status == ClaimLocked && ierr == nil {
 				// the order holds its own reservation: drop the claim's hold in the same transaction
-				rerr := savepoint(tctx, tx, func() error { return inv.Release(tctx, e.TenantID, c.ReservationRef) })
+				rerr := db.Savepoint(tctx, tx, func() error { return inv.Release(tctx, e.TenantID, c.ReservationRef) })
 				if rerr != nil && !apperr.IsNotFound(rerr) && !apperr.HasCode(rerr, "reservation_not_active") {
 					return rerr
 				}

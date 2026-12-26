@@ -36,11 +36,7 @@ func (s *service) GetCompany(ctx context.Context, tid uuid.UUID) (CompanyView, e
 	if err != nil {
 		return out, err
 	}
-	err = s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err = s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		out.Company = c
 		out.FiscalYear = FiscalYear(s.today(), c.FiscalYearStartMonth)
 		out.FiscalYearLabel = FiscalYearLabel(out.FiscalYear, c.FiscalYearStartMonth)
@@ -124,11 +120,7 @@ func (s *service) ListAccounts(ctx context.Context, tid uuid.UUID, typ, q string
 		return nil, apperr.Invalid("invalid filter", apperr.Field("type", "invalid", "asset, liability, equity, income or expense"))
 	}
 	var out []AccountView
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		list, err := listAccounts(ctx, tx, c.ID, typ, strings.TrimSpace(q), archived)
 		if err != nil {
 			return err
@@ -185,11 +177,7 @@ func (s *service) GetAccount(ctx context.Context, tid, id uuid.UUID) (AccountVie
 // ListJournals lists the posting journals.
 func (s *service) ListJournals(ctx context.Context, tid uuid.UUID) ([]Journal, error) {
 	var out []Journal
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) (err error) {
 		out, err = listJournals(ctx, tx, c.ID)
 		return err
 	})
@@ -226,11 +214,7 @@ type TaxPatch struct {
 // ListTaxes lists taxes.
 func (s *service) ListTaxes(ctx context.Context, tid uuid.UUID, archived bool) ([]Tax, error) {
 	var out []Tax
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) (err error) {
 		if err := s.ensureSeedCodes(ctx, tx, tid, c); err != nil {
 			return err
 		}
@@ -271,11 +255,7 @@ func (s *service) CreateTax(ctx context.Context, tid uuid.UUID, in TaxInput) (Ta
 		return Tax{}, apperr.Invalid("invalid tax", fes...)
 	}
 	var out Tax
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) error {
 		reg := s.regimeOf(ctx, c)
 		rate, err := reg.CheckCode(in.Code, in.Scope)
 		if err != nil {

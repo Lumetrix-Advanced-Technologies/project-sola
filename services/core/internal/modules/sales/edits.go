@@ -45,13 +45,7 @@ func (s *service) mutate(ctx context.Context, tenantID, id uuid.UUID, expected *
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		tctx := db.WithTx(ctx, tx)
 		var err error
-		if o, err = s.st.getOrder(tctx, tx, id, true); err != nil {
-			return err
-		}
-		if expected != nil && *expected != o.Version {
-			return errVersionConflict.WithMeta("current_version", o.Version)
-		}
-		if err := s.loadDetails(tctx, tx, &o, false); err != nil {
+		if o, err = s.lockedOrder(tctx, tx, id, expected); err != nil {
 			return err
 		}
 		before := o.TotalMinor

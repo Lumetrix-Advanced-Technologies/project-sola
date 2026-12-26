@@ -17,6 +17,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
@@ -150,20 +151,10 @@ func (m *Module) listMCPConfirmations(w http.ResponseWriter, r *http.Request) er
 	}
 	out := []MCPConfirmation{}
 	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(r.Context(), `SELECT `+confirmCols+` FROM connect.mcp_confirmations WHERE ($1 = 'all' OR status = $1)
+		var err error
+		out, err = db.AllOrEmpty(r.Context(), tx, scanConfirmation, `SELECT `+confirmCols+` FROM connect.mcp_confirmations WHERE ($1 = 'all' OR status = $1)
 			ORDER BY created_at DESC LIMIT 200`, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			c, err := scanConfirmation(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, c)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		return err
@@ -277,17 +268,17 @@ func (op *openPlatform) callAs(ctx context.Context, p httpx.Principal, method, p
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	w := &memWriter{h: http.Header{}}
+	w := httpx.NewMemWriter()
 	op.self().ServeHTTP(w, req)
-	if w.status == 0 || w.status < 300 {
+	if w.Status == 0 || w.Status < 300 {
 		return nil
 	}
 	var prob struct {
 		Code   string `json:"code"`
 		Detail string `json:"detail"`
 	}
-	_ = json.Unmarshal(w.buf.Bytes(), &prob)
-	return fmt.Errorf("%s (%d): %s", prob.Code, w.status, prob.Detail)
+	_ = json.Unmarshal(w.Body.Bytes(), &prob)
+	return fmt.Errorf("%s (%d): %s", prob.Code, w.Status, prob.Detail)
 }
 
 // expireConfirmations cancels the drafts of confirmations nobody answered in time (open-platform sweep).
@@ -295,19 +286,12 @@ func (op *openPlatform) expireConfirmations(ctx context.Context, now time.Time) 
 	type due struct{ tenant, id uuid.UUID }
 	var list []due
 	if err := op.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id, confirmation_id FROM connect.due_mcp_confirmations($1, $2)`, now, 200)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var d due
-			if err := rows.Scan(&d.tenant, &d.id); err != nil {
-				return err
-			}
-			list = append(list, d)
-		}
-		return rows.Err()
+		var err error
+		list, err = db.All(ctx, tx, func(row pgx.Row) (d due, err error) {
+			err = row.Scan(&d.tenant, &d.id)
+			return d, err
+		}, `SELECT tenant_id, confirmation_id FROM connect.due_mcp_confirmations($1, $2)`, now, 200)
+		return err
 	}); err != nil {
 		return err
 	}

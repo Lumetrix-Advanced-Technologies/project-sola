@@ -2,7 +2,6 @@ package shield
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -51,17 +50,7 @@ func (m *Module) publicReturn(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if out.ReturnURL != "" && !wantsJSON(r) {
-		u, perr := url.Parse(out.ReturnURL)
-		if perr == nil {
-			qq := u.Query()
-			qq.Set("payment", out.Status)
-			u.RawQuery = qq.Encode()
-			http.Redirect(w, r, u.String(), http.StatusFound)
-			return nil
-		}
-	}
-	return httpx.OK(w, map[string]string{"status": out.Status, "order_id": out.OrderID.String()})
+	return answerPayment(w, r, out.Status, out.OrderID, out.ReturnURL)
 }
 
 // getCompliance answers GET /v1/shield/compliance: the advance-fee rules of the workspace's country with their

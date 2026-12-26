@@ -92,12 +92,7 @@ func TestPosRowLevelSecurity(t *testing.T) {
 	w.open(w.owner, reg, 0)
 	other := testkit.NewTenant(t, w.env.DB)
 	for _, table := range []string{"registers", "sessions", "sales", "sale_lines", "payments", "returns", "cash_movements"} {
-		var n int
-		if err := w.env.DB.InTenantReadTx(w.ctx, other, func(tx pgx.Tx) error {
-			return tx.QueryRow(w.ctx, fmt.Sprintf(`SELECT count(*) FROM pos.%s`, table)).Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		n := testkit.TenantScalar[int](t, w.env.DB, other, fmt.Sprintf(`SELECT count(*) FROM pos.%s`, table))
 		if n != 0 {
 			t.Fatalf("pos.%s: another workspace sees %d rows", table, n)
 		}

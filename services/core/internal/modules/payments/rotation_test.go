@@ -22,10 +22,7 @@ func TestReturnLinksSurviveALinkSecretRotation(t *testing.T) {
 	})})
 	h := wire(t, env, mod)
 	bd := h.tenant(t, "BD")
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 125000, "BDT", "")
 	_, q := redirectQuery(t, h.do(t, "GET", payments.ReturnPathForTest(oldSecret, bd, a.ID), "", nil))
 	if q.Get("status") != contracts.PaymentRequiresAction {
 		t.Fatalf("an old return link after the rotation: %v", q)
@@ -34,5 +31,5 @@ func TestReturnLinksSurviveALinkSecretRotation(t *testing.T) {
 	if q.Get("status") != contracts.PaymentRequiresAction {
 		t.Fatalf("a new return link: %v", q)
 	}
-	problem(t, h.do(t, "GET", payments.ReturnPathForTest(strings.Repeat("x", 40), bd, a.ID), "", nil), 404, "not_found")
+	testkit.Problem(t, h.do(t, "GET", payments.ReturnPathForTest(strings.Repeat("x", 40), bd, a.ID), "", nil), 404, "not_found")
 }

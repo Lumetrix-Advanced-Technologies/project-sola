@@ -335,8 +335,7 @@ func TestSimulateTenantRoute(t *testing.T) {
 	c := h.campaign(nil)
 	viewer := h.env.Token(t, "viewer")
 	rec := h.do("POST", "/v1/play/campaigns/"+c.ID.String()+"/simulate", viewer, map[string]any{"n": 20000})
-	testkit.Status(t, rec, 200)
-	sim := testkit.JSON[play.SimResult](t, rec)
+	sim := testkit.StatusJSON[play.SimResult](t, rec, 200)
 	if sim.N != 20000 || !sim.Fair || len(sim.Rows) != 4 || sim.CampaignID != c.ID {
 		t.Fatalf("simulation: %+v", sim)
 	}

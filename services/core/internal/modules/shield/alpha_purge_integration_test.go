@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -16,11 +14,7 @@ import (
 func TestAlphaPurgeEmptiesTheNetwork(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 	for i := 0; i < 3; i++ {
 		if _, err := owner.Exec(ctx, `INSERT INTO shield.network_orders (id, phone_hmac, pepper_version, contributor_hmac, order_key, placed_at)
 			VALUES ($1, $2, 1, 'c', $3, now())`, ids.New(), "ph", "ok"+ids.New().String()); err != nil {

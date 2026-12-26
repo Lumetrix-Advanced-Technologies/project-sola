@@ -247,8 +247,7 @@ func TestTenantIsolation(t *testing.T) {
 	}
 	// numbering is per tenant
 	rec := h.env.Do(t, "POST", "/v1/sales/orders", tok, orderBody(ln(h.panjabi.ID, "1")))
-	testkit.Status(t, rec, 201)
-	if n := testkit.JSON[sales.Order](t, rec).Number; n != "SO-2026-000001" {
+	if n := testkit.StatusJSON[sales.Order](t, rec, 201).Number; n != "SO-2026-000001" {
 		t.Fatalf("other tenant number %s", n)
 	}
 }

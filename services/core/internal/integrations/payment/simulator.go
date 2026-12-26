@@ -83,7 +83,7 @@ type Simulator struct {
 	invoices   map[string]*simInvoice  // provider-managed subscription invoices (Renew)
 	payouts    []simPayout
 	deliveries []Delivery
-	failures   map[string]error
+	failures   ikit.Failures
 	taxRates   map[string]*simTaxRate
 }
 
@@ -259,14 +259,8 @@ type simKeyed struct {
 
 // NewSimulator builds a simulator (the Hub does this; tests may too).
 func NewSimulator(cfg ikit.Config, opts SimOptions) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	name := cfg.Name
-	if name == "" {
-		name = ikit.SimulatorName
-	}
+	clk := cfg.ClockOrReal()
+	name := cfg.NameOr(ikit.SimulatorName)
 	base := strings.TrimRight(opts.PublicBaseURL, "/")
 	if base == "" {
 		base = config.Default().PublicBaseURL
@@ -389,11 +383,7 @@ func (s *Simulator) SetDeliverer(d Deliverer) {
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.memLock()
 	defer s.mu.memUnlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
-	}
-	s.failures[op] = err
+	s.failures.Set(op, err)
 }
 
 func (s *Simulator) failure(op string) error { return s.failures[op] } // caller holds s.mu

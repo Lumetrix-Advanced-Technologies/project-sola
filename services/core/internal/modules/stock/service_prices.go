@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -125,12 +126,7 @@ func (s *service) ListPriceEvents(ctx context.Context, tenantID uuid.UUID, f Pri
 }
 
 func (s *service) GetPriceEvent(ctx context.Context, tenantID, id uuid.UUID) (PriceEvent, error) {
-	var out PriceEvent
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.getPriceEvent(ctx, tx, id)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (PriceEvent, error) { return s.st.getPriceEvent(ctx, tx, id) })
 	if err != nil {
 		return out, err
 	}

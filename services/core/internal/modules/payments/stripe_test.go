@@ -16,11 +16,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -245,6 +242,23 @@ func expressController() map[string]any {
 		"fees": map[string]any{"payer": "application_express"}, "requirement_collection": "stripe", "stripe_dashboard": map[string]any{"type": "express"}}
 }
 
+// onboardedAccount is Stripe's account object for id once onboarding is done (charges, payouts and details all
+// complete), of type typ under controller ctl.
+func onboardedAccount(id, typ string, ctl map[string]any) map[string]any {
+	return map[string]any{"id": id, "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
+		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
+		"type": typ, "controller": ctl}
+}
+
+// connectStripe connects tok's workspace at the fake Stripe and delivers the account.updated evt that onboards
+// acct_test1 as the merchant's own Standard account.
+func (h *harness) connectStripe(t *testing.T, tok, evt string, now time.Time) {
+	t.Helper()
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
+	body := stripeEvent(t, evt, "account.updated", "acct_test1", onboardedAccount("acct_test1", "standard", standardController()), now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+}
+
 // noApplicationFee fails the test when any request to the fake carried a platform fee or moved money to another
 // account (D-587: Owletly takes no cut and routes no money).
 func (f *fakeStripe) noApplicationFee(t *testing.T) {
@@ -276,15 +290,8 @@ const whsec = "whsec_test_connect_secret_0123456789"
 
 func newLiveHarness(t *testing.T) (*harness, *fakeStripe) {
 	t.Helper()
-	mod := payments.New().(*payments.Module)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	h := wire(t, env, mod)
-	fake := newFakeStripe(clk.Now)
+	h := liveWith(t, nil)
+	fake := newFakeStripe(h.env.Clock.Now)
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	h.setGlobal(t, map[string]any{"stripe": map[string]any{"base_url": srv.URL}})
@@ -331,8 +338,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	// connect: the merchant's OWN full Stripe account (Standard controller properties, never Express: D-587,
 	// BUG-0565) created with the PLATFORM key (no Stripe-Account header), hosted onboarding link
 	rec := h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[payments.ConnectResult](t, rec)
+	res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200)
 	if res.Account.ExternalAccountID != "acct_test1" || res.Account.Status != "pending" || !strings.HasPrefix(res.OnboardingURL, "https://connect.stripe.test/") || !res.Test {
 		t.Fatalf("connect %+v", res)
 	}
@@ -359,15 +365,13 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	}
 
 	// account.updated: verified BEFORE parse; forged / expired signatures change nothing
-	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
-		"type": "standard", "controller": standardController()}
+	acct := onboardedAccount("acct_test1", "standard", standardController())
 	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, now)
-	problem(t, h.postStripe(t, body, payment.SignTimestamped("whsec_wrong", now, body)), 401, "webhook_signature_invalid")
-	problem(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now.Add(-10*time.Minute), body)), 401, "webhook_signature_expired")
-	problem(t, h.postStripe(t, body, ""), 401, "webhook_signature_invalid")
+	testkit.Problem(t, h.postStripe(t, body, payment.SignTimestamped("whsec_wrong", now, body)), 401, "webhook_signature_invalid")
+	testkit.Problem(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now.Add(-10*time.Minute), body)), 401, "webhook_signature_expired")
+	testkit.Problem(t, h.postStripe(t, body, ""), 401, "webhook_signature_invalid")
 	tampered := []byte(strings.Replace(string(body), `"charges_enabled":true`, `"charges_enabled":false`, 1))
-	problem(t, h.postStripe(t, tampered, payment.SignTimestamped(whsec, now, body)), 401, "webhook_signature_invalid")
+	testkit.Problem(t, h.postStripe(t, tampered, payment.SignTimestamped(whsec, now, body)), 401, "webhook_signature_invalid")
 	if st := providerOf(t, testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", tok, nil)).Data, "stripe"); st.Ready {
 		t.Fatal("forged webhook changed state")
 	}
@@ -512,21 +516,11 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 // Stripe dashboard is still recorded by a pull (it used to be offset by the lost amount and missed).
 func TestStripeRefundAfterPartialLostDispute(t *testing.T) {
 	h, fake := newLiveHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
+	au, tok := h.stripeTenant(t)
 	now := h.env.Clock.Now()
-	h.enable(t, au, "stripe")
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
-	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
-		"type": "standard", "controller": standardController()}
-	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, now)
-	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = stripeEvent(t, "evt_cs_1", "checkout.session.completed", "acct_test1", fake.pay("cs_test_1"), now)
+	h.connectStripe(t, tok, "evt_acct_1", now)
+	a := h.pay(t, au, 5000, "AUD", "")
+	body := stripeEvent(t, "evt_cs_1", "checkout.session.completed", "acct_test1", fake.pay("cs_test_1"), now)
 	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
 
 	// a chargeback of 2000 of the 5000, lost
@@ -566,20 +560,10 @@ func TestStripeRefundAfterPartialLostDispute(t *testing.T) {
 // stays open with nothing captured (it used to be recorded as a capture of the full attempt amount).
 func TestStripePaidSessionWithoutAmountIsNotACapture(t *testing.T) {
 	h, fake := newLiveHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
+	au, tok := h.stripeTenant(t)
 	now := h.env.Clock.Now()
-	h.enable(t, au, "stripe")
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
-	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
-		"type": "standard", "controller": standardController()}
-	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, now)
-	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	h.connectStripe(t, tok, "evt_acct_1", now)
+	a := h.pay(t, au, 5000, "AUD", "")
 	ref := h.attempt(t, au, a.ID).ProviderRef
 	fake.mu.Lock()
 	cs := fake.sessions[ref]
@@ -587,8 +571,8 @@ func TestStripePaidSessionWithoutAmountIsNotACapture(t *testing.T) {
 	free := fake.expanded(cs)
 	fake.mu.Unlock()
 
-	problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
-	body = stripeEvent(t, "evt_cs_free", "checkout.session.completed", "acct_test1", free, now)
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+	body := stripeEvent(t, "evt_cs_free", "checkout.session.completed", "acct_test1", free, now)
 	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
 	got, err := h.port.GetAttempt(h.ctx, au, a.ID)
 	if err != nil || got.Status != contracts.PaymentRequiresAction || got.AmountCaptured.Minor != 0 {
@@ -611,8 +595,8 @@ func TestStripePlatformNotConfigured(t *testing.T) {
 	if st := providerOf(t, list.Data, "stripe"); st.Ready || st.Reason != "platform_not_configured" {
 		t.Fatalf("unconfigured %+v", st)
 	}
-	problem(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", h.owner(t, au), nil), 503, "platform_not_configured")
-	problem(t, h.do(t, "POST", "/hooks/payments/stripe", "", `{"id":"evt"}`, payment.StripeSignatureHeader, "t=1,v1=00"), 503, "platform_not_configured")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", h.owner(t, au), nil), 503, "platform_not_configured")
+	testkit.Problem(t, h.do(t, "POST", "/hooks/payments/stripe", "", `{"id":"evt"}`, payment.StripeSignatureHeader, "t=1,v1=00"), 503, "platform_not_configured")
 
 	// bKash in live mode needs the merchant's own credentials
 	bd := h.tenant(t, "BD")

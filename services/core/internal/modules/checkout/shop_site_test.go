@@ -30,7 +30,7 @@ func policyText(kind string) string {
 
 func (h *harness) publishPolicy(t *testing.T, kind, body string) checkout.ShopView {
 	t.Helper()
-	return mustJSON[checkout.ShopView](t, h.api(t, "owner", "PUT", "/shop/policies/"+kind, map[string]any{"body": body, "reviewed": true}), 200)
+	return testkit.StatusJSON[checkout.ShopView](t, h.api(t, "owner", "PUT", "/shop/policies/"+kind, map[string]any{"body": body, "reviewed": true}), 200)
 }
 
 // shieldIdentity sets shield's merchant_identity_* (checkout only reads them: one number for every shopper page).
@@ -49,7 +49,7 @@ func (h *harness) shieldIdentity(t *testing.T, typ, number string) {
 // completeShopSite gives the shop every item of the setup checklist.
 func (h *harness) completeShopSite(t *testing.T) {
 	t.Helper()
-	mustJSON[checkout.ShopView](t, h.api(t, "owner", "PUT", "/shop/details", map[string]any{"legal_name": "Dhaka Threads Ltd",
+	testkit.StatusJSON[checkout.ShopView](t, h.api(t, "owner", "PUT", "/shop/details", map[string]any{"legal_name": "Dhaka Threads Ltd",
 		"address": "House 12, Road 5, Dhanmondi, Dhaka 1205", "phone": "+880 1712-345678", "email": "shop@dhakathreads.test"}), 200)
 	h.shieldIdentity(t, "trade_licence", "TRAD/DNCC/012345/2024")
 	for _, k := range checkout.PolicyKinds {
@@ -59,7 +59,7 @@ func (h *harness) completeShopSite(t *testing.T) {
 
 func (h *harness) site(t *testing.T, token string) *checkout.PublicSite {
 	t.Helper()
-	return mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200).Site
+	return testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200).Site
 }
 
 // shown are the consent policies' versions a page shows (what the page sends as accepted_policies).
@@ -115,7 +115,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 	if s := h.site(t, tok); s != nil {
 		t.Fatalf("a shop that gave nothing shows nothing: %+v", s)
 	}
-	v := mustJSON[checkout.ShopView](t, h.api(t, "viewer", "GET", "/shop", nil), 200)
+	v := testkit.StatusJSON[checkout.ShopView](t, h.api(t, "viewer", "GET", "/shop", nil), 200)
 	if v.Complete || v.SellerName != "Dhaka Threads" || len(v.Policies) != 0 || len(v.Checklist) != 9 || !v.CardNeedsComplete {
 		t.Fatalf("empty shop = %+v", v)
 	}
@@ -135,7 +135,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 		t.Fatalf("bad details = %d %s", rec.Code, rec.Body)
 	}
 	testkit.Status(t, h.api(t, "owner", "PUT", "/shop/details", map[string]any{"legal_name": "Dhaka Threads Ltd", "nope": 1}), 400)
-	v = mustJSON[checkout.ShopView](t, h.api(t, "sales", "PUT", "/shop/details", map[string]any{"legal_name": "  Dhaka   Threads Ltd ",
+	v = testkit.StatusJSON[checkout.ShopView](t, h.api(t, "sales", "PUT", "/shop/details", map[string]any{"legal_name": "  Dhaka   Threads Ltd ",
 		"address": "House 12, Road 5, Dhanmondi, Dhaka 1205", "phone": "০১৭১২-৩৪৫৬৭৮", "email": "shop@dhakathreads.test"}), 200)
 	if d := v.Details; d.LegalName != "Dhaka Threads Ltd" || d.Phone != "০১৭১২-৩৪৫৬৭৮" || d.UpdatedAt == nil || !strings.HasPrefix(d.UpdatedBy, "user:") {
 		t.Fatalf("details = %+v", d)
@@ -147,7 +147,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 
 	// the templates: the shop's own details filled in, a blank for every fact only the merchant knows, never the vendor
 	for _, lang := range []string{"en", "bn"} {
-		tpl := mustJSON[checkout.PolicyTemplates](t, h.api(t, "viewer", "GET", "/shop/templates?lang="+lang, nil), 200)
+		tpl := testkit.StatusJSON[checkout.PolicyTemplates](t, h.api(t, "viewer", "GET", "/shop/templates?lang="+lang, nil), 200)
 		if len(tpl.Templates) != 4 {
 			t.Fatalf("%s templates = %+v", lang, tpl)
 		}
@@ -187,7 +187,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 			"[[আর কারও সাথে এই তথ্য শেয়ার করলে", "[[গ্রাহকদের অফার বা খবর পাঠান কিনা", "ব্যবসার রেকর্ড হিসেবে", "shop@dhakathreads.test"},
 			never: []string{"শুধু আপনার অর্ডার ডেলিভারি করা কুরিয়ার", "[[কতদিন"}},
 	} {
-		tpl := mustJSON[checkout.PolicyTemplates](t, h.api(t, "viewer", "GET", "/shop/templates?lang="+lang, nil), 200)
+		tpl := testkit.StatusJSON[checkout.PolicyTemplates](t, h.api(t, "viewer", "GET", "/shop/templates?lang="+lang, nil), 200)
 		privacy := tpl.Templates[2]
 		if privacy.Kind != checkout.PolicyPrivacy || privacy.Blanks != 2 {
 			t.Fatalf("%s privacy template = %+v", lang, privacy)
@@ -210,7 +210,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 	}
 
 	// a template is published only with its blanks filled and the merchant's review confirmed
-	tpl := mustJSON[checkout.PolicyTemplates](t, h.api(t, "owner", "GET", "/shop/templates", nil), 200)
+	tpl := testkit.StatusJSON[checkout.PolicyTemplates](t, h.api(t, "owner", "GET", "/shop/templates", nil), 200)
 	refund := tpl.Templates[1]
 	if refund.Kind != checkout.PolicyRefund {
 		t.Fatalf("template order = %+v", tpl.Templates)
@@ -246,7 +246,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 	}
 	testkit.Status(t, h.api(t, "owner", "PUT", "/shop/policies/refund", map[string]any{"body": filled, "source": "copied", "reviewed": true}), 400)
 	testkit.Status(t, h.api(t, "owner", "PUT", "/shop/policies/cookies", map[string]any{"body": filled, "reviewed": true}), 404)
-	v = mustJSON[checkout.ShopView](t, h.api(t, "owner", "PUT", "/shop/policies/refund",
+	v = testkit.StatusJSON[checkout.ShopView](t, h.api(t, "owner", "PUT", "/shop/policies/refund",
 		map[string]any{"body": "  " + strings.ReplaceAll(filled, "\n", "\r\n") + "\n\n\n\n", "source": "template", "reviewed": true}), 200)
 	if len(v.Policies) != 1 || v.Policies[0].Version != 1 || v.Policies[0].Source != "template" || v.Policies[0].Body != filled {
 		t.Fatalf("published = %+v", v.Policies)
@@ -271,7 +271,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 		strings.Join(s.ConsentPolicies, ",") != "terms,refund" {
 		t.Fatalf("page site = %+v", s)
 	}
-	p := mustJSON[checkout.PublicPolicy](t, h.pub(t, "GET", "/links/"+tok+"/policies/refund", nil), 200)
+	p := testkit.StatusJSON[checkout.PublicPolicy](t, h.pub(t, "GET", "/links/"+tok+"/policies/refund", nil), 200)
 	if p.Version != 2 || !strings.HasSuffix(p.Body, "Returns are free inside Dhaka.") {
 		t.Fatalf("public refund policy = %+v", p)
 	}
@@ -285,7 +285,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 	}
 
 	// withdrawn: off the page (the versions shoppers agreed to stay on record)
-	v = mustJSON[checkout.ShopView](t, h.api(t, "owner", "DELETE", "/shop/policies/terms", nil), 200)
+	v = testkit.StatusJSON[checkout.ShopView](t, h.api(t, "owner", "DELETE", "/shop/policies/terms", nil), 200)
 	if len(v.Policies) != 1 || v.Policies[0].Kind != "refund" {
 		t.Fatalf("after the withdrawal = %+v", v.Policies)
 	}
@@ -305,7 +305,7 @@ func TestShopSiteDetailsPoliciesAndChecklist(t *testing.T) {
 	}
 	h.publishPolicy(t, "privacy", policyText("privacy"))
 	h.publishPolicy(t, "delivery", policyText("delivery"))
-	if v = mustJSON[checkout.ShopView](t, h.api(t, "viewer", "GET", "/shop", nil), 200); !v.Complete || len(v.Policies) != 4 {
+	if v = testkit.StatusJSON[checkout.ShopView](t, h.api(t, "viewer", "GET", "/shop", nil), 200); !v.Complete || len(v.Policies) != 4 {
 		t.Fatalf("complete shop = %+v", v)
 	}
 	// every change is audited
@@ -371,7 +371,7 @@ func TestConsentBeforePayingOnline(t *testing.T) {
 	if h.ord.createCount() != orders || len(h.detail(t, h.linkID(t, tok)).Submissions) != 0 {
 		t.Fatal("a stale consent created an order or a submission")
 	}
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("bkash"), h.agreeing(t, tok))), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("bkash"), h.agreeing(t, tok))), 201)
 	if res.NextAction.Type != checkout.NextPayOnline {
 		t.Fatalf("submit = %+v", res)
 	}
@@ -386,7 +386,7 @@ func TestConsentBeforePayingOnline(t *testing.T) {
 		t.Fatalf("consent = %+v", c)
 	}
 	// a phone retry replays without asking again
-	if r := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 200); !r.Replayed {
+	if r := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 200); !r.Replayed {
 		t.Fatalf("replay = %+v", r)
 	}
 
@@ -427,7 +427,7 @@ func TestConsentOnTheAdvancePage(t *testing.T) {
 	oid := uuid.New()
 	fee := money.BDT(7000)
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkAdvanceFee, OrderID: &oid, Amount: &fee, TTL: time.Hour})
-	if out := mustJSON[map[string]any](t, h.pub(t, "POST", "/links/"+tok+"/consent", map[string]any{"accept_terms": true}), 200); out["recorded"] != false {
+	if out := testkit.StatusJSON[map[string]any](t, h.pub(t, "POST", "/links/"+tok+"/consent", map[string]any{"accept_terms": true}), 200); out["recorded"] != false {
 		t.Fatalf("no policies = %v", out)
 	}
 	h.publishPolicy(t, "terms", policyText("terms"))
@@ -451,7 +451,7 @@ func TestConsentOnTheAdvancePage(t *testing.T) {
 	if d := h.detail(t, h.linkID(t, tok)); len(d.Consents) != 0 {
 		t.Fatalf("a refused consent was recorded: %+v", d.Consents)
 	}
-	out := mustJSON[map[string]any](t, h.pub(t, "POST", "/links/"+tok+"/consent", h.agreeing(t, tok)), 200)
+	out := testkit.StatusJSON[map[string]any](t, h.pub(t, "POST", "/links/"+tok+"/consent", h.agreeing(t, tok)), 200)
 	if out["recorded"] != true {
 		t.Fatalf("consent = %v", out)
 	}
@@ -477,7 +477,7 @@ func TestConsentOnTheAdvancePage(t *testing.T) {
 	if req, given, _ := ss.AdvanceConsent(context.Background(), h.tenant, oid); !req || given {
 		t.Fatalf("after an edit: required %v given %v", req, given)
 	}
-	mustJSON[map[string]any](t, h.pub(t, "POST", "/links/"+tok+"/consent", h.agreeing(t, tok)), 200)
+	testkit.StatusJSON[map[string]any](t, h.pub(t, "POST", "/links/"+tok+"/consent", h.agreeing(t, tok)), 200)
 	if _, given, _ := ss.AdvanceConsent(context.Background(), h.tenant, oid); !given {
 		t.Fatal("the consent to the edited policy is not seen")
 	}
@@ -509,7 +509,7 @@ func TestSSLCommerzCardNeedsTheShopsSite(t *testing.T) {
 	if got := strings.Join(methods(h.page(t)), ","); got != "cod,online:bkash,online:sslcommerz" {
 		t.Fatalf("complete shop = %s", got)
 	}
-	meta := mustJSON[checkout.Meta](t, h.api(t, "owner", "GET", "/meta", nil), 200)
+	meta := testkit.StatusJSON[checkout.Meta](t, h.api(t, "owner", "GET", "/meta", nil), 200)
 	if got := strings.Join(methods(meta.Payment), ","); got != "cod,online:bkash,online:sslcommerz" {
 		t.Fatalf("console meta = %s", got)
 	}
@@ -541,13 +541,13 @@ func TestCardRetryNeedsTheShopsSite(t *testing.T) {
 	h := setupOnline(t, bkashReady(), sslcommerzStatus(true))
 	h.completeShopSite(t)
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("sslcommerz"), h.agreeing(t, tok))), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("sslcommerz"), h.agreeing(t, tok))), 201)
 	stURL := "/orders/" + res.PublicStatusToken
 	h.publishPayment(t, contracts.EventPaymentFailed, h.pay.settle(attemptOf(res.NextAction.PaymentURL), contracts.PaymentFailed))
 
 	testkit.Status(t, h.api(t, "owner", "DELETE", "/shop/policies/refund", nil), 200)
 	n := h.pay.requestCount()
-	st := mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200)
+	st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200)
 	if h.pay.requestCount() != n {
 		t.Fatalf("a card attempt was opened on an incomplete shop: %+v", h.pay.lastRequest())
 	}
@@ -557,7 +557,7 @@ func TestCardRetryNeedsTheShopsSite(t *testing.T) {
 	}
 
 	h.publishPolicy(t, "refund", policyText("refund"))
-	st = mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200)
+	st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200)
 	if h.pay.requestCount() != n+1 || h.pay.lastRequest().Provider != "sslcommerz" || st.NextAction.Type != checkout.NextPayOnline {
 		t.Fatalf("retry on a complete shop = %+v (requests %d)", st.NextAction, h.pay.requestCount()-n)
 	}
@@ -567,7 +567,7 @@ func TestCardRetryNeedsTheShopsSite(t *testing.T) {
 // Bangladeshi sellers): the checklist has the other eight items, and the console is told the country (BUG-0600 review).
 func TestShopChecklistOutsideBangladesh(t *testing.T) {
 	h := setupOnline(t)
-	v := mustJSON[checkout.ShopView](t, h.api(t, "viewer", "GET", "/shop", nil), 200)
+	v := testkit.StatusJSON[checkout.ShopView](t, h.api(t, "viewer", "GET", "/shop", nil), 200)
 	if v.Country != "BD" || !v.IdentityRequired || len(v.Checklist) != 9 {
 		t.Fatalf("Bangladesh = %s %v %d", v.Country, v.IdentityRequired, len(v.Checklist))
 	}
@@ -582,12 +582,12 @@ func TestShopChecklistOutsideBangladesh(t *testing.T) {
 			t.Fatalf("phone %q = %d %s", phone, rec.Code, rec.Body)
 		}
 	}
-	mustJSON[checkout.ShopView](t, h.api(t, "owner", "PUT", "/shop/details", map[string]any{"legal_name": "Sydney Threads Pty Ltd",
+	testkit.StatusJSON[checkout.ShopView](t, h.api(t, "owner", "PUT", "/shop/details", map[string]any{"legal_name": "Sydney Threads Pty Ltd",
 		"address": "5 Pitt St, Sydney NSW 2000", "phone": "(02) 9000 0000", "email": "shop@sydneythreads.test"}), 200)
 	for _, k := range checkout.PolicyKinds {
 		h.publishPolicy(t, k, policyText(k))
 	}
-	v = mustJSON[checkout.ShopView](t, h.api(t, "viewer", "GET", "/shop", nil), 200)
+	v = testkit.StatusJSON[checkout.ShopView](t, h.api(t, "viewer", "GET", "/shop", nil), 200)
 	if v.Country != "AU" || v.IdentityRequired || v.CardNeedsComplete || len(v.Checklist) != 8 || !v.Complete || v.Details.Phone != "(02) 9000 0000" {
 		t.Fatalf("Australia = %+v", v)
 	}
@@ -596,7 +596,7 @@ func TestShopChecklistOutsideBangladesh(t *testing.T) {
 			t.Fatalf("checklist asks for a registration number outside Bangladesh: %+v", v.Checklist)
 		}
 	}
-	tpl := mustJSON[checkout.PolicyTemplates](t, h.api(t, "viewer", "GET", "/shop/templates", nil), 200)
+	tpl := testkit.StatusJSON[checkout.PolicyTemplates](t, h.api(t, "viewer", "GET", "/shop/templates", nil), 200)
 	if d := tpl.Templates[3]; d.Kind != checkout.PolicyDelivery || strings.Contains(d.Body, "Dhaka") {
 		t.Fatalf("delivery template outside Bangladesh = %+v", d)
 	}

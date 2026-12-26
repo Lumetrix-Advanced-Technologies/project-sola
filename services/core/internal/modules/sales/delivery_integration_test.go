@@ -3,7 +3,6 @@ package sales_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -28,20 +27,7 @@ func TestMarkDeliveredRecordsTheCourierCollection(t *testing.T) {
 	// a COD order (total 2,570 = 2,500 + 70 delivery) with a 120 advance recorded, handed to the courier
 	dispatched := func(phone string) contracts.OrderSnapshot {
 		t.Helper()
-		o, err := orders.CreateOrder(ctx, h.env.Tenant, contracts.CreateOrderInput{Channel: contracts.ChannelMessenger,
-			Customer:        contracts.Customer{Name: "Nusrat Jahan", Phone: phone},
-			ShippingAddress: contracts.Address{Line1: "House 12, Road 7", District: "Dhaka"},
-			Lines:           []contracts.OrderLineInput{{ProductID: h.panjabi.ID, Qty: qty.Int(1)}}, Submit: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "advance:" + uuid.NewString(),
-			Kind: contracts.OrderPaymentAdvance, Method: "bkash", Amount: money.BDT(12000), ReceivedAt: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
-		if o, err = orders.Transition(ctx, h.env.Tenant, o.ID, contracts.StatusDispatched, "shield: parcel with steadfast"); err != nil {
-			t.Fatal(err)
-		}
+		o := dispatchedCODOrder(t, h, orders, phone)
 		if o.Totals.Total.Minor != 257000 || o.Totals.Due.Minor != 245000 {
 			t.Fatalf("setup: total %d due %d", o.Totals.Total.Minor, o.Totals.Due.Minor)
 		}

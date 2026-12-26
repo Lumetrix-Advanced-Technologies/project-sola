@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/courier"
 	"github.com/patihash/owletly/core/internal/modules/shield"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -41,8 +42,7 @@ func (h *harness) advanceOrder(t *testing.T, phone string, total, delivery int64
 func (h *harness) payWithNagad(t *testing.T, token string) shield.PayStart {
 	t.Helper()
 	rec := h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "nagad"})
-	testkit.Status(t, rec, 200)
-	start := testkit.JSON[shield.PayStart](t, rec)
+	start := testkit.StatusJSON[shield.PayStart](t, rec, 200)
 	u, _ := url.Parse(start.RedirectURL)
 	testkit.Status(t, h.env.Do(t, "GET", "/hooks/shield/nagad/callback?"+u.RawQuery, "", nil, "Accept", "application/json"), 200)
 	return start
@@ -167,12 +167,10 @@ func TestReviewSwitchingWalletsNeverDropsAPayment(t *testing.T) {
 	o, token := h.advanceOrder(t, "+8801711000204", 150000, 12000)
 	p1 := *h.view(t, o.ID).Advances[0].ProviderPaymentID // bKash payment created with the request
 	rec := h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "nagad"})
-	testkit.Status(t, rec, 200)
-	p2 := testkit.JSON[shield.PayStart](t, rec).PaymentID
+	p2 := testkit.StatusJSON[shield.PayStart](t, rec, 200).PaymentID
 	// the customer completes the bKash payment after all
 	rec = h.env.Do(t, "GET", "/hooks/shield/bkash/callback?paymentID="+p1+"&status=success", "", nil, "Accept", "application/json")
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[map[string]string](t, rec); got["status"] != "paid" {
+	if got := testkit.StatusJSON[map[string]string](t, rec, 200); got["status"] != "paid" {
 		t.Fatalf("bKash payment after a switch: %+v", got)
 	}
 	if st := h.orders.status(o.ID); st != contracts.StatusReadyForDispatch {
@@ -180,8 +178,7 @@ func TestReviewSwitchingWalletsNeverDropsAPayment(t *testing.T) {
 	}
 	// and then the Nagad one too: kept as an unallocated advance to refund
 	rec = h.env.Do(t, "GET", "/hooks/shield/nagad/callback?payment_ref_id="+p2+"&status=Success", "", nil, "Accept", "application/json")
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[map[string]string](t, rec); got["status"] != "unallocated" {
+	if got := testkit.StatusJSON[map[string]string](t, rec, 200); got["status"] != "unallocated" {
 		t.Fatalf("second wallet payment: %+v", got)
 	}
 	v := h.view(t, o.ID)
@@ -204,8 +201,7 @@ func TestReviewSwitchingWalletsNeverDropsAPayment(t *testing.T) {
 	// a Nagad payment completed at the wallet without any callback is pulled before expiry
 	o2, token2 := h.advanceOrder(t, "+8801711000214", 150000, 12000)
 	rec = h.env.Do(t, "POST", "/public/v1/shield/advance/"+token2+"/pay", "", map[string]any{"provider": "nagad"})
-	testkit.Status(t, rec, 200)
-	n2 := testkit.JSON[shield.PayStart](t, rec).PaymentID
+	n2 := testkit.StatusJSON[shield.PayStart](t, rec, 200).PaymentID
 	testkit.Status(t, h.env.Do(t, "POST", "/public/v1/shield/advance/"+token2+"/pay", "", map[string]any{"provider": "bkash"}), 200)
 	if _, err := h.walletSim(t, "nagad").ExecutePayment(h.ctx, n2); err != nil {
 		t.Fatal(err)
@@ -251,8 +247,7 @@ func TestReviewCourierWebhookReachesTheOwningTenant(t *testing.T) {
 		h.orders.setStatus(b.ID, contracts.StatusReadyForDispatch)
 		sa := testkit.JSON[shield.Shipment](t, h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": a.ID}))
 		rec := h.env.Do(t, "POST", "/v1/shield/shipments", tokB, map[string]any{"order_id": b.ID})
-		testkit.Status(t, rec, 201)
-		sb := testkit.JSON[shield.Shipment](t, rec)
+		sb := testkit.StatusJSON[shield.Shipment](t, rec, 201)
 		if *sa.TrackingCode == *sb.TrackingCode {
 			t.Fatalf("tenant B got tenant A's parcel %s", *sa.TrackingCode)
 		}
@@ -280,8 +275,7 @@ func TestReviewRefundedAdvanceIsCollectedOnDelivery(t *testing.T) {
 	testkit.Status(t, h.do(t, "POST", "/v1/shield/advance-payments/"+adv.ID.String()+"/refund", map[string]any{"reason": "refunded on request"}), 200)
 	// sales has seen the refund: nothing is prepaid any more
 	rec := h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": o.ID})
-	testkit.Status(t, rec, 201)
-	if sh := testkit.JSON[shield.Shipment](t, rec); sh.CODAmountMinor != 250000 {
+	if sh := testkit.StatusJSON[shield.Shipment](t, rec, 201); sh.CODAmountMinor != 250000 {
 		t.Fatalf("COD after a refunded advance: %d, want 250000", sh.CODAmountMinor)
 	}
 }
@@ -333,23 +327,16 @@ func TestReviewRLSCoverageAndIsolation(t *testing.T) {
 	}
 	var tables []tbl
 	err := h.env.DB.InTenantReadTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(h.ctx, `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+		var err error
+		tables, err = db.All(h.ctx, tx, func(row pgx.Row) (x tbl, err error) {
+			err = row.Scan(&x.name, &x.rls, &x.forced, &x.hasTenant, &x.policies)
+			return x, err
+		}, `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
 			EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped),
 			(SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid)
 			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 			WHERE n.nspname = 'shield' AND c.relkind IN ('r','p') ORDER BY 1`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var x tbl
-			if err := rows.Scan(&x.name, &x.rls, &x.forced, &x.hasTenant, &x.policies); err != nil {
-				return err
-			}
-			tables = append(tables, x)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)

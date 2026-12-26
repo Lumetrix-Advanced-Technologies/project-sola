@@ -9,7 +9,6 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/config"
-	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/sysinfo"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -44,11 +43,7 @@ func TestOldProcessStepsAsideWhenTheSchemaIsNewer(t *testing.T) {
 	time.Sleep(150 * time.Millisecond) // the worker runs: relay, jobs, guard
 
 	// the next release migrates the database while this (old) worker runs
-	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
+	owner := testkit.OwnerDB(t, database)
 	if _, err := owner.Pool().Exec(ctx, `INSERT INTO platform.schema_migrations (module, version, name, checksum, applied_at, duration_ms)
 		VALUES ('identity', 99, 'next_release', '', now(), 1)`); err != nil {
 		t.Fatal(err)

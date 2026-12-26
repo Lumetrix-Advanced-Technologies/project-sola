@@ -18,10 +18,10 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/modules/notify"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -53,9 +53,7 @@ func privacyEnv(t *testing.T, mods ...module.Module) (*testkit.Env, module.Modul
 	t.Helper()
 	mod := identity.New()
 	env := testkit.New(t, append([]module.Module{mod}, mods...)...)
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	notes := &recordingNotifier{}
 	ports.ProvideAs[contracts.Notifier](env.Deps.Ports, "notify-test", notes)
 	return env, mod, notes
@@ -87,8 +85,7 @@ func otherTenant(t *testing.T, env *testkit.Env) (uuid.UUID, uuid.UUID, string) 
 func privacyOf(t *testing.T, env *testkit.Env, token string) privacyView {
 	t.Helper()
 	rec := env.Do(t, "GET", "/v1/identity/privacy", token, nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[privacyView](t, rec)
+	return testkit.StatusJSON[privacyView](t, rec, 200)
 }
 
 func TestWorkspaceExportFlow(t *testing.T) {
@@ -245,19 +242,9 @@ func TestWorkspaceExportFlow(t *testing.T) {
 	// audited: the request, the archive, the download
 	var actions []string
 	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT action FROM platform.audit_log WHERE tenant_id = $1 AND action LIKE 'identity.workspace.export%' ORDER BY 1`, owner.Tenant.ID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var a string
-			if err := rows.Scan(&a); err != nil {
-				return err
-			}
-			actions = append(actions, a)
-		}
-		return rows.Err()
+		var err error
+		actions, err = db.All(ctx, tx, db.Column[string], `SELECT DISTINCT action FROM platform.audit_log WHERE tenant_id = $1 AND action LIKE 'identity.workspace.export%' ORDER BY 1`, owner.Tenant.ID)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -282,9 +269,7 @@ func TestWorkspaceExportLeavesStoredMessagesOut(t *testing.T) {
 	mod := identity.New()
 	env := testkit.New(t, mod, notify.NewWithConfig(messaging.Config{}))
 	ctx := context.Background()
-	if _, err := seed.Run(ctx, env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	owner := login(t, env, "owner@dhakathreads.test", pw)
 	tenant := owner.Tenant.ID
 	const planted = "https://console.owletly.test/privacy/closure/confirm?token=planted-secret-token-7f3a"
@@ -347,12 +332,7 @@ func TestWorkspaceExportLeavesStoredMessagesOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var objects int
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM pg_largeobject_metadata WHERE oid = $1`, oid).Scan(&objects)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	objects := testkit.PlatformScalar[int](t, env.DB, `SELECT count(*) FROM pg_largeobject_metadata WHERE oid = $1`, oid)
 	if objects != 1 {
 		t.Fatalf("built archive objects = %d", objects)
 	}

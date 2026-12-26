@@ -564,19 +564,9 @@ func (s *service) listRefunds(ctx context.Context, status string, limit int) ([]
 			args = append(args, status)
 		}
 		q += fmt.Sprintf(` ORDER BY created_at DESC, id LIMIT %d`, limit)
-		rows, err := tx.Query(ctx, q, args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			r, err := scanRefund(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		var err error
+		out, err = db.AllOrEmpty(ctx, tx, scanRefund, q, args...)
+		return err
 	})
 	return out, err
 }

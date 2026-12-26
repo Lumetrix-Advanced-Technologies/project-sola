@@ -133,7 +133,7 @@ func BkashCapabilities(version string) Capabilities {
 	return bkashCapabilities()
 }
 
-func init() { Register(NameBkash, newBkash) }
+func init() { Adapters.Register(NameBkash, newBkash) }
 
 func newBkash(cfg ikit.Config) (Provider, error) {
 	c := ParseCredentials(cfg.Credentials)
@@ -176,7 +176,7 @@ func newBkash(cfg ikit.Config) (Provider, error) {
 	if (version == BkashAPIV2 && strings.Contains(base, "/"+BkashAPIV1)) || (version == BkashAPIV1 && strings.Contains(base, "/v2/")) {
 		return nil, ikit.NotConfigured("payment.bkash", "base_url is for another bKash API version than api_version "+version)
 	}
-	f, ok := wallet.Lookup(NameBkash)
+	f, ok := wallet.Adapters.Lookup(NameBkash)
 	if !ok {
 		return nil, ikit.NotConfigured("payment.bkash", "wallet bkash client is not registered")
 	}
@@ -191,10 +191,7 @@ func newBkash(cfg ikit.Config) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
+	clk := cfg.ClockOrReal()
 	return &bkashProvider{w: w, mode: mode, version: version, clk: clk, http: cfg.HTTP, topic: c.IPNTopicARN}, nil
 }
 
@@ -217,10 +214,11 @@ func (b *bkashProvider) Capabilities() Capabilities { return BkashCapabilities(b
 // APIVersion is the bKash API the adapter speaks (BkashAPIV1 | BkashAPIV2).
 func (b *bkashProvider) APIVersion() string { return b.version }
 
-// fromWallet maps a wallet payment onto an attempt.
-func (b *bkashProvider) fromWallet(p wallet.Payment) Attempt {
+// walletAttempt is the attempt a wallet payment (bKash's, Nagad's) shows before its status is mapped: its currency,
+// the amounts in it (nothing captured or refunded yet) and the payer's last four digits.
+func walletAttempt(provider, mode string, p wallet.Payment) (string, Attempt) {
 	cur := strings.ToUpper(orStr(p.Currency, "BDT"))
-	a := Attempt{Provider: NameBkash, Mode: b.mode, ID: p.ID, PaymentID: p.ID, ChargeID: p.TrxID, Reference: p.MerchantRef,
+	a := Attempt{Provider: provider, Mode: mode, ID: p.ID, PaymentID: p.ID, ChargeID: p.TrxID, Reference: p.MerchantRef,
 		Amount: money.New(p.AmountMinor, cur), AmountCaptured: money.Zero(cur), AmountRefunded: money.Zero(cur),
 		NextAction: NextAction{Type: NextActionNone}, CreatedAt: p.CreatedAt, CapturedAt: p.CompletedAt}
 	if p.PayerPhone != "" {
@@ -228,8 +226,14 @@ func (b *bkashProvider) fromWallet(p wallet.Payment) Attempt {
 		if len(last) > 4 {
 			last = last[len(last)-4:]
 		}
-		a.PaymentMethod = &PaymentMethod{Type: "bkash", Last4: last}
+		a.PaymentMethod = &PaymentMethod{Type: provider, Last4: last}
 	}
+	return cur, a
+}
+
+// fromWallet maps a wallet payment onto an attempt.
+func (b *bkashProvider) fromWallet(p wallet.Payment) Attempt {
+	cur, a := walletAttempt(NameBkash, b.mode, p)
 	switch p.Status {
 	case wallet.StatusInitiated:
 		a.Status = StatusRequiresAction

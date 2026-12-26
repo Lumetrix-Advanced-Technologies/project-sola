@@ -18,32 +18,6 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/testkit/tamper"
 )
 
-func TestQuietUntil(t *testing.T) {
-	dhaka := clock.Dhaka
-	at := func(h, m int) time.Time { return time.Date(2026, 12, 7, h, m, 0, 0, dhaka) }
-	cases := []struct {
-		now        time.Time
-		start, end string
-		quiet      bool
-		until      time.Time
-	}{
-		{at(23, 30), "22:00", "09:00", true, time.Date(2026, 12, 8, 9, 0, 0, 0, dhaka)},
-		{at(2, 0), "22:00", "09:00", true, at(9, 0)},
-		{at(9, 0), "22:00", "09:00", false, time.Time{}},
-		{at(21, 59), "22:00", "09:00", false, time.Time{}},
-		{at(13, 15), "13:00", "14:00", true, at(14, 0)},
-		{at(14, 0), "13:00", "14:00", false, time.Time{}},
-		{at(3, 0), "22:00", "22:00", false, time.Time{}},
-		{at(3, 0), "bad", "09:00", false, time.Time{}},
-	}
-	for i, c := range cases {
-		until, quiet := quietUntil(c.now.UTC(), dhaka, c.start, c.end)
-		if quiet != c.quiet || (quiet && !until.Equal(c.until)) {
-			t.Errorf("case %d: got %v %v, want %v %v", i, quiet, until, c.quiet, c.until)
-		}
-	}
-}
-
 func TestHoldForQuietAndWants(t *testing.T) {
 	p := DefaultPreferences()
 	if holdForQuiet(templates[TplInviteUser], ChannelEmail, p) || holdForQuiet(templates[TplPhoneCode], ChannelSMS, p) {
@@ -104,9 +78,9 @@ func TestNormPhoneLocaleMoneyHost(t *testing.T) {
 	if formatMinor(150000, "bdt") != "BDT 1,500.00" || formatMinor(5, "AUD") != "AUD 0.05" || formatMinor(123456789, "BDT") != "BDT 1,234,567.89" {
 		t.Fatalf("formatMinor %q", formatMinor(123456789, "BDT"))
 	}
-	if deriveHost("https://pay.owletly.com", "app", "x") != "https://app.owletly.com" ||
-		deriveHost("https://pay.staging.owletly.com:8443", "ops", "x") != "https://ops.staging.owletly.com:8443" ||
-		deriveHost("http://localhost:5175", "app", "http://localhost:5173") != "http://localhost:5173" {
+	if config.DeriveHost("https://pay.owletly.com", "app", "x") != "https://app.owletly.com" ||
+		config.DeriveHost("https://pay.staging.owletly.com:8443", "ops", "x") != "https://ops.staging.owletly.com:8443" ||
+		config.DeriveHost("http://localhost:5175", "app", "http://localhost:5173") != "http://localhost:5173" {
 		t.Fatal("deriveHost")
 	}
 	if excerpt("a  b\n c", 10) != "a b c" || excerpt(strings.Repeat("ক", 20), 5) != "কককক…" {

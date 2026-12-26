@@ -38,8 +38,7 @@ func (h *harness) publishOutcome(t *testing.T, tenant uuid.UUID, phone string, s
 func (h *harness) simulateAs(t *testing.T, tenant uuid.UUID, body map[string]any) map[string]any {
 	t.Helper()
 	rec := h.env.Do(t, "POST", "/v1/shield/simulate", h.env.TokenFor(t, tenant, uuid.New(), "owner"), body)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[map[string]any](t, rec)
+	return testkit.StatusJSON[map[string]any](t, rec, 200)
 }
 
 // R10: a workspace that does not share with the network (network_participation = false) read
@@ -125,8 +124,7 @@ func TestReview2ExpiredReportCanBeFiledAgain(t *testing.T) {
 	blacklisted := func() bool { return strings.Contains(mustJSON(t, h.simulateAs(t, A, req)), `"BLACKLISTED"`) }
 	file := func() shield.BlacklistReport {
 		rec := h.do(t, "POST", "/v1/shield/blacklist", map[string]any{"phone": phone, "reason_code": "fake_order"})
-		testkit.Status(t, rec, 201)
-		r := testkit.JSON[shield.BlacklistReport](t, rec)
+		r := testkit.StatusJSON[shield.BlacklistReport](t, rec, 201)
 		if _, err := mod.RunAction(h.ctx, actionCall(shield.ActVerifyReport, &A, map[string]any{"report_id": r.ID})); err != nil {
 			t.Fatal(err)
 		}
@@ -172,8 +170,7 @@ func TestReview2DateFiltersUseTheTenantDay(t *testing.T) {
 	h.settle(t)
 	stats := func(q string) shield.Stats {
 		rec := h.do(t, "GET", "/v1/shield/stats?"+q, nil)
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[shield.Stats](t, rec)
+		return testkit.StatusJSON[shield.Stats](t, rec, 200)
 	}
 	if st := stats("from=2026-11-19&to=2026-11-19"); st.Assessed != 1 {
 		t.Fatalf("local day 19 Nov: assessed %d (window %s – %s)", st.Assessed, st.From, st.To)
@@ -207,8 +204,7 @@ func TestReview2ReinstatingALatePaymentAppliesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := h.env.Do(t, "GET", "/hooks/shield/bkash/callback?paymentID="+late+"&status=success", "", nil, "Accept", "application/json")
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[map[string]string](t, rec); got["status"] != "unallocated" {
+	if got := testkit.StatusJSON[map[string]string](t, rec, 200); got["status"] != "unallocated" {
 		t.Fatalf("late payment: %+v", got)
 	}
 	rec = h.do(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/override", map[string]any{"decision": "auto_approve", "reason": "paid late, reinstated"})
@@ -218,8 +214,7 @@ func TestReview2ReinstatingALatePaymentAppliesIt(t *testing.T) {
 		t.Fatalf("reinstated order: advance %+v, verification %+v", a, v.Verification)
 	}
 	rec = h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": o.ID})
-	testkit.Status(t, rec, 201)
-	if sh := testkit.JSON[shield.Shipment](t, rec); sh.CODAmountMinor != 250000-13000 {
+	if sh := testkit.StatusJSON[shield.Shipment](t, rec, 201); sh.CODAmountMinor != 250000-13000 {
 		t.Fatalf("COD after a reinstated advance: %d, want %d", sh.CODAmountMinor, 250000-13000)
 	}
 }

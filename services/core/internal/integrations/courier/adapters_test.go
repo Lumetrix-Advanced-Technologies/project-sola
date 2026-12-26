@@ -18,7 +18,7 @@ import (
 
 func build(t *testing.T, name string, creds map[string]string) Provider {
 	t.Helper()
-	f, ok := Lookup(name)
+	f, ok := Adapters.Lookup(name)
 	if !ok {
 		t.Fatalf("%s not registered", name)
 	}
@@ -82,7 +82,7 @@ func TestSteadfastAdapter(t *testing.T) {
 	if _, err := bad.Track(ctx, "15BAEB8A"); !apperr.HasCode(err, "integration_not_configured") {
 		t.Fatalf("bad creds: %v", err)
 	}
-	f, _ := Lookup("steadfast")
+	f, _ := Adapters.Lookup("steadfast")
 	if _, err := f(ikit.Config{Name: "steadfast"}); !apperr.HasCode(err, "integration_not_configured") {
 		t.Fatalf("missing creds: %v", err)
 	}

@@ -26,7 +26,6 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
-	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -50,13 +49,7 @@ func New() module.Module { return &Module{} }
 // network; an air-gapped deployment can use it to plug in its own checker.
 func NewWithProber(p Prober) module.Module { return &Module{prober: p} }
 
-func objectSchema(required []any, props map[string]any) map[string]any {
-	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
-	if len(required) > 0 {
-		s["required"] = required
-	}
-	return s
-}
+var objectSchema = module.ObjectSchema
 
 // Actions.
 const (
@@ -143,12 +136,9 @@ func (m *Module) Subscriptions() []events.Subscription {
 
 // RunAction implements module.ActionRunner.
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
-	if call.TenantID == nil {
-		return nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
-	}
-	tenantID := *call.TenantID
-	if call.Actor.Type != "" {
-		ctx = audit.WithActor(ctx, call.Actor)
+	ctx, tenantID, err := call.TenantScoped(ctx)
+	if err != nil {
+		return nil, err
 	}
 	switch call.Key {
 	case ActionPurgeExpiredLinks:

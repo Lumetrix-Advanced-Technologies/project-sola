@@ -22,11 +22,7 @@ import (
 func TestOrderWithoutTheNoticeNeverReachesTheNetwork(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 	pepper := h.env.Deps.Config.PIIPepper
 	netRows := func(orderID uuid.UUID) int {
 		t.Helper()
@@ -285,8 +281,7 @@ func TestNetworkNoticeView(t *testing.T) {
 	h := newHarness(t)
 	h.setSettings(t, h.env.Tenant, map[string]any{"merchant_name": "Dhaka Threads"})
 	rec := h.do(t, "GET", "/v1/shield/network-notice", nil, "viewer")
-	testkit.Status(t, rec, 200)
-	v := testkit.JSON[shield.NetworkNotice](t, rec)
+	v := testkit.StatusJSON[shield.NetworkNotice](t, rec, 200)
 	if v.ShownVersion != contracts.ShopperNoticeVersion || v.RecordedVersion != v.ShownVersion || !v.Current || !v.Sharing {
 		t.Fatalf("view %+v", v)
 	}

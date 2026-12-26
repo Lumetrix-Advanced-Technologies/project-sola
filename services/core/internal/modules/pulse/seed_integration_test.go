@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Fakes embed the port interface and override only what pulse calls (README: providers may add methods).
@@ -173,7 +174,7 @@ func TestSeedBuildsALiveDemo(t *testing.T) {
 		t.Fatalf("no ad cost allocated")
 	}
 	// funnel top and carts
-	fn := decode[struct {
+	fn := testkit.StatusJSON[struct {
 		Steps []struct {
 			Key   string `json:"key"`
 			Count int    `json:"count"`
@@ -199,7 +200,7 @@ func TestSeedBuildsALiveDemo(t *testing.T) {
 	}
 	// UI review 2026-12-01: channels report the range's ad spend and the part no order carries, so the
 	// channel profits reconcile with the overview
-	chv := decode[struct {
+	chv := testkit.StatusJSON[struct {
 		AdSpendMinor            int64 `json:"ad_spend_minor"`
 		UnallocatedAdSpendMinor int64 `json:"unallocated_ad_spend_minor"`
 	}](t, h.get("/channels?from="+h.day(89)+"&to="+h.day(0)), 200)

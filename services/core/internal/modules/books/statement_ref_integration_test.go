@@ -46,8 +46,7 @@ func TestStatementRefMatchesCounterReceipts(t *testing.T) {
 			{"date": date, "amount_minor": 145_000, "description": "Payment received TrxID:9KJ2M4X7Q1 from 01819XXXXXX", "external_id": "bk-2"},
 			{"date": date, "amount_minor": 145_000, "description": "Payment received from 01911XXXXXX", "external_id": "bk-3"},
 		}})
-	testkit.Status(t, resp, http.StatusCreated)
-	res := testkit.JSON[ImportResult](t, resp)
+	res := testkit.StatusJSON[ImportResult](t, resp, http.StatusCreated)
 	if res.AutoMatch == nil || res.AutoMatch.Matched != 2 || res.AutoMatch.Ambiguous+res.AutoMatch.NoMatch != 1 {
 		t.Fatalf("auto-match %+v", res.AutoMatch)
 	}

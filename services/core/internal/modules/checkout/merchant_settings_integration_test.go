@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/checkout"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // fakeBilling answers contracts.Billing.Subscription with one summary (B-08 tests).
@@ -40,7 +41,7 @@ func TestMerchantTurnsPoweredByOff(t *testing.T) {
 	ports.Replace[contracts.Billing](h.env.Deps.Ports, &fakeBilling{sub: paidGrowth})
 	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
 	page := func() checkout.PublicMerchant {
-		return mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200).Merchant
+		return testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200).Merchant
 	}
 	if m := page(); !m.ShowPoweredBy || m.LogoColor != "" {
 		t.Fatalf("default merchant header %+v: footer on, no owletly colour", m)
@@ -72,7 +73,7 @@ func TestMerchantTurnsPoweredByOff(t *testing.T) {
 	}
 
 	// the owner turns it off: the shopper page no longer carries it, other settings are untouched
-	out := mustJSON[struct {
+	out := testkit.StatusJSON[struct {
 		Settings checkout.Settings `json:"settings"`
 	}](t, h.api(t, "owner", "PUT", "/settings", map[string]any{"show_powered_by": false}), 200)
 	if out.Settings.ShowPoweredBy || out.Settings.MerchantName != "Dhaka Threads" {
@@ -81,12 +82,12 @@ func TestMerchantTurnsPoweredByOff(t *testing.T) {
 	if m := page(); m.ShowPoweredBy || m.Name != "Dhaka Threads" {
 		t.Fatalf("footer still on: %+v", m)
 	}
-	if meta := mustJSON[checkout.Meta](t, h.api(t, "viewer", "GET", "/meta", nil), 200); meta.Settings.ShowPoweredBy {
+	if meta := testkit.StatusJSON[checkout.Meta](t, h.api(t, "viewer", "GET", "/meta", nil), 200); meta.Settings.ShowPoweredBy {
 		t.Fatal("meta still reports the footer on")
 	}
 
 	// sales staff run checkout (checkout.*) and may switch it back on; every change is audited
-	if s := mustJSON[struct {
+	if s := testkit.StatusJSON[struct {
 		Settings checkout.Settings `json:"settings"`
 	}](t, h.api(t, "sales", "PUT", "/settings", map[string]any{"show_powered_by": true}), 200); !s.Settings.ShowPoweredBy {
 		t.Fatal("sales could not switch it back on")
@@ -113,7 +114,7 @@ func TestPoweredByNeedsAPaidPlan(t *testing.T) {
 	h := setup(t)
 	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
 	page := func() checkout.PublicMerchant {
-		return mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200).Merchant
+		return testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200).Merchant
 	}
 	// no billing module at all: not paid
 	if rec := h.api(t, "owner", "PUT", "/settings", map[string]any{"show_powered_by": false}); rec.Code != 403 || code(rec) != "paid_plan_required" {

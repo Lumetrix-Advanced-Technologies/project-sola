@@ -41,7 +41,7 @@ func TestBUG1085OrderPrepaymentRefusedForAPreOrderInBangladesh(t *testing.T) {
 
 	o := h.orders.preOrder(h.orders.add(80000, "BDT"))
 	body := map[string]any{"ref_id": o.ID, "return_url": "https://shop.test/ok"}
-	problem(t, h.do(t, "POST", "/v1/payments/attempts", h.owner(t, bd), body), 422, "prepayment_not_for_pre_order")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts", h.owner(t, bd), body), 422, "prepayment_not_for_pre_order")
 	if n := h.attemptsOf(t, bd); n != 0 {
 		t.Fatalf("attempts opened for the pre-order: %d", n)
 	}
@@ -79,14 +79,13 @@ func TestBUG1100OrderPrepaymentRefusedWhileGoodsAreNotReadyToShip(t *testing.T) 
 	tok := h.owner(t, bd)
 
 	attest(false)
-	problem(t, h.do(t, "POST", "/v1/payments/attempts", tok, body), 422, "prepayment_not_for_goods_not_ready")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/attempts", tok, body), 422, "prepayment_not_for_goods_not_ready")
 	if n := h.attemptsOf(t, bd); n != 0 {
 		t.Fatalf("attempts opened while the goods are not ready: %d", n)
 	}
 	attest(true)
 	rec := h.do(t, "POST", "/v1/payments/attempts", tok, body)
-	testkit.Status(t, rec, 201)
-	if a := testkit.JSON[payments.Attempt](t, rec); a.Amount.Minor != 80000 || a.Purpose != contracts.PaymentPurposeOrderPrepayment {
+	if a := testkit.StatusJSON[payments.Attempt](t, rec, 201); a.Amount.Minor != 80000 || a.Purpose != contracts.PaymentPurposeOrderPrepayment {
 		t.Fatalf("attempt once the goods are ready %+v", a)
 	}
 }

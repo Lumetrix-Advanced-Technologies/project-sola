@@ -207,16 +207,8 @@ func TestGatewayQuietHoursIsNoAttempt(t *testing.T) {
 		}
 		return n
 	}
-	sf := h.courierSim(t, "steadfast")
 	tel := h.phoneSim(t)
-	waiting := func(phone string) contracts.OrderSnapshot {
-		t.Helper()
-		sf.SetHistory(phone, courier.History{Delivered: 6, Returned: 4}) // score 32: voice
-		o := h.newOrder(t, phone, 150000, 12000)
-		h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
-		h.settle(t)
-		return o
-	}
+	waiting := func(phone string) contracts.OrderSnapshot { return h.voiceOrder(t, phone, uuid.Nil) }
 	retryAt := h.env.Clock.Now().Add(3 * time.Hour)
 	tel.FailWith("place", &telephony.QuietHoursError{RetryAt: retryAt})
 	o := waiting("+8801711000671")

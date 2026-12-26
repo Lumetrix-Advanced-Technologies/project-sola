@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/platform/app"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -28,20 +29,10 @@ func rowTraining(t *testing.T, h *harness, convID uuid.UUID) (string, []string) 
 		if err := tx.QueryRow(h.ctx, `SELECT provenance || '/' || training_consent FROM closer.conversations WHERE id = $1`, convID).Scan(&conv); err != nil {
 			return err
 		}
-		rows, err := tx.Query(h.ctx, `SELECT sender || ':' || provenance || '/' || training_consent FROM closer.messages
+		var err error
+		msgs, err = db.All(h.ctx, tx, db.Column[string], `SELECT sender || ':' || provenance || '/' || training_consent FROM closer.messages
 			WHERE conversation_id = $1 ORDER BY created_at, id`, convID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				return err
-			}
-			msgs = append(msgs, s)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +58,7 @@ func TestTrainingConsentOnConversationsAndMessages(t *testing.T) {
 
 	// before: nothing is open, nobody can opt in, the admin never can
 	rec := h.env.Do(t, "GET", "/v1/closer/training-consent", h.env.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[closer.TrainingConsentView](t, rec); v.Available || v.OptedIn || v.Effective {
+	if v := testkit.StatusJSON[closer.TrainingConsentView](t, rec, 200); v.Available || v.OptedIn || v.Effective {
 		t.Fatalf("default view %+v", v)
 	}
 	if rec := h.env.Do(t, "PUT", "/v1/closer/training-consent", owner, map[string]any{"opted_in": true}); rec.Code != 409 ||
@@ -87,8 +77,7 @@ func TestTrainingConsentOnConversationsAndMessages(t *testing.T) {
 		t.Fatalf("an admin opted the workspace in: %d", rec.Code)
 	}
 	rec = h.env.Do(t, "PUT", "/v1/closer/training-consent", owner, map[string]any{"opted_in": true})
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[closer.TrainingConsentView](t, rec); !v.Effective {
+	if v := testkit.StatusJSON[closer.TrainingConsentView](t, rec, 200); !v.Effective {
 		t.Fatalf("after the owner's opt-in %+v", v)
 	}
 	var audits int
@@ -230,8 +219,7 @@ func TestTrainingProvenanceFollowsTheWriter(t *testing.T) {
 	before := len(msgs)
 	rec := h.env.Do(t, "POST", "/v1/closer/sandbox/messages", testAPIKey, map[string]any{"channel": "messenger",
 		"external_user_id": "SB-WRITERS", "text": "Typed by an outside model, A2 er dam?"})
-	testkit.Status(t, rec, 200)
-	apiTurn := testkit.JSON[closer.TurnResult](t, rec)
+	apiTurn := testkit.StatusJSON[closer.TurnResult](t, rec, 200)
 	if apiTurn.Conversation.ID == conv || apiTurn.Conversation.AccountID != "sandbox-api" || !apiTurn.Conversation.Sandbox {
 		t.Fatalf("the API key's sandbox chat %+v", apiTurn.Conversation)
 	}
@@ -243,8 +231,7 @@ func TestTrainingProvenanceFollowsTheWriter(t *testing.T) {
 	}
 	// its reset finds its own chat, not the person's
 	rec = h.env.Do(t, "POST", "/v1/closer/sandbox/reset", testAPIKey, map[string]any{"channel": "messenger", "external_user_id": "SB-WRITERS"})
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[closer.Conversation](t, rec); got.ID != apiTurn.Conversation.ID {
+	if got := testkit.StatusJSON[closer.Conversation](t, rec, 200); got.ID != apiTurn.Conversation.ID {
 		t.Fatalf("the API key reset %s, its chat is %s", got.ID, apiTurn.Conversation.ID)
 	}
 

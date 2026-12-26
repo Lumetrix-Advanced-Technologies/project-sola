@@ -3,21 +3,15 @@ package books
 import (
 	"context"
 	"io/fs"
-	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/owletly/core/internal/platform/db"
-	"github.com/patihash/owletly/core/internal/platform/migrate"
-	"github.com/patihash/owletly/core/internal/platform/migrations"
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -26,69 +20,19 @@ import (
 // codes that were seeded into non-Bangladeshi workspaces before the lock, snapshots the regime on invoices and adds
 // the database lock. Built on a database migrated to 0004 with pre-lock data.
 func TestTaxCountryMigrationBackfill(t *testing.T) {
-	admin := testkit.AdminURL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	name := "owletly_t_taxmig_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
-	exec := func(sql string) {
-		ctx := context.Background() // also runs in t.Cleanup, after ctx is cancelled
-		conn, err := pgx.Connect(ctx, admin)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer conn.Close(ctx)
-		if _, err := conn.Exec(ctx, sql); err != nil {
-			t.Fatalf("%s: %v", sql, err)
-		}
-	}
-	exec(`CREATE DATABASE ` + pgx.Identifier{name}.Sanitize() + ` TEMPLATE template1`)
-	t.Cleanup(func() {
-		if os.Getenv(testkit.EnvKeepDB) != "1" {
-			exec(`DROP DATABASE IF EXISTS ` + pgx.Identifier{name}.Sanitize() + ` WITH (FORCE)`)
-		}
-	})
-	u, err := url.Parse(admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.Path = "/" + name
-	owner, err := db.Open(ctx, u.String(), db.Options{Admin: true, MaxConns: 2, AppName: "books-taxmig"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
-
+	owner := testkit.EmptyDB(t)
 	full := New().Migrations()
-	partial := fstest.MapFS{}
-	entries, err := fs.ReadDir(full, "migrations")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, en := range entries {
-		if en.Name() >= "0005" {
-			continue
-		}
-		b, err := fs.ReadFile(full, "migrations/"+en.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		partial["migrations/"+en.Name()] = &fstest.MapFile{Data: b}
-	}
-	run := func(books fs.FS) {
-		t.Helper()
-		if _, err := migrate.New(owner.Pool(), testkit.Logger()).Up(ctx, []migrate.Source{
-			{Module: migrate.PlatformModule, FS: migrations.FS}, {Module: ModuleID, FS: books}}); err != nil {
-			t.Fatalf("migrate: %v", err)
-		}
-	}
-	run(partial)
+	run := func(books fs.FS) { t.Helper(); testkit.MigrateModule(t, owner, ModuleID, books) }
+	run(testkit.MigrationsBefore(t, full, "0005"))
 
 	// pre-lock world: a BD workspace (with a legacy custom code), an AU workspace whose books company was provisioned
 	// as BD with BD VAT codes, and an AU workspace with an AU company that also got BD VAT codes.
 	tBD, tAU1, tAU2 := uuid.New(), uuid.New(), uuid.New()
 	cBD, cAU1, cAU2 := uuid.New(), uuid.New(), uuid.New()
 	taxIDs := map[string]uuid.UUID{}
-	err = owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	err := owner.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		for _, x := range []struct {
 			tid, cid            uuid.UUID
 			tenantCC, companyCC string

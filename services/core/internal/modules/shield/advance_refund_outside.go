@@ -142,12 +142,9 @@ func (s *service) recordOutsideRefund(ctx context.Context, tenantID, advanceID u
 	rules := s.rulesFor(ctx, tenantID, cfg)
 	var out AdvancePayment
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		cur, err := s.st.advance(ctx, tx, advanceID, true)
+		cur, err := s.refundable(ctx, tx, advanceID)
 		if err != nil {
 			return err
-		}
-		if (cur.Status != PayPaid && cur.Status != PayRefunded) || cur.NetPaid() <= 0 {
-			return apperr.Conflict("not_refundable", "only paid advances with money left can be refunded")
 		}
 		now := s.now()
 		why := refundOutsideReason(cur, rules, now)

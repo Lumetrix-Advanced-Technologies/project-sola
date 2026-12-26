@@ -35,8 +35,7 @@ func (h *harness) pinLegacyTaxDefaults() {
 func (h *harness) buyModules(tid uuid.UUID, body map[string]any) ModulesResult {
 	h.t.Helper()
 	rec := h.do("POST", "/v1/billing/subscription/modules", h.token(tid), body)
-	testkit.Status(h.t, rec, 200)
-	res := testkit.JSON[ModulesResult](h.t, rec)
+	res := testkit.StatusJSON[ModulesResult](h.t, rec, 200)
 	if res.NextAction.Type == NextRedirect {
 		h.complete(payment.NameBkash, res.NextAction.URL, payment.OutcomeApprove)
 	}
@@ -64,8 +63,7 @@ func TestBuyModulesOnTheBangladeshRail(t *testing.T) {
 	tid := h.env.Tenant
 	// the quote previews a purchase, tax-inclusive, VAT 5 % (P1-03)
 	rec := h.do("POST", "/v1/billing/quote", h.token(tid), map[string]any{"modules": []string{"closer"}})
-	testkit.Status(t, rec, 200)
-	pq := testkit.JSON[TenantQuoteResult](t, rec)
+	pq := testkit.StatusJSON[TenantQuoteResult](t, rec, 200)
 	if pq.Preview.Kind != ChangePurchase || pq.Quote.TotalMinor != 149_000+99_000+299_000 || pq.Quote.Tax.Code != "VAT5" ||
 		!pq.Quote.Tax.Inclusive || pq.Quote.Country != "BD" {
 		t.Fatalf("quote %+v", pq)
@@ -174,8 +172,7 @@ func TestUnpaidUpgradeAddsNothingAndExpires(t *testing.T) {
 	h.buyModules(tid, map[string]any{"modules": []string{"shield"}})
 	h.env.Clock.Set(h.sub(tid).CurrentPeriodStart.Add(24 * time.Hour))
 	rec := h.do("POST", "/v1/billing/subscription/modules", h.token(tid), map[string]any{"modules": []string{"shield", "pulse"}})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[ModulesResult](t, rec)
+	res := testkit.StatusJSON[ModulesResult](t, rec, 200)
 	if res.Invoice == nil || res.Invoice.Kind != KindUpgrade {
 		t.Fatalf("upgrade invoice %+v", res)
 	}
@@ -378,22 +375,19 @@ func TestAlphaPlanAndModularPlanGuards(t *testing.T) {
 func TestPublicCatalogAndQuote(t *testing.T) {
 	h := newHarness(t)
 	rec := h.do("GET", "/public/v1/billing/catalog?country=AU", "", nil)
-	testkit.Status(t, rec, 200)
-	cat := testkit.JSON[CatalogView](t, rec)
+	cat := testkit.StatusJSON[CatalogView](t, rec, 200)
 	if cat.Currency != "AUD" || cat.Country != "AU" || !cat.TaxInclusive || !strings.Contains(cat.TaxLabel, "GST") || len(cat.Bundles) != 3 ||
 		cat.Status != CatalogProposal {
 		t.Fatalf("AU catalogue %+v", cat)
 	}
 	rec = h.do("GET", "/public/v1/billing/quote?modules=closer,shield&country=AU", "", nil)
-	testkit.Status(t, rec, 200)
-	q := testkit.JSON[TaxedQuote](t, rec)
+	q := testkit.StatusJSON[TaxedQuote](t, rec, 200)
 	// base A$29 + social seller A$89, GST 10 % inclusive (1/11 per document)
 	if q.TotalMinor != 11_800 || q.Tax.Code != "GST10" || q.TaxMinor != 1_073 || q.Bundle == nil {
 		t.Fatalf("AU quote %+v", q)
 	}
 	rec = h.do("POST", "/public/v1/billing/quote", "", map[string]any{"modules": []string{"shield"}, "country": "US", "interval": "year"})
-	testkit.Status(t, rec, 200)
-	q = testkit.JSON[TaxedQuote](t, rec)
+	q = testkit.StatusJSON[TaxedQuote](t, rec, 200)
 	if q.Currency != "USD" || q.TaxMinor != 0 || q.Tax.Code != "GST_EXPORT" || q.TotalMinor != (1_900+2_500)*10 || q.MonthlyMinor != 3_667 {
 		t.Fatalf("US yearly quote %+v", q)
 	}

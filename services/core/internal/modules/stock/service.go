@@ -17,6 +17,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 // service holds stock's use-cases. Every write happens in one db.InTenantTx together with its
@@ -47,11 +48,7 @@ func newService(d *module.Deps) *service {
 	return s
 }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 func newID() uuid.UUID { return ids.New() }
 
@@ -85,11 +82,7 @@ func (s *service) requireFlag(ctx context.Context, tenantID uuid.UUID, key, what
 }
 
 func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ, subject string, data any) error {
-	evt, err := events.New(tenantID, typ, subject, data)
-	if err != nil {
-		return err
-	}
-	return s.d.Bus.PublishTx(ctx, tx, evt)
+	return events.Publish(ctx, s.d.Bus, tx, tenantID, typ, subject, data)
 }
 
 func (s *service) audit(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, action, resource, id string, before, after any) error {

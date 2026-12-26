@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
+// decodeDefaults decodes the defaults the way the settings store would.
 func decodeDefaults(t *testing.T) Settings {
 	t.Helper()
 	raw, err := json.Marshal(settingsSpec().Defaults)

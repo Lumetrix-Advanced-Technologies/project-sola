@@ -3,7 +3,6 @@ package stock
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -82,23 +81,11 @@ type WarehouseDetail struct {
 
 // ListWarehouses lists the warehouses of the branches the caller may see (httpx.BranchScope, B2).
 func (s *service) ListWarehouses(ctx context.Context, tenantID uuid.UUID, includeArchived bool) ([]Warehouse, error) {
-	var out []Warehouse
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listWarehouses(ctx, tx, includeArchived)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Warehouse, error) { return s.st.listWarehouses(ctx, tx, includeArchived) })
 	if err != nil {
 		return nil, err
 	}
-	scope := httpx.BranchScopeFrom(ctx)
-	if _, err := scope.Narrow(nil); err != nil { // a scope with no branch at all is refused, as every other list is
-		return nil, err
-	}
-	if scope.Unscoped() {
-		return out, nil
-	}
-	return slices.DeleteFunc(out, func(w Warehouse) bool { return !scope.Allows(w.BranchID) }), nil
+	return inScope(ctx, out, func(w Warehouse) uuid.UUID { return w.BranchID })
 }
 
 func (s *service) GetWarehouse(ctx context.Context, tenantID, id uuid.UUID) (WarehouseDetail, error) {

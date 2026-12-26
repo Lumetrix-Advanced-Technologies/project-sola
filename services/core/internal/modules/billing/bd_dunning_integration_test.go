@@ -187,8 +187,7 @@ func TestTrialEndsOnTheFreePlanAndRenewalsHonourScheduledChanges(t *testing.T) {
 	h.activate(tid, "closer")
 	owner := h.token(tid)
 	rec := h.do("POST", "/v1/billing/subscription/change-plan", owner, map[string]any{"plan_code": "scale"})
-	testkit.Status(t, rec, 200)
-	if r := testkit.JSON[CheckoutResult](t, rec); !r.Scheduled || r.Subscription.PendingPlan != "scale" || r.NextAction.Type != NextNone ||
+	if r := testkit.StatusJSON[CheckoutResult](t, rec, 200); !r.Scheduled || r.Subscription.PendingPlan != "scale" || r.NextAction.Type != NextNone ||
 		r.Subscription.NextInvoice == nil || r.Subscription.NextInvoice.Amount.Minor != 1_499_000 {
 		t.Fatalf("scheduled change %+v", r)
 	}
@@ -202,8 +201,7 @@ func TestTrialEndsOnTheFreePlanAndRenewalsHonourScheduledChanges(t *testing.T) {
 	}
 	// cancel at period end → the plan ends on the free plan (status cancelled), nothing is invoiced
 	payRec := h.do("POST", "/v1/billing/invoices/"+invs[0].ID.String()+"/pay", h.token(tid), nil)
-	testkit.Status(t, payRec, 200)
-	h.complete(payment.NameBkash, testkit.JSON[PayResult](t, payRec).NextAction.URL, payment.OutcomeApprove)
+	h.complete(payment.NameBkash, testkit.StatusJSON[PayResult](t, payRec, 200).NextAction.URL, payment.OutcomeApprove)
 	owner = h.token(tid) // the clock moved a month: a fresh token
 	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
 	if !h.sub(tid).CancelAtPeriodEnd {

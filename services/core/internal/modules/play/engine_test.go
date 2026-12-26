@@ -31,8 +31,7 @@ type gameState struct {
 func (h *harness) game(token string, headers ...string) gameState {
 	h.t.Helper()
 	rec := h.publicGame(token, headers...)
-	testkit.Status(h.t, rec, 200)
-	return testkit.JSON[gameState](h.t, rec)
+	return testkit.StatusJSON[gameState](h.t, rec, 200)
 }
 
 func (h *harness) prizesOf(c campaignView) []play.Prize {
@@ -585,8 +584,7 @@ func TestPlaysAreIsolatedPerTenant(t *testing.T) {
 	tok := h.env.TokenFor(t, other, uuid.New(), "owner")
 	for _, path := range []string{"/v1/play/campaigns", "/v1/play/plays", "/v1/play/vouchers"} {
 		rec := h.do("GET", path, tok, nil)
-		testkit.Status(t, rec, 200)
-		if var_ := testkit.JSON[page[json.RawMessage]](t, rec); len(var_.Data) != 0 {
+		if var_ := testkit.StatusJSON[page[json.RawMessage]](t, rec, 200); len(var_.Data) != 0 {
 			t.Errorf("%s leaks %d rows across tenants", path, len(var_.Data))
 		}
 	}

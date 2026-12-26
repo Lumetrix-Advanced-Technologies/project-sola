@@ -29,12 +29,7 @@ func (w *world) orderMoney(oid uuid.UUID) orderMoney {
 // accountBalance is a books account's balance; 0 when the account does not exist (never posted to).
 func (w *world) accountBalance(code string) int64 {
 	w.t.Helper()
-	var n int
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT count(*) FROM books.accounts WHERE code=$1`, code).Scan(&n)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	n := testkit.TenantScalar[int](w.t, w.env.DB, w.tid, `SELECT count(*) FROM books.accounts WHERE code=$1`, code)
 	if n == 0 {
 		return 0
 	}

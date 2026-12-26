@@ -60,14 +60,12 @@ func TestBroadcastRespectsConsentAndWindowRules(t *testing.T) {
 	rec := h.env.Do(t, "POST", "/v1/closer/broadcasts", mk, map[string]any{"name": "Winter sale",
 		"audience": map[string]any{"kind": "contacts", "contact_ids": []uuid.UUID{c1, c2, c3, c4}}, "channel": "any",
 		"body": "Sheet eshe gelo! Fleece hoodie ekhon stock e."})
-	testkit.Status(t, rec, 201)
-	b := testkit.JSON[closer.Broadcast](t, rec)
+	b := testkit.StatusJSON[closer.Broadcast](t, rec, 201)
 	if b.Status != closer.BroadcastDraft {
 		t.Fatalf("new broadcast status: %s", b.Status)
 	}
 	rec = h.env.Do(t, "POST", "/v1/closer/broadcasts/audience-preview", mk, map[string]any{"kind": "contacts", "contact_ids": []uuid.UUID{c1, c2}})
-	testkit.Status(t, rec, 200)
-	if n := testkit.JSON[map[string]any](t, rec)["count"]; n != float64(2) {
+	if n := testkit.StatusJSON[map[string]any](t, rec, 200)["count"]; n != float64(2) {
 		t.Fatalf("preview count: %v", n)
 	}
 	if rec := h.env.Do(t, "POST", "/v1/closer/broadcasts/"+b.ID.String()+"/send", h.env.Token(t, "viewer"), nil); rec.Code != 403 {
@@ -97,8 +95,7 @@ func TestBroadcastRespectsConsentAndWindowRules(t *testing.T) {
 	rec = h.env.Do(t, "POST", "/v1/closer/broadcasts", mk, map[string]any{"name": "Template",
 		"audience": map[string]any{"kind": "contacts", "contact_ids": []uuid.UUID{c1, c3}}, "channel": "any",
 		"template_name": "winter_promo", "template_params": []string{"Fleece Hoodie"}, "body": "Winter promo"})
-	testkit.Status(t, rec, 201)
-	b2 := testkit.JSON[closer.Broadcast](t, rec)
+	b2 := testkit.StatusJSON[closer.Broadcast](t, rec, 201)
 	if _, err := h.action(t, closer.ActionBroadcast, map[string]any{"broadcast_id": b2.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -118,8 +115,7 @@ func TestBroadcastRespectsConsentAndWindowRules(t *testing.T) {
 	}
 	rec = h.env.Do(t, "POST", "/v1/closer/broadcasts", mk, map[string]any{"name": "Off", "audience": map[string]any{"kind": "contacts",
 		"contact_ids": []uuid.UUID{c1}}, "body": "x"})
-	testkit.Status(t, rec, 201)
-	b3 := testkit.JSON[closer.Broadcast](t, rec)
+	b3 := testkit.StatusJSON[closer.Broadcast](t, rec, 201)
 	if rec := h.env.Do(t, "POST", "/v1/closer/broadcasts/"+b3.ID.String()+"/send", mk, nil); rec.Code != 403 {
 		t.Fatalf("send with flag off: %d", rec.Code)
 	}

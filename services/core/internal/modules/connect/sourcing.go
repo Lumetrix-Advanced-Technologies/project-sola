@@ -496,12 +496,9 @@ func (s *service) sourcingJob(fn func(ctx context.Context, tid, id uuid.UUID) er
 // --- routes -----------------------------------------------------------------------------------------------------
 
 func (m *Module) draftSourcing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in SourcingDraftInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.ConnectionID == uuid.Nil || in.OrderID == uuid.Nil {
@@ -537,11 +534,7 @@ func (m *Module) listSourcingOrders(w http.ResponseWriter, r *http.Request) erro
 }
 
 func (m *Module) confirmSourcing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}
@@ -550,11 +543,7 @@ func (m *Module) confirmSourcing(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) cancelSourcing(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	id, err := idParam(r)
+	tid, id, err := httpx.TenantAndID(r)
 	if err != nil {
 		return err
 	}

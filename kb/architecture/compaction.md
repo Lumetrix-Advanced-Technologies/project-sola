@@ -858,3 +858,29 @@ Still open, as limits of the tools:
   export in each file and running knip is how the count was taken.
 * **golangci-lint 1.64.8 and Go 1.27** (BUG-1546, §10.5): `unused` runs as staticcheck's U1000 until golangci-lint v2
   can be installed.
+
+## 13. Round 2: the Go clones (R1)
+
+R1 worked down jscpd's Go report from the largest clone family, folding each repeated shape into one typed helper
+next to the code that uses it, or into `platform` when three or more modules share it. No route, code, JSON key,
+setting, event, migration, permission, SDK type or console screen changed: every snapshot of §3 is as it was.
+
+| Where | What it holds now |
+|---|---|
+| `platform/httpx` | the handler heads `TenantPage`, `TenantAndParam`, `TenantAndBody`, `TenantIDAndBody`, `TenantIDAndOptionalBody`, `TenantAndQueryUUID` / `Bool` / `Int` and `TenantAnd` (the tenant, then a read of it: `tid, cfg, err := httpx.TenantAnd(r, m.svc.settings)`); `ApplyIDOptional`, `Reason`, `ReadBody`, `MemWriter`, `CallerUserID` |
+| `platform/db` | `PlatformRead` / `PlatformWrite` (§8.2's pair over platform transactions), `Savepoint`, `AmbientRead`; every transaction whose closure only set one variable from one call returns it (54 more) |
+| `platform/module`, `events`, `telemetry`, `config`, `settings`, `money`, `incidents` | `ObjectSchema`, `PingDB`, `NotInitialised`, `ActionCall.TenantScoped`; `events.Publish`; `telemetry.Inc`; `config.PublicBase` and `DeriveHost`; `settings.KeepMasked`; `money.DivRoundHalfEven`, `RatMinor`, `ASCIIDigits`; `incidents.Scan(row, extra…)`, which ops' incident list reads its two `incident_meta` columns through |
+| `contracts` | `TrainingOptedIn`, `TrainingQuery.Bounded` and `Args` (the `$1` to `$5` of the three training sources' pages), `MerchantOf`, `ContactArchived` |
+| `integrations/ikit`, `metaapi` | `NewRegistry` and `Factory[P]` (each kind's `Adapters`, which the hub resolves from directly), `Failures`, `NewJSONRequest`, `SignedJSON`, `SignTimestamped` / `CheckTimestamped`, the simulators' state-file helpers; `metaapi.GraphError` (`DecodeGraphError`, `Detail`), `ValidGraphVersion`, `ValidGraphBase` for ads, channel and the Meta catalog |
+| `platform/testkit` | `Start` (a test's own `Deps` with a live hub), `Env.Expect`, `ExpectProblem`, `SignUp`, `Login`, `Seed`, `Settle`, `Publish`, `DeliverPaymentHooks`, `MergeSettings`; `StatusJSON`, `Problem`; the outbox readers (`OutboxOf`, `OutboxData`, `OutboxWhere`, `OutboxEvents`, `DataOf`, `CountType`, `Event`); `OwnerDB`, `OwnerConn`, `PlatformScalar`, `TenantScalar`, `PlatformColumn`; `EmptyDB`, `MigrationsBefore`, `MigrateModule`; `ZoneWorkspace`; the `Catalog` and `Contacts` fakes that sales, checkout, try and play embed, each keeping its own oddities as methods of its own |
+
+Three tests became table tests in `internal/modules/all` (`TestMetaSecretsClearedByMigration` of closer, live and
+pulse; `TestTenantTablesReferenceTenants` of billing and payments; `TestSettingsSchemasCoverTheirDefaults` of the
+manifests' generic checks), and notify's `TestQuietUntil`, a copy of clock's, went.
+
+Kept as they were, because the snapshot reads them: a query parameter read through a slice of names (payments'
+`bkashRefs` and `nagadRefs` as one helper turned their `< query paymentRefId` into `< query ?`), and a JSON decode
+moved out of a handler (`< decode`), so pulse's, shield's and payments' settings previews each keep their merge.
+
+jscpd's Go report went from 916 clones (7,824 duplicated lines) to 536 (3,881); scc's code lines of `go core` from
+225,907 to 223,819 and of `go core tests` from 141,920 to 139,757.

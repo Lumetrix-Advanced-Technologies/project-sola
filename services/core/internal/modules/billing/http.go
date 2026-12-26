@@ -132,10 +132,6 @@ func (m *Module) getPlans(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) postChoosePlan(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		PlanCode string `json:"plan_code"`
 		// TaxProfile optionally saves the buyer details / declarations first (the checkout form asks for them).
@@ -144,7 +140,8 @@ func (m *Module) postChoosePlan(w http.ResponseWriter, r *http.Request) error {
 		// rail's first usable provider). Ignored where the provider collects its own subscriptions (Stripe).
 		Provider string `json:"provider"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.PlanCode == "" {
@@ -193,10 +190,8 @@ func (m *Module) listInvoices(w http.ResponseWriter, r *http.Request) error {
 			at = *after
 		}
 		var rows []Invoice
-		err = m.svc.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-			var err error
-			rows, err = m.svc.st.listInvoices(ctx, tx, tid, after != nil, at.At, at.ID, n)
-			return err
+		rows, err = db.TenantRead(ctx, m.svc.d.DB, tid, func(tx pgx.Tx) ([]Invoice, error) {
+			return m.svc.st.listInvoices(ctx, tx, tid, after != nil, at.At, at.ID, n)
 		})
 		if err != nil {
 			return nil, err

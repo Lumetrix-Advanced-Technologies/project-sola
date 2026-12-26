@@ -15,11 +15,7 @@ import (
 // --- advance payments ------------------------------------------------------------------------
 
 func (m *Module) listAdvances(w http.ResponseWriter, r *http.Request) error {
-	limit, at, id, err := pageArgs(r)
-	if err != nil {
-		return err
-	}
-	oid, err := httpx.QueryUUID(r, "order_id")
+	limit, at, id, oid, err := orderPageArgs(r)
 	if err != nil {
 		return err
 	}
@@ -64,12 +60,9 @@ func (m *Module) decorated(ctx context.Context, tid uuid.UUID, p AdvancePayment)
 }
 
 func (m *Module) refund(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in RefundInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	p, err := m.svc.refundAdvance(r.Context(), tid, id, in)
@@ -81,12 +74,9 @@ func (m *Module) refund(w http.ResponseWriter, r *http.Request) error {
 
 // recordRefund records a refund the merchant made outside Owletly of an advance Owletly cannot refund (BUG-1021).
 func (m *Module) recordRefund(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in RecordRefundInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	p, err := m.svc.recordOutsideRefund(r.Context(), tid, id, in)
@@ -99,14 +89,11 @@ func (m *Module) recordRefund(w http.ResponseWriter, r *http.Request) error {
 // --- shipments -------------------------------------------------------------------------------
 
 func (m *Module) listShipments(w http.ResponseWriter, r *http.Request) error {
-	limit, at, id, err := pageArgs(r)
+	limit, at, id, oid, err := orderPageArgs(r)
 	if err != nil {
 		return err
 	}
-	f := shipmentFilter{AfterAt: at, AfterID: id, Limit: limit + 1, Status: r.URL.Query().Get("status"), Courier: r.URL.Query().Get("courier")}
-	if f.OrderID, err = httpx.QueryUUID(r, "order_id"); err != nil {
-		return err
-	}
+	f := shipmentFilter{AfterAt: at, AfterID: id, Limit: limit + 1, Status: r.URL.Query().Get("status"), Courier: r.URL.Query().Get("courier"), OrderID: oid}
 	if v := r.URL.Query().Get("needs_attention"); v != "" {
 		b, err := httpx.QueryBool(r, "needs_attention", false)
 		if err != nil {
@@ -132,18 +119,9 @@ func (m *Module) bookShipment(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) cancelShipment(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
-		return err
-	}
-	s, err := m.svc.cancelShipment(r.Context(), tid, id, orDefault(strings.TrimSpace(in.Reason), "cancelled by merchant"))
-	return httpx.Reply(w, s, err)
+	return httpx.ApplyIDOptional(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in httpx.Reason) (Shipment, error) {
+		return m.svc.cancelShipment(ctx, tid, id, orDefault(strings.TrimSpace(in.Reason), "cancelled by merchant"))
+	})
 }
 
 func (m *Module) refreshShipment(w http.ResponseWriter, r *http.Request) error {

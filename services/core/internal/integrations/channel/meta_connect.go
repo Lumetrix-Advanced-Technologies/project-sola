@@ -233,10 +233,10 @@ func NewMetaGraph(app MetaApp, cfg ikit.Config) (MetaGraph, error) {
 	if g.ver == "" {
 		g.ver = MetaGraphVersion
 	}
-	if !ValidGraphBase(g.base) {
+	if !metaapi.ValidGraphBase(g.base) {
 		return nil, ikit.NotConfigured("meta", "graph_api_base must be an https URL")
 	}
-	if !ValidGraphVersion(g.ver) {
+	if !metaapi.ValidGraphVersion(g.ver) {
 		return nil, ikit.NotConfigured("meta", "graph_api_version must look like v26.0")
 	}
 	if g.http == nil {

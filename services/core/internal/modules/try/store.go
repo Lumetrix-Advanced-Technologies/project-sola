@@ -46,21 +46,15 @@ func scanAsset(r pgx.Row) (Asset, error) {
 }
 
 func (store) insertAsset(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Asset) error {
-	meta, err := json.Marshal(a.Metadata)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO try.assets
-		(id, tenant_id, product_id, kind, name, url, poster_url, metadata, status, status_reason, size_bytes,
-		 content_type, position, checked_at, created_by, version, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-		a.ID, tenantID, a.ProductID, a.Kind, a.Name, a.URL, a.PosterURL, meta, a.Status, a.StatusReason, a.SizeBytes,
-		a.ContentType, a.Position, a.CheckedAt, a.CreatedBy, a.Version, a.CreatedAt, a.UpdatedAt)
-	return err
+	return insertAssetRow(ctx, tx, tenantID, a, "")
 }
 
 // insertAssetIfMissing is the seeder's insert: a re-run leaves existing rows (and the demo's later edits) alone.
 func (store) insertAssetIfMissing(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Asset) error {
+	return insertAssetRow(ctx, tx, tenantID, a, " ON CONFLICT DO NOTHING")
+}
+
+func insertAssetRow(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a Asset, onConflict string) error {
 	meta, err := json.Marshal(a.Metadata)
 	if err != nil {
 		return err
@@ -68,8 +62,7 @@ func (store) insertAssetIfMissing(ctx context.Context, tx pgx.Tx, tenantID uuid.
 	_, err = tx.Exec(ctx, `INSERT INTO try.assets
 		(id, tenant_id, product_id, kind, name, url, poster_url, metadata, status, status_reason, size_bytes,
 		 content_type, position, checked_at, created_by, version, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
-		ON CONFLICT DO NOTHING`,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`+onConflict,
 		a.ID, tenantID, a.ProductID, a.Kind, a.Name, a.URL, a.PosterURL, meta, a.Status, a.StatusReason, a.SizeBytes,
 		a.ContentType, a.Position, a.CheckedAt, a.CreatedBy, a.Version, a.CreatedAt, a.UpdatedAt)
 	return err
@@ -386,7 +379,11 @@ func (store) listSessions(ctx context.Context, tx pgx.Tx, f sessionFilter, limit
 	if f.After != nil {
 		after, afterID = &f.After.At, &f.After.ID
 	}
-	rows, err := tx.Query(ctx, `SELECT `+sessionCols+`, l.contact_id FROM try.sessions s
+	return db.All(ctx, tx, func(row pgx.Row) (s Session, err error) {
+		err = row.Scan(&s.ID, &s.LinkID, &s.ProductID, &s.StartedAt, &s.LastEventAt, &s.DurationMS, &s.ARLaunched, &s.ARLaunches, &s.Rotations,
+			&s.CTAClicked, &s.CTAClicks, &s.Converted, &s.ConvertedAt, &s.Device, &s.OS, &s.ContactID)
+		return s, err
+	}, `SELECT `+sessionCols+`, l.contact_id FROM try.sessions s
 		LEFT JOIN try.share_links l ON l.id = s.link_id
 		WHERE ($1::uuid IS NULL OR s.product_id = $1)
 		  AND ($2::uuid IS NULL OR s.link_id = $2)
@@ -395,20 +392,6 @@ func (store) listSessions(ctx context.Context, tx pgx.Tx, f sessionFilter, limit
 		  AND ($5::timestamptz IS NULL OR (s.started_at, s.id) < ($5, $6))
 		ORDER BY s.started_at DESC, s.id DESC LIMIT $7`,
 		f.ProductID, f.LinkID, f.Device, f.Converted, after, afterID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Session
-	for rows.Next() {
-		var s Session
-		if err := rows.Scan(&s.ID, &s.LinkID, &s.ProductID, &s.StartedAt, &s.LastEventAt, &s.DurationMS, &s.ARLaunched,
-			&s.ARLaunches, &s.Rotations, &s.CTAClicked, &s.CTAClicks, &s.Converted, &s.ConvertedAt, &s.Device, &s.OS, &s.ContactID); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
 }
 
 // ------------------------------------------------------------------------------------------------

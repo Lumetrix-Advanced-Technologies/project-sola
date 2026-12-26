@@ -349,10 +349,7 @@ func (s *service) setPolicy(ctx context.Context, tenantID uuid.UUID, p httpx.Pri
 	var effective string
 	var synced *agentBefore
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.lockPolicies(ctx, tx, tenantID); err != nil {
-			return err
-		}
-		rows, err := s.st.policies(ctx, tx, tenantID)
+		rows, err := s.st.lockedPolicies(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}
@@ -513,10 +510,7 @@ func (s *service) removePolicy(ctx context.Context, tenantID uuid.UUID, p httpx.
 	now := s.d.Clock.Now()
 	var synced *agentBefore
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.lockPolicies(ctx, tx, tenantID); err != nil {
-			return err
-		}
-		rows, err := s.st.policies(ctx, tx, tenantID)
+		rows, err := s.st.lockedPolicies(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}

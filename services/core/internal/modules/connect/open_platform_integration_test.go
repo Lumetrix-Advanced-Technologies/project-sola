@@ -335,23 +335,16 @@ func TestOpenPlatformAuthzAndIsolation(t *testing.T) {
 		t.Fatalf("endpoints %d", len(eps.Data))
 	}
 	w.call("POST", "/v1/connect/webhook-endpoints/"+eps.Data[0].ID.String()+"/test", nil, 202)
-	signup := w.env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Other Shop", "slug": "other-shop",
+	bTenant, bToken := w.env.SignUp(t, map[string]string{"tenant_name": "Other Shop", "slug": "other-shop",
 		"email": "owner@other.test", "password": "long-enough-pass", "name": "Other", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	b := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
 	for _, p := range []string{"/v1/connect/webhook-endpoints/" + eps.Data[0].ID.String(), "/v1/connect/webhook-endpoints/" + eps.Data[0].ID.String() + "/deliveries"} {
-		if rec := w.env.Do(t, "GET", p, b.AccessToken, nil); rec.Code != 404 {
+		if rec := w.env.Do(t, "GET", p, bToken, nil); rec.Code != 404 {
 			t.Fatalf("tenant B reads %s: %d", p, rec.Code)
 		}
 	}
 	if l := testkit.JSON[struct {
 		Data []any `json:"data"`
-	}](t, w.env.Do(t, "GET", "/v1/connect/listing-drafts", b.AccessToken, nil)); len(l.Data) != 0 {
+	}](t, w.env.Do(t, "GET", "/v1/connect/listing-drafts", bToken, nil)); len(l.Data) != 0 {
 		t.Fatal("tenant B lists tenant A's drafts")
 	}
 	for _, table := range []string{"webhook_endpoints", "webhook_deliveries", "listing_drafts"} {
@@ -359,7 +352,7 @@ func TestOpenPlatformAuthzAndIsolation(t *testing.T) {
 		_ = w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.`+table).Scan(&a)
 		})
-		_ = w.env.DB.InTenantReadTx(w.ctx, b.Tenant.ID, func(tx pgx.Tx) error {
+		_ = w.env.DB.InTenantReadTx(w.ctx, bTenant, func(tx pgx.Tx) error {
 			return tx.QueryRow(w.ctx, `SELECT count(*) FROM connect.`+table).Scan(&bn)
 		})
 		var forced bool

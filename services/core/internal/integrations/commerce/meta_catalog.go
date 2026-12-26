@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/metaapi"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
@@ -92,17 +93,6 @@ type mcClient struct {
 	secret string // app secret: appsecret_proof on every call with a token
 }
 
-type mcGraphError struct {
-	Error struct {
-		Message      string `json:"message"`
-		Type         string `json:"type"`
-		Code         int    `json:"code"`
-		ErrorSubcode int    `json:"error_subcode"`
-		UserMsg      string `json:"error_user_msg"`
-		FBTraceID    string `json:"fbtrace_id"`
-	} `json:"error"`
-}
-
 // mcThrottle reads the Business Use Case usage header: the largest estimated_time_to_regain_access (minutes).
 func mcThrottle(h http.Header) time.Duration {
 	raw := h.Get("X-Business-Use-Case-Usage")
@@ -133,9 +123,7 @@ func mcThrottle(h http.Header) time.Duration {
 
 // mcError maps a Graph error to the commerce error contract.
 func mcError(r lvResponse, now time.Time) error {
-	var ge mcGraphError
-	_ = json.Unmarshal(r.Body, &ge)
-	e := ge.Error
+	e := metaapi.DecodeGraphError(r.Body)
 	switch {
 	case r.Status == http.StatusTooManyRequests, e.Code == 4, e.Code == 17, e.Code == 32, e.Code == 613, e.Code >= 80000 && e.Code <= 80014:
 		d := mcThrottle(r.Header)
@@ -178,24 +166,7 @@ func (c mcClient) call(ctx context.Context, method, path string, q url.Values, b
 		u += "?" + q.Encode()
 	}
 	req := lvRequest{Method: method, URL: u, Header: h}
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		req.Body, req.ContentType = b, "application/json"
-	}
-	r, err := c.http.do(ctx, req)
-	if err != nil {
-		return err
-	}
-	if r.Status < 200 || r.Status > 299 {
-		return mcError(r, c.http.now())
-	}
-	if out == nil || len(r.Body) == 0 {
-		return nil
-	}
-	return lvDecode(PlatformMetaCatalog, r.Body, out)
+	return c.http.doJSON(ctx, req, body, out, func(r lvResponse) error { return mcError(r, c.http.now()) })
 }
 
 // --- authorization -----------------------------------------------------------------------------------------------

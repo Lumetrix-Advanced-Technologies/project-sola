@@ -382,21 +382,11 @@ func ConvertToBase(minor int64, from, base string, rates map[string]string) (int
 		new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(money.Exponent(base))), nil),
 		new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(money.Exponent(from))), nil))
 	r.Mul(r, scale)
-	num, den := r.Num(), r.Denom()
-	q, rem := new(big.Int).QuoRem(num, den, new(big.Int))
-	twice := new(big.Int).Abs(rem)
-	twice.Lsh(twice, 1)
-	if c := twice.Cmp(den); c > 0 || (c == 0 && q.Bit(0) == 1) {
-		if num.Sign() < 0 {
-			q.Sub(q, big.NewInt(1))
-		} else {
-			q.Add(q, big.NewInt(1))
-		}
-	}
-	if !q.IsInt64() {
+	v, ok := money.DivRoundHalfEven(r.Num(), r.Denom())
+	if !ok {
 		return 0, apperr.Unprocessable("fx_overflow", "converted amount is too large")
 	}
-	return q.Int64(), nil
+	return v, nil
 }
 
 // --- ratios and dates ----------------------------------------------------------------------------

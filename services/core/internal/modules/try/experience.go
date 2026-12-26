@@ -371,22 +371,9 @@ func (s *service) Experience(ctx context.Context, token string) (Experience, err
 // same "Powered by owletly" choice as the checkout the order button leads to. Without checkout (or when it fails) the
 // workspace's name with the footer shown: only a paid plan's explicit choice hides it (B-08), never a missing answer.
 func (s *service) merchant(ctx context.Context, tenantID uuid.UUID) contracts.PublicMerchant {
-	if lp, err := ports.Get[contracts.Links](s.d.Ports); err == nil {
-		if mb, ok := lp.(contracts.MerchantBrand); ok {
-			m, err := mb.PublicMerchant(ctx, tenantID)
-			if err == nil {
-				return m
-			}
-			s.d.Log.Warn("try: checkout's merchant header unavailable; using the workspace name", "err", err)
-		}
-	}
-	name := ""
-	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
-		if p, err := ws.Profile(ctx, tenantID); err == nil {
-			name = p.Name
-		}
-	}
-	return contracts.FallbackMerchant(name)
+	return contracts.MerchantOf(ctx, s.d.Ports, tenantID, func(err error) {
+		s.d.Log.Warn("try: checkout's merchant header unavailable; using the workspace name", "err", err)
+	})
 }
 
 // checkoutCTA decides whether the order button works and, with cta_prefetch, issues its cart link.

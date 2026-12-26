@@ -126,10 +126,7 @@ func (s *service) stop(ctx context.Context, tenantID uuid.UUID, p httpx.Principa
 	st := Stop{ID: ids.New(), StoppedBy: by, StoppedByName: clip(p.Name, 200), Via: via, Reason: reason, FlagBefore: before, CreatedAt: now}
 	// the policies first, in one transaction: once it commits nothing runs (every policy off), whatever the flag does next
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.lockPolicies(ctx, tx, tenantID); err != nil {
-			return err
-		}
-		rows, err := s.st.policies(ctx, tx, tenantID)
+		rows, err := s.st.lockedPolicies(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}
@@ -260,10 +257,7 @@ func (s *service) resumePolicy(ctx context.Context, tenantID uuid.UUID, p httpx.
 	var effective string
 	var synced *agentBefore
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		if err := s.st.lockPolicies(ctx, tx, tenantID); err != nil {
-			return err
-		}
-		rows, err := s.st.policies(ctx, tx, tenantID)
+		rows, err := s.st.lockedPolicies(ctx, tx, tenantID)
 		if err != nil {
 			return err
 		}

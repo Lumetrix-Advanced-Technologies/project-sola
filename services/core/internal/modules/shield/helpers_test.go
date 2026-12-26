@@ -358,6 +358,38 @@ func (h *harness) walletSim(t *testing.T, name string) *wallet.Simulator {
 
 var orderSeq int
 
+// voiceOrder places a COD order of 1,500 taka (120 of it delivery) for phone in branch (uuid.Nil: none) that
+// shield sends to voice confirmation (a courier history scoring 32), and settles its assessment.
+func (h *harness) voiceOrder(t *testing.T, phone string, branch uuid.UUID) contracts.OrderSnapshot {
+	t.Helper()
+	h.courierSim(t, "steadfast").SetHistory(phone, courier.History{Delivered: 6, Returned: 4})
+	o := h.newOrder(t, phone, 150000, 12000)
+	if branch != uuid.Nil {
+		o.BranchID = branch
+		h.orders.put(o)
+	}
+	h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
+	h.settle(t)
+	return o
+}
+
+// unlabelBranches clears the branch of the tenant's verifications and assessments, as rows written before the
+// branch labelling (BUG-1460) are.
+func (h *harness) unlabelBranches(t *testing.T) {
+	t.Helper()
+	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
+		for _, q := range []string{`UPDATE shield.verifications SET branch_id = NULL WHERE tenant_id = $1`,
+			`UPDATE shield.assessments SET branch_id = NULL WHERE tenant_id = $1`} {
+			if _, err := tx.Exec(h.ctx, q, h.env.Tenant); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // newOrder registers a COD order (status pending_verification) with the fake sales.
 func (h *harness) newOrder(t *testing.T, phone string, totalMinor, deliveryMinor int64) contracts.OrderSnapshot {
 	t.Helper()
@@ -418,36 +450,14 @@ func (h *harness) settle(t *testing.T) {
 // outbox returns the shield events written for tenant (type → count) and their payloads.
 func (h *harness) outbox(t *testing.T, tenant uuid.UUID, typ string) []map[string]any {
 	t.Helper()
-	var out []map[string]any
-	err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(h.ctx, `SELECT data FROM platform.outbox WHERE tenant_id=$1 AND type=$2 ORDER BY created_at, id`, tenant, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			var m map[string]any
-			_ = json.Unmarshal(b, &m)
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatalf("outbox: %v", err)
-	}
-	return out
+	return testkit.OutboxData(t, h.env.DB, tenant, typ)
 }
 
 // view fetches GET /v1/shield/orders/{id}.
 func (h *harness) view(t *testing.T, orderID uuid.UUID) shield.OrderView {
 	t.Helper()
 	rec := h.env.Do(t, "GET", "/v1/shield/orders/"+orderID.String(), h.env.Token(t), nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[shield.OrderView](t, rec)
+	return testkit.StatusJSON[shield.OrderView](t, rec, 200)
 }
 
 func (h *harness) do(t *testing.T, method, path string, body any, roles ...string) *httptest.ResponseRecorder {

@@ -29,7 +29,7 @@ func TestAssetLifecycle(t *testing.T) {
 		"poster_url": "https://cdn.dhakathreads.test/models/hoodie.jpg",
 		"metadata":   map[string]any{"anchor": "floor", "scale": 1.2, "offset": map[string]any{"x": 0, "y": 0.1, "z": 0}, "rotation": map[string]any{"x": 0, "y": 90, "z": 0}},
 	})
-	a := jsonOf[try.Asset](t, rec, 201)
+	a := testkit.StatusJSON[try.Asset](t, rec, 201)
 	if a.Status != try.StatusProcessing || a.Version != 1 || a.Name != "Hoodie 3D" || a.URL != glbURL || a.Position != 0 {
 		t.Fatalf("created asset = %+v", a)
 	}
@@ -44,7 +44,7 @@ func TestAssetLifecycle(t *testing.T) {
 	if n := h.env.RunJobs(t, try.JobValidateAsset); n != 1 {
 		t.Fatalf("validation jobs run = %d, want 1", n)
 	}
-	got := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200)
+	got := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200)
 	if got.Status != try.StatusReady || got.SizeBytes == nil || *got.SizeBytes != 2_000_000 || got.ContentType != "model/gltf-binary" || got.CheckedAt == nil {
 		t.Fatalf("after validation = %+v", got)
 	}
@@ -66,7 +66,7 @@ func TestAssetLifecycle(t *testing.T) {
 	}
 
 	// a no-op edit (name only) keeps the verdict and does not re-probe or re-publish
-	p := jsonOf[try.Asset](t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"name": "Hoodie (black)", "position": 3}), 200)
+	p := testkit.StatusJSON[try.Asset](t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"name": "Hoodie (black)", "position": 3}), 200)
 	if p.Status != try.StatusReady || p.Name != "Hoodie (black)" || p.Position != 3 || p.Version != 2 {
 		t.Fatalf("patched = %+v", p)
 	}
@@ -76,12 +76,12 @@ func TestAssetLifecycle(t *testing.T) {
 	}
 
 	// a URL change sends it back through validation
-	p = jsonOf[try.Asset](t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"url": "https://cdn.dhakathreads.test/models/hoodie-v2.glb"}), 200)
+	p = testkit.StatusJSON[try.Asset](t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"url": "https://cdn.dhakathreads.test/models/hoodie-v2.glb"}), 200)
 	if p.Status != try.StatusProcessing || p.SizeBytes != nil || p.CheckedAt != nil || p.Version != 3 {
 		t.Fatalf("after a URL change = %+v", p)
 	}
 	h.env.RunJobs(t, try.JobValidateAsset)
-	if p := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200); p.Status != try.StatusReady {
+	if p := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200); p.Status != try.StatusReady {
 		t.Fatalf("revalidated = %+v", p)
 	}
 	if n := count(h.events(t, "try.asset."), "try.asset.published"); n != 2 {
@@ -89,15 +89,15 @@ func TestAssetLifecycle(t *testing.T) {
 	}
 
 	// clearing the poster with an explicit null
-	p = jsonOf[try.Asset](t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"poster_url": nil}), 200)
+	p = testkit.StatusJSON[try.Asset](t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"poster_url": nil}), 200)
 	if p.PosterURL != nil {
 		t.Fatalf("poster not cleared: %+v", p.PosterURL)
 	}
 
 	// delete
 	testkit.Status(t, h.api(t, "admin", "DELETE", "/assets/"+a.ID.String(), nil), 204)
-	wantProblem(t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 404, "not_found")
-	wantProblem(t, h.api(t, "admin", "DELETE", "/assets/"+a.ID.String(), nil), 404, "not_found")
+	testkit.Problem(t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 404, "not_found")
+	testkit.Problem(t, h.api(t, "admin", "DELETE", "/assets/"+a.ID.String(), nil), 404, "not_found")
 }
 
 func TestAssetValidationRejects(t *testing.T) {
@@ -141,10 +141,7 @@ func TestAssetValidationRejects(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := h.api(t, "admin", "POST", "/assets", tc.body)
-			testkit.Status(t, rec, 400)
-			if code := testkit.ProblemCode(rec); code != "validation_failed" {
-				t.Fatalf("problem code = %q; body %s", code, rec.Body.String())
-			}
+			testkit.Problem(t, rec, 400, "validation_failed")
 			if !strings.Contains(rec.Body.String(), `"`+tc.field+`"`) || !strings.Contains(rec.Body.String(), `"`+tc.code+`"`) {
 				t.Fatalf("expected field %s code %s in %s", tc.field, tc.code, rec.Body.String())
 			}
@@ -163,7 +160,7 @@ func TestAssetUniquenessLimitsAndKinds(t *testing.T) {
 	h.createAsset(t, h.hoodie.ID, "glb", glbURL)
 
 	// the same file twice as the same kind -> 409; as another kind it is fine (a glb can also be a face overlay)
-	wantProblem(t, h.api(t, "admin", "POST", "/assets", map[string]any{"product_id": h.hoodie.ID, "kind": "glb", "url": glbURL}), 409, "asset_exists")
+	testkit.Problem(t, h.api(t, "admin", "POST", "/assets", map[string]any{"product_id": h.hoodie.ID, "kind": "glb", "url": glbURL}), 409, "asset_exists")
 	testkit.Status(t, h.api(t, "admin", "POST", "/assets", map[string]any{"product_id": h.hoodie.ID, "kind": "face_overlay", "url": glbURL}), 201)
 	// another product may use the same URL
 	testkit.Status(t, h.api(t, "admin", "POST", "/assets", map[string]any{"product_id": h.jacket.ID, "kind": "glb", "url": glbURL}), 201)
@@ -176,12 +173,12 @@ func TestAssetUniquenessLimitsAndKinds(t *testing.T) {
 
 	// max_assets_per_product
 	h.set(t, map[string]any{"max_assets_per_product": 3})
-	wantProblem(t, h.api(t, "admin", "POST", "/assets", map[string]any{"product_id": h.hoodie.ID, "kind": "image360", "url": spinURL}), 422, "asset_limit")
+	testkit.Problem(t, h.api(t, "admin", "POST", "/assets", map[string]any{"product_id": h.hoodie.ID, "kind": "image360", "url": spinURL}), 422, "asset_limit")
 
 	// a URL edit that collides with a sibling of the same kind is a conflict too
 	b := h.createAsset(t, h.jacket.ID, "usdz", usdzURL)
 	c := h.createAsset(t, h.jacket.ID, "usdz", "https://cdn.dhakathreads.test/models/other.usdz")
-	wantProblem(t, h.api(t, "admin", "PATCH", "/assets/"+c.ID.String(), map[string]any{"url": usdzURL}), 409, "asset_exists")
+	testkit.Problem(t, h.api(t, "admin", "PATCH", "/assets/"+c.ID.String(), map[string]any{"url": usdzURL}), 409, "asset_exists")
 	_ = b
 }
 
@@ -226,7 +223,7 @@ func TestAssetProbeFailureAndRetry(t *testing.T) {
 	h.prober.on(bad, failed(try.ReasonContentType, 200, false))
 	a := h.createAsset(t, h.hoodie.ID, "glb", bad)
 	h.env.RunJobs(t, try.JobValidateAsset)
-	got := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200)
+	got := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200)
 	if got.Status != try.StatusFailed || !strings.HasPrefix(got.StatusReason, try.ReasonContentType) {
 		t.Fatalf("asset = %+v", got)
 	}
@@ -244,7 +241,7 @@ func TestAssetProbeFailureAndRetry(t *testing.T) {
 		h.env.RunJobs(t, try.JobValidateAsset)
 		h.advance(10 * time.Minute) // past the queue's backoff
 	}
-	got = jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+f.ID.String(), nil), 200)
+	got = testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+f.ID.String(), nil), 200)
 	if got.Status != try.StatusReady {
 		t.Fatalf("flaky asset = %+v after retries", got)
 	}
@@ -263,7 +260,7 @@ func TestAssetProbeFailureAndRetry(t *testing.T) {
 		h.env.RunJobs(t, try.JobValidateAsset)
 		h.advance(30 * time.Minute)
 	}
-	got = jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+d.ID.String(), nil), 200)
+	got = testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+d.ID.String(), nil), 200)
 	if got.Status != try.StatusFailed || !strings.HasPrefix(got.StatusReason, try.ReasonTimeout) {
 		t.Fatalf("persistently unreachable asset = %+v", got)
 	}
@@ -284,7 +281,7 @@ func TestAssetEditedWhileProbing(t *testing.T) {
 	}
 	h.env.RunJobs(t, try.JobValidateAsset)
 
-	got := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200)
+	got := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200)
 	if got.Status != try.StatusReady || got.URL != newURL {
 		t.Fatalf("asset = %+v, want ready on the new url", got)
 	}
@@ -303,7 +300,7 @@ func TestAssetOptimisticLock(t *testing.T) {
 	h := setup(t)
 	a := h.createAsset(t, h.hoodie.ID, "glb", glbURL)
 	testkit.Status(t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"name": "one", "version": 1}), 200)
-	wantProblem(t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"name": "two", "version": 1}), 409, "version_conflict")
+	testkit.Problem(t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"name": "two", "version": 1}), 409, "version_conflict")
 	testkit.Status(t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"name": "two", "version": 2}), 200)
 	// PATCH validates what it receives
 	rec := h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"metadata": map[string]any{"anchor": "face"}})
@@ -329,9 +326,9 @@ func TestAssetProbingOff(t *testing.T) {
 		t.Fatal("the checker was called with probing off")
 	}
 	// the explicit validate endpoint says so instead of pretending
-	wantProblem(t, h.api(t, "admin", "POST", "/assets/"+a.ID.String()+"/validate", nil), 422, "probe_disabled")
+	testkit.Problem(t, h.api(t, "admin", "POST", "/assets/"+a.ID.String()+"/validate", nil), 422, "probe_disabled")
 	// a URL edit stays ready too
-	p := jsonOf[try.Asset](t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"url": "https://cdn.dhakathreads.test/models/new.glb"}), 200)
+	p := testkit.StatusJSON[try.Asset](t, h.api(t, "admin", "PATCH", "/assets/"+a.ID.String(), map[string]any{"url": "https://cdn.dhakathreads.test/models/new.glb"}), 200)
 	if p.Status != try.StatusReady {
 		t.Fatalf("edited with probing off = %+v", p)
 	}
@@ -346,7 +343,7 @@ func TestAssetPendingJobWhenProbingIsSwitchedOff(t *testing.T) {
 	}
 	h.set(t, map[string]any{"probe_assets": false})
 	h.env.RunJobs(t, try.JobValidateAsset)
-	got := jsonOf[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200)
+	got := testkit.StatusJSON[try.Asset](t, h.api(t, "viewer", "GET", "/assets/"+a.ID.String(), nil), 200)
 	if got.Status != try.StatusReady || len(h.prober.probed()) != 0 {
 		t.Fatalf("asset = %+v probes %v", got, h.prober.probed())
 	}
@@ -370,7 +367,7 @@ func TestAssetValidateEndpoint(t *testing.T) {
 			Reason string `json:"reason"`
 		} `json:"probe"`
 	}
-	out = jsonOf[struct {
+	out = testkit.StatusJSON[struct {
 		Asset try.Asset `json:"asset"`
 		Probe struct {
 			OK     bool   `json:"ok"`
@@ -383,7 +380,7 @@ func TestAssetValidateEndpoint(t *testing.T) {
 	}
 	// an on-demand check does not retry transient errors: it fails the asset (the caller is waiting for a verdict)
 	h.prober.on(glbURL, failed(try.ReasonTimeout, 0, true))
-	out2 := jsonOf[struct {
+	out2 := testkit.StatusJSON[struct {
 		Asset try.Asset `json:"asset"`
 	}](t, h.api(t, "admin", "POST", "/assets/"+a.ID.String()+"/validate", nil), 200)
 	if out2.Asset.Status != try.StatusFailed {
@@ -391,7 +388,7 @@ func TestAssetValidateEndpoint(t *testing.T) {
 	}
 	// and heals when the origin comes back
 	h.prober.on(glbURL, try.ProbeResult{OK: true, Status: 200, ContentType: "model/gltf-binary"})
-	out3 := jsonOf[struct {
+	out3 := testkit.StatusJSON[struct {
 		Asset try.Asset `json:"asset"`
 	}](t, h.api(t, "admin", "POST", "/assets/"+a.ID.String()+"/validate", nil), 200)
 	if out3.Asset.Status != try.StatusReady {
@@ -400,7 +397,7 @@ func TestAssetValidateEndpoint(t *testing.T) {
 	if n := count(h.events(t, "try.asset."), "try.asset.published"); n != 2 {
 		t.Fatalf("published events = %d, want 2 (first ready + recovery)", n)
 	}
-	wantProblem(t, h.api(t, "admin", "POST", "/assets/"+uuid.NewString()+"/validate", nil), 404, "not_found")
+	testkit.Problem(t, h.api(t, "admin", "POST", "/assets/"+uuid.NewString()+"/validate", nil), 404, "not_found")
 }
 
 func TestAssetListFiltersAndPaging(t *testing.T) {
@@ -419,7 +416,7 @@ func TestAssetListFiltersAndPaging(t *testing.T) {
 	h.env.RunJobs(t, try.JobValidateAsset)
 
 	list := func(q string) httpx.Page[try.Asset] {
-		return jsonOf[httpx.Page[try.Asset]](t, h.api(t, "viewer", "GET", "/assets"+q, nil), 200)
+		return testkit.StatusJSON[httpx.Page[try.Asset]](t, h.api(t, "viewer", "GET", "/assets"+q, nil), 200)
 	}
 	if got := list("").Data; len(got) != 4 || got[0].ID != ids[3] || got[3].ID != ids[0] {
 		t.Fatalf("default order must be newest first: %v", got)
@@ -497,7 +494,7 @@ func TestAssetPermissions(t *testing.T) {
 	// the marketer role owns try.*
 	testkit.Status(t, h.api(t, "marketer", "POST", "/assets", create), 201)
 	// created_by records who did it
-	got := jsonOf[httpx.Page[try.Asset]](t, h.api(t, "viewer", "GET", "/assets", nil), 200)
+	got := testkit.StatusJSON[httpx.Page[try.Asset]](t, h.api(t, "viewer", "GET", "/assets", nil), 200)
 	for _, a := range got.Data {
 		if a.CreatedBy == "" {
 			t.Errorf("asset %s has no created_by", a.ID)
@@ -523,13 +520,13 @@ func TestAssetsAreTenantIsolated(t *testing.T) {
 		}
 		return h.env.Do(t, method, apiBase+path, tok, body).Code
 	}
-	if page := jsonOf[httpx.Page[try.Asset]](t, h.env.Do(t, "GET", apiBase+"/assets", tok, nil), 200); len(page.Data) != 0 {
+	if page := testkit.StatusJSON[httpx.Page[try.Asset]](t, h.env.Do(t, "GET", apiBase+"/assets", tok, nil), 200); len(page.Data) != 0 {
 		t.Fatalf("tenant leak: %d assets", len(page.Data))
 	}
-	if page := jsonOf[httpx.Page[try.ShareLink]](t, h.env.Do(t, "GET", apiBase+"/share-links", tok, nil), 200); len(page.Data) != 0 {
+	if page := testkit.StatusJSON[httpx.Page[try.ShareLink]](t, h.env.Do(t, "GET", apiBase+"/share-links", tok, nil), 200); len(page.Data) != 0 {
 		t.Fatalf("tenant leak: %d links", len(page.Data))
 	}
-	if page := jsonOf[httpx.Page[try.Session]](t, h.env.Do(t, "GET", apiBase+"/sessions", tok, nil), 200); len(page.Data) != 0 {
+	if page := testkit.StatusJSON[httpx.Page[try.Session]](t, h.env.Do(t, "GET", apiBase+"/sessions", tok, nil), 200); len(page.Data) != 0 {
 		t.Fatalf("tenant leak: %d sessions", len(page.Data))
 	}
 	for _, c := range []struct{ m, p string }{{"GET", "/assets/" + a.ID.String()}, {"PATCH", "/assets/" + a.ID.String()}, {"DELETE", "/assets/" + a.ID.String()},
@@ -539,7 +536,7 @@ func TestAssetsAreTenantIsolated(t *testing.T) {
 		}
 	}
 	// the other tenant's analytics are empty, and the other tenant cannot attach assets to our product
-	an := jsonOf[try.Analytics](t, h.env.Do(t, "GET", apiBase+"/analytics", tok, nil), 200)
+	an := testkit.StatusJSON[try.Analytics](t, h.env.Do(t, "GET", apiBase+"/analytics", tok, nil), 200)
 	if an.Totals.Views != 0 || len(an.Products) != 0 {
 		t.Fatalf("analytics leak: %+v", an.Totals)
 	}

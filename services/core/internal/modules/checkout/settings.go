@@ -217,13 +217,7 @@ func (s *service) showPoweredBy(ctx context.Context, tenantID uuid.UUID, cfg Set
 }
 
 // baseURL is the public origin for links: the tenant setting, else the platform default.
-func (s *service) baseURL(cfg Settings) string {
-	b := strings.TrimRight(strings.TrimSpace(cfg.PublicBaseURL), "/")
-	if b == "" {
-		b = strings.TrimRight(strings.TrimSpace(s.d.Config.PublicBaseURL), "/")
-	}
-	return b
-}
+func (s *service) baseURL(cfg Settings) string { return s.d.Config.PublicBase(cfg.PublicBaseURL) }
 
 // linkURL renders the public URL of a token.
 func (s *service) linkURL(cfg Settings, token string) string {

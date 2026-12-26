@@ -25,11 +25,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -52,7 +49,7 @@ func TestBkashAPIVersionIsAPlatformSetting(t *testing.T) {
 	h.enable(t, bd, "bkash")
 	owner := h.owner(t, bd)
 	// the merchant can never pick the API: an operator-only platform setting
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
 		"api_version": payment.BkashAPIV2}}}), 403, "setting_operator_only")
 	// the IPN topic is the merchant's (bKash gives it for the merchant's wallet); only an SNS topic ARN is accepted
 	topic := "arn:aws:sns:ap-southeast-1:354285753755:bpt_01823072645"
@@ -79,10 +76,7 @@ func TestBkashAPIVersionIsAPlatformSetting(t *testing.T) {
 		"api_version": payment.BkashAPIV2, "ipn_topic_arn": topic}}}), 200)
 
 	// simulator mode: the v2 view takes the payment, the approval executes it (a sale: captured)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 125000, "BDT", "bkash")
 	tok := simToken(t, a.NextAction)
 	p, _ := h.env.Deps.Integr.Payment(payment.NameBkash, nil)
 	sim, _ := payment.AsSimulator(p)
@@ -96,10 +90,7 @@ func TestBkashAPIVersionIsAPlatformSetting(t *testing.T) {
 
 	// cancelling an open v2 attempt: bKash cannot cancel a payment the payer may still approve, so Owletly closes it
 	// after pulling it, and an approval that comes later is never executed (no money moves after Owletly gave up)
-	b, err := h.port.CreatePayment(h.ctx, bd, h.request(5000, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := h.pay(t, bd, 5000, "BDT", "bkash")
 	if c, err := h.port.CancelAttempt(h.ctx, bd, b.ID, "customer changed their mind"); err != nil || c.Status != contracts.PaymentCancelled {
 		t.Fatalf("cancel: %+v %v", c, err)
 	}
@@ -265,15 +256,7 @@ func TestBkashV2LiveCheckoutAndIPN(t *testing.T) {
 	srv := httptest.NewTLSServer(fake)
 	t.Cleanup(srv.Close)
 	sns := newFakeSNS(t, srv.Client().Transport)
-	mod := payments.New().(*payments.Module)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log,
-		HTTP: &http.Client{Transport: sns}})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	h := wire(t, env, mod)
+	h := liveWith(t, &http.Client{Transport: sns})
 	bd := h.tenant(t, "BD")
 	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
 		"app_key": "app-key-v2-live", "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL + "/v2/tokenized-checkout",
@@ -303,7 +286,7 @@ func TestBkashV2LiveCheckoutAndIPN(t *testing.T) {
 	post := func(body []byte, typ string) *httptest.ResponseRecorder {
 		return h.do(t, "POST", ipn, "", json.RawMessage(body), "x-amz-sns-message-type", typ, "Content-Type", "text/plain; charset=UTF-8")
 	}
-	now := clk.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	now := h.env.Clock.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	// the subscription confirmation is verified, then confirmed with a GET of its SNS URL
 	sub := sns.sign(t, sns.key, map[string]string{"Type": "SubscriptionConfirmation", "MessageId": "165545c9", "Token": "2336412f",
 		"TopicArn": ipnTopic, "Message": "You have chosen to subscribe to the topic " + ipnTopic + ".", "Timestamp": now,

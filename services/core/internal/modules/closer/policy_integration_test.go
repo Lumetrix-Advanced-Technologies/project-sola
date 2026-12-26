@@ -77,8 +77,7 @@ func TestMessagingPolicyOutsideTheWindow(t *testing.T) {
 
 	// inside 24 hours an API key may answer (standard messaging, no tag)
 	rec := h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/messages", testAPIKey, map[string]any{"text": "Ji ache"})
-	testkit.Status(t, rec, 201)
-	if m := testkit.JSON[closer.Message](t, rec); m.Payload["tag"] != nil {
+	if m := testkit.StatusJSON[closer.Message](t, rec, 201); m.Payload["tag"] != nil {
 		t.Fatalf("a reply inside the window carries a tag: %+v", m.Payload)
 	}
 
@@ -91,8 +90,7 @@ func TestMessagingPolicyOutsideTheWindow(t *testing.T) {
 		t.Fatalf("API key outside 24 h: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = h.env.Do(t, "POST", "/v1/closer/conversations/"+ms.ID.String()+"/messages", sales, map[string]any{"text": "Sorry for the delay!"})
-	testkit.Status(t, rec, 201)
-	if m := testkit.JSON[closer.Message](t, rec); m.Payload["tag"] != closer.TagHumanAgent {
+	if m := testkit.StatusJSON[closer.Message](t, rec, 201); m.Payload["tag"] != closer.TagHumanAgent {
 		t.Fatalf("person within 7 days: %+v", m.Payload)
 	}
 	if sent := h.hubSim(t, "messenger").Sent(); sent[len(sent)-1].Tag != closer.TagHumanAgent {

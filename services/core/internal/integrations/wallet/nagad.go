@@ -47,7 +47,7 @@ var nagadCreated = struct {
 }{m: map[string]Payment{}}
 
 func init() {
-	Register("nagad", func(cfg ikit.Config) (Provider, error) {
+	Adapters.Register("nagad", func(cfg ikit.Config) (Provider, error) {
 		mid, err := cfg.Cred("merchant_id")
 		if err != nil {
 			return nil, err
@@ -68,10 +68,7 @@ func init() {
 		if err != nil {
 			return nil, ikit.NotConfigured("nagad", "pg_public_key: "+err.Error())
 		}
-		clk := cfg.Clock
-		if clk == nil {
-			clk = clock.Real{}
-		}
+		clk := cfg.ClockOrReal()
 		return &nagad{cfg: cfg, base: baseURL(cfg.BaseURL, cfg.Credentials["base_url"], "https://api.mynagad.com"), clk: clk,
 			merchantID: mid, priv: priv, pub: pub}, nil
 	})

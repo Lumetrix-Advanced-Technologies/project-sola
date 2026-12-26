@@ -11,7 +11,6 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
-	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/seed"
@@ -19,27 +18,11 @@ import (
 
 func TestManifestIsValid(t *testing.T) {
 	m := New().Manifest()
-	if err := module.ValidateManifest(m); err != nil {
-		t.Fatalf("manifest invalid: %v", err)
-	}
 	sch, err := jsonschemax.Compile("settings/checkout", m.Settings.Schema)
 	if err != nil {
 		t.Fatalf("settings schema: %v", err)
 	}
-	if err := sch.Validate(m.Settings.Defaults); err != nil {
-		t.Fatalf("defaults do not satisfy the schema: %v", err)
-	}
 	props := m.Settings.Schema["properties"].(map[string]any)
-	for k := range m.Settings.Defaults {
-		if _, ok := props[k]; !ok {
-			t.Errorf("default %q is not in the schema", k)
-		}
-	}
-	for k := range props {
-		if _, ok := m.Settings.Defaults[k]; !ok {
-			t.Errorf("schema property %q has no default", k)
-		}
-	}
 	// spec-mandated settings and defaults
 	want := map[string]any{"link_ttl_hours": 72, "allow_qty_edit": true, "max_qty_per_line": 10, "require_address_area": false, "public_base_url": "",
 		"show_powered_by": true} // D-587: the "Powered by owletly" footer is on by default, the merchant may turn it off

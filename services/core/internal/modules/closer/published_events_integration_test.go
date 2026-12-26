@@ -104,8 +104,7 @@ func TestChannelAccountEventsArePublished(t *testing.T) {
 	// by hand: a pasted page id, then disconnected by the merchant
 	rec := h.env.Do(t, "POST", "/v1/closer/channel-accounts", h.env.Token(t, "owner"),
 		map[string]any{"channel": "messenger", "account_id": "PAGE-0424", "name": "Dhaka Threads"})
-	testkit.Status(t, rec, 201)
-	manual := testkit.JSON[closer.ChannelAccount](t, rec)
+	manual := testkit.StatusJSON[closer.ChannelAccount](t, rec, 201)
 	if evs := of(closer.EvAccountConnected, manual.ID); len(evs) != 1 || !is(evs[0], manual, "connected", "") {
 		t.Fatalf("channel_account.connected: %v", evs)
 	}

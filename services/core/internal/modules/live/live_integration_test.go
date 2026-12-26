@@ -74,51 +74,21 @@ func (h *harness) do(t *testing.T, method, path string, body any, token ...strin
 func (h *harness) createLive(t *testing.T, body map[string]any) live.Session {
 	t.Helper()
 	rec := h.do(t, "POST", "/sessions", body)
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[live.Session](t, rec)
+	s := testkit.StatusJSON[live.Session](t, rec, 201)
 	rec = h.do(t, "POST", "/sessions/"+s.ID.String()+"/start", nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[live.Session](t, rec)
+	return testkit.StatusJSON[live.Session](t, rec, 200)
 }
 
 func (h *harness) comment(t *testing.T, sessionID uuid.UUID, author, text string) live.ProcessResult {
 	t.Helper()
 	rec := h.do(t, "POST", "/sessions/"+sessionID.String()+"/simulate-comment", map[string]any{"text": text, "author_id": author,
 		"author_name": "Nusrat " + author})
-	testkit.Status(t, rec, 201)
-	return testkit.JSON[live.ProcessResult](t, rec)
+	return testkit.StatusJSON[live.ProcessResult](t, rec, 201)
 }
 
-type outboxRow struct {
-	Type string
-	Data map[string]any
-}
-
-func outbox(t *testing.T, env *testkit.Env, typ string) []outboxRow {
+func outbox(t *testing.T, env *testkit.Env, typ string) []testkit.OutboxEvent {
 	t.Helper()
-	var out []outboxRow
-	err := env.DB.InPlatformTx(context.Background(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(context.Background(), `SELECT type, data FROM platform.outbox WHERE tenant_id = $1 AND type = $2
-			ORDER BY occurred_at, id`, env.Tenant, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r outboxRow
-			var b []byte
-			if err := rows.Scan(&r.Type, &b); err != nil {
-				return err
-			}
-			_ = json.Unmarshal(b, &r.Data)
-			out = append(out, r)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return testkit.OutboxWhere(t, env.DB, `WHERE tenant_id = $1 AND type = $2 ORDER BY occurred_at, id`, env.Tenant, typ)
 }
 
 // publish injects another module's event (as if sales / stock had published it) and delivers it.
@@ -291,8 +261,7 @@ func TestClaimFlow(t *testing.T) {
 			t.Fatalf("flag: %+v", res.Comment)
 		}
 		rec := h.do(t, "POST", "/comments/"+res.Comment.ID.String()+"/claim", map[string]any{"size": "XL", "qty": 1})
-		testkit.Status(t, rec, 201)
-		got := testkit.JSON[live.ProcessResult](t, rec)
+		got := testkit.StatusJSON[live.ProcessResult](t, rec, 201)
 		if got.Comment.Action != live.ActionClaimed || got.Claim.ProductID != sizes["XL"].ID {
 			t.Fatalf("manual: %+v", got.Comment)
 		}
@@ -304,8 +273,7 @@ func TestClaimFlow(t *testing.T) {
 			t.Fatalf("viewer simulated: %d", rec.Code)
 		}
 		rec := h.do(t, "GET", "/sessions/"+sess.ID.String()+"/claims", nil, viewer)
-		testkit.Status(t, rec, 200)
-		page := testkit.JSON[httpx.Page[live.Claim]](t, rec)
+		page := testkit.StatusJSON[httpx.Page[live.Claim]](t, rec, 200)
 		if len(page.Data) == 0 {
 			t.Fatal("no claims")
 		}
@@ -465,8 +433,7 @@ func TestExpiryConversionAndRelease(t *testing.T) {
 		res := h.comment(t, sess.ID, "v5", "A5")
 		cl := res.Claim
 		rec := h.do(t, "POST", "/claims/"+cl.ID.String()+"/release", map[string]any{"reason": "customer cancelled in chat"})
-		testkit.Status(t, rec, 200)
-		got := testkit.JSON[live.Claim](t, rec)
+		got := testkit.StatusJSON[live.Claim](t, rec, 200)
 		if got.Status != live.ClaimReleased || got.ReleaseReason != "customer cancelled in chat" {
 			t.Fatalf("release %+v", got)
 		}
@@ -498,8 +465,7 @@ func TestExpiryConversionAndRelease(t *testing.T) {
 	t.Run("end session releases the rest and freezes stats", func(t *testing.T) {
 		res := h.comment(t, sess.ID, "v7", "A5")
 		rec := h.do(t, "POST", "/sessions/"+sess.ID.String()+"/end", map[string]any{"release_locked": true})
-		testkit.Status(t, rec, 200)
-		er := testkit.JSON[live.EndResult](t, rec)
+		er := testkit.StatusJSON[live.EndResult](t, rec, 200)
 		if er.Session.Status != live.SessionEnded || len(er.Released) != 1 || er.Released[0] != res.Claim.ID || er.Session.Stats["claims"] == nil {
 			t.Fatalf("end %+v", er)
 		}
@@ -521,8 +487,7 @@ func TestSimulateOnEndedSessionAndLifecycleRules(t *testing.T) {
 	h := newHarness(t)
 	h.stock.add("A1", "DT-WTS-001", "Thermal Inner Set", 1200, 5)
 	rec := h.do(t, "POST", "/sessions", map[string]any{"title": "Draft", "featured": []map[string]any{{"code": "A1"}}})
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[live.Session](t, rec)
+	s := testkit.StatusJSON[live.Session](t, rec, 201)
 	// invalid input
 	if rec := h.do(t, "POST", "/sessions", map[string]any{"title": "", "platform": "tiktok", "code_pattern": "("}); rec.Code != 400 {
 		t.Fatalf("validation: %d", rec.Code)
@@ -535,8 +500,7 @@ func TestSimulateOnEndedSessionAndLifecycleRules(t *testing.T) {
 		t.Fatalf("version: %d", rec.Code)
 	}
 	rec = h.do(t, "PATCH", "/sessions/"+s.ID.String(), map[string]any{"version": s.Version, "lock_ttl_minutes": 5, "code_pattern": `(?i)\b(p)\s*(\d{2})\b`})
-	testkit.Status(t, rec, 200)
-	s = testkit.JSON[live.Session](t, rec)
+	s = testkit.StatusJSON[live.Session](t, rec, 200)
 	if s.EffectiveLockTTLMinutes != 5 {
 		t.Fatalf("ttl override %d", s.EffectiveLockTTLMinutes)
 	}
@@ -558,8 +522,7 @@ func TestSimulateOnEndedSessionAndLifecycleRules(t *testing.T) {
 	}
 	// parser preview with a custom pattern
 	rec = h.do(t, "POST", "/parse", map[string]any{"text": "p 12 dui ta", "code_pattern": `(?i)(p)\s*(\d{2})`})
-	testkit.Status(t, rec, 200)
-	pv := testkit.JSON[map[string]live.Parsed](t, rec)
+	pv := testkit.StatusJSON[map[string]live.Parsed](t, rec, 200)
 	if pv["parsed"].Code != "P12" || pv["parsed"].Qty != 2 {
 		t.Fatalf("preview %+v", pv)
 	}
@@ -772,8 +735,7 @@ func TestUIReviewLiveRegressions(t *testing.T) {
 		t.Fatalf("snapshot without effective ttl:\n%s", sw.String())
 	}
 	rec = h.do(t, "POST", "/sessions/"+sess.ID.String()+"/end", map[string]any{"release_locked": true})
-	testkit.Status(t, rec, 200)
-	if er := testkit.JSON[live.EndResult](t, rec); len(er.Released) != 2 {
+	if er := testkit.StatusJSON[live.EndResult](t, rec, 200); len(er.Released) != 2 {
 		t.Fatalf("released %+v", er.Released)
 	}
 	select {

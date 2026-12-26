@@ -25,9 +25,7 @@ import (
 func envWith(t *testing.T, cfg func(*config.Config)) *testkit.Env {
 	t.Helper()
 	env := testkit.NewWith(t, []module.Module{identity.New()}, []testkit.Option{testkit.WithConfig(cfg)})
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	return env
 }
 
@@ -84,8 +82,7 @@ func enableTwoStep(t *testing.T, env *testkit.Env, token, password string) (stri
 	}
 	code, _ := auth.TOTPCode(setup.Secret, env.Clock.Now())
 	rec = env.Do(t, "POST", "/v1/identity/mfa/totp/enable", token, map[string]string{"code": code})
-	testkit.Status(t, rec, 200)
-	en := testkit.JSON[identity.TOTPEnabled](t, rec)
+	en := testkit.StatusJSON[identity.TOTPEnabled](t, rec, 200)
 	if len(en.RecoveryCodes) != auth.RecoveryCodeCount || en.Session.AccessToken == "" || !en.Session.MFA {
 		t.Fatalf("enabled %+v", en)
 	}
@@ -115,8 +112,7 @@ func TestTwoStepLogin(t *testing.T) {
 	// the password alone no longer signs in: a challenge, no token
 	env.Clock.Advance(2 * time.Minute)
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": pw})
-	testkit.Status(t, rec, 200)
-	ch := testkit.JSON[challenge](t, rec)
+	ch := testkit.StatusJSON[challenge](t, rec, 200)
 	if !ch.MFARequired || ch.AccessToken != "" || !strings.HasPrefix(ch.MFAToken, "owletly_mfa_") || len(ch.Methods) != 2 {
 		t.Fatalf("challenge %+v", ch)
 	}
@@ -183,10 +179,9 @@ func TestTwoStepLogin(t *testing.T) {
 	env.Clock.Advance(time.Minute)
 	now, _ := auth.TOTPCode(secret, env.Clock.Now())
 	rec = env.Do(t, "POST", "/v1/identity/mfa/recovery-codes", mfaToken, map[string]string{"code": now})
-	testkit.Status(t, rec, 200)
-	fresh2 := testkit.JSON[struct {
+	fresh2 := testkit.StatusJSON[struct {
 		Codes []string `json:"recovery_codes"`
-	}](t, rec).Codes
+	}](t, rec, 200).Codes
 	if len(fresh2) != 10 || fresh2[0] == codes[1] {
 		t.Fatalf("regenerated %v", fresh2)
 	}
@@ -238,8 +233,7 @@ func TestOperatorsNeedTwoStepLogin(t *testing.T) {
 		t.Fatalf("operator after two-step login: %+v", m)
 	}
 	rec = env.Do(t, "POST", "/v1/identity/auth/switch-tenant", mfaTok, map[string]string{"tenant_slug": seed.DemoTenantSlug})
-	testkit.Status(t, rec, 200)
-	if sup := testkit.JSON[session](t, rec); sup.Tenant == nil || sup.Tenant.ID != tenantID(t, env) {
+	if sup := testkit.StatusJSON[session](t, rec, 200); sup.Tenant == nil || sup.Tenant.ID != tenantID(t, env) {
 		t.Fatalf("support session %+v", sup)
 	}
 	rec = env.Do(t, "POST", "/v1/identity/mfa/totp/disable", mfaTok, map[string]string{"password": pw, "code": "000000"})

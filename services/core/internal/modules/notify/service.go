@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/messaging"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -217,7 +218,7 @@ func (s *service) prepare(ctx context.Context, tx pgx.Tx, o outgoing, redact boo
 		if start == "" || end == "" {
 			start, end = o.Defaults.QuietHours.Start, o.Defaults.QuietHours.End
 		}
-		if until, quiet := quietUntil(now, o.TZ, start, end); quiet {
+		if until, quiet := clock.QuietUntil(now, o.TZ, start, end); quiet {
 			m.NotBefore = &until
 		}
 	}

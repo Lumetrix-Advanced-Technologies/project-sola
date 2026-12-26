@@ -42,7 +42,7 @@ type Simulator struct {
 	mu       sync.Mutex
 	seq      int
 	sent     []Sent
-	failures map[string]error
+	failures ikit.Failures
 	media    map[string]Media
 }
 
@@ -51,10 +51,7 @@ var SimulatedAudio = []byte("OWLETLY-SIMULATED-AUDIO")
 
 // NewSimulator builds a simulator; cfg.Name selects messenger|instagram|whatsapp (default messenger).
 func NewSimulator(cfg ikit.Config) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
+	clk := cfg.ClockOrReal()
 	name := cfg.Name
 	if name == "" || name == ikit.SimulatorName {
 		name = Messenger
@@ -108,11 +105,7 @@ func (s *Simulator) Name() string { return s.name }
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
-	}
-	s.failures[op] = err
+	s.failures.Set(op, err)
 }
 
 // Sent returns every recorded outbound message in order.

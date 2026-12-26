@@ -1,7 +1,6 @@
 package closer_test
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -18,16 +17,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/ads"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/modules/closer"
-	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
-	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -146,22 +142,9 @@ func newFakeGraph(t *testing.T) *fakeGraph {
 
 func newLiveHarness(t *testing.T) *harness {
 	t.Helper()
-	mod := closer.New()
-	// testkit builds a simulator hub: swap in a live one before the modules initialise (Graph calls go to the fake)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database, testkit.WithConfig(func(c *config.Config) { c.IntegrationsMode = config.ModeLive }))
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, Clock: d.Clock, Log: testkit.Logger()})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: testkit.Clock(d), Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	cat := newFakeCatalog()
-	h := &harness{env: env, mod: mod, cat: cat, inv: &fakeInventory{out: map[uuid.UUID]bool{}}, contacts: newFakeContacts(),
-		orders: newFakeOrders(cat), links: &fakeLinks{}, ctx: context.Background()}
-	ports.Replace[contracts.Catalog](env.Deps.Ports, h.cat)
-	ports.Replace[contracts.Inventory](env.Deps.Ports, h.inv)
-	ports.Replace[contracts.Contacts](env.Deps.Ports, h.contacts)
-	ports.Replace[contracts.Orders](env.Deps.Ports, h.orders)
-	ports.Replace[contracts.Links](env.Deps.Ports, h.links)
-	h.setSettings(t, map[string]any{"business_hours": map[string]any{"enabled": false}, "autopilot_default": false})
+	// a live hub in place of testkit's simulator one (Graph calls go to the fake)
+	h := newHarness(t, testkit.WithIntegrationsMode(config.ModeLive))
+	h.setSettings(t, map[string]any{"autopilot_default": false})
 	return h
 }
 
@@ -202,8 +185,7 @@ func TestMetaConnectLiveGraph(t *testing.T) {
 		Text: "Hoodie ache?", Timestamp: h.env.Clock.Now()}
 	body, hdr := channel.NewSimulator(ikit.Config{Name: "messenger", Clock: h.env.Clock}).InboundWebhook(in, liveAppSecret)
 	rec := postHook(t, h, "/hooks/closer/meta", body, hdr)
-	testkit.Status(t, rec, 200)
-	if r := testkit.JSON[closer.HookResult](t, rec); r.Stored != 1 {
+	if r := testkit.StatusJSON[closer.HookResult](t, rec, 200); r.Stored != 1 {
 		t.Fatalf("hook %+v", r)
 	}
 	convs := testkit.JSON[struct {

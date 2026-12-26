@@ -29,10 +29,9 @@ const bdBIN = "000123456-0101"
 func (h *harness) plansOf(tid uuid.UUID) []PlanView {
 	h.t.Helper()
 	rec := h.do("GET", "/v1/billing/plans", h.token(tid), nil)
-	testkit.Status(h.t, rec, 200)
-	return testkit.JSON[struct {
+	return testkit.StatusJSON[struct {
 		Data []PlanView `json:"data"`
-	}](h.t, rec).Data
+	}](h.t, rec, 200).Data
 }
 
 func planCode(ps []PlanView, code string) PlanView {
@@ -218,8 +217,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	}
 
 	rec = h.cardCheckout(bd, "growth")
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice != nil {
 		t.Fatalf("card checkout %+v", res)
 	}
@@ -394,8 +392,7 @@ func TestCardContingencySupersedesAnOverdueBDTInvoice(t *testing.T) {
 
 	h.setFlag(nil, FlagBDCardContingency, true)
 	rec = h.cardCheckout(bd, "growth")
-	testkit.Status(t, rec, 200)
-	ss := h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	ss := h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove)
 	if ss.TrialDays != 0 {
 		t.Fatalf("an overdue period is not a trial: %d", ss.TrialDays)
 	}
@@ -455,8 +452,7 @@ func TestCardContingencyPaidUpPeriodRunsOutFirst(t *testing.T) {
 	end := h.sub(bd).CurrentPeriodEnd
 	h.setFlag(&bd, FlagBDCardContingency, true)
 	rec := h.cardCheckout(bd, "growth")
-	testkit.Status(t, rec, 200)
-	ss := h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	ss := h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove)
 	if want := remainingDays(h.env.Clock.Now(), end); ss.TrialDays != want || want < 28 {
 		t.Fatalf("trial %d, want %d", ss.TrialDays, want)
 	}

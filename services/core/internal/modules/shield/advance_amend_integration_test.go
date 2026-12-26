@@ -31,6 +31,21 @@ func latestAdvances(t *testing.T, h *payHarness, o contracts.OrderSnapshot) (fir
 	return first, latest, len(as)
 }
 
+// reRequested fails the test unless the advance attempt was cancelled and a new advance requested (one more event and
+// message than requested and sent) with the order's verification awaiting it.
+func reRequested(t *testing.T, h *payHarness, o contracts.OrderSnapshot, attemptID uuid.UUID, requested, sent int) {
+	t.Helper()
+	if a, err := h.pay.GetAttempt(h.ctx, h.env.Tenant, attemptID); err != nil || a.Status != contracts.PaymentCancelled {
+		t.Fatalf("the ৳120 attempt is still open: %s %v", a.Status, err)
+	}
+	if got := len(h.outbox(t, h.env.Tenant, shield.EvAdvanceRequested)); got != requested+1 || h.msgr.count() != sent+1 {
+		t.Fatalf("new request: %d requested events (was %d), %d messages (was %d)", got, requested, h.msgr.count(), sent)
+	}
+	if v := h.view(t, o.ID).Verification; v.State != shield.StAwaitingPayment {
+		t.Fatalf("verification %s", v.State)
+	}
+}
+
 // amend changes the order at the fake sales and publishes sales.order.amended (lines changed), as PUT
 // /v1/sales/orders/{id}/lines does for any pre-dispatch order.
 func (h *payHarness) amend(t *testing.T, o contracts.OrderSnapshot, change func(*contracts.OrderSnapshot)) {
@@ -80,15 +95,7 @@ func TestAmendingAnOpenAdvanceOrderRecapsIt(t *testing.T) {
 	if n != 2 || first.Status != shield.PayCancelled || latest.Status != shield.PayInitiated || latest.AmountMinor != 8800 || latest.LinkURL == nil {
 		t.Fatalf("amended to a pre-order: first %+v, latest %+v (%d)", first, latest, n)
 	}
-	if a, err := h.pay.GetAttempt(h.ctx, h.env.Tenant, *start.AttemptID); err != nil || a.Status != contracts.PaymentCancelled {
-		t.Fatalf("the ৳120 attempt is still open: %s %v", a.Status, err)
-	}
-	if got := len(h.outbox(t, h.env.Tenant, shield.EvAdvanceRequested)); got != requested+1 || h.msgr.count() != sent+1 {
-		t.Fatalf("new request: %d requested events (was %d), %d messages (was %d)", got, requested, h.msgr.count(), sent)
-	}
-	if v := h.view(t, o.ID).Verification; v.State != shield.StAwaitingPayment {
-		t.Fatalf("verification %s", v.State)
-	}
+	reRequested(t, h, o, *start.AttemptID, requested, sent)
 	if pv := h.publicView(t, token); pv.AmountMinor != 8800 {
 		t.Fatalf("the page still asks %d", pv.AmountMinor)
 	}

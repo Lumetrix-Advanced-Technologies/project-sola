@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/modules/identity"
-	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/migrate"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -20,11 +19,7 @@ func TestMigrationsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	mods := []module.Module{identity.New(), testmod.New()}
 	database := testkit.NewDB(t, mods...) // first run happens here
-	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
+	owner := testkit.OwnerDB(t, database)
 	reg := testkit.Registry(t, mods...)
 	srcs := migrate.Sources(reg.Modules())
 	r := migrate.New(owner.Pool(), testkit.Logger())
@@ -124,11 +119,7 @@ func TestUnknownMigrationsMeanANewerRelease(t *testing.T) {
 	ctx := context.Background()
 	mods := []module.Module{identity.New(), testmod.New()}
 	database := testkit.NewDB(t, mods...)
-	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
+	owner := testkit.OwnerDB(t, database)
 	srcs := migrate.Sources(testkit.Registry(t, mods...).Modules())
 	if got, err := migrate.Unknown(ctx, owner.Pool(), srcs); err != nil || len(got) != 0 {
 		t.Fatalf("a database of this binary is ahead: %v %v", got, err)
@@ -164,11 +155,7 @@ func TestChecksumDriftIsReportedAndFailsInStrictMode(t *testing.T) {
 	ctx := context.Background()
 	mods := []module.Module{testmod.New()}
 	database := testkit.NewDB(t, mods...)
-	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
+	owner := testkit.OwnerDB(t, database)
 	srcs := migrate.Sources(testkit.Registry(t, mods...).Modules())
 	r := migrate.New(owner.Pool(), testkit.Logger())
 	st, err := r.Status(ctx, srcs)

@@ -10,6 +10,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pulse"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // fakeWorkspace stands in for identity's contracts.Workspace (embedded: a new method panics instead of compiling
@@ -33,7 +34,7 @@ func TestReportingCurrencyFollowsTheWorkspace(t *testing.T) {
 	o.Lines = nil
 	h.emit("sales.order.created", o.ID.String(), withCurrency(o.nextPayload("draft", nil), "AUD"), h.at(2, 0))
 	h.emit("sales.order.pending_verification", o.ID.String(), withCurrency(o.nextPayload("pending_verification", nil), "AUD"), h.at(2, 1))
-	e := decode[map[string]any](t, h.get("/orders/"+o.ID.String()+"/economics"), 200)
+	e := testkit.StatusJSON[map[string]any](t, h.get("/orders/"+o.ID.String()+"/economics"), 200)
 	if e["currency"] != "AUD" || e["total_minor"] != float64(9500) {
 		t.Fatalf("AUD order economics: %+v", e)
 	}
@@ -44,7 +45,7 @@ func TestReportingCurrencyFollowsTheWorkspace(t *testing.T) {
 		"fx_rates": map[string]any{"AUD": "0.65"}}, "test"); err != nil {
 		t.Fatal(err)
 	}
-	ov := decode[map[string]any](t, h.get("/overview?from="+h.day(3)+"&to="+h.day(0)), 200)
+	ov := testkit.StatusJSON[map[string]any](t, h.get("/overview?from="+h.day(3)+"&to="+h.day(0)), 200)
 	if ov["currency"] != "USD" {
 		t.Fatalf("overview currency %v, want the operator's USD", ov["currency"])
 	}

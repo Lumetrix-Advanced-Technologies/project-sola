@@ -185,10 +185,9 @@ func TestMCPConfirmationAboveAmount(t *testing.T) {
 	}
 	w.env.RunJobs(t, connect.JobOpenSweep)
 	login := w.env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@connect.test", "password": "long-enough-pass"})
-	testkit.Status(t, login, 200)
-	w.owner = testkit.JSON[struct {
+	w.owner = testkit.StatusJSON[struct {
 		AccessToken string `json:"access_token"`
-	}](t, login).AccessToken // the session ran out while the clock moved
+	}](t, login, 200).AccessToken // the session ran out while the clock moved
 	all := testkit.JSON[struct {
 		Data []connect.MCPConfirmation `json:"data"`
 	}](t, w.call("GET", "/v1/connect/mcp/confirmations?status=expired", nil, 200))
@@ -220,10 +219,9 @@ func TestMCPConfirmationAboveAmount(t *testing.T) {
 	w.call("POST", "/v1/identity/users", map[string]any{"email": "viewer@connect.test", "name": "Viewer", "roles": []string{"viewer"},
 		"password": "viewer-password-1"}, 201)
 	vl := w.env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "viewer@connect.test", "password": "viewer-password-1"})
-	testkit.Status(t, vl, 200)
-	viewer := testkit.JSON[struct {
+	viewer := testkit.StatusJSON[struct {
 		AccessToken string `json:"access_token"`
-	}](t, vl).AccessToken
+	}](t, vl, 200).AccessToken
 	testkit.Status(t, w.env.Do(t, "GET", "/v1/connect/mcp/confirmations", viewer, nil), 200)
 	if rec := w.env.Do(t, "POST", "/v1/connect/mcp/confirmations/"+id+"/reject", viewer, nil); rec.Code != 403 {
 		t.Fatalf("viewer decided: %d %s", rec.Code, rec.Body)

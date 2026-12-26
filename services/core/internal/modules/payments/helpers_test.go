@@ -1,9 +1,7 @@
 package payments_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,9 +11,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/config"
@@ -125,6 +123,19 @@ func newHarness(t *testing.T) *harness {
 	return wire(t, env, mod)
 }
 
+// liveWith is a harness in live mode whose providers are reached through client (a fake provider's server).
+func liveWith(t *testing.T, client *http.Client) *harness {
+	t.Helper()
+	mod := payments.New().(*payments.Module)
+	database := testkit.NewDB(t, mod)
+	d := testkit.NewDeps(t, database)
+	clk := testkit.Clock(d)
+	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log,
+		HTTP: client})
+	env := testkit.Start(t, database, d)
+	return wire(t, env, mod)
+}
+
 func wire(t *testing.T, env *testkit.Env, mod *payments.Module) *harness {
 	t.Helper()
 	h := &harness{env: env, ctx: context.Background(), ws: &fakeWorkspace{country: map[uuid.UUID]string{}},
@@ -140,16 +151,7 @@ func wire(t *testing.T, env *testkit.Env, mod *payments.Module) *harness {
 		t.Fatal(err)
 	}
 	// simulator webhooks are dispatched into the router in-process (the running server posts them to itself)
-	env.Deps.Integr.SetPaymentDeliverer(func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
-		req := httptest.NewRequest(http.MethodPost, "/hooks/"+owner+"/simulator", bytes.NewReader(body))
-		req.Header = hdr.Clone()
-		rec := httptest.NewRecorder()
-		env.Handler.ServeHTTP(rec, req)
-		if rec.Code >= 300 {
-			return fmt.Errorf("hook %s: HTTP %d %s", owner, rec.Code, rec.Body.String())
-		}
-		return nil
-	})
+	env.DeliverPaymentHooks()
 	return h
 }
 
@@ -213,6 +215,25 @@ func (h *harness) setPlatformStripe(t *testing.T, secretKey, connectWebhookSecre
 
 var refCounter int
 
+// stripeTenant is an Australian workspace with Stripe enabled, and its owner's token.
+func (h *harness) stripeTenant(t *testing.T) (uuid.UUID, string) {
+	t.Helper()
+	au := h.tenant(t, "AU")
+	tok := h.owner(t, au)
+	h.enable(t, au, "stripe")
+	return au, tok
+}
+
+// pay creates a payment of h.request(amountMinor, cur, provider) for tenant through the port.
+func (h *harness) pay(t *testing.T, tenant uuid.UUID, amountMinor int64, cur, provider string) contracts.PaymentAttempt {
+	t.Helper()
+	a, err := h.port.CreatePayment(h.ctx, tenant, h.request(amountMinor, cur, provider))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
 func (h *harness) request(amountMinor int64, cur, provider string) contracts.PaymentRequest {
 	refCounter++
 	return contracts.PaymentRequest{Purpose: contracts.PaymentPurposeOrderPrepayment, RefType: "checkout.session", RefID: uuid.New(),
@@ -235,52 +256,24 @@ func simToken(t *testing.T, na contracts.PaymentNextAction) string {
 func (h *harness) complete(t *testing.T, tok, outcome string) payments.SimPage {
 	t.Helper()
 	rec := h.do(t, "POST", "/public/v1/payments/sim/"+tok+"/complete", "", map[string]string{"outcome": outcome})
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[payments.SimPage](t, rec)
+	return testkit.StatusJSON[payments.SimPage](t, rec, 200)
 }
 
 func (h *harness) attempt(t *testing.T, tenant, id uuid.UUID) payments.AttemptDetail {
 	t.Helper()
 	rec := h.do(t, "GET", "/v1/payments/attempts/"+id.String(), h.owner(t, tenant), nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[payments.AttemptDetail](t, rec)
+	return testkit.StatusJSON[payments.AttemptDetail](t, rec, 200)
 }
 
 // events returns the payloads of every outbox event of type typ for tenant.
 func (h *harness) events(t *testing.T, tenant uuid.UUID, typ string) []map[string]any {
 	t.Helper()
-	var out []map[string]any
-	err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(h.ctx, `SELECT data FROM platform.outbox WHERE type = $1 AND tenant_id = $2 ORDER BY occurred_at, created_at, id`, typ, tenant)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var raw []byte
-			if err := rows.Scan(&raw); err != nil {
-				return err
-			}
-			var m map[string]any
-			_ = json.Unmarshal(raw, &m)
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return testkit.DataOf(testkit.OutboxWhere(t, h.env.DB, `WHERE type = $1 AND tenant_id = $2 ORDER BY occurred_at, created_at, id`, typ, tenant))
 }
 
 func (h *harness) count(t *testing.T, tenant uuid.UUID, q string, args ...any) int {
 	t.Helper()
-	var n int
-	if err := h.env.DB.InTenantReadTx(h.ctx, tenant, func(tx pgx.Tx) error {
-		return tx.QueryRow(h.ctx, q, args...).Scan(&n)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	n := testkit.TenantScalar[int](t, h.env.DB, tenant, q, args...)
 	return n
 }
 
@@ -310,11 +303,4 @@ func returnPath(t *testing.T, raw string) string {
 		return u.Path + "?" + u.RawQuery
 	}
 	return u.Path
-}
-
-func problem(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
-	t.Helper()
-	if rec.Code != status || testkit.ProblemCode(rec) != code {
-		t.Fatalf("want %d %s, got %d %s: %s", status, code, rec.Code, testkit.ProblemCode(rec), rec.Body.String())
-	}
 }

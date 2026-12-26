@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/modules/try"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -18,19 +19,9 @@ func (h *harness) jobStatuses(t *testing.T, kind string) []string {
 	t.Helper()
 	var out []string
 	err := h.env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(context.Background(), `SELECT status FROM platform.jobs WHERE kind = $1 ORDER BY created_at, id`, kind)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				return err
-			}
-			out = append(out, s)
-		}
-		return rows.Err()
+		var err error
+		out, err = db.All(context.Background(), tx, db.Column[string], `SELECT status FROM platform.jobs WHERE kind = $1 ORDER BY created_at, id`, kind)
+		return err
 	})
 	if err != nil {
 		t.Fatalf("jobs: %v", err)
@@ -98,8 +89,8 @@ func TestExperienceTheRowWinsOverTheToken(t *testing.T) {
 
 	// the row says the link ended earlier than the token claims (an operator shortened it in the database)
 	h.owner(t, `UPDATE try.share_links SET expires_at = $2 WHERE id = $1`, l.ID, h.env.Clock.Now().Add(-time.Minute))
-	wantProblem(t, h.experience(t, l.Token), 404, "link_expired")
-	wantProblem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}), 404, "link_expired")
+	testkit.Problem(t, h.experience(t, l.Token), 404, "link_expired")
+	testkit.Problem(t, h.pub(t, "POST", "/experiences/"+l.Token+"/events", map[string]any{"type": "view"}), 404, "link_expired")
 
 	// a row whose stored hash does not match the presented token is not that link (defence in depth on top of the MAC);
 	// the same link re-derived under a listed secret is accepted only for the row's own expiry (BUG-1001: a link
@@ -107,7 +98,7 @@ func TestExperienceTheRowWinsOverTheToken(t *testing.T) {
 	l2 := h.shareLink(t, h.hoodie.ID, nil)
 	h.owner(t, `UPDATE try.share_links SET token_hash = $2, expires_at = expires_at - interval '1 hour' WHERE id = $1`, l2.ID,
 		hashHex("something else"))
-	wantProblem(t, h.experience(t, l2.Token), 404, "link_not_found")
+	testkit.Problem(t, h.experience(t, l2.Token), 404, "link_not_found")
 }
 
 func TestConsumersIgnoreEmptyAndMalformedEvents(t *testing.T) {
@@ -120,7 +111,7 @@ func TestConsumersIgnoreEmptyAndMalformedEvents(t *testing.T) {
 	h.publish(t, "checkout.link.completed", map[string]any{"conversation_id": 42})                           // wrong type
 	h.env.Drain(t)
 
-	if g := jsonOf[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200); g.State != try.LinkActive {
+	if g := testkit.StatusJSON[try.ShareLink](t, h.api(t, "admin", "GET", "/share-links/"+l.ID.String(), nil), 200); g.State != try.LinkActive {
 		t.Fatalf("a malformed event damaged a link: %+v", g)
 	}
 	var dead int

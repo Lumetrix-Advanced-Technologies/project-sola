@@ -125,16 +125,7 @@ type PaymentFilter struct {
 }
 
 func listPayments(ctx context.Context, tx pgx.Tx, f PaymentFilter) ([]Payment, error) {
-	var from, to, after *Date
-	if !f.From.IsZero() {
-		from = &f.From
-	}
-	if !f.To.IsZero() {
-		to = &f.To
-	}
-	if !f.AfterDate.IsZero() {
-		after = &f.AfterDate
-	}
+	from, to, after := f.From.orNil(), f.To.orNil(), f.AfterDate.orNil()
 	rows, err := tx.Query(ctx, `SELECT `+paymentCols+` FROM books.payments p
 		WHERE p.company_id = $1 AND ($2 = '' OR p.method = $2) AND ($3 = '' OR p.direction = $3)
 		  AND ($4::uuid IS NULL OR p.contact_id = $4) AND ($5::uuid IS NULL OR p.order_id = $5)
@@ -696,17 +687,10 @@ func (s *service) paymentDetail(ctx context.Context, tx pgx.Tx, id uuid.UUID) (P
 
 // ListPayments lists payments.
 func (s *service) ListPayments(ctx context.Context, tid uuid.UUID, f PaymentFilter) ([]Payment, error) {
-	var out []Payment
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, f.CompanyID)
-		if err != nil {
-			return err
-		}
-		f.CompanyID = c.ID
-		out, err = listPayments(ctx, tx, f)
-		return err
+	return companyList(ctx, s, tid, f.CompanyID, func(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]Payment, error) {
+		f.CompanyID = id
+		return listPayments(ctx, tx, f)
 	})
-	return out, err
 }
 
 // GetPayment returns a payment with its allocations.

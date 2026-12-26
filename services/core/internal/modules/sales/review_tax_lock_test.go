@@ -21,13 +21,7 @@ func TestReviewPricingRefusesRatesOutsideTheRegime(t *testing.T) {
 	h.inv.stock(foreign.ID, 50)
 	gst := h.cat.add("RATE-1000", "Product with a 10% rate", 100000, true)
 	h.inv.stock(gst.ID, 50)
-	setRate := func(p contracts.Product, bp int64) {
-		h.cat.mu.Lock()
-		x := h.cat.products[p.ID]
-		x.TaxRateBP = bp
-		h.cat.products[p.ID] = x
-		h.cat.mu.Unlock()
-	}
+	setRate := func(p contracts.Product, bp int64) { h.cat.setTax(p.ID, bp) }
 	setRate(foreign, 1500)
 	setRate(gst, 1000)
 	use := func(country, status string) {

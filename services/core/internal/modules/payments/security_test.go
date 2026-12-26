@@ -11,12 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -72,12 +69,7 @@ func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
 		}
 	}
 	// the audit trail names keys only
-	var after string
-	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(h.ctx, `SELECT coalesce(string_agg(after::text, ' '), '') FROM platform.audit_log WHERE action = 'payments.settings.updated'`).Scan(&after)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	after := testkit.PlatformScalar[string](t, h.env.DB, `SELECT coalesce(string_agg(after::text, ' '), '') FROM platform.audit_log WHERE action = 'payments.settings.updated'`)
 	if after == "" || strings.Contains(after, appSecret) || strings.Contains(after, password) {
 		t.Fatalf("audit %q", after)
 	}
@@ -95,7 +87,7 @@ func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
 		{map[string]any{"stripe": map[string]any{"connect_client_id": "ca_x"}}, "setting_global_only"},
 	}
 	for _, c := range cases {
-		problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, c.body), 403, c.code)
+		testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, c.body), 403, c.code)
 	}
 	// echoing the current value (a settings form) is fine
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"return_base_url": v.ReturnBaseURL, "platform_fee_bps": 0}), 200)
@@ -113,7 +105,7 @@ func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
 			t.Fatalf("descriptor %q accepted: %d %s", d, rec.Code, rec.Body.String())
 		}
 	}
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"credentials": map[string]any{"bkash": map[string]any{"username": "5555 5555 5555 4444"}}}), 400, "validation_failed")
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"credentials": map[string]any{"bkash": map[string]any{"username": "5555 5555 5555 4444"}}}), 400, "validation_failed")
 	// a viewer cannot write
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", h.owner(t, bd, "viewer"), map[string]any{"attempt_ttl_minutes": 10}), 403)
 }
@@ -144,8 +136,7 @@ func TestCardNumbersAreNeverLogged(t *testing.T) {
 	d := testkit.NewDeps(t, database)
 	logs := &syncBuffer{}
 	d.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: testkit.Clock(d), Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
+	env := testkit.Start(t, database, d)
 	h := wire(t, env, mod)
 	bd := h.tenant(t, "BD")
 	tok := h.owner(t, bd)
@@ -154,7 +145,7 @@ func TestCardNumbersAreNeverLogged(t *testing.T) {
 	// card-like numbers in paths and queries are refused before the access log records them
 	for _, p := range []string{"/v1/payments/attempts/4111111111111111", "/v1/payments/attempts?ref_type=4111-1111-1111-1111",
 		"/public/v1/payments/return/5555555555554444", "/hooks/payments/bkash?paymentID=378282246310005"} {
-		problem(t, h.do(t, "GET", p, tok, nil), 400, "card_data_rejected")
+		testkit.Problem(t, h.do(t, "GET", p, tok, nil), 400, "card_data_rejected")
 	}
 	// free text with a card number: redacted before it is stored, sent or logged
 	req := h.request(20000, "BDT", "")
@@ -166,8 +157,7 @@ func TestCardNumbersAreNeverLogged(t *testing.T) {
 	}
 	h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 	rec := h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/refund", tok, map[string]any{"amount": money.BDT(500), "reason": "customer sent card 4111-1111-1111-1111 by chat"})
-	testkit.Status(t, rec, 201)
-	if r := testkit.JSON[payments.Refund](t, rec); strings.Contains(r.Reason, "4111") || !strings.Contains(r.Reason, "[card redacted]") {
+	if r := testkit.StatusJSON[payments.Refund](t, rec, 201); strings.Contains(r.Reason, "4111") || !strings.Contains(r.Reason, "[card redacted]") {
 		t.Fatalf("refund reason %q", r.Reason)
 	}
 	dt := h.attempt(t, bd, a.ID)
@@ -207,10 +197,7 @@ func TestSimulatorWebhookSecurity(t *testing.T) {
 	sim, _ := payment.AsSimulator(p)
 	h.env.Deps.Integr.SetPaymentDeliverer(nil) // record only: the test posts deliveries itself
 	t.Cleanup(func() {})
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(7000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 7000, "AUD", "")
 	tok := simToken(t, a.NextAction)
 	if _, err := sim.Complete(h.ctx, tok, payment.OutcomeApprove); err != nil {
 		t.Fatal(err)
@@ -277,9 +264,7 @@ func TestSimulatorWebhookSecurity(t *testing.T) {
 // kill switch refuses them, with 503 so the provider retries once it is released.
 func TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 	sim := h.stripeSim(t)
 	h.env.Deps.Integr.SetPaymentDeliverer(nil) // record only: the test posts deliveries itself
 	post := func() *httptest.ResponseRecorder {
@@ -289,10 +274,7 @@ func TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces(t *testing.T) {
 		return h.do(t, "POST", "/hooks/payments/simulator", "", del.Body, payment.SimSignatureHeader, del.Header.Get(payment.SimSignatureHeader),
 			payment.SimProviderHeader, del.Header.Get(payment.SimProviderHeader))
 	}
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(7000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 7000, "AUD", "")
 	if _, err := sim.Complete(h.ctx, simToken(t, a.NextAction), payment.OutcomeApprove); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +286,7 @@ func TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces(t *testing.T) {
 	if err := h.env.Deps.Platform.Tenancy.SetModuleEnabled(h.ctx, au, payments.ModuleID, false, "test"); err != nil {
 		t.Fatal(err)
 	}
-	problem(t, h.do(t, "GET", "/v1/payments/attempts", tok, nil), 403, "tenant_suspended") // the workspace's own API stays refused
+	testkit.Problem(t, h.do(t, "GET", "/v1/payments/attempts", tok, nil), 403, "tenant_suspended") // the workspace's own API stays refused
 
 	// the capture's webhook: 200, recorded and processed
 	if rec := post(); rec.Code != 200 {
@@ -334,7 +316,7 @@ func TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces(t *testing.T) {
 	if _, err := sim.ResolveDispute(h.ctx, ref, true); err != nil {
 		t.Fatal(err)
 	}
-	problem(t, post(), 503, "module_killed")
+	testkit.Problem(t, post(), 503, "module_killed")
 	if got, _ := h.port.GetAttempt(h.ctx, au, a.ID); got.Status != contracts.PaymentDisputed {
 		t.Fatalf("a killed module changed the attempt %+v", got)
 	}

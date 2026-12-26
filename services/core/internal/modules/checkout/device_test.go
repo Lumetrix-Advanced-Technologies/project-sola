@@ -53,7 +53,7 @@ func TestDeviceKeyOnTheOrdersConsent(t *testing.T) {
 
 	deviceCheck := func(tok string) bool {
 		t.Helper()
-		v := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+		v := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 		return v.Rules != nil && v.Rules.DeviceCheck
 	}
 	// shield's flag unknown (no shield) or off: the page is told not to collect a code, and one sent anyway is dropped

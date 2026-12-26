@@ -380,11 +380,7 @@ func TestReviewStaleOpsSettingFailsSafe(t *testing.T) {
 func TestReviewTenantReadAuditNotSkippedAfterFailure(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, testkit.URL(h.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close(ctx)
+	conn := testkit.OwnerConn(t, h.DB)
 	if _, err := conn.Exec(ctx, `CREATE FUNCTION platform.review_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN RAISE EXCEPTION 'audit store unavailable'; END $$;
 		CREATE TRIGGER review_fail_audit BEFORE INSERT ON platform.audit_log FOR EACH ROW

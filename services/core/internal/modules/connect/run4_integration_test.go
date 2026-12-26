@@ -56,12 +56,7 @@ func (w *world) reconnectRoundTrip(conn uuid.UUID, other bool) *url.URL {
 
 func (w *world) tokenHint(conn uuid.UUID) string {
 	w.t.Helper()
-	var hint string
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT token_hint FROM connect.credentials WHERE connection_id=$1`, conn).Scan(&hint)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	hint := testkit.TenantScalar[string](w.t, w.env.DB, w.tid, `SELECT token_hint FROM connect.credentials WHERE connection_id=$1`, conn)
 	return hint
 }
 

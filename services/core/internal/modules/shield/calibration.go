@@ -14,6 +14,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -366,19 +367,9 @@ func (s *service) calibrateAll(ctx context.Context, only *uuid.UUID) (Calibratio
 		tenants = []uuid.UUID{*only}
 	} else {
 		err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-			rows, err := tx.Query(ctx, `SELECT DISTINCT tenant_id FROM shield.local_outcomes WHERE source <> 'seed' ORDER BY 1`)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var t uuid.UUID
-				if err := rows.Scan(&t); err != nil {
-					return err
-				}
-				tenants = append(tenants, t)
-			}
-			return rows.Err()
+			var err error
+			tenants, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT DISTINCT tenant_id FROM shield.local_outcomes WHERE source <> 'seed' ORDER BY 1`)
+			return err
 		})
 		if err != nil {
 			return CalibrationResult{}, err

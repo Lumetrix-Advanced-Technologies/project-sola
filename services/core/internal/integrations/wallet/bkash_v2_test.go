@@ -241,7 +241,7 @@ var v2Creds = map[string]string{"app_key": "ak-v2", "app_secret": "as-v2", "user
 
 func newV2(t *testing.T, srv *httptest.Server, clk clock.Clock) Provider {
 	t.Helper()
-	f, ok := Lookup("bkash")
+	f, ok := Adapters.Lookup("bkash")
 	if !ok {
 		t.Fatal("bkash not registered")
 	}
@@ -262,7 +262,7 @@ func newV2(t *testing.T, srv *httptest.Server, clk clock.Clock) Provider {
 // BUG-0501: the credential api_version picks the client; v1.2.0-beta stays the default, and a version that does not
 // match the base URL is refused instead of calling the wrong API.
 func TestBkashAPIVersionSelectsTheClient(t *testing.T) {
-	f, _ := Lookup("bkash")
+	f, _ := Adapters.Lookup("bkash")
 	base := map[string]string{"app_key": "a", "app_secret": "b", "username": "u", "password": "p"}
 	with := func(kv ...string) map[string]string {
 		m := map[string]string{}
@@ -504,7 +504,7 @@ func TestBkashV2TokenLifecycle(t *testing.T) {
 	// the fake refuses other credentials: a grant failure is a configuration problem, not an outage
 	bad := map[string]string{"base_url": srv.URL + "/v2/tokenized-checkout", "app_key": "ak-v2", "app_secret": "wrong", "username": "sandboxTokenizedUser02",
 		"password": "pw-v2", "api_version": BkashAPIV2}
-	fac, _ := Lookup("bkash")
+	fac, _ := Adapters.Lookup("bkash")
 	q, _ := fac(ikit.Config{Name: "bkash", Credentials: bad, HTTP: srv.Client(), Clock: clk})
 	if _, err := q.Verify(ctx, pay.ID); apperr.From(err).Code != "integration_not_configured" {
 		t.Fatalf("a refused grant: %v", err)

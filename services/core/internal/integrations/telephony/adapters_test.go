@@ -35,7 +35,7 @@ func TestGatewayAdapter(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	f, ok := Lookup("gateway")
+	f, ok := Adapters.Lookup("gateway")
 	if !ok {
 		t.Fatal("gateway not registered")
 	}
@@ -98,7 +98,7 @@ func TestGatewayAdapterAgainstTheVoiceGateway(t *testing.T) {
 	if url == "" {
 		t.Skip("OWLETLY_VOICE_E2E_URL is not set: run deploy/voice/tests/e2e.sh")
 	}
-	f, _ := Lookup(NameGateway)
+	f, _ := Adapters.Lookup(NameGateway)
 	p, err := f(ikit.Config{Name: NameGateway, Credentials: map[string]string{CredBaseURL: url, CredAPIKey: os.Getenv("OWLETLY_VOICE_E2E_API_KEY"),
 		CredWebhookSecret: os.Getenv("OWLETLY_VOICE_E2E_WEBHOOK_SECRET"), CredCallerID: os.Getenv("OWLETLY_VOICE_E2E_CALLER_ID")}})
 	if err != nil {
@@ -143,7 +143,7 @@ func TestGatewayQuietHoursRefusal(t *testing.T) {
 		_, _ = w.Write([]byte(body))
 	}))
 	defer srv.Close()
-	f, _ := Lookup("gateway")
+	f, _ := Adapters.Lookup("gateway")
 	p, err := f(ikit.Config{Name: "gateway", Credentials: map[string]string{"base_url": srv.URL, "api_key": "gk"}})
 	if err != nil {
 		t.Fatal(err)

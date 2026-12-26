@@ -50,8 +50,7 @@ func TestInvoiceExclusiveVATPostingAndPayments(t *testing.T) {
 	rec := e.Do(t, "POST", "/v1/books/invoices", e.Token(t, "sales"), body)
 	testkit.Status(t, rec, http.StatusForbidden)
 	rec = e.Do(t, "POST", "/v1/books/invoices", tok, body)
-	testkit.Status(t, rec, http.StatusCreated)
-	v := testkit.JSON[Invoice](t, rec)
+	v := testkit.StatusJSON[Invoice](t, rec, http.StatusCreated)
 	if v.State != InvDraft || v.Number != nil || v.EntryID != nil {
 		t.Fatalf("draft %+v", v)
 	}
@@ -65,14 +64,12 @@ func TestInvoiceExclusiveVATPostingAndPayments(t *testing.T) {
 		{"kind": "delivery", "description": "Courier", "qty": "1", "unit_price_minor": 12000, "tax_code": ""},
 	}
 	rec = e.Do(t, "PATCH", "/v1/books/invoices/"+v.ID.String(), tok, body)
-	testkit.Status(t, rec, http.StatusOK)
-	v = testkit.JSON[Invoice](t, rec)
+	v = testkit.StatusJSON[Invoice](t, rec, http.StatusOK)
 	if v.TotalMinor != 99999+15000+12000 {
 		t.Fatalf("edited total %d", v.TotalMinor)
 	}
 	rec = e.Do(t, "POST", "/v1/books/invoices/"+v.ID.String()+"/post", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	v = testkit.JSON[Invoice](t, rec)
+	v = testkit.StatusJSON[Invoice](t, rec, http.StatusOK)
 	if v.State != InvPosted || v.Number == nil || *v.Number != "INV/2026/000001" || v.EntryID == nil || v.AmountDueMinor != v.TotalMinor {
 		t.Fatalf("posted %+v", v)
 	}
@@ -93,8 +90,7 @@ func TestInvoiceExclusiveVATPostingAndPayments(t *testing.T) {
 	// partial bKash payment, then the rest by bank
 	rec = e.Do(t, "POST", "/v1/books/invoices/"+v.ID.String()+"/payments", tok,
 		map[string]any{"method": "bkash", "amount_minor": 50000, "date": "2026-11-12", "ref": "BK1"})
-	testkit.Status(t, rec, http.StatusCreated)
-	p1 := testkit.JSON[Payment](t, rec)
+	p1 := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 	if p1.Direction != DirInbound || p1.AmountAllocatedMinor != 50000 || p1.ContactID == nil || *p1.ContactID != contact {
 		t.Fatalf("payment %+v", p1)
 	}
@@ -214,8 +210,7 @@ func TestCancelCreditNoteAndVendorBill(t *testing.T) {
 	}
 	// cancel an unpaid posted invoice: its entry is reversed
 	rec := e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/cancel", tok, map[string]any{"reason": "duplicate"})
-	testkit.Status(t, rec, http.StatusOK)
-	if c := testkit.JSON[Invoice](t, rec); c.State != InvCancelled {
+	if c := testkit.StatusJSON[Invoice](t, rec, http.StatusOK); c.State != InvCancelled {
 		t.Fatalf("cancel: %+v", c)
 	}
 	if ent, _ := e.s.GetEntry(e.ctx, e.Tenant, *inv.EntryID); ent.State != "reversed" {
@@ -239,8 +234,7 @@ func TestCancelCreditNoteAndVendorBill(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = e.Do(t, "POST", "/v1/books/invoices/"+inv2.ID.String()+"/credit-note", tok, map[string]any{"reason": "goods returned"})
-	testkit.Status(t, rec, http.StatusCreated)
-	cn := testkit.JSON[Invoice](t, rec)
+	cn := testkit.StatusJSON[Invoice](t, rec, http.StatusCreated)
 	// the whole invoice is credited: the open part settles the invoice, the paid part (৳2,000) is owed back
 	if cn.Kind != KindOutRefund || cn.Number == nil || *cn.Number != "RINV/2026/000001" || cn.TotalMinor != inv2.TotalMinor ||
 		cn.AmountDueMinor != 200000 {
@@ -252,8 +246,7 @@ func TestCancelCreditNoteAndVendorBill(t *testing.T) {
 	}
 	rec = e.Do(t, "POST", "/v1/books/invoices/"+cn.ID.String()+"/payments", tok,
 		map[string]any{"method": "cash", "amount_minor": 200000, "date": "2026-11-18", "ref": "REFUND-1"})
-	testkit.Status(t, rec, http.StatusCreated)
-	if rp := testkit.JSON[Payment](t, rec); rp.Direction != DirOutbound {
+	if rp := testkit.StatusJSON[Payment](t, rec, http.StatusCreated); rp.Direction != DirOutbound {
 		t.Fatalf("credit-note refund direction %s", rp.Direction)
 	}
 	if cnAfter, _ := e.s.GetInvoice(e.ctx, e.Tenant, cn.ID); cnAfter.State != InvPaid || cnAfter.AmountDueMinor != 0 {
@@ -293,8 +286,7 @@ func TestCancelCreditNoteAndVendorBill(t *testing.T) {
 	}
 	rec = e.Do(t, "POST", "/v1/books/invoices/"+bill.ID.String()+"/payments", tok,
 		map[string]any{"method": "bank", "amount_minor": bill.TotalMinor, "date": "2026-11-05", "ref": "BEFTN-TTW"})
-	testkit.Status(t, rec, http.StatusCreated)
-	bp := testkit.JSON[Payment](t, rec)
+	bp := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 	if bp.Direction != DirOutbound {
 		t.Fatalf("bill payment direction %s", bp.Direction)
 	}
@@ -314,8 +306,7 @@ func TestCustomerAdvanceThenInvoice(t *testing.T) {
 	contact := uuid.New()
 	rec := e.Do(t, "POST", "/v1/books/payments", tok, map[string]any{"method": "nagad", "amount_minor": 30000, "date": "2026-11-01",
 		"contact_id": contact, "partner_name": "Farhana Akter", "ref": "NG-ADV-1"})
-	testkit.Status(t, rec, http.StatusCreated)
-	adv := testkit.JSON[Payment](t, rec)
+	adv := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 	if adv.AmountUnappliedMinor != 30000 {
 		t.Fatalf("advance %+v", adv)
 	}
@@ -392,8 +383,7 @@ func TestPartialManualRefundKeepsTheRestApplied(t *testing.T) {
 	contact := uuid.New()
 	rec := e.Do(t, "POST", "/v1/books/payments", tok, map[string]any{"method": "bank", "amount_minor": 150000, "date": "2026-11-01",
 		"contact_id": contact, "partner_name": "Nusrat Jahan", "ref": "BEFTN-ADV-0449"})
-	testkit.Status(t, rec, http.StatusCreated)
-	adv := testkit.JSON[Payment](t, rec)
+	adv := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 	i1, i2 := invoice(t, contact, 100000), invoice(t, contact, 50000)
 	for _, inv := range []Invoice{i1, i2} {
 		testkit.Status(t, e.Do(t, "POST", "/v1/books/payments/"+adv.ID.String()+"/allocate", tok,
@@ -423,8 +413,7 @@ func TestPartialManualRefundKeepsTheRestApplied(t *testing.T) {
 	i3 := invoice(t, contact2, 100000)
 	rec = e.Do(t, "POST", "/v1/books/invoices/"+i3.ID.String()+"/payments", tok,
 		map[string]any{"method": "bank", "amount_minor": 110000, "date": "2026-11-12", "ref": "BEFTN-0449"})
-	testkit.Status(t, rec, http.StatusCreated)
-	p3 := testkit.JSON[Payment](t, rec)
+	p3 := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 	if p3.AmountUnappliedMinor != 10000 {
 		t.Fatalf("overpayment %+v", p3)
 	}
@@ -458,8 +447,7 @@ func TestRefundsNeverApplyAPaymentTwiceInHistory(t *testing.T) {
 			body["order_id"] = order
 		}
 		rec := e.Do(t, "POST", "/v1/books/payments", tok, body)
-		testkit.Status(t, rec, http.StatusCreated)
-		adv := testkit.JSON[Payment](t, rec)
+		adv := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 		inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, ContactID: &contact, PartnerName: "Nusrat Jahan",
 			OrderID: order, IssueDate: NewDate(2026, 11, 2), Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani saree",
 				Qty: qty.Int(1), UnitPriceMinor: 100000, TaxCode: &noTax}}})
@@ -559,8 +547,7 @@ func TestRefundsNeverApplyAPaymentTwiceInHistory(t *testing.T) {
 		}
 		rec := e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/payments", tok,
 			map[string]any{"method": "bank", "amount_minor": 100000, "date": "2026-11-03", "ref": "BEFTN-0449-AR"})
-		testkit.Status(t, rec, http.StatusCreated)
-		pay := testkit.JSON[Payment](t, rec)
+		pay := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 		testkit.Status(t, e.Do(t, "POST", "/v1/books/payments/"+pay.ID.String()+"/refund", tok,
 			map[string]any{"amount_minor": 10000, "date": "2026-11-10", "ref": "RF-0449-AR"}), http.StatusCreated)
 		aged := func(d Date) int64 {

@@ -172,8 +172,7 @@ func TestHandoffStopsTheAgent(t *testing.T) {
 	// an agent turns autopilot back on: the agent answers again
 	rec := h.env.Do(t, "POST", "/v1/closer/conversations/"+r.Conversation.ID.String()+"/autopilot", h.env.Token(t, "sales"),
 		map[string]any{"enabled": true})
-	testkit.Status(t, rec, 200)
-	if c := testkit.JSON[closer.Conversation](t, rec); c.Stage != closer.StageBrowsing || !c.Autopilot {
+	if c := testkit.StatusJSON[closer.Conversation](t, rec, 200); c.Stage != closer.StageBrowsing || !c.Autopilot {
 		t.Fatalf("release: %+v", c)
 	}
 	if m := reply(t, h.sandbox(t, "whatsapp", "8801711500009", "A2 koto?")); !strings.Contains(m.Body, "৳1,850") {
@@ -288,8 +287,7 @@ func TestAgentSwitchboardActions(t *testing.T) {
 		t.Fatalf("paused agent answered: %+v", r.Skipped)
 	}
 	rec := h.env.Do(t, "GET", "/v1/closer/overview", h.env.Token(t, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	if ov := testkit.JSON[closer.Overview](t, rec); !ov.Agent.AutopilotPaused || ov.Agent.PausedReason != "price incident" {
+	if ov := testkit.StatusJSON[closer.Overview](t, rec, 200); !ov.Agent.AutopilotPaused || ov.Agent.PausedReason != "price incident" {
 		t.Fatalf("overview: %+v", ov.Agent)
 	}
 	if _, err := h.action(t, closer.ActionResumeAll, map[string]any{}); err != nil {

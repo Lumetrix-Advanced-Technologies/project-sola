@@ -33,14 +33,14 @@ func TestReview2UsedLinkOutlivesItsTokenExpiry(t *testing.T) {
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkLiveCheckout, ReservationRef: "live:cmt-r11",
 		Cart: []contracts.CartLine{cl(h.hoodie, 1)}, TTL: 10 * time.Minute})
 	h.env.Clock.Advance(9 * time.Minute)
-	first := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
+	first := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
 	h.env.Clock.Advance(2 * time.Minute) // the token's own lifetime is over
 
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if view.Link.State != "submitted" || view.Submitted == nil || view.Submitted.OrderNumber != first.OrderNumber || view.Status == nil {
 		t.Errorf("used link after its expiry = %+v", view)
 	}
-	again := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 200)
+	again := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 200)
 	if !again.Replayed || again.OrderNumber != first.OrderNumber || again.PublicStatusToken == "" {
 		t.Errorf("replay after the expiry = %+v", again)
 	}
@@ -50,7 +50,7 @@ func TestReview2UsedLinkOutlivesItsTokenExpiry(t *testing.T) {
 	if rec := h.pub(t, "POST", "/links/"+tok+"/quote", goodSubmit()); rec.Code != 409 || code(rec) != "link_used" {
 		t.Errorf("quote on a used, expired link: %d %s", rec.Code, rec.Body.String())
 	}
-	st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+tok+"/status", nil), 200)
+	st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+tok+"/status", nil), 200)
 	if st.OrderNumber != first.OrderNumber {
 		t.Errorf("status through the used link = %+v", st)
 	}
@@ -98,19 +98,19 @@ func TestReview2StatusTokenIsTheOrdersLiveTrackingLink(t *testing.T) {
 	h := setup(t)
 	// (a) staff sent a tracking link first, then the confirmation link of the same draft
 	draft := h.ord.addDraft("Rafiul Karim", "+8801811223344", contracts.OrderLineInput{ProductID: h.saree.ID, Qty: qty.Int(1)})
-	staffStatus := mustJSON[checkout.CreatedLink](t, h.api(t, "sales", "POST", "/links", map[string]any{"purpose": "order_status", "order_id": draft.ID}), 201)
-	confirm := mustJSON[checkout.CreatedLink](t, h.api(t, "sales", "POST", "/links", map[string]any{"order_id": draft.ID}), 201)
+	staffStatus := testkit.StatusJSON[checkout.CreatedLink](t, h.api(t, "sales", "POST", "/links", map[string]any{"purpose": "order_status", "order_id": draft.ID}), 201)
+	confirm := testkit.StatusJSON[checkout.CreatedLink](t, h.api(t, "sales", "POST", "/links", map[string]any{"order_id": draft.ID}), 201)
 	dtok := tokenOf(confirm.URL)
 	body := with(goodSubmit(), map[string]any{"phone": "01811223344"})
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+dtok+"/submit", body), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+dtok+"/submit", body), 201)
 	if res.PublicStatusToken != tokenOf(staffStatus.URL) {
 		t.Fatalf("submit status token = %q, want the order's existing tracking link", res.PublicStatusToken)
 	}
-	again := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+dtok+"/submit", body), 200)
+	again := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+dtok+"/submit", body), 200)
 	if again.PublicStatusToken != res.PublicStatusToken || again.StatusURL == "" {
 		t.Errorf("replay status token = %q (want %q)", again.PublicStatusToken, res.PublicStatusToken)
 	}
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+dtok, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+dtok, nil), 200)
 	if view.Submitted == nil || view.Submitted.PublicStatusToken != res.PublicStatusToken {
 		t.Errorf("used draft link page = %+v", view.Submitted)
 	}
@@ -119,22 +119,22 @@ func TestReview2StatusTokenIsTheOrdersLiveTrackingLink(t *testing.T) {
 	in := h.cart(cl(h.hoodie, 1))
 	in.TTL = 60 * 24 * time.Hour // the checkout link itself is still valid, so only the status lookup is exercised
 	_, ctok := h.issue(t, in)
-	first := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+ctok+"/submit", goodSubmit()), 201)
+	first := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+ctok+"/submit", goodSubmit()), 201)
 	oid := *h.detail(t, h.linkID(t, ctok)).OrderID
 	h.env.Clock.Advance(16 * 24 * time.Hour) // less than half of the 30-day tracking lifetime is left: re-issuing supersedes
-	fresh := mustJSON[checkout.CreatedLink](t, h.api(t, "sales", "POST", "/links", map[string]any{"purpose": "order_status", "order_id": oid}), 201)
+	fresh := testkit.StatusJSON[checkout.CreatedLink](t, h.api(t, "sales", "POST", "/links", map[string]any{"purpose": "order_status", "order_id": oid}), 201)
 	if tokenOf(fresh.URL) == first.PublicStatusToken {
 		t.Fatal("the tracking link was re-used instead of superseded")
 	}
 	if rec := h.pub(t, "GET", "/orders/"+first.PublicStatusToken+"/status", nil); code(rec) != "link_revoked" {
 		t.Fatalf("superseded tracking link: %d %s", rec.Code, rec.Body.String())
 	}
-	replay := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+ctok+"/submit", goodSubmit()), 200)
+	replay := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+ctok+"/submit", goodSubmit()), 200)
 	if replay.PublicStatusToken != tokenOf(fresh.URL) {
 		t.Errorf("replay handed back %q, want the live tracking link", replay.PublicStatusToken)
 	}
 	testkit.Status(t, h.pub(t, "GET", "/orders/"+replay.PublicStatusToken+"/status", nil), 200)
-	if v := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+ctok, nil), 200); v.Submitted == nil || v.Submitted.PublicStatusToken != tokenOf(fresh.URL) {
+	if v := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+ctok, nil), 200); v.Submitted == nil || v.Submitted.PublicStatusToken != tokenOf(fresh.URL) {
 		t.Errorf("used cart link page = %+v", v.Submitted)
 	}
 }
@@ -162,11 +162,11 @@ func TestReview2DraftLinkShowsTheDraftsOwnPrices(t *testing.T) {
 	d.Totals.Total = money.BDT(640000 - 20000 + 7000)
 	d.Totals.Due = d.Totals.Total
 	h.ord.mu.Unlock()
-	h.cat.setQuote(h.saree.ID, contracts.Quote{Price: money.BDT(280000), ListPrice: money.BDT(320000), Rule: contracts.RuleBase, Available: true})
+	h.cat.SetQuote(h.saree.ID, contracts.Quote{Price: money.BDT(280000), ListPrice: money.BDT(320000), Rule: contracts.RuleBase, Available: true})
 
 	_, tok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkCheckout, OrderID: &draft.ID})
 	rec := h.pub(t, "GET", "/links/"+tok, nil)
-	view := mustJSON[checkout.PublicLink](t, rec, 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, rec, 200)
 	pt := testkit.JSON[pageTotals](t, rec)
 	if len(view.Lines) != 1 || view.Lines[0].UnitPriceMinor != 320000 || view.Lines[0].LineTotalMinor != 640000 {
 		t.Errorf("draft line = %+v (want the draft's ৳3,200 a piece)", view.Lines)
@@ -177,12 +177,12 @@ func TestReview2DraftLinkShowsTheDraftsOwnPrices(t *testing.T) {
 	if view.Delivery == nil || view.Delivery.InsideDhakaMinor != 7000 || view.Delivery.OutsideDhakaMinor != 13000 {
 		t.Errorf("draft delivery = %+v", view.Delivery)
 	}
-	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"address": map[string]any{"district": "Chattogram"}}), 200)
+	q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"address": map[string]any{"district": "Chattogram"}}), 200)
 	if q.Totals.ItemsMinor != 640000 || q.Totals.DiscountMinor != 20000 || q.Totals.DeliveryMinor != 13000 || q.Totals.TotalMinor != 640000-20000+13000 ||
 		len(q.Lines) != 1 || q.Lines[0].UnitPriceMinor != 320000 || !q.DeliveryKnown {
 		t.Errorf("draft quote outside Dhaka = %+v", q)
 	}
-	if q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{}), 200); q.Totals.TotalMinor != 640000-20000+7000 {
+	if q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{}), 200); q.Totals.TotalMinor != 640000-20000+7000 {
 		t.Errorf("draft quote at its own address = %+v", q.Totals)
 	}
 	// the expected price is the draft's, not the catalog's
@@ -192,7 +192,7 @@ func TestReview2DraftLinkShowsTheDraftsOwnPrices(t *testing.T) {
 		t.Errorf("submit with the catalog price: %d %s", rec.Code, rec.Body.String())
 	}
 	shown := with(stale, map[string]any{"lines": []any{map[string]any{"product_id": h.saree.ID, "qty": "2", "expected_unit_price_minor": 320000}}})
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", shown), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", shown), 201)
 	if res.Outcome != "order_updated" {
 		t.Errorf("confirm = %+v", res)
 	}
@@ -204,10 +204,10 @@ func TestReview2DraftLinkShowsTheDraftsOwnPrices(t *testing.T) {
 	f.Totals.Delivery, f.Totals.Total, f.Totals.Due = money.BDT(0), money.BDT(189000), money.BDT(189000)
 	h.ord.mu.Unlock()
 	_, ftok := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkCheckout, OrderID: &free.ID})
-	if v := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+ftok, nil), 200); v.Delivery == nil || v.Delivery.InsideDhakaMinor != 0 || v.Delivery.OutsideDhakaMinor != 0 {
+	if v := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+ftok, nil), 200); v.Delivery == nil || v.Delivery.InsideDhakaMinor != 0 || v.Delivery.OutsideDhakaMinor != 0 {
 		t.Errorf("waived delivery shown as %+v", v.Delivery)
 	}
-	q = mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+ftok+"/quote", map[string]any{"address": map[string]any{"district": "Sylhet"}}), 200)
+	q = testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+ftok+"/quote", map[string]any{"address": map[string]any{"district": "Sylhet"}}), 200)
 	if q.Totals.DeliveryMinor != 0 || q.Totals.TotalMinor != 189000 {
 		t.Errorf("waived delivery quoted as %+v", q.Totals)
 	}
@@ -243,7 +243,7 @@ func TestReview2SecondPaidEventDoesNotPayAnOlderAttempt(t *testing.T) {
 // advanceLinkByAmount finds an order's advance-fee link by its amount (its token may have expired).
 func (h *harness) advanceLinkByAmount(t *testing.T, orderID uuid.UUID, amount int64) uuid.UUID {
 	t.Helper()
-	page := mustJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?purpose=advance_fee&order_id="+orderID.String(), nil), 200)
+	page := testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, h.api(t, "owner", "GET", "/links?purpose=advance_fee&order_id="+orderID.String(), nil), 200)
 	for _, l := range page.Data {
 		if l.AmountMinor != nil && *l.AmountMinor == amount {
 			return l.ID

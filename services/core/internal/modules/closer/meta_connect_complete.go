@@ -34,20 +34,9 @@ func (s *service) CompleteFacebook(ctx context.Context, tid uuid.UUID, in contra
 	if _, err := s.consumeSession(ctx, tid, contracts.MetaKindFacebook, in.State, in.Code, nil); err != nil {
 		return contracts.MetaConnectStatus{}, err
 	}
-	g, err := s.metaGraph(cfg)
+	g, tok, info, err := s.metaExchange(ctx, cfg, in.Code, "login")
 	if err != nil {
 		return contracts.MetaConnectStatus{}, err
-	}
-	tok, err := g.ExchangeCode(ctx, in.Code, "")
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	info, err := g.DebugToken(ctx, tok.AccessToken)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	if !info.Valid {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable("meta_token_invalid", "Meta says the login is not valid"+suffix(info.Error))
 	}
 	if miss := missingScopes(info, metaFacebookScopes); len(miss) > 0 {
 		return contracts.MetaConnectStatus{}, apperr.Unprocessable(channel.CodeMetaDenied,
@@ -203,21 +192,7 @@ func (s *service) saveAsset(ctx context.Context, tid uuid.UUID, cfg Settings, a 
 				a.SignupAt = prev.SignupAt
 			}
 		}
-		if a.SealedToken, a.TokenHint, a.KeyID, err = s.seal(tid, assetPurpose(a.ID), token); err != nil {
-			return err
-		}
-		next := s.now().Add(time.Duration(cfg.MetaCheckIntervalHours) * time.Hour)
-		a.NextCheckAt, a.UpdatedAt = &next, s.now()
-		acct, err := s.attachChannel(ctx, tx, tid, cfg, a.Channel, a.AccountID, a.Name)
-		if err != nil {
-			return err
-		}
-		a.ChannelAccountID = &acct.ID
-		out, err := s.st.upsertMetaAsset(ctx, tx, tid, a)
-		if err != nil {
-			return err
-		}
-		return s.audit(ctx, tx, "closer.meta_asset.connected", "closer.meta_asset", out.ID.String(), nil, assetView(out))
+		return s.writeAsset(ctx, tx, tid, cfg, a, token)
 	})
 }
 
@@ -255,20 +230,9 @@ func (s *service) CompleteWhatsApp(ctx context.Context, tid uuid.UUID, in contra
 	}); err != nil {
 		return contracts.MetaConnectStatus{}, err
 	}
-	g, err := s.metaGraph(cfg)
+	g, tok, info, err := s.metaExchange(ctx, cfg, in.Code, "signup token")
 	if err != nil {
 		return contracts.MetaConnectStatus{}, err
-	}
-	tok, err := g.ExchangeCode(ctx, in.Code, "")
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	info, err := g.DebugToken(ctx, tok.AccessToken)
-	if err != nil {
-		return contracts.MetaConnectStatus{}, err
-	}
-	if !info.Valid {
-		return contracts.MetaConnectStatus{}, apperr.Unprocessable("meta_token_invalid", "Meta says the signup token is not valid"+suffix(info.Error))
 	}
 	if miss := missingScopes(info, metaWhatsAppScopes); len(miss) > 0 {
 		return contracts.MetaConnectStatus{}, apperr.Unprocessable(channel.CodeMetaDenied, "the signup did not grant: "+strings.Join(miss, ", ")).WithMeta("missing", miss)
@@ -363,27 +327,53 @@ func (s *service) CompleteWhatsApp(ctx context.Context, tid uuid.UUID, in contra
 	return st, err
 }
 
+// writeAsset seals the asset's token, attaches its channel account and stores it, audited (caller's transaction).
+func (s *service) writeAsset(ctx context.Context, tx pgx.Tx, tid uuid.UUID, cfg Settings, a metaAsset, token string) error {
+	var err error
+	if a.SealedToken, a.TokenHint, a.KeyID, err = s.seal(tid, assetPurpose(a.ID), token); err != nil {
+		return err
+	}
+	next := s.now().Add(time.Duration(cfg.MetaCheckIntervalHours) * time.Hour)
+	a.NextCheckAt, a.UpdatedAt = &next, s.now()
+	acct, err := s.attachChannel(ctx, tx, tid, cfg, a.Channel, a.AccountID, a.Name)
+	if err != nil {
+		return err
+	}
+	a.ChannelAccountID = &acct.ID
+	out, err := s.st.upsertMetaAsset(ctx, tx, tid, a)
+	if err != nil {
+		return err
+	}
+	return s.audit(ctx, tx, "closer.meta_asset.connected", "closer.meta_asset", out.ID.String(), nil, assetView(out))
+}
+
+// metaExchange trades a login code for a token and has Meta inspect it: the graph to go on with, the token and what
+// Meta says of it. A token Meta says is not valid is refused (meta_token_invalid; what is "login" or "signup token").
+func (s *service) metaExchange(ctx context.Context, cfg Settings, code, what string) (channel.MetaGraph, channel.MetaToken, channel.MetaTokenInfo, error) {
+	g, err := s.metaGraph(cfg)
+	if err != nil {
+		return nil, channel.MetaToken{}, channel.MetaTokenInfo{}, err
+	}
+	tok, err := g.ExchangeCode(ctx, code, "")
+	if err != nil {
+		return nil, channel.MetaToken{}, channel.MetaTokenInfo{}, err
+	}
+	info, err := g.DebugToken(ctx, tok.AccessToken)
+	if err != nil {
+		return nil, channel.MetaToken{}, channel.MetaTokenInfo{}, err
+	}
+	if !info.Valid {
+		return nil, channel.MetaToken{}, channel.MetaTokenInfo{}, apperr.Unprocessable("meta_token_invalid", "Meta says the "+what+" is not valid"+suffix(info.Error))
+	}
+	return g, tok, info, nil
+}
+
 // saveAssetWithID is saveAsset for an asset whose id was fixed beforehand (its PIN is sealed under that id).
 func (s *service) saveAssetWithID(ctx context.Context, tid uuid.UUID, cfg Settings, a metaAsset, token string) error {
 	if a.ID == uuid.Nil {
 		return s.saveAsset(ctx, tid, cfg, a, token)
 	}
 	return s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		var err error
-		if a.SealedToken, a.TokenHint, a.KeyID, err = s.seal(tid, assetPurpose(a.ID), token); err != nil {
-			return err
-		}
-		next := s.now().Add(time.Duration(cfg.MetaCheckIntervalHours) * time.Hour)
-		a.NextCheckAt, a.UpdatedAt = &next, s.now()
-		acct, err := s.attachChannel(ctx, tx, tid, cfg, a.Channel, a.AccountID, a.Name)
-		if err != nil {
-			return err
-		}
-		a.ChannelAccountID = &acct.ID
-		out, err := s.st.upsertMetaAsset(ctx, tx, tid, a)
-		if err != nil {
-			return err
-		}
-		return s.audit(ctx, tx, "closer.meta_asset.connected", "closer.meta_asset", out.ID.String(), nil, assetView(out))
+		return s.writeAsset(ctx, tx, tid, cfg, a, token)
 	})
 }

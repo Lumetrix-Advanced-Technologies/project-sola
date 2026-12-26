@@ -64,9 +64,7 @@ func TestProductTiersFollowTheSubscription(t *testing.T) {
 			map[string]string{"erp": "erp_pro", "keeper": "keeper_pro", "connect": "connect_pro"}},
 	} {
 		au := h.tenant("AU", "AUD")
-		if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-			t.Fatal(err)
-		}
+		h.freePlan(t, au)
 		if got, err := pt.ProductTiers(h.ctx, au); err != nil || got["erp"] != "erp_free" {
 			t.Fatalf("%s: before the purchase %v %v", c.name, got, err)
 		}

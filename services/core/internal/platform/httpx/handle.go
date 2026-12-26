@@ -46,11 +46,14 @@ func Done(w http.ResponseWriter, err error) error {
 }
 
 // TenantAndID reads the caller's tenant (403 tenant_required), then the {id} path parameter (400 invalid_id).
-func TenantAndID(r *http.Request) (tid, id uuid.UUID, err error) {
+func TenantAndID(r *http.Request) (tid, id uuid.UUID, err error) { return TenantAndParam(r, "id") }
+
+// TenantAndParam is TenantAndID for a path parameter of another name ({order_id}, {link_id} …).
+func TenantAndParam(r *http.Request, name string) (tid, id uuid.UUID, err error) {
 	if tid, err = TenantID(r.Context()); err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
-	id, err = URLParamUUID(r, "id")
+	id, err = URLParamUUID(r, name)
 	return tid, id, err
 }
 
@@ -61,6 +64,78 @@ func DecodeOptional(r *http.Request, dst any) error {
 		return nil
 	}
 	return Decode(r, dst)
+}
+
+// TenantPage reads the caller's tenant (403 tenant_required), then ?limit= and ?cursor= (PageParams): the head of a
+// list that reads its filter between the page parameters and the cursor (After).
+func TenantPage(r *http.Request) (tid uuid.UUID, limit int, cursor string, err error) {
+	if tid, err = TenantID(r.Context()); err != nil {
+		return uuid.Nil, 0, "", err
+	}
+	limit, cursor, err = PageParams(r)
+	return tid, limit, cursor, err
+}
+
+// TenantAndBody reads the caller's tenant, then decodes the JSON body into dst (Decode): the head of a handler that
+// checks or completes its input before calling the service.
+func TenantAndBody(r *http.Request, dst any) (uuid.UUID, error) {
+	tid, err := TenantID(r.Context())
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return tid, Decode(r, dst)
+}
+
+// TenantIDAndBody is TenantAndBody with the {id} path parameter read between them (TenantAndID).
+func TenantIDAndBody(r *http.Request, dst any) (tid, id uuid.UUID, err error) {
+	if tid, id, err = TenantAndID(r); err != nil {
+		return tid, id, err
+	}
+	return tid, id, Decode(r, dst)
+}
+
+// TenantIDAndOptionalBody is TenantIDAndBody for a body that may be left out (DecodeOptional).
+func TenantIDAndOptionalBody(r *http.Request, dst any) (tid, id uuid.UUID, err error) {
+	if tid, id, err = TenantAndID(r); err != nil {
+		return tid, id, err
+	}
+	return tid, id, DecodeOptional(r, dst)
+}
+
+// TenantAndQueryUUID reads the caller's tenant, then the optional uuid query parameter name (QueryUUID).
+func TenantAndQueryUUID(r *http.Request, name string) (tid uuid.UUID, v *uuid.UUID, err error) {
+	if tid, err = TenantID(r.Context()); err == nil {
+		v, err = QueryUUID(r, name)
+	}
+	return tid, v, err
+}
+
+// TenantAndQueryBool reads the caller's tenant, then the boolean query parameter name (QueryBool).
+func TenantAndQueryBool(r *http.Request, name string, def bool) (tid uuid.UUID, v bool, err error) {
+	if tid, err = TenantID(r.Context()); err == nil {
+		v, err = QueryBool(r, name, def)
+	}
+	return tid, v, err
+}
+
+// TenantAndQueryInt reads the caller's tenant, then the integer query parameter name (QueryInt).
+func TenantAndQueryInt(r *http.Request, name string, def int) (tid uuid.UUID, v int, err error) {
+	if tid, err = TenantID(r.Context()); err == nil {
+		v, err = QueryInt(r, name, def)
+	}
+	return tid, v, err
+}
+
+// TenantAnd reads the caller's tenant, then read(ctx, tenant) (its settings, a view): the head of a handler that
+// builds its answer from them.
+func TenantAnd[T any](r *http.Request, read func(ctx context.Context, tid uuid.UUID) (T, error)) (uuid.UUID, T, error) {
+	tid, err := TenantID(r.Context())
+	if err != nil {
+		var zero T
+		return tid, zero, err
+	}
+	v, err := read(r.Context(), tid)
+	return tid, v, err
 }
 
 // Call answers 200 with fn(ctx, tenant).
@@ -129,6 +204,26 @@ func ApplyID[In, T any](w http.ResponseWriter, r *http.Request, status int, fn f
 	}
 	v, err := fn(r.Context(), tid, id, in)
 	return ReplyStatus(w, status, v, err)
+}
+
+// ApplyIDOptional is ApplyID for a body that may be left out (DecodeOptional): fn gets the zero In without one.
+func ApplyIDOptional[In, T any](w http.ResponseWriter, r *http.Request, status int, fn func(ctx context.Context, tid, id uuid.UUID, in In) (T, error)) error {
+	tid, id, err := TenantAndID(r)
+	if err != nil {
+		return err
+	}
+	var in In
+	if err := DecodeOptional(r, &in); err != nil {
+		return err
+	}
+	v, err := fn(r.Context(), tid, id, in)
+	return ReplyStatus(w, status, v, err)
+}
+
+// Reason is the optional body of an action that may say why it was taken (a revoke, a cancel, a void):
+// {"reason": "…"}.
+type Reason struct {
+	Reason string `json:"reason"`
 }
 
 // List is the answer of a list that is not paged: {"data": [...]} (null for a nil slice, as the map literals it

@@ -302,8 +302,7 @@ func (h *harness) walletRefunds(t *testing.T, adv shield.AdvancePayment) int {
 func (h *harness) payWithBkash(t *testing.T, token string) shield.PayStart {
 	t.Helper()
 	rec := h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "bkash"})
-	testkit.Status(t, rec, 200)
-	start := testkit.JSON[shield.PayStart](t, rec)
+	start := testkit.StatusJSON[shield.PayStart](t, rec, 200)
 	u, _ := url.Parse(start.RedirectURL)
 	testkit.Status(t, h.env.Do(t, "GET", "/hooks/shield/bkash/callback?"+u.RawQuery, "", nil, "Accept", "application/json"), 200)
 	return start

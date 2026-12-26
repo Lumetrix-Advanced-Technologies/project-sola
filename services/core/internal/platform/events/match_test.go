@@ -1,9 +1,11 @@
 package events
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestMatchType(t *testing.T) {
@@ -45,5 +47,30 @@ func TestNewEvent(t *testing.T) {
 	}
 	if _, err := New(tid, "bad", "", nil); err == nil {
 		t.Fatal("invalid type accepted")
+	}
+}
+
+type recordingBus struct{ got []Event }
+
+func (b *recordingBus) PublishTx(_ context.Context, _ pgx.Tx, e Event) error {
+	b.got = append(b.got, e)
+	return nil
+}
+
+func TestPublishBuildsTheEvent(t *testing.T) {
+	bus := &recordingBus{}
+	tid := uuid.New()
+	if err := Publish(context.Background(), bus, nil, tid, "stock.level.changed", "p-1", map[string]int{"qty": 3}); err != nil {
+		t.Fatal(err)
+	}
+	if len(bus.got) != 1 {
+		t.Fatalf("published %d", len(bus.got))
+	}
+	e := bus.got[0]
+	if e.TenantID != tid || e.Type != "stock.level.changed" || e.Subject != "p-1" || e.Source != "stock" || string(e.Data) != `{"qty":3}` {
+		t.Fatalf("event %+v", e)
+	}
+	if err := Publish(context.Background(), bus, nil, tid, "Not A Type", "", nil); err == nil || len(bus.got) != 1 {
+		t.Fatalf("an invalid type was published: %v", err)
 	}
 }

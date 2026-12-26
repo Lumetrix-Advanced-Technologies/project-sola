@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -47,16 +46,11 @@ func (e *testEnv) company(t *testing.T) Company {
 // publish writes an event to the outbox (as another module would) in its own tenant transaction.
 func (e *testEnv) publish(t *testing.T, typ string, occurred time.Time, data any) uuid.UUID {
 	t.Helper()
-	ev, err := events.New(e.Tenant, typ, "", data)
-	if err != nil {
-		t.Fatalf("event: %v", err)
-	}
+	ev := testkit.Event(t, e.Tenant, typ, "", data)
 	if !occurred.IsZero() {
 		ev.OccurredAt = occurred
 	}
-	if err := e.DB.InTenantTx(e.ctx, e.Tenant, func(tx pgx.Tx) error { return e.Deps.Bus.PublishTx(e.ctx, tx, ev) }); err != nil {
-		t.Fatalf("publish %s: %v", typ, err)
-	}
+	e.Publish(t, ev)
 	return ev.ID
 }
 

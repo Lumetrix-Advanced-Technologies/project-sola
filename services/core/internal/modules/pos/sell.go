@@ -654,12 +654,7 @@ func (s *service) cardAccount(ctx context.Context, tenantID uuid.UUID, cfg Setti
 }
 
 func (s *service) getSale(ctx context.Context, tenantID, id uuid.UUID) (Sale, error) {
-	var out Sale
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.getSale(ctx, tx, id, false)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Sale, error) { return s.st.getSale(ctx, tx, id, false) })
 	if err != nil {
 		return out, err
 	}

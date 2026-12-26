@@ -84,16 +84,6 @@ func (m *Module) routes(r chi.Router) {
 
 // --- helpers -------------------------------------------------------------------------
 
-// callerUser returns the caller's user id (nil for API keys).
-func callerUser(r *http.Request) *uuid.UUID {
-	p, ok := httpx.PrincipalFrom(r.Context())
-	if !ok || p.UserID == uuid.Nil {
-		return nil
-	}
-	id := p.UserID
-	return &id
-}
-
 func splitList(v string) []string {
 	var out []string
 	for _, s := range strings.Split(v, ",") {
@@ -166,15 +156,12 @@ func (m *Module) restoreContact(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) tagContact(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Add    []string `json:"add"`
 		Remove []string `json:"remove"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	c, err := m.svc.UpdateTags(r.Context(), tid, id, in.Add, in.Remove, true)
@@ -182,15 +169,12 @@ func (m *Module) tagContact(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) mergeContacts(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		PrimaryID    uuid.UUID   `json:"primary_id"`
 		DuplicateIDs []uuid.UUID `json:"duplicate_ids"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.PrimaryID == uuid.Nil {
@@ -232,17 +216,14 @@ func (m *Module) contactIdentities(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) linkIdentity(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Channel    contracts.Channel `json:"channel"`
 		ExternalID string            `json:"external_id"`
 		AccountID  string            `json:"account_id"`
 		Move       bool              `json:"move"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	x, err := m.svc.LinkIdentity(r.Context(), tid, id, in.Channel, in.ExternalID, in.AccountID, in.Move)
@@ -272,11 +253,7 @@ func (m *Module) findIdentity(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) tags(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, err := httpx.QueryInt(r, "limit", 100)
+	tid, limit, err := httpx.TenantAndQueryInt(r, "limit", 100)
 	if err != nil {
 		return err
 	}
@@ -326,15 +303,12 @@ func (m *Module) board(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) addStage(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		StageInput
 		Position *int `json:"position"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	st, err := m.svc.AddStage(r.Context(), tid, id, in.StageInput, in.Position)
@@ -342,14 +316,11 @@ func (m *Module) addStage(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) reorderStages(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		StageIDs []uuid.UUID `json:"stage_ids"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	p, err := m.svc.ReorderStages(r.Context(), tid, id, in.StageIDs)
@@ -398,7 +369,7 @@ func (m *Module) listDeals(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) createDeal(w http.ResponseWriter, r *http.Request) error {
 	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in DealInput) (Deal, error) {
 		if in.OwnerUserID == nil {
-			in.OwnerUserID = callerUser(r)
+			in.OwnerUserID = httpx.CallerUserID(r)
 		}
 		return m.svc.CreateDeal(ctx, tid, in)
 	})
@@ -456,7 +427,7 @@ func (m *Module) listActivities(w http.ResponseWriter, r *http.Request) error {
 
 func (m *Module) createActivity(w http.ResponseWriter, r *http.Request) error {
 	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in ActivityInput) (Activity, error) {
-		return m.svc.CreateActivity(ctx, tid, in, callerUser(r))
+		return m.svc.CreateActivity(ctx, tid, in, httpx.CallerUserID(r))
 	})
 }
 
@@ -478,7 +449,7 @@ func (m *Module) myTasks(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	user := callerUser(r)
+	user := httpx.CallerUserID(r)
 	if user == nil {
 		return apperr.Forbidden("user_required", "my tasks needs a signed-in user (API keys have no tasks)")
 	}
@@ -515,19 +486,16 @@ func (m *Module) listSegments(w http.ResponseWriter, r *http.Request) error {
 
 func (m *Module) createSegment(w http.ResponseWriter, r *http.Request) error {
 	return httpx.Apply(w, r, http.StatusCreated, func(ctx context.Context, tid uuid.UUID, in SegmentInput) (Segment, error) {
-		return m.svc.CreateSegment(ctx, tid, in, callerUser(r))
+		return m.svc.CreateSegment(ctx, tid, in, httpx.CallerUserID(r))
 	})
 }
 
 func (m *Module) previewSegment(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
 	var in struct {
 		Rules SegmentRules `json:"rules"`
 	}
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	out, err := m.svc.PreviewSegment(r.Context(), tid, in.Rules)

@@ -208,18 +208,7 @@ func (c whopClient) call(ctx context.Context, method, path string, q url.Values,
 	if idem != "" {
 		req.Header.Set("Idempotency-Key", idem)
 	}
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		req.Body, req.ContentType = b, "application/json"
-	}
-	r, err := c.http.do(ctx, req)
-	if err != nil {
-		return err
-	}
-	if r.Status < 200 || r.Status > 299 {
+	return c.http.doJSON(ctx, req, body, out, func(r lvResponse) error {
 		var e struct {
 			Error *struct {
 				Type    string `json:"type"`
@@ -233,11 +222,7 @@ func (c whopClient) call(ctx context.Context, method, path string, q url.Values,
 			msg = e.Error.Message
 		}
 		return lvStatusError(PlatformWhop, r, c.http.now(), 0, msg)
-	}
-	if out == nil || len(r.Body) == 0 {
-		return nil
-	}
-	return lvDecode(PlatformWhop, r.Body, out)
+	})
 }
 
 type whopAccount struct {

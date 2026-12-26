@@ -217,8 +217,7 @@ func TestOpsIntegrationsShowThePaymentProviderOverride(t *testing.T) {
 	}
 	ports.Replace[contracts.Payments](env.Deps.Ports, fakeOverrides{})
 	rec := env.Do(t, "GET", "/ops/v1/integrations?tenant_id="+tid.String(), tok, nil)
-	testkit.Status(t, rec, 200)
-	v := testkit.JSON[ops.IntegrationsView](t, rec)
+	v := testkit.StatusJSON[ops.IntegrationsView](t, rec, 200)
 	ov := v.PaymentProviderOverride
 	if ov == nil || !ov.Active || ov.Reason != "bKash account under review" || len(ov.Withheld) != 1 || ov.Withheld[0] != "bkash" ||
 		len(ov.Allowed) != 1 || ov.SetAt == nil || ov.SetBy == "" {

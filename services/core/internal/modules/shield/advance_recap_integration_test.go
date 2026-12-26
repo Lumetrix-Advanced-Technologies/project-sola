@@ -25,17 +25,7 @@ import (
 func TestOpenAdvanceIsRecappedWhenTheOrderIsPaidMeanwhile(t *testing.T) {
 	h := newPayHarness(t)
 	advances := func(o contracts.OrderSnapshot) (first, latest shield.AdvancePayment, n int) {
-		t.Helper()
-		as := h.view(t, o.ID).Advances
-		for _, a := range as {
-			if a.Attempt == 1 {
-				first = a
-			}
-			if a.Attempt == len(as) {
-				latest = a
-			}
-		}
-		return first, latest, len(as)
+		return latestAdvances(t, h, o)
 	}
 
 	// the shopper opened the ৳120 bKash page and left it; the merchant then records a bank transfer: ৳50 is still due
@@ -64,15 +54,7 @@ func TestOpenAdvanceIsRecappedWhenTheOrderIsPaidMeanwhile(t *testing.T) {
 	if changed["amount_minor"] != float64(5000) || changed["currency"] != "BDT" || changed["payment_url"] != *latest.LinkURL {
 		t.Fatalf("409 advance_amount_changed does not name the new advance and its link: %v (link %s)", changed, *latest.LinkURL)
 	}
-	if a, err := h.pay.GetAttempt(h.ctx, h.env.Tenant, *start.AttemptID); err != nil || a.Status != contracts.PaymentCancelled {
-		t.Fatalf("the ৳120 attempt is still open: %s %v", a.Status, err)
-	}
-	if got := len(h.outbox(t, h.env.Tenant, shield.EvAdvanceRequested)); got != requested+1 || h.msgr.count() != sent+1 {
-		t.Fatalf("new request: %d requested events (was %d), %d messages (was %d)", got, requested, h.msgr.count(), sent)
-	}
-	if v := h.view(t, o.ID).Verification; v.State != shield.StAwaitingPayment {
-		t.Fatalf("verification %s", v.State)
-	}
+	reRequested(t, h, o, *start.AttemptID, requested, sent)
 	// shield's own sa1. token follows the order's latest advance, so it now pays the ৳50 too (a checkout link is
 	// superseded instead: TestRecappedAdvanceSendsThePayerToItsNewLink)
 	if pv := h.publicView(t, token); pv.AmountMinor != 5000 || pv.Status != "awaiting_payment" {

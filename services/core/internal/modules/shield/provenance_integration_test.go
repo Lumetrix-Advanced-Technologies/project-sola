@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/shield"
@@ -20,11 +19,7 @@ import (
 func TestNetworkProvenance(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 	pepper := h.env.Deps.Config.PIIPepper
 	tenant := h.env.Tenant
 	contributor := shield.ContributorKey(pepper, tenant)

@@ -3,7 +3,6 @@ package billing
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -22,6 +21,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
@@ -111,6 +111,14 @@ func (h *harness) wireSimulator() {
 }
 
 // tenant creates a workspace in country with an owner.
+// freePlan puts the workspace on the free plan (the set_plan action), as an operator would.
+func (h *harness) freePlan(t testing.TB, tid uuid.UUID) {
+	t.Helper()
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &tid, `{"plan_code":"free"}`)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (h *harness) tenant(country, currency string) uuid.UUID {
 	h.t.Helper()
 	pack := countrypack.ForTenant(country, currency)
@@ -137,8 +145,7 @@ func (h *harness) do(method, path, token string, body any) *httptest.ResponseRec
 func (h *harness) view(tenantID uuid.UUID) SubscriptionView {
 	h.t.Helper()
 	rec := h.do("GET", "/v1/billing/subscription", h.token(tenantID), nil)
-	testkit.Status(h.t, rec, 200)
-	return testkit.JSON[SubscriptionView](h.t, rec)
+	return testkit.StatusJSON[SubscriptionView](h.t, rec, 200)
 }
 
 func (h *harness) sub(tenantID uuid.UUID) Subscription {
@@ -183,19 +190,9 @@ func (h *harness) events(tenantID uuid.UUID) []string {
 	h.t.Helper()
 	var out []string
 	err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(h.ctx, `SELECT type FROM platform.outbox WHERE tenant_id = $1 AND source = 'billing' ORDER BY occurred_at, created_at, id`, tenantID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				return err
-			}
-			out = append(out, s)
-		}
-		return rows.Err()
+		var err error
+		out, err = db.All(h.ctx, tx, db.Column[string], `SELECT type FROM platform.outbox WHERE tenant_id = $1 AND source = 'billing' ORDER BY occurred_at, created_at, id`, tenantID)
+		return err
 	})
 	if err != nil {
 		h.t.Fatal(err)
@@ -207,31 +204,8 @@ func (h *harness) events(tenantID uuid.UUID) []string {
 // payload is binding only once a test asserts it, D-054).
 func (h *harness) eventPayloads(tenantID uuid.UUID, typ string) []map[string]any {
 	h.t.Helper()
-	var out []map[string]any
-	err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(h.ctx, `SELECT data FROM platform.outbox WHERE tenant_id = $1 AND source = 'billing' AND type = $2
-			ORDER BY occurred_at, created_at, id`, tenantID, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var raw []byte
-			if err := rows.Scan(&raw); err != nil {
-				return err
-			}
-			var m map[string]any
-			if err := json.Unmarshal(raw, &m); err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	return out
+	return testkit.DataOf(testkit.OutboxWhere(h.t, h.env.DB, `WHERE tenant_id = $1 AND source = 'billing' AND type = $2
+		ORDER BY occurred_at, created_at, id`, tenantID, typ))
 }
 
 // noPII fails when an event payload carries a person's name, email or phone (event-catalog.md §2: ids, codes, amounts

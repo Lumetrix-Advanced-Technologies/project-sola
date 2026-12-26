@@ -164,13 +164,7 @@ func (s *Store) scope(ctx context.Context, tenant uuid.UUID) (map[string]bool, e
 	}
 	// Inside a caller's transaction read through it (feature_flags has no RLS): a second pool connection here
 	// deadlocks the pool under load (db.Ambient). Platform transactions may hold uncommitted flag writes: not cached.
-	cacheIt := true
-	var err error
-	if tx, platform, ok := db.Ambient(ctx); ok {
-		err, cacheIt = read(tx), !platform
-	} else {
-		err = s.db.InPlatformReadTx(ctx, read)
-	}
+	cacheIt, err := s.db.AmbientRead(ctx, read)
 	if err != nil {
 		return nil, err
 	}

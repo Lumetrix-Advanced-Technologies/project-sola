@@ -3,7 +3,6 @@
 package channel
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -13,15 +12,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/metaapi"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 )
@@ -60,33 +58,6 @@ const (
 	CodeSendFailed    = "channel_send_failed"
 )
 
-var graphVersionRe = regexp.MustCompile(`^v[0-9]{1,2}\.[0-9]{1,2}$`)
-
-// ValidGraphVersion reports whether v looks like a Graph API version ("v21.0").
-func ValidGraphVersion(v string) bool { return graphVersionRe.MatchString(v) }
-
-// ValidGraphBase reports whether base is an acceptable Graph API base URL:
-// https, or http only for loopback hosts (tests, local mocks).
-func ValidGraphBase(base string) bool {
-	u, err := url.Parse(base)
-	if err != nil || u.Host == "" || u.RawQuery != "" || u.User != nil {
-		return false
-	}
-	if u.Scheme == "https" {
-		return true
-	}
-	host := u.Hostname()
-	if u.Scheme == "http" {
-		if host == "localhost" {
-			return true
-		}
-		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-			return true
-		}
-	}
-	return false
-}
-
 type graphAdapter struct {
 	name          string
 	base          string
@@ -118,10 +89,10 @@ func newGraphFactory(name string) Factory {
 		if a.version == "" {
 			a.version = DefaultGraphVersion
 		}
-		if !ValidGraphBase(a.base) {
+		if !metaapi.ValidGraphBase(a.base) {
 			return nil, ikit.NotConfigured(name, "graph_api_base must be an https URL")
 		}
-		if !ValidGraphVersion(a.version) {
+		if !metaapi.ValidGraphVersion(a.version) {
 			return nil, ikit.NotConfigured(name, "graph_api_version must look like v21.0")
 		}
 		if name == WhatsApp {
@@ -143,9 +114,9 @@ func newGraphFactory(name string) Factory {
 }
 
 func init() {
-	Register(Messenger, newGraphFactory(Messenger))
-	Register(Instagram, newGraphFactory(Instagram))
-	Register(WhatsApp, newGraphFactory(WhatsApp))
+	Adapters.Register(Messenger, newGraphFactory(Messenger))
+	Adapters.Register(Instagram, newGraphFactory(Instagram))
+	Adapters.Register(WhatsApp, newGraphFactory(WhatsApp))
 }
 
 // Name implements Provider.
@@ -173,34 +144,10 @@ func (a *graphAdapter) endpoint(path string) string {
 	return u
 }
 
-// graphError is the Graph API error envelope.
-type graphError struct {
-	Error struct {
-		Message      string `json:"message"`
-		Type         string `json:"type"`
-		Code         int    `json:"code"`
-		ErrorSubcode int    `json:"error_subcode"`
-		FBTraceID    string `json:"fbtrace_id"`
-	} `json:"error"`
-}
-
 // mapGraphError turns a Graph error into an apperr (or a retryable ikit.Unavailable).
 func mapGraphError(provider string, status int, body []byte) error {
-	var ge graphError
-	_ = json.Unmarshal(body, &ge)
-	e := ge.Error
-	msg := strings.TrimSpace(e.Message)
-	if msg == "" {
-		msg = http.StatusText(status)
-	}
-	detail := fmt.Sprintf("%s: %s (code %d", provider, msg, e.Code)
-	if e.ErrorSubcode != 0 {
-		detail += fmt.Sprintf("/%d", e.ErrorSubcode)
-	}
-	if e.FBTraceID != "" {
-		detail += ", trace " + e.FBTraceID
-	}
-	detail += ")"
+	e := metaapi.DecodeGraphError(body)
+	detail := e.Detail(provider, status)
 	switch {
 	case status >= 500, status == http.StatusTooManyRequests,
 		e.Code == 1, e.Code == 2, e.Code == 4, e.Code == 17, e.Code == 32, e.Code == 613, e.Code == 80007,
@@ -219,22 +166,11 @@ func mapGraphError(provider string, status int, body []byte) error {
 }
 
 func (a *graphAdapter) do(ctx context.Context, method, rawURL string, in any, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
+	req, err := ikit.NewJSONRequest(ctx, method, rawURL, in)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+a.token)
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	resp, err := a.http.Do(req)
 	if err != nil {
 		return ikit.Unavailable(a.name, redactURLError(err))
@@ -441,7 +377,7 @@ func (a *graphAdapter) FetchMedia(ctx context.Context, at Attachment) (Media, er
 		}
 	}
 	u, err := url.Parse(src)
-	if err != nil || u.Scheme != "https" && !(u.Scheme == "http" && ValidGraphBase(u.Scheme+"://"+u.Host)) {
+	if err != nil || u.Scheme != "https" && !(u.Scheme == "http" && metaapi.ValidGraphBase(u.Scheme+"://"+u.Host)) {
 		return Media{}, apperr.Unprocessable(CodeRejected, a.name+": media url must be https")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)

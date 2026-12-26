@@ -1,11 +1,8 @@
 package shield_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -24,8 +21,6 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/modules/stock"
-	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -39,68 +34,24 @@ import (
 func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 	ctx := context.Background()
 	env := testkit.New(t, identity.New(), books.New(), stock.New(), crm.New(), sales.New(), checkout.New(), payments.New(), shield.New(), pulse.New())
-	env.Deps.Integr.SetPaymentDeliverer(func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
-		req := httptest.NewRequest(http.MethodPost, "/hooks/"+owner+"/simulator", bytes.NewReader(body))
-		req.Header = hdr.Clone()
-		rec := httptest.NewRecorder()
-		env.Handler.ServeHTTP(rec, req)
-		if rec.Code >= 300 {
-			return fmt.Errorf("hook %s: HTTP %d %s", owner, rec.Code, rec.Body.String())
-		}
-		return nil
-	})
+	env.DeliverPaymentHooks()
 	// a real Bangladeshi workspace and its owner (identity authenticates real users only)
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Pay First Ltd.", "slug": "pay-first",
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Pay First Ltd.", "slug": "pay-first",
 		"email": "owner@payfirst.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	tid, owner := sess.Tenant.ID, sess.AccessToken
-	settle := func() {
-		for i := 0; i < 10; i++ {
-			if env.Drain(t)+env.RunJobs(t) == 0 {
-				return
-			}
-		}
-	}
+	settle := func() { env.Settle(t, 10) }
 	call := func(method, path, token string, body any, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		rec := env.Do(t, method, path, token, body)
-		if rec.Code != want {
-			t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, want, rec.Body.String())
-		}
-		return rec
+		return env.Expect(t, method, path, token, body, want)
 	}
 
 	// a stocked product and the merchant's own bKash enabled (simulator)
-	if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
-	prod := testkit.JSON[struct {
-		ID uuid.UUID `json:"id"`
-	}](t, call("POST", "/v1/stock/products", owner, map[string]any{"sku": "DT-PAY-1", "name": "Jamdani Saree", "list_price_minor": 250000,
-		"cost_minor": 100000}, 201))
-	warehouses := testkit.JSON[struct {
-		Data []struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"data"`
-	}](t, call("GET", "/v1/stock/warehouses", owner, nil, 200))
-	call("POST", "/v1/stock/moves", owner, map[string]any{"kind": "receipt", "ref": "RCPT-PAY-1", "lines": []map[string]any{{"product_id": prod.ID,
-		"qty": 5, "warehouse_id": warehouses.Data[0].ID, "unit_cost_minor": 100000}}}, 201)
+	prod := stockedSaree(t, env, tid, owner, "DT-PAY-1", "RCPT-PAY-1")
 	call("POST", "/v1/payments/providers/bkash/enable", owner, nil, 200)
 	inv := ports.MustGet[contracts.Inventory](env.Deps.Ports)
 	orders := ports.MustGet[contracts.Orders](env.Deps.Ports)
 
 	// the page offers cash on delivery and bKash now (Bangladesh pack)
-	_, tok, err := ports.MustGet[contracts.Links](env.Deps.Ports).IssueOrderLink(ctx, tid, contracts.LinkInput{Purpose: contracts.LinkCheckout,
-		Channel: contracts.ChannelMessenger, Cart: []contracts.CartLine{{ProductID: prod.ID, Qty: qty.Int(1)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	tok := sareeLink(t, env, tid, prod)
 	page := testkit.JSON[checkout.PublicLink](t, call("GET", "/public/v1/checkout/links/"+tok, "", nil, 200))
 	var methods []string
 	for _, o := range page.Payment.Options {
@@ -119,7 +70,7 @@ func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 	if res.Status != contracts.StatusDraft || res.NextAction.Type != checkout.NextPayOnline || i < 0 {
 		t.Fatalf("submit = %+v", res)
 	}
-	if a, _ := inv.Available(ctx, tid, prod.ID, nil); a != qty.Int(4) {
+	if a, _ := inv.Available(ctx, tid, prod, nil); a != qty.Int(4) {
 		t.Fatalf("available while paying = %s, want 4 (held)", a)
 	}
 	settle()
@@ -155,7 +106,7 @@ func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 		t.Fatalf("shield did not approve as prepaid: decision %q history %+v", detail.RiskDecision, detail.History)
 	}
 	// the stock hold became the order's (no expiry) and was not taken twice
-	if a, _ := inv.Available(ctx, tid, prod.ID, nil); a != qty.Int(4) {
+	if a, _ := inv.Available(ctx, tid, prod, nil); a != qty.Int(4) {
 		t.Fatalf("available after confirm = %s, want 4", a)
 	}
 	// checkout: paid, nothing left to do
@@ -196,12 +147,7 @@ func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 		t.Fatalf("pulse gateway fee %d, provider fee %d", econ.GatewayFeeMinor, attempts[0].Fee.Minor)
 	}
 	// no shield advance was ever requested for this order
-	var advanceRows int
-	if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM shield.advance_payments WHERE order_id = $1`, orderID).Scan(&advanceRows)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	advanceRows := testkit.TenantScalar[int](t, env.DB, tid, `SELECT count(*) FROM shield.advance_payments WHERE order_id = $1`, orderID)
 	if advanceRows != 0 {
 		t.Fatalf("shield requested %d advance payments for a prepaid order", advanceRows)
 	}

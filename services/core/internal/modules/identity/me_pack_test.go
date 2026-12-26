@@ -20,8 +20,7 @@ func TestMeCarriesTheCountryPack(t *testing.T) {
 		body := map[string]string{"tenant_name": "Shop " + slug, "slug": slug, "email": slug + "@shop.test", "password": "long-enough-pass",
 			"name": "Founder", "country": country}
 		rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-		testkit.Status(t, rec, 201)
-		tok := testkit.JSON[session](t, rec).AccessToken
+		tok := testkit.StatusJSON[session](t, rec, 201).AccessToken
 		m := testkit.JSON[meView](t, env.Do(t, "GET", "/v1/identity/me", tok, nil))
 		if m.Tenant == nil {
 			t.Fatalf("%s: no tenant", slug)

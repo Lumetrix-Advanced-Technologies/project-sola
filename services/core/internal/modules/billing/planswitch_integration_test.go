@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -17,15 +16,7 @@ func TestPortalPlanSwitchFollowsThePriceCharged(t *testing.T) {
 	h := newHarness(t)
 	fs := newFakeStripe(t)
 	au := h.tenant("AU", "AUD")
-	hub := h.s.resolve
-	h.s.resolve = func(name string, creds map[string]string) (payment.Provider, error) {
-		if name != payment.NameStripe {
-			return hub(name, creds)
-		}
-		f, _ := payment.Lookup(payment.NameStripe)
-		return f(ikit.Config{Name: name, Credentials: creds, Clock: h.env.Clock, HTTP: fs.srv.Client()})
-	}
-	h.setSettings(map[string]any{"stripe": map[string]any{"secret_key": "sk_test_billing", "webhook_secret": whsec, "base_url": fs.srv.URL}})
+	h.useFakeStripe(fs)
 	now := h.env.Clock.Now()
 	periodEnd := now.AddDate(0, 1, 0)
 	routing := map[string]any{"owletly_tenant": au.String(), "owletly_owner": "billing", "owletly_purpose": "subscription"}

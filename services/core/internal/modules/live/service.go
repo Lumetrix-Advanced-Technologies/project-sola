@@ -11,10 +11,10 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 type metrics struct {
@@ -41,11 +41,7 @@ func newMetrics(d *module.Deps) metrics {
 	}
 }
 
-func inc(c *prometheus.CounterVec, labels ...string) {
-	if c != nil {
-		c.WithLabelValues(labels...).Inc()
-	}
-}
+var inc = telemetry.Inc
 
 type service struct {
 	d   *module.Deps
@@ -105,20 +101,6 @@ func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ty
 		return err
 	}
 	return s.d.Bus.PublishTx(ctx, tx, e)
-}
-
-// savepoint runs fn inside a SAVEPOINT of tx so a failed port call (another module joining the transaction
-// through db.WithTx) cannot poison the business transaction.
-func savepoint(ctx context.Context, tx pgx.Tx, fn func() error) error {
-	sp, err := db.Unwrap(tx).Begin(ctx)
-	if err != nil {
-		return err
-	}
-	if ferr := fn(); ferr != nil {
-		_ = sp.Rollback(ctx)
-		return ferr
-	}
-	return sp.Commit(ctx)
 }
 
 func actorString(ctx context.Context) string {

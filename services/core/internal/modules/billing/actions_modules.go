@@ -12,6 +12,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
@@ -366,20 +367,10 @@ func (s *service) migrateToModules(ctx context.Context, only *uuid.UUID, dryRun 
 	}
 	var tenants []uuid.UUID
 	err = s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id FROM billing.subscriptions WHERE plan_code = ANY($1) AND ($2::uuid IS NULL OR tenant_id = $2)
+		var err error
+		tenants, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM billing.subscriptions WHERE plan_code = ANY($1) AND ($2::uuid IS NULL OR tenant_id = $2)
 			ORDER BY created_at`, legacy, only)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			tenants = append(tenants, id)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		return nil, err

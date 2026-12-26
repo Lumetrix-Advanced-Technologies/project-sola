@@ -21,45 +21,17 @@ import (
 
 // ListReconciliation lists queue items (status filter optional; connection optional).
 func (s *service) ListReconciliation(ctx context.Context, tid uuid.UUID, connID *uuid.UUID, status string) ([]ReconciliationItem, error) {
-	out := []ReconciliationItem{}
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+reconCols+` FROM connect.reconciliation_items WHERE ($1::uuid IS NULL OR connection_id=$1)
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]ReconciliationItem, error) {
+		return db.AllOrEmpty(ctx, tx, scanRecon, `SELECT `+reconCols+` FROM connect.reconciliation_items WHERE ($1::uuid IS NULL OR connection_id=$1)
 			AND ($2 = '' OR status=$2) ORDER BY created_at DESC, id DESC LIMIT 500`, connID, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			x, err := scanRecon(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, x)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // ListSettlementImports lists a connection's imported settlements (newest first).
 func (s *service) ListSettlementImports(ctx context.Context, tid, connID uuid.UUID) ([]SettlementImport, error) {
-	out := []SettlementImport{}
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+importCols+` FROM connect.settlement_imports WHERE connection_id=$1 ORDER BY settled_at DESC, id DESC LIMIT 200`, connID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			x, err := scanImport(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, x)
-		}
-		return rows.Err()
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]SettlementImport, error) {
+		return db.AllOrEmpty(ctx, tx, scanImport, `SELECT `+importCols+` FROM connect.settlement_imports WHERE connection_id=$1 ORDER BY settled_at DESC, id DESC LIMIT 200`, connID)
 	})
-	return out, err
 }
 
 // ResolveReconciliation is the human decision on an item: accept (book as reported), ignore (nothing booked) or
@@ -232,20 +204,10 @@ func (s *service) openItems(ctx context.Context, tid uuid.UUID, col string, id u
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, `SELECT `+reconCols+` FROM connect.reconciliation_items WHERE `+col+`=$1 AND status='open'
+		var err error
+		out, err = db.All(ctx, tx, scanRecon, `SELECT `+reconCols+` FROM connect.reconciliation_items WHERE `+col+`=$1 AND status='open'
 			AND external_order_id <> '' ORDER BY created_at, id LIMIT 500`, id)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			x, err := scanRecon(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, x)
-		}
-		return rows.Err()
+		return err
 	})
 	return out, err
 }

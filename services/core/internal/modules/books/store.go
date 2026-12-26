@@ -469,16 +469,7 @@ type EntryFilter struct {
 }
 
 func listEntries(ctx context.Context, tx pgx.Tx, f EntryFilter) ([]Entry, error) {
-	var from, to, after *Date
-	if !f.From.IsZero() {
-		from = &f.From
-	}
-	if !f.To.IsZero() {
-		to = &f.To
-	}
-	if !f.AfterDate.IsZero() {
-		after = &f.AfterDate
-	}
+	from, to, after := f.From.orNil(), f.To.orNil(), f.AfterDate.orNil()
 	rows, err := tx.Query(ctx, `SELECT `+entryCols+` FROM books.journal_entries e JOIN books.journals j ON j.id = e.journal_id
 		WHERE e.company_id = $1
 		  AND ($2 = '' OR j.code = $2)

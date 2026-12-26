@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
@@ -178,12 +179,7 @@ func (s *service) EnsureDefaultPipeline(ctx context.Context, tenantID uuid.UUID)
 // pipeline on first use.
 func (s *service) ListPipelines(ctx context.Context, tenantID uuid.UUID, includeArchived bool) ([]Pipeline, error) {
 	cfg := s.settings(ctx, tenantID)
-	var out []Pipeline
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.pipelines(ctx, tx, includeArchived)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Pipeline, error) { return s.st.pipelines(ctx, tx, includeArchived) })
 	if err != nil {
 		return nil, err
 	}

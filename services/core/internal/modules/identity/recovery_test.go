@@ -3,6 +3,8 @@ package identity
 import (
 	"strings"
 	"testing"
+
+	"github.com/patihash/owletly/core/internal/platform/config"
 )
 
 // The links of email verification and password reset open the merchant console: its origin follows notify's rule
@@ -20,8 +22,8 @@ func TestConsoleOrigin(t *testing.T) {
 		"":                               "http://localhost:5173",
 		"not a url":                      "http://localhost:5173",
 	} {
-		if got := consoleOrigin(base); got != want {
-			t.Errorf("consoleOrigin(%q) = %q, want %q", base, got, want)
+		if got := config.DeriveHost(base, "app", "http://localhost:5173"); got != want {
+			t.Errorf("console origin of %q = %q, want %q", base, got, want)
 		}
 	}
 }

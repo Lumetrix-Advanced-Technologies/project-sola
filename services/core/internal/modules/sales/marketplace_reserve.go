@@ -53,7 +53,7 @@ func (p marketplaceReservePort) ReserveImportedOrder(ctx context.Context, tenant
 			return err
 		}
 		ref := fmt.Sprintf("%s:r%d", reservationRefFor(o.ID), o.Version+1)
-		if err := savepoint(tctx, tx, func() error {
+		if err := db.Savepoint(tctx, tx, func() error {
 			res, err := inv.Reserve(tctx, tenantID, contracts.ReserveRequest{Ref: ref, Lines: lines, TTL: 0})
 			if err == nil && res.Ref != "" {
 				ref = res.Ref

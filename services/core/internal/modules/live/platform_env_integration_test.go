@@ -61,8 +61,7 @@ func TestPlatformEnvMetaApp(t *testing.T) {
 		t.Fatalf("another secret verifies: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = post("env-meta-app-secret-0001")
-	testkit.Status(t, rec, 200)
-	if hr := testkit.JSON[live.HookResult](t, rec); hr.Stored != 1 {
+	if hr := testkit.StatusJSON[live.HookResult](t, rec, 200); hr.Stored != 1 {
 		t.Fatalf("hook %+v", hr)
 	}
 	// a rotation (the file changed, owletly-core restarted): the old secret stops verifying at once
@@ -76,8 +75,7 @@ func TestPlatformEnvMetaApp(t *testing.T) {
 
 	// the settings view reports presence, never the values
 	rec = h.do(t, "GET", "/settings", nil)
-	testkit.Status(t, rec, 200)
-	v := testkit.JSON[live.SettingsView](t, rec)
+	v := testkit.StatusJSON[live.SettingsView](t, rec, 200)
 	if !v.MetaAppSecretSet || !v.MetaVerifyTokenSet || strings.Contains(rec.Body.String(), "meta-app-secret") || strings.Contains(rec.Body.String(), "env-verify") {
 		t.Fatalf("settings view %s", rec.Body.String())
 	}

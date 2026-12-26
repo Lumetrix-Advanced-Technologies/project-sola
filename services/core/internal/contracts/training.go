@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // TrainingPolicy is provided by closer: whether a workspace has opted in to let its first-party content improve
@@ -34,6 +36,32 @@ type TrainingQuery struct {
 	AfterAt time.Time
 	AfterID uuid.UUID
 	Limit   int
+}
+
+// TrainingOptedIn asks the TrainingPolicy port (closer's) whether the workspace is opted in now: false without one.
+func TrainingOptedIn(ctx context.Context, reg *ports.Registry, tenantID uuid.UUID) bool {
+	p, err := ports.Get[TrainingPolicy](reg)
+	if err != nil {
+		return false
+	}
+	return p.TrainingOptIn(ctx, tenantID)
+}
+
+// MaxTrainingPage bounds one TrainingRecords call.
+const MaxTrainingPage = 1000
+
+// Bounded is q with its limit inside MaxTrainingPage (no limit or too large a one: the most).
+func (q TrainingQuery) Bounded() TrainingQuery {
+	if q.Limit <= 0 || q.Limit > MaxTrainingPage {
+		q.Limit = MaxTrainingPage
+	}
+	return q
+}
+
+// Args are a training page query's $1 to $5, q Bounded: since, until, the cursor (at, id) and the limit.
+func (q TrainingQuery) Args() []any {
+	q = q.Bounded()
+	return []any{q.Since, q.Until, q.AfterAt, q.AfterID, q.Limit}
 }
 
 // TrainingRecord is one record offered to the training export. Its text is already free of the shopper's identifiers

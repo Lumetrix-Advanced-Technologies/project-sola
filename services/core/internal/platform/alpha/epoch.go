@@ -122,13 +122,7 @@ func ReadEpochOwner(ctx context.Context, q rowQuerier) (*Epoch, error) {
 
 // ReadEpoch reads the marker over the runtime pool (owletly-core, the CLI).
 func ReadEpoch(ctx context.Context, d *db.DB) (*Epoch, error) {
-	var e *Epoch
-	err := d.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		e, err = readEpoch(ctx, tx, false)
-		return err
-	})
-	return e, err
+	return db.PlatformRead(ctx, d, func(tx pgx.Tx) (*Epoch, error) { return readEpoch(ctx, tx, false) })
 }
 
 // WriteEpoch writes the marker once: the epoch is cfg's integrations mode, created now by cfg.Version. A marker that

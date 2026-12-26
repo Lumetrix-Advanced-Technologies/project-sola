@@ -22,7 +22,6 @@ import (
 
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/modules/stock"
-	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -47,11 +46,7 @@ func TestAPIShapeAnswers(t *testing.T) {
 	ctx := context.Background()
 
 	login := func(email, password string) string {
-		rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": email, "password": password})
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[struct {
-			AccessToken string `json:"access_token"`
-		}](t, rec).AccessToken
+		return env.Login(t, email, password)
 	}
 
 	// the empty workspace: a sign-up, its address marked verified (what the emailed link does), its owner on /v1
@@ -174,10 +169,7 @@ func TestAPIShapeAnswers(t *testing.T) {
 	runPhase("empty", empty, "")
 
 	// the demo shop: `owletly seed`, its owner and the platform operator
-	res, err := seed.Run(ctx, env.Deps)
-	if err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	res := env.Seed(t)
 	pw := env.Deps.Config.SeedPassword
 	owner := login("owner@dhakathreads.test", pw)
 	runPhase("seeded", owner, login(identity.PlatformAdminEmail, pw))

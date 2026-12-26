@@ -543,21 +543,14 @@ func (p opsPort) OpsAllConnections(ctx context.Context, q contracts.ConnectOpsQu
 	}
 	out := []OpsConnectionRow{}
 	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id, connection_id, platform, status, mode, connected_at, disconnected_at, last_error_code,
+		var err error
+		out, err = db.AllOrEmpty(ctx, tx, func(row pgx.Row) (r OpsConnectionRow, err error) {
+			err = row.Scan(&r.TenantID, &r.ConnectionID, &r.Platform, &r.Status, &r.Mode, &r.ConnectedAt, &r.DisconnectedAt, &r.LastErrorCode,
+				&r.OpsKilled, &r.FailedImports)
+			return r, err
+		}, `SELECT tenant_id, connection_id, platform, status, mode, connected_at, disconnected_at, last_error_code,
 			ops_killed, failed_imports FROM connect.ops_connection_rows($1, $2, $3)`, q.Kind, q.Status, limit)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r OpsConnectionRow
-			if err := rows.Scan(&r.TenantID, &r.ConnectionID, &r.Platform, &r.Status, &r.Mode, &r.ConnectedAt, &r.DisconnectedAt,
-				&r.LastErrorCode, &r.OpsKilled, &r.FailedImports); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		return nil, err
 	}

@@ -283,13 +283,7 @@ func (q *Queue) kindNames() []string {
 
 // Enqueue inserts j in its own transaction. See EnqueueTx.
 func (q *Queue) Enqueue(ctx context.Context, j Job) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := q.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		id, err = q.EnqueueTx(ctx, tx, j)
-		return err
-	})
-	return id, err
+	return db.PlatformWrite(ctx, q.db, func(tx pgx.Tx) (uuid.UUID, error) { return q.EnqueueTx(ctx, tx, j) })
 }
 
 // EnqueueTx inserts j inside the caller's transaction (tenant or platform),
@@ -429,25 +423,15 @@ func (q *Queue) claim(ctx context.Context, kinds []string, n int) ([]Job, error)
 	now := q.clk.Now()
 	var out []Job
 	err := q.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `UPDATE platform.jobs j
+		var err error
+		out, err = db.All(ctx, tx, scanJob, `UPDATE platform.jobs j
 			SET status='running', attempts=j.attempts+1, locked_by=$1, locked_at=$2, updated_at=$2
 			WHERE j.id IN (
 				SELECT id FROM platform.jobs
 				WHERE status IN ('pending','failed') AND run_at <= $2 AND kind = ANY($3)
 				ORDER BY run_at, id LIMIT $4 FOR UPDATE SKIP LOCKED)
 			RETURNING `+jobCols, q.workerID, now, kinds, n)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			j, err := scanJob(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, j)
-		}
-		return rows.Err()
+		return err
 	})
 	sort.Slice(out, func(i, k int) bool { return out[i].RunAt.Before(out[k].RunAt) })
 	return out, err

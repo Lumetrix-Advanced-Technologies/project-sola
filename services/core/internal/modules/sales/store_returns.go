@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
@@ -150,21 +151,8 @@ func (s store) listReturns(ctx context.Context, tx pgx.Tx, f returnFilter) ([]Re
 	}
 	args = append(args, f.Limit)
 	q += fmt.Sprintf(" ORDER BY r.created_at DESC, r.id DESC LIMIT $%d", len(args))
-	rows, err := tx.Query(ctx, q, args...)
+	out, err := db.All(ctx, tx, scanReturn, q, args...)
 	if err != nil {
-		return nil, err
-	}
-	var out []Return
-	for rows.Next() {
-		r, err := scanReturn(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	idsList := make([]uuid.UUID, len(out))

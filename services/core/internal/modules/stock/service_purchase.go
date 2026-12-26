@@ -277,12 +277,7 @@ func (s *service) CreatePO(ctx context.Context, tenantID uuid.UUID, in POInput) 
 }
 
 func (s *service) UpdatePO(ctx context.Context, tenantID, id uuid.UUID, p POPatch) (PurchaseOrder, error) {
-	var out PurchaseOrder
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		po, err := s.st.getPO(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	return s.changePO(ctx, tenantID, id, func(tx pgx.Tx, po PurchaseOrder) (err error) {
 		if po.State != POStateDraft {
 			return apperr.Conflict("po_not_draft", "only draft purchase orders can be edited")
 		}
@@ -324,23 +319,28 @@ func (s *service) UpdatePO(ctx context.Context, tenantID, id uuid.UUID, p POPatc
 			return err
 		}
 		po.Version++
-		out = po
 		return s.audit(ctx, tx, tenantID, "stock.purchase_order.updated", "stock.purchase_order", id.String(),
 			map[string]any{"total_minor": before.TotalMinor, "lines": len(before.Lines)}, map[string]any{"total_minor": po.TotalMinor, "lines": len(po.Lines)})
 	})
-	if err != nil {
-		return out, err
+}
+
+// changePO runs fn on purchase order id, locked, in a transaction of tenantID, then reads the PO back as fn left it.
+func (s *service) changePO(ctx context.Context, tenantID, id uuid.UUID, fn func(tx pgx.Tx, po PurchaseOrder) error) (PurchaseOrder, error) {
+	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		po, err := s.st.getPO(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		return fn(tx, po)
+	}); err != nil {
+		return PurchaseOrder{}, err
 	}
 	return s.GetPO(ctx, tenantID, id)
 }
 
 // SendPO marks a draft PO as sent to the vendor (it now counts as incoming stock).
 func (s *service) SendPO(ctx context.Context, tenantID, id uuid.UUID) (PurchaseOrder, error) {
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		po, err := s.st.getPO(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	return s.changePO(ctx, tenantID, id, func(tx pgx.Tx, po PurchaseOrder) error {
 		switch po.State {
 		case POStateSent:
 			return nil
@@ -362,10 +362,6 @@ func (s *service) SendPO(ctx context.Context, tenantID, id uuid.UUID) (PurchaseO
 		return s.audit(ctx, tx, tenantID, "stock.purchase_order.sent", "stock.purchase_order", id.String(), nil,
 			map[string]any{"number": po.Number})
 	})
-	if err != nil {
-		return PurchaseOrder{}, err
-	}
-	return s.GetPO(ctx, tenantID, id)
 }
 
 // ReceivePO books received goods: one receipt operation (vendors → warehouse stock) at the PO unit costs
@@ -380,11 +376,7 @@ func (s *service) ReceivePO(ctx context.Context, tenantID, id uuid.UUID, in PORe
 		return PurchaseOrder{}, err
 	}
 	lots := s.flag(ctx, tenantID, FlagLotsSerials)
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		po, err := s.st.getPO(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	return s.changePO(ctx, tenantID, id, func(tx pgx.Tx, po PurchaseOrder) error {
 		if po.State != POStateSent && po.State != POStateDraft {
 			return apperr.Conflict("po_not_receivable", "only draft or sent purchase orders can be received")
 		}
@@ -494,19 +486,11 @@ func (s *service) ReceivePO(ctx context.Context, tenantID, id uuid.UUID, in PORe
 		return s.audit(ctx, tx, tenantID, "stock.purchase_order.received", "stock.purchase_order", id.String(), nil,
 			map[string]any{"number": po.Number, "operation_id": op.ID, "fully_received": full})
 	})
-	if err != nil {
-		return PurchaseOrder{}, err
-	}
-	return s.GetPO(ctx, tenantID, id)
 }
 
 // CancelPO cancels a draft or sent PO (what was already received stays in stock).
 func (s *service) CancelPO(ctx context.Context, tenantID, id uuid.UUID) (PurchaseOrder, error) {
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		po, err := s.st.getPO(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	return s.changePO(ctx, tenantID, id, func(tx pgx.Tx, po PurchaseOrder) error {
 		switch po.State {
 		case POStateCancelled:
 			return nil
@@ -524,10 +508,6 @@ func (s *service) CancelPO(ctx context.Context, tenantID, id uuid.UUID) (Purchas
 		return s.audit(ctx, tx, tenantID, "stock.purchase_order.cancelled", "stock.purchase_order", id.String(), nil,
 			map[string]any{"number": po.Number})
 	})
-	if err != nil {
-		return PurchaseOrder{}, err
-	}
-	return s.GetPO(ctx, tenantID, id)
 }
 
 // purchaseOrdersPort implements contracts.PurchaseOrders: one PO without its lines, with the branch of its warehouse,

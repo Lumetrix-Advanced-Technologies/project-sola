@@ -227,27 +227,11 @@ func (s *service) RunReorder(ctx context.Context, tenantID uuid.UUID) (ReorderRe
 	res.PurchaseOrdersOff = !poOn
 	threshold := cfg.lowStockThreshold()
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := s.st.forecasts(ctx, tx)
+		rows, ruleOf, products, err := s.forecastView(ctx, tx)
 		if err != nil {
 			return err
-		}
-		rules, err := s.st.listReorderRules(ctx, tx, nil, nil, true)
-		if err != nil {
-			return err
-		}
-		ruleOf := map[[2]uuid.UUID]ReorderRule{}
-		for _, r := range rules {
-			ruleOf[[2]uuid.UUID{r.ProductID, r.WarehouseID}] = r
 		}
 		flags, err := s.st.lowStockFlags(ctx, tx)
-		if err != nil {
-			return err
-		}
-		pids := make([]uuid.UUID, 0, len(rows))
-		for _, f := range rows {
-			pids = append(pids, f.ProductID)
-		}
-		products, err := s.st.productsByIDs(ctx, tx, uniq(pids))
 		if err != nil {
 			return err
 		}
@@ -382,17 +366,9 @@ func (s *service) LowStock(ctx context.Context, tenantID uuid.UUID, warehouseID 
 	threshold := cfg.lowStockThreshold()
 	out.LowStockThreshold = threshold
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		rows, err := s.st.forecasts(ctx, tx)
+		rows, ruleOf, products, err := s.forecastView(ctx, tx)
 		if err != nil {
 			return err
-		}
-		rules, err := s.st.listReorderRules(ctx, tx, nil, nil, true)
-		if err != nil {
-			return err
-		}
-		ruleOf := map[[2]uuid.UUID]ReorderRule{}
-		for _, r := range rules {
-			ruleOf[[2]uuid.UUID{r.ProductID, r.WarehouseID}] = r
 		}
 		whs, err := s.st.listWarehouses(ctx, tx, false)
 		if err != nil {
@@ -401,14 +377,6 @@ func (s *service) LowStock(ctx context.Context, tenantID uuid.UUID, warehouseID 
 		wh := map[uuid.UUID]Warehouse{}
 		for _, w := range whs {
 			wh[w.ID] = w
-		}
-		pids := make([]uuid.UUID, 0, len(rows))
-		for _, f := range rows {
-			pids = append(pids, f.ProductID)
-		}
-		products, err := s.st.productsByIDs(ctx, tx, uniq(pids))
-		if err != nil {
-			return err
 		}
 		for _, f := range rows {
 			if warehouseID != nil && f.WarehouseID != *warehouseID {
@@ -487,4 +455,27 @@ func (s *service) addToReorderPO(ctx context.Context, tx pgx.Tx, tenantID uuid.U
 		return po, false, err
 	}
 	return po, !found, s.st.updatePOHeader(ctx, tx, po)
+}
+
+// forecastView reads the stock forecasts with the active reorder rules by (product, warehouse) and the forecasts'
+// products.
+func (s *service) forecastView(ctx context.Context, tx pgx.Tx) ([]forecastRow, map[[2]uuid.UUID]ReorderRule, map[uuid.UUID]Product, error) {
+	rows, err := s.st.forecasts(ctx, tx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	rules, err := s.st.listReorderRules(ctx, tx, nil, nil, true)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	ruleOf := map[[2]uuid.UUID]ReorderRule{}
+	for _, r := range rules {
+		ruleOf[[2]uuid.UUID{r.ProductID, r.WarehouseID}] = r
+	}
+	pids := make([]uuid.UUID, 0, len(rows))
+	for _, f := range rows {
+		pids = append(pids, f.ProductID)
+	}
+	products, err := s.st.productsByIDs(ctx, tx, uniq(pids))
+	return rows, ruleOf, products, err
 }

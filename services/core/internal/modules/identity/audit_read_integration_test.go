@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/audit"
@@ -31,8 +30,7 @@ func TestWorkspaceActivityLog(t *testing.T) {
 
 	// rows of this workspace: an admin and a sales member invited, a key created and revoked
 	rec := env.Do(t, "POST", "/v1/identity/users", owner.AccessToken, map[string]any{"email": "admin@dhakathreads.test", "name": "Admin Person", "roles": []string{"admin"}})
-	testkit.Status(t, rec, 201)
-	adminInv := testkit.JSON[identity.InviteResult](t, rec)
+	adminInv := testkit.StatusJSON[identity.InviteResult](t, rec, 201)
 	key := testkit.JSON[identity.CreatedKey](t, env.Do(t, "POST", "/v1/identity/api-keys", owner.AccessToken, map[string]any{"name": "reporting", "roles": []string{"admin"}}))
 	testkit.Status(t, env.Do(t, "DELETE", "/v1/identity/api-keys/"+key.APIKey.ID.String(), owner.AccessToken, nil), 204)
 	// a support read by an operator, as ops records it: a platform_admin actor with a name, a client address and a payload
@@ -44,25 +42,18 @@ func TestWorkspaceActivityLog(t *testing.T) {
 	// another workspace with rows of its own
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Chittagong Crafts", "slug": "ctg-crafts",
 		"email": "founder@ctg.test", "password": "long-enough-pass", "name": "Founder"})
-	testkit.Status(t, rec, 201)
-	ctg := testkit.JSON[session](t, rec)
+	ctg := testkit.StatusJSON[session](t, rec, 201)
 	testkit.Status(t, env.Do(t, "POST", "/v1/identity/api-keys", ctg.AccessToken, map[string]any{"name": "ctg-key"}), 201)
 
 	countRows := func(tid uuid.UUID) int {
 		t.Helper()
-		var n int
-		if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-			return tx.QueryRow(ctx, `SELECT count(*) FROM platform.audit_log WHERE tenant_id=$1`, tid).Scan(&n)
-		}); err != nil {
-			t.Fatal(err)
-		}
+		n := testkit.PlatformScalar[int](t, env.DB, `SELECT count(*) FROM platform.audit_log WHERE tenant_id=$1`, tid)
 		return n
 	}
 	list := func(token, query string) (auditPage, string) {
 		t.Helper()
 		rec := env.Do(t, "GET", "/v1/identity/audit"+query, token, nil)
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[auditPage](t, rec), rec.Body.String()
+		return testkit.StatusJSON[auditPage](t, rec, 200), rec.Body.String()
 	}
 
 	// the owner sees every row of the workspace and nothing of the other one

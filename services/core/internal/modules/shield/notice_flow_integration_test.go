@@ -13,10 +13,6 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/modules/stock"
-	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/module"
-	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -28,37 +24,13 @@ func TestNoticeFromTheCheckoutPageReachesShield(t *testing.T) {
 	env := testkit.New(t, stock.New(), crm.New(), sales.New(), checkout.New(), shield.New())
 	tid, owner := env.Tenant, env.Token(t)
 	recordNotice(t, env, contracts.ShopperNoticeVersion)
-	settle := func() {
-		for i := 0; i < 10; i++ {
-			if env.Drain(t)+env.RunJobs(t) == 0 {
-				return
-			}
-		}
-	}
-	if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
-	rec := env.Do(t, "POST", "/v1/stock/products", owner, map[string]any{"sku": "DT-NOTICE-1", "name": "Jamdani Saree", "list_price_minor": 250000, "cost_minor": 100000})
-	testkit.Status(t, rec, 201)
-	prod := testkit.JSON[struct {
-		ID uuid.UUID `json:"id"`
-	}](t, rec)
-	wh := testkit.JSON[struct {
-		Data []struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"data"`
-	}](t, env.Do(t, "GET", "/v1/stock/warehouses", owner, nil))
-	testkit.Status(t, env.Do(t, "POST", "/v1/stock/moves", owner, map[string]any{"kind": "receipt", "ref": "RCPT-NOTICE-1", "lines": []map[string]any{{
-		"product_id": prod.ID, "qty": 5, "warehouse_id": wh.Data[0].ID, "unit_cost_minor": 100000}}}), 201)
+	settle := func() { env.Settle(t, 10) }
+	prod := stockedSaree(t, env, tid, owner, "DT-NOTICE-1", "RCPT-NOTICE-1")
 
 	placed := []uuid.UUID{}
 	place := func(phone string, notice string) uuid.UUID {
 		t.Helper()
-		_, tok, err := ports.MustGet[contracts.Links](env.Deps.Ports).IssueOrderLink(ctx, tid, contracts.LinkInput{Purpose: contracts.LinkCheckout,
-			Channel: contracts.ChannelMessenger, Cart: []contracts.CartLine{{ProductID: prod.ID, Qty: qty.Int(1)}}})
-		if err != nil {
-			t.Fatal(err)
-		}
+		tok := sareeLink(t, env, tid, prod)
 		body := map[string]any{"name": "Nusrat Jahan", "phone": phone, "payment_method": "cod",
 			"address": map[string]any{"line1": "House 12, Road 5", "area": "Dhanmondi", "district": "Dhaka"}}
 		if notice != "" {
@@ -76,11 +48,7 @@ func TestNoticeFromTheCheckoutPageReachesShield(t *testing.T) {
 		placed = append(placed, id)
 		return id
 	}
-	owned, err := pgx.Connect(ctx, testkit.URL(env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owned.Close(ctx)
+	owned := testkit.OwnerConn(t, env.DB)
 	placements := func(orderID uuid.UUID) (assessed, network int) {
 		t.Helper()
 		if err := env.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {

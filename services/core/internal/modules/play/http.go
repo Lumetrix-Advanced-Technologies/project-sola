@@ -1,6 +1,7 @@
 package play
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -59,16 +60,6 @@ func detail(c Campaign) campaignDetail {
 	return campaignDetail{Campaign: c, Prizes: ps}
 }
 
-// userOf returns the acting user id (nil for API keys).
-func userOf(r *http.Request) *uuid.UUID {
-	p, ok := httpx.PrincipalFrom(r.Context())
-	if !ok || p.UserID == uuid.Nil {
-		return nil
-	}
-	id := p.UserID
-	return &id
-}
-
 // canSeeCodes reports whether the caller may see full voucher codes (bearer secrets).
 func canSeeCodes(r *http.Request) bool {
 	p, ok := httpx.PrincipalFrom(r.Context())
@@ -84,11 +75,7 @@ func (v Voucher) masked() Voucher {
 // ---- meta & overview ---------------------------------------------------------------------------
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	cfg, err := m.svc.settings(r.Context(), tid)
+	tid, cfg, err := httpx.TenantAnd(r, m.svc.settings)
 	if err != nil {
 		return err
 	}
@@ -113,11 +100,7 @@ func (m *Module) overview(w http.ResponseWriter, r *http.Request) error {
 // ---- campaigns ---------------------------------------------------------------------------------
 
 func (m *Module) listCampaigns(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -130,15 +113,12 @@ func (m *Module) listCampaigns(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) createCampaign(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
+	var in CampaignInput
+	tid, err := httpx.TenantAndBody(r, &in)
 	if err != nil {
 		return err
 	}
-	var in CampaignInput
-	if err := httpx.Decode(r, &in); err != nil {
-		return err
-	}
-	c, err := m.svc.CreateCampaign(r.Context(), tid, in, userOf(r))
+	c, err := m.svc.CreateCampaign(r.Context(), tid, in, httpx.CallerUserID(r))
 	return httpx.ReplyStatus(w, http.StatusCreated, detail(c), err)
 }
 
@@ -152,12 +132,9 @@ func (m *Module) getCampaign(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) updateCampaign(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in CampaignPatch
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	c, err := m.svc.UpdateCampaign(r.Context(), tid, id, in)
@@ -190,15 +167,12 @@ const maxTenantSimulationN = 100000
 // simulateCampaign is POST /campaigns/{id}/simulate {n?, respect_limits?}: the same Monte-Carlo fairness
 // check as the ops action play.simulate_distribution, for the merchant's console. Writes nothing.
 func (m *Module) simulateCampaign(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
 	var in struct {
 		N             int  `json:"n"`
 		RespectLimits bool `json:"respect_limits"`
 	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+	if err != nil {
 		return err
 	}
 	if in.N == 0 {
@@ -258,26 +232,19 @@ func (m *Module) deletePrize(w http.ResponseWriter, r *http.Request) error {
 // ---- links -------------------------------------------------------------------------------------
 
 func (m *Module) issueLink(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
+	var in IssueLinkInput
+	tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
 	if err != nil {
 		return err
 	}
-	var in IssueLinkInput
-	if err := httpx.DecodeOptional(r, &in); err != nil {
-		return err
-	}
-	l, err := m.svc.IssueLink(r.Context(), tid, id, in, ViaAPI, userOf(r))
+	l, err := m.svc.IssueLink(r.Context(), tid, id, in, ViaAPI, httpx.CallerUserID(r))
 	return httpx.ReplyStatus(w, httpx.CreatedUnless(l.Reused), l, err)
 }
 
 // ---- plays & vouchers --------------------------------------------------------------------------
 
 func (m *Module) listPlays(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -299,11 +266,7 @@ func (m *Module) listPlays(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listVouchers(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -343,18 +306,9 @@ func (m *Module) getVoucher(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) voidVoucher(w http.ResponseWriter, r *http.Request) error {
-	tid, id, err := httpx.TenantAndID(r)
-	if err != nil {
-		return err
-	}
-	var in struct {
-		Reason string `json:"reason"`
-	}
-	if err := httpx.DecodeOptional(r, &in); err != nil {
-		return err
-	}
-	v, err := m.svc.VoidVoucher(r.Context(), tid, id, in.Reason, userOf(r))
-	return httpx.Reply(w, v, err)
+	return httpx.ApplyIDOptional(w, r, http.StatusOK, func(ctx context.Context, tid, id uuid.UUID, in httpx.Reason) (Voucher, error) {
+		return m.svc.VoidVoucher(ctx, tid, id, in.Reason, httpx.CallerUserID(r))
+	})
 }
 
 func (m *Module) revokeLink(w http.ResponseWriter, r *http.Request) error {

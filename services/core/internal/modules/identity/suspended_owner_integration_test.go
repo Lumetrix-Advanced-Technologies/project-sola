@@ -122,15 +122,13 @@ func TestSuspendedOwnerIsToldWhereToPay(t *testing.T) {
 	// the owner's default sign-in skips the suspended demo for the active workspace, and the session and GET /me list
 	// the demo apart: the console offers it (switching to it is how the owner reaches the pay link below)
 	rec := signIn(owner, "")
-	testkit.Status(t, rec, 200)
-	sess := testkit.JSON[workspaces](t, rec)
+	sess := testkit.StatusJSON[workspaces](t, rec, 200)
 	if sess.Tenant == nil || sess.Tenant.ID != env.Tenant || !only(sess.Tenants, env.Tenant) || !only(sess.SuspendedWorkspaces, demo.ID) ||
 		sess.SuspendedWorkspaces[0].Slug != seed.DemoTenantSlug || sess.SuspendedWorkspaces[0].Name != demo.Name {
 		t.Fatalf("default sign-in %s", rec.Body)
 	}
 	rec = env.Do(t, "GET", "/v1/identity/me", sess.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	if m := testkit.JSON[workspaces](t, rec); !only(m.Tenants, env.Tenant) || !only(m.SuspendedWorkspaces, demo.ID) || m.SuspendedWorkspaces[0].Slug != seed.DemoTenantSlug {
+	if m := testkit.StatusJSON[workspaces](t, rec, 200); !only(m.Tenants, env.Tenant) || !only(m.SuspendedWorkspaces, demo.ID) || m.SuspendedWorkspaces[0].Slug != seed.DemoTenantSlug {
 		t.Fatalf("me %s", rec.Body)
 	}
 	toDemo := []func() *httptest.ResponseRecorder{
@@ -170,8 +168,7 @@ func TestSuspendedOwnerIsToldWhereToPay(t *testing.T) {
 	}
 	// a switch into the active workspace is unaffected (and still lists the demo apart)
 	rec = do("/v1/identity/auth/switch-tenant", sess.AccessToken, map[string]any{"tenant_id": env.Tenant})
-	testkit.Status(t, rec, 200)
-	if sw := testkit.JSON[workspaces](t, rec); !only(sw.SuspendedWorkspaces, demo.ID) {
+	if sw := testkit.StatusJSON[workspaces](t, rec, 200); !only(sw.SuspendedWorkspaces, demo.ID) {
 		t.Fatalf("switch %s", rec.Body)
 	}
 
@@ -206,8 +203,7 @@ func TestSuspendedOwnerIsToldWhereToPay(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = signIn(sales, "")
-	testkit.Status(t, rec, 200)
-	if ss := testkit.JSON[workspaces](t, rec); !only(ss.Tenants, env.Tenant) || ss.SuspendedWorkspaces == nil || len(ss.SuspendedWorkspaces) != 0 {
+	if ss := testkit.StatusJSON[workspaces](t, rec, 200); !only(ss.Tenants, env.Tenant) || ss.SuspendedWorkspaces == nil || len(ss.SuspendedWorkspaces) != 0 {
 		t.Fatalf("sales with an active workspace %s", rec.Body)
 	}
 
@@ -217,8 +213,7 @@ func TestSuspendedOwnerIsToldWhereToPay(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = signIn(owner, "")
-	testkit.Status(t, rec, 200)
-	if again := testkit.JSON[workspaces](t, rec); len(again.Tenants) != 2 || again.SuspendedWorkspaces == nil || len(again.SuspendedWorkspaces) != 0 {
+	if again := testkit.StatusJSON[workspaces](t, rec, 200); len(again.Tenants) != 2 || again.SuspendedWorkspaces == nil || len(again.SuspendedWorkspaces) != 0 {
 		t.Fatalf("after reactivation %s", rec.Body)
 	}
 }
@@ -328,8 +323,7 @@ func TestPlatformAdminSwitchIntoSuspendedWorkspaceNamesIt(t *testing.T) {
 	ops := login(t, env, identity.PlatformAdminEmail, pw)
 	// support access: the operator works in the demo, which stays active
 	rec := env.Do(t, "POST", "/v1/identity/auth/switch-tenant", ops.AccessToken, map[string]string{"tenant_slug": seed.DemoTenantSlug})
-	testkit.Status(t, rec, 200)
-	inDemo := testkit.JSON[session](t, rec)
+	inDemo := testkit.StatusJSON[session](t, rec, 200)
 
 	st := tenancy.StatusSuspended
 	for _, id := range []uuid.UUID{member.ID, stranger.ID} {

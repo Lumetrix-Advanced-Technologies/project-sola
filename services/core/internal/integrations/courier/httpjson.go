@@ -3,7 +3,6 @@
 package courier
 
 import (
-	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -25,22 +24,11 @@ const HookTokenHeader = "X-Owletly-Hook-Token"
 // call performs a JSON request. 5xx / transport errors are ikit.ErrUnavailable (retryable);
 // 4xx are returned as apperr with the provider message (never the credentials).
 func call(ctx context.Context, client *http.Client, provider, method, url string, hdr map[string]string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	req, err := ikit.NewJSONRequest(ctx, method, url, in)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}

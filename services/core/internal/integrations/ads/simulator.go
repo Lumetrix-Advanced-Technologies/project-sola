@@ -30,7 +30,7 @@ type Simulator struct {
 	mu        sync.Mutex
 	overrides map[string][]SpendRow
 	queries   []string
-	failures  map[string]error
+	failures  ikit.Failures
 	events    []SentEvent         // Conversions API events received (SendEvents)
 	seen      map[string]struct{} // dataset|event_name|event_id: Meta deduplicates on these
 }
@@ -45,14 +45,8 @@ type SentEvent struct {
 
 // NewSimulator builds a simulator.
 func NewSimulator(cfg ikit.Config) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	name := cfg.Name
-	if name == "" {
-		name = ikit.SimulatorName
-	}
+	clk := cfg.ClockOrReal()
+	name := cfg.NameOr(ikit.SimulatorName)
 	return &Simulator{name: name, clk: clk, overrides: map[string][]SpendRow{}, failures: map[string]error{}, seen: map[string]struct{}{}}
 }
 
@@ -63,11 +57,7 @@ func (s *Simulator) Name() string { return s.name }
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
-	}
-	s.failures[op] = err
+	s.failures.Set(op, err)
 }
 
 // SetSpend replaces generated spend for an account.

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -242,20 +243,10 @@ func (s *service) runUsageJob(ctx context.Context, _ jobs.Job) error {
 	}
 	var tenants []uuid.UUID
 	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id FROM billing.subscriptions WHERE status IN ('trialing','active','past_due','grace')
+		var err error
+		tenants, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM billing.subscriptions WHERE status IN ('trialing','active','past_due','grace')
 			ORDER BY tenant_id`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			tenants = append(tenants, id)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		return err
 	}

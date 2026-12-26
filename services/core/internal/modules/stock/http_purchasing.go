@@ -13,11 +13,7 @@ import (
 // --- purchasing ---------------------------------------------------------------------
 
 func (m *Module) listReorderRules(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.QueryUUID(r, "product_id")
+	tid, pid, err := httpx.TenantAndQueryUUID(r, "product_id")
 	if err != nil {
 		return err
 	}
@@ -44,11 +40,7 @@ func (m *Module) deleteReorderRule(w http.ResponseWriter, r *http.Request) error
 // lowStock is GET /low-stock[?warehouse_id=]: products below their reorder point plus the tenant's
 // low_stock_threshold (read-only; RunReorder is the action that raises events and POs).
 func (m *Module) lowStock(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	wid, err := httpx.QueryUUID(r, "warehouse_id")
+	tid, wid, err := httpx.TenantAndQueryUUID(r, "warehouse_id")
 	if err != nil {
 		return err
 	}
@@ -61,11 +53,7 @@ func (m *Module) runReorder(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) listPOs(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}
@@ -168,11 +156,7 @@ func (m *Module) deleteBranchPrice(w http.ResponseWriter, r *http.Request) error
 // --- transfers (B6) ---------------------------------------------------------------------------------------------------
 
 func (m *Module) listTransfers(w http.ResponseWriter, r *http.Request) error {
-	tid, err := httpx.TenantID(r.Context())
-	if err != nil {
-		return err
-	}
-	limit, cursor, err := httpx.PageParams(r)
+	tid, limit, cursor, err := httpx.TenantPage(r)
 	if err != nil {
 		return err
 	}

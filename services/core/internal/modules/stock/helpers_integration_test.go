@@ -63,10 +63,7 @@ func call[T any](t *testing.T, h *harness, method, path, token string, body any,
 // problem performs a request and asserts status + problem code ("" = any code).
 func problem(t *testing.T, h *harness, method, path, token string, body any, want int, code string) {
 	t.Helper()
-	rec := h.env.Do(t, method, path, token, body)
-	if rec.Code != want || (code != "" && testkit.ProblemCode(rec) != code) {
-		t.Fatalf("%s %s = %d %q, want %d %q: %s", method, path, rec.Code, testkit.ProblemCode(rec), want, code, rec.Body)
-	}
+	h.env.ExpectProblem(t, method, path, token, body, want, code)
 }
 
 // action invokes a manifest action exactly as the ops console does (schema validation, confirmation).
@@ -155,31 +152,7 @@ func (h *harness) available(t *testing.T, productID uuid.UUID, warehouse *uuid.U
 // outbox returns the payloads of the tenant's events of type typ (oldest first).
 func (h *harness) outbox(t *testing.T, typ string) []map[string]any {
 	t.Helper()
-	var out []map[string]any
-	err := h.env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT data FROM platform.outbox WHERE tenant_id=$1 AND type=$2 ORDER BY created_at, id`,
-			h.env.Tenant, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			var m map[string]any
-			if err := json.Unmarshal(b, &m); err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return testkit.OutboxData(t, h.env.DB, h.env.Tenant, typ)
 }
 
 // publish writes an event for the tenant to the outbox and delivers it to the subscriptions.

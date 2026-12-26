@@ -88,10 +88,7 @@ func newBkashV2(cfg ikit.Config) (Provider, error) {
 			return nil, err
 		}
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
+	clk := cfg.ClockOrReal()
 	base := baseURL(cfg.BaseURL, cfg.Credentials["base_url"], BkashV2ProductionURL)
 	if strings.Contains(base, "/"+BkashAPIV1) {
 		return nil, ikit.NotConfigured("bkash", "api_version v2 needs a v2 base URL (…/v2/tokenized-checkout), not a v1.2.0-beta one")
@@ -484,18 +481,11 @@ type v2Refund struct {
 // call takes no idempotency key (up to 10 refunds a payment): an answer lost after the call may have reached bKash is
 // ErrRefundOutcomeUnknown (BUG-1002); the payment kind then asks Refunds (Refund Status) before handing it to a person.
 func (b *bkashV2) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
-	p, err := b.Verify(ctx, req.PaymentID)
+	trxID, hdr, err := bkashRefundable(ctx, b, req.PaymentID)
 	if err != nil {
 		return Refund{}, err
 	}
-	if p.TrxID == "" {
-		return Refund{}, apperr.Unprocessable("payment_not_refundable", "bkash: payment has no transaction")
-	}
-	hdr, err := b.auth(ctx)
-	if err != nil {
-		return Refund{}, err
-	}
-	in := map[string]string{"paymentId": req.PaymentID, "trxId": p.TrxID, "refundAmount": amountString(req.AmountMinor),
+	in := map[string]string{"paymentId": req.PaymentID, "trxId": trxID, "refundAmount": amountString(req.AmountMinor),
 		"sku": orDefault(req.SKU, "advance"), "reason": orDefault(req.Reason, "refund")}
 	var out v2Refund
 	if err := b.post(ctx, bkV2Refund, hdr, in, &out); err != nil {

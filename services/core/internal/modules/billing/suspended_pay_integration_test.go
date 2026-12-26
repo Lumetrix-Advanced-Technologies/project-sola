@@ -154,13 +154,12 @@ func TestSuspendedOwnerSignInGetsThePayLink(t *testing.T) {
 	membership(`INSERT INTO identity.memberships (id, tenant_id, user_id, roles, created_at, updated_at)
 		SELECT gen_random_uuid(), $1, id, ARRAY['owner'], now(), now() FROM identity.users WHERE email = $2`)
 	srec := login(owner, "")
-	testkit.Status(t, srec, 200)
-	other := testkit.JSON[struct {
+	other := testkit.StatusJSON[struct {
 		AccessToken         string `json:"access_token"`
 		SuspendedWorkspaces []struct {
 			ID uuid.UUID `json:"id"`
 		} `json:"suspended_workspaces"`
-	}](t, srec)
+	}](t, srec, 200)
 	if len(other.SuspendedWorkspaces) != 1 || other.SuspendedWorkspaces[0].ID != demo.ID {
 		t.Fatalf("an owner with another workspace %s", srec.Body)
 	}
@@ -211,8 +210,7 @@ func TestSuspendedPaymentOnTheCardRail(t *testing.T) {
 	}{{payment.RenewFailed, contracts.PayViaCardPortal}, {payment.RenewActionRequired, contracts.PayViaConfirmCard}} {
 		au := h.tenant("AU", "AUD")
 		rec := h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"})
-		testkit.Status(t, rec, 200)
-		h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+		h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove)
 		sub := h.sub(au)
 		stripeSim := h.sim(payment.NameStripe)
 		if _, err := stripeSim.Renew(h.ctx, sub.ProviderSubscriptionID, payment.RenewPaid); err != nil {

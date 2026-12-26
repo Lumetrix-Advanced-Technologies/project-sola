@@ -114,7 +114,7 @@ func TestSydneyWorkspaceCountsItsOwnDays(t *testing.T) {
 	if conv, cart, placed, _ := h.storedDays(o); conv != 13 || cart != 13 || placed != 13 {
 		t.Fatalf("stored days conversation %d cart %d placed %d, want 13 Dec (Sydney)", conv, cart, placed)
 	}
-	echo := decode[rangeEcho](t, h.get("/overview"), 200)
+	echo := testkit.StatusJSON[rangeEcho](t, h.get("/overview"), 200)
 	if echo.Range.To != "2026-12-13" || echo.Range.From != "2026-11-14" || echo.Range.Timezone != "Australia/Sydney" {
 		t.Fatalf("default range %+v, want the 30 Sydney days to Sunday 13 Dec", echo.Range)
 	}
@@ -123,7 +123,7 @@ func TestSydneyWorkspaceCountsItsOwnDays(t *testing.T) {
 	if sun.Totals.Orders != 1 || sun.Totals.Conversations != 1 || sat.Totals.Orders != 0 || sat.Totals.Conversations != 0 {
 		t.Fatalf("Sunday %+v, Saturday %+v: the order and its conversation belong to Sunday in Sydney", sun.Totals, sat.Totals)
 	}
-	f := decode[map[string]any](t, h.get("/funnel?from=2026-12-13&to=2026-12-13"), 200)
+	f := testkit.StatusJSON[map[string]any](t, h.get("/funnel?from=2026-12-13&to=2026-12-13"), 200)
 	if steps, _ := f["steps"].([]any); len(steps) < 2 || steps[0].(map[string]any)["count"] != float64(1) || steps[1].(map[string]any)["count"] != float64(1) {
 		t.Fatalf("Sunday funnel %v", f["steps"])
 	}
@@ -143,7 +143,7 @@ func TestDhakaWorkspaceDaysUnchanged(t *testing.T) {
 		if conv, cart, placed, _ := h.storedDays(o); conv != 12 || cart != 12 || placed != 12 {
 			t.Fatalf("%q: stored days conversation %d cart %d placed %d, want 12 Dec (Dhaka)", tz, conv, cart, placed)
 		}
-		echo := decode[rangeEcho](t, h.get("/overview"), 200)
+		echo := testkit.StatusJSON[rangeEcho](t, h.get("/overview"), 200)
 		if echo.Range.To != "2026-12-12" || echo.Range.Timezone != "Asia/Dhaka" {
 			t.Fatalf("%q: default range %+v", tz, echo.Range)
 		}
@@ -175,7 +175,7 @@ func TestRezoneMovesStoredDaysToTheWorkspaceZone(t *testing.T) {
 
 	ws.set("Australia/Sydney") // ops corrects the workspace's zone
 	pulse.ForgetWorkspaceCaches(h.tid)
-	decode[rangeEcho](t, h.get("/overview"), 200) // any pulse call notices the stored days are in another zone
+	testkit.StatusJSON[rangeEcho](t, h.get("/overview"), 200) // any pulse call notices the stored days are in another zone
 	if n := h.rezoneJobs("pending"); n != 1 {
 		t.Fatalf("%d rezone jobs queued, want 1", n)
 	}

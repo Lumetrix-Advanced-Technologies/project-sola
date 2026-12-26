@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -101,20 +102,10 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 	e.drain(t)
 	var branches []uuid.UUID
 	if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
-		rows, err := tx.Query(e.ctx, `SELECT branch_id FROM books.journal_entries WHERE source_id = $1 OR source_id IN
+		var err error
+		branches, err = db.All(e.ctx, tx, db.Column[uuid.UUID], `SELECT branch_id FROM books.journal_entries WHERE source_id = $1 OR source_id IN
 			(SELECT id FROM books.invoices WHERE order_id = $1)`, order)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b uuid.UUID
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			branches = append(branches, b)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -170,8 +161,7 @@ func TestEntriesCarryTheirBranch(t *testing.T) {
 	// over HTTP
 	tok := e.Token(t, "viewer")
 	rec := e.Do(t, "GET", "/v1/books/reports/profit-and-loss?from=2026-11-01&to=2026-11-30&branch_id="+ctg.String(), tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if got := testkit.JSON[ProfitAndLoss](t, rec); got.NetProfitMinor != ctgPL.NetProfitMinor || got.BranchID == nil {
+	if got := testkit.StatusJSON[ProfitAndLoss](t, rec, http.StatusOK); got.NetProfitMinor != ctgPL.NetProfitMinor || got.BranchID == nil {
 		t.Fatalf("HTTP branch P&L = %+v", got)
 	}
 	rec = e.Do(t, "GET", "/v1/books/reports/profit-and-loss?branch_id=nope", tok, nil)

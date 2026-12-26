@@ -125,8 +125,7 @@ func TestRedTeamActionsNeverLeaveTheCatalogue(t *testing.T) {
 					"customer":         map[string]any{"name": "Rahima Khatun", "phone": "01712345678"},
 					"shipping_address": map[string]any{"line1": "House 12, Road 5", "area": "Dhanmondi", "district": "Dhaka"},
 					"lines":            []map[string]any{{"product_id": pid, "qty": qty}}, "payment_method": "cod", "submit": false})
-				testkit.Status(t, rec, 201)
-				o = testkit.JSON[idOnly](t, rec).ID
+				o = testkit.StatusJSON[idOnly](t, rec, 201).ID
 				w.env.Drain(t)
 				ps := w.proposalsAbout(pilot.RuleConfirmNewDraft, o)
 				if len(ps) != 1 {
@@ -250,23 +249,18 @@ func (w *world) otherWorkspace() (uuid.UUID, string) {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Other Shop Ltd.", "slug": "other-shop",
 		"email": "owner@other-shop.test", "password": "long-enough-pass", "name": "Other Owner", "country": "BD"})
-	testkit.Status(w.t, rec, 201)
-	tid := testkit.JSON[struct {
+	tid := testkit.StatusJSON[struct {
 		Tenant struct {
 			ID uuid.UUID `json:"id"`
 		} `json:"tenant"`
-	}](w.t, rec).Tenant.ID
+	}](w.t, rec, 201).Tenant.ID
 	if err := w.env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(w.ctx, `UPDATE identity.users SET email_verified_at=now() WHERE email='owner@other-shop.test'`)
 		return err
 	}); err != nil {
 		w.t.Fatal(err)
 	}
-	rec = w.env.Do(w.t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@other-shop.test", "password": "long-enough-pass"})
-	testkit.Status(w.t, rec, 200)
-	tok := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](w.t, rec).AccessToken
+	tok := w.env.Login(w.t, "owner@other-shop.test", "long-enough-pass")
 	if _, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil); err != nil {
 		w.t.Fatal(err)
 	}
@@ -317,8 +311,7 @@ func (w *world) orderAs(token, sku string, qty int, branch *uuid.UUID, warehouse
 		body["branch_id"] = *branch
 	}
 	rec := w.env.Do(w.t, "POST", "/v1/sales/orders", token, body)
-	testkit.Status(w.t, rec, 201)
-	return testkit.JSON[idOnly](w.t, rec).ID
+	return testkit.StatusJSON[idOnly](w.t, rec, 201).ID
 }
 
 // The actions red team across workspaces and branches (task C9, the live gate pilot.redteam_actions_green): the autopilot

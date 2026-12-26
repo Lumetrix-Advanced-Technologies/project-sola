@@ -712,23 +712,9 @@ func (s *service) routeAccount(ctx context.Context, provider, account string) (u
 }
 
 func (s *service) dueTenants(ctx context.Context, kind string, now, cutoff time.Time) ([]uuid.UUID, error) {
-	var out []uuid.UUID
-	err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT tenant_id FROM payments.due_tenants($1, $2, $3, 500)`, kind, now, cutoff)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var t uuid.UUID
-			if err := rows.Scan(&t); err != nil {
-				return err
-			}
-			out = append(out, t)
-		}
-		return rows.Err()
+	return db.TenantRead(ctx, s.d.DB, routingScope, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT tenant_id FROM payments.due_tenants($1, $2, $3, 500)`, kind, now, cutoff)
 	})
-	return out, err
 }
 
 type healthCounts struct {

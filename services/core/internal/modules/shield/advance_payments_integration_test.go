@@ -6,12 +6,9 @@ package shield_test
 // on the simulator's TEST page; payments verifies and publishes; shield follows payments.payment.* only.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -86,16 +83,7 @@ func newPayHarness(t *testing.T, extra ...module.Module) *payHarness {
 	if err := env.Deps.Jobs.EnsureSchedules(h.ctx); err != nil { // payments' periodic expiry / reconcile jobs
 		t.Fatal(err)
 	}
-	env.Deps.Integr.SetPaymentDeliverer(func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
-		req := httptest.NewRequest(http.MethodPost, "/hooks/"+owner+"/simulator", bytes.NewReader(body))
-		req.Header = hdr.Clone()
-		rec := httptest.NewRecorder()
-		env.Handler.ServeHTTP(rec, req)
-		if rec.Code >= 300 {
-			return fmt.Errorf("hook %s: HTTP %d %s", owner, rec.Code, rec.Body.String())
-		}
-		return nil
-	})
+	env.DeliverPaymentHooks()
 	testkit.Status(t, env.Do(t, "POST", "/v1/payments/providers/bkash/enable", env.Token(t), nil), 200)
 	return &payHarness{harness: h, ws: ws, pay: ports.MustGet[contracts.Payments](env.Deps.Ports)}
 }
@@ -103,15 +91,13 @@ func newPayHarness(t *testing.T, extra ...module.Module) *payHarness {
 func (h *payHarness) payWith(t *testing.T, token, provider string) shield.PayStart {
 	t.Helper()
 	rec := h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": provider})
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[shield.PayStart](t, rec)
+	return testkit.StatusJSON[shield.PayStart](t, rec, 200)
 }
 
 func (h *payHarness) publicView(t *testing.T, token string) shield.AdvanceView {
 	t.Helper()
 	rec := h.env.Do(t, "GET", "/public/v1/shield/advance/"+token, "", nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[shield.AdvanceView](t, rec)
+	return testkit.StatusJSON[shield.AdvanceView](t, rec, 200)
 }
 
 // complete chooses an outcome on the simulator's TEST page (as the checkout app does) and lets events flow.

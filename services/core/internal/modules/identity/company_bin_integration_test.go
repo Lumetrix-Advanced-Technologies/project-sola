@@ -40,8 +40,7 @@ func TestCompanyBINComesFromBooks(t *testing.T) {
 	}
 	// other fields (and the same BIN sent back) still save
 	rec = env.Do(t, "PATCH", "/v1/identity/company", owner.AccessToken, map[string]any{"legal_name": "Dhaka Threads Ltd", "bin_vat_reg_no": "000123456-0101"})
-	testkit.Status(t, rec, 200)
-	if out := testkit.JSON[map[string]any](t, rec); out["legal_name"] != "Dhaka Threads Ltd" || out["bin_vat_reg_no"] != "000123456-0101" {
+	if out := testkit.StatusJSON[map[string]any](t, rec, 200); out["legal_name"] != "Dhaka Threads Ltd" || out["bin_vat_reg_no"] != "000123456-0101" {
 		t.Fatalf("patched %v", out)
 	}
 }

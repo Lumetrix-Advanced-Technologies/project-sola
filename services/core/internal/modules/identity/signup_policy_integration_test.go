@@ -30,8 +30,7 @@ type meView struct {
 func meOf(t *testing.T, env *testkit.Env, token string) meView {
 	t.Helper()
 	rec := env.Do(t, "GET", "/v1/identity/me", token, nil)
-	testkit.Status(t, rec, 200)
-	return testkit.JSON[meView](t, rec)
+	return testkit.StatusJSON[meView](t, rec, 200)
 }
 
 func setIdentity(t *testing.T, env *testkit.Env, tenant *uuid.UUID, values map[string]any) {
@@ -60,9 +59,7 @@ func seededWith(t *testing.T) (*testkit.Env, module.Module) {
 	t.Helper()
 	mod := identity.New()
 	env := testkit.New(t, mod)
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	return env, mod
 }
 
@@ -94,15 +91,13 @@ func TestSignupTermsVersion(t *testing.T) {
 
 	body := signupBody("terms-shop", "mina@terms-shop.test")
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 400)
-	p := testkit.JSON[fieldProblem](t, rec)
+	p := testkit.StatusJSON[fieldProblem](t, rec, 400)
 	if len(p.Errors) != 1 || p.Errors[0].Field != "accepted_terms_version" || p.Errors[0].Code != "required" || p.CurrentTermsVersion != "2026-12-23" {
 		t.Fatalf("sign-up without the terms: %s", rec.Body)
 	}
 	body["accepted_terms_version"] = "2026-12-01"
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 400)
-	if p = testkit.JSON[fieldProblem](t, rec); len(p.Errors) != 1 || p.Errors[0].Code != "terms_version_outdated" || p.CurrentTermsVersion != "2026-12-23" {
+	if p = testkit.StatusJSON[fieldProblem](t, rec, 400); len(p.Errors) != 1 || p.Errors[0].Code != "terms_version_outdated" || p.CurrentTermsVersion != "2026-12-23" {
 		t.Fatalf("sign-up with old terms: %s", rec.Body)
 	}
 	if _, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, "terms-shop"); !apperr.IsNotFound(err) {
@@ -110,8 +105,7 @@ func TestSignupTermsVersion(t *testing.T) {
 	}
 	body["accepted_terms_version"] = " 2026-12-23 "
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-	testkit.Status(t, rec, 201)
-	s := testkit.JSON[session](t, rec)
+	s := testkit.StatusJSON[session](t, rec, 201)
 	owner := userID(t, env, "mina@terms-shop.test")
 
 	var version string
@@ -164,10 +158,9 @@ func TestSignupTermsVersion(t *testing.T) {
 	}
 	// an API key cannot accept for anyone; without a version in force there is nothing to accept
 	rec = env.Do(t, "POST", "/v1/identity/api-keys", s.AccessToken, map[string]any{"name": "k", "roles": []string{"owner"}, "scopes": []string{"write"}})
-	testkit.Status(t, rec, 201)
-	key := testkit.JSON[struct {
+	key := testkit.StatusJSON[struct {
 		Secret string `json:"secret"`
-	}](t, rec).Secret
+	}](t, rec, 201).Secret
 	if rec := env.Do(t, "POST", "/v1/identity/terms/accept", key, map[string]string{"version": "2027-01-10"}); rec.Code != 403 {
 		t.Fatalf("API key accepting the terms: %d %s", rec.Code, rec.Body)
 	}
@@ -360,8 +353,7 @@ func TestOwnerTwoStepPolicy(t *testing.T) {
 	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", staff.AccessToken, nil), 200)
 	op := login(t, env, identity.PlatformAdminEmail, pw)
 	rec := env.Do(t, "POST", "/v1/identity/auth/switch-tenant", op.AccessToken, map[string]string{"tenant_slug": seed.DemoTenantSlug})
-	testkit.Status(t, rec, 200)
-	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", testkit.JSON[session](t, rec).AccessToken, nil), 200)
+	testkit.Status(t, env.Do(t, "GET", "/v1/identity/users", testkit.StatusJSON[session](t, rec, 200).AccessToken, nil), 200)
 	// the owner sets it up from the gate: the set-up routes carry no permission, and the new session is a two-step one
 	secret, _, mfaTok := enableTwoStep(t, env, s.AccessToken, pw)
 	m = meOf(t, env, mfaTok)
@@ -470,12 +462,7 @@ func TestSignupWithExistingAddressLooksLikeANewOne(t *testing.T) {
 		}
 	}
 	identity.WaitBackground(mod)
-	var users int
-	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM identity.users WHERE email IN ('owner@dhakathreads.test', 'nasrin@khulna-crafts.test')`).Scan(&users)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	users := testkit.PlatformScalar[int](t, env.DB, `SELECT count(*) FROM identity.users WHERE email IN ('owner@dhakathreads.test', 'nasrin@khulna-crafts.test')`)
 	if users != 2 {
 		t.Fatalf("%d accounts for the two addresses, want 2", users)
 	}

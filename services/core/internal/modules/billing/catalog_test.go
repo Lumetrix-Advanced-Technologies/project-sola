@@ -1,7 +1,6 @@
 package billing
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -11,22 +10,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
-// defaultSettings decodes the defaults the way the settings store would.
-func defaultSettings(t *testing.T) Settings {
-	t.Helper()
-	raw, err := json.Marshal(settingsSpec().Defaults)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var cfg Settings
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	return cfg
-}
-
 func TestDefaultCatalogIsValidAndAProposal(t *testing.T) {
-	cfg := defaultSettings(t)
+	cfg := decodeDefaults(t)
 	if err := cfg.validate(); err != nil {
 		t.Fatalf("defaults invalid: %v %v", err, apperr.From(err).Meta)
 	}
@@ -90,7 +75,7 @@ func TestDefaultCatalogIsValidAndAProposal(t *testing.T) {
 }
 
 func TestCatalogValidationRules(t *testing.T) {
-	base := defaultSettings(t)
+	base := decodeDefaults(t)
 	cases := map[string]func(c *Settings){
 		"duplicate code": func(c *Settings) { c.Catalog.Modules = append(c.Catalog.Modules, c.Catalog.Modules[1]) },
 		"no core":        func(c *Settings) { c.Catalog.Modules[0].Kind = ModulePaid },
@@ -122,7 +107,7 @@ func TestCatalogValidationRules(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			cfg := defaultSettings(t)
+			cfg := decodeDefaults(t)
 			mutate(&cfg)
 			if err := cfg.validate(); err == nil || apperr.From(err).Code != "billing_settings_invalid" {
 				t.Fatalf("want billing_settings_invalid, got %v", err)
@@ -142,7 +127,7 @@ func findModule(c *Settings, code string) (CatalogModule, int) {
 }
 
 func TestQuoteAddsCoreRequirementsAndFreeModules(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	q, err := c.quote(QuoteInput{Modules: []string{"closer"}, Currency: "BDT"})
 	if err != nil {
 		t.Fatal(err)
@@ -174,7 +159,7 @@ func TestQuoteAddsCoreRequirementsAndFreeModules(t *testing.T) {
 }
 
 func TestQuoteSwitchOffFreeModuleOnly(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	q, err := c.quote(QuoteInput{SwitchOff: []string{"edu"}, Currency: "USD"})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +195,7 @@ func TestQuoteSwitchOffFreeModuleOnly(t *testing.T) {
 }
 
 func TestQuoteBestBundleAndExactAllocation(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	all := []string{"checkout", "closer", "shield", "connect", "pulse", "live", "play", "try"}
 	q, err := c.quote(QuoteInput{Modules: all, Currency: "BDT"})
 	if err != nil {
@@ -251,7 +236,7 @@ func TestQuoteBestBundleAndExactAllocation(t *testing.T) {
 }
 
 func TestQuotePilotFreeUntilChargingThenDiscounted(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	q, err := c.quote(QuoteInput{Modules: []string{"shield"}, Currency: "BDT", Pilot: true})
 	if err != nil {
 		t.Fatal(err)
@@ -297,7 +282,7 @@ func TestAllocateAndProrate(t *testing.T) {
 }
 
 func TestEntitledByIsFailSafe(t *testing.T) {
-	c := defaultSettings(t).Catalog
+	c := decodeDefaults(t).Catalog
 	mods, limits := c.entitledBy([]string{"closer", "removed_by_ops"}, []string{"edu"})
 	for _, want := range []string{"books", "stock", "crm", "sales", "payments", "closer", "checkout", "removed_by_ops"} {
 		if !slices.Contains(mods, want) {
@@ -313,7 +298,7 @@ func TestEntitledByIsFailSafe(t *testing.T) {
 }
 
 func TestLegacyPlansMapToModules(t *testing.T) {
-	cfg := defaultSettings(t)
+	cfg := decodeDefaults(t)
 	growth, _ := cfg.plan("growth")
 	got := cfg.legacyCodes(growth)
 	want := []string{"checkout", "closer", "shield", "pulse", "live", "play", "try"}
@@ -327,7 +312,7 @@ func TestLegacyPlansMapToModules(t *testing.T) {
 }
 
 func TestQuoteTaxBDVAT5InclusivePerLine(t *testing.T) {
-	cfg := defaultSettings(t)
+	cfg := decodeDefaults(t)
 	q, err := cfg.Catalog.quote(QuoteInput{Modules: []string{"shield"}, Currency: "BDT"})
 	if err != nil {
 		t.Fatal(err)

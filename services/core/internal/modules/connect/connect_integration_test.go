@@ -48,11 +48,7 @@ func (w *world) call(method, path string, body any, want int) *httptest.Response
 
 func (w *world) settle() {
 	w.t.Helper()
-	for i := 0; i < 20; i++ {
-		if w.env.Drain(w.t)+w.env.RunJobs(w.t) == 0 {
-			return
-		}
-	}
+	w.env.Settle(w.t, 20)
 }
 
 // advance moves the clock past the inventory debounce and settles.
@@ -87,16 +83,9 @@ func newWorldOpts(t *testing.T, opts []testkit.Option, conn module.Module, extra
 		}
 		return nil
 	})
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Connect Test Ltd.", "slug": "connect-test",
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Connect Test Ltd.", "slug": "connect-test",
 		"email": "owner@connect.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	w := &world{t: t, env: env, tid: sess.Tenant.ID, owner: sess.AccessToken, ctx: context.Background()}
+	w := &world{t: t, env: env, tid: tid, owner: owner, ctx: context.Background()}
 	if _, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -235,12 +224,7 @@ func (w *world) simCtl(conn uuid.UUID) commerce.SimControl {
 	var c connect.Connection
 	c = testkit.JSON[connect.Connection](w.t, w.call("GET", "/v1/connect/connections/"+conn.String(), nil, 200))
 	// rebuild the provider from the sealed token the way the module does (white-box through the hub)
-	var access string
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT sealed_access FROM connect.credentials WHERE connection_id=$1`, conn).Scan(&access)
-	}); err != nil {
-		w.t.Fatal(err)
-	}
+	access := testkit.TenantScalar[string](w.t, w.env.DB, w.tid, `SELECT sealed_access FROM connect.credentials WHERE connection_id=$1`, conn)
 	tok, err := w.env.Deps.Vault.OpenString(w.tid, "connect:"+conn.String()+":access", access)
 	if err != nil {
 		w.t.Fatal(err)

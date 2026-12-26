@@ -18,7 +18,6 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -58,9 +57,7 @@ func recoveryEnv(t *testing.T) (*testkit.Env, module.Module, *recordingNotifier)
 	t.Helper()
 	mod := identity.New()
 	env := testkit.New(t, mod)
-	if _, err := seed.Run(context.Background(), env.Deps); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	env.Seed(t)
 	notes := &recordingNotifier{}
 	ports.ProvideAs[contracts.Notifier](env.Deps.Ports, "notify-test", notes)
 	return env, mod, notes
@@ -176,8 +173,7 @@ func TestSignupNeedsEmailVerification(t *testing.T) {
 	}
 	// the link verifies the address, once
 	rec = env.Do(t, "POST", "/public/v1/identity/auth/verify-email", "", map[string]string{"token": token})
-	testkit.Status(t, rec, 200)
-	if out := testkit.JSON[identity.VerifiedEmail](t, rec); !out.Verified || out.Email != email {
+	if out := testkit.StatusJSON[identity.VerifiedEmail](t, rec, 200); !out.Verified || out.Email != email {
 		t.Fatalf("verified %+v", out)
 	}
 	if verified, _, _ := userRowOf(t, env, email); !verified {
@@ -249,8 +245,7 @@ func TestSignupNeedsEmailVerification(t *testing.T) {
 	owner := login(t, env, email, "long-enough-pass") // the earlier session expired with the clock
 	rec = env.Do(t, "POST", "/v1/identity/users", owner.AccessToken,
 		map[string]any{"email": "staff@khulna-crafts.test", "name": "Staff", "roles": []string{"sales"}, "password": "long-enough-pass"})
-	testkit.Status(t, rec, 201)
-	if inv := testkit.JSON[identity.InviteResult](t, rec); !inv.Created {
+	if inv := testkit.StatusJSON[identity.InviteResult](t, rec, 201); !inv.Created {
 		t.Fatalf("invite %+v", inv)
 	}
 	if s := login(t, env, "staff@khulna-crafts.test", "long-enough-pass"); s.AccessToken == "" {

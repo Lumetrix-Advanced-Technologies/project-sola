@@ -79,22 +79,9 @@ func (s *service) contacts() (contracts.Contacts, error) {
 // the same shop and the same "Powered by owletly" choice as the shop's checkout. Without checkout (or when it fails)
 // the workspace's name with the footer shown: only a paid plan's explicit choice hides it (B-08), never a missing answer.
 func (s *service) merchant(ctx context.Context, tenantID uuid.UUID) contracts.PublicMerchant {
-	if lp, err := ports.Get[contracts.Links](s.d.Ports); err == nil {
-		if mb, ok := lp.(contracts.MerchantBrand); ok {
-			m, err := mb.PublicMerchant(ctx, tenantID)
-			if err == nil {
-				return m
-			}
-			s.d.Log.Warn("play: checkout's merchant header unavailable; using the workspace name", "err", err)
-		}
-	}
-	name := ""
-	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
-		if p, err := ws.Profile(ctx, tenantID); err == nil {
-			name = p.Name
-		}
-	}
-	return contracts.FallbackMerchant(name)
+	return contracts.MerchantOf(ctx, s.d.Ports, tenantID, func(err error) {
+		s.d.Log.Warn("play: checkout's merchant header unavailable; using the workspace name", "err", err)
+	})
 }
 
 // checkGift verifies a gift product exists when owletly stock is installed (the check is skipped without it).
@@ -249,12 +236,7 @@ func (s *service) GetCampaign(ctx context.Context, tenantID, id uuid.UUID) (Camp
 
 // ListCampaigns lists campaigns newest first (keyset pagination: fetch limit+1).
 func (s *service) ListCampaigns(ctx context.Context, tenantID uuid.UUID, f campaignFilter, limit int) ([]Campaign, error) {
-	var out []Campaign
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.listCampaigns(ctx, tx, f, limit)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) ([]Campaign, error) { return s.st.listCampaigns(ctx, tx, f, limit) })
 	now := s.now()
 	for i := range out {
 		out[i].Phase = out[i].PhaseAt(now)
@@ -272,12 +254,9 @@ func (s *service) UpdateCampaign(ctx context.Context, tenantID, id uuid.UUID, p 
 	var out Campaign
 	var prizes []Prize
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		c, err := s.st.getCampaign(ctx, tx, id, true)
+		c, err := s.openCampaign(ctx, tx, id, "an ended campaign cannot be edited")
 		if err != nil {
 			return err
-		}
-		if c.Status == StatusEnded {
-			return errCampaignEnded.WithMessage("an ended campaign cannot be edited")
 		}
 		if p.Version != nil && *p.Version != c.Version {
 			return apperr.Conflict("version_conflict", fmt.Sprintf("campaign changed (now version %d); reload and retry", c.Version))
@@ -349,6 +328,15 @@ func (s *service) UpdateCampaign(ctx context.Context, tenantID, id uuid.UUID, p 
 	}
 	s.decorate(&out, prizes, cfg, now)
 	return out, nil
+}
+
+// openCampaign is the campaign, locked, unless it has ended (409 campaign_ended; msg says what an ended one refuses).
+func (s *service) openCampaign(ctx context.Context, tx pgx.Tx, id uuid.UUID, msg string) (Campaign, error) {
+	c, err := s.st.getCampaign(ctx, tx, id, true)
+	if err == nil && c.Status == StatusEnded {
+		return c, errCampaignEnded.WithMessage("%s", msg)
+	}
+	return c, err
 }
 
 // DeleteCampaign removes a draft campaign that was never played (anything else must be ended instead).

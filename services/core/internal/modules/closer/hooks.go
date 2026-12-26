@@ -38,16 +38,7 @@ func (m *Module) hooks(r chi.Router) {
 	r.Post("/whatsapp", httpx.H(m.metaHook(true)))
 }
 
-func readHookBody(r *http.Request) ([]byte, error) {
-	b, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody+1))
-	if err != nil {
-		return nil, apperr.BadRequest("invalid_body", "cannot read body")
-	}
-	if len(b) > maxHookBody {
-		return nil, apperr.BadRequest("body_too_large", "webhook body too large")
-	}
-	return b, nil
-}
+func readHookBody(r *http.Request) ([]byte, error) { return httpx.ReadBody(r, maxHookBody) }
 
 // verifyHook answers Meta's subscription handshake: hub.mode=subscribe and a
 // hub.verify_token that is either Owletly's (OWLETLY_META_VERIFY_TOKEN) or the

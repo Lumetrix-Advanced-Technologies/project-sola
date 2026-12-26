@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/checkout"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -22,20 +23,10 @@ func (h *harness) deadConsumers(t *testing.T, eventType string) []string {
 	t.Helper()
 	var out []string
 	err := h.env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
-		rows, err := tx.Query(context.Background(), `SELECT consumer FROM platform.inbox
+		var err error
+		out, err = db.All(context.Background(), tx, db.Column[string], `SELECT consumer FROM platform.inbox
 			WHERE status='dead' AND tenant_id=$1 AND event_type=$2 ORDER BY consumer`, h.tenant, eventType)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var c string
-			if err := rows.Scan(&c); err != nil {
-				return err
-			}
-			out = append(out, c)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +82,7 @@ func TestQuoteFailureDegradesThePageButNotTheForm(t *testing.T) {
 
 	// sales refuses to price: the customer still sees items, districts and the form, with a reason instead of delivery charges
 	h.ord.failQuote = apperr.Unprocessable("product_unavailable", "an item is not available")
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if view.QuoteErr == nil || view.QuoteErr.Code != "product_unavailable" || view.Delivery != nil || len(view.Lines) != 1 ||
 		len(view.Districts) != 64 || view.Totals == nil || view.Totals.ItemsMinor != 189000 {
 		t.Errorf("degraded view = quote_error %+v, delivery %+v, %d lines, %d districts", view.QuoteErr, view.Delivery, len(view.Lines), len(view.Districts))
@@ -99,14 +90,14 @@ func TestQuoteFailureDegradesThePageButNotTheForm(t *testing.T) {
 
 	// an unexpected failure does not leak internals
 	h.ord.failQuote = errors.New("pq: connection refused at 10.0.0.7:5432")
-	view = mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	view = testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if view.QuoteErr == nil || view.QuoteErr.Code != "quote_unavailable" || strings.Contains(view.QuoteErr.Message, "10.0.0.7") {
 		t.Errorf("internal error leaked into the page: %+v", view.QuoteErr)
 	}
 
 	// recovered
 	h.ord.failQuote = nil
-	view = mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	view = testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if view.QuoteErr != nil || view.Delivery == nil || view.Delivery.InsideDhakaMinor != 7000 || view.Delivery.OutsideDhakaMinor != 13000 {
 		t.Errorf("recovered view = %+v / %+v", view.QuoteErr, view.Delivery)
 	}
@@ -134,10 +125,10 @@ func TestServerErrorsOnSubmitAreNotRecordedAsCustomerRejections(t *testing.T) {
 func TestOnlyTheCustomerWhoOrderedGetsTheReplay(t *testing.T) {
 	h := setup(t)
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1), cl(h.saree, 1)))
-	first := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
+	first := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
 
 	// the same phone, in another format, is the same customer: same order, same status link
-	again := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(goodSubmit(), map[string]any{"phone": "+880 1712-345678"})), 200)
+	again := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(goodSubmit(), map[string]any{"phone": "+880 1712-345678"})), 200)
 	if !again.Replayed || again.OrderNumber != first.OrderNumber || again.PublicStatusToken != first.PublicStatusToken {
 		t.Errorf("replay = %+v, first = %+v", again, first)
 	}
@@ -150,7 +141,7 @@ func TestOnlyTheCustomerWhoOrderedGetsTheReplay(t *testing.T) {
 		t.Errorf("orders created = %d", h.ord.createCount())
 	}
 	// the link page of a used link shows the order number and the status link, but no way to place another
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if view.Link.State != "submitted" || view.Submitted == nil || view.Submitted.OrderNumber != first.OrderNumber || len(view.Districts) != 0 || view.Payment != nil {
 		t.Errorf("used link view = %+v", view.Link)
 	}
@@ -196,11 +187,7 @@ func TestCreateLinkForAnUnsellableOrUnknownThingFails(t *testing.T) {
 			t.Errorf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
 	}
-	h.cat.mu.Lock()
-	p := h.cat.products[h.shawl.ID]
-	p.Active = false
-	h.cat.products[h.shawl.ID] = p
-	h.cat.mu.Unlock()
+	h.cat.Update(h.shawl.ID, func(p *contracts.Product) { p.Active = false })
 	if rec := h.api(t, "owner", "POST", "/links", map[string]any{"cart": []any{map[string]any{"product_id": h.shawl.ID, "qty": "1"}}}); rec.Code != 400 {
 		t.Errorf("inactive product: %d %s", rec.Code, rec.Body.String())
 	}

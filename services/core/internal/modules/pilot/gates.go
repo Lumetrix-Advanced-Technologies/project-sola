@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
@@ -142,20 +143,10 @@ func (s *service) ownerPhoneGate(ctx context.Context) module.LiveGate {
 		Title: "An owner's verified phone where the autopilot may ask to send money out (the approval request reaches it by SMS)"}
 	var tenants []uuid.UUID
 	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT DISTINCT tenant_id FROM pilot.policies
+		var err error
+		tenants, err = db.All(ctx, tx, db.Column[uuid.UUID], `SELECT DISTINCT tenant_id FROM pilot.policies
 			WHERE branch_id IS NULL AND mode IN ('approve', 'act') AND paused_at IS NULL AND action = ANY($1)`, moneyOutCodes())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			tenants = append(tenants, id)
-		}
-		return rows.Err()
+		return err
 	})
 	if err != nil {
 		g.Detail = "the policies could not be read: " + err.Error()

@@ -342,8 +342,7 @@ func TestWorkspaceClosureCancelledByOperator(t *testing.T) {
 	}
 	// the merchant is told who cancelled only as "operator"
 	rec = env.Do(t, "DELETE", "/v1/identity/privacy/closure", owner.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	if out := testkit.JSON[map[string]any](t, rec); out["cancelled_by"] != "owner" {
+	if out := testkit.StatusJSON[map[string]any](t, rec, 200); out["cancelled_by"] != "owner" {
 		t.Fatalf("cancelled_by %v", out["cancelled_by"])
 	}
 }

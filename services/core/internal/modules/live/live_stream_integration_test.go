@@ -30,8 +30,7 @@ func TestWebhook(t *testing.T) {
 	h.setMetaApp(t, secret, "vt-123")
 	rec := h.do(t, "POST", "/sessions", map[string]any{"title": "Jacket live", "external_video_id": "1029384756_5550001",
 		"featured": []map[string]any{{"code": "A3"}}})
-	testkit.Status(t, rec, 201)
-	sess := testkit.JSON[live.Session](t, rec)
+	sess := testkit.StatusJSON[live.Session](t, rec, 201)
 	// another tenant cannot take the same video
 	other := testkit.NewTenant(t, env.DB)
 	if rec := env.Do(t, "POST", "/v1/live/sessions", env.TokenFor(t, other, ids.New(), "owner"),
@@ -64,8 +63,7 @@ func TestWebhook(t *testing.T) {
 		t.Fatalf("bad signature: %d", rec.Code)
 	}
 	rec = post(in, secret)
-	testkit.Status(t, rec, 200)
-	hr := testkit.JSON[live.HookResult](t, rec)
+	hr := testkit.StatusJSON[live.HookResult](t, rec, 200)
 	if hr.Stored != 1 {
 		t.Fatalf("hook %+v", hr)
 	}

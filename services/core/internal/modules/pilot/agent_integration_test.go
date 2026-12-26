@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/pilot"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
@@ -36,13 +37,12 @@ func newWorld(t *testing.T) *world {
 	env := testkit.NewWith(t, all.Modules(), nil)
 	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Pilot Test Ltd.", "slug": "pilot-test",
 		"email": "owner@pilot.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, rec, 201)
-	sess := testkit.JSON[struct {
+	sess := testkit.StatusJSON[struct {
 		AccessToken string `json:"access_token"`
 		Tenant      struct {
 			ID uuid.UUID `json:"id"`
 		} `json:"tenant"`
-	}](t, rec)
+	}](t, rec, 201)
 	w := &world{t: t, env: env, ctx: context.Background(), tid: sess.Tenant.ID, owner: sess.AccessToken}
 	// with notify registered a new owner confirms the address first (E1): done here, before any signed-in request
 	if err := env.DB.InPlatformTx(w.ctx, func(tx pgx.Tx) error {
@@ -51,11 +51,7 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	if w.owner == "" { // no session at signup while the address is unconfirmed: sign in now
-		rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@pilot.test", "password": "long-enough-pass"})
-		testkit.Status(t, rec, 200)
-		w.owner = testkit.JSON[struct {
-			AccessToken string `json:"access_token"`
-		}](t, rec).AccessToken
+		w.owner = env.Login(t, "owner@pilot.test", "long-enough-pass")
 	}
 	if _, err := env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &w.tid, Actor: audit.System("test")}, nil); err != nil {
 		t.Fatal(err)
@@ -109,8 +105,7 @@ func (w *world) draftOrder(pid uuid.UUID) uuid.UUID {
 		"customer":         map[string]any{"name": "Rahima Khatun", "phone": "01712345678"},
 		"shipping_address": map[string]any{"line1": "House 12, Road 5", "area": "Dhanmondi", "district": "Dhaka"},
 		"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
-	testkit.Status(w.t, rec, 201)
-	return testkit.JSON[idOnly](w.t, rec).ID
+	return testkit.StatusJSON[idOnly](w.t, rec, 201).ID
 }
 
 func (w *world) order(id uuid.UUID) idOnly {
@@ -146,20 +141,13 @@ func (w *world) auditOf(proposal uuid.UUID) []auditRow {
 	w.t.Helper()
 	var out []auditRow
 	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(w.ctx, `SELECT actor_type, actor_id, action, resource FROM platform.audit_log WHERE tenant_id=$1 AND request_id=$2
+		var err error
+		out, err = db.All(w.ctx, tx, func(row pgx.Row) (r auditRow, err error) {
+			err = row.Scan(&r.actorType, &r.actorID, &r.action, &r.resource)
+			return r, err
+		}, `SELECT actor_type, actor_id, action, resource FROM platform.audit_log WHERE tenant_id=$1 AND request_id=$2
 			ORDER BY at, id`, w.tid, pilot.RequestIDOf(proposal))
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r auditRow
-			if err := rows.Scan(&r.actorType, &r.actorID, &r.action, &r.resource); err != nil {
-				return err
-			}
-			out = append(out, r)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		w.t.Fatal(err)
 	}
@@ -511,8 +499,7 @@ func TestAgentStaysInItsGiversBranches(t *testing.T) {
 		"customer":         map[string]any{"name": "Karim Uddin", "phone": "01812345678"},
 		"shipping_address": map[string]any{"line1": "House 3, Road 1", "area": "Agrabad", "district": "Chattogram"},
 		"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
-	testkit.Status(t, rec, 201)
-	ctgOrder := testkit.JSON[idOnly](t, rec).ID
+	ctgOrder := testkit.StatusJSON[idOnly](t, rec, 201).ID
 
 	inv := testkit.JSON[struct {
 		Member struct {

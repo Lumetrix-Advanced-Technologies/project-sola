@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/integrations/ads"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 type accountResp struct {
@@ -35,12 +36,12 @@ type syncResp struct {
 
 func (h *harness) connect(ext string) accountResp {
 	h.t.Helper()
-	return decode[accountResp](h.t, h.call("POST", "/ad-accounts", map[string]any{"external_id": ext, "name": "Test " + ext}), 201)
+	return testkit.StatusJSON[accountResp](h.t, h.call("POST", "/ad-accounts", map[string]any{"external_id": ext, "name": "Test " + ext}), 201)
 }
 
 func (h *harness) syncNow(a accountResp) syncResp {
 	h.t.Helper()
-	return decode[syncResp](h.t, h.call("POST", "/ad-accounts/"+a.ID.String()+"/sync", nil), 200)
+	return testkit.StatusJSON[syncResp](h.t, h.call("POST", "/ad-accounts/"+a.ID.String()+"/sync", nil), 200)
 }
 
 func row(date, campaign, ad string, spend int64) ads.SpendRow {
@@ -77,7 +78,7 @@ type campaignsResp struct {
 
 func (h *harness) campaigns(from, to string) campaignsResp {
 	h.t.Helper()
-	return decode[campaignsResp](h.t, h.get("/campaigns?from="+from+"&to="+to), 200)
+	return testkit.StatusJSON[campaignsResp](h.t, h.get("/campaigns?from="+from+"&to="+to), 200)
 }
 
 // Spend of a campaign-day is split evenly over its live orders (earlier orders take the extra paisa); orders that
@@ -288,13 +289,13 @@ func TestSyncFailureIsRecordedAndHeals(t *testing.T) {
 	if contains(r.Error, "EAAB-SECRET-TOKEN-1234") {
 		t.Fatalf("token leaked in %q", r.Error)
 	}
-	accts := decode[struct {
+	accts := testkit.StatusJSON[struct {
 		Data []accountResp `json:"data"`
 	}](t, h.get("/ad-accounts"), 200).Data
 	if len(accts) != 1 || accts[0].Status != "error" || accts[0].LastError == nil || contains(*accts[0].LastError, "SECRET") {
 		t.Fatalf("account after failure: %+v", accts)
 	}
-	runs := decode[struct {
+	runs := testkit.StatusJSON[struct {
 		Data []struct {
 			Status string `json:"status"`
 			Error  string `json:"error"`
@@ -307,7 +308,7 @@ func TestSyncFailureIsRecordedAndHeals(t *testing.T) {
 	if r := h.syncNow(acct); r.Status != "ok" {
 		t.Fatalf("sync did not heal: %+v", r)
 	}
-	accts = decode[struct {
+	accts = testkit.StatusJSON[struct {
 		Data []accountResp `json:"data"`
 	}](t, h.get("/ad-accounts"), 200).Data
 	if accts[0].Status != "active" || accts[0].LastError != nil || accts[0].SyncedThrough == nil || *accts[0].SyncedThrough != h.day(0) {
@@ -331,15 +332,15 @@ func indexOf(s, sub string) int {
 func TestConnectAndDisconnectAccount(t *testing.T) {
 	h := newHarness(t)
 	h.simulator().SetSpend("act_test", []ads.SpendRow{row(h.day(1), "camp-1", "ad-1", 5000)})
-	a := decode[accountResp](t, h.call("POST", "/ad-accounts", map[string]any{"external_id": "act_test", "name": "Main", "access_token": "tok-123456789"}), 201)
+	a := testkit.StatusJSON[accountResp](t, h.call("POST", "/ad-accounts", map[string]any{"external_id": "act_test", "name": "Main", "access_token": "tok-123456789"}), 201)
 	if a.Status != "active" || a.ExternalID != "act_test" {
 		t.Fatalf("connected: %+v", a)
 	}
-	again := decode[accountResp](t, h.call("POST", "/ad-accounts", map[string]any{"external_id": "act_test", "name": "Main renamed"}), 201)
+	again := testkit.StatusJSON[accountResp](t, h.call("POST", "/ad-accounts", map[string]any{"external_id": "act_test", "name": "Main renamed"}), 201)
 	if again.ID != a.ID {
 		t.Fatalf("connect is not idempotent: %v vs %v", again.ID, a.ID)
 	}
-	st := decode[struct {
+	st := testkit.StatusJSON[struct {
 		Settings   map[string]any  `json:"settings"`
 		SecretsSet map[string]bool `json:"secrets_set"`
 	}](t, h.get("/settings"), 200)
@@ -358,14 +359,14 @@ func TestConnectAndDisconnectAccount(t *testing.T) {
 	if rec := h.call("POST", "/ad-accounts", map[string]any{"external_id": "bad id!"}); rec.Code != 400 {
 		t.Fatalf("invalid account id accepted: %d", rec.Code)
 	}
-	del := decode[accountResp](t, h.call("DELETE", "/ad-accounts/"+a.ID.String(), nil), 200)
+	del := testkit.StatusJSON[accountResp](t, h.call("DELETE", "/ad-accounts/"+a.ID.String(), nil), 200)
 	if del.Status != "paused" {
 		t.Fatalf("disconnected: %+v", del)
 	}
 	if n := h.sqlInt(`SELECT count(*) FROM pulse.ad_spend_daily`); n != 1 {
 		t.Fatalf("history deleted on disconnect")
 	}
-	st = decode[struct {
+	st = testkit.StatusJSON[struct {
 		Settings   map[string]any  `json:"settings"`
 		SecretsSet map[string]bool `json:"secrets_set"`
 	}](t, h.get("/settings"), 200)
@@ -423,7 +424,7 @@ func TestCampaignDetail(t *testing.T) {
 	if len(c.Data) != 1 {
 		t.Fatalf("campaigns: %+v", c.Data)
 	}
-	d := decode[struct {
+	d := testkit.StatusJSON[struct {
 		Campaign struct {
 			ExternalID string `json:"external_id"`
 			SpendMinor int64  `json:"spend_minor"`

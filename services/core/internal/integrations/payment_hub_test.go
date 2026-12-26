@@ -30,7 +30,7 @@ var spyBuilds atomic.Int64
 const spyName = "spylive"
 
 func init() {
-	payment.Register(spyName, func(cfg ikit.Config) (payment.Provider, error) {
+	payment.Adapters.Register(spyName, func(cfg ikit.Config) (payment.Provider, error) {
 		spyBuilds.Add(1)
 		return payment.NewSimulator(cfg, payment.SimOptions{}), nil // stands in for a live client
 	})

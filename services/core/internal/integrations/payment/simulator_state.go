@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Simulator persistence (simulator mode only; BUG-0861, 2026-12-12). With SimOptions.StateDir set (config
@@ -289,7 +290,7 @@ type simStore struct {
 var simVerifyReads = false
 
 // fileStamp identifies a version of the state file (another process wrote it when it changes): its size and mtime,
-// and on Unix its device and inode number. Every write renames a new file into place (writeAtomic), so a new version
+// and on Unix its device and inode number. Every write renames a new file into place (ikit.WriteAtomic), so a new version
 // is a new inode; with the version this process last read or wrote held open (simStore.pin), no later file can be
 // given its inode number, so a matching stamp is that very file however recent its mtime. Size and mtime alone cannot
 // tell this process's own fresh write from another's of the same size in the same mtime tick, which made every
@@ -435,7 +436,7 @@ func (s *Simulator) openState(dir string, log *slog.Logger) {
 		return
 	}
 	lockPath := filepath.Join(d, s.name+".lock")
-	lf, err := openLockFile(lockPath)
+	lf, err := ikit.OpenLockFile(lockPath)
 	if err != nil {
 		log.Warn("payment simulator: state directory unusable; keeping its state in memory only", "provider", s.name, "err", err)
 		return
@@ -456,10 +457,6 @@ func (s *Simulator) openState(dir string, log *slog.Logger) {
 		}
 	}
 	s.mu.s = s
-}
-
-func openLockFile(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 }
 
 // load reads the state file into the simulator; false when there is none or it cannot be used (caller holds s.mu).
@@ -498,41 +495,23 @@ func (s *Simulator) acquire() {
 		return
 	}
 	for try := 0; ; try++ {
-		if err := lockStateFile(s.store.lock); err != nil {
+		if err := ikit.LockFile(s.store.lock); err != nil {
 			s.store.log.Warn("payment simulator: state file lock unavailable", "provider", s.name, "err", err)
 			return
 		}
-		if try == 3 || sameFile(s.store.lock, s.store.lockPath) {
+		if try == 3 || ikit.SameFile(s.store.lock, s.store.lockPath) {
 			break // (three replacements in a row: a directory being emptied again and again; go on with this one)
 		}
-		lf, err := reopenLockFile(s.store.lockPath)
+		lf, err := ikit.ReopenLockFile(s.store.lockPath)
 		if err != nil {
 			s.store.log.Warn("payment simulator: state file lock path unusable; keeping the old lock", "provider", s.name, "err", err)
 			break
 		}
-		_ = unlockStateFile(s.store.lock)
+		_ = ikit.UnlockFile(s.store.lock)
 		_ = s.store.lock.Close()
 		s.store.lock = lf
 	}
 	s.store.locked = true
-}
-
-// sameFile reports whether f is still the file at path (false when the path is gone or names another file).
-func sameFile(f *os.File, path string) bool {
-	a, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	b, err := os.Stat(path)
-	return err == nil && os.SameFile(a, b)
-}
-
-// reopenLockFile opens (creating it and its directory again after a purge) the lock file at path.
-func reopenLockFile(path string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	return openLockFile(path)
 }
 
 func (s *Simulator) release() {
@@ -540,7 +519,7 @@ func (s *Simulator) release() {
 		return
 	}
 	s.store.locked = false
-	if err := unlockStateFile(s.store.lock); err != nil {
+	if err := ikit.UnlockFile(s.store.lock); err != nil {
 		s.store.log.Warn("payment simulator: state file unlock failed", "provider", s.name, "err", err)
 	}
 }
@@ -611,7 +590,7 @@ func (s *Simulator) commitLocked() error {
 	}
 	err = os.MkdirAll(filepath.Dir(s.store.path), 0o700)
 	if err == nil {
-		err = writeAtomic(s.store.path, b)
+		err = ikit.WriteAtomic(s.store.path, b)
 	}
 	if err != nil {
 		s.store.dirty = true // the next section (read-only ones too), Flush or Close tries again
@@ -664,27 +643,4 @@ func (s *Simulator) StateFile() string {
 	s.mu.memLock()
 	defer s.mu.memUnlock()
 	return s.store.path
-}
-
-// writeAtomic writes path through a temporary file and a rename (readers never see half a file).
-func writeAtomic(path string, b []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".sim-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		return err
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		os.Remove(name)
-		return err
-	}
-	return os.Rename(name, path)
 }

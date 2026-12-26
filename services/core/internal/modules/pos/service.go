@@ -141,11 +141,7 @@ func who(ctx context.Context) (*uuid.UUID, string) {
 }
 
 func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, typ string, subject uuid.UUID, data any) error {
-	evt, err := events.New(tenantID, typ, subject.String(), data)
-	if err != nil {
-		return err
-	}
-	return s.d.Bus.PublishTx(ctx, tx, evt)
+	return events.Publish(ctx, s.d.Bus, tx, tenantID, typ, subject.String(), data)
 }
 
 // --- registers ------------------------------------------------------------------------------------------------------
@@ -331,12 +327,7 @@ func (s *service) updateRegister(ctx context.Context, tenantID, id uuid.UUID, p 
 }
 
 func (s *service) getRegister(ctx context.Context, tenantID, id uuid.UUID) (Register, error) {
-	var r Register
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		r, err = s.st.getRegister(ctx, tx, id, false)
-		return err
-	})
+	r, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Register, error) { return s.st.getRegister(ctx, tx, id, false) })
 	if err != nil {
 		return r, err
 	}
@@ -403,12 +394,7 @@ func (s *service) openSession(ctx context.Context, tenantID, registerID uuid.UUI
 }
 
 func (s *service) getSession(ctx context.Context, tenantID, id uuid.UUID) (Session, error) {
-	var out Session
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.getSession(ctx, tx, id, false)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Session, error) { return s.st.getSession(ctx, tx, id, false) })
 	if err != nil {
 		return out, err
 	}

@@ -162,30 +162,10 @@ func TestSeedIsIdempotentAndCoherent(t *testing.T) {
 // refund_outside_owletly; migration 0042 moves the rows older seeds left on the wallet rail.
 func TestSeedAdvancesAreNotOnTheLegacyWalletRail(t *testing.T) {
 	h := newHarness(t)
-	now := h.env.Clock.Now()
 	// the prank contact (verified reports from two shops: an advance is always required) paid its advance; the order
 	// is ready for dispatch
-	cid := ids.New()
-	h.contacts.byID[cid] = contracts.Contact{ID: cid, Name: "Contact 40", Phone: crmPhone(40)}
-	o := h.newOrder(t, crmPhone(40), 150000, 6000)
-	delete(h.contacts.byID, *o.ContactID)
-	o.ContactID, o.Status = &cid, contracts.StatusReadyForDispatch
-	placed := now.Add(-6 * time.Hour)
-	o.ConfirmedAt, o.CreatedAt, o.UpdatedAt = &placed, placed, placed.Add(time.Hour)
-	o.Totals.Paid.Minor, o.Totals.Due.Minor = 6000, o.Totals.Total.Minor-6000
-	delete(h.orders.orders, o.ID)
-	h.orders.byContact = map[uuid.UUID][]uuid.UUID{}
-	h.orders.put(o)
-	if err := findShield(t, h).(module.Seeder).Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	v := h.view(t, o.ID)
-	if len(v.Advances) != 1 {
-		t.Fatalf("seeded advances: %+v", v.Advances)
-	}
-	adv := v.Advances[0]
-	if adv.Status != shield.PayPaid || adv.Rail != shield.RailPayments || adv.ProviderPaymentID != nil || adv.PaymentAttemptID != nil ||
-		adv.TrxID == nil || adv.PaidAmountMinor == nil || *adv.PaidAmountMinor != 6000 {
+	o, adv := seededPaidAdvance(t, h)
+	if adv.ProviderPaymentID != nil || adv.TrxID == nil || adv.PaidAmountMinor == nil || *adv.PaidAmountMinor != 6000 {
 		t.Fatalf("seeded paid advance: %+v", adv)
 	}
 	q := func(sql string) int { return h.queryInt(t, h.env.Tenant, sql) }

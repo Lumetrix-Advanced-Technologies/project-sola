@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,7 @@ import (
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
@@ -308,32 +310,20 @@ func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription
 	if err := strictCheckout(&dec, price.AmountMinor, cur); err != nil {
 		return CheckoutResult{}, err
 	}
-	openRenewal := false
-	if err := s.d.DB.InTenantReadTx(ctx, sub.TenantID, func(tx pgx.Tx) error {
-		open, err := s.st.openInvoices(ctx, tx, sub.TenantID, KindRenewal)
-		openRenewal = len(open) > 0
-		return err
-	}); err != nil {
+	openRenewal, err := s.openRenewal(ctx, sub.TenantID)
+	if err != nil {
 		return CheckoutResult{}, err
 	}
 	meta := map[string]string{metaContingency: ContingencyBDCard, metaCountry: countrypack.CodeBD}
 	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, meta); err != nil {
 		return CheckoutResult{}, err
 	}
-	var taxRates []string
-	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+	taxRates, err := s.providerTaxRates(ctx, p, sub.TenantID, dec)
+	if err != nil {
 		return CheckoutResult{}, err
-	} else if id != "" {
-		taxRates = []string{id}
 	}
 	now := s.now()
-	trial := 0
-	switch {
-	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
-		trial = remainingDays(now, *sub.TrialEnd)
-	case sub.Status == StatusActive && sub.AmountMinor > 0 && sub.PlanCode != cfg.FreePlan && !openRenewal:
-		trial = remainingDays(now, sub.CurrentPeriodEnd)
-	}
+	trial := cardTrialDays(cfg, sub, now, openRenewal)
 	ref := "chk_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	err = s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
 		prev, err := t.sub()
@@ -458,31 +448,19 @@ func (s *service) cardModules(ctx context.Context, cfg Settings, sub Subscriptio
 	if err := strictCheckout(&dec, q.PriceMinor, cur); err != nil {
 		return ModulesResult{}, err
 	}
-	openRenewal := false
-	if err := s.d.DB.InTenantReadTx(ctx, sub.TenantID, func(tx pgx.Tx) error {
-		open, err := s.st.openInvoices(ctx, tx, sub.TenantID, KindRenewal)
-		openRenewal = len(open) > 0
-		return err
-	}); err != nil {
+	openRenewal, err := s.openRenewal(ctx, sub.TenantID)
+	if err != nil {
 		return ModulesResult{}, err
 	}
 	marker := map[string]string{metaContingency: ContingencyBDCard, metaCountry: countrypack.CodeBD}
 	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, marker); err != nil {
 		return ModulesResult{}, err
 	}
-	var taxRates []string
-	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+	taxRates, err := s.providerTaxRates(ctx, p, sub.TenantID, dec)
+	if err != nil {
 		return ModulesResult{}, err
-	} else if id != "" {
-		taxRates = []string{id}
 	}
-	trial := 0
-	switch {
-	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
-		trial = remainingDays(now, *sub.TrialEnd)
-	case sub.Status == StatusActive && sub.AmountMinor > 0 && sub.PlanCode != cfg.FreePlan && !openRenewal:
-		trial = remainingDays(now, sub.CurrentPeriodEnd)
-	}
+	trial := cardTrialDays(cfg, sub, now, openRenewal)
 	codes, optedOut := q.Codes(), strings.Join(q.SwitchedOff, ",")
 	is := cfg.issuer(countrypack.RailStripe)
 	if err := s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
@@ -731,4 +709,24 @@ func (s *service) contingencyDetail(ctx context.Context) (map[string]any, error)
 		"card_rail_workspaces":      total,
 		"card_rail_by_status":       byStatus,
 	}, nil
+}
+
+// openRenewal reports whether the workspace has an open renewal invoice (its paid period is not yet paid again).
+func (s *service) openRenewal(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	return db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (bool, error) {
+		open, err := s.st.openInvoices(ctx, tx, tenantID, KindRenewal)
+		return len(open) > 0, err
+	})
+}
+
+// cardTrialDays are the days a card subscription replacing sub starts free: what is left of its trial, or of a paid
+// period (unless its renewal invoice is open).
+func cardTrialDays(cfg Settings, sub Subscription, now time.Time, openRenewal bool) int {
+	switch {
+	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
+		return remainingDays(now, *sub.TrialEnd)
+	case sub.Status == StatusActive && sub.AmountMinor > 0 && sub.PlanCode != cfg.FreePlan && !openRenewal:
+		return remainingDays(now, sub.CurrentPeriodEnd)
+	}
+	return 0
 }

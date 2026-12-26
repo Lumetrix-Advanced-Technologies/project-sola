@@ -183,8 +183,7 @@ func TestBangladeshInvoiceGetsItsMushakDocument(t *testing.T) {
 
 	// GET /v1/billing/invoices/{id} carries the links; the list does too
 	rec = h.do("GET", "/v1/billing/invoices/"+inv.ID.String(), owner, nil)
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[Invoice](t, rec); got.DocumentURL != inv.DocumentURL || got.DocumentURLs["bn"] != inv.DocumentURLs["bn"] {
+	if got := testkit.StatusJSON[Invoice](t, rec, 200); got.DocumentURL != inv.DocumentURL || got.DocumentURLs["bn"] != inv.DocumentURLs["bn"] {
 		t.Fatalf("links on a read %+v", got.DocumentURLs)
 	}
 }

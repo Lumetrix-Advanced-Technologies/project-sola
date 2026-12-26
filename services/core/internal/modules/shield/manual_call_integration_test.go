@@ -50,15 +50,7 @@ func TestVoiceIsOffByDefault(t *testing.T) {
 
 func TestManualCallMovesTheVerificationLikeAnAutomatedOne(t *testing.T) {
 	h := newHarness(t)
-	sf := h.courierSim(t, "steadfast")
-	voiceOrder := func(phone string) contracts.OrderSnapshot {
-		t.Helper()
-		sf.SetHistory(phone, courier.History{Delivered: 6, Returned: 4}) // score 32: voice
-		o := h.newOrder(t, phone, 150000, 12000)
-		h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
-		h.settle(t)
-		return o
-	}
+	voiceOrder := func(phone string) contracts.OrderSnapshot { return h.voiceOrder(t, phone, uuid.Nil) }
 	mark := func(o contracts.OrderSnapshot, result string, want int) shield.Verification {
 		t.Helper()
 		next := h.view(t, o.ID).Verification.VoiceAttempts + 1 // the attempt staff see in the queue
@@ -194,8 +186,7 @@ func TestCallScriptForTheManualQueue(t *testing.T) {
 	h.setSettings(t, h.env.Tenant, map[string]any{"merchant_name": "Dhaka Threads"})
 	o := h.newOrder(t, "01711-000621", 150000, 12000)
 	rec := h.do(t, "GET", "/v1/shield/orders/"+o.ID.String()+"/call-script", nil, "viewer")
-	testkit.Status(t, rec, 200)
-	cs := testkit.JSON[shield.CallScript](t, rec)
+	cs := testkit.StatusJSON[shield.CallScript](t, rec, 200)
 	if cs.Phone != "+8801711000621" || cs.PhoneLocal != "01711000621" || cs.TelURL != "tel:+8801711000621" || cs.Language != "bn" || len(cs.Turns) == 0 {
 		t.Fatalf("script %+v", cs)
 	}
@@ -260,10 +251,9 @@ func TestReviewRowsCarryTheNormalisedNumber(t *testing.T) {
 	list := func(q string) []row {
 		t.Helper()
 		rec := h.do(t, "GET", "/v1/shield/verifications?"+q, nil)
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[struct {
+		return testkit.StatusJSON[struct {
 			Data []row `json:"data"`
-		}](t, rec).Data
+		}](t, rec, 200).Data
 	}
 	rows := list("state=manual_review&include=call")
 	if len(rows) != 1 || rows[0].OrderID != o.ID.String() || rows[0].Call == nil {
@@ -294,16 +284,7 @@ func TestManualQueueKeepsToTheCallersBranches(t *testing.T) {
 	h.setFlag(t, h.env.Tenant, shield.FlagVoice, false)
 	logs := shield.CaptureLogForTest(t, findShield(t, h))
 	ctg, sylhet := ids.New(), ids.New()
-	waiting := func(phone string, branch uuid.UUID) contracts.OrderSnapshot {
-		t.Helper()
-		h.courierSim(t, "steadfast").SetHistory(phone, courier.History{Delivered: 6, Returned: 4}) // score 32: voice
-		o := h.newOrder(t, phone, 150000, 12000)
-		o.BranchID = branch
-		h.orders.put(o)
-		h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
-		h.settle(t)
-		return o
-	}
+	waiting := func(phone string, branch uuid.UUID) contracts.OrderSnapshot { return h.voiceOrder(t, phone, branch) }
 	own, other := waiting("+8801711000651", ctg), waiting("+8801711000652", sylhet)
 	tok := h.env.BranchToken(t, []string{"branch_manager"}, ctg)
 	forbidden := func(rec *httptest.ResponseRecorder, what string) {
@@ -367,16 +348,7 @@ func TestManualQueueKeepsToTheCallersBranches(t *testing.T) {
 func TestShieldListsKeepToTheCallersBranches(t *testing.T) {
 	h := newHarness(t)
 	ctg, sylhet := ids.New(), ids.New()
-	placed := func(phone string, branch uuid.UUID) contracts.OrderSnapshot {
-		t.Helper()
-		h.courierSim(t, "steadfast").SetHistory(phone, courier.History{Delivered: 6, Returned: 4}) // score 32: voice
-		o := h.newOrder(t, phone, 150000, 12000)
-		o.BranchID = branch
-		h.orders.put(o)
-		h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
-		h.settle(t)
-		return o
-	}
+	placed := func(phone string, branch uuid.UUID) contracts.OrderSnapshot { return h.voiceOrder(t, phone, branch) }
 	own, other := placed("+8801711000661", ctg), placed("+8801711000662", sylhet)
 	if v := h.view(t, other.ID); len(v.Calls) == 0 {
 		t.Fatalf("no call placed for the other branch's order: %+v", v.Verification)
@@ -434,17 +406,7 @@ func TestShieldListsKeepToTheCallersBranches(t *testing.T) {
 	testkit.Status(t, h.env.Do(t, "GET", "/v1/shield/blacklist", scoped, nil), 200)
 
 	// rows from before 0047: hidden from the scoped caller until labelled from the order
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
-		for _, q := range []string{`UPDATE shield.verifications SET branch_id = NULL WHERE tenant_id = $1`,
-			`UPDATE shield.assessments SET branch_id = NULL WHERE tenant_id = $1`} {
-			if _, err := tx.Exec(h.ctx, q, h.env.Tenant); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	h.unlabelBranches(t)
 	if got := orderIDs(scoped, "/v1/shield/verifications"); len(got) != 0 {
 		t.Fatalf("unlabelled rows shown to a scoped caller: %v", got)
 	}
@@ -494,8 +456,7 @@ func TestOrderViewOfAnUnassessedOrderKeepsToTheCallersBranches(t *testing.T) {
 	}
 	scoped := h.env.BranchToken(t, []string{"branch_manager"}, ctg)
 	rec := h.env.Do(t, "GET", "/v1/shield/orders/"+own.ID.String(), scoped, nil)
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[shield.OrderView](t, rec); len(v.Shipments) != 1 {
+	if v := testkit.StatusJSON[shield.OrderView](t, rec, 200); len(v.Shipments) != 1 {
 		t.Fatalf("the own branch's order view: %+v", v)
 	}
 	for _, id := range []uuid.UUID{other.ID, ids.New()} {
@@ -608,17 +569,7 @@ func TestBranchLabellingFinishesABacklog(t *testing.T) {
 		t.Fatalf("an order sales does not hold: %d unlabelled port assessments", n)
 	}
 	// every row as before 0047
-	if err := h.env.DB.InPlatformTx(h.ctx, func(tx pgx.Tx) error {
-		for _, q := range []string{`UPDATE shield.verifications SET branch_id = NULL WHERE tenant_id = $1`,
-			`UPDATE shield.assessments SET branch_id = NULL WHERE tenant_id = $1`} {
-			if _, err := tx.Exec(h.ctx, q, h.env.Tenant); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	h.unlabelBranches(t)
 	unlabelled := func() map[uuid.UUID]bool {
 		t.Helper()
 		out := map[uuid.UUID]bool{}

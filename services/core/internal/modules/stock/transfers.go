@@ -219,12 +219,7 @@ func (s *service) GetTransfer(ctx context.Context, tenantID, id uuid.UUID) (Tran
 	if err := s.requireFlag(ctx, tenantID, FlagTransfers, "branch transfers"); err != nil {
 		return Transfer{}, err
 	}
-	var out Transfer
-	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		var err error
-		out, err = s.st.getTransfer(ctx, tx, id, false)
-		return err
-	})
+	out, err := db.TenantRead(ctx, s.d.DB, tenantID, func(tx pgx.Tx) (Transfer, error) { return s.st.getTransfer(ctx, tx, id, false) })
 	if err != nil {
 		return out, err
 	}
@@ -396,20 +391,27 @@ func transferStateErr(t Transfer, want string) error {
 		WithMeta("state", t.State)
 }
 
+// transferChange runs fn in a tenant transaction on the transfer, locked, with the workspace's stock settings.
+func (s *service) transferChange(ctx context.Context, tenantID, id uuid.UUID, fn func(tx pgx.Tx, cfg Settings, t Transfer) error) error {
+	cfg, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		t, err := s.lockTransfer(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		return fn(tx, cfg, t)
+	})
+}
+
 // DispatchTransfer sends the goods: source → transit, under the source branch (the caller's, B2).
 func (s *service) DispatchTransfer(ctx context.Context, tenantID, id uuid.UUID, in TransferDispatchInput) (Transfer, error) {
 	if err := s.requireFlag(ctx, tenantID, FlagTransfers, "branch transfers"); err != nil {
 		return Transfer{}, err
 	}
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return Transfer{}, err
-	}
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		t, err := s.lockTransfer(ctx, tx, id)
-		if err != nil {
-			return err
-		}
+	err := s.transferChange(ctx, tenantID, id, func(tx pgx.Tx, cfg Settings, t Transfer) error {
 		if err := httpx.BranchScopeFrom(ctx).Check(t.SourceBranchID); err != nil { // the source sends
 			return err
 		}
@@ -485,15 +487,7 @@ func (s *service) ReceiveTransfer(ctx context.Context, tenantID, id uuid.UUID, i
 	if err := s.requireFlag(ctx, tenantID, FlagTransfers, "branch transfers"); err != nil {
 		return Transfer{}, err
 	}
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return Transfer{}, err
-	}
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		t, err := s.lockTransfer(ctx, tx, id)
-		if err != nil {
-			return err
-		}
+	err := s.transferChange(ctx, tenantID, id, func(tx pgx.Tx, cfg Settings, t Transfer) error {
 		if err := httpx.BranchScopeFrom(ctx).Check(t.DestinationBranchID); err != nil { // the destination signs for the goods
 			return err
 		}
@@ -531,11 +525,7 @@ func (s *service) ReceiveTransfer(ctx context.Context, tenantID, id uuid.UUID, i
 		if err != nil {
 			return err
 		}
-		sent, err := s.st.movesOf(ctx, tx, *t.DispatchOperationID)
-		if err != nil {
-			return err
-		}
-		products, err := s.transferProducts(ctx, tx, t)
+		sent, products, err := s.dispatched(ctx, tx, t)
 		if err != nil {
 			return err
 		}
@@ -628,15 +618,7 @@ func (s *service) CancelTransfer(ctx context.Context, tenantID, id uuid.UUID, in
 	if utf8.RuneCountInString(reason) > 500 {
 		return Transfer{}, apperr.Invalid("invalid cancellation", apperr.Field("reason", "too_long", "max 500 characters"))
 	}
-	cfg, err := s.settings(ctx, tenantID)
-	if err != nil {
-		return Transfer{}, err
-	}
-	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		t, err := s.lockTransfer(ctx, tx, id)
-		if err != nil {
-			return err
-		}
+	err := s.transferChange(ctx, tenantID, id, func(tx pgx.Tx, cfg Settings, t Transfer) error {
 		scope := httpx.BranchScopeFrom(ctx)
 		switch t.State {
 		case TransferCancelled:
@@ -662,11 +644,7 @@ func (s *service) CancelTransfer(ctx context.Context, tenantID, id uuid.UUID, in
 			if err != nil {
 				return err
 			}
-			sent, err := s.st.movesOf(ctx, tx, *t.DispatchOperationID)
-			if err != nil {
-				return err
-			}
-			products, err := s.transferProducts(ctx, tx, t)
+			sent, products, err := s.dispatched(ctx, tx, t)
 			if err != nil {
 				return err
 			}
@@ -695,6 +673,16 @@ func (s *service) CancelTransfer(ctx context.Context, tenantID, id uuid.UUID, in
 		return Transfer{}, err
 	}
 	return s.GetTransfer(ctx, tenantID, id)
+}
+
+// dispatched is what transfer t's dispatch sent (its moves) and the products of its lines.
+func (s *service) dispatched(ctx context.Context, tx pgx.Tx, t Transfer) ([]Move, map[uuid.UUID]Product, error) {
+	sent, err := s.st.movesOf(ctx, tx, *t.DispatchOperationID)
+	if err != nil {
+		return nil, nil, err
+	}
+	products, err := s.transferProducts(ctx, tx, t)
+	return sent, products, err
 }
 
 func (s *service) transferProducts(ctx context.Context, tx pgx.Tx, t Transfer) (map[uuid.UUID]Product, error) {

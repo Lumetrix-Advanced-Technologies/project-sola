@@ -226,26 +226,35 @@ func (s *service) ListBroadcasts(ctx context.Context, tid uuid.UUID, status stri
 	})
 }
 
-// UpdateBroadcast edits a draft or scheduled broadcast.
-func (s *service) UpdateBroadcast(ctx context.Context, tid, id uuid.UUID, in BroadcastInput) (Broadcast, error) {
-	var out Broadcast
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+// changeBroadcast runs change on the broadcast, locked, in a tenant transaction, and answers it as change left it.
+func (s *service) changeBroadcast(ctx context.Context, tid, id uuid.UUID, change func(tx pgx.Tx, b *Broadcast) error) (Broadcast, error) {
+	b, err := db.TenantWrite(ctx, s.d.DB, tid, func(tx pgx.Tx) (Broadcast, error) {
 		b, err := s.st.getBroadcast(ctx, tx, id, true)
 		if err != nil {
-			return err
+			return b, err
 		}
+		return b, change(tx, &b)
+	})
+	if err != nil {
+		return Broadcast{}, err
+	}
+	return b, nil
+}
+
+// UpdateBroadcast edits a draft or scheduled broadcast.
+func (s *service) UpdateBroadcast(ctx context.Context, tid, id uuid.UUID, in BroadcastInput) (Broadcast, error) {
+	out, err := s.changeBroadcast(ctx, tid, id, func(tx pgx.Tx, b *Broadcast) error {
 		if b.Status != BroadcastDraft && b.Status != BroadcastScheduled {
 			return apperr.Conflict("broadcast_locked", "only draft or scheduled broadcasts can be edited")
 		}
-		before := b
-		if err := in.apply(&b); err != nil {
+		before := *b
+		if err := in.apply(b); err != nil {
 			return err
 		}
-		if err := s.st.updateBroadcast(ctx, tx, &b); err != nil {
+		if err := s.st.updateBroadcast(ctx, tx, b); err != nil {
 			return err
 		}
-		out = b
-		return s.audit(ctx, tx, "closer.broadcast.updated", "closer.broadcast", id.String(), before, b)
+		return s.audit(ctx, tx, "closer.broadcast.updated", "closer.broadcast", id.String(), before, *b)
 	})
 	return out, err
 }
@@ -255,12 +264,7 @@ func (s *service) SendBroadcast(ctx context.Context, tid, id uuid.UUID, at *time
 	if !s.d.Flags.Enabled(ctx, tid, FlagBroadcasts) {
 		return Broadcast{}, apperr.Forbidden("broadcasts_disabled", "broadcasts are switched off for this workspace (flag closer.broadcasts)")
 	}
-	var out Broadcast
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		b, err := s.st.getBroadcast(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	out, err := s.changeBroadcast(ctx, tid, id, func(tx pgx.Tx, b *Broadcast) error {
 		if b.Status != BroadcastDraft && b.Status != BroadcastScheduled {
 			return apperr.Conflict("broadcast_not_sendable", "broadcast is "+b.Status)
 		}
@@ -274,7 +278,7 @@ func (s *service) SendBroadcast(ctx context.Context, tid, id uuid.UUID, at *time
 		} else {
 			b.Status, b.StartedAt = BroadcastSending, &now
 		}
-		if err := s.st.updateBroadcast(ctx, tx, &b); err != nil {
+		if err := s.st.updateBroadcast(ctx, tx, b); err != nil {
 			return err
 		}
 		if _, err := s.d.Jobs.EnqueueTx(ctx, tx, jobs.Job{Kind: JobBroadcastSend, RunAt: runAt,
@@ -282,7 +286,6 @@ func (s *service) SendBroadcast(ctx context.Context, tid, id uuid.UUID, at *time
 			Payload:   jobs.MustJSON(map[string]any{"broadcast_id": id, "batch": 0})}); err != nil {
 			return err
 		}
-		out = b
 		return s.audit(ctx, tx, "closer.broadcast.sent", "closer.broadcast", id.String(), nil, map[string]any{"status": b.Status, "run_at": runAt})
 	})
 	return out, err
@@ -290,12 +293,7 @@ func (s *service) SendBroadcast(ctx context.Context, tid, id uuid.UUID, at *time
 
 // CancelBroadcast stops a draft, scheduled or sending broadcast (sent recipients stay sent).
 func (s *service) CancelBroadcast(ctx context.Context, tid, id uuid.UUID) (Broadcast, error) {
-	var out Broadcast
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
-		b, err := s.st.getBroadcast(ctx, tx, id, true)
-		if err != nil {
-			return err
-		}
+	out, err := s.changeBroadcast(ctx, tid, id, func(tx pgx.Tx, b *Broadcast) error {
 		switch b.Status {
 		case BroadcastDraft, BroadcastScheduled, BroadcastSending:
 		default:
@@ -303,10 +301,9 @@ func (s *service) CancelBroadcast(ctx context.Context, tid, id uuid.UUID) (Broad
 		}
 		now := s.now()
 		b.Status, b.FinishedAt = BroadcastCancelled, &now
-		if err := s.st.updateBroadcast(ctx, tx, &b); err != nil {
+		if err := s.st.updateBroadcast(ctx, tx, b); err != nil {
 			return err
 		}
-		out = b
 		return s.audit(ctx, tx, "closer.broadcast.cancelled", "closer.broadcast", id.String(), nil, map[string]any{"status": b.Status})
 	})
 	if err == nil {

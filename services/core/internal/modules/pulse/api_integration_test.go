@@ -282,7 +282,7 @@ func TestTenantIsolation(t *testing.T) {
 	if rec := h.env.Do(t, "GET", "/v1/pulse/orders/"+o.ID.String()+"/economics", tok, nil); rec.Code != 404 {
 		t.Fatalf("other tenant reads the order: %d", rec.Code)
 	}
-	ov := decode[overview](t, h.env.Do(t, "GET", "/v1/pulse/overview?from="+h.day(10)+"&to="+h.day(0), tok, nil), 200)
+	ov := testkit.StatusJSON[overview](t, h.env.Do(t, "GET", "/v1/pulse/overview?from="+h.day(10)+"&to="+h.day(0), tok, nil), 200)
 	if ov.Totals.Orders != 0 || ov.Totals.Profit.NetProfitMinor != 0 {
 		t.Fatalf("other tenant sees %+v", ov.Totals)
 	}
@@ -343,7 +343,7 @@ func TestOverviewTilesSeriesAndFlag(t *testing.T) {
 	if rec := h.get("/orders"); rec.Code != 403 {
 		t.Fatalf("orders list with the flag off: %d", rec.Code)
 	}
-	camp := decode[campaignsResp](t, h.get("/campaigns?from="+h.day(9)+"&to="+h.day(0)), 200)
+	camp := testkit.StatusJSON[campaignsResp](t, h.get("/campaigns?from="+h.day(9)+"&to="+h.day(0)), 200)
 	if len(camp.Data) != 0 {
 		t.Fatalf("campaigns: %+v", camp.Data)
 	}
@@ -355,7 +355,7 @@ func TestOverviewPreviousPeriod(t *testing.T) {
 	o := newOrder(h.at(12, 0), 100000, 0, 30000)
 	h.place(o)
 	h.deliver(o, 6000)
-	ov := decode[struct {
+	ov := testkit.StatusJSON[struct {
 		Totals struct {
 			Orders int `json:"orders"`
 		} `json:"totals"`
@@ -411,7 +411,7 @@ func TestFunnelAndChannels(t *testing.T) {
 	h.status(canc, "cancelled", h.at(4, 130), nil)
 	h.status(draft, "created", draft.CreatedAt, nil)
 
-	f := decode[struct {
+	f := testkit.StatusJSON[struct {
 		Steps []struct {
 			Key          string `json:"key"`
 			Count        int    `json:"count"`
@@ -441,7 +441,7 @@ func TestFunnelAndChannels(t *testing.T) {
 		t.Errorf("funnel rates: %+v", f.Steps)
 	}
 
-	ch := decode[struct {
+	ch := testkit.StatusJSON[struct {
 		Data []struct {
 			Channel        string `json:"channel"`
 			Orders         int    `json:"orders"`
@@ -482,16 +482,16 @@ func TestOrdersListPagination(t *testing.T) {
 		} `json:"data"`
 		Next *string `json:"next_cursor"`
 	}
-	p1 := decode[page](t, h.get("/orders?from="+h.day(9)+"&to="+h.day(0)+"&limit=2"), 200)
+	p1 := testkit.StatusJSON[page](t, h.get("/orders?from="+h.day(9)+"&to="+h.day(0)+"&limit=2"), 200)
 	if len(p1.Data) != 2 || p1.Next == nil || p1.Data[0].OrderID != all[4].ID {
 		t.Fatalf("page 1: %+v", p1)
 	}
-	p2 := decode[page](t, h.get("/orders?from="+h.day(9)+"&to="+h.day(0)+"&limit=2&cursor="+*p1.Next), 200)
-	p3 := decode[page](t, h.get("/orders?from="+h.day(9)+"&to="+h.day(0)+"&limit=2&cursor="+*p2.Next), 200)
+	p2 := testkit.StatusJSON[page](t, h.get("/orders?from="+h.day(9)+"&to="+h.day(0)+"&limit=2&cursor="+*p1.Next), 200)
+	p3 := testkit.StatusJSON[page](t, h.get("/orders?from="+h.day(9)+"&to="+h.day(0)+"&limit=2&cursor="+*p2.Next), 200)
 	if len(p2.Data) != 2 || len(p3.Data) != 1 || p3.Next != nil || p2.Data[0].OrderID != all[2].ID || p3.Data[0].OrderID != all[0].ID {
 		t.Fatalf("pages: %+v / %+v", p2, p3)
 	}
-	web := decode[page](t, h.get("/orders?from="+h.day(9)+"&to="+h.day(0)+"&channel=web"), 200)
+	web := testkit.StatusJSON[page](t, h.get("/orders?from="+h.day(9)+"&to="+h.day(0)+"&channel=web"), 200)
 	if len(web.Data) != 3 {
 		t.Fatalf("channel filter: %+v", web)
 	}
@@ -509,20 +509,20 @@ func TestSettingsAPI(t *testing.T) {
 		SecretsSet     map[string]bool `json:"secrets_set"`
 		OverriddenKeys []string        `json:"overridden_keys"`
 	}
-	v := decode[view](t, h.call("PUT", "/settings", map[string]any{"cod_fee_bps": 250, "meta_ads_access_token": "EAAB-super-secret-9876", "ad_account_ids": []string{"act_123456"}}), 200)
+	v := testkit.StatusJSON[view](t, h.call("PUT", "/settings", map[string]any{"cod_fee_bps": 250, "meta_ads_access_token": "EAAB-super-secret-9876", "ad_account_ids": []string{"act_123456"}}), 200)
 	if v.Settings["cod_fee_bps"] != float64(250) || v.Settings["meta_ads_access_token"] == "EAAB-super-secret-9876" || !v.SecretsSet["meta_ads_access_token"] ||
 		!slices.Contains(v.OverriddenKeys, "cod_fee_bps") {
 		t.Fatalf("after update: %+v", v)
 	}
 	masked := v.Settings["meta_ads_access_token"].(string)
 	// echoing the masked token back keeps the stored secret
-	decode[view](t, h.call("PUT", "/settings", map[string]any{"meta_ads_access_token": masked, "packaging_cost_minor": 2500}), 200)
+	testkit.StatusJSON[view](t, h.call("PUT", "/settings", map[string]any{"meta_ads_access_token": masked, "packaging_cost_minor": 2500}), 200)
 	eff, _ := h.env.Deps.Settings.Effective(context.Background(), h.tid, "pulse")
 	if eff["meta_ads_access_token"] != "EAAB-super-secret-9876" || eff["packaging_cost_minor"] != float64(2500) {
 		t.Fatalf("stored settings: %v / %v", eff["meta_ads_access_token"], eff["packaging_cost_minor"])
 	}
 	// an empty string clears; null removes the override
-	v = decode[view](t, h.call("PUT", "/settings", map[string]any{"meta_ads_access_token": "", "cod_fee_bps": nil}), 200)
+	v = testkit.StatusJSON[view](t, h.call("PUT", "/settings", map[string]any{"meta_ads_access_token": "", "cod_fee_bps": nil}), 200)
 	if v.SecretsSet["meta_ads_access_token"] || v.Settings["cod_fee_bps"] != float64(100) {
 		t.Fatalf("clear / reset: %+v", v)
 	}

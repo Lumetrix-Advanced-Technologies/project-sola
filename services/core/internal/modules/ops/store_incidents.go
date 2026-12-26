@@ -3,7 +3,6 @@ package ops
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/incidents"
 )
@@ -27,23 +25,11 @@ const incidentFrom = ` FROM platform.incidents i LEFT JOIN ops.incident_meta m O
 
 func scanIncident(row pgx.Row) (Incident, error) {
 	var in Incident
-	var tl []byte
-	err := row.Scan(&in.ID, &in.TenantID, &in.Code, &in.Title, &in.Severity, &in.Status, &in.ModuleID, &in.Summary,
-		&tl, &in.RootCause, &in.OpenedBy, &in.OpenedAt, &in.ResolvedAt, &in.UpdatedAt, &in.Draft, &in.Source)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Incident{}, apperr.NotFound("incident", nil)
-	}
+	inc, err := incidents.Scan(row, &in.Draft, &in.Source)
 	if err != nil {
 		return Incident{}, err
 	}
-	if len(tl) > 0 {
-		if err := json.Unmarshal(tl, &in.Timeline); err != nil {
-			return Incident{}, err
-		}
-	}
-	if in.Timeline == nil {
-		in.Timeline = []incidents.TimelineEntry{}
-	}
+	in.Incident = inc
 	return in, nil
 }
 

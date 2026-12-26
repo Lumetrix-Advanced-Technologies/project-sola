@@ -1,10 +1,7 @@
 package shield_test
 
 import (
-	"bytes"
 	"context"
-	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -23,10 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/modules/stock"
-	"github.com/patihash/owletly/core/internal/platform/audit"
-	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -40,65 +34,21 @@ import (
 func TestAdvanceFeeIsPostedExactlyOnce(t *testing.T) {
 	ctx := context.Background()
 	env := testkit.New(t, identity.New(), books.New(), stock.New(), crm.New(), sales.New(), checkout.New(), payments.New(), shield.New(), pulse.New())
-	env.Deps.Integr.SetPaymentDeliverer(func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
-		req := httptest.NewRequest(http.MethodPost, "/hooks/"+owner+"/simulator", bytes.NewReader(body))
-		req.Header = hdr.Clone()
-		rec := httptest.NewRecorder()
-		env.Handler.ServeHTTP(rec, req)
-		if rec.Code >= 300 {
-			return fmt.Errorf("hook %s: HTTP %d %s", owner, rec.Code, rec.Body.String())
-		}
-		return nil
-	})
-	signup := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Advance Ltd.", "slug": "advance-ltd",
+	env.DeliverPaymentHooks()
+	tid, owner := env.SignUp(t, map[string]string{"tenant_name": "Advance Ltd.", "slug": "advance-ltd",
 		"email": "owner@advance.test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-	testkit.Status(t, signup, 201)
-	sess := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-		Tenant      struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"tenant"`
-	}](t, signup)
-	tid, owner := sess.Tenant.ID, sess.AccessToken
-	settle := func() {
-		for i := 0; i < 12; i++ {
-			if env.Drain(t)+env.RunJobs(t) == 0 {
-				return
-			}
-		}
-	}
+	settle := func() { env.Settle(t, 12) }
 	call := func(method, path, token string, body any, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		rec := env.Do(t, method, path, token, body)
-		if rec.Code != want {
-			t.Fatalf("%s %s = %d, want %d: %s", method, path, rec.Code, want, rec.Body.String())
-		}
-		return rec
+		return env.Expect(t, method, path, token, body, want)
 	}
-	if _, err := env.Deps.Platform.Registry.Invoke(ctx, module.ActionCall{Key: stock.ActionProvision, TenantID: &tid, Actor: audit.System("test")}, nil); err != nil {
-		t.Fatal(err)
-	}
-	prod := testkit.JSON[struct {
-		ID uuid.UUID `json:"id"`
-	}](t, call("POST", "/v1/stock/products", owner, map[string]any{"sku": "DT-ADV-1", "name": "Jamdani Saree", "list_price_minor": 250000,
-		"cost_minor": 100000}, 201))
-	warehouses := testkit.JSON[struct {
-		Data []struct {
-			ID uuid.UUID `json:"id"`
-		} `json:"data"`
-	}](t, call("GET", "/v1/stock/warehouses", owner, nil, 200))
-	call("POST", "/v1/stock/moves", owner, map[string]any{"kind": "receipt", "ref": "RCPT-ADV-1", "lines": []map[string]any{{"product_id": prod.ID,
-		"qty": 5, "warehouse_id": warehouses.Data[0].ID, "unit_cost_minor": 100000}}}, 201)
+	prod := stockedSaree(t, env, tid, owner, "DT-ADV-1", "RCPT-ADV-1")
 	call("POST", "/v1/payments/providers/bkash/enable", owner, nil, 200)
 	// every new customer pays an advance fee (simulator courier history: phone ending 0 = none)
 	call("PUT", "/v1/shield/settings", owner, map[string]any{"new_customer_policy": "advance"}, 200)
 
 	// a cash-on-delivery order through the checkout page
-	_, tok, err := ports.MustGet[contracts.Links](env.Deps.Ports).IssueOrderLink(ctx, tid, contracts.LinkInput{Purpose: contracts.LinkCheckout,
-		Channel: contracts.ChannelMessenger, Cart: []contracts.CartLine{{ProductID: prod.ID, Qty: qty.Int(1)}}})
-	if err != nil {
-		t.Fatal(err)
-	}
+	tok := sareeLink(t, env, tid, prod)
 	res := testkit.JSON[checkout.SubmitResult](t, call("POST", "/public/v1/checkout/links/"+tok+"/submit", "", map[string]any{"name": "Nusrat Jahan",
 		"phone": "01712345670", "address": map[string]any{"line1": "House 12, Road 5", "area": "Dhanmondi", "district": "Dhaka"},
 		"payment_method": "cod"}, 201))

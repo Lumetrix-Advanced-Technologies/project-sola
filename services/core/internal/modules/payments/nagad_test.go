@@ -36,8 +36,8 @@ func TestNagadIsNotAShopperRail(t *testing.T) {
 	}
 	for _, tid := range []uuid.UUID{bd, au} {
 		owner := h.owner(t, tid)
-		problem(t, h.do(t, "POST", "/v1/payments/providers/nagad/enable", owner, nil), 404, "not_found") // no such checkout provider
-		problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"providers_enabled": []string{"nagad"}}), 422, "provider_unavailable")
+		testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/nagad/enable", owner, nil), 404, "not_found") // no such checkout provider
+		testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"providers_enabled": []string{"nagad"}}), 422, "provider_unavailable")
 	}
 	_, err := h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", "nagad"))
 	if !errors.Is(err, contracts.ErrProviderUnavailable) || apperr.From(err).Meta["reason"] != contracts.PaymentReasonNotInPack {

@@ -44,10 +44,9 @@ func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
 
 	// plans are priced in the billing currency; international prices are flagged placeholders
 	rec := h.do("GET", "/v1/billing/plans", h.token(au), nil)
-	testkit.Status(t, rec, 200)
-	plans := testkit.JSON[struct {
+	plans := testkit.StatusJSON[struct {
 		Data []PlanView `json:"data"`
-	}](t, rec).Data
+	}](t, rec, 200).Data
 	if len(plans) != 6 || plans[4].Code != "growth" || plans[4].Amount.Currency != "AUD" || !plans[4].Placeholder || !plans[4].Current {
 		t.Fatalf("AU plans %+v", plans)
 	}
@@ -105,8 +104,7 @@ func TestBkashCheckoutPaysThroughTheSimulatorAndActivates(t *testing.T) {
 	owner := h.token(h.env.Tenant)
 
 	rec := h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	year := h.env.Clock.Now().In(time.FixedZone("Dhaka", 6*3600)).Year()
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice == nil ||
 		res.Invoice.Number != invoiceNumberFor("OWL-BD", year, 1) || res.Invoice.Kind != KindSubscribe || res.Invoice.Status != InvoiceOpen ||
@@ -186,8 +184,7 @@ func TestDeclinedPaymentIsRecordedAndCanBeRetried(t *testing.T) {
 	}
 	// paying again opens a fresh attempt (the failed one is finished)
 	rec := h.do("POST", "/v1/billing/invoices/"+res.Invoice.ID.String()+"/pay", owner, nil)
-	testkit.Status(t, rec, 200)
-	pay := testkit.JSON[PayResult](t, rec)
+	pay := testkit.StatusJSON[PayResult](t, rec, 200)
 	if pay.NextAction.URL == res.NextAction.URL || pay.Invoice.PaymentAttempts != 2 {
 		t.Fatalf("retry %+v", pay)
 	}
@@ -203,8 +200,7 @@ func TestInvoiceNumbersAreGaplessPerRail(t *testing.T) {
 	a, b := h.env.Tenant, h.tenant("BD", "BDT")
 	buy := func(tid uuid.UUID, plan string) Invoice {
 		rec := h.do("POST", "/v1/billing/subscription/checkout", h.token(tid), map[string]any{"plan_code": plan})
-		testkit.Status(t, rec, 200)
-		return *testkit.JSON[CheckoutResult](t, rec).Invoice
+		return *testkit.StatusJSON[CheckoutResult](t, rec, 200).Invoice
 	}
 	i1 := buy(a, "closer")
 	i2 := buy(b, "shield")

@@ -14,12 +14,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/ikit"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/payments"
-	"github.com/patihash/owletly/core/internal/platform/app"
-	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -117,15 +114,7 @@ func newBkashTestHarness(t *testing.T, fake http.Handler, appKey string) (*harne
 	t.Helper()
 	srv := httptest.NewTLSServer(fake) // the endpoint override must be https (operator-only base_url)
 	t.Cleanup(srv.Close)
-	mod := payments.New().(*payments.Module)
-	database := testkit.NewDB(t, mod)
-	d := testkit.NewDeps(t, database)
-	clk := testkit.Clock(d)
-	d.Integr = integrations.NewHub(integrations.Options{Mode: config.ModeLive, WebhookSecret: d.Config.LinkSecret, Clock: clk, Log: d.Log,
-		HTTP: srv.Client()})
-	testkit.InitModules(t, d)
-	env := &testkit.Env{DB: database, Deps: d, Clock: clk, Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
-	h := wire(t, env, mod)
+	h := liveWith(t, srv.Client())
 	bd := h.tenant(t, "BD")
 	if _, err := h.env.Deps.Settings.Set(h.ctx, &bd, payments.ModuleID, map[string]any{"credentials": map[string]any{"bkash": map[string]any{
 		"app_key": appKey, "app_secret": "app-secret", "username": "merchant", "password": "pw", "base_url": srv.URL,
@@ -144,17 +133,7 @@ func newBkashTestHarness(t *testing.T, fake http.Handler, appKey string) (*harne
 // executed (throttled) is still retried by the reconcile job.
 func TestBkashRefundWhoseAnswerWasLostIsNeverSentAgain(t *testing.T) {
 	h, fake, bd := newBkashLiveHarness(t)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	fake.status = "Completed" // the shopper paid; the pull records it
-	fake.mu.Unlock()
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", h.owner(t, bd), nil), 200)
-	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountCaptured.Minor != 49900 {
-		t.Fatalf("captured first: %+v", g.Attempt)
-	}
+	a := capturedBkash(t, h, fake, bd) // the shopper paid; the pull records it
 
 	fake.mu.Lock()
 	fake.lost = "drop"
@@ -168,14 +147,7 @@ func TestBkashRefundWhoseAnswerWasLostIsNeverSentAgain(t *testing.T) {
 		t.Fatalf("handing the refund to the merchant audited %d times", n)
 	}
 	// the reconcile job and the ops action never send it again
-	for range 3 {
-		h.env.Clock.Advance(10 * time.Minute)
-		h.env.RunJobs(t, payments.JobReconcile)
-		h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "bkash"})
-	}
-	if posts, executed := fake.counts(); posts != 1 || executed != 1 {
-		t.Fatalf("the refund was sent to bKash %d times (%d executed)", posts, executed)
-	}
+	sentOnce(t, h, fake, bd)
 	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || g.AmountRefunded.Minor != 0 ||
 		len(h.events(t, bd, contracts.EventPaymentRefunded)) != 0 {
 		t.Fatalf("nothing is refunded in Owletly before the merchant confirms: %+v", g.Attempt)
@@ -219,14 +191,7 @@ func TestBkashRefundWhoseAnswerWasLostIsNeverSentAgain(t *testing.T) {
 // refund stayed pending for the reconcile job to send again. Its answer is now recorded whatever happened to the caller.
 func TestBkashRefundWhoseCallerGaveUpIsNeverSentAgain(t *testing.T) {
 	h, fake, bd := newBkashLiveHarness(t)
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake.mu.Lock()
-	fake.status = "Completed"
-	fake.mu.Unlock()
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", h.owner(t, bd), nil), 200)
+	a := capturedBkash(t, h, fake, bd)
 
 	fake.mu.Lock()
 	fake.lost = "hang"
@@ -252,13 +217,24 @@ func TestBkashRefundWhoseCallerGaveUpIsNeverSentAgain(t *testing.T) {
 	}
 }
 
+// sentOnce runs the reconcile job and action three times, ten minutes apart, and fails the test unless bKash got the
+// refund once and executed it once.
+func sentOnce(t *testing.T, h *harness, fake *fakeBkashAPI, bd uuid.UUID) {
+	t.Helper()
+	for range 3 {
+		h.env.Clock.Advance(10 * time.Minute)
+		h.env.RunJobs(t, payments.JobReconcile)
+		h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "bkash"})
+	}
+	if posts, executed := fake.counts(); posts != 1 || executed != 1 {
+		t.Fatalf("the refund was sent to bKash %d times (%d executed)", posts, executed)
+	}
+}
+
 // capturedBkash is a bKash payment of BDT 499 the shopper paid, as recorded by a pull.
 func capturedBkash(t *testing.T, h *harness, fake *fakeBkashAPI, bd uuid.UUID) contracts.PaymentAttempt {
 	t.Helper()
-	a, err := h.port.CreatePayment(h.ctx, bd, h.request(49900, "BDT", "bkash"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, bd, 49900, "BDT", "bkash")
 	fake.mu.Lock()
 	fake.status = "Completed"
 	fake.mu.Unlock()
@@ -341,14 +317,7 @@ func TestBkashRefundAnsweredButNotRecordedIsNeverSentAgain(t *testing.T) {
 		AND after->>'reason' = $2`, bd, payment.RefundOutcomeUnknown); n != 1 {
 		t.Fatalf("handing the refund to the merchant audited %d times", n)
 	}
-	for range 3 {
-		h.env.Clock.Advance(10 * time.Minute)
-		h.env.RunJobs(t, payments.JobReconcile)
-		h.action(t, bd, payments.ActionReconcile, map[string]any{"provider": "bkash"})
-	}
-	if posts, executed := fake.counts(); posts != 1 || executed != 1 {
-		t.Fatalf("the refund was sent to bKash %d times (%d executed)", posts, executed)
-	}
+	sentOnce(t, h, fake, bd)
 }
 
 // BUG-1002 (review): the ops action payments.reconcile retries pending refunds with cutoff now, and nothing claimed a
@@ -407,10 +376,7 @@ func TestStaleRefundClaimIsSentAgainToAnIdempotentProvider(t *testing.T) {
 	au := h.tenant(t, "AU")
 	h.enable(t, au, "stripe")
 	sim := h.stripeSim(t)
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(10000, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 10000, "AUD", "")
 	h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 	sim.FailWith("refund", ikit.Unavailable("stripe", errors.New("timeout")))
 	r, err := h.port.Refund(h.ctx, au, a.ID, money.New(2500, "AUD"), "size exchange")

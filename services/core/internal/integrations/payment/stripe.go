@@ -57,7 +57,7 @@ func stripeCapabilities() Capabilities {
 		Settlements: true, SignedWebhooks: true, Connect: true, HostedCheckout: true, Methods: []string{"card"}}
 }
 
-func init() { Register(NameStripe, newStripe) }
+func init() { Adapters.Register(NameStripe, newStripe) }
 
 func newStripe(cfg ikit.Config) (Provider, error) {
 	c := ParseCredentials(cfg.Credentials)
@@ -84,10 +84,7 @@ func newStripe(cfg ikit.Config) (Provider, error) {
 	if c.AccountID != "" && !strings.HasPrefix(c.AccountID, "acct_") {
 		return nil, ikit.NotConfigured("payment.stripe", "account_id must be a connected account id (acct_…)")
 	}
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
+	clk := cfg.ClockOrReal()
 	hc := cfg.HTTP
 	if hc == nil {
 		hc = ikit.DefaultHTTPClient()

@@ -89,7 +89,7 @@ func TestNagadAdapterGates(t *testing.T) {
 		}
 		return m
 	}
-	f, ok := Lookup(NameNagad)
+	f, ok := Adapters.Lookup(NameNagad)
 	if !ok {
 		t.Fatal("nagad payment adapter is not registered")
 	}

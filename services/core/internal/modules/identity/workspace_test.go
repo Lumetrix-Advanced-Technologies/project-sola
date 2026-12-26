@@ -150,13 +150,12 @@ func TestSignupCountry(t *testing.T) {
 		body = base("bad-"+map[string]string{"XX": "xx", "UK": "uk", "BGD": "bgd", "1": "one"}[bad], "bad-"+bad+"@x.test")
 		body["country"] = bad
 		rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
-		testkit.Status(t, rec, 400)
-		prob := testkit.JSON[struct {
+		prob := testkit.StatusJSON[struct {
 			Errors []struct {
 				Field string `json:"field"`
 				Code  string `json:"code"`
 			} `json:"errors"`
-		}](t, rec)
+		}](t, rec, 400)
 		if len(prob.Errors) != 1 || prob.Errors[0].Field != "country" || prob.Errors[0].Code != "invalid_country" {
 			t.Fatalf("country %q: %s", bad, rec.Body)
 		}

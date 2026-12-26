@@ -52,16 +52,11 @@ func (h *harness) action(t *testing.T, tenant uuid.UUID, key string, input any) 
 
 func TestDisputesSettlementsAndStats(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 	sim := h.stripeSim(t)
 
 	pay := func(minor int64) contracts.PaymentAttempt {
-		a, err := h.port.CreatePayment(h.ctx, au, h.request(minor, "AUD", ""))
-		if err != nil {
-			t.Fatal(err)
-		}
+		a := h.pay(t, au, minor, "AUD", "")
 		h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 		return a
 	}
@@ -144,8 +139,7 @@ func TestDisputesSettlementsAndStats(t *testing.T) {
 
 	// stats
 	rec := h.do(t, "GET", "/v1/payments/stats?from=2026-01-01", h.owner(t, au, "viewer"), nil)
-	testkit.Status(t, rec, 200)
-	stats := testkit.JSON[payments.Stats](t, rec)
+	stats := testkit.StatusJSON[payments.Stats](t, rec, 200)
 	if stats.Attempts != 2 || len(stats.ByProvider) != 1 {
 		t.Fatalf("stats %+v", stats)
 	}
@@ -238,9 +232,7 @@ func TestSimPortalPage(t *testing.T) {
 // again"); approving it finishes nothing.
 func TestSimOnboardingLinkExpires(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	_, tok := h.stripeTenant(t)
 	res := testkit.JSON[payments.ConnectResult](t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil))
 	link := res.OnboardingURL[strings.Index(res.OnboardingURL, payment.SimPagePath)+len(payment.SimPagePath):]
 	if page := testkit.JSON[payments.SimPage](t, h.do(t, "GET", "/public/v1/payments/sim/"+link, "", nil)); page.Status != "pending" || len(page.Outcomes) != 2 {
@@ -255,8 +247,7 @@ func TestSimOnboardingLinkExpires(t *testing.T) {
 		}
 	}
 	rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
-	testkit.Status(t, rec, 200)
-	if acct := testkit.JSON[payments.ProviderAccount](t, rec); acct.Status != "pending" || acct.ChargesEnabled {
+	if acct := testkit.StatusJSON[payments.ProviderAccount](t, rec, 200); acct.Status != "pending" || acct.ChargesEnabled {
 		t.Fatalf("an expired link onboarded the account %+v", acct)
 	}
 }
@@ -324,14 +315,11 @@ func TestSimPageWithoutAnAmount(t *testing.T) {
 
 func TestOpsActionsAndConnectSimulator(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 
 	// Stripe Connect in simulator mode: the TEST onboarding page finishes onboarding (account.updated webhook)
 	rec := h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[payments.ConnectResult](t, rec)
+	res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200)
 	if res.Account.ExternalAccountID == "" || res.Account.Status != "pending" || !res.Test || !strings.Contains(res.OnboardingURL, payment.SimPagePath) {
 		t.Fatalf("sim connect %+v", res)
 	}
@@ -382,10 +370,7 @@ func TestOpsActionsAndConnectSimulator(t *testing.T) {
 	}
 
 	// replay a recorded webhook: pull again, no duplicate effects
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(3300, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 3300, "AUD", "")
 	h.complete(t, simToken(t, a.NextAction), payment.OutcomeApprove)
 	events := testkit.JSON[httpx.Page[payments.WebhookEvent]](t, h.do(t, "GET", "/v1/payments/webhook-events?attempt_id="+a.ID.String(), tok, nil))
 	if len(events.Data) == 0 || !events.Data[0].Verified || events.Data[0].Status != "processed" {
@@ -532,10 +517,7 @@ func TestExpireAttemptsAsOf(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant(t, "AU")
 	h.enable(t, au, "stripe")
-	a, err := h.port.CreatePayment(h.ctx, au, h.request(1500, "AUD", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := h.pay(t, au, 1500, "AUD", "")
 	soon := h.env.Clock.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)
 	if out := h.action(t, au, payments.ActionExpireAttempts, map[string]any{"as_of": soon}); out["expired"].(float64) != 0 {
 		t.Fatalf("an attempt not yet due at as_of was expired: %+v", out)
@@ -610,10 +592,7 @@ func TestExpireClosesAttemptsTheProviderDoesNotKnow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gone, err := h.port.CreatePayment(h.ctx, bd, h.request(125000, "BDT", ""))
-	if err != nil {
-		t.Fatal(err)
-	}
+	gone := h.pay(t, bd, 125000, "BDT", "")
 	later := gone.ExpiresAt.Add(time.Minute).UTC().Format(time.RFC3339)
 
 	sim.FailWith("retrieve", ikit.Unavailable("bkash", errors.New("timeout")))

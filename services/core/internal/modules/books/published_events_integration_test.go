@@ -1,11 +1,8 @@
 package books
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -13,30 +10,7 @@ import (
 // eventPayloads returns the payloads of the tenant's outbox events of type typ, oldest first.
 func (e *testEnv) eventPayloads(t *testing.T, typ string) []map[string]any {
 	t.Helper()
-	var out []map[string]any
-	err := e.DB.InPlatformReadTx(e.ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(e.ctx, `SELECT data FROM platform.outbox WHERE tenant_id = $1 AND type = $2 ORDER BY created_at, id`, e.Tenant, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			var m map[string]any
-			if err := json.Unmarshal(b, &m); err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatalf("outbox %s: %v", typ, err)
-	}
-	return out
+	return testkit.OutboxData(t, e.DB, e.Tenant, typ)
 }
 
 // TestPeriodEventsArePublished (BUG-0424, D-054): a lock publishes books.period.closed for every period it closes,
@@ -48,8 +22,7 @@ func TestPeriodEventsArePublished(t *testing.T) {
 	c := e.company(t)
 
 	rec := e.Do(t, "POST", "/v1/books/fiscal-periods/lock", tok, map[string]any{"through_date": "2026-08-31"})
-	testkit.Status(t, rec, http.StatusOK)
-	lr := testkit.JSON[LockResult](t, rec)
+	lr := testkit.StatusJSON[LockResult](t, rec, http.StatusOK)
 	closed := e.eventPayloads(t, EventPeriodClosed)
 	if len(closed) != len(lr.LockedPeriods) || len(closed) < 2 {
 		t.Fatalf("%d period.closed events for %d locked periods", len(closed), len(lr.LockedPeriods))

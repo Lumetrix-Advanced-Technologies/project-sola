@@ -106,12 +106,9 @@ func (s *service) ConnectAPIKey(ctx context.Context, tid uuid.UUID, in APIKeyInp
 }
 
 func (m *Module) connectAPIKey(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
 	var in APIKeyInput
-	if err := httpx.Decode(r, &in); err != nil {
+	tid, err := httpx.TenantAndBody(r, &in)
+	if err != nil {
 		return err
 	}
 	c, err := m.svc.ConnectAPIKey(r.Context(), tid, in, audit.ActorFrom(r.Context()).String())

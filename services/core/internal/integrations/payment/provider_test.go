@@ -159,7 +159,7 @@ func TestValidatePayment(t *testing.T) {
 }
 
 func TestRegistry(t *testing.T) {
-	names := Names()
+	names := Adapters.Names()
 	for _, want := range []string{NameBkash, ikit.SimulatorName, NameStripe} {
 		found := false
 		for _, n := range names {

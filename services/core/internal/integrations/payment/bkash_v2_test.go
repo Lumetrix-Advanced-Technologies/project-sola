@@ -171,7 +171,7 @@ func newBkashV2Env(t *testing.T, extra map[string]string) (*fakeBkashV2Pay, *bka
 	f := &fakeBkashV2Pay{payments: map[string]*fakeV2Pay{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	factory, _ := Lookup(NameBkash)
+	factory, _ := Adapters.Lookup(NameBkash)
 	creds := map[string]string{CredAppKey: "app-key-v2", CredAppSecret: "app-secret-v2", CredUsername: "sandboxTokenizedUser02",
 		CredPassword: "pw-v2", CredBaseURL: srv.URL + "/v2/tokenized-checkout", CredAPIVersion: BkashAPIV2}
 	for k, v := range extra {
@@ -187,7 +187,7 @@ func newBkashV2Env(t *testing.T, extra map[string]string) (*fakeBkashV2Pay, *bka
 
 // BUG-0501: api_version picks bKash's API and with it the capabilities; v1.2.0-beta stays the default.
 func TestBkashAPIVersions(t *testing.T) {
-	f, _ := Lookup(NameBkash)
+	f, _ := Adapters.Lookup(NameBkash)
 	full := map[string]string{CredAppKey: "k", CredAppSecret: "s", CredUsername: "u", CredPassword: "p"}
 	build := func(extra ...string) (Provider, error) {
 		m := map[string]string{}
@@ -481,7 +481,7 @@ func TestBkashV2RefundCap(t *testing.T) {
 func TestBkashIPN(t *testing.T) {
 	now := time.Date(2026, 12, 18, 4, 0, 0, 0, time.UTC)
 	tr := &snsTestTransport{}
-	factory, _ := Lookup(NameBkash)
+	factory, _ := Adapters.Lookup(NameBkash)
 	build := func(topic string) *bkashProvider {
 		creds := map[string]string{CredAppKey: "k", CredAppSecret: "s", CredUsername: "u", CredPassword: "p", CredAPIVersion: BkashAPIV2}
 		if topic != "" {

@@ -218,7 +218,7 @@ func TestSSLCommerzConstructorGates(t *testing.T) {
 	if err != nil || p.Mode() != ModeLive || p.(*sslcommerzProvider).base.String() != SSLCommerzLiveURL {
 		t.Fatalf("gated live: %v", err)
 	}
-	if f, ok := Lookup(NameSSLCommerz); !ok || f == nil {
+	if f, ok := Adapters.Lookup(NameSSLCommerz); !ok || f == nil {
 		t.Fatal("sslcommerz is registered")
 	}
 	caps, ok := CapabilitiesOf(NameSSLCommerz)

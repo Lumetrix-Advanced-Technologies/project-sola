@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -27,21 +26,7 @@ import (
 func TestDevPruneE2EForgetsSimulatorTenants(t *testing.T) {
 	database := testkit.NewDB(t, identity.New())
 	dir := t.TempDir()
-	t.Setenv("OWLETLY_DATABASE_URL", testkit.URL(database))
-	t.Setenv("OWLETLY_MIGRATE_DATABASE_URL", "")
-	t.Setenv("OWLETLY_ENV", "dev")
-	t.Setenv("OWLETLY_INTEGRATIONS_MODE", "simulator")
-	t.Setenv("OWLETLY_NATS_URL", "")
-	t.Setenv("OWLETLY_REDIS_URL", "")
-	t.Setenv("OWLETLY_BRAIN_URL", "")
-	t.Setenv("OWLETLY_KB_DIR", "")
-	t.Setenv("OWLETLY_LOG_LEVEL", "error")
-	t.Setenv("OWLETLY_SIM_STATE_DIR", dir)
-	cli := func(args ...string) (string, error) {
-		var out bytes.Buffer
-		err := run(args, &out)
-		return out.String(), err
-	}
+	cli := devCLI(t, database, "OWLETLY_SIM_STATE_DIR", dir)
 	ctx := context.Background()
 	workspace := func(slug, name string, created time.Time) uuid.UUID {
 		t.Helper()

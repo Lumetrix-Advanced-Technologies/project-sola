@@ -40,10 +40,7 @@ func call[T any](t *testing.T, env *testkit.Env, method, path, token string, bod
 // problem performs a request and asserts status + problem code.
 func problem(t *testing.T, env *testkit.Env, method, path, token string, body any, want int, code string) {
 	t.Helper()
-	rec := env.Do(t, method, path, token, body)
-	if rec.Code != want || (code != "" && testkit.ProblemCode(rec) != code) {
-		t.Fatalf("%s %s = %d %q, want %d %q: %s", method, path, rec.Code, testkit.ProblemCode(rec), want, code, rec.Body)
-	}
+	env.ExpectProblem(t, method, path, token, body, want, code)
 }
 
 type page[T any] struct {
@@ -67,30 +64,7 @@ func publish(t *testing.T, env *testkit.Env, tenant uuid.UUID, typ string, occur
 // outbox returns the data of tenant's events of type typ (oldest first).
 func outbox(t *testing.T, env *testkit.Env, tenant uuid.UUID, typ string) []map[string]any {
 	t.Helper()
-	var out []map[string]any
-	err := env.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT data FROM platform.outbox WHERE tenant_id=$1 AND type=$2 ORDER BY created_at, id`, tenant, typ)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var b []byte
-			if err := rows.Scan(&b); err != nil {
-				return err
-			}
-			var m map[string]any
-			if err := json.Unmarshal(b, &m); err != nil {
-				return err
-			}
-			out = append(out, m)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return testkit.OutboxData(t, env.DB, tenant, typ)
 }
 
 func contactsPort(t *testing.T, env *testkit.Env) contracts.Contacts {

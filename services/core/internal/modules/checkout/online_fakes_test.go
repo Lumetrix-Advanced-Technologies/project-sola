@@ -251,15 +251,24 @@ func (f *fakePayments) CreatePayment(_ context.Context, _ uuid.UUID, in contract
 	return *a, nil
 }
 
-func (f *fakePayments) GetAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.PaymentAttempt, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+// attempt is attempt id, for a caller holding f.mu (f.down while payments is down).
+func (f *fakePayments) attempt(id uuid.UUID) (*contracts.PaymentAttempt, error) {
 	if f.down != nil {
-		return contracts.PaymentAttempt{}, f.down
+		return nil, f.down
 	}
 	a, ok := f.attempts[id]
 	if !ok {
-		return contracts.PaymentAttempt{}, contracts.ErrPaymentAttemptNotFound
+		return nil, contracts.ErrPaymentAttemptNotFound
+	}
+	return a, nil
+}
+
+func (f *fakePayments) GetAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.PaymentAttempt, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	a, err := f.attempt(id)
+	if err != nil {
+		return contracts.PaymentAttempt{}, err
 	}
 	return *a, nil
 }
@@ -267,12 +276,9 @@ func (f *fakePayments) GetAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID) 
 func (f *fakePayments) CancelAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID, _ string) (contracts.PaymentAttempt, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.down != nil {
-		return contracts.PaymentAttempt{}, f.down
-	}
-	a, ok := f.attempts[id]
-	if !ok {
-		return contracts.PaymentAttempt{}, contracts.ErrPaymentAttemptNotFound
+	a, err := f.attempt(id)
+	if err != nil {
+		return contracts.PaymentAttempt{}, err
 	}
 	f.cancels = append(f.cancels, id)
 	if contracts.PaymentStatusPaid(a.Status) || contracts.PaymentStatusFinal(a.Status) {

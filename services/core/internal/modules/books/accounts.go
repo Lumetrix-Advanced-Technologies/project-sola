@@ -75,11 +75,7 @@ func (s *service) CreateAccount(ctx context.Context, tid uuid.UUID, in AccountIn
 		return Account{}, err
 	}
 	var out Account
-	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
-		c, err := s.company(ctx, tx, tid, uuid.Nil)
-		if err != nil {
-			return err
-		}
+	err := s.companyTx(ctx, tid, func(ctx context.Context, tx pgx.Tx, c Company) (err error) {
 		if in.ParentID != nil {
 			p, err := accountByID(ctx, tx, *in.ParentID)
 			if err != nil {

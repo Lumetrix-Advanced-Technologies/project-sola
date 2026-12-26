@@ -171,7 +171,11 @@ func (store) cashSummary(ctx context.Context, tx pgx.Tx, s Session) (CashSummary
 // daySessions reads the sessions opened in [from, to) of the branches given (nil: every branch) with their sales,
 // returns and the cash their tills should hold (the POS day, B5).
 func (store) daySessions(ctx context.Context, tx pgx.Tx, from, to time.Time, branchIDs []uuid.UUID) ([]daySession, error) {
-	rows, err := tx.Query(ctx, `SELECT s.id, s.branch_id, s.status = 'open',
+	return db.All(ctx, tx, func(row pgx.Row) (d daySession, err error) {
+		err = row.Scan(&d.ID, &d.BranchID, &d.Open, &d.SalesCount, &d.SalesMinor, &d.Oversold, &d.Late, &d.ReturnsCount, &d.RefundMinor,
+			&d.ExpectedCash, &d.CountedCash, &d.Variance)
+		return d, err
+	}, `SELECT s.id, s.branch_id, s.status = 'open',
 		coalesce(sa.n, 0), coalesce(sa.total, 0), coalesce(sa.oversold, 0), coalesce(sa.late, 0),
 		coalesce(r.n, 0), coalesce(r.refunds, 0),
 		CASE WHEN s.status = 'closed' THEN s.expected_cash_minor
@@ -187,20 +191,6 @@ func (store) daySessions(ctx context.Context, tx pgx.Tx, from, to time.Time, bra
 			FROM pos.cash_movements WHERE session_id = s.id) m ON true
 		WHERE s.opened_at >= $1 AND s.opened_at < $2 AND ($3::uuid[] IS NULL OR s.branch_id = ANY($3))
 		ORDER BY s.opened_at, s.id`, from, to, branchIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []daySession
-	for rows.Next() {
-		var d daySession
-		if err := rows.Scan(&d.ID, &d.BranchID, &d.Open, &d.SalesCount, &d.SalesMinor, &d.Oversold, &d.Late, &d.ReturnsCount, &d.RefundMinor,
-			&d.ExpectedCash, &d.CountedCash, &d.Variance); err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
 }
 
 // dayPayments reads the payments and refunds of the sessions given.
@@ -406,23 +396,13 @@ func (store) loadSale(ctx context.Context, tx pgx.Tx, s *Sale) error {
 }
 
 func paymentsWhere(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]Payment, error) {
-	rows, err := tx.Query(ctx, `SELECT id, sale_id, return_id, refund_of, session_id, register_id, position, kind, method, currency, amount_minor,
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (p Payment, err error) {
+		err = row.Scan(&p.ID, &p.SaleID, &p.ReturnID, &p.RefundOf, &p.SessionID, &p.RegisterID, &p.Position, &p.Kind, &p.Method, &p.Currency,
+			&p.AmountMinor, &p.TenderedMinor, &p.Reference, &p.BooksMethod, &p.BooksRef, &p.BooksPaymentID, &p.CreatedAt)
+		return p, err
+	}, `SELECT id, sale_id, return_id, refund_of, session_id, register_id, position, kind, method, currency, amount_minor,
 		tendered_minor, reference, books_method, books_ref, books_payment_id, created_at FROM pos.payments WHERE `+where+
 		` ORDER BY created_at, kind, position`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Payment{}
-	for rows.Next() {
-		var p Payment
-		if err := rows.Scan(&p.ID, &p.SaleID, &p.ReturnID, &p.RefundOf, &p.SessionID, &p.RegisterID, &p.Position, &p.Kind, &p.Method, &p.Currency,
-			&p.AmountMinor, &p.TenderedMinor, &p.Reference, &p.BooksMethod, &p.BooksRef, &p.BooksPaymentID, &p.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 type saleFilter struct {
@@ -441,26 +421,13 @@ type saleFilter struct {
 }
 
 func (st store) listSales(ctx context.Context, tx pgx.Tx, f saleFilter) ([]Sale, error) {
-	rows, err := tx.Query(ctx, `SELECT `+saleCols+` FROM pos.sales WHERE ($1::uuid[] IS NULL OR branch_id = ANY($1))
+	out, err := db.AllOrEmpty(ctx, tx, scanSale, `SELECT `+saleCols+` FROM pos.sales WHERE ($1::uuid[] IS NULL OR branch_id = ANY($1))
 		AND ($2::uuid IS NULL OR register_id = $2) AND ($3::uuid IS NULL OR session_id = $3) AND ($5::bool IS NULL OR oversold = $5)
 		AND ($6::bool IS NULL OR late = $6) AND ($8::bool IS NULL OR seller_differs = $8)
 		AND ($7 = '' OR lower(number) = lower($7) OR lower(provisional_number) = lower($7) OR lower(order_number) = lower($7))
 		ORDER BY created_at DESC, id DESC LIMIT $4`,
 		f.BranchIDs, f.RegisterID, f.SessionID, f.Limit, f.Oversold, f.Late, f.Number, f.SellerDiffers)
 	if err != nil {
-		return nil, err
-	}
-	out := []Sale{}
-	for rows.Next() {
-		s, err := scanSale(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	for i := range out {
@@ -519,21 +486,8 @@ func (st store) returnByClient(ctx context.Context, tx pgx.Tx, registerID uuid.U
 }
 
 func (st store) returnsOfSale(ctx context.Context, tx pgx.Tx, saleID uuid.UUID) ([]Return, error) {
-	rows, err := tx.Query(ctx, `SELECT `+returnCols+` FROM pos.returns WHERE sale_id = $1 ORDER BY created_at, id`, saleID)
+	out, err := db.AllOrEmpty(ctx, tx, scanReturn, `SELECT `+returnCols+` FROM pos.returns WHERE sale_id = $1 ORDER BY created_at, id`, saleID)
 	if err != nil {
-		return nil, err
-	}
-	out := []Return{}
-	for rows.Next() {
-		r, err := scanReturn(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	for i := range out {
@@ -575,21 +529,11 @@ func (store) insertMovement(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 }
 
 func (store) listMovements(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) ([]CashMovement, error) {
-	rows, err := tx.Query(ctx, `SELECT `+movementCols+` FROM pos.cash_movements WHERE session_id = $1 ORDER BY created_at, id`, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []CashMovement{}
-	for rows.Next() {
-		var m CashMovement
-		if err := rows.Scan(&m.ID, &m.SessionID, &m.RegisterID, &m.BranchID, &m.Kind, &m.Currency, &m.AmountMinor, &m.Reason, &m.AccountCode,
-			&m.EntryID, &m.CreatedBy, &m.CreatedByName, &m.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return db.AllOrEmpty(ctx, tx, func(row pgx.Row) (m CashMovement, err error) {
+		err = row.Scan(&m.ID, &m.SessionID, &m.RegisterID, &m.BranchID, &m.Kind, &m.Currency, &m.AmountMinor, &m.Reason, &m.AccountCode, &m.EntryID,
+			&m.CreatedBy, &m.CreatedByName, &m.CreatedAt)
+		return m, err
+	}, `SELECT `+movementCols+` FROM pos.cash_movements WHERE session_id = $1 ORDER BY created_at, id`, sessionID)
 }
 
 // receiptNumber is a register's receipt number: <code>-000042.

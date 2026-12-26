@@ -13,7 +13,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // ModuleID is the module id (URLs /v1/notify, /hooks/notify, /public/v1/notify; schema notify; events notify.*).
@@ -202,16 +201,6 @@ func optOutable(category string) bool {
 }
 
 // --- quiet hours -------------------------------------------------------------------------------------------------
-
-// parseHHMM parses "22:00" into minutes after midnight (clock.ParseHHMM: the helper moved to platform/clock so the
-// autopilot's owner policies apply the same rule).
-func parseHHMM(s string) (int, bool) { return clock.ParseHHMM(s) }
-
-// quietUntil returns the end of the quiet window that contains now (in loc), or ok=false when now is outside it
-// (clock.QuietUntil). The window may wrap past midnight (22:00-09:00). start == end means no quiet hours.
-func quietUntil(now time.Time, loc *time.Location, start, end string) (time.Time, bool) {
-	return clock.QuietUntil(now, loc, start, end)
-}
 
 // --- addresses ---------------------------------------------------------------------------------------------------
 

@@ -30,8 +30,7 @@ func TestAgedUsesTheRefundBusinessDate(t *testing.T) {
 		}
 		rec := e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/payments", tok,
 			map[string]any{"method": "bank", "amount_minor": 100000, "date": "2026-11-03", "ref": ref})
-		testkit.Status(t, rec, http.StatusCreated)
-		pay := testkit.JSON[Payment](t, rec)
+		pay := testkit.StatusJSON[Payment](t, rec, http.StatusCreated)
 		if p, err := e.s.GetPayment(e.ctx, e.Tenant, pay.ID); err != nil || len(p.Allocations) != 1 || p.Allocations[0].EntryID != nil {
 			t.Fatalf("setup: not a payment on the invoice's own receivable: %+v %v", p.Allocations, err)
 		}

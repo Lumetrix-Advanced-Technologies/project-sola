@@ -419,12 +419,7 @@ func TestBranchMigrationBackfillsASeededDatabase(t *testing.T) {
 		t.Fatalf("tenant 2 (no warehouse) default branch = %+v", r2)
 	}
 	// RLS: the second tenant sees only its own branch
-	var n int
-	if err := database.InTenantReadTx(ctx, t2, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM stock.branches`).Scan(&n)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	n := testkit.TenantScalar[int](t, database, t2, `SELECT count(*) FROM stock.branches`)
 	if n != 1 {
 		t.Fatalf("tenant 2 sees %d branches", n)
 	}

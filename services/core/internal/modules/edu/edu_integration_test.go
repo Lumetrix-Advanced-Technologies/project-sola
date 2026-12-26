@@ -97,12 +97,7 @@ func (h *harness) install(t *testing.T) contracts.AcademyStarterResult {
 
 func (h *harness) outbox(t *testing.T, tenantID uuid.UUID, typ string) int {
 	t.Helper()
-	var n int
-	if err := h.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
-		return tx.QueryRow(h.ctx, `SELECT count(*) FROM platform.outbox WHERE tenant_id = $1 AND type = $2`, tenantID, typ).Scan(&n)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	n := testkit.PlatformScalar[int](t, h.DB, `SELECT count(*) FROM platform.outbox WHERE tenant_id = $1 AND type = $2`, tenantID, typ)
 	return n
 }
 

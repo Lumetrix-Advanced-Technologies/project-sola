@@ -47,18 +47,12 @@ func TestMerchantShippingOutsideBangladesh(t *testing.T) {
 	h := setup(t)
 	ctx := context.Background()
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, fakeWorkspace{country: "AU", currency: "AUD"})
-	tee := h.cat.add("AU-TEE", "Merino Tee", 4500, true)
-	h.cat.mu.Lock()
-	p := h.cat.products[tee.ID]
-	p.BasePrice = money.New(4500, "AUD")
-	h.cat.products[tee.ID] = p
-	h.cat.mu.Unlock()
+	tee := h.cat.addIn("AU-TEE", "Merino Tee", money.New(4500, "AUD"), true)
 	h.inv.stock(tee.ID, 50)
 
 	// the merchant's shipping settings: editable, free shipping until set, its own country only
 	rec := h.do(t, "GET", "/settings/shipping", "viewer", nil)
-	testkit.Status(t, rec, 200)
-	got := testkit.JSON[sales.ShippingSettings](t, rec)
+	got := testkit.StatusJSON[sales.ShippingSettings](t, rec, 200)
 	if got.Model != "merchant_shipping" || !got.Editable || got.Country != "AU" || got.Currency != "AUD" || got.FlatRateMinor != 0 ||
 		strings.Join(got.ShipToCountries, ",") != "AU" {
 		t.Fatalf("AU shipping settings = %+v", got)
@@ -69,8 +63,7 @@ func TestMerchantShippingOutsideBangladesh(t *testing.T) {
 	testkit.Status(t, h.do(t, "PUT", "/settings/shipping", "sales", map[string]any{"shipping_flat_rate_minor": -5}), 400)
 	rec = h.do(t, "PUT", "/settings/shipping", "sales", map[string]any{"shipping_flat_rate_minor": 995, "free_delivery_over_minor": 20000,
 		"pickup_enabled": true, "pickup_instructions": " Shop 3, 10 King St — weekdays 9–5 ", "ship_to_countries": []any{"nz", "AU", "NZ"}})
-	testkit.Status(t, rec, 200)
-	got = testkit.JSON[sales.ShippingSettings](t, rec)
+	got = testkit.StatusJSON[sales.ShippingSettings](t, rec, 200)
 	if got.FlatRateMinor != 995 || got.FreeOverMinor != 20000 || !got.PickupEnabled || got.PickupInstructions != "Shop 3, 10 King St — weekdays 9–5" ||
 		strings.Join(got.ShipToCountries, ",") != "AU,NZ" {
 		t.Fatalf("saved shipping settings = %+v", got)
@@ -122,8 +115,7 @@ func TestMerchantShippingOutsideBangladesh(t *testing.T) {
 	testkit.Status(t, rec, 400) // a confirmed order shipped again needs an address
 	rec = h.do(t, "PATCH", "/orders/"+o.ID.String(), "sales", map[string]any{"delivery_method": "ship",
 		"shipping_address": map[string]any{"line1": "5 Pitt Street", "city": "Sydney", "region": "NSW", "post_code": "2000"}})
-	testkit.Status(t, rec, 200)
-	if o = testkit.JSON[sales.Order](t, rec); o.DeliveryZone != sales.ZoneShipping || o.DeliveryChargeMinor != 995 || o.TotalMinor != 5495 {
+	if o = testkit.StatusJSON[sales.Order](t, rec, 200); o.DeliveryZone != sales.ZoneShipping || o.DeliveryChargeMinor != 995 || o.TotalMinor != 5495 {
 		t.Fatalf("pickup → ship: zone %s delivery %d total %d", o.DeliveryZone, o.DeliveryChargeMinor, o.TotalMinor)
 	}
 	// the port takes the delivery method too; pickup switched off is refused
@@ -137,8 +129,7 @@ func TestMerchantShippingOutsideBangladesh(t *testing.T) {
 
 	// the console's meta names the model
 	rec = h.do(t, "GET", "/meta", "viewer", nil)
-	testkit.Status(t, rec, 200)
-	if m := testkit.JSON[sales.Meta](t, rec).Settings; m.AddressModel != "international" || m.DeliveryModel != "merchant_shipping" || m.ShippingFlatRateMinor != 995 ||
+	if m := testkit.StatusJSON[sales.Meta](t, rec, 200).Settings; m.AddressModel != "international" || m.DeliveryModel != "merchant_shipping" || m.ShippingFlatRateMinor != 995 ||
 		len(m.AddressCountries) != 2 || m.AddressCountries[0].Country != "AU" || len(m.AddressCountries[0].Regions) != 8 || m.AddressCountries[1].Country != "NZ" {
 		t.Fatalf("AU meta = %+v", m)
 	}
@@ -151,13 +142,11 @@ func TestMerchantShippingOutsideBangladesh(t *testing.T) {
 	// Bangladesh is unchanged: the zones are the Owletly team's, there is no pickup, a phone is required to confirm
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, fakeWorkspace{country: "BD", currency: "BDT"})
 	rec = h.do(t, "GET", "/settings/shipping", "viewer", nil)
-	testkit.Status(t, rec, 200)
-	if got = testkit.JSON[sales.ShippingSettings](t, rec); got.Model != "bd_zones" || got.Editable || got.FlatRateMinor != 0 || got.InsideDhakaMinor != 7000 {
+	if got = testkit.StatusJSON[sales.ShippingSettings](t, rec, 200); got.Model != "bd_zones" || got.Editable || got.FlatRateMinor != 0 || got.InsideDhakaMinor != 7000 {
 		t.Fatalf("BD shipping settings = %+v", got)
 	}
 	rec = h.do(t, "GET", "/meta", "viewer", nil)
-	testkit.Status(t, rec, 200)
-	if m := testkit.JSON[sales.Meta](t, rec).Settings; m.AddressModel != "bd_district" || m.DeliveryModel != "bd_zones" || len(m.AddressCountries) != 0 {
+	if m := testkit.StatusJSON[sales.Meta](t, rec, 200).Settings; m.AddressModel != "bd_district" || m.DeliveryModel != "bd_zones" || len(m.AddressCountries) != 0 {
 		t.Fatalf("BD meta = %+v", m)
 	}
 	if dc := deliveryChargeJSON(t, h); dc["model"] != "bd_zones" || dc["currency"] != "BDT" || dc["inside_dhaka_minor"] != 7000.0 ||
@@ -182,8 +171,7 @@ func TestMerchantShippingOutsideBangladesh(t *testing.T) {
 func deliveryChargeJSON(t *testing.T, h *harness) map[string]any {
 	t.Helper()
 	rec := h.do(t, "GET", "/stats", "viewer", nil)
-	testkit.Status(t, rec, 200)
-	dc, _ := testkit.JSON[map[string]any](t, rec)["delivery_charge"].(map[string]any)
+	dc, _ := testkit.StatusJSON[map[string]any](t, rec, 200)["delivery_charge"].(map[string]any)
 	return dc
 }
 
@@ -215,16 +203,14 @@ func TestShippingIsNotGuessedWithoutTheWorkspace(t *testing.T) {
 		t.Fatalf("stats delivery_charge without the workspace = %v", dc)
 	}
 	rec := h.do(t, "GET", "/meta", "viewer", nil)
-	testkit.Status(t, rec, 200)
-	if m := testkit.JSON[sales.Meta](t, rec).Settings; m.AddressModel != "" || m.DeliveryModel != "" || len(m.ShipToCountries) != 0 || len(m.AddressCountries) != 0 {
+	if m := testkit.StatusJSON[sales.Meta](t, rec, 200).Settings; m.AddressModel != "" || m.DeliveryModel != "" || len(m.ShipToCountries) != 0 || len(m.AddressCountries) != 0 {
 		t.Fatalf("meta without the workspace = %+v", m)
 	}
 
 	// back: the merchant's shipping is still there, untouched by the refused update
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, fakeWorkspace{country: "AU", currency: "AUD"})
 	rec = h.do(t, "GET", "/settings/shipping", "viewer", nil)
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[sales.ShippingSettings](t, rec); got.Model != "merchant_shipping" || got.FlatRateMinor != 995 {
+	if got := testkit.StatusJSON[sales.ShippingSettings](t, rec, 200); got.Model != "merchant_shipping" || got.FlatRateMinor != 995 {
 		t.Fatalf("shipping settings after identity is back = %+v", got)
 	}
 }
@@ -237,12 +223,7 @@ func TestInternationalPhonesAreSearchedAndImported(t *testing.T) {
 	h := setup(t)
 	ctx := context.Background()
 	ports.Replace[contracts.Workspace](h.env.Deps.Ports, fakeWorkspace{country: "AU", currency: "AUD"})
-	tee := h.cat.add("AU-TEE", "Merino Tee", 4500, true)
-	h.cat.mu.Lock()
-	p := h.cat.products[tee.ID]
-	p.BasePrice = money.New(4500, "AUD")
-	h.cat.products[tee.ID] = p
-	h.cat.mu.Unlock()
+	tee := h.cat.addIn("AU-TEE", "Merino Tee", money.New(4500, "AUD"), true)
 	h.inv.stock(tee.ID, 20)
 
 	o := h.create(t, auOrder("0412 345 678", ln(tee.ID, "1")))

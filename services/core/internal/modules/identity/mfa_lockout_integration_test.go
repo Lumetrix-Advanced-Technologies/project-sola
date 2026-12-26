@@ -152,11 +152,6 @@ func tokenBeforeLock(t *testing.T, env *testkit.Env, email string) string {
 
 func auditCount(t *testing.T, env *testkit.Env, action string, id uuid.UUID) int {
 	t.Helper()
-	var n int
-	if err := env.DB.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
-		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.audit_log WHERE action=$1 AND resource_id=$2`, action, id.String()).Scan(&n)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	n := testkit.PlatformScalar[int](t, env.DB, `SELECT count(*) FROM platform.audit_log WHERE action=$1 AND resource_id=$2`, action, id.String())
 	return n
 }

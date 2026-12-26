@@ -44,16 +44,8 @@ func TestTrainingExportOnTheRealModules(t *testing.T) {
 	// two workspaces with real owners (identity's sign-up): `in` opts in, `out` does not
 	signup := func(slug string) (uuid.UUID, string) {
 		t.Helper()
-		rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Shop " + slug, "slug": slug,
+		return env.SignUp(t, map[string]string{"tenant_name": "Shop " + slug, "slug": slug,
 			"email": "owner@" + slug + ".test", "password": "long-enough-pass", "name": "Owner", "country": "BD"})
-		testkit.Status(t, rec, 201)
-		sess := testkit.JSON[struct {
-			AccessToken string `json:"access_token"`
-			Tenant      struct {
-				ID uuid.UUID `json:"id"`
-			} `json:"tenant"`
-		}](t, rec)
-		return sess.Tenant.ID, sess.AccessToken
 	}
 	in, inOwner := signup("training-in")
 	out, outOwner := signup("training-out")
@@ -74,10 +66,9 @@ func TestTrainingExportOnTheRealModules(t *testing.T) {
 		t.Helper()
 		rec := env.Do(t, "POST", "/v1/stock/products", owners[tid],
 			map[string]any{"sku": "PJ-1", "name": "Eid Panjabi", "list_price_minor": 250000})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[struct {
+		return testkit.StatusJSON[struct {
 			ID uuid.UUID `json:"id"`
-		}](t, rec).ID
+		}](t, rec, 201).ID
 	}
 	orders := ports.MustGet[contracts.Orders](env.Deps.Ports)
 	for _, tid := range []uuid.UUID{in, out} {
@@ -121,11 +112,7 @@ func TestTrainingExportOnTheRealModules(t *testing.T) {
 	admin := created.(identity.AdminResult)
 	login := func(password string) string {
 		t.Helper()
-		rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": admin.Email, "password": password})
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[struct {
-			AccessToken string `json:"access_token"`
-		}](t, rec).AccessToken
+		return env.Login(t, admin.Email, password)
 	}
 	testkit.Status(t, env.Do(t, "POST", "/v1/identity/auth/change-password", login(admin.TemporaryPassword),
 		map[string]string{"current_password": admin.TemporaryPassword, "new_password": "a-long-operator-password-1"}), 204)
@@ -147,8 +134,7 @@ func TestTrainingExportOnTheRealModules(t *testing.T) {
 	rec = env.Do(t, "POST", "/ops/v1/training/exports", opTok, map[string]any{"reason": "D5 end to end",
 		"until": env.Clock.Now().Add(30 * time.Second)}) // the test clock stands still: every record is at "now"
 
-	testkit.Status(t, rec, http.StatusCreated)
-	exp := testkit.JSON[ops.TrainingExport](t, rec)
+	exp := testkit.StatusJSON[ops.TrainingExport](t, rec, http.StatusCreated)
 	m := exp.Manifest
 	if m.Workspaces != 1 || m.Rejected != 0 || m.Counts[contracts.TrainingKindOrder] != 1 || m.Counts[contracts.TrainingKindMessage] < 1 {
 		t.Fatalf("manifest %+v", m)

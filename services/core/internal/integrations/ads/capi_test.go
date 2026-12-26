@@ -113,7 +113,7 @@ func TestCAPISendEventsLive(t *testing.T) {
 		_, _ = io.WriteString(w, resp)
 	}))
 	defer srv.Close()
-	f, _ := Lookup(MetaName)
+	f, _ := Adapters.Lookup(MetaName)
 	p, err := f(ikit.Config{Name: MetaName, BaseURL: srv.URL, Clock: clock.NewFixed(capiNow),
 		Credentials: map[string]string{CredAccessToken: "EAAG-page-token", CredAppSecret: "app-s3cret"}})
 	if err != nil {

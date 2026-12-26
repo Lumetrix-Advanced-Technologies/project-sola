@@ -34,12 +34,8 @@ func TestOpsConsoleNeedsOperatorTwoStepLogin(t *testing.T) {
 		_ = json.Unmarshal(body, &p)
 		return p.Code
 	}
-	rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": identity.PlatformAdminEmail, "password": pw})
-	testkit.Status(t, rec, 200)
-	pwOnly := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, rec).AccessToken
-	rec = env.Do(t, "GET", "/ops/v1/system", pwOnly, nil)
+	pwOnly := env.Login(t, identity.PlatformAdminEmail, pw)
+	rec := env.Do(t, "GET", "/ops/v1/system", pwOnly, nil)
 	if rec.Code != 403 || code(rec.Body.Bytes()) != "mfa_required" {
 		t.Fatalf("ops with a password-only operator session: %d %s", rec.Code, rec.Body)
 	}
@@ -53,12 +49,10 @@ func TestOpsConsoleNeedsOperatorTwoStepLogin(t *testing.T) {
 	}
 	// set up two-step login, then ops opens
 	rec = env.Do(t, "POST", "/v1/identity/mfa/totp/setup", pwOnly, map[string]string{"password": pw})
-	testkit.Status(t, rec, 200)
-	secret := testkit.JSON[identity.TOTPSetup](t, rec).Secret
+	secret := testkit.StatusJSON[identity.TOTPSetup](t, rec, 200).Secret
 	c, _ := auth.TOTPCode(secret, env.Clock.Now())
 	rec = env.Do(t, "POST", "/v1/identity/mfa/totp/enable", pwOnly, map[string]string{"code": c})
-	testkit.Status(t, rec, 200)
-	mfa := testkit.JSON[identity.TOTPEnabled](t, rec).Session.AccessToken
+	mfa := testkit.StatusJSON[identity.TOTPEnabled](t, rec, 200).Session.AccessToken
 	testkit.Status(t, env.Do(t, "GET", "/ops/v1/system", mfa, nil), 200)
 	// the password-only session stays locked out
 	if rec := env.Do(t, "GET", "/ops/v1/system", pwOnly, nil); rec.Code != 403 {

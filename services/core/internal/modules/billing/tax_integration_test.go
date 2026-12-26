@@ -26,8 +26,7 @@ func (h *harness) checkoutInvoice(tid uuid.UUID, plan string, body map[string]an
 	}
 	body["plan_code"] = plan
 	rec := h.do("POST", "/v1/billing/subscription/checkout", h.token(tid), body)
-	testkit.Status(h.t, rec, 200)
-	res := testkit.JSON[CheckoutResult](h.t, rec)
+	res := testkit.StatusJSON[CheckoutResult](h.t, rec, 200)
 	if res.Invoice == nil {
 		h.t.Fatalf("no invoice: %+v", res)
 	}
@@ -130,8 +129,7 @@ func TestVATWithheldAtSource(t *testing.T) {
 	owner := h.token(tid)
 	rec := h.do("PUT", "/v1/billing/tax-profile", owner, map[string]any{"legal_name": "Dhaka Threads Ltd", "address": "Banani, Dhaka",
 		"tax_id": "000123456-0101", "withholding_entity": true})
-	testkit.Status(t, rec, 200)
-	if v := testkit.JSON[TaxProfileView](t, rec); !v.Complete || v.IDLabel != "BIN" || !v.WithholdingEntity || v.DeclaredAt == nil {
+	if v := testkit.StatusJSON[TaxProfileView](t, rec, 200); !v.Complete || v.IDLabel != "BIN" || !v.WithholdingEntity || v.DeclaredAt == nil {
 		t.Fatalf("profile %+v", v)
 	}
 	// P2-07: an operator reviews the declaration (BIN) before any invoice is issued net of VAT
@@ -170,8 +168,7 @@ func TestVATWithheldAtSource(t *testing.T) {
 		t.Fatalf("accountant recorded a certificate: %d", rec.Code)
 	}
 	rec = h.do("POST", path, owner, map[string]any{"certificate_number": "M66-2026-0042", "certificate_date": "2026-12-01"})
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[Invoice](t, rec); got.VDSStatus != VDSReceived || got.VDSCertificate != "M66-2026-0042" || got.VDSCertificateDate == nil {
+	if got := testkit.StatusJSON[Invoice](t, rec, 200); got.VDSStatus != VDSReceived || got.VDSCertificate != "M66-2026-0042" || got.VDSCertificateDate == nil {
 		t.Fatalf("certificate %+v", got)
 	}
 	// revenue: collected is the cash; the withheld VAT is paid VAT, not outstanding
@@ -250,8 +247,7 @@ func TestInternationalCustomersTax(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "growth"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[CheckoutResult](t, rec)
+	res := testkit.StatusJSON[CheckoutResult](t, rec, 200)
 	ss := h.complete(payment.NameStripe, res.NextAction.URL, payment.OutcomeApprove)
 	_ = ss
 	stripe := h.sim(payment.NameStripe)
@@ -278,8 +274,7 @@ func TestInternationalCustomersTax(t *testing.T) {
 	au := h.tenant("AU", "AUD")
 	h.view(au)
 	rec = h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"})
-	testkit.Status(t, rec, 200)
-	h.complete(payment.NameStripe, testkit.JSON[CheckoutResult](t, rec).NextAction.URL, payment.OutcomeApprove)
+	h.complete(payment.NameStripe, testkit.StatusJSON[CheckoutResult](t, rec, 200).NextAction.URL, payment.OutcomeApprove)
 	if _, err := stripe.Renew(h.ctx, h.sub(au).ProviderSubscriptionID, payment.RenewPaid); err != nil {
 		t.Fatal(err)
 	}

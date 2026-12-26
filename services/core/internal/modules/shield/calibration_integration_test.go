@@ -26,11 +26,7 @@ func TestCalibrationSnapshot(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	A := h.env.Tenant
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 
 	finish := func(o contracts.OrderSnapshot, st contracts.OrderStatus) {
 		h.orders.setStatus(o.ID, st)
@@ -99,8 +95,7 @@ func TestCalibrationSnapshot(t *testing.T) {
 	view := func(tenant uuid.UUID) contracts.CalibrationView {
 		t.Helper()
 		rec := h.env.Do(t, "GET", "/v1/shield/calibration", h.env.TokenFor(t, tenant, uuid.New(), "owner"), nil)
-		testkit.Status(t, rec, 200)
-		return testkit.JSON[contracts.CalibrationView](t, rec)
+		return testkit.StatusJSON[contracts.CalibrationView](t, rec, 200)
 	}
 	v := view(A)
 	l := v.Latest

@@ -2,7 +2,6 @@ package try
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -90,20 +89,12 @@ func (s Settings) maxSessionMS() int64 { return int64(s.MaxSessionMinutes) * 60 
 
 func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, error) {
 	var cfg Settings
-	if err := s.d.Settings.Decode(ctx, tenantID, ModuleID, &cfg); err != nil {
-		return Settings{}, err
-	}
-	return cfg, nil
+	err := s.d.Settings.Decode(ctx, tenantID, ModuleID, &cfg)
+	return cfg, err
 }
 
 // baseURL is the public origin of share links: the tenant setting, else the platform default.
-func (s *service) baseURL(cfg Settings) string {
-	b := strings.TrimRight(strings.TrimSpace(cfg.PublicBaseURL), "/")
-	if b == "" {
-		b = strings.TrimRight(strings.TrimSpace(s.d.Config.PublicBaseURL), "/")
-	}
-	return b
-}
+func (s *service) baseURL(cfg Settings) string { return s.d.Config.PublicBase(cfg.PublicBaseURL) }
 
 // linkURL renders the public URL of a token.
 func (s *service) linkURL(cfg Settings, token string) string {

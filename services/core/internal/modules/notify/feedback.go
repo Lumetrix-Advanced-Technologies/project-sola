@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -533,10 +534,8 @@ func (d desk) ListFeedback(ctx context.Context, q contracts.FeedbackQuery) (cont
 		return contracts.FeedbackPage{}, err
 	}
 	var out []contracts.FeedbackItem
-	err = d.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		out, err = d.s.st.listFeedback(ctx, tx, q, nil, before, beforeID)
-		return err
+	out, err = db.PlatformRead(ctx, d.s.d.DB, func(tx pgx.Tx) ([]contracts.FeedbackItem, error) {
+		return d.s.st.listFeedback(ctx, tx, q, nil, before, beforeID)
 	})
 	if err != nil {
 		return contracts.FeedbackPage{}, err
@@ -546,24 +545,12 @@ func (d desk) ListFeedback(ctx context.Context, q contracts.FeedbackQuery) (cont
 
 // GetFeedback implements contracts.FeedbackDesk.
 func (d desk) GetFeedback(ctx context.Context, id uuid.UUID) (contracts.FeedbackItem, error) {
-	var f contracts.FeedbackItem
-	err := d.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		f, err = d.s.st.feedback(ctx, tx, id, false)
-		return err
-	})
-	return f, err
+	return db.PlatformRead(ctx, d.s.d.DB, func(tx pgx.Tx) (contracts.FeedbackItem, error) { return d.s.st.feedback(ctx, tx, id, false) })
 }
 
 // FeedbackScreenshot implements contracts.FeedbackDesk.
 func (d desk) FeedbackScreenshot(ctx context.Context, id uuid.UUID) (contracts.FeedbackScreenshot, error) {
-	var sh contracts.FeedbackScreenshot
-	err := d.s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		var err error
-		sh, err = d.s.st.screenshot(ctx, tx, id)
-		return err
-	})
-	return sh, err
+	return db.PlatformRead(ctx, d.s.d.DB, func(tx pgx.Tx) (contracts.FeedbackScreenshot, error) { return d.s.st.screenshot(ctx, tx, id) })
 }
 
 // TriageFeedback implements contracts.FeedbackDesk: a person's triage of one report (audited). Kind, severity, area

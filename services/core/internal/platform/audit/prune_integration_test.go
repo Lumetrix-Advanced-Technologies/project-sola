@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -19,11 +18,7 @@ import (
 func TestPruneAuditLogKeepsSevenYears(t *testing.T) {
 	ctx := context.Background()
 	database := testkit.NewDB(t)
-	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close()
+	owner := testkit.OwnerDB(t, database)
 	oldID, recentID, edgeID := ids.New(), ids.New(), ids.New()
 	if _, err := owner.Pool().Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES
 		($1, 'system', 'test.old', now() - interval '8 years'),

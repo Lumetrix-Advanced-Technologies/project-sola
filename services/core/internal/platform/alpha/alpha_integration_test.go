@@ -123,22 +123,14 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 		t.Fatalf("alpha subscription rows %d", n)
 	}
 	// the owner signs in with the one-time password (the access list is forced on by OWLETLY_ALPHA)
-	rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "mina@rangpur.test", "password": owner["temporary_password"].(string)})
-	testkit.Status(t, rec, 200)
-	tok := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, rec).AccessToken
+	tok := env.Login(t, "mina@rangpur.test", owner["temporary_password"].(string))
 	// a one-time password must be replaced before anything else (2026-12-07: enforced, no longer advisory)
 	if rec := env.Do(t, "GET", "/v1/billing/plans", tok, nil); rec.Code != 403 {
 		t.Fatalf("a one-time password session reached the API: %d", rec.Code)
 	}
 	testkit.Status(t, env.Do(t, "POST", "/v1/identity/auth/change-password", tok, map[string]string{
 		"current_password": owner["temporary_password"].(string), "new_password": "mina-own-password-1"}), 204)
-	rec = env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "mina@rangpur.test", "password": "mina-own-password-1"})
-	testkit.Status(t, rec, 200)
-	tok = testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, rec).AccessToken
+	tok = env.Login(t, "mina@rangpur.test", "mina-own-password-1")
 	// the tester sells something: a posted invoice and its journal entry (books' immutable ledger)
 	testkit.Status(t, env.Do(t, "POST", "/v1/books/invoices", tok, map[string]any{"kind": "out_invoice", "partner_name": "Test Buyer",
 		"issue_date": "2026-11-10", "post": true,
@@ -208,19 +200,9 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	// the testkit's own tenant, the dev demo tenant (its billing seed put it on paid product tiers) and `other`
 	var slugs []string
 	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT slug::text FROM platform.tenants WHERE id = ANY($1) OR slug = 'dhaka-threads'`, []uuid.UUID{other, env.Tenant})
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var s string
-			if err := rows.Scan(&s); err != nil {
-				return err
-			}
-			slugs = append(slugs, s)
-		}
-		return rows.Err()
+		var err error
+		slugs, err = db.All(ctx, tx, db.Column[string], `SELECT slug::text FROM platform.tenants WHERE id = ANY($1) OR slug = 'dhaka-threads'`, []uuid.UUID{other, env.Tenant})
+		return err
 	}); err != nil || len(slugs) != 3 {
 		t.Fatalf("slugs %v %v", slugs, err)
 	}

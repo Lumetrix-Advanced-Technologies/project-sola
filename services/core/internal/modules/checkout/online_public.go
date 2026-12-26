@@ -61,7 +61,7 @@ func (s *service) confirmPaid(ctx context.Context, tenantID uuid.UUID, p contrac
 		}
 		tctx := db.WithTx(ctx, tx)
 		var snap contracts.OrderSnapshot
-		err = savepoint(tctx, tx, func() error {
+		err = db.Savepoint(tctx, tx, func() error {
 			var err error
 			snap, err = orders.RecordPayment(tctx, tenantID, row.OrderID, contracts.OrderPayment{DedupeKey: "payments:" + p.AttemptID.String(),
 				Kind: contracts.OrderPaymentPrepaid, Method: p.Provider, Reference: p.AttemptID.String(), Amount: amt, ReceivedAt: s.now()})
@@ -86,7 +86,7 @@ func (s *service) confirmPaid(ctx context.Context, tenantID uuid.UUID, p contrac
 			row.State, row.PaidAttemptID, row.PaidAt = OnlinePaid, &p.AttemptID, &now
 			return s.st.updateOnline(ctx, tx, &row, now)
 		}
-		err = savepoint(tctx, tx, func() error {
+		err = db.Savepoint(tctx, tx, func() error {
 			if err := s.pin(tctx, tx, tenantID, row); err != nil {
 				return err
 			}

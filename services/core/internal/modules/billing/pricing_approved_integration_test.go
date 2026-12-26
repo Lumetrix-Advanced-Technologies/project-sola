@@ -167,8 +167,7 @@ func TestTokensUntouchedPackRefundWithinThreeBusinessDays(t *testing.T) {
 	buy := func(code string) (Invoice, Bucket) {
 		t.Helper()
 		rec := h.do("POST", "/v1/billing/tokens/packs/"+code+"/checkout", h.token(tid), map[string]any{"provider": "bkash"})
-		testkit.Status(t, rec, 200)
-		co := testkit.JSON[PackCheckoutResult](t, rec)
+		co := testkit.StatusJSON[PackCheckoutResult](t, rec, 200)
 		h.complete(payment.NameBkash, co.NextAction.URL, payment.OutcomeApprove)
 		for _, b := range h.bucketsOf(tid) {
 			if b.InvoiceID != nil && *b.InvoiceID == co.Invoice.ID {
@@ -200,8 +199,7 @@ func TestTokensUntouchedPackRefundWithinThreeBusinessDays(t *testing.T) {
 	// Monday 23, 23:00 Dhaka: still in time
 	h.env.Clock.Set(time.Date(2026, 11, 23, 23, 0, 0, 0, dhaka))
 	rec := h.do("POST", path, h.token(tid), map[string]any{"reason": "bought by mistake"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[PackRefundResult](t, rec)
+	res := testkit.StatusJSON[PackRefundResult](t, rec, 200)
 	if res.Refund.Reason != RefundPackUnused || res.Refund.AmountMinor != inv.AmountMinor || res.Bucket.State != BucketRefunded ||
 		res.Bucket.TokensLeft != 0 || !res.Deadline.Equal(deadline) {
 		t.Fatalf("refund %+v", res)
@@ -389,9 +387,7 @@ func TestTiersOnSaleOnTheBangladeshRail(t *testing.T) {
 func TestTiersOnTheCardRail(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	res := testkit.JSON[ModulesResult](t, h.do("POST", "/v1/billing/subscription/modules", h.token(au),
 		map[string]any{"tiers": []string{"keeper", "erp"}, "extra_seats": 3}))
 	if res.Change.Kind != ChangePurchase || res.NextAction.Type != NextRedirect || res.Quote.Tax.Code != "GST10" || res.Quote.TotalMinor != 10_500+5_900+3*600 {
@@ -533,8 +529,7 @@ func TestStoredPricingOverridesAreSuperseded(t *testing.T) {
 func TestPublicQuoteOfApprovedInternationalPrices(t *testing.T) {
 	h := newHarness(t)
 	rec := h.do("GET", "/public/v1/billing/quote?country=US&tiers=keeper&extra_seats=2", "", nil)
-	testkit.Status(t, rec, 200)
-	q := testkit.JSON[TaxedQuote](t, rec)
+	q := testkit.StatusJSON[TaxedQuote](t, rec, 200)
 	if q.Currency != "USD" || q.TotalMinor != 6_900+2*400 || q.Tiers == nil || q.Tiers.Seats != 5 || !q.Tiers.Purchasable || q.CatalogStatus != CatalogApproved {
 		t.Fatalf("US quote %+v %+v", q, q.Tiers)
 	}
@@ -548,8 +543,7 @@ func TestPublicCatalogueCarriesTokenRules(t *testing.T) {
 	h := newHarness(t)
 	for _, cur := range []string{"BDT", "USD", "AUD"} {
 		rec := h.do("GET", "/public/v1/billing/catalog?currency="+cur, "", nil)
-		testkit.Status(t, rec, 200)
-		cv := testkit.JSON[CatalogView](t, rec)
+		cv := testkit.StatusJSON[CatalogView](t, rec, 200)
 		if cv.Currency != cur || cv.Token == nil {
 			t.Fatalf("%s: catalogue %+v", cur, cv)
 		}

@@ -141,12 +141,7 @@ func (store) listAssessments(ctx context.Context, tx pgx.Tx, f assessmentFilter)
 	if f.To != nil {
 		add("created_at < $%d", *f.To)
 	}
-	if f.AfterAt != nil {
-		args = append(args, *f.AfterAt, f.AfterID)
-		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, f.Limit)
-	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	q, args = newestFirst(q, args, f.AfterAt, f.AfterID, f.Limit)
 	return db.AllOrEmpty(ctx, tx, scanAssessment, q, args...)
 }
 
@@ -334,12 +329,7 @@ func filteredList(cols, table string, orderID *uuid.UUID, status string, branche
 		args = append(args, status)
 		q += fmt.Sprintf(" AND status = $%d", len(args))
 	}
-	if afterAt != nil {
-		args = append(args, *afterAt, afterID)
-		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, limit)
-	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	q, args = newestFirst(q, args, afterAt, afterID, limit)
 	return q, args
 }
 
@@ -465,12 +455,7 @@ func (store) listShipments(ctx context.Context, tx pgx.Tx, f shipmentFilter) ([]
 	if f.NeedsAttention != nil {
 		add("needs_attention = $%d", *f.NeedsAttention)
 	}
-	if f.AfterAt != nil {
-		args = append(args, *f.AfterAt, f.AfterID)
-		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
-	}
-	args = append(args, f.Limit)
-	q += fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args))
+	q, args = newestFirst(q, args, f.AfterAt, f.AfterID, f.Limit)
 	return db.AllOrEmpty(ctx, tx, scanShipment, q, args...)
 }
 
@@ -566,4 +551,15 @@ func (store) phonesOfContact(ctx context.Context, tx pgx.Tx, contactID uuid.UUID
 	return db.All(ctx, tx, db.Column[string], `SELECT phone_hmac FROM shield.assessments WHERE contact_id=$1 AND phone_hmac IS NOT NULL
 		UNION SELECT phone_hmac FROM shield.local_outcomes WHERE contact_id=$1
 		UNION SELECT phone_hmac FROM shield.blacklist_reports WHERE contact_id=$1`, contactID)
+}
+
+// newestFirst ends a list query q over args: rows before the cursor (at, id) when there is one, newest first, at most
+// limit of them.
+func newestFirst(q string, args []any, at *time.Time, id uuid.UUID, limit int) (string, []any) {
+	if at != nil {
+		args = append(args, *at, id)
+		q += fmt.Sprintf(" AND (created_at, id) < ($%d, $%d)", len(args)-1, len(args))
+	}
+	args = append(args, limit)
+	return q + fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d", len(args)), args
 }

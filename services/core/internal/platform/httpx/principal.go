@@ -22,6 +22,7 @@ package httpx
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -126,6 +127,16 @@ func WithPrincipal(ctx context.Context, p Principal) context.Context {
 func PrincipalFrom(ctx context.Context) (Principal, bool) {
 	p, ok := ctx.Value(principalKey{}).(Principal)
 	return p, ok
+}
+
+// CallerUserID is the calling user's id: nil for a caller without one (an API key, an unauthenticated route).
+func CallerUserID(r *http.Request) *uuid.UUID {
+	p, ok := PrincipalFrom(r.Context())
+	if !ok || p.UserID == uuid.Nil {
+		return nil
+	}
+	id := p.UserID
+	return &id
 }
 
 // MustPrincipal returns the principal; it panics when called outside an

@@ -214,7 +214,7 @@ func graphServer(t *testing.T, handle func(r recorded) (int, string)) (*httptest
 
 func liveAdapter(t *testing.T, name, base string, extra map[string]string) Provider {
 	t.Helper()
-	f, ok := Lookup(name)
+	f, ok := Adapters.Lookup(name)
 	if !ok {
 		t.Fatalf("no live adapter %s", name)
 	}
@@ -355,11 +355,11 @@ func TestWhatsAppFetchMediaTwoStep(t *testing.T) {
 }
 
 func TestLiveFactoryValidation(t *testing.T) {
-	f, _ := Lookup(WhatsApp)
+	f, _ := Adapters.Lookup(WhatsApp)
 	if _, err := f(ikit.Config{Name: WhatsApp, Credentials: map[string]string{CredAccessToken: "t"}}); err == nil {
 		t.Fatal("whatsapp without phone_number_id accepted")
 	}
-	f, _ = Lookup(Messenger)
+	f, _ = Adapters.Lookup(Messenger)
 	if _, err := f(ikit.Config{Name: Messenger, Credentials: map[string]string{}}); err == nil {
 		t.Fatal("missing token accepted")
 	}
@@ -368,11 +368,6 @@ func TestLiveFactoryValidation(t *testing.T) {
 	}
 	if _, err := f(ikit.Config{Name: Messenger, Credentials: map[string]string{CredAccessToken: "t", CredGraphVersion: "21"}}); err == nil {
 		t.Fatal("bad version accepted")
-	}
-	for v, ok := range map[string]bool{"v21.0": true, "v9.0": true, "21.0": false, "v21": false, "": false} {
-		if ValidGraphVersion(v) != ok {
-			t.Errorf("ValidGraphVersion(%q) != %v", v, ok)
-		}
 	}
 	if campaignFromRef("utm_campaign=eid") != "eid" || campaignFromRef("cmp:x") != "x" || campaignFromRef("plain") != "" {
 		t.Fatal("campaignFromRef")

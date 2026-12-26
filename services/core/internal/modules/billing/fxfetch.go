@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
@@ -436,24 +437,10 @@ func (s *service) runFXFetchJob(ctx context.Context, _ jobs.Job) error {
 
 // listFXProposals is action billing.list_fx_proposals.
 func (s *service) listFXProposals(ctx context.Context, month string) ([]FXProposal, error) {
-	out := []FXProposal{}
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+fxpCols+` FROM billing.fx_proposals WHERE $1 = '' OR month = $1
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]FXProposal, error) {
+		return db.AllOrEmpty(ctx, tx, scanFXP, `SELECT `+fxpCols+` FROM billing.fx_proposals WHERE $1 = '' OR month = $1
 			ORDER BY month DESC, fetched_at DESC, from_currency, to_currency LIMIT 200`, strings.TrimSpace(month))
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			p, err := scanFXP(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, p)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // FXReview is action billing.review_fx_rates.

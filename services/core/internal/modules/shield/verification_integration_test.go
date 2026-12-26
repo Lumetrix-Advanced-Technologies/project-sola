@@ -183,8 +183,7 @@ func TestAdvanceFeeFlow(t *testing.T) {
 	}
 	token := (*adv.LinkURL)[strings.LastIndex(*adv.LinkURL, "/")+1:]
 	rec := h.env.Do(t, "GET", "/public/v1/shield/advance/"+token, "", nil)
-	testkit.Status(t, rec, 200)
-	pv := testkit.JSON[shield.AdvanceView](t, rec)
+	pv := testkit.StatusJSON[shield.AdvanceView](t, rec, 200)
 	if pv.AmountMinor != 13000 || pv.Status != "awaiting_payment" || pv.OrderNumber != o.Number {
 		t.Fatalf("public view %+v", pv)
 	}
@@ -192,8 +191,7 @@ func TestAdvanceFeeFlow(t *testing.T) {
 		t.Fatalf("forged token: %d", rec.Code)
 	}
 	rec = h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "nagad"})
-	testkit.Status(t, rec, 200)
-	start := testkit.JSON[shield.PayStart](t, rec)
+	start := testkit.StatusJSON[shield.PayStart](t, rec, 200)
 	u, err := url.Parse(start.RedirectURL)
 	if err != nil || start.Provider != "nagad" || u.Query().Get("paymentID") == "" {
 		t.Fatalf("pay start %+v", start)
@@ -236,8 +234,7 @@ func TestAdvanceFeeFlow(t *testing.T) {
 	}
 	rec = h.do(t, "POST", "/v1/shield/advance-payments/"+pid.String()+"/record-refund",
 		map[string]any{"reason": "customer cancelled after paying", "reference": "NGRF0003"})
-	testkit.Status(t, rec, 200)
-	if p := testkit.JSON[shield.AdvancePayment](t, rec); p.Status != shield.PayRefunded || p.RefundRef == nil || *p.RefundRef != "NGRF0003" {
+	if p := testkit.StatusJSON[shield.AdvancePayment](t, rec, 200); p.Status != shield.PayRefunded || p.RefundRef == nil || *p.RefundRef != "NGRF0003" {
 		t.Fatalf("refund %+v", p)
 	}
 	if rf := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefunded); len(rf) != 1 || rf[0]["amount_minor"].(float64) != 13000 || rf[0]["recorded_outside"] != true {
@@ -272,8 +269,7 @@ func TestAdvanceFeeFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = h.env.Do(t, "GET", "/hooks/shield/bkash/callback?paymentID="+late+"&status=success", "", nil, "Accept", "application/json")
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[map[string]string](t, rec); got["status"] != "unallocated" {
+	if got := testkit.StatusJSON[map[string]string](t, rec, 200); got["status"] != "unallocated" {
 		t.Fatalf("late payment: %+v", got)
 	}
 	// merchant reinstates with an override (advance already received → approve)

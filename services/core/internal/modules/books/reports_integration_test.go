@@ -40,8 +40,7 @@ func TestReportsIdentityAndContent(t *testing.T) {
 
 	tok := e.Token(t, "viewer") // *.read permissions reach every role
 	rec := e.Do(t, "GET", "/v1/books/reports/trial-balance?from=2026-07-01&to=2026-11-18", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	tb := testkit.JSON[TrialBalance](t, rec)
+	tb := testkit.StatusJSON[TrialBalance](t, rec, http.StatusOK)
 	if !tb.Balanced || tb.Totals.ClosingDebitMinor != tb.Totals.ClosingCreditMinor || tb.Totals.OpeningDebitMinor != tb.Totals.OpeningCreditMinor {
 		t.Fatalf("trial balance %+v", tb.Totals)
 	}
@@ -52,15 +51,13 @@ func TestReportsIdentityAndContent(t *testing.T) {
 	}
 
 	rec = e.Do(t, "GET", "/v1/books/reports/profit-and-loss?from=2026-07-01&to=2026-11-18", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	pl := testkit.JSON[ProfitAndLoss](t, rec)
+	pl := testkit.StatusJSON[ProfitAndLoss](t, rec, http.StatusOK)
 	if pl.IncomeMinor != 1_500_000 || pl.ExpenseMinor != 850_000 || pl.NetProfitMinor != 650_000 || pl.GrossProfitMinor != 900_000 {
 		t.Fatalf("P&L income %d expense %d net %d gross %d", pl.IncomeMinor, pl.ExpenseMinor, pl.NetProfitMinor, pl.GrossProfitMinor)
 	}
 
 	rec = e.Do(t, "GET", "/v1/books/reports/balance-sheet?as_of=2026-11-18", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	bs := testkit.JSON[BalanceSheet](t, rec)
+	bs := testkit.StatusJSON[BalanceSheet](t, rec, http.StatusOK)
 	if !bs.Balanced || bs.TotalAssetsMinor != bs.LiabilitiesEquityMinor {
 		t.Fatalf("A ≠ L + E: %d vs %d", bs.TotalAssetsMinor, bs.LiabilitiesEquityMinor)
 	}
@@ -76,15 +73,13 @@ func TestReportsIdentityAndContent(t *testing.T) {
 	}
 
 	rec = e.Do(t, "GET", "/v1/books/reports/general-ledger?account_code=1110&from=2026-07-01&to=2026-11-18", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	gl := testkit.JSON[GeneralLedger](t, rec)
+	gl := testkit.StatusJSON[GeneralLedger](t, rec, http.StatusOK)
 	if gl.OpeningMinor != 900_000 || gl.ClosingMinor != 650_000 || len(gl.Lines) != 1 || gl.Lines[0].BalanceMinor != 650_000 {
 		t.Fatalf("general ledger %+v", gl)
 	}
 
 	rec = e.Do(t, "GET", "/v1/books/reports/aged-receivables?as_of=2026-11-18", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	ar := testkit.JSON[AgedReport](t, rec)
+	ar := testkit.StatusJSON[AgedReport](t, rec, http.StatusOK)
 	want := map[string]int64{"90_plus": 115_000, "61_90": 230_000, "31_60": 345_000, "1_30": 460_000, "current": 575_000}
 	for b, v := range want {
 		if ar.Totals[b] != v {
@@ -96,15 +91,13 @@ func TestReportsIdentityAndContent(t *testing.T) {
 	}
 
 	rec = e.Do(t, "GET", "/v1/books/reports/vat-summary?from=2026-07-01&to=2026-11-18", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	vat := testkit.JSON[VATSummary](t, rec)
+	vat := testkit.StatusJSON[VATSummary](t, rec, http.StatusOK)
 	if vat.OutputVATMinor != 225_000 || vat.SalesBaseMinor != 1_500_000 || vat.InputVATMinor != 0 || vat.NetPayableMinor != 225_000 || !vat.ReconciledToLedger {
 		t.Fatalf("VAT summary %+v", vat)
 	}
 
 	rec = e.Do(t, "GET", "/v1/books/reports/summary", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	sum := testkit.JSON[Summary](t, rec)
+	sum := testkit.StatusJSON[Summary](t, rec, http.StatusOK)
 	if sum.ReceivableMinor != 1_725_000 || sum.OpenInvoices != 5 || sum.OverdueReceivablesMinor != 1_150_000 {
 		t.Fatalf("summary %+v", sum)
 	}
@@ -112,8 +105,7 @@ func TestReportsIdentityAndContent(t *testing.T) {
 	rec = e.Do(t, "GET", "/v1/books/reports/trial-balance?from=2026-12-01&to=2026-11-01", tok, nil)
 	testkit.Status(t, rec, http.StatusBadRequest)
 	rec = e.Do(t, "GET", "/v1/books/reports/integrity", e.Token(t, "accountant"), nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if r := testkit.JSON[IntegrityReport](t, rec); !r.OK {
+	if r := testkit.StatusJSON[IntegrityReport](t, rec, http.StatusOK); !r.OK {
 		t.Fatalf("integrity %+v", r)
 	}
 	e.assertBooksSound(t)
@@ -165,8 +157,7 @@ func TestBankStatementImportMatchAndReconcile(t *testing.T) {
 	testkit.Status(t, rec, http.StatusForbidden)
 	rec = e.Do(t, "POST", "/v1/books/bank-statements", tok, map[string]any{"account_code": "1110", "name": "Dhaka Bank Nov 2026",
 		"starting_balance_minor": start, "ending_balance_minor": start - 6500000 + 9660000 - 57500 + 31240, "jsonl": jsonl, "auto_match": true})
-	testkit.Status(t, rec, http.StatusCreated)
-	res := testkit.JSON[ImportResult](t, rec)
+	res := testkit.StatusJSON[ImportResult](t, rec, http.StatusCreated)
 	if res.Imported != 4 || res.AutoMatch == nil || res.AutoMatch.Matched != 2 || res.AutoMatch.NoMatch != 2 {
 		t.Fatalf("import %+v auto-match %+v", res, res.AutoMatch)
 	}
@@ -207,8 +198,7 @@ func TestBankStatementImportMatchAndReconcile(t *testing.T) {
 	}
 	// bank charge: reconcile against an expense account (creates the bank entry)
 	rec = e.Do(t, "POST", "/v1/books/bank-statement-lines/"+chg.ID.String()+"/reconcile", tok, map[string]any{"counterpart_account_code": "6320"})
-	testkit.Status(t, rec, http.StatusOK)
-	if got := testkit.JSON[StatementLine](t, rec); got.State != "reconciled" || got.CounterpartEntryID == nil {
+	if got := testkit.StatusJSON[StatementLine](t, rec, http.StatusOK); got.State != "reconciled" || got.CounterpartEntryID == nil {
 		t.Fatalf("reconciled line %+v", got)
 	}
 	if e.balance(t, "6320", Date{}) != 57500 {
@@ -226,8 +216,7 @@ func TestBankStatementImportMatchAndReconcile(t *testing.T) {
 	rec = e.Do(t, "GET", "/v1/books/bank-statement-lines/"+interest.ID.String()+"/suggestions", tok, nil)
 	testkit.Status(t, rec, http.StatusOK)
 	rec = e.Do(t, "POST", "/v1/books/bank-statement-lines/"+interest.ID.String()+"/ignore", tok, nil)
-	testkit.Status(t, rec, http.StatusOK)
-	if got := testkit.JSON[StatementLine](t, rec); got.State != "ignored" {
+	if got := testkit.StatusJSON[StatementLine](t, rec, http.StatusOK); got.State != "ignored" {
 		t.Fatalf("ignored line %+v", got)
 	}
 	// both sides of a reconcile must not be given
@@ -269,8 +258,7 @@ func TestMultiCurrency(t *testing.T) {
 	rec = e.Do(t, "POST", "/v1/books/fx-rates", tok, map[string]any{"date": "2026-11-01", "from_currency": "usd", "to_currency": "BDT", "rate": "122.45"})
 	testkit.Status(t, rec, http.StatusCreated)
 	rec = e.Do(t, "POST", "/v1/books/invoices", tok, body)
-	testkit.Status(t, rec, http.StatusCreated)
-	v := testkit.JSON[Invoice](t, rec)
+	v := testkit.StatusJSON[Invoice](t, rec, http.StatusCreated)
 	if v.Currency != "USD" || v.TotalMinor != 45000 || v.FXRate.String() != "122.45" {
 		t.Fatalf("USD invoice %+v", v)
 	}

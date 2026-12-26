@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/patihash/owletly/core/internal/modules/books"
 	"github.com/patihash/owletly/core/internal/modules/crm"
 	"github.com/patihash/owletly/core/internal/modules/identity"
@@ -22,17 +20,8 @@ import (
 func TestPosSeedDemoIsIdempotent(t *testing.T) {
 	env := testkit.New(t, identity.New(), books.New(), stock.New(), crm.New(), sales.New(), pos.New())
 	ctx := context.Background()
-	res, err := seed.Run(ctx, env.Deps)
-	if err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	count := func(q string) int {
-		var n int
-		if err := env.DB.InTenantReadTx(ctx, res.TenantID, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&n) }); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
+	res := env.Seed(t)
+	count := func(q string) int { return testkit.TenantScalar[int](t, env.DB, res.TenantID, q) }
 	snapshot := func() [7]int {
 		return [7]int{count(`SELECT count(*) FROM pos.registers`),
 			count(`SELECT count(*) FROM pos.sessions WHERE status = 'closed' AND variance_minor = 0`),

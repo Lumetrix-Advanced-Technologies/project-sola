@@ -226,7 +226,7 @@ func (h *Hub) cfg(name string, creds Credentials) ikit.Config {
 }
 
 // resolve returns a cached simulator in simulator mode, or a fresh live adapter.
-func resolve[P any](h *Hub, kind, name string, creds Credentials, lookup func(string) (func(ikit.Config) (P, error), bool)) (P, error) {
+func resolve[P any](h *Hub, kind, name string, creds Credentials, adapters *ikit.Registry[ikit.Factory[P]]) (P, error) {
 	var zero P
 	if name == "" {
 		name = ikit.SimulatorName
@@ -238,7 +238,7 @@ func resolve[P any](h *Hub, kind, name string, creds Credentials, lookup func(st
 		if s, ok := h.sims[key]; ok {
 			return s.(P), nil
 		}
-		f, ok := lookup(ikit.SimulatorName)
+		f, ok := adapters.Lookup(ikit.SimulatorName)
 		if !ok {
 			return zero, fmt.Errorf("integrations: no %s simulator registered", kind)
 		}
@@ -252,7 +252,7 @@ func resolve[P any](h *Hub, kind, name string, creds Credentials, lookup func(st
 	if name == ikit.SimulatorName {
 		return zero, ikit.NotConfigured(kind+"."+name, "simulator adapters are disabled in live mode")
 	}
-	f, ok := lookup(name)
+	f, ok := adapters.Lookup(name)
 	if !ok {
 		return zero, ikit.NotConfigured(kind+"."+name, "no live adapter registered")
 	}
@@ -275,42 +275,27 @@ func (h *Hub) platformCredentialsFor(kind, name string, creds Credentials) Crede
 
 // Courier resolves a courier adapter (steadfast, pathao, redx, ...).
 func (h *Hub) Courier(name string, creds Credentials) (courier.Provider, error) {
-	return resolve(h, KindCourier, name, creds, func(n string) (func(ikit.Config) (courier.Provider, error), bool) {
-		f, ok := courier.Lookup(n)
-		return f, ok
-	})
+	return resolve(h, KindCourier, name, creds, courier.Adapters)
 }
 
 // Wallet resolves a wallet adapter (bkash, nagad, ...).
 func (h *Hub) Wallet(name string, creds Credentials) (wallet.Provider, error) {
-	return resolve(h, KindWallet, name, creds, func(n string) (func(ikit.Config) (wallet.Provider, error), bool) {
-		f, ok := wallet.Lookup(n)
-		return f, ok
-	})
+	return resolve(h, KindWallet, name, creds, wallet.Adapters)
 }
 
 // Telephony resolves a telephony adapter.
 func (h *Hub) Telephony(name string, creds Credentials) (telephony.Provider, error) {
-	return resolve(h, KindTelephony, name, creds, func(n string) (func(ikit.Config) (telephony.Provider, error), bool) {
-		f, ok := telephony.Lookup(n)
-		return f, ok
-	})
+	return resolve(h, KindTelephony, name, creds, telephony.Adapters)
 }
 
 // Channel resolves a channel adapter (messenger, instagram, whatsapp).
 func (h *Hub) Channel(name string, creds Credentials) (channel.Provider, error) {
-	return resolve(h, KindChannel, name, creds, func(n string) (func(ikit.Config) (channel.Provider, error), bool) {
-		f, ok := channel.Lookup(n)
-		return f, ok
-	})
+	return resolve(h, KindChannel, name, creds, channel.Adapters)
 }
 
 // Ads resolves an ads adapter (meta).
 func (h *Hub) Ads(name string, creds Credentials) (ads.Provider, error) {
-	return resolve(h, KindAds, name, creds, func(n string) (func(ikit.Config) (ads.Provider, error), bool) {
-		f, ok := ads.Lookup(n)
-		return f, ok
-	})
+	return resolve(h, KindAds, name, creds, ads.Adapters)
 }
 
 // Payment resolves a payment-provider adapter (bkash, stripe, ...; kind payment, ADR-0021). Callers pick the
@@ -328,10 +313,7 @@ func (h *Hub) Payment(name string, creds Credentials) (payment.Provider, error) 
 		name = ikit.SimulatorName
 	}
 	if !h.Simulated() {
-		return resolve(h, KindPayment, name, creds, func(n string) (func(ikit.Config) (payment.Provider, error), bool) {
-			f, ok := payment.Lookup(n)
-			return f, ok
-		})
+		return resolve(h, KindPayment, name, creds, payment.Adapters)
 	}
 	key := KindPayment + "/" + name
 	h.mu.Lock()
@@ -543,12 +525,12 @@ type KindInfo struct {
 // Kinds describes every integration kind.
 func (h *Hub) Kinds() []KindInfo {
 	out := []KindInfo{
-		{Kind: KindCourier, Owner: "shield", Adapters: courier.Names()},
-		{Kind: KindWallet, Owner: "shield", Adapters: wallet.Names()},
-		{Kind: KindTelephony, Owner: "shield", Adapters: telephony.Names()},
-		{Kind: KindChannel, Owner: "closer", Adapters: channel.Names()},
-		{Kind: KindAds, Owner: "pulse", Adapters: ads.Names()},
-		{Kind: KindPayment, Owner: "payments", Adapters: payment.Names()},
+		{Kind: KindCourier, Owner: "shield", Adapters: courier.Adapters.Names()},
+		{Kind: KindWallet, Owner: "shield", Adapters: wallet.Adapters.Names()},
+		{Kind: KindTelephony, Owner: "shield", Adapters: telephony.Adapters.Names()},
+		{Kind: KindChannel, Owner: "closer", Adapters: channel.Adapters.Names()},
+		{Kind: KindAds, Owner: "pulse", Adapters: ads.Adapters.Names()},
+		{Kind: KindPayment, Owner: "payments", Adapters: payment.Adapters.Names()},
 		{Kind: KindCommerce, Owner: "connect", Adapters: append([]string{ikit.SimulatorName}, commerce.Names()...)},
 		{Kind: KindBrain, Owner: "closer", Adapters: []string{"http", "heuristic"}},
 	}

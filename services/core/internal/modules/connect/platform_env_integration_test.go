@@ -6,19 +6,16 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/patihash/owletly/core/internal/contracts"
-	"github.com/patihash/owletly/core/internal/integrations"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/integrations/commerce"
 	"github.com/patihash/owletly/core/internal/modules/closer"
 	"github.com/patihash/owletly/core/internal/modules/connect"
-	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/config"
@@ -37,11 +34,8 @@ func TestPlatformEnvMetaAppWinsEverywhere(t *testing.T) {
 	t.Run("live start, port and handshake", func(t *testing.T) {
 		mods := []module.Module{closer.New(), connect.New()}
 		database := testkit.NewDB(t, mods...)
-		d := testkit.NewDeps(t, database, testkit.WithConfig(func(c *config.Config) { c.IntegrationsMode = config.ModeLive }))
-		hub := integrations.NewHub(integrations.Options{Mode: config.ModeLive, Clock: d.Clock, Log: testkit.Logger()})
-		d.Integr = hub
-		testkit.InitModules(t, d)
-		env := &testkit.Env{DB: database, Deps: d, Clock: testkit.Clock(d), Tenant: testkit.NewTenant(t, database), Handler: app.NewHandler(d, nil)}
+		env := testkit.Start(t, database, testkit.NewDeps(t, database, testkit.WithIntegrationsMode(config.ModeLive)))
+		d, hub := env.Deps, env.Deps.Integr
 		owner := env.Token(t, "owner")
 		ctx := context.Background()
 
@@ -77,30 +71,14 @@ func TestPlatformEnvMetaAppWinsEverywhere(t *testing.T) {
 			}
 		}
 		// the handshake takes the environment's verify token and nothing else
-		for tok, want := range map[string]int{"env-verify-0001": 200, "dev-verify": 403, "nope": 403} {
-			rec := env.Do(t, "GET", "/hooks/closer/meta?hub.mode=subscribe&hub.verify_token="+tok+"&hub.challenge=c123", "", nil)
-			if rec.Code != want || want == 200 && rec.Body.String() != "c123" {
-				t.Fatalf("handshake with %q: %d %s", tok, rec.Code, rec.Body.String())
-			}
-		}
+		verifyHandshake(t, env, "env-verify-0001")
 	})
 
 	t.Run("webhook signatures verify with the environment's app secret only", func(t *testing.T) {
 		env := testkit.New(t, closer.New(), connect.New())
 		owner := env.Token(t, "owner")
 		status := connectMetaSim(t, env, owner)
-		var pageID string
-		for _, a := range status.Assets {
-			if a.Channel == "messenger" {
-				pageID = a.AccountID
-			}
-		}
-		post := func(secret, mid string) int {
-			body := []byte(fmt.Sprintf(`{"object":"page","entry":[{"id":%q,"time":1764846000000,"messaging":[{"sender":{"id":"PSID-ENV"},`+
-				`"recipient":{"id":%q},"timestamp":1764846000000,"message":{"mid":%q,"text":"hoodie ache?"}}]}]}`, pageID, pageID, mid))
-			return env.Do(t, "POST", "/hooks/closer/meta", "", body, "X-Hub-Signature-256", channel.SignMeta(body, secret),
-				"Content-Type", "application/json").Code
-		}
+		post := metaHookPost(t, env, status, "PSID-ENV")
 		if code := post(channel.SimulatorAppSecret, "m.env.1"); code != 200 {
 			t.Fatalf("the simulator's secret before the env is set (simulator mode): %d", code)
 		}

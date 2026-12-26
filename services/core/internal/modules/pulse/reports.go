@@ -9,6 +9,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -573,7 +574,12 @@ func (s *service) Orders(ctx context.Context, tenantID uuid.UUID, f OrderFilter)
 		if f.After != nil {
 			afterAt, afterID = &f.After.At, &f.After.ID
 		}
-		rows, err := tx.Query(ctx, `SELECT o.order_id, o.number, o.status, o.channel, o.branch_id, o.total_minor, o.net_profit_minor,
+		var err error
+		out, err = db.All(ctx, tx, func(row pgx.Row) (o OrderRow, err error) {
+			err = row.Scan(&o.OrderID, &o.Number, &o.Status, &o.Channel, &o.BranchID, &o.TotalMinor, &o.NetProfitMinor, &o.AdCostMinor,
+				&o.CampaignID, &o.CreatedAt)
+			return o, err
+		}, `SELECT o.order_id, o.number, o.status, o.channel, o.branch_id, o.total_minor, o.net_profit_minor,
 			  o.ad_cost_allocated_minor, a.campaign_id, o.created_at
 			FROM pulse.order_economics o LEFT JOIN pulse.attributions a ON a.tenant_id = o.tenant_id AND a.order_id = o.order_id
 			WHERE o.created_on BETWEEN $1::date AND $2::date
@@ -582,19 +588,7 @@ func (s *service) Orders(ctx context.Context, tenantID uuid.UUID, f OrderFilter)
 			  AND ($6::timestamptz IS NULL OR (o.created_at, o.order_id) < ($6, $7::uuid))
 			ORDER BY o.created_at DESC, o.order_id DESC LIMIT $8`,
 			f.Range.FromDate(), f.Range.ToDate(), f.Status, f.Channel, f.CampaignID, afterAt, afterID, f.Limit, f.BranchIDs)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var o OrderRow
-			if err := rows.Scan(&o.OrderID, &o.Number, &o.Status, &o.Channel, &o.BranchID, &o.TotalMinor, &o.NetProfitMinor, &o.AdCostMinor, &o.CampaignID,
-				&o.CreatedAt); err != nil {
-				return err
-			}
-			out = append(out, o)
-		}
-		return rows.Err()
+		return err
 	})
 	if out == nil {
 		out = []OrderRow{}

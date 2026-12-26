@@ -68,8 +68,7 @@ func TestBranchScopedLedgerIsolation(t *testing.T) {
 	// over HTTP: the branch manager's P&L answers, the company-wide statements do not
 	tok := e.BranchToken(t, []string{"branch_manager"}, ctg)
 	rec := e.Do(t, "GET", "/v1/books/reports/profit-and-loss?from=2026-11-01&to=2026-11-30", tok, nil)
-	testkit.Status(t, rec, 200)
-	if got := testkit.JSON[ProfitAndLoss](t, rec); got.BranchID == nil || *got.BranchID != ctg {
+	if got := testkit.StatusJSON[ProfitAndLoss](t, rec, 200); got.BranchID == nil || *got.BranchID != ctg {
 		t.Fatalf("HTTP scoped P&L branch = %v", got.BranchID)
 	}
 	for _, path := range []string{"/reports/profit-and-loss?from=2026-11-01&to=2026-11-30&branch_id=" + def.String(), "/reports/balance-sheet?as_of=2026-11-30",
@@ -81,8 +80,7 @@ func TestBranchScopedLedgerIsolation(t *testing.T) {
 		}
 	}
 	rec = e.Do(t, "GET", "/v1/books/entries", tok, nil)
-	testkit.Status(t, rec, 200)
-	if page := testkit.JSON[struct{ Data []Entry }](t, rec); len(page.Data) != 1 || page.Data[0].ID != ctgEntry.ID {
+	if page := testkit.StatusJSON[struct{ Data []Entry }](t, rec, 200); len(page.Data) != 1 || page.Data[0].ID != ctgEntry.ID {
 		t.Fatalf("HTTP scoped entries = %+v", page.Data)
 	}
 

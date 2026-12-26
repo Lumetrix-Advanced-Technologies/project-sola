@@ -18,10 +18,9 @@ func TestSignupCountrySelectsTheTaxRegime(t *testing.T) {
 		t.Helper()
 		rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", map[string]string{"tenant_name": "Shop " + slug, "slug": slug,
 			"email": slug + "@shop.test", "password": "long-enough-pass", "name": "Founder", "country": country})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[struct {
+		return testkit.StatusJSON[struct {
 			AccessToken string `json:"access_token"`
-		}](t, rec).AccessToken
+		}](t, rec, 201).AccessToken
 	}
 	codesOf := func(tok string) map[string]books.Tax {
 		t.Helper()
@@ -75,8 +74,7 @@ func TestSignupCountrySelectsTheTaxRegime(t *testing.T) {
 	testkit.Status(t, rec, 200)
 	rec = env.Do(t, "POST", "/v1/books/invoices", au, map[string]any{"partner_name": "Buyer",
 		"lines": []map[string]any{{"description": "x", "qty": "1", "unit_price_minor": 1005}}})
-	testkit.Status(t, rec, 201)
-	inv := testkit.JSON[books.Invoice](t, rec)
+	inv := testkit.StatusJSON[books.Invoice](t, rec, 201)
 	if inv.TaxMinor != 101 || inv.Lines[0].TaxCode != "GST10" || inv.TaxDocument == nil || inv.TaxDocument.Title != "Tax invoice" {
 		t.Fatalf("AU GST invoice: tax %d %+v", inv.TaxMinor, inv.TaxDocument)
 	}

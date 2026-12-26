@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/ids"
@@ -19,11 +17,7 @@ import (
 func TestBlacklistReportOnAPlatformOrderStaysLocal(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	owner, err := pgx.Connect(ctx, testkit.URL(h.env.DB))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer owner.Close(ctx)
+	owner := testkit.OwnerConn(t, h.env.DB)
 	contributor := shield.ContributorKey(h.env.Deps.Config.PIIPepper, h.env.Tenant)
 	shared := func(phone string) (rows int, sharedRows int) {
 		t.Helper()
@@ -48,8 +42,7 @@ func TestBlacklistReportOnAPlatformOrderStaysLocal(t *testing.T) {
 	h.orders.put(shop)
 	refuse(shop)
 	rec := h.do(t, "POST", "/v1/shield/blacklist", map[string]any{"order_id": shop.ID, "reason_code": "refused_delivery"})
-	testkit.Status(t, rec, 201)
-	if r := testkit.JSON[shield.BlacklistReport](t, rec); !r.Verified {
+	if r := testkit.StatusJSON[shield.BlacklistReport](t, rec, 201); !r.Verified {
 		t.Fatalf("the report should still count for the reporting merchant (verified from its own outcome): %+v", r)
 	}
 	if rows, sh := shared(shopPhone); rows != 1 || sh != 0 {

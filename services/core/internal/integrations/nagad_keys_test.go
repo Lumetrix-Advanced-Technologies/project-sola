@@ -60,7 +60,7 @@ func TestPlatformNagadKeysParseAsTheAdapterDoes(t *testing.T) {
 		"too short":                        {"QUJDREVG", pub},
 		"empty public key":                 {priv, ""},
 	}
-	factory, ok := wallet.Lookup("nagad")
+	factory, ok := wallet.Adapters.Lookup("nagad")
 	if !ok {
 		t.Fatal("nagad adapter not registered")
 	}

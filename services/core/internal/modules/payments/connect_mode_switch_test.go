@@ -27,9 +27,7 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 	setup := func(t *testing.T) (*harness, *fakeStripe, uuid.UUID, string) {
 		t.Helper()
 		h, fake := newLiveHarness(t)
-		au := h.tenant(t, "AU")
-		tok := h.owner(t, au)
-		h.enable(t, au, "stripe")
+		au, tok := h.stripeTenant(t)
 		res := testkit.JSON[payments.ConnectResult](t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil))
 		if res.Account.ExternalAccountID != "acct_test1" || res.Account.Mode != "test" {
 			t.Fatalf("connected in test mode %+v", res)
@@ -42,8 +40,7 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 		a["requirements"] = map[string]any{"currently_due": []string{}}
 		fake.mu.Unlock()
 		rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
-		testkit.Status(t, rec, 200)
-		if acct := testkit.JSON[payments.ProviderAccount](t, rec); acct.Status != "active" || acct.Mode != "test" {
+		if acct := testkit.StatusJSON[payments.ProviderAccount](t, rec, 200); acct.Status != "active" || acct.Mode != "test" {
 			t.Fatalf("onboarded in test mode %+v", acct)
 		}
 		// ops switch the platform keys to live (in the server environment; the fake's base_url setting stays)
@@ -77,7 +74,7 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 			// the status pull: a 409 that says to connect again, recorded on the row once (it was not_found or
 			// not_configured on every pull); the rail stops offering cards on it
 			rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
-			problem(t, rec, 409, "account_other_environment")
+			testkit.Problem(t, rec, 409, "account_other_environment")
 			if body := rec.Body.String(); !strings.Contains(body, "while Stripe was in test mode") || !strings.Contains(body, "in live mode") {
 				t.Fatalf("the 409 says %s", body)
 			}
@@ -98,8 +95,7 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 			// Connect Stripe creates the merchant's own live account in its place, audited with both ids; the test-mode
 			// account was never connected in live mode, so replacing it is no disconnect
 			rec = h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-			testkit.Status(t, rec, 200)
-			res := testkit.JSON[payments.ConnectResult](t, rec)
+			res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200)
 			if res.Replaced != "acct_test1" || res.Account.ExternalAccountID != "acct_test2" || res.Account.Mode != "live" || res.Test ||
 				res.Account.Status != "pending" || res.Account.LastError != "" || !strings.HasSuffix(res.OnboardingURL, "/acct_test2") {
 				t.Fatalf("connect after the switch %+v", res)
@@ -119,8 +115,7 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 			}
 			// the live account's status pull works
 			rec = h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
-			testkit.Status(t, rec, 200)
-			if acct := testkit.JSON[payments.ProviderAccount](t, rec); acct.ExternalAccountID != "acct_test2" || acct.Mode != "live" || acct.LastError != "" {
+			if acct := testkit.StatusJSON[payments.ProviderAccount](t, rec, 200); acct.ExternalAccountID != "acct_test2" || acct.Mode != "live" || acct.LastError != "" {
 				t.Fatalf("the live account %+v", acct)
 			}
 		})
@@ -132,8 +127,7 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 		delete(fake.modes, "acct_test1") // an OAuth-linked Standard account has one id in test and live mode
 		fake.mu.Unlock()
 		rec := h.do(t, "GET", "/v1/payments/providers/stripe/status", tok, nil)
-		testkit.Status(t, rec, 200)
-		if acct := testkit.JSON[payments.ProviderAccount](t, rec); acct.ExternalAccountID != "acct_test1" || acct.Status != "active" ||
+		if acct := testkit.StatusJSON[payments.ProviderAccount](t, rec, 200); acct.ExternalAccountID != "acct_test1" || acct.Status != "active" ||
 			acct.Mode != "live" || acct.LastError != "" {
 			t.Fatalf("an account Stripe knows in live mode too %+v", acct)
 		}
@@ -141,8 +135,7 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 			t.Fatalf("an account Stripe knows in live mode too: ready %v, reason %q", st.Ready, st.Reason)
 		}
 		rec = h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-		testkit.Status(t, rec, 200)
-		if res := testkit.JSON[payments.ConnectResult](t, rec); res.Replaced != "" || res.Account.ExternalAccountID != "acct_test1" || res.Account.Mode != "live" {
+		if res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200); res.Replaced != "" || res.Account.ExternalAccountID != "acct_test1" || res.Account.Mode != "live" {
 			t.Fatalf("connect kept the account %+v", res)
 		}
 		if n := len(fake.find("POST", "/v1/accounts")); n != 1 {
@@ -153,8 +146,7 @@ func TestStripeTestModeAccountAfterTheSwitchToLive(t *testing.T) {
 	t.Run("Connect Stripe asks Stripe before the status pull did", func(t *testing.T) {
 		h, fake, _, tok := setup(t)
 		rec := h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
-		testkit.Status(t, rec, 200)
-		if res := testkit.JSON[payments.ConnectResult](t, rec); res.Replaced != "acct_test1" || res.Account.ExternalAccountID != "acct_test2" {
+		if res := testkit.StatusJSON[payments.ConnectResult](t, rec, 200); res.Replaced != "acct_test1" || res.Account.ExternalAccountID != "acct_test2" {
 			t.Fatalf("connect right after the switch %+v", res)
 		}
 		for _, l := range fake.find("POST", "/v1/account_links") {

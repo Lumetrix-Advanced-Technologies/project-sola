@@ -63,6 +63,16 @@ func (m *Module) academy() (contracts.Academy, error) {
 	return a, nil
 }
 
+// academyAnd is the academy, then the uuid path parameter name (the order the handlers read them in).
+func (m *Module) academyAnd(r *http.Request, name string) (contracts.Academy, uuid.UUID, error) {
+	a, err := m.academy()
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	id, err := uuidParam(r, name)
+	return a, id, err
+}
+
 func uuidParam(r *http.Request, name string) (uuid.UUID, error) {
 	id, err := uuid.Parse(chi.URLParam(r, name))
 	if err != nil {
@@ -94,11 +104,7 @@ func (m *Module) eduCreateCourse(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) eduGetCourse(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -110,11 +116,7 @@ func (m *Module) eduGetCourse(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) eduUpdateCourse(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -127,11 +129,7 @@ func (m *Module) eduUpdateCourse(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) eduDeleteCourse(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -157,11 +155,7 @@ func (m *Module) eduReorderCourses(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) eduCreateLesson(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -174,11 +168,7 @@ func (m *Module) eduCreateLesson(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) eduReorderLessons(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "cid")
+	a, id, err := m.academyAnd(r, "cid")
 	if err != nil {
 		return err
 	}
@@ -199,11 +189,7 @@ func (m *Module) eduReorderLessons(w http.ResponseWriter, r *http.Request) error
 }
 
 func (m *Module) eduGetLesson(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "lid")
+	a, id, err := m.academyAnd(r, "lid")
 	if err != nil {
 		return err
 	}
@@ -212,11 +198,7 @@ func (m *Module) eduGetLesson(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) eduUpdateLesson(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "lid")
+	a, id, err := m.academyAnd(r, "lid")
 	if err != nil {
 		return err
 	}
@@ -229,11 +211,7 @@ func (m *Module) eduUpdateLesson(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) eduDeleteLesson(w http.ResponseWriter, r *http.Request) error {
-	a, err := m.academy()
-	if err != nil {
-		return err
-	}
-	id, err := uuidParam(r, "lid")
+	a, id, err := m.academyAnd(r, "lid")
 	if err != nil {
 		return err
 	}

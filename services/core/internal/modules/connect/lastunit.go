@@ -182,25 +182,17 @@ func (s *service) contestLastUnit(ctx context.Context, tid uuid.UUID, c Connecti
 		lookback := time.Duration(cfg.lastUnitLookbackHours()) * time.Hour
 		// only ANOTHER channel's orders: an earlier order of the same connection holding the product is not a second
 		// channel selling the last unit (the shortfall has another cause; the owner decides)
-		rows, err := tx.Query(ctx, `SELECT l.id, l.connection_id, l.order_id, coalesce(l.placed_at, l.created_at), l.created_at,
+		cands, err = db.All(ctx, tx, func(row pgx.Row) (k contender, err error) {
+			err = row.Scan(&k.LinkID, &k.ConnectionID, &k.OrderID, &k.PlacedAt, &k.ArrivedAt, &k.ExternalID, &k.Platform, &k.Number)
+			return k, err
+		}, `SELECT l.id, l.connection_id, l.order_id, coalesce(l.placed_at, l.created_at), l.created_at,
 				l.external_order_id, cn.platform, l.external_number
 			FROM connect.order_links l JOIN connect.connections cn ON cn.id = l.connection_id
 			WHERE l.state = 'imported' AND l.order_id IS NOT NULL AND l.order_id <> $1 AND l.created_at BETWEEN $2 AND $3
 			  AND l.connection_id <> $4
 			  AND NOT EXISTS (SELECT 1 FROM connect.last_unit_decisions d WHERE d.loser_order_id = l.order_id)
 			ORDER BY l.created_at DESC, l.id LIMIT 50`, orderID, self.CreatedAt.Add(-lookback), self.CreatedAt, c.ID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var k contender
-			if err := rows.Scan(&k.LinkID, &k.ConnectionID, &k.OrderID, &k.PlacedAt, &k.ArrivedAt, &k.ExternalID, &k.Platform, &k.Number); err != nil {
-				return err
-			}
-			cands = append(cands, k)
-		}
-		return rows.Err()
+		return err
 	}); err != nil {
 		return err
 	}
@@ -452,24 +444,10 @@ func (s *service) failLastUnit(ctx context.Context, tid uuid.UUID, d LastUnitDec
 
 // ListLastUnit lists the workspace's last-unit decisions (newest first; status filter optional).
 func (s *service) ListLastUnit(ctx context.Context, tid uuid.UUID, status string) ([]LastUnitDecision, error) {
-	out := []LastUnitDecision{}
-	err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+luCols+luFrom+` WHERE ($1 = '' OR d.status = $1)
+	return db.TenantRead(ctx, s.d.DB, tid, func(tx pgx.Tx) ([]LastUnitDecision, error) {
+		return db.AllOrEmpty(ctx, tx, scanLU, `SELECT `+luCols+luFrom+` WHERE ($1 = '' OR d.status = $1)
 			ORDER BY d.created_at DESC, d.id DESC LIMIT 200`, status)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			d, err := scanLU(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, d)
-		}
-		return rows.Err()
 	})
-	return out, err
 }
 
 // DecideLastUnit is the owner's answer on a decision waiting for approval: approve (cancel the losing order) or keep.
@@ -669,21 +647,12 @@ func (m *Module) listLastUnit(w http.ResponseWriter, r *http.Request) error {
 
 func (m *Module) decideLastUnit(approve bool) func(w http.ResponseWriter, r *http.Request) error {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		tid, err := tenant(r)
-		if err != nil {
-			return err
-		}
-		id, err := idParam(r)
-		if err != nil {
-			return err
-		}
 		var in struct {
 			Note string `json:"note"`
 		}
-		if r.ContentLength != 0 {
-			if err := httpx.Decode(r, &in); err != nil {
-				return err
-			}
+		tid, id, err := httpx.TenantIDAndOptionalBody(r, &in)
+		if err != nil {
+			return err
 		}
 		v, err := m.svc.DecideLastUnit(r.Context(), tid, id, approve, in.Note)
 		return httpx.Reply(w, v, err)
@@ -691,11 +660,7 @@ func (m *Module) decideLastUnit(approve bool) func(w http.ResponseWriter, r *htt
 }
 
 func (m *Module) getSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.URLParamUUID(r, "product_id")
+	tid, pid, err := httpx.TenantAndParam(r, "product_id")
 	if err != nil {
 		return err
 	}
@@ -704,11 +669,7 @@ func (m *Module) getSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *Module) putSafetyBuffer(w http.ResponseWriter, r *http.Request) error {
-	tid, err := tenant(r)
-	if err != nil {
-		return err
-	}
-	pid, err := httpx.URLParamUUID(r, "product_id")
+	tid, pid, err := httpx.TenantAndParam(r, "product_id")
 	if err != nil {
 		return err
 	}

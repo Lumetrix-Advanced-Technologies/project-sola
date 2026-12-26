@@ -17,7 +17,7 @@ import (
 
 func buildMeta(t *testing.T, base string, creds map[string]string) Provider {
 	t.Helper()
-	f, ok := Lookup(MetaName)
+	f, ok := Adapters.Lookup(MetaName)
 	if !ok {
 		t.Fatal("meta adapter not registered")
 	}
@@ -35,7 +35,7 @@ func buildMeta(t *testing.T, base string, creds map[string]string) Provider {
 }
 
 func TestMetaRegisteredAndNeedsToken(t *testing.T) {
-	f, ok := Lookup(MetaName)
+	f, ok := Adapters.Lookup(MetaName)
 	if !ok {
 		t.Fatal("meta not registered")
 	}
@@ -50,7 +50,7 @@ func TestMetaRegisteredAndNeedsToken(t *testing.T) {
 			t.Fatalf("accepted %v", creds)
 		}
 	}
-	names := Names()
+	names := Adapters.Names()
 	if len(names) != 2 || names[0] != MetaName || names[1] != ikit.SimulatorName {
 		t.Fatalf("names %v", names)
 	}

@@ -117,12 +117,34 @@ func (s *service) readTx(ctx context.Context, tid uuid.UUID, fn func(ctx context
 	return s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error { return fn(withTx(ctx, tx), tx) })
 }
 
-func (s *service) publish(ctx context.Context, tx pgx.Tx, tid uuid.UUID, typ, subject string, data any) error {
-	e, err := events.New(tid, typ, subject, data)
-	if err != nil {
+// companyTx is tx with the workspace's default company (created on first use) handed to fn.
+func (s *service) companyTx(ctx context.Context, tid uuid.UUID, fn func(ctx context.Context, tx pgx.Tx, c Company) error) error {
+	return s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
+		c, err := s.company(ctx, tx, tid, uuid.Nil)
+		if err != nil {
+			return err
+		}
+		return fn(ctx, tx, c)
+	})
+}
+
+// companyList is a list read in tid's books company companyID (its default company for uuid.Nil): list(tx, the
+// company's id).
+func companyList[T any](ctx context.Context, s *service, tid, companyID uuid.UUID, list func(ctx context.Context, tx pgx.Tx, companyID uuid.UUID) ([]T, error)) ([]T, error) {
+	var out []T
+	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
+		c, err := s.company(ctx, tx, tid, companyID)
+		if err != nil {
+			return err
+		}
+		out, err = list(ctx, tx, c.ID)
 		return err
-	}
-	return s.d.Bus.PublishTx(ctx, tx, e)
+	})
+	return out, err
+}
+
+func (s *service) publish(ctx context.Context, tx pgx.Tx, tid uuid.UUID, typ, subject string, data any) error {
+	return events.Publish(ctx, s.d.Bus, tx, tid, typ, subject, data)
 }
 
 func (s *service) audit(ctx context.Context, tx pgx.Tx, action, resource, id string, before, after any) error {

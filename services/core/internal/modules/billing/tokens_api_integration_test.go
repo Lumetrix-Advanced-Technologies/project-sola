@@ -30,8 +30,7 @@ func TestTokensAPIRolesPackPurchaseAndRefund(t *testing.T) {
 	testkit.Status(t, h.do("POST", "/v1/billing/tokens/packs/pack_9k/checkout", h.token(tid), nil), 404)
 
 	rec := h.do("POST", "/v1/billing/tokens/packs/pack_5k/checkout", h.token(tid), map[string]any{"provider": "nagad"})
-	testkit.Status(t, rec, 200)
-	res := testkit.JSON[PackCheckoutResult](t, rec)
+	res := testkit.StatusJSON[PackCheckoutResult](t, rec, 200)
 	inv := res.Invoice
 	if inv.Kind != KindTokens || inv.AmountMinor != 47_500 || inv.Currency != "BDT" || inv.LegalIssuer.Name != "Lumetrix · Owletly team" ||
 		res.NextAction.Type != NextRedirect || inv.TaxMinor <= 0 || inv.NetMinor+inv.TaxMinor != inv.AmountMinor {
@@ -39,8 +38,7 @@ func TestTokensAPIRolesPackPurchaseAndRefund(t *testing.T) {
 	}
 	// a second click reuses the open invoice
 	rec = h.do("POST", "/v1/billing/tokens/packs/pack_5k/checkout", h.token(tid), map[string]any{"provider": "nagad"})
-	testkit.Status(t, rec, 200)
-	again := testkit.JSON[PackCheckoutResult](t, rec)
+	again := testkit.StatusJSON[PackCheckoutResult](t, rec, 200)
 	if again.Invoice.ID != inv.ID {
 		t.Fatal("a second checkout of the same pack opened a second invoice")
 	}
@@ -111,8 +109,7 @@ func TestTokensPackRefundsFollowTheAmountRefunded(t *testing.T) {
 	h.bdBusiness(tid)
 	h.tokenMode(nil, contracts.TokenModeShadow)
 	rec := h.do("POST", "/v1/billing/tokens/packs/pack_5k/checkout", h.token(tid), map[string]any{"provider": "nagad"})
-	testkit.Status(t, rec, 200)
-	co := testkit.JSON[PackCheckoutResult](t, rec)
+	co := testkit.StatusJSON[PackCheckoutResult](t, rec, 200)
 	inv := co.Invoice
 	h.complete(payment.NameNagad, co.NextAction.URL, payment.OutcomeApprove)
 	pack := func() Bucket {
@@ -185,8 +182,7 @@ func TestTokenPacksAreSoldOnlyMeteredAndAtApprovedPrices(t *testing.T) {
 	proposal["status"], proposal["approved_by"], proposal["approved_on"] = CatalogProposal, nil, nil
 	h.setSettings(map[string]any{"pricing": proposal})
 	rec = checkout() // sandbox money: the proposal prices exercise the flow
-	testkit.Status(t, rec, 200)
-	open := testkit.JSON[PackCheckoutResult](t, rec).Invoice
+	open := testkit.StatusJSON[PackCheckoutResult](t, rec, 200).Invoice
 	// live money at proposal prices: refused, and the open pack invoice cannot be paid either
 	h.s.integrationsLive = func() bool { return true }
 	h.setSettings(map[string]any{"mode": ModeLive})

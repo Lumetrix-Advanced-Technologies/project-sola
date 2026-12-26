@@ -90,8 +90,7 @@ func (e *oauthEnv) authorize(clientID string, p pkce, extra url.Values) string {
 func (e *oauthEnv) consent(token, id string, body map[string]any) *url.URL {
 	e.t.Helper()
 	rec := e.Do(e.t, "POST", "/v1/identity/oauth/requests/"+id, token, body)
-	testkit.Status(e.t, rec, 200)
-	out := testkit.JSON[identity.ConsentResult](e.t, rec)
+	out := testkit.StatusJSON[identity.ConsentResult](e.t, rec, 200)
 	u, _ := url.Parse(out.RedirectTo)
 	return u
 }
@@ -191,8 +190,7 @@ func TestOAuthAuthorizationServer(t *testing.T) {
 		t.Fatalf("an API key on the consent screen: %d %s", rec.Code, rec.Body)
 	}
 	rec := e.Do(t, "GET", "/v1/identity/oauth/requests/"+id, owner.AccessToken, nil)
-	testkit.Status(t, rec, 200)
-	cr := testkit.JSON[identity.ConsentRequest](t, rec)
+	cr := testkit.StatusJSON[identity.ConsentRequest](t, rec, 200)
 	if cr.Client.Name != "Claude" || cr.RedirectHost != "claude.ai" || cr.LocalRedirect || cr.DefaultRole != "sales" ||
 		len(cr.Scopes) != 2 || !cr.Scopes[1].Requested || cr.Workspace.Slug != owner.Tenant.Slug || cr.Resource != issuer+"/mcp" {
 		t.Fatalf("consent request %+v", cr)

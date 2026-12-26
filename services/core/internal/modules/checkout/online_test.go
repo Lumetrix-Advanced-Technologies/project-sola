@@ -63,7 +63,7 @@ func methods(p *checkout.PublicPayment) []string {
 func (h *onlineHarness) page(t *testing.T) *checkout.PublicPayment {
 	t.Helper()
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-	return mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200).Payment
+	return testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200).Payment
 }
 
 // The page offers the country pack's methods that payment_methods allows; online ones only through a ready
@@ -120,7 +120,7 @@ func TestPaymentChoicesFollowTheCountryPack(t *testing.T) {
 		t.Fatalf("online:stripe in BD = %d %s", rec.Code, rec.Body)
 	}
 	testkit.Status(t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"payment_method": "online:stripe"}), 400)
-	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"payment_method": "online:bkash"}), 200)
+	q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", map[string]any{"payment_method": "online:bkash"}), 200)
 	if q.PaymentMethod != "online:bkash" {
 		t.Fatalf("quote = %+v", q)
 	}
@@ -132,7 +132,7 @@ func TestPayFirstCaptureConfirmsThePaidOrder(t *testing.T) {
 	h := setupOnline(t)
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 2)))
 	linkID := h.linkID(t, tok)
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 	if res.Status != contracts.StatusDraft || res.Stage != checkout.StageAwaitingPayment || res.NextAction.Type != checkout.NextPayOnline ||
 		!strings.HasPrefix(res.NextAction.PaymentURL, "https://pay.test/sim/") || res.NextAction.AmountMinor == nil ||
 		*res.NextAction.AmountMinor != res.Totals.TotalMinor || res.NextAction.Provider != "bkash" || res.Payment == nil || res.Payment.State != "awaiting_payment" {
@@ -163,18 +163,18 @@ func TestPayFirstCaptureConfirmsThePaidOrder(t *testing.T) {
 		t.Fatalf("payment request = %+v", req)
 	}
 	// replay by the same customer: the same payment, no second attempt
-	again := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 200)
+	again := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 200)
 	if !again.Replayed || again.NextAction.Type != checkout.NextPayOnline || again.NextAction.PaymentURL != res.NextAction.PaymentURL || h.pay.requestCount() != 1 {
 		t.Fatalf("replay = %+v (requests %d)", again, h.pay.requestCount())
 	}
-	st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+	st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 	if st.NextAction.Type != checkout.NextPayOnline || st.Payment == nil || st.Payment.Mode != "simulator" {
 		t.Fatalf("status = %+v", st)
 	}
 	// the customer's redirect proves nothing: only the capture event moves the order
 	attempt := attemptOf(res.NextAction.PaymentURL)
 	ev := h.pay.settle(attempt, contracts.PaymentCaptured)
-	st = mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+	st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 	if st.NextAction.Type != checkout.NextPaid { // captured at payments, the event not processed yet
 		t.Fatalf("captured, before the event = %+v", st.NextAction)
 	}
@@ -190,7 +190,7 @@ func TestPayFirstCaptureConfirmsThePaidOrder(t *testing.T) {
 	if hold = h.inv.hold(ref); hold.Status != contracts.ReservationActive || hold.TTL != 0 {
 		t.Fatalf("hold after confirm = %+v (want pinned, no expiry)", hold)
 	}
-	st = mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+	st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 	if st.Status != contracts.StatusPendingVerification || st.NextAction.Type != checkout.NextNone || st.Payment == nil || st.Payment.State != "paid" ||
 		st.Totals.DueMinor != 0 {
 		t.Fatalf("status after capture = %+v (payment %+v)", st, st.Payment)
@@ -200,7 +200,7 @@ func TestPayFirstCaptureConfirmsThePaidOrder(t *testing.T) {
 	other.RefID, other.AttemptID = uuid.New(), uuid.New()
 	h.publishPayment(t, contracts.EventPaymentCaptured, other)
 	// stats count the pay-first orders
-	stats := mustJSON[checkout.Stats](t, h.api(t, "owner", "GET", "/stats", nil), 200)
+	stats := testkit.StatusJSON[checkout.Stats](t, h.api(t, "owner", "GET", "/stats", nil), 200)
 	if stats.OnlinePayments["paid"] != 1 {
 		t.Fatalf("stats online = %v", stats.OnlinePayments)
 	}
@@ -213,20 +213,20 @@ func TestPayFirstFailureRetryAndCashOnDelivery(t *testing.T) {
 	h := setupOnline(t)
 	_, tok := h.issue(t, h.cart(cl(h.saree, 1)))
 	ref := "checkout:" + h.linkID(t, tok).String()
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 	stURL := "/orders/" + res.PublicStatusToken
 	a1 := attemptOf(res.NextAction.PaymentURL)
 	h.publishPayment(t, contracts.EventPaymentFailed, h.pay.settle(a1, contracts.PaymentFailed))
 	if hold := h.inv.hold(ref); hold.Status != contracts.ReservationReleased {
 		t.Fatalf("hold after failure = %+v", hold)
 	}
-	st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+	st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
 	if st.Status != contracts.StatusDraft || st.Stage != checkout.StageAwaitingPayment || st.NextAction.Type != checkout.NextPaymentFailed ||
 		!st.NextAction.CanRetry || !st.NextAction.CODAvailable || st.NextAction.FailureCode != "payment_failed" || st.Payment.State != "failed" {
 		t.Fatalf("after failure = %+v", st)
 	}
 	// retry: a new attempt (key :2), the stock held again
-	st = mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200)
+	st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200)
 	a2 := attemptOf(st.NextAction.PaymentURL)
 	if st.NextAction.Type != checkout.NextPayOnline || a2 == a1 || !strings.HasSuffix(h.pay.lastRequest().IdempotencyKey, ":2") || st.Payment.Attempts != 2 {
 		t.Fatalf("retry = %+v (key %s)", st, h.pay.lastRequest().IdempotencyKey)
@@ -235,7 +235,7 @@ func TestPayFirstFailureRetryAndCashOnDelivery(t *testing.T) {
 		t.Fatalf("hold after retry = %+v", hold)
 	}
 	// retrying while the attempt is open hands back the same one
-	if again := mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200); attemptOf(again.NextAction.PaymentURL) != a2 {
+	if again := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/pay", nil), 200); attemptOf(again.NextAction.PaymentURL) != a2 {
 		t.Fatalf("second retry opened another attempt")
 	}
 	// a late event of the first attempt does not touch the current one
@@ -245,7 +245,7 @@ func TestPayFirstFailureRetryAndCashOnDelivery(t *testing.T) {
 	}
 	// the customer gives up on the provider page, then takes cash on delivery
 	h.publishPayment(t, contracts.EventPaymentCancelled, h.pay.settle(a2, contracts.PaymentCancelled))
-	st = mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/cod", nil), 200)
+	st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/cod", nil), 200)
 	var orderID uuid.UUID
 	for id := range h.ord.orders {
 		orderID = id
@@ -263,7 +263,7 @@ func TestPayFirstFailureRetryAndCashOnDelivery(t *testing.T) {
 	if rec := h.ord.recordedFor(orderID); len(rec) != 1 || h.ord.order(orderID).Totals.Paid.Minor != o.Totals.Total.Minor {
 		t.Fatalf("late capture recorded = %+v", rec)
 	}
-	if st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200); st.Payment.State != "cod_fallback" {
+	if st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200); st.Payment.State != "cod_fallback" {
 		t.Fatalf("late capture changed the state: %+v", st.Payment)
 	}
 	testkit.Status(t, h.pub(t, "POST", stURL+"/pay", nil), 409) // cod chosen
@@ -279,19 +279,19 @@ func TestCODOfferedWhileAwaitingPayment(t *testing.T) {
 		h := setupOnline(t)
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
 		ref := "checkout:" + h.linkID(t, tok).String()
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		if res.NextAction.Type != checkout.NextPayOnline || !res.NextAction.CODAvailable || res.NextAction.CanRetry {
 			t.Fatalf("submit next = %+v", res.NextAction)
 		}
 		stURL := "/orders/" + res.PublicStatusToken
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
 		if st.NextAction.Type != checkout.NextPayOnline || !st.NextAction.CODAvailable || st.NextAction.CanRetry ||
 			st.Payment == nil || st.Payment.State != "awaiting_payment" || !st.Payment.CODAvailable || st.Payment.CanRetry {
 			t.Fatalf("awaiting: next %+v, payment %+v", st.NextAction, st.Payment)
 		}
 		// taking it cancels the open attempt and confirms the order on cash on delivery
 		a := attemptOf(res.NextAction.PaymentURL)
-		st = mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/cod", nil), 200)
+		st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/cod", nil), 200)
 		if len(h.pay.cancels) != 1 || h.pay.cancels[0] != a {
 			t.Fatalf("open attempt not cancelled: %v", h.pay.cancels)
 		}
@@ -307,8 +307,8 @@ func TestCODOfferedWhileAwaitingPayment(t *testing.T) {
 		h := setupOnline(t)
 		h.set(t, map[string]any{"payment_methods": []any{"bkash"}})
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 		if st.NextAction.Type != checkout.NextPayOnline || st.NextAction.CODAvailable || st.Payment == nil || st.Payment.CODAvailable {
 			t.Fatalf("awaiting without cod: next %+v, payment %+v", st.NextAction, st.Payment)
 		}
@@ -318,17 +318,17 @@ func TestCODOfferedWhileAwaitingPayment(t *testing.T) {
 		// only lead to an error. The status shows the payment as unavailable (with a retry), as before BUG-0456.
 		h := setupOnline(t)
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		stURL := "/orders/" + res.PublicStatusToken
 		h.pay.down = apperr.Unavailable("payments_unavailable", "payments is not answering")
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
 		if st.NextAction.Type != checkout.NextPaymentFailed || st.NextAction.FailureCode != "payment_unavailable" || st.NextAction.CODAvailable ||
 			st.Payment == nil || st.Payment.CODAvailable {
 			t.Fatalf("attempt unreadable: next %+v, payment %+v", st.NextAction, st.Payment)
 		}
 		testkit.Status(t, h.pub(t, "POST", stURL+"/cod", nil), 503) // where the button would have led
 		h.pay.down = nil
-		st = mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+		st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
 		if st.NextAction.Type != checkout.NextPayOnline || !st.NextAction.CODAvailable || st.Payment == nil || !st.Payment.CODAvailable {
 			t.Fatalf("payments answering again: next %+v, payment %+v", st.NextAction, st.Payment)
 		}
@@ -337,16 +337,16 @@ func TestCODOfferedWhileAwaitingPayment(t *testing.T) {
 		// POST …/cod takes an attempt payments does not know as closed and goes ahead, so the button stays
 		h := setupOnline(t)
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		stURL := "/orders/" + res.PublicStatusToken
 		h.pay.mu.Lock()
 		delete(h.pay.attempts, attemptOf(res.NextAction.PaymentURL))
 		h.pay.mu.Unlock()
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
 		if st.NextAction.Type != checkout.NextPaymentFailed || !st.NextAction.CODAvailable || st.Payment == nil || !st.Payment.CODAvailable {
 			t.Fatalf("attempt unknown: next %+v, payment %+v", st.NextAction, st.Payment)
 		}
-		st = mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/cod", nil), 200)
+		st = testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/cod", nil), 200)
 		if st.Payment == nil || st.Payment.State != "cod_fallback" || st.PaymentMethod != "cod" {
 			t.Fatalf("after cod = %+v (payment %+v)", st, st.Payment)
 		}
@@ -354,9 +354,9 @@ func TestCODOfferedWhileAwaitingPayment(t *testing.T) {
 	t.Run("not offered once paid", func(t *testing.T) {
 		h := setupOnline(t)
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		h.pay.settle(attemptOf(res.NextAction.PaymentURL), contracts.PaymentCaptured) // captured, event still in flight
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 		if st.NextAction.Type != checkout.NextPaid || st.NextAction.CODAvailable || st.Payment == nil || st.Payment.CODAvailable {
 			t.Fatalf("captured: next %+v, payment %+v", st.NextAction, st.Payment)
 		}
@@ -370,9 +370,9 @@ func TestPayFirstEdgeCases(t *testing.T) {
 		h := setupOnline(t)
 		h.set(t, map[string]any{"payment_methods": []any{"bkash"}})
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		h.publishPayment(t, contracts.EventPaymentFailed, h.pay.settle(attemptOf(res.NextAction.PaymentURL), contracts.PaymentFailed))
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 		if st.NextAction.CODAvailable || !st.NextAction.CanRetry {
 			t.Fatalf("next = %+v", st.NextAction)
 		}
@@ -384,13 +384,13 @@ func TestPayFirstEdgeCases(t *testing.T) {
 	t.Run("capture wins the race with cod", func(t *testing.T) {
 		h := setupOnline(t)
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		h.pay.settle(attemptOf(res.NextAction.PaymentURL), contracts.PaymentCaptured) // captured, event still in flight
 		rec := h.pub(t, "POST", "/orders/"+res.PublicStatusToken+"/cod", nil)
 		if rec.Code != 409 || testkit.ProblemCode(rec) != "already_paid" {
 			t.Fatalf("cod after capture = %d %s", rec.Code, rec.Body)
 		}
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 		if st.Status != contracts.StatusPendingVerification || st.Payment.State != "paid" || st.PaymentMethod == "cod" {
 			t.Fatalf("status = %+v", st)
 		}
@@ -400,14 +400,14 @@ func TestPayFirstEdgeCases(t *testing.T) {
 		h.pay.failNext = apperr.Unavailable("provider_disabled", "this payment provider is currently disabled")
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
 		ref := "checkout:" + h.linkID(t, tok).String()
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		if res.NextAction.Type != checkout.NextPaymentFailed || res.NextAction.FailureCode != "provider_disabled" || !res.NextAction.CODAvailable {
 			t.Fatalf("submit = %+v", res.NextAction)
 		}
 		if hold := h.inv.hold(ref); hold.Status != contracts.ReservationReleased {
 			t.Fatalf("hold = %+v", hold)
 		}
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", "/orders/"+res.PublicStatusToken+"/pay", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "POST", "/orders/"+res.PublicStatusToken+"/pay", nil), 200)
 		if st.NextAction.Type != checkout.NextPayOnline || h.inv.hold(ref).Status != contracts.ReservationActive {
 			t.Fatalf("retry = %+v", st.NextAction)
 		}
@@ -420,7 +420,7 @@ func TestPayFirstEdgeCases(t *testing.T) {
 		if rec.Code != 422 || testkit.ProblemCode(rec) != "insufficient_stock" || h.ord.createCount() != 0 || h.pay.requestCount() != 0 {
 			t.Fatalf("submit = %d %s (orders %d)", rec.Code, rec.Body, h.ord.createCount())
 		}
-		page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+		page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 		if page.Link.State != "open" {
 			t.Fatalf("link state = %s", page.Link.State)
 		}
@@ -428,7 +428,7 @@ func TestPayFirstEdgeCases(t *testing.T) {
 	t.Run("order cancelled before payment", func(t *testing.T) {
 		h := setupOnline(t)
 		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		a := attemptOf(res.NextAction.PaymentURL)
 		var orderID uuid.UUID
 		for id := range h.ord.orders {
@@ -442,7 +442,7 @@ func TestPayFirstEdgeCases(t *testing.T) {
 		// the shopper paid in the same second: recorded and flagged for the merchant
 		ev := h.pay.settle(a, contracts.PaymentCaptured)
 		h.publishPayment(t, contracts.EventPaymentCaptured, ev)
-		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		st := testkit.StatusJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
 		if len(h.ord.recordedFor(orderID)) != 1 || st.Payment == nil || st.Payment.State != "needs_review" {
 			t.Fatalf("capture after cancel: recorded %d, payment %+v", len(h.ord.recordedFor(orderID)), st.Payment)
 		}
@@ -452,7 +452,7 @@ func TestPayFirstEdgeCases(t *testing.T) {
 		in := h.cart(cl(h.hoodie, 1))
 		in.Purpose, in.ReservationRef = contracts.LinkLiveCheckout, "live:s1:c1"
 		_, tok := h.issue(t, in)
-		mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
 		if len(h.inv.reserves) != 0 || h.ord.created[0].Opts.ReservationRef != "live:s1:c1" {
 			t.Fatalf("live: reserves %d, ref %q", len(h.inv.reserves), h.ord.created[0].Opts.ReservationRef)
 		}
@@ -468,13 +468,13 @@ func TestPayFirstEdgeCases(t *testing.T) {
 func TestPayFirstRefusedForPreOrderInBangladesh(t *testing.T) {
 	h := setupOnline(t)
 	pre := h.cat.add("DT-EID-027", "Eid Lehenga (pre-order)", 800000)
-	h.cat.setQuote(pre.ID, contracts.Quote{Price: money.BDT(800000), Rule: contracts.RulePreOrder, PreOrder: true})
+	h.cat.SetQuote(pre.ID, contracts.Quote{Price: money.BDT(800000), Rule: contracts.RulePreOrder, PreOrder: true})
 	tpl, vs := h.cat.addTemplate("DT-KURTI-030", "Cotton Kurti", 95000, "S", "M")
-	h.cat.setQuote(vs[1].ID, contracts.Quote{Price: money.BDT(95000), Rule: contracts.RulePreOrder, PreOrder: true})
+	h.cat.SetQuote(vs[1].ID, contracts.Quote{Price: money.BDT(95000), Rule: contracts.RulePreOrder, PreOrder: true})
 	line := func(p contracts.Product) map[string]any { return map[string]any{"product_id": p.ID, "qty": "1"} }
 
 	_, tok := h.issue(t, h.cart(cl(pre, 1), cl(h.hoodie, 1)))
-	page := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if page.Payment == nil || !page.Payment.OnlineBlockedForPreOrder || strings.Join(methods(page.Payment), ",") != "cod,online:bkash" ||
 		!page.Lines[0].PreOrder || page.Lines[1].PreOrder {
 		t.Fatalf("page: payment %+v, lines %+v", page.Payment, page.Lines)
@@ -490,7 +490,7 @@ func TestPayFirstRefusedForPreOrderInBangladesh(t *testing.T) {
 		t.Fatalf("rejection not recorded: %+v", ev)
 	}
 	// the shopper removes the pre-order line: pay-first is open again
-	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("bkash"),
+	res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(onlineSubmit("bkash"),
 		map[string]any{"lines": []any{line(h.hoodie)}})), 201)
 	if res.Status != contracts.StatusDraft || res.NextAction.Type != checkout.NextPayOnline {
 		t.Fatalf("without the pre-order line = %+v", res)
@@ -498,7 +498,7 @@ func TestPayFirstRefusedForPreOrderInBangladesh(t *testing.T) {
 
 	// a pre-order variant picked on the page counts too; cash on delivery places the order
 	_, tok = h.issue(t, h.cart(cl(tpl, 1)))
-	page = mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page = testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	vv := page.Lines[0].Variants // in the catalog's order (the fake's is random)
 	if len(vv) != 2 {
 		t.Fatalf("variants %+v", vv)
@@ -512,7 +512,7 @@ func TestPayFirstRefusedForPreOrderInBangladesh(t *testing.T) {
 	if rec.Code != 422 || testkit.ProblemCode(rec) != "prepayment_not_for_pre_order" {
 		t.Fatalf("pre-order variant, pay first = %d %s", rec.Code, rec.Body)
 	}
-	cod := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(goodSubmit(), map[string]any{"lines": []any{line(vs[1])}})), 201)
+	cod := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", with(goodSubmit(), map[string]any{"lines": []any{line(vs[1])}})), 201)
 	if cod.Outcome != checkout.OutcomeCreated || h.ord.created[len(h.ord.created)-1].In.PaymentMethod != "cod" {
 		t.Fatalf("cash on delivery for a pre-order = %+v", cod)
 	}
@@ -521,14 +521,14 @@ func TestPayFirstRefusedForPreOrderInBangladesh(t *testing.T) {
 	h.inCountry("AU")
 	h.pay.setProviders(stripeStatus(true, true))
 	_, tok = h.issue(t, h.cart(cl(pre, 1)))
-	page = mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	page = testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if page.Payment == nil || page.Payment.OnlineBlockedForPreOrder {
 		t.Fatalf("AU page payment %+v", page.Payment)
 	}
 	// an Australian shopper's details: the international address (BUG-0490), no phone
 	au := map[string]any{"name": "Olivia Brown", "payment_method": "online:stripe",
 		"address": map[string]any{"line1": "1 George Street", "city": "Sydney", "region": "nsw", "post_code": "2000"}}
-	if res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", au), 201); res.NextAction.Type != checkout.NextPayOnline {
+	if res := testkit.StatusJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", au), 201); res.NextAction.Type != checkout.NextPayOnline {
 		t.Fatalf("AU pay first with a pre-order = %+v", res.NextAction)
 	}
 }

@@ -55,9 +55,7 @@ func TestDuplicateSubscriptionIsCancelledAndRefunded(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
 	// a cancelled workspace (no trial left) pays at once
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	a := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"}))
 	b := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "scale"}))
 	h.complete(payment.NameStripe, a.NextAction.URL, payment.OutcomeApprove)
@@ -131,9 +129,7 @@ func TestDuplicateSubscriptionIsCancelledAndRefunded(t *testing.T) {
 func TestModulesOnTheCardRail(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	res := testkit.JSON[ModulesResult](t, h.do("POST", "/v1/billing/subscription/modules", h.token(au), map[string]any{"modules": []string{"shield"}}))
 	if res.Change.Kind != ChangePurchase || res.NextAction.Type != NextRedirect || res.Quote.Tax.Code != "GST10" {
 		t.Fatalf("purchase %+v", res)
@@ -193,9 +189,7 @@ func TestLadderPlanToModulesProrationInvoiceIsModules(t *testing.T) {
 	h := newHarness(t)
 	au := h.tenant("AU", "AUD")
 	// a cancelled workspace (no trial left) pays at once
-	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionSetPlan, &au, `{"plan_code":"free"}`)); err != nil {
-		t.Fatal(err)
-	}
+	h.freePlan(t, au)
 	co := testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", h.token(au), map[string]any{"plan_code": "growth"}))
 	h.complete(payment.NameStripe, co.NextAction.URL, payment.OutcomeApprove)
 	sub := h.sub(au)

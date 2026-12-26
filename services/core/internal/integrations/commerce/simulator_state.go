@@ -13,6 +13,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Simulator persistence (dev / test only, 2026-12-05; BUG-0705, BUG-0686). With SimOptions.StateDir set (config
@@ -235,19 +237,19 @@ func (s *Simulator) acquire() {
 	}
 	path, replaced := filepath.Join(s.stateDir, ".lock"), false
 	for try := 0; ; try++ {
-		if err := lockStateFile(s.lockFile); err != nil {
+		if err := ikit.LockFile(s.lockFile); err != nil {
 			s.log().Warn("commerce simulator: state directory lock unavailable", "err", err)
 			return
 		}
-		if try == 3 || sameFile(s.lockFile, path) {
+		if try == 3 || ikit.SameFile(s.lockFile, path) {
 			break // (three replacements in a row: a directory being emptied again and again; go on with this one)
 		}
-		lf, err := reopenLockFile(path)
+		lf, err := ikit.ReopenLockFile(path)
 		if err != nil {
 			s.log().Warn("commerce simulator: state directory lock path unusable; keeping the old lock", "err", err)
 			break
 		}
-		_ = unlockStateFile(s.lockFile)
+		_ = ikit.UnlockFile(s.lockFile)
 		_ = s.lockFile.Close()
 		s.lockFile, replaced = lf, true
 	}
@@ -255,24 +257,6 @@ func (s *Simulator) acquire() {
 	if replaced {
 		s.followEpoch()
 	}
-}
-
-// sameFile reports whether f is still the file at path (false when the path is gone or names another file).
-func sameFile(f *os.File, path string) bool {
-	a, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	b, err := os.Stat(path)
-	return err == nil && os.SameFile(a, b)
-}
-
-// reopenLockFile opens (creating it and its directory again after a purge) the lock file at path.
-func reopenLockFile(path string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	return os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 }
 
 // validEpoch reports whether b is an epoch file's content.
@@ -292,7 +276,7 @@ func (s *Simulator) followEpoch() {
 	e := make([]byte, 4)
 	_, _ = rand.Read(e)
 	s.epoch = hex.EncodeToString(e)
-	if err := writeAtomic(p, []byte(s.epoch)); err != nil {
+	if err := ikit.WriteAtomic(p, []byte(s.epoch)); err != nil {
 		s.log().Warn("commerce simulator: epoch not saved", "err", err)
 	}
 }
@@ -302,7 +286,7 @@ func (s *Simulator) release() {
 		return
 	}
 	s.locked = false
-	if err := unlockStateFile(s.lockFile); err != nil {
+	if err := ikit.UnlockFile(s.lockFile); err != nil {
 		s.log().Warn("commerce simulator: state directory unlock failed", "err", err)
 	}
 }
@@ -404,7 +388,7 @@ func (s *Simulator) commitLocked() error {
 			firstErr = errors.Join(firstErr, err)
 			continue
 		}
-		if err := writeAtomic(p, b); err != nil {
+		if err := ikit.WriteAtomic(p, b); err != nil {
 			firstErr = errors.Join(firstErr, err)
 			continue
 		}
@@ -428,7 +412,7 @@ func (s *Simulator) initState() error {
 		s.epoch = string(b)
 		return nil
 	}
-	return writeAtomic(p, []byte(s.epoch))
+	return ikit.WriteAtomic(p, []byte(s.epoch))
 }
 
 // Flush writes every account whose state changed since it was last written (no-op without a state directory).
@@ -485,25 +469,3 @@ func (s *Simulator) Close() error {
 
 // StateDir is where the simulator keeps its accounts ("" = memory only).
 func (s *Simulator) StateDir() string { return s.stateDir }
-
-func writeAtomic(path string, b []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".sim-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		os.Remove(name)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(name)
-		return err
-	}
-	if err := os.Chmod(name, 0o600); err != nil {
-		os.Remove(name)
-		return err
-	}
-	return os.Rename(name, path)
-}

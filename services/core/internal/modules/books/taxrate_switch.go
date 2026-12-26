@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -178,23 +179,9 @@ func (s *service) syncRateChanges(ctx context.Context) (out []TaxRateChange, und
 
 // tenantsOf lists the active workspaces of a country (a platform read: the switch serves every workspace).
 func (s *service) tenantsOf(ctx context.Context, country string) ([]uuid.UUID, error) {
-	var out []uuid.UUID
-	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id FROM platform.tenants WHERE country=$1 AND status='active' ORDER BY id`, country)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id uuid.UUID
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			out = append(out, id)
-		}
-		return rows.Err()
+	return db.PlatformRead(ctx, s.d.DB, func(tx pgx.Tx) ([]uuid.UUID, error) {
+		return db.All(ctx, tx, db.Column[uuid.UUID], `SELECT id FROM platform.tenants WHERE country=$1 AND status='active' ORDER BY id`, country)
 	})
-	return out, err
 }
 
 func (s *service) notifyOwners(ctx context.Context, tenantID uuid.UUID, key, title, body string) {

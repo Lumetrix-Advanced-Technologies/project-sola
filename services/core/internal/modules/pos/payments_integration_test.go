@@ -19,7 +19,6 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/sales"
 	"github.com/patihash/owletly/core/internal/modules/stock"
 	"github.com/patihash/owletly/core/internal/platform/ports"
-	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -45,21 +44,12 @@ func dayMethod(f contracts.POSDayFigures, method string) contracts.POSDayMethod 
 func TestPosDayReconcilesTheSeededDay(t *testing.T) {
 	env := testkit.New(t, identity.New(), books.New(), stock.New(), crm.New(), sales.New(), pos.New())
 	ctx := context.Background()
-	res, err := seed.Run(ctx, env.Deps)
-	if err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	login := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "owner@dhakathreads.test",
-		"password": env.Deps.Config.SeedPassword})
-	testkit.Status(t, login, 200)
-	owner := testkit.JSON[struct {
-		AccessToken string `json:"access_token"`
-	}](t, login).AccessToken
+	res := env.Seed(t)
+	owner := env.Login(t, "owner@dhakathreads.test", env.Deps.Config.SeedPassword)
 	get := func(path string, want int) contracts.POSDay {
 		t.Helper()
 		rec := env.Do(t, "GET", path, owner, nil)
-		testkit.Status(t, rec, want)
-		return testkit.JSON[contracts.POSDay](t, rec)
+		return testkit.StatusJSON[contracts.POSDay](t, rec, want)
 	}
 	balance := func(code string) int64 {
 		t.Helper()
@@ -99,8 +89,7 @@ func TestPosDayReconcilesTheSeededDay(t *testing.T) {
 		t.Helper()
 		rec := env.Do(t, "POST", "/v1/books/bank-statements", owner, map[string]any{"account_code": account, "name": account + " " + day.Date,
 			"auto_match": true, "lines": lines})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[books.ImportResult](t, rec)
+		return testkit.StatusJSON[books.ImportResult](t, rec, 201)
 	}
 	reconcile := func(line uuid.UUID, counterpart string) {
 		t.Helper()

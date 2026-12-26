@@ -66,6 +66,19 @@ func Decode(r *http.Request, dst any) error {
 	return DecodeBytes(b, dst)
 }
 
+// ReadBody reads a provider webhook's raw body, which its signature is checked over before anything is parsed: 400
+// invalid_body when it cannot be read, body_too_large over max bytes.
+func ReadBody(r *http.Request, max int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, max+1))
+	if err != nil {
+		return nil, apperr.BadRequest("invalid_body", "cannot read body")
+	}
+	if int64(len(b)) > max {
+		return nil, apperr.BadRequest("body_too_large", "webhook body too large")
+	}
+	return b, nil
+}
+
 // DecodeBytes is Decode for an already-read body.
 func DecodeBytes(b []byte, dst any) error {
 	if len(b) > MaxBodyBytes {
@@ -149,6 +162,35 @@ func H(fn HandlerFunc) http.HandlerFunc {
 			Problem(w, r, err)
 		}
 	}
+}
+
+// MemWriter is an in-memory http.ResponseWriter for a route called in-process (connect's MCP tools, the autopilot's
+// actions): the headers, the first status written (200 when the body comes first) and the body.
+type MemWriter struct {
+	H      http.Header
+	Status int
+	Body   bytes.Buffer
+}
+
+// NewMemWriter is an empty MemWriter.
+func NewMemWriter() *MemWriter { return &MemWriter{H: http.Header{}} }
+
+// Header implements http.ResponseWriter.
+func (w *MemWriter) Header() http.Header { return w.H }
+
+// WriteHeader implements http.ResponseWriter.
+func (w *MemWriter) WriteHeader(s int) {
+	if w.Status == 0 {
+		w.Status = s
+	}
+}
+
+// Write implements http.ResponseWriter.
+func (w *MemWriter) Write(b []byte) (int, error) {
+	if w.Status == 0 {
+		w.Status = http.StatusOK
+	}
+	return w.Body.Write(b)
 }
 
 // URLParamUUID parses a chi URL parameter as a UUID (400 invalid_id).

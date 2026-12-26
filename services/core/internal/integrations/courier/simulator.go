@@ -48,7 +48,7 @@ type Simulator struct {
 	byRef    map[string]string     // merchant ref + recipient phone -> tracking id (see refKey)
 	history  map[string]History    // phone -> override
 	lookups  []string              // phones looked up (in order)
-	failures map[string]error      // op -> error
+	failures ikit.Failures         // op -> error
 }
 
 type simParcel struct {
@@ -60,14 +60,8 @@ type simParcel struct {
 
 // NewSimulator builds a simulator for cfg.Name (default "simulator").
 func NewSimulator(cfg ikit.Config) *Simulator {
-	clk := cfg.Clock
-	if clk == nil {
-		clk = clock.Real{}
-	}
-	name := cfg.Name
-	if name == "" {
-		name = ikit.SimulatorName
-	}
+	clk := cfg.ClockOrReal()
+	name := cfg.NameOr(ikit.SimulatorName)
 	return &Simulator{name: name, clk: clk, secret: cfg.WebhookSecret, parcels: map[string]*simParcel{},
 		byRef: map[string]string{}, history: map[string]History{}, failures: map[string]error{}}
 }
@@ -79,11 +73,7 @@ func (s *Simulator) Name() string { return s.name }
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err == nil {
-		delete(s.failures, op)
-		return
-	}
-	s.failures[op] = err
+	s.failures.Set(op, err)
 }
 
 // SetHistory overrides CustomerHistory for phone.
@@ -387,12 +377,7 @@ func (s *Simulator) StatusWebhook(trackingID, status string) ([]byte, http.Heade
 	if status == StatusReturned {
 		wb.Reason = ReasonRefused
 	}
-	body, _ := json.Marshal(wb)
-	h := http.Header{}
-	h.Set("Content-Type", "application/json")
-	if s.secret != "" {
-		h.Set(ikit.SignatureHeader, "sha256="+ikit.SignHex(s.secret, body))
-	}
+	body, h := ikit.SignedJSON(s.secret, wb)
 	return body, h, nil
 }
 

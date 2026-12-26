@@ -66,7 +66,7 @@ func TestReviewLiveLinkQuantitiesAreFixedByTheLock(t *testing.T) {
 	h := setup(t)
 	_, token := h.issue(t, contracts.LinkInput{Purpose: contracts.LinkLiveCheckout, ReservationRef: "live:cmt-q1",
 		Cart: []contracts.CartLine{cl(h.hoodie, 1)}, TTL: 15 * time.Minute})
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200)
 	if len(view.Lines) != 1 || view.Lines[0].Editable || view.Lines[0].MaxQty != qty.Int(1) {
 		t.Errorf("live line = %+v (must be fixed: editable false, max_qty 1)", view.Lines)
 	}
@@ -136,7 +136,7 @@ func TestReviewLateAdvancePaymentStillCompletesTheLink(t *testing.T) {
 func (h *harness) openAdvanceLinks(t *testing.T, orderID uuid.UUID) []checkout.LinkView {
 	t.Helper()
 	rec := h.api(t, "owner", "GET", "/links?purpose=advance_fee&state=open&order_id="+orderID.String(), nil)
-	return mustJSON[httpx.Page[checkout.LinkView]](t, rec, 200).Data
+	return testkit.StatusJSON[httpx.Page[checkout.LinkView]](t, rec, 200).Data
 }
 
 // The seeder's demo advance-fee link fought shield's (D-117: one live advance link per order): when the amounts
@@ -359,10 +359,10 @@ func TestReviewRLSOnEveryCheckoutTable(t *testing.T) {
 // offered the cart as orderable.
 func TestReviewPageNeverAddsDifferentCurrencies(t *testing.T) {
 	h := setup(t)
-	h.cat.setQuote(h.shawl.ID, contracts.Quote{Price: money.Amount{Minor: 2500, Currency: "USD"}, ListPrice: money.Amount{Minor: 2500, Currency: "USD"},
+	h.cat.SetQuote(h.shawl.ID, contracts.Quote{Price: money.Amount{Minor: 2500, Currency: "USD"}, ListPrice: money.Amount{Minor: 2500, Currency: "USD"},
 		Rule: contracts.RuleBase, Available: true})
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1), cl(h.shawl, 1)))
-	view := mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
+	view := testkit.StatusJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+tok, nil), 200)
 	if view.Totals == nil || view.Totals.Currency != "BDT" || view.Totals.ItemsMinor != h.hoodie.BasePrice.Minor {
 		t.Errorf("totals = %+v (a USD line was added to a BDT total)", view.Totals)
 	}
@@ -376,11 +376,11 @@ func TestReviewPageNeverAddsDifferentCurrencies(t *testing.T) {
 func TestReviewFreeDeliveryVoucherIsReportedAsApplied(t *testing.T) {
 	h := setup(t)
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
-	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", with(goodSubmit(), map[string]any{"voucher_code": "FREESHIP"})), 200)
+	q := testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", with(goodSubmit(), map[string]any{"voucher_code": "FREESHIP"})), 200)
 	if !q.VoucherApplied || q.Totals.DeliveryMinor != 0 || q.Totals.DiscountMinor != 0 {
 		t.Errorf("free-delivery voucher quote = %+v", q)
 	}
-	q = mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", goodSubmit()), 200)
+	q = testkit.StatusJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+tok+"/quote", goodSubmit()), 200)
 	if q.VoucherApplied {
 		t.Error("no voucher, yet voucher_applied")
 	}

@@ -96,23 +96,9 @@ func (op *openPlatform) insertDelivery(ctx context.Context, tx pgx.Tx, tid uuid.
 // --- endpoints API (service) ---------------------------------------------------------------------------------------------
 
 func (op *openPlatform) ListEndpoints(ctx context.Context, tid uuid.UUID) ([]WebhookEndpoint, error) {
-	out := []WebhookEndpoint{}
-	err := op.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT `+endpointCols+` FROM connect.webhook_endpoints ORDER BY created_at DESC, id DESC LIMIT 200`)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			e, err := scanEndpoint(rows)
-			if err != nil {
-				return err
-			}
-			out = append(out, e)
-		}
-		return rows.Err()
+	return db.TenantRead(ctx, op.d.DB, tid, func(tx pgx.Tx) ([]WebhookEndpoint, error) {
+		return db.AllOrEmpty(ctx, tx, scanEndpoint, `SELECT `+endpointCols+` FROM connect.webhook_endpoints ORDER BY created_at DESC, id DESC LIMIT 200`)
 	})
-	return out, err
 }
 
 func (op *openPlatform) GetEndpoint(ctx context.Context, tid, id uuid.UUID) (WebhookEndpoint, error) {

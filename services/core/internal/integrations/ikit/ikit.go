@@ -5,11 +5,15 @@
 package ikit
 
 import (
+	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -34,6 +38,64 @@ type Config struct {
 	Log         *slog.Logger
 	// WebhookSecret signs/verifies simulator webhooks (dev only).
 	WebhookSecret string
+}
+
+// ClockOrReal is c.Clock, or the real clock when none is set.
+func (c Config) ClockOrReal() clock.Clock {
+	if c.Clock == nil {
+		return clock.Real{}
+	}
+	return c.Clock
+}
+
+// NameOr is c.Name, or def when none is set (a simulator answers as SimulatorName).
+func (c Config) NameOr(def string) string {
+	if c.Name == "" {
+		return def
+	}
+	return c.Name
+}
+
+// Failures are the errors a simulator was told to answer per operation (its FailWith), guarded by the simulator's
+// own mutex.
+type Failures map[string]error
+
+// Set makes op fail with err until it is cleared with nil.
+func (f Failures) Set(op string, err error) {
+	if err == nil {
+		delete(f, op)
+		return
+	}
+	f[op] = err
+}
+
+// NewJSONRequest builds a request whose body is in as JSON, with its Content-Type (no body when in is nil).
+func NewJSONRequest(ctx context.Context, method, url string, in any) (*http.Request, error) {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err == nil && in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return req, err
+}
+
+// SignedJSON is v as a simulator's webhook: its JSON body, and the headers with the body's signature
+// (SignatureHeader, SignHex) when secret is set.
+func SignedJSON(secret string, v any) ([]byte, http.Header) {
+	body, _ := json.Marshal(v)
+	h := http.Header{}
+	h.Set("Content-Type", "application/json")
+	if secret != "" {
+		h.Set(SignatureHeader, "sha256="+SignHex(secret, body))
+	}
+	return body, h
 }
 
 // Cred returns a credential or an integration_not_configured error.
@@ -93,10 +155,21 @@ func Unavailable(provider string, cause error) error {
 	return fmt.Errorf("%s: %w: %v", provider, ErrUnavailable, cause)
 }
 
+// Factory builds a kind's adapter P from its config.
+type Factory[P any] func(cfg Config) (P, error)
+
 // Registry is a name → factory map for one kind. Safe for concurrent use.
 type Registry[F any] struct {
 	mu sync.RWMutex
 	m  map[string]F
+}
+
+// NewRegistry is a kind's registry with its simulator registered (under SimulatorName); the live adapters register
+// themselves in their files' init.
+func NewRegistry[F any](simulator F) *Registry[F] {
+	r := &Registry[F]{}
+	r.Register(SimulatorName, simulator)
+	return r
 }
 
 // Register adds a factory (panics on duplicates: a programming error).

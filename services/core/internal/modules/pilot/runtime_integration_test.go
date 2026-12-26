@@ -28,8 +28,7 @@ import (
 func (w *world) proposalList(token, query string) pilot.ProposalsView {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "GET", "/v1/pilot/proposals"+query, token, nil)
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[pilot.ProposalsView](w.t, rec)
+	return testkit.StatusJSON[pilot.ProposalsView](w.t, rec, 200)
 }
 
 // proposalsAbout are the proposals of a rule about one entity (an order, a conversation, ...).
@@ -57,8 +56,7 @@ func (w *world) theProposal(rule string, subject uuid.UUID) pilot.Proposal {
 func (w *world) proposal(id uuid.UUID) pilot.Proposal {
 	w.t.Helper()
 	rec := w.env.Do(w.t, "GET", "/v1/pilot/proposals/"+id.String(), w.owner, nil)
-	testkit.Status(w.t, rec, 200)
-	return testkit.JSON[pilot.Proposal](w.t, rec)
+	return testkit.StatusJSON[pilot.Proposal](w.t, rec, 200)
 }
 
 func (w *world) runJobs() int {
@@ -520,8 +518,7 @@ func TestProposalsRowLevelSecurityAndBranchScope(t *testing.T) {
 			"customer":         map[string]any{"name": "Rahima Khatun", "phone": "01712345678"},
 			"shipping_address": map[string]any{"line1": "House 12, Road 5", "area": "Dhanmondi", "district": "Dhaka"},
 			"lines":            []map[string]any{{"product_id": pid, "qty": "1"}}, "payment_method": "cod", "submit": false})
-		testkit.Status(t, rec, 201)
-		return testkit.JSON[idOnly](t, rec).ID
+		return testkit.StatusJSON[idOnly](t, rec, 201).ID
 	}
 	o1, o2 := inBranch(b1), inBranch(b2)
 	w.env.Drain(t)

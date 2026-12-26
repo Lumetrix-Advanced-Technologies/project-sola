@@ -23,7 +23,7 @@ import (
 
 func build(t *testing.T, name string, creds map[string]string) Provider {
 	t.Helper()
-	f, ok := Lookup(name)
+	f, ok := Adapters.Lookup(name)
 	if !ok {
 		t.Fatalf("%s not registered", name)
 	}
@@ -222,7 +222,7 @@ func TestNagadAdapter(t *testing.T) {
 	if err != nil || ev.PaymentID != "MTEyMDE0MDYxMjQ" || ev.Status != StatusCompleted {
 		t.Fatalf("webhook %+v %v", ev, err)
 	}
-	f, _ := Lookup("nagad")
+	f, _ := Adapters.Lookup("nagad")
 	if _, err := f(ikit.Config{Name: "nagad", Credentials: map[string]string{"merchant_id": "1", "merchant_private_key": "bad", "pg_public_key": "bad"}}); !apperr.HasCode(err, "integration_not_configured") {
 		t.Fatalf("bad keys: %v", err)
 	}

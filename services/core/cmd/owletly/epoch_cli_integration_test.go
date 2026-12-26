@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -29,22 +28,7 @@ import (
 func TestMigrateWritesTheEpochOnceAndRefusesTheOtherModeInProd(t *testing.T) {
 	ctx := context.Background()
 	database := testkit.NewDB(t, all.Modules()...) // every file applied by the plain runner: no marker yet
-	t.Setenv("OWLETLY_DATABASE_URL", testkit.URL(database))
-	t.Setenv("OWLETLY_MIGRATE_DATABASE_URL", "")
-	t.Setenv("OWLETLY_MIGRATE_STRICT", "")
-	t.Setenv("OWLETLY_ENV", "dev")
-	t.Setenv("OWLETLY_INTEGRATIONS_MODE", "simulator")
-	t.Setenv("OWLETLY_NATS_URL", "")
-	t.Setenv("OWLETLY_REDIS_URL", "")
-	t.Setenv("OWLETLY_BRAIN_URL", "")
-	t.Setenv("OWLETLY_KB_DIR", "")
-	t.Setenv("OWLETLY_LOG_LEVEL", "error")
-	t.Setenv("OWLETLY_SIM_STATE_DIR", "")
-	cli := func(args ...string) (string, error) {
-		var out bytes.Buffer
-		err := run(args, &out)
-		return out.String(), err
-	}
+	cli := devCLI(t, database, "OWLETLY_MIGRATE_STRICT", "", "OWLETLY_SIM_STATE_DIR", "")
 
 	if e, err := alpha.ReadEpoch(ctx, database); err != nil || e != nil {
 		t.Fatalf("marker before the first migrate: %+v %v", e, err)

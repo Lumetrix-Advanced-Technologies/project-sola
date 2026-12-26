@@ -125,7 +125,7 @@ func (m *Module) Subscriptions() []events.Subscription { return m.svc.subscripti
 func (m *Module) Health(ctx context.Context) module.Health {
 	h := module.Health{Status: module.HealthOK, Details: map[string]any{
 		"integrations_mode": m.d.Integr.Mode(),
-		"ads_adapters":      ads.Names(),
+		"ads_adapters":      ads.Adapters.Names(),
 	}}
 	if err := m.d.DB.Ping(ctx); err != nil {
 		h.Status, h.Details["db"] = module.HealthDown, err.Error()
@@ -133,7 +133,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	h.Details["db"] = "ok"
 	if !m.d.Integr.Simulated() {
-		if _, ok := ads.Lookup(ads.MetaName); !ok {
+		if _, ok := ads.Adapters.Lookup(ads.MetaName); !ok {
 			h.Status, h.Details["meta_adapter"] = module.HealthDegraded, "not registered"
 		}
 	}

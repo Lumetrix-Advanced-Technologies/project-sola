@@ -103,17 +103,21 @@ func wantCSV(r *http.Request) (bool, error) {
 	}
 }
 
+// billingReport reads what a billing report needs, in this order: the format, the period and billing's port.
+func (m *Module) billingReport(r *http.Request) (csvOut bool, p period, b contracts.Billing, err error) {
+	if csvOut, err = wantCSV(r); err != nil {
+		return false, period{}, nil, err
+	}
+	if p, err = reportPeriod(r, m.svc.now()); err != nil {
+		return false, period{}, nil, err
+	}
+	b, err = m.billingPort()
+	return csvOut, p, b, err
+}
+
 // billingRevenue is GET /ops/v1/billing/revenue.
 func (m *Module) billingRevenue(w http.ResponseWriter, r *http.Request) error {
-	csvOut, err := wantCSV(r)
-	if err != nil {
-		return err
-	}
-	p, err := reportPeriod(r, m.svc.now())
-	if err != nil {
-		return err
-	}
-	b, err := m.billingPort()
+	csvOut, p, b, err := m.billingReport(r)
 	if err != nil {
 		return err
 	}
@@ -136,15 +140,7 @@ func (m *Module) billingRevenue(w http.ResponseWriter, r *http.Request) error {
 
 // billingTaxSummary is GET /ops/v1/billing/tax-summary.
 func (m *Module) billingTaxSummary(w http.ResponseWriter, r *http.Request) error {
-	csvOut, err := wantCSV(r)
-	if err != nil {
-		return err
-	}
-	p, err := reportPeriod(r, m.svc.now())
-	if err != nil {
-		return err
-	}
-	b, err := m.billingPort()
+	csvOut, p, b, err := m.billingReport(r)
 	if err != nil {
 		return err
 	}

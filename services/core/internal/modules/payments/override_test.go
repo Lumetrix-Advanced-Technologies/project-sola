@@ -120,7 +120,7 @@ func TestOperatorProviderOverrideBangladesh(t *testing.T) {
 	_, err = h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", "bkash"))
 	refusedWith(t, err, contracts.ErrProviderUnavailable, contracts.PaymentReasonOperatorOverride)
 	// the merchant cannot enable it, but its own settings form still saves (the stored choice may stay)
-	problem(t, h.do(t, "POST", "/v1/payments/providers/bkash/enable", tok, nil), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/bkash/enable", tok, nil), 422, "provider_unavailable")
 	sv = testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", tok, nil))
 	if !sv.Override.Active || !slices.Equal(sv.Override.Withheld, []string{"bkash"}) || sv.Override.Reason != reason || sv.Override.SetAt == nil ||
 		len(sv.Pack.Providers) != 0 || strings.Join(sv.Pack.Methods, ",") != "cod" || strings.Join(sv.ProvidersEnabled, ",") != "bkash" {
@@ -130,7 +130,7 @@ func TestOperatorProviderOverrideBangladesh(t *testing.T) {
 		t.Fatalf("the merchant is never told which operator set the override: %s", raw)
 	}
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"providers_enabled": []string{"bkash"}, "attempt_ttl_minutes": 45}), 200)
-	problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"providers_enabled": []string{"bkash", "stripe"}}), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"providers_enabled": []string{"bkash", "stripe"}}), 422, "provider_unavailable")
 	// its local account shows disabled with the reason, and comes back when the override goes
 	if n := len(h.events(t, bd, contracts.EventProviderDisconnect)); n != 1 {
 		t.Fatalf("disconnected events after withholding bkash: %d", n)
@@ -165,7 +165,7 @@ func TestOperatorProviderOverrideBangladesh(t *testing.T) {
 	if sc, _ := contains(ps, "sslcommerz"); sc.Available || sc.Reason != contracts.PaymentReasonOperatorOverride {
 		t.Fatalf("sslcommerz withheld (not contingency_off): %+v", sc)
 	}
-	problem(t, h.do(t, "POST", "/v1/payments/providers/sslcommerz/enable", tok, nil), 422, "provider_unavailable")
+	testkit.Problem(t, h.do(t, "POST", "/v1/payments/providers/sslcommerz/enable", tok, nil), 422, "provider_unavailable")
 	st = h.setOverride(t, bd, []string{"sslcommerz", "bkash", "sslcommerz"}, "Both rails for the pilot") // pack order, no duplicates
 	if !slices.Equal(st.Providers, []string{"bkash", "sslcommerz"}) || len(st.Withheld) != 0 {
 		t.Fatalf("both kept: %+v", st)
@@ -354,14 +354,12 @@ func TestClearingAnOverrideRestoresTheMerchantsDefaultEnablement(t *testing.T) {
 // before the override is not completed after it (its one-time code stays unused).
 func TestStripeOnboardingFollowsTheOverride(t *testing.T) {
 	h := newHarness(t)
-	au := h.tenant(t, "AU")
-	tok := h.owner(t, au)
-	h.enable(t, au, "stripe")
+	au, tok := h.stripeTenant(t)
 	h.setOverride(t, au, []string{}, "Chargeback review")
 
 	for _, path := range []string{"/v1/payments/providers/stripe/connect", "/v1/payments/providers/stripe/link"} {
 		rec := h.do(t, "POST", path, tok, nil)
-		problem(t, rec, 422, "provider_unavailable")
+		testkit.Problem(t, rec, 422, "provider_unavailable")
 		if r := problemReason(t, rec.Body); r != contracts.PaymentReasonOperatorOverride {
 			t.Fatalf("%s while Stripe is withheld: reason %q", path, r)
 		}

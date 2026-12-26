@@ -34,12 +34,7 @@ func TestShopifyShopFieldExplainsAcceptedForms(t *testing.T) {
 		}
 	}
 	w.call("POST", "/v1/connect/connections", map[string]any{"platform": "shopify", "shop_domain": "https://admin.shopify.com/store/Dhaka-Threads/orders"}, 201)
-	var shop string
-	if err := w.env.DB.InTenantReadTx(w.ctx, w.tid, func(tx pgx.Tx) error {
-		return tx.QueryRow(w.ctx, `SELECT shop_domain FROM connect.oauth_states ORDER BY created_at DESC, id DESC LIMIT 1`).Scan(&shop)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	shop := testkit.TenantScalar[string](t, w.env.DB, w.tid, `SELECT shop_domain FROM connect.oauth_states ORDER BY created_at DESC, id DESC LIMIT 1`)
 	if shop != "dhaka-threads.myshopify.com" {
 		t.Fatalf("admin link became %q", shop)
 	}
