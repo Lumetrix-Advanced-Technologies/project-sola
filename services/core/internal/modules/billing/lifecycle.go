@@ -34,15 +34,15 @@ type SubscriptionView struct {
 	PortalAvailable    bool                   `json:"portal_available"`
 	// HasProviderSubscription: a card plan is bought and the provider (Stripe Billing) renews it; during a trial the
 	// card is charged when the trial ends, so the status stays trialing but no plan needs choosing (BUG-0462).
-	HasProviderSubscription bool   `json:"has_provider_subscription"`
-	ProviderMode            string `json:"provider_mode"` // simulator | test | live (TEST badge)
+	HasProviderSubscription bool                 `json:"has_provider_subscription" ts:"?"`
+	ProviderMode            payment.ProviderMode `json:"provider_mode"` // simulator | test | live (TEST badge)
 	// CollectionNotice explains how the bKash rail collects (every payment authorised by the customer; VDS).
 	CollectionNotice *CollectionNotice `json:"collection_notice,omitempty"`
 	// TaxProfileMissing lists the tax details the workspace should add (Billing → Tax details).
-	TaxProfileMissing []string `json:"tax_profile_missing"`
+	TaxProfileMissing []string `json:"tax_profile_missing" ts:"?"`
 	// PayProviders are the providers (settlement accounts) of the workspace's rail with their readiness: the
 	// console shows one pay button per usable one (Bangladesh: bKash and Nagad, the payer's choice). Added 2026-12-02.
-	PayProviders []PayProvider `json:"pay_providers"`
+	PayProviders []PayProvider `json:"pay_providers" ts:"?"`
 	// CardContingency: paying Owletly by card under the Bangladesh card contingency (D-586; contingency.go) — present
 	// only for a Bangladeshi workspace while the card is offered, or while its subscription is on the card rail.
 	// Added 2026-12-03.
@@ -50,8 +50,8 @@ type SubscriptionView struct {
 	// Items are the workspace's modules on the modular plan (active, removing at the period end, or scheduled for the
 	// next period); SwitchedOff the free modules the owner turned off; Pilot the pilot terms when enrolled. Added
 	// 2026-12-07 (per-module billing).
-	Items       []Item     `json:"items"`
-	SwitchedOff []string   `json:"switched_off"`
+	Items       []Item     `json:"items" ts:"?"`
+	SwitchedOff []string   `json:"switched_off" ts:"?"`
 	Pilot       *PilotView `json:"pilot,omitempty"`
 }
 

@@ -64,8 +64,8 @@ func (m *Module) routes(r chi.Router) {
 // expected_unit_price_minor (optional) is the price the customer was shown —
 // a mismatch is 422 price_changed instead of silently charging another price.
 type LineInput struct {
-	ProductID              uuid.UUID  `json:"product_id"`
-	Qty                    qty.Qty    `json:"qty"`
+	ProductID              uuid.UUID  `json:"product_id" ts:"!"`
+	Qty                    qty.Qty    `json:"qty" ts:"! string | number"`
 	DiscountMinor          int64      `json:"discount_minor"`
 	ExpectedUnitPriceMinor *int64     `json:"expected_unit_price_minor"`
 	WarehouseID            *uuid.UUID `json:"warehouse_id"`
@@ -90,9 +90,9 @@ func toLineRequests(in []LineInput, currency string) []lineRequest {
 type CreateOrderInput struct {
 	Channel                     contracts.Channel  `json:"channel"`
 	ContactID                   *uuid.UUID         `json:"contact_id"`
-	Customer                    contracts.Customer `json:"customer"`
+	Customer                    contracts.Customer `json:"customer" ts:"{ name?: string; phone?: string; email?: string }"`
 	ShippingAddress             contracts.Address  `json:"shipping_address"`
-	Lines                       []LineInput        `json:"lines"`
+	Lines                       []LineInput        `json:"lines" ts:"!"`
 	Currency                    string             `json:"currency"`
 	DiscountMinor               int64              `json:"discount_minor"`
 	DeliveryChargeOverrideMinor *int64             `json:"delivery_charge_override_minor"`
@@ -104,7 +104,7 @@ type CreateOrderInput struct {
 	IdempotencyKey              string             `json:"idempotency_key"`
 	Submit                      bool               `json:"submit"` // confirm immediately (→ pending_verification)
 	// DeliveryMethod: ship (default) | pickup (outside Bangladesh, when the shop offers pickup; BUG-0490).
-	DeliveryMethod string `json:"delivery_method"`
+	DeliveryMethod contracts.DeliveryMethod `json:"delivery_method"`
 	// BranchID: the branch the order is taken for (default: the workspace's default branch; beta B1).
 	BranchID *uuid.UUID `json:"branch_id"`
 }
@@ -121,18 +121,18 @@ func (in CreateOrderInput) toCreate() createInput {
 
 // UpdateOrderInput is PATCH /v1/sales/orders/{id} (absent fields unchanged).
 type UpdateOrderInput struct {
-	Customer                    *contracts.Customer `json:"customer"`
-	ShippingAddress             *contracts.Address  `json:"shipping_address"`
-	Notes                       *string             `json:"notes"`
-	DiscountMinor               *int64              `json:"discount_minor"`
-	DeliveryChargeOverrideMinor *int64              `json:"delivery_charge_override_minor"`
-	ClearDeliveryOverride       bool                `json:"clear_delivery_override"`
-	VoucherCode                 *string             `json:"voucher_code"`
-	PaymentMethod               *string             `json:"payment_method"`
-	Channel                     *contracts.Channel  `json:"channel"`
-	DeliveryMethod              *string             `json:"delivery_method"` // ship | pickup (outside Bangladesh, BUG-0490)
-	Reason                      string              `json:"reason"`
-	Version                     *int                `json:"version"`
+	Customer                    *contracts.Customer       `json:"customer"`
+	ShippingAddress             *contracts.Address        `json:"shipping_address"`
+	Notes                       *string                   `json:"notes"`
+	DiscountMinor               *int64                    `json:"discount_minor"`
+	DeliveryChargeOverrideMinor *int64                    `json:"delivery_charge_override_minor"`
+	ClearDeliveryOverride       bool                      `json:"clear_delivery_override"`
+	VoucherCode                 *string                   `json:"voucher_code"`
+	PaymentMethod               *string                   `json:"payment_method"`
+	Channel                     *contracts.Channel        `json:"channel"`
+	DeliveryMethod              *contracts.DeliveryMethod `json:"delivery_method"` // ship | pickup (outside Bangladesh, BUG-0490)
+	Reason                      string                    `json:"reason"`
+	Version                     *int                      `json:"version"`
 }
 
 // ReplaceLinesInput is PUT /v1/sales/orders/{id}/lines.
@@ -143,7 +143,7 @@ type ReplaceLinesInput struct {
 
 // TransitionInput is POST /v1/sales/orders/{id}/transition (and the body of confirm/cancel).
 type TransitionInput struct {
-	To         contracts.OrderStatus `json:"to"`
+	To         contracts.OrderStatus `json:"to" ts:"!"`
 	Reason     string                `json:"reason"`
 	Version    *int                  `json:"version"`
 	Courier    string                `json:"courier"`     // optional with to=dispatched
@@ -348,7 +348,7 @@ func (m *Module) recalculateOrder(w http.ResponseWriter, r *http.Request) error 
 
 // CreateReturnInput is POST /v1/sales/returns.
 type CreateReturnInput struct {
-	OrderID     uuid.UUID           `json:"order_id"`
+	OrderID     uuid.UUID           `json:"order_id" ts:"!"`
 	Lines       []returnLineRequest `json:"lines"` // empty = every unit still returnable
 	Reason      string              `json:"reason"`
 	Restock     *bool               `json:"restock"`      // default true
@@ -450,12 +450,12 @@ func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
 // Meta is GET /v1/sales/meta: what the console needs to render order screens.
 type Meta struct {
 	Statuses       []contracts.OrderStatus                           `json:"statuses"`
-	Transitions    map[contracts.OrderStatus][]contracts.OrderStatus `json:"transitions"`
+	Transitions    map[contracts.OrderStatus][]contracts.OrderStatus `json:"transitions" ts:"Record<OrderStatus, OrderStatus[]>"`
 	Channels       []contracts.Channel                               `json:"channels"`
-	PaymentMethods []string                                          `json:"payment_methods"`
-	ReturnStates   map[string][]string                               `json:"return_states"`
+	PaymentMethods []string                                          `json:"payment_methods" ts:"PaymentMethod[]"`
+	ReturnStates   map[string][]string                               `json:"return_states" ts:"Record<ReturnState, ReturnState[]>"`
 	Settings       MetaSettings                                      `json:"settings"`
-	Features       map[string]bool                                   `json:"features"`
+	Features       map[string]bool                                   `json:"features" ts:"{ returns: boolean; vouchers: boolean }"`
 }
 
 // MetaSettings are the pricing-relevant settings shown in order entry.
@@ -467,7 +467,7 @@ type MetaSettings struct {
 	FreeDeliveryOverMinor           int64    `json:"free_delivery_over_minor"`
 	VATInclusive                    bool     `json:"vat_inclusive"`
 	DefaultTaxBPS                   int64    `json:"default_tax_bps"`
-	VerificationMode                string   `json:"verification_mode"`
+	VerificationMode                string   `json:"verification_mode" ts:"'auto_approve' | 'manual' | 'shield'"`
 	AllowManualDiscounts            bool     `json:"allow_manual_discounts"`
 	MaxLinesPerOrder                int      `json:"max_lines_per_order"`
 	// Country-locked tax (added 2026-12-02): the workspace's regime (BD_VAT, AU_GST, UNCONFIGURED; "" = unknown),
@@ -479,11 +479,11 @@ type MetaSettings struct {
 	// The workspace's address and delivery model (added 2026-12-18, BUG-0490): bd_district + bd_zones in Bangladesh
 	// (the Dhaka charges above), international + merchant_shipping elsewhere (the merchant's shipping below; districts
 	// do not apply, a city does, the phone is optional); "" while the workspace's model cannot be read.
-	AddressModel          string   `json:"address_model"`
-	DeliveryModel         string   `json:"delivery_model"`
-	ShippingFlatRateMinor int64    `json:"shipping_flat_rate_minor"`
-	PickupEnabled         bool     `json:"pickup_enabled"`
-	ShipToCountries       []string `json:"ship_to_countries"`
+	AddressModel          string   `json:"address_model" ts:"? '' | 'bd_district' | 'international'"`
+	DeliveryModel         string   `json:"delivery_model" ts:"? '' | 'bd_zones' | 'merchant_shipping'"`
+	ShippingFlatRateMinor int64    `json:"shipping_flat_rate_minor" ts:"?"`
+	PickupEnabled         bool     `json:"pickup_enabled" ts:"?"`
+	ShipToCountries       []string `json:"ship_to_countries" ts:"?"`
 	// AddressCountries are the address rules of each country shipped to (international model only; the console's
 	// address form labels its fields and offers Australia's states from them), as checkout's page gets them.
 	AddressCountries []addressform.Rules `json:"address_countries,omitempty"`

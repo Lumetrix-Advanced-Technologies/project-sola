@@ -67,10 +67,13 @@ type Settings struct {
 	OwnerTwoStep string `json:"owner_two_step" enum:"optional,required" default:"optional" doc:"Two-step login for workspace owners (D-1682): optional (the default: the console prompts strongly) or required (7-day grace with a banner, then owner sessions without two-step login lose their roles until it is set up; owners cannot switch it off; identity.reset_two_step restarts the grace). A workspace override narrows or widens the global value."`
 }
 
+// OwnerTwoStepPolicy is one of the constants below.
+type OwnerTwoStepPolicy = string
+
 // Owner two-step policies (Settings.OwnerTwoStep).
 const (
-	OwnerTwoStepOptional = "optional"
-	OwnerTwoStepRequired = "required"
+	OwnerTwoStepOptional OwnerTwoStepPolicy = "optional"
+	OwnerTwoStepRequired OwnerTwoStepPolicy = "required"
 )
 
 // ownerTwoStepGrace is how long an owner may keep signing in with the password alone once the policy is required.
@@ -115,12 +118,12 @@ type UserView struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	LastLoginAt     *time.Time `json:"last_login_at"`
 	// TwoStepEnabled: two-step login (TOTP) is on for this account (added 2026-12-07).
-	TwoStepEnabled bool `json:"two_step_enabled"`
+	TwoStepEnabled bool `json:"two_step_enabled" ts:"?"`
 	// PasswordChangeRequired: the account signed in with a one-time password; ask for a new one (added 2026-12-07).
-	PasswordChangeRequired bool `json:"password_change_required"`
+	PasswordChangeRequired bool `json:"password_change_required" ts:"?"`
 	// EmailVerified: the address is confirmed. False only after a self sign-up until the email_verify link is opened;
 	// an owner gets no console session until then (403 email_unverified; added 2026-12-23, beta E1).
-	EmailVerified bool `json:"email_verified"`
+	EmailVerified bool `json:"email_verified" ts:"?"`
 }
 
 func (u userRow) view() UserView {
@@ -158,7 +161,7 @@ type TermsView struct {
 // OwnerTwoStepView is GET /me "owner_two_step" (set for owners only): the policy of this workspace and where the
 // person stands under it.
 type OwnerTwoStepView struct {
-	Policy string `json:"policy"` // optional | required
+	Policy OwnerTwoStepPolicy `json:"policy"` // optional | required
 	// Required: the policy is required and this person's two-step login is off.
 	Required bool `json:"required"`
 	// GraceUntil: when the grace ends (Required only). Enforced: it ended, so this session's roles are withheld until
@@ -195,10 +198,10 @@ func workspacesOf(mems []tenantMembership) (usable, suspended []TenantView) {
 
 // TenantView is a workspace the caller can switch to.
 type TenantView struct {
-	ID    uuid.UUID `json:"id"`
-	Slug  string    `json:"slug"`
-	Name  string    `json:"name"`
-	Roles []string  `json:"roles"`
+	ID    uuid.UUID   `json:"id"`
+	Slug  string      `json:"slug"`
+	Name  string      `json:"name"`
+	Roles []rbac.Role `json:"roles"`
 }
 
 // Session is the login / signup / switch-tenant response.
@@ -233,16 +236,16 @@ type MFAChallenge struct {
 // carries both "id" and "user_id" (same value): every other resource is
 // addressed by "id", and "user_id" stays for existing callers.
 type Member struct {
-	UserID      uuid.UUID  `json:"user_id"`
-	Email       string     `json:"email"`
-	Name        string     `json:"name"`
-	Roles       []string   `json:"roles"`
-	CreatedAt   time.Time  `json:"created_at"`
-	LastLoginAt *time.Time `json:"last_login_at"`
-	DisabledAt  *time.Time `json:"disabled_at"`
+	UserID      uuid.UUID   `json:"user_id"`
+	Email       string      `json:"email"`
+	Name        string      `json:"name"`
+	Roles       []rbac.Role `json:"roles"`
+	CreatedAt   time.Time   `json:"created_at"`
+	LastLoginAt *time.Time  `json:"last_login_at"`
+	DisabledAt  *time.Time  `json:"disabled_at"`
 	// BranchIDs: the branches the member is narrowed to; null = every branch (owners and admins always; public
 	// beta, track B2).
-	BranchIDs []uuid.UUID `json:"branch_ids"`
+	BranchIDs []uuid.UUID `json:"branch_ids" ts:"null"`
 }
 
 // MarshalJSON adds "id" (= user_id).
@@ -266,7 +269,7 @@ type Company struct {
 	// /v1/books/company; founders' P3-13 clean-up 3, D-1098). identity shows the books value when books is loaded
 	// (BINSource "books") and refuses to change it here.
 	BINVATRegNo          string            `json:"bin_vat_reg_no"`
-	BINSource            string            `json:"bin_source,omitempty"`
+	BINSource            string            `json:"bin_source,omitempty" ts:"-"`
 	Address              contracts.Address `json:"address"`
 	FiscalYearStartMonth int               `json:"fiscal_year_start_month"`
 	Timezone             string            `json:"timezone"`
@@ -335,15 +338,15 @@ func (p CompanyPatch) apply(c *Company) error {
 
 // APIKeyView is an API key without its secret.
 type APIKeyView struct {
-	ID        uuid.UUID  `json:"id"`
-	Name      string     `json:"name"`
-	Prefix    string     `json:"prefix"`
-	Roles     []string   `json:"roles"`
-	Scopes    []string   `json:"scopes"` // read | write | mcp:read | mcp:write | webhooks:manage (scopes.go)
-	CreatedBy *uuid.UUID `json:"created_by"`
+	ID        uuid.UUID     `json:"id"`
+	Name      string        `json:"name"`
+	Prefix    string        `json:"prefix"`
+	Roles     []rbac.Role   `json:"roles"`
+	Scopes    []ApiKeyScope `json:"scopes"` // read | write | mcp:read | mcp:write | webhooks:manage (scopes.go)
+	CreatedBy *uuid.UUID    `json:"created_by"`
 	// BranchIDs: the branches the key is limited to; null = every branch (narrowed again by its creator's branches
 	// on use; public beta, track B2).
-	BranchIDs []uuid.UUID `json:"branch_ids"`
+	BranchIDs []uuid.UUID `json:"branch_ids" ts:"? null"`
 	// CreatedByKey: the API key that created this key (it inherits that key's creator; revoking it revokes this one).
 	CreatedByKey *uuid.UUID `json:"created_by_key,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
@@ -351,13 +354,13 @@ type APIKeyView struct {
 	RevokedAt    *time.Time `json:"revoked_at"`
 	// Kind is "api_key" (a secret was shown once) or "oauth" (an AI assistant connected through the consent screen:
 	// no secret exists; revoking it ends the connection). 2026-12-07, NEW-27.
-	Kind string `json:"kind"`
+	Kind KeyKind `json:"kind" ts:"?"`
 	// OAuthClientID / OAuthClientName name the connected assistant of an "oauth" grant.
 	OAuthClientID   *string `json:"oauth_client_id,omitempty"`
 	OAuthClientName string  `json:"oauth_client_name,omitempty"`
 	// FullAccess marks a key to re-issue (NEW-18): every scope at once, or an assistant key with the owner role.
-	FullAccess       bool   `json:"full_access"`
-	FullAccessReason string `json:"full_access_reason,omitempty"`
+	FullAccess       bool           `json:"full_access" ts:"?"`
+	FullAccessReason FullAccessKind `json:"full_access_reason,omitempty"`
 	// Agent names the agent of an "agent" principal (the owner-controlled autopilot, "pilot"; public beta, track C2,
 	// agents.go): no secret exists, it holds exactly AgentPermissions and no role; revoking it stops the agent.
 	Agent            string     `json:"agent,omitempty"`
@@ -365,11 +368,14 @@ type APIKeyView struct {
 	AgentUpdatedAt   *time.Time `json:"agent_updated_at,omitempty"`
 }
 
+// KeyKind is one of the constants below.
+type KeyKind = string
+
 // Key kinds (APIKeyView.Kind).
 const (
-	KeyKindAPIKey = "api_key"
-	KeyKindOAuth  = "oauth"
-	KeyKindAgent  = "agent"
+	KeyKindAPIKey KeyKind = "api_key"
+	KeyKindOAuth  KeyKind = "oauth"
+	KeyKindAgent  KeyKind = "agent"
 )
 
 // decorate fills the derived fields.
@@ -389,9 +395,9 @@ func (k *APIKeyView) decorate() {
 
 // RoleView is GET /v1/identity/roles.
 type RoleView struct {
-	Role        string   `json:"role"`
-	Description string   `json:"description"`
-	Permissions []string `json:"permissions"`
+	Role        rbac.Role `json:"role"`
+	Description string    `json:"description"`
+	Permissions []string  `json:"permissions"`
 }
 
 // normEmail lowercases and trims an email address.

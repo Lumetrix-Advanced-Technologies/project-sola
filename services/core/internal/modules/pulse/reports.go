@@ -28,7 +28,7 @@ type RangeView struct {
 	From     string `json:"from"`
 	To       string `json:"to"`
 	Days     int    `json:"days"`
-	Timezone string `json:"timezone"`
+	Timezone string `json:"timezone" ts:"?"`
 }
 
 func rangeView(r DateRange) RangeView {
@@ -315,7 +315,7 @@ type CampaignRow struct {
 	ID                    uuid.UUID  `json:"id"`
 	ExternalID            string     `json:"external_id"`
 	Name                  string     `json:"name"`
-	Status                string     `json:"status"`
+	Status                string     `json:"status" ts:"'active' | 'paused' | 'archived' | (string & {})"`
 	Objective             string     `json:"objective"`
 	AdAccountID           *uuid.UUID `json:"ad_account_id"`
 	SpendMinor            int64      `json:"spend_minor"`
@@ -624,7 +624,7 @@ func (s *service) CampaignDetail(ctx context.Context, tenantID, id uuid.UUID, r 
 
 // FunnelStep is one step of the funnel.
 type FunnelStep struct {
-	Key          string `json:"key"`
+	Key          string `json:"key" ts:"FunnelKey"`
 	Label        string `json:"label"`
 	Count        int    `json:"count"`
 	RateBP       int64  `json:"rate_bp"`       // of the previous step (10000 for the first)
@@ -784,21 +784,21 @@ func (s *service) Channels(ctx context.Context, tenantID uuid.UUID, r DateRange)
 
 // WaterfallStep is one bar of an order's profit waterfall (positive adds, negative subtracts).
 type WaterfallStep struct {
-	Key         string `json:"key"`
+	Key         string `json:"key" ts:"'ad_cost' | 'cod_fee' | 'cogs' | 'forward_shipping' | 'gateway_fee' | 'net_profit' | 'packaging' | 'return_shipping' | 'revenue'"`
 	Label       string `json:"label"`
 	AmountMinor int64  `json:"amount_minor"`
 }
 
 // OrderAttributionView is how an order was attributed.
 type OrderAttributionView struct {
-	Model        string     `json:"model"`
-	AdRef        string     `json:"ad_ref"`
-	CampaignRef  string     `json:"campaign_ref"`
-	AdID         *uuid.UUID `json:"ad_id"`
-	AdName       string     `json:"ad_name,omitempty"`
-	CampaignID   *uuid.UUID `json:"campaign_id"`
-	CampaignName string     `json:"campaign_name,omitempty"`
-	TouchedAt    time.Time  `json:"touched_at"`
+	Model        AttributionModel `json:"model"`
+	AdRef        string           `json:"ad_ref"`
+	CampaignRef  string           `json:"campaign_ref"`
+	AdID         *uuid.UUID       `json:"ad_id"`
+	AdName       string           `json:"ad_name,omitempty"`
+	CampaignID   *uuid.UUID       `json:"campaign_id"`
+	CampaignName string           `json:"campaign_name,omitempty"`
+	TouchedAt    time.Time        `json:"touched_at"`
 }
 
 // OrderTimeline lists when each milestone was reported.
@@ -817,7 +817,7 @@ type OrderEconomicsView struct {
 	OrderID              uuid.UUID             `json:"order_id"`
 	Number               string                `json:"number"`
 	Status               string                `json:"status"`
-	Stage                int                   `json:"stage"`
+	Stage                int                   `json:"stage" ts:"0 | 1 | 2 | 3 | 4"`
 	Channel              string                `json:"channel"`
 	PaymentMethod        string                `json:"payment_method"`
 	DeliveryZone         string                `json:"delivery_zone"`
@@ -835,8 +835,8 @@ type OrderEconomicsView struct {
 	PackagingMinor       int64                 `json:"packaging_minor"`
 	AdCostAllocatedMinor int64                 `json:"ad_cost_allocated_minor"`
 	NetProfitMinor       int64                 `json:"net_profit_minor"`
-	COGSSource           string                `json:"cogs_source"`     // stock | order_lines | catalog | none
-	ShippingSource       string                `json:"shipping_source"` // settled | delivered | booked | estimate | none
+	COGSSource           CogsSource            `json:"cogs_source"`     // stock | order_lines | catalog | none
+	ShippingSource       ShippingSource        `json:"shipping_source"` // settled | delivered | booked | estimate | none
 	Settled              bool                  `json:"settled"`         // the figures come from the courier / stock, not estimates
 	Attribution          *OrderAttributionView `json:"attribution"`
 	Timeline             OrderTimeline         `json:"timeline"`

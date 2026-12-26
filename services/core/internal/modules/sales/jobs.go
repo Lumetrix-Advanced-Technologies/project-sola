@@ -172,7 +172,7 @@ type Stats struct {
 	OpenByStatus   []StatusCount  `json:"open_by_status"`
 	Currency       string         `json:"currency"` // the workspace's operating currency: every window figure is in it
 	GeneratedAt    time.Time      `json:"generated_at"`
-	Timezone       string         `json:"timezone"`        // IANA zone the business days are counted in (the workspace's)
+	Timezone       string         `json:"timezone" ts:"?"` // IANA zone the business days are counted in (the workspace's)
 	BusinessDate   string         `json:"business_date"`   // today in Timezone, YYYY-MM-DD
 	DeliveryCharge DeliveryCharge `json:"delivery_charge"` // by the workspace's model (shipping.go, BUG-0490)
 	// BranchIDs are the branches the figures cover (public beta B2): the ?branch_id asked for, else a branch-scoped

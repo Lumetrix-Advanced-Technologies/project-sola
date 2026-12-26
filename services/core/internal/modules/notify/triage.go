@@ -26,15 +26,18 @@ import (
 //
 // Otherwise a problem keeps the tester's severity (normal by default); ideas, questions and praise are low.
 
+// Team is one of the constants below.
+type Team = string
+
 // Teams: the owning team queues, by product family (packages/ui brand MODULE_PRODUCT). Who sits in each team, its
 // queue address and its on-call address are settings (feedback.teams); the teams name them (D-1127).
 const (
-	TeamPlatform = "platform"
-	TeamKeeper   = "keeper"
-	TeamERP      = "erp"
-	TeamEDU      = "edu"
-	TeamLive     = "live"
-	TeamXR       = "xr"
+	TeamPlatform Team = "platform"
+	TeamKeeper   Team = "keeper"
+	TeamERP      Team = "erp"
+	TeamEDU      Team = "edu"
+	TeamLive     Team = "live"
+	TeamXR       Team = "xr"
 )
 
 // FeedbackTeams lists every team.

@@ -334,18 +334,18 @@ func (store) purgeDead(ctx context.Context, tx pgx.Tx, cutoff time.Time, dryRun 
 
 // Submission is a row of checkout.submissions.
 type Submission struct {
-	ID            uuid.UUID       `json:"id"`
-	LinkID        uuid.UUID       `json:"link_id"`
-	Outcome       string          `json:"outcome"`
-	RejectCode    string          `json:"reject_code,omitempty"`
-	OrderID       *uuid.UUID      `json:"order_id,omitempty"`
-	OrderNumber   string          `json:"order_number,omitempty"`
-	PaymentMethod string          `json:"payment_method,omitempty"`
-	IP            string          `json:"ip,omitempty"`
-	UserAgent     string          `json:"user_agent,omitempty"`
-	Payload       json.RawMessage `json:"payload"`
-	SubmittedAt   time.Time       `json:"submitted_at"`
-	PhoneHMAC     string          `json:"-"`
+	ID            uuid.UUID         `json:"id"`
+	LinkID        uuid.UUID         `json:"link_id"`
+	Outcome       SubmissionOutcome `json:"outcome"`
+	RejectCode    string            `json:"reject_code,omitempty"`
+	OrderID       *uuid.UUID        `json:"order_id,omitempty"`
+	OrderNumber   string            `json:"order_number,omitempty"`
+	PaymentMethod string            `json:"payment_method,omitempty"`
+	IP            string            `json:"ip,omitempty"`
+	UserAgent     string            `json:"user_agent,omitempty"`
+	Payload       json.RawMessage   `json:"payload" ts:"Record<string, unknown>"`
+	SubmittedAt   time.Time         `json:"submitted_at"`
+	PhoneHMAC     string            `json:"-"`
 }
 
 const submissionCols = `id, link_id, outcome, coalesce(reject_code,''), order_id, coalesce(order_number,''),

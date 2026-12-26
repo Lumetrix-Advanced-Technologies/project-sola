@@ -53,8 +53,8 @@ type providerOverride struct {
 // the operator kept and withheld, why and since when; never who (operators are not named to merchants).
 type ProviderOverrideView struct {
 	Active    bool       `json:"active"`
-	Providers []string   `json:"providers"`
-	Withheld  []string   `json:"withheld"`
+	Providers []string   `json:"providers" ts:"AnyProviderName[]"`
+	Withheld  []string   `json:"withheld" ts:"AnyProviderName[]"`
 	Reason    string     `json:"reason,omitempty"`
 	SetAt     *time.Time `json:"set_at,omitempty"`
 }

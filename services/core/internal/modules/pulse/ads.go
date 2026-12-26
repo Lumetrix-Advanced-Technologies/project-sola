@@ -38,7 +38,7 @@ type SyncResult struct {
 	ExternalID     string    `json:"external_id"`
 	From           string    `json:"from"`
 	To             string    `json:"to"`
-	Status         string    `json:"status"` // ok | failed
+	Status         string    `json:"status" ts:"'failed' | 'ok'"` // ok | failed
 	Rows           int       `json:"rows"`
 	Campaigns      int       `json:"campaigns"`
 	Ads            int       `json:"ads"`
@@ -463,7 +463,7 @@ func (s *service) runAdsSync(ctx context.Context, j jobs.Job) error {
 
 // ConnectInput connects a Meta ad account.
 type ConnectInput struct {
-	ExternalID  string `json:"external_id"`
+	ExternalID  string `json:"external_id" ts:"!"`
 	Name        string `json:"name"`
 	AccessToken string `json:"access_token"` // optional: stored as the write-only meta_ads_access_token setting
 }

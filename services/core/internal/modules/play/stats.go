@@ -18,7 +18,7 @@ type DistRow struct {
 	PrizeID           uuid.UUID `json:"prize_id"`
 	Label             string    `json:"label"`
 	LabelBN           string    `json:"label_bn"`
-	Type              string    `json:"type"`
+	Type              PrizeType `json:"type"`
 	Active            bool      `json:"active"`
 	Weight            int       `json:"weight"`
 	ConfiguredBP      int       `json:"configured_bp"` // weight / Σ active weights, basis points
@@ -58,17 +58,17 @@ type LinkStats struct {
 
 // CampaignStats is GET /v1/play/campaigns/{id}/stats.
 type CampaignStats struct {
-	CampaignID     uuid.UUID    `json:"campaign_id"`
-	Status         string       `json:"status"`
-	Phase          string       `json:"phase"`
-	Plays          int          `json:"plays"`
-	UniqueContacts int          `json:"unique_contacts"`
-	Wins           int          `json:"wins"`
-	WinRateBP      int          `json:"win_rate_bp"`
-	Distribution   []DistRow    `json:"distribution"`
-	Vouchers       VoucherStats `json:"vouchers"`
-	Cost           CostStats    `json:"cost"`
-	Links          LinkStats    `json:"links"`
+	CampaignID     uuid.UUID      `json:"campaign_id"`
+	Status         CampaignStatus `json:"status"`
+	Phase          CampaignPhase  `json:"phase"`
+	Plays          int            `json:"plays"`
+	UniqueContacts int            `json:"unique_contacts"`
+	Wins           int            `json:"wins"`
+	WinRateBP      int            `json:"win_rate_bp"`
+	Distribution   []DistRow      `json:"distribution"`
+	Vouchers       VoucherStats   `json:"vouchers"`
+	Cost           CostStats      `json:"cost"`
+	Links          LinkStats      `json:"links"`
 }
 
 func bp(n, d int) int {
@@ -163,7 +163,7 @@ func (s *service) CampaignStats(ctx context.Context, tenantID, id uuid.UUID) (Ca
 
 // OverviewStats is GET /v1/play/stats: the tenant at a glance.
 type OverviewStats struct {
-	Campaigns      map[string]int `json:"campaigns"` // by status
+	Campaigns      map[string]int `json:"campaigns" ts:"Record<CampaignStatus, number>"` // by status
 	PlaysToday     int            `json:"plays_today"`
 	WinsToday      int            `json:"wins_today"`
 	SpentTodayMin  int64          `json:"spent_today_minor"`

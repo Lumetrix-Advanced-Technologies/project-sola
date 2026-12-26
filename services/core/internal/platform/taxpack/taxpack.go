@@ -61,17 +61,23 @@ const (
 	StatusUnconfigured = "unconfigured" // no regime for the country: no tax computed
 )
 
+// Confidence is one of the constants below.
+type Confidence = string
+
 // Confidence levels (kb/legal/tax-per-market.md).
 const (
-	ConfidenceHigh   = "high"   // statute, gazette or official authority page
-	ConfidenceMedium = "medium" // professional secondary source or official page seen as an extract
-	ConfidenceLow    = "low"    // single weak source or working assumption; never drives a hard block
+	ConfidenceHigh   Confidence = "high"   // statute, gazette or official authority page
+	ConfidenceMedium Confidence = "medium" // professional secondary source or official page seen as an extract
+	ConfidenceLow    Confidence = "low"    // single weak source or working assumption; never drives a hard block
 )
+
+// Scope is one of the constants below.
+type Scope = string
 
 // Scopes (books.taxes.scope).
 const (
-	ScopeSales    = "sales"
-	ScopePurchase = "purchase"
+	ScopeSales    Scope = "sales"
+	ScopePurchase Scope = "purchase"
 )
 
 // Treatments: how a rate code behaves in computation.
@@ -100,12 +106,12 @@ const (
 // Provenance records where a value comes from and how sure we are. Nothing is settled until
 // VerifiedByAdviser is true.
 type Provenance struct {
-	SourceURL         string `json:"source_url,omitempty"`
-	SourceRef         string `json:"source_ref,omitempty"`
-	VerifiedAt        string `json:"verified_at,omitempty"` // YYYY-MM-DD the source was checked; "" = not checked
-	Confidence        string `json:"confidence"`
-	VerifiedByAdviser bool   `json:"verified_by_adviser"`
-	Note              string `json:"note,omitempty"`
+	SourceURL         string     `json:"source_url,omitempty"`
+	SourceRef         string     `json:"source_ref,omitempty"`
+	VerifiedAt        string     `json:"verified_at,omitempty"` // YYYY-MM-DD the source was checked; "" = not checked
+	Confidence        Confidence `json:"confidence"`
+	VerifiedByAdviser bool       `json:"verified_by_adviser"`
+	Note              string     `json:"note,omitempty"`
 }
 
 // Rate is one rate code of a regime.

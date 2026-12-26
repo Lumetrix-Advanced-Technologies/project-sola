@@ -28,13 +28,16 @@ import (
 // rejects it (cancelled). Unanswered requests expire after open_platform.mcp_confirm_hours (the draft is cancelled).
 // Smaller orders are confirmed at once, as before. The assistant is told plainly that the order waits for the owner.
 
+// confirmStatus is one of the constants below.
+type confirmStatus = string
+
 // Confirmation statuses (connect.mcp_confirmations.status).
 const (
-	confirmPending  = "pending"
-	confirmApproved = "approved"
-	confirmRejected = "rejected"
-	confirmExpired  = "expired"
-	confirmFailed   = "failed"
+	confirmPending  confirmStatus = "pending"
+	confirmApproved confirmStatus = "approved"
+	confirmRejected confirmStatus = "rejected"
+	confirmExpired  confirmStatus = "expired"
+	confirmFailed   confirmStatus = "failed"
 )
 
 // Sales permissions the console routes check (declared by sales; connect never imports it).
@@ -45,22 +48,22 @@ const (
 
 // MCPConfirmation is one assistant order waiting for (or decided by) a person.
 type MCPConfirmation struct {
-	ID             uuid.UUID  `json:"id"`
-	APIKeyID       uuid.UUID  `json:"api_key_id"`
-	KeyName        string     `json:"key_name"`
-	Tool           string     `json:"tool"`
-	OrderID        uuid.UUID  `json:"order_id"`
-	OrderNumber    string     `json:"order_number"`
-	TotalMinor     int64      `json:"total_minor"`
-	Currency       string     `json:"currency"`
-	ThresholdMinor int64      `json:"threshold_minor"`
-	Status         string     `json:"status"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ExpiresAt      time.Time  `json:"expires_at"`
-	DecidedAt      *time.Time `json:"decided_at,omitempty"`
-	DecidedBy      string     `json:"decided_by,omitempty"`
-	Reason         string     `json:"reason,omitempty"`
-	Error          string     `json:"error,omitempty"`
+	ID             uuid.UUID     `json:"id"`
+	APIKeyID       uuid.UUID     `json:"api_key_id"`
+	KeyName        string        `json:"key_name"`
+	Tool           string        `json:"tool" ts:"'create_manual_order'"`
+	OrderID        uuid.UUID     `json:"order_id"`
+	OrderNumber    string        `json:"order_number"`
+	TotalMinor     int64         `json:"total_minor"`
+	Currency       string        `json:"currency"`
+	ThresholdMinor int64         `json:"threshold_minor"`
+	Status         confirmStatus `json:"status"`
+	CreatedAt      time.Time     `json:"created_at"`
+	ExpiresAt      time.Time     `json:"expires_at"`
+	DecidedAt      *time.Time    `json:"decided_at,omitempty"`
+	DecidedBy      string        `json:"decided_by,omitempty"`
+	Reason         string        `json:"reason,omitempty"`
+	Error          string        `json:"error,omitempty"`
 }
 
 const confirmCols = `id, api_key_id, key_name, tool, order_id, order_number, total_minor, currency, threshold_minor, status, created_at,

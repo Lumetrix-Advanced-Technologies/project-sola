@@ -71,12 +71,12 @@ type PublicLink struct {
 
 // PublicLinkMeta describes the link itself.
 type PublicLinkMeta struct {
-	Purpose          string    `json:"purpose"`
-	Kind             string    `json:"kind"`
-	State            string    `json:"state"`
-	Channel          string    `json:"channel"`
-	ExpiresAt        time.Time `json:"expires_at"`
-	ExpiresInSeconds int64     `json:"expires_in_seconds"`
+	Purpose          LinkPurpose `json:"purpose"`
+	Kind             LinkKind    `json:"kind"`
+	State            string      `json:"state" ts:"LinkState"`
+	Channel          string      `json:"channel" ts:"LinkChannel"`
+	ExpiresAt        time.Time   `json:"expires_at"`
+	ExpiresInSeconds int64       `json:"expires_in_seconds"`
 }
 
 // PublicMerchant is the store header of the page: the shared shopper-page header (contracts.PublicMerchant), which
@@ -149,8 +149,8 @@ type PublicDelivery struct {
 // the platform knows the rules (Countries: one entry per country the merchant ships to, the workspace's first;
 // Australia lists its states and asks for a 4-digit postcode), with an optional phone.
 type PublicAddressForm struct {
-	Model         string              `json:"model"`   // bd_district | international
-	Country       string              `json:"country"` // the default country
+	Model         string              `json:"model" ts:"'bd_district' | 'international'"` // bd_district | international
+	Country       string              `json:"country"`                                    // the default country
 	PhoneRequired bool                `json:"phone_required"`
 	Countries     []addressform.Rules `json:"countries,omitempty"`
 }
@@ -159,20 +159,20 @@ type PublicAddressForm struct {
 // merchant's flat rate per order, 0 once FreeOverMinor is reached), and pickup when the shop offers it (free). A
 // draft-order link keeps the method staff chose (Method).
 type PublicShipping struct {
-	Currency           string `json:"currency"`
-	ShipMinor          int64  `json:"ship_minor"`
-	FreeOverMinor      int64  `json:"free_over_minor"` // 0 = no threshold
-	Pickup             bool   `json:"pickup"`
-	PickupInstructions string `json:"pickup_instructions,omitempty"`
-	Method             string `json:"method,omitempty"` // draft-order link: ship | pickup, fixed ("" = the customer chooses)
+	Currency           string                   `json:"currency"`
+	ShipMinor          int64                    `json:"ship_minor"`
+	FreeOverMinor      int64                    `json:"free_over_minor"` // 0 = no threshold
+	Pickup             bool                     `json:"pickup"`
+	PickupInstructions string                   `json:"pickup_instructions,omitempty"`
+	Method             contracts.DeliveryMethod `json:"method,omitempty"` // draft-order link: ship | pickup, fixed ("" = the customer chooses)
 }
 
 // PaymentOption is one choice in the payment picker.
 type PaymentOption struct {
-	Method  string `json:"method"` // what the submit body sends: cod | online:<provider> | bkash | nagad (legacy)
-	Kind    string `json:"kind"`   // cod | online (pay now through owletly payments) | advance (legacy shield advance flow)
-	Label   string `json:"label"`
-	LabelBN string `json:"label_bn"`
+	Method  string  `json:"method" ts:"PaymentChoice"` // what the submit body sends: cod | online:<provider> | bkash | nagad (legacy)
+	Kind    PayKind `json:"kind"`                      // cod | online (pay now through owletly payments) | advance (legacy shield advance flow)
+	Label   string  `json:"label"`
+	LabelBN string  `json:"label_bn"`
 	// Online choices only.
 	Provider string `json:"provider,omitempty"` // payments provider: bkash | nagad | stripe | sslcommerz
 	Channel  string `json:"channel,omitempty"`  // the country-pack checkout method it serves: bkash | card
@@ -185,7 +185,7 @@ type PaymentOption struct {
 
 // PublicPayment lists what the customer may pick.
 type PublicPayment struct {
-	Default string          `json:"default"`
+	Default string          `json:"default" ts:"PaymentChoice"`
 	Options []PaymentOption `json:"options"`
 	// OnlineBlockedForPreOrder: the online (pay now) options are not for a cart with a pre-order line (PublicLine /
 	// PublicVariant pre_order): the country allows only a small advance for goods not ready to ship (Bangladesh, DCOG
@@ -244,23 +244,23 @@ type PublicRules struct {
 	MinNameLength      int  `json:"min_name_length"`
 	// DeviceCheck: the page makes, keeps and sends its device code (beta D6) — only where shield scores it
 	// (contracts.FlagShieldDeviceReuse on for the workspace); off, the page neither creates nor sends one.
-	DeviceCheck bool `json:"device_check"`
+	DeviceCheck bool `json:"device_check" ts:"?"`
 }
 
 // SubmittedInfo is returned for a link that already produced an order.
 type SubmittedInfo struct {
-	OrderNumber       string    `json:"order_number"`
-	PublicStatusToken string    `json:"public_status_token,omitempty"`
-	StatusURL         string    `json:"status_url,omitempty"`
-	Outcome           string    `json:"outcome"`
-	SubmittedAt       time.Time `json:"submitted_at"`
+	OrderNumber       string            `json:"order_number"`
+	PublicStatusToken string            `json:"public_status_token,omitempty"`
+	StatusURL         string            `json:"status_url,omitempty"`
+	Outcome           SubmissionOutcome `json:"outcome"`
+	SubmittedAt       time.Time         `json:"submitted_at"`
 }
 
 // PublicAdvance describes an advance-fee link.
 type PublicAdvance struct {
 	AmountMinor int64    `json:"amount_minor"`
 	Currency    string   `json:"currency"`
-	Methods     []string `json:"methods"`
+	Methods     []string `json:"methods" ts:"PaymentMethod[]"`
 	Paid        bool     `json:"paid"`
 }
 
@@ -270,7 +270,7 @@ type NextAction struct {
 	// hosted page; or switch to cash on delivery with POST …/cod when cod_available, which cancels the open
 	// attempt) | payment_failed (retry with POST …/pay, or switch to cash on delivery with POST …/cod when
 	// cod_available) | paid (the payment was received; the order is being confirmed — keep polling)
-	Type        string     `json:"type"`
+	Type        string     `json:"type" ts:"NextActionType"`
 	PaymentURL  string     `json:"payment_url,omitempty"`
 	AmountMinor *int64     `json:"amount_minor,omitempty"`
 	Currency    string     `json:"currency,omitempty"`
@@ -319,7 +319,7 @@ type Tracking struct {
 type PublicStatus struct {
 	OrderNumber      string                `json:"order_number"`
 	Status           contracts.OrderStatus `json:"status"`
-	Stage            string                `json:"stage"`
+	Stage            CustomerStage         `json:"stage"`
 	NextAction       NextAction            `json:"next_action"`
 	PollAfterSeconds int                   `json:"poll_after_seconds"`
 	PaymentMethod    string                `json:"payment_method"`
@@ -328,14 +328,14 @@ type PublicStatus struct {
 	DeliveryDistrict string                `json:"delivery_district,omitempty"`
 	// Outside Bangladesh (BUG-0490): how the order reaches the customer (ship | pickup) and the city / region / country
 	// it ships to (no street).
-	DeliveryMethod  string               `json:"delivery_method,omitempty"`
-	DeliveryCity    string               `json:"delivery_city,omitempty"`
-	DeliveryRegion  string               `json:"delivery_region,omitempty"`
-	DeliveryCountry string               `json:"delivery_country,omitempty"`
-	Tracking        *Tracking            `json:"tracking,omitempty"`
-	Payment         *PublicOnlinePayment `json:"payment,omitempty"` // the online prepayment of a pay-first order
-	PlacedAt        time.Time            `json:"placed_at"`
-	UpdatedAt       time.Time            `json:"updated_at"`
+	DeliveryMethod  contracts.DeliveryMethod `json:"delivery_method,omitempty"`
+	DeliveryCity    string                   `json:"delivery_city,omitempty"`
+	DeliveryRegion  string                   `json:"delivery_region,omitempty"`
+	DeliveryCountry string                   `json:"delivery_country,omitempty"`
+	Tracking        *Tracking                `json:"tracking,omitempty"`
+	Payment         *PublicOnlinePayment     `json:"payment,omitempty"` // the online prepayment of a pay-first order
+	PlacedAt        time.Time                `json:"placed_at"`
+	UpdatedAt       time.Time                `json:"updated_at"`
 }
 
 // SubmitRequest is the body of POST /public/v1/checkout/links/{token}/submit.
@@ -344,11 +344,11 @@ type SubmitRequest struct {
 	Phone         string        `json:"phone"`
 	Address       submitAddress `json:"address"`
 	Lines         []reqLine     `json:"lines"`
-	PaymentMethod string        `json:"payment_method"`
+	PaymentMethod string        `json:"payment_method" ts:"PaymentChoice"`
 	VoucherCode   string        `json:"voucher_code"`
 	Note          string        `json:"note"`
 	// DeliveryMethod: ship (default) | pickup — outside Bangladesh, when the shop offers pickup (BUG-0490).
-	DeliveryMethod string `json:"delivery_method"`
+	DeliveryMethod contracts.DeliveryMethod `json:"delivery_method"`
 	// AcceptTerms: the shopper ticked the (unchecked) box agreeing to the shop's published terms, refund and privacy
 	// policies (PublicSite.ConsentPolicies). Required to pay online while the shop publishes any of them; recorded with
 	// the order (BUG-0600).
@@ -372,10 +372,10 @@ type SubmitResult struct {
 	PublicStatusToken string                `json:"public_status_token"`
 	StatusURL         string                `json:"status_url"`
 	Status            contracts.OrderStatus `json:"status"`
-	Stage             string                `json:"stage"`
+	Stage             CustomerStage         `json:"stage"`
 	NextAction        NextAction            `json:"next_action"`
 	Totals            PublicOrderTotals     `json:"totals"`
-	Outcome           string                `json:"outcome"`
+	Outcome           string                `json:"outcome" ts:"'order_created' | 'order_updated'"`
 	Replayed          bool                  `json:"replayed"`
 	Payment           *PublicOnlinePayment  `json:"payment,omitempty"` // pay-first orders: the online payment
 }
@@ -393,9 +393,9 @@ type PublicQuote struct {
 	DeliveryKnown  bool              `json:"delivery_known"`
 	District       string            `json:"district,omitempty"`
 	VoucherApplied bool              `json:"voucher_applied"`
-	PaymentMethod  string            `json:"payment_method"`
+	PaymentMethod  string            `json:"payment_method" ts:"PaymentChoice"`
 	// DeliveryMethod outside Bangladesh: ship | pickup (delivery is known without an address: the flat rate). BUG-0490.
-	DeliveryMethod string `json:"delivery_method,omitempty"`
+	DeliveryMethod contracts.DeliveryMethod `json:"delivery_method,omitempty"`
 }
 
 // ---------------------------------------------------------------------------------------------------

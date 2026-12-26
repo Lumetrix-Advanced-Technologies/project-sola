@@ -135,12 +135,12 @@ type FeedbackCluster struct {
 	Title             string     `json:"title"`
 	Area              string     `json:"area"`
 	AreaLabel         string     `json:"area_label"`
-	Kind              string     `json:"kind"`
-	Severity          string     `json:"severity"`
-	SeverityReasons   []string   `json:"severity_reasons"`
-	Team              string     `json:"team"`
+	Kind              string     `json:"kind" ts:"FeedbackKind"`
+	Severity          string     `json:"severity" ts:"FeedbackSeverity"`
+	SeverityReasons   []string   `json:"severity_reasons" ts:"SeverityReason[]"`
+	Team              Team       `json:"team"`
 	TeamLabel         string     `json:"team_label"`
-	Status            string     `json:"status"`
+	Status            string     `json:"status" ts:"FeedbackStatus"`
 	Reports           int        `json:"reports"`
 	Reporters         int        `json:"reporters"`
 	Workspaces        int        `json:"workspaces"`
@@ -151,7 +151,7 @@ type FeedbackCluster struct {
 	ReleasedIn        string     `json:"released_in"`
 	OverriddenBy      string     `json:"overridden_by,omitempty"`
 	OverriddenAt      *time.Time `json:"overridden_at,omitempty"`
-	EscalatedSeverity string     `json:"escalated_severity,omitempty"`
+	EscalatedSeverity string     `json:"escalated_severity,omitempty" ts:"'' | 'blocker' | 'high'"`
 	EscalatedAt       *time.Time `json:"escalated_at,omitempty"`
 	DigestedAt        *time.Time `json:"digested_at,omitempty"`
 	FirstSeen         time.Time  `json:"first_seen"`
@@ -983,13 +983,13 @@ func (s *service) clusterDetail(ctx context.Context, id uuid.UUID) (map[string]a
 
 // ClusterUpdate is a person's change of a cluster (nil = unchanged).
 type ClusterUpdate struct {
-	ClusterID  uuid.UUID `json:"cluster_id"`
+	ClusterID  uuid.UUID `json:"cluster_id" ts:"!"`
 	Title      *string   `json:"title"`
 	Area       *string   `json:"area"`
-	Kind       *string   `json:"kind"`
-	Severity   *string   `json:"severity"`
-	Team       *string   `json:"team"`
-	Status     *string   `json:"status"`
+	Kind       *string   `json:"kind" ts:"'bug' | 'idea' | 'other' | 'praise' | 'question'"`
+	Severity   *string   `json:"severity" ts:"'blocker' | 'high' | 'low' | 'normal'"`
+	Team       *string   `json:"team" ts:"'edu' | 'erp' | 'keeper' | 'live' | 'platform' | 'xr'"`
+	Status     *string   `json:"status" ts:"'duplicate' | 'fixed' | 'in_progress' | 'new' | 'released' | 'resolved' | 'triaged' | 'wont_fix'"`
 	Assignee   *string   `json:"assignee"`
 	BugRef     *string   `json:"bug_ref"`
 	Note       *string   `json:"note"`

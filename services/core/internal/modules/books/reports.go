@@ -57,19 +57,19 @@ func (s *service) reportCompany(ctx context.Context, tid, companyID uuid.UUID) (
 
 // TBRow is one account of the trial balance.
 type TBRow struct {
-	AccountID          uuid.UUID `json:"account_id"`
-	Code               string    `json:"code"`
-	Name               string    `json:"name"`
-	NameBn             string    `json:"name_bn"`
-	Type               string    `json:"type"`
-	Subtype            string    `json:"subtype"`
-	OpeningDebitMinor  int64     `json:"opening_debit_minor"`
-	OpeningCreditMinor int64     `json:"opening_credit_minor"`
-	DebitMinor         int64     `json:"debit_minor"`
-	CreditMinor        int64     `json:"credit_minor"`
-	ClosingDebitMinor  int64     `json:"closing_debit_minor"`
-	ClosingCreditMinor int64     `json:"closing_credit_minor"`
-	BalanceMinor       int64     `json:"balance_minor"` // closing, in the account's natural sign
+	AccountID          uuid.UUID   `json:"account_id"`
+	Code               string      `json:"code"`
+	Name               string      `json:"name"`
+	NameBn             string      `json:"name_bn"`
+	Type               AccountType `json:"type"`
+	Subtype            string      `json:"subtype"`
+	OpeningDebitMinor  int64       `json:"opening_debit_minor"`
+	OpeningCreditMinor int64       `json:"opening_credit_minor"`
+	DebitMinor         int64       `json:"debit_minor"`
+	CreditMinor        int64       `json:"credit_minor"`
+	ClosingDebitMinor  int64       `json:"closing_debit_minor"`
+	ClosingCreditMinor int64       `json:"closing_credit_minor"`
+	BalanceMinor       int64       `json:"balance_minor"` // closing, in the account's natural sign
 }
 
 // TrialBalance is GET /reports/trial-balance.
@@ -242,7 +242,7 @@ type ReportSection struct {
 // ProfitAndLoss is GET /reports/profit-and-loss.
 type ProfitAndLoss struct {
 	CompanyID          uuid.UUID        `json:"company_id"`
-	BranchID           *uuid.UUID       `json:"branch_id,omitempty"` // set when the report is narrowed to one branch (beta B1)
+	BranchID           *uuid.UUID       `json:"branch_id,omitempty" ts:"null"` // set when the report is narrowed to one branch (beta B1)
 	Currency           string           `json:"currency"`
 	From               Date             `json:"from"`
 	To                 Date             `json:"to"`
@@ -468,7 +468,7 @@ type GLLine struct {
 	DebitMinor   int64      `json:"debit_minor"`
 	CreditMinor  int64      `json:"credit_minor"`
 	BalanceMinor int64      `json:"balance_minor"` // running, natural sign
-	State        string     `json:"state"`
+	State        string     `json:"state" ts:"EntryState"`
 	SourceType   string     `json:"source_type"`
 }
 
@@ -562,36 +562,48 @@ func (s *service) GeneralLedger(ctx context.Context, tid uuid.UUID, accountID *u
 
 // --- aged receivables / payables ------------------------------------------------------------------------------------
 
+// AgedBucket is the age of an open document (AgeBucket).
+type AgedBucket = string
+
+// The age buckets.
+const (
+	BucketCurrent AgedBucket = "current"
+	Bucket1To30   AgedBucket = "1_30"
+	Bucket31To60  AgedBucket = "31_60"
+	Bucket61To90  AgedBucket = "61_90"
+	Bucket90Plus  AgedBucket = "90_plus"
+)
+
 // AgedItem is one open document.
 type AgedItem struct {
-	InvoiceID      uuid.UUID  `json:"invoice_id"`
-	Number         string     `json:"number"`
-	Kind           string     `json:"kind"`
-	ContactID      *uuid.UUID `json:"contact_id"`
-	PartnerName    string     `json:"partner_name"`
-	OrderNumber    string     `json:"order_number"`
-	IssueDate      Date       `json:"issue_date"`
-	DueDate        Date       `json:"due_date"`
-	DaysOverdue    int        `json:"days_overdue"`
-	Bucket         string     `json:"bucket"`
-	AmountDueMinor int64      `json:"amount_due_minor"`
+	InvoiceID      uuid.UUID   `json:"invoice_id"`
+	Number         string      `json:"number"`
+	Kind           InvoiceKind `json:"kind"`
+	ContactID      *uuid.UUID  `json:"contact_id"`
+	PartnerName    string      `json:"partner_name"`
+	OrderNumber    string      `json:"order_number"`
+	IssueDate      Date        `json:"issue_date"`
+	DueDate        Date        `json:"due_date"`
+	DaysOverdue    int         `json:"days_overdue"`
+	Bucket         AgedBucket  `json:"bucket"`
+	AmountDueMinor int64       `json:"amount_due_minor"`
 }
 
 // AgedPartner aggregates a partner's open documents per bucket.
 type AgedPartner struct {
 	ContactID   *uuid.UUID       `json:"contact_id"`
 	PartnerName string           `json:"partner_name"`
-	Buckets     map[string]int64 `json:"buckets"`
+	Buckets     map[string]int64 `json:"buckets" ts:"Record<AgeBucket, number>"`
 	TotalMinor  int64            `json:"total_minor"`
 }
 
 // AgedReport is GET /reports/aged-receivables (and aged-payables).
 type AgedReport struct {
-	Kind       string           `json:"kind"` // receivable | payable
+	Kind       string           `json:"kind" ts:"'payable' | 'receivable'"` // receivable | payable
 	Currency   string           `json:"currency"`
 	AsOf       Date             `json:"as_of"`
-	Buckets    []string         `json:"buckets"`
-	Totals     map[string]int64 `json:"totals"`
+	Buckets    []AgedBucket     `json:"buckets"`
+	Totals     map[string]int64 `json:"totals" ts:"Record<AgeBucket, number>"`
 	TotalMinor int64            `json:"total_minor"`
 	Partners   []AgedPartner    `json:"partners"`
 	Items      []AgedItem       `json:"items"`

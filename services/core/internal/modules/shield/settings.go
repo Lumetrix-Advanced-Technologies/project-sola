@@ -151,17 +151,20 @@ func (c Credentials) Provider(name string) map[string]string {
 	return m
 }
 
+// AdvanceMode is one of the enumerations below.
+type AdvanceMode = string
+
 // Enumerations.
 const (
 	PolicyAuto    = "auto"
 	PolicyVoice   = "voice"
 	PolicyAdvance = "advance"
 
-	FeeModeDeliveryCharge = "delivery_charge"
-	FeeModePercent        = "percent"
-	FeeModeManual         = "manual" // override with an explicit amount
+	FeeModeDeliveryCharge AdvanceMode = "delivery_charge"
+	FeeModePercent        AdvanceMode = "percent"
+	FeeModeManual         AdvanceMode = "manual" // override with an explicit amount
 	// FeeModePrepayment: the whole amount due of an order the customer chose to pay by wallet (collect_prepayment).
-	FeeModePrepayment = "prepayment"
+	FeeModePrepayment AdvanceMode = "prepayment"
 
 	ActionManualReview = "manual_review"
 	ActionCancel       = "cancel"

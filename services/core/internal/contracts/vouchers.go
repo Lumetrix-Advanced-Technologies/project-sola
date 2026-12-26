@@ -12,12 +12,15 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
+// VoucherType is one of the voucher types below.
+type VoucherType = string
+
 // Voucher types.
 const (
-	VoucherPercentOff   = "percent_off"   // Value = basis points (1000 = 10%)
-	VoucherAmountOff    = "amount_off"    // Value = minor units
-	VoucherFreeDelivery = "free_delivery" // waives the delivery charge
-	VoucherGiftProduct  = "gift_product"  // GiftProductID added at zero price
+	VoucherPercentOff   VoucherType = "percent_off"   // Value = basis points (1000 = 10%)
+	VoucherAmountOff    VoucherType = "amount_off"    // Value = minor units
+	VoucherFreeDelivery VoucherType = "free_delivery" // waives the delivery charge
+	VoucherGiftProduct  VoucherType = "gift_product"  // GiftProductID added at zero price
 )
 
 // Typed voucher failures; consumers map them to 422 problem codes.

@@ -34,17 +34,23 @@ import (
 // scale) is legacy: kept for workspaces already on it, offered on the old plan endpoints only while
 // catalog.offer_legacy_plans is on, never on the configurator or the public pricing page.
 
+// ModuleKind is one of the catalogue module kinds below.
+type ModuleKind = string
+
 // Catalogue module kinds.
 const (
-	ModuleCore = "core"
-	ModulePaid = "paid"
-	ModuleFree = "free"
+	ModuleCore ModuleKind = "core"
+	ModulePaid ModuleKind = "paid"
+	ModuleFree ModuleKind = "free"
 )
+
+// CatalogPricingStatus is one of the constants below.
+type CatalogPricingStatus = string
 
 // Catalogue statuses (catalog.status).
 const (
-	CatalogProposal = "proposal" // v1 prices proposed by engineering, not approved by the founders (P2-14); legacy since v2.2
-	CatalogApproved = "approved" // the founders approved these v1 prices (approved_by, approved_on recorded)
+	CatalogProposal CatalogPricingStatus = "proposal" // v1 prices proposed by engineering, not approved by the founders (P2-14); legacy since v2.2
+	CatalogApproved CatalogPricingStatus = "approved" // the founders approved these v1 prices (approved_by, approved_on recorded)
 )
 
 // Module availability.
@@ -56,12 +62,15 @@ const (
 // PlanModules is the code of the modular plan (its price and modules come from the subscription's items).
 const PlanModules = "modules"
 
+// SelectionReason is one of the selection reasons on a quote line below.
+type SelectionReason = string
+
 // Selection reasons on a quote line.
 const (
-	ReasonCore     = "core"
-	ReasonSelected = "selected"
-	ReasonRequired = "required"
-	ReasonFree     = "free"
+	ReasonCore     SelectionReason = "core"
+	ReasonSelected SelectionReason = "selected"
+	ReasonRequired SelectionReason = "required"
+	ReasonFree     SelectionReason = "free"
 )
 
 // CatalogSettings is the module catalogue (setting catalog; global, ops-editable).
@@ -363,10 +372,10 @@ type QuoteLine struct {
 	Name   string `json:"name"`
 	NameBN string `json:"name_bn,omitempty"`
 	Suite  string `json:"suite"`
-	Kind   string `json:"kind"`
+	Kind   string `json:"kind" ts:"'add_on' | 'core' | 'free' | 'paid' | 'payg' | 'plan'"`
 	// Reason: core (always included) | selected | required (added because RequiredBy needs it) | free.
-	Reason     string `json:"reason"`
-	RequiredBy string `json:"required_by,omitempty"`
+	Reason     SelectionReason `json:"reason"`
+	RequiredBy string          `json:"required_by,omitempty"`
 	// ListMinor is the list price for the interval; AmountMinor what this line costs after the bundle and pilot
 	// discounts (allocated so the lines add up to the total exactly).
 	ListMinor   int64  `json:"list_minor"`
@@ -387,9 +396,9 @@ type QuoteBundle struct {
 
 // Quote is a priced selection (before tax figures, which the service adds: tax.go decides them per country).
 type Quote struct {
-	Currency string      `json:"currency"`
-	Interval string      `json:"interval"`
-	Lines    []QuoteLine `json:"lines"`
+	Currency string          `json:"currency"`
+	Interval BillingInterval `json:"interval"`
+	Lines    []QuoteLine     `json:"lines"`
 	// Free modules included at no cost (owlEDU), and the ones switched off.
 	SwitchedOff []string     `json:"switched_off"`
 	Bundle      *QuoteBundle `json:"bundle,omitempty"`
@@ -402,10 +411,10 @@ type Quote struct {
 	// Entitled are the platform module ids the selection switches on (sorted).
 	Entitled []string `json:"entitled_modules"`
 	// Limits are the selection's quotas (summed over its modules; absent = unlimited).
-	Limits map[string]int64 `json:"limits"`
+	Limits map[string]int64 `json:"limits" ts:"Partial<Record<LimitKey, number>>"`
 	// CatalogStatus: proposal (the v1 module prices, never approved by the founders: the legacy catalogue, superseded by
 	// pricing v2.2) | approved.
-	CatalogStatus string `json:"catalog_status"`
+	CatalogStatus CatalogPricingStatus `json:"catalog_status"`
 }
 
 // Codes returns the quote's billed module codes (core and paid, in line order).

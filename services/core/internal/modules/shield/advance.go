@@ -446,34 +446,34 @@ type AdvanceView struct {
 	OrderNumber string    `json:"order_number"`
 	AmountMinor int64     `json:"amount_minor"`
 	Currency    string    `json:"currency"`
-	Status      string    `json:"status"` // awaiting_payment | paid | expired | closed
-	Providers   []string  `json:"providers"`
-	Provider    string    `json:"provider"`
+	Status      string    `json:"status" ts:"'awaiting_payment' | 'closed' | 'expired' | 'paid'"` // awaiting_payment | paid | expired | closed
+	Providers   []string  `json:"providers" ts:"AdvanceProvider[]"`
+	Provider    string    `json:"provider" ts:"AdvanceProvider | ''"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	Merchant    string    `json:"merchant"`
 	Message     string    `json:"message"`
 	// Added 2026-12-02 (advance fee on payments).
-	Rail string `json:"rail"` // payments | wallet (deprecated)
+	Rail AdvanceRail `json:"rail" ts:"?"` // payments | wallet (deprecated)
 	// NextAction is the open payments attempt the shopper can resume (the provider's hosted page); nil = POST …/pay.
 	NextAction    *contracts.PaymentNextAction `json:"next_action,omitempty"`
 	AttemptStatus string                       `json:"attempt_status,omitempty"` // the current payments attempt
 	FailureCode   string                       `json:"failure_code,omitempty"`   // why the last attempt failed
-	Country       string                       `json:"country"`
+	Country       string                       `json:"country" ts:"?"`
 	// Disclosures are shown before payment, Bangla first (Bangladesh: DCOG 2021, legal research §5 A13).
-	Disclosures []Disclosure `json:"disclosures"`
+	Disclosures []Disclosure `json:"disclosures" ts:"?"`
 	// ProviderOptions are Providers with their button labels and refund mode (Bangladesh: bKash and Nagad, both
 	// first-class; the shopper chooses and the payments attempt records the choice). Added 2026-12-02.
-	ProviderOptions []AdvanceProviderOption `json:"provider_options"`
+	ProviderOptions []AdvanceProviderOption `json:"provider_options" ts:"?"`
 }
 
 // AdvanceProviderOption is one way to pay an advance fee on the public page.
 type AdvanceProviderOption struct {
-	Name    string `json:"name"`     // bkash | nagad | sslcommerz (Bangladesh card contingency) | stripe
-	Label   string `json:"label"`    // "bKash", "Nagad", "Card (Visa / Mastercard)"
-	LabelBN string `json:"label_bn"` // "বিকাশ", "নগদ", "কার্ড (ভিসা / মাস্টারকার্ড)"
+	Name    string `json:"name" ts:"AdvanceProvider"` // bkash | nagad | sslcommerz (Bangladesh card contingency) | stripe
+	Label   string `json:"label"`                     // "bKash", "Nagad", "Card (Visa / Mastercard)"
+	LabelBN string `json:"label_bn"`                  // "বিকাশ", "নগদ", "কার্ড (ভিসা / মাস্টারকার্ড)"
 	// RefundMode is how a refund of this payment is made: api (Owletly sends it) or manual (Nagad: the shop refunds from
 	// its Nagad merchant account). "" for the deprecated wallet rail.
-	RefundMode string `json:"refund_mode,omitempty"`
+	RefundMode contracts.PaymentRefundMode `json:"refund_mode,omitempty"`
 	// Note says who the shopper pays when the provider's page carries a gateway's brand (SSLCommerz: the shop,
 	// directly; card details are entered only on the gateway's page). Added 2026-12-03 (card contingency).
 	Note   string `json:"note,omitempty"`
@@ -495,11 +495,11 @@ func providerOptions(names []string, modes map[string]string) []AdvanceProviderO
 
 // PayStart is the answer to "pay with <provider>": where to send the customer.
 type PayStart struct {
-	Provider    string `json:"provider"`
+	Provider    string `json:"provider" ts:"AdvanceProvider"`
 	RedirectURL string `json:"redirect_url"`
 	PaymentID   string `json:"payment_id"` // the payments attempt id (rail payments) or the wallet payment id (legacy)
 	// Added 2026-12-02: the payments attempt and its next action (rail payments).
-	Rail       string                       `json:"rail"`
+	Rail       AdvanceRail                  `json:"rail" ts:"?"`
 	AttemptID  *uuid.UUID                   `json:"attempt_id,omitempty"`
 	NextAction *contracts.PaymentNextAction `json:"next_action,omitempty"`
 }
@@ -1139,7 +1139,7 @@ func (s *service) runDispatchSLA(ctx context.Context, j jobs.Job) error {
 // RefundInput refunds a paid advance (merchant / ops decision; automatic only when its order is cancelled and
 // advance_refund_on_cancel is on).
 type RefundInput struct {
-	Reason      string `json:"reason"`
+	Reason      string `json:"reason" ts:"!"`
 	AmountMinor *int64 `json:"amount_minor,omitempty"` // default: everything still held
 }
 

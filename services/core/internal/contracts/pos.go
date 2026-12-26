@@ -72,7 +72,7 @@ type POSDayFigures struct {
 
 // POSDayMethod is what one counter method took and paid back in a day.
 type POSDayMethod struct {
-	Method         string `json:"method"`
+	Method         string `json:"method" ts:"PosMethod"`
 	Count          int64  `json:"count"` // payments taken (refunds not counted)
 	PaymentsMinor  int64  `json:"payments_minor"`
 	RefundsMinor   int64  `json:"refunds_minor"`

@@ -33,12 +33,15 @@ import (
 // behalf: what is missing is a setup checklist in the console, and the Bangladesh card contingency's SSLCommerz card is
 // offered only once the list is complete. Module doc: checkout.md §3.7.
 
+// PolicyKind is one of the policy kinds a shop publishes on its pages below.
+type PolicyKind = string
+
 // Policy kinds a shop publishes on its pages.
 const (
-	PolicyTerms    = "terms"
-	PolicyRefund   = "refund"
-	PolicyPrivacy  = "privacy"
-	PolicyDelivery = "delivery"
+	PolicyTerms    PolicyKind = "terms"
+	PolicyRefund   PolicyKind = "refund"
+	PolicyPrivacy  PolicyKind = "privacy"
+	PolicyDelivery PolicyKind = "delivery"
 )
 
 // PolicyKinds is every policy a shop's pages show, in footer order.
@@ -48,17 +51,23 @@ var PolicyKinds = []string{PolicyTerms, PolicyRefund, PolicyPrivacy, PolicyDeliv
 // ones (SSLCommerz: "an unchecked checkbox before placing the order linking to the T&C, privacy and refund policies").
 var consentKinds = []string{PolicyTerms, PolicyRefund, PolicyPrivacy}
 
+// PolicySource is where a policy's text came from.
+type PolicySource = string
+
 // Policy sources.
 const (
-	SourceOwn       = "own"      // the merchant wrote it
-	SourceTemplate  = "template" // started from the plain template, blanks filled and reviewed
-	sourceWithdrawn = "withdrawn"
+	SourceOwn       PolicySource = "own"      // the merchant wrote it
+	SourceTemplate  PolicySource = "template" // started from the plain template, blanks filled and reviewed
+	sourceWithdrawn              = "withdrawn"
 )
+
+// ConsentContext is one of the constants below.
+type ConsentContext = string
 
 // Consent contexts: the checkout submit (pay-first) and the advance-fee page (shield's pay button).
 const (
-	ConsentCheckout = "checkout_submit"
-	ConsentAdvance  = "advance_pay"
+	ConsentCheckout ConsentContext = "checkout_submit"
+	ConsentAdvance  ConsentContext = "advance_pay"
 )
 
 const (
@@ -128,20 +137,20 @@ type ShopIdentity struct {
 
 // ShopPolicy is one published version of a policy.
 type ShopPolicy struct {
-	Kind        string    `json:"kind"`
-	Version     int       `json:"version"`
-	Body        string    `json:"body"`
-	Source      string    `json:"source"`
-	PublishedBy string    `json:"published_by,omitempty"`
-	PublishedAt time.Time `json:"published_at"`
+	Kind        PolicyKind   `json:"kind"`
+	Version     int          `json:"version"`
+	Body        string       `json:"body"`
+	Source      PolicySource `json:"source"`
+	PublishedBy string       `json:"published_by,omitempty"`
+	PublishedAt time.Time    `json:"published_at"`
 }
 
 // ChecklistItem is one thing the shop's pages need (the console's setup checklist).
 type ChecklistItem struct {
-	Key  string `json:"key"` // legal_name | address | phone | email | identity_number | policy.<kind>
+	Key  string `json:"key" ts:"ShopChecklistKey"` // legal_name | address | phone | email | identity_number | policy.<kind>
 	Done bool   `json:"done"`
 	// Module is where it is set: checkout (GET/PUT /v1/checkout/shop/…) or shield (merchant_identity_*).
-	Module string `json:"module"`
+	Module string `json:"module" ts:"'checkout' | 'shield'"`
 }
 
 // ShopView is the response of GET /v1/checkout/shop (and of every change to it).
@@ -158,8 +167,8 @@ type ShopView struct {
 	// Country is the workspace's country (ISO 3166-1 alpha-2); IdentityRequired: its online sellers show a business registration number
 	// (Bangladesh: DCOG 2021 ৩.১.১২, shield's merchant_identity_*), so the checklist asks for it. Elsewhere the number is
 	// shown when given but is not on the checklist.
-	Country          string `json:"country"`
-	IdentityRequired bool   `json:"identity_required"`
+	Country          string `json:"country" ts:"?"`
+	IdentityRequired bool   `json:"identity_required" ts:"?"`
 }
 
 // ShopDetailsInput is the body of PUT /v1/checkout/shop/details (every field; "" clears one).
@@ -172,23 +181,23 @@ type ShopDetailsInput struct {
 
 // PublishPolicyInput is the body of PUT /v1/checkout/shop/policies/{kind}.
 type PublishPolicyInput struct {
-	Body   string `json:"body"`
-	Source string `json:"source"` // own (default) | template
+	Body   string       `json:"body" ts:"!"`
+	Source PolicySource `json:"source"` // own (default) | template
 	// Reviewed: the merchant confirms it read the text and that it is the shop's policy (required).
-	Reviewed bool `json:"reviewed"`
+	Reviewed bool `json:"reviewed" ts:"!"`
 }
 
 // PolicyTemplate is a plain starting text for a policy, filled with the shop's own details; Blanks counts what the
 // merchant still has to fill ([[…]]).
 type PolicyTemplate struct {
-	Kind   string `json:"kind"`
-	Body   string `json:"body"`
-	Blanks int    `json:"blanks"`
+	Kind   PolicyKind `json:"kind"`
+	Body   string     `json:"body"`
+	Blanks int        `json:"blanks"`
 }
 
 // PolicyTemplates is the response of GET /v1/checkout/shop/templates.
 type PolicyTemplates struct {
-	Lang      string           `json:"lang"`
+	Lang      string           `json:"lang" ts:"'bn' | 'en'"`
 	Templates []PolicyTemplate `json:"templates"`
 }
 
@@ -204,7 +213,7 @@ type PublicSite struct {
 	Email           string            `json:"email,omitempty"`
 	Identity        *PublicIdentity   `json:"identity,omitempty"`
 	Policies        []PublicPolicyRef `json:"policies"`
-	ConsentPolicies []string          `json:"consent_policies"`
+	ConsentPolicies []PolicyKind      `json:"consent_policies"`
 }
 
 // PublicIdentity is the business identity number with its name in English and Bangla.
@@ -217,17 +226,17 @@ type PublicIdentity struct {
 
 // PublicPolicyRef names a published policy (its text: GET /public/v1/checkout/links/{token}/policies/{kind}).
 type PublicPolicyRef struct {
-	Kind        string    `json:"kind"`
-	Version     int       `json:"version"`
-	PublishedAt time.Time `json:"published_at"`
+	Kind        PolicyKind `json:"kind"`
+	Version     int        `json:"version"`
+	PublishedAt time.Time  `json:"published_at"`
 }
 
 // PublicPolicy is a policy's text as a shopper reads it.
 type PublicPolicy struct {
-	Kind        string    `json:"kind"`
-	Version     int       `json:"version"`
-	Body        string    `json:"body"`
-	PublishedAt time.Time `json:"published_at"`
+	Kind        PolicyKind `json:"kind"`
+	Version     int        `json:"version"`
+	Body        string     `json:"body"`
+	PublishedAt time.Time  `json:"published_at"`
 }
 
 // ConsentRequest is the body of POST /public/v1/checkout/links/{token}/consent (the advance-fee page, before pay).
@@ -243,8 +252,8 @@ type ConsentRequest struct {
 
 // PolicyVersion is a policy as agreed to.
 type PolicyVersion struct {
-	Kind    string `json:"kind"`
-	Version int    `json:"version"`
+	Kind    PolicyKind `json:"kind"`
+	Version int        `json:"version"`
 }
 
 // Consent is one recorded consent (the dispute record; staff see it on the link).
@@ -253,7 +262,7 @@ type Consent struct {
 	LinkID        uuid.UUID       `json:"link_id"`
 	SubmissionID  *uuid.UUID      `json:"submission_id,omitempty"`
 	OrderID       *uuid.UUID      `json:"order_id,omitempty"`
-	Context       string          `json:"context"`
+	Context       ConsentContext  `json:"context"`
 	PaymentMethod string          `json:"payment_method,omitempty"`
 	Policies      []PolicyVersion `json:"policies"`
 	// NetworkNoticeVersion is the shopper fraud-check notice the page showed (D-1686; "" none): shield shares an order

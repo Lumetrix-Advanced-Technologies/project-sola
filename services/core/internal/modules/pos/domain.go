@@ -38,13 +38,16 @@ const (
 	EventSessionRestated = "pos.session.restated"
 )
 
+// RefundMethod is one of the constants below.
+type RefundMethod = string
+
 // Counter payment methods (D-587, D-1679: Owletly never initiates, holds or settles a counter payment; the cashier
 // takes it on the merchant's own QR, number or card terminal and records it here).
 const (
-	MethodCash         = "cash"
-	MethodBkashQR      = "merchant_bkash_qr"      // the merchant's own bKash QR or merchant number
-	MethodCardTerminal = "merchant_card_terminal" // the merchant's own card terminal (its acquirer settles)
-	MethodNagad        = "merchant_nagad"         // built, off (FlagNagadCounter)
+	MethodCash         RefundMethod = "cash"
+	MethodBkashQR      RefundMethod = "merchant_bkash_qr"      // the merchant's own bKash QR or merchant number
+	MethodCardTerminal RefundMethod = "merchant_card_terminal" // the merchant's own card terminal (its acquirer settles)
+	MethodNagad        RefundMethod = "merchant_nagad"         // built, off (FlagNagadCounter)
 )
 
 // Methods lists every counter method.
@@ -74,22 +77,31 @@ func booksMethod(m string) string {
 // transfer (a card terminal's approval code repeats across days and terminals, so only wallets are checked, B5).
 func walletMethod(m string) bool { return m == MethodBkashQR || m == MethodNagad }
 
+// SessionStatus is one of the session statuses below.
+type SessionStatus = string
+
 // Session statuses.
 const (
-	SessionOpen   = "open"
-	SessionClosed = "closed"
+	SessionOpen   SessionStatus = "open"
+	SessionClosed SessionStatus = "closed"
 )
+
+// PaymentKind is one of the constants below.
+type PaymentKind = string
 
 // Payment kinds (pos.payments.kind).
 const (
-	KindPayment = "payment"
-	KindRefund  = "refund"
+	KindPayment PaymentKind = "payment"
+	KindRefund  PaymentKind = "refund"
 )
+
+// CashKind is one of the cash movement kinds below.
+type CashKind = string
 
 // Cash movement kinds.
 const (
-	CashIn  = "in"
-	CashOut = "out"
+	CashIn  CashKind = "in"
+	CashOut CashKind = "out"
 )
 
 // Register is a till of a branch.
@@ -102,14 +114,14 @@ type Register struct {
 	ReceiptHeader  string    `json:"receipt_header"`
 	ReceiptFooter  string    `json:"receipt_footer"`
 	AllowNegative  bool      `json:"allow_negative"`
-	PaymentMethods []string  `json:"payment_methods"`
+	PaymentMethods []string  `json:"payment_methods" ts:"PosMethod[]"`
 	// BkashMerchantNumber and BkashQRPayload are the merchant's own bKash merchant number and the text of their own
 	// bKash QR, which the till shows the customer (record-only, D-1679); "" = not set.
 	BkashMerchantNumber string `json:"bkash_merchant_number"`
 	BkashQRPayload      string `json:"bkash_qr_payload"`
 	// ReceiptWidthMM is the till printer's paper (58 or 80 mm); ReceiptOwletlyFooter prints "Owletly" at the foot of
 	// the receipt (off by default: the receipt is the merchant's, D-1081).
-	ReceiptWidthMM       int        `json:"receipt_width_mm"`
+	ReceiptWidthMM       int        `json:"receipt_width_mm" ts:"58 | 80"`
 	ReceiptOwletlyFooter bool       `json:"receipt_owletly_footer"`
 	Version              int        `json:"version"`
 	CreatedAt            time.Time  `json:"created_at"`
@@ -123,25 +135,25 @@ type Register struct {
 
 // Session is a cashier's shift on a register.
 type Session struct {
-	ID                uuid.UUID  `json:"id"`
-	RegisterID        uuid.UUID  `json:"register_id"`
-	BranchID          uuid.UUID  `json:"branch_id"`
-	Status            string     `json:"status"`
-	Currency          string     `json:"currency"`
-	OpeningFloatMinor int64      `json:"opening_float_minor"`
-	OpenedBy          *uuid.UUID `json:"opened_by"`
-	OpenedByName      string     `json:"opened_by_name"`
-	OpenedAt          time.Time  `json:"opened_at"`
-	ClosedBy          *uuid.UUID `json:"closed_by"`
-	ClosedByName      string     `json:"closed_by_name"`
-	ClosedAt          *time.Time `json:"closed_at"`
-	ExpectedCashMinor *int64     `json:"expected_cash_minor"`
-	CountedCashMinor  *int64     `json:"counted_cash_minor"`
-	VarianceMinor     *int64     `json:"variance_minor"`
-	CloseNote         string     `json:"close_note"`
-	VarianceEntryID   *uuid.UUID `json:"variance_entry_id"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	ID                uuid.UUID     `json:"id"`
+	RegisterID        uuid.UUID     `json:"register_id"`
+	BranchID          uuid.UUID     `json:"branch_id"`
+	Status            SessionStatus `json:"status"`
+	Currency          string        `json:"currency"`
+	OpeningFloatMinor int64         `json:"opening_float_minor"`
+	OpenedBy          *uuid.UUID    `json:"opened_by"`
+	OpenedByName      string        `json:"opened_by_name"`
+	OpenedAt          time.Time     `json:"opened_at"`
+	ClosedBy          *uuid.UUID    `json:"closed_by"`
+	ClosedByName      string        `json:"closed_by_name"`
+	ClosedAt          *time.Time    `json:"closed_at"`
+	ExpectedCashMinor *int64        `json:"expected_cash_minor"`
+	CountedCashMinor  *int64        `json:"counted_cash_minor"`
+	VarianceMinor     *int64        `json:"variance_minor"`
+	CloseNote         string        `json:"close_note"`
+	VarianceEntryID   *uuid.UUID    `json:"variance_entry_id"`
+	CreatedAt         time.Time     `json:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at"`
 }
 
 // Sale is a counter sale (one sales order, channel pos, delivered at the counter).
@@ -210,23 +222,23 @@ type SaleLine struct {
 
 // Payment is money taken at the till (kind payment) or paid back (kind refund). Record-only (D-587).
 type Payment struct {
-	ID             uuid.UUID  `json:"id"`
-	SaleID         uuid.UUID  `json:"sale_id"`
-	ReturnID       *uuid.UUID `json:"return_id,omitempty"`
-	RefundOf       *uuid.UUID `json:"refund_of,omitempty"` // kind refund: the payment it pays back
-	SessionID      uuid.UUID  `json:"session_id"`
-	RegisterID     uuid.UUID  `json:"register_id"`
-	Position       int        `json:"position"`
-	Kind           string     `json:"kind"`
-	Method         string     `json:"method"`
-	Currency       string     `json:"currency"`
-	AmountMinor    int64      `json:"amount_minor"`
-	TenderedMinor  int64      `json:"tendered_minor"`
-	Reference      string     `json:"reference"`
-	BooksMethod    string     `json:"books_method"`
-	BooksRef       string     `json:"books_ref"`
-	BooksPaymentID *uuid.UUID `json:"books_payment_id"`
-	CreatedAt      time.Time  `json:"created_at"`
+	ID             uuid.UUID   `json:"id"`
+	SaleID         uuid.UUID   `json:"sale_id"`
+	ReturnID       *uuid.UUID  `json:"return_id,omitempty"`
+	RefundOf       *uuid.UUID  `json:"refund_of,omitempty"` // kind refund: the payment it pays back
+	SessionID      uuid.UUID   `json:"session_id"`
+	RegisterID     uuid.UUID   `json:"register_id"`
+	Position       int         `json:"position"`
+	Kind           PaymentKind `json:"kind"`
+	Method         string      `json:"method" ts:"PosMethod"`
+	Currency       string      `json:"currency"`
+	AmountMinor    int64       `json:"amount_minor"`
+	TenderedMinor  int64       `json:"tendered_minor"`
+	Reference      string      `json:"reference"`
+	BooksMethod    string      `json:"books_method"`
+	BooksRef       string      `json:"books_ref"`
+	BooksPaymentID *uuid.UUID  `json:"books_payment_id"`
+	CreatedAt      time.Time   `json:"created_at"`
 }
 
 // Return is a counter return: a sales return received and refunded at once, and the till's refund.
@@ -241,8 +253,8 @@ type Return struct {
 	ReturnNumber  string                        `json:"return_number"`
 	Currency      string                        `json:"currency"`
 	RefundMinor   int64                         `json:"refund_minor"`
-	RefundMethod  string                        `json:"refund_method"` // the method it went back by, or "split"
-	Refunds       []RefundAmount                `json:"refunds"`       // what went back by each method
+	RefundMethod  string                        `json:"refund_method" ts:"'cash' | 'merchant_bkash_qr' | 'merchant_card_terminal' | 'merchant_nagad' | 'split'"` // the method it went back by, or "split"
+	Refunds       []RefundAmount                `json:"refunds"`                                                                                                 // what went back by each method
 	Restock       bool                          `json:"restock"`
 	Reason        string                        `json:"reason"`
 	Lines         []contracts.CounterReturnLine `json:"lines"`
@@ -254,7 +266,7 @@ type Return struct {
 
 // RefundAmount is what a return paid back by one method.
 type RefundAmount struct {
-	Method      string `json:"method"`
+	Method      string `json:"method" ts:"PosMethod"`
 	AmountMinor int64  `json:"amount_minor"`
 }
 
@@ -264,7 +276,7 @@ type CashMovement struct {
 	SessionID     uuid.UUID  `json:"session_id"`
 	RegisterID    uuid.UUID  `json:"register_id"`
 	BranchID      uuid.UUID  `json:"branch_id"`
-	Kind          string     `json:"kind"`
+	Kind          CashKind   `json:"kind"`
 	Currency      string     `json:"currency"`
 	AmountMinor   int64      `json:"amount_minor"`
 	Reason        string     `json:"reason"`
@@ -343,8 +355,8 @@ func validMethods(ms []string) ([]string, error) {
 
 // TenderInput is one payment as the cashier entered it: for cash, what the customer handed over.
 type TenderInput struct {
-	Method      string `json:"method"`
-	AmountMinor int64  `json:"amount_minor"`
+	Method      string `json:"method" ts:"! PosMethod"`
+	AmountMinor int64  `json:"amount_minor" ts:"!"`
 	Reference   string `json:"reference"` // bKash TrxID, card approval code (required for every method but cash)
 }
 

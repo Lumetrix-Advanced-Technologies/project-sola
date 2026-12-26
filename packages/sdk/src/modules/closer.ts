@@ -9,6 +9,8 @@
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, List, Page, Timestamp } from '../types'
+import type { Audience, AudienceKind, Broadcast, BroadcastInput, BroadcastStatus, ChannelAccount, ConnectAccountInput, Conversation, ConversationStage, ConversationStatus, Intent, Message, Overview, QuickReply, QuickReplyInput, Recipient, SandboxInput, SendMessageInput, TrainingConsent, TurnResult } from '../generated/closer.generated'
+export type * from '../generated/closer.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
@@ -17,20 +19,8 @@ const enc = encodeURIComponent
 // ── enums ────────────────────────────────────────────────────────────────────────────────────
 
 export type CloserChannel = 'messenger' | 'instagram' | 'whatsapp'
-export type ConversationStatus = 'open' | 'pending' | 'closed'
-export type ConversationStage =
-  | 'browsing'
-  | 'quoting'
-  | 'collecting_details'
-  | 'awaiting_confirmation'
-  | 'checkout_sent'
-  | 'ordered'
-  | 'support'
-  | 'handoff'
-export type ConversationSource = 'organic' | 'ad' | 'live_reply' | 'comment' | 'broadcast'
 export type ConversationOutcome = 'ordered' | 'abandoned' | 'resolved' | 'handed_off'
 export type HandoffReason = 'low_confidence' | 'customer_request' | 'complaint' | 'policy' | 'manual'
-export type MessageDirection = 'in' | 'out'
 export type MessageSender = 'customer' | 'ai' | 'human' | 'system'
 export type MessageType =
   | 'text'
@@ -45,24 +35,7 @@ export type MessageType =
   | 'link'
   | 'comment'
   | 'system'
-export type MessageStatus = 'received' | 'queued' | 'sent' | 'delivered' | 'read' | 'failed'
 export type ReplyLanguage = 'bn' | 'en' | 'banglish'
-/** Closed intent set (ai.md §3.2). */
-export type Intent =
-  | 'greeting'
-  | 'product_inquiry'
-  | 'price_inquiry'
-  | 'availability'
-  | 'order_intent'
-  | 'provide_phone'
-  | 'provide_address'
-  | 'confirm_order'
-  | 'cancel_order'
-  | 'order_status'
-  | 'complaint'
-  | 'human_handoff'
-  | 'smalltalk'
-  | 'unknown'
 /** Message flags set by the agent (inbound and outbound). */
 export type MessageFlag =
   | 'stt_unavailable'
@@ -84,10 +57,7 @@ export type MessageFlag =
   /** The holding reply sent at a zero balance (enforce) instead of the agent's. */
   | 'tokens_exhausted'
   | (string & {})
-export type BroadcastStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed'
-export type AudienceKind = 'past_buyers' | 'contacts' | 'conversations' | 'segment'
 export type RecipientStatus = 'pending' | 'sent' | 'failed' | 'skipped'
-export type ChannelAccountStatus = 'connected' | 'disconnected' | 'needs_attention'
 
 /** Quick-reply payloads the agent offers (send them back as `payload` from the sandbox). */
 export const CloserPayloads = {
@@ -96,68 +66,6 @@ export const CloserPayloads = {
   confirmCancel: 'CONFIRM_CANCEL',
   keepOrder: 'KEEP_ORDER',
 } as const
-
-// ── conversations and messages ───────────────────────────────────────────────────────────────
-
-export interface Address {
-  line1: string
-  area?: string
-  upazila?: string
-  district?: string
-  division?: string
-  post_code?: string
-  country?: string
-}
-
-export interface CartLine {
-  product_id: ID
-  variant_id?: ID | null
-  sku: string
-  code?: string
-  name: string
-  qty: number
-  qty_given?: boolean
-  size?: string
-  color?: string
-  sizes?: string[]
-  colors?: string[]
-  unit_price_minor?: number
-  currency?: string
-  rule?: string
-}
-
-export interface Candidate {
-  product_id: ID
-  sku: string
-  code?: string
-  name: string
-  price_minor: number
-  currency: string
-}
-
-/** The agent's working memory (read-only for clients; the agent moves it). */
-export interface ConversationContext {
-  cart?: CartLine[]
-  candidates?: Candidate[]
-  focus_product_id?: ID
-  name?: string
-  phone?: string
-  address?: Address | null
-  last_intent?: Intent | ''
-  /** What the agent asked last: size | color | quantity | name | phone | address | confirmation | cancel_confirmation. */
-  awaiting?: string
-  ai_turns: number
-  low_confidence_streak?: number
-  unknown_streak?: number
-  negative_streak?: number
-  image_streak?: number
-  guardrail_rejections?: number
-  pending_cancel_order_id?: ID
-  checkout_url?: string
-  checkout_sent_at?: Timestamp
-  order_id?: ID
-  order_number?: string
-}
 
 /** Ad attribution of the first inbound (Messenger ad referral, WhatsApp click-to-WhatsApp). */
 export interface AdReferral {
@@ -172,93 +80,6 @@ export interface AdReferral {
   post_id?: string
   at?: Timestamp
   [k: string]: unknown
-}
-
-export interface MessagePreview {
-  direction: MessageDirection
-  sender: MessageSender
-  type: MessageType
-  body: string
-  created_at: Timestamp
-}
-
-export interface Conversation {
-  id: ID
-  contact_id: ID | null
-  channel: CloserChannel
-  account_id: string
-  external_thread_id: string
-  sandbox: boolean
-  customer_name: string
-  status: ConversationStatus
-  assignee_user_id: ID | null
-  autopilot: boolean
-  stage: ConversationStage
-  context: ConversationContext
-  ad_referral: AdReferral | null
-  source: ConversationSource
-  language: ReplyLanguage | ''
-  handoff_reason: HandoffReason | null
-  handed_off_at: Timestamp | null
-  outcome: ConversationOutcome | null
-  order_id: ID | null
-  last_message_at: Timestamp | null
-  last_inbound_at: Timestamp | null
-  last_outbound_at: Timestamp | null
-  unread_count: number
-  closed_at: Timestamp | null
-  version: number
-  created_at: Timestamp
-  updated_at: Timestamp
-  /** Inbox list only. */
-  last_message?: MessagePreview
-  /** Meta 24-hour customer-service window (WhatsApp outside it: templates only). */
-  window_open: boolean
-  /**
-   * What the thread's latest metered customer conversation is billed as (2026-12-12): `auto_reply` (rules and templates,
-   * no AI model, 3 tokens) or `ai_chat` (an AI model replied, 15 tokens); absent when none was metered. Set on the inbox list
-   * and the conversation read. Label: "Auto-reply" / "AI chat".
-   */
-  billed_type?: 'auto_reply' | 'ai_chat'
-}
-
-export interface Attachment {
-  type: string
-  url?: string
-  id?: string
-  mime_type?: string
-  caption?: string
-}
-
-export interface QuickReplyButton {
-  title: string
-  payload: string
-}
-
-export interface Message {
-  id: ID
-  conversation_id: ID
-  channel: CloserChannel
-  direction: MessageDirection
-  sender: MessageSender
-  sender_user_id: ID | null
-  type: MessageType
-  body: string
-  attachments: Attachment[]
-  /** quick_replies, template {name, language, params}, tag, comment_id, payload (postbacks). */
-  payload: Record<string, unknown> | null
-  intent: Intent | null
-  confidence: number | null
-  entities: Record<string, unknown> | null
-  language: string | null
-  provider: string | null
-  provider_message_id: string | null
-  status: MessageStatus
-  error: string | null
-  reply_to_message_id: ID | null
-  flags: MessageFlag[]
-  created_at: Timestamp
-  updated_at: Timestamp
 }
 
 // A type literal (not an interface) so it is assignable to the client's Query index signature.
@@ -283,55 +104,6 @@ export type CursorParams = {
   cursor?: string | null
 }
 
-export interface SendMessageInput {
-  text?: string
-  quick_reply_id?: ID
-  buttons?: QuickReplyButton[]
-  /** https URLs only. */
-  attachments?: Attachment[]
-  /** Approved WhatsApp template (required outside the 24-hour window). */
-  template_name?: string
-  template_language?: string
-  template_params?: string[]
-  /** By default a human reply turns the AI off for this conversation. */
-  keep_autopilot?: boolean
-  idempotency_key?: string
-}
-
-export interface AgentState {
-  autopilot_paused: boolean
-  paused_reason: string
-  paused_by: string
-  paused_at: Timestamp | null
-  brain_degraded: boolean
-  brain_degraded_at: Timestamp | null
-}
-
-export interface ChannelAccount {
-  id: ID
-  channel: CloserChannel
-  /** Page id / Instagram account id / WhatsApp phone number id. */
-  account_id: string
-  name: string
-  status: ChannelAccountStatus
-  detail: string
-  last_webhook_at: Timestamp | null
-  connected_at: Timestamp | null
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
-export interface Overview {
-  /** open, pending, closed, unread, handoff, autopilot_off. */
-  counts: Record<string, number>
-  agent: AgentState
-  channel_accounts: ChannelAccount[]
-  integrations_mode: 'simulator' | 'live' | (string & {})
-  autopilot_flag: boolean
-  /** owletly-brain | core-heuristic */
-  brain: string
-}
-
 export interface CloserMeta {
   channels: CloserChannel[]
   stages: ConversationStage[]
@@ -343,124 +115,11 @@ export interface CloserMeta {
   webhooks: { meta: string; whatsapp: string }
 }
 
-// ── quick replies ────────────────────────────────────────────────────────────────────────────
-
-export interface QuickReply {
-  id: ID
-  /** a-z 0-9 _ - (a leading "/" is stripped). */
-  shortcut: string
-  title: string
-  body: string
-  language: ReplyLanguage | ''
-  tags: string[]
-  usage_count: number
-  created_by: string
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
-export interface QuickReplyInput {
-  shortcut?: string
-  title?: string
-  body?: string
-  language?: ReplyLanguage | ''
-  tags?: string[]
-}
-
-// ── broadcasts ───────────────────────────────────────────────────────────────────────────────
-
-export interface Audience {
-  kind: AudienceKind
-  /** past_buyers: a stock category (id or name) or a product. */
-  category_id?: ID
-  category?: string
-  product_id?: ID
-  /** contacts */
-  contact_ids?: ID[]
-  /** conversations: everyone who wrote within this many days (default 90). */
-  since_days?: number
-  /** segment (needs crm segment members; 422 segment_unavailable until crm exposes them). */
-  segment_id?: ID
-}
-
-export interface Broadcast {
-  id: ID
-  name: string
-  segment_id: ID | null
-  audience: Audience
-  /** any = each recipient's latest channel. */
-  channel: CloserChannel | 'any'
-  template_name: string
-  template_language: string
-  template_params: string[]
-  body: string
-  scheduled_at: Timestamp | null
-  status: BroadcastStatus
-  /** recipients, sent, skipped, failed, pending, skip reasons… */
-  stats: Record<string, unknown>
-  source: 'manual' | 'season_start'
-  source_ref: string | null
-  created_by: string
-  started_at: Timestamp | null
-  finished_at: Timestamp | null
-  version: number
-  created_at: Timestamp
-  updated_at: Timestamp
-}
-
-export interface BroadcastInput {
-  name?: string
-  audience?: Audience
-  segment_id?: ID | null
-  channel?: CloserChannel | 'any'
-  template_name?: string
-  template_language?: string
-  template_params?: string[]
-  body?: string
-  scheduled_at?: Timestamp | null
-}
-
-export interface Recipient {
-  id: ID
-  contact_id: ID
-  conversation_id: ID | null
-  status: RecipientStatus
-  /** no_opt_in · blocked · no_identity · outside_window · contact_not_found · no_template_for_channel · crm_unavailable */
-  skip_reason: string | null
-  message_id: ID | null
-  error: string | null
-  sent_at: Timestamp | null
-  created_at: Timestamp
-}
-
 export interface AudiencePreview {
   count: number
   sample_contact_ids: ID[]
   /** true when the audience hit the 5 000-recipient cap. */
   capped: boolean
-}
-
-// ── channel accounts ─────────────────────────────────────────────────────────────────────────
-
-export interface ConnectAccountInput {
-  channel: CloserChannel
-  account_id: string
-  name?: string
-}
-
-// ── sandbox ("Try the agent") ────────────────────────────────────────────────────────────────
-
-export interface SandboxInput {
-  channel: CloserChannel
-  /** Any stable id for the simulated customer (1–64 chars). */
-  external_user_id: string
-  name?: string
-  text: string
-  /** Quick-reply payload (e.g. CloserPayloads.confirmOrder). */
-  payload?: string
-  /** Simulate an ad click (Messenger ad referral / WhatsApp CTWA). */
-  referral?: { ad_id?: string; campaign_id?: string; source?: string; ref?: string; headline?: string }
-  attachments?: { type: 'image' | 'audio' | 'video' | 'file' | 'sticker'; url?: string }[]
 }
 
 export interface Understanding {
@@ -480,19 +139,6 @@ export interface Understanding {
   sentiment?: { label: string; score: number }
   provider?: string
   [k: string]: unknown
-}
-
-/** One agent turn: the stored inbound (with understanding), the replies sent, and what changed. */
-export interface TurnResult {
-  conversation: Conversation
-  inbound: Message
-  replies: Message[]
-  understanding?: Understanding
-  /** autopilot_off · autopilot_paused · autopilot_flag_off · rate_limited · already_answered · duplicate · preempted · … */
-  skipped?: string
-  handoff_reason?: HandoffReason
-  order_id?: ID
-  checkout_url?: string
 }
 
 // ── client ───────────────────────────────────────────────────────────────────────────────────
@@ -593,20 +239,6 @@ export const closer = {
    */
   setTrainingConsent: (c: OwletlyClient, optedIn: boolean, opts?: Opts) =>
     c.put<TrainingConsent>(`${base}/training-consent`, { opted_in: optedIn }, opts),
-}
-
-/**
- * The workspace's training-data opt-in (GET/PUT /v1/closer/training-consent; beta D5). With it, content first created
- * in Owletly itself (sandbox chats, orders taken on Owletly's own pages, listing drafts of products kept in Owletly)
- * may improve Owletly's own models with personal information removed; data from Shopify, Meta, WhatsApp or any other
- * platform never does (D-746).
- */
-export interface TrainingConsent {
-  /** The programme is open for this workspace (flag closer.training_opt_in); without it nothing is consented. */
-  available: boolean
-  opted_in: boolean
-  /** available && opted_in: new first-party records are consented as they are written. */
-  effective: boolean
 }
 
 export type CloserApi = typeof closer

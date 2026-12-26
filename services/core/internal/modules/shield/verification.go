@@ -666,8 +666,8 @@ type overrideEvent struct {
 
 // OverrideInput is a merchant/ops override (fraud-scoring §10 "merchant override at any state").
 type OverrideInput struct {
-	Decision    string `json:"decision"` // auto_approve | voice_confirm | advance_fee | cancel
-	Reason      string `json:"reason"`
+	Decision    string `json:"decision" ts:"! OverrideDecision"` // auto_approve | voice_confirm | advance_fee | cancel
+	Reason      string `json:"reason" ts:"!"`
 	AmountMinor *int64 `json:"amount_minor,omitempty"` // advance_fee: explicit amount (mode manual)
 }
 

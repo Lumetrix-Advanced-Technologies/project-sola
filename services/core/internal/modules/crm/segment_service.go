@@ -14,9 +14,9 @@ import (
 
 // SegmentInput creates or replaces a segment.
 type SegmentInput struct {
-	Name        string       `json:"name"`
+	Name        string       `json:"name" ts:"!"`
 	Description string       `json:"description"`
-	Rules       SegmentRules `json:"rules"`
+	Rules       SegmentRules `json:"rules" ts:"!"`
 }
 
 // SegmentPatch edits a segment (absent fields unchanged).

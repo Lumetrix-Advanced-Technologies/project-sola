@@ -68,11 +68,14 @@ const (
 	NameStripe = "stripe"
 )
 
+// ProviderMode is one of the constants below.
+type ProviderMode = string
+
 // Modes (Provider.Mode).
 const (
-	ModeSimulator = "simulator"
-	ModeTest      = "test" // provider sandbox / test mode
-	ModeLive      = "live" // real money (gated)
+	ModeSimulator ProviderMode = "simulator"
+	ModeTest      ProviderMode = "test" // provider sandbox / test mode
+	ModeLive      ProviderMode = "live" // real money (gated)
 )
 
 // Purposes: the <purpose> segment of idempotency keys and the owletly_purpose metadata.
@@ -85,11 +88,14 @@ const (
 	PurposeAccount         = "account"          // Flow B: connected-account onboarding (Stripe Connect)
 )
 
+// Owner is one of the constants below.
+type Owner = string
+
 // Owners: the module that receives a session's simulator webhooks (POST /hooks/<owner>/simulator) and whose
 // id is stored in owletly_owner metadata.
 const (
-	OwnerPayments = "payments"
-	OwnerBilling  = "billing"
+	OwnerPayments Owner = "payments"
+	OwnerBilling  Owner = "billing"
 )
 
 // Attempt statuses: the ADR-0021 state machine (same strings as contracts.Payment*).
@@ -162,23 +168,23 @@ type Capabilities struct {
 	// ManualRefunds: the provider has no refund API in this adapter — refunds are made by the merchant in the
 	// provider's own merchant panel and recorded in Owletly (payments' manual refund record), never sent through Refund
 	// (which answers ErrNotSupported). Nagad (2026-12-02). Zero value = refunds through the API.
-	ManualRefunds bool `json:"manual_refunds"`
+	ManualRefunds bool `json:"manual_refunds" ts:"-"`
 	// RefundIdempotent: a refund sent again with the same RefundRequest.IdempotencyKey never refunds twice (Stripe's
 	// Idempotency-Key, SSLCommerz's refund_trans_id, the simulator's keys), so a refund call whose answer was never
 	// recorded (a crash, a failed write) may simply be sent again. Zero value = not idempotent (bKash takes no key and
 	// allows up to 10 partial refunds per payment): such a refund goes to a person, who looks in the provider's panel,
 	// instead of being sent again (payments and billing, BUG-1002).
-	RefundIdempotent bool `json:"refund_idempotent"`
+	RefundIdempotent bool `json:"refund_idempotent" ts:"-"`
 	Settlements      bool `json:"settlements"`        // ListSettlements returns payout reports with fees
 	SignedWebhooks   bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
 	Connect          bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
 	HostedCheckout   bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
 	// Methods are the payer methods the provider serves (countrypack.MethodCard, MethodBkash).
-	Methods []string `json:"methods"`
+	Methods []string `json:"methods" ts:"CheckoutMethod[]"`
 	// Currencies the provider accepts (ISO 4217); empty = any.
-	Currencies []string `json:"currencies"`
+	Currencies []string `json:"currencies" ts:"null"`
 	// Exponents overrides ISO 4217 minor-unit exponents where the provider differs (empty = money.Exponent).
-	Exponents map[string]int `json:"exponents,omitempty"`
+	Exponents map[string]int `json:"exponents,omitempty" ts:"-"`
 }
 
 // CapabilitiesOf returns the static capabilities of a registered adapter by name (bkash, nagad, stripe, sslcommerz) without
@@ -251,7 +257,7 @@ type PaymentRequest struct {
 
 // NextAction tells the caller what the payer must do.
 type NextAction struct {
-	Type string `json:"type"` // NextActionRedirect | NextActionNone
+	Type string `json:"type" ts:"'redirect' | 'none'"` // NextActionRedirect | NextActionNone
 	URL  string `json:"url,omitempty"`
 }
 
@@ -355,13 +361,16 @@ type SettlementQuery struct {
 	Limit    int       // 0 = 100
 }
 
+// LineType is one of the settlement line types below.
+type LineType = string
+
 // Settlement line types.
 const (
-	LineCharge     = "charge"
-	LineRefund     = "refund"
-	LineDispute    = "dispute"
-	LineFee        = "fee"
-	LineAdjustment = "adjustment"
+	LineCharge     LineType = "charge"
+	LineRefund     LineType = "refund"
+	LineDispute    LineType = "dispute"
+	LineFee        LineType = "fee"
+	LineAdjustment LineType = "adjustment"
 )
 
 // SettlementLine is one balance movement inside a payout.
@@ -427,9 +436,9 @@ type Price struct {
 	Code            string       `json:"code"` // Owletly plan code
 	Name            string       `json:"name"`
 	Amount          money.Amount `json:"amount"`
-	Interval        string       `json:"interval"`       // IntervalMonth | IntervalYear
-	IntervalCount   int          `json:"interval_count"` // 0 = 1
-	ProviderPriceID string       `json:"provider_price_id,omitempty"`
+	Interval        string       `json:"interval" ts:"'month' | 'year'"` // IntervalMonth | IntervalYear
+	IntervalCount   int          `json:"interval_count"`                 // 0 = 1
+	ProviderPriceID string       `json:"provider_price_id,omitempty" ts:"-"`
 }
 
 // SubscriptionCheckoutRequest starts a hosted subscription checkout (Flow A, Capabilities.Recurring).

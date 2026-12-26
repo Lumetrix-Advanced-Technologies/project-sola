@@ -96,23 +96,29 @@ const (
 	MaxMessagingWindowH = 24
 )
 
+// ConversationStatus is one of the conversation statuses below.
+type ConversationStatus = string
+
 // Conversation statuses.
 const (
-	StatusOpen    = "open"
-	StatusPending = "pending"
-	StatusClosed  = "closed"
+	StatusOpen    ConversationStatus = "open"
+	StatusPending ConversationStatus = "pending"
+	StatusClosed  ConversationStatus = "closed"
 )
+
+// ConversationStage is one of the constants below.
+type ConversationStage = string
 
 // Conversation stages (ai.md §3.3 ∪ the module spec).
 const (
-	StageBrowsing             = "browsing"
-	StageQuoting              = "quoting"
-	StageCollecting           = "collecting_details"
-	StageAwaitingConfirmation = "awaiting_confirmation"
-	StageCheckoutSent         = "checkout_sent"
-	StageOrdered              = "ordered"
-	StageSupport              = "support"
-	StageHandoff              = "handoff"
+	StageBrowsing             ConversationStage = "browsing"
+	StageQuoting              ConversationStage = "quoting"
+	StageCollecting           ConversationStage = "collecting_details"
+	StageAwaitingConfirmation ConversationStage = "awaiting_confirmation"
+	StageCheckoutSent         ConversationStage = "checkout_sent"
+	StageOrdered              ConversationStage = "ordered"
+	StageSupport              ConversationStage = "support"
+	StageHandoff              ConversationStage = "handoff"
 )
 
 // Stages lists every stage.
@@ -149,10 +155,16 @@ func CanMoveStage(from, to string) bool {
 	return false
 }
 
+// MessageStatus is one of the constants below.
+type MessageStatus = string
+
+// MessageDirection is one of the message directions, senders, types and statuses below.
+type MessageDirection = string
+
 // Message directions, senders, types and statuses.
 const (
-	DirIn  = "in"
-	DirOut = "out"
+	DirIn  MessageDirection = "in"
+	DirOut MessageDirection = "out"
 
 	SenderCustomer = "customer"
 	SenderAI       = "ai"
@@ -172,12 +184,12 @@ const (
 	TypeComment  = "comment"
 	TypeSystem   = "system"
 
-	MsgReceived  = "received"
-	MsgQueued    = "queued"
-	MsgSent      = "sent"
-	MsgDelivered = "delivered"
-	MsgRead      = "read"
-	MsgFailed    = "failed"
+	MsgReceived  MessageStatus = "received"
+	MsgQueued    MessageStatus = "queued"
+	MsgSent      MessageStatus = "sent"
+	MsgDelivered MessageStatus = "delivered"
+	MsgRead      MessageStatus = "read"
+	MsgFailed    MessageStatus = "failed"
 )
 
 // Message flags.
@@ -196,53 +208,59 @@ const (
 	FlagVariantFallback = "llm_variant_fallback" // own was asked for; the base model or the templates wrote it
 )
 
+// HandoffReason is one of the constants below.
+type HandoffReason = string
+
 // Handoff reasons (event-catalog §3.9).
 const (
-	HandoffLowConfidence   = "low_confidence"
-	HandoffCustomerRequest = "customer_request"
-	HandoffComplaint       = "complaint"
-	HandoffPolicy          = "policy"
-	HandoffManual          = "manual" // an agent took over from the inbox
+	HandoffLowConfidence   HandoffReason = "low_confidence"
+	HandoffCustomerRequest HandoffReason = "customer_request"
+	HandoffComplaint       HandoffReason = "complaint"
+	HandoffPolicy          HandoffReason = "policy"
+	HandoffManual          HandoffReason = "manual" // an agent took over from the inbox
 )
+
+// ConversationSource is one of the conversation sources below.
+type ConversationSource = string
 
 // Conversation sources.
 const (
-	SourceOrganic   = "organic"
-	SourceAd        = "ad"
-	SourceLiveReply = "live_reply"
-	SourceComment   = "comment"
-	SourceBroadcast = "broadcast"
+	SourceOrganic   ConversationSource = "organic"
+	SourceAd        ConversationSource = "ad"
+	SourceLiveReply ConversationSource = "live_reply"
+	SourceComment   ConversationSource = "comment"
+	SourceBroadcast ConversationSource = "broadcast"
 )
 
 // Conversation is an omnichannel thread with one customer.
 type Conversation struct {
-	ID               uuid.UUID      `json:"id"`
-	ContactID        *uuid.UUID     `json:"contact_id"`
-	Channel          string         `json:"channel"`
-	AccountID        string         `json:"account_id"`
-	ExternalThreadID string         `json:"external_thread_id"`
-	Sandbox          bool           `json:"sandbox"`
-	CustomerName     string         `json:"customer_name"`
-	Status           string         `json:"status"`
-	AssigneeUserID   *uuid.UUID     `json:"assignee_user_id"`
-	Autopilot        bool           `json:"autopilot"`
-	Stage            string         `json:"stage"`
-	Context          ConvContext    `json:"context"`
-	AdReferral       map[string]any `json:"ad_referral"`
-	Source           string         `json:"source"`
-	Language         string         `json:"language"`
-	HandoffReason    *string        `json:"handoff_reason"`
-	HandedOffAt      *time.Time     `json:"handed_off_at"`
-	Outcome          *string        `json:"outcome"`
-	OrderID          *uuid.UUID     `json:"order_id"`
-	LastMessageAt    *time.Time     `json:"last_message_at"`
-	LastInboundAt    *time.Time     `json:"last_inbound_at"`
-	LastOutboundAt   *time.Time     `json:"last_outbound_at"`
-	UnreadCount      int            `json:"unread_count"`
-	ClosedAt         *time.Time     `json:"closed_at"`
-	Version          int            `json:"version"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	ID               uuid.UUID          `json:"id"`
+	ContactID        *uuid.UUID         `json:"contact_id"`
+	Channel          string             `json:"channel" ts:"CloserChannel"`
+	AccountID        string             `json:"account_id"`
+	ExternalThreadID string             `json:"external_thread_id"`
+	Sandbox          bool               `json:"sandbox"`
+	CustomerName     string             `json:"customer_name"`
+	Status           ConversationStatus `json:"status"`
+	AssigneeUserID   *uuid.UUID         `json:"assignee_user_id"`
+	Autopilot        bool               `json:"autopilot"`
+	Stage            ConversationStage  `json:"stage"`
+	Context          ConvContext        `json:"context"`
+	AdReferral       map[string]any     `json:"ad_referral" ts:"AdReferral | null"`
+	Source           ConversationSource `json:"source"`
+	Language         string             `json:"language" ts:"'' | 'banglish' | 'bn' | 'en'"`
+	HandoffReason    *HandoffReason     `json:"handoff_reason"`
+	HandedOffAt      *time.Time         `json:"handed_off_at"`
+	Outcome          *string            `json:"outcome" ts:"'abandoned' | 'handed_off' | 'ordered' | 'resolved' | null"`
+	OrderID          *uuid.UUID         `json:"order_id"`
+	LastMessageAt    *time.Time         `json:"last_message_at"`
+	LastInboundAt    *time.Time         `json:"last_inbound_at"`
+	LastOutboundAt   *time.Time         `json:"last_outbound_at"`
+	UnreadCount      int                `json:"unread_count"`
+	ClosedAt         *time.Time         `json:"closed_at"`
+	Version          int                `json:"version"`
+	CreatedAt        time.Time          `json:"created_at"`
+	UpdatedAt        time.Time          `json:"updated_at"`
 	// LastMessage is a preview for inbox lists (not stored on the row).
 	LastMessage *MessagePreview `json:"last_message,omitempty"`
 	// WindowOpen reports Meta's 24-hour customer-service window (computed).
@@ -250,7 +268,7 @@ type Conversation struct {
 	// BilledType is what the thread's latest metered customer conversation is billed as (founders, 2026-12-12; usage.go):
 	// "auto_reply" (rules and templates, no AI model) or "ai_chat" (an AI model replied); absent when none was metered.
 	// Set on the inbox list and the conversation read (computed).
-	BilledType string `json:"billed_type,omitempty"`
+	BilledType string `json:"billed_type,omitempty" ts:"'auto_reply' | 'ai_chat'"`
 
 	// trainingOptIn: the workspace had opted in to the training-data programme as the conversation began (set by the
 	// sandbox ingest; insertConversation derives the stored consent from it and the provenance, beta D5).
@@ -259,11 +277,11 @@ type Conversation struct {
 
 // MessagePreview is the inbox list snippet.
 type MessagePreview struct {
-	Direction string    `json:"direction"`
-	Sender    string    `json:"sender"`
-	Type      string    `json:"type"`
-	Body      string    `json:"body"`
-	CreatedAt time.Time `json:"created_at"`
+	Direction MessageDirection `json:"direction"`
+	Sender    string           `json:"sender" ts:"MessageSender"`
+	Type      string           `json:"type" ts:"MessageType"`
+	Body      string           `json:"body"`
+	CreatedAt time.Time        `json:"created_at"`
 }
 
 // ConvContext is the agent's working memory for a conversation (closer.conversations.context).
@@ -273,8 +291,8 @@ type ConvContext struct {
 	FocusProductID      *uuid.UUID         `json:"focus_product_id,omitempty"`
 	Name                string             `json:"name,omitempty"`
 	Phone               string             `json:"phone,omitempty"` // E.164 (NormalizePhone)
-	Address             *contracts.Address `json:"address,omitempty"`
-	LastIntent          string             `json:"last_intent,omitempty"`
+	Address             *contracts.Address `json:"address,omitempty" ts:"null"`
+	LastIntent          string             `json:"last_intent,omitempty" ts:"Intent | ''"`
 	Awaiting            string             `json:"awaiting,omitempty"` // size|color|quantity|name|phone|address|confirmation|cancel_confirmation
 	AITurns             int                `json:"ai_turns"`
 	LowConfidenceStreak int                `json:"low_confidence_streak,omitempty"`
@@ -285,16 +303,16 @@ type ConvContext struct {
 	PendingCancelOrder  *uuid.UUID         `json:"pending_cancel_order_id,omitempty"`
 	CheckoutURL         string             `json:"checkout_url,omitempty"`
 	CheckoutSentAt      *time.Time         `json:"checkout_sent_at,omitempty"`
-	CheckoutCartKey     string             `json:"checkout_cart_key,omitempty"` // re-issue the link only when the cart changed
+	CheckoutCartKey     string             `json:"checkout_cart_key,omitempty" ts:"-"` // re-issue the link only when the cart changed
 	OrderID             *uuid.UUID         `json:"order_id,omitempty"`
 	OrderNumber         string             `json:"order_number,omitempty"`
-	RecentInbound       []time.Time        `json:"recent_inbound,omitempty"` // per-contact AI rate limit window
+	RecentInbound       []time.Time        `json:"recent_inbound,omitempty" ts:"-"` // per-contact AI rate limit window
 }
 
 // CartLine is one product the customer wants.
 type CartLine struct {
-	ProductID      uuid.UUID  `json:"product_id"`           // what the customer named (template or standalone)
-	VariantID      *uuid.UUID `json:"variant_id,omitempty"` // the sellable variant once size/colour are known
+	ProductID      uuid.UUID  `json:"product_id"`                     // what the customer named (template or standalone)
+	VariantID      *uuid.UUID `json:"variant_id,omitempty" ts:"null"` // the sellable variant once size/colour are known
 	SKU            string     `json:"sku"`
 	Code           string     `json:"code,omitempty"`
 	Name           string     `json:"name"`
@@ -335,29 +353,29 @@ type Candidate struct {
 
 // Message is one chat message.
 type Message struct {
-	ID                uuid.UUID      `json:"id"`
-	ConversationID    uuid.UUID      `json:"conversation_id"`
-	Channel           string         `json:"channel"`
-	Direction         string         `json:"direction"`
-	Sender            string         `json:"sender"`
-	SenderUserID      *uuid.UUID     `json:"sender_user_id"`
-	Type              string         `json:"type"`
-	Body              string         `json:"body"`
-	Attachments       []Attachment   `json:"attachments"`
-	Payload           map[string]any `json:"payload"`
-	Intent            *string        `json:"intent"`
-	Confidence        *float64       `json:"confidence"`
-	Entities          map[string]any `json:"entities"`
-	Language          *string        `json:"language"`
-	Provider          *string        `json:"provider"`
-	ProviderMessageID *string        `json:"provider_message_id"`
-	Status            string         `json:"status"`
-	Error             *string        `json:"error"`
-	ReplyToMessageID  *uuid.UUID     `json:"reply_to_message_id"`
-	IdempotencyKey    *string        `json:"-"`
-	Flags             []string       `json:"flags"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	ID                uuid.UUID        `json:"id"`
+	ConversationID    uuid.UUID        `json:"conversation_id"`
+	Channel           string           `json:"channel" ts:"CloserChannel"`
+	Direction         MessageDirection `json:"direction"`
+	Sender            string           `json:"sender" ts:"MessageSender"`
+	SenderUserID      *uuid.UUID       `json:"sender_user_id"`
+	Type              string           `json:"type" ts:"MessageType"`
+	Body              string           `json:"body"`
+	Attachments       []Attachment     `json:"attachments"`
+	Payload           map[string]any   `json:"payload" ts:"null"`
+	Intent            *string          `json:"intent" ts:"Intent | null"`
+	Confidence        *float64         `json:"confidence"`
+	Entities          map[string]any   `json:"entities" ts:"null"`
+	Language          *string          `json:"language"`
+	Provider          *string          `json:"provider"`
+	ProviderMessageID *string          `json:"provider_message_id"`
+	Status            MessageStatus    `json:"status"`
+	Error             *string          `json:"error"`
+	ReplyToMessageID  *uuid.UUID       `json:"reply_to_message_id"`
+	IdempotencyKey    *string          `json:"-"`
+	Flags             []string         `json:"flags" ts:"MessageFlag[]"`
+	CreatedAt         time.Time        `json:"created_at"`
+	UpdatedAt         time.Time        `json:"updated_at"`
 
 	// trainingOptIn: the workspace was opted in to the training-data programme as the message was written (insertMessage
 	// consents a first-party message with it, beta D5).
@@ -389,7 +407,7 @@ type QuickReply struct {
 	Shortcut   string    `json:"shortcut"`
 	Title      string    `json:"title"`
 	Body       string    `json:"body"`
-	Language   string    `json:"language"`
+	Language   string    `json:"language" ts:"'' | 'banglish' | 'bn' | 'en'"`
 	Tags       []string  `json:"tags"`
 	UsageCount int       `json:"usage_count"`
 	CreatedBy  string    `json:"created_by"`
@@ -399,23 +417,26 @@ type QuickReply struct {
 
 // ChannelAccount is a connected Meta page / IG account / WhatsApp number.
 type ChannelAccount struct {
-	ID            uuid.UUID  `json:"id"`
-	Channel       string     `json:"channel"`
-	AccountID     string     `json:"account_id"`
-	Name          string     `json:"name"`
-	Status        string     `json:"status"`
-	Detail        string     `json:"detail"`
-	LastWebhookAt *time.Time `json:"last_webhook_at"`
-	ConnectedAt   *time.Time `json:"connected_at"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	ID            uuid.UUID            `json:"id"`
+	Channel       string               `json:"channel" ts:"CloserChannel"`
+	AccountID     string               `json:"account_id"`
+	Name          string               `json:"name"`
+	Status        ChannelAccountStatus `json:"status"`
+	Detail        string               `json:"detail"`
+	LastWebhookAt *time.Time           `json:"last_webhook_at"`
+	ConnectedAt   *time.Time           `json:"connected_at"`
+	CreatedAt     time.Time            `json:"created_at"`
+	UpdatedAt     time.Time            `json:"updated_at"`
 }
+
+// ChannelAccountStatus is one of the channel account statuses below.
+type ChannelAccountStatus = string
 
 // Channel account statuses.
 const (
-	AccountConnected      = "connected"
-	AccountDisconnected   = "disconnected"
-	AccountNeedsAttention = "needs_attention"
+	AccountConnected      ChannelAccountStatus = "connected"
+	AccountDisconnected   ChannelAccountStatus = "disconnected"
+	AccountNeedsAttention ChannelAccountStatus = "needs_attention"
 )
 
 // messagingChannels are the channels closer talks on.

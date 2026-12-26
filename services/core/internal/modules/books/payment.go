@@ -13,31 +13,34 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
+// PaymentDirection is one of the payment directions below.
+type PaymentDirection = string
+
 // Payment directions.
 const (
-	DirInbound  = "inbound"
-	DirOutbound = "outbound"
+	DirInbound  PaymentDirection = "inbound"
+	DirOutbound PaymentDirection = "outbound"
 )
 
 // PaymentInput records money received or paid (POST /payments, POST /invoices/{id}/payments).
 type PaymentInput struct {
-	Direction       string     `json:"direction"` // inbound (default) | outbound
-	Method          string     `json:"method"`
-	AmountMinor     int64      `json:"amount_minor"`
+	Direction       string     `json:"direction" ts:"'inbound' | 'outbound'"` // inbound (default) | outbound
+	Method          string     `json:"method" ts:"! PaymentMethod"`
+	AmountMinor     int64      `json:"amount_minor" ts:"!"`
 	Currency        string     `json:"currency"`
 	FXRate          Rate       `json:"fx_rate"`
 	Date            Date       `json:"date"`
-	ContactID       *uuid.UUID `json:"contact_id"`
+	ContactID       *uuid.UUID `json:"contact_id" ts:"null"`
 	PartnerName     string     `json:"partner_name"`
-	OrderID         *uuid.UUID `json:"order_id"`
-	InvoiceID       *uuid.UUID `json:"invoice_id"`
+	OrderID         *uuid.UUID `json:"order_id" ts:"null"`
+	InvoiceID       *uuid.UUID `json:"invoice_id" ts:"null"`
 	Ref             string     `json:"ref"`
 	Memo            string     `json:"memo"`
 	AccountCode     string     `json:"account_code"`             // money account override (default per method)
 	CounterpartCode string     `json:"counterpart_account_code"` // AR / AP / advances override
 	// StatementRef is the reference the merchant's statement shows for the money (a bKash TrxID, a card approval code:
 	// what a cashier recorded at the counter, pos B5); the statement matcher matches a line naming it (§3.10).
-	StatementRef string `json:"statement_ref"`
+	StatementRef string `json:"statement_ref" ts:"-"`
 
 	sourceModule string
 	sourceRef    string

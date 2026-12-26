@@ -526,7 +526,7 @@ type ManualEntryInput struct {
 	Currency    string            `json:"currency"`
 	FXRate      Rate              `json:"fx_rate"`
 	BranchID    *uuid.UUID        `json:"branch_id"` // the branch to report the entry under (default: the default branch)
-	Lines       []ManualEntryLine `json:"lines"`
+	Lines       []ManualEntryLine `json:"lines" ts:"!"`
 }
 
 // ManualEntryLine is one line of a manual entry.
@@ -535,7 +535,7 @@ type ManualEntryLine struct {
 	AccountCode string     `json:"account_code"`
 	DebitMinor  int64      `json:"debit_minor"`
 	CreditMinor int64      `json:"credit_minor"`
-	ContactID   *uuid.UUID `json:"contact_id"`
+	ContactID   *uuid.UUID `json:"contact_id" ts:"null"`
 	PartnerName string     `json:"partner_name"`
 	TaxCode     string     `json:"tax_code"`
 	Description string     `json:"description"`
@@ -767,9 +767,9 @@ func (s *service) Periods(ctx context.Context, tid uuid.UUID, fy *int) ([]Fiscal
 // FXRateInput stores a rate.
 type FXRateInput struct {
 	Date         Date   `json:"date"`
-	FromCurrency string `json:"from_currency"`
-	ToCurrency   string `json:"to_currency"`
-	Rate         Rate   `json:"rate"`
+	FromCurrency string `json:"from_currency" ts:"!"`
+	ToCurrency   string `json:"to_currency" ts:"!"`
+	Rate         Rate   `json:"rate" ts:"! RateString | number"`
 	Source       string `json:"source"`
 }
 
@@ -811,15 +811,15 @@ func (s *service) SetFXRate(ctx context.Context, tid uuid.UUID, in FXRateInput) 
 
 // AccountInput creates an account.
 type AccountInput struct {
-	Code         string     `json:"code"`
-	Name         string     `json:"name"`
-	NameBn       string     `json:"name_bn"`
-	Type         string     `json:"type"`
-	Subtype      string     `json:"subtype"`
-	ParentID     *uuid.UUID `json:"parent_id"`
-	Reconcilable bool       `json:"reconcilable"`
-	Currency     *string    `json:"currency"`
-	Description  string     `json:"description"`
+	Code         string      `json:"code" ts:"!"`
+	Name         string      `json:"name" ts:"!"`
+	NameBn       string      `json:"name_bn"`
+	Type         AccountType `json:"type" ts:"!"`
+	Subtype      string      `json:"subtype"`
+	ParentID     *uuid.UUID  `json:"parent_id" ts:"null"`
+	Reconcilable bool        `json:"reconcilable"`
+	Currency     *string     `json:"currency" ts:"null"`
+	Description  string      `json:"description"`
 }
 
 // AccountPatch edits an account (code and type are fixed once created).
@@ -827,7 +827,7 @@ type AccountPatch struct {
 	Name         *string    `json:"name"`
 	NameBn       *string    `json:"name_bn"`
 	Subtype      *string    `json:"subtype"`
-	ParentID     *uuid.UUID `json:"parent_id"`
+	ParentID     *uuid.UUID `json:"parent_id" ts:"null"`
 	Reconcilable *bool      `json:"reconcilable"`
 	Description  *string    `json:"description"`
 }

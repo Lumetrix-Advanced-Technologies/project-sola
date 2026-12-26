@@ -32,10 +32,13 @@ import (
 // DefaultKeyRole is the role of a key created without roles (NEW-18: Sales, not Admin).
 const DefaultKeyRole = rbac.Sales
 
+// FullAccessKind is why a key counts as full access (FullAccessReason).
+type FullAccessKind = string
+
 // Full-access reasons (APIKeyView.FullAccessReason).
 const (
-	FullAccessAllScopes      = "all_scopes"      // REST read/write, webhooks and MCP on one key
-	FullAccessAssistantOwner = "assistant_owner" // an MCP key with the owner role
+	FullAccessAllScopes      FullAccessKind = "all_scopes"      // REST read/write, webhooks and MCP on one key
+	FullAccessAssistantOwner FullAccessKind = "assistant_owner" // an MCP key with the owner role
 )
 
 // ActionReissueFullAccessKeys revokes every full-access key (dry run by default).

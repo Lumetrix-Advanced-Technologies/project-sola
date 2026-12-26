@@ -59,41 +59,50 @@ const (
 	maxAttemptLog          = 20
 )
 
+// endpointStatus is one of the endpoint statuses and disable reasons below.
+type endpointStatus = string
+
 // Endpoint statuses and disable reasons.
 const (
-	endpointActive   = "active"
-	endpointDisabled = "disabled"
-	disabledOwner    = "owner"
-	disabledFailures = "failures"
-	disabledOps      = "ops"
+	endpointActive   endpointStatus = "active"
+	endpointDisabled endpointStatus = "disabled"
+	disabledOwner                   = "owner"
+	disabledFailures                = "failures"
+	disabledOps                     = "ops"
 )
+
+// deliveryTrigger is one of the constants below.
+type deliveryTrigger = string
+
+// DeliveryStatus is one of the delivery statuses and triggers below.
+type DeliveryStatus = string
 
 // Delivery statuses and triggers.
 const (
-	deliveryPending   = "pending"
-	deliverySucceeded = "succeeded"
-	deliveryFailed    = "failed"
-	deliveryCancelled = "cancelled"
-	triggerEvent      = "event"
-	triggerReplay     = "replay"
-	triggerTest       = "test"
+	deliveryPending   DeliveryStatus  = "pending"
+	deliverySucceeded DeliveryStatus  = "succeeded"
+	deliveryFailed    DeliveryStatus  = "failed"
+	deliveryCancelled DeliveryStatus  = "cancelled"
+	triggerEvent      deliveryTrigger = "event"
+	triggerReplay     deliveryTrigger = "replay"
+	triggerTest       deliveryTrigger = "test"
 )
 
 // WebhookEndpoint is an outbound webhook endpoint (the secret is never returned after creation / rotation).
 type WebhookEndpoint struct {
-	ID                  uuid.UUID  `json:"id"`
-	URL                 string     `json:"url"`
-	Description         string     `json:"description"`
-	EventTypes          []string   `json:"event_types"`
-	SecretHint          string     `json:"secret_hint"`
-	Status              string     `json:"status"` // active | disabled
-	DisabledReason      string     `json:"disabled_reason,omitempty"`
-	DisabledAt          *time.Time `json:"disabled_at,omitempty"`
-	ConsecutiveFailures int        `json:"consecutive_failures"`
-	FailingSince        *time.Time `json:"failing_since,omitempty"`
-	LastSuccessAt       *time.Time `json:"last_success_at,omitempty"`
-	LastFailureAt       *time.Time `json:"last_failure_at,omitempty"`
-	LastError           string     `json:"last_error,omitempty"`
+	ID                  uuid.UUID      `json:"id"`
+	URL                 string         `json:"url"`
+	Description         string         `json:"description"`
+	EventTypes          []string       `json:"event_types"`
+	SecretHint          string         `json:"secret_hint"`
+	Status              endpointStatus `json:"status"` // active | disabled
+	DisabledReason      string         `json:"disabled_reason,omitempty" ts:"'' | 'failures' | 'ops' | 'owner'"`
+	DisabledAt          *time.Time     `json:"disabled_at,omitempty"`
+	ConsecutiveFailures int            `json:"consecutive_failures"`
+	FailingSince        *time.Time     `json:"failing_since,omitempty"`
+	LastSuccessAt       *time.Time     `json:"last_success_at,omitempty"`
+	LastFailureAt       *time.Time     `json:"last_failure_at,omitempty"`
+	LastError           string         `json:"last_error,omitempty"`
 	// Notice is the owner-facing explanation of a disabled endpoint (console banner).
 	Notice    string    `json:"notice,omitempty"`
 	CreatedBy string    `json:"created_by"`
@@ -119,20 +128,20 @@ type WebhookDelivery struct {
 	EventID        uuid.UUID       `json:"event_id"`
 	EventType      string          `json:"event_type"`
 	OccurredAt     time.Time       `json:"occurred_at"`
-	Status         string          `json:"status"` // pending | succeeded | failed | cancelled
+	Status         DeliveryStatus  `json:"status"` // pending | succeeded | failed | cancelled
 	Attempts       int             `json:"attempts"`
 	NextAttemptAt  *time.Time      `json:"next_attempt_at,omitempty"`
 	LastAttemptAt  *time.Time      `json:"last_attempt_at,omitempty"`
 	ResponseStatus *int            `json:"response_status,omitempty"`
 	ResponseMS     *int            `json:"response_ms,omitempty"`
 	LastError      string          `json:"last_error,omitempty"`
-	Trigger        string          `json:"trigger"` // event | replay | test
+	Trigger        deliveryTrigger `json:"trigger"` // event | replay | test
 	ReplayOf       *uuid.UUID      `json:"replay_of,omitempty"`
-	CreatedBy      string          `json:"created_by,omitempty"`
+	CreatedBy      string          `json:"created_by,omitempty" ts:"-"`
 	DeliveredAt    *time.Time      `json:"delivered_at,omitempty"`
 	CreatedAt      time.Time       `json:"created_at"`
-	Payload        json.RawMessage `json:"payload,omitempty"`     // detail only
-	AttemptLog     json.RawMessage `json:"attempt_log,omitempty"` // detail only
+	Payload        json.RawMessage `json:"payload,omitempty" ts:"Record<string, unknown>"`                                                // detail only
+	AttemptLog     json.RawMessage `json:"attempt_log,omitempty" ts:"{ at: string; error: string; ms: number; status: number | null }[]"` // detail only
 }
 
 // EndpointInput is POST /webhook-endpoints and PATCH /webhook-endpoints/{id} (absent fields unchanged on PATCH).

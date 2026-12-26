@@ -34,57 +34,78 @@ const (
 	FlagScratchCard = "play.scratch_card"
 )
 
+// CampaignKind is one of the campaign kinds below.
+type CampaignKind = string
+
 // Campaign kinds.
 const (
-	KindSpinWheel   = contracts.GameSpinWheel
-	KindScratchCard = contracts.GameScratchCard
+	KindSpinWheel   CampaignKind = contracts.GameSpinWheel
+	KindScratchCard CampaignKind = contracts.GameScratchCard
 )
+
+// CampaignStatus is one of the campaign statuses below.
+type CampaignStatus = string
 
 // Campaign statuses.
 const (
-	StatusDraft  = "draft"
-	StatusActive = "active"
-	StatusPaused = "paused"
-	StatusEnded  = "ended"
+	StatusDraft  CampaignStatus = "draft"
+	StatusActive CampaignStatus = "active"
+	StatusPaused CampaignStatus = "paused"
+	StatusEnded  CampaignStatus = "ended"
 )
+
+// CampaignPhase is one of the campaign phases are the derived, time-aware view of a status (the API returns both) below.
+type CampaignPhase = string
 
 // Campaign phases are the derived, time-aware view of a status (the API returns both).
 const (
-	PhaseDraft     = "draft"
-	PhaseScheduled = "scheduled" // active but starts_at is still in the future
-	PhaseLive      = "live"
-	PhasePaused    = "paused"
-	PhaseEnded     = "ended" // ended, or active past ends_at (the tick job will record it)
+	PhaseDraft     CampaignPhase = "draft"
+	PhaseScheduled CampaignPhase = "scheduled" // active but starts_at is still in the future
+	PhaseLive      CampaignPhase = "live"
+	PhasePaused    CampaignPhase = "paused"
+	PhaseEnded     CampaignPhase = "ended" // ended, or active past ends_at (the tick job will record it)
 )
+
+// PrizeType is one of the constants below.
+type PrizeType = string
 
 // Prize types. Voucher-bearing types are the contract's voucher types.
 const (
-	PrizePercentOff   = contracts.VoucherPercentOff
-	PrizeAmountOff    = contracts.VoucherAmountOff
-	PrizeFreeDelivery = contracts.VoucherFreeDelivery
-	PrizeGiftProduct  = contracts.VoucherGiftProduct
-	PrizeNothing      = "nothing"
+	PrizePercentOff   PrizeType = contracts.VoucherPercentOff
+	PrizeAmountOff    PrizeType = contracts.VoucherAmountOff
+	PrizeFreeDelivery PrizeType = contracts.VoucherFreeDelivery
+	PrizeGiftProduct  PrizeType = contracts.VoucherGiftProduct
+	PrizeNothing      PrizeType = "nothing"
 )
+
+// PlayOutcome is one of the play outcomes below.
+type PlayOutcome = string
 
 // Play outcomes.
 const (
-	OutcomeWin     = "win"
-	OutcomeNothing = "nothing"
+	OutcomeWin     PlayOutcome = "win"
+	OutcomeNothing PlayOutcome = "nothing"
 )
+
+// VoucherStatus is one of the voucher statuses (derived) below.
+type VoucherStatus = string
 
 // Voucher statuses (derived).
 const (
-	VoucherActive   = contracts.VoucherStatusActive
-	VoucherRedeemed = contracts.VoucherStatusRedeemed
-	VoucherExpired  = contracts.VoucherStatusExpired
-	VoucherVoided   = contracts.VoucherStatusVoided
+	VoucherActive   VoucherStatus = contracts.VoucherStatusActive
+	VoucherRedeemed VoucherStatus = contracts.VoucherStatusRedeemed
+	VoucherExpired  VoucherStatus = contracts.VoucherStatusExpired
+	VoucherVoided   VoucherStatus = contracts.VoucherStatusVoided
 )
+
+// IssuedVia is one of the issue channels recorded on links below.
+type IssuedVia = string
 
 // Issue channels recorded on links.
 const (
-	ViaAPI  = "api"
-	ViaPort = "port"
-	ViaSeed = "seed"
+	ViaAPI  IssuedVia = "api"
+	ViaPort IssuedVia = "port"
+	ViaSeed IssuedVia = "seed"
 )
 
 // Hard limits.
@@ -184,29 +205,29 @@ type Theme struct {
 
 // Campaign is a game campaign.
 type Campaign struct {
-	ID                 uuid.UUID   `json:"id"`
-	Kind               string      `json:"kind"`
-	Name               string      `json:"name"`
-	NameBN             string      `json:"name_bn"`
-	Status             string      `json:"status"`
-	Phase              string      `json:"phase"`
-	StartsAt           *time.Time  `json:"starts_at"`
-	EndsAt             *time.Time  `json:"ends_at"`
-	BudgetMinor        *int64      `json:"budget_minor"` // null = unlimited
-	SpentMinor         int64       `json:"spent_minor"`  // expected cost of every prize awarded so far
-	Currency           string      `json:"currency"`
-	MaxPlaysPerContact int         `json:"max_plays_per_contact"`
-	Eligibility        Eligibility `json:"eligibility"`
-	Theme              Theme       `json:"theme"`
-	PlaysCount         int         `json:"plays_count"`
-	AwardsCount        int         `json:"awards_count"`
-	StartedAt          *time.Time  `json:"started_at"`
-	EndedAt            *time.Time  `json:"ended_at"`
-	Version            int         `json:"version"`
-	CreatedBy          *uuid.UUID  `json:"created_by,omitempty"`
-	CreatedAt          time.Time   `json:"created_at"`
-	UpdatedAt          time.Time   `json:"updated_at"`
-	Prizes             []Prize     `json:"prizes,omitempty"`
+	ID                 uuid.UUID      `json:"id"`
+	Kind               CampaignKind   `json:"kind"`
+	Name               string         `json:"name"`
+	NameBN             string         `json:"name_bn"`
+	Status             CampaignStatus `json:"status"`
+	Phase              CampaignPhase  `json:"phase"`
+	StartsAt           *time.Time     `json:"starts_at"`
+	EndsAt             *time.Time     `json:"ends_at"`
+	BudgetMinor        *int64         `json:"budget_minor"` // null = unlimited
+	SpentMinor         int64          `json:"spent_minor"`  // expected cost of every prize awarded so far
+	Currency           string         `json:"currency"`
+	MaxPlaysPerContact int            `json:"max_plays_per_contact"`
+	Eligibility        Eligibility    `json:"eligibility"`
+	Theme              Theme          `json:"theme"`
+	PlaysCount         int            `json:"plays_count"`
+	AwardsCount        int            `json:"awards_count"`
+	StartedAt          *time.Time     `json:"started_at"`
+	EndedAt            *time.Time     `json:"ended_at"`
+	Version            int            `json:"version"`
+	CreatedBy          *uuid.UUID     `json:"created_by,omitempty"`
+	CreatedAt          time.Time      `json:"created_at"`
+	UpdatedAt          time.Time      `json:"updated_at"`
+	Prizes             []Prize        `json:"prizes,omitempty" ts:"-"`
 }
 
 // PhaseAt derives the time-aware phase.
@@ -276,7 +297,7 @@ type Prize struct {
 	CampaignID       uuid.UUID  `json:"campaign_id"`
 	Label            string     `json:"label"`
 	LabelBN          string     `json:"label_bn"`
-	Type             string     `json:"type"`
+	Type             PrizeType  `json:"type"`
 	Value            int64      `json:"value"` // percent_off: basis points; amount_off: minor units; gift_product: gift cost (minor)
 	Weight           int        `json:"weight"`
 	MaxAwards        *int       `json:"max_awards"` // null = unlimited
@@ -366,7 +387,7 @@ type Candidate struct {
 // Exclusion records why an active prize could not be drawn.
 type Exclusion struct {
 	PrizeID uuid.UUID `json:"prize_id"`
-	Reason  string    `json:"reason"`
+	Reason  string    `json:"reason" ts:"ExclusionReason"`
 }
 
 // Limits are the spendable amounts left; nil = unlimited.
@@ -587,29 +608,29 @@ func GenerateCode(n int) (string, error) {
 
 // Voucher is an issued prize.
 type Voucher struct {
-	ID               uuid.UUID  `json:"id"`
-	Code             string     `json:"code"`
-	DisplayCode      string     `json:"display_code"`
-	ContactID        *uuid.UUID `json:"contact_id,omitempty"`
-	CampaignID       uuid.UUID  `json:"campaign_id"`
-	PrizeID          *uuid.UUID `json:"prize_id,omitempty"`
-	PlayID           *uuid.UUID `json:"play_id,omitempty"`
-	Type             string     `json:"type"`
-	Value            int64      `json:"value"`
-	MinOrderMinor    int64      `json:"min_order_minor"`
-	MaxDiscountMinor *int64     `json:"max_discount_minor"`
-	GiftProductID    *uuid.UUID `json:"gift_product_id,omitempty"`
-	Currency         string     `json:"currency"`
-	IssuedAt         time.Time  `json:"issued_at"`
-	ExpiresAt        time.Time  `json:"expires_at"`
-	RedeemedAt       *time.Time `json:"redeemed_at"`
-	OrderID          *uuid.UUID `json:"order_id,omitempty"`
-	DiscountMinor    *int64     `json:"discount_minor"`
-	ReleasedCount    int        `json:"released_count"`
-	VoidedAt         *time.Time `json:"voided_at"`
-	VoidReason       string     `json:"void_reason,omitempty"`
-	Status           string     `json:"status"`
-	CreatedAt        time.Time  `json:"created_at"`
+	ID               uuid.UUID             `json:"id"`
+	Code             string                `json:"code"`
+	DisplayCode      string                `json:"display_code"`
+	ContactID        *uuid.UUID            `json:"contact_id,omitempty"`
+	CampaignID       uuid.UUID             `json:"campaign_id"`
+	PrizeID          *uuid.UUID            `json:"prize_id,omitempty"`
+	PlayID           *uuid.UUID            `json:"play_id,omitempty"`
+	Type             contracts.VoucherType `json:"type"`
+	Value            int64                 `json:"value"`
+	MinOrderMinor    int64                 `json:"min_order_minor"`
+	MaxDiscountMinor *int64                `json:"max_discount_minor"`
+	GiftProductID    *uuid.UUID            `json:"gift_product_id,omitempty"`
+	Currency         string                `json:"currency"`
+	IssuedAt         time.Time             `json:"issued_at"`
+	ExpiresAt        time.Time             `json:"expires_at"`
+	RedeemedAt       *time.Time            `json:"redeemed_at"`
+	OrderID          *uuid.UUID            `json:"order_id,omitempty"`
+	DiscountMinor    *int64                `json:"discount_minor"`
+	ReleasedCount    int                   `json:"released_count"`
+	VoidedAt         *time.Time            `json:"voided_at"`
+	VoidReason       string                `json:"void_reason,omitempty"`
+	Status           VoucherStatus         `json:"status"`
+	CreatedAt        time.Time             `json:"created_at"`
 
 	// PrizeLabel is joined for display (list endpoints).
 	PrizeLabel string `json:"prize_label,omitempty"`
@@ -686,20 +707,20 @@ func (v Voucher) info(now time.Time) contracts.VoucherInfo {
 
 // Play is one recorded play.
 type Play struct {
-	ID                uuid.UUID  `json:"id"`
-	CampaignID        uuid.UUID  `json:"campaign_id"`
-	LinkID            *uuid.UUID `json:"link_id,omitempty"`
-	ContactID         *uuid.UUID `json:"contact_id,omitempty"`
-	PrizeID           *uuid.UUID `json:"prize_id,omitempty"`
-	VoucherID         *uuid.UUID `json:"voucher_id,omitempty"`
-	Outcome           string     `json:"outcome"`
-	ExpectedCostMinor int64      `json:"expected_cost_minor"`
-	Currency          string     `json:"currency"`
-	Audit             PlayAudit  `json:"audit"`
-	PlayedAt          time.Time  `json:"played_at"`
-	PrizeLabel        string     `json:"prize_label,omitempty"`
-	PrizeType         string     `json:"prize_type,omitempty"`
-	VerifiedFair      bool       `json:"audit_replay_ok"`
+	ID                uuid.UUID   `json:"id"`
+	CampaignID        uuid.UUID   `json:"campaign_id"`
+	LinkID            *uuid.UUID  `json:"link_id,omitempty"`
+	ContactID         *uuid.UUID  `json:"contact_id,omitempty"`
+	PrizeID           *uuid.UUID  `json:"prize_id,omitempty"`
+	VoucherID         *uuid.UUID  `json:"voucher_id,omitempty"`
+	Outcome           PlayOutcome `json:"outcome"`
+	ExpectedCostMinor int64       `json:"expected_cost_minor"`
+	Currency          string      `json:"currency"`
+	Audit             PlayAudit   `json:"audit"`
+	PlayedAt          time.Time   `json:"played_at"`
+	PrizeLabel        string      `json:"prize_label,omitempty"`
+	PrizeType         string      `json:"prize_type,omitempty" ts:"'amount_off' | 'free_delivery' | 'gift_product' | 'nothing' | 'percent_off'"`
+	VerifiedFair      bool        `json:"audit_replay_ok"`
 }
 
 // Link is a public play link.
@@ -713,8 +734,8 @@ type Link struct {
 	LastPlayedAt *time.Time `json:"last_played_at"`
 	PlaysCount   int        `json:"plays_count"`
 	RevokedAt    *time.Time `json:"revoked_at"`
-	IssuedVia    string     `json:"issued_via"`
-	CreatedBy    *uuid.UUID `json:"created_by,omitempty"`
+	IssuedVia    IssuedVia  `json:"issued_via"`
+	CreatedBy    *uuid.UUID `json:"created_by,omitempty" ts:"-"`
 	CreatedAt    time.Time  `json:"created_at"`
 }
 
@@ -814,29 +835,29 @@ func NormalizeTag(t string) string {
 
 // CampaignInput creates a campaign (optionally with its prizes).
 type CampaignInput struct {
-	Kind               string       `json:"kind"`
-	Name               string       `json:"name"`
+	Kind               CampaignKind `json:"kind" ts:"!"`
+	Name               string       `json:"name" ts:"!"`
 	NameBN             string       `json:"name_bn"`
-	StartsAt           *time.Time   `json:"starts_at"`
-	EndsAt             *time.Time   `json:"ends_at"`
-	BudgetMinor        *int64       `json:"budget_minor"`
+	StartsAt           *time.Time   `json:"starts_at" ts:"null"`
+	EndsAt             *time.Time   `json:"ends_at" ts:"null"`
+	BudgetMinor        *int64       `json:"budget_minor" ts:"null"`
 	Currency           string       `json:"currency"`
 	MaxPlaysPerContact *int         `json:"max_plays_per_contact"`
-	Eligibility        *Eligibility `json:"eligibility"`
+	Eligibility        *Eligibility `json:"eligibility" ts:"{ new_customers_only?: boolean; segment_id?: string; tags_any?: string[] }"`
 	Theme              *Theme       `json:"theme"`
 	Prizes             []PrizeInput `json:"prizes"`
 }
 
 // CampaignPatch edits a campaign; absent fields are untouched, nullable fields accept null.
 type CampaignPatch struct {
-	Kind               *string        `json:"kind"`
+	Kind               *string        `json:"kind" ts:"'scratch_card' | 'spin_wheel'"`
 	Name               *string        `json:"name"`
 	NameBN             *string        `json:"name_bn"`
 	StartsAt           Opt[time.Time] `json:"starts_at"`
 	EndsAt             Opt[time.Time] `json:"ends_at"`
 	BudgetMinor        Opt[int64]     `json:"budget_minor"`
 	MaxPlaysPerContact *int           `json:"max_plays_per_contact"`
-	Eligibility        *Eligibility   `json:"eligibility"`
+	Eligibility        *Eligibility   `json:"eligibility" ts:"{ new_customers_only?: boolean; segment_id?: string; tags_any?: string[] }"`
 	Theme              *Theme         `json:"theme"`
 	Version            *int           `json:"version"` // optimistic lock (optional)
 }
@@ -903,17 +924,17 @@ func (in *CampaignInput) Normalise(now time.Time) error {
 
 // PrizeInput creates a prize.
 type PrizeInput struct {
-	Label            string     `json:"label"`
+	Label            string     `json:"label" ts:"!"`
 	LabelBN          string     `json:"label_bn"`
-	Type             string     `json:"type"`
+	Type             PrizeType  `json:"type" ts:"!"`
 	Value            int64      `json:"value"`
-	Weight           int        `json:"weight"`
-	MaxAwards        *int       `json:"max_awards"`
+	Weight           int        `json:"weight" ts:"!"`
+	MaxAwards        *int       `json:"max_awards" ts:"null"`
 	MinOrderMinor    int64      `json:"min_order_minor"`
-	ValidityDays     *int       `json:"validity_days"`
+	ValidityDays     *int       `json:"validity_days" ts:"null"`
 	GiftProductID    *uuid.UUID `json:"gift_product_id"`
-	MaxDiscountMinor *int64     `json:"max_discount_minor"`
-	CostMinor        *int64     `json:"cost_minor"`
+	MaxDiscountMinor *int64     `json:"max_discount_minor" ts:"null"`
+	CostMinor        *int64     `json:"cost_minor" ts:"null"`
 	Color            string     `json:"color"`
 	SortOrder        *int       `json:"sort_order"`
 	Active           *bool      `json:"active"`

@@ -177,12 +177,12 @@ func (s *service) recoveryLimits(ctx context.Context, scope, email string) error
 
 // Accepted is the answer of /forgot and /resend-verification: the same for every address.
 type Accepted struct {
-	Accepted bool `json:"accepted"`
+	Accepted bool `json:"accepted" ts:"true"`
 }
 
 // EmailInput is POST /public/v1/identity/auth/forgot and /auth/resend-verification.
 type EmailInput struct {
-	Email string `json:"email"`
+	Email string `json:"email" ts:"!"`
 }
 
 func (in *EmailInput) normalise() error {
@@ -272,12 +272,12 @@ func (s *service) userForRecovery(ctx context.Context, email string) (*userRow, 
 
 // VerifyEmailInput is POST /public/v1/identity/auth/verify-email.
 type VerifyEmailInput struct {
-	Token string `json:"token"`
+	Token string `json:"token" ts:"!"`
 }
 
 // VerifiedEmail is its answer.
 type VerifiedEmail struct {
-	Verified bool   `json:"verified"`
+	Verified bool   `json:"verified" ts:"true"`
 	Email    string `json:"email"`
 }
 
@@ -403,8 +403,8 @@ func (s *service) ForgotPassword(ctx context.Context, in EmailInput) (Accepted, 
 
 // ResetPasswordInput is POST /public/v1/identity/auth/reset.
 type ResetPasswordInput struct {
-	Token    string `json:"token"`
-	Password string `json:"password"`
+	Token    string `json:"token" ts:"!"`
+	Password string `json:"password" ts:"!"`
 }
 
 // ResetPassword sets a new password with a link's token (once, within 30 minutes): every other sign-in ends, a

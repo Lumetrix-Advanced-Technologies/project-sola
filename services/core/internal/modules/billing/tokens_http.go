@@ -56,22 +56,22 @@ type ActionUsage struct {
 
 // TokensView answers GET /v1/billing/tokens.
 type TokensView struct {
-	Mode          string                 `json:"mode"`
+	Mode          contracts.TokenMode    `json:"mode"`
 	Balance       contracts.TokenBalance `json:"balance"`
 	Currency      string                 `json:"currency"`
-	CatalogStatus string                 `json:"catalog_status"`
+	CatalogStatus CatalogPricingStatus   `json:"catalog_status"`
 	Tiers         []TierHeld             `json:"tiers"`
 	Buckets       []Bucket               `json:"buckets"`
 	Last30Days    []ActionUsage          `json:"last_30_days"`
 	Packs         []PackView             `json:"packs"`
 	// Rules the console shows next to the balance.
-	ConsumptionOrder    []string `json:"consumption_order"`
-	PackExpiryDays      int      `json:"pack_expiry_days"`
-	FreeStartExpiryDays int      `json:"free_start_expiry_days"`
+	ConsumptionOrder    []BucketSource `json:"consumption_order"`
+	PackExpiryDays      int            `json:"pack_expiry_days"`
+	FreeStartExpiryDays int            `json:"free_start_expiry_days"`
 	// PlanRollover: unused plan tokens carry over once (D-1131); PackRefundBusinessDays: an untouched pack is refundable on
 	// request within this many business days (D-1133).
-	PlanRollover           PlanRollover `json:"plan_rollover"`
-	PackRefundBusinessDays int          `json:"pack_refund_business_days"`
+	PlanRollover           PlanRollover `json:"plan_rollover" ts:"?"`
+	PackRefundBusinessDays int          `json:"pack_refund_business_days" ts:"?"`
 	Notes                  []string     `json:"notes"`
 }
 

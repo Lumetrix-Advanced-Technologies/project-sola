@@ -35,7 +35,7 @@ type ConnectResult struct {
 	ExpiresAt     time.Time       `json:"expires_at"`
 	Test          bool            `json:"test"`
 	// Relationship: the merchant's own full Stripe account, the merchant is the seller, Owletly takes no cut (D-587).
-	Relationship Relationship `json:"relationship"`
+	Relationship Relationship `json:"relationship" ts:"?"`
 	// Replaced is the previous connected account when a new one was created in its place: it was not merchant-owned
 	// (added 2026-12-03), or it was recorded in the other environment (simulated vs Stripe; 2026-12-13, BUG-0493).
 	Replaced string `json:"replaced_account_id,omitempty"`

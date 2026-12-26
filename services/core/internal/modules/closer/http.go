@@ -466,10 +466,10 @@ func (m *Module) disconnectAccount(w http.ResponseWriter, r *http.Request) error
 
 // SandboxInput is a synthetic inbound message.
 type SandboxInput struct {
-	Channel        string `json:"channel"`
-	ExternalUserID string `json:"external_user_id"`
+	Channel        string `json:"channel" ts:"! CloserChannel"`
+	ExternalUserID string `json:"external_user_id" ts:"!"`
 	Name           string `json:"name"`
-	Text           string `json:"text"`
+	Text           string `json:"text" ts:"!"`
 	Payload        string `json:"payload"`
 	Referral       *struct {
 		AdID       string `json:"ad_id"`
@@ -479,7 +479,7 @@ type SandboxInput struct {
 		Headline   string `json:"headline"`
 	} `json:"referral"`
 	Attachments []struct {
-		Type string `json:"type"`
+		Type string `json:"type" ts:"! 'audio' | 'file' | 'image' | 'sticker' | 'video'"`
 		URL  string `json:"url"`
 	} `json:"attachments"`
 }

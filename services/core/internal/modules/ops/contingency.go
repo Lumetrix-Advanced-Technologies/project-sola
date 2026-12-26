@@ -45,15 +45,21 @@ const (
 	contingencyRunbook         = "kb/runbooks/payments.md#33-operator-procedure-bkash-or-nagad-rejects-owletly"
 )
 
+// ContingencySwitchKind is one of the constants below.
+type ContingencySwitchKind = string
+
+// ContingencySide is one of the contingency switch sides and kinds below.
+type ContingencySide = string
+
 // Contingency switch sides and kinds.
 const (
-	SideShopper      = "shopper"      // Flow B: shoppers pay the merchant (payments)
-	SideSubscription = "subscription" // Flow A: merchants pay Owletly (billing)
+	SideShopper      ContingencySide = "shopper"      // Flow B: shoppers pay the merchant (payments)
+	SideSubscription ContingencySide = "subscription" // Flow A: merchants pay Owletly (billing)
 
-	SwitchKill        = "kill"        // a provider's kill flag (default on)
-	SwitchContingency = "contingency" // a contingency switch (default off)
-	SwitchLiveMode    = "live_mode"   // real money (default off)
-	SwitchDunning     = "dunning"     // billing.suspend_on_nonpayment
+	SwitchKill        ContingencySwitchKind = "kill"        // a provider's kill flag (default on)
+	SwitchContingency ContingencySwitchKind = "contingency" // a contingency switch (default off)
+	SwitchLiveMode    ContingencySwitchKind = "live_mode"   // real money (default off)
+	SwitchDunning     ContingencySwitchKind = "dunning"     // billing.suspend_on_nonpayment
 )
 
 // contingencySwitchDefs are the switches of the panel, in display order.
@@ -75,20 +81,20 @@ var contingencySwitchDefs = []struct {
 
 // ContingencySwitch is one switch of the panel: the flag's global state and, when a tenant was asked, its state there.
 type ContingencySwitch struct {
-	Key        string `json:"key"`
-	Module     string `json:"module"`
-	Side       string `json:"side"`               // shopper | subscription
-	Provider   string `json:"provider,omitempty"` // bkash | nagad | sslcommerz | stripe
-	Kind       string `json:"kind"`               // kill | contingency | live_mode | dunning
-	Purpose    string `json:"purpose"`
-	Registered bool   `json:"registered"` // declared by a registered module (false: the module is not deployed)
-	Default    bool   `json:"default"`
+	Key        string                `json:"key"`
+	Module     string                `json:"module"`
+	Side       ContingencySide       `json:"side"`               // shopper | subscription
+	Provider   countrypack.Provider  `json:"provider,omitempty"` // bkash | nagad | sslcommerz | stripe
+	Kind       ContingencySwitchKind `json:"kind"`               // kill | contingency | live_mode | dunning
+	Purpose    string                `json:"purpose"`
+	Registered bool                  `json:"registered"` // declared by a registered module (false: the module is not deployed)
+	Default    bool                  `json:"default"`
 	// Global is the global override (null = none) and GlobalEffective the value every workspace without its own
 	// override gets.
 	Global          *bool `json:"global"`
 	GlobalEffective bool  `json:"global_effective"`
 	// Tenant / TenantEffective: the asked workspace's override and resolved value (only with ?tenant_id=).
-	Tenant          *bool `json:"tenant,omitempty"`
+	Tenant          *bool `json:"tenant,omitempty" ts:"null"`
 	TenantEffective *bool `json:"tenant_effective,omitempty"`
 	// Overrides are the per-workspace overrides (tenant id, slug, value, who, when).
 	Overrides []FlagOverride `json:"overrides"`
@@ -137,8 +143,8 @@ type ContingencyPanel struct {
 	Counsel     ContingencyCounsel  `json:"counsel"`
 	// Billing is billing's side (CardContingencyDetail): card currency, issuer, holder and account, the readiness of the
 	// team's platform accounts (bKash, Nagad, Stripe), and the workspaces on the card rail. Null without billing.
-	Billing map[string]any     `json:"billing"`
-	Tenant  *ContingencyTenant `json:"tenant,omitempty"`
+	Billing map[string]any     `json:"billing" ts:"null"`
+	Tenant  *ContingencyTenant `json:"tenant,omitempty" ts:"ContingencyTenant"`
 	// Runbook is the operator procedure (kb path).
 	Runbook string `json:"runbook"`
 }

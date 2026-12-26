@@ -50,20 +50,23 @@ import (
 // FlagSettlementReports switches the automatic pull of adapters' settlement reports (CSV imports always work).
 const FlagSettlementReports = "connect.settlement_reports"
 
+// reconStatus is one of the constants below.
+type reconStatus = string
+
 const (
-	reconOpen     = "open"
-	reconAccepted = "accepted"
-	reconIgnored  = "ignored"
-	reconResolved = "resolved"
-	csvMaxBytes   = 1 << 20
-	reportMaxRows = 2000
+	reconOpen     reconStatus = "open"
+	reconAccepted reconStatus = "accepted"
+	reconIgnored  reconStatus = "ignored"
+	reconResolved reconStatus = "resolved"
+	csvMaxBytes               = 1 << 20
+	reportMaxRows             = 2000
 )
 
 // SettlementImport is one imported settlement report.
 type SettlementImport struct {
 	ID           uuid.UUID `json:"id"`
 	ConnectionID uuid.UUID `json:"connection_id"`
-	Source       string    `json:"source"` // api | csv
+	Source       string    `json:"source" ts:"'api' | 'csv'"` // api | csv
 	ExternalID   string    `json:"external_id"`
 	Currency     string    `json:"currency"`
 	SettledAt    time.Time `json:"settled_at"`
@@ -75,32 +78,32 @@ type SettlementImport struct {
 	Matched      int       `json:"matched"`
 	Queued       int       `json:"queued"`
 	BookedMinor  int64     `json:"booked_minor"`
-	Status       string    `json:"status"` // booked | partial | queued
+	Status       string    `json:"status" ts:"'booked' | 'partial' | 'queued'"` // booked | partial | queued
 	CreatedBy    string    `json:"created_by,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 
 // ReconciliationItem is a settlement line owletly could not book by itself.
 type ReconciliationItem struct {
-	ID              uuid.UUID  `json:"id"`
-	ConnectionID    uuid.UUID  `json:"connection_id"`
-	ImportID        uuid.UUID  `json:"import_id"`
-	ExternalOrderID string     `json:"external_order_id,omitempty"`
-	Reason          string     `json:"reason"`
-	Detail          string     `json:"detail,omitempty"`
-	GrossMinor      int64      `json:"gross_minor"`
-	FeeMinor        int64      `json:"fee_minor"`
-	RefundMinor     int64      `json:"refund_minor"`
-	ExpectedMinor   *int64     `json:"expected_minor,omitempty"`
-	Currency        string     `json:"currency"`
-	Status          string     `json:"status"` // open | accepted | ignored | resolved
-	Resolution      string     `json:"resolution,omitempty"`
-	DecidedBy       string     `json:"decided_by,omitempty"`
-	DecidedAt       *time.Time `json:"decided_at,omitempty"`
-	JournalEntryID  *uuid.UUID `json:"journal_entry_id,omitempty"`
-	Attempts        int        `json:"attempts"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
+	ID              uuid.UUID   `json:"id"`
+	ConnectionID    uuid.UUID   `json:"connection_id"`
+	ImportID        uuid.UUID   `json:"import_id"`
+	ExternalOrderID string      `json:"external_order_id,omitempty"`
+	Reason          string      `json:"reason" ts:"'already_settled' | 'amount_mismatch' | 'currency_mismatch' | 'no_order' | 'not_collected' | 'refund_unrecorded' | 'unknown_line'"`
+	Detail          string      `json:"detail,omitempty"`
+	GrossMinor      int64       `json:"gross_minor"`
+	FeeMinor        int64       `json:"fee_minor"`
+	RefundMinor     int64       `json:"refund_minor"`
+	ExpectedMinor   *int64      `json:"expected_minor,omitempty"`
+	Currency        string      `json:"currency"`
+	Status          reconStatus `json:"status"` // open | accepted | ignored | resolved
+	Resolution      string      `json:"resolution,omitempty"`
+	DecidedBy       string      `json:"decided_by,omitempty"`
+	DecidedAt       *time.Time  `json:"decided_at,omitempty"`
+	JournalEntryID  *uuid.UUID  `json:"journal_entry_id,omitempty"`
+	Attempts        int         `json:"attempts"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
 }
 
 const importCols = `id, connection_id, source, external_id, currency, settled_at, lines, gross_minor, fees_minor, refunds_minor, net_minor,

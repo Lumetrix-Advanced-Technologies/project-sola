@@ -27,16 +27,19 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
+// ActorType is one of the actor types below.
+type ActorType = string
+
 // Actor types.
 const (
-	ActorUser          = "user"
-	ActorAPIKey        = "api_key"
-	ActorSystem        = "system"
-	ActorPlatformAdmin = "platform_admin"
+	ActorUser          ActorType = "user"
+	ActorAPIKey        ActorType = "api_key"
+	ActorSystem        ActorType = "system"
+	ActorPlatformAdmin ActorType = "platform_admin"
 	// ActorAgent is the owner-controlled autopilot (pilot, ADR-0030): a workspace's agent principal acting through the
 	// same REST routes and permission checks as a person. ID is the principal's id; the request id of every row the
 	// agent's call writes is "pilot:<proposal id>".
-	ActorAgent = "agent"
+	ActorAgent ActorType = "agent"
 )
 
 // ActorTypes lists every actor type (platform.audit_log.actor_type).
@@ -81,7 +84,7 @@ type Entry struct {
 type Record struct {
 	ID         uuid.UUID       `json:"id"`
 	TenantID   *uuid.UUID      `json:"tenant_id"`
-	Actor      Actor           `json:"actor"`
+	Actor      Actor           `json:"actor" ts:"{ id: string; name: string; type: 'agent' | 'api_key' | 'platform_admin' | 'system' | 'user' | (string & {}) }"`
 	Action     string          `json:"action"`
 	Resource   string          `json:"resource"`
 	ResourceID string          `json:"resource_id"`

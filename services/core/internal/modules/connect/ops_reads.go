@@ -511,7 +511,7 @@ type OpsConnectionRow struct {
 	TenantID       uuid.UUID  `json:"tenant_id"`
 	ConnectionID   uuid.UUID  `json:"connection_id"`
 	Platform       string     `json:"platform"`
-	Status         string     `json:"status"`
+	Status         string     `json:"status" ts:"'active' | 'disconnected' | 'error' | 'paused'"`
 	Mode           string     `json:"mode"`
 	ConnectedAt    time.Time  `json:"connected_at"`
 	DisconnectedAt *time.Time `json:"disconnected_at,omitempty"`

@@ -40,10 +40,13 @@ const (
 	AuditReleased = "pilot.released"
 )
 
+// StopVia is one of the how a stop was made below.
+type StopVia = string
+
 // How a stop was made.
 const (
-	StopViaConsole = "console"
-	StopViaLink    = "link" // the digest's signed link
+	StopViaConsole StopVia = "console"
+	StopViaLink    StopVia = "link" // the digest's signed link
 )
 
 // Stop is one row of pilot.stops.
@@ -51,9 +54,9 @@ type Stop struct {
 	ID            uuid.UUID  `json:"id"`
 	StoppedBy     uuid.UUID  `json:"stopped_by"`
 	StoppedByName string     `json:"stopped_by_name"`
-	Via           string     `json:"via"`
+	Via           StopVia    `json:"via"`
 	Reason        string     `json:"reason,omitempty"`
-	FlagBefore    string     `json:"flag_before"` // the workspace's own override of pilot.enabled before it: on, off, unset
+	FlagBefore    string     `json:"flag_before" ts:"'off' | 'on' | 'unset'"` // the workspace's own override of pilot.enabled before it: on, off, unset
 	PoliciesOff   int        `json:"policies_off"`
 	ReleasedAt    *time.Time `json:"released_at,omitempty"`
 	ReleasedBy    *uuid.UUID `json:"released_by,omitempty"`

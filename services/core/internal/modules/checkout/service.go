@@ -621,10 +621,10 @@ func (s *service) completeByOrder(ctx context.Context, tenantID, orderID uuid.UU
 // LinkView is a link as the merchant console sees it.
 type LinkView struct {
 	ID             uuid.UUID            `json:"id"`
-	Kind           string               `json:"kind"`
-	Purpose        string               `json:"purpose"`
-	State          string               `json:"state"`
-	Channel        contracts.Channel    `json:"channel"`
+	Kind           LinkKind             `json:"kind"`
+	Purpose        LinkPurpose          `json:"purpose"`
+	State          string               `json:"state" ts:"LinkState"`
+	Channel        contracts.Channel    `json:"channel" ts:"LinkChannel"`
 	OrderID        *uuid.UUID           `json:"order_id,omitempty"`
 	ParentLinkID   *uuid.UUID           `json:"parent_link_id,omitempty"`
 	ContactID      *uuid.UUID           `json:"contact_id,omitempty"`
@@ -645,7 +645,7 @@ type LinkView struct {
 	CreatedBy      string               `json:"created_by"`
 	Seeded         bool                 `json:"seeded,omitempty"`
 	// Sandbox: a test link from closer's "Try the agent" (also in source.sandbox); excluded from stats.
-	Sandbox   bool      `json:"sandbox"`
+	Sandbox   bool      `json:"sandbox" ts:"?"`
 	CreatedAt time.Time `json:"created_at"`
 	// URL is the shareable link; only returned to callers who may manage links (it is a bearer secret).
 	URL string `json:"url,omitempty"`
@@ -740,9 +740,9 @@ func (s *service) Purge(ctx context.Context, tenantID uuid.UUID, olderThanDays i
 
 // Stats is the checkout funnel for a window of the workspace's days (its own zone, BUG-1043).
 type Stats struct {
-	From        string          `json:"from"`     // date in Timezone, inclusive
-	To          string          `json:"to"`       // date in Timezone, inclusive
-	Timezone    string          `json:"timezone"` // IANA zone the days are counted in: the workspace's (Asia/Dhaka in Bangladesh)
+	From        string          `json:"from"`            // date in Timezone, inclusive
+	To          string          `json:"to"`              // date in Timezone, inclusive
+	Timezone    string          `json:"timezone" ts:"?"` // IANA zone the days are counted in: the workspace's (Asia/Dhaka in Bangladesh)
 	Days        int             `json:"days"`
 	Funnel      Funnel          `json:"funnel"`
 	Rates       Rates           `json:"rates"`

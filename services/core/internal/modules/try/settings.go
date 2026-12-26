@@ -24,7 +24,7 @@ type ViewerTheme struct {
 	AutoRotate      bool    `json:"auto_rotate" default:"true" doc:"3D viewer turns slowly until touched."`
 	ShadowIntensity float64 `json:"shadow_intensity" min:"0" max:"2" default:"1"`
 	Exposure        float64 `json:"exposure" min:"0" max:"4" default:"1"`
-	Environment     string  `json:"environment" enum:"neutral,studio,outdoor" default:"neutral" doc:"Lighting preset of the 3D viewer."`
+	Environment     string  `json:"environment" enum:"neutral,studio,outdoor" default:"neutral" doc:"Lighting preset of the 3D viewer." ts:"'neutral' | 'outdoor' | 'studio'"`
 }
 
 // Settings are the try module settings (ops edits them globally or per tenant). Every runtime-tunable
@@ -33,7 +33,7 @@ type Settings struct {
 	// MaxAssetMB is the largest asset file accepted (checked against Content-Length when probed).
 	MaxAssetMB int `json:"max_asset_mb" min:"1" max:"200" default:"20" doc:"Largest asset file accepted, in MiB. Checked against Content-Length when the URL is probed. Phones struggle with models above ~20 MiB."`
 	// EnabledKinds are the asset kinds that may be created and served.
-	EnabledKinds []string `json:"enabled_kinds" max:"6" unique:"true" elem.enum:"glb,usdz,image360,face_overlay,wrist_overlay,ear_overlay" default:"glb,usdz,image360,face_overlay,wrist_overlay,ear_overlay" doc:"Asset kinds that may be created and are served to customers. Turning a kind off hides existing assets of that kind."`
+	EnabledKinds []AssetKind `json:"enabled_kinds" max:"6" unique:"true" elem.enum:"glb,usdz,image360,face_overlay,wrist_overlay,ear_overlay" default:"glb,usdz,image360,face_overlay,wrist_overlay,ear_overlay" doc:"Asset kinds that may be created and are served to customers. Turning a kind off hides existing assets of that kind."`
 	// ShareLinkTTLHours is the default lifetime of a share link; MaxShareLinkTTLHours caps a requested one.
 	ShareLinkTTLHours    int `json:"share_link_ttl_hours" min:"1" max:"8760" default:"168" doc:"Default lifetime of a share link, hours (168 = 7 days)."`
 	MaxShareLinkTTLHours int `json:"max_share_link_ttl_hours" min:"1" max:"8760" default:"720" doc:"Longest lifetime a caller may request for a share link, hours."`

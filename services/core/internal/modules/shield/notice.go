@@ -242,8 +242,8 @@ type NetworkNotice struct {
 	Current          bool              `json:"current"`          // shown == recorded: orders taken now may be shared
 	Sharing          bool              `json:"sharing"`          // this workspace contributes (participation and a current notice)
 	ShareWooCommerce bool              `json:"share_woocommerce"`
-	Heading          map[string]string `json:"heading"` // en, bn
-	Text             map[string]string `json:"text"`    // en, bn (the shop's name filled in)
+	Heading          map[string]string `json:"heading" ts:"{ en: string; bn: string }"` // en, bn
+	Text             map[string]string `json:"text" ts:"{ en: string; bn: string }"`    // en, bn (the shop's name filled in)
 	PrivacyURL       string            `json:"privacy_url"`
 	// WooCommerceSnippet is PHP for the merchant's WooCommerce shop (Code Snippets plugin or a child theme's
 	// functions.php): the notice on the checkout page, in both languages. Required before network_share_woocommerce.

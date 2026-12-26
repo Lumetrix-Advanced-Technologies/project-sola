@@ -113,7 +113,7 @@ func Has[T any](r *Registry) bool {
 type Info struct {
 	Port        string   `json:"port"`
 	Provider    string   `json:"provider"`
-	DecoratedBy []string `json:"decorated_by,omitempty"`
+	DecoratedBy []string `json:"decorated_by,omitempty" ts:"-"`
 }
 
 // List returns all provided ports, sorted by name (ops display).

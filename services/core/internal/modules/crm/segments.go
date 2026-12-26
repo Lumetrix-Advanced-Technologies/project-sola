@@ -27,7 +27,7 @@ type SegmentRules struct {
 	Lifecycle           []Lifecycle `json:"lifecycle,omitempty"`
 	Kinds               []Kind      `json:"kinds,omitempty"`
 	Districts           []string    `json:"districts,omitempty"`
-	SourceChannels      []string    `json:"source_channels,omitempty"`
+	SourceChannels      []string    `json:"source_channels,omitempty" ts:"Channel[]"`
 	LastOrderBefore     string      `json:"last_order_before,omitempty"`      // YYYY-MM-DD
 	LastOrderAfter      string      `json:"last_order_after,omitempty"`       // YYYY-MM-DD
 	LastOrderBeforeDays *int        `json:"last_order_before_days,omitempty"` // last order more than N days ago

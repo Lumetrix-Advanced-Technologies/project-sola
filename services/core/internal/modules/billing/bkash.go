@@ -53,9 +53,9 @@ const CollectionPayLinkPerCycle = "pay_link_per_cycle"
 // CollectionNotice is the copy the console shows next to a Bangladeshi plan purchase and on every Bangladeshi
 // invoice (R7). Since 2026-12-02 the payer chooses bKash or Nagad (Providers: the usable ones, default first).
 type CollectionNotice struct {
-	Method    string   `json:"method"`    // bkash_pay_link: a Owletly pay link per invoice on the Bangladesh rail (bKash or Nagad)
-	Providers []string `json:"providers"` // the wallets the payer can choose now (bkash, nagad)
-	Automatic bool     `json:"automatic"` // false: every payment is authorised by the customer
+	Method    string   `json:"method" ts:"'bkash_pay_link'"`       // bkash_pay_link: a Owletly pay link per invoice on the Bangladesh rail (bKash or Nagad)
+	Providers []string `json:"providers" ts:"? BillingProvider[]"` // the wallets the payer can choose now (bkash, nagad)
+	Automatic bool     `json:"automatic" ts:"false"`               // false: every payment is authorised by the customer
 	Text      string   `json:"text"`
 	TextBN    string   `json:"text_bn"`
 	Cancel    string   `json:"cancel"`
@@ -81,11 +81,14 @@ func collectionNotice(cfg Settings, sub Subscription, vds bool, wallets []string
 
 // --- VAT withheld at source (VDS) ------------------------------------------------------------------------------
 
+// VDSStatus is one of the constants below.
+type VDSStatus = string
+
 // VDS statuses (billing.invoices.vds_status).
 const (
-	VDSNone     = "none"
-	VDSPending  = "pending"  // the customer withholds the VAT; the Mushak-6.6 certificate is not recorded yet
-	VDSReceived = "received" // the certificate is recorded
+	VDSNone     VDSStatus = "none"
+	VDSPending  VDSStatus = "pending"  // the customer withholds the VAT; the Mushak-6.6 certificate is not recorded yet
+	VDSReceived VDSStatus = "received" // the certificate is recorded
 )
 
 // VDSCertificateInput records a Mushak-6.6 certificate against an invoice.

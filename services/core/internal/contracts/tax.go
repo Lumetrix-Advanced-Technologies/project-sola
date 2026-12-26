@@ -17,12 +17,12 @@ type WorkspaceTax struct {
 	TenantID uuid.UUID `json:"tenant_id"`
 	// Country is the workspace country (platform.tenants.country). It alone selects Regime.
 	Country string         `json:"country"`
-	Regime  taxpack.Regime `json:"regime"`
+	Regime  taxpack.Regime `json:"regime" ts:"TaxRegime"`
 	// Configured is false for UNCONFIGURED regimes: no tax is computed and no tax code can be used.
 	Configured bool `json:"configured"`
 	// RegistrationStatus is the merchant-declared status of Regime ("" = undeclared), RegistrationID its
 	// BIN / ABN / tax id ("" = not given).
-	RegistrationStatus string `json:"registration_status"`
+	RegistrationStatus string `json:"registration_status" ts:"'' | 'below_enlistment' | 'enlisted_turnover_tax' | 'not_registered' | 'registered_gst' | 'registered_startup_exempt' | 'registered_vat'"`
 	RegistrationID     string `json:"registration_id"`
 	// ChargesTax: sales of this workspace carry tax (false when unconfigured or the status charges none).
 	ChargesTax bool `json:"charges_tax"`

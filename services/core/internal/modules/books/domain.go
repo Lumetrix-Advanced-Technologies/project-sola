@@ -77,13 +77,16 @@ const (
 	reportCacheEpochKey = "books:report_epoch:"
 )
 
+// AccountType is one of the account types below.
+type AccountType = string
+
 // Account types.
 const (
-	TypeAsset     = "asset"
-	TypeLiability = "liability"
-	TypeEquity    = "equity"
-	TypeIncome    = "income"
-	TypeExpense   = "expense"
+	TypeAsset     AccountType = "asset"
+	TypeLiability AccountType = "liability"
+	TypeEquity    AccountType = "equity"
+	TypeIncome    AccountType = "income"
+	TypeExpense   AccountType = "expense"
 )
 
 // AccountTypes in statement order.
@@ -102,33 +105,42 @@ func ValidAccountType(t string) bool {
 // DebitNormal reports whether accounts of type t carry a debit balance.
 func DebitNormal(t string) bool { return t == TypeAsset || t == TypeExpense }
 
+// JournalType is one of the journal types below.
+type JournalType = string
+
 // Journal types.
 const (
-	JournalSale     = "sale"
-	JournalPurchase = "purchase"
-	JournalBank     = "bank"
-	JournalCash     = "cash"
-	JournalWallet   = "wallet"
-	JournalCOD      = "cod"
-	JournalGeneral  = "general"
+	JournalSale     JournalType = "sale"
+	JournalPurchase JournalType = "purchase"
+	JournalBank     JournalType = "bank"
+	JournalCash     JournalType = "cash"
+	JournalWallet   JournalType = "wallet"
+	JournalCOD      JournalType = "cod"
+	JournalGeneral  JournalType = "general"
 )
+
+// InvoiceKind is an invoice's kind: a customer invoice or refund, a vendor bill or refund.
+type InvoiceKind = string
 
 // Invoice kinds.
 const (
-	KindOutInvoice = "out_invoice"
-	KindOutRefund  = "out_refund"
-	KindInInvoice  = "in_invoice"
-	KindInRefund   = "in_refund"
+	KindOutInvoice InvoiceKind = "out_invoice"
+	KindOutRefund  InvoiceKind = "out_refund"
+	KindInInvoice  InvoiceKind = "in_invoice"
+	KindInRefund   InvoiceKind = "in_refund"
 )
+
+// InvoiceState is one of the invoice states below.
+type InvoiceState = string
 
 // Invoice states.
 const (
-	InvDraft     = "draft"
-	InvPosted    = "posted"
-	InvPartial   = "partial"
-	InvPaid      = "paid"
-	InvCredited  = "credited"
-	InvCancelled = "cancelled"
+	InvDraft     InvoiceState = "draft"
+	InvPosted    InvoiceState = "posted"
+	InvPartial   InvoiceState = "partial"
+	InvPaid      InvoiceState = "paid"
+	InvCredited  InvoiceState = "credited"
+	InvCancelled InvoiceState = "cancelled"
 )
 
 // Payment methods (catalog spelling; contracts.PayCOD "cod" is accepted as an alias of cod_courier).

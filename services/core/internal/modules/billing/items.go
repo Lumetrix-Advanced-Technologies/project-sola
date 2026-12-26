@@ -34,30 +34,36 @@ import (
 // (flag billing.enforce_entitlements) only ever touches modules the catalogue or a plan governs, never platform
 // modules, and a catalogue code it cannot resolve keeps its module on (fail-safe).
 
+// ItemStatus is one of the item statuses below.
+type ItemStatus = string
+
 // Item statuses.
 const (
-	ItemActive    = "active"
-	ItemRemoving  = "removing"  // entitled until RemoveAt (the period end), not renewed
-	ItemScheduled = "scheduled" // starts with the next period (a ladder plan moving to modules)
+	ItemActive    ItemStatus = "active"
+	ItemRemoving  ItemStatus = "removing"  // entitled until RemoveAt (the period end), not renewed
+	ItemScheduled ItemStatus = "scheduled" // starts with the next period (a ladder plan moving to modules)
 )
+
+// ItemSource is one of the item sources below.
+type ItemSource = string
 
 // Item sources.
 const (
-	SourceCheckout  = "checkout"
-	SourceUpgrade   = "upgrade"
-	SourceMigration = "migration"
-	SourceOperator  = "operator"
-	SourceProvider  = "provider"
+	SourceCheckout  ItemSource = "checkout"
+	SourceUpgrade   ItemSource = "upgrade"
+	SourceMigration ItemSource = "migration"
+	SourceOperator  ItemSource = "operator"
+	SourceProvider  ItemSource = "provider"
 )
 
 // Item is one module of a workspace's subscription.
 type Item struct {
 	ID              uuid.UUID  `json:"-"`
 	Code            string     `json:"code"`
-	Status          string     `json:"status"`
+	Status          ItemStatus `json:"status"`
 	UnitAmountMinor int64      `json:"unit_amount_minor"` // catalogue list price per interval when added
 	Currency        string     `json:"currency"`
-	Source          string     `json:"source"`
+	Source          ItemSource `json:"source"`
 	AddedAt         time.Time  `json:"added_at"`
 	RemoveAt        *time.Time `json:"remove_at,omitempty"`
 	// Quantity of an add-on bought in a number (extra seats, POS outlets; tiers_sale.go); 1 otherwise.
@@ -402,13 +408,13 @@ func intervalOfInvoice(inv Invoice) string {
 // ModulesInput is POST /v1/billing/subscription/modules: the modules the workspace wants (the configurator sends the
 // whole selection; core modules are always included and what a module requires is added).
 type ModulesInput struct {
-	Modules   []string `json:"modules"`
+	Modules   []string `json:"modules" ts:"!"`
 	SwitchOff []string `json:"switch_off"`
 	// Interval: month | year, for a purchase (a paid modular subscription keeps its interval until it renews).
-	Interval string `json:"interval"`
+	Interval string `json:"interval" ts:"'month' | 'year'"`
 	// Provider is the payer's choice for the invoice on the Bangladesh rail (bkash | nagad), or stripe (card) for a
 	// Bangladeshi workspace paying by card under the card contingency while it is offered (contingency.go, cardModules).
-	Provider   string           `json:"provider"`
+	Provider   string           `json:"provider" ts:"'bkash' | 'nagad' | 'stripe'"`
 	TaxProfile *TaxProfileInput `json:"tax_profile,omitempty"`
 	// Tiers buys (or quotes) v2 product tiers instead of modules (ADR-0027; tiers_sale.go), with extra seats and outlets.
 	Tiers      []string `json:"tiers,omitempty"`
@@ -416,18 +422,21 @@ type ModulesInput struct {
 	Outlets    int      `json:"outlets,omitempty"`
 }
 
+// ModuleChangeKind is one of the change kinds below.
+type ModuleChangeKind = string
+
 // Change kinds.
 const (
-	ChangePurchase  = "purchase"  // a purchase invoice for the selection (the modules start when it is paid)
-	ChangeScheduled = "scheduled" // a ladder plan moving to modules: the modules start with the next period
-	ChangeImmediate = "immediate" // applied at once (nothing to pay: pilot, free modules, no dearer selection)
-	ChangeUpgrade   = "upgrade"   // modules added with a prorated charge (they start when it is paid)
-	ChangeNone      = "none"
+	ChangePurchase  ModuleChangeKind = "purchase"  // a purchase invoice for the selection (the modules start when it is paid)
+	ChangeScheduled ModuleChangeKind = "scheduled" // a ladder plan moving to modules: the modules start with the next period
+	ChangeImmediate ModuleChangeKind = "immediate" // applied at once (nothing to pay: pilot, free modules, no dearer selection)
+	ChangeUpgrade   ModuleChangeKind = "upgrade"   // modules added with a prorated charge (they start when it is paid)
+	ChangeNone      ModuleChangeKind = "none"
 )
 
 // ModuleChange describes what a configurator call did.
 type ModuleChange struct {
-	Kind string `json:"kind"`
+	Kind ModuleChangeKind `json:"kind"`
 	// Added start now (or when the upgrade or purchase invoice is paid); Removed end with the period (RemoveAt);
 	// Restored were set to end and continue.
 	Added       []string   `json:"added"`

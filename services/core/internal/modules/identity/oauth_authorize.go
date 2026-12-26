@@ -158,7 +158,7 @@ func (s *service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 
 // ScopeChoice is one scope on the consent screen.
 type ScopeChoice struct {
-	Scope       string `json:"scope"`
+	Scope       string `json:"scope" ts:"'mcp:read' | 'mcp:write'"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Requested   bool   `json:"requested"`
@@ -166,19 +166,19 @@ type ScopeChoice struct {
 
 // RoleChoice is one role the owner may give the assistant.
 type RoleChoice struct {
-	Role        string `json:"role"`
-	Description string `json:"description"`
+	Role        rbac.Role `json:"role"`
+	Description string    `json:"description"`
 }
 
 // ConsentRequest is GET /v1/identity/oauth/requests/{id}: everything the consent screen shows.
 type ConsentRequest struct {
 	ID     string `json:"id"`
 	Client struct {
-		ClientID string `json:"client_id"`
-		Name     string `json:"name"`
-		URI      string `json:"uri,omitempty"`
-		LogoURI  string `json:"logo_uri,omitempty"`
-		Kind     string `json:"kind"`
+		ClientID string     `json:"client_id"`
+		Name     string     `json:"name"`
+		URI      string     `json:"uri,omitempty"`
+		LogoURI  string     `json:"logo_uri,omitempty"`
+		Kind     clientKind `json:"kind"`
 		// Domain: for a metadata-document client, the host that published it (its identity is that https URL).
 		Domain string `json:"domain,omitempty"`
 	} `json:"client"`
@@ -188,8 +188,8 @@ type ConsentRequest struct {
 	// approve.
 	LocalRedirect bool          `json:"local_redirect"`
 	Scopes        []ScopeChoice `json:"scopes"`
-	Workspace     TenantView    `json:"workspace"`
-	DefaultRole   string        `json:"default_role"`
+	Workspace     TenantView    `json:"workspace" ts:"{ id: ID; slug: string; name: string; roles: Role[] }"`
+	DefaultRole   rbac.Role     `json:"default_role"`
 	Roles         []RoleChoice  `json:"roles"`
 	Resource      string        `json:"resource"`
 	ExpiresAt     time.Time     `json:"expires_at"`
@@ -198,11 +198,11 @@ type ConsentRequest struct {
 
 // ConsentDecision is POST /v1/identity/oauth/requests/{id}.
 type ConsentDecision struct {
-	Approve bool `json:"approve"`
+	Approve bool `json:"approve" ts:"!"`
 	// Scopes: a subset of the requested ones (empty = all requested).
-	Scopes []string `json:"scopes"`
+	Scopes []string `json:"scopes" ts:"('mcp:read' | 'mcp:write')[]"`
 	// Role: Sales by default (NEW-18); Admin to publish listings; never Owner.
-	Role string `json:"role"`
+	Role rbac.Role `json:"role"`
 }
 
 // ConsentResult tells the console where to send the browser.

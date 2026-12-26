@@ -103,11 +103,14 @@ type SimOptions struct {
 // Deliverer posts one signed simulator webhook to POST /hooks/<owner>/simulator.
 type Deliverer func(ctx context.Context, owner string, body []byte, h http.Header) error
 
+// SimOutcome is one of the outcomes the TEST page offers (Complete) below.
+type SimOutcome = string
+
 // Outcomes the TEST page offers (Complete).
 const (
-	OutcomeApprove = "approve"
-	OutcomeDecline = "decline"
-	OutcomeCancel  = "cancel"
+	OutcomeApprove SimOutcome = "approve"
+	OutcomeDecline SimOutcome = "decline"
+	OutcomeCancel  SimOutcome = "cancel"
 )
 
 // Renewal outcomes (Renew).
@@ -120,15 +123,18 @@ const (
 	RenewActionRequired = "action_required"
 )
 
+// SimKind is one of the session kinds below.
+type SimKind = string
+
 // Session kinds.
 const (
-	SimKindPayment      = "payment"
-	SimKindSubscription = "subscription"
-	SimKindOnboarding   = "onboarding"
-	SimKindInvoice      = "invoice" // a renewal waiting for the customer's confirmation (3-D Secure TEST page)
+	SimKindPayment      SimKind = "payment"
+	SimKindSubscription SimKind = "subscription"
+	SimKindOnboarding   SimKind = "onboarding"
+	SimKindInvoice      SimKind = "invoice" // a renewal waiting for the customer's confirmation (3-D Secure TEST page)
 	// SimKindPortal is the customer portal's TEST page (CustomerPortal): nothing to manage there in simulator mode,
 	// only the way back to the return URL. Added 2026-12-12 (BUG-0492).
-	SimKindPortal = "portal"
+	SimKindPortal SimKind = "portal"
 )
 
 // Delivery statuses.

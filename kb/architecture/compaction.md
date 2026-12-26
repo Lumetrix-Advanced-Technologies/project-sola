@@ -520,3 +520,70 @@ separators, and ops's, which have no tenant, keep their own), `seed.Hash` and `s
 `seed.FillSettings` (the demo shop's settings, only the keys a workspace has not set: checkout, try). `TestDemoKeys`
 pins that each helper gives the value the formula it replaced gave, and `TestSeedData` (§3.4) that the seeded database
 is the same: every table, row for row.
+
+## 9. The generated SDK (K4)
+
+`services/core/cmd/gen-sdk` writes the request and response types of `@owletly/sdk` from the Go types the API reads
+and answers: `packages/sdk/src/generated/<module>.generated.ts`, one file per SDK module (23 files), each starting
+with the header that names the command. Each module (`src/modules/<module>.ts`) re-exports its file
+(`export type * from '../generated/<module>.generated'`) and keeps only what Go cannot say: the client functions, the
+query keys, the helpers, query-parameter types, template-literal types and the views a module keeps deliberately
+looser (ops's `TenantBilling`, `RevenueReport`, `ContingencyTenant`; identity's `Tenant`; pos's `Address`). The
+client functions stay written by hand: their paths, query building and options are not uniform enough to generate,
+and `api-requests.txt` (§3.2) pins them.
+
+```bash
+cd services/core && go run ./cmd/gen-sdk           # rewrite the generated files
+cd services/core && go run ./cmd/gen-sdk -check    # exit 1 when one is not current
+```
+
+The check is `TestGeneratedSDKIsCurrent` (in `go test ./...`) and a step of its own in the Go job of `ci.yml`.
+`*.generated.ts` is already outside the line counts, jscpd and knip (§4).
+
+**What it reads.** `go list -export -deps ./internal/...`, then every package under `internal/` type-checked from
+source (one object per type across packages, doc comments at hand: they become the JSDoc). `spec.go` lists per SDK
+module the Go types its file declares, one line per package: `<package>: <name> …`, `<TS name>=<Go name>` where the
+names differ, `in <package>: …` for request bodies. A Go type two modules list under one name is declared by the first
+and re-exported by the other; a named struct the spec does not list is written out where it is used, and a struct met
+again inside itself has to be listed.
+
+**The rules** (`render.go`), as `encoding/json` writes the value: string, bool and the numbers as such; `time.Time` →
+`Timestamp`, `uuid.UUID` → `ID`, `money.Amount` → `MoneyValue`, `httpx.Page[T]` → `Page<T>` (all from `../types`);
+`qty.Qty`, `books.Date`, `books.Rate` → `string` (a request may send a quantity as `number | string`); crm's
+`Optional[T]`, play's `Opt[T]` and try's `opt[T]` → `T | null`; `json.RawMessage` and `any` → `unknown`; `[]byte` →
+`string`; a map → `Record<string, V>`; a slice → `T[]`; a pointer → `T | null`, except where `omitempty` leaves it out
+(never null: an optional `T`); `omitempty` / `omitzero` → optional; embedded structs promoted as encoding/json does
+(an embedded struct the spec lists is written by name: `Tax & { … }`). A type with its own `MarshalJSON` or
+`MarshalText` must be in the `custom` table with its wire form, or generation fails. In a request (`in`) every member
+is optional (it decodes as the zero value) and a pointer is not null.
+
+**Enums.** A string type with constants is written as a union of their values: a defined type
+(`contracts.OrderStatus`) or, for the constants that were untyped, an alias declared with them (`type ClosureStatus =
+string`, its constants typed `ClosureStatus`). An alias is the same type as `string`, so no conversion, no JSON and no
+snapshot changes (the API-shape analysis reads through it); K4 added 168 such aliases above the constant groups the
+code already had, and typed the struct fields with them. An alias the spec does not list is written out as its union.
+Where Go has no constants for the values (they are literals in the code), the field's tag names the TypeScript union
+the module keeps.
+
+**The `ts` tag**, for what the Go type cannot say: `ts:"-"` leaves the member out (bookkeeping the console never reads:
+`tenant_id`, `created_by`, `attempts` …), `ts:"?"` optional (a member the hand-written type marked optional, kept),
+`ts:"!"` required (a request member the server insists on), `ts:"null"` adds null (a nil slice the server writes as
+null; a member a request may clear), anything else is the TypeScript type (`ts:"'pilot' | (string & {})"`,
+`ts:"true"`, `ts:"Partial<Record<LimitKey, number>>"`); a name in it is a generated type or one the module declares by
+hand, imported from there. 810 fields carry one.
+
+**The surface.** `api-surface.txt` was regenerated; it differs from K0 only where the hand-written type was wrong:
+
+| Type | Was | Is | Why |
+|---|---|---|---|
+| billing `PayProvider` | `holder?: 'lumetrix'` | (no `holder`) | `Holder` is `json:"-"`: never sent (review 2026-12-08, B-01) |
+| identity `ApiKey` | no `scopes`, `created_by_key` | `scopes: ApiKeyScope[]`, `created_by_key?: string` | the same Go type as developer's `ScopedApiKey`, which had them |
+| `Address` (closer, shield, stock), identity `CompanyAddress`, crm `ContactAddress` (and crm `AddressInput`, `UpsertContactInput.address`, built from it) | no `city`, `line2`, `region` | `city?`, `line2?`, `region?` | stale copies of the international address; sales's copy had them |
+| books `WorkspaceTaxView.drift[]` | `Tax & { in_regime; locked; regime_rate_bps }` | plus `confidence?`, `scheduled_from?`, `scheduled_rate_bps?` | the same Go type as `codes[]`, which had them |
+| ops `Overview.system` | `SystemStatus` | `sysinfo.Report` written out (components, info, status, uptime) | the overview sends the system report, not the system page's view |
+| ops `ReleaseResult.kill_switch` | `KillSwitch \| null` (the ops view) | `tenancy.KillSwitch` written out | the release answers the bare kill switch (no scope, no incident) |
+
+Every web workspace typechecks and its tests pass; five fixtures in three console tests and one in the SDK lost the `holder`
+member `PayProvider` never had. Code lines (`measure.sh`): `packages/sdk` 12,966 → 4,727; Go core outside the tests
+223,137 → 224,518 (`cmd/gen-sdk` 1,199, the aliases and their comments the rest); its tests 141,334 → 141,540
+(`cmd/gen-sdk/gen_test.go`); every API-shape snapshot of §3 unchanged.

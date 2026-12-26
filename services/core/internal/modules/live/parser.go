@@ -24,11 +24,14 @@ import (
 //	keywords   nibo, chai, want, done, confirm, …         → claim the session's current product without a code
 //	negation   na, না, not, don't, cancel                   → never a claim
 
+// LiveIntent is one of the intents below.
+type LiveIntent = string
+
 // Intents.
 const (
-	IntentClaim = "claim"
-	IntentPrice = "price"
-	IntentNone  = "none"
+	IntentClaim LiveIntent = "claim"
+	IntentPrice LiveIntent = "price"
+	IntentNone  LiveIntent = "none"
 )
 
 // DefaultCodePattern matches a 1–3 letter prefix, an optional separator and 1–4 digits ("A12", "A-12", "a 12").
@@ -56,18 +59,18 @@ var negationWords = map[string]bool{
 
 // Parsed is the parser output (stored as live.comments.parsed).
 type Parsed struct {
-	Intent      string   `json:"intent"`
-	Code        string   `json:"code,omitempty"`  // best candidate (compact form)
-	Codes       []string `json:"codes,omitempty"` // every candidate, best first
-	Qty         int      `json:"qty,omitempty"`   // explicit quantity (0 = not given)
-	QtyExplicit bool     `json:"qty_explicit,omitempty"`
-	Size        string   `json:"size,omitempty"`
-	Color       string   `json:"color,omitempty"`
-	Numbers     []int    `json:"numbers,omitempty"` // bare numbers: a size (40) or a quantity, decided against variants
-	Keyword     string   `json:"keyword,omitempty"` // claim keyword that matched
-	Question    bool     `json:"question,omitempty"`
-	Negated     bool     `json:"negated,omitempty"`
-	Language    string   `json:"language,omitempty"` // bn | en (reply language for "auto")
+	Intent      LiveIntent `json:"intent"`
+	Code        string     `json:"code,omitempty"`  // best candidate (compact form)
+	Codes       []string   `json:"codes,omitempty"` // every candidate, best first
+	Qty         int        `json:"qty,omitempty"`   // explicit quantity (0 = not given)
+	QtyExplicit bool       `json:"qty_explicit,omitempty"`
+	Size        string     `json:"size,omitempty"`
+	Color       string     `json:"color,omitempty"`
+	Numbers     []int      `json:"numbers,omitempty"` // bare numbers: a size (40) or a quantity, decided against variants
+	Keyword     string     `json:"keyword,omitempty"` // claim keyword that matched
+	Question    bool       `json:"question,omitempty"`
+	Negated     bool       `json:"negated,omitempty"`
+	Language    string     `json:"language,omitempty" ts:"'bn' | 'en'"` // bn | en (reply language for "auto")
 }
 
 // ParseOptions tune the parser (per session / tenant settings).

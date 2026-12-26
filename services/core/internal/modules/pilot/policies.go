@@ -70,12 +70,12 @@ func ActTiers() []string { return slices.Clone(actTiers) }
 // PolicyInput is PUT /v1/pilot/policies/{action}: the whole policy of the action for the workspace (branch_id null) or
 // one branch. A limit left out (or null) is none.
 type PolicyInput struct {
-	BranchID         *uuid.UUID  `json:"branch_id"`
-	Mode             string      `json:"mode"`
-	MaxAmountMinor   *int64      `json:"max_amount_minor"`
-	DailyCount       *int        `json:"daily_count"`
-	DailyAmountMinor *int64      `json:"daily_amount_minor"`
-	QuietHours       *QuietHours `json:"quiet_hours"`
+	BranchID         *uuid.UUID  `json:"branch_id" ts:"null"`
+	Mode             PilotMode   `json:"mode" ts:"!"`
+	MaxAmountMinor   *int64      `json:"max_amount_minor" ts:"null"`
+	DailyCount       *int        `json:"daily_count" ts:"null"`
+	DailyAmountMinor *int64      `json:"daily_amount_minor" ts:"null"`
+	QuietHours       *QuietHours `json:"quiet_hours" ts:"null"`
 	// OverrideDryRun: an owner switches the action to "act" before its seven dry-run days, with OverrideReason.
 	OverrideDryRun bool   `json:"override_dry_run"`
 	OverrideReason string `json:"override_reason"`
@@ -97,7 +97,7 @@ type PolicyView struct {
 	DryRunDays int  `json:"dry_run_days"`
 	ActReady   bool `json:"act_ready"`
 	// EffectiveMode is the mode it runs at: a branch's policy held to the workspace's (the lower of the two).
-	EffectiveMode string `json:"effective_mode"`
+	EffectiveMode PilotMode `json:"effective_mode"`
 	// CallerHeld: a branch's policy an owner or admin wrote, and the caller is branch-scoped: they may only make it
 	// stricter, never remove it.
 	CallerHeld bool `json:"caller_held"`
@@ -115,7 +115,7 @@ type PoliciesView struct {
 	DryRunDaysRequired int         `json:"dry_run_days_required"`
 	CanOverrideDryRun  bool        `json:"can_override_dry_run"` // the caller is an owner
 	Enabled            bool        `json:"enabled"`              // the flag pilot.enabled
-	BranchIDs          []uuid.UUID `json:"branch_ids"`           // the caller's branches (null: every branch)
+	BranchIDs          []uuid.UUID `json:"branch_ids" ts:"null"` // the caller's branches (null: every branch)
 	// Stopped: the open one-tap stop (task C7; null: not stopped). CanStop: the caller holds pilot.stop; CanRelease:
 	// the caller is an owner (who releases a stop).
 	Stopped    *Stop `json:"stopped"`

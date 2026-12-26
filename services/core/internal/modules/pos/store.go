@@ -214,7 +214,7 @@ func (store) dayPayments(ctx context.Context, tx pgx.Tx, sessionIDs []uuid.UUID)
 
 // MethodTotal is what a session took and paid back by one method.
 type MethodTotal struct {
-	Method        string `json:"method"`
+	Method        string `json:"method" ts:"PosMethod"`
 	PaymentsMinor int64  `json:"payments_minor"`
 	RefundsMinor  int64  `json:"refunds_minor"`
 	NetMinor      int64  `json:"net_minor"`

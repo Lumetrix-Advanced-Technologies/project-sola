@@ -96,8 +96,8 @@ type trackJob struct {
 
 // BookInput books a parcel manually.
 type BookInput struct {
-	OrderID     uuid.UUID `json:"order_id"`
-	Courier     string    `json:"courier"`
+	OrderID     uuid.UUID `json:"order_id" ts:"!"`
+	Courier     string    `json:"courier" ts:"'pathao' | 'redx' | 'steadfast'"`
 	WeightGrams int       `json:"weight_grams"`
 	Note        string    `json:"note"`
 }
@@ -681,17 +681,17 @@ func isUnsupported(err error) bool {
 
 // SettlementInput records a courier payout: one shield.parcel.settled per delivered parcel.
 type SettlementInput struct {
-	Courier      string             `json:"courier"`
-	SettlementID string             `json:"settlement_id"`
+	Courier      string             `json:"courier" ts:"! CourierProvider"`
+	SettlementID string             `json:"settlement_id" ts:"!"`
 	SettledAt    *time.Time         `json:"settled_at"`
 	BankRef      string             `json:"bank_ref"`
-	Parcels      []SettlementParcel `json:"parcels"`
+	Parcels      []SettlementParcel `json:"parcels" ts:"!"`
 }
 
 // SettlementParcel is one parcel of a payout.
 type SettlementParcel struct {
-	TrackingCode     string `json:"tracking_code"`
-	CODFeeMinor      int64  `json:"cod_fee_minor"`
+	TrackingCode     string `json:"tracking_code" ts:"!"`
+	CODFeeMinor      int64  `json:"cod_fee_minor" ts:"!"`
 	DeliveryFeeMinor *int64 `json:"delivery_fee_minor,omitempty"`
 }
 

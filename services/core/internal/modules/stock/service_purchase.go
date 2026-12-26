@@ -26,11 +26,11 @@ import (
 
 // ReorderRuleInput creates a reorder rule.
 type ReorderRuleInput struct {
-	ProductID       uuid.UUID  `json:"product_id"`
+	ProductID       uuid.UUID  `json:"product_id" ts:"!"`
 	WarehouseID     *uuid.UUID `json:"warehouse_id,omitempty"` // default warehouse when omitted
-	MinQty          qty.Qty    `json:"min_qty"`
-	MaxQty          qty.Qty    `json:"max_qty"`
-	MultipleQty     *qty.Qty   `json:"multiple_qty,omitempty"`
+	MinQty          qty.Qty    `json:"min_qty" ts:"! QtyInput"`
+	MaxQty          qty.Qty    `json:"max_qty" ts:"! QtyInput"`
+	MultipleQty     *qty.Qty   `json:"multiple_qty,omitempty" ts:"QtyInput"`
 	VendorContactID *uuid.UUID `json:"vendor_contact_id,omitempty"`
 	VendorName      string     `json:"vendor_name,omitempty"`
 	Active          *bool      `json:"active,omitempty"`
@@ -359,11 +359,11 @@ type LowStockItem struct {
 	WarehouseName string     `json:"warehouse_name"`
 	OnHand        qty.Qty    `json:"on_hand"`
 	Reserved      qty.Qty    `json:"reserved"`
-	Available     qty.Qty    `json:"available"` // on hand − reserved
-	Incoming      qty.Qty    `json:"incoming"`  // open (draft / sent) purchase orders
-	Forecast      qty.Qty    `json:"forecast"`  // available + incoming
-	Threshold     qty.Qty    `json:"threshold"` // the rule's min_qty, or the low_stock_threshold setting
-	Source        string     `json:"source"`    // reorder_rule | low_stock_threshold
+	Available     qty.Qty    `json:"available"`                                          // on hand − reserved
+	Incoming      qty.Qty    `json:"incoming"`                                           // open (draft / sent) purchase orders
+	Forecast      qty.Qty    `json:"forecast"`                                           // available + incoming
+	Threshold     qty.Qty    `json:"threshold"`                                          // the rule's min_qty, or the low_stock_threshold setting
+	Source        string     `json:"source" ts:"'low_stock_threshold' | 'reorder_rule'"` // reorder_rule | low_stock_threshold
 	RuleID        *uuid.UUID `json:"rule_id"`
 	SuggestedQty  qty.Qty    `json:"suggested_qty"`
 	OutOfStock    bool       `json:"out_of_stock"` // available ≤ 0
@@ -500,8 +500,8 @@ func (s *service) addToReorderPO(ctx context.Context, tx pgx.Tx, tenantID uuid.U
 
 // POLineInput is one line of a PO.
 type POLineInput struct {
-	ProductID     uuid.UUID `json:"product_id"`
-	Qty           qty.Qty   `json:"qty"`
+	ProductID     uuid.UUID `json:"product_id" ts:"!"`
+	Qty           qty.Qty   `json:"qty" ts:"! QtyInput"`
 	UnitCostMinor *int64    `json:"unit_cost_minor,omitempty"` // default: the product's current average cost
 }
 
@@ -513,7 +513,7 @@ type POInput struct {
 	Currency        string        `json:"currency,omitempty"`
 	ExpectedOn      *string       `json:"expected_on,omitempty"` // YYYY-MM-DD
 	Note            string        `json:"note,omitempty"`
-	Lines           []POLineInput `json:"lines"`
+	Lines           []POLineInput `json:"lines" ts:"!"`
 }
 
 // POPatch edits a draft PO (lines replace all lines when given).
@@ -528,8 +528,8 @@ type POPatch struct {
 
 // POReceiveLine receives part of a PO line.
 type POReceiveLine struct {
-	LineID       uuid.UUID `json:"line_id"`
-	Qty          qty.Qty   `json:"qty"`
+	LineID       uuid.UUID `json:"line_id" ts:"!"`
+	Qty          qty.Qty   `json:"qty" ts:"! QtyInput"`
 	LotCode      string    `json:"lot_code,omitempty"`
 	LotExpiresOn *string   `json:"lot_expires_on,omitempty"`
 }

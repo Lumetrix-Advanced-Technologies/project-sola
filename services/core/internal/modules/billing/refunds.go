@@ -73,24 +73,24 @@ type RefundSettings struct {
 // PaymentRefund is one refund Owletly owes.
 type PaymentRefund struct {
 	ID         uuid.UUID  `json:"id"`
-	TenantID   uuid.UUID  `json:"tenant_id"`
+	TenantID   uuid.UUID  `json:"tenant_id" ts:"-"`
 	InvoiceID  *uuid.UUID `json:"invoice_id,omitempty"`
-	Reason     string     `json:"reason"`
-	Provider   string     `json:"provider"`
+	Reason     string     `json:"reason" ts:"'duplicate_subscription' | 'closed_invoice' | (string & {})"`
+	Provider   string     `json:"provider" ts:"BillingProvider | 'simulator'"`
 	PaymentRef string     `json:"payment_ref"`
 	// ProviderPaymentID is the provider's id of the payment to refund when it differs from PaymentRef (bKash: the
 	// paymentID, while PaymentRef is the trxID); "" = refund by PaymentRef.
 	ProviderPaymentID      string     `json:"provider_payment_id,omitempty"`
-	ProviderSubscriptionID string     `json:"provider_subscription_id,omitempty"`
+	ProviderSubscriptionID string     `json:"provider_subscription_id,omitempty" ts:"-"`
 	AmountMinor            int64      `json:"amount_minor"`
 	Currency               string     `json:"currency"`
-	Status                 string     `json:"status"`
+	Status                 string     `json:"status" ts:"'pending' | 'refunded' | 'manual_required' | 'credit_requested' | 'failed'"`
 	ProviderRefundID       string     `json:"provider_refund_id,omitempty"`
-	WrittenRequestRef      string     `json:"written_request_ref,omitempty"`
+	WrittenRequestRef      string     `json:"written_request_ref,omitempty" ts:"-"`
 	Failure                string     `json:"failure,omitempty"`
-	Attempts               int        `json:"attempts"`
-	ResolvedAt             *time.Time `json:"resolved_at,omitempty"`
-	ResolvedBy             string     `json:"resolved_by,omitempty"`
+	Attempts               int        `json:"attempts" ts:"-"`
+	ResolvedAt             *time.Time `json:"resolved_at,omitempty" ts:"-"`
+	ResolvedBy             string     `json:"resolved_by,omitempty" ts:"-"`
 	CreatedAt              time.Time  `json:"created_at"`
 	UpdatedAt              time.Time  `json:"updated_at"`
 }

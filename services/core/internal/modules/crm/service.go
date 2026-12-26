@@ -138,13 +138,13 @@ type ContactInput struct {
 	Name           string           `json:"name"`
 	Phone          string           `json:"phone"`
 	Email          string           `json:"email"`
-	Addresses      []ContactAddress `json:"addresses"`
+	Addresses      []ContactAddress `json:"addresses" ts:"AddressInput[]"`
 	Tags           []string         `json:"tags"`
 	Lifecycle      Lifecycle        `json:"lifecycle"`
-	SourceChannel  string           `json:"source_channel"`
+	SourceChannel  string           `json:"source_channel" ts:"'instagram' | 'live_stream' | 'manual' | 'messenger' | 'pos' | 'web' | 'whatsapp'"`
 	Locale         string           `json:"locale"`
 	MarketingOptIn bool             `json:"marketing_opt_in"`
-	OwnerUserID    *uuid.UUID       `json:"owner_user_id"`
+	OwnerUserID    *uuid.UUID       `json:"owner_user_id" ts:"null"`
 	Notes          string           `json:"notes"`
 	AvatarURL      string           `json:"avatar_url"`
 }
@@ -156,10 +156,10 @@ type ContactPatch struct {
 	Name           *string             `json:"name"`
 	Phone          Optional[string]    `json:"phone"`
 	Email          Optional[string]    `json:"email"`
-	Addresses      *[]ContactAddress   `json:"addresses"`
+	Addresses      *[]ContactAddress   `json:"addresses" ts:"AddressInput[]"`
 	Tags           *[]string           `json:"tags"`
 	Lifecycle      *Lifecycle          `json:"lifecycle"`
-	SourceChannel  Optional[string]    `json:"source_channel"`
+	SourceChannel  Optional[string]    `json:"source_channel" ts:"Channel | null"`
 	Locale         Optional[string]    `json:"locale"`
 	MarketingOptIn *bool               `json:"marketing_opt_in"`
 	OwnerUserID    Optional[uuid.UUID] `json:"owner_user_id"`

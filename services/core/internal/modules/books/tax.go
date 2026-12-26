@@ -369,7 +369,7 @@ func (s *service) TaxRegime(ctx context.Context, tid uuid.UUID) (TaxRegimeView, 
 type CompanyTaxPatch struct {
 	LegalName *string `json:"legal_name"`
 	TaxID     *string `json:"tax_id"`
-	TaxStatus *string `json:"tax_status"`
+	TaxStatus *string `json:"tax_status" ts:"'' | 'below_enlistment' | 'enlisted_turnover_tax' | 'not_registered' | 'registered_gst' | 'registered_startup_exempt' | 'registered_vat'"`
 	Address   *string `json:"address"`
 }
 

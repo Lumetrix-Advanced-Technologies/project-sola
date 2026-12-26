@@ -30,22 +30,25 @@ import (
 // JobGenerateListings is the background kind.
 const JobGenerateListings = "connect.generate_listings"
 
+// ListingJobStatus is one of the listing job statuses below.
+type ListingJobStatus = string
+
 // Listing job statuses.
 const (
-	ListingJobQueued    = "queued"
-	ListingJobRunning   = "running"
-	ListingJobSucceeded = "succeeded"
-	ListingJobPartial   = "partial" // some products failed (errors)
-	ListingJobFailed    = "failed"  // every product failed, or the writer was switched off
+	ListingJobQueued    ListingJobStatus = "queued"
+	ListingJobRunning   ListingJobStatus = "running"
+	ListingJobSucceeded ListingJobStatus = "succeeded"
+	ListingJobPartial   ListingJobStatus = "partial" // some products failed (errors)
+	ListingJobFailed    ListingJobStatus = "failed"  // every product failed, or the writer was switched off
 )
 
 // ListingJob is one background generation.
 type ListingJob struct {
 	ID            uuid.UUID         `json:"id"`
-	Status        string            `json:"status"`
+	Status        ListingJobStatus  `json:"status"`
 	ProductIDs    []uuid.UUID       `json:"product_ids"`
 	ConnectionIDs []uuid.UUID       `json:"connection_ids"`
-	Languages     []string          `json:"languages"`
+	Languages     []string          `json:"languages" ts:"('bn' | 'en')[]"`
 	Tone          string            `json:"tone,omitempty"`
 	Total         int               `json:"total"`  // products
 	Done          int               `json:"done"`   // products finished (written or failed)
@@ -64,7 +67,7 @@ type ListingJob struct {
 
 // ListingJobError is one product the job could not write.
 type ListingJobError struct {
-	ProductID uuid.UUID `json:"product_id"`
+	ProductID uuid.UUID `json:"product_id" ts:"?"`
 	Code      string    `json:"code"`
 	Message   string    `json:"message"`
 }

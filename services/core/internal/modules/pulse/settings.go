@@ -35,7 +35,7 @@ type Settings struct {
 	FXRates                       map[string]string `json:"fx_rates" keys:"^[A-Z]{3}$" elem.pattern:"^[0-9]{1,9}(\\.[0-9]{1,8})?$" default:"" doc:"Price of one unit of a foreign currency in the reporting currency, e.g. {\"USD\": \"122.50\"}. Required for ad accounts billed in that currency."` // {"USD": "122.50"}: ৳ per 1 unit, for ad accounts billed in USD
 	// Attribution.
 	AttributionWindowDays int    `json:"attribution_window_days" min:"1" max:"90" default:"7" doc:"How far before an order an ad touch still earns the order (touch-based attribution; orders that carry an ad reference are always attributed)."`
-	AttributionModel      string `json:"attribution_model" enum:"last_touch,first_touch" default:"last_touch" doc:"Which touch inside the window earns an order that carries no explicit ad reference."` // last_touch | first_touch
+	AttributionModel      string `json:"attribution_model" enum:"last_touch,first_touch" default:"last_touch" doc:"Which touch inside the window earns an order that carries no explicit ad reference." ts:"'first_touch' | 'last_touch'"` // last_touch | first_touch
 	// Ads sync.
 	AdsSyncIntervalMinutes int      `json:"ads_sync_interval_minutes" min:"5" max:"1440" default:"60" doc:"Minutes between two scheduled Meta spend syncs of a workspace (each sync reads every connected ad account)."`
 	AdsBackfillDays        int      `json:"ads_backfill_days" min:"1" max:"365" default:"60" doc:"History pulled the first time an ad account syncs."`           // history pulled the first time an account syncs

@@ -23,21 +23,24 @@ import (
 // Books never sees the money move (it books advance refunds from payments, or from shield on the deprecated wallet rail
 // once per advance), so the merchant records it in Books as well.
 
+// RefundOutside is one of the constants below.
+type RefundOutside = string
+
 // Why the money still held on an advance can only go back outside Owletly (AdvancePayment.RefundOutside).
 const (
 	// RefundOutsideNoOnlinePayment: paid without a payments attempt (the demo seed's historical advances, BUG-0523).
-	RefundOutsideNoOnlinePayment = "no_online_payment"
+	RefundOutsideNoOnlinePayment RefundOutside = "no_online_payment"
 	// RefundOutsideWindowClosed: the provider refunds a payment only within its refund window (bKash: 60 days).
-	RefundOutsideWindowClosed = "refund_window_closed"
+	RefundOutsideWindowClosed RefundOutside = "refund_window_closed"
 	// RefundOutsideWalletRest: the deprecated wallet rail refunds a paid advance once; the rest after a partial refund.
-	RefundOutsideWalletRest = "wallet_rest"
+	RefundOutsideWalletRest RefundOutside = "wallet_rest"
 	// RefundOutsideNoRefundAPI: the deprecated wallet rail's provider has no refund call (Nagad: refunds are made in the
 	// Nagad merchant panel). Added 2026-12-19 (BUG-1021 review).
-	RefundOutsideNoRefundAPI = "no_refund_api"
+	RefundOutsideNoRefundAPI RefundOutside = "no_refund_api"
 	// RefundOutsideOutcomeUnknown: the deprecated wallet rail sent the refund and lost the wallet's answer, so the wallet
 	// may have made it (walletRefundOutcomeUnknown): Owletly never sends it again; the merchant looks in the wallet's
 	// merchant panel and records the refund found or made there. Added 2026-12-22 (BUG-1092, BUG-1108).
-	RefundOutsideOutcomeUnknown = "refund_outcome_unknown"
+	RefundOutsideOutcomeUnknown RefundOutside = "refund_outcome_unknown"
 )
 
 // walletRefundsOnline says whether the deprecated wallet rail refunds a payment of provider through the wallet: bKash
@@ -104,8 +107,8 @@ func refundOutsideErr(adv AdvancePayment, why string, rules advanceRules, now ti
 // RecordRefundInput is POST /v1/shield/advance-payments/{id}/record-refund.
 type RecordRefundInput struct {
 	AmountMinor *int64 `json:"amount_minor,omitempty"` // default: everything still held
-	Reference   string `json:"reference"`              // the refund's transaction id at the provider (3–100 characters)
-	Reason      string `json:"reason"`
+	Reference   string `json:"reference" ts:"!"`       // the refund's transaction id at the provider (3–100 characters)
+	Reason      string `json:"reason" ts:"!"`
 }
 
 func (in RecordRefundInput) validate() error {

@@ -19,59 +19,65 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
+// BroadcastStatus is one of the broadcast statuses below.
+type BroadcastStatus = string
+
 // Broadcast statuses.
 const (
-	BroadcastDraft     = "draft"
-	BroadcastScheduled = "scheduled"
-	BroadcastSending   = "sending"
-	BroadcastSent      = "sent"
-	BroadcastCancelled = "cancelled"
-	BroadcastFailed    = "failed"
+	BroadcastDraft     BroadcastStatus = "draft"
+	BroadcastScheduled BroadcastStatus = "scheduled"
+	BroadcastSending   BroadcastStatus = "sending"
+	BroadcastSent      BroadcastStatus = "sent"
+	BroadcastCancelled BroadcastStatus = "cancelled"
+	BroadcastFailed    BroadcastStatus = "failed"
 )
+
+// AudienceKind is one of the audience kinds below.
+type AudienceKind = string
 
 // Audience kinds.
 const (
-	AudiencePastBuyers    = "past_buyers"   // contacts who bought a category / product (closer.purchases)
-	AudienceContacts      = "contacts"      // an explicit list
-	AudienceConversations = "conversations" // everyone who chatted within since_days
-	AudienceSegment       = "segment"       // a crm segment (needs crm to expose segment members)
+	AudiencePastBuyers    AudienceKind = "past_buyers"   // contacts who bought a category / product (closer.purchases)
+	AudienceContacts      AudienceKind = "contacts"      // an explicit list
+	AudienceConversations AudienceKind = "conversations" // everyone who chatted within since_days
+	AudienceSegment       AudienceKind = "segment"       // a crm segment (needs crm to expose segment members)
 )
 
 const maxAudience = 5000
 
 // Audience selects broadcast recipients.
 type Audience struct {
-	Kind       string      `json:"kind"`
-	CategoryID *uuid.UUID  `json:"category_id,omitempty"`
-	Category   string      `json:"category,omitempty"`
-	ProductID  *uuid.UUID  `json:"product_id,omitempty"`
-	ContactIDs []uuid.UUID `json:"contact_ids,omitempty"`
-	SinceDays  int         `json:"since_days,omitempty"`
-	SegmentID  *uuid.UUID  `json:"segment_id,omitempty"`
+	Kind       AudienceKind `json:"kind"`
+	CategoryID *uuid.UUID   `json:"category_id,omitempty"`
+	Category   string       `json:"category,omitempty"`
+	ProductID  *uuid.UUID   `json:"product_id,omitempty"`
+	ContactIDs []uuid.UUID  `json:"contact_ids,omitempty"`
+	SinceDays  int          `json:"since_days,omitempty"`
+	SegmentID  *uuid.UUID   `json:"segment_id,omitempty"`
 }
 
 // Broadcast is an opt-in marketing / re-engagement message to many contacts.
 type Broadcast struct {
-	ID               uuid.UUID      `json:"id"`
-	Name             string         `json:"name"`
-	SegmentID        *uuid.UUID     `json:"segment_id"`
-	Audience         Audience       `json:"audience"`
-	Channel          string         `json:"channel"` // any | messenger | instagram | whatsapp
-	TemplateName     string         `json:"template_name"`
-	TemplateLanguage string         `json:"template_language"`
-	TemplateParams   []string       `json:"template_params"`
-	Body             string         `json:"body"`
-	ScheduledAt      *time.Time     `json:"scheduled_at"`
-	Status           string         `json:"status"`
-	Stats            map[string]any `json:"stats"`
-	Source           string         `json:"source"`
-	SourceRef        *string        `json:"source_ref"`
-	CreatedBy        string         `json:"created_by"`
-	StartedAt        *time.Time     `json:"started_at"`
-	FinishedAt       *time.Time     `json:"finished_at"`
-	Version          int            `json:"version"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	ID               uuid.UUID       `json:"id"`
+	Name             string          `json:"name"`
+	SegmentID        *uuid.UUID      `json:"segment_id"`
+	Audience         Audience        `json:"audience"`
+	Channel          string          `json:"channel" ts:"'any' | 'instagram' | 'messenger' | 'whatsapp'"` // any | messenger | instagram | whatsapp
+	TemplateName     string          `json:"template_name"`
+	TemplateLanguage string          `json:"template_language"`
+	TemplateParams   []string        `json:"template_params"`
+	Body             string          `json:"body"`
+	ScheduledAt      *time.Time      `json:"scheduled_at"`
+	Status           BroadcastStatus `json:"status"`
+	Stats            map[string]any  `json:"stats"`
+	Source           string          `json:"source" ts:"'manual' | 'season_start'"`
+	SourceRef        *string         `json:"source_ref"`
+	CreatedBy        string          `json:"created_by"`
+	StartedAt        *time.Time      `json:"started_at"`
+	FinishedAt       *time.Time      `json:"finished_at"`
+	Version          int             `json:"version"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 // Recipient is one broadcast target.
@@ -79,7 +85,7 @@ type Recipient struct {
 	ID             uuid.UUID  `json:"id"`
 	ContactID      uuid.UUID  `json:"contact_id"`
 	ConversationID *uuid.UUID `json:"conversation_id"`
-	Status         string     `json:"status"`
+	Status         string     `json:"status" ts:"RecipientStatus"`
 	SkipReason     *string    `json:"skip_reason"`
 	MessageID      *uuid.UUID `json:"message_id"`
 	Error          *string    `json:"error"`
@@ -246,13 +252,13 @@ func (store) recipientStats(ctx context.Context, tx pgx.Tx, broadcastID uuid.UUI
 type BroadcastInput struct {
 	Name             *string    `json:"name"`
 	Audience         *Audience  `json:"audience"`
-	SegmentID        *uuid.UUID `json:"segment_id"`
-	Channel          *string    `json:"channel"`
+	SegmentID        *uuid.UUID `json:"segment_id" ts:"null"`
+	Channel          *string    `json:"channel" ts:"'any' | 'instagram' | 'messenger' | 'whatsapp'"`
 	TemplateName     *string    `json:"template_name"`
 	TemplateLanguage *string    `json:"template_language"`
 	TemplateParams   []string   `json:"template_params"`
 	Body             *string    `json:"body"`
-	ScheduledAt      *time.Time `json:"scheduled_at"`
+	ScheduledAt      *time.Time `json:"scheduled_at" ts:"null"`
 }
 
 func (in BroadcastInput) apply(b *Broadcast) error {

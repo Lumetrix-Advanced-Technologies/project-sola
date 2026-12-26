@@ -57,7 +57,7 @@ type LinkResult struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 	Test         bool      `json:"test"`
 	// Relationship: the merchant's own Stripe account, the merchant is the seller, Owletly takes no cut (D-587).
-	Relationship Relationship `json:"relationship"`
+	Relationship Relationship `json:"relationship" ts:"?"`
 }
 
 // linkKey derives the state MAC key (domain-separated from every other link token).

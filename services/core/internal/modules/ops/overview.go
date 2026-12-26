@@ -89,11 +89,11 @@ type ModuleSummary struct {
 	Health            module.Health         `json:"health"`
 	Enablement        tenancy.ModuleCount   `json:"enablement"`
 	KillSwitches      []KillSwitchView      `json:"kill_switches"`
-	Capabilities      module.Capabilities   `json:"capabilities"`
-	SettingsOverrides int                   `json:"settings_overrides"`
-	Consumers         []events.ConsumerInfo `json:"consumers"`
-	Ports             []string              `json:"ports"`
-	Protected         bool                  `json:"protected"`
+	Capabilities      module.Capabilities   `json:"capabilities" ts:"?"`
+	SettingsOverrides int                   `json:"settings_overrides" ts:"?"`
+	Consumers         []events.ConsumerInfo `json:"consumers" ts:"?"`
+	Ports             []string              `json:"ports" ts:"?"`
+	Protected         bool                  `json:"protected" ts:"?"`
 }
 
 // ModuleDetail is GET /ops/v1/modules/{id}.
@@ -366,9 +366,9 @@ type ModuleHealthRow struct {
 	ID                string         `json:"id"`
 	Name              string         `json:"name"`
 	Product           string         `json:"product"`
-	Tier              string         `json:"tier"`
+	Tier              module.Tier    `json:"tier"`
 	Color             string         `json:"color"`
-	Status            string         `json:"status"`
+	Status            string         `json:"status" ts:"HealthStatus"`
 	Details           map[string]any `json:"details,omitempty"`
 	Enabled           int            `json:"enabled_tenants"`
 	Disabled          int            `json:"disabled_tenants"`
@@ -383,7 +383,7 @@ type ModuleHealthRow struct {
 
 // IntegrationModes is the overview's integration block.
 type IntegrationModes struct {
-	Mode            string                  `json:"mode"`
+	Mode            string                  `json:"mode" ts:"'simulator' | 'live' | (string & {})"`
 	Simulated       bool                    `json:"simulated"`
 	BrainConfigured bool                    `json:"brain_configured"`
 	Kinds           []integrations.KindInfo `json:"kinds"`
@@ -518,23 +518,23 @@ func (s *service) integrationModes() IntegrationModes {
 // SystemView is GET /ops/v1/system.
 type SystemView struct {
 	sysinfo.Report
-	RelayMode        string                `json:"relay_mode"`
-	IntegrationsMode string                `json:"integrations_mode"`
-	Modules          []string              `json:"modules"`
-	Ports            []ports.Info          `json:"ports"`
-	JobKinds         []jobs.KindInfo       `json:"job_kinds"`
-	Consumers        []events.ConsumerInfo `json:"consumers"`
-	Maintenance      MaintenanceView       `json:"maintenance"`
-	KBAvailable      bool                  `json:"kb_available"`
+	RelayMode        string                `json:"relay_mode" ts:"?"`
+	IntegrationsMode string                `json:"integrations_mode" ts:"?"`
+	Modules          []string              `json:"modules" ts:"?"`
+	Ports            []ports.Info          `json:"ports" ts:"?"`
+	JobKinds         []jobs.KindInfo       `json:"job_kinds" ts:"?"`
+	Consumers        []events.ConsumerInfo `json:"consumers" ts:"?"`
+	Maintenance      MaintenanceView       `json:"maintenance" ts:"?"`
+	KBAvailable      bool                  `json:"kb_available" ts:"?"`
 	// Env is OWLETLY_ENV, Alpha the OWLETLY_ALPHA acknowledgement, and Disposable reports a stack that can never be
 	// the internet-facing one (config.Disposable: dev/test, or a production copy in simulator mode on a reserved test
 	// domain). The E2E suite refuses an OWLETLY_ENV=prod stack that is not disposable (kb/runbooks/e2e.md, 2026-12-07).
-	Env        string `json:"env"`
-	Alpha      bool   `json:"alpha"`
-	Disposable bool   `json:"disposable"`
+	Env        string `json:"env" ts:"?"`
+	Alpha      bool   `json:"alpha" ts:"?"`
+	Disposable bool   `json:"disposable" ts:"?"`
 	// AI is what owletly-brain reports it runs (beta D4): the server's AI profile and the committed model review
 	// behind it, so the operator sees whether llm_enabled may be switched on for a consenting workspace.
-	AI AIDeployment `json:"ai"`
+	AI AIDeployment `json:"ai" ts:"?"`
 }
 
 // AIDeployment is SystemView.ai: owletly-brain's deployment report (GET /v1/info → deployment), or why there is none.
@@ -543,7 +543,7 @@ type AIDeployment struct {
 	brain.Deployment
 	// ModelReviewAccepted: a valid accepted review exists for the profile the server runs (brain.Deployment.ReviewAccepted:
 	// never without a profile, never another profile's; kb/runbooks/ai-models.md §4.6).
-	ModelReviewAccepted bool   `json:"model_review_accepted"`
+	ModelReviewAccepted bool   `json:"model_review_accepted" ts:"?"`
 	Error               string `json:"error,omitempty"`
 }
 
@@ -646,7 +646,7 @@ func (s *service) maintenanceView(st Settings) MaintenanceView {
 type MaintenanceInput struct {
 	// Enabled is required: as a plain bool, a body that only changed the
 	// message switched maintenance off for everyone.
-	Enabled           *bool   `json:"enabled"`
+	Enabled           *bool   `json:"enabled" ts:"!"`
 	Message           *string `json:"message,omitempty"`
 	Until             *string `json:"until,omitempty"`
 	RetryAfterSeconds *int    `json:"retry_after_seconds,omitempty"`
@@ -683,7 +683,7 @@ type ProviderStatus struct {
 	Key         string         `json:"key"` // "courier.steadfast"
 	Kind        string         `json:"kind"`
 	Name        string         `json:"name"`
-	Mode        string         `json:"mode"` // simulator | live | not_configured | local
+	Mode        string         `json:"mode" ts:"'simulator' | 'live' | 'not_configured' | 'local' | (string & {})"` // simulator | live | not_configured | local
 	Configured  bool           `json:"configured"`
 	Credentials []MaskedSecret `json:"credentials"`
 }
@@ -720,10 +720,10 @@ type IntegrationsView struct {
 	TenantID   *uuid.UUID           `json:"tenant_id"`
 	Modules    []ModuleIntegrations `json:"modules"`
 	Tenants    []TenantIntegrations `json:"tenants,omitempty"`
-	NextCursor *string              `json:"next_cursor,omitempty"`
+	NextCursor *string              `json:"next_cursor,omitempty" ts:"null"`
 	// PaymentProviders (tenant view only): country-pack availability, enablement, readiness, mode and the masked
 	// presence of the merchant's credentials per payment provider (ADR-0021 §10).
-	PaymentProviders []PaymentProviderView `json:"payment_providers,omitempty"`
+	PaymentProviders []PaymentProviderView `json:"payment_providers,omitempty" ts:"OpsPaymentProvider[]"`
 	// PaymentProviderOverride (tenant view only, when payments offers contracts.PaymentProviderOverrides): the
 	// operator's override of the tenant's payment providers and the providers an override may keep (its country
 	// pack's, never others). Set and cleared with payments' actions payments.set_provider_override /

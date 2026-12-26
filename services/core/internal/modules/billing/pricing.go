@@ -29,20 +29,26 @@ import (
 //go:embed pricing_v2.json
 var pricingV2JSON []byte
 
+// TierKind is one of the tier kinds below.
+type TierKind = string
+
 // Tier kinds.
 const (
-	TierFree  = "free"   // Free start: no fee; a one-time token grant per product
-	TierPAYG  = "payg"   // Pay as you go: no fee; metered actions paid with packs
-	TierPlan  = "plan"   // monthly fee, monthly tokens, seats and features
-	TierAddOn = "add_on" // a priced extra (POS outlet)
+	TierFree  TierKind = "free"   // Free start: no fee; a one-time token grant per product
+	TierPAYG  TierKind = "payg"   // Pay as you go: no fee; metered actions paid with packs
+	TierPlan  TierKind = "plan"   // monthly fee, monthly tokens, seats and features
+	TierAddOn TierKind = "add_on" // a priced extra (POS outlet)
 )
+
+// BucketSource is one of the bucket sources, in the default spending order below.
+type BucketSource = string
 
 // Bucket sources, in the default spending order.
 const (
-	SourceFreeStart = "free_start"
-	SourceGrant     = "grant"
-	SourcePlan      = "plan"
-	SourcePack      = "pack"
+	SourceFreeStart BucketSource = "free_start"
+	SourceGrant     BucketSource = "grant"
+	SourcePlan      BucketSource = "plan"
+	SourcePack      BucketSource = "pack"
 )
 
 // PricingSettings is the v2 catalogue (setting pricing). Documentation fields of pricing-v2.json are kept as they are.
@@ -186,7 +192,7 @@ type BucketRules struct {
 type PlanRollover struct {
 	Enabled   bool   `json:"enabled" doc:"Unused plan tokens carry over once into the following period (D-1131)."`
 	CapMonths int    `json:"cap_months" min:"1" max:"12" doc:"At most this many months of the allowance of the plan held carry over."`
-	Rule      string `json:"rule,omitempty" max:"1500"`
+	Rule      string `json:"rule,omitempty" max:"1500" ts:"-"`
 }
 
 // BalanceNotices are the low-balance rules (the operative values are the tokens settings; these are the catalogue's).

@@ -22,11 +22,11 @@ import (
 
 // APIKeyInput connects with a pasted account API key.
 type APIKeyInput struct {
-	Platform    string         `json:"platform"`
-	APIKey      string         `json:"api_key"`
-	AccountID   string         `json:"account_id"` // the platform's business / account id (Whop biz_…; case-sensitive)
-	DisplayName string         `json:"display_name,omitempty"`
-	Settings    *SettingsPatch `json:"settings,omitempty"`
+	Platform    commerce.Platform `json:"platform" ts:"!"`
+	APIKey      string            `json:"api_key" ts:"!"`
+	AccountID   string            `json:"account_id" ts:"!"` // the platform's business / account id (Whop biz_…; case-sensitive)
+	DisplayName string            `json:"display_name,omitempty"`
+	Settings    *SettingsPatch    `json:"settings,omitempty"`
 }
 
 // ConnectAPIKey creates a connection from a pasted account API key.

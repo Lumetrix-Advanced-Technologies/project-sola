@@ -131,8 +131,8 @@ func savepoint(ctx context.Context, tx pgx.Tx, fn func(sp pgx.Tx) error) error {
 // CategoryInput creates or edits a category.
 type CategoryInput struct {
 	ParentID *uuid.UUID `json:"parent_id,omitempty"`
-	Code     string     `json:"code"`
-	Name     string     `json:"name"`
+	Code     string     `json:"code" ts:"!"`
+	Name     string     `json:"name" ts:"!"`
 	NameBN   string     `json:"name_bn,omitempty"`
 }
 
@@ -1087,7 +1087,7 @@ type ImportRow struct {
 	Index  int        `json:"index"`
 	SKU    string     `json:"sku"`
 	ID     *uuid.UUID `json:"id,omitempty"`
-	Status string     `json:"status"` // created | updated | skipped | error
+	Status string     `json:"status" ts:"'created' | 'error' | 'skipped' | 'updated'"` // created | updated | skipped | error
 	Error  *string    `json:"error,omitempty"`
 	Code   string     `json:"code,omitempty"`
 }
@@ -1103,7 +1103,7 @@ type ImportResult struct {
 
 // ImportInput is POST /products/import.
 type ImportInput struct {
-	Products       []ProductInput `json:"products"`
+	Products       []ProductInput `json:"products" ts:"!"`
 	UpdateExisting bool           `json:"update_existing"`
 	DryRun         bool           `json:"dry_run"`
 }

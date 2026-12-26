@@ -63,8 +63,8 @@ func (s *service) ensureVirtualLocations(ctx context.Context, tx pgx.Tx, tenantI
 
 // WarehouseInput creates a warehouse in a branch (the default branch when BranchID is nil).
 type WarehouseInput struct {
-	Code      string            `json:"code"`
-	Name      string            `json:"name"`
+	Code      string            `json:"code" ts:"!"`
+	Name      string            `json:"name" ts:"!"`
 	Address   contracts.Address `json:"address"`
 	IsDefault bool              `json:"is_default"`
 	BranchID  *uuid.UUID        `json:"branch_id,omitempty"`
@@ -269,10 +269,10 @@ func (s *service) UpdateWarehouse(ctx context.Context, tenantID, id uuid.UUID, p
 
 // LocationInput creates a location.
 type LocationInput struct {
-	WarehouseID *uuid.UUID `json:"warehouse_id,omitempty"`
-	Code        string     `json:"code"`
-	Name        string     `json:"name"`
-	Kind        string     `json:"kind"`
+	WarehouseID *uuid.UUID   `json:"warehouse_id,omitempty"`
+	Code        string       `json:"code" ts:"!"`
+	Name        string       `json:"name" ts:"!"`
+	Kind        LocationKind `json:"kind" ts:"!"`
 }
 
 func (s *service) ListLocations(ctx context.Context, tenantID uuid.UUID, warehouseID *uuid.UUID, kind string) ([]Location, error) {
@@ -401,8 +401,8 @@ func (s *service) provisionTenant(ctx context.Context, tenantID uuid.UUID) error
 
 // LotInput creates a lot/serial number.
 type LotInput struct {
-	ProductID uuid.UUID `json:"product_id"`
-	Code      string    `json:"code"`
+	ProductID uuid.UUID `json:"product_id" ts:"!"`
+	Code      string    `json:"code" ts:"!"`
 	ExpiresOn *string   `json:"expires_on,omitempty"`
 }
 
@@ -498,10 +498,10 @@ func (s *service) Available(ctx context.Context, tenantID, productID uuid.UUID, 
 
 // OperationLineInput is one product line of POST /moves.
 type OperationLineInput struct {
-	ProductID uuid.UUID `json:"product_id"`
+	ProductID uuid.UUID `json:"product_id" ts:"!"`
 	// Qty is the quantity moved; for adjustments it is the signed delta (alternative: CountedQty).
-	Qty        *qty.Qty `json:"qty,omitempty"`
-	CountedQty *qty.Qty `json:"counted_qty,omitempty"` // adjustments: set on-hand to this count
+	Qty        *qty.Qty `json:"qty,omitempty" ts:"QtyInput"`
+	CountedQty *qty.Qty `json:"counted_qty,omitempty" ts:"QtyInput"` // adjustments: set on-hand to this count
 	// Locations: explicit ids, or warehouses (their primary stock location).
 	LocationID      *uuid.UUID `json:"location_id,omitempty"` // adjustment / write_off / receipt target
 	WarehouseID     *uuid.UUID `json:"warehouse_id,omitempty"`
@@ -522,11 +522,11 @@ type OperationLineInput struct {
 // (422 branch_mismatch), whichever line it is; a transfer may send goods to another branch's warehouse. Without it
 // the operation takes its warehouse's branch.
 type OperationInput struct {
-	Kind     string               `json:"kind"` // transfer | adjustment | write_off | receipt
+	Kind     string               `json:"kind" ts:"! 'adjustment' | 'receipt' | 'transfer' | 'write_off'"` // transfer | adjustment | write_off | receipt
 	Ref      string               `json:"ref,omitempty"`
 	Note     string               `json:"note,omitempty"`
 	BranchID *uuid.UUID           `json:"branch_id,omitempty"`
-	Lines    []OperationLineInput `json:"lines"`
+	Lines    []OperationLineInput `json:"lines" ts:"!"`
 }
 
 // plannedMove is a move about to be applied.

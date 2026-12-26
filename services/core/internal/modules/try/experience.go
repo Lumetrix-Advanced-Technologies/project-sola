@@ -20,21 +20,27 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
+// ExperienceState is one of the experience states: what the page should render below.
+type ExperienceState = string
+
 // Experience states: what the page should render.
 const (
-	StateReady       = "ready"       // at least one asset to show
-	StateNoAssets    = "no_assets"   // the product is sellable but nothing viewable is published (yet)
-	StateUnavailable = "unavailable" // the product left the catalog or is archived
+	StateReady       ExperienceState = "ready"       // at least one asset to show
+	StateNoAssets    ExperienceState = "no_assets"   // the product is sellable but nothing viewable is published (yet)
+	StateUnavailable ExperienceState = "unavailable" // the product left the catalog or is archived
 )
+
+// ViewerMode is one of the viewer modes the page can offer, in default-preference order below.
+type ViewerMode = string
 
 // Viewer modes the page can offer, in default-preference order.
 const (
-	Mode3D        = "3d"
-	Mode360       = "360"
-	ModeAR        = "ar"
-	ModeFaceTryOn = "face_tryon"
-	ModeEarTryOn  = "ear_tryon"
-	ModeWristTry  = "wrist_tryon"
+	Mode3D        ViewerMode = "3d"
+	Mode360       ViewerMode = "360"
+	ModeAR        ViewerMode = "ar"
+	ModeFaceTryOn ViewerMode = "face_tryon"
+	ModeEarTryOn  ViewerMode = "ear_tryon"
+	ModeWristTry  ViewerMode = "wrist_tryon"
 )
 
 // prefetchReuse is how long a prefetched cart link (cta_prefetch) is shared by the viewers of one share link:
@@ -53,7 +59,7 @@ type clientMeta struct {
 // PublicAsset is an asset as the customer's page sees it: ready, enabled and flag-allowed assets only.
 type PublicAsset struct {
 	ID          uuid.UUID     `json:"id"`
-	Kind        string        `json:"kind"`
+	Kind        AssetKind     `json:"kind"`
 	Name        string        `json:"name"`
 	URL         string        `json:"url"`
 	PosterURL   *string       `json:"poster_url"`
@@ -107,10 +113,10 @@ type ARSupport struct {
 
 // Viewer is the configuration of the page.
 type Viewer struct {
-	Theme       ViewerTheme `json:"theme"`
-	Modes       []string    `json:"modes"`
-	DefaultMode string      `json:"default_mode"`
-	AR          ARSupport   `json:"ar"`
+	Theme       ViewerTheme  `json:"theme"`
+	Modes       []ViewerMode `json:"modes"`
+	DefaultMode string       `json:"default_mode" ts:"'' | '360' | '3d' | 'ar' | 'ear_tryon' | 'face_tryon' | 'wrist_tryon'"`
+	AR          ARSupport    `json:"ar"`
 }
 
 // CheckoutCTA describes the order button. With cta_prefetch off, URL is null and the page calls
@@ -120,16 +126,16 @@ type CheckoutCTA struct {
 	Label     string  `json:"label,omitempty"`
 	LabelBN   string  `json:"label_bn,omitempty"`
 	URL       *string `json:"url"`
-	Reason    string  `json:"reason,omitempty"` // why it is unavailable: disabled | links_unavailable | not_sellable
+	Reason    string  `json:"reason,omitempty" ts:"'disabled' | 'links_unavailable' | 'not_sellable'"` // why it is unavailable: disabled | links_unavailable | not_sellable
 }
 
 // Experience is GET /public/v1/try/experiences/{token}.
 type Experience struct {
-	State string         `json:"state"`
-	Link  ExperienceLink `json:"link"`
+	State ExperienceState `json:"state"`
+	Link  ExperienceLink  `json:"link"`
 	// Merchant is the seller header, the same one the shop's checkout pages show (name, colour and the "Powered by
 	// owletly" footer choice, BUG-0625); viewer.theme's brand_name, logo_url and primary override it on this page.
-	Merchant contracts.PublicMerchant `json:"merchant"`
+	Merchant contracts.PublicMerchant `json:"merchant" ts:"?"`
 	Product  *PublicProduct           `json:"product"`
 	Assets   []PublicAsset            `json:"assets"`
 	Viewer   Viewer                   `json:"viewer"`

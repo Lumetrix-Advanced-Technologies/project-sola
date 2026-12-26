@@ -137,12 +137,12 @@ func actorString(ctx context.Context) string {
 
 // SessionInput creates a session.
 type SessionInput struct {
-	Title           string          `json:"title"`
-	Platform        string          `json:"platform"`
+	Title           string          `json:"title" ts:"!"`
+	Platform        string          `json:"platform" ts:"'facebook' | 'instagram'"`
 	AccountID       string          `json:"account_id"`
 	ExternalVideoID string          `json:"external_video_id"`
-	ScheduledAt     *time.Time      `json:"scheduled_at"`
-	LockTTLMinutes  *int            `json:"lock_ttl_minutes"`
+	ScheduledAt     *time.Time      `json:"scheduled_at" ts:"null"`
+	LockTTLMinutes  *int            `json:"lock_ttl_minutes" ts:"null"`
 	CodePattern     string          `json:"code_pattern"`
 	CurrentCode     string          `json:"current_code"`
 	Notes           string          `json:"notes"`
@@ -154,8 +154,8 @@ type FeaturedInput struct {
 	Code           string     `json:"code"`
 	ProductID      *uuid.UUID `json:"product_id"`
 	SKU            string     `json:"sku"`
-	LivePriceMinor *int64     `json:"live_price_minor"`
-	MaxPerCustomer *int       `json:"max_per_customer"`
+	LivePriceMinor *int64     `json:"live_price_minor" ts:"null"`
+	MaxPerCustomer *int       `json:"max_per_customer" ts:"null"`
 }
 
 // SessionPatch edits a session (absent fields are unchanged; lock_ttl_minutes 0 or code_pattern "" inherit the

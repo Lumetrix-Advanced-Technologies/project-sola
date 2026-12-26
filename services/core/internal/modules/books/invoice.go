@@ -18,14 +18,14 @@ import (
 // InvoiceInput creates a draft invoice, credit note or vendor bill (POST /invoices), or replaces a draft
 // (PATCH /invoices/{id}).
 type InvoiceInput struct {
-	Kind            string             `json:"kind"`
-	CompanyID       *uuid.UUID         `json:"company_id"`
-	ContactID       *uuid.UUID         `json:"contact_id"`
-	SupplierID      *uuid.UUID         `json:"supplier_id"`
+	Kind            InvoiceKind        `json:"kind"`
+	CompanyID       *uuid.UUID         `json:"company_id" ts:"null"`
+	ContactID       *uuid.UUID         `json:"contact_id" ts:"null"`
+	SupplierID      *uuid.UUID         `json:"supplier_id" ts:"null"`
 	PartnerName     string             `json:"partner_name"`
-	OrderID         *uuid.UUID         `json:"order_id"`
+	OrderID         *uuid.UUID         `json:"order_id" ts:"null"`
 	OrderNumber     string             `json:"order_number"`
-	OriginInvoiceID *uuid.UUID         `json:"origin_invoice_id"`
+	OriginInvoiceID *uuid.UUID         `json:"origin_invoice_id" ts:"null"`
 	IssueDate       Date               `json:"issue_date"`
 	DueDate         Date               `json:"due_date"`
 	Currency        string             `json:"currency"`
@@ -33,12 +33,12 @@ type InvoiceInput struct {
 	TaxInclusive    *bool              `json:"tax_inclusive"`
 	Ref             string             `json:"ref"`
 	Notes           string             `json:"notes"`
-	Lines           []InvoiceLineInput `json:"lines"`
+	Lines           []InvoiceLineInput `json:"lines" ts:"!"`
 	Post            bool               `json:"post"`
 	// BuyerTaxID is the customer's BIN / ABN (B2B tax invoices; Mushak-6.3 above Tk 25,000, AU A$1,000 or more).
 	BuyerTaxID string `json:"buyer_tax_id"`
 	// BranchID is the branch the invoice and its entry belong to; nil = the origin invoice's, else the default branch (beta B1).
-	BranchID *uuid.UUID `json:"branch_id"`
+	BranchID *uuid.UUID `json:"branch_id" ts:"-"`
 
 	sourceModule string
 	sourceRef    string
@@ -48,18 +48,18 @@ type InvoiceInput struct {
 // InvoiceLineInput is one invoice line. Omitting tax_code applies the default tax of the scope (setting
 // default_sales_tax_bps / default_purchase_tax_bps); tax_code "" means untaxed.
 type InvoiceLineInput struct {
-	Kind           string     `json:"kind"`
-	ProductID      *uuid.UUID `json:"product_id"`
+	Kind           string     `json:"kind" ts:"'delivery' | 'other' | 'product' | 'service'"`
+	ProductID      *uuid.UUID `json:"product_id" ts:"null"`
 	SKU            string     `json:"sku"`
 	Description    string     `json:"description"`
-	Qty            qty.Qty    `json:"qty"`
-	UnitPriceMinor int64      `json:"unit_price_minor"`
+	Qty            qty.Qty    `json:"qty" ts:"QtyInput"`
+	UnitPriceMinor int64      `json:"unit_price_minor" ts:"!"`
 	DiscountMinor  int64      `json:"discount_minor"`
-	TaxCode        *string    `json:"tax_code"`
-	TaxID          *uuid.UUID `json:"tax_id"`
+	TaxCode        *string    `json:"tax_code" ts:"null"`
+	TaxID          *uuid.UUID `json:"tax_id" ts:"null"`
 	AccountCode    string     `json:"account_code"`
-	AccountID      *uuid.UUID `json:"account_id"`
-	UnitCostMinor  *int64     `json:"unit_cost_minor"`
+	AccountID      *uuid.UUID `json:"account_id" ts:"null"`
+	UnitCostMinor  *int64     `json:"unit_cost_minor" ts:"null"`
 
 	// fixed carries net/tax computed elsewhere (sales order lines, credit-note mirrors) — not re-priced.
 	fixed   *LineCalc

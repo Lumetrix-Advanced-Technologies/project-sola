@@ -10,11 +10,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
+// WorkspaceStatus is one of the constants below.
+type WorkspaceStatus = string
+
 // Workspace statuses (platform.tenants.status).
 const (
-	WorkspaceActive    = "active"
-	WorkspaceSuspended = "suspended"
-	WorkspaceArchived  = "archived"
+	WorkspaceActive    WorkspaceStatus = "active"
+	WorkspaceSuspended WorkspaceStatus = "suspended"
+	WorkspaceArchived  WorkspaceStatus = "archived"
 )
 
 // WorkspaceProfile is what business modules may know about a tenant (workspace) without reading platform

@@ -22,7 +22,9 @@
  * 503 `edu_unavailable`.
  */
 import type { RequestOptions, OwletlyClient } from '../client'
-import type { ID, Timestamp } from '../types'
+import type { ID } from '../types'
+import type { AcademyCourse, AcademyCourseInput, AcademyLesson, AcademyLessonInput, AcademyStarterResult, AcademyStats, CompleteResult, Course, LearnerSettings, LessonSummary, Progress, QuizQuestion, QuizResult, Summary, TeamProgress, Tips } from '../generated/edu.generated'
+export type * from '../generated/edu.generated'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
@@ -36,8 +38,6 @@ const OPS = '/ops/v1/edu'
 export type EduProduct = 'owletly' | 'erp' | 'keeper' | 'live' | 'edu' | 'xr' | 'payments'
 export type Difficulty = 'beginner' | 'intermediate' | 'advanced'
 export type EduLanguage = 'bn' | 'en'
-export type ContentStatus = 'draft' | 'published'
-export type ContentSource = 'starter' | 'authored'
 
 /** Brand colour of each product (owlEDU #1D85C4), for course cards and progress rings. */
 export const EDU_PRODUCT_COLORS: Record<EduProduct, string> = {
@@ -50,77 +50,14 @@ export const EDU_PRODUCT_COLORS: Record<EduProduct, string> = {
   payments: '#0E2E32',
 }
 
-export interface QuizOption {
-  id: string
-  text_en: string
-  text_bn: string
-}
-
 // ── workspace (learner) ──────────────────────────────────────────────────────────────────────
 
 /** A member's status on a course / lesson. */
 export type CourseStatus = 'not_started' | 'in_progress' | 'completed'
 export type LessonStatus = 'not_started' | 'started' | 'completed'
 
-export interface Course {
-  id: ID
-  slug: string
-  product: EduProduct
-  difficulty: Difficulty
-  title_en: string
-  title_bn: string
-  summary_en: string
-  summary_bn: string
-  position: number
-  /** Published lessons. */
-  lessons: number
-  /** Sum of the lessons' estimated minutes. */
-  minutes: number
-  completed: number
-  started: number
-  /** 0-100, completed / lessons. */
-  percent: number
-  status: CourseStatus
-  /** Set once the member completed every lesson (stays set if lessons are added later). */
-  completed_at: Timestamp | null
-}
-
-export interface LessonSummary {
-  id: ID
-  slug: string
-  position: number
-  product: EduProduct
-  difficulty: Difficulty
-  title_en: string
-  title_bn: string
-  summary_en: string
-  summary_bn: string
-  minutes: number
-  has_quiz: boolean
-  status: LessonStatus
-}
-
 export interface CourseDetail extends Course {
   lesson_list: LessonSummary[]
-}
-
-/** A question WITHOUT its answer key. */
-export interface QuizQuestion {
-  id: string
-  prompt_en: string
-  prompt_bn: string
-  options: QuizOption[]
-}
-
-export interface Progress {
-  lesson_id: ID
-  course_id: ID
-  status: 'started' | 'completed'
-  started_at: Timestamp
-  completed_at: Timestamp | null
-  quiz_attempts: number
-  quiz_best_score: number | null
-  quiz_passed: boolean
 }
 
 export interface Lesson extends LessonSummary {
@@ -139,109 +76,8 @@ export interface Lesson extends LessonSummary {
   next_lesson_id: ID | null
 }
 
-export interface QuestionResult {
-  id: string
-  chosen: string
-  correct: boolean
-  correct_option: string
-  explain_en: string
-  explain_bn: string
-}
-
-export interface QuizResult {
-  lesson_id: ID
-  correct: number
-  total: number
-  /** Percent. */
-  score: number
-  pass_percent: number
-  passed: boolean
-  questions: QuestionResult[]
-  /** This attempt completed the lesson (celebrate!). */
-  lesson_completed: boolean
-  /** …and with it the course. */
-  course_completed: boolean
-  progress: Progress
-}
-
-export interface CompleteResult {
-  progress: Progress
-  course_completed: boolean
-  already_completed: boolean
-}
-
-export interface Streak {
-  current: number
-  longest: number
-  /** YYYY-MM-DD in the workspace's time zone. */
-  last_day: string | null
-  active_today: boolean
-  timezone: string
-}
-
-export interface LearnerSettings {
-  default_language: EduLanguage
-  show_tips: boolean
-  /** show_tips AND flag edu.tips. */
-  tips_enabled: boolean
-  quizzes_enabled: boolean
-  quiz_pass_percent: number
-  /**
-   * A lesson with a quiz completes only by passing it (founders' B-10; setting require_quiz_pass AND flag edu.quizzes).
-   * `completeLesson` on such a lesson answers 409 `quiz_required` until the quiz is passed. From 2026-12-07.
-   */
-  quiz_required?: boolean
-}
-
-/** One member's learning in the workspace (GET /v1/edu/team, owners and admins). Names come from the members list. */
-export interface MemberProgress {
-  user_id: ID
-  lessons_started: number
-  lessons_completed: number
-  quizzes_passed: number
-  quiz_attempts: number
-  courses_completed: number
-  last_activity_day?: Timestamp
-  learning_days: number
-}
-
-/** GET /v1/edu/team: owners see their staff's progress (B-10). From 2026-12-07. */
-export interface TeamProgress {
-  members: MemberProgress[]
-  published_lessons: number
-  published_courses: number
-  quiz_required: boolean
-}
-
 /** The problem code of completing a lesson whose quiz was not passed (B-10). */
 export const EDU_QUIZ_REQUIRED = 'quiz_required'
-
-export interface Summary {
-  user_id: ID
-  lessons_started: number
-  lessons_completed: number
-  lessons_total: number
-  courses_completed: number
-  courses_total: number
-  minutes_learned: number
-  quizzes_passed: number
-  streak: Streak
-  courses: Course[]
-  /** Last touched lessons, newest first (up to 5). */
-  recent: LessonSummary[]
-  /** Where to continue. */
-  next?: LessonSummary
-  settings: LearnerSettings
-}
-
-export interface Tips {
-  /** False when tips are off (setting show_tips or flag edu.tips): render nothing. */
-  enabled: boolean
-  product?: EduProduct
-  context?: string
-  /** 0-3 unread lessons, most relevant first. */
-  data: LessonSummary[]
-}
 
 export interface TipsQuery {
   product?: EduProduct
@@ -296,133 +132,6 @@ export function pick(obj: object, field: string, lang: EduLanguage): string {
 /** Unanswered question ids (submit only when this is empty: the server refuses partial answers). */
 export function unanswered(quiz: QuizQuestion[], answers: Record<string, string>): string[] {
   return quiz.filter((q) => !answers[q.id]).map((q) => q.id)
-}
-
-// ── authoring (ops console) ──────────────────────────────────────────────────────────────────
-
-/** A course as authors see it. */
-export interface AcademyCourse {
-  id: ID
-  slug: string
-  product: EduProduct
-  difficulty: Difficulty
-  title_en: string
-  title_bn: string
-  summary_en: string
-  summary_bn: string
-  position: number
-  status: ContentStatus
-  source: ContentSource
-  published_at: Timestamp | null
-  lessons: number
-  published_lessons: number
-  minutes: number
-  created_at: Timestamp
-  updated_at: Timestamp
-  updated_by: string
-}
-
-/** A question WITH its answer key (authoring only). */
-export interface AcademyQuizQuestion extends QuizQuestion {
-  /** The correct option id. */
-  answer: string
-  explain_en: string
-  explain_bn: string
-}
-
-export interface AcademyLesson {
-  id: ID
-  course_id: ID
-  slug: string
-  position: number
-  product: EduProduct
-  contexts: string[]
-  difficulty: Difficulty
-  title_en: string
-  title_bn: string
-  summary_en: string
-  summary_bn: string
-  body_en: string
-  body_bn: string
-  minutes: number
-  quiz: AcademyQuizQuestion[]
-  status: ContentStatus
-  source: ContentSource
-  published_at: Timestamp | null
-  created_at: Timestamp
-  updated_at: Timestamp
-  updated_by: string
-}
-
-/** Create: slug, product, title_en, title_bn required. Patch: only the fields sent change. */
-export interface AcademyCourseInput {
-  slug?: string
-  product?: EduProduct
-  difficulty?: Difficulty
-  title_en?: string
-  title_bn?: string
-  summary_en?: string
-  summary_bn?: string
-  status?: ContentStatus
-}
-
-/** Create: slug, title_en, title_bn, body_en, body_bn, minutes required (product defaults to the course's). */
-export interface AcademyLessonInput {
-  slug?: string
-  product?: EduProduct
-  contexts?: string[]
-  difficulty?: Difficulty
-  title_en?: string
-  title_bn?: string
-  summary_en?: string
-  summary_bn?: string
-  body_en?: string
-  body_bn?: string
-  /** 1-120. */
-  minutes?: number
-  /** Up to 10 questions, 2-6 options each; `answer` must be one of the option ids. */
-  quiz?: AcademyQuizQuestion[]
-  status?: ContentStatus
-}
-
-export interface AcademyLessonStats {
-  lesson_id: ID
-  slug: string
-  started: number
-  completed: number
-  quiz_passed: number
-}
-
-export interface AcademyStats {
-  courses: number
-  published_courses: number
-  lessons: number
-  published_lessons: number
-  learners: number
-  workspaces: number
-  lessons_started: number
-  lessons_completed: number
-  courses_completed: number
-  quiz_attempts: number
-  quiz_passed: number
-  per_lesson: AcademyLessonStats[]
-  generated_at: Timestamp
-  starter_version: number
-  installed_starter: number
-  starter_installed_at: Timestamp | null
-}
-
-export interface AcademyStarterResult {
-  version: number
-  courses_created: number
-  courses_updated: number
-  courses_kept: number
-  lessons_created: number
-  lessons_updated: number
-  lessons_kept: number
-  total_courses: number
-  total_lessons: number
-  published_courses: number
 }
 
 export const eduOpsKeys = {

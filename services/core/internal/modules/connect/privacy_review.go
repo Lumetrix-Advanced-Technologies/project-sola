@@ -33,11 +33,14 @@ import (
 //     automatic disconnect was off), keep clears the flag and — when it was disconnected automatically — tells the
 //     owner again to reconnect. Every step is audited.
 
+// PrivacyReviewReason is one of the constants below.
+type PrivacyReviewReason = string
+
 const (
-	ReviewMetaDataDeletion  = "meta_data_deletion"
-	ActionResolveReview     = "connect.resolve_privacy_review"
-	reviewDecisionDisconect = "disconnect"
-	reviewDecisionKeep      = "keep"
+	ReviewMetaDataDeletion  PrivacyReviewReason = "meta_data_deletion"
+	ActionResolveReview                         = "connect.resolve_privacy_review"
+	reviewDecisionDisconect                     = "disconnect"
+	reviewDecisionKeep                          = "keep"
 )
 
 // metaUserHashOf is closer's hash of the Facebook user who granted a meta_catalog grant ("" otherwise, or when closer

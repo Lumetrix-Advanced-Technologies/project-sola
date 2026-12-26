@@ -67,8 +67,8 @@ const sub = (over: Partial<Subscription> = {}): Subscription => ({
     { code: 'shield', status: 'active', unit_amount_minor: 199000, currency: 'BDT', source: 'checkout', added_at: '2026-12-07T00:00:00Z' },
   ],
   pay_providers: [
-    { name: 'bkash', label: 'bKash', label_bn: '', account_label: '', holder: 'lumetrix', holder_entity: 'Lumetrix · Owletly team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
-    { name: 'nagad', label: 'Nagad', label_bn: '', account_label: '', holder: 'lumetrix', holder_entity: 'Lumetrix · Owletly team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'bkash', label: 'bKash', label_bn: '', account_label: '', holder_entity: 'Lumetrix · Owletly team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'nagad', label: 'Nagad', label_bn: '', account_label: '', holder_entity: 'Lumetrix · Owletly team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
   ],
   ...over,
 })

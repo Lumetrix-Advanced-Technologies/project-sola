@@ -48,12 +48,12 @@ import (
 
 // SaleInput is POST /v1/pos/registers/{id}/sales.
 type SaleInput struct {
-	ClientID      string             `json:"client_id"` // the till's id of the sale: sent again, it returns the same sale
+	ClientID      string             `json:"client_id" ts:"!"` // the till's id of the sale: sent again, it returns the same sale
 	ContactID     *uuid.UUID         `json:"contact_id"`
-	Customer      contracts.Customer `json:"customer"` // optional (walk-in)
-	Lines         []SaleLineInput    `json:"lines"`
+	Customer      contracts.Customer `json:"customer" ts:"{ name?: string; phone?: string; email?: string }"` // optional (walk-in)
+	Lines         []SaleLineInput    `json:"lines" ts:"!"`
 	DiscountMinor int64              `json:"discount_minor"` // order-level discount
-	Payments      []TenderInput      `json:"payments"`
+	Payments      []TenderInput      `json:"payments" ts:"!"`
 	SoldAt        *time.Time         `json:"sold_at"` // the till's clock (default now)
 	// SessionID is the session the till rang the sale up in (the POS app always sends it; an offline sale replayed
 	// later keeps its own). Omitted = the register's open session. Either way sold_at must fall within the session
@@ -78,8 +78,8 @@ type SaleInput struct {
 
 // SaleLineInput is a line rung up at the till.
 type SaleLineInput struct {
-	ProductID uuid.UUID `json:"product_id"`
-	Qty       qty.Qty   `json:"qty"`
+	ProductID uuid.UUID `json:"product_id" ts:"!"`
+	Qty       qty.Qty   `json:"qty" ts:"! number | string"`
 	// UnitPriceMinor is the price the till showed (optional): it must be the catalogue's (422 price_changed).
 	UnitPriceMinor *int64 `json:"unit_price_minor"`
 	DiscountMinor  int64  `json:"discount_minor"` // the line's discount (total, not per unit)
@@ -687,16 +687,16 @@ func (s *service) listSales(ctx context.Context, tenantID uuid.UUID, branchID, r
 
 // ReturnInput is POST /v1/pos/sales/{id}/returns.
 type ReturnInput struct {
-	ClientID   string                        `json:"client_id"`   // the till's id of the return: sent again, it returns the same return
-	RegisterID *uuid.UUID                    `json:"register_id"` // where the money goes back (default: the sale's register); same branch
-	Lines      []contracts.CounterReturnLine `json:"lines"`       // empty = everything still returnable
+	ClientID   string                        `json:"client_id" ts:"!"` // the till's id of the return: sent again, it returns the same return
+	RegisterID *uuid.UUID                    `json:"register_id"`      // where the money goes back (default: the sale's register); same branch
+	Lines      []contracts.CounterReturnLine `json:"lines"`            // empty = everything still returnable
 	Reason     string                        `json:"reason"`
 	Restock    *bool                         `json:"restock"` // default true: the goods go back on the shelf
 	// The money goes back the way the customer paid, each method at most what the sale took by it (less what earlier
 	// returns paid back by it). Refunds names the amount per method (they add up to the refund); RefundMethod sends it
 	// all back by one method; with neither, it goes back over the sale's payments newest first, across methods.
 	Refunds      []RefundAmount `json:"refunds"`
-	RefundMethod string         `json:"refund_method"`
+	RefundMethod RefundMethod   `json:"refund_method"`
 	RefundMinor  *int64         `json:"refund_minor"` // default: what the customer paid for the lines (or what Refunds add up to)
 }
 

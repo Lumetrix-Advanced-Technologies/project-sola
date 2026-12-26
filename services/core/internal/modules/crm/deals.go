@@ -24,7 +24,7 @@ const (
 // PipelineInput creates a pipeline (stages default to New → Qualified →
 // Quoted → Negotiation → Won / Lost).
 type PipelineInput struct {
-	Name   string       `json:"name"`
+	Name   string       `json:"name" ts:"!"`
 	Stages []StageInput `json:"stages"`
 }
 
@@ -491,14 +491,14 @@ func (s *service) ReorderStages(ctx context.Context, tenantID, pipelineID uuid.U
 // DealInput creates a deal. Without stage_id the deal starts in the first
 // open stage of pipeline_id (default: the default pipeline).
 type DealInput struct {
-	ContactID     uuid.UUID  `json:"contact_id"`
-	Title         string     `json:"title"`
+	ContactID     uuid.UUID  `json:"contact_id" ts:"!"`
+	Title         string     `json:"title" ts:"!"`
 	ValueMinor    int64      `json:"value_minor"`
 	Currency      string     `json:"currency"`
 	PipelineID    *uuid.UUID `json:"pipeline_id"`
 	StageID       *uuid.UUID `json:"stage_id"`
-	ExpectedClose *string    `json:"expected_close"`
-	OwnerUserID   *uuid.UUID `json:"owner_user_id"`
+	ExpectedClose *string    `json:"expected_close" ts:"null"`
+	OwnerUserID   *uuid.UUID `json:"owner_user_id" ts:"null"`
 	Source        DealSource `json:"source"`
 	Notes         string     `json:"notes"`
 	sourceRef     string
@@ -519,7 +519,7 @@ type DealPatch struct {
 
 // MoveInput moves a deal to a stage (kanban drag).
 type MoveInput struct {
-	StageID    uuid.UUID `json:"stage_id"`
+	StageID    uuid.UUID `json:"stage_id" ts:"!"`
 	LostReason string    `json:"lost_reason"`
 	Version    *int      `json:"version"`
 }

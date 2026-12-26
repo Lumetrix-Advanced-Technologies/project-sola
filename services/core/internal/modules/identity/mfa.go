@@ -205,7 +205,7 @@ func (s *service) newChallenge(ctx context.Context, u userRow, tenantSlug string
 
 // MFAInput is POST /public/v1/identity/auth/mfa: the challenge token and exactly one of a TOTP code or a recovery code.
 type MFAInput struct {
-	MFAToken     string `json:"mfa_token"`
+	MFAToken     string `json:"mfa_token" ts:"!"`
 	Code         string `json:"code,omitempty"`
 	RecoveryCode string `json:"recovery_code,omitempty"`
 }
@@ -629,8 +629,8 @@ func (s *service) RegenerateRecoveryCodes(ctx context.Context, p httpx.Principal
 
 // ChangePasswordInput is POST /v1/identity/auth/change-password.
 type ChangePasswordInput struct {
-	CurrentPassword string `json:"current_password"`
-	NewPassword     string `json:"new_password"`
+	CurrentPassword string `json:"current_password" ts:"!"`
+	NewPassword     string `json:"new_password" ts:"!"`
 }
 
 // ChangePassword replaces the caller's password (and clears a one-time password's change request).

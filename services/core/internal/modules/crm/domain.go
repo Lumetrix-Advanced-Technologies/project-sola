@@ -205,7 +205,7 @@ type Risk struct {
 type Identity struct {
 	ID         uuid.UUID         `json:"id"`
 	ContactID  uuid.UUID         `json:"contact_id"`
-	Channel    contracts.Channel `json:"channel"`
+	Channel    contracts.Channel `json:"channel" ts:"Channel"`
 	ExternalID string            `json:"external_id"`
 	AccountID  string            `json:"account_id"`
 	Profile    contracts.Profile `json:"profile"`
@@ -225,8 +225,8 @@ type Contact struct {
 	District       string           `json:"district"`
 	Tags           []string         `json:"tags"`
 	Lifecycle      Lifecycle        `json:"lifecycle"`
-	SourceChannel  string           `json:"source_channel"`
-	Locale         string           `json:"locale"`
+	SourceChannel  string           `json:"source_channel" ts:"'' | 'instagram' | 'live_stream' | 'manual' | 'messenger' | 'pos' | 'web' | 'whatsapp'"`
+	Locale         string           `json:"locale" ts:"'' | 'banglish' | 'bn' | 'en'"`
 	MarketingOptIn bool             `json:"marketing_opt_in"`
 	OptedInAt      *time.Time       `json:"opted_in_at"`
 	OwnerUserID    *uuid.UUID       `json:"owner_user_id"`

@@ -552,9 +552,9 @@ type AdAccount struct {
 	TenantID      uuid.UUID  `json:"-" db:"tenant_id"`
 	ExternalID    string     `json:"external_id" db:"external_id"`
 	Name          string     `json:"name" db:"name"`
-	Provider      string     `json:"provider" db:"provider"`
+	Provider      string     `json:"provider" db:"provider" ts:"'meta' | (string & {})"`
 	Currency      string     `json:"currency" db:"currency"`
-	Status        string     `json:"status" db:"status"` // active | paused | error
+	Status        string     `json:"status" db:"status" ts:"AdAccountStatus"` // active | paused | error
 	LastSyncedAt  *time.Time `json:"last_synced_at" db:"last_synced_at"`
 	SyncedThrough *time.Time `json:"-" db:"synced_through"`
 	LastError     *string    `json:"last_error" db:"last_error"`
@@ -916,7 +916,7 @@ func (store) insertAlert(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, kin
 // Alert is a raised threshold alert.
 type Alert struct {
 	ID         uuid.UUID      `json:"id"`
-	Kind       string         `json:"kind"`
+	Kind       string         `json:"kind" ts:"AlertKind"`
 	CampaignID *uuid.UUID     `json:"campaign_id"`
 	Campaign   string         `json:"campaign_name,omitempty"`
 	Date       string         `json:"date"`

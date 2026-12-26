@@ -65,15 +65,15 @@ var confirmRate = cache.Rate{Limit: 10, Per: time.Hour, Burst: 10}
 
 // WorkspaceClosure is a closure as the console sees it (GET /v1/identity/privacy, POST/DELETE /v1/identity/privacy/closure).
 type WorkspaceClosure struct {
-	Status       string     `json:"status"` // pending_confirmation | scheduled | purging | done | cancelled
-	RequestedAt  time.Time  `json:"requested_at"`
-	ConfirmedAt  *time.Time `json:"confirmed_at,omitempty"`
-	ScheduledFor *time.Time `json:"scheduled_for,omitempty"`
-	CancelledAt  *time.Time `json:"cancelled_at,omitempty"`
-	CancelledBy  string     `json:"cancelled_by,omitempty"` // "owner" or "operator"
-	Reason       string     `json:"reason,omitempty"`
+	Status       contracts.ClosureStatus `json:"status"`
+	RequestedAt  time.Time               `json:"requested_at"`
+	ConfirmedAt  *time.Time              `json:"confirmed_at,omitempty" ts:"null"`
+	ScheduledFor *time.Time              `json:"scheduled_for,omitempty" ts:"null"`
+	CancelledAt  *time.Time              `json:"cancelled_at,omitempty" ts:"null"`
+	CancelledBy  string                  `json:"cancelled_by,omitempty" ts:"'owner' | 'operator' | ''"` // "owner" or "operator"
+	Reason       string                  `json:"reason,omitempty"`
 	// ConfirmExpiresAt: how long the emailed link works (pending_confirmation only).
-	ConfirmExpiresAt *time.Time `json:"confirm_expires_at,omitempty"`
+	ConfirmExpiresAt *time.Time `json:"confirm_expires_at,omitempty" ts:"null"`
 }
 
 // PrivacyView is GET /v1/identity/privacy: the workspace's privacy requests.
@@ -81,7 +81,7 @@ type PrivacyView struct {
 	Export  *WorkspaceExport  `json:"export"`  // the most recent export (nil when none)
 	Closure *WorkspaceClosure `json:"closure"` // the current closure (nil when none or cancelled)
 	// ExportNextAllowedAt: when the next export can be requested (nil = now).
-	ExportNextAllowedAt *time.Time `json:"export_next_allowed_at,omitempty"`
+	ExportNextAllowedAt *time.Time `json:"export_next_allowed_at,omitempty" ts:"null"`
 	// Kept names what a closure leaves behind (so the owner reads it before confirming).
 	Kept []string `json:"kept"`
 }

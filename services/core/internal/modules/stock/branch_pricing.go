@@ -38,7 +38,7 @@ type BranchPrice struct {
 
 // BranchPriceInput is PUT /branches/{id}/prices/{product_id}.
 type BranchPriceInput struct {
-	PriceMinor *int64 `json:"price_minor"`
+	PriceMinor *int64 `json:"price_minor" ts:"!"`
 	Version    *int   `json:"version,omitempty"` // optimistic locking of an existing price (0 / absent = any)
 }
 

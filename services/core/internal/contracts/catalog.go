@@ -12,24 +12,30 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
+// OffSeasonBehavior is one of the off-season behaviours (PRD seasonal catalog) below.
+type OffSeasonBehavior = string
+
 // Off-season behaviours (PRD seasonal catalog).
 const (
-	OffSeasonHide     = "hide"             // not sellable out of season
-	OffSeasonPrice    = "off_season_price" // sell at the off-season price
-	OffSeasonPreOrder = "pre_order"        // accept pre-orders for next season
+	OffSeasonHide     OffSeasonBehavior = "hide"             // not sellable out of season
+	OffSeasonPrice    OffSeasonBehavior = "off_season_price" // sell at the off-season price
+	OffSeasonPreOrder OffSeasonBehavior = "pre_order"        // accept pre-orders for next season
 )
 
 // OffSeasonShowPrice is accepted as an input alias of OffSeasonPrice (stock API / imports);
 // stock always stores and returns OffSeasonPrice.
 const OffSeasonShowPrice = "show_off_price"
 
+// ProductType is one of the constants below.
+type ProductType = string
+
 // Product types (Product.Type). Product.Tracked is true for stockable AND consumable products: their stock moves
 // are recorded, so reserve and commit them like any other line (cost of goods); availability is enforced only for
 // stockable ones. Services are never tracked.
 const (
-	ProductStockable  = "stockable"
-	ProductConsumable = "consumable" // moves are recorded but availability is never enforced
-	ProductService    = "service"    // no stock at all
+	ProductStockable  ProductType = "stockable"
+	ProductConsumable ProductType = "consumable" // moves are recorded but availability is never enforced
+	ProductService    ProductType = "service"    // no stock at all
 )
 
 // Quote rules (Quote.Rule): "base", "season", "off_season", "pre_order",
@@ -77,7 +83,7 @@ type Product struct {
 type Quote struct {
 	ProductID  uuid.UUID    `json:"product_id"`
 	Price      money.Amount `json:"price"`
-	Rule       string       `json:"rule"`
+	Rule       string       `json:"rule" ts:"QuoteRule"`
 	Available  bool         `json:"available"` // sellable now (in season or allowed off season, and active)
 	PreOrder   bool         `json:"pre_order"` // sellable only as a pre-order
 	ValidUntil *time.Time   `json:"valid_until,omitempty"`

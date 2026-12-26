@@ -17,31 +17,31 @@ import (
 
 // Bucket is one grant of tokens.
 type Bucket struct {
-	ID             uuid.UUID  `json:"id"`
-	TenantID       uuid.UUID  `json:"-"`
-	Source         string     `json:"source"` // free_start | grant | plan | pack
-	Product        string     `json:"product,omitempty"`
-	Tier           string     `json:"tier,omitempty"`
-	Pack           string     `json:"pack,omitempty"`
-	PeriodStart    *time.Time `json:"period_start,omitempty"`
-	PeriodEnd      *time.Time `json:"period_end,omitempty"`
-	TokensGranted  int64      `json:"tokens_granted"`
-	TokensLeft     int64      `json:"tokens_left"`
-	ValueMinor     int64      `json:"value_minor"`
-	ValueLeftMinor int64      `json:"value_left_minor"`
-	Currency       string     `json:"currency,omitempty"`
-	Holder         string     `json:"holder,omitempty"`
-	Account        string     `json:"account,omitempty"`
-	ExpiresAt      time.Time  `json:"expires_at"`
-	InvoiceID      *uuid.UUID `json:"invoice_id,omitempty"`
-	GrantKind      string     `json:"grant_kind,omitempty"`
-	Reason         string     `json:"reason,omitempty"`
-	DedupeKey      string     `json:"-"`
-	State          string     `json:"state"` // open | expired | refunded
-	ClosedAt       *time.Time `json:"closed_at,omitempty"`
-	CreatedBy      string     `json:"created_by"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	ID             uuid.UUID    `json:"id"`
+	TenantID       uuid.UUID    `json:"-"`
+	Source         BucketSource `json:"source"` // free_start | grant | plan | pack
+	Product        string       `json:"product,omitempty"`
+	Tier           string       `json:"tier,omitempty"`
+	Pack           string       `json:"pack,omitempty"`
+	PeriodStart    *time.Time   `json:"period_start,omitempty"`
+	PeriodEnd      *time.Time   `json:"period_end,omitempty"`
+	TokensGranted  int64        `json:"tokens_granted"`
+	TokensLeft     int64        `json:"tokens_left"`
+	ValueMinor     int64        `json:"value_minor"`
+	ValueLeftMinor int64        `json:"value_left_minor"`
+	Currency       string       `json:"currency,omitempty"`
+	Holder         string       `json:"holder,omitempty" ts:"-"`
+	Account        string       `json:"account,omitempty" ts:"-"`
+	ExpiresAt      time.Time    `json:"expires_at"`
+	InvoiceID      *uuid.UUID   `json:"invoice_id,omitempty"`
+	GrantKind      string       `json:"grant_kind,omitempty" ts:"'goodwill' | 'compensation' | 'alpha' | 'pilot' | 'correction'"`
+	Reason         string       `json:"reason,omitempty"`
+	DedupeKey      string       `json:"-"`
+	State          string       `json:"state" ts:"'open' | 'expired' | 'refunded'"` // open | expired | refunded
+	ClosedAt       *time.Time   `json:"closed_at,omitempty" ts:"-"`
+	CreatedBy      string       `json:"created_by" ts:"-"`
+	CreatedAt      time.Time    `json:"created_at"`
+	UpdatedAt      time.Time    `json:"updated_at" ts:"-"`
 	// Rollover: rolled-over plan tokens (D-1131; set on views). RefundableUntil: an untouched pack refundable on request
 	// until then (D-1133; set on the workspace's view).
 	Rollover        bool       `json:"rollover,omitempty"`
@@ -55,18 +55,21 @@ const (
 	BucketRefunded = "refunded"
 )
 
+// LedgerKind is one of the ledger kinds below.
+type LedgerKind = string
+
 // Ledger kinds.
 const (
-	LedgerGrant       = "grant"
-	LedgerConsume     = "consume"
-	LedgerReserve     = "reserve"
-	LedgerSettle      = "settle"
-	LedgerRelease     = "release"
-	LedgerExpire      = "expire"
-	LedgerAdjust      = "adjust"
-	LedgerRefund      = "refund"
-	LedgerDebt        = "debt"
-	LedgerWouldRefuse = "would_refuse"
+	LedgerGrant       LedgerKind = "grant"
+	LedgerConsume     LedgerKind = "consume"
+	LedgerReserve     LedgerKind = "reserve"
+	LedgerSettle      LedgerKind = "settle"
+	LedgerRelease     LedgerKind = "release"
+	LedgerExpire      LedgerKind = "expire"
+	LedgerAdjust      LedgerKind = "adjust"
+	LedgerRefund      LedgerKind = "refund"
+	LedgerDebt        LedgerKind = "debt"
+	LedgerWouldRefuse LedgerKind = "would_refuse"
 )
 
 // actionOverdraft is the action code of a debt repayment (a consume row whose action id is "<debt row id>:<repayment
@@ -82,7 +85,7 @@ type LedgerEntry struct {
 	ID       uuid.UUID  `json:"id"`
 	TenantID uuid.UUID  `json:"-"`
 	At       time.Time  `json:"at"`
-	Kind     string     `json:"kind"`
+	Kind     LedgerKind `json:"kind"`
 	Action   string     `json:"action,omitempty"`
 	ActionID string     `json:"action_id,omitempty"`
 	BucketID *uuid.UUID `json:"bucket_id,omitempty"`
@@ -91,14 +94,14 @@ type LedgerEntry struct {
 	// breakage) or reversed (refund: negative); 0 for zero-value buckets.
 	ValueMinor int64  `json:"value_minor"`
 	Currency   string `json:"currency,omitempty"`
-	Source     string `json:"source,omitempty"`
-	Mode       string `json:"mode,omitempty"`
+	Source     string `json:"source,omitempty" ts:"'free_start' | 'grant' | 'pack' | 'plan'"`
+	Mode       string `json:"mode,omitempty" ts:"'enforce' | 'off' | 'shadow'"`
 	Actor      string `json:"actor"`
 	Reason     string `json:"reason,omitempty"`
 	// Billed (read views, not stored): on a customer conversation's rows (auto_reply, ai_chat), what the conversation is
 	// billed as: the highest type charged for its action id (founders, 2026-12-12). Upgrade marks the row that charged
 	// only the difference of an auto-reply conversation that became an AI chat.
-	Billed  string `json:"billed,omitempty"`
+	Billed  string `json:"billed,omitempty" ts:"'auto_reply' | 'ai_chat'"`
 	Upgrade bool   `json:"upgrade,omitempty"`
 }
 
@@ -138,28 +141,31 @@ const (
 
 // WorkspaceTier is the tier a workspace holds of one product.
 type WorkspaceTier struct {
-	ID          uuid.UUID  `json:"id"`
+	ID          uuid.UUID  `json:"id" ts:"-"`
 	TenantID    uuid.UUID  `json:"-"`
 	Product     string     `json:"product"`
 	Tier        string     `json:"tier"`
-	Kind        string     `json:"kind"`
+	Kind        TierKind   `json:"kind"`
 	Quantity    int        `json:"quantity"`
-	Source      string     `json:"source"`
+	Source      TierSource `json:"source"`
 	StartedAt   time.Time  `json:"started_at"`
 	PeriodStart *time.Time `json:"period_start,omitempty"`
 	PeriodEnd   *time.Time `json:"period_end,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	CreatedAt   time.Time  `json:"created_at" ts:"-"`
+	UpdatedAt   time.Time  `json:"updated_at" ts:"-"`
 }
+
+// TierSource is one of the tier sources below.
+type TierSource = string
 
 // Tier sources.
 const (
-	TierSourceDefault   = "default"
-	TierSourceMigration = "migration"
-	TierSourceOperator  = "operator"
-	TierSourcePurchase  = "purchase"
-	TierSourcePilot     = "pilot"
-	TierSourceAlpha     = "alpha"
+	TierSourceDefault   TierSource = "default"
+	TierSourceMigration TierSource = "migration"
+	TierSourceOperator  TierSource = "operator"
+	TierSourcePurchase  TierSource = "purchase"
+	TierSourcePilot     TierSource = "pilot"
+	TierSourceAlpha     TierSource = "alpha"
 )
 
 // GrantRequest is an ops grant waiting for a second approver.

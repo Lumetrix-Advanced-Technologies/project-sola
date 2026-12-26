@@ -10,12 +10,15 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
+// PurchaseOrderState is one of the constants below.
+type PurchaseOrderState = string
+
 // Purchase order states (stock.purchase_orders.state).
 const (
-	POStateDraft     = "draft"
-	POStateSent      = "sent"
-	POStateReceived  = "received"
-	POStateCancelled = "cancelled"
+	POStateDraft     PurchaseOrderState = "draft"
+	POStateSent      PurchaseOrderState = "sent"
+	POStateReceived  PurchaseOrderState = "received"
+	POStateCancelled PurchaseOrderState = "cancelled"
 )
 
 // POOriginReorder marks a purchase order stock's reorder rules drafted (the other origin is "manual").

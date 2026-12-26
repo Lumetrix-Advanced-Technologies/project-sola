@@ -236,22 +236,22 @@ func actorKey(s string) string {
 
 // PendingConsent describes a connect request waiting for its starter's confirmation (never any credential).
 type PendingConsent struct {
-	Platform     string     `json:"platform"`
-	PlatformName string     `json:"platform_name"`
-	Account      string     `json:"account"`
-	DisplayName  string     `json:"display_name,omitempty"`
-	ShopDomain   string     `json:"shop_domain,omitempty"`
-	ConnectionID *uuid.UUID `json:"connection_id,omitempty"` // a reconnect of this connection
-	Reconnect    bool       `json:"reconnect"`
-	StartedAt    time.Time  `json:"started_at"`
-	ExpiresAt    time.Time  `json:"expires_at"`
+	Platform     commerce.Platform `json:"platform"`
+	PlatformName string            `json:"platform_name"`
+	Account      string            `json:"account"`
+	DisplayName  string            `json:"display_name,omitempty"`
+	ShopDomain   string            `json:"shop_domain,omitempty"`
+	ConnectionID *uuid.UUID        `json:"connection_id,omitempty"` // a reconnect of this connection
+	Reconnect    bool              `json:"reconnect"`
+	StartedAt    time.Time         `json:"started_at"`
+	ExpiresAt    time.Time         `json:"expires_at"`
 	// Verification (P2k): the shop code the starter must type (WooCommerce), never the code itself.
 	Verification *PendingVerification `json:"verification,omitempty"`
 }
 
 // ConsentResult is the answer of a confirmation.
 type ConsentResult struct {
-	Outcome    string     `json:"outcome"` // connected | reconnected
+	Outcome    string     `json:"outcome" ts:"'connected' | 'reconnected'"` // connected | reconnected
 	Connection Connection `json:"connection"`
 }
 

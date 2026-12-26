@@ -25,7 +25,7 @@ const (
 
 // NextAction tells the console what to do after a billing call.
 type NextAction struct {
-	Type string `json:"type"`
+	Type string `json:"type" ts:"'redirect' | 'none'"`
 	URL  string `json:"url,omitempty"`
 }
 

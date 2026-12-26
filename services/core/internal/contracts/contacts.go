@@ -31,11 +31,11 @@ type Profile struct {
 // UpsertContactInput finds a contact by phone (normalised) or creates it,
 // filling empty fields; existing non-empty values are not overwritten.
 type UpsertContactInput struct {
-	Phone   string   `json:"phone"` // any format; NormalizePhone is applied
+	Phone   string   `json:"phone" ts:"!"` // any format; NormalizePhone is applied
 	Name    string   `json:"name,omitempty"`
 	Email   string   `json:"email,omitempty"`
-	Address *Address `json:"address,omitempty"`
-	Source  Channel  `json:"source,omitempty"`
+	Address *Address `json:"address,omitempty" ts:"Omit<ContactAddress, 'is_default' | 'label'>"`
+	Source  Channel  `json:"source,omitempty" ts:"Channel"`
 	Tags    []string `json:"tags,omitempty"`
 }
 

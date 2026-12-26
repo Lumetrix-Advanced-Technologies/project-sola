@@ -196,24 +196,24 @@ type Issuer struct {
 	// Lumetrix's legal name (Settings.Issuer.LegalName), filled in by Settings.issuer; stored invoice snapshots keep the
 	// value they were issued with (0076 rewrote patiHash to Lumetrix). Never printed on an invoice or shown to a workspace.
 	Entity  string `json:"entity,omitempty" max:"200" doc:"Deprecated (ADR-0028): the legal entity is the one issuer's legal_name (setting issuer). Kept for layers saved before 2026-12-22; ignored."`
-	Address string `json:"address" max:"500"`
+	Address string `json:"address" max:"500" ts:"?"`
 	// TaxID is the pre-0.2 name of RegistrationID (read when RegistrationID is empty).
-	TaxID string `json:"tax_id" max:"60" doc:"Deprecated: use registration_id."`
+	TaxID string `json:"tax_id" max:"60" doc:"Deprecated: use registration_id." ts:"?"`
 	// Country is the entity's ISO country: it selects the tax regime of the rail's invoices (country lock: the
 	// bKash issuer is always BD).
-	Country string `json:"country" pattern:"^[A-Z]{2}$" doc:"ISO country of the legal entity: selects the tax regime of this rail's invoices (country lock)."`
+	Country string `json:"country" pattern:"^[A-Z]{2}$" doc:"ISO country of the legal entity: selects the tax regime of this rail's invoices (country lock)." ts:"?"`
 	// RegistrationID is the entity's tax registration number printed on its invoices: BIN (BD), ABN (AU).
-	RegistrationID string `json:"registration_id" max:"60" doc:"Tax registration number printed on the invoices: BIN (Bangladesh), ABN (Australia). Verify with the adviser."`
+	RegistrationID string `json:"registration_id" max:"60" doc:"Tax registration number printed on the invoices: BIN (Bangladesh), ABN (Australia). Verify with the adviser." ts:"?"`
 	// TaxRegistered: the entity is registered for VAT / GST, so it charges tax and issues tax invoices. When
 	// false no tax is charged and invoices are plain "Invoice" documents (an unregistered business must not
 	// charge GST / issue Mushak-6.3).
-	TaxRegistered bool `json:"tax_registered" doc:"Registered for VAT / GST: tax is charged and tax invoices issued. Off: no tax, plain invoices. Confirm the registration with the adviser."`
+	TaxRegistered bool `json:"tax_registered" doc:"Registered for VAT / GST: tax is charged and tax invoices issued. Off: no tax, plain invoices. Confirm the registration with the adviser." ts:"?"`
 	// AccountLabel names the settlement account ("bKash merchant account", "Stripe account").
-	AccountLabel string `json:"account_label" max:"80" doc:"Name of the rail's default settlement account (revenue report)."`
-	Timezone     string `json:"timezone" max:"64" doc:"IANA time zone for invoice dates and number years."` // invoice dates and number years
+	AccountLabel string `json:"account_label" max:"80" doc:"Name of the rail's default settlement account (revenue report)." ts:"?"`
+	Timezone     string `json:"timezone" max:"64" doc:"IANA time zone for invoice dates and number years." ts:"?"` // invoice dates and number years
 	// FiscalYearStartMonth: invoice numbers restart every fiscal year starting this month (BD Mushak-6.3:
 	// July); 1 = calendar year.
-	FiscalYearStartMonth int `json:"fiscal_year_start_month" min:"1" max:"12" doc:"Invoice numbers restart each fiscal year starting this month (Mushak-6.3: July = 7); 1 = calendar year."`
+	FiscalYearStartMonth int `json:"fiscal_year_start_month" min:"1" max:"12" doc:"Invoice numbers restart each fiscal year starting this month (Mushak-6.3: July = 7); 1 = calendar year." ts:"?"`
 }
 
 // MarshalJSON writes the issuer as workspaces may read it: without Entity (review 2026-12-11, B-01). An Issuer is

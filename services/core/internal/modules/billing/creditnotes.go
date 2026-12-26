@@ -65,13 +65,13 @@ func creditNoteParties(cfg Settings, inv Invoice) (TaxParty, *TaxParty) {
 
 // CreditNote is a recorded refund.
 type CreditNote struct {
-	ID        uuid.UUID `json:"id"`
-	InvoiceID uuid.UUID `json:"invoice_id"`
-	Number    string    `json:"number"`
-	Rail      string    `json:"rail"`
+	ID        uuid.UUID               `json:"id"`
+	InvoiceID uuid.UUID               `json:"invoice_id"`
+	Number    string                  `json:"number"`
+	Rail      countrypack.BillingRail `json:"rail"`
 	// Account is the settlement account the refund leaves (the one that collected the invoice: bkash | nagad |
 	// stripe). Set when recorded and on listings by invoice (not stored: it is the invoice's). Added 2026-12-02.
-	Account     string        `json:"account,omitempty"`
+	Account     string        `json:"account,omitempty" ts:"'bkash' | 'nagad' | 'stripe'"`
 	Currency    string        `json:"currency"`
 	AmountMinor int64         `json:"amount_minor"`
 	NetMinor    int64         `json:"net_minor"`
@@ -80,7 +80,7 @@ type CreditNote struct {
 	Reference   string        `json:"reference"`
 	RefundedAt  time.Time     `json:"refunded_at"`
 	Tax         CreditNoteTax `json:"tax"`
-	CreatedBy   string        `json:"created_by,omitempty"`
+	CreatedBy   string        `json:"created_by,omitempty" ts:"-"`
 	CreatedAt   time.Time     `json:"created_at"`
 }
 

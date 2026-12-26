@@ -1036,7 +1036,7 @@ func (s *service) ClaimComment(ctx context.Context, tenantID, commentID uuid.UUI
 
 // SimulateInput is POST /sessions/{id}/simulate-comment.
 type SimulateInput struct {
-	Text       string `json:"text"`
+	Text       string `json:"text" ts:"!"`
 	AuthorID   string `json:"author_id"`
 	AuthorName string `json:"author_name"`
 	CommentID  string `json:"comment_id"`

@@ -42,11 +42,11 @@ type SourcingOrder struct {
 	OfferID      string     `json:"offer_id"`
 	VariantID    string     `json:"variant_id,omitempty"`
 	Quantity     int        `json:"quantity"`
-	Status       string     `json:"status"` // draft | confirmed | placed | paid | shipped | delivered | cancelled | failed
+	Status       string     `json:"status" ts:"'cancelled' | 'confirmed' | 'delivered' | 'draft' | 'failed' | 'paid' | 'placed' | 'shipped'"` // draft | confirmed | placed | paid | shipped | delivered | cancelled | failed
 	// Supplier is the offer's supplier (product attribute "supplier"); Auto: confirmed automatically for a trusted
 	// supplier (P2m, NEW-32) — still placed on the merchant's own account and paid there by the merchant.
 	Supplier           string     `json:"supplier,omitempty"`
-	Auto               bool       `json:"auto"`
+	Auto               bool       `json:"auto" ts:"?"`
 	ExternalOrderID    string     `json:"external_order_id,omitempty"`
 	SupplierTotalMinor *int64     `json:"supplier_total_minor,omitempty"`
 	SupplierCurrency   string     `json:"supplier_currency,omitempty"`

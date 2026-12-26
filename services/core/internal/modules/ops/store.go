@@ -403,12 +403,12 @@ type EventRecord struct {
 	Data          json.RawMessage `json:"data"`
 	OccurredAt    time.Time       `json:"occurred_at"`
 	CreatedAt     time.Time       `json:"created_at"`
-	PublishedAt   *time.Time      `json:"published_at"`
+	PublishedAt   *time.Time      `json:"published_at" ts:"?"`
 	Attempts      int             `json:"attempts"`
 	LastError     string          `json:"last_error,omitempty"`
 	// Consumed-event views fill these from platform.inbox.
 	Consumer     string     `json:"consumer,omitempty"`
-	ConsumeState string     `json:"consume_status,omitempty"`
+	ConsumeState string     `json:"consume_status,omitempty" ts:"'dead' | 'processed'"`
 	ConsumedAt   *time.Time `json:"consumed_at,omitempty"`
 }
 
@@ -990,9 +990,9 @@ func (store) publishedOutboxOlderThan(ctx context.Context, tx pgx.Tx, cutoff tim
 // Migration is one applied migration of a module.
 type Migration struct {
 	Version    int       `json:"version"`
-	Name       string    `json:"name"`
-	AppliedAt  time.Time `json:"applied_at"`
-	DurationMS int       `json:"duration_ms"`
+	Name       string    `json:"name" ts:"?"`
+	AppliedAt  time.Time `json:"applied_at" ts:"Timestamp | null"`
+	DurationMS int       `json:"duration_ms" ts:"?"`
 }
 
 func (store) migrations(ctx context.Context, tx pgx.Tx, moduleID string) ([]Migration, error) {

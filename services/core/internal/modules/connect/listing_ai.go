@@ -43,13 +43,16 @@ type ListingWriter interface {
 
 func (s *service) listingWriter() ListingWriter { return approvedDraftWriter{s: s} }
 
+// DraftStatus is one of the draft statuses below.
+type DraftStatus = string
+
 // Draft statuses.
 const (
-	draftDraft      = "draft"
-	draftApproved   = "approved"
-	draftPublished  = "published"
-	draftRejected   = "rejected"
-	draftSuperseded = "superseded"
+	draftDraft      DraftStatus = "draft"
+	draftApproved   DraftStatus = "approved"
+	draftPublished  DraftStatus = "published"
+	draftRejected   DraftStatus = "rejected"
+	draftSuperseded DraftStatus = "superseded"
 )
 
 // ListingDraft is one stored draft.
@@ -58,8 +61,8 @@ type ListingDraft struct {
 	ConnectionID   uuid.UUID         `json:"connection_id"`
 	Platform       string            `json:"platform"`
 	ProductID      uuid.UUID         `json:"product_id"`
-	Language       string            `json:"language"` // en | bn
-	Status         string            `json:"status"`   // draft | approved | published | rejected | superseded
+	Language       string            `json:"language" ts:"'bn' | 'en'"` // en | bn
+	Status         DraftStatus       `json:"status"`                    // draft | approved | published | rejected | superseded
 	Title          string            `json:"title"`
 	Bullets        []string          `json:"bullets"`
 	Description    string            `json:"description"`
@@ -88,10 +91,10 @@ type ListingDraft struct {
 
 // GenerateInput is POST /listing-drafts/generate.
 type GenerateInput struct {
-	ProductIDs    []uuid.UUID `json:"product_ids"`
-	ConnectionIDs []uuid.UUID `json:"connection_ids"`
-	Languages     []string    `json:"languages"` // default ["en", "bn"]
-	Tone          string      `json:"tone"`      // neutral | friendly | premium
+	ProductIDs    []uuid.UUID `json:"product_ids" ts:"!"`
+	ConnectionIDs []uuid.UUID `json:"connection_ids" ts:"!"`
+	Languages     []string    `json:"languages" ts:"('bn' | 'en')[]"`               // default ["en", "bn"]
+	Tone          string      `json:"tone" ts:"'friendly' | 'neutral' | 'premium'"` // neutral | friendly | premium
 	// Async runs the generation as a listing job even for one product (several products, or a writer with an
 	// LLM, always do; listing_jobs.go).
 	Async bool `json:"async,omitempty"`

@@ -272,7 +272,7 @@ type Overview struct {
 	Counts          map[string]int   `json:"counts"`
 	Agent           AgentState       `json:"agent"`
 	Accounts        []ChannelAccount `json:"channel_accounts"`
-	IntegrationMode string           `json:"integrations_mode"`
+	IntegrationMode string           `json:"integrations_mode" ts:"'simulator' | 'live' | (string & {})"`
 	Autopilot       bool             `json:"autopilot_flag"`
 	BrainProvider   string           `json:"brain"`
 }
@@ -472,7 +472,7 @@ type QuickReplyInput struct {
 	Shortcut *string  `json:"shortcut"`
 	Title    *string  `json:"title"`
 	Body     *string  `json:"body"`
-	Language *string  `json:"language"`
+	Language *string  `json:"language" ts:"'' | 'banglish' | 'bn' | 'en'"`
 	Tags     []string `json:"tags"`
 }
 
@@ -589,8 +589,8 @@ func (s *service) DeleteQuickReply(ctx context.Context, tenantID, id uuid.UUID) 
 
 // ConnectInput connects a Meta page / IG account / WhatsApp number.
 type ConnectInput struct {
-	Channel   string `json:"channel"`
-	AccountID string `json:"account_id"`
+	Channel   string `json:"channel" ts:"! CloserChannel"`
+	AccountID string `json:"account_id" ts:"!"`
 	Name      string `json:"name"`
 }
 

@@ -48,6 +48,8 @@ jobs:
           if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
       - name: go vet
         run: go vet ./...
+      - name: the SDK's generated types are current (packages/sdk/src/generated; regenerate with go run ./cmd/gen-sdk)
+        run: go run ./cmd/gen-sdk -check
       - name: go test (unit and integration)
         run: go test -p 2 -timeout 30m ./...
       - name: govulncheck

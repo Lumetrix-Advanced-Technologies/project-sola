@@ -153,17 +153,17 @@ type CardContingencyView struct {
 	// {plan_code, provider: "stripe"}, or POST /v1/billing/subscription/modules {modules, provider: "stripe"} since 2026-12-11).
 	Offered bool `json:"offered"`
 	// Active: the workspace's subscription is on the card rail (renewed by Stripe, invoiced by the international issuer).
-	Active   bool   `json:"active"`
-	Provider string `json:"provider"` // stripe
-	Label    string `json:"label"`
-	LabelBN  string `json:"label_bn"`
-	Currency string `json:"currency"` // USD (setting bd_card_contingency_currency)
-	Issuer   string `json:"issuer"`   // the legal issuer of card invoices (issuer_intl: "Lumetrix · Owletly team")
-	Holder   string `json:"holder"`   // contracts.HolderLumetrix
-	Ready    bool   `json:"ready"`    // the team's Stripe account is configured (or simulator mode)
-	Mode     string `json:"mode"`     // simulator | test | live
+	Active   bool                 `json:"active"`
+	Provider string               `json:"provider" ts:"'stripe'"` // stripe
+	Label    string               `json:"label"`
+	LabelBN  string               `json:"label_bn"`
+	Currency string               `json:"currency"`               // USD (setting bd_card_contingency_currency)
+	Issuer   string               `json:"issuer"`                 // the legal issuer of card invoices (issuer_intl: "Lumetrix · Owletly team")
+	Holder   string               `json:"holder" ts:"'lumetrix'"` // contracts.HolderLumetrix
+	Ready    bool                 `json:"ready"`                  // the team's Stripe account is configured (or simulator mode)
+	Mode     payment.ProviderMode `json:"mode"`                   // simulator | test | live
 	// Reason the card cannot be used for a new purchase: credentials_missing | contingency_off | counsel_not_cleared.
-	Reason   string `json:"reason,omitempty"`
+	Reason   string `json:"reason,omitempty" ts:"'contingency_off' | 'counsel_not_cleared' | 'credentials_missing'"`
 	Notice   string `json:"notice"`
 	NoticeBN string `json:"notice_bn"`
 }
@@ -233,13 +233,13 @@ func (s *service) cardMode(ctx context.Context, cfg Settings) string {
 // PlanCardPrice is a plan's price on the card rail (GET /v1/billing/plans, card): present only while the card is
 // offered to a Bangladeshi workspace on its own rail.
 type PlanCardPrice struct {
-	Provider     string       `json:"provider"` // stripe
-	Amount       money.Amount `json:"amount"`
-	Interval     string       `json:"interval"`
-	Placeholder  bool         `json:"placeholder"`
-	TaxInclusive bool         `json:"tax_inclusive"`
-	TaxLabel     string       `json:"tax_label,omitempty"`
-	Issuer       string       `json:"issuer"`
+	Provider     string          `json:"provider" ts:"'stripe'"` // stripe
+	Amount       money.Amount    `json:"amount"`
+	Interval     BillingInterval `json:"interval"`
+	Placeholder  bool            `json:"placeholder"`
+	TaxInclusive bool            `json:"tax_inclusive"`
+	TaxLabel     string          `json:"tax_label,omitempty"`
+	Issuer       string          `json:"issuer"`
 	// TaxReviewRequired: the tax details do not support the export treatment yet (the purchase would be held, 422
 	// tax_review_required): the console asks for Billing → Tax details first.
 	TaxReviewRequired bool `json:"tax_review_required,omitempty"`

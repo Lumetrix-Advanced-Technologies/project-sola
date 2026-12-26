@@ -26,9 +26,9 @@ type TurnResult struct {
 	Conversation  Conversation         `json:"conversation"`
 	Inbound       Message              `json:"inbound"`
 	Replies       []Message            `json:"replies"`
-	Understanding *brain.Understanding `json:"understanding,omitempty"`
+	Understanding *brain.Understanding `json:"understanding,omitempty" ts:"Understanding"`
 	Skipped       string               `json:"skipped,omitempty"`
-	HandoffReason string               `json:"handoff_reason,omitempty"`
+	HandoffReason HandoffReason        `json:"handoff_reason,omitempty"`
 	OrderID       *uuid.UUID           `json:"order_id,omitempty"`
 	CheckoutURL   string               `json:"checkout_url,omitempty"`
 }

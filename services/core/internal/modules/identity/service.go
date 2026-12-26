@@ -77,8 +77,8 @@ func (s *service) checkPassword(field, pw string, minLen int) error {
 
 // LoginInput is POST /public/v1/identity/auth/login.
 type LoginInput struct {
-	Email      string `json:"email"`
-	Password   string `json:"password"`
+	Email      string `json:"email" ts:"!"`
+	Password   string `json:"password" ts:"!"`
 	TenantSlug string `json:"tenant_slug,omitempty"`
 
 	verified userRow // set by passwordStep
@@ -395,11 +395,11 @@ func (s *service) SwitchTenant(ctx context.Context, p httpx.Principal, in Switch
 
 // SignupInput is POST /public/v1/identity/auth/signup.
 type SignupInput struct {
-	TenantName string `json:"tenant_name"`
-	Slug       string `json:"slug"`
-	Email      string `json:"email"`
-	Password   string `json:"password"`
-	Name       string `json:"name"`
+	TenantName string `json:"tenant_name" ts:"!"`
+	Slug       string `json:"slug" ts:"!"`
+	Email      string `json:"email" ts:"!"`
+	Password   string `json:"password" ts:"!"`
+	Name       string `json:"name" ts:"!"`
 	// Country is the workspace's ISO 3166-1 alpha-2 country (optional, default BD). It selects the country pack
 	// (ADR-0019), which sets the workspace currency, time zone and locale and its payment rails (ADR-0021). Sign-up is
 	// open to the countries of identity setting signup_countries only (D-1691; 403 signup_country_closed otherwise).
@@ -642,8 +642,8 @@ type PackSummary struct {
 	// AddressModel / DeliveryModel: Bangladesh's district address and courier zones (bd_district, bd_zones) or the
 	// international address and the merchant's own shipping (international, merchant_shipping). Added 2026-12-18
 	// (BUG-0490).
-	AddressModel  string `json:"address_model"`
-	DeliveryModel string `json:"delivery_model"`
+	AddressModel  string                    `json:"address_model" ts:"? 'bd_district' | 'international'"`
+	DeliveryModel countrypack.DeliveryModel `json:"delivery_model" ts:"?"`
 }
 
 func packSummary(p countrypack.Pack) PackSummary {
@@ -656,21 +656,21 @@ func packSummary(p countrypack.Pack) PackSummary {
 
 // Me is GET /v1/identity/me.
 type Me struct {
-	User          *UserView    `json:"user"`    // null for API keys
-	APIKey        *APIKeyView  `json:"api_key"` // set for API keys
-	Tenant        *TenantInfo  `json:"tenant"`
-	Roles         []string     `json:"roles"`
+	User          *UserView    `json:"user" ts:"User"` // null for API keys
+	APIKey        *APIKeyView  `json:"api_key"`        // set for API keys
+	Tenant        *TenantInfo  `json:"tenant" ts:"Tenant | null"`
+	Roles         []rbac.Role  `json:"roles"`
 	Permissions   []string     `json:"permissions"`
 	PlatformAdmin bool         `json:"platform_admin"`
 	Tenants       []TenantView `json:"tenants"`
 	// SuspendedWorkspaces: the suspended workspaces the person owns (Session.SuspendedWorkspaces; added 2026-12-12).
-	SuspendedWorkspaces []TenantView `json:"suspended_workspaces"`
+	SuspendedWorkspaces []TenantView `json:"suspended_workspaces" ts:"?"`
 	Modules             []ModuleView `json:"modules"`
 	// SessionMFA: this session passed two-step login (added 2026-12-07).
-	SessionMFA bool `json:"session_mfa"`
+	SessionMFA bool `json:"session_mfa" ts:"?"`
 	// OperatorMFARequired: the account is a platform operator but this session has no two-step login while it is
 	// required, so platform_admin is false until the person sets it up and signs in again (A-13, added 2026-12-07).
-	OperatorMFARequired bool `json:"operator_mfa_required"`
+	OperatorMFARequired bool `json:"operator_mfa_required" ts:"?"`
 	// Terms: the terms version in force and the one the person accepted for this workspace; acceptance_required shows
 	// an owner the first-login banner after a change (beta E3, added 2026-12-23). Null for API keys and without a workspace.
 	Terms *TermsView `json:"terms,omitempty"`
@@ -679,7 +679,7 @@ type Me struct {
 	OwnerTwoStep *OwnerTwoStepView `json:"owner_two_step,omitempty"`
 	// BranchIDs: the branches this session reaches; null = every branch (public beta, track B2). The console's branch
 	// switcher offers these and the branch-aware pages narrow to them.
-	BranchIDs []uuid.UUID `json:"branch_ids"`
+	BranchIDs []uuid.UUID `json:"branch_ids" ts:"? null"`
 }
 
 func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
@@ -763,10 +763,10 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 
 // InviteInput is POST /v1/identity/users.
 type InviteInput struct {
-	Email    string   `json:"email"`
-	Name     string   `json:"name"`
-	Roles    []string `json:"roles"`
-	Password string   `json:"password,omitempty"` // optional; a temporary one is generated otherwise
+	Email    string      `json:"email" ts:"!"`
+	Name     string      `json:"name" ts:"!"`
+	Roles    []rbac.Role `json:"roles" ts:"!"`
+	Password string      `json:"password,omitempty"` // optional; a temporary one is generated otherwise
 	// BranchIDs narrows the member to these branches (none = every branch; never for owners and admins; B2).
 	BranchIDs []uuid.UUID `json:"branch_ids,omitempty"`
 }
@@ -779,7 +779,7 @@ type InviteResult struct {
 	TemporaryPassword string `json:"temporary_password,omitempty"`
 	// InvitationSent: a notifications module delivered the one-time password (contracts.Invitations); it is then
 	// not in this response (added 2026-12-07).
-	InvitationSent bool `json:"invitation_sent"`
+	InvitationSent bool `json:"invitation_sent" ts:"-"`
 }
 
 func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput) (InviteResult, error) {
@@ -891,8 +891,8 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 
 // MemberPatch is PATCH /v1/identity/users/{user_id}.
 type MemberPatch struct {
-	Roles    []string `json:"roles,omitempty"`
-	Disabled *bool    `json:"disabled,omitempty"`
+	Roles    []rbac.Role `json:"roles,omitempty"`
+	Disabled *bool       `json:"disabled,omitempty"`
 	// BranchIDs replaces the branches the member is narrowed to: absent = unchanged, [] = every branch (B2).
 	BranchIDs *[]uuid.UUID `json:"branch_ids,omitempty"`
 }
@@ -996,11 +996,11 @@ func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uu
 
 // CreateKeyInput is POST /v1/identity/api-keys.
 type CreateKeyInput struct {
-	Name string `json:"name"`
+	Name string `json:"name" ts:"!"`
 	// Roles: empty = Sales (NEW-18: Admin and Owner are always an explicit choice; keypolicy.go).
-	Roles []string `json:"roles"`
+	Roles []rbac.Role `json:"roles"`
 	// Scopes narrow where the key works (scopes.go); empty = read + write (the REST API).
-	Scopes []string `json:"scopes"`
+	Scopes []ApiKeyScope `json:"scopes"`
 	// BranchIDs limits the key to these branches (none = every branch the creator reaches; B2).
 	BranchIDs []uuid.UUID `json:"branch_ids,omitempty"`
 }

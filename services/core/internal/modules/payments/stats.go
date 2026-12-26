@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
@@ -16,7 +17,7 @@ type Stats struct {
 	From         time.Time        `json:"from"`
 	To           time.Time        `json:"to"`
 	Attempts     int64            `json:"attempts"`
-	ByStatus     map[string]int64 `json:"by_status"`
+	ByStatus     map[string]int64 `json:"by_status" ts:"Partial<Record<PaymentStatus, number>>"`
 	ByProvider   []ProviderStats  `json:"by_provider"`
 	OpenDisputes int64            `json:"open_disputes"`
 	Settlements  []SettledTotal   `json:"settlements"`
@@ -24,24 +25,24 @@ type Stats struct {
 
 // ProviderStats are one provider's totals in one currency.
 type ProviderStats struct {
-	Provider        string       `json:"provider"`
-	Currency        string       `json:"currency"`
-	Attempts        int64        `json:"attempts"`
-	Paid            int64        `json:"paid"`   // attempts that captured money
-	Failed          int64        `json:"failed"` // failed, expired, cancelled, voided
-	Volume          money.Amount `json:"volume"` // captured
-	Refunded        money.Amount `json:"refunded"`
-	DisputeLost     money.Amount `json:"dispute_lost"`
-	Fees            money.Amount `json:"fees"`
-	ApplicationFees money.Amount `json:"application_fees"`
-	Net             money.Amount `json:"net"` // volume − refunded − lost − fees
-	ConversionRate  float64      `json:"conversion_rate"`
-	RefundRate      float64      `json:"refund_rate"` // refunded ÷ volume
+	Provider        contracts.PaymentProviderName `json:"provider"`
+	Currency        string                        `json:"currency"`
+	Attempts        int64                         `json:"attempts"`
+	Paid            int64                         `json:"paid"`   // attempts that captured money
+	Failed          int64                         `json:"failed"` // failed, expired, cancelled, voided
+	Volume          money.Amount                  `json:"volume"` // captured
+	Refunded        money.Amount                  `json:"refunded"`
+	DisputeLost     money.Amount                  `json:"dispute_lost"`
+	Fees            money.Amount                  `json:"fees"`
+	ApplicationFees money.Amount                  `json:"application_fees"`
+	Net             money.Amount                  `json:"net"` // volume − refunded − lost − fees
+	ConversionRate  float64                       `json:"conversion_rate"`
+	RefundRate      float64                       `json:"refund_rate"` // refunded ÷ volume
 }
 
 // SettledTotal sums payouts by provider and currency in the period.
 type SettledTotal struct {
-	Provider string       `json:"provider"`
+	Provider string       `json:"provider" ts:"PaymentProviderName"`
 	Count    int64        `json:"count"`
 	Net      money.Amount `json:"net"`
 	Fees     money.Amount `json:"fees"`

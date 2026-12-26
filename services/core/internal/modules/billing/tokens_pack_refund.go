@@ -38,7 +38,7 @@ const ActionRefundPack = "billing.refund_pack"
 
 // PackRefundResult answers a pack refund request.
 type PackRefundResult struct {
-	Refund PaymentRefund `json:"refund"`
+	Refund PaymentRefund `json:"refund" ts:"BillingRefund & { reason: 'pack_unused' }"`
 	Bucket Bucket        `json:"bucket"`
 	// Deadline is the end of the window the request was made in.
 	Deadline time.Time `json:"deadline"`

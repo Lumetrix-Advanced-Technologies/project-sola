@@ -12,14 +12,17 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
+// CheckoutMethod is one of the payment methods below.
+type CheckoutMethod = string
+
 // Payment methods.
 const (
-	PayCash  = "cash"
-	PayCOD   = "cod" // collected by the courier
-	PayBkash = "bkash"
-	PayNagad = "nagad"
-	PayBank  = "bank"
-	PayCard  = "card"
+	PayCash                 = "cash"
+	PayCOD   CheckoutMethod = "cod" // collected by the courier
+	PayBkash CheckoutMethod = "bkash"
+	PayNagad CheckoutMethod = "nagad"
+	PayBank                 = "bank"
+	PayCard  CheckoutMethod = "card"
 	// PayPlatform is money a marketplace / store platform collected for the merchant (it reaches the bank in the
 	// platform's payout); recorded against the connection's clearing account (PaymentInput.AccountCode). Added
 	// 2026-12-04 by books for connect (D-742).

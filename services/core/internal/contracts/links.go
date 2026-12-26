@@ -25,7 +25,7 @@ const (
 // CartLine is a product offered on a checkout link.
 type CartLine struct {
 	ProductID uuid.UUID `json:"product_id"`
-	Qty       qty.Qty   `json:"qty"`
+	Qty       qty.Qty   `json:"qty" ts:"string | number"`
 	Variant   string    `json:"variant,omitempty"` // e.g. "M / red"
 }
 
@@ -102,7 +102,7 @@ type PublicMerchant struct {
 	LogoColor string `json:"logo_color"` // the shop's colour, #RRGGBB; "" = a neutral page, never owletly's colours
 	// ShowPoweredBy: render the small "Powered by owletly" footer (checkout setting show_powered_by, default on; only
 	// a paid plan can turn it off, B-08).
-	ShowPoweredBy bool `json:"show_powered_by"`
+	ShowPoweredBy bool `json:"show_powered_by" ts:"?"`
 }
 
 // MerchantBrand is an optional extension of the Links port (checkout, BUG-0625), asserted at call time (fakes of

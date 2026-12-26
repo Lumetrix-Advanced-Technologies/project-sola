@@ -27,15 +27,21 @@ import (
 // cost stays). The launch catalogue is the seven commands that already exist in core (beta plan C1); a new entry
 // is a reviewed code change, never data.
 
+// PilotActionVia is one of the via values: how an action executes below.
+type PilotActionVia = string
+
 // Via values: how an action executes.
 const (
-	ViaREST = "rest" // one call of the module's REST route through the in-process router (every launch action)
+	ViaREST PilotActionVia = "rest" // one call of the module's REST route through the in-process router (every launch action)
 )
+
+// AmountFrom is one of the constants below.
+type AmountFrom = string
 
 // Amount sources of a money-out action (the amount task C3's limits and C7's two-step rule weigh).
 const (
-	AmountFromInput    = "input.amount_minor" // the input's amount_minor (required by the schema)
-	AmountFromProposal = "proposal"           // the rule that proposes it computes it (a purchase order's total)
+	AmountFromInput    AmountFrom = "input.amount_minor" // the input's amount_minor (required by the schema)
+	AmountFromProposal AmountFrom = "proposal"           // the rule that proposes it computes it (a purchase order's total)
 )
 
 // twoStepThresholds are the money-out amounts (minor units, per currency) above which an action needs two steps and is
@@ -58,25 +64,25 @@ func AboveTwoStep(a money.Amount) bool {
 
 // Action is one catalogue entry.
 type Action struct {
-	Code        string `json:"code"` // <module>.<entity>.<verb>
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Module      string `json:"module"` // the module that owns the command
-	Via         string `json:"via"`
-	Method      string `json:"method"`
+	Code        string         `json:"code"` // <module>.<entity>.<verb>
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Module      string         `json:"module"` // the module that owns the command
+	Via         PilotActionVia `json:"via"`
+	Method      string         `json:"method" ts:"'PATCH' | 'POST' | 'PUT'"`
 	// Path is the route, with {name} filled from the input field of that name (url-escaped); the other input fields
 	// are the JSON body (none: no body).
 	Path       string         `json:"path"`
 	Permission string         `json:"permission"`
 	Input      map[string]any `json:"input_schema"`
 	MoneyOut   bool           `json:"money_out"`
-	AmountFrom string         `json:"amount_from,omitempty"` // money-out actions only
+	AmountFrom AmountFrom     `json:"amount_from,omitempty"` // money-out actions only
 	Reversible bool           `json:"reversible"`
 	Undo       string         `json:"undo,omitempty"` // how a person reverses it
 	// DefaultMode is the mode a new policy starts in: off for every action (D-1681).
-	DefaultMode string `json:"default_mode"`
+	DefaultMode PilotMode `json:"default_mode"`
 	// TokenCode is the metered action (contracts.Action*) the command may charge itself; "" = none.
-	TokenCode string `json:"token_code,omitempty"`
+	TokenCode string `json:"token_code,omitempty" ts:"PilotTokenCode"`
 
 	schema *jsonschemax.Schema
 }

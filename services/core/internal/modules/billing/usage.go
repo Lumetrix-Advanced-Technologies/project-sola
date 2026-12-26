@@ -39,13 +39,16 @@ const JobUsage = "billing.usage_check"
 // UsageInterval is how often the usage check runs.
 const UsageInterval = time.Hour
 
+// UsageState is one of the usage states below.
+type UsageState = string
+
 // Usage states.
 const (
-	UsageOK        = "ok"
-	UsageNear      = "near"      // at or above usage.warn_percent of the limit
-	UsageOver      = "over"      // above the limit (warned; never refused while limits are not enforced)
-	UsageUnlimited = "unlimited" // no limit: the key is absent from the entitlements
-	UsageUnknown   = "unknown"   // the counting module is not running, or its count failed
+	UsageOK        UsageState = "ok"
+	UsageNear      UsageState = "near"      // at or above usage.warn_percent of the limit
+	UsageOver      UsageState = "over"      // above the limit (warned; never refused while limits are not enforced)
+	UsageUnlimited UsageState = "unlimited" // no limit: the key is absent from the entitlements
+	UsageUnknown   UsageState = "unknown"   // the counting module is not running, or its count failed
 )
 
 // UsageSettings is billing's settings object "usage".
@@ -68,13 +71,13 @@ type UsageItem struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	// Period: month (counted from the start of the month in the workspace's time zone) or now (seats, locations, POS outlets).
-	Period string `json:"period"`
+	Period string `json:"period" ts:"'month' | 'now'"`
 	Used   int64  `json:"used"`
 	// Limit is absent when unlimited.
 	Limit *int64 `json:"limit,omitempty"`
 	// Percent is Used / Limit (floor; 0 when unlimited or unknown).
-	Percent int    `json:"percent"`
-	State   string `json:"state"`
+	Percent int        `json:"percent"`
+	State   UsageState `json:"state"`
 }
 
 // UsageView answers GET /v1/billing/usage.

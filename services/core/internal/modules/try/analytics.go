@@ -70,7 +70,7 @@ type Analytics struct {
 	OS       []GroupMetrics   `json:"os"`
 	// Timezone is the IANA zone of Daily's days and of date-only bounds: the workspace's own (BUG-1043; Asia/Dhaka
 	// for a Bangladeshi workspace).
-	Timezone string `json:"timezone"`
+	Timezone string `json:"timezone" ts:"?"`
 }
 
 // AnalyticsQuery selects the range (From inclusive, To exclusive), an optional product and the product list size.

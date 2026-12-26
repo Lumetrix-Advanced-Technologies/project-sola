@@ -11,6 +11,7 @@
     branch_ids?: null | string[] | undefined
     created_at: string
     created_by: null | string
+    created_by_key?: string | undefined
     full_access?: boolean | undefined
     full_access_reason?: 'all_scopes' | 'assistant_owner' | undefined
     id: string
@@ -22,6 +23,7 @@
     prefix: string
     revoked_at: null | string
     roles: Role[]
+    scopes: ApiKeyScope[]
   type AuditActor
     id: string
     name: string
@@ -101,11 +103,14 @@
     updated_at: null | string
   type CompanyAddress
     area?: string | undefined
+    city?: string | undefined
     country?: string | undefined
     district?: string | undefined
     division?: string | undefined
     line1: string
+    line2?: string | undefined
     post_code?: string | undefined
+    region?: string | undefined
     upazila?: string | undefined
   type CompanyPatch
     address?: CompanyAddress | undefined
@@ -928,7 +933,6 @@
     account_label: string
     default: boolean
     enabled: boolean
-    holder?: 'lumetrix' | undefined
     holder_entity: string
     label: string
     label_bn: string
@@ -2197,7 +2201,7 @@
     default_sales_code: string
     default_sales_rate_bps: number
     document_title: string
-    drift: (Tax & { in_regime: boolean; locked: boolean; regime_rate_bps: null | number })[]
+    drift: (Tax & { confidence?: string | undefined; in_regime: boolean; locked: boolean; regime_rate_bps: null | number; scheduled_from?: string | undefined; scheduled_rate_bps?: number | undefined })[]
     prices_inclusive: boolean
     regime: TaxRegime
     registration_id: string
@@ -2902,11 +2906,14 @@
     type?: string | undefined
   type Address
     area?: string | undefined
+    city?: string | undefined
     country?: string | undefined
     district?: string | undefined
     division?: string | undefined
     line1: string
+    line2?: string | undefined
     post_code?: string | undefined
+    region?: string | undefined
     upazila?: string | undefined
   type AgentState
     autopilot_paused: boolean
@@ -4291,7 +4298,7 @@
   type ActivityType
     = 'call' | 'meeting' | 'message' | 'note' | 'task'
   type AddressInput
-    = { area?: string | undefined; country?: string | undefined; district?: string | undefined; division?: string | undefined; label?: string | undefined; line1: string; post_code?: string | undefined; upazila?: string | undefined } & { is_default?: boolean | undefined }
+    = { area?: string | undefined; city?: string | undefined; country?: string | undefined; district?: string | undefined; division?: string | undefined; label?: string | undefined; line1: string; line2?: string | undefined; post_code?: string | undefined; region?: string | undefined; upazila?: string | undefined } & { is_default?: boolean | undefined }
   type Board
     columns: BoardColumn[]
     currency: string
@@ -4351,13 +4358,16 @@
     version: number
   type ContactAddress
     area?: string | undefined
+    city?: string | undefined
     country?: string | undefined
     district?: string | undefined
     division?: string | undefined
     is_default: boolean
     label?: string | undefined
     line1: string
+    line2?: string | undefined
     post_code?: string | undefined
+    region?: string | undefined
     upazila?: string | undefined
   type ContactBrief
     currency: string
@@ -4663,7 +4673,7 @@
     type: string
     user_id?: string | undefined
   type UpsertContactInput
-    address?: undefined | { area?: string | undefined; country?: string | undefined; district?: string | undefined; division?: string | undefined; line1: string; post_code?: string | undefined; upazila?: string | undefined }
+    address?: undefined | { area?: string | undefined; city?: string | undefined; country?: string | undefined; district?: string | undefined; division?: string | undefined; line1: string; line2?: string | undefined; post_code?: string | undefined; region?: string | undefined; upazila?: string | undefined }
     email?: string | undefined
     name?: string | undefined
     phone: string
@@ -5328,6 +5338,7 @@
     branch_ids?: null | string[] | undefined
     created_at: string
     created_by: null | string
+    created_by_key?: string | undefined
     full_access?: boolean | undefined
     full_access_reason?: 'all_scopes' | 'assistant_owner' | undefined
     id: string
@@ -5339,6 +5350,7 @@
     prefix: string
     revoked_at: null | string
     roles: Role[]
+    scopes: ApiKeyScope[]
   type AuditActor
     id: string
     name: string
@@ -5388,11 +5400,14 @@
     updated_at: null | string
   type CompanyAddress
     area?: string | undefined
+    city?: string | undefined
     country?: string | undefined
     district?: string | undefined
     division?: string | undefined
     line1: string
+    line2?: string | undefined
     post_code?: string | undefined
+    region?: string | undefined
     upazila?: string | undefined
   type CompanyPatch
     address?: CompanyAddress | undefined
@@ -7041,7 +7056,7 @@
     open_incidents: { [key: string]: number }
     orders_today: { by_tenant: { count: number; name: string; slug: string; tenant_id: string }[]; count: number; source: string; value_minor: { [key: string]: number } }
     outbox: { dead_letters: number; failed: number; mode: string; oldest_pending_seconds: number; pending: number; published_last_hour: number }
-    system: SystemStatus
+    system: { components: { [key: string]: SystemComponent }; info: { env: string; go_version: string; role: string; service: string; started_at: string; version: string }; status: HealthStatus; uptime_seconds: number }
     tenants: { [key: string]: number }
   type OwnerInput
     email: string
@@ -7113,7 +7128,7 @@
     reason?: string | undefined
   type ReleaseResult
     incident_codes: string[]
-    kill_switch: KillSwitch | null
+    kill_switch: null | { engaged_at: string; engaged_by: string; id: string; module_id: string; reason: string; tenant_id: null | string }
     released: boolean
   type ReplayInput
     all?: boolean | undefined
@@ -10016,11 +10031,14 @@
 # ./modules/shield
   type Address
     area?: string | undefined
+    city?: string | undefined
     country?: string | undefined
     district?: string | undefined
     division?: string | undefined
     line1: string
+    line2?: string | undefined
     post_code?: string | undefined
+    region?: string | undefined
     upazila?: string | undefined
   type AddressVerdict
     district?: string | undefined
@@ -10698,11 +10716,14 @@
 # ./modules/stock
   type Address
     area?: string | undefined
+    city?: string | undefined
     country?: string | undefined
     district?: string | undefined
     division?: string | undefined
     line1: string
+    line2?: string | undefined
     post_code?: string | undefined
+    region?: string | undefined
     upazila?: string | undefined
   type Branch
     address: Address

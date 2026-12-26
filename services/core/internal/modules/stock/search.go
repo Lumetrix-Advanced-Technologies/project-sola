@@ -44,7 +44,7 @@ type SearchResult struct {
 // SearchResponse is GET /search.
 type SearchResponse struct {
 	Query string         `json:"query"`
-	Mode  string         `json:"mode"` // hybrid | trigram
+	Mode  string         `json:"mode" ts:"'hybrid' | 'trigram'"` // hybrid | trigram
 	Model string         `json:"model,omitempty"`
 	Data  []SearchResult `json:"data"`
 }

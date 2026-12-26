@@ -42,19 +42,25 @@ import (
 // Every step is audited with request id "pilot:<proposal id>", the decider as the actor (a person, or the system for
 // an expiry). The approval is the only way an "approve" proposal ever runs.
 
+// PilotApprovalStatus is one of the approval statuses below.
+type PilotApprovalStatus = string
+
 // Approval statuses.
 const (
-	ApprovalPending  = "pending"
-	ApprovalApproved = "approved"
-	ApprovalRejected = "rejected"
-	ApprovalExpired  = "expired"
+	ApprovalPending  PilotApprovalStatus = "pending"
+	ApprovalApproved PilotApprovalStatus = "approved"
+	ApprovalRejected PilotApprovalStatus = "rejected"
+	ApprovalExpired  PilotApprovalStatus = "expired"
 )
+
+// DecidedVia is one of the how an approval was decided below.
+type DecidedVia = string
 
 // How an approval was decided.
 const (
-	ViaConsole = "console" // a signed-in person in the console (or any client of the REST route)
-	ViaLink    = "link"    // the approver's emailed or texted link
-	ViaExpiry  = "expiry"  // nobody answered in time
+	ViaConsole DecidedVia = "console" // a signed-in person in the console (or any client of the REST route)
+	ViaLink    DecidedVia = "link"    // the approver's emailed or texted link
+	ViaExpiry  DecidedVia = "expiry"  // nobody answered in time
 )
 
 // ApprovalTTL is how long an approval (and its links) waits for a person.
@@ -103,23 +109,23 @@ var titleBN = map[string]string{
 
 // Approval is one row of pilot.approvals.
 type Approval struct {
-	ID            uuid.UUID  `json:"id"`
-	ProposalID    uuid.UUID  `json:"proposal_id"`
-	Action        string     `json:"action"`
-	Title         string     `json:"title"`
-	BranchID      *uuid.UUID `json:"branch_id"`
-	MoneyOut      bool       `json:"money_out"`
-	TwoStep       bool       `json:"two_step"`
-	AmountMinor   *int64     `json:"amount_minor"`
-	Currency      *string    `json:"currency"`
-	Status        string     `json:"status"`
-	ExpiresAt     time.Time  `json:"expires_at"`
-	DecidedAt     *time.Time `json:"decided_at,omitempty"`
-	DecidedBy     *uuid.UUID `json:"decided_by,omitempty"`
-	DecidedByName string     `json:"decided_by_name,omitempty"`
-	DecidedVia    *string    `json:"decided_via,omitempty"`
-	Reason        string     `json:"reason,omitempty"`
-	NotifiedAt    *time.Time `json:"notified_at,omitempty"`
+	ID            uuid.UUID           `json:"id"`
+	ProposalID    uuid.UUID           `json:"proposal_id"`
+	Action        string              `json:"action"`
+	Title         string              `json:"title"`
+	BranchID      *uuid.UUID          `json:"branch_id"`
+	MoneyOut      bool                `json:"money_out"`
+	TwoStep       bool                `json:"two_step"`
+	AmountMinor   *int64              `json:"amount_minor"`
+	Currency      *string             `json:"currency"`
+	Status        PilotApprovalStatus `json:"status"`
+	ExpiresAt     time.Time           `json:"expires_at"`
+	DecidedAt     *time.Time          `json:"decided_at,omitempty"`
+	DecidedBy     *uuid.UUID          `json:"decided_by,omitempty"`
+	DecidedByName string              `json:"decided_by_name,omitempty"`
+	DecidedVia    *DecidedVia         `json:"decided_via,omitempty"`
+	Reason        string              `json:"reason,omitempty"`
+	NotifiedAt    *time.Time          `json:"notified_at,omitempty"`
 	// PolicyBy: the last writer of the workspace policy that let the autopilot ask (task C7). With two or more owners
 	// and admins, a two-step approval is approved by someone else (maker and checker).
 	PolicyBy  *uuid.UUID `json:"policy_by,omitempty"`
@@ -263,7 +269,7 @@ type ApprovalView struct {
 	// (that money out is approved by someone other than the policy's writer while the workspace has two or more owners
 	// and admins; rejecting it is still possible), expired, decided.
 	CallerCanDecide bool   `json:"caller_can_decide"`
-	Blocked         string `json:"blocked,omitempty"`
+	Blocked         string `json:"blocked,omitempty" ts:"PilotApprovalBlock"`
 	Permission      string `json:"permission,omitempty"`
 }
 

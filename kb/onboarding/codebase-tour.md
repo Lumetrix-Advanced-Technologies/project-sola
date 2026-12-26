@@ -410,9 +410,12 @@ npm run typecheck && npm test && npm run lint
 
 `createClient` (`src/client.ts`) handles the base URL, the bearer token, an `Idempotency-Key` when a call asks for one
 (`idempotencyKey: true` or a key of its own) and cursor pages; errors arrive as `ProblemError` with the server's
-`code` (`src/problem.ts`). Each module has one file, `src/modules/<id>.ts`, with its types and calls (for example
-`sales.listOrders`), and React hooks wrap them: `useOwletlyQuery` and `useOwletlyMutation` (`src/react.tsx`). The apps
-call core through these files.
+`code` (`src/problem.ts`). Each module has one file, `src/modules/<id>.ts`, with its calls (for example
+`sales.listOrders`), query keys and helpers; the request and response types it re-exports are generated from the Go
+types into `src/generated/<id>.generated.ts` (`cd services/core && go run ./cmd/gen-sdk`; never edited by hand,
+[compaction §9](../architecture/compaction.md)), and only what Go cannot say (query parameters, template literals, a
+deliberately looser view) is written in the module. React hooks wrap the calls: `useOwletlyQuery` and
+`useOwletlyMutation` (`src/react.tsx`). The apps call core through these files.
 
 ### 6.2 `packages/ui`
 

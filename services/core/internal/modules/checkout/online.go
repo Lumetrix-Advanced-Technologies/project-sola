@@ -49,11 +49,14 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
+// PayKind is one of the payment option kinds below.
+type PayKind = string
+
 // Payment option kinds.
 const (
-	PayKindCOD     = "cod"
-	PayKindOnline  = "online"
-	PayKindAdvance = "advance" // legacy: shield's advance-fee flow collects it after the order is placed
+	PayKindCOD     PayKind = "cod"
+	PayKindOnline  PayKind = "online"
+	PayKindAdvance PayKind = "advance" // legacy: shield's advance-fee flow collects it after the order is placed
 )
 
 // Next actions of a pay-first order.
@@ -63,14 +66,17 @@ const (
 	NextPaid          = "paid"
 )
 
+// OnlineState is one of the constants below.
+type OnlineState = string
+
 // Online payment states (checkout.online_payments.state).
 const (
-	OnlineAwaiting  = "awaiting_payment"
-	OnlinePaid      = "paid"
-	OnlineFailed    = "failed"
-	OnlineCOD       = "cod_fallback"
-	OnlineReview    = "needs_review" // money captured but the order could not be confirmed (stock gone, order cancelled)
-	OnlineCancelled = "cancelled"    // the order was cancelled before it was paid
+	OnlineAwaiting  OnlineState = "awaiting_payment"
+	OnlinePaid      OnlineState = "paid"
+	OnlineFailed    OnlineState = "failed"
+	OnlineCOD       OnlineState = "cod_fallback"
+	OnlineReview    OnlineState = "needs_review" // money captured but the order could not be confirmed (stock gone, order cancelled)
+	OnlineCancelled OnlineState = "cancelled"    // the order was cancelled before it was paid
 )
 
 // payments.* events checkout consumes.
@@ -119,16 +125,16 @@ type onlinePayment struct {
 
 // PublicOnlinePayment is the online prepayment of a pay-first order on the status page (no PII, no card data).
 type PublicOnlinePayment struct {
-	State        string `json:"state"`    // awaiting_payment | paid | failed | cod_fallback | needs_review | cancelled
-	Provider     string `json:"provider"` // bkash | nagad | stripe
-	Method       string `json:"method"`   // bkash | nagad | card
-	Mode         string `json:"mode,omitempty"`
-	AmountMinor  int64  `json:"amount_minor"`
-	Currency     string `json:"currency"`
-	Attempts     int    `json:"attempts"`
-	FailureCode  string `json:"failure_code,omitempty"`
-	CanRetry     bool   `json:"can_retry"`
-	CODAvailable bool   `json:"cod_available"`
+	State        OnlineState `json:"state"`    // awaiting_payment | paid | failed | cod_fallback | needs_review | cancelled
+	Provider     string      `json:"provider"` // bkash | nagad | stripe
+	Method       string      `json:"method"`   // bkash | nagad | card
+	Mode         string      `json:"mode,omitempty"`
+	AmountMinor  int64       `json:"amount_minor"`
+	Currency     string      `json:"currency"`
+	Attempts     int         `json:"attempts"`
+	FailureCode  string      `json:"failure_code,omitempty"`
+	CanRetry     bool        `json:"can_retry"`
+	CODAvailable bool        `json:"cod_available"`
 }
 
 // --- ports ----------------------------------------------------------------------------------------------------

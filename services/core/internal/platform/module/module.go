@@ -27,18 +27,24 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
+// Tier is one of the tiers below.
+type Tier = string
+
 // Tiers.
 const (
-	TierPlatform  = "platform"  // identity, ops — always on, exempt from tenant enablement
-	TierCore      = "core"      // books, stock, crm, sales
-	TierSuite     = "suite"     // closer, checkout, shield, live, pulse, edu
-	TierExtension = "extension" // try, play
+	TierPlatform  Tier = "platform"  // identity, ops — always on, exempt from tenant enablement
+	TierCore      Tier = "core"      // books, stock, crm, sales
+	TierSuite     Tier = "suite"     // closer, checkout, shield, live, pulse, edu
+	TierExtension Tier = "extension" // try, play
 )
+
+// ActionScope is one of the action scopes below.
+type ActionScope = string
 
 // Action scopes.
 const (
-	ScopeTenant = "tenant" // ActionCall.TenantID is required
-	ScopeGlobal = "global" // ActionCall.TenantID is nil
+	ScopeTenant ActionScope = "tenant" // ActionCall.TenantID is required
+	ScopeGlobal ActionScope = "global" // ActionCall.TenantID is nil
 )
 
 // Health statuses.
@@ -61,7 +67,7 @@ type Permission struct {
 // satisfy it. Ops edits settings globally or per tenant; every write is
 // validated against Schema.
 type SettingsSpec struct {
-	Schema   map[string]any `json:"schema"`
+	Schema   map[string]any `json:"schema" ts:"JsonSchema"`
 	Defaults map[string]any `json:"defaults"`
 }
 
@@ -79,9 +85,9 @@ type ActionSpec struct {
 	Key         string         `json:"key"`
 	Title       string         `json:"title"`
 	Description string         `json:"description"`
-	InputSchema map[string]any `json:"input_schema,omitempty"`
+	InputSchema map[string]any `json:"input_schema,omitempty" ts:"JsonSchema"`
 	Dangerous   bool           `json:"dangerous"`
-	Scope       string         `json:"scope"` // "tenant" | "global"
+	Scope       ActionScope    `json:"scope"` // "tenant" | "global"
 }
 
 // Manifest describes a module (contract §4). Everything an operator may need
@@ -93,7 +99,7 @@ type Manifest struct {
 	Tagline      string       `json:"tagline"`
 	Color        string       `json:"color"`   // brand hex
 	Version      string       `json:"version"` // semver of the module
-	Tier         string       `json:"tier"`    // platform | core | suite | extension
+	Tier         Tier         `json:"tier"`    // platform | core | suite | extension
 	DependsOn    []string     `json:"depends_on"`
 	Permissions  []Permission `json:"permissions"`
 	Settings     SettingsSpec `json:"settings"`
@@ -214,7 +220,7 @@ func (c ActionCall) DecodeInput(dst any) error {
 
 // Health is a module health report.
 type Health struct {
-	Status  string         `json:"status"` // ok | degraded | down
+	Status  string         `json:"status" ts:"HealthStatus"` // ok | degraded | down
 	Details map[string]any `json:"details,omitempty"`
 }
 

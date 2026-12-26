@@ -55,11 +55,11 @@ type AgentSync struct {
 type AgentPrincipal struct {
 	ID          uuid.UUID `json:"id"`
 	TenantID    uuid.UUID `json:"tenant_id"`
-	Agent       string    `json:"agent"`
+	Agent       string    `json:"agent" ts:"'pilot' | (string & {})"`
 	Name        string    `json:"name"`        // "pilot@<workspace slug>"
 	Permissions []string  `json:"permissions"` // sorted
 	// BranchIDs: the branches it reaches, its giver's current ones (nil = every branch; empty, non-nil = none).
-	BranchIDs []uuid.UUID `json:"branch_ids"`
+	BranchIDs []uuid.UUID `json:"branch_ids" ts:"null"`
 	// CreatedBy: the person who last gave it its rights (SyncAgent's By), whose current access narrows it.
 	CreatedBy  *uuid.UUID `json:"created_by,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`

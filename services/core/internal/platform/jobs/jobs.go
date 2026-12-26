@@ -69,7 +69,7 @@ type Job struct {
 	ID          uuid.UUID       `json:"id"`
 	Kind        string          `json:"kind"`
 	TenantID    *uuid.UUID      `json:"tenant_id"`
-	Payload     json.RawMessage `json:"payload"`
+	Payload     json.RawMessage `json:"payload" ts:"?"`
 	RunAt       time.Time       `json:"run_at"`
 	Attempts    int             `json:"attempts"`
 	MaxAttempts int             `json:"max_attempts"`
@@ -85,13 +85,13 @@ type Job struct {
 	// replacing it. 2026-12-05 review: a full resync {"full":true} coalesced with a later plain "Sync now" {} lost
 	// its flag; with omitempty flags the merge keeps the stronger request.
 	MergePayload bool          `json:"-"`
-	Status       string        `json:"status"`
-	LastError    string        `json:"last_error,omitempty"`
+	Status       string        `json:"status" ts:"JobStatus | (string & {})"`
+	LastError    string        `json:"last_error,omitempty" ts:"string | null"`
 	Every        time.Duration `json:"every,omitempty"`
 	LockedBy     string        `json:"locked_by,omitempty"`
 	CreatedAt    time.Time     `json:"created_at"`
 	UpdatedAt    time.Time     `json:"updated_at"`
-	FinishedAt   *time.Time    `json:"finished_at,omitempty"`
+	FinishedAt   *time.Time    `json:"finished_at,omitempty" ts:"null"`
 }
 
 // Decode unmarshals the payload into dst.
@@ -811,7 +811,7 @@ type Stats struct {
 	// OldestDueRegisteredSeconds is the same for the kinds this process's workers run (RegisteredKinds), the rows a
 	// worker will claim: how far behind the queue is. 0 when none is due or none is registered. Added 2026-12-18
 	// (BUG-1041) for the e2e harness's wait for the backlog, which an older row of an unregistered kind would pin.
-	OldestDueRegisteredSeconds float64    `json:"oldest_due_registered_seconds"`
+	OldestDueRegisteredSeconds float64    `json:"oldest_due_registered_seconds" ts:"?"`
 	RegisteredKinds            []KindInfo `json:"registered_kinds"`
 }
 

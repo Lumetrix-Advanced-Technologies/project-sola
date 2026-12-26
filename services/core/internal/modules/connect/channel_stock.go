@@ -29,7 +29,7 @@ import (
 // ChannelLocation is one connection's channel-held stock, presented as a stock location.
 type ChannelLocation struct {
 	ConnectionID uuid.UUID          `json:"connection_id"`
-	Platform     string             `json:"platform"`
+	Platform     commerce.Platform  `json:"platform"`
 	Name         string             `json:"name"` // "Amazon fulfilment (FBA)"
 	Lines        []ChannelStockLine `json:"lines"`
 }
@@ -42,7 +42,7 @@ type ChannelStockLine struct {
 	ExternalSKU       string     `json:"external_sku,omitempty"`
 	Title             string     `json:"title,omitempty"`
 	Qty               *qty.Qty   `json:"qty,omitempty"` // nil: not known yet
-	Source            string     `json:"source,omitempty"`
+	Source            string     `json:"source,omitempty" ts:"'' | 'channel' | 'order' | 'owner'"`
 	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
 }
 

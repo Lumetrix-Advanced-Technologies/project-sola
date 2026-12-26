@@ -830,7 +830,7 @@ type Window struct {
 	PendingAction int64         `json:"pending_action"` // pending_verification + voice + advance + ready_for_dispatch
 	// OtherCurrencies are the window's orders in currencies other than Stats.Currency, most orders first; empty in a
 	// single-currency workspace.
-	OtherCurrencies []CurrencyGMV `json:"other_currencies"`
+	OtherCurrencies []CurrencyGMV `json:"other_currencies" ts:"?"`
 }
 
 // CurrencyGMV is a window's volume in one other currency: Orders counted as Window.Orders (drafts and cancelled
@@ -840,7 +840,7 @@ type CurrencyGMV struct {
 	Currency  string       `json:"currency"`
 	Orders    int64        `json:"orders"`
 	GMVMinor  int64        `json:"gmv_minor"`
-	ByChannel []ChannelGMV `json:"by_channel"`
+	ByChannel []ChannelGMV `json:"by_channel" ts:"?"`
 }
 
 // ChannelGMV is per-channel volume.

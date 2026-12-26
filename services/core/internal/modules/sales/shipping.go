@@ -200,15 +200,15 @@ func (p shippingPort) ShippingPolicy(ctx context.Context, tenantID uuid.UUID) (c
 // ShippingSettings is GET / PUT /v1/sales/settings/shipping: the workspace's delivery model and, under merchant
 // shipping, what the merchant charges. Editable is false for a Bangladeshi workspace (its zones are operator-set).
 type ShippingSettings struct {
-	Model              string   `json:"model"`    // bd_zones | merchant_shipping
-	Country            string   `json:"country"`  // the workspace's country
-	Currency           string   `json:"currency"` // the amounts' currency (the workspace's)
-	Editable           bool     `json:"editable"`
-	FlatRateMinor      int64    `json:"shipping_flat_rate_minor"`
-	FreeOverMinor      int64    `json:"free_delivery_over_minor"`
-	PickupEnabled      bool     `json:"pickup_enabled"`
-	PickupInstructions string   `json:"pickup_instructions"`
-	ShipToCountries    []string `json:"ship_to_countries"` // own country first
+	Model              countrypack.DeliveryModel `json:"model"`    // bd_zones | merchant_shipping
+	Country            string                    `json:"country"`  // the workspace's country
+	Currency           string                    `json:"currency"` // the amounts' currency (the workspace's)
+	Editable           bool                      `json:"editable"`
+	FlatRateMinor      int64                     `json:"shipping_flat_rate_minor"`
+	FreeOverMinor      int64                     `json:"free_delivery_over_minor"`
+	PickupEnabled      bool                      `json:"pickup_enabled"`
+	PickupInstructions string                    `json:"pickup_instructions"`
+	ShipToCountries    []string                  `json:"ship_to_countries"` // own country first
 	// Bangladesh's zones, for display (operator-set).
 	InsideDhakaMinor  int64 `json:"delivery_charge_inside_dhaka_minor"`
 	OutsideDhakaMinor int64 `json:"delivery_charge_outside_dhaka_minor"`
@@ -233,8 +233,8 @@ func shippingSettingsOf(cfg Settings) ShippingSettings {
 // Checkout links page). Only the model's own amounts are sent; Model is "" and nothing is stated while the workspace's
 // model cannot be read.
 type DeliveryCharge struct {
-	Model    string `json:"model"`    // bd_zones | merchant_shipping | "" (unknown)
-	Currency string `json:"currency"` // the amounts' currency (the workspace's)
+	Model    string `json:"model" ts:"? '' | 'bd_zones' | 'merchant_shipping'"` // bd_zones | merchant_shipping | "" (unknown)
+	Currency string `json:"currency" ts:"?"`                                    // the amounts' currency (the workspace's)
 	// bd_zones
 	InsideDhakaMinor  *int64 `json:"inside_dhaka_minor,omitempty"`
 	OutsideDhakaMinor *int64 `json:"outside_dhaka_minor,omitempty"`

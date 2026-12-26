@@ -21,8 +21,8 @@ import (
 
 // returnLineRequest asks to return qty of one order line.
 type returnLineRequest struct {
-	OrderLineID uuid.UUID `json:"order_line_id"`
-	Qty         qty.Qty   `json:"qty"`
+	OrderLineID uuid.UUID `json:"order_line_id" ts:"!"`
+	Qty         qty.Qty   `json:"qty" ts:"!"`
 }
 
 // lineRefund is the refundable amount of q units of l: what the customer paid

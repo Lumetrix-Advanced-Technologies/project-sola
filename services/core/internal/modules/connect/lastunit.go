@@ -56,37 +56,40 @@ import (
 //     where owletly hears of the order first. A product reaching its safety buffer or 0 is pushed at once, no
 //     debounce, to every channel in one transaction (ProductsChanged).
 
+// luStatus is one of the constants below.
+type luStatus = string
+
 const (
 	JobCancelLosing        = "connect.cancel_losing_order"
 	FlagLastUnitAutoCancel = "connect.last_unit_auto_cancel"
 
-	luPending    = "pending_approval"
-	luCancelling = "cancelling"
-	luCancelled  = "cancelled"
-	luKept       = "kept"
-	luFailed     = "failed"
+	luPending    luStatus = "pending_approval"
+	luCancelling luStatus = "cancelling"
+	luCancelled  luStatus = "cancelled"
+	luKept       luStatus = "kept"
+	luFailed     luStatus = "failed"
 )
 
 // LastUnitDecision is one contest for a last unit.
 type LastUnitDecision struct {
-	ID                uuid.UUID `json:"id"`
-	ProductID         uuid.UUID `json:"product_id"`
-	WinnerOrderID     uuid.UUID `json:"winner_order_id"`
-	LoserOrderID      uuid.UUID `json:"loser_order_id"`
-	LoserLinkID       uuid.UUID `json:"loser_link_id"`
-	LoserConnectionID uuid.UUID `json:"loser_connection_id"`
-	LoserPlatform     string    `json:"loser_platform"`
-	LoserExternalID   string    `json:"loser_external_order_id"`
+	ID                uuid.UUID         `json:"id"`
+	ProductID         uuid.UUID         `json:"product_id"`
+	WinnerOrderID     uuid.UUID         `json:"winner_order_id"`
+	LoserOrderID      uuid.UUID         `json:"loser_order_id"`
+	LoserLinkID       uuid.UUID         `json:"loser_link_id"`
+	LoserConnectionID uuid.UUID         `json:"loser_connection_id"`
+	LoserPlatform     commerce.Platform `json:"loser_platform"`
+	LoserExternalID   string            `json:"loser_external_order_id"`
 	// LoserNumber is the losing order's number on its channel (what the owner looks up there; "" when the channel
 	// has none); Winner* name the order that kept the unit the same way.
-	LoserNumber      string     `json:"loser_order_number"`
-	WinnerPlatform   string     `json:"winner_platform"`
-	WinnerExternalID string     `json:"winner_external_order_id"`
-	WinnerNumber     string     `json:"winner_order_number"`
-	Rule             string     `json:"rule"`   // arrival | channel_time | channel_order
-	Action           string     `json:"action"` // auto_cancel | owner_approval
-	Status           string     `json:"status"` // pending_approval | cancelling | cancelled | kept | failed
-	CancelOnChannel  string     `json:"cancel_on_channel,omitempty"`
+	LoserNumber      string     `json:"loser_order_number" ts:"?"`
+	WinnerPlatform   string     `json:"winner_platform" ts:"? '' | 'aliexpress' | 'amazon' | 'daraz' | 'google_merchant' | 'meta_catalog' | 'shopify' | 'whop' | 'woocommerce'"`
+	WinnerExternalID string     `json:"winner_external_order_id" ts:"?"`
+	WinnerNumber     string     `json:"winner_order_number" ts:"?"`
+	Rule             string     `json:"rule" ts:"'arrival' | 'channel_order' | 'channel_time'"` // arrival | channel_time | channel_order
+	Action           string     `json:"action" ts:"'auto_cancel' | 'owner_approval'"`           // auto_cancel | owner_approval
+	Status           luStatus   `json:"status"`                                                 // pending_approval | cancelling | cancelled | kept | failed
+	CancelOnChannel  string     `json:"cancel_on_channel,omitempty" ts:"'' | 'by_hand' | 'done' | 'failed'"`
 	Error            string     `json:"error,omitempty"`
 	DecidedBy        string     `json:"decided_by,omitempty"`
 	DecidedAt        *time.Time `json:"decided_at,omitempty"`

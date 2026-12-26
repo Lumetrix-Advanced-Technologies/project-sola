@@ -235,11 +235,11 @@ func (m *Module) getLink(w http.ResponseWriter, r *http.Request) error {
 // CreateLinkRequest is the body of POST /v1/checkout/links (staff-created links: share one in a chat, or
 // send a draft order's confirmation link). Advance-fee and live links are issued by their modules.
 type CreateLinkRequest struct {
-	Purpose        string               `json:"purpose"` // checkout (default) | order_status
+	Purpose        string               `json:"purpose" ts:"'checkout' | 'order_status'"` // checkout (default) | order_status
 	Cart           []contracts.CartLine `json:"cart"`
 	OrderID        *uuid.UUID           `json:"order_id"`
 	ContactID      *uuid.UUID           `json:"contact_id"`
-	Channel        contracts.Channel    `json:"channel"`
+	Channel        contracts.Channel    `json:"channel" ts:"'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'"`
 	TTLMinutes     int                  `json:"ttl_minutes"` // 0 = the link_ttl_hours setting
 	ConversationID string               `json:"conversation_id"`
 	CampaignID     string               `json:"campaign_id"`
@@ -322,16 +322,16 @@ func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
 
 // Meta is the response of GET /v1/checkout/meta: what the console needs to build its forms.
 type Meta struct {
-	Purposes        []string   `json:"purposes"`
-	Creatable       []string   `json:"creatable_purposes"`
-	PaymentMethods  []string   `json:"payment_methods"`
-	Settings        Settings   `json:"settings"`
-	VouchersEnabled bool       `json:"vouchers_enabled"`
-	BaseURL         string     `json:"base_url"`
-	Districts       []District `json:"districts"`
-	Divisions       []Division `json:"divisions"`
+	Purposes        []LinkPurpose `json:"purposes"`
+	Creatable       []string      `json:"creatable_purposes" ts:"('checkout' | 'order_status')[]"`
+	PaymentMethods  []string      `json:"payment_methods" ts:"PaymentMethod[]"`
+	Settings        Settings      `json:"settings"`
+	VouchersEnabled bool          `json:"vouchers_enabled"`
+	BaseURL         string        `json:"base_url"`
+	Districts       []District    `json:"districts"`
+	Divisions       []Division    `json:"divisions"`
 	// Payment is what a cart link's page offers right now (country pack, payment_methods, ready online providers).
-	Payment *PublicPayment `json:"payment"`
+	Payment *PublicPayment `json:"payment" ts:"PublicPayment"` // never nil
 }
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {

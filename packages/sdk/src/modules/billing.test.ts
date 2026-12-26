@@ -42,7 +42,7 @@ describe('billing: the payer chooses bKash or Nagad (2026-12-02)', () => {
 
   it('shows a pay button per usable provider, default first', () => {
     const p = (name: PayProvider['name'], usable: boolean, def = false): PayProvider => ({
-      name, label: name, label_bn: name, account_label: name, holder: 'lumetrix', holder_entity: 'Lumetrix · Owletly team',
+      name, label: name, label_bn: name, account_label: name, holder_entity: 'Lumetrix · Owletly team',
       default: def, enabled: usable, ready: true, usable, mode: 'simulator',
     })
     expect(usablePayProviders({ pay_providers: [p('nagad', true), p('bkash', true, true)] }).map((x) => x.name)).toEqual(['bkash', 'nagad'])

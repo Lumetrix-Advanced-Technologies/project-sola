@@ -37,19 +37,22 @@ import (
 // the source dispatches, a requested transfer is cancelled by either side and a dispatched one by the source; both
 // sides read it.
 
+// TransferState is one of the transfer states below.
+type TransferState = string
+
 // Transfer states.
 const (
-	TransferRequested  = "requested"
-	TransferDispatched = "dispatched"
-	TransferReceived   = "received"
-	TransferCancelled  = "cancelled"
+	TransferRequested  TransferState = "requested"
+	TransferDispatched TransferState = "dispatched"
+	TransferReceived   TransferState = "received"
+	TransferCancelled  TransferState = "cancelled"
 )
 
 // Transfer is a request for goods from one branch's warehouse to another's.
 type Transfer struct {
 	ID                     uuid.UUID      `json:"id"`
 	Number                 string         `json:"number"`
-	State                  string         `json:"state"`
+	State                  TransferState  `json:"state"`
 	SourceBranchID         uuid.UUID      `json:"source_branch_id"`
 	SourceWarehouseID      uuid.UUID      `json:"source_warehouse_id"`
 	DestinationBranchID    uuid.UUID      `json:"destination_branch_id"`
@@ -97,20 +100,20 @@ type TransferInput struct {
 	DestinationBranchID    *uuid.UUID          `json:"destination_branch_id,omitempty"`
 	DestinationWarehouseID *uuid.UUID          `json:"destination_warehouse_id,omitempty"`
 	Note                   string              `json:"note,omitempty"`
-	Lines                  []TransferLineInput `json:"lines"`
+	Lines                  []TransferLineInput `json:"lines" ts:"!"`
 }
 
 // TransferLineInput is one product asked for.
 type TransferLineInput struct {
-	ProductID uuid.UUID `json:"product_id"`
-	Qty       qty.Qty   `json:"qty"`
+	ProductID uuid.UUID `json:"product_id" ts:"!"`
+	Qty       qty.Qty   `json:"qty" ts:"! QtyInput"`
 }
 
 // TransferCount is a quantity of one line, named by line_id or product_id.
 type TransferCount struct {
 	LineID    *uuid.UUID `json:"line_id,omitempty"`
 	ProductID *uuid.UUID `json:"product_id,omitempty"`
-	Qty       qty.Qty    `json:"qty"`
+	Qty       qty.Qty    `json:"qty" ts:"QtyInput"`
 }
 
 // TransferDispatchInput is POST /transfers/{id}/dispatch: what leaves per line (0 = not sent); lines it does not name
