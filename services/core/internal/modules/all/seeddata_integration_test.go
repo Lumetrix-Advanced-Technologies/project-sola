@@ -118,7 +118,13 @@ func seedDataDump(t *testing.T, ctx context.Context, url string, from, to time.T
 	from, to = from.Add(-time.Second), to.Add(time.Second)
 	var out []string
 	for _, tbl := range tables {
-		rows, err := conn.Query(ctx, `SELECT row_to_json(t)::text FROM `+tbl.Sanitize()+` t`)
+		q := `SELECT row_to_json(t)::text FROM ` + tbl.Sanitize() + ` t`
+		if tbl.Sanitize() == `"platform"."schema_migrations"` {
+			// duration_ms is how long a migration took on this machine: a timing, not data (it made the snapshot
+			// fail now and then; the snapshot tool's own fix, 2026-12-26)
+			q = `SELECT (to_jsonb(t) - 'duration_ms')::text FROM ` + tbl.Sanitize() + ` t`
+		}
+		rows, err := conn.Query(ctx, q)
 		if err != nil {
 			t.Fatal(err)
 		}

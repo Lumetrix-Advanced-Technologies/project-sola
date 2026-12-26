@@ -614,7 +614,7 @@ platform.module_settings rows=5 sha256=20010908b51e8d38
 	{"module_id":"shield","tenant_id":"00000000-0000-5000-8000-00000000d7d7","data":{"merchant_name": "Dhaka Threads", "courier_history_cache_ttl_hours": 720},"version":1,"updated_by":"seed","updated_at":"<now>"}
 	{"module_id":"try","tenant_id":"00000000-0000-5000-8000-00000000d7d7","data":{"viewer_theme": {"primary": "#F26B0F", "brand_name": "Dhaka Threads"}},"version":1,"updated_by":"seed","updated_at":"<now>"}
 platform.outbox rows=675 sha256=1e801da1d5b63033
-platform.schema_migrations rows=177 sha256=f1a4c44f131ca7b6
+platform.schema_migrations rows=177 sha256=a5b829293913e195
 platform.tenant_modules rows=20 sha256=b4980b6e7ff6d574
 	{"tenant_id":"00000000-0000-5000-8000-00000000d7d7","module_id":"billing","enabled":true,"updated_by":"system:provisioning","updated_at":"<now>"}
 	{"tenant_id":"00000000-0000-5000-8000-00000000d7d7","module_id":"books","enabled":true,"updated_by":"system:provisioning","updated_at":"<now>"}
